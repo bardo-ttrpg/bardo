@@ -83,7 +83,7 @@ export function decideUndo(
   if (!blob || blob.seq !== target.seq)
     return refuse(
       "NOTHING_TO_UNDO",
-      `The undo image of event ${target.seq} is gone.`,
+      `The undo image of event ${target.seq} is missing or damaged.`,
       `Bardo keeps the last ${UNDO_KEEP} events.`,
     );
   const changed = blob.files

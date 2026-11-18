@@ -13,6 +13,7 @@ import {
   type CommitContext,
   decideAdd,
   type Plan,
+  parseUndoBlob,
   plan,
   sha256Hex,
 } from "@bardo/core";
@@ -20,7 +21,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import { openStore, type StoreOptions } from "../src/store.ts";
-import { cleanup, copyExample, lines, snapshot, tempDir } from "./helpers.ts";
+import {
+  bardoIn,
+  cleanup,
+  copyExample,
+  lines,
+  snapshot,
+  tempDir,
+} from "./helpers.ts";
 
 const made: string[] = [];
 const campaign = () => {
@@ -336,10 +344,19 @@ describe("journal recovery (review items 3 and 8)", () => {
         ],
       }),
     );
-    const { parseUndoBlob } = await import("@bardo/core");
     expect(
       parseUndoBlob(readFileSync(join(dir, ".bardo/undo/1.json"), "utf8")),
     ).toBeNull();
+    const u = await bardoIn(dir, "undo", "--json");
+    expect(u.json).toMatchObject({
+      ok: false,
+      error: {
+        code: "NOTHING_TO_UNDO",
+        message: expect.stringMatching(/damaged/),
+      },
+    });
+    expect(existsSync(join(dir, "..", "..", "escape.md"))).toBe(false);
+    expect(readFileSync(join(dir, "sessions/a.md"), "utf8")).toBe("# A\n");
   });
 
   it("refuses to overwrite a file edited by hand after the crash (RECOVERY_CONFLICT)", async () => {
