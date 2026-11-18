@@ -7,7 +7,7 @@
 //                 never erased.
 import type { RolledTerm } from "../dice/expr.ts";
 
-export const LOG_VERSION = 1;
+export const LOG_VERSION: 1 = 1;
 
 export interface FileChange {
   readonly path: string;

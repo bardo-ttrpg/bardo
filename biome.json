@@ -7,7 +7,8 @@
       "!**/dist",
       "!**/coverage",
       "!**/private",
-      "!pnpm-lock.yaml"
+      "!pnpm-lock.yaml",
+      "!examples/**/*.md"
     ]
   },
   "formatter": {

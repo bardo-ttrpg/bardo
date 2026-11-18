@@ -1,0 +1,10 @@
+{
+  "bardo": 1,
+  "name": "The Millbrook Bell",
+  "party": ["wren", "tamsin"],
+  "dice": "2d6",
+  "style": {
+    "tone": null,
+    "narration": null
+  }
+}

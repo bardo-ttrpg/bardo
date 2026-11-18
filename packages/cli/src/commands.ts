@@ -1,0 +1,862 @@
+// The `bardo` command tree. Each handler is thin: load what the command needs, decide in
+// @bardo/core, commit through the store, print.
+import { randomInt } from "node:crypto";
+import {
+  type CheckInput,
+  checkCampaign,
+  decideAccept,
+  decideAdd,
+  decideLearn,
+  decideRecord,
+  decideRoll,
+  decideUndo,
+  defaultConfig,
+  ENTITY_KINDS,
+  type Entity,
+  eventPlace,
+  historyView,
+  isRefusal,
+  type Knowledge,
+  type Plan,
+  type Rng,
+  refuse,
+  rerollOf,
+  type SceneView,
+  sceneView,
+  serializeConfig,
+  sessionPath,
+  sha256Hex,
+  undoTarget,
+  witnessesOf,
+} from "@bardo/core";
+import { Effect, FileSystem, Option, Path } from "effect";
+import { Argument, Command, Flag } from "effect/cli";
+import { BardoError, bardoError, fromRefusal } from "./errors.ts";
+import { emitFailure, emitSuccess, type Success } from "./output.ts";
+import {
+  locateCampaign,
+  openStore,
+  type Store,
+  type StoreOptions,
+} from "./store.ts";
+import { agentsGuide, claudeGuide, readme } from "./templates/guide.ts";
+
+const json = Flag.Boolean("json").pipe(
+  Flag.withDescription(
+    "Print one JSON object: {ok, command, revision, data, warnings} or {ok:false, error}",
+  ),
+  Flag.withDefault(false),
+);
+const campaign = Flag.String("campaign").pipe(
+  Flag.withDescription(
+    "The campaign folder (default: the nearest folder holding bardo.json; or BARDO_CAMPAIGN)",
+  ),
+  Flag.optional,
+);
+
+export const bardo = Command.make("bardo").pipe(
+  Command.withSharedFlags({ json, campaign }),
+  Command.withDescription(
+    "Bardo: rules, fair dice, memory and secrets for an AI Game Master, kept in plain files.",
+  ),
+);
+
+const cryptoRng: Rng = { int: (n) => randomInt(n) };
+
+const storeOptions = (): StoreOptions => {
+  const fault = process.env.BARDO_TEST_FAULT;
+  const wait = Number(process.env.BARDO_LOCK_WAIT_MS);
+  return {
+    ...(fault
+      ? {
+          fault: (step: string) =>
+            Effect.sync(() => {
+              if (step === fault) process.exit(86);
+            }),
+        }
+      : {}),
+    ...(Number.isFinite(wait) && wait > 0 ? { lockWaitMs: wait } : {}),
+  };
+};
+
+const explicitCampaign = (flag: Option.Option<string>) =>
+  Option.isSome(flag)
+    ? flag.value
+    : process.env.BARDO_CAMPAIGN
+      ? process.env.BARDO_CAMPAIGN
+      : null;
+
+/** Opens the campaign the global flags point at, replaying any journal a crash left. */
+const open = Effect.gen(function* () {
+  const root = yield* bardo;
+  const dir = yield* locateCampaign(
+    explicitCampaign(root.campaign),
+    process.cwd(),
+  );
+  const store = yield* openStore(dir, storeOptions());
+  yield* store.recover;
+  return store;
+});
+
+/** Runs a handler body and prints its outcome; every failure becomes a stable error code. */
+const run = <R>(body: Effect.Effect<Success, BardoError, R>) =>
+  Effect.gen(function* () {
+    const root = yield* bardo;
+    yield* body.pipe(
+      Effect.tap((s) => Effect.sync(() => emitSuccess(s, root.json))),
+      Effect.catchTag("BardoError", (e) =>
+        Effect.sync(() => emitFailure(e, root.json)),
+      ),
+      Effect.catchDefect((d) =>
+        Effect.sync(() =>
+          emitFailure(
+            d instanceof BardoError
+              ? d
+              : bardoError(
+                  "INTERNAL",
+                  `Unexpected error: ${String((d as Error)?.message ?? d)}`,
+                ),
+            root.json,
+          ),
+        ),
+      ),
+    );
+  });
+
+const committed = (
+  r: { plan: Plan; seq: number },
+  text: string,
+  extra: readonly Success["warnings"][number][] = [],
+): Success => ({
+  command: r.plan.command,
+  revision: r.seq,
+  data: r.plan.output,
+  warnings: [...r.plan.warnings, ...extra],
+  text,
+});
+
+const opt = <A>(o: Option.Option<A>) => (Option.isSome(o) ? o.value : null);
+
+// ---- init ------------------------------------------------------------------------------
+const FOLDERS = [
+  "characters",
+  "npcs",
+  "places",
+  "things",
+  "rules",
+  "rules/world",
+  "knowledge",
+  "sessions",
+  ".bardo",
+];
+
+const init = Command.make(
+  "init",
+  {
+    dir: Argument.String("dir").pipe(
+      Argument.withDescription("Folder for the new campaign (default: here)"),
+      Argument.optional,
+    ),
+    name: Flag.String("name").pipe(
+      Flag.withDescription("Campaign name (default: the folder name)"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const root = yield* bardo;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = path.resolve(
+          process.cwd(),
+          opt(input.dir) ?? explicitCampaign(root.campaign) ?? ".",
+        );
+        if (
+          yield* fs
+            .exists(path.join(dir, "bardo.json"))
+            .pipe(Effect.orElseSucceed(() => false))
+        )
+          return yield* bardoError(
+            "CAMPAIGN_EXISTS",
+            `${dir} already holds bardo.json.`,
+          );
+        const name =
+          (opt(input.name) ?? path.basename(dir)).trim() || "Campaign";
+        for (const f of FOLDERS)
+          yield* fs
+            .makeDirectory(path.join(dir, ...f.split("/")), { recursive: true })
+            .pipe(Effect.mapError((e) => bardoError("INTERNAL", String(e))));
+        const store = yield* openStore(dir, storeOptions());
+        const warnings: { code: string; message: string; path?: string }[] = [];
+        for (const [file, text] of [
+          ["README.md", readme(name)],
+          ["AGENTS.md", agentsGuide(name)],
+          ["CLAUDE.md", claudeGuide],
+        ] as const) {
+          if ((yield* store.readRaw(file)) !== null)
+            warnings.push({
+              code: "KEPT_EXISTING",
+              message: `${file} already exists and was kept.`,
+              path: file,
+            });
+          else yield* store.writeAtomic(file, text);
+        }
+        const config = defaultConfig(name);
+        const r = yield* store.commit(
+          () =>
+            ({
+              command: "init",
+              summary: `Created campaign ${name}`,
+              data: { name },
+              changes: [
+                { path: "bardo.json", content: serializeConfig(config) },
+              ],
+              adopt: [],
+              rolls: [],
+              voids: [],
+              undoes: null,
+              undoable: false,
+              output: {
+                dir,
+                name,
+                files: ["bardo.json", "README.md", "AGENTS.md", "CLAUDE.md"],
+                folders: FOLDERS,
+              },
+              warnings,
+            }) satisfies Plan,
+        );
+        return committed(
+          r,
+          `Created campaign “${name}” in ${dir}.\nNext: bardo add place "<name>", then bardo add character "<name>" --at <place>.`,
+        );
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md and the folders",
+  ),
+);
+
+// ---- add -------------------------------------------------------------------------------
+const many = (name: string, description: string) =>
+  Flag.String(name).pipe(Flag.withDescription(description), Flag.atLeast(0));
+
+const add = Command.make(
+  "add",
+  {
+    kind: Argument.Literals("kind", ENTITY_KINDS).pipe(
+      Argument.withDescription("character, npc, place or thing"),
+    ),
+    name: Argument.String("name").pipe(
+      Argument.withDescription("Its name, in quotes"),
+    ),
+    id: Flag.String("id").pipe(
+      Flag.withDescription("Its id (default: made from the name)"),
+      Flag.optional,
+    ),
+    at: Flag.String("at").pipe(
+      Flag.withDescription(
+        "Where it is: a place id, or for a thing who carries it",
+      ),
+      Flag.optional,
+    ),
+    shownAs: Flag.String("shown-as").pipe(
+      Flag.withDescription("What characters see until they learn the name"),
+      Flag.optional,
+    ),
+    exit: many(
+      "exit",
+      "A place's exit: place-id or place-id:minutes (repeatable)",
+    ),
+    fact: many("fact", "A fact: key=value (repeatable)"),
+    counter: many("counter", "A counter: key=whole-number (repeatable)"),
+    secret: many("secret", "A GM-only fact: key=value (repeatable)"),
+    text: Flag.String("text").pipe(
+      Flag.withDescription("Description players may see"),
+      Flag.optional,
+    ),
+    gmText: Flag.String("gm-text").pipe(
+      Flag.withDescription("Prose under ## GM only"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const config = yield* store.config;
+        const { map, paths } = yield* store.entities;
+        const r = yield* store.commit((ctx) =>
+          decideAdd(
+            {
+              kind: input.kind,
+              name: input.name,
+              id: opt(input.id) ?? undefined,
+              at: opt(input.at) ?? undefined,
+              shownAs: opt(input.shownAs) ?? undefined,
+              exits: input.exit,
+              facts: input.fact,
+              counters: input.counter,
+              secrets: input.secret,
+              text: opt(input.text) ?? undefined,
+              gmText: opt(input.gmText) ?? undefined,
+            },
+            { config, entities: map, paths },
+            ctx,
+          ),
+        );
+        const o = r.plan.output as {
+          kind: string;
+          id: string;
+          path: string;
+          at: string | null;
+        };
+        return committed(
+          r,
+          `Added ${o.kind} ${o.id} (${o.path})${o.at ? ` at ${o.at}` : ""}.`,
+        );
+      }),
+    ),
+).pipe(Command.withDescription("Add a character, NPC, place or thing"));
+
+// ---- scene -----------------------------------------------------------------------------
+const facts = (o: Record<string, unknown>) =>
+  Object.entries(o)
+    .map(
+      ([k, v]) =>
+        `${k}=${typeof v === "string" ? JSON.stringify(v) : String(v)}`,
+    )
+    .join(", ");
+
+function sceneText(v: SceneView): string {
+  const ref = (r: { id?: string; name: string }) =>
+    r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name;
+  const out: string[] = [];
+  if (v.viewer !== null && v.sheet) {
+    out.push(`Viewing as ${v.sheet.name} [${v.sheet.id}] (player-safe).`);
+    const f = facts({ ...v.sheet.facts, ...v.sheet.counters });
+    if (f) out.push(`Sheet: ${f}`);
+    if (v.sheet.carrying.length)
+      out.push(`Carrying: ${v.sheet.carrying.map(ref).join(", ")}`);
+  } else
+    out.push(
+      `GM view. Party: ${v.party.map((p) => `${p.name} [${p.id}]${p.at ? ` at ${p.at}` : " (nowhere)"}`).join(", ") || "none"}`,
+    );
+  if (!v.scenes.length)
+    out.push("", "No scene: nobody in the party stands at a place yet.");
+  for (const s of v.scenes) {
+    out.push("");
+    if (!s.place) {
+      out.push("Nowhere: this character is not at a place.");
+      continue;
+    }
+    out.push(`== ${ref(s.place)} ==`);
+    if (s.place.text) out.push(s.place.text);
+    if (s.place.secret) out.push(`Secret: ${facts(s.place.secret)}`);
+    if (s.exits.length)
+      out.push(
+        `Exits: ${s.exits.map((x) => `${ref(x)}${x.minutes !== null ? ` (${x.minutes} min)` : ""}`).join(", ")}`,
+      );
+    for (const p of s.present) {
+      out.push(
+        `Here: ${ref(p)} (${p.kind})${p.text ? ` — ${p.text.replace(/\n+/g, " ")}` : ""}`,
+      );
+      if (p.secret) out.push(`  Secret: ${facts(p.secret)}`);
+    }
+    if (s.things.length) out.push(`Things: ${s.things.map(ref).join(", ")}`);
+  }
+  if (v.knowledge) {
+    out.push("", v.knowledge.length ? "Knows:" : "Knows nothing yet.");
+    for (const k of v.knowledge)
+      out.push(`- ${k.text}${k.distrusted ? " (doubted)" : ""} [${k.id}]`);
+  }
+  return out.join("\n");
+}
+
+const scene = Command.make(
+  "scene",
+  {
+    as: Flag.String("as").pipe(
+      Flag.withDescription("Player-safe view for one character"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const config = yield* store.config;
+        const { map } = yield* store.entities;
+        const viewer = opt(input.as);
+        let claims: Knowledge["claims"] = [];
+        if (viewer !== null && map.has(viewer))
+          claims = (yield* store.knowledge(viewer)).claims;
+        const v = sceneView(
+          { config, entities: map, viewerClaims: claims },
+          viewer,
+        );
+        if (isRefusal(v)) return yield* fromRefusal(v);
+        const st = yield* store.state;
+        return {
+          command: "scene",
+          revision: st.revision,
+          data: v,
+          warnings: [],
+          text: sceneText(v),
+        } satisfies Success;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Show where the party is; --as <character> is the player-safe view",
+  ),
+);
+
+// ---- roll ------------------------------------------------------------------------------
+const roll = Command.make(
+  "roll",
+  {
+    expr: Argument.String("dice").pipe(
+      Argument.withDescription("Dice to roll: 2d6+1, d20+STR, 4d6kh3"),
+    ),
+    who: Flag.String("who").pipe(
+      Flag.withDescription("Who rolls (needed for named stats like +STR)"),
+      Flag.optional,
+    ),
+    reason: Flag.String("reason").pipe(
+      Flag.withDescription("Why this roll happens"),
+      Flag.optional,
+    ),
+    check: Flag.String("check").pipe(
+      Flag.withDescription("An approved check from the rules"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const who = opt(input.who);
+        const check = opt(input.check);
+        const roller = who === null ? null : yield* store.entity(who);
+        if (
+          roller &&
+          roller.header.kind !== "character" &&
+          roller.header.kind !== "npc"
+        )
+          return yield* bardoError(
+            "NOT_A_CHARACTER",
+            `“${who}” is not a character or NPC.`,
+          );
+        const ruleExists =
+          check !== null && /^[a-z][a-z0-9_-]{0,63}$/.test(check)
+            ? (yield* store.read(`rules/${check}.md`)) !== null
+            : false;
+        const before = yield* store.logs;
+        const r = yield* store.commit((ctx) =>
+          decideRoll(
+            { expr: input.expr, who, reason: opt(input.reason), check },
+            { roller, ruleExists: () => ruleExists },
+            ctx,
+            cryptoRng,
+          ),
+        );
+        const draft = r.plan.rolls[0];
+        const warnings: Success["warnings"][number][] = [];
+        let text = "";
+        if (draft) {
+          const of = rerollOf(before.dice.lines, before.events.lines, {
+            ...draft,
+            seq: r.seq,
+          });
+          if (of)
+            warnings.push({
+              code: "REROLL",
+              message: `This repeats ${of} with nothing happening in between. Narrate the first result.`,
+            });
+          const parts = draft.terms.map((t) => {
+            const sign = t.sign < 0 ? "-" : "+";
+            if (t.kind === "dice")
+              return `${sign}${t.notation}[${t.dice.join(",")}]`;
+            if (t.kind === "stat") return `${sign}${t.name}(${t.value})`;
+            return `${sign}${t.value}`;
+          });
+          text = `${draft.id}: ${who ?? "GM"} rolls ${parts.join(" ").replace(/^\+/, "")} = ${draft.total}${draft.reason ? ` (${draft.reason})` : ""}`;
+        }
+        return committed(r, text, warnings);
+      }),
+    ),
+).pipe(
+  Command.withDescription("Roll dice fairly and log the roll with its reason"),
+);
+
+// ---- record ----------------------------------------------------------------------------
+const splitList = (items: readonly string[]) =>
+  items
+    .flatMap((s) => s.split(","))
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const record = Command.make(
+  "record",
+  {
+    text: Argument.String("text").pipe(
+      Argument.withDescription("What happened, in one sentence"),
+    ),
+    who: many(
+      "who",
+      "Exactly who witnessed it (comma-separated or repeated); overrides the place",
+    ),
+    gm: Flag.Boolean("gm").pipe(
+      Flag.withDescription("GM-only: nobody witnesses it unless --who says so"),
+      Flag.withDefault(false),
+    ),
+    at: Flag.String("at").pipe(
+      Flag.withDescription("Where it happened (default: the party's place)"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const config = yield* store.config;
+        const { map } = yield* store.entities;
+        const who = input.who.length ? splitList(input.who) : null;
+        const at = opt(input.at);
+        // Load the knowledge files of everyone who will learn it.
+        const place = eventPlace({ at }, config, map);
+        if (isRefusal(place)) return yield* fromRefusal(place);
+        const w = witnessesOf(map, {
+          place: place as string | null,
+          gm: input.gm,
+          who,
+        });
+        if (isRefusal(w)) return yield* fromRefusal(w);
+        const known = new Map<string, Knowledge>();
+        for (const h of w.holders) known.set(h, yield* store.knowledge(h));
+        const r = yield* store.commit((ctx) =>
+          Effect.gen(function* () {
+            const session = yield* store.read(sessionPath(ctx.today));
+            return decideRecord(
+              { text: input.text, who, gm: input.gm, at },
+              {
+                config,
+                entities: map,
+                knowledge: (h) =>
+                  known.get(h) ?? {
+                    path: `knowledge/${h}.md`,
+                    holder: h,
+                    text: null,
+                    claims: [],
+                  },
+                session,
+              },
+              ctx,
+            );
+          }),
+        );
+        const o = r.plan.output as {
+          event: string;
+          witnesses: string[];
+          place: string | null;
+          gm: boolean;
+        };
+        return committed(
+          r,
+          `Recorded ${o.event}${o.gm ? " (GM only)" : ""}${o.place ? ` at ${o.place}` : ""}. Witnesses: ${o.witnesses.join(", ") || "none"}.`,
+        );
+      }),
+    ),
+).pipe(
+  Command.withDescription("Record what happened; everyone present learns it"),
+);
+
+// ---- learn -----------------------------------------------------------------------------
+const learn = Command.make(
+  "learn",
+  {
+    who: Argument.String("who").pipe(
+      Argument.withDescription("The character or NPC who learns"),
+    ),
+    fact: Argument.String("fact").pipe(
+      Argument.withDescription("What they learn, in one sentence"),
+      Argument.optional,
+    ),
+    from: Flag.String("from").pipe(
+      Flag.withDescription("Who told them"),
+      Flag.optional,
+    ),
+    name: Flag.String("name").pipe(
+      Flag.withDescription("They learn this entity's real name"),
+      Flag.optional,
+    ),
+    forget: Flag.String("forget").pipe(
+      Flag.withDescription("Forget the claim with this id"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const entities = new Map<string, Entity>();
+        for (const id of [input.who, opt(input.from), opt(input.name)]) {
+          if (id === null || entities.has(id)) continue;
+          const e = yield* store.entity(id);
+          if (e) entities.set(id, e);
+        }
+        const k = entities.has(input.who)
+          ? yield* store.knowledge(input.who)
+          : { path: "", holder: input.who, text: null, claims: [] };
+        const li = {
+          who: input.who,
+          fact: opt(input.fact),
+          from: opt(input.from),
+          name: opt(input.name),
+          forget: opt(input.forget),
+        };
+        // A fact the holder already has changes nothing: answer without taking the lock.
+        const probe = decideLearn(
+          li,
+          { entities, knowledge: k },
+          { seq: 0, ts: "", today: "", minute: 0 },
+        );
+        if ("noop" in probe) {
+          const st = yield* store.state;
+          return {
+            command: "learn",
+            revision: st.revision,
+            data: probe.output,
+            warnings: probe.warnings,
+            text: "Nothing new: they already know this.",
+          } satisfies Success;
+        }
+        const r = yield* store.commit((ctx) => {
+          const d = decideLearn(li, { entities, knowledge: k }, ctx);
+          return "noop" in d
+            ? refuse("INTERNAL", "learn changed under the lock")
+            : d;
+        });
+        const o = r.plan.output as {
+          who: string;
+          claim?: string;
+          forgot?: string;
+          text?: string;
+          mode?: string;
+        };
+        return committed(
+          r,
+          o.forgot
+            ? `${o.who} forgot ${o.forgot}.`
+            : `${o.who} learned (${o.mode}) [${o.claim}]: ${o.text}`,
+        );
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "One character learns (or forgets) one thing, privately",
+  ),
+);
+
+// ---- check -----------------------------------------------------------------------------
+const CHECK_FOLDERS = [
+  "characters",
+  "npcs",
+  "places",
+  "things",
+  "knowledge",
+  "sessions",
+  "rules",
+  "rules/world",
+];
+
+const loadCheckInput = (store: Store) =>
+  Effect.gen(function* () {
+    const configText = yield* store.read("bardo.json");
+    const files: CheckInput["files"][number][] = [];
+    for (const folder of CHECK_FOLDERS)
+      for (const name of yield* store.listMarkdown(folder)) {
+        const rel = `${folder}/${name}`;
+        const text = yield* store.read(rel);
+        if (text !== null)
+          files.push({ path: rel, text, hash: sha256Hex(text) });
+      }
+    if (configText !== null)
+      files.push({
+        path: "bardo.json",
+        text: configText,
+        hash: sha256Hex(configText),
+      });
+    const { events, dice } = yield* store.logs;
+    return { configText, files, events, dice } satisfies CheckInput;
+  });
+
+const check = Command.make(
+  "check",
+  {
+    accept: Flag.Boolean("accept").pipe(
+      Flag.withDescription("Adopt hand edits once there are no errors"),
+      Flag.withDefault(false),
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const report = checkCampaign(yield* loadCheckInput(store));
+        const lines = [
+          `check: ${report.errors.length} error(s), ${report.warnings.length} warning(s). ${Object.entries(
+            report.counts,
+          )
+            .map(([k, v]) => `${k} ${v}`)
+            .join(", ")}`,
+          ...report.errors.map(
+            (e) =>
+              `error ${e.code}: ${e.message}${e.path ? ` (${e.path})` : ""}`,
+          ),
+          ...report.warnings.map(
+            (w) =>
+              `warning ${w.code}: ${w.message}${w.path ? ` (${w.path})` : ""}`,
+          ),
+        ];
+        const data = {
+          errors: report.errors,
+          warnings: report.warnings,
+          counts: report.counts,
+        };
+        if (!input.accept) {
+          const st = yield* store.state;
+          return {
+            command: "check",
+            revision: st.revision,
+            data,
+            warnings: [],
+            text: lines.join("\n"),
+          } satisfies Success;
+        }
+        const r = yield* store.commit((ctx) => decideAccept(report, ctx));
+        return {
+          command: "check",
+          revision: r.seq,
+          data: { ...data, accepted: report.handEdits.map((h) => h.path) },
+          warnings: [],
+          text: `${lines.join("\n")}\nAccepted ${report.handEdits.length} hand-edited file(s).`,
+        } satisfies Success;
+      }),
+    ),
+).pipe(
+  Command.withDescription("Check the campaign; --accept adopts hand edits"),
+);
+
+// ---- history ---------------------------------------------------------------------------
+const history = Command.make(
+  "history",
+  {
+    limit: Flag.Int("limit").pipe(
+      Flag.withAlias("n"),
+      Flag.withDescription("How many entries (default 20)"),
+      Flag.withDefault(20),
+    ),
+    rolls: Flag.Boolean("rolls").pipe(
+      Flag.withDescription("List rolls instead of events"),
+      Flag.withDefault(false),
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const { events, dice } = yield* store.logs;
+        const st = yield* store.state;
+        const limit = Math.max(1, Math.min(input.limit, 1000));
+        const v = historyView(events.lines, dice.lines, {
+          limit,
+          rolls: input.rolls,
+        });
+        const text =
+          "rolls" in v
+            ? v.rolls
+                .map(
+                  (r) =>
+                    `${r.id} ${r.who ?? "GM"} ${r.expr} = ${r.total}${r.reason ? ` (${r.reason})` : " (no reason)"}${r.voided ? " [voided]" : ""}${r.rerollOf ? ` [re-roll of ${r.rerollOf}]` : ""}`,
+                )
+                .join("\n") || "No rolls yet."
+            : v.events
+                .map(
+                  (e) =>
+                    `${e.seq} ${e.command}: ${e.summary}${e.undone ? " [undone]" : ""}`,
+                )
+                .join("\n") || "No events yet.";
+        return {
+          command: "history",
+          revision: st.revision,
+          data: v,
+          warnings: [],
+          text,
+        } satisfies Success;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Show what happened, newest last; --rolls lists the dice log",
+  ),
+);
+
+// ---- undo ------------------------------------------------------------------------------
+const undo = Command.make("undo", {}, () =>
+  run(
+    Effect.gen(function* () {
+      const store = yield* open;
+      // Everything is read under the lock: undo must see the latest log.
+      const r = yield* store.commit((ctx) =>
+        Effect.gen(function* () {
+          const { events } = yield* store.logs;
+          const target = undoTarget(events.lines);
+          const blob = target ? yield* store.undoBlob(target.seq) : null;
+          const hashes = new Map<string, string | null>();
+          for (const f of blob?.files ?? [])
+            hashes.set(f.path, yield* store.hashOf(f.path));
+          return decideUndo(
+            {
+              events: events.lines,
+              blob: () => blob,
+              currentHash: (p) => hashes.get(p) ?? null,
+            },
+            ctx,
+          );
+        }),
+      );
+      const o = r.plan.output as {
+        undid: number;
+        command: string;
+        summary: string;
+        files: string[];
+        voided: string[];
+      };
+      return committed(
+        r,
+        `Undid event ${o.undid} (${o.command}: ${o.summary}).${o.files.length ? ` Restored: ${o.files.join(", ")}.` : ""}${o.voided.length ? ` Voided: ${o.voided.join(", ")}.` : ""}`,
+      );
+    }),
+  ),
+).pipe(
+  Command.withDescription(
+    "Undo the latest event (its rolls stay in the log, voided)",
+  ),
+);
+
+export const command = bardo.pipe(
+  Command.withSubcommands([
+    init,
+    add,
+    scene,
+    roll,
+    record,
+    learn,
+    check,
+    history,
+    undo,
+  ]),
+);

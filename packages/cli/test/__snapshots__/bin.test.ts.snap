@@ -5,7 +5,11 @@ exports[`bardo bin > keeps a stable help text 1`] = `
   Bardo: rules, fair dice, memory and secrets for an AI Game Master, kept in plain files.
 
 USAGE
-  bardo [flags]
+  bardo <subcommand> [flags]
+
+FLAGS
+  --json               Print one JSON object: {ok, command, revision, data, warnings} or {ok:false, error}
+  --campaign string    The campaign folder (default: the nearest folder holding bardo.json; or BARDO_CAMPAIGN)
 
 GLOBAL FLAGS
   --help, -h                                                          Show help information
@@ -13,5 +17,16 @@ GLOBAL FLAGS
   --wizard                                                            Start wizard mode for a command
   --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
   --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+
+SUBCOMMANDS
+  init       Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md and the folders
+  add        Add a character, NPC, place or thing
+  scene      Show where the party is; --as <character> is the player-safe view
+  roll       Roll dice fairly and log the roll with its reason
+  record     Record what happened; everyone present learns it
+  learn      One character learns (or forgets) one thing, privately
+  check      Check the campaign; --accept adopts hand edits
+  history    Show what happened, newest last; --rolls lists the dice log
+  undo       Undo the latest event (its rolls stay in the log, voided)
 "
 `;
