@@ -1,6 +1,7 @@
 // The commands end to end, in-process, against temp copies of the example campaign.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { plan } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import fc from "fast-check";
@@ -109,6 +110,139 @@ describe("init", () => {
     // the test seams are documented for developers, not in the campaign guide
     expect(g).not.toMatch(/BARDO_TEST|BARDO_LOCK_WAIT/);
   });
+});
+
+// Review r2 item 5: an accepted command never writes a file Bardo then refuses to read.
+describe("accepted commands write only readable files", () => {
+  it("init refuses a name bardo.json cannot hold, and writes nothing", async () => {
+    const root = tempDir();
+    made.push(root);
+    const dir = join(root, "long");
+    const r = await bardoIn(
+      dir,
+      "init",
+      dir,
+      "--name",
+      "A".repeat(201),
+      "--json",
+    );
+    expect(r.code).toBe(1);
+    expect(r.json).toMatchObject({ ok: false, error: { code: "BAD_TEXT" } });
+    expect(existsSync(join(dir, "bardo.json"))).toBe(false);
+    expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
+    const fits = await bardoIn(
+      dir,
+      "init",
+      dir,
+      "--name",
+      "A".repeat(200),
+      "--json",
+    );
+    expect(fits.code).toBe(0);
+    expect((await bardoIn(dir, "scene", "--json")).code).toBe(0);
+  });
+  it("add refuses 65 exits (TOO_LARGE) and the campaign still reads", async () => {
+    const dir = campaign();
+    const exits = Array.from({ length: 65 }, (_, i) => [
+      "--exit",
+      `room-${i}`,
+    ]).flat();
+    const r = await bardoIn(dir, "add", "place", "Maze", ...exits, "--json");
+    expect(r.json).toMatchObject({ ok: false, error: { code: "TOO_LARGE" } });
+    expect(existsSync(join(dir, "places/maze.md"))).toBe(false);
+    expect((await bardoIn(dir, "scene", "--json")).code).toBe(0);
+  });
+  it("the store refuses a write the parser cannot read back (BAD_INPUT), changing nothing", async () => {
+    const dir = campaign();
+    const before = snapshot(dir, false);
+    const e = await Effect.runPromise(
+      Effect.gen(function* () {
+        const s = yield* openStore(dir);
+        return yield* s
+          .commit(() =>
+            plan({
+              command: "add",
+              summary: "x",
+              changes: [
+                {
+                  path: "npcs/bad.md",
+                  content: "---\nbardo: npc\nid: bad\nfacts:\n  a: b\n---\n",
+                },
+              ],
+              output: null,
+            }),
+          )
+          .pipe(Effect.flip);
+      }).pipe(Effect.provide(NodeServices.layer)),
+    );
+    expect(e).toMatchObject({ code: "BAD_INPUT" });
+    expect(snapshot(dir, false)).toEqual(before);
+  });
+  it("whatever accepted commands write parses back (property)", async () => {
+    const word = fc.stringMatching(/^[A-Za-z][a-z]{0,8}$/);
+    const exitId = fc.stringMatching(/^[a-z][a-z0-9]{0,8}$/);
+    const line = fc
+      .string({ minLength: 1, maxLength: 60 })
+      .filter((t) => !t.startsWith("-")); // a leading dash is a flag
+    const prose = fc
+      .string({ maxLength: 120 })
+      .filter((t) => !t.startsWith("-"));
+    const step = fc.oneof(
+      fc
+        .record({
+          kind: fc.constantFrom("character", "npc", "place", "thing"),
+          name: fc
+            .tuple(word, fc.constantFrom("", " Ó", " ß"))
+            .map(([a, b]) => a + b),
+          exits: fc.oneof(
+            fc.uniqueArray(exitId, { maxLength: 3 }),
+            fc.uniqueArray(exitId, { minLength: 60, maxLength: 70 }),
+          ),
+          fact: fc.option(fc.tuple(word, line), { nil: undefined }),
+          secret: fc.option(fc.tuple(word, line), { nil: undefined }),
+          text: fc.option(prose, { nil: undefined }),
+          gm: fc.option(prose, { nil: undefined }),
+          shownAs: fc.option(line, { nil: undefined }),
+        })
+        .map((a) => [
+          "add",
+          a.kind,
+          a.name,
+          ...(a.kind === "place"
+            ? a.exits.flatMap((x) => ["--exit", x])
+            : ["--at", a.kind === "thing" ? "wren" : "square"]),
+          ...(a.fact
+            ? ["--fact", `${a.fact[0].toLowerCase()}=${a.fact[1]}`]
+            : []),
+          ...(a.secret
+            ? ["--secret", `${a.secret[0].toLowerCase()}=${a.secret[1]}`]
+            : []),
+          ...(a.text === undefined ? [] : ["--text", a.text]),
+          ...(a.gm === undefined ? [] : ["--gm-text", a.gm]),
+          ...(a.shownAs === undefined ? [] : ["--shown-as", a.shownAs]),
+        ]),
+      line.map((t) => ["record", t]),
+      line.map((t) => ["record", t, "--gm"]),
+      line.map((t) => ["learn", "wren", t]),
+    );
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(step, { minLength: 1, maxLength: 6 }),
+        async (steps) => {
+          const dir = campaign();
+          for (const s of steps) await bardoIn(dir, ...s, "--json");
+          const c = await bardoIn(dir, "check", "--json");
+          expect(c.json, JSON.stringify(steps)).toMatchObject({
+            ok: true,
+            data: { errors: [] },
+          });
+          expect((await bardoIn(dir, "scene", "--json")).code).toBe(0);
+          expect((await bardoIn(dir, "history", "--json")).code).toBe(0);
+        },
+      ),
+      { numRuns: 20 },
+    );
+  }, 120_000);
 });
 
 describe("errors and envelopes", () => {

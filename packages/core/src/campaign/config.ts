@@ -3,6 +3,7 @@
 import { isValidId } from "./path.ts";
 
 export const CAMPAIGN_FORMAT = 1;
+export const MAX_CAMPAIGN_NAME = 200;
 
 export interface CampaignConfig {
   readonly bardo: 1;
@@ -45,10 +46,14 @@ export function parseConfig(text: string): ConfigParse {
       ok: false,
       message: `bardo.json needs "bardo": ${CAMPAIGN_FORMAT}.`,
     };
-  if (typeof o.name !== "string" || o.name.trim() === "" || o.name.length > 200)
+  if (
+    typeof o.name !== "string" ||
+    o.name.trim() === "" ||
+    o.name.length > MAX_CAMPAIGN_NAME
+  )
     return {
       ok: false,
-      message: 'bardo.json needs a "name" of up to 200 characters.',
+      message: `bardo.json needs a "name" of up to ${MAX_CAMPAIGN_NAME} characters.`,
     };
   const party = o.party ?? [];
   if (

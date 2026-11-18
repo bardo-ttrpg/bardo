@@ -1,14 +1,19 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type CampaignConfig, defaultConfig } from "../src/campaign/config.ts";
+import {
+  type CampaignConfig,
+  defaultConfig,
+  parseConfig,
+} from "../src/campaign/config.ts";
 import { decideAdd } from "../src/commands/add.ts";
 import { decideLearn } from "../src/commands/learn.ts";
-import type { Plan } from "../src/commands/plan.ts";
+import { type Plan, validateWrite } from "../src/commands/plan.ts";
 import { decideRecord } from "../src/commands/record.ts";
 import { decideRoll } from "../src/commands/roll.ts";
 import { sceneView } from "../src/commands/scene.ts";
 import { appendSessionLine } from "../src/commands/session.ts";
 import { decideUndo } from "../src/commands/undo.ts";
-import { parseEntityFile } from "../src/entity/entityFile.ts";
+import { MAX_EXITS, parseEntityFile } from "../src/entity/entityFile.ts";
 import { isRefusal, type Refusal } from "../src/errors.ts";
 import { parseKnowledge } from "../src/knowledge/knowledge.ts";
 import { witnessesOf } from "../src/knowledge/witnesses.ts";
@@ -137,6 +142,115 @@ describe("add", () => {
     expect(d({ kind: "place", name: "Moor", exits: ["fen"] })).toMatchObject({
       warnings: [{ code: "DANGLING_EXIT" }],
     });
+  });
+});
+
+// Review r2 item 5: what add accepts, the parser reads back.
+describe("add writes only what parses", () => {
+  it("refuses more exits than a place may hold (TOO_LARGE)", () => {
+    const w = world();
+    const exits = Array.from({ length: MAX_EXITS + 1 }, (_, i) => `room-${i}`);
+    const d = decideAdd(
+      { kind: "place", name: "Maze", exits },
+      { config: w.config, entities: w.entities, paths: new Set() },
+      ctx(9),
+    );
+    expect(code(d)).toBe("TOO_LARGE");
+    const fits = decideAdd(
+      { kind: "place", name: "Maze", exits: exits.slice(1) },
+      { config: w.config, entities: w.entities, paths: new Set() },
+      ctx(9),
+    );
+    expect(code(fits)).toBe("OK");
+  });
+  it("every file an accepted add writes parses back to the same header (property)", () => {
+    const w = world();
+    const id = fc.stringMatching(/^[a-z][a-z0-9_-]{0,20}$/);
+    const text = fc.string({ maxLength: 40 });
+    const kv = fc
+      .tuple(fc.stringMatching(/^[a-z][a-z0-9_.-]{0,10}$/), text)
+      .map(([k, v]) => `${k}=${v}`);
+    fc.assert(
+      fc.property(
+        fc.record({
+          kind: fc.constantFrom("character", "npc", "place", "thing"),
+          name: fc.string({ minLength: 1, maxLength: 130 }),
+          shownAs: fc.option(text, { nil: undefined }),
+          exits: fc.array(
+            fc
+              .tuple(id, fc.option(fc.nat(200_000)))
+              .map(([x, m]) => (m === null ? x : `${x}:${m}`)),
+            { maxLength: 70 },
+          ),
+          facts: fc.array(kv, { maxLength: 4 }),
+          counters: fc.array(
+            fc
+              .tuple(fc.stringMatching(/^[a-z]{1,6}$/), fc.integer())
+              .map(([k, v]) => `${k}=${v}`),
+            { maxLength: 3 },
+          ),
+          secrets: fc.array(kv, { maxLength: 3 }),
+          text: fc.option(fc.string({ maxLength: 200 }), { nil: undefined }),
+          gmText: fc.option(fc.string({ maxLength: 200 }), { nil: undefined }),
+        }),
+        (input) => {
+          const p = decideAdd(
+            input as Parameters<typeof decideAdd>[0],
+            { config: w.config, entities: w.entities, paths: new Set() },
+            ctx(9),
+          );
+          if (isRefusal(p)) return;
+          for (const c of p.changes) {
+            if (c.content === null) continue;
+            if (c.path === "bardo.json") {
+              expect(parseConfig(c.content).ok).toBe(true);
+              continue;
+            }
+            const { header } = parseEntityFile(c.content);
+            expect(header?.kind).toBe(input.kind);
+            expect(validateWrite(c.path, c.content)).toBeNull();
+          }
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+  it("validateWrite refuses an entity, knowledge or config file that does not parse", () => {
+    expect(
+      validateWrite(
+        "npcs/x.md",
+        "---\nbardo: npc\nid: x\nfacts:\n  a: b\n---\n",
+      ),
+    ).toMatchObject({ code: "BAD_INPUT" });
+    expect(
+      validateWrite("npcs/x.md", "---\nbardo: npc\nid: y\n---\n"),
+    ).toMatchObject({
+      code: "BAD_INPUT",
+    });
+    expect(
+      validateWrite("places/x.md", "---\nbardo: npc\nid: x\n---\n"),
+    ).toMatchObject({
+      code: "BAD_INPUT",
+    });
+    expect(validateWrite("knowledge/wren.md", "nonsense\n")).toMatchObject({
+      code: "BAD_INPUT",
+    });
+    expect(
+      validateWrite(
+        "bardo.json",
+        JSON.stringify({ bardo: 1, name: "A".repeat(201) }),
+      ),
+    ).toMatchObject({ code: "BAD_INPUT" });
+    expect(
+      validateWrite(
+        "npcs/x.md",
+        `---\nbardo: npc\nid: x\n---\n${"x".repeat(70_000)}`,
+      ),
+    ).toMatchObject({ code: "TOO_LARGE" });
+    expect(validateWrite("sessions/2026-11-18.md", "anything")).toBeNull();
+    expect(
+      validateWrite("npcs/x.md", '---\nbardo: npc\nid: x\nname: "X"\n---\n'),
+    ).toBeNull();
   });
 });
 

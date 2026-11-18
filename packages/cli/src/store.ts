@@ -7,8 +7,9 @@
 //      once it is older than 10 minutes (with a LOCK_TAKEN_OVER warning).
 //   2. re-hash every file the command read and re-list every folder it listed; a change gives
 //      STALE. The event number is the log's tail + 1, read under the lock.
-//   3. decide; then every path the decision writes must still hold what the command read, or
-//      still be absent when it did not read it (STALE otherwise: no lost update).
+//   3. decide; every file the decision writes must parse back with the real parser (BAD_INPUT
+//      or a cap code otherwise), and every path it writes must still hold what the command
+//      read, or still be absent when it did not read it (STALE otherwise: no lost update).
 //      The first event of a campaign also adopts every tracked file already there (a copied
 //      example, files written by hand before play) as the baseline for check's HAND_EDIT.
 //   4. write the journal .bardo/pending.json (atomically), holding each write's before hash,
@@ -64,6 +65,7 @@ import {
   UNDO_KEEP,
   type UndoBlob,
   undoBlobPath,
+  validateWrite,
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
 import { BardoError, bardoError, fromRefusal } from "./errors.ts";
@@ -834,6 +836,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               if (!isWritablePath(c.path))
                 return yield* bardoError("INTERNAL", `Unsafe path ${c.path}.`);
               yield* mustContain(c.path);
+              // Every file a command writes must read back with the real parser. Undo restores
+              // earlier contents exactly, so it is exempt.
+              const unreadable =
+                plan.undoes === null ? validateWrite(c.path, c.content) : null;
+              if (unreadable) return yield* fromRefusal(unreadable);
             }
             const files: {
               path: string;

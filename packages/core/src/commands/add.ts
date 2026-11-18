@@ -11,6 +11,7 @@ import {
   isManagedKey,
   MAX_ENTITIES,
   MAX_ENTITY_FILE_BYTES,
+  MAX_EXITS,
   type Scalar,
   serializeEntityFile,
   validKey,
@@ -159,6 +160,8 @@ export function decideAdd(
     if (!ok) return refuse("BAD_LOCATION");
     at = input.at;
   }
+  if ((input.exits ?? []).length > MAX_EXITS)
+    return refuse("TOO_LARGE", `A place has at most ${MAX_EXITS} exits.`);
   const exits = parseExits(input.exits ?? []);
   if (isRefusal(exits)) return exits;
   if (exits.length && input.kind !== "place")

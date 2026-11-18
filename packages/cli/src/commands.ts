@@ -17,6 +17,7 @@ import {
   historyView,
   isRefusal,
   type Knowledge,
+  MAX_CAMPAIGN_NAME,
   type Plan,
   type Rng,
   refuse,
@@ -28,6 +29,7 @@ import {
   sha256Hex,
   TRACKED_FOLDERS,
   undoTarget,
+  validLine,
   type Warning,
   witnessesOf,
 } from "@bardo/core";
@@ -201,8 +203,18 @@ const init = Command.make(
             "CAMPAIGN_EXISTS",
             `${dir} already holds bardo.json.`,
           );
+        // The name must fit bardo.json (one line, at most 200 characters). A folder name that
+        // does not fit is not an error: the campaign is just called "Campaign".
+        const given = opt(input.name);
+        if (given !== null && !validLine(given.trim(), MAX_CAMPAIGN_NAME))
+          return yield* bardoError(
+            "BAD_TEXT",
+            `The campaign name must be one line of up to ${MAX_CAMPAIGN_NAME} characters.`,
+          );
+        const derived = path.basename(dir).trim();
         const name =
-          (opt(input.name) ?? path.basename(dir)).trim() || "Campaign";
+          given?.trim() ||
+          (validLine(derived, MAX_CAMPAIGN_NAME) ? derived : "Campaign");
         for (const f of FOLDERS)
           yield* fs
             .makeDirectory(path.join(dir, ...f.split("/")), { recursive: true })

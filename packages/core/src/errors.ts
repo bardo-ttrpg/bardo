@@ -30,6 +30,10 @@ export const ERROR_CODES = {
     "usage",
     "Text must be one line, without control characters or HTML comment markers, and not too long.",
   ],
+  BAD_INPUT: [
+    "usage",
+    "The command would write a file Bardo could not read back. Change the input.",
+  ],
   BAD_DICE: [
     "usage",
     "The dice expression is not valid (for example 2d6+1, d20+STR, 4d6kh3).",

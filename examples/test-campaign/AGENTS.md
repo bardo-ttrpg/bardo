@@ -73,6 +73,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `USAGE` | 1 | The command line is not valid. Run the command with --help. |
 | `BAD_ID` | 1 | An id must be lowercase letters, digits, - or _, start with a letter, and not be a reserved device name. |
 | `BAD_TEXT` | 1 | Text must be one line, without control characters or HTML comment markers, and not too long. |
+| `BAD_INPUT` | 1 | The command would write a file Bardo could not read back. Change the input. |
 | `BAD_DICE` | 1 | The dice expression is not valid (for example 2d6+1, d20+STR, 4d6kh3). |
 | `NO_CAMPAIGN` | 4 | No bardo.json found here or in a parent folder. Run bardo init, or pass --campaign <dir>. |
 | `CAMPAIGN_EXISTS` | 2 | This folder already holds a campaign (bardo.json exists). |
