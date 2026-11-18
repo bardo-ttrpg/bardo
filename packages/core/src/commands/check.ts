@@ -55,6 +55,18 @@ export interface CheckReport {
   }[];
 }
 
+/** The folders holding tracked files (with bardo.json at the root). */
+export const TRACKED_FOLDERS = [
+  "characters",
+  "npcs",
+  "places",
+  "things",
+  "knowledge",
+  "sessions",
+  "rules",
+  "rules/world",
+] as const;
+
 /** Files whose content is game state, so a change Bardo did not make is a hand edit. */
 export const isTrackedPath = (path: string) =>
   path === "bardo.json" ||
@@ -274,12 +286,16 @@ export function checkCampaign(input: CheckInput): CheckReport {
       );
   }
 
-  // Hand edits: a tracked file whose content is not what Bardo last wrote.
+  // Hand edits: a tracked file whose content is not what Bardo last wrote. Until the first
+  // event, nothing has been written yet: the files as they are (a copied example, files made
+  // by hand before play) are the baseline, which the first event adopts (see the store).
+  const baseline =
+    input.events.lines.length === 0 && input.events.bad.length === 0;
   const expected = expectedHashes(input.events.lines);
   const handEdits: { path: string; hash: string | null }[] = [];
   const present = new Map(input.files.map((f) => [f.path, f.hash]));
   for (const f of input.files) {
-    if (!isTrackedPath(f.path)) continue;
+    if (!isTrackedPath(f.path) || baseline) continue;
     const want = expected.get(f.path);
     if (want === f.hash) continue;
     handEdits.push({ path: f.path, hash: f.hash });

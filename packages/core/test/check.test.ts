@@ -27,19 +27,37 @@ const codes = (
 ) => r[kind].map((i) => i.code).sort();
 
 describe("check", () => {
-  it("passes a sound campaign, warning only about untracked files and dangling exits", () => {
-    const r = checkCampaign({
-      configText: config,
-      files: [file("characters/wren.md", wren), file("places/inn.md", inn)],
-      ...noLogs,
-    });
+  it("passes a sound campaign; before any event its files are the baseline, not hand edits", () => {
+    const files = [
+      file("characters/wren.md", wren),
+      file("places/inn.md", inn),
+    ];
+    const r = checkCampaign({ configText: config, files, ...noLogs });
     expect(r.errors).toEqual([]);
-    expect(codes(r, "warnings")).toEqual([
-      "DANGLING_EXIT",
-      "HAND_EDIT",
-      "HAND_EDIT",
-    ]);
+    expect(codes(r, "warnings")).toEqual(["DANGLING_EXIT"]);
     expect(r.counts.entities).toBe(2);
+    // once an event exists, a file no event wrote or adopted is a hand edit
+    const event = JSON.stringify({
+      v: 1,
+      seq: 1,
+      id: "ev-1",
+      ts: "",
+      minute: 0,
+      command: "roll",
+      summary: "",
+      data: {},
+      files: [{ path: "places/inn.md", before: null, after: sha256Hex(inn) }],
+      rolls: [],
+      undoes: null,
+      undoable: true,
+    });
+    const later = checkCampaign({
+      configText: config,
+      files,
+      events: parseLog(event, (l) => JSON.parse(l) as EventLine),
+      dice: noLogs.dice,
+    });
+    expect(later.handEdits.map((h) => h.path)).toEqual(["characters/wren.md"]);
   });
   it("finds broken files, references, duplicates, party members and leaked secrets", () => {
     const ide =

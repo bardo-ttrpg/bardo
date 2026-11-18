@@ -7,6 +7,8 @@
 //      STALE. The event number is the log's tail + 1, read under the lock.
 //   3. decide; then every path the decision writes must still hold what the command read, or
 //      still be absent when it did not read it (STALE otherwise: no lost update).
+//      The first event of a campaign also adopts every tracked file already there (a copied
+//      example, files written by hand before play) as the baseline for check's HAND_EDIT.
 //   4. write the journal .bardo/pending.json (atomically), holding each write's before hash,
 //   5. write the undo image .bardo/undo/<seq>.json,
 //   6. write each file atomically (temp file, fsync, rename; rename retried on Windows EPERM),
@@ -37,6 +39,7 @@ import {
   type EventLine,
   isRefusal,
   isSafePath,
+  isTrackedPath,
   isValidId,
   isWritablePath,
   type Knowledge,
@@ -53,6 +56,7 @@ import {
   parseUndoBlob,
   type Refusal,
   sha256Hex,
+  TRACKED_FOLDERS,
   UNDO_KEEP,
   type UndoBlob,
   undoBlobPath,
@@ -820,6 +824,22 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             }
             for (const a of plan.adopt)
               files.push({ path: a.path, before: a.hash, after: a.hash });
+            // The first event adopts the tracked files already there as the baseline, so a
+            // copied example starts clean and check reports only edits made after it.
+            if (((yield* readRaw(EVENTS)) ?? "").trim() === "") {
+              const named = new Set(files.map((f) => f.path));
+              const found = ["bardo.json"];
+              for (const folder of TRACKED_FOLDERS)
+                for (const name of yield* listRaw(folder))
+                  found.push(`${folder}/${name}`);
+              for (const rel of found) {
+                if (named.has(rel) || !isTrackedPath(rel)) continue;
+                const text = yield* readRaw(rel);
+                if (text === null) continue;
+                const h = sha256Hex(text);
+                files.push({ path: rel, before: h, after: h });
+              }
+            }
             const event: EventLine = {
               v: LOG_VERSION,
               seq,

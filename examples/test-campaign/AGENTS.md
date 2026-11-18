@@ -42,7 +42,7 @@ bardo add thing "Brass Key" --at wren
 - Exits are one-way: add them on both places. `--exit place:minutes` records how long the leg takes.
 - Put secrets in `--gm-text` or `--secret key=value`, never in `--text`. `bardo check` warns when a secret appears in normal prose.
 - Never copy rulebook text into the campaign. Write the rules in your own words.
-- After editing a file by hand, run `bardo check`; `bardo check --accept` adopts the edit.
+- After editing a file by hand, run `bardo check`; `bardo check --accept` adopts the edit. Files that were already there before Bardo's first change (a copied example, files you wrote first) are adopted as they are by that first change; only later edits count as hand edits.
 - Moving a character: until `bardo move` arrives, edit its `at:` line by hand and run `bardo check --accept`.
 
 ## House style

@@ -26,6 +26,7 @@ import {
   serializeConfig,
   sessionPath,
   sha256Hex,
+  TRACKED_FOLDERS,
   undoTarget,
   witnessesOf,
 } from "@bardo/core";
@@ -661,22 +662,11 @@ const learn = Command.make(
 );
 
 // ---- check -----------------------------------------------------------------------------
-const CHECK_FOLDERS = [
-  "characters",
-  "npcs",
-  "places",
-  "things",
-  "knowledge",
-  "sessions",
-  "rules",
-  "rules/world",
-];
-
 const loadCheckInput = (store: Store) =>
   Effect.gen(function* () {
     const configText = yield* store.read("bardo.json");
     const files: CheckInput["files"][number][] = [];
-    for (const folder of CHECK_FOLDERS)
+    for (const folder of TRACKED_FOLDERS)
       for (const name of yield* store.listMarkdown(folder)) {
         const rel = `${folder}/${name}`;
         const text = yield* store.read(rel);

@@ -217,6 +217,33 @@ describe("errors and envelopes", () => {
 });
 
 describe("hand edits", () => {
+  // Supervisor item 9: a fresh copy of the example starts clean; its files become the baseline
+  // at the first command that changes something, and only later edits are reported.
+  it("a fresh example is clean, and only edits after the first command are reported", async () => {
+    const dir = campaign();
+    const first = await bardoIn(dir, "check", "--json");
+    expect(first.json).toMatchObject({ data: { errors: [], warnings: [] } });
+    expect((await bardoIn(dir, "roll", "1d6", "--reason", "a")).code).toBe(0);
+    expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
+      data: { errors: [], warnings: [] },
+    });
+    const path = join(dir, "characters/wren.md");
+    writeFileSync(path, `${readFileSync(path, "utf8")}\nA scar.\n`);
+    writeFileSync(
+      join(dir, "npcs/bram.md"),
+      '---\nbardo: npc\nid: bram\nname: "Bram"\nat: lantern-inn\n---\n',
+    );
+    const after = await bardoIn(dir, "check", "--json");
+    expect(after.json).toMatchObject({
+      data: {
+        errors: [],
+        warnings: [
+          { code: "HAND_EDIT", path: "characters/wren.md" },
+          { code: "HAND_EDIT", path: "npcs/bram.md" },
+        ],
+      },
+    });
+  });
   it("check warns about a hand edit and --accept adopts it", async () => {
     const dir = campaign();
     expect((await bardoIn(dir, "check", "--accept", "--json")).code).toBe(0);
