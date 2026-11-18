@@ -85,6 +85,17 @@ function classify(lines: readonly string[]): Span[] {
   return out;
 }
 
+/** For each line of `text` (split on "\n"), whether it is GM-only. */
+export const gmOnlyLines = (text: string): boolean[] =>
+  classify(text.split("\n")).map((s) => s.gm);
+
+/**
+ * Prose to place under a "## GM only" heading. A heading line inside it would end the span and
+ * expose what follows, so every heading-like line is escaped (`\## Rumours` shows as text).
+ */
+export const gmSection = (text: string) =>
+  text.replace(/^( {0,3})#/gm, "$1\\#");
+
 /** The text without its GM-only spans. */
 export function stripGmOnly(text: string): string {
   const lines = text.split("\n");

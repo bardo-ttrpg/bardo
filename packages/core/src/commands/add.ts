@@ -16,6 +16,7 @@ import {
   validKey,
 } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { gmSection } from "../secrets.ts";
 import { utf8Length } from "../text.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan, validLine, validProse } from "./plan.ts";
@@ -204,7 +205,7 @@ export function decideAdd(
   let body = "";
   if (input.text !== undefined) body += `\n${input.text.trim()}\n`;
   if (input.gmText !== undefined)
-    body += `\n## GM only\n\n${input.gmText.trim()}\n`;
+    body += `\n## GM only\n\n${gmSection(input.gmText.trim())}\n`;
   const content = serializeEntityFile(header, body);
   if (utf8Length(content) > MAX_ENTITY_FILE_BYTES) return refuse("TOO_LARGE");
 

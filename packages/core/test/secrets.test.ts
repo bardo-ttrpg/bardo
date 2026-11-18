@@ -1,5 +1,9 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { defaultConfig } from "../src/campaign/config.ts";
+import { decideAdd } from "../src/commands/add.ts";
+import type { Plan } from "../src/commands/plan.ts";
+import { isRefusal } from "../src/errors.ts";
 import { gmOnlyText, stripForPlayer, stripGmOnly } from "../src/secrets.ts";
 
 describe("GM-only spans", () => {
@@ -151,6 +155,58 @@ describe("GM-only spans", () => {
           expect(stripForPlayer(file)).not.toContain("SECRETMARK");
         },
       ),
+    );
+  });
+
+  // Review item 4: text given as GM-only (add --gm-text) must stay GM-only whatever it holds.
+  const addWithGmText = (text: string, gmText: string) => {
+    const p = decideAdd(
+      { kind: "npc", name: "Ide", text, gmText },
+      { config: defaultConfig("T"), entities: new Map(), paths: new Set() },
+      { seq: 1, ts: "", today: "2026-11-18", minute: 0 },
+    );
+    if (isRefusal(p)) throw new Error(p.message);
+    return (p as Plan).changes[0]?.content as string;
+  };
+  it("keeps a heading inside --gm-text inside the GM-only span", () => {
+    const file = addWithGmText(
+      "A pilgrim by the fire.",
+      "She stole the clapper.\n\n## Rumours\n\nSECRETMARK she will flee at dawn.\n# Top\nSECRETMARK again",
+    );
+    expect(stripForPlayer(file)).toContain("A pilgrim by the fire.");
+    expect(stripForPlayer(file)).not.toContain("SECRETMARK");
+    expect(gmOnlyText(file)).toContain("SECRETMARK she will flee at dawn.");
+  });
+  it("never leaks arbitrary --gm-text, headings, fences and setext lines included (property)", () => {
+    const line = fc.oneof(
+      fc
+        .tuple(
+          fc.constantFrom("", " ", "  ", "   "),
+          fc.integer({ min: 1, max: 7 }),
+          fc.constantFrom(" Rumours", "", "\tTabbed", " GM only", " #"),
+        )
+        .map(([i, n, t]) => `${i}${"#".repeat(n)}${t}`),
+      fc.constantFrom(
+        "```",
+        "~~~",
+        "````md",
+        "===",
+        "---",
+        "- item",
+        "> quote",
+      ),
+      fc.string({ maxLength: 20 }).map((s) => s.replace(/[\n\r]/g, " ")),
+    );
+    fc.assert(
+      fc.property(fc.array(line, { minLength: 1, maxLength: 10 }), (ls) => {
+        // every line carries the mark, so any leak shows
+        const gm = ls.map((l) => `${l} SECRETMARK`).join("\n");
+        const file = addWithGmText("PUBLICMARK by the fire.", gm);
+        const player = stripForPlayer(file);
+        expect(player).not.toContain("SECRETMARK");
+        expect(player).toContain("PUBLICMARK");
+      }),
+      { numRuns: 1000 },
     );
   });
 });
