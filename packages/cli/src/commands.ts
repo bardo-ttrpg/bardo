@@ -816,8 +816,10 @@ const undo = Command.make("undo", {}, () =>
           const target = undoTarget(events.lines);
           const blob = target ? yield* store.undoBlob(target.seq) : null;
           const hashes = new Map<string, string | null>();
-          for (const f of blob?.files ?? [])
-            hashes.set(f.path, yield* store.hashOf(f.path));
+          for (const f of blob?.files ?? []) {
+            const text = yield* store.read(f.path);
+            hashes.set(f.path, text === null ? null : sha256Hex(text));
+          }
           return decideUndo(
             {
               events: events.lines,

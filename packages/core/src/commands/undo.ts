@@ -1,6 +1,7 @@
 // bardo undo — restores the before-images of the latest event that can be undone. It refuses
 // when a file changed since that event (UNDO_CONFLICT) rather than lose the change. Rolls are
 // never erased: the event's rolls are voided in the dice log.
+import { isSafePath } from "../campaign/path.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import type { EventLine } from "../log/events.ts";
 import { undoTarget } from "../log/events.ts";
@@ -21,22 +22,51 @@ export interface UndoBlob {
 export const UNDO_KEEP = 200;
 export const undoBlobPath = (seq: number) => `.bardo/undo/${seq}.json`;
 
+/**
+ * A path a command may write: campaign-relative, POSIX, no "..", no absolute or drive paths,
+ * an allowed file name, and never Bardo's own .bardo/ folder. (The CLI store also refuses a
+ * path that leaves the campaign through a symlink.)
+ */
+export const isWritablePath = (path: string) =>
+  isSafePath(path) && path.split("/")[0] !== ".bardo";
+
+const HASH = /^[0-9a-f]{64}$/;
+
+/** Parses an undo image, refusing (null) any path a command may not write. */
 export function parseUndoBlob(text: string): UndoBlob | null {
   try {
-    const o = JSON.parse(text) as UndoBlob;
-    if (o.v !== 1 || !Number.isSafeInteger(o.seq) || !Array.isArray(o.files))
-      return null;
-    for (const f of o.files)
-      if (
-        typeof f.path !== "string" ||
-        !(f.before === null || typeof f.before === "string") ||
-        !(f.after === null || typeof f.after === "string")
-      )
-        return null;
-    return o;
+    return checkUndoBlob(JSON.parse(text));
   } catch {
     return null;
   }
+}
+
+export function checkUndoBlob(o: unknown): UndoBlob | null {
+  const b = o as UndoBlob;
+  if (
+    typeof b !== "object" ||
+    b === null ||
+    b.v !== 1 ||
+    !Number.isSafeInteger(b.seq) ||
+    b.seq < 1 ||
+    !Array.isArray(b.files)
+  )
+    return null;
+  const seen = new Set<string>();
+  for (const f of b.files) {
+    if (
+      typeof f !== "object" ||
+      f === null ||
+      typeof f.path !== "string" ||
+      !isWritablePath(f.path) ||
+      seen.has(f.path) ||
+      !(f.before === null || typeof f.before === "string") ||
+      !(f.after === null || (typeof f.after === "string" && HASH.test(f.after)))
+    )
+      return null;
+    seen.add(f.path);
+  }
+  return b;
 }
 
 export function decideUndo(

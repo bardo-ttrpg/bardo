@@ -2,23 +2,34 @@
 // "load, decide in core, commit", and a commit runs in this order:
 //
 //   1. take .bardo/lock (O_EXCL, retried for up to 5 s; a lock whose process is gone or that is
-//      older than 60 s is stolen),
-//   2. re-hash every file the command read; a change gives STALE,
-//   3. write the journal .bardo/pending.json (atomically),
-//   4. write the undo image .bardo/undo/<seq>.json,
-//   5. write each file atomically (temp file, fsync, rename; rename retried on Windows EPERM),
+//      older than 60 s is stolen). The lock holds a random token.
+//   2. re-hash every file the command read and re-list every folder it listed; a change gives
+//      STALE. The event number is the log's tail + 1, read under the lock.
+//   3. decide; then every path the decision writes must still hold what the command read, or
+//      still be absent when it did not read it (STALE otherwise: no lost update).
+//   4. write the journal .bardo/pending.json (atomically), holding each write's before hash,
+//   5. write the undo image .bardo/undo/<seq>.json,
+//   6. write each file atomically (temp file, fsync, rename; rename retried on Windows EPERM),
 //      and .bardo/state.json,
-//   6. append .bardo/events.jsonl and .bardo/dice.jsonl (truncated first to their size before
-//      this commit, so a replay never doubles a line),
-//   7. remove the journal and release the lock.
+//   7. append .bardo/events.jsonl and .bardo/dice.jsonl. The logs are append-only: a line is
+//      appended after the current tail unless it is already there, never truncated or rewritten.
+//   8. remove the journal and release the lock.
 //
-// Steps 4 to 7 are "roll forward": a journal left by a crash is replayed by the next command,
-// and every step is idempotent.
+// Before each irreversible step the writer proves it still holds the lock (its token is in the
+// lock file) and stops with LOCK_LOST otherwise, so a writer whose lock was stolen while it was
+// paused cannot overwrite newer work.
+//
+// Steps 5 to 8 are "roll forward": a journal left by a crash is replayed by the next command.
+// Replay is idempotent. It first validates the journal (every path is campaign-relative, outside
+// .bardo/, and does not leave the campaign through a symlink: BAD_JOURNAL otherwise) and checks
+// each file still holds its before or after content (RECOVERY_CONFLICT otherwise, so a hand
+// edit made after the crash is never overwritten). Either refusal changes nothing.
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import {
   type CampaignConfig,
   type CommitContext,
+  checkUndoBlob,
   type DiceLine,
   ENTITY_FOLDERS,
   type Entity,
@@ -27,6 +38,7 @@ import {
   isRefusal,
   isSafePath,
   isValidId,
+  isWritablePath,
   type Knowledge,
   knowledgePath,
   LOG_VERSION,
@@ -59,26 +71,95 @@ export interface State {
 }
 
 interface Journal {
-  readonly v: 1;
+  readonly v: 2;
   readonly seq: number;
   readonly writes: readonly {
     readonly path: string;
     readonly content: string | null;
+    readonly before: string | null; // hash of the file before this command; null: absent
   }[];
   readonly undo: UndoBlob | null;
   readonly prune: string | null;
   readonly event: string;
   readonly dice: readonly string[];
-  readonly eventsSize: number;
-  readonly diceSize: number;
   readonly state: State;
+}
+
+const HASH = /^[0-9a-f]{64}$/;
+const isHashOrNull = (x: unknown) =>
+  x === null || (typeof x === "string" && HASH.test(x));
+const validState = (s: unknown): s is State => {
+  const o = s as State;
+  return (
+    typeof o === "object" &&
+    o !== null &&
+    o.bardo === 1 &&
+    Number.isSafeInteger(o.revision) &&
+    o.revision >= 0 &&
+    Number.isSafeInteger(o.clock)
+  );
+};
+
+/** The pure part of journal validation: shape, numbers and paths. Null when anything is off. */
+function parseJournal(text: string): Journal | null {
+  let j: Journal;
+  try {
+    j = JSON.parse(text) as Journal;
+  } catch {
+    return null;
+  }
+  if (
+    typeof j !== "object" ||
+    j === null ||
+    j.v !== 2 ||
+    !Number.isSafeInteger(j.seq) ||
+    j.seq < 1 ||
+    !Array.isArray(j.writes) ||
+    !Array.isArray(j.dice) ||
+    typeof j.event !== "string" ||
+    !validState(j.state) ||
+    j.state.revision !== j.seq
+  )
+    return null;
+  const seen = new Set<string>();
+  for (const w of j.writes) {
+    if (
+      typeof w !== "object" ||
+      w === null ||
+      typeof w.path !== "string" ||
+      !isWritablePath(w.path) ||
+      seen.has(w.path) ||
+      !(w.content === null || typeof w.content === "string") ||
+      !isHashOrNull(w.before)
+    )
+      return null;
+    seen.add(w.path);
+  }
+  if (j.undo !== null) {
+    const u = checkUndoBlob(j.undo);
+    if (!u || u.seq !== j.seq) return null;
+  }
+  if (j.prune !== null) {
+    const m =
+      typeof j.prune === "string"
+        ? /^\.bardo\/undo\/(\d{1,15})\.json$/.exec(j.prune)
+        : null;
+    if (!m || Number(m[1]) < 1 || Number(m[1]) >= j.seq) return null;
+  }
+  const ev = parseEventLine(j.event);
+  if (!ev || ev.seq !== j.seq) return null;
+  for (const d of j.dice) {
+    const line = typeof d === "string" ? parseDiceLine(d) : null;
+    if (!line || line.seq !== j.seq) return null;
+  }
+  return j;
 }
 
 export interface StoreOptions {
   readonly lockWaitMs?: number;
   // Test seam: called after each commit step ("lock", "journal", "undo", "files", "state",
   // "events", "dice", "clear"). The CLI wires BARDO_TEST_FAULT to a hard process exit.
-  readonly fault?: (step: string) => Effect.Effect<void>;
+  readonly fault?: (step: string) => Effect.Effect<void, unknown>;
   readonly now?: () => Date;
 }
 
@@ -140,8 +221,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const now = options.now ?? (() => new Date());
     const fault = options.fault ?? (() => Effect.void);
     const abs = (rel: string) => path.join(root, ...rel.split("/"));
-    // Every campaign file this command read, with its hash (null: it did not exist).
+    // Every campaign file this command read, with its hash when first read (null: it did not
+    // exist), and every folder it listed. A decision rests on these, so the commit re-checks
+    // them under the lock.
     const reads = new Map<string, string | null>();
+    const listings = new Map<string, string>();
 
     const readRaw = (rel: string) =>
       fs.readFileString(abs(rel)).pipe(
@@ -159,11 +243,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (!isSafePath(rel))
           return yield* bardoError("INTERNAL", `Unsafe path ${rel}.`);
         const text = yield* readRaw(rel);
-        reads.set(rel, text === null ? null : sha256Hex(text));
+        if (!reads.has(rel))
+          reads.set(rel, text === null ? null : sha256Hex(text));
         return text;
       });
 
-    const listMarkdown = (folder: string) =>
+    const listRaw = (folder: string) =>
       fs.readDirectory(abs(folder)).pipe(
         Effect.map((names) =>
           names.filter((n) => n.endsWith(".md") && !n.startsWith(".")).sort(),
@@ -173,6 +258,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           () => Effect.succeed([] as string[]),
         ),
         Effect.mapError(internal),
+      );
+
+    /** Lists a folder's Markdown files and remembers the listing for the STALE check. */
+    const listMarkdown = (folder: string) =>
+      listRaw(folder).pipe(
+        Effect.tap((names) =>
+          Effect.sync(() => {
+            if (!listings.has(folder)) listings.set(folder, names.join("/"));
+          }),
+        ),
       );
 
     const config = Effect.gen(function* () {
@@ -310,6 +405,41 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return text === null ? null : parseUndoBlob(text);
       });
 
+    // ---- containment -------------------------------------------------------------------
+    // A path must not leave the campaign through a symlink (a linked folder or file pointing
+    // outside, or a dangling link). Checked before every write and delete.
+    let realRoot: string | null = null;
+    const contained = (rel: string) =>
+      Effect.gen(function* () {
+        if (realRoot === null)
+          realRoot = yield* fs.realPath(root).pipe(Effect.mapError(internal));
+        const top = realRoot;
+        const inside = (p: string) => p === top || p.startsWith(top + path.sep);
+        const segs = rel.split("/");
+        for (let i = 1; i <= segs.length; i++) {
+          const p = path.join(root, ...segs.slice(0, i));
+          const r = yield* Effect.result(fs.realPath(p));
+          if (r._tag === "Success") {
+            if (!inside(r.success)) return false;
+            continue;
+          }
+          if (!isTag(r.failure, "NotFound")) return false;
+          // Missing: fine, unless it is a dangling symlink.
+          const link = yield* Effect.result(fs.readLink(p));
+          return link._tag === "Failure";
+        }
+        return true;
+      });
+    const mustContain = (rel: string) =>
+      Effect.gen(function* () {
+        if (!(yield* contained(rel)))
+          return yield* bardoError(
+            "BAD_FILE",
+            `${rel} leads outside the campaign through a symbolic link.`,
+            "Replace the link with a real file or folder.",
+          );
+      });
+
     // ---- low-level writes -------------------------------------------------------------
     const ensureDir = (rel: string) =>
       fs
@@ -337,6 +467,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     const writeAtomic = (rel: string, content: string) =>
       Effect.gen(function* () {
+        yield* mustContain(rel);
         yield* ensureDir(rel);
         const tmp = `${abs(rel)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
         yield* Effect.scoped(
@@ -351,41 +482,50 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }).pipe(Effect.mapError(internal));
 
     const remove = (rel: string) =>
-      retryBusy(fs.remove(abs(rel))).pipe(
-        Effect.catchIf(
-          (e) => isTag(e, "NotFound"),
-          () => Effect.void,
-        ),
-        Effect.mapError(internal),
-      );
-
-    const sizeOf = (rel: string) =>
-      fs.stat(abs(rel)).pipe(
-        Effect.map((s) => Number(s.size)),
-        Effect.catchIf(
-          (e) => isTag(e, "NotFound"),
-          () => Effect.succeed(0),
-        ),
-        Effect.mapError(internal),
-      );
-
-    /** Appends lines to a log after cutting it back to `size` (its length before this commit). */
-    const appendAt = (rel: string, size: number, lines: readonly string[]) =>
       Effect.gen(function* () {
+        yield* mustContain(rel);
+        yield* retryBusy(fs.remove(abs(rel))).pipe(
+          Effect.catchIf(
+            (e) => isTag(e, "NotFound"),
+            () => Effect.void,
+          ),
+        );
+      }).pipe(Effect.mapError(internal));
+
+    /**
+     * Appends the lines a log does not hold yet, after its current tail. Never truncates: a torn
+     * last line (a crash mid-append) is closed with a newline and left for check to report.
+     */
+    const appendNew = (rel: string, wanted: readonly string[]) =>
+      Effect.gen(function* () {
+        const text = (yield* readRaw(rel)) ?? "";
+        const have = new Set(text.split("\n"));
+        const add = wanted.filter((l) => !have.has(l));
+        if (!add.length) return;
+        yield* mustContain(rel);
         yield* ensureDir(rel);
-        const current = yield* sizeOf(rel);
-        if (current > size) yield* fs.truncate(abs(rel), size);
-        if (!lines.length) return;
+        const prefix = text !== "" && !text.endsWith("\n") ? "\n" : "";
         yield* Effect.scoped(
           Effect.gen(function* () {
             const f = yield* fs.open(abs(rel), { flag: "a" });
             yield* f.writeAll(
-              new TextEncoder().encode(lines.map((l) => `${l}\n`).join("")),
+              new TextEncoder().encode(
+                prefix + add.map((l) => `${l}\n`).join(""),
+              ),
             );
             yield* f.sync;
           }),
         );
       }).pipe(Effect.mapError(internal));
+
+    /** The highest event number in the log (0 when empty). Unparsable lines are skipped. */
+    const tailSeq = Effect.gen(function* () {
+      const { lines } = parseLog(
+        (yield* readRaw(EVENTS)) ?? "",
+        parseEventLine,
+      );
+      return lines.reduce((m, e) => Math.max(m, e.seq), 0);
+    });
 
     // ---- lock ----------------------------------------------------------------------------
     const host = hostname();
@@ -441,6 +581,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       });
 
     const acquire = Effect.gen(function* () {
+      yield* mustContain(LOCK);
       yield* fs
         .makeDirectory(abs(".bardo"), { recursive: true })
         .pipe(Effect.mapError(internal));
@@ -474,69 +615,134 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         yield* Effect.sleep(`${10 + Math.floor(Math.random() * 30)} millis`);
       }
     });
+    const owns = (token: string) =>
+      Effect.gen(function* () {
+        const text = yield* readRaw(LOCK).pipe(
+          Effect.orElseSucceed(() => null),
+        );
+        if (text === null) return false;
+        try {
+          return (JSON.parse(text) as { token?: unknown }).token === token;
+        } catch {
+          return false;
+        }
+      });
+    /** Proves this writer still holds the lock; LOCK_LOST when another took it over. */
+    const own = (token: string) =>
+      Effect.gen(function* () {
+        if (!(yield* owns(token))) return yield* bardoError("LOCK_LOST");
+      });
     const release = (token: string) =>
       Effect.gen(function* () {
-        const text = yield* readRaw(LOCK);
-        if (text?.includes(`"token":"${token}"`)) yield* remove(LOCK);
+        if (yield* owns(token)) yield* remove(LOCK);
       }).pipe(Effect.ignore);
 
-    const withLock = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+    const withLock = <A, E, R>(
+      body: (token: string) => Effect.Effect<A, E, R>,
+    ) =>
       Effect.acquireUseRelease(
-        acquire.pipe(Effect.tap(() => fault("lock"))),
-        () => body,
+        acquire.pipe(Effect.tap(() => fault("lock").pipe(Effect.orDie))),
+        body,
         (token) => release(token),
       );
+    const step = (name: string) => fault(name).pipe(Effect.orDie);
 
     // ---- roll forward ----------------------------------------------------------------------
-    const rollForward = (j: Journal) =>
+    /** Refuses (and changes nothing) unless every write still holds its before or after. */
+    const preflight = (j: Journal) =>
       Effect.gen(function* () {
+        const conflicts: string[] = [];
+        for (const w of j.writes) {
+          const now = yield* readRaw(w.path);
+          const cur = now === null ? null : sha256Hex(now);
+          const after = w.content === null ? null : sha256Hex(w.content);
+          if (cur !== after && cur !== w.before) conflicts.push(w.path);
+        }
+        // The log moved past this command without its line: replaying would fork history.
+        const raw = (yield* readRaw(EVENTS)) ?? "";
+        const tail = parseLog(raw, parseEventLine).lines.reduce(
+          (m, e) => Math.max(m, e.seq),
+          0,
+        );
+        if (tail >= j.seq && !raw.split("\n").includes(j.event))
+          conflicts.push(EVENTS);
+        if (conflicts.length)
+          return yield* bardoError(
+            "RECOVERY_CONFLICT",
+            `The unfinished command ${j.seq} would overwrite changes made since it stopped: ${conflicts.join(", ")}.`,
+            "Keep the version you want, then remove .bardo/pending.json by hand and run bardo check.",
+          );
+      });
+
+    const rollForward = (j: Journal, token: string) =>
+      Effect.gen(function* () {
+        yield* preflight(j);
+        yield* own(token);
         if (j.undo)
           yield* writeAtomic(
             undoBlobPath(j.seq),
             `${JSON.stringify(j.undo)}\n`,
           );
         if (j.prune) yield* remove(j.prune);
-        yield* fault("undo");
+        yield* step("undo");
         for (const w of j.writes) {
+          const now = yield* readRaw(w.path);
+          const after = w.content === null ? null : sha256Hex(w.content);
+          if ((now === null ? null : sha256Hex(now)) === after) continue;
+          yield* own(token);
           if (w.content === null) yield* remove(w.path);
           else yield* writeAtomic(w.path, w.content);
         }
-        yield* fault("files");
-        yield* writeAtomic(STATE, `${JSON.stringify(j.state)}\n`);
-        yield* fault("state");
-        yield* appendAt(EVENTS, j.eventsSize, [j.event]);
-        yield* fault("events");
-        yield* appendAt(DICE, j.diceSize, j.dice);
-        yield* fault("dice");
+        yield* step("files");
+        yield* own(token);
+        const st = yield* state;
+        yield* writeAtomic(
+          STATE,
+          `${JSON.stringify({ ...j.state, revision: Math.max(j.state.revision, st.revision) })}\n`,
+        );
+        yield* step("state");
+        yield* own(token);
+        yield* appendNew(EVENTS, [j.event]);
+        yield* step("events");
+        yield* own(token);
+        yield* appendNew(DICE, j.dice);
+        yield* step("dice");
+        yield* own(token);
         yield* remove(JOURNAL);
-        yield* fault("clear");
+        yield* step("clear");
       });
 
+    /** The journal a crashed command left, validated; BAD_JOURNAL when it cannot be trusted. */
     const pendingJournal = Effect.gen(function* () {
       const text = yield* readRaw(JOURNAL);
       if (text === null) return null;
-      try {
-        const j = JSON.parse(text) as Journal;
-        if (j.v !== 1 || !Number.isSafeInteger(j.seq)) throw new Error();
-        for (const w of j.writes) if (!isSafePath(w.path)) throw new Error();
-        return j;
-      } catch {
-        return yield* bardoError(
-          "BAD_CAMPAIGN",
-          ".bardo/pending.json is damaged.",
-          "Remove it by hand after checking the files.",
+      const bad = (why: string) =>
+        bardoError(
+          "BAD_JOURNAL",
+          `.bardo/pending.json cannot be replayed: ${why}. Nothing was changed.`,
+          "Check the files it names, then remove .bardo/pending.json by hand and run bardo check.",
         );
-      }
+      const j = parseJournal(text);
+      if (!j)
+        return yield* bad("it is damaged or names a path Bardo may not write");
+      for (const rel of [
+        ...j.writes.map((w) => w.path),
+        ...(j.prune ? [j.prune] : []),
+        undoBlobPath(j.seq),
+      ])
+        if (!(yield* contained(rel)))
+          return yield* bad(`${rel} leads outside the campaign`);
+      return j;
     });
 
     /** Replays a journal a crashed command left behind. Safe to call from any command. */
     const recover = Effect.gen(function* () {
       if ((yield* readRaw(JOURNAL)) === null) return false;
-      return yield* withLock(
+      return yield* withLock((token) =>
         Effect.gen(function* () {
           const j = yield* pendingJournal;
           if (!j) return false;
-          yield* rollForward(j);
+          yield* rollForward(j, token);
           return true;
         }),
       );
@@ -544,6 +750,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     // ---- commit ----------------------------------------------------------------------------
     type Decided = Plan | Refusal;
+    const stale = (what: string) =>
+      bardoError(
+        "STALE",
+        `${what} changed while the command ran.`,
+        "Run the command again.",
+      );
     const commit = (
       decide: (
         ctx: CommitContext,
@@ -551,21 +763,21 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     ) =>
       Effect.gen(function* () {
         yield* recover;
-        return yield* withLock(
+        return yield* withLock((token) =>
           Effect.gen(function* () {
             const leftover = yield* pendingJournal;
-            if (leftover) yield* rollForward(leftover);
+            if (leftover) yield* rollForward(leftover, token);
             for (const [rel, hash] of reads) {
               const text = yield* readRaw(rel);
               if ((text === null ? null : sha256Hex(text)) !== hash)
-                return yield* bardoError(
-                  "STALE",
-                  `${rel} changed while the command ran.`,
-                  "Run the command again.",
-                );
+                return yield* stale(rel);
             }
+            for (const [folder, names] of listings)
+              if ((yield* listRaw(folder)).join("/") !== names)
+                return yield* stale(`The folder ${folder}/`);
             const st = yield* state;
-            const seq = st.revision + 1;
+            // The event number follows the log's actual tail, whatever state.json says.
+            const seq = Math.max(yield* tailSeq, st.revision) + 1;
             const date = now();
             const pad = (n: number) => String(n).padStart(2, "0");
             const ctx: CommitContext = {
@@ -578,9 +790,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             const decided = Effect.isEffect(d) ? yield* d : d;
             if (isRefusal(decided)) return yield* fromRefusal(decided);
             const plan = decided;
-            for (const c of plan.changes)
-              if (!isSafePath(c.path))
+            for (const c of plan.changes) {
+              if (!isWritablePath(c.path))
                 return yield* bardoError("INTERNAL", `Unsafe path ${c.path}.`);
+              yield* mustContain(c.path);
+            }
             const files: {
               path: string;
               before: string | null;
@@ -590,6 +804,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             for (const c of plan.changes) {
               const before = yield* readRaw(c.path);
               const beforeHash = before === null ? null : sha256Hex(before);
+              // The decision assumed what it read, or that a file it did not read is absent.
+              const expected = reads.has(c.path)
+                ? (reads.get(c.path) as string | null)
+                : null;
+              if (beforeHash !== expected) return yield* stale(c.path);
               const afterHash =
                 c.content === null ? null : sha256Hex(c.content);
               files.push({
@@ -639,27 +858,27 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               })),
             ];
             const journal: Journal = {
-              v: 1,
+              v: 2,
               seq,
-              writes: plan.changes,
+              writes: plan.changes.map((c, i) => ({
+                path: c.path,
+                content: c.content,
+                before: (files[i] as { before: string | null }).before,
+              })),
               undo: plan.undoable ? { v: 1, seq, files: images } : null,
               prune: seq > UNDO_KEEP ? undoBlobPath(seq - UNDO_KEEP) : null,
               event: JSON.stringify(event),
               dice: dice.map((l) => JSON.stringify(l)),
-              eventsSize: yield* sizeOf(EVENTS),
-              diceSize: yield* sizeOf(DICE),
               state: { ...st, revision: seq },
             };
+            yield* own(token);
             yield* writeAtomic(JOURNAL, JSON.stringify(journal));
-            yield* fault("journal");
-            yield* rollForward(journal);
+            yield* step("journal");
+            yield* rollForward(journal, token);
             return { plan, seq, event };
           }),
         );
       });
-
-    const hashOf = (rel: string) =>
-      readRaw(rel).pipe(Effect.map((t) => (t === null ? null : sha256Hex(t))));
 
     return {
       root,
@@ -673,7 +892,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       logs,
       state,
       undoBlob,
-      hashOf,
       recover,
       commit,
       writeAtomic,

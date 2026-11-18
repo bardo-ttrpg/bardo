@@ -103,6 +103,18 @@ export const ERROR_CODES = {
     "conflict",
     "Another bardo command holds the campaign lock. Try again.",
   ],
+  LOCK_LOST: [
+    "conflict",
+    "Another bardo command took over the campaign lock, so this one stopped before changing anything more. Run bardo check, then the command again if it is missing from history.",
+  ],
+  BAD_JOURNAL: [
+    "campaign",
+    ".bardo/pending.json (an unfinished command) is damaged or points outside the campaign. Nothing was changed. Check the files, then remove it by hand.",
+  ],
+  RECOVERY_CONFLICT: [
+    "campaign",
+    "An unfinished command would overwrite a file that changed since it stopped. Nothing was changed. Keep the version you want, then remove .bardo/pending.json by hand.",
+  ],
   CHECK_FAILED: [
     "refusal",
     "check found errors; --accept adopts hand edits only when every file is valid.",

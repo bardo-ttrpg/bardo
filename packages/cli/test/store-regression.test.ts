@@ -1,0 +1,399 @@
+// Regressions for the store's commit path, found by the independent M1 review: lost updates,
+// a stolen lock, untrusted journal paths and hand edits made after a crash.
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import {
+  type CommitContext,
+  decideAdd,
+  type Plan,
+  plan,
+  sha256Hex,
+} from "@bardo/core";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Effect } from "effect";
+import { afterAll, describe, expect, it } from "vitest";
+import { openStore, type StoreOptions } from "../src/store.ts";
+import { cleanup, copyExample, lines, snapshot, tempDir } from "./helpers.ts";
+
+const made: string[] = [];
+const campaign = () => {
+  const d = copyExample();
+  made.push(join(d, ".."));
+  return d;
+};
+afterAll(() => {
+  for (const d of made) cleanup(d);
+});
+
+const run = <A, E>(e: Effect.Effect<A, E, never>) => Effect.runPromise(e);
+const node = <A, E, R>(e: Effect.Effect<A, E, R>) =>
+  e.pipe(Effect.provide(NodeServices.layer)) as Effect.Effect<A, E, never>;
+
+/** What `bardo add npc` does, up to the commit, with the store the caller opened. */
+const addNpc = (dir: string, id: string, text: string, opts?: StoreOptions) =>
+  Effect.gen(function* () {
+    const store = yield* openStore(dir, opts);
+    const config = yield* store.config;
+    const { map, paths } = yield* store.entities;
+    return {
+      store,
+      commit: store.commit((ctx) =>
+        decideAdd(
+          { kind: "npc", name: id, id, text },
+          { config, entities: map, paths },
+          ctx,
+        ),
+      ),
+    };
+  });
+
+const rollPlan = (ctx: CommitContext, reason: string): Plan =>
+  plan({
+    command: "roll",
+    summary: reason,
+    rolls: [
+      {
+        id: `r-${ctx.seq}`,
+        expr: "1d6",
+        who: null,
+        reason,
+        check: null,
+        terms: [
+          {
+            kind: "dice",
+            sign: 1,
+            notation: "1d6",
+            dice: [3],
+            kept: [0],
+            value: 3,
+          },
+        ],
+        total: 3,
+      },
+    ],
+    output: null,
+  });
+
+const stateOf = (dir: string) =>
+  JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8"));
+
+describe("lost updates (review item 1)", () => {
+  it("two adds of the same id, loaded before either commits: the second is STALE", async () => {
+    const dir = campaign();
+    const result = await run(
+      node(
+        Effect.gen(function* () {
+          const a = yield* addNpc(dir, "bram", "Bram, the first.");
+          const b = yield* addNpc(dir, "bram", "Bram, the second.");
+          yield* a.commit;
+          return yield* b.commit.pipe(Effect.flip);
+        }),
+      ),
+    );
+    expect(result).toMatchObject({ code: "STALE" });
+    expect(readFileSync(join(dir, "npcs/bram.md"), "utf8")).toContain(
+      "the first",
+    );
+    expect(lines(join(dir, ".bardo/events.jsonl"))).toHaveLength(1);
+  });
+
+  it("an entity added under another file name meanwhile makes add STALE", async () => {
+    const dir = campaign();
+    const result = await run(
+      node(
+        Effect.gen(function* () {
+          const b = yield* addNpc(dir, "bram", "Bram.");
+          // a hand-made file with the same id appears while add runs
+          writeFileSync(
+            join(dir, "npcs/innkeeper.md"),
+            '---\nbardo: npc\nid: bram\nname: "Bram"\n---\n',
+          );
+          return yield* b.commit.pipe(Effect.flip);
+        }),
+      ),
+    );
+    expect(result).toMatchObject({ code: "STALE" });
+    expect(existsSync(join(dir, "npcs/bram.md"))).toBe(false);
+  });
+});
+
+describe("a stolen lock (review item 2)", () => {
+  // Writer A pauses after a commit step; its lock is judged stale and stolen; writer B commits
+  // a roll. When A resumes it must notice it no longer owns the lock and stop, and the logs
+  // must keep every line B wrote.
+  for (const step of ["journal", "undo", "files", "state", "events", "dice"])
+    it(`after A pauses at "${step}", B's roll survives and A stops with LOCK_LOST`, async () => {
+      const dir = campaign();
+      let paused = false;
+      const pauseAndSteal = (s: string) =>
+        s !== step || paused
+          ? Effect.void
+          : Effect.gen(function* () {
+              paused = true;
+              // the lock is stolen as stale...
+              yield* Effect.sync(() => rmSync(join(dir, ".bardo/lock")));
+              // ...and writer B commits while A sleeps
+              const b = yield* openStore(dir);
+              yield* b.commit((ctx) => rollPlan(ctx, "B rolls"));
+            }).pipe(Effect.orDie, Effect.provide(NodeServices.layer));
+      const a = await run(
+        node(
+          Effect.gen(function* () {
+            const store = yield* openStore(dir, { fault: pauseAndSteal });
+            return yield* store
+              .commit((ctx) => rollPlan(ctx, "A rolls"))
+              .pipe(Effect.flip);
+          }),
+        ),
+      );
+      expect(paused).toBe(true);
+      expect(a).toMatchObject({ code: "LOCK_LOST" });
+      const events = lines(join(dir, ".bardo/events.jsonl"));
+      const dice = lines(join(dir, ".bardo/dice.jsonl"));
+      // B rolled A's journal forward, then committed after it: nothing lost, nothing doubled.
+      expect(events.map((e) => e.seq)).toEqual([1, 2]);
+      expect(dice.map((d) => d.reason)).toEqual(["A rolls", "B rolls"]);
+      expect(dice.map((d) => d.id)).toEqual(["r-1", "r-2"]);
+      expect(stateOf(dir).revision).toBe(2);
+    });
+
+  it("a commit never truncates a log: seq comes from the log's tail", async () => {
+    const dir = campaign();
+    await run(
+      node(
+        Effect.gen(function* () {
+          const s = yield* openStore(dir);
+          yield* s.commit((ctx) => rollPlan(ctx, "one"));
+          yield* s.commit((ctx) => rollPlan(ctx, "two"));
+        }),
+      ),
+    );
+    // state.json falls behind the log (an old writer reset it): the next seq still follows the
+    // tail, and the existing lines stay as they were.
+    writeFileSync(
+      join(dir, ".bardo/state.json"),
+      `${JSON.stringify({ bardo: 1, revision: 1, clock: 0 })}\n`,
+    );
+    const before = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8");
+    await run(
+      node(
+        Effect.gen(function* () {
+          const s = yield* openStore(dir);
+          yield* s.commit((ctx) => rollPlan(ctx, "three"));
+        }),
+      ),
+    );
+    const after = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8");
+    expect(after.startsWith(before)).toBe(true);
+    expect(lines(join(dir, ".bardo/events.jsonl")).map((e) => e.seq)).toEqual([
+      1, 2, 3,
+    ]);
+    expect(stateOf(dir).revision).toBe(3);
+  });
+});
+
+/** Leaves a journal behind, as a crash right after writing it would. */
+const crashAfterJournal = (dir: string, p: Plan) =>
+  run(
+    node(
+      Effect.gen(function* () {
+        const s = yield* openStore(dir, {
+          fault: (step) =>
+            step === "journal" ? Effect.die("crash") : Effect.void,
+        });
+        for (const c of p.changes) yield* s.read(c.path);
+        yield* s.commit(() => p).pipe(Effect.exit);
+      }),
+    ),
+  );
+const recover = (dir: string) =>
+  run(
+    node(
+      Effect.gen(function* () {
+        const s = yield* openStore(dir);
+        return yield* s.recover.pipe(Effect.flip);
+      }),
+    ),
+  );
+
+describe("journal recovery (review items 3 and 8)", () => {
+  const outsideFile = () => {
+    const root = tempDir("bardo-outside-");
+    made.push(root);
+    const f = join(root, "precious.txt");
+    writeFileSync(f, "keep me\n");
+    return { root, f };
+  };
+  const journal = (dir: string, j: unknown) =>
+    writeFileSync(join(dir, ".bardo/pending.json"), JSON.stringify(j));
+  const goodJournal = (dir: string) => {
+    mkdirSync(join(dir, ".bardo"), { recursive: true });
+    return {
+      v: 2,
+      seq: 1,
+      writes: [],
+      undo: null,
+      prune: null,
+      event: JSON.stringify({
+        v: 1,
+        seq: 1,
+        id: "ev-1",
+        ts: "2026-11-18T00:00:00.000Z",
+        minute: 0,
+        command: "record",
+        summary: "x",
+        data: {},
+        files: [],
+        rolls: [],
+        undoes: null,
+        undoable: true,
+      }),
+      dice: [],
+      state: { bardo: 1, revision: 1, clock: 0 },
+    };
+  };
+
+  it("refuses a journal that prunes a file outside the campaign, and changes nothing", async () => {
+    const dir = campaign();
+    const { f } = outsideFile();
+    const rel = join("..", "..", f.split("/").slice(-2).join("/"));
+    journal(dir, { ...goodJournal(dir), prune: rel });
+    const before = snapshot(dir, false);
+    const e = await recover(dir);
+    expect(e).toMatchObject({ code: "BAD_JOURNAL" });
+    expect(readFileSync(f, "utf8")).toBe("keep me\n");
+    expect(snapshot(dir, false)).toEqual(before);
+  });
+
+  it("refuses journal writes outside the campaign, into .bardo/, or through a symlink", async () => {
+    const dir = campaign();
+    const { root, f } = outsideFile();
+    symlinkSync(root, join(dir, "npcs", "elsewhere"));
+    const bad = [
+      [{ path: "../escape.md", content: "x", before: null }],
+      [{ path: "/etc/escape.md", content: "x", before: null }],
+      [{ path: ".bardo/state.json", content: "{}", before: null }],
+      [{ path: "npcs/elsewhere/precious.txt", content: null, before: null }],
+      [{ path: "npcs/elsewhere/new.md", content: "x", before: null }],
+    ];
+    for (const writes of bad) {
+      journal(dir, { ...goodJournal(dir), writes });
+      const e = await recover(dir);
+      expect(e, JSON.stringify(writes)).toMatchObject({ code: "BAD_JOURNAL" });
+    }
+    const undoEscape = {
+      ...goodJournal(dir),
+      undo: {
+        v: 1,
+        seq: 1,
+        files: [{ path: "../x.md", before: null, after: null }],
+      },
+    };
+    journal(dir, undoEscape);
+    expect(await recover(dir)).toMatchObject({ code: "BAD_JOURNAL" });
+    journal(dir, { ...goodJournal(dir), event: "not json" });
+    expect(await recover(dir)).toMatchObject({ code: "BAD_JOURNAL" });
+    expect(readFileSync(f, "utf8")).toBe("keep me\n");
+    expect(existsSync(join(root, "new.md"))).toBe(false);
+    expect(existsSync(join(dir, ".bardo/events.jsonl"))).toBe(false);
+  });
+
+  it("refuses an undo image whose paths leave the campaign", async () => {
+    const dir = campaign();
+    await run(
+      node(
+        Effect.gen(function* () {
+          const s = yield* openStore(dir);
+          yield* s.commit(() =>
+            plan({
+              command: "record",
+              summary: "x",
+              changes: [{ path: "sessions/a.md", content: "# A\n" }],
+              output: null,
+            }),
+          );
+        }),
+      ),
+    );
+    writeFileSync(
+      join(dir, ".bardo/undo/1.json"),
+      JSON.stringify({
+        v: 1,
+        seq: 1,
+        files: [
+          {
+            path: "../../escape.md",
+            before: "pwned",
+            after: null,
+          },
+        ],
+      }),
+    );
+    const { parseUndoBlob } = await import("@bardo/core");
+    expect(
+      parseUndoBlob(readFileSync(join(dir, ".bardo/undo/1.json"), "utf8")),
+    ).toBeNull();
+  });
+
+  it("refuses to overwrite a file edited by hand after the crash (RECOVERY_CONFLICT)", async () => {
+    const dir = campaign();
+    await crashAfterJournal(
+      dir,
+      plan({
+        command: "record",
+        summary: "x",
+        changes: [{ path: "npcs/hollis.md", content: "Bardo's version\n" }],
+        output: null,
+      }),
+    );
+    expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(true);
+    writeFileSync(join(dir, "npcs/hollis.md"), "The GM's later hand edit\n");
+    const before = snapshot(dir, false);
+    const e = await recover(dir);
+    expect(e).toMatchObject({ code: "RECOVERY_CONFLICT" });
+    expect(readFileSync(join(dir, "npcs/hollis.md"), "utf8")).toBe(
+      "The GM's later hand edit\n",
+    );
+    expect(snapshot(dir, false)).toEqual(before);
+  });
+
+  it("rolls forward a file already written before the crash, and one not yet written", async () => {
+    const dir = campaign();
+    await crashAfterJournal(
+      dir,
+      plan({
+        command: "record",
+        summary: "x",
+        changes: [
+          { path: "npcs/hollis.md", content: "new hollis\n" },
+          { path: "sessions/a.md", content: "# A\n" },
+        ],
+        output: null,
+      }),
+    );
+    // the crash came after the first file was written
+    writeFileSync(join(dir, "npcs/hollis.md"), "new hollis\n");
+    await run(
+      node(
+        Effect.gen(function* () {
+          const s = yield* openStore(dir);
+          yield* s.recover;
+        }),
+      ),
+    );
+    expect(readFileSync(join(dir, "sessions/a.md"), "utf8")).toBe("# A\n");
+    const [ev] = lines(join(dir, ".bardo/events.jsonl"));
+    expect(ev.files).toContainEqual({
+      path: "npcs/hollis.md",
+      before: expect.any(String),
+      after: sha256Hex("new hollis\n"),
+    });
+  });
+});
