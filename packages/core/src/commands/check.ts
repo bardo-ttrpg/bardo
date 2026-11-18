@@ -230,6 +230,29 @@ export function checkCampaign(input: CheckInput): CheckReport {
   const seqs = input.events.lines.map((e) => e.seq);
   if (seqs.some((s, i) => i > 0 && s <= (seqs[i - 1] as number)))
     err("BAD_LOG", "Event numbers are not increasing.", ".bardo/events.jsonl");
+  // Every roll an event made is in the dice log, and every roll in the dice log was made by
+  // the event it names.
+  const rollLines = new Map(
+    input.dice.lines.flatMap((d) => (d.type === "roll" ? [[d.id, d]] : [])),
+  );
+  const madeBy = new Map<string, number>();
+  for (const e of input.events.lines)
+    for (const id of e.rolls) {
+      madeBy.set(id, e.seq);
+      if (!rollLines.has(id))
+        err(
+          "ROLL_NOT_LOGGED",
+          `Event ${e.seq} made roll ${id}, which is not in the dice log.`,
+          ".bardo/dice.jsonl",
+        );
+    }
+  for (const d of rollLines.values())
+    if (madeBy.get(d.id) !== d.seq)
+      err(
+        "ROLL_WITHOUT_EVENT",
+        `Roll ${d.id} is in the dice log, but event ${d.seq} did not make it.`,
+        ".bardo/dice.jsonl",
+      );
   const voided = voidedRolls(input.dice.lines);
   const rerolls = findRerolls(input.dice.lines, input.events.lines);
   let rolls = 0;

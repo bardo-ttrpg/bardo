@@ -126,4 +126,52 @@ describe("check", () => {
     ])
       expect(isTrackedPath(p)).toBe(false);
   });
+  // Review item 6: an event's rolls and the dice log must agree.
+  it("reports a roll event with no dice record, and a dice record with no event", () => {
+    const ev = (seq: number, rolls: string[]): EventLine => ({
+      v: 1,
+      seq,
+      id: `ev-${seq}`,
+      ts: "",
+      minute: 0,
+      command: "roll",
+      summary: "",
+      data: {},
+      files: [],
+      rolls,
+      undoes: null,
+      undoable: true,
+    });
+    const roll = (id: string, seq: number): DiceLine => ({
+      v: 1,
+      type: "roll",
+      id,
+      seq,
+      ts: "",
+      minute: 0,
+      expr: "1d6",
+      who: null,
+      reason: "x",
+      check: null,
+      terms: [],
+      total: 3,
+    });
+    const log = <T>(items: T[]) =>
+      parseLog<T>(
+        items.map((i) => JSON.stringify(i)).join("\n"),
+        (l) => JSON.parse(l) as T,
+      );
+    const r = checkCampaign({
+      configText: config.replace('["wren"]', "[]"),
+      files: [],
+      events: log([ev(1, ["r-1"]), ev(2, ["r-2"])]),
+      dice: log([roll("r-1", 1), roll("r-3", 3)]),
+    });
+    expect(r.errors.map((e) => [e.code, e.message.match(/r-\d/)?.[0]])).toEqual(
+      [
+        ["ROLL_NOT_LOGGED", "r-2"],
+        ["ROLL_WITHOUT_EVENT", "r-3"],
+      ],
+    );
+  });
 });
