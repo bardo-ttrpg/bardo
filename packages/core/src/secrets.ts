@@ -31,6 +31,7 @@ const atxGm = (line: string) => {
 interface Span {
   readonly line: number;
   readonly gm: boolean;
+  readonly head?: true; // the "GM only" heading itself
 }
 
 /** Marks each line of `text` as GM-only or not. Lines keep their `\r`, if any. */
@@ -52,7 +53,8 @@ function classify(lines: readonly string[]): Span[] {
           ? 1
           : 2;
       gmLevel = gmLevel === 0 ? level : Math.min(gmLevel, level);
-      out.push({ line: i, gm: true });
+      out.push({ line: i, gm: true, head: true });
+      if (gmSetext) out.push({ line: ++i, gm: true, head: true });
       continue;
     }
     if (fence) {
@@ -83,6 +85,16 @@ function classify(lines: readonly string[]): Span[] {
     out.push({ line: i, gm: gmLevel > 0 });
   }
   return out;
+}
+
+/** The GM-only prose of `text` without its "GM only" headings (for the GM view). */
+export function gmOnlyProse(text: string): string {
+  const lines = text.split("\n");
+  return classify(lines)
+    .filter((s) => s.gm && !s.head)
+    .map((s) => lines[s.line])
+    .join("\n")
+    .trim();
 }
 
 /** For each line of `text` (split on "\n"), whether it is GM-only. */

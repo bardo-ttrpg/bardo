@@ -280,6 +280,38 @@ describe("hand edits", () => {
   });
 });
 
+describe("the GM view of scene", () => {
+  // Supervisor item 10: GM-only prose gets its own labelled line, not glued to the summary.
+  it("shows an NPC's GM-only part on its own labelled line", async () => {
+    const dir = campaign();
+    const t = await bardoIn(dir, "scene");
+    const here = t.stdout.split("\n").filter((l) => l.includes("Sister Ide"));
+    expect(here).toHaveLength(1);
+    expect(here[0]).toContain("staff across her knees.");
+    expect(here[0]).not.toMatch(/GM only|She took/);
+    const gm = t.stdout.split("\n").filter((l) => l.includes("She took"));
+    expect(gm).toHaveLength(1);
+    expect(gm[0]).toMatch(/^ {2}GM only: She took the bell's clapper/);
+    expect(gm[0]).not.toContain("##");
+    const j = await bardoIn(dir, "scene", "--json");
+    const ide = (
+      j.json as unknown as {
+        data: {
+          scenes: {
+            present: { id?: string; text: string; gmText?: string }[];
+          }[];
+        };
+      }
+    ).data.scenes[0]?.present.find((p) => p.id === "ide");
+    expect(ide?.text).toBe(
+      "A pilgrim in a grey hood sits alone by the fire, a staff across her knees.",
+    );
+    expect(ide?.gmText).toMatch(/^She took the bell's clapper/);
+    const as = await bardoIn(dir, "scene", "--as", "wren", "--json");
+    expect(JSON.stringify(as.json)).not.toMatch(/gmText|She took/);
+  });
+});
+
 describe("player views", () => {
   it("never show GM-only prose, secrets or unlearned names, and strip control characters", async () => {
     const dir = campaign();

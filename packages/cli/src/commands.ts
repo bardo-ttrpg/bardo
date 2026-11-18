@@ -354,6 +354,8 @@ function sceneText(v: SceneView): string {
     }
     out.push(`== ${ref(s.place)} ==`);
     if (s.place.text) out.push(s.place.text);
+    if (s.place.gmText)
+      out.push(`GM only: ${s.place.gmText.replace(/\s*\n\s*/g, " ")}`);
     if (s.place.secret) out.push(`Secret: ${facts(s.place.secret)}`);
     if (s.exits.length)
       out.push(
@@ -363,6 +365,8 @@ function sceneText(v: SceneView): string {
       out.push(
         `Here: ${ref(p)} (${p.kind})${p.text ? ` — ${p.text.replace(/\n+/g, " ")}` : ""}`,
       );
+      if (p.gmText)
+        out.push(`  GM only: ${p.gmText.replace(/\s*\n\s*/g, " ")}`);
       if (p.secret) out.push(`  Secret: ${facts(p.secret)}`);
     }
     if (s.things.length) out.push(`Things: ${s.things.map(ref).join(", ")}`);

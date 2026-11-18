@@ -8,7 +8,7 @@ import { type Refusal, refuse } from "../errors.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import { visibleClaims } from "../knowledge/knowledge.ts";
 import { displayName } from "../knowledge/names.ts";
-import { stripGmOnly } from "../secrets.ts";
+import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
 import type { Entity } from "../world.ts";
 
 export interface SceneRef {
@@ -21,6 +21,7 @@ export interface PlaceScene {
   readonly place:
     | (SceneRef & {
         readonly text: string;
+        readonly gmText?: string; // GM view only: the GM-only prose
         readonly secret?: Record<string, Scalar>;
       })
     | null;
@@ -28,6 +29,7 @@ export interface PlaceScene {
   readonly present: readonly (SceneRef & {
     readonly secret?: Record<string, Scalar>;
     readonly text?: string;
+    readonly gmText?: string; // GM view only: the GM-only prose
   })[];
   readonly things: readonly (SceneRef & { readonly holder?: string })[];
 }
@@ -57,6 +59,11 @@ export interface SceneView {
 }
 
 const strip = (text: string) => stripGmOnly(text).trim();
+// The GM view shows the player-safe description and, apart, the GM-only prose.
+const gmPart = (body: string) => {
+  const gm = gmOnlyProse(body);
+  return gm ? { gmText: gm } : {};
+};
 
 function placeScene(
   placeId: string | null,
@@ -81,7 +88,8 @@ function placeScene(
     place: place
       ? {
           ...ref(place),
-          text: gm ? place.body.trim() : strip(place.body),
+          text: strip(place.body),
+          ...(gm ? gmPart(place.body) : {}),
           ...(gm && Object.keys(place.header.secret).length
             ? { secret: place.header.secret }
             : {}),
@@ -108,7 +116,8 @@ function placeScene(
         ...ref(e),
         ...(gm
           ? {
-              text: e.body.trim(),
+              text: strip(e.body),
+              ...gmPart(e.body),
               ...(Object.keys(e.header.secret).length
                 ? { secret: e.header.secret }
                 : {}),
