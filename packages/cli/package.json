@@ -1,0 +1,27 @@
+{
+  "name": "@bardo/cli",
+  "version": "0.0.0",
+  "description": "Turn any coding agent into a capable tabletop RPG Game Master over plain files.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "bardo": "./dist/bardo.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@bardo/core": "workspace:*",
+    "@effect/platform-node": "4.1.4",
+    "@types/node": "24.19.2",
+    "effect": "4.1.4",
+    "tsdown": "0.23.7"
+  }
+}

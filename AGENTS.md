@@ -1,0 +1,17 @@
+# Working on Bardo
+
+Bardo is an MIT-licensed, local, file-based CLI that turns coding agents into tabletop RPG Game Masters. The agent narrates; Bardo calls no AI.
+
+## Layout
+
+- `packages/core` (`@bardo/core`, private, bundled into the CLI): pure game logic. It has no filesystem, clock, randomness or CLI access, and Biome enforces this. Pass those in from the CLI.
+- `packages/cli` (`@bardo/cli`, bin `bardo`): `effect/cli` commands, the campaign store, text and `--json` output. tsdown bundles everything into `dist/bardo.mjs`.
+
+## Rules
+
+- Use pnpm and pnpx only, never npm or npx. Pin dependencies exactly. New versions must be at least three days old (`minimumReleaseAge`).
+- `pnpm check` must pass before any merge: Biome, types, build, tests.
+- Every change comes with tests, and property tests (fast-check) where an invariant matters.
+- Keep commands thin: load, decide in core, commit.
+- Each milestone is reviewed by a different model than the one that wrote it.
+- Never commit rulebook text, private test material (`private/`) or secrets.

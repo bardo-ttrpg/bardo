@@ -1,0 +1,60 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
+  "files": {
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/coverage",
+      "!**/private",
+      "!pnpm-lock.yaml"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended"
+    }
+  },
+  "assist": {
+    "enabled": true
+  },
+  "overrides": [
+    {
+      "includes": ["packages/core/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "node:fs": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "node:fs/promises": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "node:path": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "node:crypto": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "node:child_process": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "node:process": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "node:os": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "fs": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "fs/promises": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "path": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "crypto": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "child_process": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "os": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "effect/cli": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in.",
+                  "@effect/platform-node": "packages/core is pure: no filesystem, clock, randomness or CLI. Do I/O in packages/cli and pass the result in."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "bardo-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.10.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm --filter @bardo/cli run build",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "vitest run",
+    "format": "biome format --write .",
+    "lint": "biome ci .",
+    "check": "biome ci . && pnpm typecheck && pnpm build && vitest run"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "fast-check": "4.10.2",
+    "typescript": "5.9.3",
+    "vitest": "5.1.0"
+  }
+}
