@@ -127,6 +127,19 @@ describe("errors and envelopes", () => {
     expect(accept.code).toBe(2);
     expect(accept.json).toMatchObject({ error: { code: "CHECK_FAILED" } });
   });
+  it("ignores a plain note in an entity folder (check flags it)", async () => {
+    const dir = campaign();
+    writeFileSync(join(dir, "npcs/notes.md"), "# Ideas\n\nA miller?\n");
+    expect((await bardoIn(dir, "scene", "--json")).code).toBe(0);
+    expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
+      data: {
+        errors: [],
+        warnings: expect.arrayContaining([
+          expect.objectContaining({ code: "NOT_AN_ENTITY" }),
+        ]),
+      },
+    });
+  });
   it("refuses dice, checks and stats with stable codes", async () => {
     const dir = campaign();
     const code = async (...args: string[]) => {

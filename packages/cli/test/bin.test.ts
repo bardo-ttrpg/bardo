@@ -55,4 +55,48 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("finds the campaign through BARDO_CAMPAIGN and reports usage errors with exit 1", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bardo-env-"));
+    try {
+      expect(
+        spawnSync(process.execPath, [bin, "init", dir], { encoding: "utf8" })
+          .status,
+      ).toBe(0);
+      const env = { ...process.env, BARDO_CAMPAIGN: dir };
+      const scene = spawnSync(process.execPath, [bin, "scene", "--json"], {
+        cwd: tmpdir(),
+        env,
+        encoding: "utf8",
+      });
+      expect(scene.status, scene.stdout).toBe(0);
+      expect(JSON.parse(scene.stdout)).toMatchObject({
+        ok: true,
+        command: "scene",
+      });
+      const bad = spawnSync(process.execPath, [bin, "roll", "--json"], {
+        cwd: tmpdir(),
+        env,
+        encoding: "utf8",
+      });
+      expect(bad.status).toBe(1);
+      expect(JSON.parse(bad.stdout)).toMatchObject({
+        ok: false,
+        error: { code: "USAGE" },
+      });
+      const text = spawnSync(process.execPath, [bin, "roll", "2x6"], {
+        cwd: tmpdir(),
+        env,
+        encoding: "utf8",
+      });
+      expect(text.status).toBe(1);
+      expect(text.stderr).toContain("error BAD_DICE");
+      const help = spawnSync(process.execPath, [bin, "roll", "--help"], {
+        encoding: "utf8",
+      });
+      expect(help.status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

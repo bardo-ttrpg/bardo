@@ -188,14 +188,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       return c.config as CampaignConfig;
     });
 
-    const parseEntity = (rel: string, text: string): Entity => {
+    // A Markdown file without a bardo: header is a plain note: ignored here, flagged by check.
+    const parseEntity = (rel: string, text: string): Entity | null => {
       try {
         const { header, body } = parseEntityFile(text);
-        if (!header)
-          throw new EntityFileError({
-            code: "NO_HEADER",
-            message: "It has no bardo: header.",
-          });
+        if (!header) return null;
         return { path: rel, header, body };
       } catch (e) {
         if (e instanceof EntityFileError)
@@ -222,6 +219,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             try: () => parseEntity(rel, text),
             catch: internal,
           });
+          if (!entity) continue;
           const dup = map.get(entity.header.id);
           if (dup)
             return yield* bardoError(
@@ -233,7 +231,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       return { map, paths };
     });
 
-    /** One entity by id, reading only its own file. */
+    /** One entity by id, reading only its own file when it is named after the id. */
     const entity = (id: string) =>
       Effect.gen(function* () {
         if (!isValidId(id)) return null;
@@ -241,12 +239,14 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           const rel = `${folder}/${id}.md`;
           const text = yield* read(rel);
           if (text === null) continue;
-          return yield* Effect.try({
+          const e = yield* Effect.try({
             try: () => parseEntity(rel, text),
             catch: internal,
           });
+          if (e && e.header.id === id) return e;
         }
-        return null;
+        // A file whose name differs from its id (check warns): fall back to a full scan.
+        return (yield* entities).map.get(id) ?? null;
       });
 
     const knowledge = (holder: string) =>
