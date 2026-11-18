@@ -22,9 +22,9 @@ Repeat for every turn:
 
 ## Rules and dice
 
-- Any game system works. If the campaign has no rules yet, ask the player which rules to use, or at least which dice to roll for an uncertain action, before the first roll.
+- Any game system works. If `bardo.json` sets `dice` (for example `"dice": "2d6"`), or the player has already said which dice to use, roll plain rolls with them without asking, each with a `--reason`. Ask only when no dice are set at all, and before adopting a new named check.
 - `bardo roll` accepts dice terms, numbers and named stats: `2d6+1`, `d20+STR`, `4d6kh3`, `2d20kl1`. A named stat (`+STR`) is read from the roller's facts or counters, so pass `--who`.
-- Named checks (`--check <name>`) are drafts until the player approves them; Bardo refuses unapproved checks.
+- Named checks (`--check <name>`) are drafts until the player says yes and you run `bardo rules approve` (milestone 2); Bardo refuses unapproved checks.
 
 ## Setting up a campaign
 

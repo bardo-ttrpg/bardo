@@ -95,6 +95,20 @@ describe("init", () => {
       /\b(content warning|mature|violence|explicit|appropriate|family-friendly)\b/i,
     );
   });
+  // Supervisor item 11: with dice set in bardo.json, a real agent still asked before each roll.
+  it("tells the GM to roll plain rolls with the campaign's dice without asking", () => {
+    const g = agentsGuide("X");
+    const rules = g.slice(
+      g.indexOf("## Rules and dice"),
+      g.indexOf("## Setting up"),
+    );
+    expect(rules).toMatch(/`bardo\.json` sets `dice`/);
+    expect(rules).toMatch(/without asking/);
+    expect(rules).toMatch(/Ask only when no dice are set/);
+    expect(rules).toMatch(/named check/);
+    // the test seams are documented for developers, not in the campaign guide
+    expect(g).not.toMatch(/BARDO_TEST|BARDO_LOCK_WAIT/);
+  });
 });
 
 describe("errors and envelopes", () => {
