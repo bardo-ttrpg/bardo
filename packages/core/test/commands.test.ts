@@ -1,0 +1,491 @@
+import { describe, expect, it } from "vitest";
+import { type CampaignConfig, defaultConfig } from "../src/campaign/config.ts";
+import { decideAdd } from "../src/commands/add.ts";
+import { decideLearn } from "../src/commands/learn.ts";
+import type { Plan } from "../src/commands/plan.ts";
+import { decideRecord } from "../src/commands/record.ts";
+import { decideRoll } from "../src/commands/roll.ts";
+import { sceneView } from "../src/commands/scene.ts";
+import { appendSessionLine } from "../src/commands/session.ts";
+import { decideUndo } from "../src/commands/undo.ts";
+import { parseEntityFile } from "../src/entity/entityFile.ts";
+import { isRefusal, type Refusal } from "../src/errors.ts";
+import { parseKnowledge } from "../src/knowledge/knowledge.ts";
+import { witnessesOf } from "../src/knowledge/witnesses.ts";
+import {
+  type DiceLine,
+  type EventLine,
+  findRerolls,
+  undoTarget,
+} from "../src/log/events.ts";
+import { scriptedRng } from "../src/rng.ts";
+import type { CommitContext, Entity, Knowledge } from "../src/world.ts";
+
+const ctx = (seq: number): CommitContext => ({
+  seq,
+  ts: "2026-11-18T10:00:00.000Z",
+  today: "2026-11-18",
+  minute: 0,
+});
+const ok = (r: unknown): Plan => {
+  if (isRefusal(r)) throw new Error(`${r.code}: ${r.message}`);
+  return r as Plan;
+};
+const code = (r: unknown) => (isRefusal(r) ? (r as Refusal).code : "OK");
+
+// Builds a world by running `add` decisions, as the CLI would.
+function world() {
+  let config: CampaignConfig = defaultConfig("Test");
+  const entities = new Map<string, Entity>();
+  const add = (input: Parameters<typeof decideAdd>[0]) => {
+    const p = ok(
+      decideAdd(
+        input,
+        {
+          config,
+          entities,
+          paths: new Set([...entities.values()].map((e) => e.path)),
+        },
+        ctx(1),
+      ),
+    );
+    for (const c of p.changes) {
+      if (c.path === "bardo.json") config = JSON.parse(c.content as string);
+      else {
+        const { header, body } = parseEntityFile(c.content as string);
+        if (header) entities.set(header.id, { path: c.path, header, body });
+      }
+    }
+    return p;
+  };
+  add({
+    kind: "place",
+    name: "The Lantern Inn",
+    exits: ["square:5"],
+    text: "A low room.",
+    gmText: "The cellar hides the bell.",
+  });
+  add({ kind: "place", name: "Square", exits: ["the-lantern-inn"] });
+  add({
+    kind: "character",
+    name: "Wren",
+    at: "the-lantern-inn",
+    facts: ["wits=2"],
+  });
+  add({ kind: "character", name: "Tamsin", at: "the-lantern-inn" });
+  add({
+    kind: "npc",
+    name: "Sister Ide",
+    shownAs: "a hooded pilgrim",
+    at: "the-lantern-inn",
+    secrets: ["carries=the stolen bell"],
+  });
+  add({ kind: "npc", name: "Hollis", at: "square" });
+  add({ kind: "thing", name: "Lantern", at: "wren" });
+  return {
+    get config() {
+      return config;
+    },
+    entities,
+    add,
+  };
+}
+const empty = (holder: string): Knowledge => ({
+  path: `knowledge/${holder}.md`,
+  holder,
+  text: null,
+  claims: [],
+});
+
+describe("add", () => {
+  it("writes the entity file and puts a character in the party", () => {
+    const w = world();
+    expect(w.config.party).toEqual(["wren", "tamsin"]);
+    expect(w.entities.get("sister-ide")?.header.shownAs).toBe(
+      "a hooded pilgrim",
+    );
+    expect(w.entities.get("the-lantern-inn")?.header.exits).toEqual([
+      { to: "square", minutes: 5 },
+    ]);
+  });
+  it("refuses taken ids, bad places and reserved names", () => {
+    const w = world();
+    const d = (i: Parameters<typeof decideAdd>[0]) =>
+      decideAdd(
+        i,
+        { config: w.config, entities: w.entities, paths: new Set() },
+        ctx(9),
+      );
+    expect(code(d({ kind: "npc", name: "Wren" }))).toBe("ID_TAKEN");
+    expect(code(d({ kind: "npc", name: "X", at: "hollis" }))).toBe(
+      "BAD_LOCATION",
+    );
+    expect(code(d({ kind: "npc", name: "X", at: "nowhere" }))).toBe(
+      "UNKNOWN_ENTITY",
+    );
+    expect(code(d({ kind: "place", name: "X", at: "square" }))).toBe(
+      "BAD_LOCATION",
+    );
+    expect(code(d({ kind: "npc", name: "Con", id: "con" }))).toBe("BAD_ID");
+    expect(code(d({ kind: "npc", name: "../etc", id: "../etc" }))).toBe(
+      "BAD_ID",
+    );
+    expect(code(d({ kind: "npc", name: "X", facts: ["time.now=3"] }))).toBe(
+      "USAGE",
+    );
+    expect(code(d({ kind: "npc", name: "Bad\u001b[31m" }))).toBe("BAD_TEXT");
+    expect(d({ kind: "place", name: "Moor", exits: ["fen"] })).toMatchObject({
+      warnings: [{ code: "DANGLING_EXIT" }],
+    });
+  });
+});
+
+describe("witnesses", () => {
+  it("are the characters and NPCs at the place, none for --gm, exactly --who", () => {
+    const { entities } = world();
+    const h = (r: ReturnType<typeof witnessesOf>) =>
+      "holders" in r ? r.holders : r.code;
+    expect(
+      h(
+        witnessesOf(entities, {
+          place: "the-lantern-inn",
+          gm: false,
+          who: null,
+        }),
+      ),
+    ).toEqual(["sister-ide", "tamsin", "wren"]);
+    expect(
+      h(witnessesOf(entities, { place: "square", gm: false, who: null })),
+    ).toEqual(["hollis"]);
+    expect(
+      h(
+        witnessesOf(entities, {
+          place: "the-lantern-inn",
+          gm: true,
+          who: null,
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      h(
+        witnessesOf(entities, {
+          place: null,
+          gm: true,
+          who: ["hollis", "hollis"],
+        }),
+      ),
+    ).toEqual(["hollis"]);
+    expect(
+      h(witnessesOf(entities, { place: null, gm: false, who: null })),
+    ).toBe("PLACE_REQUIRED");
+    expect(
+      h(witnessesOf(entities, { place: null, gm: false, who: ["lantern"] })),
+    ).toBe("NOT_A_CHARACTER");
+  });
+});
+
+describe("record and learn", () => {
+  it("teaches the witnesses, logs the session, and keeps --gm lines under GM only", () => {
+    const w = world();
+    const p = ok(
+      decideRecord(
+        { text: "The pilgrim drops a coin.", who: null, gm: false, at: null },
+        {
+          config: w.config,
+          entities: w.entities,
+          knowledge: empty,
+          session: null,
+        },
+        ctx(8),
+      ),
+    );
+    expect(p.changes.map((c) => c.path)).toEqual([
+      "knowledge/sister-ide.md",
+      "knowledge/tamsin.md",
+      "knowledge/wren.md",
+      "sessions/2026-11-18.md",
+    ]);
+    const k = parseKnowledge(p.changes[2]?.content as string);
+    expect(k.ok && k.claims[0]).toMatchObject({
+      holder: "wren",
+      mode: "observed",
+      asserts: "The pilgrim drops a coin.",
+      at: 8,
+    });
+    const gm = ok(
+      decideRecord(
+        { text: "Ide hides the bell.", who: null, gm: true, at: null },
+        {
+          config: w.config,
+          entities: w.entities,
+          knowledge: empty,
+          session: p.changes[3]?.content as string,
+        },
+        ctx(9),
+      ),
+    );
+    expect(gm.changes.map((c) => c.path)).toEqual(["sessions/2026-11-18.md"]);
+    expect(gm.changes[0]?.content).toBe(
+      "# Session 2026-11-18\n\n- The pilgrim drops a coin. <!-- ev-8 -->\n\n## GM only\n\n- Ide hides the bell. <!-- ev-9 -->\n",
+    );
+    expect(
+      code(
+        decideRecord(
+          { text: "two\nlines", who: null, gm: false, at: null },
+          {
+            config: w.config,
+            entities: w.entities,
+            knowledge: empty,
+            session: null,
+          },
+          ctx(9),
+        ),
+      ),
+    ).toBe("BAD_TEXT");
+  });
+  it("keeps public session lines above the GM section", () => {
+    let s = appendSessionLine(null, "d", "- a", true);
+    s = appendSessionLine(s, "d", "- b", false);
+    s = appendSessionLine(s, "d", "- c", true);
+    s = appendSessionLine(s, "d", "- e", false);
+    expect(s).toBe("# Session d\n\n- b\n- e\n\n## GM only\n\n- a\n- c\n");
+  });
+  it("learn is private, --name reveals a name only to the learner, --forget hides a claim", () => {
+    const w = world();
+    const learn = (
+      input: Partial<Parameters<typeof decideLearn>[0]>,
+      k = empty(input.who ?? "wren"),
+      seq = 10,
+    ) =>
+      decideLearn(
+        {
+          who: "wren",
+          fact: null,
+          from: null,
+          name: null,
+          forget: null,
+          ...input,
+        },
+        { entities: w.entities, knowledge: k },
+        ctx(seq),
+      );
+    const p = ok(
+      learn({ fact: "The pilgrim is Sister Ide.", name: "sister-ide" }),
+    );
+    expect(p.changes.map((c) => c.path)).toEqual(["knowledge/wren.md"]);
+    const k = parseKnowledge(p.changes[0]?.content as string);
+    if (!k.ok) throw new Error("bad");
+    const wrenK: Knowledge = {
+      path: "knowledge/wren.md",
+      holder: "wren",
+      text: "",
+      claims: k.claims,
+    };
+    const view = (viewer: string, claims: Knowledge["claims"]) =>
+      sceneView(
+        { config: w.config, entities: w.entities, viewerClaims: claims },
+        viewer,
+      );
+    const wrenView = JSON.stringify(view("wren", wrenK.claims));
+    const tamsinView = JSON.stringify(view("tamsin", []));
+    expect(wrenView).toContain("Sister Ide");
+    expect(tamsinView).not.toContain("Sister Ide");
+    expect(tamsinView).not.toContain("sister-ide");
+    expect(tamsinView).toContain("a hooded pilgrim");
+    // GM-only prose and secret facts never reach a player view
+    expect(tamsinView).not.toContain("cellar");
+    expect(tamsinView).not.toContain("stolen bell");
+    expect(JSON.stringify(view("wren", wrenK.claims))).not.toContain(
+      "stolen bell",
+    );
+    expect(
+      JSON.stringify(
+        sceneView(
+          { config: w.config, entities: w.entities, viewerClaims: [] },
+          null,
+        ),
+      ),
+    ).toContain("stolen bell");
+    const told = ok(
+      learn({ fact: "Hollis waters the ale.", from: "tamsin" }, wrenK, 11),
+    );
+    expect(told.output).toMatchObject({ mode: "told" });
+    expect(
+      learn(
+        { fact: "The pilgrim is Sister Ide.", name: "sister-ide" },
+        wrenK,
+        12,
+      ),
+    ).toMatchObject({ noop: true });
+    const claimId = wrenK.claims[0]?.id as string;
+    const forgot = ok(learn({ forget: claimId }, wrenK, 13));
+    expect(forgot.changes[0]?.content).toContain("forgotten");
+    expect(code(learn({ forget: "k_nope" }, wrenK))).toBe("UNKNOWN_CLAIM");
+    expect(code(learn({ who: "lantern", fact: "x" }))).toBe("NOT_A_CHARACTER");
+    expect(code(learn({ fact: "x", from: "wren" }))).toBe("USAGE");
+  });
+});
+
+describe("roll", () => {
+  it("reads named stats from the roller and refuses unapproved checks", () => {
+    const w = world();
+    const wren = w.entities.get("wren") ?? null;
+    const roll = (
+      expr: string,
+      extra: Partial<Parameters<typeof decideRoll>[0]> = {},
+      roller = wren,
+    ) =>
+      decideRoll(
+        {
+          expr,
+          who: roller?.header.id ?? null,
+          reason: "test",
+          check: null,
+          ...extra,
+        },
+        { roller, ruleExists: (c) => c === "sneak" },
+        ctx(5),
+        scriptedRng([3, 4]),
+      );
+    expect(ok(roll("2d6+WITS")).output).toMatchObject({
+      id: "r-5",
+      expr: "2d6+WITS",
+      total: 4 + 5 + 2,
+    });
+    expect(code(roll("d6+STR"))).toBe("UNKNOWN_STAT");
+    expect(code(roll("d6+WITS", { who: null }, null))).toBe("STAT_NEEDS_WHO");
+    expect(code(roll("2d6", { check: "sneak" }))).toBe("CHECK_NOT_APPROVED");
+    expect(code(roll("2d6", { check: "fly" }))).toBe("UNKNOWN_CHECK");
+    expect(code(roll("2d6;rm -rf"))).toBe("BAD_DICE");
+    expect(ok(roll("2d6", { reason: null })).warnings).toMatchObject([
+      { code: "ROLL_WITHOUT_REASON" },
+    ]);
+  });
+});
+
+describe("re-rolls and undo targets", () => {
+  const ev = (
+    seq: number,
+    command: string,
+    over: Partial<EventLine> = {},
+  ): EventLine => ({
+    v: 1,
+    seq,
+    id: `ev-${seq}`,
+    ts: "",
+    minute: 0,
+    command,
+    summary: command,
+    data: {},
+    files: [],
+    rolls: command === "roll" ? [`r-${seq}`] : [],
+    undoes: null,
+    undoable: command !== "undo",
+    ...over,
+  });
+  const roll = (
+    seq: number,
+    reason: string | null,
+    who: string | null = "wren",
+  ): DiceLine => ({
+    v: 1,
+    type: "roll",
+    id: `r-${seq}`,
+    seq,
+    ts: "",
+    minute: 0,
+    expr: "1d20",
+    who,
+    reason,
+    check: null,
+    terms: [],
+    total: 1,
+  });
+  it("flags a repeat with nothing in between, including after undo", () => {
+    const dice = [
+      roll(1, "Sneak past"),
+      roll(2, "sneak  PAST"),
+      roll(4, "Sneak past"),
+      roll(6, "Sneak past"),
+      roll(7, "Climb"),
+    ];
+    const events = [
+      ev(1, "roll"),
+      ev(2, "roll"),
+      ev(3, "record"),
+      ev(4, "roll"),
+      ev(5, "undo", { undoes: 4 }),
+      ev(6, "roll"),
+      ev(7, "roll"),
+    ];
+    expect([...findRerolls(dice, events)]).toEqual([
+      ["r-2", "r-1"],
+      ["r-6", "r-4"],
+    ]);
+    // an undone story event does not reset the count
+    const events2 = [
+      ev(1, "roll"),
+      ev(2, "record"),
+      ev(3, "undo", { undoes: 2 }),
+      ev(4, "roll"),
+    ];
+    expect([...findRerolls([roll(1, "x"), roll(4, "x")], events2)]).toEqual([
+      ["r-4", "r-1"],
+    ]);
+    expect([
+      ...findRerolls(
+        [roll(1, "x", "wren"), roll(2, "x", "tamsin")],
+        [ev(1, "roll"), ev(2, "roll")],
+      ),
+    ]).toEqual([]);
+  });
+  it("undo walks back past undone events and refuses a changed file", () => {
+    const events = [
+      ev(1, "add", { files: [{ path: "a.md", before: null, after: "h1" }] }),
+      ev(2, "roll"),
+      ev(3, "undo", { undoes: 2 }),
+    ];
+    expect(undoTarget(events)?.seq).toBe(1);
+    const blob = {
+      v: 1 as const,
+      seq: 1,
+      files: [{ path: "a.md", before: null, after: "h1" }],
+    };
+    expect(
+      ok(
+        decideUndo(
+          { events, blob: () => blob, currentHash: () => "h1" },
+          ctx(4),
+        ),
+      ).changes,
+    ).toEqual([{ path: "a.md", content: null }]);
+    expect(
+      code(
+        decideUndo(
+          { events, blob: () => blob, currentHash: () => "h2" },
+          ctx(4),
+        ),
+      ),
+    ).toBe("UNDO_CONFLICT");
+    expect(
+      code(
+        decideUndo(
+          {
+            events: [...events, ev(4, "undo", { undoes: 1 })],
+            blob: () => blob,
+            currentHash: () => null,
+          },
+          ctx(5),
+        ),
+      ),
+    ).toBe("NOTHING_TO_UNDO");
+    expect(
+      code(
+        decideUndo(
+          { events, blob: () => null, currentHash: () => "h1" },
+          ctx(4),
+        ),
+      ),
+    ).toBe("NOTHING_TO_UNDO");
+  });
+});

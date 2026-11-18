@@ -1,0 +1,152 @@
+// bardo record "<text>" [--who] [--gm] [--at] — something happened. It goes into today's
+// session file, and every witness learns it as an observed claim.
+
+import type { CampaignConfig } from "../campaign/config.ts";
+import { type Refusal, refuse } from "../errors.ts";
+import { claimId } from "../knowledge/claimsFromEvents.ts";
+import {
+  type Claim,
+  eventId,
+  knowledgePath,
+  MAX_CLAIMS_PER_HOLDER,
+  MAX_KNOWLEDGE_FILE_BYTES,
+  type Ref,
+  serializeKnowledge,
+  validateClaim,
+} from "../knowledge/knowledge.ts";
+import { witnessesOf } from "../knowledge/witnesses.ts";
+import { utf8Length } from "../text.ts";
+import type { CommitContext, Entity, Knowledge } from "../world.ts";
+import { type FileWrite, type Plan, plan, validLine } from "./plan.ts";
+import { appendSessionLine, sessionPath } from "./session.ts";
+
+export interface RecordInput {
+  readonly text: string;
+  readonly who: readonly string[] | null;
+  readonly gm: boolean;
+  readonly at: string | null;
+}
+
+/** Where the party stands, when every placed member stands in the same place. */
+export function partyPlace(
+  config: CampaignConfig,
+  entities: ReadonlyMap<string, Entity>,
+) {
+  const places = new Set(
+    config.party.flatMap((id) => {
+      const at = entities.get(id)?.header.at;
+      return at ? [at] : [];
+    }),
+  );
+  return places.size === 1 ? ([...places][0] as string) : null;
+}
+
+/** Where the event happens: --at, else the party's place. Refuses an --at that is no place. */
+export function eventPlace(
+  input: Pick<RecordInput, "at">,
+  config: CampaignConfig,
+  entities: ReadonlyMap<string, Entity>,
+): string | null | Refusal {
+  if (input.at !== null) {
+    const e = entities.get(input.at);
+    if (!e)
+      return refuse("UNKNOWN_ENTITY", `Nothing has the id “${input.at}”.`);
+    if (e.header.kind !== "place")
+      return refuse("NOT_A_PLACE", `“${input.at}” is not a place.`);
+    return input.at;
+  }
+  return partyPlace(config, entities);
+}
+
+/** Adds claims to one holder's knowledge file, within the caps. */
+export function knowledgeWrite(
+  k: Knowledge,
+  added: readonly Claim[],
+): FileWrite | Refusal {
+  if (added.some((c) => validateClaim(c).length > 0))
+    return refuse("BAD_TEXT", "That cannot be stored as a claim.");
+  const claims = [...k.claims, ...added];
+  if (claims.length > MAX_CLAIMS_PER_HOLDER)
+    return refuse(
+      "TOO_MANY_CLAIMS",
+      `${k.holder} already holds ${k.claims.length} claims.`,
+    );
+  const content = serializeKnowledge(k.holder, claims);
+  if (utf8Length(content) > MAX_KNOWLEDGE_FILE_BYTES)
+    return refuse(
+      "TOO_MANY_CLAIMS",
+      `${k.holder}'s knowledge file would pass 48 KB.`,
+    );
+  return { path: knowledgePath(k.holder), content };
+}
+
+export function decideRecord(
+  input: RecordInput,
+  world: {
+    readonly config: CampaignConfig;
+    readonly entities: ReadonlyMap<string, Entity>;
+    readonly knowledge: (holder: string) => Knowledge;
+    readonly session: string | null;
+  },
+  ctx: CommitContext,
+): Plan | Refusal {
+  if (!validLine(input.text))
+    return refuse(
+      "BAD_TEXT",
+      "The record must be one line of up to 500 characters.",
+    );
+  const place = eventPlace(input, world.config, world.entities);
+  if (place !== null && typeof place === "object") return place;
+  const w = witnessesOf(world.entities, {
+    place,
+    gm: input.gm,
+    who: input.who,
+  });
+  if ("_tag" in w) return w;
+  const ev = eventId(ctx.seq);
+  const about: Ref = { kind: "event", id: ev };
+  const changes: FileWrite[] = [];
+  for (const holder of w.holders) {
+    const claim: Claim = {
+      id: claimId(ev, holder, about),
+      holder,
+      about,
+      mode: "observed",
+      aware: true,
+      state: "active",
+      asserts: input.text,
+      source: { kind: "event", ref: ev },
+      sourceRevision: ctx.seq,
+      at: ctx.seq,
+      time: ctx.minute,
+      secret: false,
+    };
+    const write = knowledgeWrite(world.knowledge(holder), [claim]);
+    if ("_tag" in write) return write;
+    changes.push(write);
+  }
+  const session = sessionPath(ctx.today);
+  changes.push({
+    path: session,
+    content: appendSessionLine(
+      world.session,
+      ctx.today,
+      `- ${input.text} <!-- ${ev} -->`,
+      input.gm,
+    ),
+  });
+  return plan({
+    command: "record",
+    summary: `${input.gm ? "[GM] " : ""}${input.text}`,
+    data: { text: input.text, gm: input.gm, place, witnesses: w.holders },
+    changes,
+    output: {
+      event: ev,
+      text: input.text,
+      gm: input.gm,
+      place,
+      witnesses: w.holders,
+      session,
+    },
+  });
+}

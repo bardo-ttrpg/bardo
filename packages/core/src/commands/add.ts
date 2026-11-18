@@ -1,0 +1,236 @@
+// bardo add character|npc|place|thing <name> — a new entity file, and for a character a place
+// in the party.
+
+import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
+import { isValidId, slugify } from "../campaign/path.ts";
+import {
+  type EntityHeader,
+  type EntityKind,
+  type Exit,
+  folderFor,
+  isManagedKey,
+  MAX_ENTITIES,
+  MAX_ENTITY_FILE_BYTES,
+  type Scalar,
+  serializeEntityFile,
+  validKey,
+} from "../entity/entityFile.ts";
+import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { utf8Length } from "../text.ts";
+import type { CommitContext, Entity } from "../world.ts";
+import { type Plan, plan, validLine, validProse } from "./plan.ts";
+
+export interface AddInput {
+  readonly kind: EntityKind;
+  readonly name: string;
+  readonly id?: string | undefined;
+  readonly at?: string | undefined;
+  readonly shownAs?: string | undefined;
+  readonly exits?: readonly string[]; // "place" or "place:minutes"
+  readonly facts?: readonly string[]; // "key=value"
+  readonly counters?: readonly string[]; // "key=number"
+  readonly secrets?: readonly string[]; // "key=value"
+  readonly text?: string | undefined;
+  readonly gmText?: string | undefined;
+}
+
+export interface AddWorld {
+  readonly config: CampaignConfig;
+  readonly entities: ReadonlyMap<string, Entity>;
+  readonly paths: ReadonlySet<string>; // every entity-folder file that exists, parsed or not
+}
+
+/** "str=2" -> ["str", 2]; numbers, true and false are typed, anything else is text. */
+export function parseAssignments(
+  items: readonly string[],
+  what: string,
+  numbersOnly = false,
+): Record<string, Scalar> | Refusal {
+  const out: Record<string, Scalar> = {};
+  for (const item of items) {
+    const eq = item.indexOf("=");
+    if (eq <= 0)
+      return refuse(
+        "USAGE",
+        `${what} must look like key=value (got “${item}”).`,
+      );
+    const key = item.slice(0, eq).trim().toLowerCase();
+    const raw = item.slice(eq + 1).trim();
+    if (!validKey(key))
+      return refuse("USAGE", `“${key}” is not a valid ${what} name.`);
+    if (isManagedKey(key))
+      return refuse(
+        "USAGE",
+        `“${key}” is reserved for Bardo and cannot be a ${what}.`,
+      );
+    if (key in out) return refuse("USAGE", `${what} “${key}” is given twice.`);
+    let value: Scalar;
+    if (/^-?\d+(\.\d+)?$/.test(raw) && Number.isFinite(Number(raw)))
+      value = Number(raw);
+    else if (raw === "true" || raw === "false") value = raw === "true";
+    else value = raw;
+    if (
+      numbersOnly &&
+      (typeof value !== "number" || !Number.isSafeInteger(value))
+    )
+      return refuse("USAGE", `${what} “${key}” must be a whole number.`);
+    if (typeof value === "string" && !validLine(value))
+      return refuse(
+        "BAD_TEXT",
+        `The value of “${key}” must be one line of up to 500 characters.`,
+      );
+    out[key] = value;
+  }
+  return out;
+}
+
+export function parseExits(items: readonly string[]): Exit[] | Refusal {
+  const out: Exit[] = [];
+  for (const item of items) {
+    const m = /^([a-z][a-z0-9_-]{0,63})(?::(\d{1,6}))?$/.exec(item.trim());
+    if (!m || !isValidId(m[1] as string))
+      return refuse(
+        "USAGE",
+        `An exit looks like place-id or place-id:minutes (got “${item}”).`,
+      );
+    const minutes = m[2] === undefined ? null : Number(m[2]);
+    if (minutes !== null && minutes > 100_000)
+      return refuse("USAGE", "A leg takes at most 100,000 minutes.");
+    if (out.some((e) => e.to === m[1]))
+      return refuse("USAGE", `The exit “${m[1]}” is given twice.`);
+    out.push({ to: m[1] as string, minutes });
+  }
+  return out;
+}
+
+export function decideAdd(
+  input: AddInput,
+  world: AddWorld,
+  ctx: CommitContext,
+): Plan | Refusal {
+  if (!validLine(input.name, 120))
+    return refuse(
+      "BAD_TEXT",
+      "The name must be one line of up to 120 characters.",
+    );
+  if (input.shownAs !== undefined && !validLine(input.shownAs, 120))
+    return refuse(
+      "BAD_TEXT",
+      "--shown-as must be one line of up to 120 characters.",
+    );
+  const id = input.id ?? slugify(input.name);
+  if (id === null || !isValidId(id))
+    return refuse(
+      "BAD_ID",
+      `“${id ?? input.name}” cannot be an id.`,
+      "Pass --id <id>.",
+    );
+  if (world.entities.has(id))
+    return refuse(
+      "ID_TAKEN",
+      `The id “${id}” is taken.`,
+      "Pass --id <other-id>.",
+    );
+  const path = `${folderFor(input.kind)}/${id}.md`;
+  if (world.paths.has(path))
+    return refuse(
+      "ID_TAKEN",
+      `${path} already exists.`,
+      "Pass --id <other-id>.",
+    );
+  if (world.entities.size >= MAX_ENTITIES) return refuse("TOO_MANY_ENTITIES");
+
+  const warnings: Warning[] = [];
+  let at: string | null = null;
+  if (input.at !== undefined) {
+    if (input.kind === "place")
+      return refuse(
+        "BAD_LOCATION",
+        "A place has no --at. Link places with --exit.",
+      );
+    const target = world.entities.get(input.at);
+    if (!target)
+      return refuse("UNKNOWN_ENTITY", `Nothing has the id “${input.at}”.`);
+    const ok =
+      target.header.kind === "place" ||
+      (input.kind === "thing" &&
+        (target.header.kind === "character" || target.header.kind === "npc"));
+    if (!ok) return refuse("BAD_LOCATION");
+    at = input.at;
+  }
+  const exits = parseExits(input.exits ?? []);
+  if (isRefusal(exits)) return exits;
+  if (exits.length && input.kind !== "place")
+    return refuse("USAGE", "Only places have exits.");
+  for (const e of exits) {
+    if (e.to === id) return refuse("USAGE", "A place cannot lead to itself.");
+    const target = world.entities.get(e.to);
+    if (!target)
+      warnings.push({
+        code: "DANGLING_EXIT",
+        message: `The exit to “${e.to}” leads nowhere yet. Add that place too.`,
+      });
+    else if (target.header.kind !== "place")
+      return refuse("NOT_A_PLACE", `“${e.to}” is not a place.`);
+  }
+  const facts = parseAssignments(input.facts ?? [], "fact");
+  if (isRefusal(facts)) return facts;
+  const counters = parseAssignments(input.counters ?? [], "counter", true);
+  if (isRefusal(counters)) return counters;
+  const secret = parseAssignments(input.secrets ?? [], "secret");
+  if (isRefusal(secret)) return secret;
+  for (const t of [input.text, input.gmText])
+    if (t !== undefined && !validProse(t))
+      return refuse(
+        "BAD_TEXT",
+        "Prose must be text of up to 8,000 characters.",
+      );
+
+  const header: EntityHeader = {
+    kind: input.kind,
+    id,
+    name: input.name.normalize("NFC"),
+    ...(input.shownAs === undefined
+      ? {}
+      : { shownAs: input.shownAs.normalize("NFC") }),
+    at,
+    exits,
+    facts: facts as Record<string, Scalar>,
+    counters: counters as Record<string, number>,
+    managed: {},
+    secret: secret as Record<string, Scalar>,
+    extra: [],
+  };
+  let body = "";
+  if (input.text !== undefined) body += `\n${input.text.trim()}\n`;
+  if (input.gmText !== undefined)
+    body += `\n## GM only\n\n${input.gmText.trim()}\n`;
+  const content = serializeEntityFile(header, body);
+  if (utf8Length(content) > MAX_ENTITY_FILE_BYTES) return refuse("TOO_LARGE");
+
+  const changes = [{ path, content }];
+  let party = world.config.party;
+  if (input.kind === "character") {
+    party = [...party, id];
+    changes.push({
+      path: "bardo.json",
+      content: serializeConfig({ ...world.config, party }),
+    });
+  }
+  return plan({
+    command: "add",
+    summary: `Added ${input.kind} ${id}${at ? ` at ${at}` : ""}`,
+    data: { kind: input.kind, id, at },
+    changes,
+    output: {
+      kind: input.kind,
+      id,
+      name: header.name,
+      path,
+      at,
+      party: [...party],
+      seq: ctx.seq,
+    },
+    warnings,
+  });
+}

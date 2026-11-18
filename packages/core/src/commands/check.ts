@@ -1,0 +1,310 @@
+// bardo check [--accept] — is the campaign sound? Errors are things Bardo cannot work with
+// (a file that does not parse, a broken reference); warnings are things a GM should look at
+// (a hand edit, a re-roll, a roll without a reason). --accept adopts hand edits as Bardo's own
+// once there are no errors.
+import { type CampaignConfig, parseConfig } from "../campaign/config.ts";
+import { isValidId } from "../campaign/path.ts";
+import {
+  EntityFileError,
+  type EntityKind,
+  folderFor,
+  kindForFolder,
+  MAX_ENTITIES,
+  parseEntityFile,
+} from "../entity/entityFile.ts";
+import { type Refusal, refuse } from "../errors.ts";
+import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
+import {
+  type DiceLine,
+  type EventLine,
+  expectedHashes,
+  findRerolls,
+  type ParsedLog,
+  voidedRolls,
+} from "../log/events.ts";
+import { stripGmOnly } from "../secrets.ts";
+import type { CommitContext, Entity } from "../world.ts";
+import { type Plan, plan } from "./plan.ts";
+
+export interface Issue {
+  readonly code: string;
+  readonly message: string;
+  readonly path?: string;
+}
+
+export interface CheckInput {
+  readonly configText: string | null;
+  // Every tracked file (see isTrackedPath) that exists, with its content hash.
+  readonly files: readonly {
+    readonly path: string;
+    readonly text: string;
+    readonly hash: string;
+  }[];
+  readonly events: ParsedLog<EventLine>;
+  readonly dice: ParsedLog<DiceLine>;
+}
+
+export interface CheckReport {
+  readonly errors: readonly Issue[];
+  readonly warnings: readonly Issue[];
+  readonly counts: Readonly<Record<string, number>>;
+  // Hand-edited files and what they hash to now, for --accept.
+  readonly handEdits: readonly {
+    readonly path: string;
+    readonly hash: string | null;
+  }[];
+}
+
+/** Files whose content is game state, so a change Bardo did not make is a hand edit. */
+export const isTrackedPath = (path: string) =>
+  path === "bardo.json" ||
+  /^(characters|npcs|places|things|knowledge|sessions)\/[^/]+\.md$/.test(
+    path,
+  ) ||
+  /^rules\/(?:world\/)?[^/]+\.md$/.test(path);
+
+export function checkCampaign(input: CheckInput): CheckReport {
+  const errors: Issue[] = [];
+  const warnings: Issue[] = [];
+  const err = (code: string, message: string, path?: string) =>
+    errors.push({ code, message, ...(path ? { path } : {}) });
+  const warn = (code: string, message: string, path?: string) =>
+    warnings.push({ code, message, ...(path ? { path } : {}) });
+
+  let config: CampaignConfig | null = null;
+  if (input.configText === null)
+    err("BAD_CAMPAIGN", "bardo.json is missing.", "bardo.json");
+  else {
+    const c = parseConfig(input.configText);
+    if (c.ok) config = c.config;
+    else err("BAD_CAMPAIGN", c.message, "bardo.json");
+  }
+
+  // Entities.
+  const entities = new Map<string, Entity>();
+  for (const f of input.files) {
+    const folder = f.path.split("/")[0] as string;
+    const kind = kindForFolder(folder);
+    if (!kind) continue;
+    try {
+      const { header, body } = parseEntityFile(f.text);
+      if (!header) {
+        warn(
+          "NOT_AN_ENTITY",
+          "This file has no bardo: header, so Bardo ignores it.",
+          f.path,
+        );
+        continue;
+      }
+      if (header.kind !== kind)
+        err(
+          "WRONG_FOLDER",
+          `A ${header.kind} belongs in ${folderFor(header.kind)}/.`,
+          f.path,
+        );
+      if (!isValidId(header.id))
+        err("BAD_ID", `“${header.id}” is not a valid id.`, f.path);
+      if (f.path !== `${folder}/${header.id}.md`)
+        warn("ID_MISMATCH", `The file name should be ${header.id}.md.`, f.path);
+      const dup = entities.get(header.id);
+      if (dup)
+        err(
+          "DUPLICATE_ID",
+          `The id “${header.id}” is also used by ${dup.path}.`,
+          f.path,
+        );
+      else entities.set(header.id, { path: f.path, header, body });
+    } catch (e) {
+      if (e instanceof EntityFileError)
+        err(
+          "BAD_FILE",
+          `${e.message}${e.line ? ` (line ${e.line})` : ""} [${e.code}]`,
+          f.path,
+        );
+      else throw e;
+    }
+  }
+  if (entities.size > MAX_ENTITIES)
+    err("TOO_MANY_ENTITIES", "More than 2,000 entities.");
+  const kindOf = (id: string): EntityKind | undefined =>
+    entities.get(id)?.header.kind;
+  for (const e of entities.values()) {
+    const h = e.header;
+    if (h.at !== null) {
+      const k = kindOf(h.at);
+      if (!k) err("UNKNOWN_REFERENCE", `at: ${h.at} is not an entity.`, e.path);
+      else if (
+        !(
+          k === "place" ||
+          (h.kind === "thing" && (k === "character" || k === "npc"))
+        )
+      )
+        err("BAD_LOCATION", `at: ${h.at} is a ${k}.`, e.path);
+    }
+    for (const x of h.exits) {
+      const k = kindOf(x.to);
+      if (!k)
+        warn("DANGLING_EXIT", `The exit to ${x.to} leads nowhere.`, e.path);
+      else if (k !== "place")
+        err("BAD_EXIT", `The exit ${x.to} is a ${k}, not a place.`, e.path);
+    }
+    // A secret value repeated in prose players can see is no longer secret.
+    const visible = stripGmOnly(e.body).toLowerCase();
+    for (const [key, value] of Object.entries(h.secret))
+      if (
+        typeof value === "string" &&
+        value.length >= 4 &&
+        visible.includes(value.toLowerCase())
+      )
+        warn(
+          "SECRET_IN_PROSE",
+          `The secret “${key}” appears in player-visible prose.`,
+          e.path,
+        );
+    if (
+      h.shownAs !== undefined &&
+      visible.includes(h.name.toLowerCase()) &&
+      h.name.length >= 3
+    )
+      warn(
+        "NAME_IN_PROSE",
+        "The real name appears in player-visible prose; shown_as will not hide it.",
+        e.path,
+      );
+  }
+  if (config)
+    for (const id of config.party) {
+      const k = kindOf(id);
+      if (k !== "character")
+        err(
+          "BAD_PARTY",
+          `The party member “${id}” is not a character.`,
+          "bardo.json",
+        );
+    }
+
+  // Knowledge.
+  let claims = 0;
+  const allClaims: Claim[] = [];
+  for (const f of input.files) {
+    if (!f.path.startsWith("knowledge/")) continue;
+    const holder = f.path.slice("knowledge/".length, -".md".length);
+    const k = parseKnowledge(f.text);
+    if (!k.ok) {
+      err(
+        "BAD_FILE",
+        `The knowledge file does not parse: ${k.issues.join(", ")}.`,
+        f.path,
+      );
+      continue;
+    }
+    if (k.holder !== holder)
+      err("BAD_FILE", `It names ${k.holder} as its holder.`, f.path);
+    const hk = kindOf(holder);
+    if (hk !== "character" && hk !== "npc")
+      warn("UNKNOWN_HOLDER", `${holder} is not a character or NPC.`, f.path);
+    claims += k.claims.length;
+    allClaims.push(...k.claims);
+  }
+  for (const c of allClaims)
+    if (c.about.kind === "name" && !entities.has(c.about.id))
+      warn(
+        "UNKNOWN_REFERENCE",
+        `A name claim points at ${c.about.id}, which does not exist.`,
+        `knowledge/${c.holder}.md`,
+      );
+
+  // Logs.
+  for (const n of input.events.bad)
+    err(
+      "BAD_LOG",
+      `Line ${n} of the event log does not parse.`,
+      ".bardo/events.jsonl",
+    );
+  for (const n of input.dice.bad)
+    err(
+      "BAD_LOG",
+      `Line ${n} of the dice log does not parse.`,
+      ".bardo/dice.jsonl",
+    );
+  const seqs = input.events.lines.map((e) => e.seq);
+  if (seqs.some((s, i) => i > 0 && s <= (seqs[i - 1] as number)))
+    err("BAD_LOG", "Event numbers are not increasing.", ".bardo/events.jsonl");
+  const voided = voidedRolls(input.dice.lines);
+  const rerolls = findRerolls(input.dice.lines, input.events.lines);
+  let rolls = 0;
+  for (const d of input.dice.lines) {
+    if (d.type !== "roll") continue;
+    rolls++;
+    if (d.reason === null && d.check === null && !voided.has(d.id))
+      warn(
+        "ROLL_WITHOUT_REASON",
+        `Roll ${d.id} (${d.expr} = ${d.total}) has no reason.`,
+        ".bardo/dice.jsonl",
+      );
+    const of = rerolls.get(d.id);
+    if (of)
+      warn(
+        "REROLL",
+        `Roll ${d.id} repeats ${of} with nothing happening in between.`,
+        ".bardo/dice.jsonl",
+      );
+  }
+
+  // Hand edits: a tracked file whose content is not what Bardo last wrote.
+  const expected = expectedHashes(input.events.lines);
+  const handEdits: { path: string; hash: string | null }[] = [];
+  const present = new Map(input.files.map((f) => [f.path, f.hash]));
+  for (const f of input.files) {
+    if (!isTrackedPath(f.path)) continue;
+    const want = expected.get(f.path);
+    if (want === f.hash) continue;
+    handEdits.push({ path: f.path, hash: f.hash });
+    warn(
+      "HAND_EDIT",
+      want === undefined || want === null
+        ? "Bardo did not write this file."
+        : "This file changed outside Bardo.",
+      f.path,
+    );
+  }
+  for (const [path, want] of expected)
+    if (want !== null && !present.has(path) && isTrackedPath(path)) {
+      handEdits.push({ path, hash: null });
+      warn("HAND_EDIT", "This file was deleted outside Bardo.", path);
+    }
+
+  return {
+    errors,
+    warnings,
+    counts: {
+      entities: entities.size,
+      claims,
+      events: input.events.lines.length,
+      rolls,
+      voided: voided.size,
+      rerolls: rerolls.size,
+    },
+    handEdits,
+  };
+}
+
+export function decideAccept(
+  report: CheckReport,
+  ctx: CommitContext,
+): Plan | Refusal {
+  if (report.errors.length)
+    return refuse(
+      "CHECK_FAILED",
+      `check found ${report.errors.length} error(s).`,
+      "Fix them, then run check --accept.",
+    );
+  return plan({
+    command: "accept",
+    summary: `Accepted ${report.handEdits.length} hand-edited file(s)`,
+    data: { files: report.handEdits.map((h) => h.path) },
+    adopt: report.handEdits,
+    undoable: false,
+    output: { accepted: report.handEdits.map((h) => h.path), seq: ctx.seq },
+  });
+}
