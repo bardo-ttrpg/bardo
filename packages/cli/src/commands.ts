@@ -789,11 +789,30 @@ const history = Command.make(
                     `${e.seq} ${e.command}: ${e.summary}${e.undone ? " [undone]" : ""}`,
                 )
                 .join("\n") || "No events yet.";
+        // A line that does not parse is reported, never silently left out.
+        const badLines = (
+          bad: readonly number[],
+          path: string,
+          what: string,
+        ) =>
+          bad.length
+            ? [
+                {
+                  code: "BAD_LOG",
+                  message: `Line(s) ${bad.join(", ")} of the ${what} log do not parse and are not shown. Run bardo check.`,
+                  path,
+                },
+              ]
+            : [];
+        const warnings = [
+          ...badLines(events.bad, ".bardo/events.jsonl", "event"),
+          ...badLines(dice.bad, ".bardo/dice.jsonl", "dice"),
+        ];
         return {
           command: "history",
           revision: st.revision,
           data: v,
-          warnings: [],
+          warnings,
           text,
         } satisfies Success;
       }),

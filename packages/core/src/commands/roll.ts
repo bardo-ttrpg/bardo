@@ -5,6 +5,9 @@ import type { Rng } from "../rng.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan, validLine } from "./plan.ts";
 
+/** The largest stat (fact or counter) a roll may add or subtract. */
+export const MAX_STAT = 1_000_000;
+
 export interface RollInput {
   readonly expr: string;
   readonly who: string | null;
@@ -91,10 +94,18 @@ export function decideRoll(
           "STAT_NOT_NUMBER",
           `${roller.header.id}'s “${key}” is not a whole number.`,
         );
+      if (Math.abs(value) > MAX_STAT)
+        return refuse(
+          "BAD_DICE",
+          `${roller.header.id}'s “${key}” is ${value}; a stat added to a roll must be between -1,000,000 and 1,000,000.`,
+        );
       stats[name] = value;
     }
   }
   const result = rollExpr(rng, parsed.expr, stats);
+  // With the caps above a total is at most a few million; this guards the dice log's format.
+  if (!Number.isSafeInteger(result.total))
+    return refuse("BAD_DICE", "The total is too large to record.");
   const id = `r-${ctx.seq}`;
   const warnings: Warning[] = [];
   if (input.reason === null)

@@ -458,3 +458,37 @@ describe("undo", () => {
     expect(undone).toBeGreaterThan(25); // the property really undid things
   }, 120_000);
 });
+
+describe("damaged logs", () => {
+  // Review item 7: history must report a line it cannot read instead of hiding it.
+  it("history and check report a dice line that does not parse", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, "roll", "1d6", "--reason", "a")).code).toBe(0);
+    const dice = join(dir, ".bardo/dice.jsonl");
+    writeFileSync(
+      dice,
+      readFileSync(dice, "utf8").replace(/"total":\d+/, '"total":1e999'),
+    );
+    const h = await bardoIn(dir, "history", "--rolls", "--json");
+    expect(h.code).toBe(0);
+    expect(h.json).toMatchObject({
+      ok: true,
+      warnings: [{ code: "BAD_LOG", path: ".bardo/dice.jsonl" }],
+    });
+    const e = await bardoIn(dir, "history", "--json");
+    expect(e.json).toMatchObject({ warnings: [{ code: "BAD_LOG" }] });
+    const c = await bardoIn(dir, "check", "--json");
+    expect(c.json).toMatchObject({
+      ok: true,
+      data: {
+        errors: expect.arrayContaining([
+          {
+            code: "BAD_LOG",
+            message: expect.any(String),
+            path: ".bardo/dice.jsonl",
+          },
+        ]),
+      },
+    });
+  });
+});

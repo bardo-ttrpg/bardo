@@ -361,6 +361,43 @@ describe("roll", () => {
       { code: "ROLL_WITHOUT_REASON" },
     ]);
   });
+  // Review item 7: a total the dice log cannot store must be refused, not logged.
+  it("refuses stats so large the total would overflow (BAD_DICE)", () => {
+    const w = world();
+    const wren = w.entities.get("wren") as Entity;
+    const big: Entity = {
+      ...wren,
+      header: {
+        ...wren.header,
+        facts: { ...wren.header.facts, wits: Number.MAX_SAFE_INTEGER },
+        counters: { luck: -Number.MAX_SAFE_INTEGER },
+      },
+    };
+    const roll = (expr: string) =>
+      decideRoll(
+        { expr, who: "wren", reason: "test", check: null },
+        { roller: big, ruleExists: () => false },
+        ctx(5),
+        scriptedRng([3, 4]),
+      );
+    expect(code(roll("2d6+WITS+WITS"))).toBe("BAD_DICE");
+    expect(code(roll("2d6+WITS"))).toBe("BAD_DICE");
+    expect(code(roll("2d6-LUCK-LUCK"))).toBe("BAD_DICE");
+    const fine: Entity = {
+      ...wren,
+      header: { ...wren.header, facts: { wits: 1_000_000 } },
+    };
+    expect(
+      code(
+        decideRoll(
+          { expr: "2d6+WITS", who: "wren", reason: "test", check: null },
+          { roller: fine, ruleExists: () => false },
+          ctx(5),
+          scriptedRng([3, 4]),
+        ),
+      ),
+    ).toBe("OK");
+  });
 });
 
 describe("re-rolls and undo targets", () => {
