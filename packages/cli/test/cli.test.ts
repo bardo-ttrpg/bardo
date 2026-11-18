@@ -1,0 +1,447 @@
+// The commands end to end, in-process, against temp copies of the example campaign.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Effect } from "effect";
+import fc from "fast-check";
+import { afterAll, describe, expect, it } from "vitest";
+import { openStore } from "../src/store.ts";
+import { agentsGuide, claudeGuide } from "../src/templates/guide.ts";
+import {
+  bardoIn,
+  cleanup,
+  copyExample,
+  EXAMPLE,
+  snapshot,
+  tempDir,
+} from "./helpers.ts";
+
+const made: string[] = [];
+const campaign = () => {
+  const d = copyExample();
+  made.push(join(d, ".."));
+  return d;
+};
+afterAll(() => {
+  for (const d of made) cleanup(d);
+});
+
+describe("init", () => {
+  it("writes bardo.json, the guides and the folders, and refuses a second time", async () => {
+    const root = tempDir();
+    made.push(root);
+    const dir = join(root, "new-campaign");
+    const r = await bardoIn(dir, "init", dir, "--name", "Ash Road", "--json");
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({
+      ok: true,
+      command: "init",
+      revision: 1,
+      warnings: [],
+    });
+    expect(JSON.parse(readFileSync(join(dir, "bardo.json"), "utf8"))).toEqual({
+      bardo: 1,
+      name: "Ash Road",
+      party: [],
+      dice: null,
+      style: { tone: null, narration: null },
+    });
+    expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe(
+      agentsGuide("Ash Road"),
+    );
+    expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
+    for (const f of [
+      "characters",
+      "npcs",
+      "places",
+      "things",
+      "rules/world",
+      "knowledge",
+      "sessions",
+    ])
+      expect(existsSync(join(dir, f)), f).toBe(true);
+    const again = await bardoIn(dir, "init", dir, "--json");
+    expect(again.code).toBe(2);
+    expect(again.json).toMatchObject({
+      ok: false,
+      error: { code: "CAMPAIGN_EXISTS" },
+    });
+    const check = await bardoIn(dir, "check", "--json");
+    expect(check.json).toMatchObject({
+      ok: true,
+      data: { errors: [], warnings: [] },
+    });
+  });
+  it("keeps the example campaign's guide in sync with the template", () => {
+    expect(readFileSync(join(EXAMPLE, "AGENTS.md"), "utf8")).toBe(
+      agentsGuide("The Millbrook Bell"),
+    );
+    expect(readFileSync(join(EXAMPLE, "CLAUDE.md"), "utf8")).toBe(claudeGuide);
+  });
+  it("the guide puts the hard rules first and gives no content guidance", () => {
+    const g = agentsGuide("X");
+    expect(g.indexOf("## Hard rules")).toBeLessThan(
+      g.indexOf("## The game loop"),
+    );
+    for (const code of [
+      "CHECK_NOT_APPROVED",
+      "UNKNOWN_CHECK",
+      "STALE",
+      "UNDO_CONFLICT",
+      "LOCK_TIMEOUT",
+    ])
+      expect(g).toContain(`\`${code}\``);
+    expect(g).not.toMatch(
+      /\b(content warning|mature|violence|explicit|appropriate|family-friendly)\b/i,
+    );
+  });
+});
+
+describe("errors and envelopes", () => {
+  it("reports a missing campaign with exit 4", async () => {
+    const dir = tempDir();
+    made.push(dir);
+    const r = await bardoIn(dir, "scene", "--json");
+    expect(r.code).toBe(4);
+    expect(r.json).toEqual({
+      ok: false,
+      error: { code: "NO_CAMPAIGN", message: expect.any(String), hint: null },
+    });
+  });
+  it("reports a broken file as BAD_FILE (exit 4) and check names it", async () => {
+    const dir = campaign();
+    writeFileSync(
+      join(dir, "npcs/hollis.md"),
+      "---\nbardo: npc\nid: hollis\nfacts:\n  mood: unquoted\n---\n",
+    );
+    const r = await bardoIn(dir, "scene", "--json");
+    expect(r.code).toBe(4);
+    expect(r.json).toMatchObject({ ok: false, error: { code: "BAD_FILE" } });
+    const c = await bardoIn(dir, "check", "--json");
+    expect(c.code).toBe(0);
+    expect(c.json).toMatchObject({
+      ok: true,
+      data: { errors: [{ code: "BAD_FILE", path: "npcs/hollis.md" }] },
+    });
+    const accept = await bardoIn(dir, "check", "--accept", "--json");
+    expect(accept.code).toBe(2);
+    expect(accept.json).toMatchObject({ error: { code: "CHECK_FAILED" } });
+  });
+  it("refuses dice, checks and stats with stable codes", async () => {
+    const dir = campaign();
+    const code = async (...args: string[]) => {
+      const r = await bardoIn(dir, ...args, "--json");
+      return [
+        r.code,
+        (r.json as { error?: { code: string } }).error?.code ?? "OK",
+      ];
+    };
+    expect(await code("roll", "2d6", "--check", "notice")).toEqual([
+      2,
+      "CHECK_NOT_APPROVED",
+    ]);
+    expect(await code("roll", "2d6", "--check", "fly")).toEqual([
+      2,
+      "UNKNOWN_CHECK",
+    ]);
+    expect(await code("roll", "2x6")).toEqual([1, "BAD_DICE"]);
+    expect(await code("roll", "2d6+WITS")).toEqual([1, "STAT_NEEDS_WHO"]);
+    expect(await code("roll", "2d6+LUCK", "--who", "wren")).toEqual([
+      2,
+      "UNKNOWN_STAT",
+    ]);
+    expect(await code("roll", "2d6+ROLE", "--who", "wren")).toEqual([
+      2,
+      "STAT_NOT_NUMBER",
+    ]);
+    expect(await code("roll", "2d6", "--who", "nobody")).toEqual([
+      2,
+      "UNKNOWN_ENTITY",
+    ]);
+    expect(await code("roll", "2d6", "--who", "brass-key")).toEqual([
+      2,
+      "NOT_A_CHARACTER",
+    ]);
+    expect(await code("learn", "wren", "--forget", "k_none")).toEqual([
+      2,
+      "UNKNOWN_CLAIM",
+    ]);
+    expect(await code("undo")).toEqual([2, "NOTHING_TO_UNDO"]);
+    // nothing above wrote an event
+    expect((await bardoIn(dir, "history", "--json")).json).toMatchObject({
+      data: { total: 0 },
+    });
+  });
+  it("detects a file changed between load and commit (STALE)", async () => {
+    const dir = campaign();
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* openStore(dir);
+        yield* store.read("npcs/hollis.md");
+        writeFileSync(
+          join(dir, "npcs/hollis.md"),
+          `${readFileSync(join(dir, "npcs/hollis.md"), "utf8")}\nMore.\n`,
+        );
+        return yield* store
+          .commit(() => ({
+            command: "noop",
+            summary: "",
+            data: {},
+            changes: [],
+            adopt: [],
+            rolls: [],
+            voids: [],
+            undoes: null,
+            undoable: false,
+            output: null,
+            warnings: [],
+          }))
+          .pipe(Effect.flip);
+      }).pipe(Effect.provide(NodeServices.layer)),
+    );
+    expect(result).toMatchObject({ code: "STALE" });
+  });
+});
+
+describe("hand edits", () => {
+  it("check warns about a hand edit and --accept adopts it", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, "check", "--accept", "--json")).code).toBe(0);
+    expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
+      data: { warnings: [] },
+    });
+    const path = join(dir, "characters/wren.md");
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8").replace("at: lantern-inn", "at: square"),
+    );
+    const c = await bardoIn(dir, "check", "--json");
+    expect(c.json).toMatchObject({
+      data: {
+        errors: [],
+        warnings: [{ code: "HAND_EDIT", path: "characters/wren.md" }],
+      },
+    });
+    expect(
+      (await bardoIn(dir, "check", "--accept", "--json")).json,
+    ).toMatchObject({
+      ok: true,
+      data: { accepted: ["characters/wren.md"] },
+    });
+    expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
+      data: { warnings: [] },
+    });
+    // and the scene follows the edit
+    expect(
+      JSON.stringify(
+        (await bardoIn(dir, "scene", "--as", "wren", "--json")).json,
+      ),
+    ).toContain("Millbrook Square");
+  });
+});
+
+describe("player views", () => {
+  it("never show GM-only prose, secrets or unlearned names, and strip control characters", async () => {
+    const dir = campaign();
+    const path = join(dir, "npcs/hollis.md");
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8").replace(
+        "forever polishing",
+        "\u001b[31mforever\u001b[0m polishing",
+      ),
+    );
+    const asWren = await bardoIn(dir, "scene", "--as", "wren", "--json");
+    const text = JSON.stringify(asWren.json);
+    for (const hidden of [
+      "clapper",
+      "cellar key",
+      "Sister Ide",
+      '"ide"',
+      "barred",
+    ])
+      expect(text).not.toContain(hidden);
+    expect(text).toContain("a hooded pilgrim");
+    const plain = await bardoIn(dir, "scene", "--as", "wren");
+    expect(plain.stdout).not.toContain("\u001b");
+    expect(plain.stdout).toContain("forever");
+    const gm = await bardoIn(dir, "scene", "--json");
+    expect(JSON.stringify(gm.json)).toContain("clapper");
+    expect(JSON.stringify(gm.json)).toContain("Sister Ide");
+    // Wren learns the name; Tamsin still does not know it.
+    const learned = await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "The pilgrim is called Sister Ide.",
+      "--name",
+      "ide",
+      "--json",
+    );
+    expect(learned.code).toBe(0);
+    expect(
+      JSON.stringify(
+        (await bardoIn(dir, "scene", "--as", "wren", "--json")).json,
+      ),
+    ).toContain("Sister Ide");
+    expect(
+      JSON.stringify(
+        (await bardoIn(dir, "scene", "--as", "tamsin", "--json")).json,
+      ),
+    ).not.toContain("Sister Ide");
+    // a repeat changes nothing
+    const again = await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "The pilgrim is called Sister Ide.",
+      "--name",
+      "ide",
+      "--json",
+    );
+    expect(again.json).toMatchObject({
+      ok: true,
+      warnings: [{ code: "ALREADY_KNOWN" }],
+    });
+    // forgetting hides the claim from the view and the name with it
+    const id = (learned.json as unknown as { data: { claim: string } }).data
+      .claim;
+    expect(
+      (await bardoIn(dir, "learn", "wren", "--forget", id, "--json")).code,
+    ).toBe(0);
+    expect(
+      JSON.stringify(
+        (await bardoIn(dir, "scene", "--as", "wren", "--json")).json,
+      ),
+    ).not.toContain("Sister Ide");
+  });
+});
+
+describe("undo", () => {
+  it("voids the rolls of an undone event and flags the roll after it as a re-roll", async () => {
+    const dir = campaign();
+    await bardoIn(
+      dir,
+      "roll",
+      "2d6+WITS",
+      "--who",
+      "wren",
+      "--reason",
+      "Search the cellar door",
+    );
+    await bardoIn(dir, "undo");
+    const again = await bardoIn(
+      dir,
+      "roll",
+      "2d6+WITS",
+      "--who",
+      "wren",
+      "--reason",
+      "Search the cellar door",
+      "--json",
+    );
+    expect(again.json).toMatchObject({ warnings: [{ code: "REROLL" }] });
+    const h = await bardoIn(dir, "history", "--rolls", "--json");
+    expect(h.json).toMatchObject({
+      data: {
+        rolls: [
+          { id: "r-1", voided: true, rerollOf: null },
+          { id: "r-3", voided: false, rerollOf: "r-1" },
+        ],
+      },
+    });
+  });
+  it("refuses with UNDO_CONFLICT when a file changed since", async () => {
+    const dir = campaign();
+    await bardoIn(dir, "record", "Hollis lowers his voice.");
+    const k = join(dir, "knowledge/hollis.md");
+    writeFileSync(
+      k,
+      `${readFileSync(k, "utf8")}- An edit. <!-- k:x observed ev:1 -->\n`,
+    );
+    const r = await bardoIn(dir, "undo", "--json");
+    expect(r.code).toBe(3);
+    expect(r.json).toMatchObject({ error: { code: "UNDO_CONFLICT" } });
+  });
+
+  type Step = readonly string[];
+  const steps: fc.Arbitrary<Step> = fc.oneof(
+    fc.constantFrom<Step>(
+      ["roll", "2d6", "--reason", "Pick the lock"],
+      ["roll", "d20+WITS", "--who", "wren", "--reason", "Listen at the door"],
+      ["record", "The fire gutters."],
+      ["record", "Ide slips a note under the door.", "--gm"],
+      ["record", "Hollis whispers to Tamsin.", "--who", "hollis,tamsin"],
+      ["record", "The wheel stops.", "--at", "old-mill"],
+      ["learn", "wren", "There is mud on the cellar step."],
+      [
+        "learn",
+        "hollis",
+        "The party asked about the bell.",
+        "--from",
+        "tamsin",
+      ],
+      ["learn", "wren", "The pilgrim is Sister Ide.", "--name", "ide"],
+      ["check", "--accept"],
+    ),
+    fc
+      .tuple(
+        fc.constantFrom("npc", "thing", "character"),
+        fc.stringMatching(/^[a-z]{3,8}$/),
+        fc.constantFrom("Ó", "ß", "x"),
+      )
+      .map(
+        ([kind, n, u]): Step => [
+          "add",
+          kind,
+          `${n} ${u}`,
+          "--at",
+          kind === "thing" ? "wren" : "square",
+        ],
+      ),
+  );
+
+  it("restores every file byte for byte, step after step (property)", async () => {
+    let undone = 0;
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(steps, { minLength: 1, maxLength: 8 }),
+        async (seq) => {
+          const dir = campaign();
+          mkdirSync(join(dir, "sessions"), { recursive: true });
+          const before: Record<string, string>[] = [];
+          for (const step of seq) {
+            const snap = snapshot(dir);
+            const r = await bardoIn(dir, ...step, "--json");
+            const undoable =
+              r.code === 0 &&
+              r.json?.revision !== undefined &&
+              !String(step[0]).startsWith("check");
+            const changed =
+              r.code === 0 &&
+              !(r.json as { warnings?: { code: string }[] }).warnings?.some(
+                (w) => w.code === "ALREADY_KNOWN",
+              );
+            if (undoable && changed) before.push(snap);
+          }
+          undone += before.length;
+          while (before.length) {
+            const want = before.pop() as Record<string, string>;
+            const u = await bardoIn(dir, "undo", "--json");
+            expect(u.code, u.stdout).toBe(0);
+            expect(snapshot(dir)).toEqual(want);
+          }
+          const done = await bardoIn(dir, "undo", "--json");
+          expect(done.json).toMatchObject({
+            error: { code: "NOTHING_TO_UNDO" },
+          });
+          expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
+            data: { errors: [] },
+          });
+        },
+      ),
+      { numRuns: 25 },
+    );
+    expect(undone).toBeGreaterThan(25); // the property really undid things
+  }, 120_000);
+});

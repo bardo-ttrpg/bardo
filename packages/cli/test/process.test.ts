@@ -112,7 +112,7 @@ describe("crash recovery", () => {
           log.events.map((e) => e.command),
           step,
         ).toEqual(["roll", "roll"]);
-        expect(snapshot(dir)["sessions"]).toBeUndefined();
+        expect(snapshot(dir).sessions).toBeUndefined();
       } else {
         expect(snapshot(dir), step).toEqual(want);
         expect(log, step).toEqual({
