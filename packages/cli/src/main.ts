@@ -5,11 +5,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Cause, Effect, Exit } from "effect";
 import { CliError, CliOutput, Command } from "effect/cli";
 import pkg from "../package.json" with { type: "json" };
+import { jsonMode } from "./argv.ts";
 import { command } from "./commands.ts";
 
 const argv = process.argv.slice(2);
-const dash = argv.indexOf("--");
-const wantsJson = (dash < 0 ? argv : argv.slice(0, dash)).includes("--json");
+const wantsJson = jsonMode(argv);
 
 // With --json, a usage error is a JSON envelope too, so an agent can always parse stdout.
 const presenter = CliOutput.layerPresenter({
