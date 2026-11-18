@@ -98,7 +98,10 @@ describe("crash recovery", () => {
       expect(bardoBin(dir, ["roll", "2d6", "--reason", "warm-up"]).code).toBe(
         0,
       );
-      const crashed = bardoBin(dir, turn, { BARDO_TEST_FAULT: step });
+      const crashed = bardoBin(dir, turn, {
+        BARDO_TESTING: "1",
+        BARDO_TEST_FAULT: step,
+      });
       expect(crashed.code, `crash at ${step}`).toBe(86);
       // The next command recovers: a crash before the journal loses the command, after it the
       // journal is replayed. Either way the files and logs are whole.
@@ -145,6 +148,7 @@ describe("lock", () => {
       }),
     );
     const r = bardoBin(dir, ["roll", "1d6", "--reason", "second", "--json"], {
+      BARDO_TESTING: "1",
       BARDO_LOCK_WAIT_MS: "2000",
     });
     expect(r.code, r.stdout).toBe(0);
@@ -177,6 +181,7 @@ describe("lock", () => {
       }),
     );
     const r = bardoBin(dir, ["roll", "1d6", "--reason", "second", "--json"], {
+      BARDO_TESTING: "1",
       BARDO_LOCK_WAIT_MS: "300",
     });
     expect(r.code).toBe(3);
@@ -186,4 +191,30 @@ describe("lock", () => {
     });
     expect(lines(join(dir, ".bardo/dice.jsonl"))).toHaveLength(1);
   });
+  // Supervisor item 12: the test seams do nothing unless BARDO_TESTING=1 is set as well.
+  it("ignores BARDO_TEST_FAULT and BARDO_LOCK_WAIT_MS without BARDO_TESTING=1", () => {
+    const dir = campaign();
+    const r = bardoBin(dir, ["roll", "1d6", "--reason", "plain", "--json"], {
+      BARDO_TESTING: "",
+      BARDO_TEST_FAULT: "journal",
+    });
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
+    writeFileSync(
+      join(dir, ".bardo/lock"),
+      JSON.stringify({
+        pid: process.pid,
+        host: hostname(),
+        ts: Date.now(),
+        token: "x",
+      }),
+    );
+    const started = Date.now();
+    const w = bardoBin(dir, ["roll", "1d6", "--reason", "waits", "--json"], {
+      BARDO_TESTING: "",
+      BARDO_LOCK_WAIT_MS: "50",
+    });
+    expect(w.json).toMatchObject({ error: { code: "LOCK_TIMEOUT" } });
+    expect(Date.now() - started).toBeGreaterThan(4000); // the full 5 s wait
+  }, 20_000);
 });

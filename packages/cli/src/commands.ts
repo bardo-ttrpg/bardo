@@ -64,7 +64,10 @@ export const bardo = Command.make("bardo").pipe(
 
 const cryptoRng: Rng = { int: (n) => randomInt(n) };
 
+// Test seams (see the repository's AGENTS.md). They change nothing unless BARDO_TESTING=1 is
+// set as well, so a stray variable cannot make a real campaign crash or skip the lock wait.
 const storeOptions = (): StoreOptions => {
+  if (process.env.BARDO_TESTING !== "1") return {};
   const fault = process.env.BARDO_TEST_FAULT;
   const wait = Number(process.env.BARDO_LOCK_WAIT_MS);
   return {

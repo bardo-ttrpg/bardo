@@ -162,7 +162,7 @@ function parseJournal(text: string): Journal | null {
 export interface StoreOptions {
   readonly lockWaitMs?: number;
   // Test seam: called after each commit step ("lock", "journal", "undo", "files", "state",
-  // "events", "dice", "clear"). The CLI wires BARDO_TEST_FAULT to a hard process exit.
+  // "events", "dice", "clear"). With BARDO_TESTING=1 the CLI wires BARDO_TEST_FAULT to a hard exit.
   readonly fault?: (step: string) => Effect.Effect<void, unknown>;
   readonly now?: () => Date;
 }
