@@ -2,13 +2,23 @@
 //
 // A file marks GM-only prose with a heading whose text starts with "GM only" (any level, any
 // case, "GM-only" too). The span runs to the next heading of the same or a higher level that
-// is outside a code fence. Every rule here fails closed: anything unclear (a GM heading inside
-// a fence, an unclosed fence, a setext "GM only" heading, a heading-like line indented by a
-// tab) hides more, never less. An entity's `secret:` header block is GM-only too.
+// is outside a code fence. Every rule here fails closed: anything unclear hides more, never
+// less.
+//   - A GM marker is recognised leniently: an ATX or setext "GM only" heading with any leading
+//     whitespace (spaces or tabs), inside a blockquote, or a line that is only emphasis
+//     ("**GM only**", taken as level 1), and even inside a code fence.
+//   - What ends a span is recognised strictly: an ATX heading indented by at most three spaces
+//     and no tab. An indented heading-like line is text, so the span goes on.
+//   - Inside a span, a fence opens whatever its indentation, and closes only strictly.
+// An entity's `secret:` header block is GM-only too.
 
 const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
+// A GM marker: any leading whitespace or blockquote markers.
+const LOOSE_ATX = /^[ \t>]*(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
+const EMPHASIS_GM = /^[ \t>]*(?:\*\*|__|\*|_)[ \t]*gm[\s-]*only\b/i;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const SETEXT = /^ {0,3}(=+|-+)[ \t]*$/;
+const LOOSE_FENCE = /^[ \t>]*(`{3,}|~{3,})/;
+const SETEXT = /^[ \t>]*(=+|-+)[ \t]*$/;
 
 const isGmText = (text: string) =>
   /^gm[\s-]*only\b/i.test(
@@ -18,15 +28,18 @@ const isGmText = (text: string) =>
       .trim(),
   );
 
-/** The heading level when `line` is an ATX heading, else 0. */
+/** The heading level when `line` is an ATX heading that can end a span, else 0. */
 const atxLevel = (line: string) => {
   const m = ATX.exec(line);
   return m ? (m[1] as string).length : 0;
 };
-const atxGm = (line: string) => {
-  const m = ATX.exec(line);
-  return m !== null && isGmText(m[2] ?? "");
+/** The level of a GM marker on `line` (heading-like, any indentation), else 0. */
+const gmMarkerLevel = (line: string) => {
+  const m = LOOSE_ATX.exec(line);
+  if (m && isGmText(m[2] ?? "")) return (m[1] as string).length;
+  return EMPHASIS_GM.test(line) ? 1 : 0;
 };
+const setextText = (line: string) => line.replace(/^[ \t>]*/, "");
 
 interface Span {
   readonly line: number;
@@ -42,16 +55,16 @@ function classify(lines: readonly string[]): Span[] {
   for (let i = 0; i < lines.length; i++) {
     const line = (lines[i] as string).replace(/\r$/, "");
     const next = (lines[i + 1] ?? "").replace(/\r$/, "");
-    // A GM heading starts a span wherever it stands, even inside a fence (fail closed).
-    const gmAtx = atxGm(line);
+    // A GM marker starts a span wherever it stands, even inside a fence (fail closed).
+    const gmAtx = gmMarkerLevel(line);
     const gmSetext =
-      !gmAtx && isGmText(line) && line.trim() !== "" && SETEXT.test(next);
-    if (gmAtx || gmSetext) {
-      const level = gmAtx
-        ? atxLevel(line)
-        : next.trim().startsWith("=")
-          ? 1
-          : 2;
+      gmAtx === 0 &&
+      isGmText(setextText(line)) &&
+      line.trim() !== "" &&
+      SETEXT.test(next);
+    if (gmAtx > 0 || gmSetext) {
+      const level =
+        gmAtx > 0 ? gmAtx : setextText(next).trim().startsWith("=") ? 1 : 2;
       gmLevel = gmLevel === 0 ? level : Math.min(gmLevel, level);
       out.push({ line: i, gm: true, head: true });
       if (gmSetext) out.push({ line: ++i, gm: true, head: true });
@@ -71,7 +84,9 @@ function classify(lines: readonly string[]): Span[] {
       out.push({ line: i, gm: gmLevel > 0 });
       continue;
     }
-    const f = FENCE.exec(line);
+    // Outside a span a fence only matters for where headings are; inside one, any fence-like
+    // line opens a fence (so headings in it cannot end the span).
+    const f = (gmLevel > 0 ? LOOSE_FENCE : FENCE).exec(line);
     if (f) {
       fence = {
         char: (f[1] as string)[0] as string,

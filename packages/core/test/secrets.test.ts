@@ -4,6 +4,7 @@ import { defaultConfig } from "../src/campaign/config.ts";
 import { decideAdd } from "../src/commands/add.ts";
 import type { Plan } from "../src/commands/plan.ts";
 import { isRefusal } from "../src/errors.ts";
+import { parseKnowledge, visibleClaims } from "../src/knowledge/knowledge.ts";
 import { gmOnlyText, stripForPlayer, stripGmOnly } from "../src/secrets.ts";
 
 describe("GM-only spans", () => {
@@ -46,6 +47,55 @@ describe("GM-only spans", () => {
       "## B\r\nok",
     );
   });
+  // Review r2 item 3: a GM marker indented by tabs or many spaces still hides; an indented
+  // public heading never ends a GM span.
+  it("recognises GM markers whatever their leading whitespace, and fails closed", () => {
+    expect(stripGmOnly("intro\n\t## GM only\nhidden\n## Public\nok")).toBe(
+      "intro\n## Public\nok",
+    );
+    expect(stripGmOnly("    ## GM only\nhidden")).toBe("");
+    expect(stripGmOnly(" \t ### GM-only\nhidden\n## up\nok")).toBe("## up\nok");
+    expect(stripGmOnly("\t\t# gm only\nhidden")).toBe("");
+    expect(stripGmOnly("> ## GM only\nhidden\n## B\nok")).toBe("## B\nok");
+    expect(stripGmOnly("**GM only**\nhidden\n## B\nstill\n# Top\nok")).toBe(
+      "# Top\nok",
+    );
+    expect(stripGmOnly("\tGM only\n\t-------\nhidden\n# Top\nok")).toBe(
+      "# Top\nok",
+    );
+    // an indented heading inside the span is not a heading: the span goes on
+    expect(stripGmOnly("## GM only\nhidden\n\t## Public\nstill hidden")).toBe(
+      "",
+    );
+    expect(stripGmOnly("## GM only\nhidden\n    # Top\nstill hidden")).toBe("");
+    // an indented fence inside the span keeps the heading in it from ending the span
+    expect(stripGmOnly("## GM only\n\t```\n## Public\nhidden\n```")).toBe("");
+  });
+  it("keeps knowledge claims under an indented GM marker out of the player view", () => {
+    for (const marker of ["\t## GM only", "    ## GM only", " \t# GM-only"]) {
+      const k = parseKnowledge(
+        [
+          "# What wren knows",
+          "<!-- bardo:knowledge v1 holder:wren -->",
+          "",
+          "- The inn is warm. <!-- k:k_pub observed ev:1 -->",
+          "",
+          marker,
+          "",
+          "- SECRETMARK <!-- k:k_gm belief ev:1 -->",
+          "",
+        ].join("\n"),
+      );
+      expect(k.ok, marker).toBe(true);
+      if (!k.ok) continue;
+      expect(
+        visibleClaims(k.claims, { kind: "player", id: "wren" }).map(
+          (v) => v.claim.id,
+        ),
+        marker,
+      ).toEqual(["k_pub"]);
+    }
+  });
   it("strips the secret: block of the front matter", () => {
     const file = `---\nbardo: npc\nid: ide\nname: "Sister Ide"\nsecret:\n  carries: "the bell"\n  plan: "flee"\nfacts:\n  mood: "calm"\n---\nShe prays.\n\n## GM only\n\nShe stole it.\n`;
     const out = stripForPlayer(file);
@@ -62,7 +112,7 @@ describe("GM-only spans", () => {
     // A document is a list of sections; each has a level, may be GM-only, and holds lines.
     // Anything inside a GM-only section, or a section nested below one, carries the secret mark.
     const gmHeading = fc.tuple(
-      fc.constantFrom("", " ", "  ", "   "),
+      fc.constantFrom("", " ", "  ", "   ", "\t", "    ", " \t", "\t\t", "> "),
       fc.constantFrom(
         "GM only",
         "gm only",
@@ -82,6 +132,13 @@ describe("GM-only spans", () => {
       gmStyle: gmHeading,
       fence: fc.constantFrom(null, "```", "~~~", "````"),
       fakeHeading: fc.integer({ min: 1, max: 6 }),
+      // an indented heading-like line: not a section boundary, so it must not end a span
+      indented: fc.option(
+        fc.tuple(
+          fc.constantFrom("\t", "    ", " \t", "\t "),
+          fc.integer({ min: 1, max: 6 }),
+        ),
+      ),
       lines: fc.array(noise, { maxLength: 3 }),
       crlf: fc.boolean(),
     });
@@ -100,6 +157,10 @@ describe("GM-only spans", () => {
             } else out.push(`${"#".repeat(s.level)} Section`);
             const mark = gmLevel > 0 ? SECRET : PUBLIC;
             out.push(`${mark} ${s.lines.join(" ")}`);
+            if (s.indented) {
+              const [ind, lvl] = s.indented;
+              out.push(`${ind}${"#".repeat(lvl)} Public`, `${mark} after`);
+            }
             if (s.fence) {
               // A fenced block with a heading-looking line inside: it must not end the span.
               out.push(
