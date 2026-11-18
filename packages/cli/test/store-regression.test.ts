@@ -132,10 +132,52 @@ describe("lost updates (review item 1)", () => {
   });
 });
 
-describe("a stolen lock (review item 2)", () => {
-  // Writer A pauses after a commit step; its lock is judged stale and stolen; writer B commits
-  // a roll. When A resumes it must notice it no longer owns the lock and stop, and the logs
-  // must keep every line B wrote.
+describe("a paused writer keeps its lock (review r2 item 1)", () => {
+  // Writer A pauses after a commit step, and its lock looks ancient. A live process's lock is
+  // never taken over, so writer B times out and A finishes its commit untouched.
+  for (const step of ["journal", "undo", "files", "state", "events", "dice"])
+    it(`while A pauses at "${step}", B times out and A commits`, async () => {
+      const dir = campaign();
+      let b: unknown = null;
+      const pauseAndTry = (s: string) =>
+        s !== step || b !== null
+          ? Effect.void
+          : Effect.gen(function* () {
+              const lock = join(dir, ".bardo/lock");
+              yield* Effect.sync(() =>
+                writeFileSync(
+                  lock,
+                  JSON.stringify({
+                    ...JSON.parse(readFileSync(lock, "utf8")),
+                    ts: 0,
+                  }),
+                ),
+              );
+              const other = yield* openStore(dir, { lockWaitMs: 200 });
+              b = yield* other
+                .commit((ctx) => rollPlan(ctx, "B rolls"))
+                .pipe(Effect.flip);
+            }).pipe(Effect.orDie, Effect.provide(NodeServices.layer));
+      await run(
+        node(
+          Effect.gen(function* () {
+            const store = yield* openStore(dir, { fault: pauseAndTry });
+            yield* store.commit((ctx) => rollPlan(ctx, "A rolls"));
+          }),
+        ),
+      );
+      expect(b).toMatchObject({ code: "LOCK_TIMEOUT" });
+      expect(
+        lines(join(dir, ".bardo/dice.jsonl")).map((d) => d.reason),
+      ).toEqual(["A rolls"]);
+      expect(existsSync(join(dir, ".bardo/lock"))).toBe(false);
+    });
+});
+
+describe("a lock removed under a paused writer (second line of defence)", () => {
+  // Writer A pauses after a commit step; its lock disappears (removed by hand, or taken over
+  // from a host wrongly judged gone); writer B commits a roll. When A resumes it must notice it
+  // no longer owns the lock and stop, and the logs must keep every line B wrote.
   for (const step of ["journal", "undo", "files", "state", "events", "dice"])
     it(`after A pauses at "${step}", B's roll survives and A stops with LOCK_LOST`, async () => {
       const dir = campaign();
@@ -145,7 +187,7 @@ describe("a stolen lock (review item 2)", () => {
           ? Effect.void
           : Effect.gen(function* () {
               paused = true;
-              // the lock is stolen as stale...
+              // the lock is removed...
               yield* Effect.sync(() => rmSync(join(dir, ".bardo/lock")));
               // ...and writer B commits while A sleeps
               const b = yield* openStore(dir);

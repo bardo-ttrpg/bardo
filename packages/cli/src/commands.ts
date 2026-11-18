@@ -28,6 +28,7 @@ import {
   sha256Hex,
   TRACKED_FOLDERS,
   undoTarget,
+  type Warning,
   witnessesOf,
 } from "@bardo/core";
 import { Effect, FileSystem, Option, Path } from "effect";
@@ -66,11 +67,18 @@ const cryptoRng: Rng = { int: (n) => randomInt(n) };
 
 // Test seams (see the repository's AGENTS.md). They change nothing unless BARDO_TESTING=1 is
 // set as well, so a stray variable cannot make a real campaign crash or skip the lock wait.
+// Notices the store gives while a command runs (a lock taken over); run() adds them to the
+// command's warnings.
+const notices: Warning[] = [];
 const storeOptions = (): StoreOptions => {
-  if (process.env.BARDO_TESTING !== "1") return {};
+  const warn = (w: Warning) => {
+    notices.push(w);
+  };
+  if (process.env.BARDO_TESTING !== "1") return { warn };
   const fault = process.env.BARDO_TEST_FAULT;
   const wait = Number(process.env.BARDO_LOCK_WAIT_MS);
   return {
+    warn,
     ...(fault
       ? {
           fault: (step: string) =>
@@ -106,8 +114,16 @@ const open = Effect.gen(function* () {
 const run = <R>(body: Effect.Effect<Success, BardoError, R>) =>
   Effect.gen(function* () {
     const root = yield* bardo;
+    notices.length = 0;
     yield* body.pipe(
-      Effect.tap((s) => Effect.sync(() => emitSuccess(s, root.json))),
+      Effect.tap((s) =>
+        Effect.sync(() =>
+          emitSuccess(
+            { ...s, warnings: [...s.warnings, ...notices.splice(0)] },
+            root.json,
+          ),
+        ),
+      ),
       Effect.catchTag("BardoError", (e) =>
         Effect.sync(() => emitFailure(e, root.json)),
       ),

@@ -1,8 +1,10 @@
 // The campaign store: the one place that touches campaign files. Every mutating command is
 // "load, decide in core, commit", and a commit runs in this order:
 //
-//   1. take .bardo/lock (O_EXCL, retried for up to 5 s; a lock whose process is gone or that is
-//      older than 60 s is stolen). The lock holds a random token.
+//   1. take .bardo/lock (O_EXCL, retried for up to 5 s). The lock holds the owner's pid, host,
+//      time and a random token. A lock is never taken over from a live process: only when its
+//      pid is gone on this host, or, for a lock from another host or one that cannot be read,
+//      once it is older than 10 minutes (with a LOCK_TAKEN_OVER warning).
 //   2. re-hash every file the command read and re-list every folder it listed; a change gives
 //      STALE. The event number is the log's tail + 1, read under the lock.
 //   3. decide; then every path the decision writes must still hold what the command read, or
@@ -17,9 +19,10 @@
 //      appended after the current tail unless it is already there, never truncated or rewritten.
 //   8. remove the journal and release the lock.
 //
-// Before each irreversible step the writer proves it still holds the lock (its token is in the
-// lock file) and stops with LOCK_LOST otherwise, so a writer whose lock was stolen while it was
-// paused cannot overwrite newer work.
+// Because a live writer keeps its lock however long it pauses, a writer cannot lose its lock
+// between proving it holds it and writing. As a second line of defence (a lock removed by hand,
+// a host that is wrongly judged dead), the writer still proves it holds the lock (its token is
+// in the lock file) before each irreversible step and stops with LOCK_LOST otherwise.
 //
 // Steps 5 to 8 are "roll forward": a journal left by a crash is replayed by the next command.
 // Replay is idempotent. It first validates the journal (every path is campaign-relative, outside
@@ -28,6 +31,7 @@
 // edit made after the crash is never overwritten). Either refusal changes nothing.
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
+import type { Warning } from "@bardo/core";
 import {
   type CampaignConfig,
   type CommitContext,
@@ -65,7 +69,8 @@ import { Effect, FileSystem, Path } from "effect";
 import { BardoError, bardoError, fromRefusal } from "./errors.ts";
 
 export const LOCK_WAIT_MS = 5000;
-export const LOCK_STALE_MS = 60_000;
+// A lock from another host, or one that cannot be read, is taken over only after this long.
+export const LOCK_UNVERIFIABLE_MS = 10 * 60_000;
 
 export interface State {
   readonly bardo: 1;
@@ -165,6 +170,8 @@ export interface StoreOptions {
   // "events", "dice", "clear"). With BARDO_TESTING=1 the CLI wires BARDO_TEST_FAULT to a hard exit.
   readonly fault?: (step: string) => Effect.Effect<void, unknown>;
   readonly now?: () => Date;
+  // Notices for the command's output (a lock taken over).
+  readonly warn?: (w: Warning) => void;
 }
 
 const JOURNAL = ".bardo/pending.json";
@@ -550,21 +557,42 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         ),
         Effect.orElseSucceed(() => 0),
       );
-    const isStale = (text: string | null, rel: string) =>
+    /**
+     * Whether a lock may be taken over, and the warning to give when it is. Never for a live
+     * process on this host; for a gone one at once; for another host's lock or one that cannot
+     * be read, only once it is older than LOCK_UNVERIFIABLE_MS.
+     */
+    const takeover = (text: string | null, rel: string) =>
       Effect.gen(function* () {
-        if (text === null) return false;
+        if (text === null) return null;
+        let l: { pid?: unknown; host?: unknown; ts?: unknown } | null = null;
         try {
-          const l = JSON.parse(text) as {
-            pid: number;
-            host: string;
-            ts: number;
-          };
-          if (now().getTime() - l.ts > LOCK_STALE_MS) return true;
-          return l.host === host && !alive(l.pid);
+          const o = JSON.parse(text);
+          if (typeof o === "object" && o !== null) l = o;
         } catch {
-          // Half-written by a process that died between creating and filling it.
-          return (yield* mtimeAge(rel)) > 2000;
+          l = null;
         }
+        if (
+          l !== null &&
+          l.host === host &&
+          Number.isSafeInteger(l.pid) &&
+          (l.pid as number) > 0
+        )
+          return alive(l.pid as number) ? null : ({ ok: true } as const);
+        const age =
+          l !== null && typeof l.host === "string" && Number.isFinite(l.ts)
+            ? now().getTime() - (l.ts as number)
+            : yield* mtimeAge(rel);
+        if (age <= LOCK_UNVERIFIABLE_MS) return null;
+        const minutes = Math.floor(age / 60_000);
+        const message =
+          l !== null && typeof l.host === "string"
+            ? `Took over a campaign lock from another computer (${l.host}), ${minutes} minutes old. If a bardo command is still running there, its changes may conflict: run bardo check.`
+            : `Took over a campaign lock that could not be read, ${minutes} minutes old. Run bardo check.`;
+        return {
+          ok: true,
+          warning: { code: "LOCK_TAKEN_OVER", message, path: LOCK },
+        } as const;
       });
     const steal = (seen: string) =>
       Effect.gen(function* () {
@@ -577,10 +605,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           if ((yield* mtimeAge(STEAL)) > 10_000) yield* remove(STEAL);
           return;
         }
-        // Holding the steal guard: steal only the very lock we judged stale.
+        // Holding the steal guard: take over only the very lock we judged abandoned.
         const again = yield* readRaw(LOCK);
-        if (again === seen && (yield* isStale(again, LOCK)))
+        const t = again === seen ? yield* takeover(again, LOCK) : null;
+        if (t) {
           yield* remove(LOCK);
+          if (t.warning) options.warn?.(t.warning);
+        }
         yield* remove(STEAL);
       });
 
@@ -611,11 +642,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (!isTag(got.failure, "AlreadyExists"))
           return yield* internal(got.failure);
         const seen = yield* readRaw(LOCK);
-        if (seen !== null && (yield* isStale(seen, LOCK))) {
+        if (seen !== null && (yield* takeover(seen, LOCK)) !== null) {
           yield* steal(seen);
           continue;
         }
-        if (Date.now() > deadline) return yield* bardoError("LOCK_TIMEOUT");
+        if (Date.now() > deadline)
+          return yield* bardoError(
+            "LOCK_TIMEOUT",
+            undefined,
+            "Try again. Bardo never takes the lock from a running command; if none is running, remove .bardo/lock by hand.",
+          );
         yield* Effect.sleep(`${10 + Math.floor(Math.random() * 30)} millis`);
       }
     });

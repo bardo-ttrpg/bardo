@@ -22,7 +22,7 @@ export const BIN = fileURLToPath(new URL("../dist/bardo.mjs", import.meta.url));
 // Process tests run the built bundle when it exists (pnpm check builds first), else the
 // TypeScript entry through Node's type stripping, so they never silently skip.
 const SRC = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const ENTRY = existsSync(BIN) ? BIN : SRC;
+export const ENTRY = existsSync(BIN) ? BIN : SRC;
 export const EXAMPLE = fileURLToPath(
   new URL("../../../examples/test-campaign", import.meta.url),
 );
@@ -115,11 +115,16 @@ export function bardoBinAsync(
   dir: string,
   args: string[],
   env: Record<string, string> = {},
+  nodeArgs: string[] = [],
 ): Promise<Ran> {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [ENTRY, "--campaign", dir, ...args], {
-      env: { ...process.env, ...env },
-    });
+    const p = spawn(
+      process.execPath,
+      [...nodeArgs, ENTRY, "--campaign", dir, ...args],
+      {
+        env: { ...process.env, ...env },
+      },
+    );
     let stdout = "";
     let stderr = "";
     p.stdout.on("data", (d) => {

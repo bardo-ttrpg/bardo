@@ -1,8 +1,9 @@
 // Real processes: the lock, the journal and the logs must hold up when commands race or die.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   bardoBin,
@@ -154,7 +155,8 @@ describe("lock", () => {
     expect(r.code, r.stdout).toBe(0);
     expect(existsSync(join(dir, ".bardo/lock"))).toBe(false);
   });
-  it("steals a lock older than 60 s, even from a live process", () => {
+  // Review r2 item 1: a live process's lock is never taken over, however old it looks.
+  it("never takes over a lock held by a live process on this host, however old", () => {
     const dir = campaign();
     expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
     writeFileSync(
@@ -162,12 +164,128 @@ describe("lock", () => {
       JSON.stringify({
         pid: process.pid,
         host: hostname(),
-        ts: Date.now() - 61_000,
+        ts: 0,
         token: "x",
       }),
     );
-    expect(bardoBin(dir, ["roll", "1d6", "--reason", "second"]).code).toBe(0);
+    const r = bardoBin(dir, ["roll", "1d6", "--reason", "second", "--json"], {
+      BARDO_TESTING: "1",
+      BARDO_LOCK_WAIT_MS: "300",
+    });
+    expect(r.json).toMatchObject({
+      ok: false,
+      error: { code: "LOCK_TIMEOUT" },
+    });
+    expect(lines(join(dir, ".bardo/dice.jsonl"))).toHaveLength(1);
+    expect(existsSync(join(dir, ".bardo/lock"))).toBe(true);
   });
+  it("takes over another host's lock only after 10 minutes, with a warning", () => {
+    const dir = campaign();
+    expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
+    const lock = (ts: number) =>
+      writeFileSync(
+        join(dir, ".bardo/lock"),
+        JSON.stringify({ pid: 1, host: "elsewhere.invalid", ts, token: "x" }),
+      );
+    const env = { BARDO_TESTING: "1", BARDO_LOCK_WAIT_MS: "300" };
+    lock(Date.now() - 9 * 60_000);
+    const young = bardoBin(
+      dir,
+      ["roll", "1d6", "--reason", "b", "--json"],
+      env,
+    );
+    expect(young.json).toMatchObject({ error: { code: "LOCK_TIMEOUT" } });
+    lock(Date.now() - 11 * 60_000);
+    const old = bardoBin(dir, ["roll", "1d6", "--reason", "c", "--json"], env);
+    expect(old.code, old.stdout).toBe(0);
+    expect(old.json).toMatchObject({
+      ok: true,
+      warnings: [{ code: "LOCK_TAKEN_OVER" }],
+    });
+    expect(existsSync(join(dir, ".bardo/lock"))).toBe(false);
+  });
+  it("takes over a lock it cannot read only after 10 minutes, with a warning", () => {
+    const dir = campaign();
+    expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
+    const path = join(dir, ".bardo/lock");
+    const env = { BARDO_TESTING: "1", BARDO_LOCK_WAIT_MS: "300" };
+    writeFileSync(path, "{half");
+    utimesSync(
+      path,
+      new Date(Date.now() - 60_000),
+      new Date(Date.now() - 60_000),
+    );
+    const young = bardoBin(
+      dir,
+      ["roll", "1d6", "--reason", "b", "--json"],
+      env,
+    );
+    expect(young.json).toMatchObject({ error: { code: "LOCK_TIMEOUT" } });
+    const old = new Date(Date.now() - 11 * 60_000);
+    utimesSync(path, old, old);
+    const r = bardoBin(dir, ["roll", "1d6", "--reason", "c", "--json"], env);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.json).toMatchObject({ warnings: [{ code: "LOCK_TAKEN_OVER" }] });
+  });
+  // The review's reproduction: writer A is paused just before it renames a knowledge file into
+  // place, after its last ownership check. Its lock looks ancient. Writer B must not take the
+  // lock over, so A's write cannot land on top of B's.
+  it("a writer paused before a rename keeps its lock: B times out and nothing is lost", async () => {
+    const dir = campaign();
+    const sync = join(dir, "..");
+    const ready = join(sync, "ready");
+    const release = join(sync, "release");
+    const hook = fileURLToPath(
+      new URL("./fixtures/pause-rename.mjs", import.meta.url),
+    );
+    const a = bardoBinAsync(
+      dir,
+      ["record", "RACE_A", "--json"],
+      {
+        BARDO_PAUSE_TARGET: "/knowledge/wren.md",
+        BARDO_PAUSE_READY: ready,
+        BARDO_PAUSE_RELEASE: release,
+      },
+      ["--import", hook],
+    );
+    try {
+      const until = Date.now() + 20_000;
+      while (!existsSync(ready)) {
+        if (Date.now() > until) throw new Error("A never paused");
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      const lock = join(dir, ".bardo/lock");
+      writeFileSync(
+        lock,
+        JSON.stringify({ ...JSON.parse(readFileSync(lock, "utf8")), ts: 0 }),
+      );
+      const b = await bardoBinAsync(dir, ["record", "RACE_B", "--json"], {
+        BARDO_TESTING: "1",
+        BARDO_LOCK_WAIT_MS: "500",
+      });
+      expect(b.json, b.stdout + b.stderr).toMatchObject({
+        ok: false,
+        error: { code: "LOCK_TIMEOUT" },
+      });
+    } finally {
+      writeFileSync(release, "go");
+    }
+    const ra = await a;
+    expect(ra.code, ra.stdout + ra.stderr).toBe(0);
+    expect(readFileSync(join(dir, "knowledge/wren.md"), "utf8")).toContain(
+      "RACE_A",
+    );
+    for (const f of ["wren", "tamsin"])
+      expect(
+        readFileSync(join(dir, `knowledge/${f}.md`), "utf8"),
+      ).not.toContain("RACE_B");
+    expect(lines(join(dir, ".bardo/events.jsonl"))).toHaveLength(1);
+    const check = bardoBin(dir, ["check", "--json"]);
+    expect(check.json).toMatchObject({
+      ok: true,
+      data: { errors: [], warnings: [] },
+    });
+  }, 60_000);
   it("waits for a live lock, then gives up with LOCK_TIMEOUT", () => {
     const dir = campaign();
     expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
