@@ -122,6 +122,7 @@ export function decideLearn(
   const already = world.knowledge.claims.find(
     (c) =>
       c.state !== "forgotten" &&
+      !c.gmOnly &&
       c.asserts === input.fact &&
       (input.name === null ||
         (c.about.kind === "name" && c.about.id === input.name)),

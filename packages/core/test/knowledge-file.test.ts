@@ -1,5 +1,8 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { defaultConfig } from "../src/campaign/config.ts";
+import { sceneView } from "../src/commands/scene.ts";
+import { parseEntityFile } from "../src/entity/entityFile.ts";
 import {
   type Claim,
   MAX_CLAIMS_PER_HOLDER,
@@ -7,8 +10,11 @@ import {
   parseKnowledge,
   serializeClaimLine,
   serializeKnowledge,
+  tell,
   validateClaim,
+  visibleClaims,
 } from "../src/knowledge/knowledge.ts";
+import type { Entity } from "../src/world.ts";
 
 const base: Claim = {
   id: "k_1",
@@ -157,14 +163,16 @@ describe("knowledge file format", () => {
         at: fc.nat({ max: 10_000 }),
         time: fc.option(fc.nat({ max: 1_000_000 }), { nil: undefined }),
         secret: fc.boolean(),
+        gmOnly: fc.boolean(),
       })
       .map((r) => {
-        const { asserts, time, ...rest } = r;
+        const { asserts, time, gmOnly, ...rest } = r;
         const c: Claim = {
           ...rest,
           holder: "wren",
           ...(r.aware && asserts !== undefined ? { asserts } : {}),
           ...(time !== undefined ? { time } : {}),
+          ...(gmOnly ? { gmOnly: true } : {}),
         } as Claim;
         return c;
       })
@@ -185,6 +193,72 @@ describe("knowledge file format", () => {
         },
       ),
       { numRuns: 500 },
+    );
+  });
+
+  // Review item 5: a claim the GM wrote under "## GM only" in a knowledge file is GM-only.
+  it("keeps claims under a GM-only heading out of the holder's player view", () => {
+    const file = [
+      "# What wren knows",
+      "<!-- bardo:knowledge v1 holder:wren -->",
+      "",
+      "- The inn is warm. <!-- k:k_pub observed ev:1 -->",
+      "",
+      "## GM only",
+      "",
+      "- SECRETMARK Wren is the lost heir. <!-- k:k_gm belief ev:1 -->",
+      "- She knows Ide's name. <!-- k:k_name told ev:1 about:name:ide -->",
+      "",
+    ].join("\n");
+    const k = parseKnowledge(file);
+    expect(k.ok).toBe(true);
+    if (!k.ok) return;
+    const entity = (text: string): Entity => {
+      const { header, body } = parseEntityFile(text);
+      if (!header) throw new Error("no header");
+      return { path: `${header.kind}/${header.id}.md`, header, body };
+    };
+    const entities = new Map<string, Entity>([
+      ["inn", entity('---\nbardo: place\nid: inn\nname: "Inn"\n---\n')],
+      [
+        "wren",
+        entity('---\nbardo: character\nid: wren\nname: "Wren"\nat: inn\n---\n'),
+      ],
+      [
+        "ide",
+        entity(
+          '---\nbardo: npc\nid: ide\nname: "Sister Ide"\nshown_as: "a pilgrim"\nat: inn\n---\n',
+        ),
+      ],
+    ]);
+    const view = sceneView(
+      {
+        config: { ...defaultConfig("T"), party: ["wren"] },
+        entities,
+        viewerClaims: k.claims,
+      },
+      "wren",
+    );
+    const shown = JSON.stringify(view);
+    expect(shown).toContain("The inn is warm.");
+    expect(shown).not.toContain("SECRETMARK");
+    expect(shown).not.toContain("Sister Ide"); // a GM-only name claim teaches nothing
+    expect(
+      visibleClaims(k.claims, { kind: "player", id: "wren" }).map(
+        (v) => v.claim.id,
+      ),
+    ).toEqual(["k_pub"]);
+    // the GM still sees them, a GM-only claim cannot be told, and a rewrite keeps the heading
+    expect(
+      visibleClaims(k.claims, { kind: "owner" }).map((v) => v.claim.id),
+    ).toContain("k_gm");
+    const gm = k.claims.find((c) => c.id === "k_gm") as Claim;
+    expect(tell(gm, "tamsin", "ev-2", 2, "t_1").ok).toBe(false);
+    const again = serializeKnowledge("wren", k.claims);
+    const reparsed = parseKnowledge(again);
+    expect(reparsed.ok && reparsed.claims).toEqual(k.claims);
+    expect(again.indexOf("## GM only")).toBeLessThan(
+      again.indexOf("SECRETMARK"),
     );
   });
 });

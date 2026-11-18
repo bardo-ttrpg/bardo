@@ -15,6 +15,7 @@
 //
 // The marker holds the id, the mode, the event that formed the claim (ev:N) and the clock
 // minute (t:N); anything that differs from its default follows (see serializeKnowledge).
+import { gmOnlyLines } from "../secrets.ts";
 import { utf8Length } from "../text.ts";
 
 export type RefKind = "place" | "link" | "fact" | "event" | "name";
@@ -51,6 +52,9 @@ export interface Claim {
   readonly at: number; // campaign revision (event number) when formed
   readonly time?: number; // campaign clock, in minutes, when formed
   readonly secret: boolean;
+  // Written by the GM under a "## GM only" heading of the knowledge file: a note about the
+  // holder, not something the holder knows. Never in a player view, never told, never a name.
+  readonly gmOnly?: true;
 }
 
 export type ClaimIssue =
@@ -174,11 +178,14 @@ export function serializeClaimLine(c: Claim): string {
 }
 
 export function serializeKnowledge(holder: string, claims: readonly Claim[]) {
+  const sorted = sortClaims(claims);
+  const gm = sorted.filter((c) => c.gmOnly);
   return [
     `# What ${holder} knows`,
     MARKER(holder),
     "",
-    ...sortClaims(claims).map(serializeClaimLine),
+    ...sorted.filter((c) => !c.gmOnly).map(serializeClaimLine),
+    ...(gm.length ? ["", "## GM only", "", ...gm.map(serializeClaimLine)] : []),
     "",
   ].join("\n");
 }
@@ -259,7 +266,8 @@ export function parseKnowledge(text: string): KnowledgeParse {
   const claims: Claim[] = [];
   const seen = new Set<string>();
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-  for (const raw of lines) {
+  const gm = gmOnlyLines(lines.join("\n"));
+  for (const [i, raw] of lines.entries()) {
     const line = raw.trim();
     if (line === "" || line.startsWith("#")) continue;
     const marker =
@@ -273,11 +281,12 @@ export function parseKnowledge(text: string): KnowledgeParse {
       issues.add("UNKNOWN_LINE");
       continue;
     }
-    const claim = parseClaimLine(line, holder);
-    if (!claim) {
+    const parsed = parseClaimLine(line, holder);
+    if (!parsed) {
       issues.add("BAD_CLAIM");
       continue;
     }
+    const claim: Claim = gm[i] ? { ...parsed, gmOnly: true } : parsed;
     if (seen.has(claim.id)) issues.add("DUPLICATE_ID");
     seen.add(claim.id);
     claims.push(claim);
@@ -312,7 +321,7 @@ export function tell(
   newId: string,
 ): { ok: true; claim: Claim } | { ok: false; code: TellRefusal } {
   if (claim.holder === listener) return { ok: false, code: "SELF" };
-  if (claim.secret) return { ok: false, code: "SECRET" };
+  if (claim.secret || claim.gmOnly) return { ok: false, code: "SECRET" };
   if (claim.state === "forgotten") return { ok: false, code: "FORGOTTEN" };
   if (!claim.aware) return { ok: false, code: "TELLER_DOES_NOT_KNOW" };
   const mode: Mode =
@@ -424,7 +433,11 @@ export function visibleClaims(
       out.push({ claim, exposure: "private" });
     } else if (viewer.kind === "narrator") {
       if (claim.state !== "forgotten") out.push({ claim, exposure: "private" });
-    } else if (viewer.id === claim.holder && claim.state !== "forgotten")
+    } else if (
+      viewer.id === claim.holder &&
+      claim.state !== "forgotten" &&
+      !claim.gmOnly
+    )
       out.push({ claim, exposure: "own" });
   }
   return out;
@@ -442,5 +455,6 @@ export const knowsName = (
       c.about.kind === "name" &&
       c.about.id === entity &&
       c.aware &&
-      c.state !== "forgotten",
+      c.state !== "forgotten" &&
+      !c.gmOnly,
   );
