@@ -131,3 +131,28 @@ describe("weather at the largest clocks (fix 5)", () => {
     }
   });
 });
+
+describe("repeating a growth with --join (M3 review r2)", () => {
+  const cases: [string, string[]][] = [
+    ["2", ["--join", "square"]],
+    ["3", ["--join", "square"]],
+    ["2", ["--join", "old-mill"]],
+    ["2", ["--join", "square", "--routines"]],
+  ];
+  for (const [regions, extra] of cases)
+    it(`--regions ${regions} ${extra.join(" ")}, repeated exactly, writes nothing and records no event`, async () => {
+      const dir = fresh();
+      const b = (...args: string[]) => bardoIn(dir, "world", "seed", ...args);
+      expect(
+        (await b("--seed", "a1b2c3d4", "--regions", "1", "--json")).json?.ok,
+      ).toBe(true);
+      const grow = await b("--regions", regions, ...extra, "--json");
+      expect(grow.json?.ok).toBe(true);
+      expect(grow.json?.data).toMatchObject({ joined: 1 });
+      const before = snapshot(dir, false);
+      const again = await b("--regions", regions, ...extra, "--json");
+      expect(again.json?.ok).toBe(true);
+      expect(again.json?.data).toMatchObject({ files: 0, joined: 0 });
+      expect(snapshot(dir, false)).toEqual(before);
+    });
+});

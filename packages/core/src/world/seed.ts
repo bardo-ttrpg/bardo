@@ -13,7 +13,8 @@
 //
 // What it adds to files that exist: only exits for new roads, and only to this world's own places
 // (those the saved geography lists, when the world grows) and to --join targets; with --routines,
-// a routine for each NPC that has none. An unrelated file at a generated id or path is a conflict.
+// a routine for each NPC that has none. A --join target that a saved road already links to the
+// world is joined: it gets no second road. An unrelated file at a generated id or path is a conflict.
 // Anything that would contradict what is there is a conflict, and a conflict refuses the whole
 // run: nothing is written.
 import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
@@ -246,6 +247,15 @@ export function decideWorldSeed(
   for (const r of gen.routes) addRoute(r);
 
   // ---- joins to hand-made places -------------------------------------------------------
+  // A join is satisfied by any saved route from its target to another place of the saved world;
+  // only an unsatisfied join gets a road, so an exact repeat of a growth with --join (whose anchor
+  // was then a new region, and is now region 0) adds nothing (M3 review r2).
+  const satisfied = (to: string) =>
+    (world.geography?.routes ?? []).some(
+      (r) =>
+        (r.a === to && r.b !== to && saved.has(r.b)) ||
+        (r.b === to && r.a !== to && saved.has(r.a)),
+    );
   const newRegion = gen.regions.find(
     (r) => !saved.has(r.id) && r.first !== null,
   );
@@ -255,6 +265,7 @@ export function decideWorldSeed(
     if (!e) return refuse("UNKNOWN_ENTITY", `No place has the id “${to}”.`);
     if (e.header.kind !== "place")
       return refuse("NOT_A_PLACE", `“${to}” is not a place.`);
+    if (satisfied(to)) continue;
     if (anchor === null)
       return refuse("WORLD_CONFLICT", "No generated settlement to join it to.");
     if (anchor === to) continue;

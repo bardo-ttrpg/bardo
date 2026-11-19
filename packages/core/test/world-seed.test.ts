@@ -282,6 +282,50 @@ describe("world seed", () => {
     expect(isRefusal(bad) && bad.code).toBe("NOT_A_PLACE");
   });
 
+  it("an exact repeat of a growth with --join changes nothing (M3 review r2)", () => {
+    const cases: [number, number, string[], boolean][] = [
+      [1, 2, ["square"], false],
+      [1, 3, ["square"], false],
+      [1, 2, ["inn"], false],
+      [1, 2, ["square", "inn"], false],
+      [1, 2, ["square"], true],
+      [2, 3, ["inn"], true],
+    ];
+    for (const [from, to, joins, routines] of cases) {
+      const label = `${from}->${to} ${joins} ${routines}`;
+      const once = apply(campaign(), seeded(campaign(), { regions: from }));
+      const g = { regions: to, joins, routines };
+      const first = seeded(once, g);
+      const grown = apply(once, first);
+      // each target gained exactly one road into the world
+      for (const to of joins) {
+        const exits = (f: Files) =>
+          parseEntityFile(f.get(`places/${to}.md`) as string).header?.exits
+            .length ?? 0;
+        expect(exits(grown) - exits(once), label).toBe(1);
+      }
+      expect(seeded(grown, g).changes, label).toEqual([]);
+      expect(
+        seeded(grown, { ...g, regions: null, seed: null }).changes,
+      ).toEqual([]);
+    }
+  });
+
+  it("a saved road from a join target into the world satisfies a later --join, even while the world grows", () => {
+    const once = apply(
+      campaign(),
+      seeded(campaign(), { regions: 1, joins: ["square"] }),
+    );
+    const g = seeded(once, { regions: 3, joins: ["square"] });
+    expect(g.changes.map((c) => c.path)).not.toContain("places/square.md");
+    expect(g.output).toMatchObject({ joined: 0 });
+    // a target with no road yet is still joined
+    const both = seeded(once, { regions: 3, joins: ["square", "inn"] });
+    expect(both.output).toMatchObject({ joined: 1 });
+    expect(both.changes.map((c) => c.path)).toContain("places/inn.md");
+    expect(both.changes.map((c) => c.path)).not.toContain("places/square.md");
+  });
+
   it("--routines gives NPCs without one a routine at their place, deterministic", () => {
     const p = seeded(campaign(), { routines: true });
     const hollis = p.changes.find((c) => c.path === "npcs/hollis.md");
@@ -306,7 +350,10 @@ describe("world seed", () => {
         fc.uniqueArray(ID, { minLength: 1, maxLength: 6 }),
         fc.stringMatching(/^[0-9a-f]{8}$/),
         fc.integer({ min: 1, max: 3 }),
-        (ids, seed, regions) => {
+        fc.integer({ min: 0, max: 2 }),
+        fc.nat(),
+        fc.boolean(),
+        (ids, seed, regions, grow, pick, routines) => {
           const extra: [string, string][] = ids
             .filter((id) => !["square", "inn", "wren", "hollis"].includes(id))
             .map((id) => [
@@ -334,9 +381,18 @@ describe("world seed", () => {
             expect(c.content).not.toBeNull();
           }
           // and the second run creates nothing
-          expect(seeded(apply(files, r), { seed, regions }).changes).toEqual(
-            [],
-          );
+          const once = apply(files, r);
+          expect(seeded(once, { seed, regions }).changes).toEqual([]);
+          // growth with --join (and --routines), repeated exactly, also creates nothing
+          const targets = [
+            "square",
+            "inn",
+            ...extra.map(([p]) => p.slice(7, -3)),
+          ];
+          const joins = targets.filter((_, i) => (pick >> i) & 1);
+          const g = { seed, regions: regions + grow, joins, routines };
+          const grown = apply(once, seeded(once, g));
+          expect(seeded(grown, g).changes).toEqual([]);
         },
       ),
       { numRuns: 25 },
