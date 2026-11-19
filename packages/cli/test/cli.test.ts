@@ -117,6 +117,12 @@ describe("init", () => {
     expect(rules).toMatch(/never quote `--gm` output to the player/);
     expect(rules.split("\n").filter((l) => /^\d\./.test(l))).toHaveLength(4);
   });
+  // Review r3 F4: a 1-character secret cannot be hidden, so the guide says to avoid it.
+  it("tells the GM to avoid 1-character secret values", () => {
+    expect(agentsGuide("X")).toMatch(
+      /at least 2 characters[^\n]*SECRET_TOO_SHORT/,
+    );
+  });
   // Supervisor item 11: with dice set in bardo.json, a real agent still asked before each roll.
   it("tells the GM to roll plain rolls with the campaign's dice without asking", () => {
     const g = agentsGuide("X");
@@ -1127,5 +1133,73 @@ describe("--as takes party characters; --gm --as for anyone else", () => {
       ok: false,
       error: { code: "NOT_A_CHARACTER" },
     });
+  });
+});
+
+// Review r3 F4, end to end: the review's reproduction.
+describe("short and typed secrets stay hidden", () => {
+  it("hides XY, 42 and true in every player scene, and check warns", async () => {
+    const dir = campaign();
+    const added = await bardoIn(
+      dir,
+      "add",
+      "npc",
+      "Short Secrets",
+      "--id",
+      "short-secrets",
+      "--at",
+      "lantern-inn",
+      "--shown-as",
+      "another guest",
+      "--secret",
+      "code=XY",
+      "--secret",
+      "pin=42",
+      "--secret",
+      "is-spy=true",
+      "--text",
+      "The code is XY, pin 42, and answer true.",
+    );
+    expect(added.code, added.stdout).toBe(0);
+    for (const args of [["scene"], ["scene", "--as", "wren"]])
+      for (const json of [[], ["--json"]]) {
+        const out = (await bardoIn(dir, ...args, ...json)).stdout;
+        expect(out, `${args} ${json}`).toContain(
+          "The code is [hidden], pin [hidden], and answer [hidden].",
+        );
+        expect(out).not.toMatch(/\bXY\b|pin 42|answer true/);
+      }
+    const c = (await bardoIn(dir, "check", "--json")).json as unknown as {
+      data: { warnings: { code: string; path?: string }[] };
+    };
+    expect(c.data.warnings).toContainEqual(
+      expect.objectContaining({
+        code: "SECRET_IN_PROSE",
+        path: "npcs/short-secrets.md",
+      }),
+    );
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "add",
+          "character",
+          "Numeric",
+          "--id",
+          "numeric",
+          "--at",
+          "lantern-inn",
+          "--fact",
+          "safe=123456",
+          "--secret",
+          "pin=123456",
+        )
+      ).code,
+    ).toBe(0);
+    for (const json of [[], ["--json"]]) {
+      const out = (await bardoIn(dir, "scene", "--as", "numeric", ...json))
+        .stdout;
+      expect(out).not.toContain("123456");
+    }
   });
 });

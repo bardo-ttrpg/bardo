@@ -285,3 +285,45 @@ describe("history views (review r2 items 2 and 7)", () => {
     });
   });
 });
+
+// Review r3 F4: a secret of 2 or more characters is redacted as a whole word; a number or a
+// boolean as a whole token. A 1-character secret cannot be redacted sensibly (check warns).
+describe("short, numeric and boolean secrets (review r3 F4)", () => {
+  const world = new Map(entities);
+  for (const t of [
+    '---\nbardo: npc\nid: short\nname: "Short"\nat: inn\nsecret:\n  code: "XY"\n  pin: 42\n  is-spy: true\n  initial: "Q"\n---\n',
+    '---\nbardo: character\nid: numeric\nname: "Numeric"\nat: inn\nfacts:\n  safe: 123456\n  pin: 42\n  alive: true\n  word: "XY"\n  other: 7\nsecret:\n  pin: 123456\n---\n',
+  ]) {
+    const e = entity(t);
+    world.set(e.header.id, e);
+  }
+  const party = { ...config, party: ["wren", "tamsin", "numeric"] };
+  it("redacts them as whole tokens, and leaves longer words and numbers alone", () => {
+    const lens = makeLens(
+      { kind: "party" },
+      { config: party, entities: world, claims: [] },
+    );
+    expect(lens.redact("The code is XY, pin 42, and answer true.")).toBe(
+      "The code is [hidden], pin [hidden], and answer [hidden].",
+    );
+    expect(lens.redact("xy 123456 TRUE")).toBe("[hidden] [hidden] [hidden]");
+    expect(lens.redact("XYZ 420 4.42 42.5 -42x truely Q")).toBe(
+      "XYZ 420 4.42 42.5 -42x truely Q",
+    );
+  });
+  it("hides a fact value equal to a secret in the sheet, in JSON as in text", () => {
+    const v = sceneView(
+      { config: party, entities: world, viewerClaims: [] },
+      { kind: "character", id: "numeric" },
+    );
+    if ("_tag" in v) throw new Error(v.message);
+    expect(v.sheet?.facts).toEqual({
+      safe: "[hidden]",
+      pin: "[hidden]",
+      alive: "[hidden]",
+      word: "[hidden]",
+      other: 7,
+    });
+    expect(JSON.stringify(v)).not.toContain("123456");
+  });
+});

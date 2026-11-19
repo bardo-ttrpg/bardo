@@ -23,6 +23,7 @@ import {
   voidedRolls,
 } from "../log/events.ts";
 import { gmOnlyLines } from "../secrets.ts";
+import { hasWord, secretToken } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
 
@@ -91,16 +92,13 @@ const exitLine = (to: string) => {
 /** The file line (1-based) of the first player-visible body line holding `value`, or 0. */
 function proseLine(
   e: Entity & { readonly text?: string },
-  value: string,
+  matches: (line: string) => boolean,
 ): number {
   const full = (e.text ?? "").replace(/\r\n/g, "\n").split("\n");
   const bodyLines = e.body.replace(/\r\n/g, "\n").split("\n");
   const offset = Math.max(0, full.length - bodyLines.length);
   const gm = gmOnlyLines(bodyLines.join("\n"));
-  const v = value.toLowerCase();
-  const i = bodyLines.findIndex(
-    (l, n) => !gm[n] && l.toLowerCase().includes(v),
-  );
+  const i = bodyLines.findIndex((l, n) => !gm[n] && matches(l));
   return i < 0 ? 0 : offset + i + 1;
 }
 
@@ -198,18 +196,36 @@ export function checkCampaign(input: CheckInput): CheckReport {
     }
     // A secret value repeated in prose players can see is no longer secret.
     // The messages give only the line: the value itself may be the secret.
-    for (const value of Object.values(h.secret))
-      if (typeof value === "string" && value.length >= 4) {
-        const n = proseLine({ ...e, text: text(e) }, value);
-        if (n)
-          warn(
-            "SECRET_IN_PROSE",
-            `A secret: value appears in player-visible prose (line ${n}); player views show [hidden] there.`,
-            e.path,
-          );
+    // Any type: a string from 2 characters on as a whole word, a number or boolean as a whole
+    // token, as the player views redact them. A 1-character value cannot be redacted.
+    let tooShort = false;
+    let inProse = 0;
+    for (const value of Object.values(h.secret)) {
+      const token = secretToken(value);
+      if (token === null) {
+        if (String(value).trim().length > 0) tooShort = true;
+        continue;
       }
+      const n = proseLine({ ...e, text: text(e) }, (l) => hasWord(l, token));
+      if (n && (inProse === 0 || n < inProse)) inProse = n;
+    }
+    if (inProse)
+      warn(
+        "SECRET_IN_PROSE",
+        `A secret: value appears in player-visible prose (line ${inProse}); player views show [hidden] there.`,
+        e.path,
+      );
+    if (tooShort)
+      warn(
+        "SECRET_TOO_SHORT",
+        "A secret: value is a single character, which player views cannot hide (it would match ordinary text). Use a longer value or move it into the GM-only section.",
+        e.path,
+      );
     if (h.shownAs !== undefined && h.name.length >= 3) {
-      const n = proseLine({ ...e, text: text(e) }, h.name);
+      const name = h.name.toLowerCase();
+      const n = proseLine({ ...e, text: text(e) }, (l) =>
+        l.toLowerCase().includes(name),
+      );
       if (n)
         warn(
           "NAME_IN_PROSE",

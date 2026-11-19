@@ -54,7 +54,8 @@ export interface SceneView {
     readonly id: string;
     readonly name: string;
     readonly facts: Record<string, Scalar>;
-    readonly counters: Record<string, number>;
+    // A counter equal to a secret value shows as [hidden] in a player view.
+    readonly counters: Record<string, Scalar>;
     readonly carrying: readonly SceneRef[];
   };
   readonly knowledge?: readonly {
@@ -71,6 +72,11 @@ const gmPart = (body: string) => {
   const gm = gmOnlyProse(body);
   return gm ? { gmText: gm } : {};
 };
+// Numbers and booleans are not strings, so redactDeep leaves them alone: hide them here.
+const values = (lens: Lens, o: Readonly<Record<string, Scalar>>) =>
+  Object.fromEntries(
+    Object.entries(o).map(([k, v]) => [k, lens.redactValue(v)]),
+  );
 const byId = (a: Entity, b: Entity) => (a.header.id < b.header.id ? -1 : 1);
 
 const refOf =
@@ -198,8 +204,8 @@ export function sceneView(
     sheet: {
       id,
       name: me.header.name,
-      facts: me.header.facts,
-      counters: me.header.counters,
+      facts: values(lens, me.header.facts),
+      counters: values(lens, me.header.counters),
       carrying,
     },
     knowledge: visibleClaims(claims, { kind: "player", id })

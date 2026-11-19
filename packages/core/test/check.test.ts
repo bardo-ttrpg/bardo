@@ -94,6 +94,38 @@ describe("check", () => {
       ]),
     );
   });
+  // Review r3 F4: short, numeric and boolean secrets repeated in prose are warned about too, and
+  // a 1-character secret, which cannot be redacted, gets SECRET_TOO_SHORT.
+  it("warns about short, numeric and boolean secrets in prose, and 1-character secrets", () => {
+    const npc = (id: string, secret: string, prose: string) =>
+      file(
+        `npcs/${id}.md`,
+        `---\nbardo: npc\nid: ${id}\nname: "${id}"\nsecret:\n${secret}\n---\n${prose}\n`,
+      );
+    const r = checkCampaign({
+      configText: config,
+      files: [
+        file("characters/wren.md", wren),
+        npc("a", '  code: "XY"', "The code is XY."),
+        npc("b", "  pin: 42", "Pin 42."),
+        npc("c", "  spy: true", "The answer is true."),
+        npc("d", '  code: "XY"\n  pin: 42', "Nothing: XYZ, 420, 4.42."),
+        npc("e", '  initial: "Q"', "Q."),
+        npc("f", "  digit: 7", "Fine."),
+      ],
+      ...noLogs,
+    });
+    const at = (code: string) =>
+      r.warnings.filter((w) => w.code === code).map((w) => w.path);
+    expect(at("SECRET_IN_PROSE")).toEqual([
+      "npcs/a.md",
+      "npcs/b.md",
+      "npcs/c.md",
+    ]);
+    expect(at("SECRET_TOO_SHORT")).toEqual(["npcs/e.md", "npcs/f.md"]);
+    const messages = r.warnings.map((w) => w.message).join("\n");
+    for (const v of ["XY", "42", "Q"]) expect(messages).not.toContain(v);
+  });
   // Owner decision 2026-11-18: the player may read check's output, so its messages quote no
   // secret value, GM-only text, id or unlearned name; only codes, paths and line numbers.
   it("never quotes secrets, GM-only text, ids or names in its messages", () => {

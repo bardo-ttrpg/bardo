@@ -11,6 +11,7 @@
 // `secret:` value becomes [hidden], wherever it appears (whole words, any case, possessives
 // included). `bardo check` still warns about such repetitions so authors fix the source.
 import type { CampaignConfig } from "../campaign/config.ts";
+import type { Scalar } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { type Claim, knowsName } from "../knowledge/knowledge.ts";
 import type { Entity } from "../world.ts";
@@ -68,21 +69,42 @@ export interface Lens {
   readonly knows: (entityId: string) => boolean;
   /** Redacts unlearned names and secret values (the identity for the GM). */
   readonly redact: (text: string) => string;
+  /** One fact value: text redacted, a number or boolean equal to a secret value hidden. */
+  readonly redactValue: (value: Scalar) => Scalar;
 }
 
 export const HIDDEN = "[hidden]";
-// Shorter secret values are not redacted (they would match ordinary words); check warns.
-export const MIN_REDACTED = 3;
+// A secret value is redacted from 2 characters on, as a whole word (a number or boolean as a
+// whole token). A 1-character value would hit ordinary letters and digits, so it is not
+// redacted; check warns SECRET_TOO_SHORT and the guide says to avoid it (review r3 F4).
+export const MIN_REDACTED = 2;
+
+/** The text a secret value is matched by, any type; null when it is too short to redact. */
+export function secretToken(value: Scalar): string | null {
+  const s = String(value).trim().normalize("NFC");
+  return s.length >= MIN_REDACTED ? s : null;
+}
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const key = (s: string) => s.normalize("NFC").toLowerCase();
+// Whole words: no letter, digit or _ on either side, and a number is not part of a longer one
+// (4.42 does not contain the token 42).
+const BEFORE = "(?<![\\p{L}\\p{N}_])(?<!\\p{N}[.,])";
+const AFTER = "(?![\\p{L}\\p{N}_])(?![.,]\\p{N})";
+
+/** Whether `text` holds `term` as a whole word, ignoring case. */
+export function hasWord(text: string, term: string): boolean {
+  return new RegExp(`${BEFORE}${escapeRe(key(term))}${AFTER}`, "iu").test(
+    text.normalize("NFC"),
+  );
+}
 
 /** Replaces every whole-word, case-insensitive occurrence of a term, longest first. */
 function replacer(terms: ReadonlyMap<string, string>) {
   if (terms.size === 0) return (text: string) => text;
   const sorted = [...terms.keys()].sort((a, b) => b.length - a.length);
   const re = new RegExp(
-    `(?<![\\p{L}\\p{N}_])(?:${sorted.map(escapeRe).join("|")})(?![\\p{L}\\p{N}_])`,
+    `${BEFORE}(?:${sorted.map(escapeRe).join("|")})${AFTER}`,
     "giu",
   );
   const lookup = (m: string) =>
@@ -110,6 +132,7 @@ export function makeLens(
       viewers: [],
       knows: () => true,
       redact: (t) => t,
+      redactValue: (v) => v,
     };
   const viewers = spec.kind === "party" ? world.config.party : [spec.id];
   const knows = (id: string) => {
@@ -121,9 +144,8 @@ export function makeLens(
   const secrets = new Map<string, string>();
   for (const e of world.entities.values())
     for (const v of Object.values(e.header.secret)) {
-      if (typeof v === "boolean") continue;
-      const s = String(v).trim();
-      if (s.length >= MIN_REDACTED) secrets.set(key(s), HIDDEN);
+      const s = secretToken(v);
+      if (s !== null) secrets.set(key(s), HIDDEN);
     }
   const hideSecrets = replacer(secrets);
   const terms = new Map(secrets);
@@ -134,12 +156,19 @@ export function makeLens(
       if (n.trim().length > 0 && !secrets.has(key(n.trim())))
         terms.set(key(n.trim()), shown);
   }
+  const redact = replacer(terms);
   return {
     kind: spec.kind,
     view: viewLabel(spec),
     viewers,
     knows,
-    redact: replacer(terms),
+    redact,
+    redactValue: (v) =>
+      typeof v === "string"
+        ? redact(v)
+        : secrets.has(key(String(v)))
+          ? HIDDEN
+          : v,
   };
 }
 
