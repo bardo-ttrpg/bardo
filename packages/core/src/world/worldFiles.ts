@@ -213,10 +213,11 @@ function readAll(
   let version: number | null = null;
   let current: string | null = null;
   const out: string[] = [];
+  const header = new RegExp(`^<!-- bardo:${kind} v(\\d+) -->$`);
   for (const raw of text.replace(/\r\n/g, "\n").split("\n")) {
     const line = raw.trim();
     if (line === "") continue;
-    const marker = new RegExp(`^<!-- bardo:${kind} v(\\d+) -->$`).exec(line);
+    const marker = line.startsWith("<!--") ? header.exec(line) : null;
     if (marker) version = Number(marker[1]);
     else if (line.startsWith("# "))
       continue; // the title is cosmetic

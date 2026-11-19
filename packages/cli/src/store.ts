@@ -81,6 +81,7 @@ import {
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
 import { BardoError, bardoError, fromRefusal } from "./errors.ts";
+import { openIndex } from "./indexCache.ts";
 
 const isEntityPath = (rel: string) =>
   rel.endsWith(".md") &&
@@ -333,29 +334,51 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }
     };
 
+    // Entity files are read through the index cache (indexCache.ts): a file whose stat is
+    // unchanged is not read again. Each folder is read in one synchronous pass, since the cost
+    // of a seeded world (2,000 files) is per-file overhead. The hash still goes to the STALE
+    // check, exactly as read() records it.
+    const index = openIndex(root);
+    // Within one command, a file read again with the same hash is the same entity: parsing is
+    // pure and nothing changes a parsed header in place, so the parse is reused.
+    const parsed = new Map<string, { hash: string; entity: Entity | null }>();
+
     /** Every entity. A broken file stops the command (BAD_FILE): check explains it. */
     const entities = Effect.gen(function* () {
       const map = new Map<string, Entity>();
       const paths = new Set<string>();
-      for (const folder of ENTITY_FOLDERS)
-        for (const name of yield* listMarkdown(folder)) {
-          const rel = `${folder}/${name}`;
-          paths.add(rel);
-          const text = yield* read(rel);
-          if (text === null) continue;
-          const entity = yield* Effect.try({
-            try: () => parseEntity(rel, text),
-            catch: internal,
-          });
-          if (!entity) continue;
-          const dup = map.get(entity.header.id);
-          if (dup)
-            return yield* bardoError(
-              "BAD_FILE",
-              `${rel} and ${dup.path} both use the id ${entity.header.id}.`,
-            );
-          map.set(entity.header.id, entity);
-        }
+      for (const folder of ENTITY_FOLDERS) {
+        const names = yield* listMarkdown(folder);
+        yield* Effect.try({
+          try: () => {
+            for (const name of names) {
+              const rel = `${folder}/${name}`;
+              paths.add(rel);
+              if (!isSafePath(rel))
+                throw bardoError("INTERNAL", `Unsafe path ${rel}.`);
+              const r = index.read(rel);
+              if (!reads.has(rel)) reads.set(rel, r === null ? null : r.hash);
+              if (r === null) continue;
+              const known = parsed.get(rel);
+              const entity =
+                known?.hash === r.hash
+                  ? known.entity
+                  : parseEntity(rel, r.text);
+              parsed.set(rel, { hash: r.hash, entity });
+              if (!entity) continue;
+              const dup = map.get(entity.header.id);
+              if (dup)
+                throw bardoError(
+                  "BAD_FILE",
+                  `${rel} and ${dup.path} both use the id ${entity.header.id}.`,
+                );
+              map.set(entity.header.id, entity);
+            }
+          },
+          catch: internal,
+        });
+      }
+      index.flush();
       return { map, paths };
     });
 

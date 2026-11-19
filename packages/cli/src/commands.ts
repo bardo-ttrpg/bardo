@@ -640,7 +640,7 @@ const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
       const { config, map, claims, retired } = yield* lensWorld(store, spec);
       const st = yield* store.state;
       const clock = (parseEngine(st) ?? defaultEngine).clock;
-      const w = yield* worldOf(store);
+      const w = yield* worldOf(store, { history: false, view: true });
       // NPCs stand where their routines put them now (world/whereabouts.ts).
       const standing = standingAt(map, w.world.calendar, clock);
       const v = sceneView(
@@ -1251,8 +1251,14 @@ const calendarOf = (store: Store) =>
  * file that is there but does not read leaves the world out of views (`broken`), with a
  * warning: views never guess, and world seed refuses to write over it.
  */
-const worldOf = (store: Store) =>
+const worldOf = (
+  store: Store,
+  // history: false skips history.md (the world line needs none); view: true reads without
+  // recording hashes for the STALE check (a view commits nothing).
+  opts: { readonly history?: boolean; readonly view?: boolean } = {},
+) =>
   Effect.gen(function* () {
+    const get = opts.view ? store.readRaw : store.read;
     const config = yield* store.config;
     const { calendar, warnings: calWarnings } = yield* calendarOf(store);
     const warnings: Warning[] = [...calWarnings];
@@ -1265,7 +1271,7 @@ const worldOf = (store: Store) =>
         path,
       });
     };
-    const packText = yield* store.read(PACK_PATH);
+    const packText = yield* get(PACK_PATH);
     let pack = DEFAULT_PACK;
     if (packText !== null) {
       const p = parsePack(packText);
@@ -1287,21 +1293,25 @@ const worldOf = (store: Store) =>
     };
     const geography = load<GeographyDoc>(
       GEOGRAPHY_PATH,
-      yield* store.read(GEOGRAPHY_PATH),
+      yield* get(GEOGRAPHY_PATH),
       parseGeography,
     );
     const goods = pack.goods.map((g) => g.name);
     const markets = load<readonly EconomyProfile[]>(
       MARKETS_PATH,
-      yield* store.read(MARKETS_PATH),
+      yield* get(MARKETS_PATH),
       (t) => parseMarkets(t, goods),
     );
-    const history = load<readonly HistoryEvent[]>(
-      HISTORY_PATH,
-      yield* store.read(HISTORY_PATH),
-      parseHistory,
-    );
-    const calendarExists = (yield* store.read(CALENDAR_PATH)) !== null;
+    // The world line needs no history: only the reports and world seed read it.
+    const history =
+      opts.history === false
+        ? null
+        : load<readonly HistoryEvent[]>(
+            HISTORY_PATH,
+            yield* get(HISTORY_PATH),
+            parseHistory,
+          );
+    const calendarExists = (yield* get(CALENDAR_PATH)) !== null;
     const world: WorldData = {
       seed: config.world?.seed ?? null,
       pack,
@@ -1436,7 +1446,7 @@ const timeShow = guarded(false, (view) =>
     const { store, lens } = yield* view;
     const config = yield* store.config;
     const { map } = yield* store.entities;
-    const w = yield* worldOf(store);
+    const w = yield* worldOf(store, { history: false, view: true });
     const { calendar } = w.world;
     const { warnings } = w;
     const st = yield* store.state;
@@ -2776,7 +2786,7 @@ const worldShow = (gm: boolean) =>
       const { store, lens } = yield* view;
       const config = yield* store.config;
       const { map } = yield* store.entities;
-      const w = yield* worldOf(store);
+      const w = yield* worldOf(store, { history: gm, view: true });
       const st = yield* store.state;
       const clock = (parseEngine(st) ?? defaultEngine).clock;
       const calendar = w.world.calendar;
