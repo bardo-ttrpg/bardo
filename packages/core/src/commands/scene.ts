@@ -11,6 +11,7 @@ import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
 import {
   type Lens,
   makeLens,
+  type Protected,
   redactDeep,
   type ViewSpec,
   viewRefusal,
@@ -150,6 +151,8 @@ export function sceneView(
     readonly entities: ReadonlyMap<string, Entity>;
     // The knowledge of the viewers: the party's for the party view, the character's for --as.
     readonly viewerClaims: readonly Claim[];
+    // What the event log says entities hid (see views/lens.ts).
+    readonly retired?: readonly Protected[];
   },
   spec: ViewSpec,
 ): SceneView | Refusal {
@@ -164,7 +167,12 @@ export function sceneView(
         ? config.party
         : [];
   const claims = world.viewerClaims.filter((c) => viewers.includes(c.holder));
-  const lens = makeLens(spec, { config, entities, claims });
+  const lens = makeLens(spec, {
+    config,
+    entities,
+    claims,
+    ...(world.retired ? { retired: world.retired } : {}),
+  });
   const ref = refOf(lens);
   const party = config.party.map((id) => {
     const e = entities.get(id);

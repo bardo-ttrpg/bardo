@@ -6,6 +6,7 @@
 //   dice.jsonl    one line per roll, and a "void" line when undo voids a roll. Rolls are
 //                 never erased.
 import type { RolledTerm } from "../dice/expr.ts";
+import { isProtected, type Protected } from "../views/lens.ts";
 
 export const LOG_VERSION: 1 = 1;
 
@@ -28,6 +29,9 @@ export interface EventLine {
   readonly rolls: readonly string[];
   readonly undoes: number | null;
   readonly undoable: boolean;
+  // What the entity files this event wrote or adopted hid, before and after (see
+  // views/lens.ts): player views keep hiding it after the entity is gone. Absent: nothing.
+  readonly protect?: readonly Protected[];
 }
 
 export interface RollLine {
@@ -91,6 +95,13 @@ export function parseEventLine(text: string): EventLine | null {
   if (
     !(o.undoes === null || isNat(o.undoes)) ||
     typeof o.undoable !== "boolean"
+  )
+    return null;
+  // A protect list that does not read cannot keep anything hidden: the line is bad (check
+  // reports it, and history leaves it out).
+  if (
+    o.protect !== undefined &&
+    !(Array.isArray(o.protect) && o.protect.every(isProtected))
   )
     return null;
   return o as unknown as EventLine;

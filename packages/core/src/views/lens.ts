@@ -11,7 +11,7 @@
 // `secret:` value becomes [hidden], wherever it appears (whole words, any case, possessives
 // included). `bardo check` still warns about such repetitions so authors fix the source.
 import type { CampaignConfig } from "../campaign/config.ts";
-import type { Scalar } from "../entity/entityFile.ts";
+import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { type Claim, knowsName } from "../knowledge/knowledge.ts";
 import type { Entity } from "../world.ts";
@@ -116,6 +116,54 @@ function replacer(terms: ReadonlyMap<string, string>) {
   return (text: string) => text.normalize("NFC").replace(re, lookup);
 }
 
+/**
+ * What a player view must keep hiding about one entity: its real names while it has shown_as,
+ * and its secret values. Every event that writes or adopts an entity file keeps this for the
+ * file's before and after content (EventLine.protect), so history and knowledge stay redacted
+ * after the entity is undone or deleted (review r3 F3).
+ */
+export interface Protected {
+  readonly id: string;
+  readonly names: readonly string[]; // the name and aliases; [] without shown_as
+  readonly shownAs?: string;
+  readonly secrets: readonly string[]; // secretToken of each secret value
+}
+
+/** The protected part of an entity, or null when it hides nothing. */
+export function protectedOf(h: EntityHeader): Protected | null {
+  const secrets = [
+    ...new Set(
+      Object.values(h.secret)
+        .map(secretToken)
+        .filter((t): t is string => t !== null),
+    ),
+  ];
+  if (h.shownAs === undefined && secrets.length === 0) return null;
+  return {
+    id: h.id,
+    names:
+      h.shownAs === undefined
+        ? []
+        : [h.name, ...(h.aliases ?? [])].filter((n) => n.trim() !== ""),
+    ...(h.shownAs === undefined ? {} : { shownAs: h.shownAs }),
+    secrets,
+  };
+}
+
+const isStrs = (x: unknown): x is string[] =>
+  Array.isArray(x) && x.every((s) => typeof s === "string");
+/** Validates a Protected entry read back from the event log. */
+export function isProtected(x: unknown): x is Protected {
+  if (typeof x !== "object" || x === null || Array.isArray(x)) return false;
+  const o = x as Record<string, unknown>;
+  return (
+    typeof o.id === "string" &&
+    isStrs(o.names) &&
+    isStrs(o.secrets) &&
+    (o.shownAs === undefined || typeof o.shownAs === "string")
+  );
+}
+
 export function makeLens(
   spec: ViewSpec,
   world: {
@@ -123,6 +171,8 @@ export function makeLens(
     readonly entities: ReadonlyMap<string, Entity>;
     // The knowledge of every viewer (the party's, or the one character's).
     readonly claims: readonly Claim[];
+    // What the event log says entities hid, including entities that are gone now.
+    readonly retired?: readonly Protected[];
   },
 ): Lens {
   if (spec.kind === "gm")
@@ -135,27 +185,43 @@ export function makeLens(
       redactValue: (v) => v,
     };
   const viewers = spec.kind === "party" ? world.config.party : [spec.id];
-  const knows = (id: string) => {
+  // Entities that are gone keep what the log recorded about them: the latest shown_as, and
+  // every name they were known by.
+  const gone = new Map<string, { shownAs?: string; names: Set<string> }>();
+  for (const p of world.retired ?? []) {
+    const g = gone.get(p.id) ?? { names: new Set<string>() };
+    if (p.shownAs !== undefined) g.shownAs = p.shownAs;
+    for (const n of p.names) g.names.add(n);
+    gone.set(p.id, g);
+  }
+  const shownAsOf = (id: string) => {
     const e = world.entities.get(id);
-    if (!e || e.header.shownAs === undefined || viewers.includes(id))
-      return true;
+    return e ? e.header.shownAs : gone.get(id)?.shownAs;
+  };
+  const knows = (id: string) => {
+    if (shownAsOf(id) === undefined || viewers.includes(id)) return true;
     return viewers.some((v) => knowsName(world.claims, v, id));
   };
   const secrets = new Map<string, string>();
+  const secret = (t: string | null) => {
+    if (t !== null) secrets.set(key(t), HIDDEN);
+  };
   for (const e of world.entities.values())
-    for (const v of Object.values(e.header.secret)) {
-      const s = secretToken(v);
-      if (s !== null) secrets.set(key(s), HIDDEN);
-    }
+    for (const v of Object.values(e.header.secret)) secret(secretToken(v));
+  for (const p of world.retired ?? []) for (const t of p.secrets) secret(t);
   const hideSecrets = replacer(secrets);
   const terms = new Map(secrets);
-  for (const e of world.entities.values()) {
-    if (knows(e.header.id) || e.header.shownAs === undefined) continue;
-    const shown = hideSecrets(e.header.shownAs);
-    for (const n of [e.header.name, ...(e.header.aliases ?? [])])
+  const hide = (id: string, names: Iterable<string>) => {
+    const shownAs = shownAsOf(id);
+    if (shownAs === undefined || knows(id)) return;
+    const shown = hideSecrets(shownAs);
+    for (const n of names)
       if (n.trim().length > 0 && !secrets.has(key(n.trim())))
         terms.set(key(n.trim()), shown);
-  }
+  };
+  for (const [id, g] of gone) hide(id, g.names);
+  for (const e of world.entities.values())
+    hide(e.header.id, [e.header.name, ...(e.header.aliases ?? [])]);
   const redact = replacer(terms);
   return {
     kind: spec.kind,

@@ -6,8 +6,17 @@ import { historyView } from "../src/commands/history.ts";
 import { sceneView } from "../src/commands/scene.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
 import type { Claim } from "../src/knowledge/knowledge.ts";
-import type { DiceLine, EventLine } from "../src/log/events.ts";
-import { makeLens, type ViewSpec } from "../src/views/lens.ts";
+import {
+  type DiceLine,
+  type EventLine,
+  parseEventLine,
+} from "../src/log/events.ts";
+import {
+  makeLens,
+  type Protected,
+  protectedOf,
+  type ViewSpec,
+} from "../src/views/lens.ts";
 import type { Entity } from "../src/world.ts";
 
 const entity = (text: string): Entity => {
@@ -325,5 +334,72 @@ describe("short, numeric and boolean secrets (review r3 F4)", () => {
       other: 7,
     });
     expect(JSON.stringify(v)).not.toContain("123456");
+  });
+});
+
+// Review r3 F3: what the log recorded keeps a removed entity hidden.
+describe("retired entities (review r3 F3)", () => {
+  const umbra = entities.get("stranger") as Entity;
+  const gone = new Map(entities);
+  gone.delete("stranger");
+  const retired = [protectedOf(umbra.header) as Protected];
+  it("records the names, shown_as and secret tokens of an entity that hides something", () => {
+    expect(retired[0]).toEqual({
+      id: "stranger",
+      names: ["Duchess Umbra", "Umbra"],
+      shownAs: "a masked guest",
+      secrets: ["BLUE_SENTINEL"],
+    });
+    expect(protectedOf((entities.get("wren") as Entity).header)).toBeNull();
+  });
+  it("keeps hiding a removed entity's names and secrets, unless a viewer learned the name", () => {
+    const text = "Duchess Umbra uses BLUE_SENTINEL";
+    const without = makeLens(
+      { kind: "party" },
+      { config, entities: gone, claims: [] },
+    );
+    expect(without.redact(text)).toBe(text); // the leak the log closes
+    for (const spec of [
+      { kind: "party" } as const,
+      { kind: "character", id: "wren" } as const,
+    ]) {
+      const lens = makeLens(spec, {
+        config,
+        entities: gone,
+        claims: [],
+        retired,
+      });
+      expect(lens.redact(text)).toBe("a masked guest uses [hidden]");
+      expect(lens.knows("stranger")).toBe(false);
+    }
+    const learned = makeLens(
+      { kind: "party" },
+      { config, entities: gone, claims: [nameClaim("wren")], retired },
+    );
+    expect(learned.redact(text)).toBe("Duchess Umbra uses [hidden]");
+  });
+  it("refuses an event line whose protect list does not read", () => {
+    const line = {
+      v: 1,
+      seq: 1,
+      id: "ev-1",
+      ts: "t",
+      minute: 0,
+      command: "add",
+      summary: "s",
+      data: {},
+      files: [],
+      rolls: [],
+      undoes: null,
+      undoable: true,
+    };
+    expect(parseEventLine(JSON.stringify(line))).not.toBeNull();
+    expect(
+      parseEventLine(JSON.stringify({ ...line, protect: retired })),
+    ).not.toBeNull();
+    for (const bad of [{}, [{ id: 1 }], [{ id: "x", names: "n", secrets: [] }]])
+      expect(
+        parseEventLine(JSON.stringify({ ...line, protect: bad })),
+      ).toBeNull();
   });
 });

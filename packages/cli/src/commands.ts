@@ -393,11 +393,17 @@ const viewSpec = (input: { as: Option.Option<string>; gm: boolean }) =>
         ? { kind: "gm" }
         : { kind: "party" }) satisfies ViewSpec as ViewSpec;
   });
-/** What a lens needs: the config, the entities and the knowledge of its viewers. */
+/**
+ * What a lens needs: the config, the entities, the knowledge of its viewers, and what the event
+ * log says entities hid (so a removed entity's name and secrets stay hidden).
+ */
 const lensWorld = (store: Store, spec: ViewSpec) =>
   Effect.gen(function* () {
     const config = yield* store.config;
     const { map } = yield* store.entities;
+    const retired = (yield* store.logs).events.lines.flatMap(
+      (e) => e.protect ?? [],
+    );
     const viewers =
       spec.kind === "party"
         ? config.party
@@ -407,7 +413,7 @@ const lensWorld = (store: Store, spec: ViewSpec) =>
     const claims: Knowledge["claims"][number][] = [];
     for (const id of viewers)
       if (map.has(id)) claims.push(...(yield* store.knowledge(id)).claims);
-    return { config, map, claims };
+    return { config, map, claims, retired };
   });
 /** GM output starts with a line that says so. */
 const gmMark = (view: string, text: string) =>
@@ -478,9 +484,9 @@ const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
     Effect.gen(function* () {
       const spec = yield* viewSpec(input);
       const store = yield* open;
-      const { config, map, claims } = yield* lensWorld(store, spec);
+      const { config, map, claims, retired } = yield* lensWorld(store, spec);
       const v = sceneView(
-        { config, entities: map, viewerClaims: claims },
+        { config, entities: map, viewerClaims: claims, retired },
         spec,
       );
       if (isRefusal(v)) return yield* fromRefusal(v);
@@ -946,6 +952,7 @@ const history = Command.make(
                     config: w.config,
                     entities: w.map,
                     claims: w.claims,
+                    retired: w.retired,
                   }),
                 );
               });
@@ -1052,6 +1059,7 @@ const undo = Command.make("undo", {}, () =>
                     config: w.config,
                     entities: w.map,
                     claims: w.claims,
+                    retired: w.retired,
                   },
                 ),
                 target,

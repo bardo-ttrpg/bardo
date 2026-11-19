@@ -55,6 +55,7 @@ import {
   logRepair,
   type ParsedLog,
   type Plan,
+  type Protected,
   parseConfig,
   parseDiceLine,
   parseEntityFile,
@@ -62,6 +63,7 @@ import {
   parseKnowledge,
   parseLog,
   parseUndoBlob,
+  protectedOf,
   type Refusal,
   sha256Hex,
   TRACKED_FOLDERS,
@@ -72,6 +74,12 @@ import {
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
 import { BardoError, bardoError, fromRefusal } from "./errors.ts";
+
+const isEntityPath = (rel: string) =>
+  rel.endsWith(".md") &&
+  ENTITY_FOLDERS.some(
+    (f) => rel.startsWith(`${f}/`) && !rel.slice(f.length + 1).includes("/"),
+  );
 
 export const LOCK_WAIT_MS = 5000;
 // A lock from another host, or one that cannot be read, is taken over only after this long.
@@ -990,8 +998,27 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               });
               images.push({ path: c.path, before, after: afterHash });
             }
-            for (const a of plan.adopt)
+            // What the entity files written or adopted hide, before and after, so player views
+            // keep hiding it once the entity is gone (review r3 F3).
+            const protect = new Map<string, Protected>();
+            const note = (rel: string, text: string | null) => {
+              if (text === null || !isEntityPath(rel)) return;
+              try {
+                const { header } = parseEntityFile(text);
+                const p = header ? protectedOf(header) : null;
+                if (p) protect.set(JSON.stringify(p), p);
+              } catch {
+                // A file that does not parse hides nothing a player view could show.
+              }
+            };
+            for (const [i, c] of plan.changes.entries()) {
+              note(c.path, images[i]?.before ?? null);
+              note(c.path, c.content);
+            }
+            for (const a of plan.adopt) {
               files.push({ path: a.path, before: a.hash, after: a.hash });
+              note(a.path, yield* readRaw(a.path));
+            }
             // The first event adopts the tracked files already there as the baseline, so a
             // copied example starts clean and check reports only edits made after it.
             if (((yield* readRaw(EVENTS)) ?? "").trim() === "") {
@@ -1006,6 +1033,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 if (text === null) continue;
                 const h = sha256Hex(text);
                 files.push({ path: rel, before: h, after: h });
+                note(rel, text);
               }
             }
             const event: EventLine = {
@@ -1021,6 +1049,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               rolls: plan.rolls.map((r) => r.id),
               undoes: plan.undoes,
               undoable: plan.undoable,
+              ...(protect.size ? { protect: [...protect.values()] } : {}),
             };
             const dice: DiceLine[] = [
               ...plan.rolls.map((r) => ({

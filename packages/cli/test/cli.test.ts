@@ -1203,3 +1203,59 @@ describe("short and typed secrets stay hidden", () => {
     }
   });
 });
+
+// Review r3 F3: history stays redacted after the entity it hides is gone (undone or deleted).
+describe("history keeps its redaction when an entity is removed", () => {
+  const umbra = [
+    "add",
+    "npc",
+    "Duchess Umbra",
+    "--id",
+    "stranger",
+    "--at",
+    "lantern-inn",
+    "--shown-as",
+    "a masked guest",
+    "--secret",
+    "password=BLUE_SENTINEL",
+  ];
+  const views = [
+    ["history"],
+    ["history", "--json"],
+    ["history", "--as", "wren"],
+    ["history", "--as", "wren", "--json"],
+  ];
+  const expectHidden = async (dir: string) => {
+    for (const args of views) {
+      const out = (await bardoIn(dir, ...args)).stdout;
+      expect(out, args.join(" ")).not.toContain("Duchess Umbra");
+      expect(out, args.join(" ")).not.toContain("BLUE_SENTINEL");
+      expect(out, args.join(" ")).toContain("a masked guest uses [hidden]");
+    }
+  };
+  it("after undo removes the entity", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, ...umbra)).code).toBe(0);
+    expect(
+      (await bardoIn(dir, "record", "Duchess Umbra uses BLUE_SENTINEL")).code,
+    ).toBe(0);
+    await expectHidden(dir);
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
+    expect(existsSync(join(dir, "npcs/stranger.md"))).toBe(false);
+    await expectHidden(dir);
+    // the GM view still shows everything
+    expect((await bardoIn(dir, "history", "--gm")).stdout).toContain(
+      "Duchess Umbra uses BLUE_SENTINEL",
+    );
+  });
+  it("after its file is deleted by hand", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, ...umbra)).code).toBe(0);
+    expect(
+      (await bardoIn(dir, "record", "Duchess Umbra uses BLUE_SENTINEL")).code,
+    ).toBe(0);
+    rmSync(join(dir, "npcs/stranger.md"));
+    await expectHidden(dir);
+  });
+});
