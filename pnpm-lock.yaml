@@ -48,6 +48,15 @@ importers:
         specifier: 4.1.4
         version: 4.1.4
 
+  tools/playtest:
+    devDependencies:
+      '@bardo/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+
 packages:
 
   '@biomejs/biome@2.6.8':

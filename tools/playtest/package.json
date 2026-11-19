@@ -1,0 +1,14 @@
+{
+  "name": "@bardo/playtest",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Drives coding agents through scripted Bardo games and checks the results structurally. Unpublished.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@bardo/core": "workspace:*",
+    "@types/node": "24.19.2"
+  }
+}

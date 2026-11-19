@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - tools/*
 # New dependency versions must be at least three days old before they can be resolved
 # (supply-chain guard). A frozen-lockfile install resolves nothing and is unaffected.
 minimumReleaseAge: 4320
