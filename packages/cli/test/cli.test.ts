@@ -103,6 +103,20 @@ describe("init", () => {
       /\b(content warning|mature|violence|explicit|appropriate|family-friendly)\b/i,
     );
   });
+  // Owner decision 2026-11-18: the guide explains the spoiler-safe default and --gm.
+  it("explains the spoiler-safe default and keeps --gm output from the player", () => {
+    const g = agentsGuide("X");
+    const rules = g.slice(
+      g.indexOf("## Hard rules"),
+      g.indexOf("## The game loop"),
+    );
+    expect(rules).toMatch(/plain commands are spoiler-safe/);
+    expect(rules).toMatch(
+      /`--gm` only when you need hidden material to adjudicate/,
+    );
+    expect(rules).toMatch(/never quote `--gm` output to the player/);
+    expect(rules.split("\n").filter((l) => /^\d\./.test(l))).toHaveLength(4);
+  });
   // Supervisor item 11: with dice set in bardo.json, a real agent still asked before each roll.
   it("tells the GM to roll plain rolls with the campaign's dice without asking", () => {
     const g = agentsGuide("X");
@@ -435,11 +449,176 @@ describe("hand edits", () => {
   });
 });
 
+// Owner decision 2026-11-18: plain commands are spoiler-safe, --gm is explicit and marked.
+describe("spoiler-safe output", () => {
+  const umbra = [
+    "add",
+    "npc",
+    "Duchess Umbra",
+    "--id",
+    "stranger",
+    "--at",
+    "lantern-inn",
+    "--shown-as",
+    "a masked guest",
+    "--secret",
+    "password=BLUE_SENTINEL",
+    "--text",
+    "Duchess Umbra whispers BLUE_SENTINEL.",
+    "--gm-text",
+    "GM_TEXT_SENTINEL",
+  ];
+  const hidden = ["Duchess Umbra", "BLUE_SENTINEL", "GM_TEXT_SENTINEL"];
+  it("scene shows the party view by default, --as one character, --gm everything (marked)", async () => {
+    const dir = campaign();
+    const added = await bardoIn(dir, ...umbra, "--json");
+    expect(added.code, added.stdout).toBe(0);
+    const addText = await bardoIn(
+      dir,
+      "add",
+      "thing",
+      "Glove",
+      "--at",
+      "stranger",
+      "--json",
+    );
+    expect(addText.code).toBe(0);
+    // add confirms without echoing the GM text, the secret or the hidden name
+    for (const h of hidden) expect(added.stdout, h).not.toContain(h);
+    for (const args of [["scene"], ["scene", "--as", "wren"]])
+      for (const json of [[], ["--json"]]) {
+        const r = await bardoIn(dir, ...args, ...json);
+        expect(r.code, r.stderr).toBe(0);
+        for (const h of [
+          ...hidden,
+          "clapper",
+          "Sister Ide",
+          "cellar key",
+          "GM VIEW",
+        ])
+          expect(r.stdout, `${args.join(" ")} ${json} ${h}`).not.toContain(h);
+        expect(r.stdout).toContain("a masked guest");
+      }
+    expect((await bardoIn(dir, "scene", "--json")).json).toMatchObject({
+      data: { view: "party" },
+    });
+    const gm = await bardoIn(dir, "scene", "--gm");
+    expect(gm.stdout.split("\n")[0]).toBe("GM VIEW (spoilers)");
+    for (const h of [...hidden, "clapper", "Sister Ide"])
+      expect(gm.stdout).toContain(h);
+    expect((await bardoIn(dir, "scene", "--gm", "--json")).json).toMatchObject({
+      data: { view: "gm" },
+    });
+    const both = await bardoIn(dir, "scene", "--as", "wren", "--gm", "--json");
+    expect(both.code).toBe(1);
+    expect(both.json).toMatchObject({ ok: false, error: { code: "USAGE" } });
+    // check still tells the author, without printing what it found
+    const c = await bardoIn(dir, "check", "--json");
+    const codes = (
+      c.json as unknown as {
+        data: { warnings: { code: string; message: string }[] };
+      }
+    ).data.warnings;
+    expect(codes.map((w) => w.code)).toEqual(
+      expect.arrayContaining(["NAME_IN_PROSE", "SECRET_IN_PROSE"]),
+    );
+    for (const h of [...hidden, "password", "stranger"])
+      expect(JSON.stringify(codes.map((w) => w.message)), h).not.toContain(h);
+  });
+  it("history hides GM-only records and private learning; --gm shows them, marked", async () => {
+    const dir = campaign();
+    const gmRecord = await bardoIn(
+      dir,
+      "record",
+      "GM_SENTINEL: the pilgrim stole the bell",
+      "--gm",
+      "--json",
+    );
+    expect(gmRecord.code).toBe(0);
+    expect(gmRecord.stdout).not.toContain("GM_SENTINEL"); // record --gm does not echo it
+    expect(
+      (await bardoIn(dir, "learn", "wren", "SCOUT_SENTINEL at the mill.")).code,
+    ).toBe(0);
+    expect((await bardoIn(dir, "record", "The fire gutters.")).code).toBe(0);
+    for (const args of [
+      ["history"],
+      ["history", "--json"],
+      ["history", "--as", "tamsin"],
+    ]) {
+      const r = await bardoIn(dir, ...args);
+      expect(r.stdout, args.join(" ")).not.toContain("GM_SENTINEL");
+      expect(r.stdout, args.join(" ")).not.toContain("SCOUT_SENTINEL");
+      expect(r.stdout).toContain("The fire gutters.");
+    }
+    expect((await bardoIn(dir, "history", "--as", "wren")).stdout).toContain(
+      "SCOUT_SENTINEL",
+    );
+    const gm = await bardoIn(dir, "history", "--gm");
+    expect(gm.stdout.split("\n")[0]).toBe("GM VIEW (spoilers)");
+    expect(gm.stdout).toContain("GM_SENTINEL");
+    expect(
+      (await bardoIn(dir, "history", "--gm", "--json")).json,
+    ).toMatchObject({
+      data: { view: "gm" },
+    });
+    // undoing the GM-only record neither echoes it nor brings it into history
+    expect((await bardoIn(dir, "undo")).code).toBe(0); // the fire
+    expect((await bardoIn(dir, "undo")).code).toBe(0); // the learn
+    const u = await bardoIn(dir, "undo", "--json");
+    expect(u.code).toBe(0);
+    expect(u.stdout).not.toContain("GM_SENTINEL");
+    expect((await bardoIn(dir, "history", "--json")).stdout).not.toContain(
+      "GM_SENTINEL",
+    );
+    expect(
+      (await bardoIn(dir, "history", "--rolls", "--gm", "--json")).json,
+    ).toMatchObject({
+      data: { view: "gm" },
+    });
+  });
+  // Review r2 item 7.
+  it("history flags a re-roll on the event: REROLL in text, rerollOf in JSON, and a warning", async () => {
+    const dir = campaign();
+    for (let i = 0; i < 2; i++)
+      expect(
+        (await bardoIn(dir, "roll", "1d6", "--who", "wren", "--reason", "door"))
+          .code,
+      ).toBe(0);
+    const t = await bardoIn(dir, "history");
+    expect(t.stdout).toMatch(/2 roll: .*REROLL of r-1/);
+    const j = await bardoIn(dir, "history", "--json");
+    expect(j.json).toMatchObject({
+      data: {
+        events: [
+          { seq: 1, rerollOf: null },
+          { seq: 2, rerollOf: "r-1" },
+        ],
+      },
+      warnings: [{ code: "REROLL" }],
+    });
+  });
+  // Review r2 item 3, end to end.
+  it("a tab-indented GM heading hides its prose from player views", async () => {
+    const dir = campaign();
+    const p = join(dir, "npcs/ide.md");
+    writeFileSync(
+      p,
+      readFileSync(p, "utf8").replace("## GM only", "\t## GM only"),
+    );
+    for (const args of [
+      ["scene"],
+      ["scene", "--as", "wren"],
+      ["scene", "--json"],
+    ])
+      expect((await bardoIn(dir, ...args)).stdout).not.toContain("She took");
+  });
+});
+
 describe("the GM view of scene", () => {
   // Supervisor item 10: GM-only prose gets its own labelled line, not glued to the summary.
   it("shows an NPC's GM-only part on its own labelled line", async () => {
     const dir = campaign();
-    const t = await bardoIn(dir, "scene");
+    const t = await bardoIn(dir, "scene", "--gm");
     const here = t.stdout.split("\n").filter((l) => l.includes("Sister Ide"));
     expect(here).toHaveLength(1);
     expect(here[0]).toContain("staff across her knees.");
@@ -448,7 +627,7 @@ describe("the GM view of scene", () => {
     expect(gm).toHaveLength(1);
     expect(gm[0]).toMatch(/^ {2}GM only: She took the bell's clapper/);
     expect(gm[0]).not.toContain("##");
-    const j = await bardoIn(dir, "scene", "--json");
+    const j = await bardoIn(dir, "scene", "--gm", "--json");
     const ide = (
       j.json as unknown as {
         data: {
@@ -492,7 +671,7 @@ describe("player views", () => {
     const plain = await bardoIn(dir, "scene", "--as", "wren");
     expect(plain.stdout).not.toContain("\u001b");
     expect(plain.stdout).toContain("forever");
-    const gm = await bardoIn(dir, "scene", "--json");
+    const gm = await bardoIn(dir, "scene", "--gm", "--json");
     expect(JSON.stringify(gm.json)).toContain("clapper");
     expect(JSON.stringify(gm.json)).toContain("Sister Ide");
     // Wren learns the name; Tamsin still does not know it.

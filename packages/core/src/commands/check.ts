@@ -22,7 +22,7 @@ import {
   type ParsedLog,
   voidedRolls,
 } from "../log/events.ts";
-import { stripGmOnly } from "../secrets.ts";
+import { gmOnlyLines } from "../secrets.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
 
@@ -75,6 +75,35 @@ export const isTrackedPath = (path: string) =>
   ) ||
   /^rules\/(?:world\/)?[^/]+\.md$/.test(path);
 
+// Messages never quote what they found (a secret value, GM-only text, an id or a name the
+// party has not learned): only codes, paths and line numbers. The player may read them.
+const at = (text: string, re: RegExp) => {
+  const i = text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .findIndex((l) => re.test(l));
+  return i < 0 ? "" : ` (line ${i + 1})`;
+};
+const exitLine = (to: string) => {
+  const t = to.replace(/\./g, "\\."); // ids hold only [a-z0-9_.-]
+  return new RegExp(`^(?: {2}- ${t}(?::|\\s|$)|exits:.*[[, ]${t}[\\],])`);
+};
+/** The file line (1-based) of the first player-visible body line holding `value`, or 0. */
+function proseLine(
+  e: Entity & { readonly text?: string },
+  value: string,
+): number {
+  const full = (e.text ?? "").replace(/\r\n/g, "\n").split("\n");
+  const bodyLines = e.body.replace(/\r\n/g, "\n").split("\n");
+  const offset = Math.max(0, full.length - bodyLines.length);
+  const gm = gmOnlyLines(bodyLines.join("\n"));
+  const v = value.toLowerCase();
+  const i = bodyLines.findIndex(
+    (l, n) => !gm[n] && l.toLowerCase().includes(v),
+  );
+  return i < 0 ? 0 : offset + i + 1;
+}
+
 export function checkCampaign(input: CheckInput): CheckReport {
   const errors: Issue[] = [];
   const warnings: Issue[] = [];
@@ -94,6 +123,8 @@ export function checkCampaign(input: CheckInput): CheckReport {
 
   // Entities.
   const entities = new Map<string, Entity>();
+  const texts = new Map<string, string>();
+  const text = (e: Entity) => texts.get(e.header.id) ?? "";
   for (const f of input.files) {
     const folder = f.path.split("/")[0] as string;
     const kind = kindForFolder(folder);
@@ -115,17 +146,20 @@ export function checkCampaign(input: CheckInput): CheckReport {
           f.path,
         );
       if (!isValidId(header.id))
-        err("BAD_ID", `“${header.id}” is not a valid id.`, f.path);
+        err("BAD_ID", `The id is not valid${at(f.text, /^id:/)}.`, f.path);
       if (f.path !== `${folder}/${header.id}.md`)
-        warn("ID_MISMATCH", `The file name should be ${header.id}.md.`, f.path);
-      const dup = entities.get(header.id);
-      if (dup)
-        err(
-          "DUPLICATE_ID",
-          `The id “${header.id}” is also used by ${dup.path}.`,
+        warn(
+          "ID_MISMATCH",
+          `The file name does not match its id${at(f.text, /^id:/)}.`,
           f.path,
         );
-      else entities.set(header.id, { path: f.path, header, body });
+      const dup = entities.get(header.id);
+      if (dup)
+        err("DUPLICATE_ID", `Its id is also used by ${dup.path}.`, f.path);
+      else {
+        entities.set(header.id, { path: f.path, header, body });
+        texts.set(header.id, f.text);
+      }
     } catch (e) {
       if (e instanceof EntityFileError)
         err(
@@ -144,45 +178,45 @@ export function checkCampaign(input: CheckInput): CheckReport {
     const h = e.header;
     if (h.at !== null) {
       const k = kindOf(h.at);
-      if (!k) err("UNKNOWN_REFERENCE", `at: ${h.at} is not an entity.`, e.path);
+      const line = at(text(e), /^at:/);
+      if (!k)
+        err("UNKNOWN_REFERENCE", `Its at: names no entity${line}.`, e.path);
       else if (
         !(
           k === "place" ||
           (h.kind === "thing" && (k === "character" || k === "npc"))
         )
       )
-        err("BAD_LOCATION", `at: ${h.at} is a ${k}.`, e.path);
+        err("BAD_LOCATION", `Its at: names a ${k}${line}.`, e.path);
     }
     for (const x of h.exits) {
       const k = kindOf(x.to);
-      if (!k)
-        warn("DANGLING_EXIT", `The exit to ${x.to} leads nowhere.`, e.path);
+      const line = at(text(e), exitLine(x.to));
+      if (!k) warn("DANGLING_EXIT", `An exit leads nowhere${line}.`, e.path);
       else if (k !== "place")
-        err("BAD_EXIT", `The exit ${x.to} is a ${k}, not a place.`, e.path);
+        err("BAD_EXIT", `An exit leads to a ${k}, not a place${line}.`, e.path);
     }
     // A secret value repeated in prose players can see is no longer secret.
-    const visible = stripGmOnly(e.body).toLowerCase();
-    for (const [key, value] of Object.entries(h.secret))
-      if (
-        typeof value === "string" &&
-        value.length >= 4 &&
-        visible.includes(value.toLowerCase())
-      )
+    // The messages give only the line: the value itself may be the secret.
+    for (const value of Object.values(h.secret))
+      if (typeof value === "string" && value.length >= 4) {
+        const n = proseLine({ ...e, text: text(e) }, value);
+        if (n)
+          warn(
+            "SECRET_IN_PROSE",
+            `A secret: value appears in player-visible prose (line ${n}); player views show [hidden] there.`,
+            e.path,
+          );
+      }
+    if (h.shownAs !== undefined && h.name.length >= 3) {
+      const n = proseLine({ ...e, text: text(e) }, h.name);
+      if (n)
         warn(
-          "SECRET_IN_PROSE",
-          `The secret “${key}” appears in player-visible prose.`,
+          "NAME_IN_PROSE",
+          `The real name appears in player-visible prose (line ${n}); player views show shown_as there.`,
           e.path,
         );
-    if (
-      h.shownAs !== undefined &&
-      visible.includes(h.name.toLowerCase()) &&
-      h.name.length >= 3
-    )
-      warn(
-        "NAME_IN_PROSE",
-        "The real name appears in player-visible prose; shown_as will not hide it.",
-        e.path,
-      );
+    }
   }
   if (config)
     for (const id of config.party) {
@@ -190,7 +224,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
       if (k !== "character")
         err(
           "BAD_PARTY",
-          `The party member “${id}” is not a character.`,
+          `Party member ${config.party.indexOf(id) + 1} is not a character.`,
           "bardo.json",
         );
     }
@@ -211,10 +245,14 @@ export function checkCampaign(input: CheckInput): CheckReport {
       continue;
     }
     if (k.holder !== holder)
-      err("BAD_FILE", `It names ${k.holder} as its holder.`, f.path);
+      err(
+        "BAD_FILE",
+        "Its holder marker does not match its file name.",
+        f.path,
+      );
     const hk = kindOf(holder);
     if (hk !== "character" && hk !== "npc")
-      warn("UNKNOWN_HOLDER", `${holder} is not a character or NPC.`, f.path);
+      warn("UNKNOWN_HOLDER", "Its holder is not a character or NPC.", f.path);
     claims += k.claims.length;
     allClaims.push(...k.claims);
   }
@@ -222,7 +260,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
     if (c.about.kind === "name" && !entities.has(c.about.id))
       warn(
         "UNKNOWN_REFERENCE",
-        `A name claim points at ${c.about.id}, which does not exist.`,
+        `A name claim (${c.id}) points at an entity that does not exist.`,
         `knowledge/${c.holder}.md`,
       );
 
@@ -274,7 +312,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
     if (d.reason === null && d.check === null && !voided.has(d.id))
       warn(
         "ROLL_WITHOUT_REASON",
-        `Roll ${d.id} (${d.expr} = ${d.total}) has no reason.`,
+        `Roll ${d.id} has no reason.`,
         ".bardo/dice.jsonl",
       );
     const of = rerolls.get(d.id);

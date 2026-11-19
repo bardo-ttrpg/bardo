@@ -398,7 +398,7 @@ describe("record and learn", () => {
     const view = (viewer: string, claims: Knowledge["claims"]) =>
       sceneView(
         { config: w.config, entities: w.entities, viewerClaims: claims },
-        viewer,
+        { kind: "character", id: viewer },
       );
     const wrenView = JSON.stringify(view("wren", wrenK.claims));
     const tamsinView = JSON.stringify(view("tamsin", []));
@@ -416,7 +416,7 @@ describe("record and learn", () => {
       JSON.stringify(
         sceneView(
           { config: w.config, entities: w.entities, viewerClaims: [] },
-          null,
+          { kind: "gm" },
         ),
       ),
     ).toContain("stolen bell");

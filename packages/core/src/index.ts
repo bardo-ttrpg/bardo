@@ -25,4 +25,5 @@ export * from "./knowledge/witnesses.ts";
 export * from "./log/events.ts";
 export * from "./rng.ts";
 export * from "./secrets.ts";
+export * from "./views/lens.ts";
 export * from "./world.ts";

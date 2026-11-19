@@ -1,5 +1,15 @@
-// bardo history [-n] [--rolls] — what happened, newest last, with undone events and voided or
-// repeated rolls marked.
+// bardo history [-n] [--rolls] [--as <pc> | --gm] — what happened, newest last, with undone
+// events and voided or repeated rolls marked, through a lens (see views/lens.ts).
+//
+// The GM view shows every event. A player view shows only what its viewers know:
+//   init       always,
+//   roll       when a viewer rolled it,
+//   record     when a viewer witnessed it (so a --gm record without --who never shows),
+//   learn      only in the --as view of the character who learned (or forgot) it,
+//   undo       when the event it undid is shown, with that event's shown summary,
+//   anything else (add, accept, repair, ...) is the GM's bookkeeping and never shows.
+// What is shown is redacted (unlearned names, secret values).
+import type { Warning } from "../errors.ts";
 import {
   type DiceLine,
   type EventLine,
@@ -8,43 +18,113 @@ import {
   undoneSeqs,
   voidedRolls,
 } from "../log/events.ts";
+import type { Lens } from "../views/lens.ts";
+
+const str = (x: unknown) => (typeof x === "string" ? x : null);
+
+/** Whether `lens` may see event `e`, and the summary it sees. Null: hidden. */
+export function eventFor(
+  lens: Lens,
+  e: EventLine,
+  bySeq: ReadonlyMap<number, EventLine>,
+  depth = 0,
+): string | null {
+  if (lens.kind === "gm") return e.summary;
+  const seen = (id: unknown) =>
+    typeof id === "string" && lens.viewers.includes(id);
+  let summary: string | null = null;
+  switch (e.command) {
+    case "init":
+      summary = e.summary;
+      break;
+    case "roll":
+      if (seen(e.data.who)) summary = e.summary;
+      break;
+    case "record": {
+      const w = e.data.witnesses;
+      if (Array.isArray(w) && w.some(seen)) summary = str(e.data.text);
+      break;
+    }
+    case "learn":
+      if (lens.kind === "character" && seen(e.data.who)) summary = e.summary;
+      break;
+    case "undo": {
+      const target = e.undoes === null ? undefined : bySeq.get(e.undoes);
+      const shown =
+        target && depth < 8 ? eventFor(lens, target, bySeq, depth + 1) : null;
+      if (shown !== null) summary = `Undid event ${e.undoes}: ${shown}`;
+      break;
+    }
+  }
+  return summary === null ? null : lens.redact(summary);
+}
 
 export function historyView(
   events: readonly EventLine[],
   dice: readonly DiceLine[],
-  opts: { readonly limit: number; readonly rolls: boolean },
+  opts: {
+    readonly limit: number;
+    readonly rolls: boolean;
+    readonly lens: Lens;
+  },
 ) {
+  const { lens } = opts;
   const undone = undoneSeqs(events);
   const voided = voidedRolls(dice);
   const rerolls = findRerolls(dice, events);
+  const bySeq = new Map(events.map((e) => [e.seq, e]));
+  const warnings: Warning[] = [];
+  const flag = (roll: string, of: string, seq: number) =>
+    warnings.push({
+      code: "REROLL",
+      message: `Roll ${roll} (event ${seq}) repeats ${of} with nothing happening in between.`,
+    });
   if (opts.rolls) {
-    const rolls = dice.filter((d): d is RollLine => d.type === "roll");
+    const rolls = dice.filter(
+      (d): d is RollLine =>
+        d.type === "roll" &&
+        (lens.kind === "gm" ||
+          (d.who !== null && lens.viewers.includes(d.who))),
+    );
+    const shown = rolls.slice(-opts.limit).map((r) => ({
+      id: r.id,
+      seq: r.seq,
+      ts: r.ts,
+      expr: r.expr,
+      total: r.total,
+      who: r.who,
+      reason: r.reason === null ? null : lens.redact(r.reason),
+      check: r.check,
+      voided: voided.has(r.id),
+      rerollOf: rerolls.get(r.id) ?? null,
+    }));
+    for (const r of shown) if (r.rerollOf) flag(r.id, r.rerollOf, r.seq);
     return {
-      rolls: rolls.slice(-opts.limit).map((r) => ({
-        id: r.id,
-        seq: r.seq,
-        ts: r.ts,
-        expr: r.expr,
-        total: r.total,
-        who: r.who,
-        reason: r.reason,
-        check: r.check,
-        voided: voided.has(r.id),
-        rerollOf: rerolls.get(r.id) ?? null,
-      })),
-      total: rolls.length,
+      data: { view: lens.kind, rolls: shown, total: rolls.length },
+      warnings,
     };
   }
-  return {
-    events: events.slice(-opts.limit).map((e) => ({
+  const visible = events.flatMap((e) => {
+    const summary = eventFor(lens, e, bySeq);
+    return summary === null ? [] : [{ e, summary }];
+  });
+  const shown = visible.slice(-opts.limit).map(({ e, summary }) => {
+    const repeated = e.rolls.find((r) => rerolls.has(r));
+    const rerollOf = repeated ? (rerolls.get(repeated) as string) : null;
+    if (repeated && rerollOf) flag(repeated, rerollOf, e.seq);
+    return {
       seq: e.seq,
       id: e.id,
       ts: e.ts,
       command: e.command,
-      summary: e.summary,
+      summary,
       undone: undone.has(e.seq),
       rolls: e.rolls,
-    })),
-    total: events.length,
+      rerollOf,
+    };
+  });
+  return {
+    data: { view: lens.kind, events: shown, total: visible.length },
+    warnings,
   };
 }

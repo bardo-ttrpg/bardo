@@ -1,14 +1,19 @@
-// bardo scene [--as <pc>] — where the party is and what is there. The GM view (no --as) shows
-// everything, secrets included. The --as view is player-safe: GM-only prose and secret facts
-// are stripped, unlearned names show as their shown_as, and only that character's own
-// knowledge is listed.
+// bardo scene [--as <pc> | --gm] — where the party is and what is there, through a lens (see
+// views/lens.ts). The default party view and the --as view are player-safe: GM-only prose and
+// secret facts are left out, unlearned names show as their shown_as, and what is left is
+// redacted. Only --as lists a character's sheet and own knowledge. --gm shows everything.
 import type { CampaignConfig } from "../campaign/config.ts";
 import type { Scalar } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import { visibleClaims } from "../knowledge/knowledge.ts";
-import { displayName } from "../knowledge/names.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
+import {
+  type Lens,
+  makeLens,
+  redactDeep,
+  type ViewSpec,
+} from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 
 export interface SceneRef {
@@ -35,7 +40,8 @@ export interface PlaceScene {
 }
 
 export interface SceneView {
-  readonly viewer: string | null;
+  readonly view: ViewSpec["kind"];
+  readonly viewer: string | null; // --as only
   readonly scenes: readonly PlaceScene[];
   readonly party: readonly {
     readonly id: string;
@@ -64,35 +70,44 @@ const gmPart = (body: string) => {
   const gm = gmOnlyProse(body);
   return gm ? { gmText: gm } : {};
 };
+const byId = (a: Entity, b: Entity) => (a.header.id < b.header.id ? -1 : 1);
+
+const refOf =
+  (lens: Lens) =>
+  (e: Entity): SceneRef =>
+    lens.knows(e.header.id)
+      ? { id: e.header.id, name: e.header.name, kind: e.header.kind }
+      : {
+          name: e.header.shownAs ?? e.header.name,
+          kind: e.header.kind,
+        };
 
 function placeScene(
   placeId: string | null,
   entities: ReadonlyMap<string, Entity>,
+  lens: Lens,
   viewer: string | null,
-  claims: readonly Claim[],
 ): PlaceScene {
-  const ref = (e: Entity): SceneRef => {
-    const n = displayName(e.header, viewer, claims);
-    return n.known
-      ? { id: e.header.id, name: n.name, kind: e.header.kind }
-      : { name: n.name, kind: e.header.kind };
-  };
-  const gm = viewer === null;
+  const ref = refOf(lens);
+  const gm = lens.kind === "gm";
+  const secretOf = (e: Entity) =>
+    gm && Object.keys(e.header.secret).length
+      ? { secret: e.header.secret }
+      : {};
   const place = placeId === null ? undefined : entities.get(placeId);
-  const sorted = [...entities.values()].sort((a, b) =>
-    a.header.id < b.header.id ? -1 : 1,
-  );
   const here =
-    placeId === null ? [] : sorted.filter((e) => e.header.at === placeId);
+    placeId === null
+      ? []
+      : [...entities.values()]
+          .sort(byId)
+          .filter((e) => e.header.at === placeId);
   return {
     place: place
       ? {
           ...ref(place),
           text: strip(place.body),
           ...(gm ? gmPart(place.body) : {}),
-          ...(gm && Object.keys(place.header.secret).length
-            ? { secret: place.header.secret }
-            : {}),
+          ...secretOf(place),
         }
       : null,
     exits: (place?.header.exits ?? []).map((x) => {
@@ -114,15 +129,9 @@ function placeScene(
       )
       .map((e) => ({
         ...ref(e),
-        ...(gm
-          ? {
-              text: strip(e.body),
-              ...gmPart(e.body),
-              ...(Object.keys(e.header.secret).length
-                ? { secret: e.header.secret }
-                : {}),
-            }
-          : { text: strip(e.body) }),
+        text: strip(e.body),
+        ...(gm ? gmPart(e.body) : {}),
+        ...secretOf(e),
       })),
     things: here.filter((e) => e.header.kind === "thing").map(ref),
   };
@@ -132,60 +141,75 @@ export function sceneView(
   world: {
     readonly config: CampaignConfig;
     readonly entities: ReadonlyMap<string, Entity>;
+    // The knowledge of the viewers: the party's for the party view, the character's for --as.
     readonly viewerClaims: readonly Claim[];
   },
-  viewer: string | null,
+  spec: ViewSpec,
 ): SceneView | Refusal {
   const { config, entities } = world;
+  let me: Entity | undefined;
+  if (spec.kind === "character") {
+    me = entities.get(spec.id);
+    if (!me)
+      return refuse("UNKNOWN_ENTITY", `No character has the id “${spec.id}”.`);
+    if (me.header.kind !== "character" && me.header.kind !== "npc")
+      return refuse(
+        "NOT_A_CHARACTER",
+        `“${spec.id}” is not a character or NPC.`,
+      );
+  }
+  const viewers =
+    spec.kind === "character"
+      ? [spec.id]
+      : spec.kind === "party"
+        ? config.party
+        : [];
+  const claims = world.viewerClaims.filter((c) => viewers.includes(c.holder));
+  const lens = makeLens(spec, { config, entities, claims });
+  const ref = refOf(lens);
   const party = config.party.map((id) => {
     const e = entities.get(id);
-    return { id, name: e?.header.name ?? id, at: e?.header.at ?? null };
-  });
-  if (viewer === null) {
-    const places = [...new Set(party.flatMap((p) => (p.at ? [p.at] : [])))];
+    const at = e?.header.at ?? null;
     return {
+      id,
+      name: e ? ref(e).name : id,
+      at: at !== null && lens.knows(at) ? at : null,
+    };
+  });
+  if (!me) {
+    const places = [
+      ...new Set(
+        config.party.flatMap((id) => {
+          const at = entities.get(id)?.header.at;
+          return at ? [at] : [];
+        }),
+      ),
+    ];
+    return redactDeep(lens, {
+      view: spec.kind,
       viewer: null,
       party,
-      scenes: places.map((p) => placeScene(p, entities, null, [])),
-    };
+      scenes: places.map((p) => placeScene(p, entities, lens, null)),
+    });
   }
-  const me = entities.get(viewer);
-  if (!me)
-    return refuse("UNKNOWN_ENTITY", `No character has the id “${viewer}”.`);
-  if (me.header.kind !== "character" && me.header.kind !== "npc")
-    return refuse("NOT_A_CHARACTER", `“${viewer}” is not a character or NPC.`);
-  const claims = world.viewerClaims.filter((c) => c.holder === viewer);
-  const ref = (e: Entity): SceneRef => {
-    const n = displayName(e.header, viewer, claims);
-    return n.known
-      ? { id: e.header.id, name: n.name, kind: e.header.kind }
-      : { name: n.name, kind: e.header.kind };
-  };
+  const id = me.header.id;
   const carrying = [...entities.values()]
-    .filter((e) => e.header.kind === "thing" && e.header.at === viewer)
-    .sort((a, b) => (a.header.id < b.header.id ? -1 : 1))
+    .filter((e) => e.header.kind === "thing" && e.header.at === id)
+    .sort(byId)
     .map(ref);
-  return {
-    viewer,
-    party: party.map((p) => {
-      const e = entities.get(p.id);
-      return e
-        ? {
-            id: p.id,
-            name: displayName(e.header, viewer, claims).name,
-            at: p.at,
-          }
-        : p;
-    }),
-    scenes: [placeScene(me.header.at, entities, viewer, claims)],
+  return redactDeep(lens, {
+    view: spec.kind,
+    viewer: id,
+    party,
+    scenes: [placeScene(me.header.at, entities, lens, id)],
     sheet: {
-      id: viewer,
+      id,
       name: me.header.name,
       facts: me.header.facts,
       counters: me.header.counters,
       carrying,
     },
-    knowledge: visibleClaims(claims, { kind: "player", id: viewer })
+    knowledge: visibleClaims(claims, { kind: "player", id })
       .map(({ claim }) => ({
         id: claim.id,
         text: claim.asserts ?? "",
@@ -193,5 +217,5 @@ export function sceneView(
         distrusted: claim.state === "distrusted",
       }))
       .filter((k) => k.text !== ""),
-  };
+  });
 }

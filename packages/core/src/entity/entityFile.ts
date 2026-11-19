@@ -1,3 +1,6 @@
+// Error messages never quote the file's keys or values (they may be secret): codes and line
+// numbers only.
+//
 // The text form of a campaign entity (character, NPC, place or thing), ported from the old
 // storyteller package. The file is the canonical record: its header holds the mechanical
 // facts, its body is free prose that players and agents may edit at will. The reader accepts
@@ -192,7 +195,7 @@ export function parseEntityFile(text: string): {
         );
       const to = m[1] as string;
       if (header.exits.some((e) => e.to === to))
-        fail("DUPLICATE_KEY", `The exit “${to}” appears twice.`, line);
+        fail("DUPLICATE_KEY", "An exit appears twice.", line);
       const minutes = m[2] === undefined ? null : Number(m[2]);
       if (minutes !== null && minutes > MAX_MINUTES)
         fail("BAD_EXITS", "A leg takes at most 100,000 minutes.", line);
@@ -206,10 +209,9 @@ export function parseEntityFile(text: string): {
       if (!block || block === "exits" || block === "extra" || !m)
         fail("BAD_LINE", "This line is not understood.", line);
       const key = (m[1] ?? "").trim();
-      if (!validKey(key))
-        fail("BAD_KEY", `“${key}” is not a valid name.`, line);
+      if (!validKey(key)) fail("BAD_KEY", "A key is not a valid name.", line);
       const target = header[block];
-      if (key in target) fail("DUPLICATE_KEY", `“${key}” appears twice.`, line);
+      if (key in target) fail("DUPLICATE_KEY", "A key appears twice.", line);
       const value = scalar(m[2] ?? "", line);
       if (block === "counters") {
         if (typeof value !== "number" || !Number.isSafeInteger(value))
@@ -329,7 +331,7 @@ export function parseEntityFile(text: string): {
   if (!header.name) header.name = header.id;
   for (const key of Object.keys(header.facts))
     if (isManagedKey(key))
-      fail("MANAGED_KEY", `“${key}” is managed by Bardo and cannot be a fact.`);
+      fail("MANAGED_KEY", "A fact uses a key that Bardo manages.");
   if (header.kind !== "place" && header.exits.length > 0)
     fail("BAD_EXITS", "Only places have exits.");
   if (header.kind === "place" && header.at !== null)

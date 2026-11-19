@@ -140,9 +140,10 @@ export function decideRecord(
     summary: `${input.gm ? "[GM] " : ""}${input.text}`,
     data: { text: input.text, gm: input.gm, place, witnesses: w.holders },
     changes,
+    // A GM-only record is not echoed: the player may read this output.
     output: {
       event: ev,
-      text: input.text,
+      ...(input.gm ? {} : { text: input.text }),
       gm: input.gm,
       place,
       witnesses: w.holders,

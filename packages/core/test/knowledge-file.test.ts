@@ -237,7 +237,7 @@ describe("knowledge file format", () => {
         entities,
         viewerClaims: k.claims,
       },
-      "wren",
+      { kind: "character", id: "wren" },
     );
     const shown = JSON.stringify(view);
     expect(shown).toContain("The inn is warm.");

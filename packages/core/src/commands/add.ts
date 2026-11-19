@@ -226,13 +226,19 @@ export function decideAdd(
     summary: `Added ${input.kind} ${id}${at ? ` at ${at}` : ""}`,
     data: { kind: input.kind, id, at },
     changes,
+    // The player may read this output: it confirms what was stored without echoing the GM-only
+    // text, the secret values or a name hidden behind shown_as.
     output: {
       kind: input.kind,
       id,
-      name: header.name,
+      ...(header.shownAs === undefined
+        ? { name: header.name }
+        : { shownAs: header.shownAs }),
       path,
       at,
       party: [...party],
+      secrets: Object.keys(header.secret).length,
+      gmText: input.gmText !== undefined,
       seq: ctx.seq,
     },
     warnings,

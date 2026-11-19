@@ -14,11 +14,13 @@ import {
   ENTITY_KINDS,
   type Entity,
   ERROR_CODES,
+  eventFor,
   eventPlace,
   historyView,
   isRefusal,
   type Knowledge,
   MAX_CAMPAIGN_NAME,
+  makeLens,
   type Plan,
   plan,
   type Rng,
@@ -31,6 +33,7 @@ import {
   sha256Hex,
   TRACKED_FOLDERS,
   undoTarget,
+  type ViewSpec,
   validLine,
   type Warning,
   witnessesOf,
@@ -347,14 +350,68 @@ const add = Command.make(
           id: string;
           path: string;
           at: string | null;
+          shownAs?: string;
+          secrets: number;
+          gmText: boolean;
         };
+        const kept = [
+          ...(o.secrets ? [`${o.secrets} secret(s)`] : []),
+          ...(o.gmText ? ["GM-only text"] : []),
+        ];
         return committed(
           r,
-          `Added ${o.kind} ${o.id} (${o.path})${o.at ? ` at ${o.at}` : ""}.`,
+          `Added ${o.kind} ${o.id} (${o.path})${o.at ? ` at ${o.at}` : ""}${o.shownAs ? `, shown as “${o.shownAs}”` : ""}.${kept.length ? ` Stored ${kept.join(" and ")} for the GM.` : ""}`,
         );
       }),
     ),
 ).pipe(Command.withDescription("Add a character, NPC, place or thing"));
+
+// ---- views -----------------------------------------------------------------------------
+// Commands that print world content take --as <character> or --gm; without either they show
+// the party view (see @bardo/core views/lens.ts).
+const asFlag = Flag.String("as").pipe(
+  Flag.withDescription("Show only what this character knows"),
+  Flag.optional,
+);
+const gmFlag = Flag.Boolean("gm").pipe(
+  Flag.withDescription(
+    "GM view: everything, secrets included (never show it to the player)",
+  ),
+  Flag.withDefault(false),
+);
+const viewSpec = (input: { as: Option.Option<string>; gm: boolean }) =>
+  Effect.gen(function* () {
+    const as = opt(input.as);
+    if (as !== null && input.gm)
+      return yield* bardoError(
+        "USAGE",
+        "Pass --as <character> or --gm, not both.",
+      );
+    return (input.gm
+      ? { kind: "gm" }
+      : as !== null
+        ? { kind: "character", id: as }
+        : { kind: "party" }) satisfies ViewSpec as ViewSpec;
+  });
+/** What a lens needs: the config, the entities and the knowledge of its viewers. */
+const lensWorld = (store: Store, spec: ViewSpec) =>
+  Effect.gen(function* () {
+    const config = yield* store.config;
+    const { map } = yield* store.entities;
+    const viewers =
+      spec.kind === "party"
+        ? config.party
+        : spec.kind === "character"
+          ? [spec.id]
+          : [];
+    const claims: Knowledge["claims"][number][] = [];
+    for (const id of viewers)
+      if (map.has(id)) claims.push(...(yield* store.knowledge(id)).claims);
+    return { config, map, claims };
+  });
+/** GM output starts with a line that says so. */
+const gmMark = (view: string, text: string) =>
+  view === "gm" ? `GM VIEW (spoilers)\n${text}` : text;
 
 // ---- scene -----------------------------------------------------------------------------
 const facts = (o: Record<string, unknown>) =>
@@ -377,7 +434,7 @@ function sceneText(v: SceneView): string {
       out.push(`Carrying: ${v.sheet.carrying.map(ref).join(", ")}`);
   } else
     out.push(
-      `GM view. Party: ${v.party.map((p) => `${p.name} [${p.id}]${p.at ? ` at ${p.at}` : " (nowhere)"}`).join(", ") || "none"}`,
+      `${v.view === "gm" ? "GM view" : "Party view (player-safe)"}. Party: ${v.party.map((p) => `${p.name} [${p.id}]${p.at ? ` at ${p.at}` : " (nowhere)"}`).join(", ") || "none"}`,
     );
   if (!v.scenes.length)
     out.push("", "No scene: nobody in the party stands at a place yet.");
@@ -411,45 +468,33 @@ function sceneText(v: SceneView): string {
     for (const k of v.knowledge)
       out.push(`- ${k.text}${k.distrusted ? " (doubted)" : ""} [${k.id}]`);
   }
-  return out.join("\n");
+  return gmMark(v.view, out.join("\n"));
 }
 
-const scene = Command.make(
-  "scene",
-  {
-    as: Flag.String("as").pipe(
-      Flag.withDescription("Player-safe view for one character"),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    run(
-      Effect.gen(function* () {
-        const store = yield* open;
-        const config = yield* store.config;
-        const { map } = yield* store.entities;
-        const viewer = opt(input.as);
-        let claims: Knowledge["claims"] = [];
-        if (viewer !== null && map.has(viewer))
-          claims = (yield* store.knowledge(viewer)).claims;
-        const v = sceneView(
-          { config, entities: map, viewerClaims: claims },
-          viewer,
-        );
-        if (isRefusal(v)) return yield* fromRefusal(v);
-        const st = yield* store.state;
-        return {
-          command: "scene",
-          revision: st.revision,
-          data: v,
-          warnings: [],
-          text: sceneText(v),
-        } satisfies Success;
-      }),
-    ),
+const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
+  run(
+    Effect.gen(function* () {
+      const spec = yield* viewSpec(input);
+      const store = yield* open;
+      const { config, map, claims } = yield* lensWorld(store, spec);
+      const v = sceneView(
+        { config, entities: map, viewerClaims: claims },
+        spec,
+      );
+      if (isRefusal(v)) return yield* fromRefusal(v);
+      const st = yield* store.state;
+      return {
+        command: "scene",
+        revision: st.revision,
+        data: v,
+        warnings: [],
+        text: sceneText(v),
+      } satisfies Success;
+    }),
+  ),
 ).pipe(
   Command.withDescription(
-    "Show where the party is; --as <character> is the player-safe view",
+    "Show where the party is, as the party knows it; --as <character> for one character, --gm for everything",
   ),
 );
 
@@ -869,19 +914,56 @@ const history = Command.make(
       Flag.withDescription("List rolls instead of events"),
       Flag.withDefault(false),
     ),
+    as: asFlag,
+    gm: gmFlag,
   },
   (input) =>
     run(
       Effect.gen(function* () {
+        const spec = yield* viewSpec(input);
         const store = yield* open;
         const { events, dice } = yield* store.logs;
         const st = yield* store.state;
         const limit = Math.max(1, Math.min(input.limit, 1000));
-        const v = historyView(events.lines, dice.lines, {
-          limit,
-          rolls: input.rolls,
-        });
-        const text =
+        // The GM view needs no entities; a player view cannot be redacted without them.
+        const lens =
+          spec.kind === "gm"
+            ? makeLens(spec, {
+                config: yield* store.config,
+                entities: new Map(),
+                claims: [],
+              })
+            : yield* Effect.flatMap(lensWorld(store, spec), (w) => {
+                const me =
+                  spec.kind === "character" ? w.map.get(spec.id) : null;
+                if (me === undefined)
+                  return bardoError(
+                    "UNKNOWN_ENTITY",
+                    "No character has that id.",
+                  );
+                if (
+                  me !== null &&
+                  me.header.kind !== "character" &&
+                  me.header.kind !== "npc"
+                )
+                  return bardoError(
+                    "NOT_A_CHARACTER",
+                    "--as needs a character or NPC.",
+                  );
+                return Effect.succeed(
+                  makeLens(spec, {
+                    config: w.config,
+                    entities: w.map,
+                    claims: w.claims,
+                  }),
+                );
+              });
+        const { data: v, warnings: flagged } = historyView(
+          events.lines,
+          dice.lines,
+          { limit, rolls: input.rolls, lens },
+        );
+        const body =
           "rolls" in v
             ? v.rolls
                 .map(
@@ -892,9 +974,10 @@ const history = Command.make(
             : v.events
                 .map(
                   (e) =>
-                    `${e.seq} ${e.command}: ${e.summary}${e.undone ? " [undone]" : ""}`,
+                    `${e.seq} ${e.command}: ${e.summary}${e.undone ? " [undone]" : ""}${e.rerollOf ? ` [REROLL of ${e.rerollOf}]` : ""}`,
                 )
                 .join("\n") || "No events yet.";
+        const text = gmMark(v.view, body);
         // A line that does not parse is reported, never silently left out.
         const badLines = (
           bad: readonly number[],
@@ -911,6 +994,7 @@ const history = Command.make(
               ]
             : [];
         const warnings = [
+          ...flagged,
           ...badLines(events.bad, ".bardo/events.jsonl", "event"),
           ...badLines(dice.bad, ".bardo/dice.jsonl", "dice"),
         ];
@@ -925,7 +1009,7 @@ const history = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "Show what happened, newest last; --rolls lists the dice log",
+    "Show what happened, newest last, as the party knows it; --as <character>, --gm; --rolls lists the dice log",
   ),
 );
 
@@ -962,10 +1046,37 @@ const undo = Command.make("undo", {}, () =>
         files: string[];
         voided: string[];
       };
-      return committed(
-        r,
-        `Undid event ${o.undid} (${o.command}: ${o.summary}).${o.files.length ? ` Restored: ${o.files.join(", ")}.` : ""}${o.voided.length ? ` Voided: ${o.voided.join(", ")}.` : ""}`,
+      // The player may read this output: the undone event's summary is shown only as the
+      // party view would show it (hidden when that view does not show the event at all).
+      const { events } = yield* store.logs;
+      const bySeq = new Map(events.lines.map((e) => [e.seq, e]));
+      const target = bySeq.get(o.undid);
+      const shown = yield* lensWorld(store, { kind: "party" }).pipe(
+        Effect.map((w) =>
+          target
+            ? eventFor(
+                makeLens(
+                  { kind: "party" },
+                  {
+                    config: w.config,
+                    entities: w.map,
+                    claims: w.claims,
+                  },
+                ),
+                target,
+                bySeq,
+              )
+            : null,
+        ),
+        Effect.orElseSucceed(() => null),
       );
+      return {
+        ...committed(
+          r,
+          `Undid event ${o.undid} (${o.command}${shown === null ? ", hidden from the party" : `: ${shown}`}).${o.files.length ? ` Restored: ${o.files.join(", ")}.` : ""}${o.voided.length ? ` Voided: ${o.voided.join(", ")}.` : ""}`,
+        ),
+        data: { ...o, summary: shown, hidden: shown === null },
+      };
     }),
   ),
 ).pipe(

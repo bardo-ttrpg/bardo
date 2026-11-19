@@ -94,6 +94,64 @@ describe("check", () => {
       ]),
     );
   });
+  // Owner decision 2026-11-18: the player may read check's output, so its messages quote no
+  // secret value, GM-only text, id or unlearned name; only codes, paths and line numbers.
+  it("never quotes secrets, GM-only text, ids or names in its messages", () => {
+    const umbra =
+      '---\nbardo: npc\nid: duchess-umbra\nname: "Duchess Umbra"\nshown_as: "a guest"\nat: vault-of-umbra\nsecret:\n  password: "BLUE_SENTINEL"\n---\nDuchess Umbra says BLUE_SENTINEL.\n\n## GM only\n\nGM_SENTINEL\n';
+    const r = checkCampaign({
+      configText: config.replace('"wren"', '"duchess-umbra"'),
+      files: [
+        file("characters/wren.md", wren),
+        file("npcs/umbra.md", umbra),
+        file(
+          "npcs/umbra-copy.md",
+          umbra.replace("Duchess Umbra says BLUE_SENTINEL.", ""),
+        ),
+        file("places/inn.md", inn.replace("road", "secret-road")),
+        file(
+          "npcs/broken.md",
+          '---\nbardo: npc\nid: broken\nsecret:\n  traitor-key: "x"\n  traitor-key: "y"\n---\n',
+        ),
+        file(
+          "knowledge/duchess-umbra.md",
+          "<!-- bardo:knowledge v1 holder:wren -->\n",
+        ),
+      ],
+      ...noLogs,
+    });
+    const messages = [...r.errors, ...r.warnings]
+      .map((i) => i.message)
+      .join("\n");
+    expect(codes(r, "warnings")).toEqual(
+      expect.arrayContaining([
+        "NAME_IN_PROSE",
+        "SECRET_IN_PROSE",
+        "DANGLING_EXIT",
+        "ID_MISMATCH",
+      ]),
+    );
+    expect(codes(r, "errors")).toEqual(
+      expect.arrayContaining([
+        "BAD_PARTY",
+        "UNKNOWN_REFERENCE",
+        "DUPLICATE_ID",
+        "BAD_FILE",
+      ]),
+    );
+    for (const secret of [
+      "Duchess",
+      "Umbra",
+      "duchess",
+      "BLUE_SENTINEL",
+      "GM_SENTINEL",
+      "password",
+      "secret-road",
+      "traitor",
+    ])
+      expect(messages, secret).not.toContain(secret);
+    expect(messages).toMatch(/prose \(line 10\)/); // the prose line holding the name and the secret
+  });
   it("flags a file changed or deleted after Bardo wrote it", () => {
     const event: EventLine = {
       v: 1,

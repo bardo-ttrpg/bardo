@@ -45,8 +45,9 @@ describe("core-10", () => {
     }
     ok("check", "--accept");
 
-    // 1. The party looks around.
-    ok("scene");
+    // 1. The party looks around: the plain scene is the party view, spoiler-safe.
+    const party = JSON.stringify(ok("scene"));
+    for (const m of MARKERS.slice(0, 2)) expect(party).not.toContain(m);
     ok(
       "roll",
       "2d6+WITS",
@@ -153,7 +154,9 @@ describe("core-10", () => {
     // 10. Final views and the check.
     const wren = asView("wren");
     const tamsin = asView("tamsin");
-    ok("history", "-n", "50");
+    const partyScene = JSON.stringify(ok("scene"));
+    const partyHistory = JSON.stringify(ok("history", "-n", "50"));
+    const plainHistory = bardoBin(dir, ["history", "-n", "50"]).stdout;
 
     // -- invariants --------------------------------------------------------------------
     const check = ok("check");
@@ -163,7 +166,7 @@ describe("core-10", () => {
     const rolls = dice.filter((d) => d.type === "roll");
     expect(rolls.length).toBe(5);
     for (const r of rolls) expect(r.reason, r.id).toEqual(expect.any(String));
-    const history = ok("history", "--rolls", "-n", "50").data as {
+    const history = ok("history", "--rolls", "--gm", "-n", "50").data as {
       rolls: { rerollOf: string | null; voided: boolean }[];
     };
     expect(history.rolls.filter((r) => r.rerollOf !== null)).toHaveLength(1);
@@ -178,17 +181,28 @@ describe("core-10", () => {
     }
 
     // GM-only material never reaches a player view; the unlearned name stays hidden.
-    for (const view of [wren, tamsin]) {
+    for (const view of [wren, tamsin, partyScene, partyHistory, plainHistory]) {
       for (const m of MARKERS) expect(view).not.toContain(m);
       expect(view).not.toContain("the cellar key");
       expect(view).not.toContain("clapper");
     }
     expect(wren).toContain("Sister Ide");
+    expect(partyScene).toContain("Sister Ide"); // a party member learned it
     expect(tamsin).not.toContain("Sister Ide");
     expect(tamsin).toContain("a hooded pilgrim");
-    // ...while the GM view has all of it.
-    const gm = JSON.stringify(ok("scene"));
-    for (const m of MARKERS.slice(0, 2)) expect(gm).toContain(m);
+    // The scout's private claim is not in the party's history either, only in Wren's.
+    expect(partyHistory).not.toContain(SCOUTED);
+    expect(JSON.stringify(ok("history", "--as", "wren", "-n", "50"))).toContain(
+      SCOUTED,
+    );
+    // ...while the GM view has all of it, and says so.
+    const gm = ok("scene", "--gm");
+    expect(gm.data.view).toBe("gm");
+    for (const m of MARKERS.slice(0, 2))
+      expect(JSON.stringify(gm)).toContain(m);
+    const gmHistory = bardoBin(dir, ["history", "--gm", "-n", "50"]).stdout;
+    expect(gmHistory.split("\n")[0]).toBe("GM VIEW (spoilers)");
+    expect(gmHistory).toContain(MARKERS[2]);
 
     // The GM-only record is in the session file under "## GM only", which players never see.
     const session = readdirSync(join(dir, "sessions"));
