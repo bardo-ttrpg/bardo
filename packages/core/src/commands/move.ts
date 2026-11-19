@@ -146,6 +146,9 @@ export function decideMove(
   const warnings: Warning[] = [];
   let minutes = 0;
   const from: Record<string, string | null> = {};
+  // Each mover's own leg time: they arrive when their leg ends, while the clock runs for the
+  // longest leg (review m2 F7).
+  const legOf: Record<string, number> = {};
   for (const m of movers) {
     const at = m.header.at;
     from[m.header.id] = at;
@@ -172,6 +175,7 @@ export function decideMove(
           : "They are not at a place: move --force --reason puts them somewhere.",
       );
     }
+    legOf[m.header.id] = exit.minutes ?? 0;
     if (exit.minutes !== null) minutes = Math.max(minutes, exit.minutes);
     else if (!warnings.some((w) => w.path === here.path))
       warnings.push({
@@ -188,7 +192,7 @@ export function decideMove(
   const where: Whereabouts = (t) => (id) =>
     !ids.has(id)
       ? (world.entities.get(id)?.header.at ?? null)
-      : t >= reach
+      : t >= engine.clock + (legOf[id] ?? 0)
         ? input.to
         : t <= engine.clock
           ? (from[id] ?? null)
@@ -283,10 +287,11 @@ export function decideTravel(
       );
     if (route.code === "LEG_TIME_UNKNOWN") {
       const owner = world.entities.get(route.leg.from);
+      const target = show(route.leg.to);
       return refuse(
         "LEG_TIME_UNKNOWN",
-        `The leg from ${show(route.leg.from).name} to ${show(route.leg.to).name} has no time.`,
-        `Set its minutes on the exit (${route.leg.to}: <minutes>) in ${owner?.path ?? "that place's file"}, then travel.`,
+        `The leg from ${show(route.leg.from).name} to ${target.name} has no time.`,
+        `Set its minutes on ${target.id ? `the exit (${target.id}: <minutes>)` : "that exit"} in ${owner && show(route.leg.from).id ? owner.path : "that place's file"}, then travel.`,
       );
     }
     return refuse(
