@@ -8,7 +8,8 @@
       "!**/coverage",
       "!**/private",
       "!pnpm-lock.yaml",
-      "!examples/**/*.md"
+      "!examples/**/*.md",
+      "!packages/cli/test/golden/*.json"
     ]
   },
   "formatter": {
