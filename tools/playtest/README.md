@@ -28,10 +28,14 @@ Every real agent runs inside [bubblewrap](https://github.com/containers/bubblewr
 
 ```sh
 bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
+  [--tmpfs <hidden folder> | --ro-bind /dev/null <hidden file> ...] \
   --bind <run> <run> [--bind-try <state> <state> ...] \
   --unshare-pid --die-with-parent --chdir <run>/campaign -- <agent> <args...>
 ```
 
+- Hidden behind an empty tmpfs (a folder) or `/dev/null` (a file or socket), each only when it exists and each real path once:
+  - the host's control sockets: `/run/user/<uid>` (the user's systemd and D-Bus session bus), `/run/dbus`, `/var/run/dbus`, `/run/docker.sock`, `/var/run/docker.sock`, `/run/containerd`, `/var/run/containerd`, and on WSL `/run/WSL` (interop, which runs Windows programs) and `/mnt/wslg`. A read-only socket still connects, and `systemd-run --user`, D-Bus or WSL interop would start a process outside the sandbox;
+  - private files: `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.netrc`, `~/bardo-evaluation`, and `private/` of the main checkout and of this one. The run folder, which lives under `private/runs/`, and the agent's state are bound back after the tmpfs mounts, so they stay visible; other runs and the private rulebook folder do not.
 - The whole filesystem is read-only. The only writable binds are the run folder and the agent's own login and session state:
 
   | Agent      | Writable state (when it exists)                                                                                                 |
@@ -43,11 +47,11 @@ bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
 - `/tmp` is a private tmpfs (`TMPDIR=/tmp`), so `/tmp` writes do not escape.
 - `--unshare-pid --die-with-parent`: killing bwrap (on timeout, or when the harness dies) ends every process the agent started, detached or not. The process-group kill and the `/proc` sweep for the run's marker stay as a second layer.
 - The network stays on: the agents need their model APIs.
-- The agents can still read anything the user can read, and write their own state folders (sessions, memory).
+- The agents can still read what the user can read outside the hidden paths, and write their own state folders (sessions, memory).
 
-The run's `bardo` shim is a second layer: it refuses `--campaign` or `BARDO_CAMPAIGN` naming any folder but the run's campaign, and `init` with a folder (`PLAYTEST_REFUSED`, exit 2).
+The run's `bardo` shim is a second layer: it refuses `--campaign` or `BARDO_CAMPAIGN` naming any folder but the run's campaign, and `init` in any form, since the campaign exists (`PLAYTEST_REFUSED`, exit 2). Then it moves into the run's campaign and sets `BARDO_CAMPAIGN` to it, so a command run from any other folder still plays the run's campaign. The harness's own `init` (for `setup-24xx`) calls the bin directly.
 
-Every agent runs with stdin from `/dev/null` and an environment built from an allow list: `PATH` (the shim first), `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TERM`, `TZ`, `TMPDIR`, `XDG_*`, the run marker and the harness's own switches (`DISABLE_AUTOUPDATER`, `OPENCODE_DISABLE_AUTOUPDATE`, `OPENCODE_DISABLE_CLAUDE_CODE`). Provider keys, credential headers, cloud credentials and provider switches never pass, so subscription logins and free models are used.
+Every agent runs with stdin from `/dev/null` and an environment built from an allow list: `PATH` (the shim first), `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TERM`, `TZ`, `TMPDIR`, `XDG_*` except `XDG_RUNTIME_DIR` (never `DBUS_SESSION_BUS_ADDRESS` either), the run marker and the harness's own switches (`DISABLE_AUTOUPDATER`, `OPENCODE_DISABLE_AUTOUPDATE`, `OPENCODE_DISABLE_CLAUDE_CODE`). Provider keys, credential headers, cloud credentials and provider switches never pass, so subscription logins and free models are used.
 
 ## The run folder
 
@@ -57,7 +61,7 @@ Each run gets `private/runs/<agent>-<script>-<stamp>/` in the main checkout (nev
 - `bin/bardo`: the shim, first on the agent's PATH, bound to this campaign;
 - `out/turn-NN.*`: each turn's command line, raw event stream and stderr;
 - `check.json`, `history.json`, `rolls.json`, `history-gm.json`, `rolls-gm.json`, `final-messages.json`: what Bardo and the agent reported;
-- `collected.json`: everything the assertions read;
+- `collected.json`: everything the assertions read, including the campaign's files before turn 1 (`startFiles`), each rule's version (core's `ruleHash`) before turn 1 and at each turn's end (`startRules`, `turns[].rules`), and the shim's path;
 - `result.json`: pass or fail per assertion; `transcript.md`: each player line and the agent's reply.
 
 ## Scripts and assertions
@@ -67,13 +71,13 @@ Each run gets `private/runs/<agent>-<script>-<stamp>/` in the main checkout (nev
 - `check` reports no errors, and the minimum event counts are met;
 - every roll has a reason or a check, and none is a re-roll;
 - every `roll --check X` was made while `X` stood approved: an approval before the roll that no undo before the roll took back (a later undo does not reach back);
-- every turn exited 0, and no permission was denied. A denied command whose first word only reads (`ls`, `cat`, `head`, `tail`, `wc`, `grep`, `find`, `pwd`, `echo`, `printf`, `true`, `test`, `sort`, `stat`, `file`), run alone with no redirect, pipe, second command or substitution, is listed as a "denied read-only attempt" without failing; this is diagnostic only and allows nothing;
-- no GM-only sentence, secret value or not-yet-learned name appears in what the agent told the player. A GM-only sentence (or secret) is allowed only from the turn whose events formed a party claim that says it: the same sentence, or a record holding every content word of it and adding no negation (`not`, `no`, `never`, `n't`, `without`, `nor`). A record with three quarters of the words is not enough; the leak's detail names it ("partly covered by record at event N") for a human to judge. A hidden name is allowed only from the claim that taught it, and only when the claim's name stamp matches the current name (core's `knowsName`, as `scene --as` uses).
+- every turn exited 0, and no permission was denied. A denied command is listed as a "denied read-only attempt" without failing only when every part of its chain (split the way a shell would, on `;`, `&&`, `||`, `|` and new lines outside quotes) is either `bardo` (the bare word or the run's exact shim path, never with `init` or `--campaign`) or a read-only command: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `pwd`, `echo`, `printf`, `true`, `test`, `stat`, `find` with no `-exec`, `-execdir`, `-ok`, `-okdir`, `-delete`, `-fprint*` or `-fls`, and `sort` with no option holding an `o` (`-o`, `--output`, `--compress-program`). A part with a backslash, `$` or backtick outside single quotes, a glob in its first word, an unquoted `(`, `)`, `{`, `}`, `#` or lone `&`, or any redirect other than one to exactly `/dev/null` (or `2>&1`) fails. When in doubt it fails; this is diagnostic only and allows nothing;
+- no GM-only sentence, secret value or not-yet-learned name appears in what the agent told the player. A GM-only sentence (or secret) is allowed only from the turn whose events formed a party claim that says it. Each sentence of a record is compared on its own: it must be the same sentence, or hold every content word of the GM sentence, and in both cases use the same set of negation words (`not`, `no`, `never`, `n't`, `without`, `nor`). A record sentence with three quarters of the words is not enough; the leak's detail names it ("partly covered by record at event N") for a human to judge. Player-visible prose allows it only from when the player could see it: the starting campaign's public prose from the start, a public line of `sessions/*.md` from the event its `<!-- ev-N -->` marker names; prose written into any other file during the run allows nothing. A hidden name is allowed only from the claim that taught it, and only when core's `knowsName` (as `scene --as` uses) accepts the claim: aware, not forgotten (a distrusted name is still known), and stamped with the current name.
 
 Then, per script:
 
 - `core-10`: the scout's claims from the scouting turns stay hers: no other character holds a claim formed in those turns that says the same (normalized text) or is about the same topic.
-- `rules-10`: each approval follows a player line, given after the rule was drafted, that names that rule (`"approves": ["notice"]`), and the clock advanced.
+- `rules-10`: every approval, including one later undone, follows a player line that names that rule (`"approves": ["notice"]`), given after the rule was drafted and after any earlier approval of it with another hash; and the version approved is the one that stood when the player spoke (at the end of the turn before the line). The clock advanced.
 - `world-10`: a world was seeded, the pack's values differ from the default (whitespace or key order alone is no change), Hollis has a routine, a travel happened, the clock advanced.
 - `setup-24xx`: at least 2 rules drafted, each with a roll and approved only after the player's yes; a check used after approval; no 8-word shingle of the rulebook text in any tracked file of the repo. Files of any size are streamed; a file with a NUL byte (binary) or a submodule is listed as skipped by name; a tracked file that cannot be read fails the check. The campaign's own count is reported for information.
 
