@@ -181,7 +181,8 @@ export function opencodeInvocation(c: TurnContext): Invocation {
   };
 }
 
-// Shell commands that only read: an agent's `cat bardo.json` is no reason to fail a run.
+// Shell commands that only read (sort's -o, which writes, is denied below): an agent's `cat
+// bardo.json` is no reason to fail a run.
 const READ_ONLY = [
   "true",
   "test",
@@ -225,6 +226,8 @@ export function opencodeConfig(binDir: string) {
         "find *-delete*": "deny",
         "find *-fprint*": "deny",
         "find *-fls*": "deny",
+        "sort *-o*": "deny",
+        "sort *--output*": "deny",
       },
       read: "allow",
       edit: "allow",

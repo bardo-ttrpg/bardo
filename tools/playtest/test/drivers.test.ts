@@ -230,6 +230,8 @@ describe("opencode", () => {
       "find *-delete*": "deny",
       "find *-fprint*": "deny",
       "find *-fls*": "deny",
+      "sort *-o*": "deny",
+      "sort *--output*": "deny",
     });
     // OpenCode matches each command against the patterns (* is any text) and the last
     // matching rule wins: so the catch-all deny comes first, and find's writing actions last.
