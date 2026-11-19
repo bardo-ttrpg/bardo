@@ -19,14 +19,21 @@ GLOBAL FLAGS
   --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
 
 SUBCOMMANDS
-  init       Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md and the folders
-  add        Add a character, NPC, place or thing
-  scene      Show where the party is, as the party knows it; --as <character> for one character, --gm for everything
-  roll       Roll dice fairly and log the roll with its reason
-  record     Record what happened; everyone present learns it
-  learn      One character learns (or forgets) one thing, privately
-  check      Check the campaign; --accept adopts hand edits
-  history    Show what happened, newest last, as the party knows it; --as <character>, --gm; --rolls lists the dice log
-  undo       Undo the latest event (its rolls stay in the log, voided)
+  init         Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md and the folders
+  add          Add a character, NPC, place or thing
+  scene        Show where the party is, as the party knows it; --as <character> for one character, --gm for everything
+  roll         Roll dice fairly and log the roll with its reason, or an approved check with --check
+  rules        Named checks: add a draft, approve it after the player says yes, list, show
+  time         Show the time; advance it; schedule consequences the world will act on
+  move         Move characters or NPCs along an exit to a place; the clock runs for the leg
+  travel       Travel by the shortest route of exits; the clock runs for every leg
+  fight        Track a fight: start, turn, join, leave, end; alone it shows the fight
+  counter      Change a counter (hp, stress, ammo): +n, -n or =n; reports when it reaches 0 or below
+  condition    Add or remove a condition (prone, frightened)
+  record       Record what happened; everyone present learns it
+  learn        One character learns (or forgets) one thing, privately
+  check        Check the campaign; --accept adopts hand edits
+  history      Show what happened, newest last, as the party knows it; --as <character>, --gm; --rolls lists the dice log
+  undo         Undo the latest event: its files, the clock, the fight and the schedule (its rolls stay in the log, voided)
 "
 `;

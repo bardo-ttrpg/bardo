@@ -15,7 +15,7 @@ Repeat for every turn:
 
 1. **Scene.** Run \`bardo scene\` (what the party can see) and \`bardo scene --as <character>\` (what that character knows). Use \`bardo scene --gm\` only when hidden material decides what happens.
 2. **Understand the intent.** Read what the player wants their characters to do. If it is unclear, ask one short question.
-3. **Roll if needed.** When the outcome is uncertain and the rules call for it, run \`bardo roll <dice> --who <character> --reason "<why>"\`. Give every roll a reason. Never roll again for the same thing because you dislike the result: \`history\` and \`check\` flag re-rolls.
+3. **Roll if needed.** When the outcome is uncertain and the rules call for it, run \`bardo roll --check <rule> --who <character> --reason "<why>"\` for an approved check, or \`bardo roll <dice> --who <character> --reason "<why>"\` for a plain roll. Give every roll a reason. Never roll again for the same thing because you dislike the result: \`history\` and \`check\` flag re-rolls.
 4. **Record and learn.** Run \`bardo record "<what happened>"\` for each thing that happened. Everyone at the place learns it; use \`--gm\` for things only the GM knows, and \`--who a,b\` to name exactly who saw it. Run \`bardo learn <who> "<fact>"\` when one character alone learns something (a scout's report, a whispered word, \`--from <npc>\` for who told them). Run \`bardo learn <who> "<sentence>" --name <npc>\` when a character learns an NPC's real name. It reveals that name only: if the id later or earlier belonged to someone else, they stay hidden until learned in turn.
 5. **Narrate from the results.** Tell the player what happens, using only the roll totals and recorded facts.
 6. **End with what the party faces**: the situation they are in now, so the player can choose.`;
@@ -23,8 +23,26 @@ Repeat for every turn:
 const rules = `## Rules and dice
 
 - Any game system works. If \`bardo.json\` sets \`dice\` (for example \`"dice": "2d6"\`), or the player has already said which dice to use, roll plain rolls with them without asking, each with a \`--reason\`. Ask only when no dice are set at all, and before adopting a new named check.
-- \`bardo roll\` accepts dice terms, numbers and named stats: \`2d6+1\`, \`d20+STR\`, \`4d6kh3\`, \`2d20kl1\`. A named stat (\`+STR\`) is read from the roller's facts or counters, so pass \`--who\`.
-- Named checks (\`--check <name>\`) are drafts until the player says yes and you run \`bardo rules approve\` (milestone 2); Bardo refuses unapproved checks.`;
+- \`bardo roll\` accepts dice terms, numbers and named stats: \`2d6+1\`, \`d20+STR\`, \`4d6kh3\` (keep the highest 3), \`2d20kl1\` (keep the lowest), \`6d10>=8\` (count the dice showing 8 or more). A named stat (\`+STR\`) is read from the roller's facts or counters, so pass \`--who\`.
+- A named check is a rule file, \`rules/<id>.md\`, with its roll and outcome bands. \`bardo roll --check <id> --who <character>\` rolls it with that character's stats and reports the band. Bardo refuses a draft (\`CHECK_NOT_APPROVED\`) and a rule that changed after the player approved it (\`CHECK_CHANGED\`). \`--vs <id>\` makes it an opposed check when the rule says who wins a tie.
+
+## Drafting checks
+
+Draft a check from the rulebook or from the player's own words, in your own words:
+
+\`\`\`
+bardo rules add notice --roll 2d6+WITS --band "10+:success,7-9:partial" --band=-6:miss --text "Roll when a character looks for something hidden."
+\`\`\`
+
+Bands go highest first: \`10+\` (10 or more), \`7-9\`, \`-6\` (6 or less), \`7\` (exactly 7). A band starting with \`-\` needs \`--band=-6:miss\`. Then show the player the exact rule (\`bardo rules show <id>\`: the roll and the bands) and ask "Use this rule?". Run \`bardo rules approve <id>\` only after the player says yes to that exact rule. Never approve on the player's behalf. If the rule changes later, show it again and approve it again only after a new yes. \`bardo rules list\` shows each rule's status.
+
+## No rules
+
+When the campaign has no rules for something, ask the player for rules, or at least for the dice they want. Until then, use plain \`bardo roll\` with the \`dice\` in \`bardo.json\`.
+
+## No combat rules
+
+\`bardo.json\` \`"combat"\` names the rule fights use, \`"none"\` when the system has no combat rules, or \`null\` when nobody has decided. When it is \`null\` and a fight begins, ask the player how they want to resolve fights before you start one.`;
 
 const setup = `## Setting up a campaign
 
@@ -42,8 +60,20 @@ bardo add thing "Brass Key" --at wren
 - Exits are one-way: add them on both places. \`--exit place:minutes\` records how long the leg takes.
 - Put secrets in \`--gm-text\` or \`--secret key=value\`, never in \`--text\`. \`bardo check\` warns when a secret appears in normal prose. Make each secret value at least 2 characters: player views hide a value wherever it appears, but cannot hide a single letter or digit, so \`bardo add\` refuses one and \`bardo check\` reports it as the error \`SECRET_TOO_SHORT\`; use a longer value or put it under \`## GM only\`. Without \`--id\`, an entity with \`--shown-as\` gets its id from the shown-as text (\`hooded-pilgrim\`), never from the hidden name; if you choose an \`--id\` for it, keep it neutral (\`bardo check\` warns \`ID_REVEALS_NAME\`).
 - Never copy rulebook text into the campaign. Write the rules in your own words.
-- After editing a file by hand, run \`bardo check\`; \`bardo check --accept\` adopts the edit. Files that were already there before Bardo's first change (a copied example, files you wrote first) are adopted as they are by that first change; only later edits count as hand edits.
-- Moving a character: until \`bardo move\` arrives, edit its \`at:\` line by hand and run \`bardo check --accept\`.`;
+- Give every exit its minutes (\`--exit place:minutes\`): \`move\` and \`travel\` run the clock by them, and \`travel\` refuses a leg without a time. Travel modes go in \`bardo.json\`: \`"travel": {"modes": {"foot": 1, "horse": 0.5}}\` multiplies the minutes.
+- A calendar is optional: \`rules/world/calendar.md\` (hours per day, start date, months, weekdays; see the example campaign). Without one, time shows as \`Day N, HH:MM\`.
+- After editing a file by hand, run \`bardo check\`; \`bardo check --accept\` adopts the edit. Files that were already there before Bardo's first change (a copied example, files you wrote first) are adopted as they are by that first change; only later edits count as hand edits.`;
+
+const time = `## Time
+
+- Advance the clock when meaningful time passes: \`bardo time advance 2h --reason "<what fills it>"\` (\`30m\`, \`2h\`, \`3d\`, \`1d4h\`). \`bardo time\` shows the time.
+- Schedule what the world will act on: \`bardo time schedule "<what happens>" --in 2h --at <place>\`. When the clock passes that time, it fires: whoever is at the place then witnesses it, and learns it. \`--gm\` makes it GM-only. \`bardo time schedule --list\` (\`--gm\` for all) and \`--cancel <id>\` manage them. At most 20 can be pending, and at most 3 fire per advance (the rest fire on the next).
+- Move characters with \`bardo move <ids...> --to <place>\` (one exit) or \`bardo travel <ids...> --to <place> [--by <mode>]\` (the shortest route). Never edit \`at:\` by hand. \`move --force --reason "<why>"\` is for story fiat (a teleport); it is flagged in history.`;
+
+const fights = `## Fights
+
+- \`bardo fight start <ids...> --initiative <dice>\` (or \`--order a,b,c\`), then \`bardo fight turn\` after each combatant acts, \`bardo fight join <id>\` and \`bardo fight leave <id> --reason "<why>"\` for arrivals, the defeated and the fled, and \`bardo fight end\`. \`bardo fight\` shows whose turn it is.
+- Resolve each exchange with the approved combat rule (\`bardo roll --check <rule>\`), then apply the result with \`bardo counter <id> hp -3 --reason "<rule>"\` and \`bardo condition <id> add prone\`. Apply damage only as the approved rules say: Bardo tracks the numbers and never decides what a hit does.`;
 
 const style = `## House style
 
@@ -56,13 +86,24 @@ Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir
 | Command | What it does |
 | --- | --- |
 | \`bardo scene [--as <character> \\| --gm [--as <id>]]\` | Where the party is and what is there, as the party knows it. |
-| \`bardo roll <dice> [--who] [--reason] [--check]\` | One fair roll, logged with its reason. |
+| \`bardo roll <dice> [--who] [--reason]\` | One fair roll, logged with its reason. |
+| \`bardo roll --check <rule> --who <id> [--vs <id>] [--reason]\` | An approved check: its roll, with the roller's stats, and its band. |
+| \`bardo rules add <id> --roll <dice> [--band "10+:hit"]... [--tie] [--text]\` | Draft a named check. |
+| \`bardo rules approve <id>\` | Approve it, only after the player said yes to the exact rule shown. |
+| \`bardo rules list\` / \`bardo rules show <id> [--gm]\` | The checks and their status; one check as the player may see it. |
+| \`bardo time\` / \`bardo time advance <duration> [--reason]\` | The time; let time pass. |
+| \`bardo time schedule "<text>" --in <duration> [--at <place>] [--gm]\` | Something the world will do; \`--list\`, \`--cancel <id>\`. |
+| \`bardo move <ids...> --to <place> [--force --reason]\` | Move along one exit; the clock runs for the leg. |
+| \`bardo travel <ids...> --to <place> [--by <mode>]\` | Travel by the shortest route; the clock runs for every leg. |
+| \`bardo fight start\\|turn\\|join\\|leave\\|end\` / \`bardo fight\` | Track a fight's turn order and rounds. |
+| \`bardo counter <id> <name> <+n\\|-n\\|=n> [--reason]\` | Change a counter (hp, stress, ammo); reports 0 or below. |
+| \`bardo condition <id> add\\|remove <name>\` | Add or remove a condition. |
 | \`bardo record "<text>" [--who a,b] [--gm] [--at <place>]\` | Something happened; witnesses learn it. |
 | \`bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--forget <claimId>]\` | One character learns or forgets one thing. |
 | \`bardo add character\\|npc\\|place\\|thing "<name>" [...]\` | A new entity. |
 | \`bardo check [--accept\\|--fix]\` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). \`--accept\` adopts hand edits; \`--fix\` repairs a torn last log line left by a crash. |
 | \`bardo history [-n <count>] [--rolls] [--as <character> \\| --gm [--as <id>]]\` | What happened, newest last, as the party knows it; re-rolls are flagged. |
-| \`bardo undo\` | Restores the files before the latest event; its rolls stay in the log, voided. |`;
+| \`bardo undo\` | Restores the files, the clock, the fight and the schedule before the latest event; its rolls stay in the log, voided. |`;
 
 const errorTable = () => {
   const rows = Object.entries(ERROR_CODES).map(
@@ -91,6 +132,10 @@ ${loop}
 ${rules}
 
 ${setup}
+
+${time}
+
+${fights}
 
 ${style}
 

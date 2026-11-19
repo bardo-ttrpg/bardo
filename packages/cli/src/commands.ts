@@ -608,10 +608,16 @@ const roll = Command.make(
   (input) =>
     run(
       Effect.gen(function* () {
-        const store = yield* open;
         const who = opt(input.who);
         const check = opt(input.check);
         const vs = opt(input.vs);
+        // A usage error, whatever the folder: checked before the campaign is opened.
+        if (opt(input.expr) === null && check === null)
+          return yield* bardoError(
+            "USAGE",
+            "Give the dice to roll (bardo roll 2d6+1), or an approved check (bardo roll --check <rule>).",
+          );
+        const store = yield* open;
         const person = (id: string | null) =>
           Effect.gen(function* () {
             const e = id === null ? null : yield* store.entity(id);
@@ -2314,7 +2320,7 @@ const undo = Command.make("undo", {}, () =>
   ),
 ).pipe(
   Command.withDescription(
-    "Undo the latest event (its rolls stay in the log, voided)",
+    "Undo the latest event: its files, the clock, the fight and the schedule (its rolls stay in the log, voided)",
   ),
 );
 
