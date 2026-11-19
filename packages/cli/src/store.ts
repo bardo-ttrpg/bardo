@@ -920,6 +920,37 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return done;
       });
 
+    /**
+     * check --fix: removes each takeover guard whose taker is gone, by the lock's own rule (a
+     * taker that dies after removing the lock leaves its guard behind; review r4 P3). Under
+     * the lock, and only when there is a guard to judge. A guard whose taker may still be
+     * running is kept. Returns the paths removed.
+     */
+    const clearGuards = Effect.gen(function* () {
+      const names = (yield* fs
+        .readDirectory(abs(".bardo"))
+        .pipe(Effect.orElseSucceed(() => [] as string[])))
+        .filter((n) => /^lock\.steal-[0-9a-f]{16}$/.test(n))
+        .sort();
+      if (!names.length) return [] as string[];
+      return yield* withLock((token) =>
+        Effect.gen(function* () {
+          const done: string[] = [];
+          for (const n of names) {
+            const rel = `.bardo/${n}`;
+            const text = yield* readRaw(rel);
+            if (text === null || (yield* takeover(text, rel)) === null)
+              continue;
+            yield* own(token);
+            if ((yield* readRaw(rel)) !== text) continue;
+            yield* remove(rel);
+            done.push(rel);
+          }
+          return done;
+        }),
+      );
+    });
+
     // ---- commit ----------------------------------------------------------------------------
     type Decided = Plan | Refusal;
     const stale = (what: string) =>
@@ -1113,6 +1144,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       journalIssue,
       logDamage,
       repairLogs,
+      clearGuards,
       commit,
       writeAtomic,
     };

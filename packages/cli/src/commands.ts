@@ -819,7 +819,10 @@ const reportLines = (report: ReturnType<typeof checkCampaign>) => [
   ),
 ];
 
-/** check --fix: repairs a torn last log line, records a repair event, then checks. */
+/**
+ * check --fix: repairs a torn last log line, records a repair event, removes takeover guards
+ * whose takers are gone, then checks.
+ */
 const fixLogs = Effect.gen(function* () {
   const store = yield* open;
   const damage = yield* store.logDamage;
@@ -847,6 +850,7 @@ const fixLogs = Effect.gen(function* () {
     );
     revision = r.seq;
   }
+  const cleared = yield* store.clearGuards;
   const report = checkCampaign(yield* loadCheckInput(store));
   const lines = [
     ...(repaired.length
@@ -855,6 +859,11 @@ const fixLogs = Effect.gen(function* () {
             `Repaired line ${d.line} of ${d.path}; the damaged bytes are in ${d.archive}.`,
         )
       : ["Nothing to repair."]),
+    ...(cleared.length
+      ? [
+          `Removed ${cleared.length} leftover lock guard(s) whose command is gone.`,
+        ]
+      : []),
     ...reportLines(report),
   ];
   return {
@@ -865,6 +874,7 @@ const fixLogs = Effect.gen(function* () {
       warnings: report.warnings,
       counts: report.counts,
       repaired,
+      cleared,
     },
     warnings: [],
     text: lines.join("\n"),

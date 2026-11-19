@@ -1,4 +1,5 @@
 // The commands end to end, in-process, against temp copies of the example campaign.
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -7,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { plan } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1010,6 +1012,52 @@ describe("check --fix", () => {
     // a sound campaign has nothing to repair
     const again = await bardoIn(dir, "check", "--fix", "--json");
     expect(again.json).toMatchObject({ ok: true, data: { repaired: [] } });
+  });
+  // Review r4 P3: a taker that dies after removing the lock leaves its takeover guard behind.
+  // check --fix removes a guard whose taker is gone (or an unverifiable one older than 10
+  // minutes), and keeps one whose taker may still be running.
+  it("removes a takeover guard whose taker is gone, and keeps a live one", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, "roll", "1d6", "--reason", "a")).code).toBe(0);
+    const bardo = join(dir, ".bardo");
+    const dead = spawnSync(process.execPath, ["-e", "0"]).pid as number;
+    const here = hostname();
+    const guards = {
+      "lock.steal-00000000000000a1": { pid: dead, host: here, ts: Date.now() },
+      "lock.steal-00000000000000a2": { pid: 1, host: "elsewhere", ts: 0 },
+      "lock.steal-00000000000000b1": {
+        pid: process.pid,
+        host: here,
+        ts: 0,
+      },
+      "lock.steal-00000000000000b2": {
+        pid: 1,
+        host: "elsewhere",
+        ts: Date.now(),
+      },
+    };
+    for (const [n, body] of Object.entries(guards))
+      writeFileSync(join(bardo, n), JSON.stringify({ ...body, token: n }));
+    const fix = await bardoIn(dir, "check", "--fix", "--json");
+    expect(fix.code, fix.stdout).toBe(0);
+    expect(fix.json).toMatchObject({
+      ok: true,
+      data: {
+        errors: [],
+        cleared: [
+          ".bardo/lock.steal-00000000000000a1",
+          ".bardo/lock.steal-00000000000000a2",
+        ],
+      },
+    });
+    expect(
+      readdirSync(bardo)
+        .filter((n) => n.startsWith("lock"))
+        .sort(),
+    ).toEqual(["lock.steal-00000000000000b1", "lock.steal-00000000000000b2"]);
+    expect((await bardoIn(dir, "check", "--fix")).stdout).toContain(
+      "Nothing to repair.",
+    );
   });
   it("removes a partial last dice line with no copy", async () => {
     const dir = campaign();
