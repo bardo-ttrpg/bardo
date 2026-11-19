@@ -419,6 +419,7 @@ export async function playRun(
     })),
     files,
     party,
+    shim,
     defaultPack: serializePack(DEFAULT_PACK),
     shingles:
       script.assert.shingles && rulebookDir

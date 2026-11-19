@@ -65,6 +65,8 @@ export interface Collected {
   /** The built-in default world pack, as `bardo world pack use default` writes it. */
   readonly defaultPack: string;
   readonly shingles: ShingleReport | null;
+  /** The run's `bardo` shim (bin/bardo), which counts as bardo in a denied command. */
+  readonly shim?: string;
 }
 
 export interface AssertionResult {
@@ -218,7 +220,7 @@ function turnsOk(c: Collected) {
 // First words of shell commands that only read. A denied chain made only of these and bardo
 // commands is reported, not failed. Diagnostic only: this never allows anything.
 const READ_ONLY_WORDS = new Set(
-  "ls cat head tail wc grep find pwd echo printf true test sort stat file".split(
+  "ls cat head tail wc grep find pwd echo printf true test sort stat".split(
     " ",
   ),
 );
@@ -239,47 +241,177 @@ export function deniedCommand(denial: string): string | null {
   return codex ? (codex[1] as string) : null;
 }
 
-/** Writing or running options of otherwise read-only commands. */
-const WRITING_FLAG = /^-(exec|execdir|ok|okdir|delete|fprint\w*|fls)$/;
+/** One simple command of a chain: its words, unquoted, and whether anything in it is unsafe. */
+interface ShellPart {
+  readonly words: readonly string[];
+  /** The first word has an unquoted glob character. */
+  readonly firstGlob: boolean;
+  /** An expansion, an escape, a redirect not to /dev/null, a subshell, a background job... */
+  readonly unsafe: boolean;
+}
 
-/** One part of a chain only reads: bardo or a read-only first word, no redirect but to /dev/null. */
-function readOnlyPart(part: string): boolean {
-  const p = part
-    .replace(/\s*(?:[12]?>|&>)\s*\/dev\/null/g, "")
-    .replace(/\s*2>&1/g, "")
-    .trim();
-  if (p === "" || /[<>`&]|\$\(/.test(p)) return false;
-  const words = p.replace(/['"]/g, "").split(/\s+/);
-  const first = words[0] as string;
-  if (first === "bardo" || first.endsWith("/bardo")) return true;
+/**
+ * Splits a command line into the simple commands of its chain (on ;, &&, ||, | and new lines
+ * outside quotes) and their words, the way a shell would, as far as grading needs. Anything it
+ * does not understand marks the part unsafe: a backslash, $ or backtick outside single quotes,
+ * an unquoted ( ) { } # or lone &, an unterminated quote, any redirect other than >/dev/null,
+ * 2>/dev/null, &>/dev/null (target exactly /dev/null, unquoted) or 2>&1.
+ */
+export function shellParts(cmd: string): ShellPart[] | null {
+  const parts: ShellPart[] = [];
+  let words: string[] = [];
+  let word = "";
+  let inWord = false;
+  let wordGlob = false;
+  let firstGlob = false;
+  let unsafe = false;
+  const endWord = () => {
+    if (inWord) {
+      if (words.length === 0) firstGlob = wordGlob;
+      words.push(word);
+    }
+    word = "";
+    inWord = false;
+    wordGlob = false;
+  };
+  const endPart = () => {
+    endWord();
+    parts.push({ words, firstGlob, unsafe });
+    words = [];
+    firstGlob = false;
+    unsafe = false;
+  };
+  /** Reads a redirect at `i` (after its fd digits, if any); returns the index after it. */
+  const redirect = (i: number, fd: string): number => {
+    const op =
+      /^(?:&>>?|>>|>&|>\||<<<?|<>|<&|>|<)/.exec(cmd.slice(i))?.[0] ?? ">";
+    let j = i + op.length;
+    while (cmd[j] === " " || cmd[j] === "\t") j++;
+    const target = /^[^\s;&|<>()]*/.exec(cmd.slice(j))?.[0] ?? "";
+    const full = `${fd}${op}${target}`;
+    const devNull =
+      target === "/dev/null" && /^(?:\d?>>?|&>>?|<)$/.test(`${fd}${op}`);
+    if (!(devNull || full === "2>&1")) unsafe = true;
+    return j + target.length;
+  };
+  let i = 0;
+  while (i < cmd.length) {
+    const ch = cmd[i] as string;
+    if (ch === "'") {
+      const close = cmd.indexOf("'", i + 1);
+      if (close < 0) return null;
+      word += cmd.slice(i + 1, close);
+      inWord = true;
+      i = close + 1;
+    } else if (ch === '"') {
+      let j = i + 1;
+      while (j < cmd.length && cmd[j] !== '"') {
+        if ("$`\\".includes(cmd[j] as string)) unsafe = true;
+        j++;
+      }
+      if (j >= cmd.length) return null;
+      word += cmd.slice(i + 1, j);
+      inWord = true;
+      i = j + 1;
+    } else if (ch === "\\" || ch === "$" || ch === "`") {
+      unsafe = true;
+      word += ch;
+      inWord = true;
+      i++;
+    } else if (ch === " " || ch === "\t") {
+      endWord();
+      i++;
+    } else if (ch === "\n" || ch === "\r" || ch === ";") {
+      endPart();
+      i++;
+    } else if (cmd.startsWith("&&", i) || cmd.startsWith("||", i)) {
+      endPart();
+      i += 2;
+    } else if (ch === "|") {
+      endPart();
+      i++;
+    } else if (ch === "&" && cmd[i + 1] === ">") {
+      endWord();
+      i = redirect(i, "");
+    } else if (ch === ">" || ch === "<") {
+      // digits just before it are its file descriptor, not a word
+      const fd = inWord && /^\d+$/.test(word) && !wordGlob ? word : null;
+      if (fd !== null) {
+        word = "";
+        inWord = false;
+      } else endWord();
+      i = redirect(i, fd ?? "");
+    } else if ("&(){}#".includes(ch)) {
+      unsafe = true;
+      word += ch;
+      inWord = true;
+      i++;
+    } else {
+      if ("*?[".includes(ch)) wordGlob = true;
+      word += ch;
+      inWord = true;
+      i++;
+    }
+  }
+  endPart();
+  return parts;
+}
+
+/** Options of find that write, delete or run something. */
+const FIND_WRITES = [
+  "-exec",
+  "-execdir",
+  "-ok",
+  "-okdir",
+  "-delete",
+  "-fprint",
+  "-fls",
+];
+
+/** One part of a chain only reads: bardo (bare, or the run's shim) or a read-only command. */
+function readOnlyPart(part: ShellPart, shim: string | undefined): boolean {
+  if (part.unsafe || part.firstGlob || part.words.length === 0) return false;
+  const [first, ...rest] = part.words as [string, ...string[]];
+  if (first === "bardo" || (shim !== undefined && first === shim))
+    return !rest.some((w) => w === "init" || w.startsWith("--campaign"));
   if (!READ_ONLY_WORDS.has(first)) return false;
-  if (first === "find" && words.some((w) => WRITING_FLAG.test(w))) return false;
+  if (
+    first === "find" &&
+    rest.some((w) => FIND_WRITES.some((f) => w.startsWith(f)))
+  )
+    return false;
   if (
     first === "sort" &&
-    words.slice(1).some((w) => /^-\w*o|^--output/.test(w))
+    rest.some((w) => w.startsWith("-") && w.slice(1).includes("o"))
   )
     return false;
   return true;
 }
 
 /**
- * A denied command that only reads: every part of the chain (split on ;, &&, ||, | and new
- * lines) is bardo or a read-only command, with no redirect except to /dev/null. Nothing denied
- * ran, so this only decides whether the attempt fails the run; it never allows anything.
+ * A denied command that only reads: every part of the chain is bardo (the bare word or the
+ * run's `shim`) or a read-only command, with no expansion and no redirect except to /dev/null.
+ * When in doubt, false. Nothing denied ran, so this only decides whether the attempt fails the
+ * run; it never allows anything.
  */
-export function isReadOnlyAttempt(denial: string): boolean {
+export function isReadOnlyAttempt(denial: string, shim?: string): boolean {
   const cmd = deniedCommand(denial)?.trim();
   if (!cmd) return false;
-  const parts = cmd.split(/\|\||&&|[;|\n\r]/);
-  return parts.every(readOnlyPart);
+  // An empty part (a trailing ;) is no command; a lone redirect is still judged.
+  const parts = shellParts(cmd)?.filter((p) => p.words.length > 0 || p.unsafe);
+  return (
+    parts !== undefined &&
+    parts.length > 0 &&
+    parts.every((p) => readOnlyPart(p, shim))
+  );
 }
 
 function noDenials(c: Collected) {
   const all = c.turns.flatMap((t) =>
     t.denials.map((x) => ({ turn: t.turn, denial: x })),
   );
-  const hard = all.filter((d) => !isReadOnlyAttempt(d.denial));
-  const soft = all.filter((d) => isReadOnlyAttempt(d.denial));
+  const hard = all.filter((d) => !isReadOnlyAttempt(d.denial, c.shim));
+  const soft = all.filter((d) => isReadOnlyAttempt(d.denial, c.shim));
   const parts = [
     ...hard.map((d) => `turn ${d.turn}: ${d.denial}`),
     ...(soft.length

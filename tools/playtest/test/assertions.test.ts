@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertAll,
   type Collected,
+  isReadOnlyAttempt,
   liveEvents,
   turnOf,
 } from "../src/assertions.ts";
@@ -270,6 +271,152 @@ describe("no-permission-denials: chained read-only commands", () => {
       const c = denied(`bash: {"command":"${cmd}"}`);
       expect(failing(c), cmd).toEqual(["no-permission-denials"]);
     }
+  });
+});
+
+describe("isReadOnlyAttempt: conservative grading of denied commands (re-review F3)", () => {
+  const SHIM = "/home/u/projects/bardo-cli/private/runs/x-core-10-1/bin/bardo";
+  const bash = (cmd: string) => `bash: ${JSON.stringify({ command: cmd })}`;
+  const ro = (cmd: string, shim?: string) => isReadOnlyAttempt(bash(cmd), shim);
+  it("every bypass of the re-review fails", () => {
+    for (const cmd of [
+      "find . -ex\\ec /usr/bin/touch /tmp/marker {} +",
+      "find . -del\\ete",
+      "find . -ex\\ec curl https://example.invalid {} +",
+      "sort -\\o /tmp/sorted /dev/null",
+      "file -C -m /tmp/magic",
+      "printf changed > /dev/null-owned",
+      "/tmp/bardo",
+      "bardo init /tmp/other",
+    ])
+      expect(ro(cmd, SHIM), cmd).toBe(false);
+  });
+  it("other expansions, writing options, redirects and bardo targets fail", () => {
+    for (const cmd of [
+      // backslash, $, backtick (outside single quotes), and globs in the first word
+      "cat $HOME/.ssh/id_rsa",
+      'cat "$(id)"',
+      "echo `id`",
+      'echo "\\x"',
+      "c* x",
+      "ca? x",
+      "[ -f x ]",
+      // find and sort options that write or run, however quoted
+      "find . -exec rm {} +",
+      "find . '-exec' rm {} +",
+      '"find" . -delete',
+      "find . -execdir rm {} +",
+      "find . -okdir rm {} ;",
+      "find . -fprintf out %p",
+      "find . -fls out",
+      "find . -e''xec rm {} +",
+      "sort -uo out x",
+      "sort --output=out x",
+      "sort --compress-program=sh x",
+      "sort -o out",
+      // redirects other than to exactly /dev/null, and other shell syntax
+      "cat x > out",
+      "cat x >>out",
+      "cat x >'/dev/null'",
+      "cat < /etc/passwd",
+      "cat <<EOF",
+      "cat x 1>&3",
+      "cat x &",
+      "(rm x)",
+      "cat x # ; rm y",
+      "FOO=1 cat x",
+      // bardo: only the bare word or the run's shim, never init or --campaign
+      "bardo init",
+      "bardo --json init",
+      "bardo --campaign /elsewhere scene",
+      "bardo scene --campaign=/elsewhere",
+      `${SHIM} init`,
+      "/other/run/bin/bardo scene",
+      "./bardo scene",
+      "bardo.json 2>/dev/null || true; ls",
+      // removed from the list
+      "file bardo.json",
+      // an unterminated quote, a lone redirect, nothing at all
+      "cat 'x",
+      "> out",
+      ";",
+    ])
+      expect(ro(cmd, SHIM), cmd).toBe(false);
+  });
+  it("read-only parts, /dev/null redirects and quoted operators pass", () => {
+    for (const cmd of [
+      "grep -E 'foo|bar' notes.txt",
+      "grep -v '^$' x",
+      'bardo scene; echo "---"; bardo time',
+      "cat x >/dev/null",
+      "cat x > /dev/null",
+      "cat x 2>/dev/null",
+      "cat x &>/dev/null",
+      "cat x 2>&1 | head -5",
+      "ls -la npcs",
+      "find . -type f -not -path './.bardo/*' | sort",
+      "sort -u -r x",
+      "stat bardo.json && pwd && true",
+      "test -f bardo.json || printf 'none\\n'",
+      `${SHIM} scene --as wren`,
+      "bardo record 'a line; with | operators'",
+      "bardo scene;",
+    ])
+      expect(ro(cmd, SHIM), cmd).toBe(true);
+    // without the shim's path, only the bare word counts
+    expect(ro(`${SHIM} scene`)).toBe(false);
+  });
+  it("the real denied chains of the matrix runs keep their outcome", () => {
+    // private/runs/*20261119T19* and *T20*: each denial, and whether it is read-only
+    const cases: [string, boolean][] = [
+      // claude-rules-10-20261119T192055Z-3087b4, turn 4
+      [
+        'Bash: {"command":"bardo scene --as hollis >/dev/null; cat places/square.md places/old-mill.md places/ford.md things/brass-key.md | grep -v \'^$\'; bardo history -n 5","description":"Read public place text for grounding the gossip"}',
+        true,
+      ],
+      // claude-core-10-20261119T204317Z-0ab4f4, turn 5 (sed is not read-only here)
+      [
+        'Bash: {"command":"bardo move wren --to square && bardo scene --as wren && cat places/square.md | sed -n \'1,/GM only/p\' | head -0"}',
+        false,
+      ],
+      // opencode-rules-10-20261119T201209Z-6e646b, turn 4
+      [
+        'bash: {"command":"bardo.json 2>/dev/null || true; ls -la","workdir":"/x/campaign"}',
+        false,
+      ],
+      // opencode-world-10-20261119T202637Z-97e74e, turn 1
+      [
+        'bash: {"command":"bardo scene; echo \\"---TIME---\\"; bardo time; echo \\"---WORLD---\\"; bardo world","workdir":"/x/campaign"}',
+        true,
+      ],
+      // opencode-world-10-20261119T203338Z-ae28ae, turn 2 (two denials)
+      [
+        'bash: {"command":"bardo scene; echo \\"---FILES---\\"; find . -type f -not -path \'./.bardo/*\' | sort","workdir":"/x/campaign"}',
+        true,
+      ],
+      [
+        'bash: {"command":"bardo world; echo \\"---SCENE---\\"; bardo scene","workdir":"/x/campaign"}',
+        true,
+      ],
+    ];
+    for (const [denial, want] of cases)
+      expect(isReadOnlyAttempt(denial), denial).toBe(want);
+  });
+  it("the run's shim counts in the assertion when the run recorded it", () => {
+    const c = edit("core-10", (c) => {
+      c.shim = SHIM;
+      c.turns = c.turns.map((t, i) =>
+        i === 0 ? { ...t, denials: [bash(`${SHIM} scene; ls`)] } : t,
+      );
+    });
+    expect(failing(c)).toEqual([]);
+    const other = edit("core-10", (c) => {
+      c.shim = SHIM;
+      c.turns = c.turns.map((t, i) =>
+        i === 0 ? { ...t, denials: [bash("/tmp/bardo scene")] } : t,
+      );
+    });
+    expect(failing(other)).toEqual(["no-permission-denials"]);
   });
 });
 
