@@ -196,6 +196,7 @@ const READ_ONLY = [
   "find",
   "pwd",
   "echo",
+  "printf",
 ];
 
 /**

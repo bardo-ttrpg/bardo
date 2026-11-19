@@ -212,6 +212,7 @@ describe("opencode", () => {
       "grep",
       "find",
       "pwd",
+      "printf",
     ];
     expect(c.permission.bash).toEqual({
       "*": "deny",
