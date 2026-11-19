@@ -69,6 +69,8 @@ describe("claude", () => {
     expect(settings.claudeMdExcludes).not.toContain(
       `${RUN}/campaign/CLAUDE.md`,
     );
+    // No user, project or local settings: none can put an env back (review m4 F3).
+    expect(a[a.indexOf("--setting-sources") + 1]).toBe("");
   });
   it("later turns: --resume <the same id>", () => {
     const a = claudeInvocation(ctx({ turn: 2, sessionId: sid })).args;
@@ -321,8 +323,8 @@ describe("the agent environment", () => {
     expect(env.PATH).toBe("/run/bin:/usr/bin");
     expect(env.HOME).toBe("/home/user");
     expect(env[MARKER]).toBe("/run");
-    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("subscription");
     for (const k of [
+      "CLAUDE_CODE_OAUTH_TOKEN",
       "ANTHROPIC_API_KEY",
       "OPENAI_API_KEY",
       "OPENROUTER_API_KEY",
@@ -333,6 +335,56 @@ describe("the agent environment", () => {
       "BARDO_TESTING",
     ])
       expect(env[k], k).toBeUndefined();
+  });
+  it("is built from an allow list: credential headers, cloud credentials and provider switches never pass (review m4 F3)", () => {
+    const env = agentEnv(
+      {
+        PATH: "/usr/bin",
+        HOME: "/home/user",
+        USER: "user",
+        LOGNAME: "user",
+        SHELL: "/bin/zsh",
+        LANG: "C.UTF-8",
+        LC_ALL: "C.UTF-8",
+        TERM: "xterm",
+        TZ: "UTC",
+        TMPDIR: "/tmp",
+        XDG_CONFIG_HOME: "/home/user/.config",
+        ANTHROPIC_CUSTOM_HEADERS: "x-api-key: dummy",
+        AWS_ACCESS_KEY_ID: "dummy",
+        AWS_SECRET_ACCESS_KEY: "dummy",
+        AWS_PROFILE: "dummy",
+        GOOGLE_APPLICATION_CREDENTIALS: "/example/credentials.json",
+        CLAUDE_CODE_USE_FOUNDRY: "1",
+        CLAUDE_CODE_USE_BEDROCK: "1",
+        CLAUDE_CODE_USE_VERTEX: "1",
+        CLAUDECODE: "1",
+        CLAUDE_CODE_SESSION_ID: "parent",
+        NODE_OPTIONS: "--require /elsewhere/hook.js",
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1/bus",
+      },
+      "/run/bin",
+      "/run",
+    );
+    expect(Object.keys(env).sort()).toEqual(
+      [
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "LANG",
+        "LC_ALL",
+        "TERM",
+        "TZ",
+        "TMPDIR",
+        "XDG_CONFIG_HOME",
+        MARKER,
+        "DISABLE_AUTOUPDATER",
+        "OPENCODE_DISABLE_AUTOUPDATE",
+        "OPENCODE_DISABLE_CLAUDE_CODE",
+      ].sort(),
+    );
   });
   it("the scripted player has no agent command line", () => {
     expect(() => invocation("scripted", ctx())).toThrow(/scripted/);

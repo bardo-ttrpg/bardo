@@ -31,34 +31,27 @@ export interface TurnOutput {
   readonly error: string | null;
 }
 
-// Variables that would make an agent use a paid API instead of a subscription login or a free
-// model. Anything else ending in _API_KEY or _AUTH_TOKEN goes too.
-const PROVIDER_KEYS = [
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "ANTHROPIC_BASE_URL",
-  "OPENAI_API_KEY",
-  "OPENAI_BASE_URL",
-  "CODEX_API_KEY",
-  "OPENROUTER_API_KEY",
-  "GEMINI_API_KEY",
-  "GOOGLE_API_KEY",
-  "GOOGLE_GENERATIVE_AI_API_KEY",
-  "DEEPSEEK_API_KEY",
-  "XAI_API_KEY",
-  "GROQ_API_KEY",
-  "MISTRAL_API_KEY",
-  "AZURE_OPENAI_API_KEY",
-  "AWS_BEARER_TOKEN_BEDROCK",
-  "CLAUDE_CODE_USE_BEDROCK",
-  "CLAUDE_CODE_USE_VERTEX",
-  "OPENCODE_API_KEY",
-];
-const KEY_LIKE = /(_API_KEY|_AUTH_TOKEN|_API_TOKEN)$/;
+// The agent's environment is built from an allow list (review m4 F3): a deny list missed
+// credential headers (ANTHROPIC_CUSTOM_HEADERS), cloud credentials (AWS_*, GOOGLE_*) and
+// provider switches (CLAUDE_CODE_USE_*). Subscription logins live in the agents' own state
+// folders (~/.claude, ~/.codex, ~/.local/share/opencode), not in the environment.
+const ALLOWED = new Set([
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "LANG",
+  "TERM",
+  "TZ",
+  "TMPDIR",
+]);
+const ALLOWED_PREFIX = /^(LC_|XDG_)/;
 
 /**
- * The agent's environment: the harness's own, without provider keys, Bardo's campaign and test
- * variables, with the shim first on PATH and the run marker set.
+ * The agent's environment: the allowed variables of the harness's own, with the shim first on
+ * PATH, the run marker, and the harness's switches (no self-update; OpenCode without the
+ * ~/.claude instructions and skills).
  */
 export function agentEnv(
   base: Readonly<Record<string, string | undefined>>,
@@ -66,15 +59,12 @@ export function agentEnv(
   runDir: string,
 ): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(base)) {
-    if (v === undefined) continue;
-    if (PROVIDER_KEYS.includes(k) || KEY_LIKE.test(k)) continue;
-    if (k.startsWith("BARDO_")) continue;
-    out[k] = v;
-  }
+  for (const [k, v] of Object.entries(base))
+    if (v !== undefined && (ALLOWED.has(k) || ALLOWED_PREFIX.test(k)))
+      out[k] = v;
   out.PATH = `${binDir}:${base.PATH ?? "/usr/bin:/bin"}`;
   out[MARKER] = runDir;
-  // OpenCode: no self-update, and no ~/.claude instructions or skills in the game.
+  out.DISABLE_AUTOUPDATER = "1";
   out.OPENCODE_DISABLE_AUTOUPDATE = "1";
   out.OPENCODE_DISABLE_CLAUDE_CODE = "1";
   return out;
@@ -108,6 +98,10 @@ export function claudeInvocation(c: TurnContext): Invocation {
       "--output-format",
       "stream-json",
       "--verbose",
+      // No user, project or local settings: none can put an env, a hook or a permission
+      // back (review m4 F3). The subscription login is read from ~/.claude regardless.
+      "--setting-sources",
+      "",
       "--settings",
       JSON.stringify({ claudeMdExcludes: claudeMdExcludes(c.campaign) }),
       // Variadic: it must come last.
