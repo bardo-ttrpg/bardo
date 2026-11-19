@@ -30,10 +30,12 @@ class ShingleCounter {
   private carry = "";
   private readonly window: string[] = [];
   private readonly hits = new Set<string>();
-  constructor(
-    private readonly book: ReadonlySet<string>,
-    private readonly n = SHINGLE_WORDS,
-  ) {}
+  private readonly book: ReadonlySet<string>;
+  private readonly n: number;
+  constructor(book: ReadonlySet<string>, n = SHINGLE_WORDS) {
+    this.book = book;
+    this.n = n;
+  }
   /** Feeds the next piece of text; `last` for the final one. */
   feed(text: string, last = false) {
     const s = this.carry + text;

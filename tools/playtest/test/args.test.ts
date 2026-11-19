@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_MODELS, parseOptions } from "../src/args.ts";
 
@@ -103,5 +105,20 @@ describe("parseOptions", () => {
   it("--help is its own result", () => {
     const r = parseOptions(["--help"]);
     expect(r).toMatchObject({ ok: false, help: true });
+  });
+});
+
+describe("pnpm playtest under plain node", () => {
+  // node runs the harness with type stripping only: syntax it cannot strip (parameter
+  // properties, enums) must fail here, not on the first real run.
+  it("loads every module and prints its usage", () => {
+    const r = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL("../src/main.ts", import.meta.url)), "--help"],
+      { encoding: "utf8" },
+    );
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^Usage: pnpm playtest/);
   });
 });
