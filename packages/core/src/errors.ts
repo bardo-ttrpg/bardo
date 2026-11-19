@@ -128,6 +128,10 @@ export const ERROR_CODES = {
     "refusal",
     "A leg of the route has no time. Set its minutes on the exit (place-id: minutes), then travel.",
   ],
+  NOT_HERE: [
+    "refusal",
+    "A combatant is not at the fight's place. Move them first, or use fight start --force --reason for story fiat.",
+  ],
   FIGHT_ACTIVE: [
     "refusal",
     "A fight is already running. End it first (bardo fight end).",
@@ -182,6 +186,23 @@ export const ERROR_CODES = {
   CHECK_FAILED: [
     "refusal",
     "check found errors; --accept adopts hand edits only when every file is valid.",
+  ],
+  WORLD_CONFLICT: [
+    "refusal",
+    "world seed fills blanks only: something it would create already exists differently. Nothing was changed; the message lists the conflicts.",
+  ],
+  TOO_MANY_FILES: [
+    "refusal",
+    "One world seed writes at most 200 files. Seed fewer regions at a time (--regions), then run it again.",
+  ],
+  NO_WORLD: [
+    "refusal",
+    "The campaign has no world seed yet. Run bardo world seed (only when the player wants a generated world).",
+  ],
+  NO_ROUTINE: ["refusal", "That NPC has no routine."],
+  BAD_ROUTINE: [
+    "usage",
+    "A routine slot looks like 08:00-18:00 <place> [Weekday, Weekday], inside the day, without overlapping another slot.",
   ],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;

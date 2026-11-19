@@ -11,6 +11,15 @@ import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { parseKnowledge } from "../knowledge/knowledge.ts";
 import { parseRuleFile } from "../rules/rule.ts";
 import { defaultEngine, type EngineState } from "../state.ts";
+import { PACK_PATH, packIssueText, parsePack } from "../world/pack.ts";
+import {
+  GEOGRAPHY_PATH,
+  HISTORY_PATH,
+  MARKETS_PATH,
+  parseGeography,
+  parseHistory,
+  parseMarkets,
+} from "../world/worldFiles.ts";
 import type { CommitContext } from "../world.ts";
 
 export interface RollDraft {
@@ -121,6 +130,22 @@ export function validateWrite(
       return bad(`[${e.code}]${e.line ? ` (line ${e.line})` : ""}`);
     }
   }
+  if (path === PACK_PATH) {
+    const p = parsePack(content);
+    return p.ok ? null : bad(packIssueText(p.issues));
+  }
+  const worldFile =
+    path === GEOGRAPHY_PATH
+      ? parseGeography(content)
+      : path === HISTORY_PATH
+        ? parseHistory(content)
+        : path === MARKETS_PATH
+          ? parseMarkets(content)
+          : null;
+  if (worldFile && !worldFile.ok)
+    return worldFile.issues.includes("TOO_LARGE")
+      ? refuse("TOO_LARGE", `${path} would be larger than 1 MB.`)
+      : bad(worldFile.issues.join(", "));
   const rule = /^rules\/([^/]+)\.md$/.exec(path);
   if (rule) {
     const r = parseRuleFile(content);

@@ -23,6 +23,8 @@ import {
 } from "../fight/tracker.ts";
 import type { Rng } from "../rng.ts";
 import type { Combatant, EngineState, Fight } from "../state.ts";
+import type { CalendarDef } from "../time/calendar.ts";
+import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import {
   engineOf,
@@ -31,11 +33,16 @@ import {
   type RollDraft,
   validLine,
 } from "./plan.ts";
+import { partyPlace } from "./record.ts";
 import { addsSecretStat, rollIdFor, statsOf } from "./roll.ts";
 
 export interface FightWorld {
   readonly config: CampaignConfig;
   readonly entities: ReadonlyMap<string, Entity>;
+  // Routines put NPCs where they are now (world/whereabouts.ts).
+  readonly calendar?: CalendarDef | null;
+  // How a refusal names people (the party view); the GM's names without one.
+  readonly display?: (id: string) => { readonly name: string };
 }
 
 const nameOf = (w: FightWorld, id: string) =>
@@ -82,6 +89,9 @@ export function decideFightStart(
     readonly ids: readonly string[];
     readonly order: readonly string[] | null;
     readonly initiative: string | null;
+    // Start it although a combatant is not here (story fiat); needs a reason.
+    readonly force?: boolean;
+    readonly reason?: string | null;
   },
   world: FightWorld,
   ctx: CommitContext,
@@ -106,6 +116,44 @@ export function decideFightStart(
   }
   if (input.order !== null && input.initiative !== null)
     return refuse("USAGE", "Give --order or --initiative, not both.");
+  const force = input.force === true;
+  const reason = input.reason ?? null;
+  if (force && reason === null)
+    return refuse(
+      "REASON_REQUIRED",
+      'fight start --force skips the presence check, so it needs --reason "<why>".',
+    );
+  if (reason !== null && !validLine(reason, 200))
+    return refuse(
+      "BAD_TEXT",
+      "--reason must be one line of up to 200 characters.",
+    );
+  // Everyone in a fight stands at one place: the party's when it stands together, else the
+  // first combatant's. Routines decide where NPCs are now (an NPC that is elsewhere by its
+  // routine is not here).
+  if (!force) {
+    const standing = standingAt(
+      world.entities,
+      world.calendar ?? null,
+      engine.clock,
+    );
+    const placeOf = (id: string) => standing.get(id)?.header.at ?? null;
+    const party = partyPlace(world.config, standing);
+    const here =
+      party !== null && ids.some((id) => world.config.party.includes(id))
+        ? party
+        : placeOf(ids[0] as string);
+    const away = ids.filter((id) => here === null || placeOf(id) !== here);
+    if (away.length) {
+      const show =
+        world.display ?? ((id: string) => ({ name: nameOf(world, id) }));
+      return refuse(
+        "NOT_HERE",
+        `${away.map((id) => show(id).name).join(", ")} ${away.length === 1 ? "is" : "are"} not here.`,
+        'Move them first, or fight start --force --reason "<why>" for story fiat.',
+      );
+    }
+  }
   let ordered: Combatant[] = ids.map((id) => ({ id, init: null, left: null }));
   // Combatants whose initiative adds a secret stat: the summary leaves their total out.
   let secretInit = new Set<string>();
@@ -184,12 +232,13 @@ export function decideFightStart(
   const first = ordered[0]?.id as string;
   return plan({
     command: "fight",
-    summary: `Fight started: ${ordered.map((c) => `${nameOf(world, c.id)}${c.init === null || secretInit.has(c.id) ? "" : ` (${c.init})`}`).join(", ")}. Round 1: ${nameOf(world, first)}'s turn`,
+    summary: `${force ? `[forced: ${reason}] ` : ""}Fight started: ${ordered.map((c) => `${nameOf(world, c.id)}${c.init === null || secretInit.has(c.id) ? "" : ` (${c.init})`}`).join(", ")}. Round 1: ${nameOf(world, first)}'s turn`,
     data: {
       action: "start",
       combatants: ordered.map((c) => c.id),
       initiative: input.initiative,
       witnesses: ordered.map((c) => c.id),
+      ...(force ? { forced: true, reason } : {}),
     },
     rolls,
     state: { ...engine, fight },

@@ -11,12 +11,8 @@ import { type Consequence, type EngineState, MAX_CLOCK } from "../state.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { clockView } from "../time/clock.ts";
 import { formatDuration, parseDuration } from "../time/duration.ts";
-import {
-  type Fired,
-  passTime,
-  pendingRefusal,
-  staying,
-} from "../time/schedule.ts";
+import { type Fired, passTime, pendingRefusal } from "../time/schedule.ts";
+import { routineWhere } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { engineOf, type Plan, plan, validLine } from "./plan.ts";
 
@@ -65,7 +61,8 @@ export function decideTimeAdvance(
   const passed = passTime(
     engine,
     to,
-    { ...world, where: staying(world.entities) },
+    // Everyone stays put, but NPCs keep to their routines as the clock runs.
+    { ...world, where: routineWhere(world.entities, world.calendar) },
     ctx,
   );
   if (isRefusal(passed)) return passed;

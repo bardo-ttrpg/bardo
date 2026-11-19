@@ -20,6 +20,11 @@ import { formatDuration } from "../time/duration.ts";
 import { passTime, type Whereabouts } from "../time/schedule.ts";
 import { type Leg, planRoute } from "../travel/route.ts";
 import type { Shown } from "../views/lens.ts";
+import {
+  effectivePlace,
+  followsRoutine,
+  routineWhere,
+} from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import {
   engineOf,
@@ -85,12 +90,32 @@ function destination(
   return e;
 }
 
-/** Writes each mover's new at: line. */
+/**
+ * Writes each mover's new at: line. An NPC that has a routine is pinned there: it stays until
+ * `bardo world routine <npc> --resume` sends it back to its day.
+ */
 const arrive = (movers: readonly Entity[], to: string): FileWrite[] =>
   movers.map((m) => ({
     path: m.path,
-    content: serializeEntityFile({ ...m.header, at: to }, m.body),
+    content: serializeEntityFile(
+      {
+        ...m.header,
+        at: to,
+        ...(m.header.routine !== undefined ? { pinned: true as const } : {}),
+      },
+      m.body,
+    ),
   }));
+
+/** Where each mover stands when it sets out: its routine place, unless it is pinned. */
+const startOf = (
+  m: Entity,
+  world: Pick<MoveWorld, "entities" | "calendar">,
+  minute: number,
+) =>
+  followsRoutine(m)
+    ? effectivePlace(m, world.entities, world.calendar, minute)
+    : m.header.at;
 
 /**
  * Who is where while movers cross `legs` (departure and arrival minutes of each): before a leg
@@ -98,11 +123,13 @@ const arrive = (movers: readonly Entity[], to: string): FileWrite[] =>
  */
 function underway(
   entities: ReadonlyMap<string, Entity>,
+  calendar: CalendarDef | null,
   movers: ReadonlySet<string>,
   legs: readonly { from: string; to: string; leave: number; reach: number }[],
 ): Whereabouts {
+  const others = routineWhere(entities, calendar);
   return (t) => (id) => {
-    if (!movers.has(id)) return entities.get(id)?.header.at ?? null;
+    if (!movers.has(id)) return others(t)(id);
     let at = legs[0]?.from ?? entities.get(id)?.header.at ?? null;
     for (const l of legs) {
       if (t >= l.reach) at = l.to;
@@ -149,8 +176,9 @@ export function decideMove(
   // Each mover's own leg time: they arrive when their leg ends, while the clock runs for the
   // longest leg (review m2 F7).
   const legOf: Record<string, number> = {};
+  const engine0 = engineOf(ctx);
   for (const m of movers) {
-    const at = m.header.at;
+    const at = startOf(m, world, engine0.clock);
     from[m.header.id] = at;
     if (at === input.to)
       return refuse(
@@ -189,9 +217,10 @@ export function decideMove(
   if (reach > MAX_CLOCK)
     return refuse("BAD_DURATION", "The clock cannot run that far.");
   const ids = new Set(movers.map((m) => m.header.id));
+  const others = routineWhere(world.entities, world.calendar);
   const where: Whereabouts = (t) => (id) =>
     !ids.has(id)
-      ? (world.entities.get(id)?.header.at ?? null)
+      ? others(t)(id)
       : t >= engine.clock + (legOf[id] ?? 0)
         ? input.to
         : t <= engine.clock
@@ -245,7 +274,8 @@ export function decideTravel(
   const place = destination(input.to, world.entities);
   if (isRefusal(place)) return place;
   const show = world.display ?? gmDisplay(world.entities);
-  const starts = new Set(movers.map((m) => m.header.at));
+  const engine0 = engineOf(ctx);
+  const starts = new Set(movers.map((m) => startOf(m, world, engine0.clock)));
   if (starts.size !== 1)
     return refuse(
       "NOT_TOGETHER",
@@ -322,7 +352,7 @@ export function decideTravel(
   if (leave > MAX_CLOCK)
     return refuse("BAD_DURATION", "The clock cannot run that far.");
   const ids = new Set(movers.map((m) => m.header.id));
-  const where = underway(world.entities, ids, legs);
+  const where = underway(world.entities, world.calendar, ids, legs);
   const passed = passTime(engine, leave, { ...world, where }, ctx);
   if (isRefusal(passed)) return passed;
   const span = (n: number) =>

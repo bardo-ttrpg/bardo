@@ -4,6 +4,8 @@ import { isValidId } from "./path.ts";
 
 export const CAMPAIGN_FORMAT = 1;
 export const MAX_CAMPAIGN_NAME = 200;
+/** A world seed: 8 to 64 lowercase hex digits. */
+export const WORLD_SEED = /^[0-9a-f]{8,64}$/;
 
 export interface CampaignConfig {
   readonly bardo: 1;
@@ -15,6 +17,13 @@ export interface CampaignConfig {
   readonly combat?: string | null;
   // Travel modes multiply leg minutes: {"modes": {"foot": 1, "horse": 0.5}}.
   readonly travel?: { readonly modes: Readonly<Record<string, number>> };
+  // The generated world: its seed (hex, written by bardo world seed) and how many minutes one
+  // stage of a generated route takes (default 60).
+  readonly world?: {
+    readonly seed?: string;
+    readonly minutesPerStage?: number;
+    readonly [key: string]: unknown;
+  };
   readonly style: {
     readonly tone: string | null;
     readonly narration: string | null;
@@ -110,6 +119,26 @@ export function parseConfig(text: string): ConfigParse {
         ok: false,
         message:
           '"travel" must be {"modes": {"<mode>": <factor>}}, each factor a number above 0 and at most 100.',
+      };
+  }
+  if (o.world !== undefined) {
+    const w = o.world as Record<string, unknown>;
+    if (
+      typeof w !== "object" ||
+      w === null ||
+      Array.isArray(w) ||
+      (w.seed !== undefined &&
+        (typeof w.seed !== "string" || !WORLD_SEED.test(w.seed))) ||
+      (w.minutesPerStage !== undefined &&
+        (typeof w.minutesPerStage !== "number" ||
+          !Number.isSafeInteger(w.minutesPerStage) ||
+          w.minutesPerStage < 1 ||
+          w.minutesPerStage > 1440))
+    )
+      return {
+        ok: false,
+        message:
+          '"world" must be {"seed": "<8 to 64 lowercase hex digits>", "minutesPerStage": <1 to 1440>}.',
       };
   }
   const style = (o.style ?? { tone: null, narration: null }) as Record<

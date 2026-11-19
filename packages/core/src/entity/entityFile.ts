@@ -31,6 +31,12 @@
 //     - square
 //     - old-mill: 20
 import { hasControl, utf8Length } from "../text.ts";
+import {
+  formatSlot,
+  parseSlot,
+  type RoutineSlotText,
+  type RoutineText,
+} from "../world/routineText.ts";
 export type Scalar = string | number | boolean;
 export type EntityKind = "character" | "npc" | "place" | "thing";
 export const ENTITY_KINDS: readonly EntityKind[] = [
@@ -54,7 +60,11 @@ export type EntityHeader = {
   aliases?: string[];
   // Where a character, NPC or thing is: a place id, or for a thing also its holder's id.
   at: string | null;
+  // An NPC that keeps to its at: whatever its routine says (bardo move sets it).
+  pinned?: true;
   exits: Exit[];
+  // An NPC's usual day (world/routineText.ts).
+  routine?: RoutineText;
   facts: Record<string, Scalar>;
   // Whole numbers commands change (hit points, supplies, ...).
   counters: Record<string, number>;
@@ -188,8 +198,11 @@ export function parseEntityFile(text: string): {
     | "secret"
     | "exits"
     | "conditions"
+    | "routine"
     | "extra"
     | null = null;
+  let routineHome: string | null = null;
+  const routineSlots: RoutineSlotText[] = [];
   for (const [index, rawLine] of headLines.entries()) {
     const line = index + 2;
     if (rawLine.trim() === "" || rawLine.trimStart().startsWith("#")) continue;
@@ -226,6 +239,27 @@ export function parseEntityFile(text: string): {
       header.exits.push({ to, minutes });
       continue;
     }
+    if (block === "routine" && rawLine.startsWith("  ")) {
+      const home = /^ {2}home: ([a-z][a-z0-9_-]{0,63})\s*$/.exec(rawLine);
+      if (home) {
+        if (routineHome !== null)
+          fail("DUPLICATE_KEY", "The routine names its home twice.", line);
+        routineHome = home[1] as string;
+        continue;
+      }
+      const m = /^ {2}- (.+)$/.exec(rawLine);
+      const slot = m ? parseSlot(m[1] as string) : null;
+      if (!slot)
+        fail(
+          "BAD_ROUTINE",
+          "A routine holds  home: place-id  and slots like  - 08:00-18:00 place-id  or  - 08:00-18:00 place-id Moonday, Restday",
+          line,
+        );
+      if (routineSlots.length >= 12)
+        fail("BAD_ROUTINE", "A routine holds at most 12 slots.", line);
+      routineSlots.push(slot);
+      continue;
+    }
     if (block === "conditions" && rawLine.startsWith("  ")) {
       const m = /^ {2}- (\S+)\s*$/.exec(rawLine);
       if (!m || !CONDITION.test(m[1] as string))
@@ -248,6 +282,7 @@ export function parseEntityFile(text: string): {
         !block ||
         block === "exits" ||
         block === "conditions" ||
+        block === "routine" ||
         block === "extra" ||
         !m
       )
@@ -360,6 +395,27 @@ export function parseEntityFile(text: string): {
         header.exits = items.map((to) => ({ to, minutes: null }));
         break;
       }
+      case "routine":
+        if (value !== "")
+          fail(
+            "BAD_ROUTINE",
+            "routine: must be followed by indented home: and - slot lines.",
+            line,
+          );
+        if (
+          header.routine !== undefined ||
+          routineHome !== null ||
+          routineSlots.length
+        )
+          fail("DUPLICATE_KEY", "routine: appears twice.", line);
+        block = "routine";
+        header.routine = { home: "", slots: [] };
+        break;
+      case "pinned":
+        if (value !== "true")
+          fail("BAD_VALUE", "pinned: is true or left out.", line);
+        header.pinned = true;
+        break;
       case "conditions":
         if (value !== "")
           fail(
@@ -393,6 +449,13 @@ export function parseEntityFile(text: string): {
   for (const key of Object.keys(header.facts))
     if (isManagedKey(key))
       fail("MANAGED_KEY", "A fact uses a key that Bardo manages.");
+  if (header.routine !== undefined) {
+    if (routineHome === null)
+      fail("BAD_ROUTINE", "A routine needs a line like  home: place-id");
+    header.routine = { home: routineHome, slots: routineSlots };
+  }
+  if (header.kind !== "npc" && (header.routine || header.pinned))
+    fail("BAD_ROUTINE", "Only NPCs have a routine or pinned:.");
   if (header.kind !== "place" && header.exits.length > 0)
     fail("BAD_EXITS", "Only places have exits.");
   if (header.kind === "place" && header.at !== null)
@@ -417,12 +480,17 @@ export function serializeEntityFile(
       : []),
   ];
   if (header.at !== null) lines.push(`at: ${header.at}`);
+  if (header.pinned) lines.push("pinned: true");
   if (header.exits.length) {
     lines.push("exits:");
     for (const e of header.exits)
       lines.push(
         e.minutes === null ? `  - ${e.to}` : `  - ${e.to}: ${e.minutes}`,
       );
+  }
+  if (header.routine) {
+    lines.push("routine:", `  home: ${header.routine.home}`);
+    for (const s of header.routine.slots) lines.push(`  - ${formatSlot(s)}`);
   }
   const block = (name: string, values: Record<string, Scalar>) => {
     const keys = Object.keys(values).sort();

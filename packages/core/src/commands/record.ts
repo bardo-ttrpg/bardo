@@ -16,6 +16,8 @@ import {
 } from "../knowledge/knowledge.ts";
 import { witnessesOf } from "../knowledge/witnesses.ts";
 import { utf8Length } from "../text.ts";
+import type { CalendarDef } from "../time/calendar.ts";
+import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { type FileWrite, type Plan, plan, validLine } from "./plan.ts";
 import { appendSessionLine, sessionPath } from "./session.ts";
@@ -87,6 +89,8 @@ export function decideRecord(
     readonly entities: ReadonlyMap<string, Entity>;
     readonly knowledge: (holder: string) => Knowledge;
     readonly session: string | null;
+    // Routines put NPCs where they are at the event's minute (world/whereabouts.ts).
+    readonly calendar?: CalendarDef | null;
   },
   ctx: CommitContext,
 ): Plan | Refusal {
@@ -95,9 +99,15 @@ export function decideRecord(
       "BAD_TEXT",
       "The record must be one line of up to 500 characters.",
     );
-  const place = eventPlace(input, world.config, world.entities);
+  // Who stands where at the event's minute: an NPC follows its routine unless pinned.
+  const standing = standingAt(
+    world.entities,
+    world.calendar ?? null,
+    ctx.minute,
+  );
+  const place = eventPlace(input, world.config, standing);
   if (place !== null && typeof place === "object") return place;
-  const w = witnessesOf(world.entities, {
+  const w = witnessesOf(standing, {
     place,
     gm: input.gm,
     who: input.who,
