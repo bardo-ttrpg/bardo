@@ -35,5 +35,6 @@ SUBCOMMANDS
   check        Check the campaign; --accept adopts hand edits; --gm shows real paths for repairs
   history      Show what happened, newest last, as the party knows it; --as <character>, --gm; --rolls lists the dice log
   undo         Undo the latest event: its files, the clock, the fight and the schedule (its rolls stay in the log, voided)
+  world        The world here and now: weather, festival, prices, news; --gm the full report
 "
 `;

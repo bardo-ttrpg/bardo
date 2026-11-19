@@ -77,6 +77,14 @@ bardo add thing "Brass Key" --at wren
 - Resolve each exchange with the approved combat rule (`bardo roll --check <rule>`), then apply the result with `bardo counter <id> hp -3 --reason "<rule>"` and `bardo condition <id> add prone`. Apply damage only as the approved rules say: Bardo tracks the numbers and never decides what a hit does.
 - A counter or fact whose key is also under `secret:` (an NPC's hidden hp) is the GM's: player views show its value, and the total of any roll that adds it, as `[hidden]`, and whether it reached 0 as `null`; history keeps such a total hidden even after the key stops being secret. `bardo scene --gm --as <id>` and `bardo history --gm --rolls` show them; never show those to the player.
 
+## The world
+
+- Run `bardo world seed` only when the player wants a generated world; a campaign without one works as it is. It fills blanks only: settlements and sites become places (`places/<id>.md`, with exits and their minutes), and the world map, its history and its markets go to `rules/world/`. It never overwrites a file, refuses (`WORLD_CONFLICT`) when something it would make is already there differently, and `bardo undo` removes exactly what it made. `--regions <n>` sets how many regions (at most 200 files per run), `--join <place>` links a place you made to the generated world by road, and `--routines` gives every NPC without one a daily routine.
+- The world's words are in `rules/world/pack.json`: names, terrains, goods and prices, weather, festivals, eras, the moon and the calendar's names. `bardo world pack use default` or `neutral` copies a built-in pack; adapt it to the campaign's genre (any setting, from sci-fi to modern) before seeding, and run `bardo check` after editing it.
+- An NPC with a routine is where its routine says at the current time: `bardo world routine <npc> --home <place> --slot "08:00-18:00 <place>" --slot "18:00-22:00 <place> Moonday, Restday"`. Scenes, witnesses and `fight start` follow it (`fight start` refuses `NOT_HERE` for a combatant who is elsewhere; `--force --reason` overrides). `bardo move` of such an NPC pins it (`pinned: true`) where it went; `bardo world routine <npc> --resume` sends it back to its day.
+- `bardo scene` and `bardo time` add a world line for the party's place: today's weather, a festival, the market's prices, and who is there by routine. `bardo world` shows what is local to the party: the date, the weather, festival and prices here, and news from places the party has been. Use them as material for narration; Bardo computes them and never stores them.
+- `bardo world --gm` is the full report (regions, settlements, routes, history by era, every market, a forecast and where every NPC is). Use it to prepare; never show it to the player.
+
 ## House style
 
 Narrate in the second person and the present tense. Be concrete and concise. These defaults give way to the `style` settings in `bardo.json` (`tone`, `narration`) when they are set.
@@ -106,6 +114,10 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo check [--accept\|--fix] [--gm]` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). `--accept` adopts hand edits; `--fix` repairs a torn last log line left by a crash; `--gm` is the GM repair view, with real paths (never show it to the player). |
 | `bardo history [-n <count>] [--rolls] [--as <character> \| --gm [--as <id>]]` | What happened, newest last, as the party knows it; re-rolls are flagged. |
 | `bardo undo` | Restores the files, the clock, the fight and the schedule before the latest event; its rolls stay in the log, voided. |
+| `bardo world [--gm]` | The world here and now, as the party knows it; `--gm` the full report (never show it to the player). |
+| `bardo world seed [--regions <n>] [--seed <hex>] [--join <place>]... [--routines]` | Fill the world's blanks from its seed, only when the player wants a generated world. |
+| `bardo world pack use default\|neutral` | Copy a built-in world pack into `rules/world/pack.json`. |
+| `bardo world routine <npc> --home <place> --slot "<from>-<to> <place> [weekdays]"...` / `--resume` | Give an NPC a daily routine; let a pinned NPC keep to it again. |
 
 ## Errors
 
@@ -148,6 +160,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `NOT_TOGETHER` | 2 | Everyone who travels together must start at the same place. |
 | `NO_ROUTE` | 2 | No route of exits leads there. |
 | `LEG_TIME_UNKNOWN` | 2 | A leg of the route has no time. Set its minutes on the exit (place-id: minutes), then travel. |
+| `NOT_HERE` | 2 | A combatant is not at the fight's place. Move them first, or use fight start --force --reason for story fiat. |
 | `FIGHT_ACTIVE` | 2 | A fight is already running. End it first (bardo fight end). |
 | `NO_FIGHT` | 2 | No fight is running. |
 | `NOT_IN_FIGHT` | 2 | That combatant is not in the fight. |
@@ -167,4 +180,9 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `PENDING_RECOVERY` | 2 | A command stopped before it finished (.bardo/pending.json). check reports on the campaign, but it cannot change until that command is completed or removed. |
 | `CANNOT_REPAIR` | 2 | check --fix repairs only a torn last line of .bardo/events.jsonl or .bardo/dice.jsonl; this damage needs a person. |
 | `CHECK_FAILED` | 2 | check found errors; --accept adopts hand edits only when every file is valid. |
+| `WORLD_CONFLICT` | 2 | world seed fills blanks only: something it would create already exists differently. Nothing was changed; the message lists the conflicts. |
+| `TOO_MANY_FILES` | 2 | One world seed writes at most 200 files. Seed fewer regions at a time (--regions), then run it again. |
+| `NO_WORLD` | 2 | The campaign has no world seed yet. Run bardo world seed (only when the player wants a generated world). |
+| `NO_ROUTINE` | 2 | That NPC has no routine. |
+| `BAD_ROUTINE` | 1 | A routine slot looks like 08:00-18:00 <place> [Weekday, Weekday], inside the day, without overlapping another slot. |
 | `INTERNAL` | 5 | Bardo hit an unexpected error. Please report it. |

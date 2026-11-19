@@ -97,3 +97,58 @@ describe("the guide (M2 fixes, round 3)", () => {
     );
   });
 });
+
+describe("the guide (M3: the world)", () => {
+  it("world seed: only when the player wants a generated world; it fills blanks", () => {
+    const s = section("The world");
+    expect(s).toMatch(
+      /Run `bardo world seed` only when the player wants a generated world/,
+    );
+    expect(s).toMatch(/fills blanks only/);
+    expect(s).toMatch(/never overwrites a file/);
+    expect(s).toContain("`WORLD_CONFLICT`");
+    expect(s).toMatch(/--join <place>/);
+  });
+  it("the pack: adapt rules/world/pack.json to the campaign's genre", () => {
+    const s = section("The world");
+    expect(s).toMatch(/`rules\/world\/pack\.json`/);
+    expect(s).toMatch(/adapt it to the campaign's genre/);
+    expect(s).toMatch(/bardo world pack use default/);
+  });
+  it("routines and pinned", () => {
+    const s = section("The world");
+    expect(s).toMatch(/bardo world routine <npc> --home <place> --slot/);
+    expect(s).toMatch(/`pinned: true`/);
+    expect(s).toMatch(/--resume/);
+    expect(s).toContain("`NOT_HERE`");
+  });
+  it("weather, festivals, prices and news as material for narration", () => {
+    const s = section("The world");
+    expect(s).toMatch(/weather/);
+    expect(s).toMatch(/festival/);
+    expect(s).toMatch(/prices/);
+    expect(s).toMatch(/as material for narration/);
+  });
+  it("world --gm for preparation, never shown to the player", () => {
+    const s = section("The world");
+    expect(s).toMatch(/`bardo world --gm` is the full report/);
+    expect(s).toMatch(/Use it to prepare; never show it to the player\./);
+    const table = section("Commands");
+    expect(table).toMatch(/`bardo world \[--gm\]`/);
+    expect(table).toMatch(/`bardo world seed/);
+    expect(table).toMatch(/`bardo world routine/);
+  });
+  it("lists the new error codes, and still gives no content guidance", () => {
+    for (const code of [
+      "NOT_HERE",
+      "WORLD_CONFLICT",
+      "TOO_MANY_FILES",
+      "NO_ROUTINE",
+      "BAD_ROUTINE",
+    ])
+      expect(g).toContain(`\`${code}\``);
+    expect(g).not.toMatch(
+      /\b(content warning|mature|violence|explicit|appropriate|family-friendly|tone of|should feel)\b/i,
+    );
+  });
+});

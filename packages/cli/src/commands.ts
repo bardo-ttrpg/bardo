@@ -1,11 +1,14 @@
 // The `bardo` command tree. Each handler is thin: load what the command needs, decide in
 // @bardo/core, commit through the store, print.
-import { randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import {
   CALENDAR_PATH,
   type CheckInput,
   checkCampaign,
   clockView,
+  DEFAULT_MINUTES_PER_STAGE,
+  DEFAULT_PACK,
+  dateFacts,
   decideAccept,
   decideAdd,
   decideCancel,
@@ -18,37 +21,52 @@ import {
   decideFightTurn,
   decideLearn,
   decideMove,
+  decidePackUse,
   decideRecord,
   decideRoll,
+  decideRoutine,
   decideRulesAdd,
   decideRulesApprove,
   decideSchedule,
   decideTimeAdvance,
   decideTravel,
   decideUndo,
+  decideWorldSeed,
   defaultConfig,
   defaultEngine,
+  type EconomyProfile,
   ENTITY_FOLDERS,
   ENTITY_KINDS,
   type Entity,
   ERROR_CODES,
   eventFor,
-  eventPlace,
   type Fired,
   fightStatus,
+  GEOGRAPHY_PATH,
+  type GeographyDoc,
+  gmReport,
   HIDDEN,
+  HISTORY_PATH,
   type Hidden,
+  type HistoryEvent,
   historyView,
   isRefusal,
   type Knowledge,
   knowledgePath,
   type Lens,
+  MARKETS_PATH,
   MAX_CAMPAIGN_NAME,
   makeLens,
+  offscreenAt,
+  PACK_PATH,
   type Plan,
   parseCalendar,
   parseEngine,
   parseEntityFile,
+  parseGeography,
+  parseHistory,
+  parseMarkets,
+  parsePack,
   parseRuleFile,
   plan,
   type Rng,
@@ -67,14 +85,18 @@ import {
   serializeConfig,
   sessionPath,
   sha256Hex,
+  standingAt,
   TRACKED_FOLDERS,
   undoTarget,
   type ViewSpec,
   validLine,
   viewRefusal,
+  visitedPlaces,
   voidedRolls,
   type Warning,
-  witnessesOf,
+  type WorldData,
+  type WorldLine,
+  worldLine,
 } from "@bardo/core";
 import { Effect, FileSystem, Option, Path } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -557,7 +579,8 @@ const facts = (o: Record<string, unknown>) =>
     )
     .join(", ");
 
-function sceneText(v: SceneView): string {
+type SceneShown = SceneView & { readonly world?: readonly WorldLineShown[] };
+function sceneText(v: SceneShown): string {
   const ref = (r: { id?: string; name: string }) =>
     r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name;
   const out: string[] = [];
@@ -600,6 +623,7 @@ function sceneText(v: SceneView): string {
     }
     if (s.things.length) out.push(`Things: ${s.things.map(ref).join(", ")}`);
   }
+  if (v.world?.length) out.push("", ...v.world.map(worldLineText));
   if (v.knowledge) {
     out.push("", v.knowledge.length ? "Knows:" : "Knows nothing yet.");
     for (const k of v.knowledge)
@@ -614,19 +638,34 @@ const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
       const spec = yield* viewSpec(input);
       const store = yield* open;
       const { config, map, claims, retired } = yield* lensWorld(store, spec);
+      const st = yield* store.state;
+      const clock = (parseEngine(st) ?? defaultEngine).clock;
+      const w = yield* worldOf(store);
+      // NPCs stand where their routines put them now (world/whereabouts.ts).
+      const standing = standingAt(map, w.world.calendar, clock);
       const v = sceneView(
-        { config, entities: map, viewerClaims: claims, retired },
+        { config, entities: standing, viewerClaims: claims, retired },
         spec,
       );
       if (isRefusal(v)) return yield* fromRefusal(v);
-      const st = yield* store.state;
+      const lens = makeLens(spec, { config, entities: map, claims, retired });
+      const world = worldLinesAt(
+        w,
+        standing,
+        placesOf(
+          spec.kind === "character" ? [spec.id] : config.party,
+          standing,
+        ),
+        clock,
+        lens,
+      );
       return {
         command: "scene",
         revision: st.revision,
-        data: v,
-        warnings: [],
+        data: world.length ? { ...v, world } : v,
+        warnings: w.warnings,
         text: "",
-        render: (d) => sceneText(d as SceneView),
+        render: (d) => sceneText(d as SceneShown),
       } satisfies Success;
     }),
     { gm: input.gm },
@@ -1056,35 +1095,18 @@ const record = Command.make(
         const { map } = yield* store.entities;
         const who = input.who.length ? splitList(input.who) : null;
         const at = opt(input.at);
-        // Load the knowledge files of everyone who will learn it.
-        const place = eventPlace({ at }, config, map);
-        if (isRefusal(place)) return yield* fromRefusal(place);
-        const w = witnessesOf(map, {
-          place: place as string | null,
-          gm: input.gm,
-          who,
-        });
-        if (isRefusal(w)) return yield* fromRefusal(w);
-        const known = new Map<string, Knowledge>();
-        for (const h of w.holders) known.set(h, yield* store.knowledge(h));
+        const { calendar } = yield* calendarOf(store);
+        // Who witnesses it depends on the clock read under the lock (routines move NPCs), so
+        // the knowledge files are loaded as the decision asks for them.
         const r = yield* store.commit((ctx) =>
           Effect.gen(function* () {
             const session = yield* store.read(sessionPath(ctx.today));
-            return decideRecord(
-              { text: input.text, who, gm: input.gm, at },
-              {
-                config,
-                entities: map,
-                knowledge: (h) =>
-                  known.get(h) ?? {
-                    path: `knowledge/${h}.md`,
-                    holder: h,
-                    text: null,
-                    claims: [],
-                  },
-                session,
-              },
-              ctx,
+            return yield* withKnowledge(store, (knowledge) =>
+              decideRecord(
+                { text: input.text, who, gm: input.gm, at },
+                { config, entities: map, knowledge, session, calendar },
+                ctx,
+              ),
             );
           }),
         );
@@ -1223,6 +1245,133 @@ const calendarOf = (store: Store) =>
         };
   });
 
+// ---- the world (M3) --------------------------------------------------------------------
+/**
+ * The campaign's world data: its seed (bardo.json), pack, calendar and world files. A world
+ * file that is there but does not read leaves the world out of views (`broken`), with a
+ * warning: views never guess, and world seed refuses to write over it.
+ */
+const worldOf = (store: Store) =>
+  Effect.gen(function* () {
+    const config = yield* store.config;
+    const { calendar, warnings: calWarnings } = yield* calendarOf(store);
+    const warnings: Warning[] = [...calWarnings];
+    let broken = false;
+    const unreadable = (path: string, what: string) => {
+      broken = true;
+      warnings.push({
+        code: "BAD_WORLD_FILE",
+        message: `${path} does not read (${what}), so the world is left out. Run bardo check.`,
+        path,
+      });
+    };
+    const packText = yield* store.read(PACK_PATH);
+    let pack = DEFAULT_PACK;
+    if (packText !== null) {
+      const p = parsePack(packText);
+      if (p.ok) pack = p.pack;
+      else unreadable(PACK_PATH, "its schema does not hold");
+    }
+    const load = <D>(
+      path: string,
+      text: string | null,
+      parse: (
+        t: string,
+      ) => { ok: true; doc: D } | { ok: false; issues: readonly string[] },
+    ): D | null => {
+      if (text === null) return null;
+      const r = parse(text);
+      if (r.ok) return r.doc;
+      unreadable(path, r.issues.join(", "));
+      return null;
+    };
+    const geography = load<GeographyDoc>(
+      GEOGRAPHY_PATH,
+      yield* store.read(GEOGRAPHY_PATH),
+      parseGeography,
+    );
+    const goods = pack.goods.map((g) => g.name);
+    const markets = load<readonly EconomyProfile[]>(
+      MARKETS_PATH,
+      yield* store.read(MARKETS_PATH),
+      (t) => parseMarkets(t, goods),
+    );
+    const history = load<readonly HistoryEvent[]>(
+      HISTORY_PATH,
+      yield* store.read(HISTORY_PATH),
+      parseHistory,
+    );
+    const calendarExists = (yield* store.read(CALENDAR_PATH)) !== null;
+    const world: WorldData = {
+      seed: config.world?.seed ?? null,
+      pack,
+      calendar,
+      geography,
+      markets,
+      history,
+      minutesPerStage:
+        config.world?.minutesPerStage ?? DEFAULT_MINUTES_PER_STAGE,
+    };
+    return {
+      world,
+      broken,
+      warnings,
+      packExists: packText !== null,
+      calendarExists,
+    };
+  });
+
+/** A place's world line as a view names things. */
+const worldLineFor = (lens: Lens, l: WorldLine) => ({
+  place: lens.display(l.place),
+  weather: l.weather,
+  festival: l.festival,
+  prices: l.prices,
+  present: l.present.map((id) => lens.display(id)),
+});
+type WorldLineShown = ReturnType<typeof worldLineFor>;
+const worldLineText = (l: WorldLineShown) =>
+  `World at ${l.place.name}: ${[
+    ...(l.weather
+      ? [`${l.weather.text} (travel ${l.weather.travelPercent}%)`]
+      : []),
+    ...(l.festival ? [`${l.festival} today`] : []),
+    ...(l.prices?.length
+      ? [`prices ${l.prices.map((p) => `${p.good} ${p.price}`).join(", ")}`]
+      : []),
+    ...(l.present.length
+      ? [`here by routine: ${l.present.map((p) => p.name).join(", ")}`]
+      : []),
+  ].join("; ")}.`;
+
+/** The distinct places the party (or one character) stands at. */
+const placesOf = (
+  ids: readonly string[],
+  standing: ReadonlyMap<string, Entity>,
+) => [
+  ...new Set(
+    ids.flatMap((id) => {
+      const at = standing.get(id)?.header.at;
+      return at && standing.get(at)?.header.kind === "place" ? [at] : [];
+    }),
+  ),
+];
+
+/** The world lines of the given places, or none when the campaign has no world data. */
+const worldLinesAt = (
+  w: { world: WorldData; broken: boolean },
+  standing: ReadonlyMap<string, Entity>,
+  places: readonly string[],
+  minute: number,
+  lens: Lens,
+) =>
+  w.broken || w.world.seed === null
+    ? []
+    : places.flatMap((p) => {
+        const l = worldLine(w.world, standing, p, minute);
+        return l ? [worldLineFor(lens, l)] : [];
+      });
+
 /**
  * Runs a decision that reads knowledge files (who witnesses what depends on the state read
  * under the lock): once with the files loaded so far, then again with every file it asked
@@ -1284,18 +1433,38 @@ const firedLines = (f: FiredShown) => [
 
 const timeShow = guarded(false, (view) =>
   Effect.gen(function* () {
-    const { store } = yield* view;
-    const { calendar, warnings } = yield* calendarOf(store);
+    const { store, lens } = yield* view;
+    const config = yield* store.config;
+    const { map } = yield* store.entities;
+    const w = yield* worldOf(store);
+    const { calendar } = w.world;
+    const { warnings } = w;
     const st = yield* store.state;
     const engine = parseEngine(st) ?? defaultEngine;
     const now = clockView(engine.clock, calendar);
+    const standing = standingAt(map, calendar, engine.clock);
+    const world = worldLinesAt(
+      w,
+      standing,
+      placesOf(config.party, standing),
+      engine.clock,
+      lens,
+    );
+    const data = {
+      clock: now,
+      calendar: calendar !== null,
+      ...(world.length ? { world } : {}),
+    };
     return {
       command: "time",
       revision: st.revision,
-      data: { clock: now, calendar: calendar !== null },
+      data,
       warnings,
-      text: (d) => `It is ${d.clock.text}.`,
-    } satisfies Shown<{ clock: typeof now; calendar: boolean }>;
+      text: (d) =>
+        [`It is ${d.clock.text}.`, ...(d.world ?? []).map(worldLineText)].join(
+          "\n",
+        ),
+    } satisfies Shown<typeof data>;
   }),
 );
 
@@ -1784,6 +1953,16 @@ const fightStart = Command.make(
       ),
       Flag.optional,
     ),
+    force: Flag.Boolean("force").pipe(
+      Flag.withDescription(
+        "Start it although a combatant is not here (story fiat); needs --reason",
+      ),
+      Flag.withDefault(false),
+    ),
+    reason: Flag.String("reason").pipe(
+      Flag.withDescription("Why (required with --force)"),
+      Flag.optional,
+    ),
   },
   (input) =>
     guarded(false, (view) =>
@@ -1791,6 +1970,7 @@ const fightStart = Command.make(
         const { store, lens } = yield* view;
         const config = yield* store.config;
         const { map } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
         const order = opt(input.order);
         const r = yield* store.commit((ctx) =>
           decideFightStart(
@@ -1798,8 +1978,15 @@ const fightStart = Command.make(
               ids: splitList(input.ids),
               order: order === null ? null : splitList([order]),
               initiative: opt(input.initiative),
+              force: input.force,
+              reason: opt(input.reason),
             },
-            { config, entities: map },
+            {
+              config,
+              entities: map,
+              calendar,
+              display: (id) => lens.display(id),
+            },
             ctx,
             cryptoRng,
           ),
@@ -2169,7 +2356,8 @@ const loadCheckInput = (store: Store) =>
         hash: sha256Hex(configText),
       });
     const { events, dice } = yield* store.logs;
-    return { configText, files, events, dice } satisfies CheckInput;
+    const packText = yield* store.read(PACK_PATH);
+    return { configText, files, events, dice, packText } satisfies CheckInput;
   });
 
 const reportLines = (
@@ -2580,6 +2768,353 @@ const undo = Command.make("undo", {}, () =>
   ),
 );
 
+// ---- world --------------------------------------------------------------------------------
+/** What bardo world shows: the party's view, or with --gm the full report, marked. */
+const worldShow = (gm: boolean) =>
+  guarded(gm, (view) =>
+    Effect.gen(function* () {
+      const { store, lens } = yield* view;
+      const config = yield* store.config;
+      const { map } = yield* store.entities;
+      const w = yield* worldOf(store);
+      const st = yield* store.state;
+      const clock = (parseEngine(st) ?? defaultEngine).clock;
+      const calendar = w.world.calendar;
+      const date = {
+        clock: clockView(clock, calendar),
+        ...dateFacts(w.world, clock),
+      };
+      const viewName = gm ? "gm" : "party";
+      if (w.world.seed === null || w.broken) {
+        const data = { view: viewName, world: false, date };
+        return anyShown({
+          command: "world",
+          revision: st.revision,
+          data,
+          warnings: w.warnings,
+          text: (d) =>
+            `It is ${d.date.clock.text}. This campaign has no generated world${w.broken ? " that reads" : ""} (bardo world seed makes one, only when the player wants it).`,
+        } satisfies Shown<typeof data>);
+      }
+      const standing = standingAt(map, calendar, clock);
+      const here = placesOf(config.party, standing);
+      const places = worldLinesAt(w, standing, here, clock, lens);
+      // Offscreen news reaches the party only from places it has been (a move or travel a
+      // member witnessed) or stands at now.
+      const visited = visitedPlaces(
+        (yield* store.logs).events.lines,
+        config.party,
+      );
+      for (const p of here) visited.add(p);
+      const news = offscreenAt(w.world, clock, visited).map((e) => ({
+        place: lens.display(e.place),
+        text: e.text,
+        good: e.good,
+        kind: e.kind,
+        window: e.window,
+      }));
+      if (!gm) {
+        const data = { view: "party", world: true, date, places, events: news };
+        return anyShown({
+          command: "world",
+          revision: st.revision,
+          data,
+          warnings: w.warnings,
+          text: (d) =>
+            [
+              `It is ${d.date.clock.text}.${d.date.moon ? ` The moon: ${d.date.moon}.` : ""}${d.date.nextFestival ? ` Next festival: ${d.date.nextFestival.name}, in ${d.date.nextFestival.daysUntil} day(s).` : ""}`,
+              ...d.places.map(worldLineText),
+              ...(d.events.length
+                ? [
+                    "Recent news from places the party has been:",
+                    ...d.events.map((e) => `- ${e.place.name}: ${e.text}`),
+                  ]
+                : []),
+            ].join("\n"),
+        } satisfies Shown<typeof data>);
+      }
+      const report = gmReport(w.world, map, here, clock);
+      const nameOf = (id: string | null) =>
+        id === null
+          ? null
+          : (map.get(id)?.header.name ??
+            w.world.geography?.places.find((p) => p.id === id)?.name ??
+            id);
+      const data = {
+        view: "gm",
+        world: true,
+        date,
+        places,
+        ...report,
+        npcs: report.npcs.map((n) => ({
+          ...n,
+          name: nameOf(n.id),
+        })),
+      };
+      return anyShown({
+        command: "world",
+        revision: st.revision,
+        data,
+        warnings: w.warnings,
+        text: (d) =>
+          [
+            `It is ${d.date.clock.text}.${d.date.season ? ` Season: ${d.date.season}.` : ""}${d.date.moon ? ` Moon: ${d.date.moon}.` : ""}${d.date.festival ? ` Festival: ${d.date.festival}.` : ""}${d.date.nextFestival ? ` Next festival: ${d.date.nextFestival.name} in ${d.date.nextFestival.daysUntil} day(s).` : ""}`,
+            ...d.places.map(worldLineText),
+            "",
+            "Regions:",
+            ...d.regions.flatMap((r) => [
+              `- ${r.name} [${r.id}] (${r.terrain})`,
+              ...r.places.map(
+                (p) =>
+                  `  - ${p.name} [${p.id}]: ${p.kind}, ${p.terrain}${p.subregion ? `, in ${p.subregion}` : ""}`,
+              ),
+            ]),
+            "Routes:",
+            ...d.routes.map(
+              (r) =>
+                `- ${nameOf(r.a)} - ${nameOf(r.b)}: ${r.mode}, ${r.crossing}, ${r.minutes} min`,
+            ),
+            "History:",
+            ...d.history.flatMap((e) => [
+              `- ${e.era}:`,
+              ...e.events.map(
+                (x) =>
+                  `  - year ${x.year}: ${nameOf(x.settlement)} ${x.kind}${x.other ? ` (with ${nameOf(x.other)})` : ""}`,
+              ),
+            ]),
+            "Markets:",
+            ...d.markets.map(
+              (m) =>
+                `- ${nameOf(m.settlement)} (size ${m.size}): makes ${m.produces.join(", ")}; needs ${m.needs.join(", ") || "nothing"}; prices ${m.prices.map((p) => `${p.good} ${p.price}`).join(", ")}`,
+            ),
+            "Forecast here:",
+            ...d.forecast.map(
+              (f) => `- day ${f.day}: ${f.weather?.text ?? "unknown"}`,
+            ),
+            "Offscreen events:",
+            ...d.events.map((e) => `- ${nameOf(e.place)}: ${e.text}`),
+            "NPCs:",
+            ...d.npcs.map(
+              (n) =>
+                `- ${n.name} [${n.id}]: ${n.now === null ? "nowhere" : nameOf(n.now)}${n.routine ? (n.pinned ? " (pinned; routine paused)" : " (by routine)") : ""}`,
+            ),
+          ].join("\n"),
+      } satisfies Shown<typeof data>);
+    }),
+  );
+
+const worldSeed = Command.make(
+  "seed",
+  {
+    regions: Flag.Int("regions").pipe(
+      Flag.withDescription(
+        "How many regions the world has (default: the ones there are, else 1)",
+      ),
+      Flag.optional,
+    ),
+    seed: Flag.String("seed").pipe(
+      Flag.withDescription(
+        "The world seed, as hex (default: the one in bardo.json, else a random one)",
+      ),
+      Flag.optional,
+    ),
+    join: many(
+      "join",
+      "A hand-made place to link by road to a generated settlement (repeatable)",
+    ),
+    routines: Flag.Boolean("routines").pipe(
+      Flag.withDescription(
+        "Also give every NPC without a routine a generated one",
+      ),
+      Flag.withDefault(false),
+    ),
+  },
+  (input) =>
+    guarded(false, (view) =>
+      Effect.gen(function* () {
+        const { store } = yield* view;
+        const config = yield* store.config;
+        const { map, paths } = yield* store.entities;
+        const w = yield* worldOf(store);
+        if (w.broken)
+          return yield* bardoError(
+            "BAD_FILE",
+            "A world file does not read, and world seed never writes over one.",
+            "Run bardo check and fix it first.",
+          );
+        const fresh = randomBytes(16).toString("hex");
+        const decide = () =>
+          decideWorldSeed(
+            {
+              seed: opt(input.seed),
+              fresh,
+              regions: opt(input.regions),
+              joins: splitList(input.join),
+              routines: input.routines,
+            },
+            {
+              config,
+              entities: map,
+              paths,
+              pack: w.world.pack,
+              packExists: w.packExists,
+              calendar: w.world.calendar,
+              calendarExists: w.calendarExists,
+              geography: w.world.geography,
+              history: w.world.history,
+              markets: w.world.markets,
+            },
+          );
+        const first = decide();
+        if (isRefusal(first)) return yield* fromRefusal(first);
+        type Out = {
+          action: string;
+          regions: number;
+          places: number;
+          files: number;
+          joined: number;
+          routines: number;
+          skipped: number;
+        };
+        const text = (d: Out) =>
+          d.files === 0
+            ? "Nothing to fill: the world already holds everything this seed makes."
+            : `World seeded: ${d.regions} region(s), ${d.places} new place(s)${d.joined ? `, ${d.joined} road(s) to your places` : ""}${d.routines ? `, ${d.routines} routine(s)` : ""}${d.skipped ? ` (${d.skipped} NPC(s) skipped: no place with exits)` : ""}; ${d.files} file(s) written. bardo world --gm lists it (never show that to the player).`;
+        if (first.changes.length === 0) {
+          const st = yield* store.state;
+          return {
+            command: "world",
+            revision: st.revision,
+            data: first.output as Out,
+            text,
+          } satisfies Shown<Out>;
+        }
+        const r = yield* store.commit(() => decide());
+        return {
+          command: r.plan.command,
+          revision: r.seq,
+          data: r.plan.output as Out,
+          warnings: r.plan.warnings,
+          text,
+        } satisfies Shown<Out>;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Fill the world's blanks from its seed: places, routes, history, markets (only when the player wants a generated world)",
+  ),
+);
+
+const worldPackUse = Command.make(
+  "use",
+  {
+    name: Argument.String("name").pipe(
+      Argument.withDescription("A built-in pack: default or neutral"),
+    ),
+  },
+  (input) =>
+    guarded(false, (view) =>
+      Effect.gen(function* () {
+        const { store } = yield* view;
+        yield* store.read(PACK_PATH);
+        const r = yield* store.commit(() => decidePackUse(input.name));
+        return {
+          command: r.plan.command,
+          revision: r.seq,
+          data: r.plan.output as { pack: string; path: string },
+          text: (d) =>
+            `The world pack is now ${d.pack} (${d.path}); adapt its words to the campaign's genre.`,
+        } satisfies Shown<{ pack: string; path: string }>;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Copy a built-in world pack (default or neutral) into rules/world/pack.json",
+  ),
+);
+const worldPack = Command.make("pack", {}, () =>
+  run(Effect.fail(bardoError("USAGE", "Use bardo world pack use <name>."))),
+).pipe(
+  Command.withDescription("The world's vocabulary: rules/world/pack.json"),
+  Command.withSubcommands([worldPackUse]),
+);
+
+const worldRoutine = Command.make(
+  "routine",
+  {
+    npc: Argument.String("npc").pipe(Argument.withDescription("The NPC's id")),
+    home: Flag.String("home").pipe(
+      Flag.withDescription("Where the NPC is when no slot applies"),
+      Flag.optional,
+    ),
+    slot: many(
+      "slot",
+      'A part of the day: "08:00-18:00 <place> [Weekday, Weekday]" (repeatable)',
+    ),
+    resume: Flag.Boolean("resume").pipe(
+      Flag.withDescription(
+        "Clear pinned: the NPC keeps to its routine again (bardo move pins it)",
+      ),
+      Flag.withDefault(false),
+    ),
+  },
+  (input) =>
+    guarded(false, (view) =>
+      Effect.gen(function* () {
+        const { store, lens } = yield* view;
+        const { map } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
+        const r = yield* store.commit(() =>
+          decideRoutine(
+            {
+              npc: input.npc,
+              home: opt(input.home),
+              slots: input.slot,
+              resume: input.resume,
+            },
+            { entities: map, calendar },
+          ),
+        );
+        const o = r.plan.output as {
+          action: string;
+          npc: string;
+          home?: string;
+          slots?: string[];
+          pinned: boolean;
+        };
+        const data = {
+          action: o.action,
+          npc: lens.display(o.npc),
+          ...(o.home ? { home: lens.display(o.home) } : {}),
+          ...(o.slots ? { slots: o.slots } : {}),
+          pinned: o.pinned,
+        };
+        return {
+          command: r.plan.command,
+          revision: r.seq,
+          data,
+          text: (d) =>
+            d.action === "resume"
+              ? `${d.npc.name} keeps to their routine again.`
+              : `Routine set for ${d.npc.name}: home ${d.home?.name}${d.slots?.length ? `; ${d.slots.join("; ")}` : ""}.${d.pinned ? " They are pinned where they are until bardo world routine --resume." : ""}`,
+        } satisfies Shown<typeof data>;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Give an NPC a daily routine (--home, --slot), or --resume it after a move pinned them",
+  ),
+);
+
+const world = Command.make("world", { gm: gmFlag }, (input) =>
+  worldShow(input.gm),
+).pipe(
+  Command.withDescription(
+    "The world here and now: weather, festival, prices, news; --gm the full report",
+  ),
+  Command.withSubcommands([worldSeed, worldPack, worldRoutine]),
+);
+
 export const command = bardo.pipe(
   Command.withSubcommands([
     init,
@@ -2598,5 +3133,6 @@ export const command = bardo.pipe(
     check,
     history,
     undo,
+    world,
   ]),
 );

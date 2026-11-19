@@ -164,11 +164,34 @@ describe("M2 leak tests", () => {
     ]);
   });
   it("fight, counter and condition", async () => {
+    // M3: a fight starts only with everyone at one place. The pilgrim is elsewhere first
+    // (a refusal that names it as the party knows it), then follows the party.
     await run(
       "move",
       "hooded-pilgrim",
       "--to",
       "ford",
+      "--force",
+      "--reason",
+      "Wanders",
+    );
+    await both(
+      [
+        "fight",
+        "start",
+        "wren",
+        "tamsin",
+        "hooded-pilgrim",
+        "--order",
+        "wren,tamsin,hooded-pilgrim",
+      ],
+      "NOT_HERE",
+    );
+    await run(
+      "move",
+      "hooded-pilgrim",
+      "--to",
+      "dark-cellar",
       "--force",
       "--reason",
       "Follows",
