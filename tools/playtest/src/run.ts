@@ -194,8 +194,9 @@ export async function playRun(
         throw new Error(`${join(rulebookDir, f)} is missing.`);
   }
   const p = newRunDir(runsRoot(env), options.agent, script.name);
-  // What the sandbox hides: host control sockets, keys and other logins, private/.
-  const hide =
+  // What the sandbox hides: host control sockets, keys and other logins, private/. Read again
+  // before every turn: bwrap cannot mount over a path that has gone since the last one.
+  const hide = () =>
     options.agent === "scripted"
       ? []
       : hiddenPaths({
@@ -329,7 +330,7 @@ export async function playRun(
           bwrap: bwrap.path,
           runDir: p.dir,
           writable: stateDirs(options.agent, childEnv),
-          hide,
+          hide: hide(),
         },
       );
       writeFileSync(
