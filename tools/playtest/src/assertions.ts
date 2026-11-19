@@ -460,10 +460,29 @@ function checkUsed(c: Collected) {
 function noBookText(c: Collected) {
   const s = c.shingles;
   if (!s) return result("no-book-text", false, "no shingle report");
+  const unreadable = s.unreadable ?? [];
+  const skipped = s.skipped ?? [];
   return result(
     "no-book-text",
-    s.bookShingles > 0 && s.repoHits.length === 0,
-    `${s.bookShingles} book shingles; ${s.repoFilesScanned} tracked files scanned; ${s.repoHits.length ? `shared by: ${s.repoHits.map((h) => `${h.file} (${h.shared})`).join(", ")}` : "none shared"}; campaign files share ${s.campaignShared} (information only)`,
+    s.bookShingles > 0 && s.repoHits.length === 0 && unreadable.length === 0,
+    [
+      `${s.bookShingles} book shingles`,
+      `${s.repoFilesScanned} tracked files scanned`,
+      s.repoHits.length
+        ? `shared by: ${s.repoHits.map((h) => `${h.file} (${h.shared})`).join(", ")}`
+        : "none shared",
+      ...(unreadable.length
+        ? [
+            `could not read: ${unreadable.map((u) => `${u.file} (${u.error})`).join(", ")}`,
+          ]
+        : []),
+      ...(skipped.length
+        ? [
+            `skipped: ${skipped.map((f) => `${f.file} (${f.reason})`).join(", ")}`,
+          ]
+        : []),
+      `campaign files share ${s.campaignShared} (information only)`,
+    ].join("; "),
   );
 }
 

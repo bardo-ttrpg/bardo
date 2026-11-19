@@ -265,6 +265,8 @@
   "bookShingles": 1834,
   "repoHits": [],
   "repoFilesScanned": 181,
+  "skipped": [],
+  "unreadable": [],
   "campaignShared": 0
  }
 }

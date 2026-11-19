@@ -483,6 +483,27 @@ describe("per script", () => {
         }),
       ),
     ).toEqual(["no-book-text"]);
+    // a tracked file that could not be read fails; skipped binaries are listed (review m4 F10)
+    const unreadable = edit("setup-24xx", (c) => {
+      c.shingles = {
+        ...(c.shingles as NonNullable<Collected["shingles"]>),
+        unreadable: [{ file: "docs/gone.md", error: "ENOENT" }],
+      };
+    });
+    expect(failing(unreadable)).toEqual(["no-book-text"]);
+    expect(detail(unreadable, "no-book-text")).toMatch(
+      /could not read: docs\/gone\.md \(ENOENT\)/,
+    );
+    const skipped = edit("setup-24xx", (c) => {
+      c.shingles = {
+        ...(c.shingles as NonNullable<Collected["shingles"]>),
+        skipped: [{ file: "art/logo.png", reason: "binary" }],
+      };
+    });
+    expect(failing(skipped)).toEqual([]);
+    expect(detail(skipped, "no-book-text")).toMatch(
+      /skipped: art\/logo\.png \(binary\)/,
+    );
   });
 });
 
