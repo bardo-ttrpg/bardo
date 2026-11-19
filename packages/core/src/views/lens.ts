@@ -115,21 +115,76 @@ export function hasWord(text: string, term: string): boolean {
   );
 }
 
-/** Replaces every whole-word, case-insensitive occurrence of a term, longest first. */
-function replacer(terms: ReadonlyMap<string, string>) {
-  if (terms.size === 0) return (text: string) => text;
+/** Where a term sits inside a longer phrase that must stay as it is (see `replacer`). */
+interface Keep {
+  readonly core: string; // the phrase, NFC
+  readonly at: number; // where the term starts inside it
+}
+const WORDISH = /[\p{L}\p{N}_]/u;
+const ARTICLE_BEFORE = /(^|[^\p{L}\p{N}_])(a|an|the)(\s+)$/iu;
+const STARTS_WITH_ARTICLE = /^(a|an|the)\s/i;
+
+/**
+ * Replaces every whole-word, case-insensitive occurrence of a term, longest first. A term that
+ * sits inside one of its `keeps` phrases (the shown_as that holds the name, an id that holds
+ * it) is left alone, so a replacement never lands inside an id or doubles a phrase
+ * ("the scarred Thug" stays, "scarred-thug" stays). A replacement that starts with an article
+ * takes the place of an article before the term ("the Thug" -> "a scarred thug"), so articles
+ * never stack. Running it again on its own output changes nothing more.
+ */
+function replacer(
+  terms: ReadonlyMap<string, string>,
+  keeps: ReadonlyMap<string, readonly Keep[]> = new Map(),
+) {
+  if (terms.size === 0) return (text: string) => text.normalize("NFC");
   const sorted = [...terms.keys()].sort((a, b) => b.length - a.length);
   const re = new RegExp(
     `${BEFORE}(?:${sorted.map(escapeRe).join("|")})${AFTER}`,
     "giu",
   );
-  const lookup = (m: string) =>
-    terms.get(key(m)) ??
-    terms.get(
-      sorted.find((t) => new RegExp(`^${escapeRe(t)}$`, "iu").test(m)) ?? "",
-    ) ??
-    HIDDEN;
-  return (text: string) => text.normalize("NFC").replace(re, lookup);
+  const termOf = (m: string) =>
+    terms.has(key(m))
+      ? key(m)
+      : sorted.find((t) => new RegExp(`^${escapeRe(t)}$`, "iu").test(m));
+  const fits = (text: string, at: number, k: Keep) => {
+    const start = at - k.at;
+    const end = start + k.core.length;
+    if (start < 0 || end > text.length) return false;
+    if (key(text.slice(start, end)) !== key(k.core)) return false;
+    return (
+      !WORDISH.test(text.slice(start - 1, start) || " ") &&
+      !WORDISH.test(text.slice(end, end + 1) || " ")
+    );
+  };
+  return (input: string) => {
+    const text = input.normalize("NFC");
+    let out = "";
+    let last = 0;
+    for (const m of text.matchAll(re)) {
+      const at = m.index;
+      const word = m[0];
+      const t = termOf(word);
+      if (
+        t !== undefined &&
+        (keeps.get(t) ?? []).some((k) => fits(text, at, k))
+      )
+        continue;
+      let rep = (t === undefined ? undefined : terms.get(t)) ?? HIDDEN;
+      let head = text.slice(last, at);
+      const art = ARTICLE_BEFORE.exec(head);
+      if (art && STARTS_WITH_ARTICLE.test(rep)) {
+        head = head.slice(
+          0,
+          head.length - (art[2] as string).length - (art[3] as string).length,
+        );
+        if (/^\p{Lu}/u.test(art[2] as string))
+          rep = rep.charAt(0).toUpperCase() + rep.slice(1);
+      }
+      out += head + rep;
+      last = at + word.length;
+    }
+    return out + text.slice(last);
+  };
 }
 
 const STOP_WORDS = new Set(["a", "an", "the", "of", "and"]);
@@ -151,6 +206,29 @@ export function idRevealsName(
       .filter((w) => !shown.has(w)),
   );
   return h.id.split(/[-_]/).some((part) => hidden.has(part));
+}
+
+const withoutArticle = (s: string) =>
+  s
+    .replace(/^\s*(a|an|the)\s+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Whether an entity's shown_as holds its name or an alias (without a leading article), as a
+ * whole word or phrase: such a shown_as hides nothing (playtest finding 10a).
+ */
+export function nameInShownAs(
+  h: Pick<EntityHeader, "name" | "shownAs"> & {
+    readonly aliases?: readonly string[] | undefined;
+  },
+): boolean {
+  if (h.shownAs === undefined) return false;
+  const shown = h.shownAs.replace(/\s+/g, " ");
+  return [h.name, ...(h.aliases ?? [])].some((n) => {
+    const bare = withoutArticle(n);
+    return bare !== "" && hasWord(shown, bare);
+  });
 }
 
 /**
@@ -288,7 +366,49 @@ export function makeLens(
       if (nameKey(n) !== "" && !secrets.has(nameKey(n)))
         terms.set(nameKey(n), shown);
   }
-  const redact = replacer(terms);
+  // Where a hidden name must stay as it is (playtest finding 10b): inside its own shown_as
+  // (the shown_as holds the name, so writing the shown_as over it would double the phrase) and
+  // inside an id that holds it as a word without giving it away (an id is never rewritten). An
+  // id that holds another entity's hidden name is hidden whole instead.
+  const keeps = new Map<string, Keep[]>();
+  const keep = (k: string, core: string, at: number) =>
+    keeps.set(k, [...(keeps.get(k) ?? []), { core, at }]);
+  const own = new Map<string, Set<string>>(); // id -> the keys of its hidden names
+  for (const p of all) {
+    if (p.shownAs === undefined || lifted(p)) continue;
+    const names = p.names
+      .map(nameKey)
+      .filter((k) => terms.get(k) !== undefined);
+    own.set(p.id, new Set([...(own.get(p.id) ?? []), ...names]));
+    const core = withoutArticle(p.shownAs).normalize("NFC");
+    for (const k of names) {
+      const at = new RegExp(`${BEFORE}${escapeRe(k)}${AFTER}`, "iu").exec(
+        core,
+      )?.index;
+      if (at !== undefined) keep(k, core, at);
+    }
+  }
+  const nameRe =
+    terms.size === 0
+      ? null
+      : new RegExp(
+          `${BEFORE}(?:${[...terms.keys()]
+            .sort((a, b) => b.length - a.length)
+            .map(escapeRe)
+            .join("|")})${AFTER}`,
+          "giu",
+        );
+  const ids = new Set([...world.entities.keys(), ...all.map((p) => p.id)]);
+  for (const id of nameRe === null ? [] : ids) {
+    if (terms.has(key(id))) continue;
+    for (const m of id.matchAll(nameRe as RegExp)) {
+      const k = key(m[0]);
+      if (secrets.has(k)) continue; // a secret inside an id is hidden where it stands
+      if (own.get(id)?.has(k)) keep(k, id, m.index);
+      else terms.set(key(id), HIDDEN);
+    }
+  }
+  const redact = replacer(terms, keeps);
   const display = (
     id: string,
     header?: Pick<EntityHeader, "name" | "shownAs">,
@@ -322,16 +442,29 @@ export function makeLens(
   };
 }
 
-/** Every string inside `value` passed through the lens (objects and arrays are copied). */
+/**
+ * `value` as a player view may see it (objects and arrays are copied): every string redacted,
+ * every number or boolean equal to a secret value hidden, and every object key redacted, keys
+ * that redact alike merged (numbers summed). The GM view is the identity.
+ */
 export function redactDeep<T>(lens: Lens, value: T): T {
   if (lens.kind === "gm") return value;
   const walk = (v: unknown): unknown => {
     if (typeof v === "string") return lens.redact(v);
+    if (typeof v === "number" || typeof v === "boolean")
+      return lens.redactValue(v);
     if (Array.isArray(v)) return v.map(walk);
-    if (typeof v === "object" && v !== null)
-      return Object.fromEntries(
-        Object.entries(v).map(([k, x]) => [k, walk(x)]),
-      );
+    if (typeof v === "object" && v !== null) {
+      const out: Record<string, unknown> = {};
+      for (const [k, x] of Object.entries(v)) {
+        const rk = lens.redact(k);
+        const wx = walk(x);
+        if (!Object.hasOwn(out, rk)) out[rk] = wx;
+        else if (typeof out[rk] === "number" && typeof wx === "number")
+          out[rk] = (out[rk] as number) + wx;
+      }
+      return out;
+    }
     return v;
   };
   return walk(value) as T;

@@ -55,6 +55,14 @@ export const ERROR_CODES = {
     "A campaign file cannot be read. Fix it by hand, then run bardo check.",
   ],
   ID_TAKEN: ["refusal", "Another entity already uses this id."],
+  SHOWN_AS_REVEALS_NAME: [
+    "usage",
+    "The --shown-as text holds the name it should hide, so it hides nothing. Pick a shown-as that does not name it, or leave --shown-as out.",
+  ],
+  ID_REVEALS_NAME: [
+    "usage",
+    "The --id holds a word of the name hidden behind --shown-as. Leave --id out (Bardo makes a neutral one from the shown-as) or pick a neutral id.",
+  ],
   UNKNOWN_ENTITY: ["refusal", "No character, NPC, place or thing has this id."],
   NOT_A_PLACE: ["refusal", "That id is not a place."],
   NOT_A_CHARACTER: ["refusal", "That id is not a character or NPC."],

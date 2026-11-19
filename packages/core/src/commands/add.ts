@@ -19,7 +19,12 @@ import {
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { gmSection } from "../secrets.ts";
 import { utf8Length } from "../text.ts";
-import { MIN_REDACTED, secretToken } from "../views/lens.ts";
+import {
+  idRevealsName,
+  MIN_REDACTED,
+  nameInShownAs,
+  secretToken,
+} from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan, validLine, validProse } from "./plan.ts";
 
@@ -144,6 +149,20 @@ export function decideAdd(
       "BAD_TEXT",
       "--shown-as must be one line of up to 120 characters.",
     );
+  // A shown-as that holds the name hides nothing, and a chosen --id that gives the hidden name
+  // away would show it wherever the id shows: both are refused here, while the agent can still
+  // pick freely (playtest finding 10a). The messages quote neither the name nor the shown-as.
+  if (
+    input.shownAs !== undefined &&
+    nameInShownAs({ name: input.name, shownAs: input.shownAs })
+  )
+    return refuse("SHOWN_AS_REVEALS_NAME");
+  if (
+    input.id !== undefined &&
+    input.shownAs !== undefined &&
+    idRevealsName({ id: input.id, name: input.name, shownAs: input.shownAs })
+  )
+    return refuse("ID_REVEALS_NAME");
   // An NPC hidden behind --shown-as gets its id from what players see, never from its name:
   // ids appear in command output (review r3 F5).
   const id =

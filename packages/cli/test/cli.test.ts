@@ -1224,8 +1224,6 @@ describe("short and typed secrets stay hidden", () => {
       "add",
       "npc",
       "Short Secrets",
-      "--id",
-      "short-secrets",
       "--at",
       "lantern-inn",
       "--shown-as",
@@ -1254,7 +1252,7 @@ describe("short and typed secrets stay hidden", () => {
     expect(c.data.warnings).toContainEqual(
       expect.objectContaining({
         code: "SECRET_IN_PROSE",
-        path: "npcs/short-secrets.md",
+        path: "npcs/another-guest.md",
       }),
     );
     expect(
@@ -1501,22 +1499,13 @@ describe("hidden identities stay out of ids and paths", () => {
   });
   it("record, undo, scene and history name entities by what the party knows", async () => {
     const dir = campaign();
-    expect(
-      (
-        await bardoIn(
-          dir,
-          "add",
-          "npc",
-          "Duchess Midnight",
-          "--id",
-          "duchess-midnight",
-          "--at",
-          "lantern-inn",
-          "--shown-as",
-          "a cloaked guest",
-        )
-      ).code,
-    ).toBe(0);
+    // bardo add refuses an --id that gives the hidden name away (finding 10a), so the file is
+    // written by hand, as an author might, and adopted.
+    writeFileSync(
+      join(dir, "npcs/duchess-midnight.md"),
+      '---\nbardo: npc\nid: duchess-midnight\nname: "Duchess Midnight"\nshown_as: "a cloaked guest"\nat: lantern-inn\n---\n',
+    );
+    expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
     const leaks = (s: string) => /duchess|midnight|sister ide/i.test(s);
     const text = await bardoIn(dir, "record", "A guest enters");
     expect(text.code).toBe(0);
@@ -1564,8 +1553,40 @@ describe("hidden identities stay out of ids and paths", () => {
   });
   it("check warns ID_REVEALS_NAME when a shown_as entity's id holds a word of its name", async () => {
     const dir = campaign();
+    // bardo add refuses the first (finding 10a); an author may still write it by hand.
+    writeFileSync(
+      join(dir, "npcs/duchess-midnight.md"),
+      '---\nbardo: npc\nid: duchess-midnight\nname: "Duchess Midnight"\nshown_as: "a cloaked guest"\n---\n',
+    );
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "add",
+          "npc",
+          "Duchess Midnight",
+          "--id",
+          "duchess-midnight-2",
+          "--shown-as",
+          "a cloaked guest",
+          "--json",
+        )
+      ).json?.error,
+    ).toMatchObject({ code: "ID_REVEALS_NAME" });
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "add",
+          "npc",
+          "Thug",
+          "--shown-as",
+          "a scarred thug",
+          "--json",
+        )
+      ).json?.error,
+    ).toMatchObject({ code: "SHOWN_AS_REVEALS_NAME" });
     for (const [id, shownAs] of [
-      ["duchess-midnight", "a cloaked guest"],
       ["cloaked-guest", "a cloaked guest"],
       ["masked-duchess", "a masked duchess"],
     ])

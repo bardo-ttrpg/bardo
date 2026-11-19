@@ -25,7 +25,12 @@ import {
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import { CALENDAR_PATH, parseCalendar } from "../time/calendarFile.ts";
-import { hasWord, idRevealsName, secretToken } from "../views/lens.ts";
+import {
+  hasWord,
+  idRevealsName,
+  nameInShownAs,
+  secretToken,
+} from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
 import { recordedApprovals } from "./rules.ts";
@@ -225,6 +230,14 @@ export function checkCampaign(input: CheckInput): CheckReport {
       err(
         "SECRET_TOO_SHORT",
         "A secret: value is a single character, which player views cannot hide (it would match ordinary text). Use a longer value or move it into the GM-only section.",
+        e.path,
+      );
+    // An error, like SECRET_TOO_SHORT: a shown_as that holds the name hides nothing, and bardo
+    // add refuses one (playtest finding 10a). The message quotes neither.
+    if (nameInShownAs(h))
+      err(
+        "SHOWN_AS_REVEALS_NAME",
+        "Its shown_as holds the name (or an alias) it should hide, so player views hide nothing. Pick a shown_as that does not name it, or remove shown_as.",
         e.path,
       );
     if (idRevealsName(h))
