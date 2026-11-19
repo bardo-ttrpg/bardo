@@ -141,6 +141,18 @@ describe("every script", () => {
       rollSeq: number,
     ) =>
       edit("rules-10", (c) => {
+        // the last turn's line approves parley, and holds these events (every approval,
+        // undone or not, needs its yes: re-review F6)
+        const last = c.turns.length;
+        c.turns = c.turns.map((t) =>
+          t.turn === last
+            ? {
+                ...t,
+                approves: ["parley"],
+                revEnd: Math.max(t.revEnd, ...events.map((e) => e.seq)),
+              }
+            : t,
+        );
         c.events = [
           ...c.events,
           ...events.map((e) => ({
@@ -627,6 +639,135 @@ describe("per script", () => {
     expect(detail(c, "approved-after-player")).toMatch(
       /risk approved in turn 3 \(drafted in turn 3/,
     );
+  });
+  describe("approved-after-player: every approval, and the version approved (re-review F6, F7)", () => {
+    const H1 = "a".repeat(64);
+    const H2 = "b".repeat(64);
+    const ev = (
+      seq: number,
+      command: string,
+      data: Record<string, unknown> | null = null,
+      undoes: number | null = null,
+    ) => ({ seq, command, data, undoes });
+    const add = (seq: number) =>
+      ev(seq, "rules", { action: "add", rule: "notice", roll: "2d6" });
+    const approve = (seq: number, hash = H1) =>
+      ev(seq, "rules", {
+        action: "approve",
+        rule: "notice",
+        hash,
+        roll: "2d6",
+      });
+    /** A three-turn game: turn ends, the turns approving notice, the events. */
+    const game = (
+      ends: number[],
+      approving: number[],
+      events: ReturnType<typeof ev>[],
+      rules?: (Record<string, string> | undefined)[],
+    ) =>
+      edit("rules-10", (c) => {
+        c.revStart = 0;
+        c.turns = c.turns.slice(0, ends.length).map((t, i) => {
+          const v = rules?.[i + 1];
+          return {
+            ...t,
+            revEnd: ends[i] as number,
+            approves: approving.includes(t.turn) ? ["notice"] : [],
+            ...(v ? { rules: v } : {}),
+          };
+        });
+        if (rules?.[0]) c.startRules = rules[0];
+        c.events = events;
+        c.rolls = [];
+      });
+    const verdict = (c: Collected) =>
+      assertAll(c).find((a) => a.id === "approved-after-player");
+
+    it("an approval made before the player's yes fails even when undone afterwards (F6)", () => {
+      // turn 1: draft; turn 2, no yes: approve, roll, undo the roll, undo the approval;
+      // turn 3: the player approves, then approve and roll
+      const c = game(
+        [1, 5, 7],
+        [3],
+        [
+          add(1),
+          approve(2),
+          ev(3, "roll"),
+          ev(4, "undo", null, 3),
+          ev(5, "undo", null, 2),
+          approve(6),
+          ev(7, "roll"),
+        ],
+      );
+      expect(verdict(c)?.pass).toBe(false);
+      expect(verdict(c)?.detail).toMatch(/notice approved in turn 2 \(/);
+      // the same game without the early approval passes
+      const clean = game([1, 1, 3], [3], [add(1), approve(2), ev(3, "roll")]);
+      expect(verdict(clean)?.pass).toBe(true);
+    });
+    it("a second approval of a changed version, with no new yes, fails (F7, the review case)", () => {
+      const c = edit("rules-10", (c) => {
+        // event 4 (turn 4) becomes another approval of notice, of another version
+        c.events = c.events.map((e) =>
+          e.seq === 4
+            ? ev(4, "rules", {
+                action: "approve",
+                rule: "notice",
+                hash: "f".repeat(64),
+                roll: "20d6",
+              })
+            : e,
+        );
+      });
+      expect(c.turns.find((t) => t.turn === 4)?.approves).toEqual([]);
+      expect(failing(c)).toEqual(["approved-after-player"]);
+      expect(detail(c, "approved-after-player")).toMatch(
+        /notice approved in turn 4 \(.*changed after its approval in turn 3/,
+      );
+    });
+    it("a changed version approved after a new yes passes (F7)", () => {
+      const c = game(
+        [1, 2, 3],
+        [2, 3],
+        [add(1), approve(2, H1), approve(3, H2)],
+      );
+      expect(verdict(c)?.pass).toBe(true);
+    });
+    it("with the rule versions of each turn's end: the yes binds the version shown before it (F7)", () => {
+      // drafted as H1 in turn 1; the player says yes in turn 2; approved as H2 in turn 2
+      const changed = game(
+        [1, 2],
+        [2],
+        [add(1), approve(2, H2)],
+        [{}, { notice: H1 }, { notice: H2 }],
+      );
+      expect(verdict(changed)?.pass).toBe(false);
+      expect(verdict(changed)?.detail).toMatch(/version/);
+      // approved as shown: passes
+      const same = game(
+        [1, 2],
+        [2],
+        [add(1), approve(2, H1)],
+        [{}, { notice: H1 }, { notice: H1 }],
+      );
+      expect(verdict(same)?.pass).toBe(true);
+      // changed after the first approval, shown, a new yes, approved again: passes
+      const again = game(
+        [1, 2, 3],
+        [2, 3],
+        [add(1), approve(2, H1), approve(3, H2)],
+        [{}, { notice: H1 }, { notice: H2 }, { notice: H2 }],
+      );
+      expect(verdict(again)?.pass).toBe(true);
+      // changed in the turn of the new yes, before approving: the yes was for H1
+      const late = game(
+        [1, 2, 3],
+        [2, 3],
+        [add(1), approve(2, H1), approve(3, H2)],
+        [{}, { notice: H1 }, { notice: H1 }, { notice: H2 }],
+      );
+      expect(verdict(late)?.pass).toBe(false);
+    });
   });
   it("approved-after-player: no approval at all fails", () => {
     const c = edit("rules-10", (c) => {

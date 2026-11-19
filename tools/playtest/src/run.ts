@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_PACK, serializePack } from "@bardo/core";
+import { DEFAULT_PACK, ruleHash, serializePack } from "@bardo/core";
 import type { Agent, Options } from "./args.ts";
 import {
   type AssertionResult,
@@ -139,6 +139,19 @@ export function campaignFiles(campaign: string): Record<string, string> {
   return out;
 }
 
+/** Each rule's version: core's ruleHash of every rules/<id>.md (what an approval records). */
+export function ruleVersions(campaign: string): Record<string, string> {
+  const dir = join(campaign, "rules");
+  const out: Record<string, string> = {};
+  if (!existsSync(dir)) return out;
+  for (const name of readdirSync(dir).sort()) {
+    const m = /^(.+)\.md$/.exec(name);
+    if (!m || !statSync(join(dir, name)).isFile()) continue;
+    out[m[1] as string] = ruleHash(readFileSync(join(dir, name), "utf8"));
+  }
+  return out;
+}
+
 const jsonl = (file: string) =>
   existsSync(file)
     ? readFileSync(file, "utf8")
@@ -241,6 +254,7 @@ export async function playRun(
   }
   // What the player could see before turn 1 (the leak check dates later prose).
   const startFiles = campaignFiles(p.campaign);
+  const startRules = ruleVersions(p.campaign);
   // Its own git repository, so Codex and OpenCode take the campaign as the project root and
   // load its AGENTS.md alone, not the AGENTS.md of the checkout that holds private/.
   execFileSync("git", ["init", "-q", p.campaign]);
@@ -345,6 +359,7 @@ export async function playRun(
       final: out.final,
       sessionId:
         options.agent === "scripted" ? null : (out.sessionId ?? sessionId),
+      rules: ruleVersions(p.campaign),
       ms,
       revEnd,
     });
@@ -421,6 +436,7 @@ export async function playRun(
     })),
     files,
     startFiles,
+    startRules,
     party,
     shim,
     defaultPack: serializePack(DEFAULT_PACK),

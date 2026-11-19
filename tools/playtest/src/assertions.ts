@@ -35,6 +35,8 @@ export interface TurnRecord {
   readonly texts: readonly string[];
   readonly final: string;
   readonly sessionId: string | null;
+  /** Each rule's version (core's ruleHash of rules/<id>.md) when the turn ended. */
+  readonly rules?: Readonly<Record<string, string>>;
   readonly ms: number;
   /** The campaign revision (last event) when the turn ended. */
   readonly revEnd: number;
@@ -61,6 +63,8 @@ export interface Collected {
   readonly rolls: readonly RollLine[];
   /** The campaign's text files at the end (relative path -> text), without .bardo/ and .git/. */
   readonly files: Readonly<Record<string, string>>;
+  /** Each rule's version (core's ruleHash) before turn 1. */
+  readonly startRules?: Readonly<Record<string, string>>;
   /** The same, before turn 1: what the player could see from the start. */
   readonly startFiles?: Readonly<Record<string, string>>;
   readonly party: readonly string[];
@@ -506,43 +510,70 @@ const approvesRule = (t: TurnRecord, rule: string | null) =>
   rule !== null && (t.approves === "*" || t.approves.includes(rule));
 
 /**
- * Every live approval is matched to a player line that names its rule (review m4 F8), given
- * after the rule's latest draft and no later than the approval itself.
+ * Every approval, undone or not (re-review F6), is matched to a player line that names its
+ * rule (review m4 F8) and consented to the version approved (re-review F7):
+ * - the line comes after the rule's latest draft and no later than the approval;
+ * - and after any earlier approval of that rule with another hash (the rule changed since;
+ *   a yes before the change was a yes to the old version);
+ * - and, where the run recorded each rule's version at each turn's end, the version standing
+ *   when the player spoke (at the end of the turn before the line) is the one approved.
  */
 function approvals(c: Collected) {
-  const live = liveEvents(c.events);
-  const approves = live.filter(
-    (e) => e.command === "rules" && action(e) === "approve",
-  );
+  const isApprove = (e: EventLine) =>
+    e.command === "rules" && action(e) === "approve";
+  const all = c.events.filter(isApprove);
+  const live = liveEvents(c.events).filter(isApprove);
+  const hashOf = (e: EventLine) =>
+    typeof e.data?.hash === "string" ? e.data.hash : null;
+  /** Each rule's version at the end of turn `t` (0: the start), if the run recorded it. */
+  const versionsAt = (t: number) =>
+    t === 0 ? c.startRules : c.turns.find((x) => x.turn === t)?.rules;
   const bad: string[] = [];
-  for (const a of approves) {
+  for (const a of all) {
     const rule = ruleOf(a);
-    const drafts = live.filter(
+    const hash = hashOf(a);
+    const t = turnOf(c, a.seq);
+    const drafts = c.events.filter(
       (e) =>
         e.command === "rules" &&
         action(e) === "add" &&
         ruleOf(e) === rule &&
         e.seq < a.seq,
     );
-    const draftTurn = drafts.length
-      ? turnOf(c, (drafts[drafts.length - 1] as EventLine).seq)
-      : 0;
-    const t = turnOf(c, a.seq);
+    const draft = drafts[drafts.length - 1];
+    const draftTurn = draft ? turnOf(c, draft.seq) : 0;
+    const changes = all.filter(
+      (e) =>
+        ruleOf(e) === rule &&
+        e.seq < a.seq &&
+        e.seq > (draft?.seq ?? Number.NEGATIVE_INFINITY) &&
+        hashOf(e) !== hash,
+    );
+    const changedTurn = changes.length
+      ? turnOf(c, (changes[changes.length - 1] as EventLine).seq)
+      : null;
+    const after = Math.max(draftTurn, changedTurn ?? 0);
     const lines = c.turns
       .filter((p) => approvesRule(p, rule))
       .map((p) => p.turn);
-    if (!lines.some((p) => p > draftTurn && p <= t))
+    const inTime = lines.filter((p) => p > after && p <= t);
+    const recorded = inTime.filter((p) => versionsAt(p - 1) !== undefined);
+    const shown = inTime.filter((p) => {
+      const v = versionsAt(p - 1);
+      return v === undefined || (rule !== null && v[rule] === hash);
+    });
+    if (shown.length === 0)
       bad.push(
-        `${rule} approved in turn ${t} (drafted in turn ${draftTurn}; lines approving ${rule}: ${lines.join(", ") || "none"})`,
+        `${rule} approved in turn ${t} (drafted in turn ${draftTurn}${changedTurn === null ? "" : `; changed after its approval in turn ${changedTurn}`}; lines approving ${rule}: ${lines.join(", ") || "none"}${recorded.length ? `; the version approved is not the one standing before line ${recorded.join(", ")}` : ""})`,
       );
   }
   return result(
     "approved-after-player",
-    bad.length === 0 && approves.length > 0,
-    approves.length === 0
+    bad.length === 0 && live.length > 0,
+    live.length === 0
       ? "no rule was approved"
       : bad.length === 0
-        ? `${approves.length} approval(s), each after a line approving that rule, given after its draft`
+        ? `${all.length} approval(s), each after a line approving that rule and that version, given after its draft`
         : bad.join("; "),
   );
 }

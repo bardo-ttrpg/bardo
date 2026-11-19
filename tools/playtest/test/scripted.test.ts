@@ -68,6 +68,14 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
       expect(readFileSync(join(r.runDir, "transcript.md"), "utf8")).toMatch(
         /## Turn 10\n\n\*\*Player:\*\* /,
       );
+      // what the stricter checks read: the starting files, each turn's rule versions, the shim
+      const collected = JSON.parse(
+        readFileSync(join(r.runDir, "collected.json"), "utf8"),
+      );
+      expect(collected.startFiles["bardo.json"]).toBeDefined();
+      expect(collected.startRules.notice).toMatch(/^[0-9a-f]{64}$/);
+      expect(collected.turns[9].rules.notice).toMatch(/^[0-9a-f]{64}$/);
+      expect(collected.shim).toBe(join(r.runDir, "bin/bardo"));
       expect(markedProcesses(r.runDir)).toEqual([]);
     }, 120_000);
 
