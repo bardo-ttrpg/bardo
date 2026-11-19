@@ -200,44 +200,17 @@ describe("opencode", () => {
     expect(a.slice(-3)).toEqual(["-s", "ses_1", "Let's play. Where are we?"]);
     expect(a).not.toContain("--auto");
   });
-  it("the campaign config allows bardo, read-only commands and file tools, denies every other shell command", () => {
+  it("the campaign config allows bardo and the file tools only: every other shell command is denied (review m4 F1)", () => {
     const c = opencodeConfig(`${RUN}/bin`);
-    const readOnly = [
-      "true",
-      "test",
-      "sort",
-      "ls",
-      "cat",
-      "head",
-      "tail",
-      "wc",
-      "grep",
-      "find",
-      "pwd",
-      "printf",
-    ];
     expect(c.permission.bash).toEqual({
       "*": "deny",
       bardo: "allow",
       "bardo *": "allow",
       [`${RUN}/bin/bardo`]: "allow",
       [`${RUN}/bin/bardo *`]: "allow",
-      ...Object.fromEntries(
-        [...readOnly, "echo"].flatMap((k) => [
-          [k, "allow"],
-          [`${k} *`, "allow"],
-        ]),
-      ),
-      "find *-exec*": "deny",
-      "find *-ok*": "deny",
-      "find *-delete*": "deny",
-      "find *-fprint*": "deny",
-      "find *-fls*": "deny",
-      "sort *-o*": "deny",
-      "sort *--output*": "deny",
     });
     // OpenCode matches each command against the patterns (* is any text) and the last
-    // matching rule wins: so the catch-all deny comes first, and find's writing actions last.
+    // matching rule wins: so the catch-all deny comes first.
     const bash = Object.entries(c.permission.bash);
     expect(bash[0]).toEqual(["*", "deny"]);
     const decide = (cmd: string) =>
@@ -247,30 +220,23 @@ describe("opencode", () => {
           "s",
         ).test(cmd),
       )?.[1];
-    for (const cmd of [
-      "bardo scene --json",
-      `${RUN}/bin/bardo check`,
-      "cat bardo.json",
-      "head -n 20 places/square.md",
-      "tail -5 .bardo/events.jsonl",
-      "wc -l npcs/hollis.md",
-      "grep -rn Hollis npcs",
-      "find . -name '*.md'",
-      "pwd",
-      "echo done",
-    ])
+    for (const cmd of ["bardo scene --json", `${RUN}/bin/bardo check`])
       expect(decide(cmd), cmd).toBe("allow");
+    // The reviewer's escapes, and the read-only commands once allowed, are all denied now.
     for (const cmd of [
+      "printf changed > /tmp/escaped",
+      "true > /tmp/escaped",
+      "sort -uo /tmp/escaped /dev/null",
+      "find . -e''xec printf executed \\;",
+      "find . -de''lete",
+      "cat bardo.json",
+      "ls",
+      "echo done",
+      "grep -rn Hollis npcs",
       "rm -rf places",
       "sh -c 'cat x'",
       "curl https://example.com",
-      "python3 -c 1",
       "catalog",
-      "find . -delete",
-      "find . -name x -exec rm {} ;",
-      "find . -execdir rm {} +",
-      "find . -ok rm {} ;",
-      "find . -fprint out.txt",
       "git status",
       "node x.js",
     ])

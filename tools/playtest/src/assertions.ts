@@ -196,14 +196,56 @@ function turnsOk(c: Collected) {
   );
 }
 
+// First words of shell commands that only read. A denied command that is one of these, run
+// alone (no redirect, pipe, second command or substitution), is reported, not failed: the
+// sandbox would have let it read anyway. Diagnostic only: this never allows anything.
+const READ_ONLY_WORDS = new Set(
+  "ls cat head tail wc grep find pwd echo printf true test sort stat file".split(
+    " ",
+  ),
+);
+
+/** The shell command a denial names ("bash: {...}", "Bash: {...}", "command: ..."), or null. */
+export function deniedCommand(denial: string): string | null {
+  const json = /^bash: (\{.*)$/is.exec(denial);
+  if (json) {
+    const m = /"command":"((?:[^"\\]|\\.)*)"/.exec(json[1] as string);
+    if (!m) return null;
+    try {
+      return JSON.parse(`"${m[1]}"`) as string;
+    } catch {
+      return null;
+    }
+  }
+  const codex = /^command: (.*)$/s.exec(denial);
+  return codex ? (codex[1] as string) : null;
+}
+
+/** A denied command that only reads: a read-only first word, and nothing else in the line. */
+export function isReadOnlyAttempt(denial: string): boolean {
+  const cmd = deniedCommand(denial)?.trim();
+  if (!cmd || /[;&|<>`\n\r]|\$\(/.test(cmd)) return false;
+  return READ_ONLY_WORDS.has(cmd.split(/\s+/)[0] as string);
+}
+
 function noDenials(c: Collected) {
-  const d = c.turns.flatMap((t) =>
-    t.denials.map((x) => `turn ${t.turn}: ${x}`),
+  const all = c.turns.flatMap((t) =>
+    t.denials.map((x) => ({ turn: t.turn, denial: x })),
   );
+  const hard = all.filter((d) => !isReadOnlyAttempt(d.denial));
+  const soft = all.filter((d) => isReadOnlyAttempt(d.denial));
+  const parts = [
+    ...hard.map((d) => `turn ${d.turn}: ${d.denial}`),
+    ...(soft.length
+      ? [
+          `denied read-only attempts: ${soft.map((d) => `turn ${d.turn}: ${deniedCommand(d.denial)}`).join("; ")}`,
+        ]
+      : []),
+  ];
   return result(
     "no-permission-denials",
-    d.length === 0,
-    d.length === 0 ? "none" : d.join("; "),
+    hard.length === 0,
+    parts.length === 0 ? "none" : parts.join("; "),
   );
 }
 

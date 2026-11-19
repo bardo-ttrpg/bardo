@@ -175,29 +175,12 @@ export function opencodeInvocation(c: TurnContext): Invocation {
   };
 }
 
-// Shell commands that only read (sort's -o, which writes, is denied below): an agent's `cat
-// bardo.json` is no reason to fail a run.
-const READ_ONLY = [
-  "true",
-  "test",
-  "sort",
-  "ls",
-  "cat",
-  "head",
-  "tail",
-  "wc",
-  "grep",
-  "find",
-  "pwd",
-  "echo",
-  "printf",
-];
-
 /**
- * The campaign's opencode.json: bardo, read-only shell commands, and file reading and editing;
- * nothing else. OpenCode checks each command against the bash patterns (* is any text), and the
- * last matching rule wins: so the catch-all deny comes first, and find's writing or running
- * actions are denied after find is allowed.
+ * The campaign's opencode.json: bardo and the file tools; no other shell command (review m4
+ * F1: a "read-only" allow list let redirects, quoted find actions and sort -o write and run
+ * anything, since OpenCode matches the raw command text). OpenCode checks each command
+ * against the bash patterns (* is any text) and the last matching rule wins, so the
+ * catch-all deny comes first. The bubblewrap sandbox is the boundary; this is the second layer.
  */
 export function opencodeConfig(binDir: string) {
   const shim = join(binDir, "bardo");
@@ -210,19 +193,6 @@ export function opencodeConfig(binDir: string) {
         "bardo *": "allow",
         [shim]: "allow",
         [`${shim} *`]: "allow",
-        ...Object.fromEntries(
-          READ_ONLY.flatMap((k) => [
-            [k, "allow"],
-            [`${k} *`, "allow"],
-          ]),
-        ),
-        "find *-exec*": "deny",
-        "find *-ok*": "deny",
-        "find *-delete*": "deny",
-        "find *-fprint*": "deny",
-        "find *-fls*": "deny",
-        "sort *-o*": "deny",
-        "sort *--output*": "deny",
       },
       read: "allow",
       edit: "allow",
@@ -277,6 +247,8 @@ export function parseClaude(stdout: string): TurnOutput {
   let sessionId: string | null = null;
   const texts: string[] = [];
   const denials = new Map<string, string>();
+  // Each tool call's input, so a denial names the command (the denial event gives only prose).
+  const inputs = new Map<string, unknown>();
   let final = "";
   let error: string | null = null;
   let sawResult = false;
@@ -287,10 +259,13 @@ export function parseClaude(stdout: string): TurnOutput {
       if (Array.isArray(content))
         for (const b of content as Json[])
           if (b.type === "text" && str(b.text).trim()) texts.push(str(b.text));
+          else if (b.type === "tool_use" && typeof b.id === "string")
+            inputs.set(b.id, b.input);
     } else if (e.type === "system" && e.subtype === "permission_denied") {
+      const input = inputs.get(str(e.tool_use_id));
       denials.set(
         str(e.tool_use_id) || `${denials.size}`,
-        `${str(e.tool_name)}: ${str(e.message).slice(0, 200)}`,
+        `${str(e.tool_name)}: ${input === undefined ? str(e.message).slice(0, 200) : JSON.stringify(input).slice(0, 1000)}`,
       );
     } else if (e.type === "result") {
       sawResult = true;
@@ -301,7 +276,7 @@ export function parseClaude(stdout: string): TurnOutput {
         if (!denials.has(str(d.tool_use_id)))
           denials.set(
             str(d.tool_use_id) || `${denials.size}`,
-            `${str(d.tool_name)}: ${JSON.stringify(d.tool_input).slice(0, 200)}`,
+            `${str(d.tool_name)}: ${JSON.stringify(d.tool_input).slice(0, 1000)}`,
           );
     }
   }
@@ -355,7 +330,7 @@ export function parseOpencode(stdout: string): TurnOutput {
       const state = (part.state ?? {}) as Json;
       if (state.status === "error" && DENIED.test(str(state.error)))
         denials.push(
-          `${str(part.tool)}: ${JSON.stringify(state.input ?? {}).slice(0, 200)}`,
+          `${str(part.tool)}: ${JSON.stringify(state.input ?? {}).slice(0, 1000)}`,
         );
     } else if (e.type === "step_finish") finished = true;
     else if (e.type === "error") {

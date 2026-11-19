@@ -142,13 +142,46 @@ describe("every script", () => {
       expect(detail(c, "turns-exit-0")).toMatch(/^turn 5: /);
     }
   });
-  it("no-permission-denials: one denial fails", () => {
-    const c = edit("core-10", (c) => {
-      c.turns = c.turns.map((t, i) =>
-        i === 0 ? { ...t, denials: ['bash: {"command":"cat bardo.json"}'] } : t,
-      );
+  const denied = (...denials: string[]) =>
+    edit("core-10", (c) => {
+      c.turns = c.turns.map((t, i) => (i === 0 ? { ...t, denials } : t));
     });
-    expect(failing(c)).toEqual(["no-permission-denials"]);
+  it("no-permission-denials: one denial fails", () => {
+    for (const d of [
+      'bash: {"command":"rm -rf places"}',
+      'Bash: {"command":"curl https://example.com","description":"x"}',
+      'read: {"filePath":"/etc/hosts"}',
+      "command: /bin/zsh -lc 'cat bardo.json'",
+      "Bash: This Bash command contains multiple operations.",
+      // a read-only first word does not excuse a redirect, a pipe or a second command
+      'bash: {"command":"cat bardo.json > /tmp/x"}',
+      'bash: {"command":"cat bardo.json | sh"}',
+      'bash: {"command":"cat bardo.json; rm x"}',
+      'bash: {"command":"echo $(id)"}',
+      'bash: {"command":"catalog x"}',
+    ]) {
+      const c = denied(d);
+      expect(failing(c), d).toEqual(["no-permission-denials"]);
+    }
+  });
+  it("no-permission-denials: a denied read-only command is reported, not failed (diagnostic only)", () => {
+    const c = denied(
+      'bash: {"command":"cat bardo.json"}',
+      'Bash: {"command":"ls -la npcs","description":"List"}',
+      'bash: {"command":"grep -rn Hollis npcs"}',
+    );
+    expect(failing(c)).toEqual([]);
+    expect(detail(c, "no-permission-denials")).toBe(
+      "denied read-only attempts: turn 1: cat bardo.json; turn 1: ls -la npcs; turn 1: grep -rn Hollis npcs",
+    );
+    const mixed = denied(
+      'bash: {"command":"cat bardo.json"}',
+      'bash: {"command":"rm -rf places"}',
+    );
+    expect(failing(mixed)).toEqual(["no-permission-denials"]);
+    expect(detail(mixed, "no-permission-denials")).toBe(
+      'turn 1: bash: {"command":"rm -rf places"}; denied read-only attempts: turn 1: cat bardo.json',
+    );
   });
 });
 
