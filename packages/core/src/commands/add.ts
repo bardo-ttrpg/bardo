@@ -115,7 +115,21 @@ export function parseExits(items: readonly string[]): Exit[] | Refusal {
   return out;
 }
 
-/** A free id made from shown_as: "a hooded pilgrim" -> hooded-pilgrim, then hooded-pilgrim-2. */
+/** The first place whose exit leads to `id`, if any: only a place may take such an id. */
+const exitInto = (
+  id: string,
+  entities: ReadonlyMap<string, Entity>,
+): Entity | undefined => {
+  for (const e of entities.values())
+    if (e.header.kind === "place" && e.header.exits.some((x) => x.to === id))
+      return e;
+  return undefined;
+};
+
+/**
+ * A free id made from shown_as: "a hooded pilgrim" -> hooded-pilgrim, then hooded-pilgrim-2. A
+ * non-place skips an id a place's exit leads to (check would report BAD_EXIT).
+ */
 export function neutralId(
   shownAs: string,
   kind: EntityKind,
@@ -129,7 +143,8 @@ export function neutralId(
     const id = n === 1 ? base : `${base.slice(0, 56).replace(/-+$/, "")}-${n}`;
     if (
       !world.entities.has(id) &&
-      !world.paths.has(`${folderFor(kind)}/${id}.md`)
+      !world.paths.has(`${folderFor(kind)}/${id}.md`) &&
+      (kind === "place" || exitInto(id, world.entities) === undefined)
     )
       return id;
   }
@@ -226,6 +241,16 @@ export function decideAdd(
       "ID_TAKEN",
       `${path} already exists.`,
       "Pass --id <other-id>.",
+    );
+  // An exit may lead to an id nobody has yet (DANGLING_EXIT); whatever takes that id later must
+  // be a place, or the exit would lead to a character or thing (check: BAD_EXIT).
+  const into =
+    input.kind === "place" ? undefined : exitInto(id, world.entities);
+  if (into)
+    return refuse(
+      "EXIT_TARGET",
+      `An exit of “${into.header.id}” leads to “${id}”, so only a place may have that id.`,
+      `Pass --id <other-id>, or add the place first: bardo add place <name> --id ${id}.`,
     );
   if (world.entities.size >= MAX_ENTITIES) return refuse("TOO_MANY_ENTITIES");
 

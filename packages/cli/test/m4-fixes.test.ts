@@ -3,6 +3,9 @@
 //      world already uses, so the generated files keep their words and check stays clean; a
 //      pack change that cannot keep them, and growing a world under other names, are refused
 //      (PACK_IN_USE) before anything is written.
+//   3. add of a character, NPC or thing at an id a place's exit already leads to: refused
+//      (EXIT_TARGET), or with --shown-as given another neutral id, so check never finds an exit
+//      that leads to a non-place (BAD_EXIT).
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -202,5 +205,53 @@ describe("world pack use after world seed (M4 fix 2)", () => {
     expect(e?.path).toBe("rules/world/pack.json");
     expect(e?.message).toContain(drop);
     expect(errors.map((x) => x.code)).not.toContain("BAD_WORLD_FILE");
+  });
+});
+
+describe("add at an id a place's exit leads to (M4 fix 3)", () => {
+  // The property test in cli.test.ts found it: add place "A Ó" --exit a, then add character A.
+  it("refuses EXIT_TARGET for a character, an NPC and a thing, and changes nothing", async () => {
+    const dir = fresh();
+    expect((await json(dir, "add", "place", "A Ó", "--exit", "a")).ok).toBe(
+      true,
+    );
+    for (const [kind, ...rest] of [
+      ["character", "A", "--at", "square"],
+      ["npc", "A", "--at", "square"],
+      ["thing", "A", "--at", "wren"],
+      ["npc", "Somebody", "--id", "a", "--at", "square"],
+    ] as const) {
+      const before = snapshot(dir, false);
+      const r = await json(dir, "add", kind, ...rest);
+      expect(r.ok, kind).toBe(false);
+      expect(r.error?.code).toBe("EXIT_TARGET");
+      expect(r.error?.message).toContain("a-o");
+      expect(r.error?.hint).toMatch(/--id/);
+      expect(snapshot(dir, false)).toEqual(before);
+    }
+    // the place it leads to is welcome, and check stays clean throughout
+    expect((await json(dir, "add", "place", "A")).ok).toBe(true);
+    const { errors } = await checkOf(dir);
+    expect(errors).toEqual([]);
+  });
+
+  it("gives a hidden NPC another neutral id instead", async () => {
+    const dir = fresh();
+    expect(
+      (await json(dir, "add", "place", "Crossing", "--exit", "stranger")).ok,
+    ).toBe(true);
+    const r = await json(
+      dir,
+      "add",
+      "npc",
+      "Odo",
+      "--shown-as",
+      "a stranger",
+      "--at",
+      "square",
+    );
+    expect(r.ok, JSON.stringify(r.error)).toBe(true);
+    expect((r.data as { id: string }).id).toBe("stranger-2");
+    expect((await checkOf(dir)).errors).toEqual([]);
   });
 });

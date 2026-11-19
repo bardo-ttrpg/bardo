@@ -55,6 +55,10 @@ export const ERROR_CODES = {
     "A campaign file cannot be read. Fix it by hand, then run bardo check.",
   ],
   ID_TAKEN: ["refusal", "Another entity already uses this id."],
+  EXIT_TARGET: [
+    "refusal",
+    "A place's exit already leads to this id, so only a place may take it. Pass --id <other-id>, or add the place the exit means.",
+  ],
   SHOWN_AS_REVEALS_NAME: [
     "usage",
     "The --shown-as text holds the name it should hide, so it hides nothing. Pick a shown-as that does not name it, or leave --shown-as out.",

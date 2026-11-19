@@ -57,7 +57,7 @@ bardo add thing "Brass Key" --at wren
 ```
 
 - Characters are the player's party; NPCs are everyone else. Things can lie at a place or be carried.
-- Exits are one-way: add them on both places. `--exit place:minutes` records how long the leg takes.
+- Exits are one-way: add them on both places. `--exit place:minutes` records how long the leg takes. An exit may name a place you add later; only a place may take that id (`EXIT_TARGET`).
 - Put secrets in `--gm-text` or `--secret key=value`, never in `--text`. `bardo check` warns when a secret appears in normal prose. Make each secret value at least 2 characters: player views hide a value wherever it appears, but cannot hide a single letter or digit, so `bardo add` refuses one and `bardo check` reports it as the error `SECRET_TOO_SHORT`; use a longer value or put it under `## GM only`. Without `--id`, an entity with `--shown-as` gets its id from the shown-as text (`hooded-pilgrim`), never from the hidden name; if you choose an `--id` for it, keep it neutral (`bardo add` refuses one that gives the name away with `ID_REVEALS_NAME`, and `bardo check` warns about such a file). A shown-as must not hold the name it hides (`Thug` shown as `a scarred thug` hides nothing), nor the hidden name of anyone else: `bardo add` refuses it and `bardo check` reports the error `SHOWN_AS_REVEALS_NAME`. Player views cannot search for a secret value that is `true`, `false`, a word Bardo's own output uses (such as `order` or `name`) or only punctuation: they hide the secret field itself, but not that value elsewhere, and `bardo add` and `bardo check` warn `SECRET_NOT_HIDEABLE`.
 - Never copy rulebook text into the campaign. Write the rules in your own words.
 - Give every exit its minutes (`--exit place:minutes`): `move` and `travel` run the clock by them, and `travel` refuses a leg without a time. Travel modes go in `bardo.json`: `"travel": {"modes": {"foot": 1, "horse": 0.5}}` multiplies the minutes.
@@ -135,6 +135,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `BAD_CAMPAIGN` | 4 | bardo.json or a file under .bardo/ cannot be read. |
 | `BAD_FILE` | 4 | A campaign file cannot be read. Fix it by hand, then run bardo check. |
 | `ID_TAKEN` | 2 | Another entity already uses this id. |
+| `EXIT_TARGET` | 2 | A place's exit already leads to this id, so only a place may take it. Pass --id <other-id>, or add the place the exit means. |
 | `SHOWN_AS_REVEALS_NAME` | 1 | The --shown-as text holds the name it should hide, so it hides nothing. Pick a shown-as that does not name it, or leave --shown-as out. |
 | `ID_REVEALS_NAME` | 1 | The --id holds a word of the name hidden behind --shown-as. Leave --id out (Bardo makes a neutral one from the shown-as) or pick a neutral id. |
 | `UNKNOWN_ENTITY` | 2 | No character, NPC, place or thing has this id. |
