@@ -1578,7 +1578,8 @@ describe("M3: the world keeps every planted secret out of player views", () => {
     // Let the months pass until news reaches the party from a place it has been.
     for (let i = 0; i < 12; i++) {
       const w = await bardoIn(dir, "world", "--json");
-      if ((w.json?.data as { events: unknown[] }).events.length) break;
+      if ((w.json?.data as { events: unknown[] } | undefined)?.events.length)
+        break;
       await bardoIn(dir, "time", "advance", "30d");
     }
   });

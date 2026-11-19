@@ -32,17 +32,18 @@ describe("a seeded world at scale", () => {
         "--json",
       );
       if (r.json?.ok !== true) {
-        expect((r.json?.error as { code: string }).code).toBe(
+        expect((r.json?.error as { code: string } | undefined)?.code).toBe(
           "TOO_MANY_ENTITIES",
         );
         break;
       }
       regions += 12;
-      const files = (r.json?.data as { files: number }).files;
+      const files = (r.json?.data as { files: number } | undefined)?.files;
       expect(files).toBeLessThanOrEqual(200);
       const c = await bardoIn(dir, "check", "--json");
-      entities = (c.json?.data as { counts: { entities: number } }).counts
-        .entities;
+      entities =
+        (c.json?.data as { counts: { entities: number } } | undefined)?.counts
+          .entities ?? 0;
     }
     expect(entities).toBeGreaterThan(1850);
 
@@ -67,7 +68,9 @@ describe("a seeded world at scale", () => {
     // check passes without the cache
     rmSync(INDEX());
     const check = await timed("check", "--json");
-    expect((check.r.json?.data as { errors: unknown[] }).errors).toEqual([]);
+    expect(
+      (check.r.json?.data as { errors: unknown[] } | undefined)?.errors,
+    ).toEqual([]);
     const best = Math.min(...warm);
     if (process.env.BARDO_PERF === "1")
       process.stderr.write(
