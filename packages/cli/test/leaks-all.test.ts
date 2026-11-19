@@ -355,7 +355,14 @@ describe("every M2 command keeps every planted secret out of player views", () =
     expect(gm.stdout).toMatch(/^GM VIEW \(spoilers\)/);
     for (const re of [/GMLEAK-SCHED/, /Sister Ide/, /Silverbriar/])
       expect(gm.stdout).toMatch(re);
-    const gmRolls = await bardoIn(dir, "history", "-n", "500", "--rolls", "--gm");
+    const gmRolls = await bardoIn(
+      dir,
+      "history",
+      "-n",
+      "500",
+      "--rolls",
+      "--gm",
+    );
     expect(gmRolls.stdout).toMatch(/= 731[45]\d/);
     const show = await bardoIn(dir, "rules", "show", "reveal", "--gm");
     expect(show.stdout).toMatch(/GMLEAK-REVEAL/);
