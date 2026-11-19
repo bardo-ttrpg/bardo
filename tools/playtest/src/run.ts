@@ -221,7 +221,16 @@ export async function playRun(
     cpSync(EXAMPLE, p.campaign, { recursive: true });
   else {
     mkdirSync(p.campaign);
-    const init = await bardo(["init", "--name", script.name]);
+    // The bin itself, not the shim: the shim refuses init, since in play the campaign exists.
+    const init = await run(
+      {
+        cmd: process.execPath,
+        args: [DIST, "init", "--name", script.name, "--json"],
+        cwd: p.campaign,
+        env: childEnv,
+      },
+      60_000,
+    );
     if (init.code !== 0)
       throw new Error(`bardo init failed: ${init.stdout}${init.stderr}`);
   }

@@ -1,15 +1,16 @@
 // The run's `bardo`: bin/bardo execs `node shim.ts <campaign> <bardo.mjs> <args...>`. It runs
 // this checkout's bardo on the run's campaign only (review m4 F2): --campaign or BARDO_CAMPAIGN
-// naming another folder, and `init` with a folder, are refused with a nonzero exit before
-// bardo starts. The bubblewrap sandbox is the real boundary; this is a second layer. Only
-// node: built-ins here, since every bardo call loads this file.
+// naming another folder, and `init` (the campaign exists), are refused with a nonzero exit
+// before bardo starts. Then it moves into the campaign and sets BARDO_CAMPAIGN to it, so a
+// command run from any other folder still plays this campaign (re-review F2). The bubblewrap
+// sandbox is the real boundary; this is a second layer. Only node: built-ins here, since every
+// bardo call loads this file.
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** Flags that take a value, as `--flag value` or `--flag=value`. */
 const GLOBAL_VALUE = new Set(["--campaign", "--log-level", "--completions"]);
-const INIT_VALUE = new Set([...GLOBAL_VALUE, "--name"]);
 
 const real = (p: string) => {
   try {
@@ -62,10 +63,24 @@ export function shimRefusal(
   }
   if (at.envCampaign !== undefined && elsewhere(at.envCampaign))
     return `BARDO_CAMPAIGN must be this run's campaign (${at.campaign}) or unset.`;
-  const words = positionals(args, GLOBAL_VALUE);
-  if (words[0] === "init" && positionals(args, INIT_VALUE).length > 1)
-    return `init takes no folder in a playtest: the run's campaign (${at.campaign}) is the only one.`;
+  if (positionals(args, GLOBAL_VALUE)[0] === "init")
+    return `init is not for a playtest: the run's campaign exists (${at.campaign}), and it is the only one.`;
   return null;
+}
+
+/** `args` without --campaign and its value (the shim sets BARDO_CAMPAIGN instead). */
+export function withoutCampaign(args: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--") {
+      out.push(...args.slice(i));
+      break;
+    }
+    if (a === "--campaign") i++;
+    else if (!a.startsWith("--campaign=")) out.push(a);
+  }
+  return out;
 }
 
 if (import.meta.main) {
@@ -87,7 +102,11 @@ if (import.meta.main) {
     else process.stderr.write(`error PLAYTEST_REFUSED: ${why}\n`);
     process.exit(2);
   }
+  // The run's campaign, whatever folder the command came from. A --campaign that passed
+  // names it already, perhaps relative to the old folder: dropped, BARDO_CAMPAIGN says it.
+  process.chdir(campaign);
+  process.env.BARDO_CAMPAIGN = campaign;
   // bardo reads process.argv.slice(2): make it what `node bardo.mjs <args>` would give.
-  process.argv = [process.argv[0] as string, dist, ...args];
+  process.argv = [process.argv[0] as string, dist, ...withoutCampaign(args)];
   await import(pathToFileURL(dist).href);
 }

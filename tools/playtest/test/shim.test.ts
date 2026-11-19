@@ -3,12 +3,19 @@
 // with a clear message and a nonzero exit. The sandbox is the real boundary; this is a second
 // layer.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { DIST, EXAMPLE, writeShim } from "../src/run.ts";
-import { shimRefusal } from "../src/shim.ts";
+import { shimRefusal, withoutCampaign } from "../src/shim.ts";
 
 const root = mkdtempSync(join(tmpdir(), "bardo-shim-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -26,9 +33,6 @@ describe("shimRefusal", () => {
       ["--campaign", campaign, "check"],
       [`--campaign=${campaign}`, "check"],
       ["check", "--campaign", "."],
-      ["init", "--name", "setup-24xx", "--json"],
-      ["init", "--name=x"],
-      ["init", "--help"],
     ])
       expect(shimRefusal(args, at), args.join(" ")).toBeNull();
   });
@@ -44,21 +48,48 @@ describe("shimRefusal", () => {
         /--campaign.*this run's campaign/,
       );
   });
-  it("refuses init with a folder", () => {
+  it("refuses init, with or without a folder: the campaign exists (re-review F2)", () => {
     for (const args of [
+      ["init"],
+      ["init", "--name", "setup-24xx", "--json"],
+      ["init", "--name=x"],
+      ["init", "--help"],
+      ["--json", "init"],
+      ["--campaign", campaign, "init"],
       ["init", "/tmp/bardo_m4_outside_campaign", "--name", "Outside"],
       ["--json", "init", "elsewhere"],
       ["init", "--name", "x", "sub"],
       ["init", "--", "--odd"],
       ["--log-level", "info", "init", "x"],
+      ["--", "init"],
     ])
-      expect(shimRefusal(args, at), args.join(" ")).toMatch(/init.*folder/);
+      expect(shimRefusal(args, at), args.join(" ")).toMatch(
+        /init.*campaign exists/,
+      );
   });
   it("refuses a BARDO_CAMPAIGN set to anything but the run's campaign", () => {
     expect(
       shimRefusal(["scene"], { ...at, envCampaign: "/elsewhere" }),
     ).toMatch(/BARDO_CAMPAIGN/);
     expect(shimRefusal(["scene"], { ...at, envCampaign: campaign })).toBeNull();
+  });
+});
+
+describe("withoutCampaign", () => {
+  it("drops --campaign and its value, but not after --", () => {
+    expect(
+      withoutCampaign([
+        "--campaign",
+        "..",
+        "record",
+        "x",
+        "--campaign=.",
+        "--json",
+        "--",
+        "--campaign",
+        "y",
+      ]),
+    ).toEqual(["record", "x", "--json", "--", "--campaign", "y"]);
   });
 });
 
@@ -69,6 +100,12 @@ describe.skipIf(!existsSync(DIST))("the shim (needs pnpm build)", () => {
   const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root };
   const bardo = (...args: string[]) =>
     spawnSync(shim, args, { cwd: campaign, env, encoding: "utf8" });
+  const bardoIn = (cwd: string, ...args: string[]) =>
+    spawnSync(shim, args, { cwd, env, encoding: "utf8" });
+  const events = (dir: string) => {
+    const f = join(dir, ".bardo/events.jsonl");
+    return existsSync(f) ? readFileSync(f, "utf8") : "";
+  };
 
   it("runs bardo on the run's campaign", () => {
     const r = bardo("time", "--json");
@@ -104,5 +141,38 @@ describe.skipIf(!existsSync(DIST))("the shim (needs pnpm build)", () => {
         encoding: "utf8",
       }),
     ).toBe(before);
+  });
+  it("from a foreign working folder, a record still goes to the run's campaign (re-review F2)", () => {
+    const other = join(root, "foreign");
+    cpSync(EXAMPLE, other, { recursive: true });
+    const before = events(other);
+    const r = bardoIn(other, "record", "M4 shim escaped", "--json");
+    expect(r.status).toBe(0);
+    expect(events(other)).toBe(before);
+    expect(events(campaign)).toContain("M4 shim escaped");
+  });
+  it("a pathless init from an empty foreign folder is refused and creates nothing (re-review F2)", () => {
+    const empty = join(root, "new");
+    mkdirSync(empty);
+    const r = bardoIn(empty, "init", "--name", "Wrong campaign", "--json");
+    expect(r.status).toBe(2);
+    expect(JSON.parse(r.stdout)).toMatchObject({
+      ok: false,
+      error: { code: "PLAYTEST_REFUSED" },
+    });
+    expect(existsSync(join(empty, "bardo.json"))).toBe(false);
+    expect(existsSync(join(empty, ".bardo"))).toBe(false);
+  });
+  it("a --campaign relative to a subfolder still names the run's campaign after the move", () => {
+    const r = bardoIn(
+      join(campaign, "npcs"),
+      "--campaign",
+      "..",
+      "record",
+      "From a subfolder",
+      "--json",
+    );
+    expect(r.status).toBe(0);
+    expect(events(campaign)).toContain("From a subfolder");
   });
 });
