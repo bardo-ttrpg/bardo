@@ -9,10 +9,12 @@ import type { Claim } from "../knowledge/knowledge.ts";
 import { visibleClaims } from "../knowledge/knowledge.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
 import {
+  HIDDEN,
   type Lens,
   makeLens,
   type Protected,
   redactDeep,
+  secretToken,
   type ViewSpec,
   viewRefusal,
 } from "../views/lens.ts";
@@ -196,6 +198,27 @@ export function sceneView(
     });
   }
   const id = me.header.id;
+  // Outside --gm the sheet leaves out every key the entity keeps under secret:, whatever its
+  // value, and hides whole a value equal to a 1-character secret, which text redaction cannot
+  // hide (check refuses one; review r4 P2).
+  const norm = (v: Scalar) => String(v).trim().normalize("NFC").toLowerCase();
+  const short = new Set(
+    [...entities.values()]
+      .flatMap((e) => Object.values(e.header.secret))
+      .filter((v) => secretToken(v) === null && norm(v) !== "")
+      .map(norm),
+  );
+  const sheetValues = (o: Readonly<Record<string, Scalar>>) =>
+    lens.view === "gm"
+      ? values(lens, o)
+      : Object.fromEntries(
+          Object.entries(o)
+            .filter(([k]) => !Object.hasOwn(me.header.secret, k))
+            .map(([k, v]) => [
+              k,
+              short.has(norm(v)) ? HIDDEN : lens.redactValue(v),
+            ]),
+        );
   const carrying = [...entities.values()]
     .filter((e) => e.header.kind === "thing" && e.header.at === id)
     .sort(byId)
@@ -208,8 +231,8 @@ export function sceneView(
     sheet: {
       id,
       name: me.header.name,
-      facts: values(lens, me.header.facts),
-      counters: values(lens, me.header.counters),
+      facts: sheetValues(me.header.facts),
+      counters: sheetValues(me.header.counters),
       carrying,
     },
     knowledge: visibleClaims(claims, { kind: "player", id })

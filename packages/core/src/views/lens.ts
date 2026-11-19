@@ -91,7 +91,8 @@ export interface Shown {
 export const HIDDEN = "[hidden]";
 // A secret value is redacted from 2 characters on, as a whole word (a number or boolean as a
 // whole token). A 1-character value would hit ordinary letters and digits, so it is not
-// redacted; check warns SECRET_TOO_SHORT and the guide says to avoid it (review r3 F4).
+// redacted in text: add refuses one and check reports SECRET_TOO_SHORT as an error, and the
+// scene sheet hides a value equal to one whole (review r3 F4, r4 P2).
 export const MIN_REDACTED = 2;
 
 /** The text a secret value is matched by, any type; null when it is too short to redact. */

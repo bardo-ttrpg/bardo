@@ -19,6 +19,7 @@ import {
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { gmSection } from "../secrets.ts";
 import { utf8Length } from "../text.ts";
+import { MIN_REDACTED, secretToken } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan, validLine, validProse } from "./plan.ts";
 
@@ -212,6 +213,14 @@ export function decideAdd(
   if (isRefusal(counters)) return counters;
   const secret = parseAssignments(input.secrets ?? [], "secret");
   if (isRefusal(secret)) return secret;
+  // Player views cannot hide a value shorter than 2 characters (it would match ordinary text),
+  // so such a secret is refused, not stored (review r4 P2). The message quotes no value.
+  if (Object.values(secret).some((v) => secretToken(v) === null))
+    return refuse(
+      "BAD_INPUT",
+      `A secret value needs at least ${MIN_REDACTED} characters: player views cannot hide a single letter or digit.`,
+      "Use a longer value, or put it under ## GM only with --gm-text.",
+    );
   for (const t of [input.text, input.gmText])
     if (t !== undefined && !validProse(t))
       return refuse(

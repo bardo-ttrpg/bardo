@@ -114,6 +114,24 @@ describe("add", () => {
       { to: "square", minutes: 5 },
     ]);
   });
+  // Review r4 P2 (supervisor's decision): a secret value under 2 characters cannot be hidden
+  // in player views, so add refuses it with BAD_INPUT and a hint, and stores nothing.
+  it("refuses a secret value shorter than 2 characters", () => {
+    const w = world();
+    const d = (secrets: string[]) =>
+      decideAdd(
+        { kind: "npc", name: "Keeper", id: "keeper", secrets },
+        { config: w.config, entities: w.entities, paths: new Set() },
+        ctx(9),
+      );
+    for (const bad of [["code=Q"], ["pin=7"], ["pin= 7 "], ["ok=XY", "b=1"]]) {
+      const r = d(bad);
+      expect(code(r), bad.join(" ")).toBe("BAD_INPUT");
+      expect((r as Refusal).hint).toMatch(/longer value|GM only/);
+    }
+    for (const fine of [["code=XY"], ["pin=42"], ["is-spy=true"]])
+      expect(code(d(fine)), fine.join(" ")).toBe("OK");
+  });
   it("refuses taken ids, bad places and reserved names", () => {
     const w = world();
     const d = (i: Parameters<typeof decideAdd>[0]) =>

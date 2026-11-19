@@ -96,7 +96,7 @@ describe("check", () => {
   });
   // Review r3 F4: short, numeric and boolean secrets repeated in prose are warned about too, and
   // a 1-character secret, which cannot be redacted, gets SECRET_TOO_SHORT.
-  it("warns about short, numeric and boolean secrets in prose, and 1-character secrets", () => {
+  it("warns about short, numeric and boolean secrets in prose, and refuses 1-character secrets", () => {
     const npc = (id: string, secret: string, prose: string) =>
       file(
         `npcs/${id}.md`,
@@ -122,8 +122,14 @@ describe("check", () => {
       "npcs/b.md",
       "npcs/c.md",
     ]);
-    expect(at("SECRET_TOO_SHORT")).toEqual(["npcs/e.md", "npcs/f.md"]);
-    const messages = r.warnings.map((w) => w.message).join("\n");
+    // Review r4 P2: a 1-character secret is an error the agent must fix, not a warning.
+    expect(at("SECRET_TOO_SHORT")).toEqual([]);
+    expect(
+      r.errors.filter((e) => e.code === "SECRET_TOO_SHORT").map((e) => e.path),
+    ).toEqual(["npcs/e.md", "npcs/f.md"]);
+    const messages = [...r.warnings, ...r.errors]
+      .map((w) => w.message)
+      .join("\n");
     for (const v of ["XY", "42", "Q"]) expect(messages).not.toContain(v);
   });
   // Owner decision 2026-11-18: the player may read check's output, so its messages quote no

@@ -123,10 +123,11 @@ describe("init", () => {
       /gets its id from the shown-as text[^\n]*ID_REVEALS_NAME/,
     );
   });
-  // Review r3 F4: a 1-character secret cannot be hidden, so the guide says to avoid it.
+  // Review r3 F4 and r4 P2: a 1-character secret cannot be hidden, so add refuses it and check
+  // reports it as an error; the guide says so.
   it("tells the GM to avoid 1-character secret values", () => {
     expect(agentsGuide("X")).toMatch(
-      /at least 2 characters[^\n]*SECRET_TOO_SHORT/,
+      /at least 2 characters[^\n]*`bardo add` refuses one[^\n]*the error `SECRET_TOO_SHORT`[^\n]*`## GM only`/,
     );
   });
   // Supervisor item 11: with dice set in bardo.json, a real agent still asked before each roll.
@@ -1229,6 +1230,73 @@ describe("short and typed secrets stay hidden", () => {
         .stdout;
       expect(out).not.toContain("123456");
     }
+  });
+});
+
+// Review r4 P2, end to end: the review's reproduction. add refuses a 1-character secret, check
+// reports a hand-written one as an error, and the sheet never shows a secret key or its value.
+describe("1-character secrets", () => {
+  it("add refuses them with BAD_INPUT and stores nothing", async () => {
+    const dir = campaign();
+    const before = snapshot(dir);
+    for (const json of [[], ["--json"]]) {
+      const r = await bardoIn(
+        dir,
+        "add",
+        "character",
+        "Single",
+        "--id",
+        "single",
+        "--at",
+        "lantern-inn",
+        "--fact",
+        "safe=7",
+        "--secret",
+        "pin=7",
+        "--secret",
+        "code=Q",
+        ...json,
+      );
+      expect(r.code, r.stdout).toBe(1);
+      if (json.length)
+        expect(r.json).toMatchObject({
+          ok: false,
+          error: { code: "BAD_INPUT" },
+        });
+      else expect(r.stdout + r.stderr).toMatch(/BAD_INPUT/);
+    }
+    expect(snapshot(dir)).toEqual(before);
+  });
+  it("check reports a hand-written one as an error, and scenes hide it", async () => {
+    const dir = campaign();
+    writeFileSync(
+      join(dir, "characters/single.md"),
+      '---\nbardo: character\nid: single\nname: "Single"\nat: lantern-inn\nfacts:\n  safe: 7\n  pin: 7\nsecret:\n  pin: 7\n  code: "Q"\n---\n',
+    );
+    const cfg = JSON.parse(readFileSync(join(dir, "bardo.json"), "utf8"));
+    cfg.party.push("single");
+    writeFileSync(join(dir, "bardo.json"), `${JSON.stringify(cfg, null, 2)}\n`);
+    // check reports; its exit code stays 0 with errors listed
+    const c = await bardoIn(dir, "check", "--json");
+    const data = (
+      c.json as unknown as {
+        data: { errors: { code: string; path?: string }[] };
+      }
+    ).data;
+    expect(data.errors).toContainEqual(
+      expect.objectContaining({
+        code: "SECRET_TOO_SHORT",
+        path: "characters/single.md",
+      }),
+    );
+    const scene = await bardoIn(dir, "scene", "--as", "single", "--json");
+    expect(scene.code, scene.stdout).toBe(0);
+    expect(
+      (scene.json as unknown as { data: { sheet: { facts: object } } }).data
+        .sheet.facts,
+    ).toEqual({ safe: "[hidden]" });
+    const text = (await bardoIn(dir, "scene", "--as", "single")).stdout;
+    expect(text).not.toMatch(/\b7\b|\bQ\b|pin/);
   });
 });
 

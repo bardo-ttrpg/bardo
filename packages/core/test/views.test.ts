@@ -326,9 +326,9 @@ describe("short, numeric and boolean secrets (review r3 F4)", () => {
       { kind: "character", id: "numeric" },
     );
     if ("_tag" in v) throw new Error(v.message);
+    // pin is also a secret: key, so the sheet leaves it out (review r4 P2)
     expect(v.sheet?.facts).toEqual({
       safe: "[hidden]",
-      pin: "[hidden]",
       alive: "[hidden]",
       word: "[hidden]",
       other: 7,
@@ -490,5 +490,39 @@ describe("retired entities (review r3 F3)", () => {
       expect(
         parseEventLine(JSON.stringify({ ...line, protect: bad })),
       ).toBeNull();
+  });
+});
+
+// Review r4 P2: a fact or counter under a `secret:` key never reaches a player view, and a
+// sheet value equal to a 1-character secret (hand-written; check refuses it) is hidden too.
+describe("secret keys and 1-character secrets on a sheet (review r4 P2)", () => {
+  const single = entity(
+    '---\nbardo: character\nid: single\nname: "Single"\nat: inn\nfacts:\n  safe: 7\n  pin: 7\n  grade: "Q"\n  open: "plain"\ncounters:\n  code: 3\n  hp: 9\nsecret:\n  pin: 7\n  code: "Q"\n---\n',
+  );
+  const map = new Map(entities).set("single", single);
+  const cfg = { ...config, party: [...config.party, "single"] };
+  const view = (spec: ViewSpec) =>
+    sceneView({ config: cfg, entities: map, viewerClaims: [] }, spec) as {
+      sheet: { facts: object; counters: object };
+    };
+  it("leaves secret keys out of the sheet outside --gm, whatever their value", () => {
+    const v = view({ kind: "character", id: "single" });
+    expect(v.sheet.facts).toEqual({
+      safe: "[hidden]",
+      grade: "[hidden]",
+      open: "plain",
+    });
+    expect(v.sheet.counters).toEqual({ hp: 9 });
+    expect(JSON.stringify(v)).not.toMatch(/"pin"|"code"|\b7\b|"Q"/);
+  });
+  it("shows them with --gm --as", () => {
+    const v = view({ kind: "character", id: "single", gm: true });
+    expect(v.sheet.facts).toEqual({
+      safe: 7,
+      pin: 7,
+      grade: "Q",
+      open: "plain",
+    });
+    expect(v.sheet.counters).toEqual({ code: 3, hp: 9 });
   });
 });

@@ -197,7 +197,8 @@ export function checkCampaign(input: CheckInput): CheckReport {
     // A secret value repeated in prose players can see is no longer secret.
     // The messages give only the line: the value itself may be the secret.
     // Any type: a string from 2 characters on as a whole word, a number or boolean as a whole
-    // token, as the player views redact them. A 1-character value cannot be redacted.
+    // token, as the player views redact them. A 1-character value cannot be redacted, so it is
+    // an error.
     let tooShort = false;
     let inProse = 0;
     for (const value of Object.values(h.secret)) {
@@ -215,8 +216,10 @@ export function checkCampaign(input: CheckInput): CheckReport {
         `A secret: value appears in player-visible prose (line ${inProse}); player views show [hidden] there.`,
         e.path,
       );
+    // An error, not a warning: player views cannot hide the value, so the agent must fix it
+    // (review r4 P2).
     if (tooShort)
-      warn(
+      err(
         "SECRET_TOO_SHORT",
         "A secret: value is a single character, which player views cannot hide (it would match ordinary text). Use a longer value or move it into the GM-only section.",
         e.path,
