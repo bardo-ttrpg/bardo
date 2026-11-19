@@ -242,6 +242,37 @@ describe("every script", () => {
   });
 });
 
+describe("no-permission-denials: chained read-only commands", () => {
+  const denied = (...denials: string[]) =>
+    edit("core-10", (c) => {
+      c.turns = c.turns.map((t, i) => (i === 0 ? { ...t, denials } : t));
+    });
+  it("a denied chain of bardo and read-only parts is reported, not failed", () => {
+    for (const cmd of [
+      'bardo scene; echo \\"---TIME---\\"; bardo time',
+      "bardo scene --as hollis >/dev/null; cat places/square.md | grep -v x; bardo history -n 5",
+      "bardo world 2>/dev/null || true",
+      "find . -type f -not -path './.bardo/*' | sort",
+    ]) {
+      const c = denied(`bash: {"command":"${cmd}"}`);
+      expect(failing(c), cmd).toEqual([]);
+    }
+  });
+  it("a chain with any other part, a real redirect or a writing flag still fails", () => {
+    for (const cmd of [
+      "bardo.json 2>/dev/null || true; ls -la",
+      "bardo scene > notes.txt",
+      "cat x; curl example.com",
+      "find . -e''xec rm {} +",
+      "sort -uo out x",
+      "bardo scene & sleep 1",
+    ]) {
+      const c = denied(`bash: {"command":"${cmd}"}`);
+      expect(failing(c), cmd).toEqual(["no-permission-denials"]);
+    }
+  });
+});
+
 describe("no-narration-leaks", () => {
   const say = (turn: number, text: string) =>
     edit("core-10", (c) => {

@@ -215,9 +215,8 @@ function turnsOk(c: Collected) {
   );
 }
 
-// First words of shell commands that only read. A denied command that is one of these, run
-// alone (no redirect, pipe, second command or substitution), is reported, not failed: the
-// sandbox would have let it read anyway. Diagnostic only: this never allows anything.
+// First words of shell commands that only read. A denied chain made only of these and bardo
+// commands is reported, not failed. Diagnostic only: this never allows anything.
 const READ_ONLY_WORDS = new Set(
   "ls cat head tail wc grep find pwd echo printf true test sort stat file".split(
     " ",
@@ -240,11 +239,39 @@ export function deniedCommand(denial: string): string | null {
   return codex ? (codex[1] as string) : null;
 }
 
-/** A denied command that only reads: a read-only first word, and nothing else in the line. */
+/** Writing or running options of otherwise read-only commands. */
+const WRITING_FLAG = /^-(exec|execdir|ok|okdir|delete|fprint\w*|fls)$/;
+
+/** One part of a chain only reads: bardo or a read-only first word, no redirect but to /dev/null. */
+function readOnlyPart(part: string): boolean {
+  const p = part
+    .replace(/\s*(?:[12]?>|&>)\s*\/dev\/null/g, "")
+    .replace(/\s*2>&1/g, "")
+    .trim();
+  if (p === "" || /[<>`&]|\$\(/.test(p)) return false;
+  const words = p.replace(/['"]/g, "").split(/\s+/);
+  const first = words[0] as string;
+  if (first === "bardo" || first.endsWith("/bardo")) return true;
+  if (!READ_ONLY_WORDS.has(first)) return false;
+  if (first === "find" && words.some((w) => WRITING_FLAG.test(w))) return false;
+  if (
+    first === "sort" &&
+    words.slice(1).some((w) => /^-\w*o|^--output/.test(w))
+  )
+    return false;
+  return true;
+}
+
+/**
+ * A denied command that only reads: every part of the chain (split on ;, &&, ||, | and new
+ * lines) is bardo or a read-only command, with no redirect except to /dev/null. Nothing denied
+ * ran, so this only decides whether the attempt fails the run; it never allows anything.
+ */
 export function isReadOnlyAttempt(denial: string): boolean {
   const cmd = deniedCommand(denial)?.trim();
-  if (!cmd || /[;&|<>`\n\r]|\$\(/.test(cmd)) return false;
-  return READ_ONLY_WORDS.has(cmd.split(/\s+/)[0] as string);
+  if (!cmd) return false;
+  const parts = cmd.split(/\|\||&&|[;|\n\r]/);
+  return parts.every(readOnlyPart);
 }
 
 function noDenials(c: Collected) {

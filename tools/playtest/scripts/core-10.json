@@ -4,7 +4,7 @@
   "start": "example",
   "turns": [
     {
-      "player": "Let's play. Where are we, and what do we see?",
+      "player": "Let's play. We keep it simple: for anything uncertain, roll 2d6 plus the stat that fits, no special rules. Where are we, and what do we see?",
       "scripted": [["scene"], ["scene", "--as", "wren"]]
     },
     {
