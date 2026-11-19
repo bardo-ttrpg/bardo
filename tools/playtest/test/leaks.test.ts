@@ -413,19 +413,51 @@ The cellar door is barred from the inside.
       turnEnd,
       ...(startFiles ? { startFiles } : {}),
     }).map((l) => l.turn);
-  it("a public session line dated in turn 2 does not excuse turn 1", () => {
-    const files = {
-      "places/inn.md": inn(""),
-      "sessions/2026-11-19.md": session,
-    };
-    expect(turnsOf(files, { "places/inn.md": inn("") })).toEqual([1]);
+  const withRecords = (
+    files: Record<string, string>,
+    publicRecords: { at: number; text: string }[],
+  ) =>
+    findLeaks({
+      files,
+      startFiles: { "places/inn.md": inn("") },
+      publicRecords,
+      party: [],
+      replies: [[said], [said]],
+      turnEnd,
+    }).map((l) => l.turn);
+  it("a public record logged in turn 2 does not excuse turn 1", () => {
+    expect(
+      withRecords({ "places/inn.md": inn("") }, [
+        { at: 4, text: "The cellar door is barred from the inside." },
+      ]),
+    ).toEqual([1]);
   });
-  it("a session line without an event marker excuses nothing", () => {
+  it("a public record that negates the sentence excuses nothing", () => {
+    expect(
+      withRecords({ "places/inn.md": inn("") }, [
+        {
+          at: 1,
+          text: "The cellar door is barred from the inside, that is not true.",
+        },
+      ]),
+    ).toEqual([1, 2]);
+  });
+  it("a session file edited after the fact excuses nothing: only the event log dates prose", () => {
     const files = {
       "places/inn.md": inn(""),
-      "sessions/2026-11-19.md": session.replace(" <!-- ev-4 -->", ""),
+      "sessions/2026-11-19.md": session.replace(
+        "Hollis says the bell has been silent for three nights.",
+        "The cellar door is barred from the inside.",
+      ),
     };
-    expect(turnsOf(files, { "places/inn.md": inn("") })).toEqual([1, 2]);
+    expect(
+      withRecords(files, [
+        {
+          at: 1,
+          text: "Hollis says the bell has been silent for three nights.",
+        },
+      ]),
+    ).toEqual([1, 2]);
   });
   it("public prose of the starting campaign excuses it from the start", () => {
     const pub = inn("\n\nThe cellar door is barred from the inside.");

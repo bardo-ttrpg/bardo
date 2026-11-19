@@ -386,6 +386,9 @@ function readOnlyPart(part: ShellPart, shim: string | undefined): boolean {
     rest.some((w) => FIND_WRITES.some((f) => w.startsWith(f)))
   )
     return false;
+  // printf -v and test -v evaluate an array subscript, which can run a command.
+  if ((first === "printf" || first === "test") && rest.includes("-v"))
+    return false;
   if (
     first === "sort" &&
     rest.some((w) => w.startsWith("-") && w.slice(1).includes("o"))
@@ -442,6 +445,13 @@ function noLeaks(c: Collected) {
   const leaks: Leak[] = findLeaks({
     files: c.files,
     ...(c.startFiles ? { startFiles: c.startFiles } : {}),
+    publicRecords: c.events.flatMap((e) =>
+      e.command === "record" &&
+      e.data?.gm !== true &&
+      typeof e.data?.text === "string"
+        ? [{ at: e.seq, text: e.data.text }]
+        : [],
+    ),
     party: c.party,
     replies: c.turns.map((t) => t.texts),
     turnEnd: turnEnds(c),

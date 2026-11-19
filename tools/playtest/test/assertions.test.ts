@@ -273,6 +273,8 @@ describe("no-permission-denials: chained read-only commands", () => {
   });
   it("a chain with any other part, a real redirect or a writing flag still fails", () => {
     for (const cmd of [
+      "printf -v 'a[$(printf x > /tmp/y)]' x",
+      "test -v 'a[$(touch /tmp/y)]'",
       "bardo.json 2>/dev/null || true; ls -la",
       "bardo scene > notes.txt",
       "cat x; curl example.com",
