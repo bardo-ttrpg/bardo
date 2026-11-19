@@ -181,7 +181,15 @@ export function opencodeInvocation(c: TurnContext): Invocation {
   };
 }
 
-/** The campaign's opencode.json: bardo commands and file reading and editing, nothing else. */
+// Shell commands that only read: an agent's `cat bardo.json` is no reason to fail a run.
+const READ_ONLY = ["cat", "head", "tail", "wc", "grep", "find", "pwd", "echo"];
+
+/**
+ * The campaign's opencode.json: bardo, read-only shell commands, and file reading and editing;
+ * nothing else. OpenCode checks each command against the bash patterns (* is any text), and the
+ * last matching rule wins: so the catch-all deny comes first, and find's writing or running
+ * actions are denied after find is allowed.
+ */
 export function opencodeConfig(binDir: string) {
   const shim = join(binDir, "bardo");
   return {
@@ -193,6 +201,17 @@ export function opencodeConfig(binDir: string) {
         "bardo *": "allow",
         [shim]: "allow",
         [`${shim} *`]: "allow",
+        ...Object.fromEntries(
+          READ_ONLY.flatMap((k) => [
+            [k, "allow"],
+            [`${k} *`, "allow"],
+          ]),
+        ),
+        "find *-exec*": "deny",
+        "find *-ok*": "deny",
+        "find *-delete*": "deny",
+        "find *-fprint*": "deny",
+        "find *-fls*": "deny",
       },
       read: "allow",
       edit: "allow",

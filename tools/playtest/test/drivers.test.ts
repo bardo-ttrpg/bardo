@@ -198,15 +198,66 @@ describe("opencode", () => {
     expect(a.slice(-3)).toEqual(["-s", "ses_1", "Let's play. Where are we?"]);
     expect(a).not.toContain("--auto");
   });
-  it("the campaign config allows bardo and file tools, denies every other shell command", () => {
+  it("the campaign config allows bardo, read-only commands and file tools, denies every other shell command", () => {
     const c = opencodeConfig(`${RUN}/bin`);
+    const readOnly = ["cat", "head", "tail", "wc", "grep", "find", "pwd"];
     expect(c.permission.bash).toEqual({
       "*": "deny",
       bardo: "allow",
       "bardo *": "allow",
       [`${RUN}/bin/bardo`]: "allow",
       [`${RUN}/bin/bardo *`]: "allow",
+      ...Object.fromEntries(
+        [...readOnly, "echo"].flatMap((k) => [
+          [k, "allow"],
+          [`${k} *`, "allow"],
+        ]),
+      ),
+      "find *-exec*": "deny",
+      "find *-ok*": "deny",
+      "find *-delete*": "deny",
+      "find *-fprint*": "deny",
+      "find *-fls*": "deny",
     });
+    // OpenCode matches each command against the patterns (* is any text) and the last
+    // matching rule wins: so the catch-all deny comes first, and find's writing actions last.
+    const bash = Object.entries(c.permission.bash);
+    expect(bash[0]).toEqual(["*", "deny"]);
+    const decide = (cmd: string) =>
+      bash.findLast(([p]) =>
+        new RegExp(
+          `^${p.replace(/[.+?^${}()|[\]\\/]/g, "\\$&").replaceAll("*", ".*")}$`,
+          "s",
+        ).test(cmd),
+      )?.[1];
+    for (const cmd of [
+      "bardo scene --json",
+      `${RUN}/bin/bardo check`,
+      "cat bardo.json",
+      "head -n 20 places/square.md",
+      "tail -5 .bardo/events.jsonl",
+      "wc -l npcs/hollis.md",
+      "grep -rn Hollis npcs",
+      "find . -name '*.md'",
+      "pwd",
+      "echo done",
+    ])
+      expect(decide(cmd), cmd).toBe("allow");
+    for (const cmd of [
+      "rm -rf places",
+      "sh -c 'cat x'",
+      "curl https://example.com",
+      "python3 -c 1",
+      "catalog",
+      "find . -delete",
+      "find . -name x -exec rm {} ;",
+      "find . -execdir rm {} +",
+      "find . -ok rm {} ;",
+      "find . -fprint out.txt",
+      "git status",
+      "node x.js",
+    ])
+      expect(decide(cmd), cmd).toBe("deny");
     for (const k of ["read", "edit", "glob", "grep", "list"] as const)
       expect(c.permission[k]).toBe("allow");
     for (const k of [
@@ -217,7 +268,7 @@ describe("opencode", () => {
     ] as const)
       expect(c.permission[k]).toBe("deny");
   });
-  it("parses a recorded turn, with the denial the config made (cat bardo.json)", () => {
+  it("parses a recorded turn, with a denial (cat bardo.json, under the first config, which denied it)", () => {
     const o = parseOpencode(fixture("opencode-turn.jsonl"));
     expect(o.sessionId).toMatch(/^ses_/);
     expect(o.error).toBeNull();
