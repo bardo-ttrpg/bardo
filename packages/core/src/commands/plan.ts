@@ -10,6 +10,8 @@ import {
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { parseKnowledge } from "../knowledge/knowledge.ts";
 import { parseRuleFile } from "../rules/rule.ts";
+import { defaultEngine, type EngineState } from "../state.ts";
+import type { CommitContext } from "../world.ts";
 
 export interface RollDraft {
   readonly id: string;
@@ -43,6 +45,8 @@ export interface Plan {
   readonly voids: readonly string[];
   readonly undoes: number | null;
   readonly undoable: boolean;
+  // The new engine state (.bardo/state.json: clock, fight, schedule); absent: unchanged.
+  readonly state?: EngineState;
   // The envelope's `data`.
   readonly output: unknown;
   readonly warnings: readonly Warning[];
@@ -61,6 +65,10 @@ export const plan = (
   warnings: [],
   ...p,
 });
+
+/** The engine state a decision starts from. */
+export const engineOf = (ctx: CommitContext): EngineState =>
+  ctx.state ?? { ...defaultEngine, clock: ctx.minute };
 
 /** One line of text a command stores: a name, a reason, a recorded sentence. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point

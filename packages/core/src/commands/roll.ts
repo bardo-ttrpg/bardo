@@ -223,7 +223,7 @@ export function decideRoll(
     check: input.check,
     terms: r.terms,
     total: r.total,
-    ...(rule && rule.bands.length ? { band } : {}),
+    ...(rule?.bands.length ? { band } : {}),
   });
   const why = input.reason ? ` (${input.reason})` : "";
   if (rule && vs !== null && opponentStats) {

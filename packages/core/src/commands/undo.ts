@@ -5,8 +5,9 @@ import { isSafePath } from "../campaign/path.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import type { EventLine } from "../log/events.ts";
 import { undoTarget } from "../log/events.ts";
+import { engineHash, parseEngine } from "../state.ts";
 import type { CommitContext } from "../world.ts";
-import { type Plan, plan } from "./plan.ts";
+import { engineOf, type Plan, plan } from "./plan.ts";
 
 /** .bardo/undo/<seq>.json: what each file held before event <seq>. */
 export interface UndoBlob {
@@ -17,6 +18,12 @@ export interface UndoBlob {
     readonly before: string | null; // content; null: the file did not exist
     readonly after: string | null; // hash after the event
   }[];
+  // The engine state (clock, fight, schedule) before the event, and the hash of its state
+  // after, when the event changed it.
+  readonly state?: {
+    readonly before: Readonly<Record<string, unknown>>;
+    readonly after: string;
+  };
 }
 
 export const UNDO_KEEP = 200;
@@ -66,6 +73,15 @@ export function checkUndoBlob(o: unknown): UndoBlob | null {
       return null;
     seen.add(f.path);
   }
+  if (
+    b.state !== undefined &&
+    (typeof b.state !== "object" ||
+      b.state === null ||
+      parseEngine(b.state.before) === null ||
+      typeof b.state.after !== "string" ||
+      !HASH.test(b.state.after))
+  )
+    return null;
   return b;
 }
 
@@ -89,6 +105,10 @@ export function decideUndo(
   const changed = blob.files
     .filter((f) => world.currentHash(f.path) !== f.after)
     .map((f) => f.path);
+  const engine = engineOf(ctx);
+  const restore = blob.state ? parseEngine(blob.state.before) : null;
+  if (blob.state && engineHash(engine) !== blob.state.after)
+    changed.push(".bardo/state.json");
   if (changed.length)
     return refuse(
       "UNDO_CONFLICT",
@@ -103,6 +123,7 @@ export function decideUndo(
     voids: target.rolls,
     undoes: target.seq,
     undoable: false,
+    ...(restore ? { state: restore } : {}),
     output: {
       undid: target.seq,
       command: target.command,

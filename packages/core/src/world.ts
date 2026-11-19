@@ -3,6 +3,7 @@
 import type { CampaignConfig } from "./campaign/config.ts";
 import type { EntityHeader } from "./entity/entityFile.ts";
 import type { Claim } from "./knowledge/knowledge.ts";
+import type { EngineState } from "./state.ts";
 
 export interface Entity {
   readonly path: string;
@@ -24,6 +25,9 @@ export interface CommitContext {
   readonly ts: string; // wall clock, ISO 8601
   readonly today: string; // the play day, YYYY-MM-DD
   readonly minute: number; // the campaign clock
+  // The engine state (clock, fight, schedule) read under the lock. Absent in tests that need
+  // none: commands read it with engineOf.
+  readonly state?: EngineState;
 }
 
 export type { CampaignConfig };

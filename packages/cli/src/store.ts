@@ -16,7 +16,8 @@
 //   4. write the journal .bardo/pending.json (atomically), holding each write's before hash,
 //   5. write the undo image .bardo/undo/<seq>.json,
 //   6. write each file atomically (temp file, fsync, rename; rename retried on Windows EPERM),
-//      and .bardo/state.json,
+//      and .bardo/state.json (the clock, the fight and the schedule; the undo image keeps the
+//      engine state before the event, so undo restores it),
 //   7. append .bardo/events.jsonl and .bardo/dice.jsonl. The logs are append-only: a line is
 //      appended after the current tail unless it is already there, never truncated or rewritten.
 //   8. remove the journal and release the lock.
@@ -40,9 +41,12 @@ import {
   checkUndoBlob,
   type DiceLine,
   ENTITY_FOLDERS,
+  type EngineState,
   type Entity,
   EntityFileError,
   type EventLine,
+  engineFields,
+  engineHash,
   isRefusal,
   isSafePath,
   isTrackedPath,
@@ -58,6 +62,7 @@ import {
   type Protected,
   parseConfig,
   parseDiceLine,
+  parseEngine,
   parseEntityFile,
   parseEventLine,
   parseKnowledge,
@@ -66,6 +71,8 @@ import {
   protectedOf,
   type Refusal,
   sha256Hex,
+  stateObject,
+  stateText,
   TRACKED_FOLDERS,
   UNDO_KEEP,
   type UndoBlob,
@@ -118,7 +125,7 @@ const validState = (s: unknown): s is State => {
     o.bardo === 1 &&
     Number.isSafeInteger(o.revision) &&
     o.revision >= 0 &&
-    Number.isSafeInteger(o.clock)
+    parseEngine(o) !== null
   );
 };
 
@@ -407,12 +414,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       if (text === null) return { bardo: 1, revision: 0, clock: 0 } as State;
       try {
         const s = JSON.parse(text) as State;
-        if (
-          s.bardo !== 1 ||
-          !Number.isSafeInteger(s.revision) ||
-          !Number.isSafeInteger(s.clock)
-        )
-          throw new Error();
+        if (!validState(s)) throw new Error();
         return s;
       } catch {
         return yield* bardoError(
@@ -794,7 +796,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const st = yield* state;
         yield* writeAtomic(
           STATE,
-          `${JSON.stringify({ ...j.state, revision: Math.max(j.state.revision, st.revision) })}\n`,
+          stateText(
+            Math.max(j.state.revision, st.revision),
+            parseEngine(j.state) as EngineState,
+            j.state,
+          ),
         );
         yield* step("state");
         yield* own(token);
@@ -991,6 +997,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               ts: date.toISOString(),
               today: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
               minute: st.clock,
+              state: parseEngine(st) as EngineState,
             };
             const d = decide(ctx);
             const decided = Effect.isEffect(d) ? yield* d : d;
@@ -1114,11 +1121,28 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 content: c.content,
                 before: (files[i] as { before: string | null }).before,
               })),
-              undo: plan.undoable ? { v: 1, seq, files: images } : null,
+              undo: plan.undoable
+                ? {
+                    v: 1,
+                    seq,
+                    files: images,
+                    // The engine state before the event, so undo restores it (M2).
+                    ...(plan.state
+                      ? {
+                          state: {
+                            before: engineFields(ctx.state as EngineState),
+                            after: engineHash(plan.state),
+                          },
+                        }
+                      : {}),
+                  }
+                : null,
               prune: seq > UNDO_KEEP ? undoBlobPath(seq - UNDO_KEEP) : null,
               event: JSON.stringify(event),
               dice: dice.map((l) => JSON.stringify(l)),
-              state: { ...st, revision: seq },
+              state: plan.state
+                ? stateObject(seq, plan.state, st)
+                : { ...st, revision: seq },
             };
             yield* own(token);
             yield* writeAtomic(JOURNAL, JSON.stringify(journal));

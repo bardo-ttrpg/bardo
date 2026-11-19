@@ -24,6 +24,7 @@ import {
 } from "../log/events.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
+import { CALENDAR_PATH, parseCalendar } from "../time/calendarFile.ts";
 import { hasWord, idRevealsName, secretToken } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
@@ -319,6 +320,16 @@ export function checkCampaign(input: CheckInput): CheckReport {
         "CHECK_CHANGED",
         "The rule is marked approved, but it changed after bardo rules approve (or was never approved with it). Show it to the player and approve it again only after a yes.",
         f.path,
+      );
+  }
+  const calendar = input.files.find((f) => f.path === CALENDAR_PATH);
+  if (calendar) {
+    const c = parseCalendar(calendar.text);
+    if (!c.ok)
+      err(
+        "BAD_CALENDAR",
+        `The calendar does not read (${c.issues.join(", ")}); time shows as Day N, HH:MM until it is fixed.`,
+        CALENDAR_PATH,
       );
   }
   if (

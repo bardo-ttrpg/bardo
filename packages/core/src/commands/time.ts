@@ -1,0 +1,223 @@
+// bardo time [advance <duration> | schedule ...] — the engine clock and what the world will do.
+//
+//   time                         the current time
+//   time advance 2h [--reason]   lets time pass; scheduled consequences fire on the way
+//   time schedule "<text>" --in 2h [--at <place>] [--gm]
+//                                something the world will do (at most 20 pending)
+//   time schedule --list | --cancel <id>
+import type { CampaignConfig } from "../campaign/config.ts";
+import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { type Consequence, type EngineState, MAX_CLOCK } from "../state.ts";
+import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
+import { clockView } from "../time/clock.ts";
+import { formatDuration, parseDuration } from "../time/duration.ts";
+import {
+  type Fired,
+  passTime,
+  pendingRefusal,
+  staying,
+} from "../time/schedule.ts";
+import type { CommitContext, Entity, Knowledge } from "../world.ts";
+import { engineOf, type Plan, plan, validLine } from "./plan.ts";
+
+export interface TimeWorld {
+  readonly config: CampaignConfig;
+  readonly entities: ReadonlyMap<string, Entity>;
+  readonly calendar: CalendarDef | null;
+  readonly knowledge: (holder: string) => Knowledge;
+  readonly session: string | null;
+}
+
+const reasonRefusal = (reason: string | null) =>
+  reason !== null && !validLine(reason, 200)
+    ? refuse("BAD_TEXT", "--reason must be one line of up to 200 characters.")
+    : null;
+
+/** What an event stores about the consequences that fired in it. */
+export const firedData = (fired: readonly Fired[]) =>
+  fired.map((f) => ({
+    id: f.id,
+    text: f.text,
+    gm: f.gm,
+    due: f.due,
+    at: f.firedAt,
+    place: f.place,
+    witnesses: f.witnesses,
+  }));
+
+export function decideTimeAdvance(
+  input: { readonly duration: string; readonly reason: string | null },
+  world: TimeWorld,
+  ctx: CommitContext,
+): Plan | Refusal {
+  const engine = engineOf(ctx);
+  const d = parseDuration(input.duration, minutesPerDay(world.calendar));
+  if (!d.ok)
+    return refuse(
+      "BAD_DURATION",
+      "The duration looks like 30m, 2h, 3d or 1d4h (at most 100 days).",
+    );
+  const bad = reasonRefusal(input.reason);
+  if (bad) return bad;
+  const to = engine.clock + d.minutes;
+  if (to > MAX_CLOCK)
+    return refuse("BAD_DURATION", "The clock cannot run that far.");
+  const passed = passTime(
+    engine,
+    to,
+    { ...world, where: staying(world.entities) },
+    ctx,
+  );
+  if (isRefusal(passed)) return passed;
+  const span = formatDuration(d.minutes, minutesPerDay(world.calendar));
+  const from = clockView(engine.clock, world.calendar);
+  const now = clockView(to, world.calendar);
+  return plan({
+    command: "time",
+    summary: `Time passed: ${span}, to ${now.text}${input.reason ? ` (${input.reason})` : ""}`,
+    data: {
+      action: "advance",
+      from: engine.clock,
+      to,
+      minutes: d.minutes,
+      reason: input.reason,
+      fired: firedData(passed.fired),
+    },
+    changes: passed.changes,
+    state: { ...engine, clock: to, schedule: passed.schedule },
+    output: {
+      from,
+      to: now,
+      minutes: d.minutes,
+      duration: span,
+      reason: input.reason,
+      fired: passed.fired,
+    },
+    warnings: passed.warnings,
+  });
+}
+
+export function decideSchedule(
+  input: {
+    readonly text: string;
+    readonly in: string;
+    readonly at: string | null;
+    readonly gm: boolean;
+  },
+  world: Pick<TimeWorld, "entities" | "calendar">,
+  ctx: CommitContext,
+): Plan | Refusal {
+  const engine = engineOf(ctx);
+  if (!validLine(input.text))
+    return refuse(
+      "BAD_TEXT",
+      "A consequence must be one line of up to 500 characters.",
+    );
+  const d = parseDuration(input.in, minutesPerDay(world.calendar));
+  if (!d.ok)
+    return refuse(
+      "BAD_DURATION",
+      "--in looks like 30m, 2h, 3d or 1d4h (at most 100 days).",
+    );
+  if (input.at !== null) {
+    const e = world.entities.get(input.at);
+    if (!e)
+      return refuse("UNKNOWN_ENTITY", `Nothing has the id “${input.at}”.`);
+    if (e.header.kind !== "place")
+      return refuse("NOT_A_PLACE", `“${input.at}” is not a place.`);
+  }
+  const full = pendingRefusal(engine.schedule.pending);
+  if (full) return full;
+  const due = engine.clock + d.minutes;
+  if (due > MAX_CLOCK) return refuse("BAD_DURATION", "That is too far ahead.");
+  const c: Consequence = {
+    id: `c${engine.schedule.next}`,
+    text: input.text,
+    due,
+    at: input.at,
+    gm: input.gm,
+    made: ctx.seq,
+  };
+  return plan({
+    command: "time",
+    summary: `Scheduled ${c.id}${c.gm ? " (GM only)" : ""} for ${clockView(due, world.calendar).text}: ${c.text}`,
+    data: {
+      action: "schedule",
+      id: c.id,
+      due,
+      at: c.at,
+      gm: c.gm,
+      text: c.text,
+    },
+    state: {
+      ...engine,
+      schedule: {
+        next: engine.schedule.next + 1,
+        pending: [...engine.schedule.pending, c],
+      },
+    },
+    // A GM-only consequence is not echoed: the player may read this output. The text of a
+    // plain one echoes only what the agent typed on this command line (review r3: F2 scope).
+    output: {
+      id: c.id,
+      due: clockView(due, world.calendar),
+      in: formatDuration(d.minutes, minutesPerDay(world.calendar)),
+      at: c.at,
+      gm: c.gm,
+      ...(c.gm ? {} : { text: c.text }),
+      pending: engine.schedule.pending.length + 1,
+    },
+  });
+}
+
+export function decideCancel(id: string, ctx: CommitContext): Plan | Refusal {
+  const engine = engineOf(ctx);
+  const c = engine.schedule.pending.find((p) => p.id === id);
+  if (!c)
+    return refuse(
+      "UNKNOWN_CONSEQUENCE",
+      `No pending consequence has the id “${id}”.`,
+      "List them with bardo time schedule --list --gm.",
+    );
+  return plan({
+    command: "time",
+    summary: `Cancelled ${c.id}${c.gm ? " (GM only)" : ""}: ${c.text}`,
+    data: { action: "cancel", id: c.id, gm: c.gm },
+    state: {
+      ...engine,
+      schedule: {
+        ...engine.schedule,
+        pending: engine.schedule.pending.filter((p) => p.id !== id),
+      },
+    },
+    output: {
+      cancelled: c.id,
+      gm: c.gm,
+      pending: engine.schedule.pending.length - 1,
+    },
+  });
+}
+
+/** The pending consequences in time order: GM-only ones only for the GM. */
+export function scheduleView(
+  engine: EngineState,
+  calendar: CalendarDef | null,
+  gm: boolean,
+) {
+  return [...engine.schedule.pending]
+    .filter((c) => gm || !c.gm)
+    .sort(
+      (a, b) => a.due - b.due || Number(a.id.slice(1)) - Number(b.id.slice(1)),
+    )
+    .map((c) => ({
+      id: c.id,
+      text: c.text,
+      due: clockView(c.due, calendar),
+      in: formatDuration(
+        Math.max(0, c.due - engine.clock) || 0,
+        minutesPerDay(calendar),
+      ),
+      at: c.at,
+      gm: c.gm,
+    }));
+}

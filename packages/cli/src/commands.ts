@@ -2,30 +2,40 @@
 // @bardo/core, commit through the store, print.
 import { randomInt } from "node:crypto";
 import {
+  CALENDAR_PATH,
   type CheckInput,
   checkCampaign,
+  clockView,
   decideAccept,
   decideAdd,
+  decideCancel,
   decideLearn,
   decideRecord,
   decideRoll,
   decideRulesAdd,
   decideRulesApprove,
+  decideSchedule,
+  decideTimeAdvance,
   decideUndo,
   defaultConfig,
+  defaultEngine,
   ENTITY_FOLDERS,
   ENTITY_KINDS,
   type Entity,
   ERROR_CODES,
   eventFor,
   eventPlace,
+  type Fired,
   historyView,
   isRefusal,
   type Knowledge,
+  knowledgePath,
   type Lens,
   MAX_CAMPAIGN_NAME,
   makeLens,
   type Plan,
+  parseCalendar,
+  parseEngine,
   parseEntityFile,
   parseRuleFile,
   plan,
@@ -41,6 +51,7 @@ import {
   rulesList,
   type SceneView,
   sceneView,
+  scheduleView,
   serializeConfig,
   sessionPath,
   sha256Hex,
@@ -1016,6 +1027,288 @@ const learn = Command.make(
   ),
 );
 
+// ---- time ------------------------------------------------------------------------------
+/** The campaign calendar, or null (with a warning when the file is there but does not read). */
+const calendarOf = (store: Store) =>
+  Effect.gen(function* () {
+    const text = yield* store.read(CALENDAR_PATH);
+    if (text === null) return { calendar: null, warnings: [] as Warning[] };
+    const c = parseCalendar(text);
+    return c.ok
+      ? { calendar: c.calendar, warnings: [] as Warning[] }
+      : {
+          calendar: null,
+          warnings: [
+            {
+              code: "BAD_CALENDAR",
+              message: `${CALENDAR_PATH} does not read (${c.issues.join(", ")}), so time shows as Day N, HH:MM. Run bardo check.`,
+              path: CALENDAR_PATH,
+            },
+          ] as Warning[],
+        };
+  });
+
+/**
+ * Runs a decision that reads knowledge files (who witnesses what depends on the state read
+ * under the lock): once with the files loaded so far, then again with every file it asked
+ * for. Only for decisions without randomness, which give the same answer when run again.
+ */
+const withKnowledge = <T>(
+  store: Store,
+  decide: (knowledge: (holder: string) => Knowledge) => T,
+) =>
+  Effect.gen(function* () {
+    const loaded = new Map<string, Knowledge>();
+    for (let round = 0; round < 4; round++) {
+      const missing = new Set<string>();
+      const knowledge = (holder: string): Knowledge => {
+        const k = loaded.get(holder);
+        if (k) return k;
+        missing.add(holder);
+        return {
+          path: knowledgePath(holder),
+          holder,
+          text: null,
+          claims: [],
+        };
+      };
+      const r = decide(knowledge);
+      if (missing.size === 0) return r;
+      for (const h of missing) loaded.set(h, yield* store.knowledge(h));
+    }
+    return yield* bardoError(
+      "INTERNAL",
+      "Knowledge kept changing while deciding.",
+    );
+  });
+
+/** What fired, as the party may see it: GM-only ones left out, names as the party knows them. */
+const firedForParty = (lens: Lens, fired: readonly Fired[]) => {
+  const shown = fired
+    .filter((f) => !f.gm)
+    .map((f) =>
+      redactDeep(lens, {
+        id: f.id,
+        text: f.text,
+        place: f.place === null ? null : lens.display(f.place),
+        witnesses: f.witnesses.map((w) => lens.display(w)),
+      }),
+    );
+  return { shown, gm: fired.length - shown.length };
+};
+const firedLines = (f: ReturnType<typeof firedForParty>) => [
+  ...f.shown.map(
+    (x) =>
+      `Fired ${x.id}${x.place ? ` at ${x.place.name}` : ""}: ${x.text} Witnesses: ${x.witnesses.map((w) => w.name).join(", ") || "none"}.`,
+  ),
+  ...(f.gm
+    ? [
+        `${f.gm} GM-only consequence(s) also fired; bardo history --gm shows them (never to the player).`,
+      ]
+    : []),
+];
+
+const timeShow = Effect.gen(function* () {
+  const store = yield* open;
+  const { calendar, warnings } = yield* calendarOf(store);
+  const st = yield* store.state;
+  const engine = parseEngine(st) ?? defaultEngine;
+  const now = clockView(engine.clock, calendar);
+  return {
+    command: "time",
+    revision: st.revision,
+    data: { clock: now, calendar: calendar !== null },
+    warnings,
+    text: `It is ${now.text}.`,
+  } satisfies Success;
+});
+
+const timeAdvance = Command.make(
+  "advance",
+  {
+    duration: Argument.String("duration").pipe(
+      Argument.withDescription("How long: 30m, 2h, 3d, 1d4h"),
+    ),
+    reason: Flag.String("reason").pipe(
+      Flag.withDescription("What fills the time"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const config = yield* store.config;
+        const { map } = yield* store.entities;
+        const { calendar, warnings } = yield* calendarOf(store);
+        const r = yield* store.commit((ctx) =>
+          Effect.gen(function* () {
+            const session = yield* store.read(sessionPath(ctx.today));
+            return yield* withKnowledge(store, (knowledge) =>
+              decideTimeAdvance(
+                { duration: input.duration, reason: opt(input.reason) },
+                { config, entities: map, calendar, knowledge, session },
+                ctx,
+              ),
+            );
+          }),
+        );
+        const o = r.plan.output as {
+          to: { text: string };
+          duration: string;
+          fired: Fired[];
+        };
+        const lens = yield* partyLens(store);
+        const f = firedForParty(lens, o.fired);
+        return {
+          ...committed(
+            r,
+            [
+              `Time passes (${o.duration}). It is now ${o.to.text}.`,
+              ...firedLines(f),
+            ].join("\n"),
+            warnings,
+          ),
+          data: { ...(r.plan.output as object), fired: f.shown, gmFired: f.gm },
+        };
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Let time pass; consequences scheduled on the way fire",
+  ),
+);
+
+const timeSchedule = Command.make(
+  "schedule",
+  {
+    text: Argument.String("text").pipe(
+      Argument.withDescription("What the world will do, in one sentence"),
+      Argument.optional,
+    ),
+    in: Flag.String("in").pipe(
+      Flag.withDescription("When, from now: 30m, 2h, 3d, 1d4h"),
+      Flag.optional,
+    ),
+    at: Flag.String("at").pipe(
+      Flag.withDescription(
+        "Where it happens: whoever is there then witnesses it (default: where the party is)",
+      ),
+      Flag.optional,
+    ),
+    gm: Flag.Boolean("gm").pipe(
+      Flag.withDescription(
+        "GM-only: nobody witnesses it; with --list, show GM-only ones too",
+      ),
+      Flag.withDefault(false),
+    ),
+    list: Flag.Boolean("list").pipe(
+      Flag.withDescription("List the pending consequences"),
+      Flag.withDefault(false),
+    ),
+    cancel: Flag.String("cancel").pipe(
+      Flag.withDescription("Cancel the pending consequence with this id"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const text = opt(input.text);
+        const cancel = opt(input.cancel);
+        const when = opt(input.in);
+        const store = yield* open;
+        const { calendar, warnings } = yield* calendarOf(store);
+        if (input.list) {
+          if (text !== null || cancel !== null || when !== null)
+            return yield* bardoError(
+              "USAGE",
+              "--list takes no text, --in or --cancel.",
+            );
+          const st = yield* store.state;
+          const engine = parseEngine(st) ?? defaultEngine;
+          const items = scheduleView(engine, calendar, input.gm);
+          const lens = input.gm ? null : yield* partyLens(store);
+          const shown = items.map((c) => ({
+            ...c,
+            at:
+              c.at === null
+                ? null
+                : lens
+                  ? lens.display(c.at)
+                  : { id: c.at, name: c.at },
+          }));
+          const data = {
+            view: input.gm ? "gm" : "party",
+            pending: lens ? redactDeep(lens, shown) : shown,
+          };
+          return {
+            command: "time",
+            revision: st.revision,
+            data,
+            warnings,
+            text: gmMark(
+              data.view,
+              data.pending
+                .map(
+                  (c) =>
+                    `${c.id} in ${c.in} (${c.due.text})${c.at ? ` at ${c.at.name}` : ""}${c.gm ? " [GM only]" : ""}: ${c.text}`,
+                )
+                .join("\n") || "Nothing is scheduled.",
+            ),
+          } satisfies Success;
+        }
+        if (cancel !== null) {
+          if (text !== null || when !== null)
+            return yield* bardoError("USAGE", "--cancel takes only the id.");
+          const r = yield* store.commit((ctx) => decideCancel(cancel, ctx));
+          return committed(r, `Cancelled ${cancel}.`, warnings);
+        }
+        if (text === null || when === null)
+          return yield* bardoError(
+            "USAGE",
+            'Schedule with bardo time schedule "<text>" --in <duration>, or use --list or --cancel <id>.',
+          );
+        const { map } = yield* store.entities;
+        const r = yield* store.commit((ctx) =>
+          decideSchedule(
+            { text, in: when, at: opt(input.at), gm: input.gm },
+            { entities: map, calendar },
+            ctx,
+          ),
+        );
+        const o = r.plan.output as {
+          id: string;
+          due: { text: string };
+          in: string;
+          at: string | null;
+          gm: boolean;
+        };
+        const lens = yield* partyLens(store);
+        const where = o.at === null ? null : lens.display(o.at);
+        return {
+          ...committed(
+            r,
+            `Scheduled ${o.id}${o.gm ? " (GM only)" : ""} in ${o.in} (${o.due.text})${where ? ` at ${where.name}` : ""}.`,
+            warnings,
+          ),
+          data: { ...(r.plan.output as object), at: where },
+        };
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Schedule what the world will do; --list shows what is pending, --cancel <id> removes one",
+  ),
+);
+
+const time = Command.make("time", {}, () => run(timeShow)).pipe(
+  Command.withDescription(
+    "Show the time; advance it; schedule consequences the world will act on",
+  ),
+  Command.withSubcommands([timeAdvance, timeSchedule]),
+);
+
 // ---- check -----------------------------------------------------------------------------
 const loadCheckInput = (store: Store) =>
   Effect.gen(function* () {
@@ -1407,6 +1700,7 @@ export const command = bardo.pipe(
     scene,
     roll,
     rules,
+    time,
     record,
     learn,
     check,
