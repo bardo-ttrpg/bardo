@@ -187,3 +187,79 @@ describe("the clock display", () => {
     );
   });
 });
+
+// Review m2 F9: an accepted calendar with one-day years and a start year near the cap used to
+// loop forever once the date passed year 2,000,000.
+describe("calendar dates stay bounded", () => {
+  const tiny: CalendarDef = {
+    months: [{ name: "Cycle", days: 1 }],
+    weekdays: ["Day"],
+    leap: null,
+    hoursPerDay: 1,
+    start: { year: 1_000_000, month: 0, day: 1 },
+    seasons: [],
+    moonPeriodDays: null,
+  };
+  it("dates a clock far past year 2,000,000", { timeout: 2000 }, () => {
+    const d = toDate(tiny, 7 * 100_000 * 100 * 60);
+    expect(d?.year).toBe(1_000_000 + 7 * 100_000 * 100);
+    expect(formatClock(7 * 100_000 * 100 * 60, tiny)).toMatch(/year 71000000/);
+  });
+  it("every valid calendar dates every clock minute, quickly and consistently (property)", {
+    timeout: 20_000,
+  }, () => {
+    const calendar = fc
+      .record({
+        months: fc.array(
+          fc.record({
+            name: fc.constantFrom("A", "B", "C"),
+            days: fc.integer({ min: 1, max: 100 }),
+          }),
+          { minLength: 1, maxLength: 24 },
+        ),
+        leap: fc.option(
+          fc.record({
+            every: fc.integer({ min: 2, max: 10_000 }),
+            month: fc.nat(),
+          }),
+        ),
+        hoursPerDay: fc.integer({ min: 1, max: 100 }),
+        year: fc.integer({ min: 1, max: 1_000_000 }),
+        month: fc.nat(),
+        day: fc.nat(),
+      })
+      .map(
+        (c): CalendarDef => ({
+          months: c.months,
+          weekdays: ["W"],
+          leap: c.leap
+            ? { ...c.leap, month: c.leap.month % c.months.length }
+            : null,
+          hoursPerDay: c.hoursPerDay,
+          start: {
+            year: c.year,
+            month: c.month % c.months.length,
+            day:
+              1 +
+              (c.day %
+                (c.months[c.month % c.months.length] as { days: number }).days),
+          },
+          seasons: [],
+          moonPeriodDays: null,
+        }),
+      );
+    fc.assert(
+      fc.property(calendar, fc.nat({ max: 2 ** 40 }), (c, minute) => {
+        const d = toDate(c, minute);
+        if (d === null) return;
+        expect(d.month).toBeGreaterThanOrEqual(0);
+        expect(d.month).toBeLessThan(c.months.length);
+        expect(d.day).toBeGreaterThanOrEqual(1);
+        expect(d.year).toBeGreaterThanOrEqual(c.start.year);
+        const next = toDate(c, minute + c.hoursPerDay * 60);
+        if (next) expect(next.absoluteDay).toBe(d.absoluteDay + 1);
+      }),
+      { numRuns: 500 },
+    );
+  });
+});

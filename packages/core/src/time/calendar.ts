@@ -109,8 +109,10 @@ export interface CalendarDate {
 }
 
 function dateOfAbsoluteDay(c: CalendarDef, d: number): CalendarDate {
+  // Every year has at least one day, so day d falls in year d + 1 at the latest: the search is
+  // bounded by the day asked for, never by a fixed year (review m2 F9).
   let lo = 1;
-  let hi = 2_000_000;
+  let hi = Math.max(1, d + 1);
   while (lo < hi) {
     const mid = Math.floor((lo + hi + 1) / 2);
     if (daysBeforeYear(c, mid) <= d) lo = mid;
@@ -120,7 +122,9 @@ function dateOfAbsoluteDay(c: CalendarDef, d: number): CalendarDate {
   const dayOfYear = d - daysBeforeYear(c, year);
   let left = dayOfYear;
   let month = 0;
-  while (left >= monthDays(c, year, month)) left -= monthDays(c, year, month++);
+  // Bounded by the number of months, whatever the arithmetic above gives.
+  while (month < c.months.length - 1 && left >= monthDays(c, year, month))
+    left -= monthDays(c, year, month++);
   return {
     year,
     month,
