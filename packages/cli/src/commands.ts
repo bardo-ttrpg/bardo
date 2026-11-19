@@ -878,6 +878,8 @@ const fixLogs = Effect.gen(function* () {
     },
     warnings: [],
     text: lines.join("\n"),
+    // Like a plain check: errors that remain exit 2 (review r5 P2).
+    ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
   } satisfies Success;
 });
 

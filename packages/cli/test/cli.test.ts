@@ -1581,4 +1581,23 @@ describe("check exit codes", () => {
       data: { errors: [{ code: "BAD_FILE" }] },
     });
   });
+  // Review r5 P2: check --fix reports like check, so it exits like check.
+  it("check --fix exits 0 when clean and 2 when errors remain, in text and JSON", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, "check", "--fix")).code).toBe(0);
+    expect((await bardoIn(dir, "check", "--fix", "--json")).code).toBe(0);
+    writeFileSync(
+      join(dir, "npcs/single.md"),
+      '---\nbardo: npc\nid: single\nname: "Single"\nat: lantern-inn\nsecret:\n  code: "Q"\n---\n',
+    );
+    const text = await bardoIn(dir, "check", "--fix");
+    expect(text.stdout).toContain("SECRET_TOO_SHORT");
+    expect(text.code).toBe(2);
+    const json = await bardoIn(dir, "check", "--fix", "--json");
+    expect(json.code).toBe(2);
+    expect(json.json).toMatchObject({
+      ok: true,
+      data: { errors: [{ code: "SECRET_TOO_SHORT" }] },
+    });
+  });
 });
