@@ -3054,7 +3054,9 @@ const worldRoutine = Command.make(
   {
     npc: Argument.String("npc").pipe(Argument.withDescription("The NPC's id")),
     home: Flag.String("home").pipe(
-      Flag.withDescription("Where the NPC is when no slot applies"),
+      Flag.withDescription(
+        "Where the NPC is when no slot applies (when this is no place: its at:)",
+      ),
       Flag.optional,
     ),
     slot: many(
@@ -3112,7 +3114,7 @@ const worldRoutine = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "Give an NPC a daily routine (--home, --slot), or --resume it after a move pinned them",
+    "Give an NPC a daily routine (--home, --slot), or --resume it after a move pinned them. In a slot the NPC is at the slot's place; outside every slot it is at its home (else its at:); pinned (set by bardo move) keeps it at its at:",
   ),
 );
 

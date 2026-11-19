@@ -1,6 +1,7 @@
 // The M2 sections of the campaign guide (AGENTS.md).
 import { describe, expect, it } from "vitest";
 import { agentsGuide } from "../src/templates/guide.ts";
+import { bardoBin } from "./helpers.ts";
 
 const g = agentsGuide("X");
 const section = (title: string) => {
@@ -56,6 +57,34 @@ describe("the guide (M2)", () => {
       expect(s).toContain(c);
     expect(s).toMatch(/Apply damage only as the approved rules say/);
   });
+  it("world seed: says exactly which existing files can change (M3 fix 2)", () => {
+    const s = section("The world");
+    // no blanket promise that existing files stay as they are
+    expect(s).not.toMatch(/never overwrites a file/);
+    expect(s).toMatch(
+      /this world's own places \(the ones `rules\/world\/geography\.md` lists\) gain exits when the world grows/,
+    );
+    expect(s).toMatch(/each `--join` target gains the road's exit/);
+    expect(s).toMatch(
+      /Any other file at a path or id it would generate is a conflict: it refuses \(`WORLD_CONFLICT`\), lists the paths and changes nothing\./,
+    );
+  });
+  it("routines: outside every slot, home, else at:; pinned wins (M3 fix 3)", () => {
+    const s = section("The world");
+    expect(s).toMatch(
+      /Outside every slot it is at its routine's `home`, or at its `at:` when that home is no place; `pinned: true` wins over both and keeps it at its `at:`\./,
+    );
+  });
+  it("world routine --help states the same rule (M3 fix 3)", () => {
+    const r = bardoBin(".", ["world", "routine", "--help"]);
+    const help = r.stdout.replace(/\s+/g, " ");
+    expect(help).toMatch(
+      /outside every slot it is at its home \(else its at:\); pinned \(set by bardo move\) keeps it at its at:/,
+    );
+    expect(help).toMatch(
+      /Where the NPC is when no slot applies \(when this is no place: its at:\)/,
+    );
+  });
   it("lists the new error codes, and still gives no content guidance", () => {
     for (const code of [
       "CHECK_CHANGED",
@@ -105,7 +134,6 @@ describe("the guide (M3: the world)", () => {
       /Run `bardo world seed` only when the player wants a generated world/,
     );
     expect(s).toMatch(/fills blanks only/);
-    expect(s).toMatch(/never overwrites a file/);
     expect(s).toContain("`WORLD_CONFLICT`");
     expect(s).toMatch(/--join <place>/);
   });

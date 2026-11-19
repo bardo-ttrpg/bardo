@@ -178,6 +178,31 @@ describe("where an NPC is now", () => {
     expect(at(0, 9, plain)).toBe("inn");
   });
 
+  it("outside every slot: the routine's home when it is a place, else at:; pinned wins over both (M3 fix 3)", () => {
+    // at: and home differ, so the rule shows which one wins
+    const away = (header: Partial<Entity["header"]>) => {
+      const m = new Map(w);
+      m.set("hollis", { ...hollis, header: { ...hollis.header, ...header } });
+      return m;
+    };
+    const atMill = away({ at: "mill" });
+    expect(at(0, 7, atMill)).toBe("inn"); // home
+    expect(at(0, 9, atMill)).toBe("square"); // the slot
+    // a routine with no home (none set, or one that names no place) falls back to at:
+    for (const home of ["", "gone", "hollis"]) {
+      const noHome = away({
+        at: "mill",
+        routine: { home, slots: hollis.header.routine?.slots ?? [] },
+      });
+      expect(at(0, 7, noHome), home).toBe("mill");
+      expect(at(0, 9, noHome), home).toBe(home === "" ? "mill" : "square");
+    }
+    // pinned: at:, in a slot and outside every slot
+    const pinned = away({ at: "mill", pinned: true });
+    expect(at(0, 7, pinned)).toBe("mill");
+    expect(at(0, 9, pinned)).toBe("mill");
+  });
+
   it("the witness rule uses it: an event at 08:00 at the square is witnessed by Hollis", () => {
     const standing = standingAt(w, cal, 8 * H);
     expect(
