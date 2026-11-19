@@ -226,52 +226,43 @@ export function makeLens(
       redactValue: (v) => v,
     };
   const viewers = spec.kind === "party" ? world.config.party : [spec.id];
-  const learned = (id: string) =>
-    viewers.includes(id) || viewers.some((v) => knowsName(world.claims, v, id));
+  const nameKey = (n: string) => key(n.trim());
+  /**
+   * Whether a viewer knows the entity with this id by exactly this name: the viewer is that
+   * entity and it bears the name now, or a viewer's name claim names it. A claim stores the
+   * name it learned, so learning the name of one identity never unlocks another that held the
+   * id before or after (review r4 P1, r5 P1); a claim without a stored name stands for the
+   * entity's current name only.
+   */
+  const learned = (id: string, name: string) => {
+    const now = world.entities.get(id)?.header.name;
+    return (
+      (viewers.includes(id) &&
+        now !== undefined &&
+        nameKey(now) === nameKey(name)) ||
+      viewers.some((v) => knowsName(world.claims, v, id, name, now))
+    );
+  };
   // Every protection: what each event recorded about the files it wrote, oldest first, then
   // what the current entities hide. A protection stands for the identity that held the id when
-  // it was written, so a later entity that reuses the id (with no shown_as, or other names)
-  // never lifts it (review r4 P1).
+  // it was written.
   const current = [...world.entities.values()].flatMap((e) => {
     const p = protectedOf(e.header);
     return p ? [p] : [];
   });
   const all = [...(world.retired ?? []), ...current];
-  const nameKey = (n: string) => key(n.trim());
-  const namesOf = (p: Pick<Protected, "names">) =>
-    new Set(p.names.map(nameKey).filter((n) => n !== ""));
-  // Every name an id has been hidden behind, by any identity.
-  const hiddenNames = new Map<string, Set<string>>();
-  for (const p of all) {
-    const s = hiddenNames.get(p.id) ?? new Set<string>();
-    for (const n of namesOf(p)) s.add(n);
-    hiddenNames.set(p.id, s);
-  }
-  /**
-   * Whether the view may show the names a protection hides: only when a viewer has learned the
-   * name of its id and the id still means that identity. That is, the current entity with the
-   * id holds every one of those names, or, the entity being gone, every identity hidden behind
-   * the id had the same names (fail closed: a learned name of one never teaches another).
-   */
+  /** Whether the view may show the names a protection hides: a viewer learned its name. */
   const lifted = (p: Protected) => {
     if (p.shownAs === undefined) return true;
-    if (!learned(p.id)) return false;
-    const names = namesOf(p);
-    const e = world.entities.get(p.id)?.header;
-    const held = e
-      ? new Set([e.name, ...(e.aliases ?? [])].map(nameKey))
-      : (hiddenNames.get(p.id) ?? new Set<string>());
-    return (
-      [...names].every((n) => held.has(n)) &&
-      (e ? true : held.size === names.size)
-    );
+    const name = p.names[0];
+    return name !== undefined && learned(p.id, name);
   };
   // The latest protection that hid a name behind the id, for an entity that is gone.
   const latestNamed = (id: string) =>
     all.findLast((p) => p.id === id && p.shownAs !== undefined);
   const knows = (id: string) => {
     const e = world.entities.get(id);
-    if (e) return e.header.shownAs === undefined || learned(id);
+    if (e) return e.header.shownAs === undefined || learned(id, e.header.name);
     const p = latestNamed(id);
     return p === undefined || lifted(p);
   };
@@ -309,7 +300,8 @@ export function makeLens(
       ? knows(id)
       : gone
         ? lifted(gone)
-        : shownAs === undefined || learned(id);
+        : shownAs === undefined ||
+          (header?.name !== undefined && learned(id, header.name));
     if (!known) return { name: hideSecrets(shownAs as string) };
     const name = e?.name ?? header?.name ?? gone?.names[0] ?? id;
     return { id, name: redact(name) };

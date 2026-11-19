@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { hostname } from "node:os";
@@ -1439,6 +1440,33 @@ describe("history keeps its redaction when an entity is removed", () => {
     );
     expect(learned.code, learned.stdout).toBe(0);
     await expectHidden(dir);
+    // review r5 P1: with the visitor gone too, the name claim still names only the visitor
+    unlinkSync(join(dir, "npcs/stranger.md"));
+    await expectHidden(dir);
+    expect((await bardoIn(dir, "check", "--accept", "--json")).code).toBe(0);
+    await expectHidden(dir);
+  });
+  it("keeps showing a learned name after the entity is removed", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, ...umbra)).code).toBe(0);
+    expect(
+      (await bardoIn(dir, "record", "Duchess Umbra uses BLUE_SENTINEL")).code,
+    ).toBe(0);
+    const learned = await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "The guest is Duchess Umbra.",
+      "--name",
+      "stranger",
+    );
+    expect(learned.code, learned.stdout).toBe(0);
+    unlinkSync(join(dir, "npcs/stranger.md"));
+    for (const args of views) {
+      const out = (await bardoIn(dir, ...args)).stdout;
+      expect(out, args.join(" ")).toContain("Duchess Umbra uses [hidden]");
+      expect(out, args.join(" ")).not.toContain("BLUE_SENTINEL");
+    }
   });
 });
 

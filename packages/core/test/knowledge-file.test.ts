@@ -7,6 +7,7 @@ import {
   type Claim,
   MAX_CLAIMS_PER_HOLDER,
   MODES,
+  nameStamp,
   parseKnowledge,
   serializeClaimLine,
   serializeKnowledge,
@@ -67,6 +68,45 @@ describe("knowledge file format", () => {
       holder: "wren",
       claims: [base],
     });
+  });
+  // Review r5 P1: a name claim keeps the name it learned, as a stamp; old lines still read.
+  it("keeps the stamp of the learned name on a name claim, and reads lines without one", () => {
+    const named: Claim = {
+      ...base,
+      about: { kind: "name", id: "stranger" },
+      named: nameStamp("Duchess Umbra"),
+    };
+    expect(nameStamp(" duchess UMBRA ")).toBe(nameStamp("Duchess Umbra"));
+    expect(nameStamp("A Public Visitor")).not.toBe(nameStamp("Duchess Umbra"));
+    const line = serializeClaimLine(named);
+    expect(line).toBe(
+      `- The bell hangs in the mill loft. <!-- k:k_1 observed ev:12 t:480 about:name:stranger nm:${nameStamp("Duchess Umbra")} -->`,
+    );
+    const file = serializeKnowledge("wren", [named]);
+    expect(parseKnowledge(file)).toEqual({
+      ok: true,
+      holder: "wren",
+      claims: [named],
+    });
+    const { named: _n, ...legacy } = named;
+    expect(parseKnowledge(serializeKnowledge("wren", [legacy]))).toEqual({
+      ok: true,
+      holder: "wren",
+      claims: [legacy],
+    });
+    // a stamp belongs on a name claim only, and is 16 hex
+    expect(validateClaim({ ...base, named: nameStamp("x") })).toContain(
+      "BAD_ABOUT",
+    );
+    expect(validateClaim({ ...named, named: "Duchess" })).toContain(
+      "BAD_ABOUT",
+    );
+    expect(parseKnowledge(file.replace(/nm:[0-9a-f]+/, "nm:zz")).ok).toBe(
+      false,
+    );
+    // telling passes the stamp on
+    const told = tell(named, "tamsin", "ev-13", 13, "k_2");
+    expect(told.ok && told.claim.named).toBe(nameStamp("Duchess Umbra"));
   });
   it("accepts a hand edit of a sentence and refuses broken lines", () => {
     const file = serializeKnowledge("wren", [base]).replace(

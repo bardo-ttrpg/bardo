@@ -15,6 +15,7 @@
 //
 // The marker holds the id, the mode, the event that formed the claim (ev:N) and the clock
 // minute (t:N); anything that differs from its default follows (see serializeKnowledge).
+import { sha256Hex } from "../hash.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import { utf8Length } from "../text.ts";
 
@@ -55,7 +56,16 @@ export interface Claim {
   // Written by the GM under a "## GM only" heading of the knowledge file: a note about the
   // holder, not something the holder knows. Never in a player view, never told, never a name.
   readonly gmOnly?: true;
+  // A name claim: the nameStamp of the exact name the holder learned. It unlocks that name
+  // only, never another identity that held the id before or after (review r5 P1). A claim
+  // without it (written before the stamp existed) unlocks the entity's current name only.
+  readonly named?: string;
 }
+
+/** The stamp a name claim stores for the name learned: 16 hex of SHA-256, case-blind. */
+export const nameStamp = (name: string) =>
+  sha256Hex(name.normalize("NFC").trim().toLowerCase()).slice(0, 16);
+const STAMP = /^[0-9a-f]{16}$/;
 
 export type ClaimIssue =
   | "BAD_ID"
@@ -101,7 +111,8 @@ export function validateClaim(c: Claim): ClaimIssue[] {
       c.about.id.split("#").every((p) => NAME.test(p)));
   if (
     !REFS.includes(c.about.kind) ||
-    !(c.about.kind === "fact" ? factOk : NAME.test(c.about.id))
+    !(c.about.kind === "fact" ? factOk : NAME.test(c.about.id)) ||
+    (c.named !== undefined && (c.about.kind !== "name" || !STAMP.test(c.named)))
   )
     out.add("BAD_ABOUT");
   if (!MODES.includes(c.mode)) out.add("BAD_MODE");
@@ -166,6 +177,7 @@ export function serializeClaimLine(c: Claim): string {
   if (c.time !== undefined) parts.push(`t:${c.time}`);
   if (!(c.about.kind === "event" && c.about.id === ev))
     parts.push(`about:${refKey(c.about)}`);
+  if (c.named !== undefined) parts.push(`nm:${c.named}`);
   if (!(c.source.kind === "event" && c.source.ref === ev))
     parts.push(`src:${c.source.kind}:${c.source.ref}`);
   if (c.sourceRevision !== c.at) parts.push(`rev:${c.sourceRevision}`);
@@ -214,6 +226,7 @@ function parseClaimLine(line: string, holder: string): Claim | null {
   let secret = false;
   let aware = true;
   let auto = false;
+  let named: string | undefined;
   const seen = new Set<string>();
   for (const tok of tokens.slice(3)) {
     const key = tok.includes(":") ? tok.slice(0, tok.indexOf(":")) : tok;
@@ -226,6 +239,8 @@ function parseClaimLine(line: string, holder: string): Claim | null {
     } else if (key === "about") {
       const [k, ...rest] = val.split(":");
       about = { kind: k as RefKind, id: rest.join(":") };
+    } else if (key === "nm") {
+      named = val;
     } else if (key === "src") {
       const [k, ...rest] = val.split(":");
       source = { kind: k as SourceRef["kind"], ref: rest.join(":") };
@@ -254,6 +269,7 @@ function parseClaimLine(line: string, holder: string): Claim | null {
     at,
     ...(time === undefined ? {} : { time }),
     secret,
+    ...(named === undefined ? {} : { named }),
   };
   return validateClaim(claim).length === 0 ? claim : null;
 }
@@ -342,6 +358,7 @@ export function tell(
     sourceRevision: claim.sourceRevision,
     at,
     secret: false,
+    ...(claim.named === undefined ? {} : { named: claim.named }),
   };
   return validateClaim(out).length > 0
     ? { ok: false, code: "BAD_CLAIM" }
@@ -443,18 +460,33 @@ export function visibleClaims(
   return out;
 }
 
-/** True when `viewer` holds a live claim that names `entity`. */
+/**
+ * The stamp of the name a name claim unlocks: the one it stores, or, for a claim written
+ * before stamps, the entity's current name (none when the entity is gone).
+ */
+export const claimedStamp = (c: Claim, current: string | undefined) =>
+  c.named ?? (current === undefined ? undefined : nameStamp(current));
+
+/**
+ * True when `viewer` holds a live claim that names `entity` by exactly `name`. `current` is
+ * the entity's current name, which a claim without a stamp stands for.
+ */
 export const knowsName = (
   claims: readonly Claim[],
   viewer: string,
   entity: string,
-) =>
-  claims.some(
+  name: string,
+  current: string | undefined,
+) => {
+  const want = nameStamp(name);
+  return claims.some(
     (c) =>
       c.holder === viewer &&
       c.about.kind === "name" &&
       c.about.id === entity &&
       c.aware &&
       c.state !== "forgotten" &&
-      !c.gmOnly,
+      !c.gmOnly &&
+      claimedStamp(c, current) === want,
   );
+};

@@ -5,7 +5,7 @@ import { defaultConfig } from "../src/campaign/config.ts";
 import { historyView } from "../src/commands/history.ts";
 import { sceneView } from "../src/commands/scene.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
-import type { Claim } from "../src/knowledge/knowledge.ts";
+import { type Claim, nameStamp } from "../src/knowledge/knowledge.ts";
 import {
   type DiceLine,
   type EventLine,
@@ -48,6 +48,12 @@ const nameClaim = (holder: string): Claim => ({
   sourceRevision: 1,
   at: 1,
   secret: false,
+});
+// A name claim as `learn --name` writes it now: it keeps the name learned (review r5 P1).
+const learnedName = (holder: string, name: string): Claim => ({
+  ...nameClaim(holder),
+  id: `k_${holder}_${nameStamp(name)}`,
+  named: nameStamp(name),
 });
 const scene = (spec: ViewSpec, claims: Claim[] = []) =>
   JSON.stringify(sceneView({ config, entities, viewerClaims: claims }, spec));
@@ -374,9 +380,26 @@ describe("retired entities (review r3 F3)", () => {
     }
     const learned = makeLens(
       { kind: "party" },
-      { config, entities: gone, claims: [nameClaim("wren")], retired },
+      {
+        config,
+        entities: gone,
+        claims: [learnedName("wren", "Duchess Umbra")],
+        retired,
+      },
     );
     expect(learned.redact(text)).toBe("Duchess Umbra uses [hidden]");
+    expect(learned.display("stranger")).toEqual({
+      id: "stranger",
+      name: "Duchess Umbra",
+    });
+    // a claim written before stamps stands for the current name only; with the entity gone it
+    // unlocks nothing (fail closed)
+    const legacy = makeLens(
+      { kind: "party" },
+      { config, entities: gone, claims: [nameClaim("wren")], retired },
+    );
+    expect(legacy.redact(text)).toBe("a masked guest uses [hidden]");
+    expect(legacy.knows("stranger")).toBe(false);
   });
   // Review r4 P1: an entity that reuses the id cannot lift what the log protected for the old
   // one, whatever it hides itself and whatever the viewers learned about it.
@@ -412,26 +435,62 @@ describe("retired entities (review r3 F3)", () => {
       { config, entities, claims: [nameClaim("wren")], retired },
     );
     expect(back.redact(text)).toContain("Duchess Umbra uses [hidden]");
-    // once the visitor is gone too, a name learned about the id is ambiguous: still hidden
+    // review r5 P1: the party learned the visitor's name, then the visitor is gone too. The
+    // claim names the visitor, so the old identity stays hidden.
+    for (const spec of [
+      { kind: "party" } as const,
+      { kind: "character", id: "wren" } as const,
+    ]) {
+      const lens = makeLens(spec, {
+        config,
+        entities: gone,
+        claims: [learnedName("wren", "A Public Visitor")],
+        retired,
+      });
+      expect(lens.redact(text)).toBe(
+        "a masked guest uses [hidden]; A Public Visitor waves.",
+      );
+      expect(lens.knows("stranger")).toBe(false);
+      expect(lens.display("stranger")).toEqual({ name: "a masked guest" });
+    }
+    // while the visitor is there, a claim that names the duchess shows the duchess
     const both = makeLens(
       { kind: "party" },
       {
         config,
-        entities: gone,
-        claims: [nameClaim("wren")],
-        retired: [
-          ...retired,
-          {
-            id: "stranger",
-            names: ["Lady Other"],
-            shownAs: "a veiled guest",
-            secrets: [],
-          },
-        ],
+        entities: reused,
+        claims: [learnedName("wren", "Duchess Umbra")],
+        retired,
       },
     );
-    expect(both.redact("Duchess Umbra and Lady Other")).toBe(
-      "a masked guest and a veiled guest",
+    expect(both.redact(text)).toBe(
+      "Duchess Umbra uses [hidden]; A Public Visitor waves.",
+    );
+    // each identity behind the id is lifted by its own name only
+    const two = (claims: Claim[]) =>
+      makeLens(
+        { kind: "party" },
+        {
+          config,
+          entities: gone,
+          claims,
+          retired: [
+            ...retired,
+            {
+              id: "stranger",
+              names: ["Lady Other"],
+              shownAs: "a veiled guest",
+              secrets: [],
+            },
+          ],
+        },
+      ).redact("Duchess Umbra and Lady Other");
+    expect(two([nameClaim("wren")])).toBe("a masked guest and a veiled guest");
+    expect(two([learnedName("wren", "Lady Other")])).toBe(
+      "a masked guest and Lady Other",
+    );
+    expect(two([learnedName("tamsin", "Duchess Umbra")])).toBe(
+      "Duchess Umbra and a veiled guest",
     );
   });
   it("never shows a protected name to a viewer who has not learned it, whatever reuses the id (property)", () => {
@@ -463,6 +522,55 @@ describe("retired entities (review r3 F3)", () => {
           );
           const out = lens.redact(names.join(" | "));
           for (const n of new Set(history)) expect(out).not.toContain(n);
+        },
+      ),
+    );
+  });
+  // Review r5 P1: a name claim unlocks exactly the name it learned, whatever held the id
+  // before or holds it now.
+  it("shows a protected name only when a viewer's claim names that same name (property)", () => {
+    const names = ["Duchess Umbra", "Lady Other", "A Public Visitor"];
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom(...names), { minLength: 1, maxLength: 4 }),
+        fc.option(fc.constantFrom(...names), { nil: undefined }),
+        fc.boolean(),
+        fc.subarray(names),
+        fc.constantFrom("wren", "tamsin"),
+        (history, now, nowHidden, learnedNames, holder) => {
+          const records: Protected[] = history.map((n, i) => ({
+            id: "stranger",
+            names: [n],
+            shownAs: `guest ${i}`,
+            secrets: [],
+          }));
+          const map = new Map(gone);
+          if (now !== undefined)
+            map.set(
+              "stranger",
+              entity(
+                `---\nbardo: npc\nid: stranger\nname: "${now}"\n${nowHidden ? 'shown_as: "someone"\n' : ""}at: inn\n---\n`,
+              ),
+            );
+          for (const spec of [
+            { kind: "party" } as const,
+            { kind: "character", id: holder } as const,
+          ]) {
+            const lens = makeLens(spec, {
+              config,
+              entities: map,
+              claims: learnedNames.map((n) => learnedName(holder, n)),
+              retired: records,
+            });
+            const out = lens.redact(names.join(" | "));
+            for (const n of names) {
+              const hidden =
+                history.includes(n) || (now === n && nowHidden === true);
+              expect(out.includes(n), n).toBe(
+                !hidden || learnedNames.includes(n),
+              );
+            }
+          }
         },
       ),
     );

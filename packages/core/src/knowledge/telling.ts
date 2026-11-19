@@ -44,6 +44,7 @@ export const toldClaimId = (
 const sameTelling = (a: Claim, b: Claim) =>
   a.about.kind === b.about.kind &&
   a.about.id === b.about.id &&
+  a.named === b.named &&
   a.mode === b.mode &&
   a.state === b.state &&
   a.asserts === b.asserts;

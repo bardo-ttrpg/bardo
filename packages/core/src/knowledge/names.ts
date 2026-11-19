@@ -17,7 +17,7 @@ export function displayName(
 ): Named {
   if (viewer === null || entity.id === viewer || entity.shownAs === undefined)
     return { name: entity.name, known: true };
-  return knowsName(viewerClaims, viewer, entity.id)
+  return knowsName(viewerClaims, viewer, entity.id, entity.name, entity.name)
     ? { name: entity.name, known: true }
     : { name: entity.shownAs, known: false };
 }

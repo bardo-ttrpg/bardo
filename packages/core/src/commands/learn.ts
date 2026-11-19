@@ -4,9 +4,11 @@ import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
+  claimedStamp,
   eventId,
   forget,
   knowledgePath,
+  nameStamp,
   type Ref,
   serializeKnowledge,
 } from "../knowledge/knowledge.ts";
@@ -106,11 +108,16 @@ export function decideLearn(
       "The fact must be one line of up to 500 characters.",
     );
   let about: Ref = { kind: "event", id: ev };
+  // The name learned is the entity's name now; the claim keeps it, so it never unlocks an
+  // identity that held the id before or after (review r5 P1).
+  let current: string | undefined;
   if (input.name !== null) {
-    if (!world.entities.has(input.name))
+    current = world.entities.get(input.name)?.header.name;
+    if (current === undefined)
       return refuse("UNKNOWN_ENTITY", `Nothing has the id “${input.name}”.`);
     about = { kind: "name", id: input.name };
   }
+  const named = current === undefined ? undefined : nameStamp(current);
   if (input.from !== null) {
     const teller = world.entities.get(input.from);
     if (!teller)
@@ -132,7 +139,9 @@ export function decideLearn(
       !c.gmOnly &&
       c.asserts === input.fact &&
       (input.name === null ||
-        (c.about.kind === "name" && c.about.id === input.name)),
+        (c.about.kind === "name" &&
+          c.about.id === input.name &&
+          claimedStamp(c, current) === named)),
   );
   if (already)
     return {
@@ -168,6 +177,7 @@ export function decideLearn(
     at: ctx.seq,
     time: ctx.minute,
     secret: false,
+    ...(named === undefined ? {} : { named }),
   };
   const write = knowledgeWrite(world.knowledge, [claim]);
   if ("_tag" in write) return write;
