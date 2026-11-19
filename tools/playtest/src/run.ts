@@ -33,6 +33,7 @@ import {
   type TurnOutput,
 } from "./drivers.ts";
 import { run } from "./proc.ts";
+import { findBwrap, sandboxed, stateDirs } from "./sandbox.ts";
 import type { Script } from "./script.ts";
 import { shingleReport } from "./shingles.ts";
 
@@ -139,6 +140,9 @@ export async function playRun(
 ): Promise<RunReport> {
   if (!existsSync(DIST))
     throw new Error(`${DIST} is missing: run pnpm build first.`);
+  // Every real agent runs inside bubblewrap; without it, no run starts.
+  const bwrap = options.agent === "scripted" ? null : findBwrap(env);
+  if (bwrap && !bwrap.ok) throw new Error(bwrap.error);
   const rulebookDir = env.BARDO_PRIVATE_RULEBOOK_DIR ?? null;
   if (script.rulebook) {
     if (!rulebookDir)
@@ -254,15 +258,23 @@ export async function playRun(
         error,
       };
     } else {
-      const inv = invocation(options.agent, {
-        turn,
-        line: t.player,
-        sessionId,
-        campaign: p.campaign,
-        binDir: p.bin,
-        model: options.model,
-        env: childEnv,
-      });
+      if (!bwrap?.ok) throw new Error("no sandbox"); // checked above
+      const inv = sandboxed(
+        invocation(options.agent, {
+          turn,
+          line: t.player,
+          sessionId,
+          campaign: p.campaign,
+          binDir: p.bin,
+          model: options.model,
+          env: childEnv,
+        }),
+        {
+          bwrap: bwrap.path,
+          runDir: p.dir,
+          writable: stateDirs(options.agent, childEnv),
+        },
+      );
       writeFileSync(
         join(p.out, `turn-${nn}.cmd.json`),
         `${JSON.stringify({ cmd: inv.cmd, args: inv.args, cwd: inv.cwd }, null, 2)}\n`,

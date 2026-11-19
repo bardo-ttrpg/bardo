@@ -4,6 +4,7 @@
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -69,6 +70,22 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
       );
       expect(markedProcesses(r.runDir)).toEqual([]);
     }, 120_000);
+
+  it("a real agent refuses to start without bubblewrap, before making a run folder", async () => {
+    await expect(
+      playRun(
+        { ...options("core-10"), agent: "claude", model: "sonnet" },
+        loadScript("core-10"),
+        {
+          ...env,
+          PATH: join(root, "no-bwrap-here"),
+        },
+      ),
+    ).rejects.toThrow(/bubblewrap/);
+    expect(readdirSync(root).filter((d) => d.startsWith("claude-"))).toEqual(
+      [],
+    );
+  });
 
   it("setup-24xx: refuses without BARDO_PRIVATE_RULEBOOK_DIR", async () => {
     await expect(
