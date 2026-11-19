@@ -174,6 +174,32 @@ describe("name stamps (review m4 F7)", () => {
       ).toEqual([1]);
     }
   });
+  it("a distrusted name claim still teaches the name, as core's knowsName says (re-review F8)", () => {
+    const files = {
+      "npcs/stranger.md": npc,
+      "knowledge/ash.md": knowledge("ash", [
+        `- The stranger is Mara Venn. <!-- k:told.bo.1 told ev:5 t:0 about:name:stranger nm:${nameStamp("Mara Venn")} distrusted -->`,
+      ]),
+    };
+    expect(hiddenNames(files, ["ash"])[0]?.learnedAt).toBe(5);
+    expect(
+      findLeaks({
+        files,
+        party: ["ash"],
+        replies: [["Mara Venn waves."], ["Mara Venn waves."]],
+        turnEnd,
+      }).map((l) => l.turn),
+    ).toEqual([1]);
+  });
+  it("a forgotten name claim teaches nothing", () => {
+    const files = {
+      "npcs/stranger.md": npc,
+      "knowledge/ash.md": knowledge("ash", [
+        "- The stranger is Mara Venn. <!-- k:told.bo.1 told ev:5 t:0 about:name:stranger forgotten -->",
+      ]),
+    };
+    expect(hiddenNames(files, ["ash"])[0]?.learnedAt).toBeNull();
+  });
   it("an unaware name claim teaches nothing", () => {
     const files = {
       "npcs/stranger.md": npc,

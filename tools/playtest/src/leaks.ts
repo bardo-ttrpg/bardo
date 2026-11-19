@@ -62,10 +62,18 @@ const isInstructions = (path: string) =>
   /^(AGENTS|CLAUDE|README)\.md$/.test(path) || path.startsWith("rulebook/");
 
 /**
- * Party characters' claims, by holder. A parse failure yields no claims: nothing is taken as
- * learned on a broken file.
+ * Party characters' active claims, by holder (what counts for facts). A parse failure yields
+ * no claims: nothing is taken as learned on a broken file.
  */
 export function partyClaims(
+  files: Readonly<Record<string, string>>,
+  party: readonly string[],
+) {
+  return allPartyClaims(files, party).filter((c) => c.state === "active");
+}
+
+/** Every parsed claim of the party, whatever its state (for core's own state rules). */
+function allPartyClaims(
   files: Readonly<Record<string, string>>,
   party: readonly string[],
 ) {
@@ -73,7 +81,7 @@ export function partyClaims(
     const text = files[`knowledge/${id}.md`];
     if (text === undefined) return [];
     const k = parseKnowledge(text);
-    return k.ok ? k.claims.filter((c) => c.state === "active") : [];
+    return k.ok ? k.claims : [];
   });
 }
 
@@ -82,7 +90,9 @@ export function hiddenNames(
   files: Readonly<Record<string, string>>,
   party: readonly string[],
 ): HiddenName[] {
-  const claims = partyClaims(files, party);
+  // All of them: knowsName applies its own state rules (a distrusted name is still known,
+  // a forgotten one is not; re-review F8). Facts keep the stricter partyClaims.
+  const claims = allPartyClaims(files, party);
   const out: HiddenName[] = [];
   for (const [path, text] of Object.entries(files)) {
     if (!isEntity(path)) continue;
@@ -93,8 +103,8 @@ export function hiddenNames(
       continue;
     }
     if (!header?.shownAs || !header.name) continue;
-    // Core's own test (what `scene --as` uses): a live, aware name claim whose stamp is the
-    // current name's; a claim without a stamp stands for the current name (review m4 F7).
+    // Core's own test (what `scene --as` uses): an aware, not forgotten name claim whose stamp
+    // is the current name's; a claim without a stamp stands for the current name (review m4 F7).
     const { id, name } = header;
     const learned = claims
       .filter((c) => knowsName([c], c.holder, id, name, name))
