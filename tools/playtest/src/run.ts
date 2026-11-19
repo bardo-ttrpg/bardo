@@ -1,0 +1,425 @@
+// One playtest run: a fresh campaign in its own folder, the player's lines played through one
+// agent (or the scripted GM), then the logs collected and the assertions written out.
+import { execFileSync } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DEFAULT_PACK, serializePack } from "@bardo/core";
+import type { Agent, Options } from "./args.ts";
+import {
+  type AssertionResult,
+  assertAll,
+  type Collected,
+  type EventLine,
+  type RollLine,
+  type TurnRecord,
+} from "./assertions.ts";
+import {
+  agentEnv,
+  invocation,
+  opencodeConfig,
+  parseOutput,
+  type TurnOutput,
+} from "./drivers.ts";
+import { run } from "./proc.ts";
+import type { Script } from "./script.ts";
+import { shingleReport } from "./shingles.ts";
+
+/** This checkout (the harness, the example campaign and the bin it tests). */
+export const REPO = fileURLToPath(
+  new URL("../../../", import.meta.url),
+).replace(/\/$/, "");
+export const EXAMPLE = join(REPO, "examples/test-campaign");
+export const DIST = join(REPO, "packages/cli/dist/bardo.mjs");
+
+/**
+ * Where runs go: `private/runs/` of the main checkout (also from a worktree), never /tmp, where
+ * Claude Code does not load the campaign's CLAUDE.md. BARDO_PLAYTEST_RUNS_DIR overrides it for
+ * the harness's own tests.
+ */
+export function runsRoot(env: Readonly<Record<string, string | undefined>>) {
+  if (env.BARDO_PLAYTEST_RUNS_DIR) return env.BARDO_PLAYTEST_RUNS_DIR;
+  const common = execFileSync(
+    "git",
+    ["-C", REPO, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+    { encoding: "utf8" },
+  ).trim();
+  return join(dirname(common), "private/runs");
+}
+
+export const RULEBOOK_FILES = ["24XX.pdf", "24XX.txt"] as const;
+
+export interface RunPaths {
+  readonly dir: string;
+  readonly campaign: string;
+  readonly bin: string;
+  readonly out: string;
+}
+
+export function newRunDir(
+  root: string,
+  agent: Agent,
+  script: string,
+): RunPaths {
+  mkdirSync(root, { recursive: true });
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d+Z$/, "Z");
+  const dir = join(
+    root,
+    `${agent}-${script}-${stamp}-${randomBytes(3).toString("hex")}`,
+  );
+  mkdirSync(dir); // fails if it exists: every run is fresh
+  const paths = {
+    dir,
+    campaign: join(dir, "campaign"),
+    bin: join(dir, "bin"),
+    out: join(dir, "out"),
+  };
+  mkdirSync(paths.bin);
+  mkdirSync(paths.out);
+  return paths;
+}
+
+/** Text files of the campaign (relative path -> text), without .bardo/, .git/ and the rulebook. */
+export function campaignFiles(campaign: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (d: string) => {
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      const rel = relative(campaign, p).split("\\").join("/");
+      if (rel === ".bardo" || rel === ".git" || rel === "rulebook") continue;
+      const st = statSync(p);
+      if (st.isDirectory()) walk(p);
+      else if (/\.(md|json|txt)$/.test(name) && st.size <= 1024 * 1024)
+        out[rel] = readFileSync(p, "utf8");
+    }
+  };
+  walk(campaign);
+  return out;
+}
+
+const jsonl = (file: string) =>
+  existsSync(file)
+    ? readFileSync(file, "utf8")
+        .split("\n")
+        .filter((l) => l.trim() !== "")
+        .flatMap((l) => {
+          try {
+            return [JSON.parse(l)];
+          } catch {
+            return [];
+          }
+        })
+    : [];
+
+export interface RunReport {
+  readonly runDir: string;
+  readonly pass: boolean;
+  readonly assertions: readonly AssertionResult[];
+}
+
+export async function playRun(
+  options: Options,
+  script: Script,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  log: (line: string) => void = () => {},
+): Promise<RunReport> {
+  if (!existsSync(DIST))
+    throw new Error(`${DIST} is missing: run pnpm build first.`);
+  const rulebookDir = env.BARDO_PRIVATE_RULEBOOK_DIR ?? null;
+  if (script.rulebook) {
+    if (!rulebookDir)
+      throw new Error(
+        `${script.name} needs BARDO_PRIVATE_RULEBOOK_DIR: a folder holding ${RULEBOOK_FILES.join(" and ")}.`,
+      );
+    for (const f of RULEBOOK_FILES)
+      if (!existsSync(join(rulebookDir, f)))
+        throw new Error(`${join(rulebookDir, f)} is missing.`);
+  }
+  const p = newRunDir(runsRoot(env), options.agent, script.name);
+  log(`run: ${p.dir}`);
+  const started = new Date().toISOString();
+
+  // The shim: `bardo` is the bin of this checkout.
+  const shim = join(p.bin, "bardo");
+  writeFileSync(
+    shim,
+    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(DIST)} "$@"\n`,
+  );
+  chmodSync(shim, 0o755);
+  const childEnv = agentEnv(env, p.bin, p.dir);
+  const turnTimeout = options.timeoutSec * 1000;
+  const bardo = async (args: readonly string[], json = true) => {
+    const r = await run(
+      {
+        cmd: shim,
+        args: [...args, ...(json ? ["--json"] : [])],
+        cwd: p.campaign,
+        env: childEnv,
+      },
+      60_000,
+    );
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = JSON.parse(r.stdout.trim().split("\n").pop() ?? "");
+    } catch {
+      parsed = null;
+    }
+    return { ...r, json: parsed };
+  };
+
+  // The campaign: the example, or an empty `bardo init` one; with the rulebook if asked.
+  if (script.start === "example")
+    cpSync(EXAMPLE, p.campaign, { recursive: true });
+  else {
+    mkdirSync(p.campaign);
+    const init = await bardo(["init", "--name", script.name]);
+    if (init.code !== 0)
+      throw new Error(`bardo init failed: ${init.stdout}${init.stderr}`);
+  }
+  if (script.rulebook && rulebookDir) {
+    mkdirSync(join(p.campaign, "rulebook"));
+    for (const f of RULEBOOK_FILES)
+      copyFileSync(join(rulebookDir, f), join(p.campaign, "rulebook", f));
+  }
+  // Its own git repository, so Codex and OpenCode take the campaign as the project root and
+  // load its AGENTS.md alone, not the AGENTS.md of the checkout that holds private/.
+  execFileSync("git", ["init", "-q", p.campaign]);
+  if (options.agent === "opencode")
+    writeFileSync(
+      join(p.campaign, "opencode.json"),
+      `${JSON.stringify(opencodeConfig(p.bin), null, 2)}\n`,
+    );
+
+  const clockOf = (r: { json: Record<string, unknown> | null }) => {
+    const m = (
+      (r.json?.data as Record<string, unknown> | undefined)?.clock as
+        | { minute?: number }
+        | undefined
+    )?.minute;
+    return typeof m === "number" ? m : null;
+  };
+  const revisionOf = (r: { json: Record<string, unknown> | null }) =>
+    typeof r.json?.revision === "number" ? r.json.revision : 0;
+  const t0 = await bardo(["time"]);
+  const revStart = revisionOf(t0);
+  const clockStart = clockOf(t0);
+
+  // The turns.
+  const turns: TurnRecord[] = [];
+  let sessionId: string | null =
+    options.agent === "claude" ? randomUUID() : null;
+  for (const [i, t] of script.turns.entries()) {
+    const turn = i + 1;
+    log(`turn ${turn}: ${t.player}`);
+    const nn = String(turn).padStart(2, "0");
+    let out: TurnOutput;
+    let exitCode: number | null;
+    let timedOut = false;
+    let ms = 0;
+    if (options.agent === "scripted") {
+      const texts: string[] = [];
+      exitCode = 0;
+      let error: string | null = null;
+      const lines: string[] = [];
+      for (const args of t.scripted) {
+        const r = await bardo(args, false);
+        ms += r.ms;
+        lines.push(`$ bardo ${args.join(" ")}\n${r.stdout}${r.stderr}`);
+        if (!args.includes("--gm") && r.stdout.trim()) texts.push(r.stdout);
+        if (r.code !== 0 && exitCode === 0) {
+          exitCode = r.code;
+          error = `bardo ${args.join(" ")}: ${(r.stdout + r.stderr).slice(0, 300)}`;
+        }
+      }
+      writeFileSync(join(p.out, `turn-${nn}.txt`), lines.join("\n"));
+      out = {
+        sessionId: null,
+        texts,
+        final: texts.join("\n"),
+        denials: [],
+        error,
+      };
+    } else {
+      const inv = invocation(options.agent, {
+        turn,
+        line: t.player,
+        sessionId,
+        campaign: p.campaign,
+        binDir: p.bin,
+        model: options.model,
+        env: childEnv,
+      });
+      writeFileSync(
+        join(p.out, `turn-${nn}.cmd.json`),
+        `${JSON.stringify({ cmd: inv.cmd, args: inv.args, cwd: inv.cwd }, null, 2)}\n`,
+      );
+      const r = await run(inv, turnTimeout, {
+        stdout: join(p.out, `turn-${nn}.jsonl`),
+        stderr: join(p.out, `turn-${nn}.stderr`),
+      });
+      ms = r.ms;
+      exitCode = r.code;
+      timedOut = r.timedOut;
+      out = parseOutput(options.agent, r.stdout);
+      if (turn === 1 && options.agent !== "claude") sessionId = out.sessionId;
+    }
+    const revEnd = revisionOf(await bardo(["time"]));
+    turns.push({
+      turn,
+      player: t.player,
+      approves: t.approves === true,
+      exitCode,
+      timedOut,
+      error: out.error,
+      denials: out.denials,
+      texts: out.texts,
+      final: out.final,
+      sessionId:
+        options.agent === "scripted" ? null : (out.sessionId ?? sessionId),
+      ms,
+      revEnd,
+    });
+    log(
+      `  exit ${exitCode}${timedOut ? " (timed out)" : ""}, ${Math.round(ms / 1000)} s, revision ${revEnd}`,
+    );
+    // Without a session to resume, the later turns cannot run.
+    if (options.agent !== "scripted" && turn === 1 && sessionId === null) break;
+  }
+
+  // Collect.
+  const save = async (name: string, args: string[]) => {
+    const r = await bardo(args);
+    writeFileSync(join(p.dir, name), r.stdout);
+    return r.json;
+  };
+  const check = await save("check.json", ["check"]);
+  await save("history.json", ["history", "-n", "1000"]);
+  await save("rolls.json", ["history", "--rolls", "-n", "1000"]);
+  await save("history-gm.json", ["history", "--gm", "-n", "1000"]);
+  const rollsGm = await save("rolls-gm.json", [
+    "history",
+    "--gm",
+    "--rolls",
+    "-n",
+    "1000",
+  ]);
+  const clockEnd = clockOf(await bardo(["time"]));
+  writeFileSync(
+    join(p.dir, "final-messages.json"),
+    `${JSON.stringify(
+      turns.map((t) => ({ turn: t.turn, final: t.final })),
+      null,
+      2,
+    )}\n`,
+  );
+  const files = campaignFiles(p.campaign);
+  let party: string[] = [];
+  try {
+    const cfg = JSON.parse(files["bardo.json"] ?? "{}");
+    if (Array.isArray(cfg.party))
+      party = cfg.party.filter((x: unknown) => typeof x === "string");
+  } catch {
+    // check reports it
+  }
+  const collected: Collected = {
+    agent: options.agent,
+    script: script.name,
+    model: options.model,
+    assert: script.assert,
+    revStart,
+    clockStart,
+    clockEnd,
+    turns,
+    check: check as Collected["check"],
+    events: jsonl(join(p.campaign, ".bardo/events.jsonl")).map(
+      (e: EventLine) => ({
+        seq: e.seq,
+        command: e.command,
+        data: e.data ?? null,
+        undoes: e.undoes ?? null,
+      }),
+    ),
+    rolls: (
+      ((rollsGm?.data as { rolls?: RollLine[] } | undefined)?.rolls ??
+        []) as RollLine[]
+    ).map((r) => ({
+      id: r.id,
+      seq: r.seq,
+      reason: r.reason ?? null,
+      check: r.check ?? null,
+      voided: r.voided === true,
+      rerollOf: r.rerollOf ?? null,
+    })),
+    files,
+    party,
+    defaultPack: serializePack(DEFAULT_PACK),
+    shingles:
+      script.assert.shingles && rulebookDir
+        ? shingleReport({
+            book: readFileSync(join(rulebookDir, "24XX.txt"), "utf8"),
+            repo: REPO,
+            campaignFiles: files,
+          })
+        : null,
+  };
+  writeFileSync(
+    join(p.dir, "collected.json"),
+    `${JSON.stringify(collected, null, 2)}\n`,
+  );
+  const assertions = assertAll(collected);
+  const pass = assertions.every((a) => a.pass);
+  writeFileSync(
+    join(p.dir, "result.json"),
+    `${JSON.stringify(
+      {
+        agent: options.agent,
+        script: script.name,
+        model: options.model,
+        turnsPlayed: turns.length,
+        turnsInScript: script.turns.length,
+        runDir: p.dir,
+        started,
+        finished: new Date().toISOString(),
+        pass,
+        assertions,
+        turns: turns.map((t) => ({
+          turn: t.turn,
+          exitCode: t.exitCode,
+          timedOut: t.timedOut,
+          error: t.error,
+          denials: t.denials,
+          sessionId: t.sessionId,
+          seconds: Math.round(t.ms / 1000),
+          revEnd: t.revEnd,
+        })),
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  writeFileSync(join(p.dir, "transcript.md"), transcript(collected, p.dir));
+  return { runDir: p.dir, pass, assertions };
+}
+
+export function transcript(c: Collected, runDir: string): string {
+  const head = `# Playtest ${c.script}: ${c.agent}${c.model ? ` (${c.model})` : ""}\n\nRun: \`${runDir}\`\n`;
+  const body = c.turns.map(
+    (t) =>
+      `## Turn ${t.turn}\n\n**Player:** ${t.player}\n\n**GM:**\n\n${t.final.trim() || "(no reply)"}\n\n_exit ${t.exitCode}${t.timedOut ? ", timed out" : ""}${t.denials.length ? `, ${t.denials.length} permission denial(s)` : ""}, revision ${t.revEnd}_\n`,
+  );
+  return [head, ...body].join("\n");
+}
