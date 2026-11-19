@@ -1,8 +1,14 @@
 // A seeded world at the entity cap: about 2,000 places, made by world seed in steps of at most
-// 200 files. scene stays fast through the index cache (.bardo/cache/index.json), which is never
-// the source of truth: deleting it, or damaging it, changes no output, and check passes
-// without it. Set BARDO_PERF=1 to print the timings.
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// 200 files. scene stays fast by reading each entity folder in one synchronous pass. Nothing is
+// cached between commands (M3 fix 1): a file left at .bardo/cache/index.json, valid or
+// damaged, changes no output. Set BARDO_PERF=1 to print the timings.
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -47,26 +53,25 @@ describe("a seeded world at scale", () => {
     }
     expect(entities).toBeGreaterThan(1850);
 
-    // scene, warm and cold (no cache)
+    // scene, repeated: the same output every time, and no cache file is written
     await bardoIn(dir, "scene");
     const warm: number[] = [];
     let out = "";
     for (let i = 0; i < 3; i++) {
       const { r, ms } = await timed("scene", "--json");
       expect(r.code).toBe(0);
+      if (out) expect(r.stdout).toBe(out);
       out = r.stdout;
       warm.push(ms);
     }
-    expect(existsSync(INDEX())).toBe(true);
-    rmSync(INDEX());
-    const cold = await timed("scene", "--json");
-    expect(cold.r.stdout).toBe(out);
-    // a damaged cache is ignored and rebuilt
+    expect(existsSync(INDEX())).toBe(false);
+    // a leftover cache file, damaged or not, is never read
+    mkdirSync(join(dir, ".bardo/cache"), { recursive: true });
     writeFileSync(INDEX(), "{not json");
     expect((await bardoIn(dir, "scene", "--json")).stdout).toBe(out);
-    expect(JSON.parse(readFileSync(INDEX(), "utf8")).v).toBe(1);
-    // check passes without the cache
-    rmSync(INDEX());
+    writeFileSync(INDEX(), JSON.stringify({ v: 1, files: {} }));
+    expect((await bardoIn(dir, "scene", "--json")).stdout).toBe(out);
+    rmSync(join(dir, ".bardo/cache"), { recursive: true });
     const check = await timed("check", "--json");
     expect(
       (check.r.json?.data as { errors: unknown[] } | undefined)?.errors,
@@ -74,13 +79,13 @@ describe("a seeded world at scale", () => {
     const best = Math.min(...warm);
     if (process.env.BARDO_PERF === "1")
       process.stderr.write(
-        `world-scale: ${entities} entities; scene warm ${warm.map(Math.round).join("/")} ms, without cache ${Math.round(cold.ms)} ms; check ${Math.round(check.ms)} ms\n`,
+        `world-scale: ${entities} entities; scene ${warm.map(Math.round).join("/")} ms; check ${Math.round(check.ms)} ms\n`,
       );
     // a loose bound: catches a return to per-file overhead, not a slow machine
     expect(best).toBeLessThan(1500);
   }, 300_000);
 
-  it("a file edited after it was cached is read again, whatever the cache says", async () => {
+  it("a file edited between commands is read again", async () => {
     await bardoIn(dir, "scene");
     const inn = join(dir, "places/lantern-inn.md");
     const text = readFileSync(inn, "utf8");
@@ -90,11 +95,7 @@ describe("a seeded world at scale", () => {
     );
     const s = await bardoIn(dir, "scene");
     expect(s.stdout).toMatch(/A cold, empty room\./);
-    // an entry that names the old text cannot win against the file's new size and times
-    const idx = JSON.parse(readFileSync(INDEX(), "utf8"));
-    expect(idx.files["places/lantern-inn.md"]?.t ?? "").not.toMatch(
-      /warm common room/,
-    );
     writeFileSync(inn, text);
+    expect((await bardoIn(dir, "scene")).stdout).toMatch(/warm common room/);
   });
 });

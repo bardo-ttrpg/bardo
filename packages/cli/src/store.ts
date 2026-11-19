@@ -33,6 +33,7 @@
 // each file still holds its before or after content (RECOVERY_CONFLICT otherwise, so a hand
 // edit made after the crash is never overwritten). Either refusal changes nothing.
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import type { Warning } from "@bardo/core";
 import {
@@ -81,7 +82,6 @@ import {
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
 import { BardoError, bardoError, fromRefusal } from "./errors.ts";
-import { openIndex } from "./indexCache.ts";
 
 const isEntityPath = (rel: string) =>
   rel.endsWith(".md") &&
@@ -260,6 +260,10 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     // them under the lock.
     const reads = new Map<string, string | null>();
     const listings = new Map<string, string>();
+    // The bytes of each entity file this command read, so a second pass over the folders in the
+    // same command reads nothing again. It lives in memory only, for one command, and a write
+    // or removal by this store drops the file's entry.
+    const texts = new Map<string, { text: string; hash: string } | null>();
 
     const readRaw = (rel: string) =>
       fs.readFileString(abs(rel)).pipe(
@@ -334,11 +338,25 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }
     };
 
-    // Entity files are read through the index cache (indexCache.ts): a file whose stat is
-    // unchanged is not read again. Each folder is read in one synchronous pass, since the cost
-    // of a seeded world (2,000 files) is per-file overhead. The hash still goes to the STALE
-    // check, exactly as read() records it.
-    const index = openIndex(root);
+    // Entity files are read in one synchronous pass a folder, since the cost of a seeded world
+    // (2,000 files) was per-file overhead in the Effect file system. Every command reads every
+    // file's own bytes: nothing is cached between commands, so no file under .bardo can stand
+    // in for a campaign file (M3 fix 1; a cross-command parse cache would save about 10 ms at
+    // 2,000 files, and a cached parse cannot be trusted without parsing again). The hash goes
+    // to the STALE check, exactly as read() records it.
+    const readEntityFile = (rel: string) => {
+      if (texts.has(rel)) return texts.get(rel) ?? null;
+      let r: { text: string; hash: string } | null;
+      try {
+        const text = readFileSync(abs(rel), "utf8");
+        r = { text, hash: sha256Hex(text) };
+      } catch (e) {
+        if ((e as { code?: string }).code !== "ENOENT") throw e;
+        r = null;
+      }
+      texts.set(rel, r);
+      return r;
+    };
     // Within one command, a file read again with the same hash is the same entity: parsing is
     // pure and nothing changes a parsed header in place, so the parse is reused.
     const parsed = new Map<string, { hash: string; entity: Entity | null }>();
@@ -356,7 +374,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               paths.add(rel);
               if (!isSafePath(rel))
                 throw bardoError("INTERNAL", `Unsafe path ${rel}.`);
-              const r = index.read(rel);
+              const r = readEntityFile(rel);
               if (!reads.has(rel)) reads.set(rel, r === null ? null : r.hash);
               if (r === null) continue;
               const known = parsed.get(rel);
@@ -378,7 +396,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           catch: internal,
         });
       }
-      index.flush();
       return { map, paths };
     });
 
@@ -518,6 +535,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     const writeAtomic = (rel: string, content: string) =>
       Effect.gen(function* () {
+        texts.delete(rel);
         yield* mustContain(rel);
         yield* ensureDir(rel);
         const tmp = `${abs(rel)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
@@ -534,6 +552,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     const remove = (rel: string) =>
       Effect.gen(function* () {
+        texts.delete(rel);
         yield* mustContain(rel);
         yield* retryBusy(fs.remove(abs(rel))).pipe(
           Effect.catchIf(
