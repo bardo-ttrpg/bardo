@@ -1286,6 +1286,44 @@ describe("history keeps its redaction when an entity is removed", () => {
     rmSync(join(dir, "npcs/stranger.md"));
     await expectHidden(dir);
   });
+  // Review r4 P1: a later entity that reuses the id has no shown_as, which must not lift what
+  // the earlier entity's events protected.
+  it("after a public entity reuses the id", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, ...umbra)).code).toBe(0);
+    expect(
+      (await bardoIn(dir, "record", "Duchess Umbra uses BLUE_SENTINEL")).code,
+    ).toBe(0);
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
+    const reuse = await bardoIn(
+      dir,
+      "add",
+      "npc",
+      "A Public Visitor",
+      "--id",
+      "stranger",
+      "--at",
+      "lantern-inn",
+    );
+    expect(reuse.code, reuse.stdout).toBe(0);
+    await expectHidden(dir);
+    // the new entity's own name is public
+    expect((await bardoIn(dir, "scene")).stdout).toContain(
+      "A Public Visitor [stranger]",
+    );
+    // learning the new entity's name does not teach the old one
+    const learned = await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "The visitor is A Public Visitor.",
+      "--name",
+      "stranger",
+    );
+    expect(learned.code, learned.stdout).toBe(0);
+    await expectHidden(dir);
+  });
 });
 
 // Review r3 F5: a hidden identity does not leak through an id or a path.

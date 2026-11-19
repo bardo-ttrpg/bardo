@@ -378,6 +378,95 @@ describe("retired entities (review r3 F3)", () => {
     );
     expect(learned.redact(text)).toBe("Duchess Umbra uses [hidden]");
   });
+  // Review r4 P1: an entity that reuses the id cannot lift what the log protected for the old
+  // one, whatever it hides itself and whatever the viewers learned about it.
+  it("keeps an old identity hidden when a later entity reuses its id", () => {
+    const text = "Duchess Umbra uses BLUE_SENTINEL; A Public Visitor waves.";
+    const visitor = entity(
+      '---\nbardo: npc\nid: stranger\nname: "A Public Visitor"\nat: inn\n---\n',
+    );
+    const reused = new Map(gone).set("stranger", visitor);
+    for (const claims of [[], [nameClaim("wren")]])
+      for (const spec of [
+        { kind: "party" } as const,
+        { kind: "character", id: "wren" } as const,
+      ]) {
+        const lens = makeLens(spec, {
+          config,
+          entities: reused,
+          claims,
+          retired,
+        });
+        expect(lens.redact(text)).toBe(
+          "a masked guest uses [hidden]; A Public Visitor waves.",
+        );
+        expect(lens.knows("stranger")).toBe(true); // the visitor is public
+        expect(lens.display("stranger")).toEqual({
+          id: "stranger",
+          name: "A Public Visitor",
+        });
+      }
+    // the same identity, learned, is shown again
+    const back = makeLens(
+      { kind: "party" },
+      { config, entities, claims: [nameClaim("wren")], retired },
+    );
+    expect(back.redact(text)).toContain("Duchess Umbra uses [hidden]");
+    // once the visitor is gone too, a name learned about the id is ambiguous: still hidden
+    const both = makeLens(
+      { kind: "party" },
+      {
+        config,
+        entities: gone,
+        claims: [nameClaim("wren")],
+        retired: [
+          ...retired,
+          {
+            id: "stranger",
+            names: ["Lady Other"],
+            shownAs: "a veiled guest",
+            secrets: [],
+          },
+        ],
+      },
+    );
+    expect(both.redact("Duchess Umbra and Lady Other")).toBe(
+      "a masked guest and a veiled guest",
+    );
+  });
+  it("never shows a protected name to a viewer who has not learned it, whatever reuses the id (property)", () => {
+    const names = ["Duchess Umbra", "Lady Other", "A Public Visitor"];
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom(...names), { minLength: 1, maxLength: 4 }),
+        fc.option(fc.constantFrom(...names), { nil: undefined }),
+        fc.boolean(),
+        (history, now, nowHidden) => {
+          const records: Protected[] = history.map((n, i) => ({
+            id: "stranger",
+            names: [n],
+            shownAs: `guest ${i}`,
+            secrets: [],
+          }));
+          const map = new Map(gone);
+          if (now !== undefined)
+            map.set(
+              "stranger",
+              entity(
+                `---\nbardo: npc\nid: stranger\nname: "${now}"\n${nowHidden ? 'shown_as: "someone"\n' : ""}at: inn\n---\n`,
+              ),
+            );
+          // nobody learned anything: every name ever hidden stays hidden
+          const lens = makeLens(
+            { kind: "party" },
+            { config, entities: map, claims: [], retired: records },
+          );
+          const out = lens.redact(names.join(" | "));
+          for (const n of new Set(history)) expect(out).not.toContain(n);
+        },
+      ),
+    );
+  });
   it("refuses an event line whose protect list does not read", () => {
     const line = {
       v: 1,

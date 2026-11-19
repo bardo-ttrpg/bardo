@@ -225,58 +225,76 @@ export function makeLens(
       redactValue: (v) => v,
     };
   const viewers = spec.kind === "party" ? world.config.party : [spec.id];
-  // Entities that are gone keep what the log recorded about them: the latest shown_as, and
-  // every name they were known by.
-  const gone = new Map<string, { shownAs?: string; names: Set<string> }>();
-  for (const p of world.retired ?? []) {
-    const g = gone.get(p.id) ?? { names: new Set<string>() };
-    if (p.shownAs !== undefined) g.shownAs = p.shownAs;
-    for (const n of p.names) g.names.add(n);
-    gone.set(p.id, g);
+  const learned = (id: string) =>
+    viewers.includes(id) || viewers.some((v) => knowsName(world.claims, v, id));
+  // Every protection: what each event recorded about the files it wrote, oldest first, then
+  // what the current entities hide. A protection stands for the identity that held the id when
+  // it was written, so a later entity that reuses the id (with no shown_as, or other names)
+  // never lifts it (review r4 P1).
+  const current = [...world.entities.values()].flatMap((e) => {
+    const p = protectedOf(e.header);
+    return p ? [p] : [];
+  });
+  const all = [...(world.retired ?? []), ...current];
+  const nameKey = (n: string) => key(n.trim());
+  const namesOf = (p: Pick<Protected, "names">) =>
+    new Set(p.names.map(nameKey).filter((n) => n !== ""));
+  // Every name an id has been hidden behind, by any identity.
+  const hiddenNames = new Map<string, Set<string>>();
+  for (const p of all) {
+    const s = hiddenNames.get(p.id) ?? new Set<string>();
+    for (const n of namesOf(p)) s.add(n);
+    hiddenNames.set(p.id, s);
   }
-  const shownAsOf = (id: string) => {
-    const e = world.entities.get(id);
-    return e ? e.header.shownAs : gone.get(id)?.shownAs;
+  /**
+   * Whether the view may show the names a protection hides: only when a viewer has learned the
+   * name of its id and the id still means that identity. That is, the current entity with the
+   * id holds every one of those names, or, the entity being gone, every identity hidden behind
+   * the id had the same names (fail closed: a learned name of one never teaches another).
+   */
+  const lifted = (p: Protected) => {
+    if (p.shownAs === undefined) return true;
+    if (!learned(p.id)) return false;
+    const names = namesOf(p);
+    const e = world.entities.get(p.id)?.header;
+    const held = e
+      ? new Set([e.name, ...(e.aliases ?? [])].map(nameKey))
+      : (hiddenNames.get(p.id) ?? new Set<string>());
+    return (
+      [...names].every((n) => held.has(n)) &&
+      (e ? true : held.size === names.size)
+    );
   };
+  // The latest protection that hid a name behind the id, for an entity that is gone.
+  const latestNamed = (id: string) =>
+    all.findLast((p) => p.id === id && p.shownAs !== undefined);
   const knows = (id: string) => {
-    if (shownAsOf(id) === undefined || viewers.includes(id)) return true;
-    return viewers.some((v) => knowsName(world.claims, v, id));
+    const e = world.entities.get(id);
+    if (e) return e.header.shownAs === undefined || learned(id);
+    const p = latestNamed(id);
+    return p === undefined || lifted(p);
   };
   const secrets = new Map<string, string>();
-  const secret = (t: string | null) => {
-    if (t !== null) secrets.set(key(t), HIDDEN);
-  };
-  for (const e of world.entities.values())
-    for (const v of Object.values(e.header.secret)) secret(secretToken(v));
-  for (const p of world.retired ?? []) for (const t of p.secrets) secret(t);
+  for (const p of all)
+    for (const t of p.secrets) if (t !== "") secrets.set(key(t), HIDDEN);
   const hideSecrets = replacer(secrets);
   const terms = new Map(secrets);
-  const hide = (id: string, names: Iterable<string>) => {
-    const shownAs = shownAsOf(id);
-    if (shownAs === undefined || knows(id)) return;
-    const shown = hideSecrets(shownAs);
-    for (const n of names)
-      if (n.trim().length > 0 && !secrets.has(key(n.trim())))
-        terms.set(key(n.trim()), shown);
-  };
-  for (const [id, g] of gone) {
-    const [name = id, ...aliases] = [...g.names];
-    const reveals =
-      !world.entities.has(id) &&
-      idRevealsName({
-        id,
-        name,
-        aliases,
-        ...(g.shownAs === undefined ? {} : { shownAs: g.shownAs }),
-      });
-    hide(id, reveals ? [...g.names, id] : g.names);
-  }
-  // An id that gives the name away is hidden like the name (it reaches prose through --from,
-  // a path or a summary).
-  for (const e of world.entities.values()) {
-    const h = e.header;
-    const names = [h.name, ...(h.aliases ?? [])];
-    hide(h.id, idRevealsName(h) ? [...names, h.id] : names);
+  // Each protection that is not lifted hides its names behind its own shown_as, and an id that
+  // gives a hidden name away is hidden like the name (it reaches prose through --from, a path
+  // or a summary). Later protections win, so current entities have the last word.
+  for (const p of all) {
+    if (p.shownAs === undefined || lifted(p)) continue;
+    const shown = hideSecrets(p.shownAs);
+    const [name = p.id, ...aliases] = p.names;
+    const reveals = idRevealsName({
+      id: p.id,
+      name,
+      aliases,
+      shownAs: p.shownAs,
+    });
+    for (const n of reveals ? [...p.names, p.id] : p.names)
+      if (nameKey(n) !== "" && !secrets.has(nameKey(n)))
+        terms.set(nameKey(n), shown);
   }
   const redact = replacer(terms);
   const display = (
@@ -284,14 +302,15 @@ export function makeLens(
     header?: Pick<EntityHeader, "name" | "shownAs">,
   ): Shown => {
     const e = world.entities.get(id)?.header;
-    const shownAs = e ? e.shownAs : (gone.get(id)?.shownAs ?? header?.shownAs);
-    const known =
-      shownAs === undefined ||
-      viewers.includes(id) ||
-      viewers.some((v) => knowsName(world.claims, v, id));
+    const gone = e ? undefined : latestNamed(id);
+    const shownAs = e ? e.shownAs : (gone?.shownAs ?? header?.shownAs);
+    const known = e
+      ? knows(id)
+      : gone
+        ? lifted(gone)
+        : shownAs === undefined || learned(id);
     if (!known) return { name: hideSecrets(shownAs as string) };
-    const name =
-      e?.name ?? header?.name ?? [...(gone.get(id)?.names ?? [])][0] ?? id;
+    const name = e?.name ?? header?.name ?? gone?.names[0] ?? id;
     return { id, name: redact(name) };
   };
   return {
