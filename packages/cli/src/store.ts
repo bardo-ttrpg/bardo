@@ -4,7 +4,8 @@
 //   1. take .bardo/lock (O_EXCL, retried for up to 5 s). The lock holds the owner's pid, host,
 //      time and a random token. A lock is never taken over from a live process: only when its
 //      pid is gone on this host, or, for a lock from another host or one that cannot be read,
-//      once it is older than 10 minutes (with a LOCK_TAKEN_OVER warning).
+//      once it is older than 10 minutes (with a LOCK_TAKEN_OVER warning). Takers are serialised
+//      by a guard that follows the same rule, so a live taker is never overtaken either.
 //   2. re-hash every file the command read and re-list every folder it listed; a change gives
 //      STALE. The event number is the log's tail + 1, read under the lock.
 //   3. decide; every file the decision writes must parse back with the real parser (BAD_INPUT
@@ -180,7 +181,6 @@ export interface StoreOptions {
 
 const JOURNAL = ".bardo/pending.json";
 const LOCK = ".bardo/lock";
-const STEAL = ".bardo/lock.steal";
 const STATE = ".bardo/state.json";
 const EVENTS = ".bardo/events.jsonl";
 const DICE = ".bardo/dice.jsonl";
@@ -598,25 +598,66 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           warning: { code: "LOCK_TAKEN_OVER", message, path: LOCK },
         } as const;
       });
-    const steal = (seen: string) =>
+    /**
+     * Removes `target` (the lock, or an abandoned guard) only if it still holds `seen` and is
+     * still abandoned. Takers are serialised by a guard keyed on the exact content they judged,
+     * `.bardo/lock.steal-<hash>`, created with O_EXCL. Only the guard's holder may remove that
+     * content, so no other taker can remove it and let a new lock appear in its place between
+     * the holder's re-read and its removal. A guard holds its owner's pid, host, time and token
+     * and follows the lock's own rule: it is never cleared while its owner is alive, however
+     * old it is. A guard whose owner is gone is cleared the same way, under a guard keyed on its
+     * own content (review r3 F1).
+     */
+    const clearAbandoned = (
+      target: string,
+      seen: string,
+      depth = 0,
+    ): Effect.Effect<void, BardoError> =>
       Effect.gen(function* () {
+        const guard = `${LOCK}.steal-${sha256Hex(seen).slice(0, 16)}`;
+        const token = randomBytes(8).toString("hex");
+        const body = JSON.stringify({
+          pid: process.pid,
+          host,
+          ts: now().getTime(),
+          token,
+        });
         const got = yield* Effect.result(
-          Effect.scoped(fs.open(abs(STEAL), { flag: "wx" })).pipe(
-            Effect.asVoid,
+          Effect.scoped(
+            Effect.gen(function* () {
+              const f = yield* fs.open(abs(guard), { flag: "wx" });
+              yield* f.writeAll(new TextEncoder().encode(body));
+              yield* f.sync;
+            }),
           ),
         );
         if (got._tag === "Failure") {
-          if ((yield* mtimeAge(STEAL)) > 10_000) yield* remove(STEAL);
+          if (!isTag(got.failure, "AlreadyExists"))
+            return yield* internal(got.failure);
+          // Another taker holds this guard. Clear it only when that taker is gone too.
+          const held = yield* readRaw(guard);
+          if (
+            depth < 4 &&
+            held !== null &&
+            (yield* takeover(held, guard)) !== null
+          )
+            yield* clearAbandoned(guard, held, depth + 1);
           return;
         }
-        // Holding the steal guard: take over only the very lock we judged abandoned.
-        const again = yield* readRaw(LOCK);
-        const t = again === seen ? yield* takeover(again, LOCK) : null;
-        if (t) {
-          yield* remove(LOCK);
-          if (t.warning) options.warn?.(t.warning);
-        }
-        yield* remove(STEAL);
+        yield* Effect.gen(function* () {
+          const again = yield* readRaw(target);
+          const t = again === seen ? yield* takeover(again, target) : null;
+          if (t) {
+            yield* remove(target);
+            if (t.warning && target === LOCK) options.warn?.(t.warning);
+          }
+        }).pipe(
+          Effect.ensuring(
+            Effect.gen(function* () {
+              if (yield* holds(guard, token)) yield* remove(guard);
+            }).pipe(Effect.ignore),
+          ),
+        );
       });
 
     const acquire = Effect.gen(function* () {
@@ -646,9 +687,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (!isTag(got.failure, "AlreadyExists"))
           return yield* internal(got.failure);
         const seen = yield* readRaw(LOCK);
-        if (seen !== null && (yield* takeover(seen, LOCK)) !== null) {
-          yield* steal(seen);
-          continue;
+        if (seen === null) continue;
+        if ((yield* takeover(seen, LOCK)) !== null) {
+          yield* clearAbandoned(LOCK, seen);
+          // Cleared: try again at once. Still there (a live taker holds the guard): wait.
+          if ((yield* readRaw(LOCK)) !== seen) continue;
         }
         if (Date.now() > deadline)
           return yield* bardoError(
@@ -659,11 +702,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         yield* Effect.sleep(`${10 + Math.floor(Math.random() * 30)} millis`);
       }
     });
-    const owns = (token: string) =>
-      Effect.gen(function* () {
-        const text = yield* readRaw(LOCK).pipe(
-          Effect.orElseSucceed(() => null),
-        );
+    const owns = (token: string) => holds(LOCK, token);
+    /** Whether the lock or guard at `rel` names this token. */
+    function holds(rel: string, token: string) {
+      return Effect.gen(function* () {
+        const text = yield* readRaw(rel).pipe(Effect.orElseSucceed(() => null));
         if (text === null) return false;
         try {
           return (JSON.parse(text) as { token?: unknown }).token === token;
@@ -671,6 +714,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           return false;
         }
       });
+    }
     /** Proves this writer still holds the lock; LOCK_LOST when another took it over. */
     const own = (token: string) =>
       Effect.gen(function* () {

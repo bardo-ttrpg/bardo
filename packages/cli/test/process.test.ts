@@ -1,6 +1,14 @@
 // Real processes: the lock, the journal and the logs must hold up when commands race or die.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +31,10 @@ const campaign = () => {
 afterEach(() => {
   while (dirs.length) cleanup(dirs.pop() as string);
 });
+// The pid of a process that has exited.
+const deadPid = () =>
+  spawnSync(process.execPath, ["-e", "process.exit(0)"]).pid as number;
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 // Event and dice lines without their wall-clock times and dice values, for comparing runs.
 const logOf = (dir: string) => ({
@@ -286,6 +298,113 @@ describe("lock", () => {
       data: { errors: [], warnings: [] },
     });
   }, 60_000);
+  // Review r3 F1: A takes over a dead process's lock and pauses just before removing it. Its
+  // takeover guard looks ancient. B must not clear a live taker's guard: if it did, B would take
+  // the lock, and A, resuming on its earlier decision, would remove B's live lock.
+  it("never clears a live taker's guard, however old: B times out and nothing is lost", async () => {
+    const dir = campaign();
+    const sync = join(dir, "..");
+    const ready = join(sync, "ready");
+    const release = join(sync, "release");
+    const bardo = join(dir, ".bardo");
+    mkdirSync(bardo, { recursive: true });
+    writeFileSync(
+      join(bardo, "lock"),
+      JSON.stringify({
+        pid: deadPid(),
+        host: hostname(),
+        ts: 0,
+        token: "dead",
+      }),
+    );
+    const hook = fileURLToPath(
+      new URL("./fixtures/pause-rm.mjs", import.meta.url),
+    );
+    const a = bardoBinAsync(
+      dir,
+      ["roll", "1d6", "--reason", "A", "--json"],
+      {
+        BARDO_PAUSE_TARGET: "/.bardo/lock",
+        BARDO_PAUSE_READY: ready,
+        BARDO_PAUSE_RELEASE: release,
+      },
+      ["--import", hook],
+    );
+    try {
+      const until = Date.now() + 20_000;
+      while (!existsSync(ready)) {
+        if (Date.now() > until) throw new Error("A never paused");
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      // Age every takeover guard by an hour, in its file time and in its recorded time.
+      const old = new Date(Date.now() - 60 * 60_000);
+      const guards = readdirSync(bardo).filter((n) =>
+        n.startsWith("lock.steal"),
+      );
+      expect(guards.length).toBeGreaterThan(0);
+      for (const g of guards) {
+        const path = join(bardo, g);
+        try {
+          const o = JSON.parse(readFileSync(path, "utf8"));
+          writeFileSync(path, JSON.stringify({ ...o, ts: 0 }));
+        } catch {}
+        utimesSync(path, old, old);
+      }
+      const b = await bardoBinAsync(dir, ["record", "GUARD_B", "--json"], {
+        BARDO_TESTING: "1",
+        BARDO_LOCK_WAIT_MS: "800",
+      });
+      expect(b.json, b.stdout + b.stderr).toMatchObject({
+        ok: false,
+        error: { code: "LOCK_TIMEOUT" },
+      });
+    } finally {
+      writeFileSync(release, "go");
+    }
+    const ra = await a;
+    expect(ra.code, ra.stdout + ra.stderr).toBe(0);
+    const c = bardoBin(dir, ["record", "GUARD_C", "--json"]);
+    expect(c.code, c.stdout + c.stderr).toBe(0);
+    for (const f of ["wren", "tamsin"]) {
+      const text = readFileSync(join(dir, `knowledge/${f}.md`), "utf8");
+      expect(text).toContain("GUARD_C");
+      expect(text).not.toContain("GUARD_B");
+    }
+    expect(lines(join(bardo, "events.jsonl")).map((e) => e.command)).toEqual([
+      "roll",
+      "record",
+    ]);
+    expect(readdirSync(bardo).filter((n) => n.startsWith("lock"))).toEqual([]);
+    expect(bardoBin(dir, ["check", "--json"]).json).toMatchObject({
+      ok: true,
+      data: { errors: [], warnings: [] },
+    });
+  }, 60_000);
+  it("clears a takeover guard whose process is gone, then takes the abandoned lock", () => {
+    const dir = campaign();
+    const bardo = join(dir, ".bardo");
+    mkdirSync(bardo, { recursive: true });
+    const lock = JSON.stringify({
+      pid: deadPid(),
+      host: hostname(),
+      ts: 0,
+      token: "dead",
+    });
+    writeFileSync(join(bardo, "lock"), lock);
+    const guard = (body: object) =>
+      writeFileSync(
+        join(bardo, `lock.steal-${sha256(lock).slice(0, 16)}`),
+        JSON.stringify(body),
+      );
+    const env = { BARDO_TESTING: "1", BARDO_LOCK_WAIT_MS: "300" };
+    guard({ pid: process.pid, host: hostname(), ts: 0, token: "live" });
+    const held = bardoBin(dir, ["roll", "1d6", "--reason", "b", "--json"], env);
+    expect(held.json).toMatchObject({ error: { code: "LOCK_TIMEOUT" } });
+    guard({ pid: deadPid(), host: hostname(), ts: 0, token: "gone" });
+    const r = bardoBin(dir, ["roll", "1d6", "--reason", "c", "--json"], env);
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    expect(readdirSync(bardo).filter((n) => n.startsWith("lock"))).toEqual([]);
+  });
   it("waits for a live lock, then gives up with LOCK_TIMEOUT", () => {
     const dir = campaign();
     expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
