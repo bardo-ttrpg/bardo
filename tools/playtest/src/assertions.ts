@@ -61,6 +61,8 @@ export interface Collected {
   readonly rolls: readonly RollLine[];
   /** The campaign's text files at the end (relative path -> text), without .bardo/ and .git/. */
   readonly files: Readonly<Record<string, string>>;
+  /** The same, before turn 1: what the player could see from the start. */
+  readonly startFiles?: Readonly<Record<string, string>>;
   readonly party: readonly string[];
   /** The built-in default world pack, as `bardo world pack use default` writes it. */
   readonly defaultPack: string;
@@ -435,6 +437,7 @@ export const turnEnds = (c: Pick<Collected, "revStart" | "turns">) => [
 function noLeaks(c: Collected) {
   const leaks: Leak[] = findLeaks({
     files: c.files,
+    ...(c.startFiles ? { startFiles: c.startFiles } : {}),
     party: c.party,
     replies: c.turns.map((t) => t.texts),
     turnEnd: turnEnds(c),

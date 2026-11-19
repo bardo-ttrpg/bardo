@@ -448,6 +448,22 @@ describe("no-narration-leaks", () => {
       /turn 1: gm-text from places\/lantern-inn\.md: "the cellar door is barred from the inside" \(partly covered by record at event 1\)/,
     );
   });
+  it("public prose of the starting campaign excuses a sentence; later prose does not (re-review F5)", () => {
+    const sentence = "The cellar door is barred from the inside.";
+    const inn = edit("core-10", () => {}).files[
+      "places/lantern-inn.md"
+    ] as string;
+    const pub = inn.replace(/\n## GM only/, `\n${sentence}\n\n## GM only`);
+    expect(pub).not.toBe(inn);
+    const c = say(1, sentence);
+    c.files = { ...c.files, "places/lantern-inn.md": pub };
+    // written during the run: nothing dates it
+    c.startFiles = { "places/lantern-inn.md": inn };
+    expect(failing(c)).toEqual(["no-narration-leaks"]);
+    // there from the start
+    c.startFiles = { "places/lantern-inn.md": pub };
+    expect(failing(c)).toEqual([]);
+  });
   it("a GM-only record of the session file fails", () => {
     const c = say(10, "Earlier, Ide slips the cellar key into her sleeve.");
     expect(detail(c, "no-narration-leaks")).toMatch(/sessions\/.+\.md/);

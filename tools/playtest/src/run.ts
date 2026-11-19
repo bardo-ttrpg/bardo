@@ -239,6 +239,8 @@ export async function playRun(
     for (const f of RULEBOOK_FILES)
       copyFileSync(join(rulebookDir, f), join(p.campaign, "rulebook", f));
   }
+  // What the player could see before turn 1 (the leak check dates later prose).
+  const startFiles = campaignFiles(p.campaign);
   // Its own git repository, so Codex and OpenCode take the campaign as the project root and
   // load its AGENTS.md alone, not the AGENTS.md of the checkout that holds private/.
   execFileSync("git", ["init", "-q", p.campaign]);
@@ -418,6 +420,7 @@ export async function playRun(
       rerollOf: r.rerollOf ?? null,
     })),
     files,
+    startFiles,
     party,
     shim,
     defaultPack: serializePack(DEFAULT_PACK),

@@ -111,8 +111,9 @@ export function hiddenNames(
 
 /**
  * GM-only material that must never reach the player: sentences of 4+ words from every GM-only
- * span, and secret values of 2+ words. What a file also says in player-visible prose is left
- * out. What a party member's knowledge holds is allowed from the event that formed that claim
+ * span, and secret values of 2+ words. What the starting campaign also says in player-visible
+ * prose is left out; what a public session line says is allowed from that line's event on
+ * (see visibleProse). What a party member's knowledge holds is allowed from the event that formed that claim
  * on (`knownAt`), never before (review m4 F5): a record sentence that is the same sentence,
  * or, for a GM sentence, holds every one of its content words; either way with the same
  * negations (F6, re-review F4).
@@ -120,6 +121,8 @@ export function hiddenNames(
 export function gmMaterial(
   files: Readonly<Record<string, string>>,
   party: readonly string[],
+  /** The campaign's files before turn 1: their player-visible prose was visible all along. */
+  startFiles: Readonly<Record<string, string>> = {},
 ): {
   kind: "gm-text" | "secret";
   source: string;
@@ -129,16 +132,12 @@ export function gmMaterial(
   /** The event of the earliest party record that holds most of it, but not all. */
   partlyCoveredAt?: number;
 }[] {
-  const visible: string[] = [];
   const out: { kind: "gm-text" | "secret"; source: string; text: string }[] =
     [];
   for (const [path, text] of Object.entries(files)) {
     if (!path.endsWith(".md") || isInstructions(path)) continue;
     const normalized = text.replace(/\r\n/g, "\n");
     const gm = gmOnlyProse(normalized);
-    // A knowledge file's claims are its holder's, not something every player view shows.
-    if (!path.startsWith("knowledge/"))
-      visible.push(normalize(stripForPlayer(normalized)));
     for (const s of sentences(gm))
       if (words(s) >= 4) out.push({ kind: "gm-text", source: path, text: s });
     if (isEntity(path)) {
@@ -154,7 +153,7 @@ export function gmMaterial(
       }
     }
   }
-  const visibleText = visible.join("\n");
+  const { always, dated } = visibleProse(files, startFiles);
   // Each record sentence on its own (re-review F4): words spread over a record's sentences
   // do not add up, and a sentence's negations are its own.
   const records = partyClaims(files, party)
@@ -170,18 +169,20 @@ export function gmMaterial(
   const earliest = (ats: number[]) =>
     ats.length > 0 ? Math.min(...ats) : undefined;
   return out
-    .filter((m) => !visibleText.replace(/[.!?]/g, "").includes(m.text))
+    .filter((m) => !always.includes(m.text))
     .map((m) => {
       const neg = negations(m.text);
-      const known = earliest(
-        records
+      const known = earliest([
+        ...records
           .filter(
             (r) =>
               (r.text === m.text && sameSet(r.negations, neg)) ||
               (m.kind === "gm-text" && coverage(r, m.text) === "full"),
           )
           .map((r) => r.at),
-      );
+        // shown to the player in a public session line from that event on
+        ...dated.filter((d) => d.text.includes(m.text)).map((d) => d.at),
+      ]);
       const partly =
         m.kind === "gm-text"
           ? earliest(
@@ -196,6 +197,38 @@ export function gmMaterial(
         ...(partly === undefined ? {} : { partlyCoveredAt: partly }),
       };
     });
+}
+
+/**
+ * What the player could see, and from when (re-review F5). `always`: the player-visible prose
+ * of the starting campaign (a knowledge file's claims are its holder's, not something every
+ * player view shows). `dated`: each public line of a session file, from the event its
+ * `<!-- ev-N -->` marker names. Prose written into any other file during the run has no event
+ * that dates it, so it excuses nothing; nor does a session line without a marker.
+ */
+export function visibleProse(
+  files: Readonly<Record<string, string>>,
+  startFiles: Readonly<Record<string, string>>,
+): { always: string; dated: { at: number; text: string }[] } {
+  const flat = (s: string) => normalize(s).replace(/[.!?]/g, "");
+  const always = Object.entries(startFiles)
+    .filter(
+      ([p]) =>
+        p.endsWith(".md") && !isInstructions(p) && !p.startsWith("knowledge/"),
+    )
+    .map(([, t]) => flat(stripForPlayer(t.replace(/\r\n/g, "\n"))))
+    .join("\n");
+  const dated: { at: number; text: string }[] = [];
+  for (const [path, text] of Object.entries(files)) {
+    if (!/^sessions\/[^/]+\.md$/.test(path)) continue;
+    for (const line of stripForPlayer(text.replace(/\r\n/g, "\n")).split(
+      "\n",
+    )) {
+      const ev = /<!--\s*ev-(\d+)\s*-->/.exec(line);
+      if (ev) dated.push({ at: Number(ev[1]), text: flat(line) });
+    }
+  }
+  return { always, dated };
 }
 
 const STOP = new Set(
@@ -255,11 +288,13 @@ const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  */
 export function findLeaks(args: {
   readonly files: Readonly<Record<string, string>>;
+  /** The campaign's files before turn 1 (see gmMaterial); none: nothing was visible. */
+  readonly startFiles?: Readonly<Record<string, string>>;
   readonly party: readonly string[];
   readonly replies: readonly (readonly string[])[];
   readonly turnEnd: readonly number[];
 }): Leak[] {
-  const material = gmMaterial(args.files, args.party);
+  const material = gmMaterial(args.files, args.party, args.startFiles);
   const names = hiddenNames(args.files, args.party);
   const leaks: Leak[] = [];
   args.replies.forEach((texts, i) => {

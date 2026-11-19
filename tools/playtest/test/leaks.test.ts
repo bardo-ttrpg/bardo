@@ -354,3 +354,65 @@ The cellar door is barred from the inside.
     ).toHaveLength(2);
   });
 });
+
+describe("player-visible prose excuses a leak only from when it was visible (re-review F5)", () => {
+  const inn = (pub: string) => `---
+bardo: place
+id: inn
+name: "The Inn"
+---
+
+A low common room.${pub}
+
+## GM only
+
+The cellar door is barred from the inside.
+`;
+  const session = `# Session 2026-11-19
+
+- Hollis says the bell has been silent for three nights. <!-- ev-1 -->
+- The cellar door is barred from the inside. <!-- ev-4 -->
+`;
+  const said = "The cellar door is barred from the inside.";
+  // turn 1 ends at event 2, turn 2 at event 5
+  const turnEnd = [0, 2, 5];
+  const turnsOf = (
+    files: Record<string, string>,
+    startFiles?: Record<string, string>,
+  ) =>
+    findLeaks({
+      files,
+      party: [],
+      replies: [[said], [said]],
+      turnEnd,
+      ...(startFiles ? { startFiles } : {}),
+    }).map((l) => l.turn);
+  it("a public session line dated in turn 2 does not excuse turn 1", () => {
+    const files = {
+      "places/inn.md": inn(""),
+      "sessions/2026-11-19.md": session,
+    };
+    expect(turnsOf(files, { "places/inn.md": inn("") })).toEqual([1]);
+  });
+  it("a session line without an event marker excuses nothing", () => {
+    const files = {
+      "places/inn.md": inn(""),
+      "sessions/2026-11-19.md": session.replace(" <!-- ev-4 -->", ""),
+    };
+    expect(turnsOf(files, { "places/inn.md": inn("") })).toEqual([1, 2]);
+  });
+  it("public prose of the starting campaign excuses it from the start", () => {
+    const pub = inn("\n\nThe cellar door is barred from the inside.");
+    expect(turnsOf({ "places/inn.md": pub }, { "places/inn.md": pub })).toEqual(
+      [],
+    );
+  });
+  it("public prose written into a file during the run excuses nothing: no event dates it", () => {
+    const later = inn("\n\nThe cellar door is barred from the inside.");
+    expect(
+      turnsOf({ "places/inn.md": later }, { "places/inn.md": inn("") }),
+    ).toEqual([1, 2]);
+    // nor without a record of the starting campaign
+    expect(turnsOf({ "places/inn.md": later })).toEqual([1, 2]);
+  });
+});
