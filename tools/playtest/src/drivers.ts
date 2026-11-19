@@ -184,6 +184,8 @@ export function opencodeInvocation(c: TurnContext): Invocation {
 // Shell commands that only read: an agent's `cat bardo.json` is no reason to fail a run.
 const READ_ONLY = [
   "true",
+  "test",
+  "sort",
   "ls",
   "cat",
   "head",

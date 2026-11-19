@@ -202,6 +202,8 @@ describe("opencode", () => {
     const c = opencodeConfig(`${RUN}/bin`);
     const readOnly = [
       "true",
+      "test",
+      "sort",
       "ls",
       "cat",
       "head",

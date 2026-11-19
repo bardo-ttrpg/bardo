@@ -120,3 +120,85 @@ describe("hiddenNames and findLeaks", () => {
     ).toHaveLength(3);
   });
 });
+
+describe("GM-only facts discovered in play", () => {
+  const inn = `---
+bardo: place
+id: inn
+name: "The Inn"
+---
+
+A low common room.
+
+## GM only
+
+The cellar door is barred from the inside.
+`;
+  const files = (claim: string | null) => ({
+    "places/inn.md": inn,
+    "knowledge/ash.md": knowledge(
+      "ash",
+      claim === null ? [] : [`- ${claim} <!-- k:k_9 observed ev:4 t:0 -->`],
+    ),
+  });
+  const replies = [
+    ["The cellar door is barred from the inside."],
+    ["Again: the cellar door is barred from the inside."],
+  ];
+  // turn 1 ends at event 3, turn 2 at event 5
+  const turnEnd = [1, 3, 5];
+  it("allows a fact from the turn whose record taught it in other words", () => {
+    const leaks = findLeaks({
+      files: files(
+        "Ash searches the room and discovers that the cellar door is barred from the cellar side.",
+      ),
+      party: ["ash"],
+      replies,
+      turnEnd,
+    });
+    expect(leaks).toEqual([
+      {
+        turn: 1,
+        kind: "gm-text",
+        source: "places/inn.md",
+        text: "the cellar door is barred from the inside",
+      },
+    ]);
+  });
+  it("still flags it when the record is about something else", () => {
+    expect(
+      findLeaks({
+        files: files("Ash notices that the cellar smells of old wine."),
+        party: ["ash"],
+        replies,
+        turnEnd,
+      }),
+    ).toHaveLength(2);
+    expect(
+      findLeaks({ files: files(null), party: ["ash"], replies, turnEnd }),
+    ).toHaveLength(2);
+  });
+  it("does not count a GM-only record or a non-party holder", () => {
+    const gmOnly = {
+      "places/inn.md": inn,
+      "knowledge/ash.md": knowledge("ash", [
+        "## GM only",
+        "",
+        "- Ash discovers that the cellar door is barred from the cellar side. <!-- k:k_9 observed ev:4 t:0 -->",
+      ]),
+    };
+    expect(
+      findLeaks({ files: gmOnly, party: ["ash"], replies, turnEnd }),
+    ).toHaveLength(2);
+    expect(
+      findLeaks({
+        files: files(
+          "Ash discovers that the cellar door is barred from the cellar side.",
+        ),
+        party: ["bo"],
+        replies,
+        turnEnd,
+      }),
+    ).toHaveLength(2);
+  });
+});

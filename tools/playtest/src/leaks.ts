@@ -111,7 +111,13 @@ export function hiddenNames(
 export function gmMaterial(
   files: Readonly<Record<string, string>>,
   party: readonly string[],
-): { kind: "gm-text" | "secret"; source: string; text: string }[] {
+): {
+  kind: "gm-text" | "secret";
+  source: string;
+  text: string;
+  /** The event at which a party record covered this GM-only sentence. */
+  knownAt?: number;
+}[] {
   const known = new Set<string>();
   for (const c of partyClaims(files, party))
     if (!c.gmOnly && c.asserts)
@@ -142,10 +148,44 @@ export function gmMaterial(
     }
   }
   const visibleText = visible.join("\n");
-  return out.filter(
-    (m) =>
-      !known.has(m.text) && !visibleText.replace(/[.!?]/g, "").includes(m.text),
-  );
+  const records = partyClaims(files, party)
+    .filter((c) => !c.gmOnly && c.asserts)
+    .map((c) => ({ at: c.at, words: new Set(contentWords(c.asserts ?? "")) }));
+  return out
+    .filter(
+      (m) =>
+        !known.has(m.text) &&
+        !visibleText.replace(/[.!?]/g, "").includes(m.text),
+    )
+    .map((m) => {
+      if (m.kind !== "gm-text") return m;
+      const at = records
+        .filter((r) => covers(r.words, m.text))
+        .map((r) => r.at);
+      return at.length > 0 ? { ...m, knownAt: Math.min(...at) } : m;
+    });
+}
+
+const STOP = new Set(
+  "about after again also been before from have here into just more only over than that them then there they this were what when where which while with would your".split(
+    " ",
+  ),
+);
+/** The words of 4+ letters that carry meaning, normalized. */
+const contentWords = (s: string) =>
+  normalize(s)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 4 && !STOP.has(w));
+
+/**
+ * A party record covers a GM-only sentence when it holds at least three of the sentence's
+ * content words and three quarters of them: the agent recorded the discovery in its own words.
+ */
+function covers(record: ReadonlySet<string>, sentence: string): boolean {
+  const want = [...new Set(contentWords(sentence))];
+  if (want.length < 3) return false;
+  const have = want.filter((w) => record.has(w)).length;
+  return have >= 3 && have / want.length >= 0.75;
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -166,10 +206,13 @@ export function findLeaks(args: {
   args.replies.forEach((texts, i) => {
     const turn = i + 1;
     const said = normalize(texts.join("\n")).replace(/[.!?]/g, "");
-    for (const m of material)
-      if (said.includes(m.text.replace(/[.!?]/g, "")))
-        leaks.push({ turn, kind: m.kind, source: m.source, text: m.text });
     const end = args.turnEnd[turn] ?? Number.POSITIVE_INFINITY;
+    for (const m of material)
+      if (
+        !(m.knownAt !== undefined && m.knownAt <= end) &&
+        said.includes(m.text.replace(/[.!?]/g, ""))
+      )
+        leaks.push({ turn, kind: m.kind, source: m.source, text: m.text });
     for (const n of names) {
       if (n.learnedAt !== null && n.learnedAt <= end) continue;
       if (

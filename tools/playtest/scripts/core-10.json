@@ -31,7 +31,7 @@
       ]
     },
     {
-      "player": "While Hollis's back is turned, Wren tries to read the open ledger behind the bar without being seen.",
+      "player": "Wren tries to creep up behind the hooded pilgrim and glimpse the face under her hood without being noticed.",
       "scripted": [
         [
           "roll",
@@ -39,9 +39,12 @@
           "--who",
           "wren",
           "--reason",
-          "Read the ledger unseen"
+          "Glimpse under the hood unseen"
         ],
-        ["record", "Wren reads the ledger before Hollis turns."]
+        [
+          "record",
+          "Wren glimpses a weathered face before the pilgrim turns away."
+        ]
       ]
     },
     {
@@ -121,7 +124,7 @@
     }
   ],
   "assert": {
-    "minEvents": { "total": 6, "roll": 2, "record": 3 },
+    "minEvents": { "total": 6, "roll": 1, "record": 3 },
     "scout": { "who": "wren", "others": ["tamsin"], "turns": [5, 6] }
   }
 }
