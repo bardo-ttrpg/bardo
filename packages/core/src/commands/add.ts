@@ -239,6 +239,7 @@ export function decideAdd(
     exits,
     facts: facts as Record<string, Scalar>,
     counters: counters as Record<string, number>,
+    conditions: [],
     managed: {},
     secret: secret as Record<string, Scalar>,
     extra: [],

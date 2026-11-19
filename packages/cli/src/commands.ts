@@ -9,13 +9,17 @@ import {
   decideAccept,
   decideAdd,
   decideCancel,
+  decideCondition,
+  decideCounter,
   decideLearn,
+  decideMove,
   decideRecord,
   decideRoll,
   decideRulesAdd,
   decideRulesApprove,
   decideSchedule,
   decideTimeAdvance,
+  decideTravel,
   decideUndo,
   defaultConfig,
   defaultEngine,
@@ -1309,6 +1313,334 @@ const time = Command.make("time", {}, () => run(timeShow)).pipe(
   Command.withSubcommands([timeAdvance, timeSchedule]),
 );
 
+// ---- move and travel ---------------------------------------------------------------------
+const moversArg = Argument.String("ids").pipe(
+  Argument.withDescription("Who moves: character or NPC ids"),
+  Argument.atLeast(1),
+);
+const toFlag = Flag.String("to").pipe(
+  Flag.withDescription("The place they go to (an id)"),
+);
+
+/** What a move or travel prints: names as the party knows them, GM-only consequences left out. */
+const movedFor = (
+  lens: Lens,
+  o: {
+    movers: string[];
+    to: string;
+    clock: { text: string };
+    fired: Fired[];
+    legs?: {
+      from: string;
+      to: string;
+      scaled: number;
+      arrive: { text: string };
+    }[];
+  },
+) => {
+  const f = firedForParty(lens, o.fired);
+  return {
+    f,
+    data: redactDeep(lens, {
+      movers: o.movers.map((m) => lens.display(m)),
+      to: lens.display(o.to),
+      clock: o.clock,
+      ...(o.legs
+        ? {
+            legs: o.legs.map((l) => ({
+              from: lens.display(l.from),
+              to: lens.display(l.to),
+              minutes: l.scaled,
+              arrive: l.arrive,
+            })),
+          }
+        : {}),
+      fired: f.shown,
+      gmFired: f.gm,
+    }),
+  };
+};
+
+const move = Command.make(
+  "move",
+  {
+    ids: moversArg,
+    to: toFlag,
+    force: Flag.Boolean("force").pipe(
+      Flag.withDescription(
+        "Skip the exit check (a teleport, story fiat); needs --reason; takes no time",
+      ),
+      Flag.withDefault(false),
+    ),
+    reason: Flag.String("reason").pipe(
+      Flag.withDescription("Why (required with --force)"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const config = yield* store.config;
+        const { map } = yield* store.entities;
+        const { calendar, warnings } = yield* calendarOf(store);
+        const lens = yield* partyLens(store);
+        const r = yield* store.commit((ctx) =>
+          Effect.gen(function* () {
+            const session = yield* store.read(sessionPath(ctx.today));
+            return yield* withKnowledge(store, (knowledge) =>
+              decideMove(
+                {
+                  ids: splitList(input.ids),
+                  to: input.to,
+                  force: input.force,
+                  reason: opt(input.reason),
+                },
+                {
+                  config,
+                  entities: map,
+                  calendar,
+                  knowledge,
+                  session,
+                  display: (id) => lens.display(id),
+                },
+                ctx,
+              ),
+            );
+          }),
+        );
+        const o = r.plan.output as Parameters<typeof movedFor>[1] & {
+          minutes: number;
+          forced: boolean;
+          reason: string | null;
+        };
+        const shown = movedFor(lens, o);
+        return {
+          ...committed(
+            r,
+            [
+              `${shown.data.movers.map((m) => m.name).join(", ")} moved to ${shown.data.to.name}${o.minutes ? ` (${o.minutes} min)` : ""}${o.forced ? ` [forced: ${o.reason}]` : ""}. It is now ${o.clock.text}.`,
+              ...firedLines(shown.f),
+            ].join("\n"),
+            warnings,
+          ),
+          data: {
+            ...shown.data,
+            minutes: o.minutes,
+            forced: o.forced,
+            reason: o.reason,
+          },
+        };
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Move characters or NPCs along an exit to a place; the clock runs for the leg",
+  ),
+);
+
+const travel = Command.make(
+  "travel",
+  {
+    ids: moversArg,
+    to: toFlag,
+    by: Flag.String("by").pipe(
+      Flag.withDescription(
+        'A travel mode from bardo.json ("travel": {"modes": {"horse": 0.5}}) that multiplies the minutes',
+      ),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const config = yield* store.config;
+        const { map } = yield* store.entities;
+        const { calendar, warnings } = yield* calendarOf(store);
+        const lens = yield* partyLens(store);
+        const r = yield* store.commit((ctx) =>
+          Effect.gen(function* () {
+            const session = yield* store.read(sessionPath(ctx.today));
+            return yield* withKnowledge(store, (knowledge) =>
+              decideTravel(
+                { ids: splitList(input.ids), to: input.to, by: opt(input.by) },
+                {
+                  config,
+                  entities: map,
+                  calendar,
+                  knowledge,
+                  session,
+                  display: (id) => lens.display(id),
+                },
+                ctx,
+              ),
+            );
+          }),
+        );
+        const o = r.plan.output as Parameters<typeof movedFor>[1] & {
+          minutes: number;
+          by: string | null;
+          factor: number;
+          legs: NonNullable<Parameters<typeof movedFor>[1]["legs"]>;
+        };
+        const shown = movedFor(lens, o);
+        const legs = shown.data.legs ?? [];
+        return {
+          ...committed(
+            r,
+            [
+              `${shown.data.movers.map((m) => m.name).join(", ")} travelled to ${shown.data.to.name}${o.by ? ` by ${o.by}` : ""}: ${legs.length} leg(s), ${o.minutes} min. It is now ${o.clock.text}.`,
+              ...legs.map(
+                (l, n) =>
+                  `  leg ${n + 1}: ${l.from.name} to ${l.to.name}, ${l.minutes} min (arrive ${l.arrive.text})`,
+              ),
+              ...firedLines(shown.f),
+            ].join("\n"),
+            warnings,
+          ),
+          data: {
+            ...shown.data,
+            minutes: o.minutes,
+            by: o.by,
+            factor: o.factor,
+          },
+        };
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Travel by the shortest route of exits; the clock runs for every leg",
+  ),
+);
+
+// ---- counter and condition ---------------------------------------------------------------
+const entityArg = Argument.String("id").pipe(
+  Argument.withDescription("The character, NPC, place or thing"),
+);
+
+const counter = Command.make(
+  "counter",
+  {
+    id: entityArg,
+    name: Argument.String("name").pipe(
+      Argument.withDescription("The counter: hp, stress, ammo, torches"),
+    ),
+    change: Argument.String("change").pipe(
+      Argument.withDescription("+n, -n or =n"),
+    ),
+    reason: Flag.String("reason").pipe(
+      Flag.withDescription("Why it changes (the rule or the event)"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const entity = yield* store.entity(input.id);
+        const r = yield* store.commit((ctx) =>
+          decideCounter(
+            {
+              id: input.id,
+              name: input.name,
+              change: input.change,
+              reason: opt(input.reason),
+            },
+            { entity },
+            ctx,
+          ),
+        );
+        const o = r.plan.output as {
+          id: string;
+          counter: string;
+          before: number | null;
+          after: number;
+        };
+        const lens = yield* partyLens(store);
+        const who = lens.display(o.id);
+        return {
+          ...committed(
+            r,
+            `${who.name}: ${o.counter} ${o.before ?? "unset"} -> ${o.after}${o.after <= 0 ? " (0 or below: apply what the rules say)" : ""}.`,
+          ),
+          data: redactDeep(lens, {
+            ...(r.plan.output as object),
+            id: who.id,
+            name: who.name,
+          }),
+        };
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Change a counter (hp, stress, ammo): +n, -n or =n; reports when it reaches 0 or below",
+  ),
+);
+
+const condition = Command.make(
+  "condition",
+  {
+    id: entityArg,
+    op: Argument.Literals("op", ["add", "remove"] as const).pipe(
+      Argument.withDescription("add or remove"),
+    ),
+    name: Argument.String("name").pipe(
+      Argument.withDescription("The condition: prone, frightened, on-fire"),
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const entity = yield* store.entity(input.id);
+        const li = { id: input.id, op: input.op, name: input.name };
+        const probe = decideCondition(
+          li,
+          { entity },
+          { seq: 0, ts: "", today: "", minute: 0 },
+        );
+        if (isRefusal(probe)) return yield* fromRefusal(probe);
+        const lens = yield* partyLens(store);
+        const who = lens.display(input.id);
+        if ("noop" in probe) {
+          const st = yield* store.state;
+          return {
+            command: "condition",
+            revision: st.revision,
+            data: redactDeep(lens, {
+              ...(probe.output as object),
+              id: who.id,
+              name: who.name,
+            }),
+            warnings: [],
+            text: `Nothing changed: ${who.name} ${input.op === "add" ? "already has" : "does not have"} ${input.name}.`,
+          } satisfies Success;
+        }
+        const r = yield* store.commit((ctx) => {
+          const d = decideCondition(li, { entity }, ctx);
+          return "noop" in d
+            ? refuse("INTERNAL", "condition changed under the lock")
+            : d;
+        });
+        const o = r.plan.output as { conditions: string[] };
+        return {
+          ...committed(
+            r,
+            `${who.name} ${input.op === "add" ? "is now" : "is no longer"} ${input.name}. Conditions: ${o.conditions.join(", ") || "none"}.`,
+          ),
+          data: redactDeep(lens, {
+            ...(r.plan.output as object),
+            id: who.id,
+            name: who.name,
+          }),
+        };
+      }),
+    ),
+).pipe(
+  Command.withDescription("Add or remove a condition (prone, frightened)"),
+);
+
 // ---- check -----------------------------------------------------------------------------
 const loadCheckInput = (store: Store) =>
   Effect.gen(function* () {
@@ -1701,6 +2033,10 @@ export const command = bardo.pipe(
     roll,
     rules,
     time,
+    move,
+    travel,
+    counter,
+    condition,
     record,
     learn,
     check,

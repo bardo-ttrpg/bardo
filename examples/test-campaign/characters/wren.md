@@ -9,6 +9,7 @@ facts:
   wits: 2
 counters:
   hp: 8
+  stress: 0
 ---
 
 A wiry scout with a borrowed cloak and quick eyes.

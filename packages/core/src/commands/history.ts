@@ -8,6 +8,12 @@
 //   record     when a viewer witnessed it (so a --gm record without --who never shows),
 //   learn      only in the --as view of the character who learned (or forgot) it,
 //   undo       when the event it undid is shown, with that event's shown summary,
+//   time       time passing (advance); scheduling and cancelling are the GM's,
+//   move, travel, counter, condition, fight
+//              when a viewer is among the event's witnesses (the movers, the entity, the
+//              combatants),
+//   fired consequences (in time, move and travel events) each when a viewer witnessed it,
+//              never a GM-only one,
 //   anything else (add, accept, repair, ...) is the GM's bookkeeping and never shows.
 // What is shown is redacted (unlearned names, secret values).
 import type { Warning } from "../errors.ts";
@@ -30,11 +36,28 @@ export function eventFor(
   bySeq: ReadonlyMap<number, EventLine>,
   depth = 0,
 ): string | null {
-  if (lens.kind === "gm") return e.summary;
+  const fired = firedOf(e);
+  if (lens.kind === "gm")
+    return [
+      e.summary,
+      ...fired.map((f) => `${f.id}${f.gm ? " [GM]" : ""}: ${f.text}`),
+    ].join(" | ");
   const seen = (id: unknown) =>
     typeof id === "string" && lens.viewers.includes(id);
+  const witnessed = (w: unknown) => Array.isArray(w) && w.some(seen);
   let summary: string | null = null;
   switch (e.command) {
+    case "time":
+      // Time passing is public; what the GM schedules or cancels is not.
+      if (e.data.action === "advance") summary = e.summary;
+      break;
+    case "move":
+    case "travel":
+    case "counter":
+    case "condition":
+    case "fight":
+      if (witnessed(e.data.witnesses)) summary = e.summary;
+      break;
     case "init":
       summary = e.summary;
       break;
@@ -61,7 +84,26 @@ export function eventFor(
       break;
     }
   }
-  return summary === null ? null : lens.redact(summary);
+  // Consequences that fired in this event: each one its witnesses saw, never a GM-only one.
+  const shownFired = fired
+    .filter((f) => !f.gm && witnessed(f.witnesses))
+    .map((f) => `${f.id}: ${f.text}`);
+  const parts = [...(summary === null ? [] : [summary]), ...shownFired];
+  return parts.length === 0 ? null : lens.redact(parts.join(" | "));
+}
+
+/** The consequences an event fired (time advance, move, travel), as stored in its data. */
+function firedOf(e: EventLine) {
+  const f = e.data.fired;
+  if (!Array.isArray(f)) return [];
+  return f.filter(
+    (x): x is { id: string; text: string; gm: boolean; witnesses: unknown } =>
+      typeof x === "object" &&
+      x !== null &&
+      typeof x.id === "string" &&
+      typeof x.text === "string" &&
+      typeof x.gm === "boolean",
+  );
 }
 
 export function historyView(

@@ -3,7 +3,8 @@ bardo: place
 id: old-mill
 name: "The Old Mill"
 exits:
-  - square: 15
+  - ford: 20
+  - square: 16
 ---
 
 A crooked mill by the brook. Its wheel turns slowly, groaning.

@@ -3,7 +3,7 @@ bardo: place
 id: lantern-inn
 name: "The Lantern Inn"
 exits:
-  - square: 2
+  - square: 4
 ---
 
 A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.

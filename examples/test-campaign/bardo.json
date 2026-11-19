@@ -3,6 +3,13 @@
   "name": "The Millbrook Bell",
   "party": ["wren", "tamsin"],
   "dice": "2d6",
+  "combat": "struggle",
+  "travel": {
+    "modes": {
+      "foot": 1,
+      "horse": 0.5
+    }
+  },
   "style": {
     "tone": null,
     "narration": null

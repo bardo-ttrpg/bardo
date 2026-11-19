@@ -58,6 +58,8 @@ export type EntityHeader = {
   facts: Record<string, Scalar>;
   // Whole numbers commands change (hit points, supplies, ...).
   counters: Record<string, number>;
+  // Conditions the rules give it (prone, frightened, ...): bardo condition adds and removes.
+  conditions: string[];
   // Lines Bardo's rules own. Readable, but an edit to them is not trusted.
   managed: Record<string, Scalar>;
   // Facts only the GM may use; never shown in a player view.
@@ -88,6 +90,8 @@ function fail(code: string, message: string, line?: number): never {
 export const MAX_ENTITY_FILE_BYTES = 64 * 1024;
 export const MAX_ENTITIES = 2000;
 export const MAX_EXITS = 64;
+export const MAX_CONDITIONS = 32;
+export const CONDITION = /^[a-z][a-z0-9_-]{0,39}$/;
 const MAX_MINUTES = 100_000;
 
 // Engine-owned fact keys. The key alone decides, so it cannot be gamed by a value.
@@ -163,6 +167,7 @@ export function parseEntityFile(text: string): {
     exits: [],
     facts: {},
     counters: {},
+    conditions: [],
     managed: {},
     secret: {},
     extra: [],
@@ -174,6 +179,7 @@ export function parseEntityFile(text: string): {
     | "managed"
     | "secret"
     | "exits"
+    | "conditions"
     | "extra"
     | null = null;
   for (const [index, rawLine] of headLines.entries()) {
@@ -204,9 +210,31 @@ export function parseEntityFile(text: string): {
       header.exits.push({ to, minutes });
       continue;
     }
+    if (block === "conditions" && rawLine.startsWith("  ")) {
+      const m = /^ {2}- (\S+)\s*$/.exec(rawLine);
+      if (!m || !CONDITION.test(m[1] as string))
+        fail(
+          "BAD_CONDITIONS",
+          "A condition looks like  - prone  (lowercase letters, digits, - or _).",
+          line,
+        );
+      const name = m[1] as string;
+      if (header.conditions.includes(name))
+        fail("DUPLICATE_KEY", "A condition appears twice.", line);
+      if (header.conditions.length >= MAX_CONDITIONS)
+        fail("BAD_CONDITIONS", "At most 32 conditions.", line);
+      header.conditions.push(name);
+      continue;
+    }
     if (rawLine.startsWith("  ") && !rawLine.startsWith("   ")) {
       const m = /^ {2}([^:\s][^:]*): ?(.*)$/.exec(rawLine);
-      if (!block || block === "exits" || block === "extra" || !m)
+      if (
+        !block ||
+        block === "exits" ||
+        block === "conditions" ||
+        block === "extra" ||
+        !m
+      )
         fail("BAD_LINE", "This line is not understood.", line);
       const key = (m[1] ?? "").trim();
       if (!validKey(key)) fail("BAD_KEY", "A key is not a valid name.", line);
@@ -308,6 +336,15 @@ export function parseEntityFile(text: string): {
         header.exits = items.map((to) => ({ to, minutes: null }));
         break;
       }
+      case "conditions":
+        if (value !== "")
+          fail(
+            "BAD_CONDITIONS",
+            "conditions: must be followed by indented - name lines.",
+            line,
+          );
+        block = "conditions";
+        break;
       case "facts":
       case "counters":
       case "managed":
@@ -372,6 +409,10 @@ export function serializeEntityFile(
   };
   block("facts", header.facts);
   block("counters", header.counters);
+  if (header.conditions.length) {
+    lines.push("conditions:");
+    for (const c of header.conditions) lines.push(`  - ${c}`);
+  }
   block("managed", header.managed);
   block("secret", header.secret);
   lines.push(...header.extra, "---");

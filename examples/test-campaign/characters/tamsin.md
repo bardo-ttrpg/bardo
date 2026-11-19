@@ -9,6 +9,7 @@ facts:
   wits: 0
 counters:
   hp: 10
+  stress: 0
 ---
 
 A broad-shouldered smith who hums while she works.

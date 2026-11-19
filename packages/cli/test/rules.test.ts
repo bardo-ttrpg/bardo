@@ -37,6 +37,7 @@ describe("rules", () => {
         roll: "2d6+WITS",
         changed: false,
       }),
+      expect.objectContaining({ id: "struggle", status: "draft" }),
     ]);
     const approved = await json(dir, "rules", "approve", "notice");
     expect(approved).toMatchObject({
@@ -89,12 +90,13 @@ describe("rules", () => {
     const check = await bardoIn(dir, "check", "--json");
     expect(check.code).toBe(2);
     expect(
-      (check.json as { data: { errors: { code: string }[] } }).data.errors.map(
-        (e) => e.code,
-      ),
+      (
+        check.json as unknown as { data: { errors: { code: string }[] } }
+      ).data.errors.map((e) => e.code),
     ).toContain("CHECK_CHANGED");
     expect((await json(dir, "rules", "list")).data.rules).toEqual([
       expect.objectContaining({ id: "notice", changed: true }),
+      expect.objectContaining({ id: "struggle", changed: false }),
     ]);
     await json(dir, "rules", "approve", "notice");
     expect(
