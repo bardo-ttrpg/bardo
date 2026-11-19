@@ -31,6 +31,7 @@ import {
   nameInShownAs,
   secretFit,
   secretToken,
+  shownAsHoldsOtherName,
 } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
@@ -248,6 +249,14 @@ export function checkCampaign(input: CheckInput): CheckReport {
       err(
         "SHOWN_AS_REVEALS_NAME",
         "Its shown_as holds the name (or an alias) it should hide, so player views hide nothing. Pick a shown_as that does not name it, or remove shown_as.",
+        e.path,
+      );
+    else if (
+      [...entities.values()].some((o) => shownAsHoldsOtherName(h, o.header))
+    )
+      err(
+        "SHOWN_AS_REVEALS_NAME",
+        "Its shown_as holds the name (or an alias) another entity hides behind its own shown_as, so player views would show one name in place of the other. Pick a shown_as that names nobody.",
         e.path,
       );
     if (idRevealsName(h))

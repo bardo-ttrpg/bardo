@@ -24,6 +24,7 @@ import {
   MIN_REDACTED,
   nameInShownAs,
   secretFit,
+  shownAsHoldsOtherName,
 } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan, validLine, validProse } from "./plan.ts";
@@ -163,6 +164,27 @@ export function decideAdd(
     idRevealsName({ id: input.id, name: input.name, shownAs: input.shownAs })
   )
     return refuse("ID_REVEALS_NAME");
+  // Nor may a shown-as hold another entity's hidden name, or the new hidden name be held by
+  // another entity's shown-as: the one would be shown in place of the other (review m2 r2 R2).
+  if (input.shownAs !== undefined) {
+    const me = {
+      id: input.id ?? "",
+      name: input.name,
+      shownAs: input.shownAs,
+    };
+    for (const e of world.entities.values()) {
+      if (shownAsHoldsOtherName(me, e.header))
+        return refuse(
+          "SHOWN_AS_REVEALS_NAME",
+          "The --shown-as text holds the name another entity hides behind its own shown_as, so it would show that name. Pick a shown-as that names nobody.",
+        );
+      if (shownAsHoldsOtherName(e.header, me))
+        return refuse(
+          "SHOWN_AS_REVEALS_NAME",
+          "Another entity's shown_as holds this name, so player views would show it there. Pick another --shown-as for that entity first, or leave --shown-as out here.",
+        );
+    }
+  }
   // An NPC hidden behind --shown-as gets its id from what players see, never from its name:
   // ids appear in command output (review r3 F5).
   const id =

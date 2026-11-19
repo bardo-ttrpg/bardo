@@ -211,13 +211,17 @@ const STARTS_WITH_ARTICLE = /^(a|an|the)\s/i;
  * it) is left alone, so a replacement never lands inside an id or doubles a phrase
  * ("the scarred Thug" stays, "scarred-thug" stays). A replacement that starts with an article
  * takes the place of an article before the term ("the Thug" -> "a scarred thug"), so articles
- * never stack. Running it again on its own output changes nothing more.
+ * never stack. The [hidden] placeholder is never rewritten. `get` gives the replacement of a
+ * term (default: its value in `terms`), so a lens can resolve replacements that hold other
+ * terms (see makeLens).
  */
 function replacer(
   terms: ReadonlyMap<string, string>,
   keeps: ReadonlyMap<string, readonly Keep[]> = new Map(),
 ) {
-  if (terms.size === 0) return (text: string) => text.normalize("NFC");
+  if (terms.size === 0)
+    return (text: string, _get?: (term: string) => string) =>
+      text.normalize("NFC");
   const sorted = [...terms.keys()].sort((a, b) => b.length - a.length);
   const re = new RegExp(
     `${BEFORE}(?:${sorted.map(escapeRe).join("|")})${AFTER}`,
@@ -237,7 +241,7 @@ function replacer(
       !WORDISH.test(text.slice(end, end + 1) || " ")
     );
   };
-  return (input: string) => {
+  return (input: string, get?: (term: string) => string) => {
     const text = input.normalize("NFC");
     let out = "";
     let last = 0;
@@ -251,7 +255,10 @@ function replacer(
       )
         continue;
       if (inBookkeeping(text, at, word)) continue;
-      let rep = (t === undefined ? undefined : terms.get(t)) ?? HIDDEN;
+      if (at > 0 && key(text.slice(at - 1, at + word.length + 1)) === HIDDEN)
+        continue;
+      let rep =
+        (t === undefined ? undefined : get ? get(t) : terms.get(t)) ?? HIDDEN;
       let head = text.slice(last, at);
       const art = ARTICLE_BEFORE.exec(head);
       if (art && STARTS_WITH_ARTICLE.test(rep)) {
@@ -308,6 +315,25 @@ export function nameInShownAs(
   if (h.shownAs === undefined) return false;
   const shown = h.shownAs.replace(/\s+/g, " ");
   return [h.name, ...(h.aliases ?? [])].some((n) => {
+    const bare = withoutArticle(n);
+    return bare !== "" && hasWord(shown, bare);
+  });
+}
+
+type Disguised = Pick<EntityHeader, "id" | "name" | "shownAs"> & {
+  readonly aliases?: readonly string[] | undefined;
+};
+
+/**
+ * Whether `a`'s shown_as holds the hidden name (or an alias) of another entity `b` that hides
+ * behind a shown_as: replacing b's name with a's shown_as would then name b, so a disguise name
+ * must not hold any hidden name (review m2 r2 R2).
+ */
+export function shownAsHoldsOtherName(a: Disguised, b: Disguised): boolean {
+  if (a.shownAs === undefined || b.shownAs === undefined || a.id === b.id)
+    return false;
+  const shown = a.shownAs.replace(/\s+/g, " ");
+  return [b.name, ...(b.aliases ?? [])].some((n) => {
     const bare = withoutArticle(n);
     return bare !== "" && hasWord(shown, bare);
   });
@@ -432,6 +458,7 @@ export function makeLens(
     for (const t of p.secrets) if (t !== "") secrets.set(key(t), HIDDEN);
   const hideSecrets = replacer(secrets);
   const terms = new Map(secrets);
+  const kinds = new Map<string, string>(); // a hidden name's key -> its entity's kind
   // Each protection that is not lifted hides its names behind its own shown_as, and an id that
   // gives a hidden name away is hidden like the name (it reaches prose through --from, a path
   // or a summary). Later protections win, so current entities have the last word.
@@ -446,8 +473,10 @@ export function makeLens(
       shownAs: p.shownAs,
     });
     for (const n of reveals ? [...p.names, p.id] : p.names)
-      if (nameKey(n) !== "" && !secrets.has(nameKey(n)))
+      if (nameKey(n) !== "" && !secrets.has(nameKey(n))) {
         terms.set(nameKey(n), shown);
+        kinds.set(nameKey(n), world.entities.get(p.id)?.header.kind ?? "");
+      }
   }
   // Where a hidden name must stay as it is (playtest finding 10b): inside its own shown_as
   // (the shown_as holds the name, so writing the shown_as over it would double the phrase) and
@@ -491,7 +520,57 @@ export function makeLens(
       else terms.set(key(id), HIDDEN);
     }
   }
-  const redact = replacer(terms, keeps);
+  // A replacement may hold another hidden name ("a clerk called Obsidian", review m2 r2 R2).
+  // Each replacement is resolved to a fixed point: the names it holds are replaced by their own
+  // resolved replacements. One that reaches a cycle of such names falls back to "someone" (or
+  // "somewhere" for a place), and so does one whose result still holds a hidden name. So one
+  // pass of `redact` hides every name, and text and JSON hide the same things.
+  const base = replacer(terms, keeps);
+  const termsIn = (text: string) => {
+    const found: string[] = [];
+    base(text, (t) => {
+      found.push(t);
+      return "";
+    });
+    return found;
+  };
+  const deps = new Map([...terms].map(([k, v]) => [k, termsIn(v)]));
+  const colour = new Map<string, "open" | "done">();
+  const looping = new Set<string>(); // reaches a cycle
+  const visit = (k: string): boolean => {
+    const c = colour.get(k);
+    if (c === "done") return looping.has(k);
+    if (c === "open") return true;
+    colour.set(k, "open");
+    let loops = false;
+    for (const d of deps.get(k) ?? []) if (visit(d)) loops = true;
+    colour.set(k, "done");
+    if (loops) looping.add(k);
+    return loops;
+  };
+  for (const k of [...terms.keys()].sort()) visit(k);
+  const fallback = (k: string) => {
+    const f = kinds.get(k) === "place" ? "somewhere" : "someone";
+    return terms.has(f) ? HIDDEN : f;
+  };
+  const resolved = new Map<string, string>();
+  const resolve = (k: string): string => {
+    const done = resolved.get(k);
+    if (done !== undefined) return done;
+    let r = looping.has(k)
+      ? fallback(k)
+      : base(terms.get(k) ?? HIDDEN, resolve);
+    if (termsIn(r).length) r = fallback(k);
+    resolved.set(k, r);
+    return r;
+  };
+  /** Text with every hidden name and secret value replaced, to a fixed point. */
+  const redact = (text: string) => {
+    let out = base(text, resolve);
+    // Public text next to a replacement can spell a hidden name ("Grey" + "wolf").
+    for (let i = 0; i < 3 && termsIn(out).length; i++) out = base(out, resolve);
+    return termsIn(out).length ? base(out, () => HIDDEN) : out;
+  };
   const display = (
     id: string,
     header?: Pick<EntityHeader, "name" | "shownAs">,
@@ -505,7 +584,7 @@ export function makeLens(
         ? lifted(gone)
         : shownAs === undefined ||
           (header?.name !== undefined && learned(id, header.name));
-    if (!known) return { name: hideSecrets(shownAs as string) };
+    if (!known) return { name: redact(hideSecrets(shownAs as string)) };
     const name = e?.name ?? header?.name ?? gone?.names[0] ?? id;
     return { id, name: redact(name) };
   };

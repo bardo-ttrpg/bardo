@@ -660,3 +660,146 @@ describe("review r2 R6, R7: protocol words and booleans as secret values", () =>
       ).toContain("SECRET_NOT_HIDEABLE");
     });
 });
+
+describe("review r2 R2: a disguise name never holds another hidden name", () => {
+  const npc = (dir: string, id: string, name: string, shownAs: string) =>
+    writeFileSync(
+      join(dir, `npcs/${id}.md`),
+      `---\nbardo: npc\nid: ${id}\nname: "${name}"\nshown_as: "${shownAs}"\nat: lantern-inn\n---\n`,
+    );
+  /** The review's chain fixture: the pilgrim is shown as a name another NPC hides. */
+  const chain = (links: 2 | 3) => {
+    const dir = fresh();
+    edit(
+      dir,
+      "npcs/hooded-pilgrim.md",
+      "a hooded pilgrim",
+      "a clerk called Obsidian",
+    );
+    npc(
+      dir,
+      "masked-guest",
+      "Obsidian",
+      links === 2 ? "a veiled stranger" : "a friend of Quillon",
+    );
+    if (links === 3) npc(dir, "tall-figure", "Quillon", "a tall figure");
+    edit(dir, "rules/notice.md", "# Notice", "# Notice\n\nSister Ide is here.");
+    writeFileSync(
+      join(dir, "rules/reveal.md"),
+      "---\nbardo: rule\nid: reveal\nstatus: draft\nroll: d2\nbands:\n  - 2+: sister ide\n  - -1: obsidian\n---\n",
+    );
+    return dir;
+  };
+  const RUNS = [
+    ["rules", "show", "notice"],
+    ["rules", "show", "reveal"],
+    ["rules", "list"],
+    ["scene"],
+    ["scene", "--as", "wren"],
+  ] as const;
+  const NAMES = [/sister ide/i, /obsidian/i, /quillon/i];
+
+  for (const links of [2, 3] as const)
+    it(`a chain of ${links} disguise names hides every name, in text and JSON alike`, async () => {
+      const dir = chain(links);
+      const outs = await collect(dir, RUNS);
+      for (const json of [false, true]) {
+        const a = (...args: string[]) => (json ? [...args, "--json"] : args);
+        const run = async (...args: string[]) => {
+          const r = await bardoIn(dir, ...a(...args));
+          outs.push({ args: a(...args), out: r.stdout + r.stderr });
+          return r;
+        };
+        expect((await run("rules", "approve", "reveal")).code).toBe(0);
+        await run(
+          "roll",
+          "--check",
+          "reveal",
+          "--who",
+          "wren",
+          "--reason",
+          "Look",
+        );
+        expect(
+          (await run("fight", "start", "wren", "hooded-pilgrim")).code,
+        ).toBe(0);
+        expect((await run("fight", "join", "hooded-pilgrim")).code).not.toBe(0);
+        await run("fight");
+        await run("fight", "end");
+        await run("history", "-n", "100");
+        await run("history", "-n", "100", "--rolls");
+        await run("check");
+        for (let i = 0; i < 4; i++) await run("undo");
+      }
+      expect(leaked(outs, NAMES)).toEqual([]);
+      const all = outs.map((o) => o.out).join("\n");
+      expect(all).toMatch(
+        /a clerk called a veiled stranger|a clerk called a friend of a tall figure/,
+      );
+    });
+
+  it("a cycle of disguise names falls back to someone", async () => {
+    const dir = fresh();
+    edit(dir, "npcs/hooded-pilgrim.md", "a hooded pilgrim", "kin of Obsidian");
+    npc(dir, "masked-guest", "Obsidian", "kin of Sister Ide");
+    const outs = await collect(dir, [
+      ["scene"],
+      ["rules", "show", "notice"],
+      ["fight", "start", "wren", "masked-guest"],
+    ]);
+    expect(leaked(outs, NAMES)).toEqual([]);
+    expect(outs.map((o) => o.out).join("\n")).toMatch(/someone/);
+  });
+
+  it("add refuses such a disguise, in either order, and check reports it as an error", async () => {
+    const dir = fresh();
+    const refused = async (...args: string[]) => {
+      const r = await bardoIn(
+        dir,
+        "add",
+        "npc",
+        ...args,
+        "--at",
+        "lantern-inn",
+        "--json",
+      );
+      expect(r.json?.error, args.join(" ")).toMatchObject({
+        code: "SHOWN_AS_REVEALS_NAME",
+      });
+      expect(JSON.stringify(r.json)).not.toMatch(/sister ide/i);
+    };
+    // Its shown_as holds the pilgrim's hidden name.
+    await refused("Marrow", "--shown-as", "a friend of Sister Ide");
+    // Its hidden name is already in another shown_as.
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "add",
+          "npc",
+          "Quillon",
+          "--shown-as",
+          "a tall figure",
+          "--at",
+          "lantern-inn",
+        )
+      ).code,
+    ).toBe(0);
+    await refused("Pilgrim", "--shown-as", "a hooded stranger");
+    await refused("Hooded", "--shown-as", "a quiet monk");
+    // Without --shown-as nothing is hidden: no refusal.
+    expect(
+      (await bardoIn(dir, "add", "npc", "Marrow", "--at", "lantern-inn")).code,
+    ).toBe(0);
+    const c = await bardoIn(chain(2), "check", "--json");
+    expect(c.code).toBe(2);
+    expect(
+      dataOf<{ errors: { code: string; path?: string }[] }>(c).errors,
+    ).toContainEqual(
+      expect.objectContaining({
+        code: "SHOWN_AS_REVEALS_NAME",
+        path: "npcs/hooded-pilgrim.md",
+      }),
+    );
+  });
+});

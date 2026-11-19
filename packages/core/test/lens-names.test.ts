@@ -235,3 +235,91 @@ describe("add and check catch a name that shown_as or the id gives away (finding
     expect(hit?.message).not.toMatch(/thug/i);
   });
 });
+
+// Review m2 r2 R2: a replacement that holds another hidden name is resolved to a fixed point.
+describe("replacements that hold other hidden names (review m2 r2 R2)", () => {
+  const npc = (id: string, name: string, shownAs: string) =>
+    `---\nbardo: npc\nid: ${id}\nname: "${name}"\nshown_as: "${shownAs}"\n---\n`;
+  it("resolves a chain of two and of three", () => {
+    const two = party(
+      world(
+        WREN,
+        npc("clerk", "Sister Ide", "a clerk called Obsidian"),
+        npc("veiled", "Obsidian", "a veiled stranger"),
+      ),
+    );
+    expect(two.redact("Sister Ide waits.")).toBe(
+      "a clerk called a veiled stranger waits.",
+    );
+    expect(two.display("clerk").name).toBe("a clerk called a veiled stranger");
+    const three = party(
+      world(
+        WREN,
+        npc("clerk", "Sister Ide", "a clerk called Obsidian"),
+        npc("veiled", "Obsidian", "a friend of Quillon"),
+        npc("tall", "Quillon", "a tall figure"),
+      ),
+    );
+    expect(three.redact("Sister Ide and Obsidian")).toBe(
+      "a clerk called a friend of a tall figure and a friend of a tall figure",
+    );
+  });
+  it("falls back to someone (somewhere for a place) on a cycle", () => {
+    const lens = party(
+      world(
+        WREN,
+        npc("kin-a", "Sister Ide", "kin of Obsidian"),
+        npc("kin-b", "Obsidian", "kin of Sister Ide"),
+        '---\nbardo: place\nid: vault\nname: "Umbra Vault"\nshown_as: "the vault under Umbra Vault Annex"\n---\n',
+        npc("ally", "Marrow", "an ally of Obsidian"),
+      ),
+    );
+    expect(lens.redact("Sister Ide, Obsidian")).toBe("someone, someone");
+    expect(lens.display("ally").name).not.toMatch(/obsidian|sister ide/i);
+  });
+  it("never shows a hidden name, and one pass is enough (property)", () => {
+    const NAMES = ["Zorvak", "Quillon", "Obsidian", "Marrow Fen", "Tasq"];
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            name: fc.constantFrom(...NAMES),
+            other: fc.option(fc.constantFrom(...NAMES), { nil: undefined }),
+            lead: fc.constantFrom("a friend of", "the twin of", "a"),
+          }),
+          { minLength: 1, maxLength: 5 },
+        ),
+        fc.array(fc.constantFrom(...NAMES, "walks", "the", "and"), {
+          maxLength: 12,
+        }),
+        (specs, words) => {
+          const seen = new Set<string>();
+          const texts = specs.flatMap((s, i) => {
+            if (seen.has(s.name)) return [];
+            seen.add(s.name);
+            return [
+              npc(
+                `n${i}`,
+                s.name,
+                // Its own name in its shown_as hides nothing (add refuses it, check errors).
+                s.other && s.other !== s.name
+                  ? `${s.lead} ${s.other}`
+                  : `${s.lead} stranger ${i}`,
+              ),
+            ];
+          });
+          const lens = party(world(WREN, ...texts));
+          const out = lens.redact(words.join(" "));
+          for (const n of seen)
+            expect(out.toLowerCase()).not.toContain(n.toLowerCase());
+          expect(lens.redact(out)).toBe(out);
+          for (const i of specs.keys()) {
+            const d = lens.display(`n${i}`).name.toLowerCase();
+            for (const n of seen) expect(d).not.toContain(n.toLowerCase());
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+});
