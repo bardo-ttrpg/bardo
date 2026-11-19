@@ -18,7 +18,9 @@ import {
   type Knowledge,
   type Lens,
   makeLens,
+  type Protected,
   parseEntityFile,
+  protectedOf,
   redactDeep,
   type ViewSpec,
   type Warning,
@@ -98,12 +100,14 @@ export const partyLens = (store: Store) =>
 /**
  * The party lens from whatever still reads, for check: an entity file that does not parse is
  * left out (what the event log recorded about it still hides its names and secrets), and so are
- * knowledge files that do not parse, which can only hide more.
+ * knowledge files that do not parse, which can only hide more. Every header that parses adds
+ * its protections, also one whose id another file already holds (review m2 r3 F2).
  */
 export const tolerantLens = (store: Store) =>
   Effect.gen(function* () {
     const config = yield* store.config;
     const map = new Map<string, Entity>();
+    const duplicates: Protected[] = [];
     for (const folder of ENTITY_FOLDERS)
       for (const name of yield* store.listMarkdown(folder)) {
         const path = `${folder}/${name}`;
@@ -111,15 +115,20 @@ export const tolerantLens = (store: Store) =>
         if (text === null) continue;
         try {
           const { header, body } = parseEntityFile(text);
-          if (header && !map.has(header.id))
-            map.set(header.id, { path, header, body });
+          if (!header) continue;
+          if (!map.has(header.id)) map.set(header.id, { path, header, body });
+          else {
+            const p = protectedOf(header);
+            if (p) duplicates.push(p);
+          }
         } catch {
           // check reports it.
         }
       }
-    const retired = (yield* store.logs).events.lines.flatMap(
-      (e) => e.protect ?? [],
-    );
+    const retired = [
+      ...(yield* store.logs).events.lines.flatMap((e) => e.protect ?? []),
+      ...duplicates,
+    ];
     const claims: Knowledge["claims"][number][] = [];
     for (const id of config.party) {
       if (!map.has(id)) continue;

@@ -962,3 +962,18 @@ describe("review r3 F1: a fight remembers which initiative used a secret stat", 
     expect(order.every((c) => typeof c.init === "number")).toBe(true);
   });
 });
+
+describe("review r3 F2: check protects the names of every header that parses", () => {
+  it("a duplicate-id file's hidden name stays out of check's paths and messages", async () => {
+    const dir = fresh();
+    writeFileSync(
+      join(dir, "npcs/vesper.md"),
+      '---\nbardo: npc\nid: hollis\nname: "Vesper"\nshown_as: "a veiled visitor"\nat: lantern-inn\nsecret:\n  sigil: "ravenmark"\n---\n',
+    );
+    const outs = await collect(dir, [["check"]]);
+    expect(leaked(outs, [/vesper/i, /ravenmark/i])).toEqual([]);
+    const all = outs.map((o) => o.out).join("\n");
+    expect(all).toMatch(/DUPLICATE_ID/);
+    expect(all).toMatch(/a veiled visitor/);
+  });
+});
