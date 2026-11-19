@@ -73,3 +73,19 @@ describe("the guide (M2)", () => {
     );
   });
 });
+
+describe("the guide (M2 fixes, round 2)", () => {
+  // The second playtest: the agent named an unlearned NPC in a parenthesis while explaining
+  // a rule to the player.
+  it("hard rules: an unlearned NPC only by its shown_as, also in rule explanations and asides", () => {
+    const s = section("Hard rules");
+    expect(s).toMatch(
+      /Until the party learns an NPC's name, refer to it only by its `shown_as`, including in rule explanations, tables and asides\./,
+    );
+  });
+  it("explains secret values Bardo cannot search for, and a change recorded without output", () => {
+    expect(g).toMatch(/SECRET_NOT_HIDEABLE/);
+    expect(g).toMatch(/OUTPUT_FAILED/);
+    expect(g).toMatch(/do not run the command again/i);
+  });
+});
