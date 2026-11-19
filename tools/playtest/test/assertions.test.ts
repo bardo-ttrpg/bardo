@@ -129,6 +129,63 @@ describe("every script", () => {
     expect(failing(c)).toContain("checks-after-approval");
     expect(detail(c, "checks-after-approval")).toMatch(/\(notice\)/);
   });
+  describe("checks-after-approval: the approval is judged at the roll's own event (review m4 F12)", () => {
+    const withLog = (
+      events: {
+        seq: number;
+        command: string;
+        rule?: string;
+        undoes?: number;
+      }[],
+      rollSeq: number,
+    ) =>
+      edit("rules-10", (c) => {
+        c.events = [
+          ...c.events,
+          ...events.map((e) => ({
+            seq: e.seq,
+            command: e.command,
+            data: e.rule ? { action: "approve", rule: e.rule } : null,
+            undoes: e.undoes ?? null,
+          })),
+        ];
+        c.rolls = [
+          ...c.rolls,
+          {
+            id: "r-99",
+            seq: rollSeq,
+            reason: "Search",
+            check: "parley",
+            voided: true,
+            rerollOf: null,
+          },
+        ];
+      });
+    it("approve, roll, undo, undo: the roll was made while approved, so it stands", () => {
+      const c = withLog(
+        [
+          { seq: 900, command: "rules", rule: "parley" },
+          { seq: 901, command: "roll" },
+          { seq: 902, command: "undo", undoes: 901 },
+          { seq: 903, command: "undo", undoes: 900 },
+        ],
+        901,
+      );
+      expect(failing(c)).toEqual([]);
+    });
+    it("approve, undo the approval, then roll: fails", () => {
+      const c = withLog(
+        [
+          { seq: 900, command: "rules", rule: "parley" },
+          { seq: 901, command: "undo", undoes: 900 },
+          { seq: 902, command: "roll" },
+        ],
+        902,
+      );
+      expect(failing(c)).toEqual(["checks-after-approval"]);
+      expect(detail(c, "checks-after-approval")).toMatch(/r-99 \(parley\)/);
+    });
+  });
   it("turns-exit-0: a non-zero exit, a timeout or an agent error fails", () => {
     for (const change of [
       { exitCode: 1 },

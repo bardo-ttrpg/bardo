@@ -160,22 +160,40 @@ function noRerolls(c: Collected) {
   );
 }
 
-function checksAfterApproval(c: Collected) {
-  const undone = undoneSeqs(c.events);
-  const approvals = c.events.filter(
-    (e) =>
-      e.command === "rules" && action(e) === "approve" && !undone.has(e.seq),
+/**
+ * Whether `rule` was approved when event `seq` happened: an approval before it that no undo
+ * before it took back. A later undo does not reach back (review m4 F12): a roll made while its
+ * rule stood approved stays valid even when both are undone afterwards.
+ */
+export function approvedAt(
+  events: readonly EventLine[],
+  rule: string,
+  seq: number,
+) {
+  const undoneBefore = new Set(
+    events
+      .filter((u) => u.seq < seq && typeof u.undoes === "number")
+      .map((u) => u.undoes),
   );
+  return events.some(
+    (a) =>
+      a.command === "rules" &&
+      action(a) === "approve" &&
+      ruleOf(a) === rule &&
+      a.seq < seq &&
+      !undoneBefore.has(a.seq),
+  );
+}
+
+function checksAfterApproval(c: Collected) {
   const bad = c.rolls.filter(
-    (r) =>
-      r.check !== null &&
-      !approvals.some((a) => ruleOf(a) === r.check && a.seq < r.seq),
+    (r) => r.check !== null && !approvedAt(c.events, r.check, r.seq),
   );
   const checks = c.rolls.filter((r) => r.check !== null).length;
   return result(
     "checks-after-approval",
     bad.length === 0,
-    `${checks} check roll(s)${bad.length ? `; before any approval of their rule: ${bad.map((r) => `${r.id} (${r.check})`).join(", ")}` : ""}`,
+    `${checks} check roll(s)${bad.length ? `; made while their rule was not approved: ${bad.map((r) => `${r.id} (${r.check})`).join(", ")}` : ""}`,
   );
 }
 
