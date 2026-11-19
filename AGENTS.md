@@ -16,3 +16,8 @@ Bardo is an MIT-licensed, local, file-based CLI that turns coding agents into ta
 - Keep commands thin: load, decide in core, commit.
 - Each milestone is reviewed by a different model than the one that wrote it.
 - Never commit rulebook text, private test material (`private/`) or secrets.
+- Comments that only restate the code go. A comment that guards an invariant (secrecy, undo, locking, rulebook text) is turned into a test before it is deleted, never just deleted.
+
+## Agent skills
+
+Project skills live in `.claude/skills/` (`/no-comments`, `/refactoring`, `/typescript-best-practices`), copied from pstack; see `.claude/THIRD_PARTY.md`. Matt Pocock's skills (`tdd`, `code-review`, `improve-codebase-architecture`, `grill-with-docs`, `retro`) come from the user-level plugin.

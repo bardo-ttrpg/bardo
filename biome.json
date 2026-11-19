@@ -9,6 +9,9 @@
       "!**/private",
       "!pnpm-lock.yaml",
       "!examples/**/*.md",
+      "!.claude/skills",
+      "!.claude/agents",
+      "!.claude/THIRD_PARTY.md",
       "!packages/cli/test/golden/*.json"
     ]
   },
