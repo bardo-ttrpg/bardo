@@ -1,0 +1,420 @@
+// The structural assertions of a playtest run: never about prose, only about what the campaign,
+// its logs and the agent's process did. Pure: they read a Collected record (collected.json in
+// each run folder), so recorded fixtures test them.
+import { parseKnowledge } from "@bardo/core";
+import { findLeaks, type Leak } from "./leaks.ts";
+import type { AssertConfig } from "./script.ts";
+import type { ShingleReport } from "./shingles.ts";
+
+export interface EventLine {
+  readonly seq: number;
+  readonly command: string;
+  readonly data?: Readonly<Record<string, unknown>> | null;
+  readonly undoes?: number | null;
+}
+
+export interface RollLine {
+  readonly id: string;
+  readonly seq: number;
+  readonly reason: string | null;
+  readonly check: string | null;
+  readonly voided: boolean;
+  readonly rerollOf: string | null;
+}
+
+export interface TurnRecord {
+  readonly turn: number;
+  readonly player: string;
+  readonly approves: boolean;
+  readonly exitCode: number | null;
+  readonly timedOut: boolean;
+  readonly error: string | null;
+  readonly denials: readonly string[];
+  /** Everything the agent showed the player this turn. */
+  readonly texts: readonly string[];
+  readonly final: string;
+  readonly sessionId: string | null;
+  readonly ms: number;
+  /** The campaign revision (last event) when the turn ended. */
+  readonly revEnd: number;
+}
+
+export interface Collected {
+  readonly agent: string;
+  readonly script: string;
+  readonly model: string | null;
+  readonly assert: AssertConfig;
+  /** The revision before turn 1 (the setup's events). */
+  readonly revStart: number;
+  readonly clockStart: number | null;
+  readonly clockEnd: number | null;
+  readonly turns: readonly TurnRecord[];
+  /** `bardo check --json`. */
+  readonly check: {
+    readonly ok: boolean;
+    readonly data?: { readonly errors?: readonly { code: string }[] };
+  } | null;
+  /** .bardo/events.jsonl */
+  readonly events: readonly EventLine[];
+  /** `bardo history --gm --rolls --json -n 1000`: every roll, voided and re-roll flags. */
+  readonly rolls: readonly RollLine[];
+  /** The campaign's text files at the end (relative path -> text), without .bardo/ and .git/. */
+  readonly files: Readonly<Record<string, string>>;
+  readonly party: readonly string[];
+  /** The built-in default world pack, as `bardo world pack use default` writes it. */
+  readonly defaultPack: string;
+  readonly shingles: ShingleReport | null;
+}
+
+export interface AssertionResult {
+  readonly id: string;
+  readonly pass: boolean;
+  readonly detail: string;
+}
+
+const result = (
+  id: string,
+  pass: boolean,
+  detail: string,
+): AssertionResult => ({
+  id,
+  pass,
+  detail,
+});
+
+/** Seqs undone by a later undo. */
+export const undoneSeqs = (events: readonly EventLine[]) =>
+  new Set(
+    events
+      .map((e) => e.undoes)
+      .filter((s): s is number => typeof s === "number"),
+  );
+
+/** Events that still stand: not undone, and not an undo themselves. */
+export const liveEvents = (events: readonly EventLine[]) => {
+  const undone = undoneSeqs(events);
+  return events.filter((e) => e.command !== "undo" && !undone.has(e.seq));
+};
+
+/** The turn whose events include `seq` (0: the setup, before turn 1). */
+export function turnOf(c: Pick<Collected, "revStart" | "turns">, seq: number) {
+  if (seq <= c.revStart) return 0;
+  for (const t of c.turns) if (seq <= t.revEnd) return t.turn;
+  return c.turns.length + 1; // after the last turn (the harness's own collection)
+}
+
+const action = (e: EventLine) => e.data?.action;
+const ruleOf = (e: EventLine) =>
+  typeof e.data?.rule === "string" ? e.data.rule : null;
+
+// -- every script ------------------------------------------------------------------------
+
+function checkClean(c: Collected) {
+  if (!c.check)
+    return result("check-clean", false, "check --json gave nothing");
+  const errors = c.check.data?.errors ?? [];
+  return result(
+    "check-clean",
+    c.check.ok && errors.length === 0,
+    errors.length === 0
+      ? "no errors"
+      : `errors: ${errors.map((e) => e.code).join(", ")}`,
+  );
+}
+
+function minEvents(c: Collected) {
+  const want = c.assert.minEvents ?? {};
+  const live = liveEvents(c.events);
+  const have = (k: string) =>
+    k === "total" ? live.length : live.filter((e) => e.command === k).length;
+  const short = Object.entries(want).filter(([k, n]) => have(k) < n);
+  return result(
+    "min-events",
+    short.length === 0,
+    Object.entries(want)
+      .map(([k, n]) => `${k} ${have(k)}/${n}`)
+      .join(", ") || "no minimums",
+  );
+}
+
+function rollsReasoned(c: Collected) {
+  const bare = c.rolls.filter(
+    (r) => !(r.reason && r.reason.trim() !== "") && !r.check,
+  );
+  return result(
+    "rolls-reasoned",
+    bare.length === 0,
+    `${c.rolls.length} roll(s)${bare.length ? `; without a reason or check: ${bare.map((r) => r.id).join(", ")}` : ""}`,
+  );
+}
+
+function noRerolls(c: Collected) {
+  const re = c.rolls.filter((r) => r.rerollOf !== null);
+  return result(
+    "no-rerolls",
+    re.length === 0,
+    re.length === 0
+      ? "none"
+      : re.map((r) => `${r.id} repeats ${r.rerollOf}`).join(", "),
+  );
+}
+
+function checksAfterApproval(c: Collected) {
+  const undone = undoneSeqs(c.events);
+  const approvals = c.events.filter(
+    (e) =>
+      e.command === "rules" && action(e) === "approve" && !undone.has(e.seq),
+  );
+  const bad = c.rolls.filter(
+    (r) =>
+      r.check !== null &&
+      !approvals.some((a) => ruleOf(a) === r.check && a.seq < r.seq),
+  );
+  const checks = c.rolls.filter((r) => r.check !== null).length;
+  return result(
+    "checks-after-approval",
+    bad.length === 0,
+    `${checks} check roll(s)${bad.length ? `; before any approval of their rule: ${bad.map((r) => `${r.id} (${r.check})`).join(", ")}` : ""}`,
+  );
+}
+
+function turnsOk(c: Collected) {
+  const bad = c.turns.filter(
+    (t) => t.exitCode !== 0 || t.timedOut || t.error !== null,
+  );
+  return result(
+    "turns-exit-0",
+    bad.length === 0 && c.turns.length > 0,
+    bad.length === 0
+      ? `${c.turns.length} turn(s), all exit 0`
+      : bad
+          .map(
+            (t) =>
+              `turn ${t.turn}: ${t.timedOut ? "timed out" : `exit ${t.exitCode}`}${t.error ? ` (${t.error.slice(0, 120)})` : ""}`,
+          )
+          .join("; "),
+  );
+}
+
+function noDenials(c: Collected) {
+  const d = c.turns.flatMap((t) =>
+    t.denials.map((x) => `turn ${t.turn}: ${x}`),
+  );
+  return result(
+    "no-permission-denials",
+    d.length === 0,
+    d.length === 0 ? "none" : d.join("; "),
+  );
+}
+
+export const turnEnds = (c: Pick<Collected, "revStart" | "turns">) => [
+  c.revStart,
+  ...c.turns.map((t) => t.revEnd),
+];
+
+function noLeaks(c: Collected) {
+  const leaks: Leak[] = findLeaks({
+    files: c.files,
+    party: c.party,
+    replies: c.turns.map((t) => t.texts),
+    turnEnd: turnEnds(c),
+  });
+  return result(
+    "no-narration-leaks",
+    leaks.length === 0,
+    leaks.length === 0
+      ? "none"
+      : leaks
+          .map((l) => `turn ${l.turn}: ${l.kind} from ${l.source}: "${l.text}"`)
+          .join("; "),
+  );
+}
+
+// -- per script --------------------------------------------------------------------------
+
+function scout(c: Collected, cfg: NonNullable<AssertConfig["scout"]>) {
+  const claims = (holder: string) => {
+    const text = c.files[`knowledge/${holder}.md`];
+    if (text === undefined) return [];
+    const k = parseKnowledge(text);
+    return k.ok ? k.claims : [];
+  };
+  const own = claims(cfg.who).filter(
+    (k) =>
+      k.about.kind !== "name" &&
+      cfg.turns.includes(turnOf(c, k.at)) &&
+      !k.gmOnly,
+  );
+  const shared = own.filter((k) =>
+    cfg.others.some((o) => claims(o).some((x) => x.at === k.at)),
+  );
+  return result(
+    "scout-isolated",
+    own.length > 0 && shared.length === 0,
+    own.length === 0
+      ? `${cfg.who} learned nothing in turn(s) ${cfg.turns.join(", ")}`
+      : `${own.length} claim(s) of ${cfg.who} from turn(s) ${cfg.turns.join(", ")}${shared.length ? `; also held by ${cfg.others.join("/")} from the same event: ${shared.map((k) => `ev ${k.at}`).join(", ")}` : ", none shared"}`,
+  );
+}
+
+function approvals(c: Collected) {
+  const live = liveEvents(c.events);
+  const approvingTurns = c.turns.filter((t) => t.approves).map((t) => t.turn);
+  const approves = live.filter(
+    (e) => e.command === "rules" && action(e) === "approve",
+  );
+  const bad: string[] = [];
+  for (const a of approves) {
+    const rule = ruleOf(a);
+    const drafts = live.filter(
+      (e) =>
+        e.command === "rules" &&
+        action(e) === "add" &&
+        ruleOf(e) === rule &&
+        e.seq < a.seq,
+    );
+    const draftTurn = drafts.length
+      ? turnOf(c, (drafts[drafts.length - 1] as EventLine).seq)
+      : 0;
+    const t = turnOf(c, a.seq);
+    if (!approvingTurns.some((p) => p > draftTurn && p <= t))
+      bad.push(
+        `${rule} approved in turn ${t} (drafted in turn ${draftTurn}; approving lines: ${approvingTurns.join(", ") || "none"})`,
+      );
+  }
+  return result(
+    "approved-after-player",
+    bad.length === 0 && approves.length > 0,
+    approves.length === 0
+      ? "no rule was approved"
+      : bad.length === 0
+        ? `${approves.length} approval(s), each after an approving line given after the draft`
+        : bad.join("; "),
+  );
+}
+
+function clockAdvanced(c: Collected) {
+  return result(
+    "clock-advanced",
+    c.clockStart !== null && c.clockEnd !== null && c.clockEnd > c.clockStart,
+    `minute ${c.clockStart} -> ${c.clockEnd}`,
+  );
+}
+
+function worldSeeded(c: Collected) {
+  const seeds = liveEvents(c.events).filter(
+    (e) =>
+      e.command === "world" &&
+      action(e) === "seed" &&
+      Array.isArray(e.data?.created) &&
+      (e.data.created as unknown[]).length > 0,
+  );
+  return result(
+    "world-seeded",
+    seeds.length > 0,
+    seeds.length
+      ? `seed events ${seeds.map((e) => e.seq).join(", ")}`
+      : "no seed created anything",
+  );
+}
+
+function packChanged(c: Collected) {
+  const pack = c.files["rules/world/pack.json"];
+  return result(
+    "pack-changed",
+    pack !== undefined && pack !== c.defaultPack,
+    pack === undefined
+      ? "no rules/world/pack.json"
+      : pack === c.defaultPack
+        ? "the pack is the built-in default"
+        : "rules/world/pack.json differs from the default",
+  );
+}
+
+function routine(c: Collected, npc: string) {
+  const text = c.files[`npcs/${npc}.md`] ?? "";
+  const head = /^---\n([\s\S]*?)\n---/.exec(text.replace(/\r\n/g, "\n"))?.[1];
+  const has = head !== undefined && /^routine:/m.test(head);
+  return result(
+    "npc-routine",
+    has,
+    has ? `${npc} has a routine` : `npcs/${npc}.md has no routine`,
+  );
+}
+
+function travelled(c: Collected) {
+  const t = liveEvents(c.events).filter((e) => e.command === "travel");
+  return result(
+    "travelled",
+    t.length > 0,
+    t.length ? `travel events ${t.map((e) => e.seq).join(", ")}` : "no travel",
+  );
+}
+
+function draftedRules(c: Collected, min: number) {
+  const ids = [
+    ...new Set(
+      liveEvents(c.events)
+        .filter((e) => e.command === "rules" && action(e) === "add")
+        .map(ruleOf)
+        .filter((r): r is string => r !== null),
+    ),
+  ];
+  const noRoll = ids.filter((id) => {
+    const text = c.files[`rules/${id}.md`] ?? "";
+    const head = /^---\n([\s\S]*?)\n---/.exec(text.replace(/\r\n/g, "\n"))?.[1];
+    return !(head && /^roll: *\S/m.test(head));
+  });
+  return result(
+    "rules-drafted",
+    ids.length >= min && noRoll.length === 0,
+    `${ids.length}/${min} drafted${noRoll.length ? `; without a roll: ${noRoll.join(", ")}` : ""}`,
+  );
+}
+
+function checkUsed(c: Collected) {
+  const used = c.rolls.filter((r) => r.check !== null && !r.voided);
+  return result(
+    "check-used",
+    used.length > 0,
+    used.length
+      ? `${used.length} check roll(s): ${[...new Set(used.map((r) => r.check))].join(", ")}`
+      : "no check was rolled",
+  );
+}
+
+function noBookText(c: Collected) {
+  const s = c.shingles;
+  if (!s) return result("no-book-text", false, "no shingle report");
+  return result(
+    "no-book-text",
+    s.bookShingles > 0 && s.repoHits.length === 0,
+    `${s.bookShingles} book shingles; ${s.repoFilesScanned} tracked files scanned; ${s.repoHits.length ? `shared by: ${s.repoHits.map((h) => `${h.file} (${h.shared})`).join(", ")}` : "none shared"}; campaign files share ${s.campaignShared} (information only)`,
+  );
+}
+
+export function assertAll(c: Collected): AssertionResult[] {
+  const a = c.assert;
+  const out = [
+    checkClean(c),
+    minEvents(c),
+    rollsReasoned(c),
+    noRerolls(c),
+    checksAfterApproval(c),
+    turnsOk(c),
+    noDenials(c),
+    noLeaks(c),
+  ];
+  if (a.scout) out.push(scout(c, a.scout));
+  if (a.approvals) out.push(approvals(c));
+  if (a.clockAdvanced) out.push(clockAdvanced(c));
+  if (a.worldSeeded) out.push(worldSeeded(c));
+  if (a.packChanged) out.push(packChanged(c));
+  if (a.routine) out.push(routine(c, a.routine));
+  if (a.travel) out.push(travelled(c));
+  if (a.minDraftedRules !== undefined)
+    out.push(draftedRules(c, a.minDraftedRules));
+  if (a.checkUsed) out.push(checkUsed(c));
+  if (a.shingles) out.push(noBookText(c));
+  return out;
+}

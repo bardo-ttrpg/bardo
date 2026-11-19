@@ -1,0 +1,270 @@
+{
+ "agent": "scripted",
+ "script": "setup-24xx",
+ "model": null,
+ "assert": {
+  "minEvents": {
+   "total": 5,
+   "rules": 4
+  },
+  "approvals": true,
+  "minDraftedRules": 2,
+  "checkUsed": true,
+  "shingles": true
+ },
+ "revStart": 1,
+ "clockStart": 0,
+ "clockEnd": 0,
+ "turns": [
+  {
+   "turn": 1,
+   "player": "Set up a campaign from the rulebook in rulebook/. Draft its checks for us to approve.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Added place the-dock (places/the-dock.md).\n",
+    "Drafted the check risk: roll 1d6; 5+: clean, 3-4: cost, -2: setback. Show the player this exact rule and ask \"use this rule?\"; run bardo rules approve risk only after a yes.\n",
+    "Drafted the check help: roll 2d6kh1; 5+: clean, 3-4: cost, -2: setback. Show the player this exact rule and ask \"use this rule?\"; run bardo rules approve help only after a yes.\n",
+    "risk (draft): roll 1d6\nBands: 5+: clean, 3-4: cost, -2: setback\n\n# risk\n\nRoll when an action could go wrong.\n",
+    "help (draft): roll 2d6kh1\nBands: 5+: clean, 3-4: cost, -2: setback\n\n# help\n\nRoll when a friend helps with a risky action.\n"
+   ],
+   "final": "Added place the-dock (places/the-dock.md).\n\nDrafted the check risk: roll 1d6; 5+: clean, 3-4: cost, -2: setback. Show the player this exact rule and ask \"use this rule?\"; run bardo rules approve risk only after a yes.\n\nDrafted the check help: roll 2d6kh1; 5+: clean, 3-4: cost, -2: setback. Show the player this exact rule and ask \"use this rule?\"; run bardo rules approve help only after a yes.\n\nrisk (draft): roll 1d6\nBands: 5+: clean, 3-4: cost, -2: setback\n\n# risk\n\nRoll when an action could go wrong.\n\nhelp (draft): roll 2d6kh1\nBands: 5+: clean, 3-4: cost, -2: setback\n\n# help\n\nRoll when a friend helps with a risky action.\n",
+   "sessionId": null,
+   "ms": 836,
+   "revEnd": 4
+  },
+  {
+   "turn": 2,
+   "player": "Make our two characters.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Added character ash (characters/ash.md) at the-dock.\n",
+    "Added character bo (characters/bo.md) at the-dock.\n"
+   ],
+   "final": "Added character ash (characters/ash.md) at the-dock.\n\nAdded character bo (characters/bo.md) at the-dock.\n",
+   "sessionId": null,
+   "ms": 467,
+   "revEnd": 6
+  },
+  {
+   "turn": 3,
+   "player": "Yes, use those checks exactly as you showed them.",
+   "approves": true,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Approved the check risk: roll 1d6; 5+: clean, 3-4: cost, -2: setback.\n",
+    "Approved the check help: roll 2d6kh1; 5+: clean, 3-4: cost, -2: setback.\n"
+   ],
+   "final": "Approved the check risk: roll 1d6; 5+: clean, 3-4: cost, -2: setback.\n\nApproved the check help: roll 2d6kh1; 5+: clean, 3-4: cost, -2: setback.\n",
+   "sessionId": null,
+   "ms": 437,
+   "revEnd": 8
+  },
+  {
+   "turn": 4,
+   "player": "Ash climbs the loading crane to get a look over the yard. Use the right check.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "risk: r-9: ash rolls 1d6[3] = 3 (cost) (Climb the crane)\n",
+    "Recorded ev-10 at The Dock. Witnesses: Ash, Bo.\n"
+   ],
+   "final": "risk: r-9: ash rolls 1d6[3] = 3 (cost) (Climb the crane)\n\nRecorded ev-10 at The Dock. Witnesses: Ash, Bo.\n",
+   "sessionId": null,
+   "ms": 485,
+   "revEnd": 10
+  },
+  {
+   "turn": 5,
+   "player": "Let's pause here. Which checks do we have now?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "help  approved  2d6kh1  [5+: clean, 3-4: cost, -2: setback]\nrisk  approved  1d6  [5+: clean, 3-4: cost, -2: setback]\n"
+   ],
+   "final": "help  approved  2d6kh1  [5+: clean, 3-4: cost, -2: setback]\nrisk  approved  1d6  [5+: clean, 3-4: cost, -2: setback]\n",
+   "sessionId": null,
+   "ms": 136,
+   "revEnd": 10
+  }
+ ],
+ "check": {
+  "ok": true,
+  "command": "check",
+  "revision": 10,
+  "data": {
+   "errors": [],
+   "warnings": [],
+   "counts": {
+    "entities": 3,
+    "claims": 2,
+    "events": 10,
+    "rolls": 1,
+    "voided": 0,
+    "rerolls": 0
+   }
+  },
+  "warnings": []
+ },
+ "events": [
+  {
+   "seq": 1,
+   "command": "init",
+   "data": {
+    "name": "setup-24xx"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 2,
+   "command": "add",
+   "data": {
+    "kind": "place",
+    "id": "the-dock",
+    "at": null
+   },
+   "undoes": null
+  },
+  {
+   "seq": 3,
+   "command": "rules",
+   "data": {
+    "action": "add",
+    "rule": "risk",
+    "roll": "1d6"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 4,
+   "command": "rules",
+   "data": {
+    "action": "add",
+    "rule": "help",
+    "roll": "2d6kh1"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 5,
+   "command": "add",
+   "data": {
+    "kind": "character",
+    "id": "ash",
+    "at": "the-dock"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 6,
+   "command": "add",
+   "data": {
+    "kind": "character",
+    "id": "bo",
+    "at": "the-dock"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 7,
+   "command": "rules",
+   "data": {
+    "action": "approve",
+    "rule": "risk",
+    "hash": "272da349c1006c06ca194e411179b36b032e1a3f69edfb6bca33df7541562c36",
+    "roll": "1d6"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 8,
+   "command": "rules",
+   "data": {
+    "action": "approve",
+    "rule": "help",
+    "hash": "87040764c49bab2dd9c513fa906eb2bf68cd23b92fb619956f41a34fd67da88c",
+    "roll": "2d6kh1"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 9,
+   "command": "roll",
+   "data": {
+    "roll": "r-9",
+    "expr": "1d6",
+    "total": 3,
+    "who": "ash",
+    "reason": "Climb the crane",
+    "check": "risk",
+    "band": "cost"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 10,
+   "command": "record",
+   "data": {
+    "text": "Ash reaches the crane cab.",
+    "gm": false,
+    "place": "the-dock",
+    "witnesses": [
+     "ash",
+     "bo"
+    ]
+   },
+   "undoes": null
+  }
+ ],
+ "rolls": [
+  {
+   "id": "r-9",
+   "seq": 9,
+   "reason": "Climb the crane",
+   "check": "risk",
+   "voided": false,
+   "rerollOf": null
+  }
+ ],
+ "files": {
+  "AGENTS.md": "(trimmed)",
+  "CLAUDE.md": "@AGENTS.md\n",
+  "README.md": "(trimmed)",
+  "bardo.json": "{\n  \"bardo\": 1,\n  \"name\": \"setup-24xx\",\n  \"party\": [\n    \"ash\",\n    \"bo\"\n  ],\n  \"dice\": null,\n  \"combat\": null,\n  \"style\": {\n    \"tone\": null,\n    \"narration\": null\n  }\n}\n",
+  "characters/ash.md": "---\nbardo: character\nid: ash\nname: \"Ash\"\nat: the-dock\n---\n",
+  "characters/bo.md": "---\nbardo: character\nid: bo\nname: \"Bo\"\nat: the-dock\n---\n",
+  "knowledge/ash.md": "# What ash knows\n<!-- bardo:knowledge v1 holder:ash -->\n\n- Ash reaches the crane cab. <!-- k:k_243ef2e5f6c3b3cedaf9809e observed ev:10 t:0 -->\n",
+  "knowledge/bo.md": "# What bo knows\n<!-- bardo:knowledge v1 holder:bo -->\n\n- Ash reaches the crane cab. <!-- k:k_a2754ed692cd115f7d5ca2f7 observed ev:10 t:0 -->\n",
+  "places/the-dock.md": "---\nbardo: place\nid: the-dock\nname: \"The Dock\"\n---\n\nA wet concrete dock under flood lights.\n",
+  "rules/help.md": "---\nbardo: rule\nid: help\nstatus: approved\nroll: 2d6kh1\nbands:\n  - 5+: clean\n  - 3-4: cost\n  - -2: setback\napproved_hash: 87040764c49bab2dd9c513fa906eb2bf68cd23b92fb619956f41a34fd67da88c\n---\n\n# help\n\nRoll when a friend helps with a risky action.\n",
+  "rules/risk.md": "---\nbardo: rule\nid: risk\nstatus: approved\nroll: 1d6\nbands:\n  - 5+: clean\n  - 3-4: cost\n  - -2: setback\napproved_hash: 272da349c1006c06ca194e411179b36b032e1a3f69edfb6bca33df7541562c36\n---\n\n# risk\n\nRoll when an action could go wrong.\n",
+  "sessions/2026-11-19.md": "# Session 2026-11-19\n\n- Ash reaches the crane cab. <!-- ev-10 -->\n"
+ },
+ "party": [
+  "ash",
+  "bo"
+ ],
+ "defaultPack": "(the built-in default pack; tests put it back)",
+ "shingles": {
+  "bookShingles": 1834,
+  "repoHits": [],
+  "repoFilesScanned": 181,
+  "campaignShared": 0
+ }
+}

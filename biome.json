@@ -10,7 +10,8 @@
       "!pnpm-lock.yaml",
       "!examples/**/*.md",
       "!skills/**/*.md",
-      "!packages/cli/test/golden/*.json"
+      "!packages/cli/test/golden/*.json",
+      "!tools/playtest/test/fixtures"
     ]
   },
   "formatter": {
@@ -60,7 +61,7 @@
       }
     },
     {
-      "includes": ["packages/*/test/**"],
+      "includes": ["packages/*/test/**", "tools/*/test/**"],
       "linter": {
         "rules": {
           "style": {

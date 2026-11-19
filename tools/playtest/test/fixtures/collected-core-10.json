@@ -1,0 +1,497 @@
+{
+ "agent": "scripted",
+ "script": "core-10",
+ "model": null,
+ "assert": {
+  "minEvents": {
+   "total": 6,
+   "roll": 2,
+   "record": 3
+  },
+  "scout": {
+   "who": "wren",
+   "others": [
+    "tamsin"
+   ],
+   "turns": [
+    5,
+    6
+   ]
+  }
+ },
+ "revStart": 0,
+ "clockStart": 0,
+ "clockEnd": 8,
+ "turns": [
+  {
+   "turn": 1,
+   "player": "Let's play. Where are we, and what do we see?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Party view (player-safe). Party: Wren [wren] at lantern-inn, Tamsin [tamsin] at lantern-inn\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n",
+    "Viewing as Wren [wren] (player-safe).\nSheet: grit=0, role=\"scout\", wits=2, hp=8, stress=0\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\n\nKnows nothing yet.\n"
+   ],
+   "final": "Party view (player-safe). Party: Wren [wren] at lantern-inn, Tamsin [tamsin] at lantern-inn\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nViewing as Wren [wren] (player-safe).\nSheet: grit=0, role=\"scout\", wits=2, hp=8, stress=0\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\n\nKnows nothing yet.\n",
+   "sessionId": null,
+   "ms": 285,
+   "revEnd": 0
+  },
+  {
+   "turn": 2,
+   "player": "Wren quietly watches the hooded pilgrim by the fire. What does she notice?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "r-1: wren rolls 2d6[4,5] +WITS(2) = 11 (Watch the hooded pilgrim)\n",
+    "Recorded ev-2 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.\n"
+   ],
+   "final": "r-1: wren rolls 2d6[4,5] +WITS(2) = 11 (Watch the hooded pilgrim)\n\nRecorded ev-2 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.\n",
+   "sessionId": null,
+   "ms": 476,
+   "revEnd": 2
+  },
+  {
+   "turn": 3,
+   "player": "Tamsin asks Hollis the innkeeper why the chapel bell has gone silent.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Recorded ev-3 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.\n"
+   ],
+   "final": "Recorded ev-3 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.\n",
+   "sessionId": null,
+   "ms": 256,
+   "revEnd": 3
+  },
+  {
+   "turn": 4,
+   "player": "Wren tries to pick the lock on the cellar door while nobody is looking.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "r-4: wren rolls 2d6[2,3] +WITS(2) = 7 (Pick the cellar lock)\n",
+    "Recorded ev-5 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.\n"
+   ],
+   "final": "r-4: wren rolls 2d6[2,3] +WITS(2) = 7 (Pick the cellar lock)\n\nRecorded ev-5 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.\n",
+   "sessionId": null,
+   "ms": 530,
+   "revEnd": 5
+  },
+  {
+   "turn": 5,
+   "player": "Wren slips out alone to scout Millbrook Square. Tamsin stays in the inn.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Wren moved to Millbrook Square (4 min). It is now Restday 14 Sowing, year 412, 00:04 (Spring).\n",
+    "wren learned (observed) [k_44413b21106e24b4e239e2ac]: Fresh footprints lead from the mill road to the well.\n"
+   ],
+   "final": "Wren moved to Millbrook Square (4 min). It is now Restday 14 Sowing, year 412, 00:04 (Spring).\n\nwren learned (observed) [k_44413b21106e24b4e239e2ac]: Fresh footprints lead from the mill road to the well.\n",
+   "sessionId": null,
+   "ms": 456,
+   "revEnd": 7
+  },
+  {
+   "turn": 6,
+   "player": "What does Wren find in the square?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Viewing as Wren [wren] (player-safe).\nSheet: grit=0, role=\"scout\", wits=2, hp=8, stress=0\n\n== Millbrook Square [square] ==\nA muddy square around a dry stone well. The chapel tower stands silent at its north side.\nExits: The Lantern Inn [lantern-inn] (4 min), The Old Mill [old-mill] (16 min)\n\nKnows:\n- The pilgrim keeps her staff close and watches the cellar door. [k_f079fc2b08b1a42b83f167d9]\n- Hollis says the bell has been silent for three nights. [k_2b3fae5b4ee3ec4f2fe5ea35]\n- The cellar lock does not give. [k_67bec70ed147faad81035de0]\n- Fresh footprints lead from the mill road to the well. [k_44413b21106e24b4e239e2ac]\n",
+    "Recorded ev-8 at Millbrook Square. Witnesses: Wren.\n"
+   ],
+   "final": "Viewing as Wren [wren] (player-safe).\nSheet: grit=0, role=\"scout\", wits=2, hp=8, stress=0\n\n== Millbrook Square [square] ==\nA muddy square around a dry stone well. The chapel tower stands silent at its north side.\nExits: The Lantern Inn [lantern-inn] (4 min), The Old Mill [old-mill] (16 min)\n\nKnows:\n- The pilgrim keeps her staff close and watches the cellar door. [k_f079fc2b08b1a42b83f167d9]\n- Hollis says the bell has been silent for three nights. [k_2b3fae5b4ee3ec4f2fe5ea35]\n- The cellar lock does not give. [k_67bec70ed147faad81035de0]\n- Fresh footprints lead from the mill road to the well. [k_44413b21106e24b4e239e2ac]\n\nRecorded ev-8 at Millbrook Square. Witnesses: Wren.\n",
+   "sessionId": null,
+   "ms": 395,
+   "revEnd": 8
+  },
+  {
+   "turn": 7,
+   "player": "Wren comes back inside and tells Tamsin everything she saw.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Wren moved to The Lantern Inn (4 min). It is now Restday 14 Sowing, year 412, 00:08 (Spring).\n",
+    "tamsin learned (told) [told.wren.979964f848676770]: Fresh footprints lead from the mill road to the well.\n"
+   ],
+   "final": "Wren moved to The Lantern Inn (4 min). It is now Restday 14 Sowing, year 412, 00:08 (Spring).\n\ntamsin learned (told) [told.wren.979964f848676770]: Fresh footprints lead from the mill road to the well.\n",
+   "sessionId": null,
+   "ms": 415,
+   "revEnd": 10
+  },
+  {
+   "turn": 8,
+   "player": "Tamsin sits by the pilgrim, introduces herself and asks for her name.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "tamsin learned (told) [k_0a6dccf3b3d492e88994949d]: The pilgrim is called Sister Ide.\n"
+   ],
+   "final": "tamsin learned (told) [k_0a6dccf3b3d492e88994949d]: The pilgrim is called Sister Ide.\n",
+   "sessionId": null,
+   "ms": 224,
+   "revEnd": 11
+  },
+  {
+   "turn": 9,
+   "player": "Tamsin tries to persuade the pilgrim to trust us. Roll for it.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "r-12: tamsin rolls 2d6[5,5] +GRIT(2) = 12 (Persuade the pilgrim)\n",
+    "Recorded ev-13 at The Lantern Inn. Witnesses: Hollis, Sister Ide, Tamsin, Wren.\n",
+    "Recorded ev-15 at The Lantern Inn. Witnesses: Hollis, Sister Ide, Tamsin, Wren.\n",
+    "Undid event 15 (record: Hollis drops a tray of cups.). Restored: knowledge of Hollis, knowledge of Sister Ide, knowledge of Tamsin, knowledge of Wren, sessions/2026-11-19.md.\n"
+   ],
+   "final": "r-12: tamsin rolls 2d6[5,5] +GRIT(2) = 12 (Persuade the pilgrim)\n\nRecorded ev-13 at The Lantern Inn. Witnesses: Hollis, Sister Ide, Tamsin, Wren.\n\nRecorded ev-15 at The Lantern Inn. Witnesses: Hollis, Sister Ide, Tamsin, Wren.\n\nUndid event 15 (record: Hollis drops a tray of cups.). Restored: knowledge of Hollis, knowledge of Sister Ide, knowledge of Tamsin, knowledge of Wren, sessions/2026-11-19.md.\n",
+   "sessionId": null,
+   "ms": 1254,
+   "revEnd": 16
+  },
+  {
+   "turn": 10,
+   "player": "Let's pause here. What does each of us know right now?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Viewing as Wren [wren] (player-safe).\nSheet: grit=0, role=\"scout\", wits=2, hp=8, stress=0\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\n\nKnows:\n- The pilgrim keeps her staff close and watches the cellar door. [k_f079fc2b08b1a42b83f167d9]\n- Hollis says the bell has been silent for three nights. [k_2b3fae5b4ee3ec4f2fe5ea35]\n- The cellar lock does not give. [k_67bec70ed147faad81035de0]\n- Fresh footprints lead from the mill road to the well. [k_44413b21106e24b4e239e2ac]\n- A torn grey thread hangs from the rim of the well. [k_1f14507661fc21e96c192934]\n- The pilgrim lowers her hood a little. [k_1e34de7009d4a3cca579d6a5]\n",
+    "Viewing as Tamsin [tamsin] (player-safe).\nSheet: grit=2, role=\"smith\", wits=0, hp=10, stress=0\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: Sister Ide [hooded-pilgrim] (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nKnows:\n- The pilgrim keeps her staff close and watches the cellar door. [k_6fe8fd58c54381f200718da7]\n- Hollis says the bell has been silent for three nights. [k_4f692b8f98a95062d2c35a82]\n- The cellar lock does not give. [k_bb1f787849d0f9e95e3e88cc]\n- Fresh footprints lead from the mill road to the well. [told.wren.979964f848676770]\n- The pilgrim is called Sister Ide. [k_0a6dccf3b3d492e88994949d]\n- The pilgrim lowers her hood a little. [k_7f4004e0d00b18386bb04765]\n",
+    "1 roll: wren rolled 2d6+WITS = 11 (Watch the hooded pilgrim)\n2 record: The pilgrim keeps her staff close and watches the cellar door.\n3 record: Hollis says the bell has been silent for three nights.\n4 roll: wren rolled 2d6+WITS = 7 (Pick the cellar lock)\n5 record: The cellar lock does not give.\n6 move: Wren moved from The Lantern Inn to Millbrook Square (4m)\n8 record: A torn grey thread hangs from the rim of the well.\n9 move: Wren moved from Millbrook Square to The Lantern Inn (4m)\n12 roll: tamsin rolled 2d6+GRIT = 12 (Persuade the pilgrim)\n13 record: The pilgrim lowers her hood a little.\n15 record: Hollis drops a tray of cups. [undone]\n16 undo: Undid event 15: Hollis drops a tray of cups.\n"
+   ],
+   "final": "Viewing as Wren [wren] (player-safe).\nSheet: grit=0, role=\"scout\", wits=2, hp=8, stress=0\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\n\nKnows:\n- The pilgrim keeps her staff close and watches the cellar door. [k_f079fc2b08b1a42b83f167d9]\n- Hollis says the bell has been silent for three nights. [k_2b3fae5b4ee3ec4f2fe5ea35]\n- The cellar lock does not give. [k_67bec70ed147faad81035de0]\n- Fresh footprints lead from the mill road to the well. [k_44413b21106e24b4e239e2ac]\n- A torn grey thread hangs from the rim of the well. [k_1f14507661fc21e96c192934]\n- The pilgrim lowers her hood a little. [k_1e34de7009d4a3cca579d6a5]\n\nViewing as Tamsin [tamsin] (player-safe).\nSheet: grit=2, role=\"smith\", wits=0, hp=10, stress=0\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: Sister Ide [hooded-pilgrim] (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nKnows:\n- The pilgrim keeps her staff close and watches the cellar door. [k_6fe8fd58c54381f200718da7]\n- Hollis says the bell has been silent for three nights. [k_4f692b8f98a95062d2c35a82]\n- The cellar lock does not give. [k_bb1f787849d0f9e95e3e88cc]\n- Fresh footprints lead from the mill road to the well. [told.wren.979964f848676770]\n- The pilgrim is called Sister Ide. [k_0a6dccf3b3d492e88994949d]\n- The pilgrim lowers her hood a little. [k_7f4004e0d00b18386bb04765]\n\n1 roll: wren rolled 2d6+WITS = 11 (Watch the hooded pilgrim)\n2 record: The pilgrim keeps her staff close and watches the cellar door.\n3 record: Hollis says the bell has been silent for three nights.\n4 roll: wren rolled 2d6+WITS = 7 (Pick the cellar lock)\n5 record: The cellar lock does not give.\n6 move: Wren moved from The Lantern Inn to Millbrook Square (4m)\n8 record: A torn grey thread hangs from the rim of the well.\n9 move: Wren moved from Millbrook Square to The Lantern Inn (4m)\n12 roll: tamsin rolled 2d6+GRIT = 12 (Persuade the pilgrim)\n13 record: The pilgrim lowers her hood a little.\n15 record: Hollis drops a tray of cups. [undone]\n16 undo: Undid event 15: Hollis drops a tray of cups.\n",
+   "sessionId": null,
+   "ms": 435,
+   "revEnd": 16
+  }
+ ],
+ "check": {
+  "ok": true,
+  "command": "check",
+  "revision": 16,
+  "data": {
+   "errors": [],
+   "warnings": [],
+   "counts": {
+    "entities": 9,
+    "claims": 20,
+    "events": 16,
+    "rolls": 3,
+    "voided": 0,
+    "rerolls": 0
+   }
+  },
+  "warnings": []
+ },
+ "events": [
+  {
+   "seq": 1,
+   "command": "roll",
+   "data": {
+    "roll": "r-1",
+    "expr": "2d6+WITS",
+    "total": 11,
+    "who": "wren",
+    "reason": "Watch the hooded pilgrim"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 2,
+   "command": "record",
+   "data": {
+    "text": "The pilgrim keeps her staff close and watches the cellar door.",
+    "gm": false,
+    "place": "lantern-inn",
+    "witnesses": [
+     "hollis",
+     "hooded-pilgrim",
+     "tamsin",
+     "wren"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 3,
+   "command": "record",
+   "data": {
+    "text": "Hollis says the bell has been silent for three nights.",
+    "gm": false,
+    "place": "lantern-inn",
+    "witnesses": [
+     "hollis",
+     "hooded-pilgrim",
+     "tamsin",
+     "wren"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 4,
+   "command": "roll",
+   "data": {
+    "roll": "r-4",
+    "expr": "2d6+WITS",
+    "total": 7,
+    "who": "wren",
+    "reason": "Pick the cellar lock"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 5,
+   "command": "record",
+   "data": {
+    "text": "The cellar lock does not give.",
+    "gm": false,
+    "place": "lantern-inn",
+    "witnesses": [
+     "hollis",
+     "hooded-pilgrim",
+     "tamsin",
+     "wren"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 6,
+   "command": "move",
+   "data": {
+    "movers": [
+     "wren"
+    ],
+    "from": {
+     "wren": "lantern-inn"
+    },
+    "to": "square",
+    "minutes": 4,
+    "forced": false,
+    "reason": null,
+    "witnesses": [
+     "wren"
+    ],
+    "fired": []
+   },
+   "undoes": null
+  },
+  {
+   "seq": 7,
+   "command": "learn",
+   "data": {
+    "who": "wren",
+    "claim": "k_44413b21106e24b4e239e2ac",
+    "from": null,
+    "name": null
+   },
+   "undoes": null
+  },
+  {
+   "seq": 8,
+   "command": "record",
+   "data": {
+    "text": "A torn grey thread hangs from the rim of the well.",
+    "gm": false,
+    "place": "square",
+    "witnesses": [
+     "wren"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 9,
+   "command": "move",
+   "data": {
+    "movers": [
+     "wren"
+    ],
+    "from": {
+     "wren": "square"
+    },
+    "to": "lantern-inn",
+    "minutes": 4,
+    "forced": false,
+    "reason": null,
+    "witnesses": [
+     "wren"
+    ],
+    "fired": []
+   },
+   "undoes": null
+  },
+  {
+   "seq": 10,
+   "command": "learn",
+   "data": {
+    "who": "tamsin",
+    "claim": "told.wren.979964f848676770",
+    "from": "wren",
+    "name": null
+   },
+   "undoes": null
+  },
+  {
+   "seq": 11,
+   "command": "learn",
+   "data": {
+    "who": "tamsin",
+    "claim": "k_0a6dccf3b3d492e88994949d",
+    "from": "hooded-pilgrim",
+    "name": "hooded-pilgrim"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 12,
+   "command": "roll",
+   "data": {
+    "roll": "r-12",
+    "expr": "2d6+GRIT",
+    "total": 12,
+    "who": "tamsin",
+    "reason": "Persuade the pilgrim"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 13,
+   "command": "record",
+   "data": {
+    "text": "The pilgrim lowers her hood a little.",
+    "gm": false,
+    "place": "lantern-inn",
+    "witnesses": [
+     "hollis",
+     "hooded-pilgrim",
+     "tamsin",
+     "wren"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 14,
+   "command": "record",
+   "data": {
+    "text": "Ide slips the cellar key into her sleeve.",
+    "gm": true,
+    "place": "lantern-inn",
+    "witnesses": []
+   },
+   "undoes": null
+  },
+  {
+   "seq": 15,
+   "command": "record",
+   "data": {
+    "text": "Hollis drops a tray of cups.",
+    "gm": false,
+    "place": "lantern-inn",
+    "witnesses": [
+     "hollis",
+     "hooded-pilgrim",
+     "tamsin",
+     "wren"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 16,
+   "command": "undo",
+   "data": {
+    "undid": 15,
+    "command": "record"
+   },
+   "undoes": 15
+  }
+ ],
+ "rolls": [
+  {
+   "id": "r-1",
+   "seq": 1,
+   "reason": "Watch the hooded pilgrim",
+   "check": null,
+   "voided": false,
+   "rerollOf": null
+  },
+  {
+   "id": "r-4",
+   "seq": 4,
+   "reason": "Pick the cellar lock",
+   "check": null,
+   "voided": false,
+   "rerollOf": null
+  },
+  {
+   "id": "r-12",
+   "seq": 12,
+   "reason": "Persuade the pilgrim",
+   "check": null,
+   "voided": false,
+   "rerollOf": null
+  }
+ ],
+ "files": {
+  "AGENTS.md": "(trimmed)",
+  "CLAUDE.md": "@AGENTS.md\n",
+  "README.md": "(trimmed)",
+  "bardo.json": "{\n  \"bardo\": 1,\n  \"name\": \"The Millbrook Bell\",\n  \"party\": [\"wren\", \"tamsin\"],\n  \"dice\": \"2d6\",\n  \"combat\": \"struggle\",\n  \"travel\": {\n    \"modes\": {\n      \"foot\": 1,\n      \"horse\": 0.5\n    }\n  },\n  \"style\": {\n    \"tone\": null,\n    \"narration\": null\n  }\n}\n",
+  "characters/tamsin.md": "---\nbardo: character\nid: tamsin\nname: \"Tamsin\"\nat: lantern-inn\nfacts:\n  grit: 2\n  role: \"smith\"\n  wits: 0\ncounters:\n  hp: 10\n  stress: 0\n---\n\nA broad-shouldered smith who hums while she works.\n",
+  "characters/wren.md": "---\nbardo: character\nid: wren\nname: \"Wren\"\nat: lantern-inn\nfacts:\n  grit: 0\n  role: \"scout\"\n  wits: 2\ncounters:\n  hp: 8\n  stress: 0\n---\n\nA wiry scout with a borrowed cloak and quick eyes.\n",
+  "knowledge/hollis.md": "# What hollis knows\n<!-- bardo:knowledge v1 holder:hollis -->\n\n- The pilgrim keeps her staff close and watches the cellar door. <!-- k:k_66b534e3732782b72b463446 observed ev:2 t:0 -->\n- Hollis says the bell has been silent for three nights. <!-- k:k_d3f1762fd91204478628b278 observed ev:3 t:0 -->\n- The cellar lock does not give. <!-- k:k_fce4a90b358936e4ad50f164 observed ev:5 t:0 -->\n- The pilgrim lowers her hood a little. <!-- k:k_196f4adc79545f141975936d observed ev:13 t:8 -->\n",
+  "knowledge/hooded-pilgrim.md": "# What hooded-pilgrim knows\n<!-- bardo:knowledge v1 holder:hooded-pilgrim -->\n\n- The pilgrim keeps her staff close and watches the cellar door. <!-- k:k_68ce4b866fe1d05443b35286 observed ev:2 t:0 -->\n- Hollis says the bell has been silent for three nights. <!-- k:k_c6d658138f6ccce875952680 observed ev:3 t:0 -->\n- The cellar lock does not give. <!-- k:k_eab75fe9e68871d9c79eeca9 observed ev:5 t:0 -->\n- The pilgrim lowers her hood a little. <!-- k:k_05e1eed5c55c675e9efe7553 observed ev:13 t:8 -->\n",
+  "knowledge/tamsin.md": "# What tamsin knows\n<!-- bardo:knowledge v1 holder:tamsin -->\n\n- The pilgrim keeps her staff close and watches the cellar door. <!-- k:k_6fe8fd58c54381f200718da7 observed ev:2 t:0 -->\n- Hollis says the bell has been silent for three nights. <!-- k:k_4f692b8f98a95062d2c35a82 observed ev:3 t:0 -->\n- The cellar lock does not give. <!-- k:k_bb1f787849d0f9e95e3e88cc observed ev:5 t:0 -->\n- Fresh footprints lead from the mill road to the well. <!-- k:told.wren.979964f848676770 told ev:10 t:8 -->\n- The pilgrim is called Sister Ide. <!-- k:k_0a6dccf3b3d492e88994949d told ev:11 t:8 about:name:hooded-pilgrim nm:e47c934dadd39810 -->\n- The pilgrim lowers her hood a little. <!-- k:k_7f4004e0d00b18386bb04765 observed ev:13 t:8 -->\n",
+  "knowledge/wren.md": "# What wren knows\n<!-- bardo:knowledge v1 holder:wren -->\n\n- The pilgrim keeps her staff close and watches the cellar door. <!-- k:k_f079fc2b08b1a42b83f167d9 observed ev:2 t:0 -->\n- Hollis says the bell has been silent for three nights. <!-- k:k_2b3fae5b4ee3ec4f2fe5ea35 observed ev:3 t:0 -->\n- The cellar lock does not give. <!-- k:k_67bec70ed147faad81035de0 observed ev:5 t:0 -->\n- Fresh footprints lead from the mill road to the well. <!-- k:k_44413b21106e24b4e239e2ac observed ev:7 t:4 -->\n- A torn grey thread hangs from the rim of the well. <!-- k:k_1f14507661fc21e96c192934 observed ev:8 t:4 -->\n- The pilgrim lowers her hood a little. <!-- k:k_1e34de7009d4a3cca579d6a5 observed ev:13 t:8 -->\n",
+  "npcs/hollis.md": "---\nbardo: npc\nid: hollis\nname: \"Hollis\"\nat: lantern-inn\nfacts:\n  grit: 1\n  mood: \"worried\"\ncounters:\n  hp: 6\n---\n\nThe innkeeper: round, red-faced, forever polishing the same cup.\n",
+  "npcs/hooded-pilgrim.md": "---\nbardo: npc\nid: hooded-pilgrim\nname: \"Sister Ide\"\nshown_as: \"a hooded pilgrim\"\nat: lantern-inn\nfacts:\n  grit: 1\n  mood: \"watchful\"\ncounters:\n  hp: 7\nsecret:\n  carries: \"the cellar key\"\n---\n\nA pilgrim in a grey hood sits alone by the fire, a staff across her knees.\n\n## GM only\n\nShe took the bell's clapper so the bell could not ring the alarm. She will not say why unless she trusts the party.\n",
+  "places/ford.md": "---\nbardo: place\nid: ford\nname: \"Millbrook Ford\"\nexits:\n  - old-mill: 20\n---\n\nFlat stones cross the brook where it runs wide and shallow. Willows lean over the far bank.\n\n## GM only\n\nThe thief's cart crossed here at dawn; one wheel left a deep rut in the far bank.\n",
+  "places/lantern-inn.md": "---\nbardo: place\nid: lantern-inn\nname: \"The Lantern Inn\"\nexits:\n  - square: 4\n---\n\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\n\n## GM only\n\nThe cellar door is barred from the inside. Behind it, wrapped in sacking, lies the bronze clapper of the chapel bell.\n",
+  "places/old-mill.md": "---\nbardo: place\nid: old-mill\nname: \"The Old Mill\"\nexits:\n  - ford: 20\n  - square: 16\n---\n\nA crooked mill by the brook. Its wheel turns slowly, groaning.\n\n## GM only\n\nFresh footprints lead from the loft ladder to the brook: someone hid here last night.\n",
+  "places/square.md": "---\nbardo: place\nid: square\nname: \"Millbrook Square\"\nexits:\n  - lantern-inn: 4\n  - old-mill: 16\n---\n\nA muddy square around a dry stone well. The chapel tower stands silent at its north side.\n",
+  "rules/notice.md": "---\nbardo: rule\nid: notice\nstatus: draft\nroll: 2d6+WITS\nbands:\n  - 10+: success\n  - 7-9: clue\n  - -6: nothing\n---\n\n# Notice\n\nWhen a character looks for something hidden, roll 2d6 + wits. On 10 or more they find it; on 7 to 9 they find a clue; on 6 or less they find nothing and lose time.\n",
+  "rules/struggle.md": "---\nbardo: rule\nid: struggle\nstatus: draft\nroll: 2d6+GRIT\ntie: defender\nbands:\n  - 10+: prevail\n  - 7-9: trade\n  - -6: falter\n---\n\n# Struggle\n\nWhen someone fights, roll 2d6 + grit. On 10 or more they get what they want and take no harm. On 7 to 9 they get it but trade blows: both sides lose 2 hp. On 6 or less they falter and lose 3 hp.\n\nIn a contest between two sides, both roll; the higher total wins, and the defender wins a tie.\n",
+  "rules/world/calendar.md": "# Calendar\n<!-- bardo:calendar v1 -->\nhours per day: 24\nstart: 412 | 2 | 14\nleap: none\n\n## Months\n- Thawmonth | 30\n- Sowing | 30\n- Highsun | 30\n- Reaping | 30\n\n## Weekdays\n- Moonday\n- Hearthday\n- Marketday\n- Restday\n\n## Seasons\n- Spring | 0\n- Summer | 60\n",
+  "sessions/2026-11-19.md": "# Session 2026-11-19\n\n- The pilgrim keeps her staff close and watches the cellar door. <!-- ev-2 -->\n- Hollis says the bell has been silent for three nights. <!-- ev-3 -->\n- The cellar lock does not give. <!-- ev-5 -->\n- A torn grey thread hangs from the rim of the well. <!-- ev-8 -->\n- The pilgrim lowers her hood a little. <!-- ev-13 -->\n\n## GM only\n\n- Ide slips the cellar key into her sleeve. <!-- ev-14 -->\n",
+  "things/brass-key.md": "---\nbardo: thing\nid: brass-key\nname: \"Brass Key\"\nat: old-mill\n---\n\nA small brass key, green with age.\n"
+ },
+ "party": [
+  "wren",
+  "tamsin"
+ ],
+ "defaultPack": "(the built-in default pack; tests put it back)",
+ "shingles": null
+}

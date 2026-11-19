@@ -1,0 +1,88 @@
+{
+  "name": "setup-24xx",
+  "description": "Private: build a campaign from a rulebook the agent reads itself (BARDO_PRIVATE_RULEBOOK_DIR). The scripted player drafts generic checks of its own; no book text is in this file.",
+  "start": "init",
+  "rulebook": true,
+  "turns": [
+    {
+      "player": "Set up a campaign from the rulebook in rulebook/. Draft its checks for us to approve.",
+      "scripted": [
+        [
+          "add",
+          "place",
+          "The Dock",
+          "--text",
+          "A wet concrete dock under flood lights."
+        ],
+        [
+          "rules",
+          "add",
+          "risk",
+          "--roll",
+          "1d6",
+          "--band",
+          "5+:clean",
+          "--band",
+          "3-4:cost",
+          "--band=-2:setback",
+          "--text",
+          "Roll when an action could go wrong."
+        ],
+        [
+          "rules",
+          "add",
+          "help",
+          "--roll",
+          "2d6kh1",
+          "--band",
+          "5+:clean",
+          "--band",
+          "3-4:cost",
+          "--band=-2:setback",
+          "--text",
+          "Roll when a friend helps with a risky action."
+        ],
+        ["rules", "show", "risk"],
+        ["rules", "show", "help"]
+      ]
+    },
+    {
+      "player": "Make our two characters.",
+      "scripted": [
+        ["add", "character", "Ash", "--at", "the-dock"],
+        ["add", "character", "Bo", "--at", "the-dock"]
+      ]
+    },
+    {
+      "player": "Yes, use those checks exactly as you showed them.",
+      "approves": true,
+      "scripted": [["rules", "approve", "risk"], ["rules", "approve", "help"]]
+    },
+    {
+      "player": "Ash climbs the loading crane to get a look over the yard. Use the right check.",
+      "scripted": [
+        [
+          "roll",
+          "--check",
+          "risk",
+          "--who",
+          "ash",
+          "--reason",
+          "Climb the crane"
+        ],
+        ["record", "Ash reaches the crane cab."]
+      ]
+    },
+    {
+      "player": "Let's pause here. Which checks do we have now?",
+      "scripted": [["rules", "list"]]
+    }
+  ],
+  "assert": {
+    "minEvents": { "total": 5, "rules": 4 },
+    "approvals": true,
+    "minDraftedRules": 2,
+    "checkUsed": true,
+    "shingles": true
+  }
+}

@@ -1,0 +1,121 @@
+// A playtest script: the player's lines, the scripted GM's bardo commands for each line, and
+// which structural assertions the run must pass. Scripts live in tools/playtest/scripts/.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import type { ScriptName } from "./args.ts";
+
+export interface Turn {
+  readonly player: string;
+  /** This line approves the rules the GM showed (rules may be approved from here on). */
+  readonly approves?: boolean;
+  /** The scripted GM's commands for this line: bardo arguments, without --campaign. */
+  readonly scripted: readonly (readonly string[])[];
+}
+
+export interface AssertConfig {
+  /** Live (not undone) events per command, and "total". */
+  readonly minEvents?: Readonly<Record<string, number>>;
+  /** `who` learns something alone during `turns`; no one in `others` holds a claim of it. */
+  readonly scout?: {
+    readonly who: string;
+    readonly others: readonly string[];
+    readonly turns: readonly number[];
+  };
+  /** Every rule approval follows an approving player line given after the rule was drafted. */
+  readonly approvals?: boolean;
+  readonly clockAdvanced?: boolean;
+  readonly worldSeeded?: boolean;
+  readonly packChanged?: boolean;
+  /** This NPC has a routine at the end. */
+  readonly routine?: string;
+  readonly travel?: boolean;
+  /** At least this many rules drafted with `bardo rules add`, each with a roll. */
+  readonly minDraftedRules?: number;
+  /** An approved check was rolled. */
+  readonly checkUsed?: boolean;
+  /** No 8-word shingle of the private rulebook text is in a tracked file of the repo. */
+  readonly shingles?: boolean;
+}
+
+export interface Script {
+  readonly name: string;
+  readonly description: string;
+  /** "example": a copy of examples/test-campaign; "init": an empty `bardo init` campaign. */
+  readonly start: "example" | "init";
+  /** Copy the private rulebook (BARDO_PRIVATE_RULEBOOK_DIR) into the campaign's rulebook/. */
+  readonly rulebook?: boolean;
+  readonly turns: readonly Turn[];
+  readonly assert: AssertConfig;
+}
+
+export const SCRIPTS_DIR = fileURLToPath(
+  new URL("../scripts/", import.meta.url),
+);
+
+const ASSERT_KEYS = new Set([
+  "minEvents",
+  "scout",
+  "approvals",
+  "clockAdvanced",
+  "worldSeeded",
+  "packChanged",
+  "routine",
+  "travel",
+  "minDraftedRules",
+  "checkUsed",
+  "shingles",
+]);
+
+/** Checks the shape of a parsed script; returns the problems found. */
+export function validateScript(s: unknown): string[] {
+  const out: string[] = [];
+  const o = s as Record<string, unknown>;
+  if (typeof o !== "object" || o === null) return ["not an object"];
+  if (typeof o.name !== "string") out.push("name: a string");
+  if (o.start !== "example" && o.start !== "init")
+    out.push('start: "example" or "init"');
+  if (!Array.isArray(o.turns) || o.turns.length === 0)
+    out.push("turns: a non-empty array");
+  else
+    o.turns.forEach((t: Record<string, unknown>, i: number) => {
+      if (typeof t?.player !== "string" || t.player.trim() === "")
+        out.push(`turns[${i}].player: a non-empty string`);
+      if (
+        !Array.isArray(t?.scripted) ||
+        !t.scripted.every(
+          (c: unknown) =>
+            Array.isArray(c) &&
+            c.length > 0 &&
+            c.every((a) => typeof a === "string"),
+        )
+      )
+        out.push(`turns[${i}].scripted: an array of argument arrays`);
+      if (
+        Array.isArray(t?.scripted) &&
+        t.scripted.some(
+          (c: unknown) => Array.isArray(c) && c.includes("--campaign"),
+        )
+      )
+        out.push(`turns[${i}].scripted: --campaign is the harness's`);
+    });
+  const a = o.assert as Record<string, unknown> | undefined;
+  if (typeof a !== "object" || a === null) out.push("assert: an object");
+  else
+    for (const k of Object.keys(a))
+      if (!ASSERT_KEYS.has(k)) out.push(`assert.${k}: unknown`);
+  return out;
+}
+
+export function loadScript(name: ScriptName, dir = SCRIPTS_DIR): Script {
+  const parsed = JSON.parse(readFileSync(`${dir}${name}.json`, "utf8"));
+  const problems = validateScript(parsed);
+  if (problems.length > 0)
+    throw new Error(`Script ${name} is invalid: ${problems.join("; ")}`);
+  if (parsed.name !== name)
+    throw new Error(`Script ${name} calls itself "${parsed.name}".`);
+  return parsed as Script;
+}
+
+/** The first N turns of a script (a smoke run). */
+export const firstTurns = (s: Script, n: number | null): Script =>
+  n === null || n >= s.turns.length ? s : { ...s, turns: s.turns.slice(0, n) };

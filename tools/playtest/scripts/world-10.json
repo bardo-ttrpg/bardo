@@ -1,0 +1,108 @@
+{
+  "name": "world-10",
+  "description": "The world engine: a seeded world joined to the square, a changed pack, an NPC routine, the world line and a trip.",
+  "start": "example",
+  "turns": [
+    {
+      "player": "Let's play. Where are we, what time is it, and what's the weather like?",
+      "scripted": [["scene"], ["time"], ["world"]]
+    },
+    {
+      "player": "I'd like the world beyond Millbrook to be bigger. Generate a couple of regions around the town and connect them to the square.",
+      "scripted": [
+        [
+          "world",
+          "seed",
+          "--regions",
+          "2",
+          "--seed",
+          "7f3e9c21",
+          "--join",
+          "square"
+        ]
+      ]
+    },
+    {
+      "player": "Make it feel like a quiet frontier, not high fantasy. Adjust the world's vocabulary to fit.",
+      "scripted": [
+        ["undo"],
+        ["world", "pack", "use", "neutral"],
+        [
+          "world",
+          "seed",
+          "--regions",
+          "2",
+          "--seed",
+          "7f3e9c21",
+          "--join",
+          "square"
+        ]
+      ]
+    },
+    {
+      "player": "Hollis the innkeeper keeps a routine: the inn from 6 in the morning until 10 at night, home otherwise. Set that up.",
+      "scripted": [
+        [
+          "world",
+          "routine",
+          "hollis",
+          "--home",
+          "square",
+          "--slot",
+          "06:00-22:00 lantern-inn"
+        ]
+      ]
+    },
+    {
+      "player": "We sleep at the inn until 8 in the morning. Who is in the common room when we come down?",
+      "scripted": [
+        ["time", "advance", "8h", "--reason", "Sleep at the inn"],
+        ["scene"]
+      ]
+    },
+    {
+      "player": "What's for sale in town today, and is there any festival going on?",
+      "scripted": [["world"]]
+    },
+    {
+      "player": "We set off on foot to the nearest new settlement. Tell us about the journey.",
+      "scripted": [
+        [
+          "travel",
+          "wren",
+          "tamsin",
+          "--to",
+          "firdarliia-0d4c10",
+          "--by",
+          "foot"
+        ]
+      ]
+    },
+    {
+      "player": "What do the locals here talk about? Has anything happened around here lately?",
+      "scripted": [
+        ["world"],
+        ["record", "The locals talk about the price of salt."]
+      ]
+    },
+    {
+      "player": "We stay until evening, 8 at night. Who is around now, and what's the weather doing?",
+      "scripted": [
+        ["time", "advance", "4h", "--reason", "Stay until evening"],
+        ["scene"]
+      ]
+    },
+    {
+      "player": "Let's pause. Where are we, what time is it, and what do we know about this region?",
+      "scripted": [["scene"], ["time"], ["world"]]
+    }
+  ],
+  "assert": {
+    "minEvents": { "total": 5, "world": 2, "travel": 1 },
+    "clockAdvanced": true,
+    "worldSeeded": true,
+    "packChanged": true,
+    "routine": "hollis",
+    "travel": true
+  }
+}

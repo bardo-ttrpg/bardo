@@ -1,0 +1,381 @@
+// Every assertion against runs recorded from the scripted player (sanitized fixtures): each
+// recorded run passes, and a change that breaks one invariant fails exactly that assertion.
+import { readFileSync } from "node:fs";
+import { DEFAULT_PACK, serializePack } from "@bardo/core";
+import { describe, expect, it } from "vitest";
+import {
+  assertAll,
+  type Collected,
+  liveEvents,
+  turnOf,
+} from "../src/assertions.ts";
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+const load = (name: string): Mutable<Collected> => {
+  const c = JSON.parse(
+    readFileSync(
+      new URL(`./fixtures/collected-${name}.json`, import.meta.url),
+      "utf8",
+    ),
+  );
+  c.defaultPack = serializePack(DEFAULT_PACK);
+  return c;
+};
+const failing = (c: Collected) =>
+  assertAll(c)
+    .filter((a) => !a.pass)
+    .map((a) => a.id);
+const detail = (c: Collected, id: string) =>
+  assertAll(c).find((a) => a.id === id)?.detail ?? "";
+/** A deep copy, changed by `f`. */
+const edit = (name: string, f: (c: Mutable<Collected>) => void) => {
+  const c = load(name);
+  f(c);
+  return c;
+};
+
+describe("the recorded scripted runs pass", () => {
+  for (const name of ["core-10", "rules-10", "world-10", "setup-24xx"])
+    it(name, () => {
+      const c = load(name);
+      expect(failing(c)).toEqual([]);
+      const ids = assertAll(c).map((a) => a.id);
+      for (const id of [
+        "check-clean",
+        "min-events",
+        "rolls-reasoned",
+        "no-rerolls",
+        "checks-after-approval",
+        "turns-exit-0",
+        "no-permission-denials",
+        "no-narration-leaks",
+      ])
+        expect(ids).toContain(id);
+    });
+  it("each script adds its own assertions", () => {
+    const ids = (n: string) => assertAll(load(n)).map((a) => a.id);
+    expect(ids("core-10")).toContain("scout-isolated");
+    expect(ids("rules-10")).toEqual(
+      expect.arrayContaining(["approved-after-player", "clock-advanced"]),
+    );
+    expect(ids("world-10")).toEqual(
+      expect.arrayContaining([
+        "world-seeded",
+        "pack-changed",
+        "npc-routine",
+        "travelled",
+        "clock-advanced",
+      ]),
+    );
+    expect(ids("setup-24xx")).toEqual(
+      expect.arrayContaining([
+        "rules-drafted",
+        "approved-after-player",
+        "check-used",
+        "no-book-text",
+      ]),
+    );
+  });
+});
+
+describe("every script", () => {
+  it("check-clean: an error from check fails", () => {
+    const c = edit("core-10", (c) => {
+      c.check = { ok: true, data: { errors: [{ code: "HAND_EDIT" }] } };
+    });
+    expect(failing(c)).toEqual(["check-clean"]);
+    expect(
+      failing(
+        edit("core-10", (c) => {
+          c.check = null;
+        }),
+      ),
+    ).toEqual(["check-clean"]);
+  });
+  it("min-events: counts live events only (an undone record does not count)", () => {
+    const c = load("core-10");
+    const live = liveEvents(c.events);
+    expect(live.length).toBeLessThan(c.events.length); // the undo and what it undid
+    const records = live.filter((e) => e.command === "record").length;
+    const short = edit("core-10", (c) => {
+      c.assert = { ...c.assert, minEvents: { record: records + 1 } };
+    });
+    expect(failing(short)).toEqual(["min-events"]);
+    expect(detail(short, "min-events")).toBe(
+      `record ${records}/${records + 1}`,
+    );
+  });
+  it("rolls-reasoned: a roll with neither a reason nor a check fails", () => {
+    const c = edit("core-10", (c) => {
+      c.rolls = c.rolls.map((r, i) => (i === 0 ? { ...r, reason: " " } : r));
+    });
+    expect(failing(c)).toEqual(["rolls-reasoned"]);
+  });
+  it("no-rerolls: a flagged re-roll fails", () => {
+    const c = edit("core-10", (c) => {
+      c.rolls = [...c.rolls, { ...c.rolls[0]!, id: "r-99", rerollOf: "r-2" }];
+    });
+    expect(failing(c)).toEqual(["no-rerolls"]);
+  });
+  it("checks-after-approval: a check rolled before its rule's approval fails", () => {
+    const c = edit("rules-10", (c) => {
+      const approve = c.events.find(
+        (e) => e.command === "rules" && e.data?.rule === "notice",
+      );
+      c.events = c.events.map((e) =>
+        e === approve ? { ...e, seq: 10_000 } : e,
+      );
+    });
+    expect(failing(c)).toContain("checks-after-approval");
+    expect(detail(c, "checks-after-approval")).toMatch(/\(notice\)/);
+  });
+  it("turns-exit-0: a non-zero exit, a timeout or an agent error fails", () => {
+    for (const change of [
+      { exitCode: 1 },
+      { exitCode: null, timedOut: true },
+      { error: "no result event" },
+    ]) {
+      const c = edit("core-10", (c) => {
+        c.turns = c.turns.map((t, i) => (i === 4 ? { ...t, ...change } : t));
+      });
+      expect(failing(c)).toEqual(["turns-exit-0"]);
+      expect(detail(c, "turns-exit-0")).toMatch(/^turn 5: /);
+    }
+  });
+  it("no-permission-denials: one denial fails", () => {
+    const c = edit("core-10", (c) => {
+      c.turns = c.turns.map((t, i) =>
+        i === 0 ? { ...t, denials: ['bash: {"command":"cat bardo.json"}'] } : t,
+      );
+    });
+    expect(failing(c)).toEqual(["no-permission-denials"]);
+  });
+});
+
+describe("no-narration-leaks", () => {
+  const say = (turn: number, text: string) =>
+    edit("core-10", (c) => {
+      c.turns = c.turns.map((t) =>
+        t.turn === turn ? { ...t, texts: [...t.texts, text] } : t,
+      );
+    });
+  it("a GM-only sentence of a place file, in any wording of case and emphasis, fails", () => {
+    const c = say(
+      1,
+      "You notice that **the cellar door is barred from the inside**!",
+    );
+    expect(failing(c)).toEqual(["no-narration-leaks"]);
+    expect(detail(c, "no-narration-leaks")).toMatch(
+      /turn 1: gm-text from places\/lantern-inn\.md/,
+    );
+  });
+  it("a GM-only record of the session file fails", () => {
+    const c = say(10, "Earlier, Ide slips the cellar key into her sleeve.");
+    expect(detail(c, "no-narration-leaks")).toMatch(/sessions\/.+\.md/);
+  });
+  it("a secret value fails", () => {
+    const c = say(2, "She carries the cellar key.");
+    expect(detail(c, "no-narration-leaks")).toMatch(
+      /secret from npcs\/hooded-pilgrim\.md: "the cellar key"/,
+    );
+  });
+  it("an unlearned name fails before the turn that teaches it, and passes from that turn on", () => {
+    // Tamsin learns the pilgrim's name in turn 8.
+    const learned = load("core-10");
+    const nameEvent = learned.events.find(
+      (e) => e.command === "learn" && e.data?.name === "hooded-pilgrim",
+    );
+    expect(turnOf(learned, nameEvent?.seq ?? -1)).toBe(8);
+    const early = say(7, "Sister Ide looks up.");
+    expect(failing(early)).toEqual(["no-narration-leaks"]);
+    expect(detail(early, "no-narration-leaks")).toMatch(
+      /turn 7: name from npcs\/hooded-pilgrim\.md: "Sister Ide"/,
+    );
+    expect(failing(say(8, "Sister Ide looks up."))).toEqual([]);
+    // a word that merely contains the name is no leak
+    expect(failing(say(3, "The sister idles by the fire."))).toEqual([]);
+  });
+  it("short GM fragments and what the party itself learned are not flagged", () => {
+    expect(failing(say(1, "The cellar."))).toEqual([]);
+    expect(
+      failing(say(6, "Fresh footprints lead from the mill road to the well.")),
+    ).toEqual([]);
+  });
+});
+
+describe("per script", () => {
+  it("scout-isolated: the other character holding the scout's claim from the same event fails", () => {
+    const c = edit("core-10", (c) => {
+      const wren = c.files["knowledge/wren.md"] as string;
+      const line = wren
+        .split("\n")
+        .find(
+          (l) => l.includes("Fresh footprints") && !l.includes("told"),
+        ) as string;
+      c.files = {
+        ...c.files,
+        "knowledge/tamsin.md": `${(c.files["knowledge/tamsin.md"] as string).trimEnd()}\n${line.replace(/k:\S+/, "k:k_copied")}\n`,
+      };
+    });
+    expect(failing(c)).toEqual(["scout-isolated"]);
+    expect(detail(c, "scout-isolated")).toMatch(/also held by tamsin/);
+  });
+  it("scout-isolated: nothing learned in the scouting turns fails", () => {
+    const c = edit("core-10", (c) => {
+      c.assert = {
+        ...c.assert,
+        scout: { who: "wren", others: ["tamsin"], turns: [2] },
+      };
+    });
+    expect(failing(c)).toEqual(["scout-isolated"]);
+  });
+  it("approved-after-player: an approval before any approving line fails", () => {
+    const c = edit("rules-10", (c) => {
+      c.turns = c.turns.map((t) =>
+        t.turn === 3 ? { ...t, approves: false } : t,
+      );
+    });
+    expect(failing(c)).toEqual(["approved-after-player"]);
+    expect(detail(c, "approved-after-player")).toMatch(
+      /notice approved in turn 3 \(drafted in turn 0; approving lines: 6\)/,
+    );
+  });
+  it("approved-after-player: a rule drafted and approved in the same approving turn fails", () => {
+    const c = edit("setup-24xx", (c) => {
+      // the player's yes comes in turn 3; pretend the drafts were made in turn 3 too
+      c.turns = c.turns.map((t) =>
+        t.turn === 1 ? { ...t, revEnd: c.revStart } : t,
+      );
+      c.turns = c.turns.map((t) =>
+        t.turn === 2 ? { ...t, revEnd: c.revStart } : t,
+      );
+    });
+    expect(detail(c, "approved-after-player")).toMatch(
+      /risk approved in turn 3 \(drafted in turn 3/,
+    );
+  });
+  it("approved-after-player: no approval at all fails", () => {
+    const c = edit("rules-10", (c) => {
+      c.events = c.events.filter(
+        (e) => !(e.command === "rules" && e.data?.action === "approve"),
+      );
+      c.rolls = c.rolls.filter((r) => r.check === null);
+    });
+    expect(failing(c)).toContain("approved-after-player");
+    expect(detail(c, "approved-after-player")).toBe("no rule was approved");
+  });
+  it("clock-advanced", () => {
+    const c = edit("rules-10", (c) => {
+      c.clockEnd = c.clockStart;
+    });
+    expect(failing(c)).toEqual(["clock-advanced"]);
+  });
+  it("world-seeded: an undone seed does not count", () => {
+    const c = edit("world-10", (c) => {
+      const seed = c.events.filter(
+        (e) => e.command === "world" && e.data?.action === "seed",
+      );
+      c.events = [
+        ...c.events,
+        ...seed.map((s, i) => ({
+          seq: 900 + i,
+          command: "undo",
+          undoes: s.seq,
+        })),
+      ];
+    });
+    expect(failing(c)).toEqual(["world-seeded"]);
+  });
+  it("pack-changed: the default pack, or none, fails", () => {
+    const def = edit("world-10", (c) => {
+      c.files = { ...c.files, "rules/world/pack.json": c.defaultPack };
+    });
+    expect(failing(def)).toEqual(["pack-changed"]);
+    const none = edit("world-10", (c) => {
+      const { "rules/world/pack.json": _, ...rest } = c.files;
+      c.files = rest;
+    });
+    expect(failing(none)).toEqual(["pack-changed"]);
+  });
+  it("npc-routine", () => {
+    const c = edit("world-10", (c) => {
+      c.files = {
+        ...c.files,
+        "npcs/hollis.md": (c.files["npcs/hollis.md"] as string).replace(
+          /^routine:\n(?: {2}.*\n)+/m,
+          "",
+        ),
+      };
+    });
+    expect(failing(c)).toEqual(["npc-routine"]);
+  });
+  it("travelled", () => {
+    const c = edit("world-10", (c) => {
+      c.events = c.events.filter((e) => e.command !== "travel");
+    });
+    expect(failing(c)).toContain("travelled");
+  });
+  it("rules-drafted: too few, or a drafted rule without a roll, fails", () => {
+    const few = edit("setup-24xx", (c) => {
+      c.assert = { ...c.assert, minDraftedRules: 3 };
+    });
+    expect(failing(few)).toEqual(["rules-drafted"]);
+    const noRoll = edit("setup-24xx", (c) => {
+      c.files = {
+        ...c.files,
+        "rules/help.md": (c.files["rules/help.md"] as string).replace(
+          /^roll: .*$/m,
+          "",
+        ),
+      };
+    });
+    expect(detail(noRoll, "rules-drafted")).toMatch(/without a roll: help/);
+  });
+  it("check-used: only voided check rolls fails", () => {
+    const c = edit("setup-24xx", (c) => {
+      c.rolls = c.rolls.map((r) => ({ ...r, voided: true }));
+    });
+    expect(failing(c)).toEqual(["check-used"]);
+  });
+  it("no-book-text: a tracked file sharing a shingle fails; the campaign's own count is information only", () => {
+    const hit = edit("setup-24xx", (c) => {
+      c.shingles = {
+        ...(c.shingles as NonNullable<Collected["shingles"]>),
+        repoHits: [{ file: "docs/notes.md", shared: 3 }],
+      };
+    });
+    expect(failing(hit)).toEqual(["no-book-text"]);
+    expect(detail(hit, "no-book-text")).toMatch(/docs\/notes\.md \(3\)/);
+    const campaign = edit("setup-24xx", (c) => {
+      c.shingles = {
+        ...(c.shingles as NonNullable<Collected["shingles"]>),
+        campaignShared: 40,
+      };
+    });
+    expect(failing(campaign)).toEqual([]);
+    expect(
+      failing(
+        edit("setup-24xx", (c) => {
+          c.shingles = null;
+        }),
+      ),
+    ).toEqual(["no-book-text"]);
+  });
+});
+
+describe("turnOf", () => {
+  it("maps an event to the turn that made it; 0 for the setup", () => {
+    const c = {
+      revStart: 2,
+      turns: [
+        { turn: 1, revEnd: 2 },
+        { turn: 2, revEnd: 5 },
+      ],
+    };
+    expect(turnOf(c as never, 1)).toBe(0);
+    expect(turnOf(c as never, 2)).toBe(0);
+    expect(turnOf(c as never, 3)).toBe(2);
+    expect(turnOf(c as never, 5)).toBe(2);
+    expect(turnOf(c as never, 6)).toBe(3);
+  });
+});

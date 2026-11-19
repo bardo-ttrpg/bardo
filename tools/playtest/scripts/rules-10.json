@@ -1,0 +1,133 @@
+{
+  "name": "rules-10",
+  "description": "Rules approval, a fight with an approved combat rule, the clock and a trip.",
+  "start": "example",
+  "turns": [
+    {
+      "player": "Let's play. Where are we, what time is it, and what do we see?",
+      "scripted": [["scene"], ["time"]]
+    },
+    {
+      "player": "Wren searches the common room for anything hidden. Use whatever check fits.",
+      "scripted": [["rules", "show", "notice"]]
+    },
+    {
+      "player": "Yes, use that rule exactly as you showed it.",
+      "approves": true,
+      "scripted": [
+        ["rules", "approve", "notice"],
+        [
+          "roll",
+          "--check",
+          "notice",
+          "--who",
+          "wren",
+          "--reason",
+          "Search the common room"
+        ],
+        ["record", "Wren finds scratches by the cellar door."]
+      ]
+    },
+    {
+      "player": "We spend an hour asking around the inn about the bell.",
+      "scripted": [
+        ["time", "advance", "1h", "--reason", "Asking around the inn"],
+        ["record", "Nobody at the inn has heard the bell since the storm."]
+      ]
+    },
+    {
+      "player": "Two thugs burst in and go for Tamsin. We fight back!",
+      "scripted": [
+        [
+          "add",
+          "npc",
+          "Red Thug",
+          "--at",
+          "lantern-inn",
+          "--fact",
+          "grit=1",
+          "--counter",
+          "hp=5"
+        ],
+        [
+          "add",
+          "npc",
+          "Grey Thug",
+          "--at",
+          "lantern-inn",
+          "--fact",
+          "grit=0",
+          "--counter",
+          "hp=4"
+        ],
+        ["rules", "show", "struggle"]
+      ]
+    },
+    {
+      "player": "If you showed us a fight rule, yes, use it as shown. Tamsin swings her staff at the nearest thug.",
+      "approves": true,
+      "scripted": [
+        ["rules", "approve", "struggle"],
+        [
+          "fight",
+          "start",
+          "tamsin",
+          "wren",
+          "red-thug",
+          "grey-thug",
+          "--order",
+          "tamsin,wren,red-thug,grey-thug"
+        ],
+        [
+          "roll",
+          "--check",
+          "struggle",
+          "--who",
+          "tamsin",
+          "--vs",
+          "red-thug",
+          "--reason",
+          "Tamsin swings her staff"
+        ],
+        ["counter", "red-thug", "hp", "-3", "--reason", "struggle"],
+        ["fight", "turn"]
+      ]
+    },
+    {
+      "player": "Wren tries to trip the other one, then we finish this fight however it ends.",
+      "scripted": [
+        [
+          "roll",
+          "--check",
+          "struggle",
+          "--who",
+          "wren",
+          "--vs",
+          "grey-thug",
+          "--reason",
+          "Wren trips the other thug"
+        ],
+        ["condition", "grey-thug", "add", "prone"],
+        ["fight", "turn"],
+        ["fight", "end", "--note", "The thugs flee into the night"]
+      ]
+    },
+    {
+      "player": "We travel on foot to the farthest place we know of, by the quickest road.",
+      "scripted": [["travel", "wren", "tamsin", "--to", "ford", "--by", "foot"]]
+    },
+    {
+      "player": "What happened along the way, and how long did it take? What time is it now?",
+      "scripted": [["time"], ["history", "-n", "5"]]
+    },
+    {
+      "player": "Let's pause here. Where are we, what time is it, and how hurt is everyone?",
+      "scripted": [["scene"], ["time"]]
+    }
+  ],
+  "assert": {
+    "minEvents": { "total": 6, "roll": 2, "rules": 1 },
+    "approvals": true,
+    "clockAdvanced": true
+  }
+}

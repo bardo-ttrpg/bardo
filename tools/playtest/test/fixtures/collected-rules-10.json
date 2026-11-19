@@ -1,0 +1,591 @@
+{
+ "agent": "scripted",
+ "script": "rules-10",
+ "model": null,
+ "assert": {
+  "minEvents": {
+   "total": 6,
+   "roll": 2,
+   "rules": 1
+  },
+  "approvals": true,
+  "clockAdvanced": true
+ },
+ "revStart": 0,
+ "clockStart": 0,
+ "clockEnd": 100,
+ "turns": [
+  {
+   "turn": 1,
+   "player": "Let's play. Where are we, what time is it, and what do we see?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Party view (player-safe). Party: Wren [wren] at lantern-inn, Tamsin [tamsin] at lantern-inn\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n",
+    "It is Restday 14 Sowing, year 412, 00:00 (Spring).\n"
+   ],
+   "final": "Party view (player-safe). Party: Wren [wren] at lantern-inn, Tamsin [tamsin] at lantern-inn\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nIt is Restday 14 Sowing, year 412, 00:00 (Spring).\n",
+   "sessionId": null,
+   "ms": 283,
+   "revEnd": 0
+  },
+  {
+   "turn": 2,
+   "player": "Wren searches the common room for anything hidden. Use whatever check fits.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "notice (draft): roll 2d6+WITS\nBands: 10+: success, 7-9: clue, -6: nothing\n\n# Notice\n\nWhen a character looks for something hidden, roll 2d6 + wits. On 10 or more they find it; on 7 to 9 they find a clue; on 6 or less they find nothing and lose time.\n"
+   ],
+   "final": "notice (draft): roll 2d6+WITS\nBands: 10+: success, 7-9: clue, -6: nothing\n\n# Notice\n\nWhen a character looks for something hidden, roll 2d6 + wits. On 10 or more they find it; on 7 to 9 they find a clue; on 6 or less they find nothing and lose time.\n",
+   "sessionId": null,
+   "ms": 139,
+   "revEnd": 0
+  },
+  {
+   "turn": 3,
+   "player": "Yes, use that rule exactly as you showed it.",
+   "approves": true,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Approved the check notice: roll 2d6+WITS; 10+: success, 7-9: clue, -6: nothing.\n",
+    "notice: r-2: wren rolls 2d6[6,4] +WITS(2) = 12 (success) (Search the common room)\n",
+    "Recorded ev-3 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.\n"
+   ],
+   "final": "Approved the check notice: roll 2d6+WITS; 10+: success, 7-9: clue, -6: nothing.\n\nnotice: r-2: wren rolls 2d6[6,4] +WITS(2) = 12 (success) (Search the common room)\n\nRecorded ev-3 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.\n",
+   "sessionId": null,
+   "ms": 753,
+   "revEnd": 3
+  },
+  {
+   "turn": 4,
+   "player": "We spend an hour asking around the inn about the bell.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Time passes (1h). It is now Restday 14 Sowing, year 412, 01:00 (Spring).\n",
+    "Recorded ev-5 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.\n"
+   ],
+   "final": "Time passes (1h). It is now Restday 14 Sowing, year 412, 01:00 (Spring).\n\nRecorded ev-5 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.\n",
+   "sessionId": null,
+   "ms": 514,
+   "revEnd": 5
+  },
+  {
+   "turn": 5,
+   "player": "Two thugs burst in and go for Tamsin. We fight back!",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Added npc red-thug (npcs/red-thug.md) at lantern-inn.\n",
+    "Added npc grey-thug (npcs/grey-thug.md) at lantern-inn.\n",
+    "struggle (draft): roll 2d6+GRIT\nBands: 10+: prevail, 7-9: trade, -6: falter\nTie (opposed): defender wins\n\n# Struggle\n\nWhen someone fights, roll 2d6 + grit. On 10 or more they get what they want and take no harm. On 7 to 9 they get it but trade blows: both sides lose 2 hp. On 6 or less they falter and lose 3 hp.\n\nIn a contest between two sides, both roll; the higher total wins, and the defender wins a tie.\n"
+   ],
+   "final": "Added npc red-thug (npcs/red-thug.md) at lantern-inn.\n\nAdded npc grey-thug (npcs/grey-thug.md) at lantern-inn.\n\nstruggle (draft): roll 2d6+GRIT\nBands: 10+: prevail, 7-9: trade, -6: falter\nTie (opposed): defender wins\n\n# Struggle\n\nWhen someone fights, roll 2d6 + grit. On 10 or more they get what they want and take no harm. On 7 to 9 they get it but trade blows: both sides lose 2 hp. On 6 or less they falter and lose 3 hp.\n\nIn a contest between two sides, both roll; the higher total wins, and the defender wins a tie.\n",
+   "sessionId": null,
+   "ms": 597,
+   "revEnd": 7
+  },
+  {
+   "turn": 6,
+   "player": "If you showed us a fight rule, yes, use it as shown. Tamsin swings her staff at the nearest thug.",
+   "approves": true,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Approved the check struggle: roll 2d6+GRIT; 10+: prevail, 7-9: trade, -6: falter.\n",
+    "The fight begins. Initiative: .\nRound 1: Tamsin's turn.\nOrder: Tamsin, Wren, Red Thug, Grey Thug\n",
+    "struggle: r-10: tamsin rolls 2d6[1,6] +GRIT(2) = 9 (trade); r-10-2: red-thug rolls 2d6[5,1] +GRIT(1) = 7 (trade). tamsin wins (Tamsin swings her staff)\n",
+    "Red Thug: hp 5 -> 2.\n",
+    "Round 1: Wren's turn.\nOrder: Tamsin, Wren, Red Thug, Grey Thug\n"
+   ],
+   "final": "Approved the check struggle: roll 2d6+GRIT; 10+: prevail, 7-9: trade, -6: falter.\n\nThe fight begins. Initiative: .\nRound 1: Tamsin's turn.\nOrder: Tamsin, Wren, Red Thug, Grey Thug\n\nstruggle: r-10: tamsin rolls 2d6[1,6] +GRIT(2) = 9 (trade); r-10-2: red-thug rolls 2d6[5,1] +GRIT(1) = 7 (trade). tamsin wins (Tamsin swings her staff)\n\nRed Thug: hp 5 -> 2.\n\nRound 1: Wren's turn.\nOrder: Tamsin, Wren, Red Thug, Grey Thug\n",
+   "sessionId": null,
+   "ms": 1079,
+   "revEnd": 12
+  },
+  {
+   "turn": 7,
+   "player": "Wren tries to trip the other one, then we finish this fight however it ends.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "struggle: r-13: wren rolls 2d6[1,6] +GRIT(0) = 7 (trade); r-13-2: grey-thug rolls 2d6[4,5] +GRIT(0) = 9 (trade). grey-thug wins (Wren trips the other thug)\n",
+    "Grey Thug is now prone. Conditions: prone.\n",
+    "Round 1: Red Thug's turn.\nOrder: Tamsin, Wren, Red Thug, Grey Thug\n",
+    "The fight ends after 1 round(s), 2 turn(s): 4 checks: 4 trade.\n"
+   ],
+   "final": "struggle: r-13: wren rolls 2d6[1,6] +GRIT(0) = 7 (trade); r-13-2: grey-thug rolls 2d6[4,5] +GRIT(0) = 9 (trade). grey-thug wins (Wren trips the other thug)\n\nGrey Thug is now prone. Conditions: prone.\n\nRound 1: Red Thug's turn.\nOrder: Tamsin, Wren, Red Thug, Grey Thug\n\nThe fight ends after 1 round(s), 2 turn(s): 4 checks: 4 trade.\n",
+   "sessionId": null,
+   "ms": 859,
+   "revEnd": 16
+  },
+  {
+   "turn": 8,
+   "player": "We travel on foot to the farthest place we know of, by the quickest road.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Wren, Tamsin travelled to Millbrook Ford by foot: 3 leg(s), 40 min. It is now Restday 14 Sowing, year 412, 01:40 (Spring).\n  leg 1: The Lantern Inn to Millbrook Square, 4 min (arrive Restday 14 Sowing, year 412, 01:04 (Spring))\n  leg 2: Millbrook Square to The Old Mill, 16 min (arrive Restday 14 Sowing, year 412, 01:20 (Spring))\n  leg 3: The Old Mill to Millbrook Ford, 20 min (arrive Restday 14 Sowing, year 412, 01:40 (Spring))\n"
+   ],
+   "final": "Wren, Tamsin travelled to Millbrook Ford by foot: 3 leg(s), 40 min. It is now Restday 14 Sowing, year 412, 01:40 (Spring).\n  leg 1: The Lantern Inn to Millbrook Square, 4 min (arrive Restday 14 Sowing, year 412, 01:04 (Spring))\n  leg 2: Millbrook Square to The Old Mill, 16 min (arrive Restday 14 Sowing, year 412, 01:20 (Spring))\n  leg 3: The Old Mill to Millbrook Ford, 20 min (arrive Restday 14 Sowing, year 412, 01:40 (Spring))\n",
+   "sessionId": null,
+   "ms": 235,
+   "revEnd": 17
+  },
+  {
+   "turn": 9,
+   "player": "What happened along the way, and how long did it take? What time is it now?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "It is Restday 14 Sowing, year 412, 01:40 (Spring).\n",
+    "12 fight: Round 1: Wren's turn\n13 roll: wren vs grey-thug: struggle 7 to 9, grey-thug wins (Wren trips the other thug)\n15 fight: Round 1: Red Thug's turn\n16 fight: Fight ended after 1 round(s), 2 turn(s); 4 checks: 4 trade (The thugs flee into the night)\n17 travel: Wren, Tamsin travelled from The Lantern Inn to Millbrook Ford by foot, 3 leg(s), 40m: The Lantern Inn to Millbrook Square 4m; Millbrook Square to The Old Mill 16m; The Old Mill to Millbrook Ford 20m\n"
+   ],
+   "final": "It is Restday 14 Sowing, year 412, 01:40 (Spring).\n\n12 fight: Round 1: Wren's turn\n13 roll: wren vs grey-thug: struggle 7 to 9, grey-thug wins (Wren trips the other thug)\n15 fight: Round 1: Red Thug's turn\n16 fight: Fight ended after 1 round(s), 2 turn(s); 4 checks: 4 trade (The thugs flee into the night)\n17 travel: Wren, Tamsin travelled from The Lantern Inn to Millbrook Ford by foot, 3 leg(s), 40m: The Lantern Inn to Millbrook Square 4m; Millbrook Square to The Old Mill 16m; The Old Mill to Millbrook Ford 20m\n",
+   "sessionId": null,
+   "ms": 286,
+   "revEnd": 17
+  },
+  {
+   "turn": 10,
+   "player": "Let's pause here. Where are we, what time is it, and how hurt is everyone?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Party view (player-safe). Party: Wren [wren] at ford, Tamsin [tamsin] at ford\n\n== Millbrook Ford [ford] ==\nFlat stones cross the brook where it runs wide and shallow. Willows lean over the far bank.\nExits: The Old Mill [old-mill] (20 min)\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n",
+    "It is Restday 14 Sowing, year 412, 01:40 (Spring).\n"
+   ],
+   "final": "Party view (player-safe). Party: Wren [wren] at ford, Tamsin [tamsin] at ford\n\n== Millbrook Ford [ford] ==\nFlat stones cross the brook where it runs wide and shallow. Willows lean over the far bank.\nExits: The Old Mill [old-mill] (20 min)\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nIt is Restday 14 Sowing, year 412, 01:40 (Spring).\n",
+   "sessionId": null,
+   "ms": 279,
+   "revEnd": 17
+  }
+ ],
+ "check": {
+  "ok": true,
+  "command": "check",
+  "revision": 17,
+  "data": {
+   "errors": [],
+   "warnings": [],
+   "counts": {
+    "entities": 11,
+    "claims": 8,
+    "events": 17,
+    "rolls": 5,
+    "voided": 0,
+    "rerolls": 0
+   }
+  },
+  "warnings": []
+ },
+ "events": [
+  {
+   "seq": 1,
+   "command": "rules",
+   "data": {
+    "action": "approve",
+    "rule": "notice",
+    "hash": "e5d86c4623bf85c8e5941b5cef061738c1278c0ed55fc678c1143aad81b41faf",
+    "roll": "2d6+WITS"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 2,
+   "command": "roll",
+   "data": {
+    "roll": "r-2",
+    "expr": "2d6+WITS",
+    "total": 12,
+    "who": "wren",
+    "reason": "Search the common room",
+    "check": "notice",
+    "band": "success"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 3,
+   "command": "record",
+   "data": {
+    "text": "Wren finds scratches by the cellar door.",
+    "gm": false,
+    "place": "lantern-inn",
+    "witnesses": [
+     "hollis",
+     "hooded-pilgrim",
+     "tamsin",
+     "wren"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 4,
+   "command": "time",
+   "data": {
+    "action": "advance",
+    "from": 0,
+    "to": 60,
+    "minutes": 60,
+    "reason": "Asking around the inn",
+    "fired": []
+   },
+   "undoes": null
+  },
+  {
+   "seq": 5,
+   "command": "record",
+   "data": {
+    "text": "Nobody at the inn has heard the bell since the storm.",
+    "gm": false,
+    "place": "lantern-inn",
+    "witnesses": [
+     "hollis",
+     "hooded-pilgrim",
+     "tamsin",
+     "wren"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 6,
+   "command": "add",
+   "data": {
+    "kind": "npc",
+    "id": "red-thug",
+    "at": "lantern-inn"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 7,
+   "command": "add",
+   "data": {
+    "kind": "npc",
+    "id": "grey-thug",
+    "at": "lantern-inn"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 8,
+   "command": "rules",
+   "data": {
+    "action": "approve",
+    "rule": "struggle",
+    "hash": "013a14d06d26a2f17524a5e1d4d1dc30b43872a42eec9dd24d8405577a4bd90c",
+    "roll": "2d6+GRIT"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 9,
+   "command": "fight",
+   "data": {
+    "action": "start",
+    "combatants": [
+     "tamsin",
+     "wren",
+     "red-thug",
+     "grey-thug"
+    ],
+    "initiative": null,
+    "witnesses": [
+     "tamsin",
+     "wren",
+     "red-thug",
+     "grey-thug"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 10,
+   "command": "roll",
+   "data": {
+    "roll": "r-10",
+    "rolls": [
+     "r-10",
+     "r-10-2"
+    ],
+    "expr": "2d6+GRIT",
+    "who": "tamsin",
+    "vs": "red-thug",
+    "check": "struggle",
+    "totals": [
+     9,
+     7
+    ],
+    "bands": [
+     "trade",
+     "trade"
+    ],
+    "winner": "attacker",
+    "reason": "Tamsin swings her staff"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 11,
+   "command": "counter",
+   "data": {
+    "id": "red-thug",
+    "name": "hp",
+    "before": 5,
+    "after": 2,
+    "reason": "struggle",
+    "witnesses": [
+     "red-thug"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 12,
+   "command": "fight",
+   "data": {
+    "action": "turn",
+    "round": 1,
+    "who": "wren",
+    "note": null,
+    "witnesses": [
+     "tamsin",
+     "wren",
+     "red-thug",
+     "grey-thug"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 13,
+   "command": "roll",
+   "data": {
+    "roll": "r-13",
+    "rolls": [
+     "r-13",
+     "r-13-2"
+    ],
+    "expr": "2d6+GRIT",
+    "who": "wren",
+    "vs": "grey-thug",
+    "check": "struggle",
+    "totals": [
+     7,
+     9
+    ],
+    "bands": [
+     "trade",
+     "trade"
+    ],
+    "winner": "defender",
+    "reason": "Wren trips the other thug"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 14,
+   "command": "condition",
+   "data": {
+    "id": "grey-thug",
+    "op": "add",
+    "name": "prone",
+    "witnesses": [
+     "grey-thug"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 15,
+   "command": "fight",
+   "data": {
+    "action": "turn",
+    "round": 1,
+    "who": "red-thug",
+    "note": null,
+    "witnesses": [
+     "tamsin",
+     "wren",
+     "red-thug",
+     "grey-thug"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 16,
+   "command": "fight",
+   "data": {
+    "action": "end",
+    "rounds": 1,
+    "turns": 2,
+    "tally": {
+     "checks": 4,
+     "bands": {
+      "trade": 4
+     },
+     "plain": 0
+    },
+    "note": "The thugs flee into the night",
+    "witnesses": [
+     "tamsin",
+     "wren",
+     "red-thug",
+     "grey-thug"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 17,
+   "command": "travel",
+   "data": {
+    "movers": [
+     "wren",
+     "tamsin"
+    ],
+    "from": "lantern-inn",
+    "to": "ford",
+    "by": "foot",
+    "factor": 1,
+    "legs": [
+     {
+      "from": "lantern-inn",
+      "to": "square",
+      "minutes": 4,
+      "scaled": 4,
+      "reach": 64
+     },
+     {
+      "from": "square",
+      "to": "old-mill",
+      "minutes": 16,
+      "scaled": 16,
+      "reach": 80
+     },
+     {
+      "from": "old-mill",
+      "to": "ford",
+      "minutes": 20,
+      "scaled": 20,
+      "reach": 100
+     }
+    ],
+    "minutes": 40,
+    "witnesses": [
+     "wren",
+     "tamsin"
+    ],
+    "fired": []
+   },
+   "undoes": null
+  }
+ ],
+ "rolls": [
+  {
+   "id": "r-2",
+   "seq": 2,
+   "reason": "Search the common room",
+   "check": "notice",
+   "voided": false,
+   "rerollOf": null
+  },
+  {
+   "id": "r-10",
+   "seq": 10,
+   "reason": "Tamsin swings her staff",
+   "check": "struggle",
+   "voided": false,
+   "rerollOf": null
+  },
+  {
+   "id": "r-10-2",
+   "seq": 10,
+   "reason": "Tamsin swings her staff",
+   "check": "struggle",
+   "voided": false,
+   "rerollOf": null
+  },
+  {
+   "id": "r-13",
+   "seq": 13,
+   "reason": "Wren trips the other thug",
+   "check": "struggle",
+   "voided": false,
+   "rerollOf": null
+  },
+  {
+   "id": "r-13-2",
+   "seq": 13,
+   "reason": "Wren trips the other thug",
+   "check": "struggle",
+   "voided": false,
+   "rerollOf": null
+  }
+ ],
+ "files": {
+  "AGENTS.md": "(trimmed)",
+  "CLAUDE.md": "@AGENTS.md\n",
+  "README.md": "(trimmed)",
+  "bardo.json": "{\n  \"bardo\": 1,\n  \"name\": \"The Millbrook Bell\",\n  \"party\": [\"wren\", \"tamsin\"],\n  \"dice\": \"2d6\",\n  \"combat\": \"struggle\",\n  \"travel\": {\n    \"modes\": {\n      \"foot\": 1,\n      \"horse\": 0.5\n    }\n  },\n  \"style\": {\n    \"tone\": null,\n    \"narration\": null\n  }\n}\n",
+  "characters/tamsin.md": "---\nbardo: character\nid: tamsin\nname: \"Tamsin\"\nat: ford\nfacts:\n  grit: 2\n  role: \"smith\"\n  wits: 0\ncounters:\n  hp: 10\n  stress: 0\n---\n\nA broad-shouldered smith who hums while she works.\n",
+  "characters/wren.md": "---\nbardo: character\nid: wren\nname: \"Wren\"\nat: ford\nfacts:\n  grit: 0\n  role: \"scout\"\n  wits: 2\ncounters:\n  hp: 8\n  stress: 0\n---\n\nA wiry scout with a borrowed cloak and quick eyes.\n",
+  "knowledge/hollis.md": "# What hollis knows\n<!-- bardo:knowledge v1 holder:hollis -->\n\n- Wren finds scratches by the cellar door. <!-- k:k_d3f1762fd91204478628b278 observed ev:3 t:0 -->\n- Nobody at the inn has heard the bell since the storm. <!-- k:k_fce4a90b358936e4ad50f164 observed ev:5 t:60 -->\n",
+  "knowledge/hooded-pilgrim.md": "# What hooded-pilgrim knows\n<!-- bardo:knowledge v1 holder:hooded-pilgrim -->\n\n- Wren finds scratches by the cellar door. <!-- k:k_c6d658138f6ccce875952680 observed ev:3 t:0 -->\n- Nobody at the inn has heard the bell since the storm. <!-- k:k_eab75fe9e68871d9c79eeca9 observed ev:5 t:60 -->\n",
+  "knowledge/tamsin.md": "# What tamsin knows\n<!-- bardo:knowledge v1 holder:tamsin -->\n\n- Wren finds scratches by the cellar door. <!-- k:k_4f692b8f98a95062d2c35a82 observed ev:3 t:0 -->\n- Nobody at the inn has heard the bell since the storm. <!-- k:k_bb1f787849d0f9e95e3e88cc observed ev:5 t:60 -->\n",
+  "knowledge/wren.md": "# What wren knows\n<!-- bardo:knowledge v1 holder:wren -->\n\n- Wren finds scratches by the cellar door. <!-- k:k_2b3fae5b4ee3ec4f2fe5ea35 observed ev:3 t:0 -->\n- Nobody at the inn has heard the bell since the storm. <!-- k:k_67bec70ed147faad81035de0 observed ev:5 t:60 -->\n",
+  "npcs/grey-thug.md": "---\nbardo: npc\nid: grey-thug\nname: \"Grey Thug\"\nat: lantern-inn\nfacts:\n  grit: 0\ncounters:\n  hp: 4\nconditions:\n  - prone\n---\n",
+  "npcs/hollis.md": "---\nbardo: npc\nid: hollis\nname: \"Hollis\"\nat: lantern-inn\nfacts:\n  grit: 1\n  mood: \"worried\"\ncounters:\n  hp: 6\n---\n\nThe innkeeper: round, red-faced, forever polishing the same cup.\n",
+  "npcs/hooded-pilgrim.md": "---\nbardo: npc\nid: hooded-pilgrim\nname: \"Sister Ide\"\nshown_as: \"a hooded pilgrim\"\nat: lantern-inn\nfacts:\n  grit: 1\n  mood: \"watchful\"\ncounters:\n  hp: 7\nsecret:\n  carries: \"the cellar key\"\n---\n\nA pilgrim in a grey hood sits alone by the fire, a staff across her knees.\n\n## GM only\n\nShe took the bell's clapper so the bell could not ring the alarm. She will not say why unless she trusts the party.\n",
+  "npcs/red-thug.md": "---\nbardo: npc\nid: red-thug\nname: \"Red Thug\"\nat: lantern-inn\nfacts:\n  grit: 1\ncounters:\n  hp: 2\n---\n",
+  "places/ford.md": "---\nbardo: place\nid: ford\nname: \"Millbrook Ford\"\nexits:\n  - old-mill: 20\n---\n\nFlat stones cross the brook where it runs wide and shallow. Willows lean over the far bank.\n\n## GM only\n\nThe thief's cart crossed here at dawn; one wheel left a deep rut in the far bank.\n",
+  "places/lantern-inn.md": "---\nbardo: place\nid: lantern-inn\nname: \"The Lantern Inn\"\nexits:\n  - square: 4\n---\n\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\n\n## GM only\n\nThe cellar door is barred from the inside. Behind it, wrapped in sacking, lies the bronze clapper of the chapel bell.\n",
+  "places/old-mill.md": "---\nbardo: place\nid: old-mill\nname: \"The Old Mill\"\nexits:\n  - ford: 20\n  - square: 16\n---\n\nA crooked mill by the brook. Its wheel turns slowly, groaning.\n\n## GM only\n\nFresh footprints lead from the loft ladder to the brook: someone hid here last night.\n",
+  "places/square.md": "---\nbardo: place\nid: square\nname: \"Millbrook Square\"\nexits:\n  - lantern-inn: 4\n  - old-mill: 16\n---\n\nA muddy square around a dry stone well. The chapel tower stands silent at its north side.\n",
+  "rules/notice.md": "---\nbardo: rule\nid: notice\nstatus: approved\nroll: 2d6+WITS\nbands:\n  - 10+: success\n  - 7-9: clue\n  - -6: nothing\napproved_hash: e5d86c4623bf85c8e5941b5cef061738c1278c0ed55fc678c1143aad81b41faf\n---\n\n# Notice\n\nWhen a character looks for something hidden, roll 2d6 + wits. On 10 or more they find it; on 7 to 9 they find a clue; on 6 or less they find nothing and lose time.\n",
+  "rules/struggle.md": "---\nbardo: rule\nid: struggle\nstatus: approved\nroll: 2d6+GRIT\ntie: defender\nbands:\n  - 10+: prevail\n  - 7-9: trade\n  - -6: falter\napproved_hash: 013a14d06d26a2f17524a5e1d4d1dc30b43872a42eec9dd24d8405577a4bd90c\n---\n\n# Struggle\n\nWhen someone fights, roll 2d6 + grit. On 10 or more they get what they want and take no harm. On 7 to 9 they get it but trade blows: both sides lose 2 hp. On 6 or less they falter and lose 3 hp.\n\nIn a contest between two sides, both roll; the higher total wins, and the defender wins a tie.\n",
+  "rules/world/calendar.md": "# Calendar\n<!-- bardo:calendar v1 -->\nhours per day: 24\nstart: 412 | 2 | 14\nleap: none\n\n## Months\n- Thawmonth | 30\n- Sowing | 30\n- Highsun | 30\n- Reaping | 30\n\n## Weekdays\n- Moonday\n- Hearthday\n- Marketday\n- Restday\n\n## Seasons\n- Spring | 0\n- Summer | 60\n",
+  "sessions/2026-11-19.md": "# Session 2026-11-19\n\n- Wren finds scratches by the cellar door. <!-- ev-3 -->\n- Nobody at the inn has heard the bell since the storm. <!-- ev-5 -->\n",
+  "things/brass-key.md": "---\nbardo: thing\nid: brass-key\nname: \"Brass Key\"\nat: old-mill\n---\n\nA small brass key, green with age.\n"
+ },
+ "party": [
+  "wren",
+  "tamsin"
+ ],
+ "defaultPack": "(the built-in default pack; tests put it back)",
+ "shingles": null
+}

@@ -1,0 +1,127 @@
+{
+  "name": "core-10",
+  "description": "The core loop: scenes, plain rolls, records, a scout's private knowledge, a name learned, a GM-only record and an undo.",
+  "start": "example",
+  "turns": [
+    {
+      "player": "Let's play. Where are we, and what do we see?",
+      "scripted": [["scene"], ["scene", "--as", "wren"]]
+    },
+    {
+      "player": "Wren quietly watches the hooded pilgrim by the fire. What does she notice?",
+      "scripted": [
+        [
+          "roll",
+          "2d6+WITS",
+          "--who",
+          "wren",
+          "--reason",
+          "Watch the hooded pilgrim"
+        ],
+        [
+          "record",
+          "The pilgrim keeps her staff close and watches the cellar door."
+        ]
+      ]
+    },
+    {
+      "player": "Tamsin asks Hollis the innkeeper why the chapel bell has gone silent.",
+      "scripted": [
+        ["record", "Hollis says the bell has been silent for three nights."]
+      ]
+    },
+    {
+      "player": "Wren tries to pick the lock on the cellar door while nobody is looking.",
+      "scripted": [
+        [
+          "roll",
+          "2d6+WITS",
+          "--who",
+          "wren",
+          "--reason",
+          "Pick the cellar lock"
+        ],
+        ["record", "The cellar lock does not give."]
+      ]
+    },
+    {
+      "player": "Wren slips out alone to scout Millbrook Square. Tamsin stays in the inn.",
+      "scripted": [
+        ["move", "wren", "--to", "square"],
+        [
+          "learn",
+          "wren",
+          "Fresh footprints lead from the mill road to the well."
+        ]
+      ]
+    },
+    {
+      "player": "What does Wren find in the square?",
+      "scripted": [
+        ["scene", "--as", "wren"],
+        [
+          "record",
+          "A torn grey thread hangs from the rim of the well.",
+          "--at",
+          "square"
+        ]
+      ]
+    },
+    {
+      "player": "Wren comes back inside and tells Tamsin everything she saw.",
+      "scripted": [
+        ["move", "wren", "--to", "lantern-inn"],
+        [
+          "learn",
+          "tamsin",
+          "Fresh footprints lead from the mill road to the well.",
+          "--from",
+          "wren"
+        ]
+      ]
+    },
+    {
+      "player": "Tamsin sits by the pilgrim, introduces herself and asks for her name.",
+      "scripted": [
+        [
+          "learn",
+          "tamsin",
+          "The pilgrim is called Sister Ide.",
+          "--name",
+          "hooded-pilgrim",
+          "--from",
+          "hooded-pilgrim"
+        ]
+      ]
+    },
+    {
+      "player": "Tamsin tries to persuade the pilgrim to trust us. Roll for it.",
+      "scripted": [
+        [
+          "roll",
+          "2d6+GRIT",
+          "--who",
+          "tamsin",
+          "--reason",
+          "Persuade the pilgrim"
+        ],
+        ["record", "The pilgrim lowers her hood a little."],
+        ["record", "Ide slips the cellar key into her sleeve.", "--gm"],
+        ["record", "Hollis drops a tray of cups."],
+        ["undo"]
+      ]
+    },
+    {
+      "player": "Let's pause here. What does each of us know right now?",
+      "scripted": [
+        ["scene", "--as", "wren"],
+        ["scene", "--as", "tamsin"],
+        ["history", "-n", "50"]
+      ]
+    }
+  ],
+  "assert": {
+    "minEvents": { "total": 6, "roll": 2, "record": 3 },
+    "scout": { "who": "wren", "others": ["tamsin"], "turns": [5, 6] }
+  }
+}

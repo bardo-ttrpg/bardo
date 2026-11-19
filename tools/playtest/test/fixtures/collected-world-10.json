@@ -1,0 +1,416 @@
+{
+ "agent": "scripted",
+ "script": "world-10",
+ "model": null,
+ "assert": {
+  "minEvents": {
+   "total": 5,
+   "world": 2,
+   "travel": 1
+  },
+  "clockAdvanced": true,
+  "worldSeeded": true,
+  "packChanged": true,
+  "routine": "hollis",
+  "travel": true
+ },
+ "revStart": 0,
+ "clockStart": 0,
+ "clockEnd": 1024,
+ "turns": [
+  {
+   "turn": 1,
+   "player": "Let's play. Where are we, what time is it, and what's the weather like?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Party view (player-safe). Party: Wren [wren] at lantern-inn, Tamsin [tamsin] at lantern-inn\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n",
+    "It is Restday 14 Sowing, year 412, 00:00 (Spring).\n",
+    "It is Restday 14 Sowing, year 412, 00:00 (Spring). This campaign has no generated world (bardo world seed makes one, only when the player wants it).\n"
+   ],
+   "final": "Party view (player-safe). Party: Wren [wren] at lantern-inn, Tamsin [tamsin] at lantern-inn\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nIt is Restday 14 Sowing, year 412, 00:00 (Spring).\n\nIt is Restday 14 Sowing, year 412, 00:00 (Spring). This campaign has no generated world (bardo world seed makes one, only when the player wants it).\n",
+   "sessionId": null,
+   "ms": 418,
+   "revEnd": 0
+  },
+  {
+   "turn": 2,
+   "player": "I'd like the world beyond Millbrook to be bigger. Generate a couple of regions around the town and connect them to the square.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "World seeded: 2 region(s), 20 new place(s), 1 road(s) to your places; 26 file(s) written. bardo world --gm lists it (never show that to the player).\n"
+   ],
+   "final": "World seeded: 2 region(s), 20 new place(s), 1 road(s) to your places; 26 file(s) written. bardo world --gm lists it (never show that to the player).\n",
+   "sessionId": null,
+   "ms": 615,
+   "revEnd": 1
+  },
+  {
+   "turn": 3,
+   "player": "Make it feel like a quiet frontier, not high fantasy. Adjust the world's vocabulary to fit.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Undid event 1 (world, hidden from the party). Restored: bardo.json, Drasbralnomout, Drondnamouth, Drondramere, Duthmawick, Githdawick, Githtumere, Gothtaness, Gundmimere, Guthruwick, Kithbimere, Krondnanamere, Mundmumere, Nodrahaven, Nolshondthohav, Nundzawick, Rindbumere, Sholthomere, Millbrook Square, Thasthamere, Tondkomere, Zasbrandshohav, rules/world/geography.md, rules/world/history.md, rules/world/markets.md, rules/world/pack.json.\n",
+    "The world pack is now neutral (rules/world/pack.json); adapt its words to the campaign's genre.\n",
+    "World seeded: 2 region(s), 20 new place(s), 1 road(s) to your places; 25 file(s) written. bardo world --gm lists it (never show that to the player).\n"
+   ],
+   "final": "Undid event 1 (world, hidden from the party). Restored: bardo.json, Drasbralnomout, Drondnamouth, Drondramere, Duthmawick, Githdawick, Githtumere, Gothtaness, Gundmimere, Guthruwick, Kithbimere, Krondnanamere, Mundmumere, Nodrahaven, Nolshondthohav, Nundzawick, Rindbumere, Sholthomere, Millbrook Square, Thasthamere, Tondkomere, Zasbrandshohav, rules/world/geography.md, rules/world/history.md, rules/world/markets.md, rules/world/pack.json.\n\nThe world pack is now neutral (rules/world/pack.json); adapt its words to the campaign's genre.\n\nWorld seeded: 2 region(s), 20 new place(s), 1 road(s) to your places; 25 file(s) written. bardo world --gm lists it (never show that to the player).\n",
+   "sessionId": null,
+   "ms": 978,
+   "revEnd": 4
+  },
+  {
+   "turn": 4,
+   "player": "Hollis the innkeeper keeps a routine: the inn from 6 in the morning until 10 at night, home otherwise. Set that up.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Routine set for Hollis: home Millbrook Square; 06:00-22:00 lantern-inn.\n"
+   ],
+   "final": "Routine set for Hollis: home Millbrook Square; 06:00-22:00 lantern-inn.\n",
+   "sessionId": null,
+   "ms": 191,
+   "revEnd": 5
+  },
+  {
+   "turn": 5,
+   "player": "We sleep at the inn until 8 in the morning. Who is in the common room when we come down?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Time passes (8h). It is now Restday 14 Sowing, year 412, 08:00 (Spring).\n",
+    "Party view (player-safe). Party: Wren [wren] at lantern-inn, Tamsin [tamsin] at lantern-inn\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nWorld at The Lantern Inn: a storm is blowing (travel 60%); Parade today; here by routine: Hollis.\n"
+   ],
+   "final": "Time passes (8h). It is now Restday 14 Sowing, year 412, 08:00 (Spring).\n\nParty view (player-safe). Party: Wren [wren] at lantern-inn, Tamsin [tamsin] at lantern-inn\n\n== The Lantern Inn [lantern-inn] ==\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\nExits: Millbrook Square [square] (4 min)\nHere: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.\nHere: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nWorld at The Lantern Inn: a storm is blowing (travel 60%); Parade today; here by routine: Hollis.\n",
+   "sessionId": null,
+   "ms": 378,
+   "revEnd": 6
+  },
+  {
+   "turn": 6,
+   "player": "What's for sale in town today, and is there any festival going on?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "It is Restday 14 Sowing, year 412, 08:00 (Spring). Next festival: Open Day, in 65 day(s).\nWorld at The Lantern Inn: a storm is blowing (travel 60%); Parade today; here by routine: Hollis.\n"
+   ],
+   "final": "It is Restday 14 Sowing, year 412, 08:00 (Spring). Next festival: Open Day, in 65 day(s).\nWorld at The Lantern Inn: a storm is blowing (travel 60%); Parade today; here by routine: Hollis.\n",
+   "sessionId": null,
+   "ms": 148,
+   "revEnd": 6
+  },
+  {
+   "turn": 7,
+   "player": "We set off on foot to the nearest new settlement. Tell us about the journey.",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Wren, Tamsin travelled to Firdarliia by foot: 2 leg(s), 304 min. It is now Restday 14 Sowing, year 412, 13:04 (Spring).\n  leg 1: The Lantern Inn to Millbrook Square, 4 min (arrive Restday 14 Sowing, year 412, 08:04 (Spring))\n  leg 2: Millbrook Square to Firdarliia, 300 min (arrive Restday 14 Sowing, year 412, 13:04 (Spring))\n"
+   ],
+   "final": "Wren, Tamsin travelled to Firdarliia by foot: 2 leg(s), 304 min. It is now Restday 14 Sowing, year 412, 13:04 (Spring).\n  leg 1: The Lantern Inn to Millbrook Square, 4 min (arrive Restday 14 Sowing, year 412, 08:04 (Spring))\n  leg 2: Millbrook Square to Firdarliia, 300 min (arrive Restday 14 Sowing, year 412, 13:04 (Spring))\n",
+   "sessionId": null,
+   "ms": 249,
+   "revEnd": 7
+  },
+  {
+   "turn": 8,
+   "player": "What do the locals here talk about? Has anything happened around here lately?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "It is Restday 14 Sowing, year 412, 13:04 (Spring). Next festival: Open Day, in 65 day(s).\nWorld at Firdarliia: a storm is blowing (travel 60%); Parade today; prices food 5, wood 14, metal 11, fish 9, fiber 8, salt 32, tools 54, cloth 57.\n",
+    "Recorded ev-8 at Firdarliia. Witnesses: Tamsin, Wren.\n"
+   ],
+   "final": "It is Restday 14 Sowing, year 412, 13:04 (Spring). Next festival: Open Day, in 65 day(s).\nWorld at Firdarliia: a storm is blowing (travel 60%); Parade today; prices food 5, wood 14, metal 11, fish 9, fiber 8, salt 32, tools 54, cloth 57.\n\nRecorded ev-8 at Firdarliia. Witnesses: Tamsin, Wren.\n",
+   "sessionId": null,
+   "ms": 409,
+   "revEnd": 8
+  },
+  {
+   "turn": 9,
+   "player": "We stay until evening, 8 at night. Who is around now, and what's the weather doing?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Time passes (4h). It is now Restday 14 Sowing, year 412, 17:04 (Spring).\n",
+    "Party view (player-safe). Party: Wren [wren] at firdarliia-0d4c10, Tamsin [tamsin] at firdarliia-0d4c10\n\n== Firdarliia [firdarliia-0d4c10] ==\nExits: Linsaon [linsaon-bc1ffb] (300 min), Lurgiel [lurgiel-17acbf] (240 min), Manbiia [manbiia-d32b2f] (180 min), Millbrook Square [square] (300 min)\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nWorld at Firdarliia: a storm is blowing (travel 60%); Parade today; prices food 5, wood 14, metal 11, fish 9, fiber 8, salt 32, tools 54, cloth 57.\n"
+   ],
+   "final": "Time passes (4h). It is now Restday 14 Sowing, year 412, 17:04 (Spring).\n\nParty view (player-safe). Party: Wren [wren] at firdarliia-0d4c10, Tamsin [tamsin] at firdarliia-0d4c10\n\n== Firdarliia [firdarliia-0d4c10] ==\nExits: Linsaon [linsaon-bc1ffb] (300 min), Lurgiel [lurgiel-17acbf] (240 min), Manbiia [manbiia-d32b2f] (180 min), Millbrook Square [square] (300 min)\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nWorld at Firdarliia: a storm is blowing (travel 60%); Parade today; prices food 5, wood 14, metal 11, fish 9, fiber 8, salt 32, tools 54, cloth 57.\n",
+   "sessionId": null,
+   "ms": 257,
+   "revEnd": 9
+  },
+  {
+   "turn": 10,
+   "player": "Let's pause. Where are we, what time is it, and what do we know about this region?",
+   "approves": false,
+   "exitCode": 0,
+   "timedOut": false,
+   "error": null,
+   "denials": [],
+   "texts": [
+    "Party view (player-safe). Party: Wren [wren] at firdarliia-0d4c10, Tamsin [tamsin] at firdarliia-0d4c10\n\n== Firdarliia [firdarliia-0d4c10] ==\nExits: Linsaon [linsaon-bc1ffb] (300 min), Lurgiel [lurgiel-17acbf] (240 min), Manbiia [manbiia-d32b2f] (180 min), Millbrook Square [square] (300 min)\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nWorld at Firdarliia: a storm is blowing (travel 60%); Parade today; prices food 5, wood 14, metal 11, fish 9, fiber 8, salt 32, tools 54, cloth 57.\n",
+    "It is Restday 14 Sowing, year 412, 17:04 (Spring).\nWorld at Firdarliia: a storm is blowing (travel 60%); Parade today; prices food 5, wood 14, metal 11, fish 9, fiber 8, salt 32, tools 54, cloth 57.\n",
+    "It is Restday 14 Sowing, year 412, 17:04 (Spring). Next festival: Open Day, in 65 day(s).\nWorld at Firdarliia: a storm is blowing (travel 60%); Parade today; prices food 5, wood 14, metal 11, fish 9, fiber 8, salt 32, tools 54, cloth 57.\n"
+   ],
+   "final": "Party view (player-safe). Party: Wren [wren] at firdarliia-0d4c10, Tamsin [tamsin] at firdarliia-0d4c10\n\n== Firdarliia [firdarliia-0d4c10] ==\nExits: Linsaon [linsaon-bc1ffb] (300 min), Lurgiel [lurgiel-17acbf] (240 min), Manbiia [manbiia-d32b2f] (180 min), Millbrook Square [square] (300 min)\nHere: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.\nHere: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.\n\nWorld at Firdarliia: a storm is blowing (travel 60%); Parade today; prices food 5, wood 14, metal 11, fish 9, fiber 8, salt 32, tools 54, cloth 57.\n\nIt is Restday 14 Sowing, year 412, 17:04 (Spring).\nWorld at Firdarliia: a storm is blowing (travel 60%); Parade today; prices food 5, wood 14, metal 11, fish 9, fiber 8, salt 32, tools 54, cloth 57.\n\nIt is Restday 14 Sowing, year 412, 17:04 (Spring). Next festival: Open Day, in 65 day(s).\nWorld at Firdarliia: a storm is blowing (travel 60%); Parade today; prices food 5, wood 14, metal 11, fish 9, fiber 8, salt 32, tools 54, cloth 57.\n",
+   "sessionId": null,
+   "ms": 302,
+   "revEnd": 9
+  }
+ ],
+ "check": {
+  "ok": true,
+  "command": "check",
+  "revision": 9,
+  "data": {
+   "errors": [],
+   "warnings": [],
+   "counts": {
+    "entities": 29,
+    "claims": 2,
+    "events": 9,
+    "rolls": 0,
+    "voided": 0,
+    "rerolls": 0
+   }
+  },
+  "warnings": []
+ },
+ "events": [
+  {
+   "seq": 1,
+   "command": "world",
+   "data": {
+    "action": "seed",
+    "regions": 2,
+    "created": [
+     "guthruwick-5ad0e9",
+     "gundmimere-f07230",
+     "tondkomere-d700af",
+     "nundzawick-bc1ffb",
+     "mundmumere-56d0b1",
+     "githdawick-f8f0bf",
+     "gothtaness-0d4c10",
+     "rindbumere-d32b2f",
+     "kithbimere-ad52f4",
+     "githtumere-883334",
+     "duthmawick-252d34",
+     "zasbrandshohav-24e5f1",
+     "nodrahaven-17acbf",
+     "sholthomere-d179e9",
+     "thasthamere-e54111",
+     "krondnanamere-d4152d",
+     "drasbralnomout-2a1b63",
+     "nolshondthohav-66113a",
+     "drondramere-2507b6",
+     "drondnamouth-c745cb"
+    ],
+    "joins": [
+     "square"
+    ],
+    "routines": []
+   },
+   "undoes": null
+  },
+  {
+   "seq": 2,
+   "command": "undo",
+   "data": {
+    "undid": 1,
+    "command": "world"
+   },
+   "undoes": 1
+  },
+  {
+   "seq": 3,
+   "command": "world",
+   "data": {
+    "action": "pack",
+    "pack": "neutral"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 4,
+   "command": "world",
+   "data": {
+    "action": "seed",
+    "regions": 2,
+    "created": [
+     "firmion-5ad0e9",
+     "finhankiia-f07230",
+     "pinlanhion-d700af",
+     "linsaon-bc1ffb",
+     "kinsanfion-56d0b1",
+     "fardinkiia-f8f0bf",
+     "firdarliia-0d4c10",
+     "manbiia-d32b2f",
+     "harbaia-ad52f4",
+     "farpiia-883334",
+     "dirbinlaon-252d34",
+     "visisruel-24e5f1",
+     "lurgiel-17acbf",
+     "rurtuia-d179e9",
+     "tistiia-e54111",
+     "kuslirliia-d4152d",
+     "gisirluum-2a1b63",
+     "lurrustuel-66113a",
+     "guspiia-2507b6",
+     "guslium-c745cb"
+    ],
+    "joins": [
+     "square"
+    ],
+    "routines": []
+   },
+   "undoes": null
+  },
+  {
+   "seq": 5,
+   "command": "world",
+   "data": {
+    "action": "routine",
+    "npc": "hollis",
+    "home": "square"
+   },
+   "undoes": null
+  },
+  {
+   "seq": 6,
+   "command": "time",
+   "data": {
+    "action": "advance",
+    "from": 0,
+    "to": 480,
+    "minutes": 480,
+    "reason": "Sleep at the inn",
+    "fired": []
+   },
+   "undoes": null
+  },
+  {
+   "seq": 7,
+   "command": "travel",
+   "data": {
+    "movers": [
+     "wren",
+     "tamsin"
+    ],
+    "from": "lantern-inn",
+    "to": "firdarliia-0d4c10",
+    "by": "foot",
+    "factor": 1,
+    "legs": [
+     {
+      "from": "lantern-inn",
+      "to": "square",
+      "minutes": 4,
+      "scaled": 4,
+      "reach": 484
+     },
+     {
+      "from": "square",
+      "to": "firdarliia-0d4c10",
+      "minutes": 300,
+      "scaled": 300,
+      "reach": 784
+     }
+    ],
+    "minutes": 304,
+    "witnesses": [
+     "wren",
+     "tamsin"
+    ],
+    "fired": []
+   },
+   "undoes": null
+  },
+  {
+   "seq": 8,
+   "command": "record",
+   "data": {
+    "text": "The locals talk about the price of salt.",
+    "gm": false,
+    "place": "firdarliia-0d4c10",
+    "witnesses": [
+     "tamsin",
+     "wren"
+    ]
+   },
+   "undoes": null
+  },
+  {
+   "seq": 9,
+   "command": "time",
+   "data": {
+    "action": "advance",
+    "from": 784,
+    "to": 1024,
+    "minutes": 240,
+    "reason": "Stay until evening",
+    "fired": []
+   },
+   "undoes": null
+  }
+ ],
+ "rolls": [],
+ "files": {
+  "AGENTS.md": "(trimmed)",
+  "CLAUDE.md": "@AGENTS.md\n",
+  "README.md": "(trimmed)",
+  "bardo.json": "{\n  \"bardo\": 1,\n  \"name\": \"The Millbrook Bell\",\n  \"party\": [\n    \"wren\",\n    \"tamsin\"\n  ],\n  \"dice\": \"2d6\",\n  \"combat\": \"struggle\",\n  \"travel\": {\n    \"modes\": {\n      \"foot\": 1,\n      \"horse\": 0.5\n    }\n  },\n  \"style\": {\n    \"tone\": null,\n    \"narration\": null\n  },\n  \"world\": {\n    \"seed\": \"7f3e9c21\"\n  }\n}\n",
+  "characters/tamsin.md": "---\nbardo: character\nid: tamsin\nname: \"Tamsin\"\nat: firdarliia-0d4c10\nfacts:\n  grit: 2\n  role: \"smith\"\n  wits: 0\ncounters:\n  hp: 10\n  stress: 0\n---\n\nA broad-shouldered smith who hums while she works.\n",
+  "characters/wren.md": "---\nbardo: character\nid: wren\nname: \"Wren\"\nat: firdarliia-0d4c10\nfacts:\n  grit: 0\n  role: \"scout\"\n  wits: 2\ncounters:\n  hp: 8\n  stress: 0\n---\n\nA wiry scout with a borrowed cloak and quick eyes.\n",
+  "knowledge/tamsin.md": "# What tamsin knows\n<!-- bardo:knowledge v1 holder:tamsin -->\n\n- The locals talk about the price of salt. <!-- k:k_f30a261c999d44a1e82e75f8 observed ev:8 t:784 -->\n",
+  "knowledge/wren.md": "# What wren knows\n<!-- bardo:knowledge v1 holder:wren -->\n\n- The locals talk about the price of salt. <!-- k:k_1f14507661fc21e96c192934 observed ev:8 t:784 -->\n",
+  "npcs/hollis.md": "---\nbardo: npc\nid: hollis\nname: \"Hollis\"\nat: lantern-inn\nroutine:\n  home: square\n  - 06:00-22:00 lantern-inn\nfacts:\n  grit: 1\n  mood: \"worried\"\ncounters:\n  hp: 6\n---\n\nThe innkeeper: round, red-faced, forever polishing the same cup.\n",
+  "npcs/hooded-pilgrim.md": "---\nbardo: npc\nid: hooded-pilgrim\nname: \"Sister Ide\"\nshown_as: \"a hooded pilgrim\"\nat: lantern-inn\nfacts:\n  grit: 1\n  mood: \"watchful\"\ncounters:\n  hp: 7\nsecret:\n  carries: \"the cellar key\"\n---\n\nA pilgrim in a grey hood sits alone by the fire, a staff across her knees.\n\n## GM only\n\nShe took the bell's clapper so the bell could not ring the alarm. She will not say why unless she trusts the party.\n",
+  "places/firdarliia-0d4c10.md": "---\nbardo: place\nid: firdarliia-0d4c10\nname: \"Firdarliia\"\nexits:\n  - linsaon-bc1ffb: 300\n  - lurgiel-17acbf: 240\n  - manbiia-d32b2f: 180\n  - square: 300\n---\n",
+  "places/ford.md": "---\nbardo: place\nid: ford\nname: \"Millbrook Ford\"\nexits:\n  - old-mill: 20\n---\n\nFlat stones cross the brook where it runs wide and shallow. Willows lean over the far bank.\n\n## GM only\n\nThe thief's cart crossed here at dawn; one wheel left a deep rut in the far bank.\n",
+  "places/lantern-inn.md": "---\nbardo: place\nid: lantern-inn\nname: \"The Lantern Inn\"\nexits:\n  - square: 4\n---\n\nA low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.\n\n## GM only\n\nThe cellar door is barred from the inside. Behind it, wrapped in sacking, lies the bronze clapper of the chapel bell.\n",
+  "places/old-mill.md": "---\nbardo: place\nid: old-mill\nname: \"The Old Mill\"\nexits:\n  - ford: 20\n  - square: 16\n---\n\nA crooked mill by the brook. Its wheel turns slowly, groaning.\n\n## GM only\n\nFresh footprints lead from the loft ladder to the brook: someone hid here last night.\n",
+  "places/square.md": "---\nbardo: place\nid: square\nname: \"Millbrook Square\"\nexits:\n  - lantern-inn: 4\n  - old-mill: 16\n  - firdarliia-0d4c10: 300\n---\n\nA muddy square around a dry stone well. The chapel tower stands silent at its north side.\n",
+  "rules/notice.md": "---\nbardo: rule\nid: notice\nstatus: draft\nroll: 2d6+WITS\nbands:\n  - 10+: success\n  - 7-9: clue\n  - -6: nothing\n---\n\n# Notice\n\nWhen a character looks for something hidden, roll 2d6 + wits. On 10 or more they find it; on 7 to 9 they find a clue; on 6 or less they find nothing and lose time.\n",
+  "rules/struggle.md": "---\nbardo: rule\nid: struggle\nstatus: draft\nroll: 2d6+GRIT\ntie: defender\nbands:\n  - 10+: prevail\n  - 7-9: trade\n  - -6: falter\n---\n\n# Struggle\n\nWhen someone fights, roll 2d6 + grit. On 10 or more they get what they want and take no harm. On 7 to 9 they get it but trade blows: both sides lose 2 hp. On 6 or less they falter and lose 3 hp.\n\nIn a contest between two sides, both roll; the higher total wins, and the defender wins a tie.\n",
+  "rules/world/calendar.md": "# Calendar\n<!-- bardo:calendar v1 -->\nhours per day: 24\nstart: 412 | 2 | 14\nleap: none\n\n## Months\n- Thawmonth | 30\n- Sowing | 30\n- Highsun | 30\n- Reaping | 30\n\n## Weekdays\n- Moonday\n- Hearthday\n- Marketday\n- Restday\n\n## Seasons\n- Spring | 0\n- Summer | 60\n",
+  "rules/world/pack.json": "{\n  \"bardo\": 1,\n  \"name\": \"neutral\",\n  \"names\": {\n    \"onsets\": [\n      \"b\",\n      \"d\",\n      \"f\",\n      \"g\",\n      \"h\",\n      \"k\",\n      \"l\",\n      \"m\",\n      \"n\",\n      \"p\",\n      \"r\",\n      \"s\",\n      \"t\",\n      \"v\",\n      \"\"\n    ],\n    \"vowels\": [\n      \"a\",\n      \"e\",\n      \"i\",\n      \"o\",\n      \"u\"\n    ],\n    \"codas\": [\n      \"\",\n      \"\",\n      \"n\",\n      \"r\",\n      \"s\",\n      \"l\",\n      \"m\"\n    ],\n    \"endings\": [\n      \"a\",\n      \"o\",\n      \"en\",\n      \"ar\",\n      \"is\",\n      \"el\",\n      \"on\",\n      \"um\",\n      \"ia\",\n      \"et\"\n    ],\n    \"stems\": [\n      \"North\",\n      \"South\",\n      \"East\",\n      \"West\",\n      \"Upper\",\n      \"Lower\",\n      \"Middle\",\n      \"Outer\",\n      \"Inner\",\n      \"Central\",\n      \"Far\",\n      \"Near\"\n    ],\n    \"suffixes\": {\n      \"region\": \" Region\",\n      \"subregion\": \" District\",\n      \"settlement\": \" Town\",\n      \"landmark\": \" Site\"\n    }\n  },\n  \"terrains\": {\n    \"plains\": {\n      \"climate\": \"mild\",\n      \"goods\": [\n        \"food\",\n        \"fiber\"\n      ]\n    },\n    \"forest\": {\n      \"climate\": \"mild\",\n      \"goods\": [\n        \"wood\",\n        \"fiber\"\n      ]\n    },\n    \"hills\": {\n      \"climate\": \"mild\",\n      \"goods\": [\n        \"metal\",\n        \"fiber\",\n        \"food\"\n      ]\n    },\n    \"mountain\": {\n      \"climate\": \"cold\",\n      \"goods\": [\n        \"metal\",\n        \"salt\"\n      ],\n      \"crossing\": \"pass\"\n    },\n    \"marsh\": {\n      \"climate\": \"mild\",\n      \"goods\": [\n        \"fish\",\n        \"salt\"\n      ],\n      \"crossing\": \"ford\"\n    },\n    \"desert\": {\n      \"climate\": \"hot\",\n      \"goods\": [\n        \"salt\",\n        \"metal\"\n      ]\n    },\n    \"water\": {\n      \"climate\": \"mild\",\n      \"goods\": [\n        \"fish\"\n      ],\n      \"crossing\": \"ferry\",\n      \"settleAs\": \"coast\"\n    },\n    \"coast\": {\n      \"climate\": \"mild\",\n      \"goods\": [\n        \"fish\",\n        \"salt\"\n      ]\n    }\n  },\n  \"regionTerrains\": [\n    \"plains\",\n    \"forest\",\n    \"hills\",\n    \"mountain\",\n    \"marsh\",\n    \"coast\"\n  ],\n  \"subregionTerrains\": [\n    \"plains\",\n    \"forest\",\n    \"hills\",\n    \"marsh\",\n    \"coast\"\n  ],\n  \"goods\": [\n    {\n      \"name\": \"food\",\n      \"price\": 10\n    },\n    {\n      \"name\": \"wood\",\n      \"price\": 12\n    },\n    {\n      \"name\": \"metal\",\n      \"price\": 20\n    },\n    {\n      \"name\": \"fish\",\n      \"price\": 8\n    },\n    {\n      \"name\": \"fiber\",\n      \"price\": 14\n    },\n    {\n      \"name\": \"salt\",\n      \"price\": 25\n    },\n    {\n      \"name\": \"tools\",\n      \"price\": 40\n    },\n    {\n      \"name\": \"cloth\",\n      \"price\": 30\n    }\n  ],\n  \"madeGoods\": [\n    \"tools\",\n    \"cloth\"\n  ],\n  \"festivalGoods\": [\n    \"cloth\",\n    \"salt\"\n  ],\n  \"weather\": {\n    \"kinds\": {\n      \"clear\": {\n        \"speed\": 100,\n        \"text\": \"the weather is clear\"\n      },\n      \"rain\": {\n        \"speed\": 90,\n        \"text\": \"rain is falling\"\n      },\n      \"fog\": {\n        \"speed\": 85,\n        \"text\": \"fog hangs over everything\"\n      },\n      \"storm\": {\n        \"speed\": 60,\n        \"text\": \"a storm is blowing\"\n      },\n      \"snow\": {\n        \"speed\": 70,\n        \"text\": \"snow is falling\",\n        \"climate\": \"cold\"\n      },\n      \"heatwave\": {\n        \"speed\": 80,\n        \"text\": \"the heat is oppressive\",\n        \"climate\": \"hot\"\n      }\n    },\n    \"tables\": {\n      \"mild\": [\n        [\n          \"clear\",\n          50\n        ],\n        [\n          \"rain\",\n          25\n        ],\n        [\n          \"fog\",\n          15\n        ],\n        [\n          \"storm\",\n          10\n        ]\n      ],\n      \"hot\": [\n        [\n          \"clear\",\n          55\n        ],\n        [\n          \"heatwave\",\n          30\n        ],\n        [\n          \"fog\",\n          10\n        ],\n        [\n          \"storm\",\n          5\n        ]\n      ],\n      \"cold\": [\n        [\n          \"clear\",\n          35\n        ],\n        [\n          \"snow\",\n          40\n        ],\n        [\n          \"fog\",\n          10\n        ],\n        [\n          \"storm\",\n          15\n        ]\n      ]\n    },\n    \"chillSeasons\": [\n      \"winter\"\n    ]\n  },\n  \"festivals\": [\n    \"Market Day\",\n    \"Founders' Day\",\n    \"Open Day\",\n    \"Spring Fair\",\n    \"Summer Fair\",\n    \"Autumn Fair\",\n    \"Winter Fair\",\n    \"Holiday\",\n    \"Parade\",\n    \"Games Week\"\n  ],\n  \"eras\": [\n    {\n      \"name\": \"Early\",\n      \"until\": 250\n    },\n    {\n      \"name\": \"Middle\",\n      \"until\": 500\n    },\n    {\n      \"name\": \"Late\",\n      \"until\": 800\n    },\n    {\n      \"name\": \"Recent\",\n      \"until\": null\n    }\n  ],\n  \"moon\": [\n    \"new moon\",\n    \"waxing crescent\",\n    \"first quarter\",\n    \"waxing gibbous\",\n    \"full moon\",\n    \"waning gibbous\",\n    \"last quarter\",\n    \"waning crescent\"\n  ],\n  \"signs\": {\n    \"shortage\": \"{good} is scarce\",\n    \"glut\": \"{good} is plentiful\",\n    \"caravan\": \"a shipment brought {good}\",\n    \"other\": \"{good} is changing\"\n  },\n  \"calendar\": {\n    \"months\": [\n      \"Month One\",\n      \"Month Two\",\n      \"Month Three\",\n      \"Month Four\",\n      \"Month Five\",\n      \"Month Six\",\n      \"Month Seven\",\n      \"Month Eight\",\n      \"Month Nine\",\n      \"Month Ten\",\n      \"Month Eleven\",\n      \"Month Twelve\",\n      \"Month Thirteen\",\n      \"Month Fourteen\",\n      \"Month Fifteen\",\n      \"Month Sixteen\"\n    ],\n    \"weekdays\": [\n      \"Weekday One\",\n      \"Weekday Two\",\n      \"Weekday Three\",\n      \"Weekday Four\",\n      \"Weekday Five\",\n      \"Weekday Six\",\n      \"Weekday Seven\",\n      \"Weekday Eight\"\n    ],\n    \"seasons\": [\n      [\n        \"Winter\",\n        \"Summer\"\n      ],\n      [\n        \"Winter\",\n        \"Spring\",\n        \"Autumn\"\n      ],\n      [\n        \"Winter\",\n        \"Spring\",\n        \"Summer\",\n        \"Autumn\"\n      ]\n    ]\n  }\n}\n",
+  "sessions/2026-11-19.md": "# Session 2026-11-19\n\n- The locals talk about the price of salt. <!-- ev-8 -->\n",
+  "things/brass-key.md": "---\nbardo: thing\nid: brass-key\nname: \"Brass Key\"\nat: old-mill\n---\n\nA small brass key, green with age.\n"
+ },
+ "party": [
+  "wren",
+  "tamsin"
+ ],
+ "defaultPack": "(the built-in default pack; tests put it back)",
+ "shingles": null
+}
