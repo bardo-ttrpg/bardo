@@ -67,8 +67,11 @@ export function decideCounter(
     ...e.header,
     counters: { ...e.header.counters, [name]: after },
   };
+  // A counter that is also under secret: is the GM's (the scene sheet hides it): no value of it
+  // goes into the summary or a warning, and player views hide its values (review m2 F5).
+  const secret = Object.hasOwn(e.header.secret, name);
   const warnings: Warning[] = [];
-  if (after <= 0)
+  if (after <= 0 && !secret)
     warnings.push({
       code: "COUNTER_AT_ZERO",
       message: `${name} is ${after}. What that means is the campaign's rules' call, not Bardo's.`,
@@ -76,7 +79,9 @@ export function decideCounter(
   const why = input.reason ? ` (${input.reason})` : "";
   return plan({
     command: "counter",
-    summary: `${e.header.name}: ${name} ${before ?? "unset"} to ${after}${why}`,
+    summary: secret
+      ? `${e.header.name}: the secret counter ${name} changed${why}`
+      : `${e.header.name}: ${name} ${before ?? "unset"} to ${after}${why}`,
     data: {
       id: e.header.id,
       name,
@@ -94,6 +99,7 @@ export function decideCounter(
       delta: after - (before ?? 0),
       atOrBelowZero: after <= 0,
       reason: input.reason,
+      secret,
     },
     warnings,
   });

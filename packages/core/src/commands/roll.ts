@@ -141,6 +141,17 @@ export function statsOf(
   return stats;
 }
 
+/**
+ * Whether a roll adds one of the roller's secret stats (a fact or counter that is also under
+ * secret:): its total gives the value away, so summaries leave the total out (review m2 F5).
+ */
+export const addsSecretStat = (
+  names: readonly string[],
+  roller: Entity | null,
+): boolean =>
+  roller !== null &&
+  names.some((n) => Object.hasOwn(roller.header.secret, n.toLowerCase()));
+
 /** The id of the n-th roll (0-based) an event makes: r-<seq>, then r-<seq>-2, ... */
 export const rollIdFor = (seq: number, n: number) =>
   n === 0 ? `r-${seq}` : `r-${seq}-${n + 1}`;
@@ -241,7 +252,7 @@ export function decideRoll(
       o.winner === "attacker" ? input.who : o.winner === "defender" ? vs : null;
     return plan({
       command: "roll",
-      summary: `${input.who} vs ${vs}: ${rule.id} ${a.total} to ${d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${why}`,
+      summary: `${input.who} vs ${vs}: ${rule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${why}`,
       data: {
         roll: a.id,
         rolls: [a.id, d.id],
@@ -278,7 +289,7 @@ export function decideRoll(
   const band = draft.band ?? null;
   return plan({
     command: "roll",
-    summary: `${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${draft.total}${band ? `: ${band}` : ""}${why}`,
+    summary: `${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}` : ""}${why}`,
     data: {
       roll: draft.id,
       expr: draft.expr,

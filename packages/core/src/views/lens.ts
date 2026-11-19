@@ -80,6 +80,11 @@ export interface Lens {
   readonly redact: (text: string) => string;
   /** One fact value: text redacted, a number or boolean equal to a secret value hidden. */
   readonly redactValue: (value: Scalar) => Scalar;
+  /**
+   * Whether the view must hide an entity's fact or counter `key` whatever its value: the key
+   * is also under the entity's `secret:` (a secret counter, as the scene sheet hides it).
+   */
+  readonly hides: (entityId: string, key: string) => boolean;
 }
 
 /** An entity as a view names it: the id only when the name is known (review r3 F5). */
@@ -302,6 +307,7 @@ export function makeLens(
       }),
       redact: (t) => t,
       redactValue: (v) => v,
+      hides: () => false,
     };
   const viewers = spec.kind === "party" ? world.config.party : [spec.id];
   const nameKey = (n: string) => key(n.trim());
@@ -439,6 +445,10 @@ export function makeLens(
         : secrets.has(key(String(v)))
           ? HIDDEN
           : v,
+    hides: (id, k) => {
+      const secret = world.entities.get(id)?.header.secret;
+      return secret !== undefined && Object.hasOwn(secret, k.toLowerCase());
+    },
   };
 }
 

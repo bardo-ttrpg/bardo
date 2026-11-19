@@ -31,7 +31,7 @@ import {
   type RollDraft,
   validLine,
 } from "./plan.ts";
-import { rollIdFor, statsOf } from "./roll.ts";
+import { addsSecretStat, rollIdFor, statsOf } from "./roll.ts";
 
 export interface FightWorld {
   readonly config: CampaignConfig;
@@ -105,6 +105,8 @@ export function decideFightStart(
   if (input.order !== null && input.initiative !== null)
     return refuse("USAGE", "Give --order or --initiative, not both.");
   let ordered: Combatant[] = ids.map((id) => ({ id, init: null, left: null }));
+  // Combatants whose initiative adds a secret stat: the summary leaves their total out.
+  let secretInit = new Set<string>();
   const rolls: RollDraft[] = [];
   if (input.order !== null) {
     const order = [...new Set(input.order)];
@@ -122,6 +124,9 @@ export function decideFightStart(
         "--initiative is not a valid dice expression (for example d20+AGI).",
       );
     const names = statNames(parsed.expr);
+    secretInit = new Set(
+      people.filter((p) => addsSecretStat(names, p)).map((p) => p.header.id),
+    );
     const totals: number[] = [];
     for (const [n, p] of people.entries()) {
       const stats = statsOf(names, p);
@@ -171,7 +176,7 @@ export function decideFightStart(
   const first = ordered[0]?.id as string;
   return plan({
     command: "fight",
-    summary: `Fight started: ${ordered.map((c) => `${nameOf(world, c.id)}${c.init === null ? "" : ` (${c.init})`}`).join(", ")}. Round 1: ${nameOf(world, first)}'s turn`,
+    summary: `Fight started: ${ordered.map((c) => `${nameOf(world, c.id)}${c.init === null || secretInit.has(c.id) ? "" : ` (${c.init})`}`).join(", ")}. Round 1: ${nameOf(world, first)}'s turn`,
     data: {
       action: "start",
       combatants: ordered.map((c) => c.id),

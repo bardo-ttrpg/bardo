@@ -25,7 +25,7 @@ import {
   undoneSeqs,
   voidedRolls,
 } from "../log/events.ts";
-import type { Lens } from "../views/lens.ts";
+import { HIDDEN, type Lens } from "../views/lens.ts";
 
 const str = (x: unknown) => (typeof x === "string" ? x : null);
 
@@ -138,7 +138,12 @@ export function historyView(
       seq: r.seq,
       ts: r.ts,
       expr: r.expr,
-      total: r.total,
+      // A total that adds the roller's secret stat gives it away (review m2 F5).
+      total: r.terms.some(
+        (t) => t.kind === "stat" && r.who !== null && lens.hides(r.who, t.name),
+      )
+        ? HIDDEN
+        : r.total,
       who: r.who,
       reason: r.reason === null ? null : lens.redact(r.reason),
       check: r.check,
