@@ -13,6 +13,8 @@
 //     classification (secret stats and counters, GM-only parts) before they render. Text is
 //     rendered before this point, so no rendering decision ever reads a redacted value.
 import {
+  type CampaignConfig,
+  defaultConfig,
   ENTITY_FOLDERS,
   type Entity,
   type Knowledge,
@@ -105,7 +107,13 @@ export const partyLens = (store: Store) =>
  */
 export const tolerantLens = (store: Store) =>
   Effect.gen(function* () {
-    const config = yield* store.config;
+    // A broken bardo.json is one of the things check reports (review m2 r3 F6): without it the
+    // lens has no viewers, so it hides every protected name and secret it can gather.
+    const read = yield* Effect.result(store.config);
+    const config: CampaignConfig =
+      read._tag === "Success"
+        ? read.success
+        : { ...defaultConfig(""), party: [] };
     const map = new Map<string, Entity>();
     const duplicates: Protected[] = [];
     for (const folder of ENTITY_FOLDERS)
@@ -140,6 +148,25 @@ export const tolerantLens = (store: Store) =>
       { config, entities: map, claims, retired },
     );
   });
+
+/** What a party view adds when it showed a path with a hidden name replaced (review m2 r3 F6). */
+export const PATHS_HIDDEN_HINT =
+  "run bardo check --gm to see real file paths (GM information: never show it to the player)";
+const PATHS_HIDDEN: Warning = {
+  code: "PATHS_HIDDEN",
+  message: `Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, ${PATHS_HIDDEN_HINT}.`,
+};
+
+/** Whether redacting changes a `path` anywhere in `value` (data or warnings). */
+const hidesPath = (lens: Lens, value: unknown): boolean => {
+  if (Array.isArray(value)) return value.some((x) => hidesPath(lens, x));
+  if (typeof value !== "object" || value === null) return false;
+  return Object.entries(value).some(([k, v]) =>
+    k === "path" && typeof v === "string"
+      ? lens.redact(v) !== v
+      : hidesPath(lens, v),
+  );
+};
 
 export const UNVIEWABLE =
   "The party view could not be built, so Bardo shows no details. Run bardo check, fix what it reports, then run the command again.";
@@ -231,12 +258,17 @@ export const protect = (outcome: Outcome) =>
     }
     if (!o.ok) {
       const e = o.error;
+      const pathsHidden = e.report ? hidesPath(lens, e.report.data) : false;
+      const hint =
+        e.hint === null
+          ? null
+          : `${lens.redact(e.hint)}${pathsHidden ? ` To repair files, ${PATHS_HIDDEN_HINT}.` : ""}`;
       return {
         ok: false,
         error: new BardoError({
           code: e.code,
           message: lens.redact(e.message),
-          hint: e.hint === null ? null : lens.redact(e.hint),
+          hint,
           ...(e.report
             ? {
                 report: {
@@ -250,12 +282,16 @@ export const protect = (outcome: Outcome) =>
       } as Outcome;
     }
     const s = o.success;
+    const pathsHidden = hidesPath(lens, s.data) || hidesPath(lens, s.warnings);
     return {
       ok: true,
       success: {
         ...s,
         data: redactDeep(lens, s.data),
-        warnings: redactWarnings(lens, s.warnings),
+        warnings: [
+          ...redactWarnings(lens, s.warnings),
+          ...(pathsHidden ? [PATHS_HIDDEN] : []),
+        ],
         text: lens.redact(s.text),
       },
     } as Outcome;

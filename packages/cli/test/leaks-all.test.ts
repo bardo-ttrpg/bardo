@@ -977,3 +977,68 @@ describe("review r3 F2: check protects the names of every header that parses", (
     expect(all).toMatch(/a veiled visitor/);
   });
 });
+
+describe("review r3 F6: check reports a broken bardo.json, and check --gm repairs", () => {
+  it("a broken bardo.json is reported with its real path and error, names still hidden", async () => {
+    const dir = fresh();
+    sisterIde(dir);
+    expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
+    writeFileSync(join(dir, "bardo.json"), "{");
+    const outs = await collect(dir, [["check"]]);
+    expect(leaked(outs, SISTER)).toEqual([]);
+    const r = await bardoIn(dir, "check", "--json");
+    expect(r.code).toBe(2);
+    const errors = dataOf<{ errors: { code: string; path?: string }[] }>(
+      r,
+    ).errors;
+    expect(errors).toContainEqual(
+      expect.objectContaining({ code: "BAD_CAMPAIGN", path: "bardo.json" }),
+    );
+    const text = await bardoIn(dir, "check");
+    expect(text.stdout).toMatch(/error BAD_CAMPAIGN: .*\(bardo\.json\)/);
+    expect(text.stdout).not.toMatch(/The party view could not be built/);
+  });
+
+  it("check --gm shows real paths and names, marked as GM output", async () => {
+    const dir = fresh();
+    sisterIde(dir);
+    const party = await bardoIn(dir, "check");
+    expect(party.stdout).toMatch(/npcs\/a hooded pilgrim\.md/);
+    expect(party.stdout).toMatch(/run bardo check --gm to see real file paths/);
+    const pj = await bardoIn(dir, "check", "--json");
+    expect(JSON.stringify(pj.json)).toMatch(
+      /run bardo check --gm to see real file paths/,
+    );
+    const gm = await bardoIn(dir, "check", "--gm");
+    expect(gm.stdout).toMatch(/^GM VIEW \(spoilers\)/);
+    expect(gm.stdout).toMatch(/npcs\/sister-ide\.md/);
+    expect(gm.stdout).not.toMatch(/check --gm to see real file paths/);
+    const gj = await bardoIn(dir, "check", "--gm", "--json");
+    expect(gj.json).toMatchObject({ ok: true, data: { view: "gm" } });
+    expect(JSON.stringify(gj.json)).toMatch(/npcs\/sister-ide\.md/);
+    // A check with nothing hidden gets no such hint.
+    const plain = await bardoIn(fresh(), "check");
+    expect(plain.stdout).not.toMatch(/check --gm/);
+  });
+
+  it("RECOVERY_CONFLICT names check --gm, and check --gm shows the journal's real paths", async () => {
+    const dir = fresh();
+    sisterIde(dir);
+    const crashed = bardoBin(
+      dir,
+      ["counter", "sister-ide", "hp", "-1", "--json"],
+      { BARDO_TESTING: "1", BARDO_TEST_FAULT: "journal" },
+    );
+    expect(crashed.code, crashed.stdout + crashed.stderr).toBe(86);
+    edit(dir, "npcs/sister-ide.md", "  hp: 7", "  hp: 5");
+    const r = await bardoIn(dir, "time", "--json");
+    expect(r.json?.error).toMatchObject({ code: "RECOVERY_CONFLICT" });
+    expect(String((r.json?.error as { hint: string }).hint)).toMatch(
+      /run bardo check --gm to see real file paths/,
+    );
+    expect(JSON.stringify(r.json)).not.toMatch(/sister/i);
+    const gm = await bardoIn(dir, "check", "--gm");
+    expect(gm.stdout).toMatch(/^GM VIEW \(spoilers\)/);
+    expect(gm.stdout + gm.stderr).toMatch(/npcs\/sister-ide\.md/);
+  });
+});

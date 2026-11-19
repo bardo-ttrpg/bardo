@@ -89,3 +89,11 @@ describe("the guide (M2 fixes, round 2)", () => {
     expect(g).toMatch(/do not run the command again/i);
   });
 });
+
+describe("the guide (M2 fixes, round 3)", () => {
+  it("names check --gm as the repair view, never to be shown to the player", () => {
+    expect(g).toMatch(
+      /Use `bardo check --gm` when you need to repair files[^\n]*Never paste its output to the player\./,
+    );
+  });
+});

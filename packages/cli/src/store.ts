@@ -771,7 +771,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           return yield* bardoError(
             "RECOVERY_CONFLICT",
             `The unfinished command ${j.seq} would overwrite changes made since it stopped: ${conflicts.join(", ")}.`,
-            "Keep the version you want, then remove .bardo/pending.json by hand and run bardo check.",
+            "Keep the version you want, then remove .bardo/pending.json by hand and run bardo check. To find the files, run bardo check --gm to see real file paths (GM information: never show it to the player).",
           );
       });
 
@@ -866,7 +866,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         );
       return issue(
         "PENDING_RECOVERY",
-        `Command ${j.success.seq} stopped before it finished. The next command that changes the campaign (for example bardo check --accept) completes it.`,
+        `Command ${j.success.seq} stopped before it finished (it writes ${j.success.writes.map((w) => w.path).join(", ") || "no files"}). The next command that changes the campaign (for example bardo check --accept) completes it.`,
       );
     });
 

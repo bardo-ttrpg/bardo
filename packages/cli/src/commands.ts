@@ -2260,16 +2260,32 @@ const check = Command.make(
       ),
       Flag.withDefault(false),
     ),
+    gm: Flag.Boolean("gm").pipe(
+      Flag.withDescription(
+        "GM repair view: real file paths and names (never show it to the player)",
+      ),
+      Flag.withDefault(false),
+    ),
   },
   (input) =>
     run(
       Effect.gen(function* () {
+        // check --gm is the GM's repair view: real paths and names, marked like any --gm
+        // output (review m2 r3 F6).
+        const gmView = (s: Success): Success =>
+          input.gm
+            ? {
+                ...s,
+                data: { ...(s.data as object), view: "gm" },
+                text: gmMark("gm", s.text),
+              }
+            : s;
         if (input.fix && input.accept)
           return yield* bardoError(
             "USAGE",
             "Run check --fix and check --accept one at a time.",
           );
-        if (input.fix) return yield* fixLogs;
+        if (input.fix) return gmView(yield* fixLogs);
         // A plain check changes nothing, so it does not replay a journal a crash left: it
         // reports it with everything else. --accept changes the campaign, so it replays first.
         const store = yield* openWith(input.accept);
@@ -2284,16 +2300,24 @@ const check = Command.make(
           warnings: report.warnings,
           counts: report.counts,
         };
-        if (pending)
+        if (pending) {
+          const shown = gmView({
+            command: "check",
+            revision: 0,
+            data,
+            warnings: [],
+            text: lines.join("\n"),
+          });
           return yield* new BardoError({
             code: "PENDING_RECOVERY",
             message: ERROR_CODES.PENDING_RECOVERY[1],
             hint: pending.message,
-            report: { command: "check", data, text: lines.join("\n") },
+            report: { command: "check", data: shown.data, text: shown.text },
           });
+        }
         if (!input.accept) {
           const st = yield* store.state;
-          return {
+          return gmView({
             command: "check",
             revision: st.revision,
             data,
@@ -2301,21 +2325,23 @@ const check = Command.make(
             text: lines.join("\n"),
             // Errors exit 2 (warnings alone exit 0), so agents can rely on the exit code.
             ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
-          } satisfies Success;
+          } satisfies Success);
         }
         const r = yield* store.commit((ctx) => decideAccept(report, ctx));
-        return {
+        return gmView({
           command: "check",
           revision: r.seq,
           data: { ...data, accepted: report.handEdits.map((h) => h.path) },
           warnings: [],
           text: `${lines.join("\n")}\nAccepted ${report.handEdits.length} hand-edited file(s).`,
-        } satisfies Success;
+        } satisfies Success);
       }),
-      { tolerant: true },
+      { tolerant: true, gm: input.gm },
     ),
 ).pipe(
-  Command.withDescription("Check the campaign; --accept adopts hand edits"),
+  Command.withDescription(
+    "Check the campaign; --accept adopts hand edits; --gm shows real paths for repairs",
+  ),
 );
 
 // ---- history ---------------------------------------------------------------------------

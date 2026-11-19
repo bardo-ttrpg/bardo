@@ -62,7 +62,8 @@ bardo add thing "Brass Key" --at wren
 - Never copy rulebook text into the campaign. Write the rules in your own words.
 - Give every exit its minutes (\`--exit place:minutes\`): \`move\` and \`travel\` run the clock by them, and \`travel\` refuses a leg without a time. Travel modes go in \`bardo.json\`: \`"travel": {"modes": {"foot": 1, "horse": 0.5}}\` multiplies the minutes.
 - A calendar is optional: \`rules/world/calendar.md\` (hours per day, start date, months, weekdays; see the example campaign). Without one, time shows as \`Day N, HH:MM\`.
-- After editing a file by hand, run \`bardo check\`; \`bardo check --accept\` adopts the edit. Files that were already there before Bardo's first change (a copied example, files you wrote first) are adopted as they are by that first change; only later edits count as hand edits.`;
+- After editing a file by hand, run \`bardo check\`; \`bardo check --accept\` adopts the edit. Files that were already there before Bardo's first change (a copied example, files you wrote first) are adopted as they are by that first change; only later edits count as hand edits.
+- Use \`bardo check --gm\` when you need to repair files: it shows real file paths and names, where the party view of \`check\` shows a path with a hidden name replaced (\`npcs/a hooded pilgrim.md\`). Never paste its output to the player.`;
 
 const time = `## Time
 
@@ -102,7 +103,7 @@ Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir
 | \`bardo record "<text>" [--who a,b] [--gm] [--at <place>]\` | Something happened; witnesses learn it. |
 | \`bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--forget <claimId>]\` | One character learns or forgets one thing. |
 | \`bardo add character\\|npc\\|place\\|thing "<name>" [...]\` | A new entity. |
-| \`bardo check [--accept\\|--fix]\` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). \`--accept\` adopts hand edits; \`--fix\` repairs a torn last log line left by a crash. |
+| \`bardo check [--accept\\|--fix] [--gm]\` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). \`--accept\` adopts hand edits; \`--fix\` repairs a torn last log line left by a crash; \`--gm\` is the GM repair view, with real paths (never show it to the player). |
 | \`bardo history [-n <count>] [--rolls] [--as <character> \\| --gm [--as <id>]]\` | What happened, newest last, as the party knows it; re-rolls are flagged. |
 | \`bardo undo\` | Restores the files, the clock, the fight and the schedule before the latest event; its rolls stay in the log, voided. |`;
 
