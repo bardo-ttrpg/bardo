@@ -4,6 +4,7 @@ import {
   chillInWinter,
   climateIn,
   forecast,
+  MAX_CLOCK,
   MAX_DAY,
   MAX_FORECAST_DAYS,
   DEFAULT_PACK as P,
@@ -122,5 +123,18 @@ describe("climateIn", () => {
     expect(climateIn("mountain", "Winter", P)).toBe("cold");
     expect(climateIn("mountain", "Summer", P)).toBe("cold");
     expect(climateIn("", "Winter", P)).toBe("cold");
+  });
+});
+
+describe("weather at the largest clocks (M3 fix 5)", () => {
+  it("covers every day the clock can reach, with 1-hour days, plus a full forecast", () => {
+    // the shortest day a calendar allows is one hour
+    const lastDay = Math.floor(MAX_CLOCK / 60);
+    expect(MAX_DAY).toBeGreaterThanOrEqual(lastDay + MAX_FORECAST_DAYS - 1);
+    for (const day of [600_000_060 / 60, lastDay - 1, lastDay])
+      for (const c of ["mild", "hot", "cold"] as const)
+        expect(weatherOn("r1", "p1", day, c, P).ok, `${day}`).toBe(true);
+    const f = forecast("r1", "p1", lastDay, MAX_FORECAST_DAYS, "mild", P);
+    expect(f.ok && f.days.length).toBe(MAX_FORECAST_DAYS);
   });
 });

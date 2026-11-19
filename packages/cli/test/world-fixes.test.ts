@@ -80,3 +80,54 @@ describe('a pack whose good is named "-" (fix 4)', () => {
     expect(snapshot(dir, false)).toEqual(before);
   });
 });
+
+describe("weather at the largest clocks (fix 5)", () => {
+  it("stays in world, world --gm and its forecast with 1-hour days, up to MAX_CLOCK", async () => {
+    const dir = fresh();
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "world",
+          "seed",
+          "--seed",
+          "deadbeef",
+          "--regions",
+          "1",
+          "--json",
+        )
+      ).json?.ok,
+    ).toBe(true);
+    const cal = join(dir, "rules/world/calendar.md");
+    writeFileSync(
+      cal,
+      readFileSync(cal, "utf8").replace(
+        "hours per day: 24",
+        "hours per day: 1",
+      ),
+    );
+    const statePath = join(dir, ".bardo/state.json");
+    for (const clock of [
+      600_000_000, 600_000_060, 999_999_999, 1_000_000_000,
+    ]) {
+      const s = JSON.parse(readFileSync(statePath, "utf8"));
+      s.clock = clock;
+      writeFileSync(statePath, JSON.stringify(s));
+      const w = await bardoIn(dir, "world", "--json");
+      expect(w.json?.ok, `${clock}`).toBe(true);
+      const places = (
+        w.json?.data as { places?: { weather: unknown }[] } | undefined
+      )?.places;
+      expect(places?.length, `${clock}`).toBeGreaterThan(0);
+      for (const p of places ?? [])
+        expect(p.weather, `${clock}`).not.toBeNull();
+      const gm = await bardoIn(dir, "world", "--gm", "--json");
+      const forecast = (
+        gm.json?.data as { forecast?: { weather: unknown }[] } | undefined
+      )?.forecast;
+      expect(forecast?.length, `${clock}`).toBeGreaterThan(0);
+      for (const f of forecast ?? [])
+        expect(f.weather, `${clock}`).not.toBeNull();
+    }
+  });
+});
