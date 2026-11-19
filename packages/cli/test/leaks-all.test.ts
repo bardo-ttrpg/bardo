@@ -11,7 +11,7 @@
 // read): every party-view command must then fail closed, with nothing committed.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ERROR_CODES } from "@bardo/core";
+import { ERROR_CODES, PROTOCOL_WORDS } from "@bardo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bardoBin, bardoIn, cleanup, copyExample, lines } from "./helpers.ts";
 
@@ -342,6 +342,26 @@ describe("every M2 command keeps every planted secret out of player views", () =
       await both(args);
   });
 
+  it("every JSON key Bardo prints is a protocol word (review r2 R6)", () => {
+    // Keys under these hold the campaign's own keys (fact keys, band labels), redacted apart.
+    const CAMPAIGN = new Set(["facts", "counters", "bands", "secret"]);
+    const keys = new Set<string>();
+    const walk = (v: unknown, parent: string | null) => {
+      if (Array.isArray(v)) for (const x of v) walk(x, parent);
+      else if (typeof v === "object" && v !== null)
+        for (const [k, x] of Object.entries(v)) {
+          if (parent === null || !CAMPAIGN.has(parent)) keys.add(k);
+          walk(x, k);
+        }
+    };
+    for (const o of outputs)
+      if (o.args.includes("--json")) walk(JSON.parse(o.out.trim()), null);
+    expect(keys.size).toBeGreaterThan(40);
+    expect(
+      [...keys].filter((k) => !PROTOCOL_WORDS.has(k.toLowerCase())),
+    ).toEqual([]);
+  });
+
   it("nothing leaked, and the planted secrets were really exercised", async () => {
     const leaks = outputs.flatMap((o) =>
       found(o.out).map((re) => `${o.args.join(" ")} -> ${re}`),
@@ -453,6 +473,7 @@ const collect = async (
     }
   return out;
 };
+const dataOf = <T>(r: { json: unknown }) => (r.json as { data: T }).data;
 const leaked = (outs: readonly Ran[], forbidden: readonly RegExp[]) =>
   outs.flatMap((o) =>
     forbidden
@@ -547,4 +568,95 @@ describe("review r2 R1: nothing reaches the terminal without passing the one bou
     expect(leaked(outs, SISTER)).toEqual([]);
     expect(outs.every((o) => o.out.includes("LOCK_TAKEN_OVER"))).toBe(true);
   });
+});
+
+describe("review r2 R6, R7: protocol words and booleans as secret values", () => {
+  /** The example, with wren keeping one secret value, adopted. */
+  const withSecret = async (value: string) => {
+    const dir = fresh();
+    edit(
+      dir,
+      "characters/wren.md",
+      "---\n\nA wiry",
+      `secret:\n  password: ${value}\n---\n\nA wiry`,
+    );
+    return dir;
+  };
+  const ok = async (dir: string, ...args: string[]) => {
+    const r = await bardoIn(dir, ...args);
+    expect(r.code, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
+    return r;
+  };
+
+  for (const word of ["order", "scenes", "round", "name"])
+    it(`a secret value "${word}" leaves the output's schema whole`, async () => {
+      const dir = await withSecret(`"${word}"`);
+      const start = await ok(dir, "fight", "start", "wren", "hollis", "--json");
+      expect(start.json).toMatchObject({
+        ok: true,
+        data: { round: 1, order: [{ id: "wren" }, { id: "hollis" }] },
+      });
+      const status = await ok(dir, "fight", "--json");
+      expect(Array.isArray(dataOf<{ order: unknown }>(status).order)).toBe(
+        true,
+      );
+      const turn = await ok(dir, "fight", "turn");
+      expect(turn.stdout).toMatch(/Round 1: Hollis's turn/);
+      expect(turn.stdout).toMatch(/Order: Wren, Hollis/);
+      for (const view of [[], ["--as", "wren"]]) {
+        const scene = await ok(dir, "scene", ...view, "--json");
+        const d = scene.json?.data as { scenes: unknown[]; party: unknown[] };
+        expect(Array.isArray(d.scenes) && d.scenes.length).toBe(1);
+        expect(Array.isArray(d.party)).toBe(true);
+        await ok(dir, "scene", ...view);
+      }
+      const h = await ok(dir, "history", "--json");
+      expect(Array.isArray(dataOf<{ events: unknown[] }>(h).events)).toBe(true);
+      await ok(dir, "fight", "end");
+      // Bardo cannot search output for a protocol word: check says so, as a warning.
+      const c = await bardoIn(dir, "check", "--json");
+      expect(c.code).toBe(0);
+      expect(
+        dataOf<{ warnings: { code: string; path?: string }[] }>(c).warnings,
+      ).toContainEqual(
+        expect.objectContaining({
+          code: "SECRET_NOT_HIDEABLE",
+          path: "characters/wren.md",
+        }),
+      );
+    });
+
+  for (const value of ["false", "true", '"false"', '"…!"'])
+    it(`a secret value ${value} never turns into [hidden] or a yes`, async () => {
+      const dir = await withSecret(value);
+      const s = await ok(
+        dir,
+        "time",
+        "schedule",
+        "The bell rings.",
+        "--in",
+        "1m",
+      );
+      expect(s.stdout).not.toMatch(/GM only/);
+      expect(s.stdout).not.toMatch(/\[hidden\]/);
+      const j = await ok(
+        dir,
+        "time",
+        "schedule",
+        "The bell rings false.",
+        "--in",
+        "2m",
+        "--json",
+      );
+      expect(j.json?.data).toMatchObject({ gm: false });
+      const list = await ok(dir, "time", "schedule", "--list", "--json");
+      expect(JSON.stringify(list.json)).not.toMatch(/\[hidden\]/);
+      expect(JSON.stringify(list.json)).toMatch(/The bell rings false\./);
+      const r = await ok(dir, "record", "The rumour is false.", "--json");
+      expect(r.json?.data).toMatchObject({ gm: false });
+      const c = await bardoIn(dir, "check", "--json");
+      expect(
+        dataOf<{ warnings: { code: string }[] }>(c).warnings.map((w) => w.code),
+      ).toContain("SECRET_NOT_HIDEABLE");
+    });
 });

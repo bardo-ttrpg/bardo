@@ -78,7 +78,10 @@ export interface Lens {
   ) => Shown;
   /** Redacts unlearned names and secret values (the identity for the GM). */
   readonly redact: (text: string) => string;
-  /** One fact value: text redacted, a number or boolean equal to a secret value hidden. */
+  /**
+   * One fact value: text redacted, a number equal to a secret value hidden. A boolean is never
+   * hidden: a hidden value must not read as a yes (review m2 r2 R7).
+   */
   readonly redactValue: (value: Scalar) => Scalar;
   /**
    * Whether the view must hide an entity's fact or counter `key` whatever its value: the key
@@ -94,16 +97,80 @@ export interface Shown {
 }
 
 export const HIDDEN = "[hidden]";
-// A secret value is redacted from 2 characters on, as a whole word (a number or boolean as a
-// whole token). A 1-character value would hit ordinary letters and digits, so it is not
-// redacted in text: add refuses one and check reports SECRET_TOO_SHORT as an error, and the
-// scene sheet hides a value equal to one whole (review r3 F4, r4 P2).
+/** What a player view shows in place of a value it hides. */
+export type Hidden = typeof HIDDEN;
+// A secret value is redacted from 2 characters on, as a whole word (a number as a whole
+// token). A 1-character value would hit ordinary letters and digits, so it is not redacted in
+// text: add refuses one and check reports SECRET_TOO_SHORT as an error, and the scene sheet
+// hides a value equal to one whole (review r3 F4, r4 P2).
 export const MIN_REDACTED = 2;
 
-/** The text a secret value is matched by, any type; null when it is too short to redact. */
-export function secretToken(value: Scalar): string | null {
+/**
+ * Words Bardo's own output is made of: the keys and fixed values of its JSON, the words of its
+ * fixed text, booleans, and the placeholders a player view shows. A secret value that is one of
+ * them cannot be searched for without breaking the output or asserting something false (review
+ * m2 r2 R6, R7), so it is not searched for at all: check reports SECRET_NOT_HIDEABLE, and the
+ * player views hide the field by its key (a secret: field is never shown; a fact or counter
+ * under the same key is a secret stat). leaks-all.test.ts checks that every JSON key Bardo
+ * prints is listed here.
+ */
+export const PROTOCOL_WORDS: ReadonlySet<string> = new Set(
+  [
+    // booleans, nothing, placeholders and very common words
+    "true false null undefined yes no none nothing hidden someone somewhere unset",
+    "a an the and or of to in on at by for is it as be if not no with from",
+    // the envelope
+    "ok command revision data warnings warning error errors code message hint path report",
+    // views and entities
+    "view gm party character characters npc npcs place places thing things kind viewer",
+    "id name names aliases shown_as shownas text gmtext secret secrets facts fact counters",
+    "counter conditions condition sheet scenes scene present exits exit carrying minutes at",
+    "knowledge claim claims mode distrusted told heard seen learned forgot holder",
+    // history and the logs
+    "events event rolls roll seq ts expr who reason check voided rerollof reroll summary",
+    "undone undid total terms dice value sign notation pool stat band bands files folders",
+    "dir repaired cleared accepted counts line archive kept",
+    // rules
+    "rules rule draft approved status changed tie unreadable roll attacker defender winner",
+    "stalemate vs checks plain issue",
+    // time, movement and fights
+    "time clock calendar day text due in pending cancel cancelled fired gmfired witnesses",
+    "duration advance schedule movers mover to legs leg arrive forced factor by from move",
+    "travel fight action start turn turns round current order init left join leave end",
+    "note tally tallytext who before after delta atorbelowzero minute op",
+    "approval hash was",
+  ]
+    .join(" ")
+    .split(/\s+/)
+    .filter(Boolean),
+);
+
+/** How a secret value can be hidden in a player view. */
+export type SecretFit =
+  // searched for wherever it appears (from 2 characters on, and not a protocol word)
+  | "searchable"
+  // a single character: add refuses it, check reports SECRET_TOO_SHORT
+  | "short"
+  // a boolean, a protocol word or pure punctuation: hidden by its key only (see PROTOCOL_WORDS)
+  | "unsearchable"
+  // empty: nothing to hide
+  | "empty";
+
+export function secretFit(value: Scalar): SecretFit {
+  if (typeof value === "boolean") return "unsearchable";
   const s = String(value).trim().normalize("NFC");
-  return s.length >= MIN_REDACTED ? s : null;
+  if (s === "") return "empty";
+  if (s.length < MIN_REDACTED) return "short";
+  if (!/[\p{L}\p{N}]/u.test(s) || PROTOCOL_WORDS.has(s.toLowerCase()))
+    return "unsearchable";
+  return "searchable";
+}
+
+/** The text a secret value is searched for by; null when it cannot be (see secretFit). */
+export function secretToken(value: Scalar): string | null {
+  return secretFit(value) === "searchable"
+    ? String(value).trim().normalize("NFC")
+    : null;
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -126,6 +193,15 @@ interface Keep {
   readonly at: number; // where the term starts inside it
 }
 const WORDISH = /[\p{L}\p{N}_]/u;
+// A number inside an identifier, a date or a time (r-12, ev-12, 2026-11-12, 00:12) is part of
+// Bardo's own bookkeeping, not a value from the campaign: a secret number is not hidden there.
+const NUMERIC = /^[+-]?\p{N}+(?:[.,]\p{N}+)?$/u;
+const PART_BEFORE = /(?:[\p{L}\p{N}_]-|\p{N}:)$/u;
+const PART_AFTER = /^(?:-[\p{L}\p{N}]|:\p{N})/u;
+const inBookkeeping = (text: string, at: number, word: string) =>
+  NUMERIC.test(word) &&
+  (PART_BEFORE.test(text.slice(Math.max(0, at - 2), at)) ||
+    PART_AFTER.test(text.slice(at + word.length, at + word.length + 2)));
 const ARTICLE_BEFORE = /(^|[^\p{L}\p{N}_])(a|an|the)(\s+)$/iu;
 const STARTS_WITH_ARTICLE = /^(a|an|the)\s/i;
 
@@ -174,6 +250,7 @@ function replacer(
         (keeps.get(t) ?? []).some((k) => fits(text, at, k))
       )
         continue;
+      if (inBookkeeping(text, at, word)) continue;
       let rep = (t === undefined ? undefined : terms.get(t)) ?? HIDDEN;
       let head = text.slice(last, at);
       const art = ARTICLE_BEFORE.exec(head);
@@ -442,7 +519,7 @@ export function makeLens(
     redactValue: (v) =>
       typeof v === "string"
         ? redact(v)
-        : secrets.has(key(String(v)))
+        : typeof v === "number" && secrets.has(key(String(v)))
           ? HIDDEN
           : v,
     hides: (id, k) => {
@@ -453,29 +530,63 @@ export function makeLens(
 }
 
 /**
- * `value` as a player view may see it (objects and arrays are copied): every string redacted,
- * every number or boolean equal to a secret value hidden, and every object key redacted, keys
- * that redact alike merged (numbers summed). The GM view is the identity.
+ * `value` with every string redacted, and nothing else changed: for views that hide what they
+ * know to be secret themselves (the scene sheet hides secret stats by key).
  */
-export function redactDeep<T>(lens: Lens, value: T): T {
+export function redactStrings<T>(lens: Lens, value: T): T {
   if (lens.kind === "gm") return value;
   const walk = (v: unknown): unknown => {
     if (typeof v === "string") return lens.redact(v);
-    if (typeof v === "number" || typeof v === "boolean")
-      return lens.redactValue(v);
     if (Array.isArray(v)) return v.map(walk);
-    if (typeof v === "object" && v !== null) {
-      const out: Record<string, unknown> = {};
-      for (const [k, x] of Object.entries(v)) {
-        const rk = lens.redact(k);
-        const wx = walk(x);
-        if (!Object.hasOwn(out, rk)) out[rk] = wx;
-        else if (typeof out[rk] === "number" && typeof wx === "number")
-          out[rk] = (out[rk] as number) + wx;
-      }
-      return out;
-    }
+    if (typeof v === "object" && v !== null)
+      return Object.fromEntries(
+        Object.entries(v).map(([k, x]) => [k, walk(x)]),
+      );
     return v;
   };
   return walk(value) as T;
+}
+
+/**
+ * `value` as a player view may see it, the last safety net of the output boundary: every string
+ * redacted and every number equal to a secret value hidden. Object keys are the output's schema
+ * and stay as they are (review m2 r2 R6): a key taken from the campaign (a band label, a fact
+ * key) is redacted where it is made, with `redactKeys`. A boolean stays as it is (R7). The GM
+ * view is the identity. A hidden number becomes the string [hidden]: the result is honestly
+ * typed `unknown`.
+ */
+export function redactDeep(lens: Lens, value: unknown): unknown {
+  if (lens.kind === "gm") return value;
+  const walk = (v: unknown, k: string | null): unknown => {
+    // Bardo's own timestamps hold nothing from the campaign.
+    if (k === "ts" && typeof v === "string") return v;
+    if (typeof v === "string") return lens.redact(v);
+    if (typeof v === "number") return lens.redactValue(v);
+    if (Array.isArray(v)) return v.map((x) => walk(x, null));
+    if (typeof v === "object" && v !== null)
+      return Object.fromEntries(
+        Object.entries(v).map(([k2, x]) => [k2, walk(x, k2)]),
+      );
+    return v;
+  };
+  return walk(value, null);
+}
+
+/**
+ * A record whose keys come from the campaign (band labels, fact or counter keys), with its keys
+ * redacted: keys that redact alike are merged, numbers summed, the first value kept otherwise.
+ */
+export function redactKeys<V>(
+  lens: Lens,
+  record: Readonly<Record<string, V>>,
+): Record<string, V> {
+  if (lens.kind === "gm") return { ...record };
+  const out: Record<string, V> = {};
+  for (const [k, v] of Object.entries(record)) {
+    const rk = lens.redact(k);
+    if (!Object.hasOwn(out, rk)) out[rk] = v;
+    else if (typeof out[rk] === "number" && typeof v === "number")
+      out[rk] = ((out[rk] as number) + v) as V;
+  }
+  return out;
 }

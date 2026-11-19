@@ -23,7 +23,7 @@ import {
   idRevealsName,
   MIN_REDACTED,
   nameInShownAs,
-  secretToken,
+  secretFit,
 } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan, validLine, validProse } from "./plan.ts";
@@ -234,12 +234,21 @@ export function decideAdd(
   if (isRefusal(secret)) return secret;
   // Player views cannot hide a value shorter than 2 characters (it would match ordinary text),
   // so such a secret is refused, not stored (review r4 P2). The message quotes no value.
-  if (Object.values(secret).some((v) => secretToken(v) === null))
+  const fits = Object.values(secret).map(secretFit);
+  if (fits.some((f) => f === "short" || f === "empty"))
     return refuse(
       "BAD_INPUT",
       `A secret value needs at least ${MIN_REDACTED} characters: player views cannot hide a single letter or digit.`,
       "Use a longer value, or put it under ## GM only with --gm-text.",
     );
+  // A boolean or a word of Bardo's own output cannot be searched for: it is kept, hidden by its
+  // key only (review m2 r2 R7). The message quotes no value.
+  if (fits.includes("unsearchable"))
+    warnings.push({
+      code: "SECRET_NOT_HIDEABLE",
+      message:
+        "A secret value is true, false, a word Bardo's own output uses or only punctuation: player views hide the secret field, but cannot hide that value where it appears elsewhere.",
+    });
   for (const t of [input.text, input.gmText])
     if (t !== undefined && !validProse(t))
       return refuse(

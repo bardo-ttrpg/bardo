@@ -29,6 +29,7 @@ import {
   hasWord,
   idRevealsName,
   nameInShownAs,
+  secretFit,
   secretToken,
 } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
@@ -208,13 +209,14 @@ export function checkCampaign(input: CheckInput): CheckReport {
     // token, as the player views redact them. A 1-character value cannot be redacted, so it is
     // an error.
     let tooShort = false;
+    let unsearchable = false;
     let inProse = 0;
     for (const value of Object.values(h.secret)) {
+      const fit = secretFit(value);
+      if (fit === "short") tooShort = true;
+      if (fit === "unsearchable") unsearchable = true;
       const token = secretToken(value);
-      if (token === null) {
-        if (String(value).trim().length > 0) tooShort = true;
-        continue;
-      }
+      if (token === null) continue;
       const n = proseLine({ ...e, text: text(e) }, (l) => hasWord(l, token));
       if (n && (inProse === 0 || n < inProse)) inProse = n;
     }
@@ -230,6 +232,14 @@ export function checkCampaign(input: CheckInput): CheckReport {
       err(
         "SECRET_TOO_SHORT",
         "A secret: value is a single character, which player views cannot hide (it would match ordinary text). Use a longer value or move it into the GM-only section.",
+        e.path,
+      );
+    // A warning: a boolean, a word of Bardo's own output or pure punctuation cannot be searched
+    // for, so player views hide it by its key only (review m2 r2 R7). The message quotes no value.
+    if (unsearchable)
+      warn(
+        "SECRET_NOT_HIDEABLE",
+        "A secret: value is true, false, a word Bardo's own output uses (such as order or name) or only punctuation, so player views cannot hide it where it appears; they hide only the secret field itself. Use a more distinctive value if it must stay hidden in prose.",
         e.path,
       );
     // An error, like SECRET_TOO_SHORT: a shown_as that holds the name hides nothing, and bardo

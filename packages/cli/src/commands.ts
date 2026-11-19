@@ -37,6 +37,7 @@ import {
   type Fired,
   fightStatus,
   HIDDEN,
+  type Hidden,
   historyView,
   isRefusal,
   type Knowledge,
@@ -54,6 +55,7 @@ import {
   type RollDraft,
   type RuleLookup,
   recordedApprovals,
+  redactKeys,
   refuse,
   rerollOf,
   rulePath,
@@ -643,30 +645,42 @@ const lookupRule = (store: Store, id: string) =>
       : ({ text, parse: parseRuleFile(text) } satisfies RuleLookup);
   });
 
-const termText = (t: RollDraft["terms"][number]) => {
+type Term = RollDraft["terms"][number];
+/** A roll as a view shows it: a secret stat's value and the total it gives away may be hidden. */
+type ShownTerm =
+  | Exclude<Term, { kind: "stat" }>
+  | (Omit<Extract<Term, { kind: "stat" }>, "value"> & {
+      value: number | Hidden;
+    });
+type ShownRoll = Omit<RollDraft, "terms" | "total"> & {
+  readonly terms: readonly ShownTerm[];
+  readonly total: number | Hidden;
+};
+const termText = (t: ShownTerm) => {
   const sign = t.sign < 0 ? "-" : "+";
   if (t.kind === "dice")
     return `${sign}${t.notation}[${t.dice.join(",")}]${t.pool === undefined ? "" : `=${t.value}`}`;
   if (t.kind === "stat") return `${sign}${t.name}(${t.value})`;
   return `${sign}${t.value}`;
 };
-const rollLine = (d: RollDraft, who: string) =>
+const rollLine = (d: ShownRoll, who: string) =>
   `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")} = ${d.total}${d.band ? ` (${d.band})` : ""}`;
 
 /**
  * A roll as the party may see it: a stat that is also under the roller's secret: shows as
  * [hidden], and so does the total, which would give it away (review m2 F5).
  */
-const rollFor = (lens: Lens, d: RollDraft): RollDraft => {
-  const hidden = (t: RollDraft["terms"][number]) =>
+const rollFor = (lens: Lens, d: RollDraft): ShownRoll => {
+  const hidden = (t: Term) =>
     t.kind === "stat" && d.who !== null && lens.hides(d.who, t.name);
   if (!d.terms.some(hidden)) return d;
   return {
     ...d,
-    terms: d.terms.map((t) =>
-      hidden(t) ? ({ ...t, value: HIDDEN } as unknown as typeof t) : t,
+    terms: d.terms.map(
+      (t): ShownTerm =>
+        t.kind === "stat" && hidden(t) ? { ...t, value: HIDDEN } : t,
     ),
-    total: HIDDEN as unknown as number,
+    total: HIDDEN,
   };
 };
 
@@ -776,7 +790,7 @@ const roll = Command.make(
         // The reason and the rollers: this echoes only what the agent typed on this command
         // line, which the player already sees in the command itself, so it is not a leak; no
         // stored hidden material is added (review r3: F2 scope).
-        const why = (d: RollDraft) => (d.reason ? ` (${d.reason})` : "");
+        const why = (d: ShownRoll) => (d.reason ? ` (${d.reason})` : "");
         return {
           command: r.plan.command,
           revision: r.seq,
@@ -784,12 +798,12 @@ const roll = Command.make(
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) => {
             if (opposed) {
-              const a = d.attacker as RollDraft;
-              const b = d.defender as RollDraft;
+              const a = d.attacker as ShownRoll;
+              const b = d.defender as ShownRoll;
               const winner = String(d.winner);
               return `${d.check}: ${rollLine(a, String(d.who))}; ${rollLine(b, String(d.vs))}. ${winner === "stalemate" ? "Stalemate" : `${winner === "attacker" ? d.who : d.vs} wins`}${why(a)}`;
             }
-            const s = d as unknown as RollDraft;
+            const s = d as unknown as ShownRoll;
             return `${s.check ? `${s.check}: ` : ""}${rollLine(s, s.who ?? "GM")}${why(s)}`;
           },
         } satisfies Shown<Record<string, unknown>>;
@@ -1665,7 +1679,7 @@ type FightOut = ReturnType<typeof fightStatus> & {
   rolls?: RollDraft[];
   tallyText?: string;
   note?: string | null;
-  tally?: unknown;
+  tally?: { checks: number; bands: Record<string, number>; plain: number };
 };
 /**
  * A fight as the party may see it: combatants named as the party knows them, and the
@@ -1702,7 +1716,10 @@ const fightFor = (
       : {}),
     ...(o.tallyText === undefined ? {} : { tallyText: o.tallyText }),
     ...(o.note === undefined ? {} : { note: o.note }),
-    ...(o.tally === undefined ? {} : { tally: o.tally }),
+    // Band labels come from the campaign's rules: the tally's keys are redacted explicitly.
+    ...(o.tally === undefined
+      ? {}
+      : { tally: { ...o.tally, bands: redactKeys(lens, o.tally.bands) } }),
   };
 };
 type FightShown = ReturnType<typeof fightFor>;
@@ -2017,13 +2034,20 @@ const counter = Command.make(
           secret: boolean;
         };
         const who = lens.display(o.id);
-        // A counter that is also under secret: shows no value at all (review m2 F5).
-        const values = o.secret
+        // A counter that is also under secret: shows no value at all (review m2 F5). Whether
+        // it reached 0 is unknown to the party, null: never the string [hidden], which would
+        // read as a yes (review m2 r2 R7).
+        const values: {
+          before?: Hidden;
+          after?: Hidden;
+          delta?: Hidden;
+          atOrBelowZero?: null;
+        } = o.secret
           ? {
               before: HIDDEN,
               after: HIDDEN,
               delta: HIDDEN,
-              atOrBelowZero: HIDDEN,
+              atOrBelowZero: null,
             }
           : {};
         const data = { ...o, ...values, id: who.id, name: who.name };

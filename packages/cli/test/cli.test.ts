@@ -1217,7 +1217,7 @@ describe("--as takes party characters; --gm --as for anyone else", () => {
 
 // Review r3 F4, end to end: the review's reproduction.
 describe("short and typed secrets stay hidden", () => {
-  it("hides XY, 42 and true in every player scene, and check warns", async () => {
+  it("hides XY and 42 in every player scene, keeps a boolean secret hidden by key, and check warns", async () => {
     const dir = campaign();
     const added = await bardoIn(
       dir,
@@ -1238,13 +1238,15 @@ describe("short and typed secrets stay hidden", () => {
       "The code is XY, pin 42, and answer true.",
     );
     expect(added.code, added.stdout).toBe(0);
+    // A boolean secret is kept, hidden by its key only: add says so (review m2 r2 R7).
+    expect(added.stdout).toContain("SECRET_NOT_HIDEABLE");
     for (const args of [["scene"], ["scene", "--as", "wren"]])
       for (const json of [[], ["--json"]]) {
         const out = (await bardoIn(dir, ...args, ...json)).stdout;
         expect(out, `${args} ${json}`).toContain(
-          "The code is [hidden], pin [hidden], and answer [hidden].",
+          "The code is [hidden], pin [hidden], and answer true.",
         );
-        expect(out).not.toMatch(/\bXY\b|pin 42|answer true/);
+        expect(out).not.toMatch(/\bXY\b|pin 42/);
       }
     const c = (await bardoIn(dir, "check", "--json")).json as unknown as {
       data: { warnings: { code: string; path?: string }[] };

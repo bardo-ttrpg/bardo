@@ -13,8 +13,9 @@ import {
   type Lens,
   makeLens,
   type Protected,
-  redactDeep,
-  secretToken,
+  redactKeys,
+  redactStrings,
+  secretFit,
   type ViewSpec,
   viewRefusal,
 } from "../views/lens.ts";
@@ -75,10 +76,14 @@ const gmPart = (body: string) => {
   const gm = gmOnlyProse(body);
   return gm ? { gmText: gm } : {};
 };
-// Numbers and booleans are not strings, so redactDeep leaves them alone: hide them here.
+// Numbers are not strings, so redactStrings leaves them alone: a number equal to a secret
+// value is hidden here. Fact and counter keys come from the campaign: they are redacted too.
 const values = (lens: Lens, o: Readonly<Record<string, Scalar>>) =>
-  Object.fromEntries(
-    Object.entries(o).map(([k, v]) => [k, lens.redactValue(v)]),
+  redactKeys(
+    lens,
+    Object.fromEntries(
+      Object.entries(o).map(([k, v]) => [k, lens.redactValue(v)]),
+    ),
   );
 const byId = (a: Entity, b: Entity) => (a.header.id < b.header.id ? -1 : 1);
 
@@ -190,7 +195,7 @@ export function sceneView(
         }),
       ),
     ];
-    return redactDeep(lens, {
+    return redactStrings(lens, {
       view: lens.view,
       viewer: null,
       party,
@@ -201,29 +206,36 @@ export function sceneView(
   // Outside --gm the sheet leaves out every key the entity keeps under secret:, whatever its
   // value, and hides whole a value equal to a 1-character secret, which text redaction cannot
   // hide (check refuses one; review r4 P2).
+  // A secret value Bardo cannot search for (a boolean, a protocol word) is hidden by its key
+  // only, never by its value: a hidden value must not read as a yes (review m2 r2 R7).
   const norm = (v: Scalar) => String(v).trim().normalize("NFC").toLowerCase();
   const short = new Set(
     [...entities.values()]
       .flatMap((e) => Object.values(e.header.secret))
-      .filter((v) => secretToken(v) === null && norm(v) !== "")
+      .filter((v) => secretFit(v) === "short")
       .map(norm),
   );
   const sheetValues = (o: Readonly<Record<string, Scalar>>) =>
     lens.view === "gm"
       ? values(lens, o)
-      : Object.fromEntries(
-          Object.entries(o)
-            .filter(([k]) => !Object.hasOwn(me.header.secret, k))
-            .map(([k, v]) => [
-              k,
-              short.has(norm(v)) ? HIDDEN : lens.redactValue(v),
-            ]),
+      : redactKeys(
+          lens,
+          Object.fromEntries(
+            Object.entries(o)
+              .filter(([k]) => !Object.hasOwn(me.header.secret, k))
+              .map(([k, v]) => [
+                k,
+                typeof v !== "boolean" && short.has(norm(v))
+                  ? HIDDEN
+                  : lens.redactValue(v),
+              ]),
+          ),
         );
   const carrying = [...entities.values()]
     .filter((e) => e.header.kind === "thing" && e.header.at === id)
     .sort(byId)
     .map(ref);
-  return redactDeep(lens, {
+  return redactStrings(lens, {
     view: lens.view,
     viewer: id,
     party,

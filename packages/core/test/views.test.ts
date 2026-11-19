@@ -318,10 +318,11 @@ describe("short, numeric and boolean secrets (review r3 F4)", () => {
       { kind: "party" },
       { config: party, entities: world, claims: [] },
     );
+    // A boolean secret cannot be searched for: it is hidden by its key only (review m2 r2 R7).
     expect(lens.redact("The code is XY, pin 42, and answer true.")).toBe(
-      "The code is [hidden], pin [hidden], and answer [hidden].",
+      "The code is [hidden], pin [hidden], and answer true.",
     );
-    expect(lens.redact("xy 123456 TRUE")).toBe("[hidden] [hidden] [hidden]");
+    expect(lens.redact("xy 123456 TRUE")).toBe("[hidden] [hidden] TRUE");
     expect(lens.redact("XYZ 420 4.42 42.5 -42x truely Q")).toBe(
       "XYZ 420 4.42 42.5 -42x truely Q",
     );
@@ -333,9 +334,10 @@ describe("short, numeric and boolean secrets (review r3 F4)", () => {
     );
     if ("_tag" in v) throw new Error(v.message);
     // pin is also a secret: key, so the sheet leaves it out (review r4 P2)
+    // alive: true stays: a boolean is never hidden by its value (review m2 r2 R7).
     expect(v.sheet?.facts).toEqual({
       safe: "[hidden]",
-      alive: "[hidden]",
+      alive: true,
       word: "[hidden]",
       other: 7,
     });

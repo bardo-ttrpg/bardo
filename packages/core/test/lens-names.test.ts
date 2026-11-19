@@ -12,6 +12,7 @@ import {
   makeLens,
   nameInShownAs,
   redactDeep,
+  redactKeys,
 } from "../src/views/lens.ts";
 import type { Entity } from "../src/world.ts";
 
@@ -112,31 +113,35 @@ describe("a shown_as that holds the hidden name (playtest finding 10b)", () => {
   });
 });
 
-describe("redactDeep hides secret numbers and map keys (review m2 F3, F5)", () => {
+describe("redactDeep hides secret numbers; redactKeys hides campaign keys (review m2 F3, F5, r2 R6)", () => {
   const lens = party(world(WREN, IDE));
-  it("hides a number equal to a secret value, and redacts keys", () => {
+  it("hides a number equal to a secret value, and leaves keys and booleans as they are", () => {
+    // Keys are the output's schema (r2 R6), and a boolean is never hidden (r2 R7): a key from
+    // the campaign, such as a band label, is redacted where it is made, with redactKeys.
     expect(
       redactDeep(lens, {
         before: 4242,
         after: 4241,
         ok: true,
-        bands: { "sister ide": 1, plain: 2 },
+        bands: redactKeys(lens, { "sister ide": 1, plain: 2 }),
+        "sister ide": "sister ide",
       }),
     ).toEqual({
       before: HIDDEN,
       after: 4241,
       ok: true,
       bands: { "a hooded pilgrim": 1, plain: 2 },
+      "sister ide": "a hooded pilgrim",
     });
   });
-  it("merges keys that redact to the same text", () => {
+  it("merges campaign keys that redact to the same text", () => {
     const l = party(
       world(
         WREN,
         '---\nbardo: npc\nid: x\nname: "X"\nsecret:\n  a: "alpha"\n  b: "beta"\n---\n',
       ),
     );
-    expect(redactDeep(l, { alpha: 1, beta: 2, gamma: 3 })).toEqual({
+    expect(redactKeys(l, { alpha: 1, beta: 2, gamma: 3 })).toEqual({
       [HIDDEN]: 3,
       gamma: 3,
     });
