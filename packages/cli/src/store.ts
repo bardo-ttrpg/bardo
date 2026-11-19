@@ -762,7 +762,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         bardoError(
           "BAD_JOURNAL",
           `.bardo/pending.json cannot be replayed: ${why}. Nothing was changed.`,
-          "Check the files it names, then remove .bardo/pending.json by hand and run bardo check.",
+          "bardo check still reports on the campaign. Check the files the journal names, then remove .bardo/pending.json by hand.",
         );
       const j = parseJournal(text);
       if (!j)
@@ -775,6 +775,36 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (!(yield* contained(rel)))
           return yield* bad(`${rel} leads outside the campaign`);
       return j;
+    });
+
+    /**
+     * What `check` reports about a journal a crashed command left, without replaying it: null
+     * when there is none, else the issue (BAD_JOURNAL, RECOVERY_CONFLICT or PENDING_RECOVERY).
+     */
+    const journalIssue = Effect.gen(function* () {
+      if ((yield* readRaw(JOURNAL)) === null) return null;
+      const issue = (code: string, message: string) => ({
+        code,
+        message,
+        path: JOURNAL,
+      });
+      const j = yield* Effect.result(pendingJournal);
+      if (j._tag === "Failure")
+        return issue(
+          j.failure.code,
+          `${j.failure.message} ${j.failure.hint ?? ""}`.trim(),
+        );
+      if (j.success === null) return null;
+      const pf = yield* Effect.result(preflight(j.success));
+      if (pf._tag === "Failure")
+        return issue(
+          pf.failure.code,
+          `${pf.failure.message} ${pf.failure.hint ?? ""}`.trim(),
+        );
+      return issue(
+        "PENDING_RECOVERY",
+        `Command ${j.success.seq} stopped before it finished. The next command that changes the campaign (for example bardo check --accept) completes it.`,
+      );
     });
 
     /** Replays a journal a crashed command left behind. Safe to call from any command. */
@@ -956,6 +986,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       state,
       undoBlob,
       recover,
+      journalIssue,
       commit,
       writeAtomic,
     };

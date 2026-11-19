@@ -1,6 +1,7 @@
 // What the user or agent sees. With --json, exactly one JSON object on stdout:
 //   success  {"ok":true,"command","revision","data","warnings"}
-//   failure  {"ok":false,"error":{"code","message","hint"}}
+//   failure  {"ok":false,"error":{"code","message","hint"}}; check adds "command" and its report
+//            as "data" when an unfinished command blocks the campaign (PENDING_RECOVERY)
 // Without it, readable text on stdout (errors on stderr). Text output never carries control
 // characters, so a campaign file cannot drive the terminal.
 import { exitCodeFor, type Warning } from "@bardo/core";
@@ -53,11 +54,14 @@ export function emitFailure(e: BardoError, json: boolean) {
     writeOut(
       JSON.stringify({
         ok: false,
+        ...(e.report ? { command: e.report.command } : {}),
         error: { code: e.code, message: e.message, hint: e.hint },
+        ...(e.report ? { data: e.report.data } : {}),
       }),
     );
     return;
   }
+  if (e.report) writeOut(clean(e.report.text));
   writeErr(
     clean(`error ${e.code}: ${e.message}${e.hint ? `\nhint: ${e.hint}` : ""}`),
   );

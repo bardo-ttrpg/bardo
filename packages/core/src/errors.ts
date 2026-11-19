@@ -119,6 +119,10 @@ export const ERROR_CODES = {
     "campaign",
     "An unfinished command would overwrite a file that changed since it stopped. Nothing was changed. Keep the version you want, then remove .bardo/pending.json by hand.",
   ],
+  PENDING_RECOVERY: [
+    "refusal",
+    "A command stopped before it finished (.bardo/pending.json). check reports on the campaign, but it cannot change until that command is completed or removed.",
+  ],
   CHECK_FAILED: [
     "refusal",
     "check found errors; --accept adopts hand edits only when every file is valid.",

@@ -1,5 +1,11 @@
 // The commands end to end, in-process, against temp copies of the example campaign.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { plan } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -664,6 +670,77 @@ describe("undo", () => {
     );
     expect(undone).toBeGreaterThan(25); // the property really undid things
   }, 120_000);
+});
+
+// Review r2 item 8: check reports a pending or damaged journal instead of stopping on it.
+describe("check and an unfinished command", () => {
+  it("reports a damaged journal with everything else, exits 2, and still blocks changes", async () => {
+    const dir = campaign();
+    mkdirSync(join(dir, ".bardo"), { recursive: true });
+    writeFileSync(join(dir, ".bardo/pending.json"), "{");
+    writeFileSync(
+      join(dir, "npcs/hollis.md"),
+      "---\nbardo: npc\nid: hollis\nfacts:\n  a: b\n---\n",
+    );
+    const c = await bardoIn(dir, "check", "--json");
+    expect(c.code).toBe(2);
+    expect(c.json).toMatchObject({
+      ok: false,
+      error: { code: "PENDING_RECOVERY" },
+      data: {
+        errors: expect.arrayContaining([
+          expect.objectContaining({
+            code: "BAD_JOURNAL",
+            path: ".bardo/pending.json",
+          }),
+          expect.objectContaining({ code: "BAD_FILE", path: "npcs/hollis.md" }),
+        ]),
+      },
+    });
+    const text = await bardoIn(dir, "check");
+    expect(text.code).toBe(2);
+    expect(text.stdout).toContain("error BAD_JOURNAL");
+    expect(text.stdout).toContain("error BAD_FILE");
+    expect(readFileSync(join(dir, ".bardo/pending.json"), "utf8")).toBe("{");
+    const roll = await bardoIn(dir, "roll", "1d6", "--reason", "x", "--json");
+    expect(roll.code).toBe(4);
+    expect(roll.json).toMatchObject({ error: { code: "BAD_JOURNAL" } });
+  });
+  it("reports a valid pending journal without replaying it; a change replays it", async () => {
+    const dir = campaign();
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const s = yield* openStore(dir, {
+          fault: (step) =>
+            step === "journal" ? Effect.die("crash") : Effect.void,
+        });
+        yield* s
+          .commit(() =>
+            plan({
+              command: "record",
+              summary: "x",
+              changes: [{ path: "sessions/a.md", content: "# A\n" }],
+              output: null,
+            }),
+          )
+          .pipe(Effect.exit);
+      }).pipe(Effect.provide(NodeServices.layer)),
+    );
+    rmSync(join(dir, ".bardo/lock"), { force: true });
+    const before = snapshot(dir, false);
+    const c = await bardoIn(dir, "check", "--json");
+    expect(c.code).toBe(2);
+    expect(c.json).toMatchObject({
+      ok: false,
+      error: { code: "PENDING_RECOVERY" },
+      data: { errors: [expect.objectContaining({ code: "PENDING_RECOVERY" })] },
+    });
+    expect(snapshot(dir, false)).toEqual(before);
+    expect((await bardoIn(dir, "check", "--accept", "--json")).code).toBe(0);
+    expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
+    expect(readFileSync(join(dir, "sessions/a.md"), "utf8")).toBe("# A\n");
+    expect((await bardoIn(dir, "check", "--json")).code).toBe(0);
+  });
 });
 
 describe("damaged logs", () => {

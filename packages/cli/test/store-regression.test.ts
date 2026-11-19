@@ -263,6 +263,9 @@ const crashAfterJournal = (dir: string, p: Plan) =>
       }),
     ),
   );
+/** A valid npcs/hollis.md whose body is `body`. */
+const hollis = (body: string) =>
+  `---\nbardo: npc\nid: hollis\nname: "Hollis"\n---\n${body}`;
 const recover = (dir: string) =>
   run(
     node(
@@ -408,7 +411,9 @@ describe("journal recovery (review items 3 and 8)", () => {
       plan({
         command: "record",
         summary: "x",
-        changes: [{ path: "npcs/hollis.md", content: "Bardo's version\n" }],
+        changes: [
+          { path: "npcs/hollis.md", content: hollis("Bardo's version\n") },
+        ],
         output: null,
       }),
     );
@@ -431,14 +436,14 @@ describe("journal recovery (review items 3 and 8)", () => {
         command: "record",
         summary: "x",
         changes: [
-          { path: "npcs/hollis.md", content: "new hollis\n" },
+          { path: "npcs/hollis.md", content: hollis("new hollis\n") },
           { path: "sessions/a.md", content: "# A\n" },
         ],
         output: null,
       }),
     );
     // the crash came after the first file was written
-    writeFileSync(join(dir, "npcs/hollis.md"), "new hollis\n");
+    writeFileSync(join(dir, "npcs/hollis.md"), hollis("new hollis\n"));
     await run(
       node(
         Effect.gen(function* () {
@@ -452,7 +457,7 @@ describe("journal recovery (review items 3 and 8)", () => {
     expect(ev.files).toContainEqual({
       path: "npcs/hollis.md",
       before: expect.any(String),
-      after: sha256Hex("new hollis\n"),
+      after: sha256Hex(hollis("new hollis\n")),
     });
   });
 });

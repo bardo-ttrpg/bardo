@@ -102,5 +102,6 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `LOCK_LOST` | 3 | Another bardo command took over the campaign lock, so this one stopped before changing anything more. Run bardo check, then the command again if it is missing from history. |
 | `BAD_JOURNAL` | 4 | .bardo/pending.json (an unfinished command) is damaged or points outside the campaign. Nothing was changed. Check the files, then remove it by hand. |
 | `RECOVERY_CONFLICT` | 4 | An unfinished command would overwrite a file that changed since it stopped. Nothing was changed. Keep the version you want, then remove .bardo/pending.json by hand. |
+| `PENDING_RECOVERY` | 2 | A command stopped before it finished (.bardo/pending.json). check reports on the campaign, but it cannot change until that command is completed or removed. |
 | `CHECK_FAILED` | 2 | check found errors; --accept adopts hand edits only when every file is valid. |
 | `INTERNAL` | 5 | Bardo hit an unexpected error. Please report it. |

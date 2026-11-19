@@ -13,6 +13,7 @@ import {
   defaultConfig,
   ENTITY_KINDS,
   type Entity,
+  ERROR_CODES,
   eventPlace,
   historyView,
   isRefusal,
@@ -101,16 +102,18 @@ const explicitCampaign = (flag: Option.Option<string>) =>
       : null;
 
 /** Opens the campaign the global flags point at, replaying any journal a crash left. */
-const open = Effect.gen(function* () {
-  const root = yield* bardo;
-  const dir = yield* locateCampaign(
-    explicitCampaign(root.campaign),
-    process.cwd(),
-  );
-  const store = yield* openStore(dir, storeOptions());
-  yield* store.recover;
-  return store;
-});
+const openWith = (recover: boolean) =>
+  Effect.gen(function* () {
+    const root = yield* bardo;
+    const dir = yield* locateCampaign(
+      explicitCampaign(root.campaign),
+      process.cwd(),
+    );
+    const store = yield* openStore(dir, storeOptions());
+    if (recover) yield* store.recover;
+    return store;
+  });
+const open = openWith(true);
 
 /** Runs a handler body and prints its outcome; every failure becomes a stable error code. */
 const run = <R>(body: Effect.Effect<Success, BardoError, R>) =>
@@ -729,8 +732,14 @@ const check = Command.make(
   (input) =>
     run(
       Effect.gen(function* () {
-        const store = yield* open;
-        const report = checkCampaign(yield* loadCheckInput(store));
+        // A plain check changes nothing, so it does not replay a journal a crash left: it
+        // reports it with everything else. --accept changes the campaign, so it replays first.
+        const store = yield* openWith(input.accept);
+        const pending = input.accept ? null : yield* store.journalIssue;
+        const found = checkCampaign(yield* loadCheckInput(store));
+        const report = pending
+          ? { ...found, errors: [pending, ...found.errors] }
+          : found;
         const lines = [
           `check: ${report.errors.length} error(s), ${report.warnings.length} warning(s). ${Object.entries(
             report.counts,
@@ -751,6 +760,13 @@ const check = Command.make(
           warnings: report.warnings,
           counts: report.counts,
         };
+        if (pending)
+          return yield* new BardoError({
+            code: "PENDING_RECOVERY",
+            message: ERROR_CODES.PENDING_RECOVERY[1],
+            hint: pending.message,
+            report: { command: "check", data, text: lines.join("\n") },
+          });
         if (!input.accept) {
           const st = yield* store.state;
           return {

@@ -6,6 +6,13 @@ export class BardoError extends Data.TaggedError("BardoError")<{
   readonly code: ErrorCode;
   readonly message: string;
   readonly hint: string | null;
+  // A failure that still carries a result (check's report while recovery is pending): its
+  // command and data go into the JSON envelope, its text is printed before the error.
+  readonly report?: {
+    readonly command: string;
+    readonly data: unknown;
+    readonly text: string;
+  };
 }> {}
 
 export const bardoError = (
