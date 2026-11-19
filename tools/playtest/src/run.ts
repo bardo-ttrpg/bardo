@@ -43,6 +43,22 @@ export const REPO = fileURLToPath(
 ).replace(/\/$/, "");
 export const EXAMPLE = join(REPO, "examples/test-campaign");
 export const DIST = join(REPO, "packages/cli/dist/bardo.mjs");
+const SHIM = join(REPO, "tools/playtest/src/shim.ts");
+
+/**
+ * Writes the run's `bardo`: this checkout's bin, on the run's campaign only (see shim.ts).
+ * Returns its path.
+ */
+export function writeShim(binDir: string, campaign: string): string {
+  const shim = join(binDir, "bardo");
+  const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+  writeFileSync(
+    shim,
+    `#!/bin/sh\nexec ${[process.execPath, SHIM, campaign, DIST].map(q).join(" ")} "$@"\n`,
+  );
+  chmodSync(shim, 0o755);
+  return shim;
+}
 
 /**
  * Where runs go: `private/runs/` of the main checkout (also from a worktree), never /tmp, where
@@ -157,13 +173,8 @@ export async function playRun(
   log(`run: ${p.dir}`);
   const started = new Date().toISOString();
 
-  // The shim: `bardo` is the bin of this checkout.
-  const shim = join(p.bin, "bardo");
-  writeFileSync(
-    shim,
-    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(DIST)} "$@"\n`,
-  );
-  chmodSync(shim, 0o755);
+  // The shim: `bardo` is the bin of this checkout, on this run's campaign only.
+  const shim = writeShim(p.bin, p.campaign);
   const childEnv = agentEnv(env, p.bin, p.dir);
   const turnTimeout = options.timeoutSec * 1000;
   const bardo = async (args: readonly string[], json = true) => {
