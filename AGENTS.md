@@ -20,4 +20,4 @@ Bardo is an MIT-licensed, local, file-based CLI that turns coding agents into ta
 
 ## Agent skills
 
-Project skills live in `.claude/skills/`, copied unchanged from Matt Pocock's skills and pstack (sources and licences in `.claude/THIRD_PARTY.md`). Claude calls `tdd`, `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `grilling`, `prototype`, `research` and `writing-for-agents` when they fit. The heavier workflows are typed by a person: `/grill-with-docs`, `/improve-codebase-architecture`, `/retro`, `/refactoring`, `/no-comments`, `/typescript-best-practices`.
+Project skills live in `.claude/skills/`, copied unchanged from Matt Pocock's skills and pstack (sources and licences in `.claude/THIRD_PARTY.md`). Keep only skills this repo uses. Claude calls `tdd`, `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `grilling` and `writing-for-agents` when they fit. People type the heavier workflows: `/grill-with-docs` (decisions into `GLOSSARY.md` and ADRs), `/improve-codebase-architecture`, `/refactoring`, `/no-comments` and `/typescript-best-practices`.
