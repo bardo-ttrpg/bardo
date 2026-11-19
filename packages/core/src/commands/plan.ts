@@ -9,6 +9,7 @@ import {
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { parseKnowledge } from "../knowledge/knowledge.ts";
+import { parseRuleFile } from "../rules/rule.ts";
 
 export interface RollDraft {
   readonly id: string;
@@ -18,6 +19,8 @@ export interface RollDraft {
   readonly check: string | null;
   readonly terms: readonly RolledTerm[];
   readonly total: number;
+  // The outcome band, for a check whose rule has bands.
+  readonly band?: string | null;
 }
 
 export interface FileWrite {
@@ -106,6 +109,17 @@ export function validateWrite(
         return refuse("TOO_LARGE", `${path} would be larger than 64 KB.`);
       return bad(`[${e.code}]${e.line ? ` (line ${e.line})` : ""}`);
     }
+  }
+  const rule = /^rules\/([^/]+)\.md$/.exec(path);
+  if (rule) {
+    const r = parseRuleFile(content);
+    if (!r.ok)
+      return r.issue === "TOO_LARGE"
+        ? refuse("TOO_LARGE", `${path} would be larger than 64 KB.`)
+        : bad(`[${r.issue}]`);
+    if (r.rule && r.rule.id !== rule[1])
+      return bad("its id does not match its name");
+    return null;
   }
   const knowledge = /^knowledge\/([^/]+)\.md$/.exec(path);
   if (knowledge) {

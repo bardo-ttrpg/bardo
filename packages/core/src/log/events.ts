@@ -47,6 +47,8 @@ export interface RollLine {
   readonly check: string | null;
   readonly terms: readonly RolledTerm[];
   readonly total: number;
+  // The outcome band of a check whose rule has bands.
+  readonly band?: string | null;
 }
 
 export interface VoidLine {
@@ -136,6 +138,7 @@ export function parseDiceLine(text: string): DiceLine | null {
   )
     return null;
   if (!(o.check === null || isStr(o.check)) || !isNat(o.minute)) return null;
+  if (!(o.band === undefined || o.band === null || isStr(o.band))) return null;
   return o as unknown as RollLine;
 }
 

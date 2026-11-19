@@ -85,7 +85,54 @@ export const ERROR_CODES = {
   UNKNOWN_CHECK: ["refusal", "No rule file defines this check."],
   CHECK_NOT_APPROVED: [
     "refusal",
-    "This check is a draft. Ask the player, then approve it (bardo rules approve, milestone 2).",
+    "This check is a draft. Show the player the exact rule, ask, and run bardo rules approve only after a yes.",
+  ],
+  CHECK_CHANGED: [
+    "refusal",
+    "This check changed after the player approved it. Show it again and re-approve only after a yes.",
+  ],
+  NO_TIE_RULE: [
+    "refusal",
+    "An opposed check (--vs) needs its rule to say who wins a tie (tie: attacker, defender or stalemate).",
+  ],
+  RULE_EXISTS: ["refusal", "A rule with this id already exists."],
+  BAD_DURATION: [
+    "usage",
+    "A duration looks like 30m, 2h, 3d or 1d4h, and is at most 100 days.",
+  ],
+  TOO_MANY_PENDING: [
+    "refusal",
+    "At most 20 scheduled consequences can be pending. Cancel one first.",
+  ],
+  UNKNOWN_CONSEQUENCE: ["refusal", "No pending consequence has this id."],
+  NO_EXIT: [
+    "refusal",
+    "There is no exit from the mover's place to that place. Use travel for a longer route, or move --force --reason for story fiat.",
+  ],
+  REASON_REQUIRED: ["usage", 'move --force needs --reason "<why>".'],
+  ALREADY_THERE: ["refusal", "The mover is already at that place."],
+  NOT_TOGETHER: [
+    "refusal",
+    "Everyone who travels together must start at the same place.",
+  ],
+  NO_ROUTE: ["refusal", "No route of exits leads there."],
+  LEG_TIME_UNKNOWN: [
+    "refusal",
+    "A leg of the route has no time. Set its minutes on the exit (place-id: minutes), then travel.",
+  ],
+  FIGHT_ACTIVE: [
+    "refusal",
+    "A fight is already running. End it first (bardo fight end).",
+  ],
+  NO_FIGHT: [
+    "refusal",
+    "No fight is running. Start one with bardo fight start.",
+  ],
+  NOT_IN_FIGHT: ["refusal", "That combatant is not in the fight."],
+  ALREADY_IN_FIGHT: ["refusal", "That combatant is already in the fight."],
+  UNKNOWN_COUNTER: [
+    "refusal",
+    "The entity has no counter with that name. Set one first with =n.",
   ],
   UNKNOWN_CLAIM: ["refusal", "That character holds no claim with this id."],
   TOO_LARGE: ["refusal", "The file would exceed its size or count cap."],

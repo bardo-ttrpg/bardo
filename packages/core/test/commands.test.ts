@@ -24,6 +24,7 @@ import {
   undoTarget,
 } from "../src/log/events.ts";
 import { scriptedRng } from "../src/rng.ts";
+import { parseRuleFile } from "../src/rules/rule.ts";
 import { idRevealsName } from "../src/views/lens.ts";
 import type { CommitContext, Entity, Knowledge } from "../src/world.ts";
 
@@ -501,6 +502,9 @@ describe("record and learn", () => {
   });
 });
 
+const SNEAK =
+  "---\nbardo: rule\nid: sneak\nstatus: draft\nroll: 2d6\n---\nSneak.\n";
+
 describe("roll", () => {
   it("reads named stats from the roller and refuses unapproved checks", () => {
     const w = world();
@@ -518,7 +522,17 @@ describe("roll", () => {
           check: null,
           ...extra,
         },
-        { roller, ruleExists: (c) => c === "sneak" },
+        {
+          roller,
+          rule: (c) =>
+            c === "sneak"
+              ? {
+                  text: SNEAK,
+                  parse: parseRuleFile(SNEAK),
+                }
+              : null,
+          recorded: new Set(),
+        },
         ctx(5),
         scriptedRng([3, 4]),
       );
@@ -551,7 +565,7 @@ describe("roll", () => {
     const roll = (expr: string) =>
       decideRoll(
         { expr, who: "wren", reason: "test", check: null },
-        { roller: big, ruleExists: () => false },
+        { roller: big, rule: () => null, recorded: new Set() },
         ctx(5),
         scriptedRng([3, 4]),
       );
@@ -566,7 +580,7 @@ describe("roll", () => {
       code(
         decideRoll(
           { expr: "2d6+WITS", who: "wren", reason: "test", check: null },
-          { roller: fine, ruleExists: () => false },
+          { roller: fine, rule: () => null, recorded: new Set() },
           ctx(5),
           scriptedRng([3, 4]),
         ),

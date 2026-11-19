@@ -2,6 +2,11 @@
 bardo: rule
 id: notice
 status: draft
+roll: 2d6+WITS
+bands:
+  - 10+: success
+  - 7-9: clue
+  - -6: nothing
 ---
 
 # Notice

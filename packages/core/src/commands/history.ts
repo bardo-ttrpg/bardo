@@ -3,7 +3,8 @@
 //
 // The GM view shows every event. A player view shows only what its viewers know:
 //   init       always,
-//   roll       when a viewer rolled it,
+//   roll       when a viewer rolled it (either side of an opposed check),
+//   rules      an approval (the player gave it); a draft is the GM's,
 //   record     when a viewer witnessed it (so a --gm record without --who never shows),
 //   learn      only in the --as view of the character who learned (or forgot) it,
 //   undo       when the event it undid is shown, with that event's shown summary,
@@ -38,7 +39,11 @@ export function eventFor(
       summary = e.summary;
       break;
     case "roll":
-      if (seen(e.data.who)) summary = e.summary;
+      if (seen(e.data.who) || seen(e.data.vs)) summary = e.summary;
+      break;
+    case "rules":
+      // The player approves checks, so an approval is theirs to see; a draft is the GM's.
+      if (e.data.action === "approve") summary = e.summary;
       break;
     case "record": {
       const w = e.data.witnesses;

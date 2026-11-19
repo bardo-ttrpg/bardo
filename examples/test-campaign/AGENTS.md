@@ -90,7 +90,24 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `STAT_NOT_NUMBER` | 2 | That fact is not a number, so it cannot be added to a roll. |
 | `STAT_NEEDS_WHO` | 1 | A named stat (like +STR) needs --who <character>. |
 | `UNKNOWN_CHECK` | 2 | No rule file defines this check. |
-| `CHECK_NOT_APPROVED` | 2 | This check is a draft. Ask the player, then approve it (bardo rules approve, milestone 2). |
+| `CHECK_NOT_APPROVED` | 2 | This check is a draft. Show the player the exact rule, ask, and run bardo rules approve only after a yes. |
+| `CHECK_CHANGED` | 2 | This check changed after the player approved it. Show it again and re-approve only after a yes. |
+| `NO_TIE_RULE` | 2 | An opposed check (--vs) needs its rule to say who wins a tie (tie: attacker, defender or stalemate). |
+| `RULE_EXISTS` | 2 | A rule with this id already exists. |
+| `BAD_DURATION` | 1 | A duration looks like 30m, 2h, 3d or 1d4h, and is at most 100 days. |
+| `TOO_MANY_PENDING` | 2 | At most 20 scheduled consequences can be pending. Cancel one first. |
+| `UNKNOWN_CONSEQUENCE` | 2 | No pending consequence has this id. |
+| `NO_EXIT` | 2 | There is no exit from the mover's place to that place. Use travel for a longer route, or move --force --reason for story fiat. |
+| `REASON_REQUIRED` | 1 | move --force needs --reason "<why>". |
+| `ALREADY_THERE` | 2 | The mover is already at that place. |
+| `NOT_TOGETHER` | 2 | Everyone who travels together must start at the same place. |
+| `NO_ROUTE` | 2 | No route of exits leads there. |
+| `LEG_TIME_UNKNOWN` | 2 | A leg of the route has no time. Set its minutes on the exit (place-id: minutes), then travel. |
+| `FIGHT_ACTIVE` | 2 | A fight is already running. End it first (bardo fight end). |
+| `NO_FIGHT` | 2 | No fight is running. Start one with bardo fight start. |
+| `NOT_IN_FIGHT` | 2 | That combatant is not in the fight. |
+| `ALREADY_IN_FIGHT` | 2 | That combatant is already in the fight. |
+| `UNKNOWN_COUNTER` | 2 | The entity has no counter with that name. Set one first with =n. |
 | `UNKNOWN_CLAIM` | 2 | That character holds no claim with this id. |
 | `TOO_LARGE` | 2 | The file would exceed its size or count cap. |
 | `TOO_MANY_ENTITIES` | 2 | A campaign holds at most 2,000 entities. |

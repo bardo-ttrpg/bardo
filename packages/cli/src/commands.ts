@@ -9,6 +9,8 @@ import {
   decideLearn,
   decideRecord,
   decideRoll,
+  decideRulesAdd,
+  decideRulesApprove,
   decideUndo,
   defaultConfig,
   ENTITY_FOLDERS,
@@ -25,10 +27,18 @@ import {
   makeLens,
   type Plan,
   parseEntityFile,
+  parseRuleFile,
   plan,
   type Rng,
+  type RollDraft,
+  type RuleLookup,
+  recordedApprovals,
+  redactDeep,
   refuse,
   rerollOf,
+  rulePath,
+  ruleShow,
+  rulesList,
   type SceneView,
   sceneView,
   serializeConfig,
@@ -523,11 +533,34 @@ const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
 );
 
 // ---- roll ------------------------------------------------------------------------------
+/** rules/<id>.md as read for a check (null when there is none). */
+const lookupRule = (store: Store, id: string) =>
+  Effect.gen(function* () {
+    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(id)) return null;
+    const text = yield* store.read(rulePath(id));
+    return text === null
+      ? null
+      : ({ text, parse: parseRuleFile(text) } satisfies RuleLookup);
+  });
+
+const termText = (t: RollDraft["terms"][number]) => {
+  const sign = t.sign < 0 ? "-" : "+";
+  if (t.kind === "dice")
+    return `${sign}${t.notation}[${t.dice.join(",")}]${t.pool === undefined ? "" : `=${t.value}`}`;
+  if (t.kind === "stat") return `${sign}${t.name}(${t.value})`;
+  return `${sign}${t.value}`;
+};
+const rollLine = (d: RollDraft, who: string) =>
+  `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")} = ${d.total}${d.band ? ` (${d.band})` : ""}`;
+
 const roll = Command.make(
   "roll",
   {
     expr: Argument.String("dice").pipe(
-      Argument.withDescription("Dice to roll: 2d6+1, d20+STR, 4d6kh3"),
+      Argument.withDescription(
+        "Dice to roll: 2d6+1, d20+STR, 4d6kh3, 6d10>=8 (leave out with --check)",
+      ),
+      Argument.optional,
     ),
     who: Flag.String("who").pipe(
       Flag.withDescription("Who rolls (needed for named stats like +STR)"),
@@ -538,7 +571,15 @@ const roll = Command.make(
       Flag.optional,
     ),
     check: Flag.String("check").pipe(
-      Flag.withDescription("An approved check from the rules"),
+      Flag.withDescription(
+        "Roll an approved check from rules/<id>.md and report its band",
+      ),
+      Flag.optional,
+    ),
+    vs: Flag.String("vs").pipe(
+      Flag.withDescription(
+        "An opposed check: this character or NPC rolls it too; the higher total wins",
+      ),
       Flag.optional,
     ),
   },
@@ -548,33 +589,38 @@ const roll = Command.make(
         const store = yield* open;
         const who = opt(input.who);
         const check = opt(input.check);
-        const roller = who === null ? null : yield* store.entity(who);
-        if (
-          roller &&
-          roller.header.kind !== "character" &&
-          roller.header.kind !== "npc"
-        )
-          return yield* bardoError(
-            "NOT_A_CHARACTER",
-            `“${who}” is not a character or NPC.`,
-          );
-        const ruleExists =
-          check !== null && /^[a-z][a-z0-9_-]{0,63}$/.test(check)
-            ? (yield* store.read(`rules/${check}.md`)) !== null
-            : false;
+        const vs = opt(input.vs);
+        const person = (id: string | null) =>
+          Effect.gen(function* () {
+            const e = id === null ? null : yield* store.entity(id);
+            if (e && e.header.kind !== "character" && e.header.kind !== "npc")
+              return yield* bardoError(
+                "NOT_A_CHARACTER",
+                `“${id}” is not a character or NPC.`,
+              );
+            return e;
+          });
+        const roller = yield* person(who);
+        const opponent = yield* person(vs);
+        const rule = check === null ? null : yield* lookupRule(store, check);
         const before = yield* store.logs;
+        const recorded = recordedApprovals(before.events.lines);
         const r = yield* store.commit((ctx) =>
           decideRoll(
-            { expr: input.expr, who, reason: opt(input.reason), check },
-            { roller, ruleExists: () => ruleExists },
+            {
+              expr: opt(input.expr),
+              who,
+              reason: opt(input.reason),
+              check,
+              vs,
+            },
+            { roller, opponent, rule: () => rule, recorded },
             ctx,
             cryptoRng,
           ),
         );
-        const draft = r.plan.rolls[0];
         const warnings: Success["warnings"][number][] = [];
-        let text = "";
-        if (draft) {
+        for (const draft of r.plan.rolls) {
           const of = rerollOf(before.dice.lines, before.events.lines, {
             ...draft,
             seq: r.seq,
@@ -582,25 +628,212 @@ const roll = Command.make(
           if (of)
             warnings.push({
               code: "REROLL",
-              message: `This repeats ${of} with nothing happening in between. Narrate the first result.`,
+              message: `${draft.id} repeats ${of} with nothing happening in between. Narrate the first result.`,
             });
-          const parts = draft.terms.map((t) => {
-            const sign = t.sign < 0 ? "-" : "+";
-            if (t.kind === "dice")
-              return `${sign}${t.notation}[${t.dice.join(",")}]`;
-            if (t.kind === "stat") return `${sign}${t.name}(${t.value})`;
-            return `${sign}${t.value}`;
-          });
-          // The reason and roller: this echoes only what the agent typed on this command line,
-          // which the player already sees in the command itself, so it is not a leak; no
-          // stored hidden material is added (review r3: F2 scope).
-          text = `${draft.id}: ${who ?? "GM"} rolls ${parts.join(" ").replace(/^\+/, "")} = ${draft.total}${draft.reason ? ` (${draft.reason})` : ""}`;
         }
+        // The reason and the rollers: this echoes only what the agent typed on this command
+        // line, which the player already sees in the command itself, so it is not a leak; no
+        // stored hidden material is added (review r3: F2 scope).
+        const why = (d: RollDraft) => (d.reason ? ` (${d.reason})` : "");
+        const [a, d] = r.plan.rolls;
+        let text = "";
+        if (a && d) {
+          const o = r.plan.output as { winner: string };
+          text = `${check}: ${rollLine(a, who ?? "GM")}; ${rollLine(d, vs ?? "")}. ${o.winner === "stalemate" ? "Stalemate" : `${o.winner === "attacker" ? who : vs} wins`}${why(a)}`;
+        } else if (a)
+          text = `${check ? `${check}: ` : ""}${rollLine(a, who ?? "GM")}${why(a)}`;
         return committed(r, text, warnings);
       }),
     ),
 ).pipe(
-  Command.withDescription("Roll dice fairly and log the roll with its reason"),
+  Command.withDescription(
+    "Roll dice fairly and log the roll with its reason, or an approved check with --check",
+  ),
+);
+
+// ---- rules -----------------------------------------------------------------------------
+const recordedNow = (store: Store) =>
+  Effect.map(store.logs, (l) => recordedApprovals(l.events.lines));
+
+const ruleId = Argument.String("id").pipe(
+  Argument.withDescription("The check's id (rules/<id>.md)"),
+);
+
+const rulesListBody = Effect.gen(function* () {
+  const store = yield* open;
+  const files: { path: string; text: string }[] = [];
+  for (const name of yield* store.listMarkdown("rules")) {
+    const text = yield* store.read(`rules/${name}`);
+    if (text !== null) files.push({ path: `rules/${name}`, text });
+  }
+  const l = rulesList(files, yield* recordedNow(store));
+  const st = yield* store.state;
+  const text =
+    l.rules
+      .map(
+        (r) =>
+          `${r.id}  ${r.changed ? "CHANGED since approval" : r.status}  ${r.roll}${r.bands.length ? `  [${r.bands.join(", ")}]` : ""}`,
+      )
+      .join("\n") || "No rules yet. Draft one with bardo rules add.";
+  return {
+    command: "rules",
+    revision: st.revision,
+    data: { rules: l.rules, unreadable: l.unreadable },
+    warnings: [...l.warnings],
+    text,
+  } satisfies Success;
+});
+
+const rulesAdd = Command.make(
+  "add",
+  {
+    id: ruleId,
+    roll: Flag.String("roll").pipe(
+      Flag.withDescription("The check's dice: 2d6+WITS, d20+STR, 6d10>=8"),
+    ),
+    band: many(
+      "band",
+      'An outcome band, highest first: "10+:success", "7-9:partial", "-6:miss" (repeatable)',
+    ),
+    tie: Flag.String("tie").pipe(
+      Flag.withDescription(
+        "Who wins a tie in an opposed check (--vs): attacker, defender or stalemate",
+      ),
+      Flag.optional,
+    ),
+    text: Flag.String("text").pipe(
+      Flag.withDescription("The rule in your own words, for the player"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const exists = /^[a-z][a-z0-9_-]{0,63}$/.test(input.id)
+          ? (yield* store.read(rulePath(input.id))) !== null
+          : false;
+        const r = yield* store.commit((ctx) =>
+          decideRulesAdd(
+            {
+              id: input.id,
+              roll: input.roll,
+              bands: input.band,
+              tie: opt(input.tie),
+              text: opt(input.text),
+            },
+            { exists },
+            ctx,
+          ),
+        );
+        const o = r.plan.output as { roll: string; bands: string[] };
+        return committed(
+          r,
+          `Drafted the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}. Show the player this exact rule and ask "use this rule?"; run bardo rules approve ${input.id} only after a yes.`,
+        );
+      }),
+    ),
+).pipe(Command.withDescription("Draft a named check (status: draft)"));
+
+const rulesApprove = Command.make("approve", { id: ruleId }, (input) =>
+  run(
+    Effect.gen(function* () {
+      const store = yield* open;
+      const lookup = yield* lookupRule(store, input.id);
+      const recorded = yield* recordedNow(store);
+      const probe = decideRulesApprove(
+        input.id,
+        { lookup, recorded },
+        { seq: 0, ts: "", today: "", minute: 0 },
+      );
+      if (isRefusal(probe)) return yield* fromRefusal(probe);
+      if ("noop" in probe) {
+        const st = yield* store.state;
+        return {
+          command: "rules",
+          revision: st.revision,
+          data: probe.output,
+          warnings: [],
+          text: `${input.id} is already approved as it stands.`,
+        } satisfies Success;
+      }
+      const r = yield* store.commit((ctx) => {
+        const d = decideRulesApprove(input.id, { lookup, recorded }, ctx);
+        return "noop" in d
+          ? refuse("INTERNAL", "rules approve changed under the lock")
+          : d;
+      });
+      const o = r.plan.output as { roll: string; bands: string[] };
+      return committed(
+        r,
+        `Approved the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}.`,
+      );
+    }),
+  ),
+).pipe(
+  Command.withDescription(
+    "Approve a check, only after the player said yes to the exact rule shown",
+  ),
+);
+
+const rulesListCommand = Command.make("list", {}, () =>
+  run(rulesListBody),
+).pipe(
+  Command.withDescription(
+    "List the checks: id, status, roll, and whether one changed since approval",
+  ),
+);
+
+const rulesShow = Command.make("show", { id: ruleId, gm: gmFlag }, (input) =>
+  run(
+    Effect.gen(function* () {
+      const store = yield* open;
+      const lookup = yield* lookupRule(store, input.id);
+      const shown = ruleShow(
+        input.id,
+        lookup,
+        yield* recordedNow(store),
+        input.gm,
+      );
+      if (isRefusal(shown)) return yield* fromRefusal(shown);
+      const lens = input.gm
+        ? null
+        : yield* partyLens(store).pipe(Effect.orElseSucceed(() => null));
+      const data = lens ? redactDeep(lens, shown) : shown;
+      const view = input.gm ? "gm" : "party";
+      const st = yield* store.state;
+      const lines = [
+        `${data.id} (${data.changed ? "CHANGED since approval: approve again after the player says yes" : data.status}): roll ${data.roll}`,
+        ...(data.bands.length ? [`Bands: ${data.bands.join(", ")}`] : []),
+        ...(data.tie ? [`Tie (opposed): ${data.tie} wins`] : []),
+        ...(data.text ? ["", data.text] : []),
+        ...(data.gmText ? ["", `GM only: ${data.gmText}`] : []),
+      ];
+      return {
+        command: "rules",
+        revision: st.revision,
+        data: { view, ...data },
+        warnings: [],
+        text: gmMark(view, lines.join("\n")),
+      } satisfies Success;
+    }),
+  ),
+).pipe(
+  Command.withDescription(
+    "Show one check as the player may see it; --gm adds its GM-only part",
+  ),
+);
+
+const rules = Command.make("rules", {}, () => run(rulesListBody)).pipe(
+  Command.withDescription(
+    "Named checks: add a draft, approve it after the player says yes, list, show",
+  ),
+  Command.withSubcommands([
+    rulesAdd,
+    rulesApprove,
+    rulesListCommand,
+    rulesShow,
+  ]),
 );
 
 // ---- record ----------------------------------------------------------------------------
@@ -1173,6 +1406,7 @@ export const command = bardo.pipe(
     add,
     scene,
     roll,
+    rules,
     record,
     learn,
     check,

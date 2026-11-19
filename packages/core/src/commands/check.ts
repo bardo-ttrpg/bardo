@@ -22,10 +22,12 @@ import {
   type ParsedLog,
   voidedRolls,
 } from "../log/events.ts";
+import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import { hasWord, idRevealsName, secretToken } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
+import { recordedApprovals } from "./rules.ts";
 
 export interface Issue {
   readonly code: string;
@@ -288,6 +290,48 @@ export function checkCampaign(input: CheckInput): CheckReport {
         `A name claim (${c.id}) points at an entity that does not exist.`,
         `knowledge/${c.holder}.md`,
       );
+
+  // Rules: a named check that does not read, or that changed since the player approved it.
+  const recorded = recordedApprovals(input.events.lines);
+  const ruleIds = new Set<string>();
+  for (const f of input.files) {
+    const m = /^rules\/([^/]+)\.md$/.exec(f.path);
+    if (!m) continue;
+    const r = parseRuleFile(f.text);
+    if (!r.ok) {
+      err(
+        "BAD_RULE",
+        `The rule does not read [${r.issue}]${r.line ? ` (line ${r.line})` : ""}.`,
+        f.path,
+      );
+      continue;
+    }
+    if (!r.rule) continue;
+    ruleIds.add(r.rule.id);
+    if (r.rule.id !== m[1])
+      warn(
+        "ID_MISMATCH",
+        `The file name does not match its id${at(f.text, /^id:/)}; bardo roll --check reads rules/<id>.md.`,
+        f.path,
+      );
+    if (ruleApproval(r.rule, f.text, recorded) === "changed")
+      err(
+        "CHECK_CHANGED",
+        "The rule is marked approved, but it changed after bardo rules approve (or was never approved with it). Show it to the player and approve it again only after a yes.",
+        f.path,
+      );
+  }
+  if (
+    config &&
+    typeof config.combat === "string" &&
+    config.combat !== "none" &&
+    !ruleIds.has(config.combat)
+  )
+    warn(
+      "UNKNOWN_RULE",
+      '"combat" names a rule that has no file under rules/.',
+      "bardo.json",
+    );
 
   // Logs.
   for (const n of input.events.bad)

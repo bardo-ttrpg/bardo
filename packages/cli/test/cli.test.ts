@@ -55,6 +55,7 @@ describe("init", () => {
       name: "Ash Road",
       party: [],
       dice: null,
+      combat: null,
       style: { tone: null, narration: null },
     });
     expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe(

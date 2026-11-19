@@ -1,59 +1,149 @@
-// bardo roll <expr> [--who] [--reason] [--check] — one fair roll, logged with its reason.
-import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
-import { type Refusal, refuse, type Warning } from "../errors.ts";
+// bardo roll <expr> [--who] [--reason] | --check <rule> [--who] [--vs <id>] — one fair roll,
+// logged with its reason. A check rolls its rule's own dice, only once the player approved the
+// rule as it stands (rules/rule.ts), and reports its band. With --vs both sides roll it.
+import {
+  canonicalExpr,
+  type Expr,
+  type ExprResult,
+  parseExpr,
+  rollExpr,
+  statNames,
+} from "../dice/expr.ts";
+import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import type { Rng } from "../rng.ts";
+import { resolveCheck, resolveOpposed } from "../rules/resolve.ts";
+import {
+  type Rule,
+  type RuleParse,
+  ruleApproval,
+  type TieRule,
+} from "../rules/rule.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { type Plan, plan, validLine } from "./plan.ts";
+import { type Plan, plan, type RollDraft, validLine } from "./plan.ts";
 
 /** The largest stat (fact or counter) a roll may add or subtract. */
 export const MAX_STAT = 1_000_000;
 
 export interface RollInput {
-  readonly expr: string;
+  // The dice; null with --check, which rolls the rule's own dice.
+  readonly expr: string | null;
   readonly who: string | null;
   readonly reason: string | null;
   readonly check: string | null;
+  // An opposed check: the other side rolls the same check with its own stats.
+  readonly vs?: string | null;
 }
+
+/** rules/<check>.md as the CLI read it: its text and parse, or null when there is none. */
+export type RuleLookup = {
+  readonly text: string;
+  readonly parse: RuleParse;
+} | null;
 
 export interface RollWorld {
   // The roller, when --who names one (already looked up by the CLI).
   readonly roller: Entity | null;
-  // Does rules/<check>.md exist? Approval arrives in milestone 2, so every check is a draft.
-  readonly ruleExists: (check: string) => boolean;
+  // The other side of an opposed check (--vs), looked up the same way.
+  readonly opponent?: Entity | null;
+  readonly rule: (check: string) => RuleLookup;
+  // "<rule>:<hash>" for every approval `bardo rules approve` recorded and undo did not undo.
+  readonly recorded: ReadonlySet<string>;
 }
 
 const ISSUE_TEXT: Record<string, string> = {
   TOO_LONG: "The expression is longer than 64 characters.",
   BAD_NOTATION:
-    "The expression is not understood. Use terms like 2d6, d20, 4d6kh3, +2 or +STR.",
+    "The expression is not understood. Use terms like 2d6, d20, 4d6kh3, 6d10>=8, +2 or +STR.",
   TOO_MANY_TERMS: "At most 8 terms.",
   COUNT_RANGE: "Between 1 and 50 dice per term, and 100 in all.",
   SIDES_RANGE: "A die has between 2 and 1,000 sides.",
   KEEP_RANGE: "Keep between 1 and the number of dice rolled.",
+  TARGET_RANGE: "A pool's target is between 1 and the number of sides.",
   MODIFIER_RANGE: "A number term is at most 1,000.",
   NO_DICE: "The expression rolls no dice.",
 };
 
-export function rollRefusal(
-  input: RollInput,
-  world: RollWorld,
-): Refusal | null {
-  if (input.check !== null) {
-    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(input.check))
-      return refuse("UNKNOWN_CHECK", `“${input.check}” is not a check name.`);
-    return world.ruleExists(input.check)
-      ? refuse(
-          "CHECK_NOT_APPROVED",
-          `The check “${input.check}” has not been approved by the player.`,
-        )
-      : refuse(
-          "UNKNOWN_CHECK",
-          `No rule file defines the check “${input.check}”.`,
-          "Roll plain dice, or write the rule first.",
-        );
-  }
-  return null;
+const CHECK_ID = /^[a-z][a-z0-9_-]{0,63}$/;
+
+/** The approved rule a check names, or why it cannot be used. */
+export function checkRule(
+  check: string,
+  world: Pick<RollWorld, "rule" | "recorded">,
+): Rule | Refusal {
+  if (!CHECK_ID.test(check))
+    return refuse("UNKNOWN_CHECK", `“${check}” is not a check name.`);
+  const found = world.rule(check);
+  if (found === null || (found.parse.ok && found.parse.rule === null))
+    return refuse(
+      "UNKNOWN_CHECK",
+      `No rule file defines the check “${check}”.`,
+      found === null
+        ? "Roll plain dice, or draft the rule with bardo rules add and ask the player."
+        : `rules/${check}.md has no bardo: rule header. Draft the check with bardo rules add.`,
+    );
+  if (!found.parse.ok)
+    return refuse(
+      "BAD_FILE",
+      `rules/${check}.md cannot be read [${found.parse.issue}]${found.parse.line ? ` (line ${found.parse.line})` : ""}.`,
+      "Fix the file by hand, then run bardo check.",
+    );
+  const rule = found.parse.rule as Rule;
+  if (rule.id !== check)
+    return refuse(
+      "BAD_FILE",
+      `rules/${check}.md defines a different id.`,
+      "Fix the file by hand, then run bardo check.",
+    );
+  const approval = ruleApproval(rule, found.text, world.recorded);
+  if (approval === "draft")
+    return refuse(
+      "CHECK_NOT_APPROVED",
+      `The check “${check}” is a draft: the player has not approved it.`,
+      `Show the player bardo rules show ${check}, ask "use this rule?", and run bardo rules approve ${check} only after a yes.`,
+    );
+  if (approval === "changed")
+    return refuse(
+      "CHECK_CHANGED",
+      `The check “${check}” changed after the player approved it.`,
+      `Show the player bardo rules show ${check} and run bardo rules approve ${check} again only after a yes.`,
+    );
+  return rule;
 }
+
+/** The roller's value for each named stat, or why one cannot be used. */
+function statsOf(
+  names: readonly string[],
+  roller: Entity | null,
+): Record<string, number> | Refusal {
+  const stats: Record<string, number> = {};
+  if (!names.length) return stats;
+  if (!roller) return refuse("STAT_NEEDS_WHO");
+  for (const name of names) {
+    const key = name.toLowerCase();
+    const value = roller.header.facts[key] ?? roller.header.counters[key];
+    if (value === undefined)
+      return refuse(
+        "UNKNOWN_STAT",
+        `${roller.header.id} has no fact or counter “${key}”.`,
+      );
+    if (typeof value !== "number" || !Number.isSafeInteger(value))
+      return refuse(
+        "STAT_NOT_NUMBER",
+        `${roller.header.id}'s “${key}” is not a whole number.`,
+      );
+    if (Math.abs(value) > MAX_STAT)
+      return refuse(
+        "BAD_DICE",
+        `${roller.header.id}'s “${key}” is ${value}; a stat added to a roll must be between -1,000,000 and 1,000,000.`,
+      );
+    stats[name] = value;
+  }
+  return stats;
+}
+
+/** The id of the n-th roll (0-based) an event makes: r-<seq>, then r-<seq>-2, ... */
+export const rollIdFor = (seq: number, n: number) =>
+  n === 0 ? `r-${seq}` : `r-${seq}-${n + 1}`;
 
 export function decideRoll(
   input: RollInput,
@@ -61,79 +151,144 @@ export function decideRoll(
   ctx: CommitContext,
   rng: Rng,
 ): Plan | Refusal {
-  const parsed = parseExpr(input.expr);
-  if (!parsed.ok)
-    return refuse("BAD_DICE", ISSUE_TEXT[parsed.code] ?? "Bad dice.");
+  const vs = input.vs ?? null;
+  if (input.expr === null && input.check === null)
+    return refuse("USAGE", "Give the dice to roll, or --check <rule>.");
+  if (vs !== null && input.check === null)
+    return refuse("USAGE", "--vs needs --check: an opposed roll uses a rule.");
+  const given = input.expr === null ? null : parseExpr(input.expr);
+  if (given && !given.ok)
+    return refuse("BAD_DICE", ISSUE_TEXT[given.code] ?? "Bad dice.");
   if (input.reason !== null && !validLine(input.reason, 200))
     return refuse(
       "BAD_TEXT",
       "--reason must be one line of up to 200 characters.",
     );
-  const checkRefusal = rollRefusal(input, world);
-  if (checkRefusal) return checkRefusal;
-  const names = statNames(parsed.expr);
+  let rule: Rule | null = null;
+  if (input.check !== null) {
+    const r = checkRule(input.check, world);
+    if (isRefusal(r)) return r;
+    rule = r;
+    if (given?.ok && canonicalExpr(given.expr) !== rule.roll)
+      return refuse(
+        "USAGE",
+        `The check “${rule.id}” rolls ${rule.roll}; leave the dice out (bardo roll --check ${rule.id}).`,
+      );
+  }
+  const expr = rule ? rule.expr : (given as { ok: true; expr: Expr }).expr;
   if (input.who !== null && !world.roller)
     return refuse(
       "UNKNOWN_ENTITY",
       `No character or NPC has the id “${input.who}”.`,
     );
-  const stats: Record<string, number> = {};
-  if (names.length) {
-    const roller = world.roller;
-    if (!roller) return refuse("STAT_NEEDS_WHO");
-    for (const name of names) {
-      const key = name.toLowerCase();
-      const value = roller.header.facts[key] ?? roller.header.counters[key];
-      if (value === undefined)
-        return refuse(
-          "UNKNOWN_STAT",
-          `${roller.header.id} has no fact or counter “${key}”.`,
-        );
-      if (typeof value !== "number" || !Number.isSafeInteger(value))
-        return refuse(
-          "STAT_NOT_NUMBER",
-          `${roller.header.id}'s “${key}” is not a whole number.`,
-        );
-      if (Math.abs(value) > MAX_STAT)
-        return refuse(
-          "BAD_DICE",
-          `${roller.header.id}'s “${key}” is ${value}; a stat added to a roll must be between -1,000,000 and 1,000,000.`,
-        );
-      stats[name] = value;
-    }
+  if (vs !== null) {
+    if (input.who === null)
+      return refuse("USAGE", "--vs needs --who: the side that acts.");
+    if (!world.opponent)
+      return refuse(
+        "UNKNOWN_ENTITY",
+        `No character or NPC has the id “${vs}”.`,
+      );
+    if (vs === input.who)
+      return refuse("USAGE", "--vs names the other side, not the roller.");
+    if ((rule as Rule).tie === null)
+      return refuse(
+        "NO_TIE_RULE",
+        `The check “${(rule as Rule).id}” does not say who wins a tie, so it cannot be opposed.`,
+        "Add tie: attacker, defender or stalemate to the rule with the player, then approve it again.",
+      );
   }
-  const result = rollExpr(rng, parsed.expr, stats);
-  // With the caps above a total is at most a few million; this guards the dice log's format.
-  if (!Number.isSafeInteger(result.total))
-    return refuse("BAD_DICE", "The total is too large to record.");
-  const id = `r-${ctx.seq}`;
+  const names = statNames(expr);
+  const stats = statsOf(names, world.roller);
+  if (isRefusal(stats)) return stats;
+  const opponentStats =
+    vs === null ? null : statsOf(names, world.opponent ?? null);
+  if (opponentStats && isRefusal(opponentStats)) return opponentStats;
   const warnings: Warning[] = [];
-  if (input.reason === null)
+  if (input.reason === null && input.check === null)
     warnings.push({
       code: "ROLL_WITHOUT_REASON",
       message: "Give every roll a --reason, so history explains it.",
     });
-  const draft = {
-    id,
-    expr: canonicalExpr(parsed.expr),
-    who: input.who,
+  const draftOf = (
+    n: number,
+    who: string | null,
+    r: ExprResult,
+    band: string | null,
+  ): RollDraft => ({
+    id: rollIdFor(ctx.seq, n),
+    expr: canonicalExpr(expr),
+    who,
     reason: input.reason,
     check: input.check,
-    terms: result.terms,
-    total: result.total,
-  };
+    terms: r.terms,
+    total: r.total,
+    ...(rule && rule.bands.length ? { band } : {}),
+  });
+  const why = input.reason ? ` (${input.reason})` : "";
+  if (rule && vs !== null && opponentStats) {
+    const o = resolveOpposed(
+      rng,
+      rule as Rule & { tie: TieRule },
+      stats,
+      opponentStats,
+    );
+    const a = draftOf(0, input.who, o.attacker.roll, o.attacker.band);
+    const d = draftOf(1, vs, o.defender.roll, o.defender.band);
+    if (!Number.isSafeInteger(a.total) || !Number.isSafeInteger(d.total))
+      return refuse("BAD_DICE", "The total is too large to record.");
+    const winner =
+      o.winner === "attacker" ? input.who : o.winner === "defender" ? vs : null;
+    return plan({
+      command: "roll",
+      summary: `${input.who} vs ${vs}: ${rule.id} ${a.total} to ${d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${why}`,
+      data: {
+        roll: a.id,
+        rolls: [a.id, d.id],
+        expr: a.expr,
+        who: input.who,
+        vs,
+        check: rule.id,
+        totals: [a.total, d.total],
+        bands: [a.band ?? null, d.band ?? null],
+        winner: o.winner,
+        reason: input.reason,
+      },
+      rolls: [a, d],
+      output: {
+        check: rule.id,
+        expr: a.expr,
+        who: input.who,
+        vs,
+        reason: input.reason,
+        attacker: a,
+        defender: d,
+        winner: o.winner,
+      },
+      warnings,
+    });
+  }
+  const result = rule
+    ? resolveCheck(rng, rule, stats)
+    : { roll: rollExpr(rng, expr, stats), band: null };
+  // With the caps above a total is at most a few million; this guards the dice log's format.
+  if (!Number.isSafeInteger(result.roll.total))
+    return refuse("BAD_DICE", "The total is too large to record.");
+  const draft = draftOf(0, input.who, result.roll, result.band);
+  const band = draft.band ?? null;
   return plan({
     command: "roll",
-    summary: `${input.who ?? "GM"} rolled ${draft.expr} = ${draft.total}${input.reason ? ` (${input.reason})` : ""}`,
+    summary: `${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${draft.total}${band ? `: ${band}` : ""}${why}`,
     data: {
-      roll: id,
+      roll: draft.id,
       expr: draft.expr,
       total: draft.total,
       who: input.who,
       reason: input.reason,
+      ...(rule ? { check: rule.id, band } : {}),
     },
     rolls: [draft],
-    output: draft,
+    output: { ...draft, band },
     warnings,
   });
 }

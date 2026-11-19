@@ -10,6 +10,11 @@ export interface CampaignConfig {
   readonly name: string;
   readonly party: readonly string[];
   readonly dice: string | null;
+  // The rule fights use: null (not decided yet: ask the player), "none" (the system has no
+  // combat rules), or a rule id.
+  readonly combat?: string | null;
+  // Travel modes multiply leg minutes: {"modes": {"foot": 1, "horse": 0.5}}.
+  readonly travel?: { readonly modes: Readonly<Record<string, number>> };
   readonly style: {
     readonly tone: string | null;
     readonly narration: string | null;
@@ -22,6 +27,7 @@ export const defaultConfig = (name: string): CampaignConfig => ({
   name,
   party: [],
   dice: null,
+  combat: null,
   style: { tone: null, narration: null },
 });
 
@@ -68,6 +74,44 @@ export function parseConfig(text: string): ConfigParse {
   const dice = o.dice ?? null;
   if (!nullableString(dice))
     return { ok: false, message: '"dice" must be text or null.' };
+  const combat = o.combat ?? null;
+  if (
+    !(
+      combat === null ||
+      combat === "none" ||
+      (typeof combat === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(combat))
+    )
+  )
+    return {
+      ok: false,
+      message: '"combat" must be null, "none" or a rule id.',
+    };
+  if (o.travel !== undefined) {
+    const t = o.travel as { modes?: unknown };
+    const modes = t?.modes;
+    if (
+      typeof t !== "object" ||
+      t === null ||
+      Array.isArray(t) ||
+      typeof modes !== "object" ||
+      modes === null ||
+      Array.isArray(modes) ||
+      Object.keys(modes).length > 32 ||
+      Object.entries(modes).some(
+        ([k, v]) =>
+          !/^[a-z][a-z0-9_-]{0,31}$/.test(k) ||
+          typeof v !== "number" ||
+          !Number.isFinite(v) ||
+          v <= 0 ||
+          v > 100,
+      )
+    )
+      return {
+        ok: false,
+        message:
+          '"travel" must be {"modes": {"<mode>": <factor>}}, each factor a number above 0 and at most 100.',
+      };
+  }
   const style = (o.style ?? { tone: null, narration: null }) as Record<
     string,
     unknown
@@ -90,6 +134,7 @@ export function parseConfig(text: string): ConfigParse {
       name: o.name,
       party: party as string[],
       dice: dice as string | null,
+      ...(o.combat === undefined ? {} : { combat: combat as string | null }),
       style: {
         ...style,
         tone: (style.tone ?? null) as string | null,
