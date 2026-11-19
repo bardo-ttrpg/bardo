@@ -67,7 +67,7 @@ const npcSpec = fc.record({
 
 const wordRe = (s: string) =>
   new RegExp(`(?<![\\p{L}\\p{N}_])${s}(?![\\p{L}\\p{N}_])`, "iu");
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Where the campaign put a name: in its own prose, in the record, in an error. */
 const placedRe = (n: string) =>
   new RegExp(
@@ -154,9 +154,12 @@ describe("random campaigns keep every hidden name and secret value out of party 
               if (isBardoWord(n.name))
                 expect(all).not.toMatch(placedRe(n.name));
               else expect(all).not.toMatch(wordRe(n.name));
-              expect(all).not.toMatch(placedRe(escape(split(n))));
+              expect(all).not.toMatch(placedRe(escapeRe(split(n))));
               expect(all).not.toMatch(
-                new RegExp(escape(JSON.stringify(split(n)).slice(1, -1)), "iu"),
+                new RegExp(
+                  escapeRe(JSON.stringify(split(n)).slice(1, -1)),
+                  "iu",
+                ),
               );
             }
             for (const s of secrets) expect(all).not.toMatch(wordRe(s));
