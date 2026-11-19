@@ -13,12 +13,12 @@ pnpm playtest --agent claude|codex|opencode|scripted --script core-10|rules-10|w
 - One agent at a time: the machine has 7 GB of RAM.
 - Exit code 0 when every run passed.
 
-| Agent | Turn 1 | Later turns | Model |
-| --- | --- | --- | --- |
-| `claude` | `claude -p <line> --session-id <uuid>` | `--resume <uuid>` | `sonnet` unless `--model` |
-| `codex` | `codex exec --json --skip-git-repo-check -s workspace-write -C <campaign> <line>` | `codex exec resume --json ... <thread id> <line>` | Codex's configured default unless `--model` |
-| `opencode` | `opencode run -m <model> --format json --dir <campaign> <line>` | adds `-s <session id>` | `opencode/deepseek-v4.1-flash-free`; free models only (`opencode/<name>-free`) |
-| `scripted` | the script's own `bardo` commands, no model | | |
+| Agent      | Turn 1                                                                            | Later turns                                       | Model                                                                          |
+| ---------- | --------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `claude`   | `claude -p <line> --session-id <uuid>`                                            | `--resume <uuid>`                                 | `sonnet` unless `--model`                                                      |
+| `codex`    | `codex exec --json --skip-git-repo-check -s workspace-write -C <campaign> <line>` | `codex exec resume --json ... <thread id> <line>` | Codex's configured default unless `--model`                                    |
+| `opencode` | `opencode run -m <model> --format json --dir <campaign> <line>`                   | adds `-s <session id>`                            | `opencode/deepseek-v4.1-flash-free`; free models only (`opencode/<name>-free`) |
+| `scripted` | the script's own `bardo` commands, no model                                       |                                                   |                                                                                |
 
 Claude also gets `--model --output-format stream-json --verbose`, `--allowedTools "Bash(bardo:*)" "Bash(<shim>:*)" Read Edit Write Glob Grep` and `--settings '{"claudeMdExcludes": [...]}'`, which keeps the CLAUDE.md files above the run folder out of the game. Codex gets `-c approval_policy="never"` and the shim on its sandbox's PATH (`-c shell_environment_policy.set.PATH=...`); `exec resume` takes no `-s` or `-C`, so it gets `-c sandbox_mode="workspace-write"` and runs in the campaign folder. OpenCode gets an `opencode.json` in the campaign that allows `bardo` commands and file reading and editing and denies every other shell command (no `--auto`).
 
