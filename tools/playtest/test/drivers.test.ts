@@ -352,6 +352,24 @@ describe("the agent environment", () => {
       ].sort(),
     );
   });
+  it("drops the host's runtime folder and session bus (re-review F1)", () => {
+    const env = agentEnv(
+      {
+        PATH: "/usr/bin",
+        HOME: "/home/user",
+        XDG_RUNTIME_DIR: "/run/user/1000",
+        XDG_DATA_HOME: "/home/user/.local/share",
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+        WSL_INTEROP: "/run/WSL/1_interop",
+      },
+      "/run/bin",
+      "/run",
+    );
+    expect(env.XDG_RUNTIME_DIR).toBeUndefined();
+    expect(env.DBUS_SESSION_BUS_ADDRESS).toBeUndefined();
+    expect(env.WSL_INTEROP).toBeUndefined();
+    expect(env.XDG_DATA_HOME).toBe("/home/user/.local/share");
+  });
   it("the scripted player has no agent command line", () => {
     expect(() => invocation("scripted", ctx())).toThrow(/scripted/);
   });

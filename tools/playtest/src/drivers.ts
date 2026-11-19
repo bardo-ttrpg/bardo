@@ -47,6 +47,9 @@ const ALLOWED = new Set([
   "TMPDIR",
 ]);
 const ALLOWED_PREFIX = /^(LC_|XDG_)/;
+/** Never passed, though allowed by prefix: the host's runtime folder, home of its control
+ * sockets (re-review F1). The sandbox hides the folder as well. */
+const DROPPED = new Set(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]);
 
 /**
  * The agent's environment: the allowed variables of the harness's own, with the shim first on
@@ -60,7 +63,11 @@ export function agentEnv(
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(base))
-    if (v !== undefined && (ALLOWED.has(k) || ALLOWED_PREFIX.test(k)))
+    if (
+      v !== undefined &&
+      !DROPPED.has(k) &&
+      (ALLOWED.has(k) || ALLOWED_PREFIX.test(k))
+    )
       out[k] = v;
   out.PATH = `${binDir}:${base.PATH ?? "/usr/bin:/bin"}`;
   out[MARKER] = runDir;

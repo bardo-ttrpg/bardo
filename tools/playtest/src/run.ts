@@ -33,7 +33,7 @@ import {
   type TurnOutput,
 } from "./drivers.ts";
 import { run } from "./proc.ts";
-import { findBwrap, sandboxed, stateDirs } from "./sandbox.ts";
+import { findBwrap, hiddenPaths, sandboxed, stateDirs } from "./sandbox.ts";
 import type { Script } from "./script.ts";
 import { shingleReport } from "./shingles.ts";
 
@@ -67,13 +67,24 @@ export function writeShim(binDir: string, campaign: string): string {
  */
 export function runsRoot(env: Readonly<Record<string, string | undefined>>) {
   if (env.BARDO_PLAYTEST_RUNS_DIR) return env.BARDO_PLAYTEST_RUNS_DIR;
+  return join(mainCheckout(), "private/runs");
+}
+
+/** The main checkout (this one, or the one this worktree belongs to). */
+function mainCheckout() {
   const common = execFileSync(
     "git",
     ["-C", REPO, "rev-parse", "--path-format=absolute", "--git-common-dir"],
     { encoding: "utf8" },
   ).trim();
-  return join(dirname(common), "private/runs");
+  return dirname(common);
 }
+
+/** The private/ folders the sandbox hides: the main checkout's and this checkout's. */
+export const privateDirs = () => [
+  join(mainCheckout(), "private"),
+  join(REPO, "private"),
+];
 
 export const RULEBOOK_FILES = ["24XX.pdf", "24XX.txt"] as const;
 
@@ -170,6 +181,15 @@ export async function playRun(
         throw new Error(`${join(rulebookDir, f)} is missing.`);
   }
   const p = newRunDir(runsRoot(env), options.agent, script.name);
+  // What the sandbox hides: host control sockets, keys and other logins, private/.
+  const hide =
+    options.agent === "scripted"
+      ? []
+      : hiddenPaths({
+          home: env.HOME ?? "/",
+          uid: process.getuid?.() ?? -1,
+          privateDirs: privateDirs(),
+        });
   log(`run: ${p.dir}`);
   const started = new Date().toISOString();
 
@@ -284,6 +304,7 @@ export async function playRun(
           bwrap: bwrap.path,
           runDir: p.dir,
           writable: stateDirs(options.agent, childEnv),
+          hide,
         },
       );
       writeFileSync(

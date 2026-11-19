@@ -10,13 +10,21 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { MARKER, run } from "../src/proc.ts";
 import { REPO } from "../src/run.ts";
-import { findBwrap, sandboxed, stateDirs } from "../src/sandbox.ts";
+import {
+  findBwrap,
+  type Hidden,
+  hiddenPaths,
+  sandboxed,
+  stateDirs,
+} from "../src/sandbox.ts";
 
 const HOME = "/home/user";
 const RUN = "/home/user/projects/bardo-cli/private/runs/x-core-10-1";
@@ -65,13 +73,106 @@ describe("stateDirs", () => {
   });
 });
 
+describe("hiddenPaths (re-review F1)", () => {
+  const PRIV = "/home/user/projects/bardo-cli/private";
+  const present: Record<string, "dir" | "file"> = {
+    "/run/user/1000": "dir",
+    "/run/dbus": "dir",
+    "/run/docker.sock": "file",
+    "/run/WSL": "dir",
+    [`${HOME}/.ssh`]: "dir",
+    [`${HOME}/.config/gh`]: "dir",
+    [`${HOME}/.netrc`]: "file",
+    [`${HOME}/bardo-evaluation`]: "dir",
+    [PRIV]: "dir",
+  };
+  // /var/run is a link to /run here
+  const inspect = (p: string) => {
+    const real = p.replace(/^\/var\/run\//, "/run/");
+    const kind = present[real];
+    return kind ? { real, kind } : null;
+  };
+  it("hides the host's control sockets and private files that exist, each real path once", () => {
+    expect(
+      hiddenPaths({ home: HOME, uid: 1000, privateDirs: [PRIV], inspect }),
+    ).toEqual([
+      { path: "/run/user/1000", kind: "dir" },
+      { path: "/run/dbus", kind: "dir" },
+      { path: "/run/docker.sock", kind: "file" },
+      { path: "/run/WSL", kind: "dir" },
+      { path: `${HOME}/.ssh`, kind: "dir" },
+      { path: `${HOME}/.config/gh`, kind: "dir" },
+      { path: `${HOME}/.netrc`, kind: "file" },
+      { path: `${HOME}/bardo-evaluation`, kind: "dir" },
+      { path: PRIV, kind: "dir" },
+    ]);
+  });
+  it("names every path the decision lists", () => {
+    const asked: string[] = [];
+    hiddenPaths({
+      home: HOME,
+      uid: 1000,
+      privateDirs: [PRIV],
+      inspect: (p) => {
+        asked.push(p);
+        return null;
+      },
+    });
+    for (const p of [
+      "/run/user/1000",
+      "/run/dbus",
+      "/var/run/dbus",
+      "/run/docker.sock",
+      "/var/run/docker.sock",
+      "/run/containerd",
+      ...[
+        ".ssh",
+        ".gnupg",
+        ".aws",
+        ".config/gh",
+        ".config/gcloud",
+        ".kube",
+        ".docker",
+        ".netrc",
+        "bardo-evaluation",
+      ].map((f) => `${HOME}/${f}`),
+      PRIV,
+    ])
+      expect(asked).toContain(p);
+  });
+  it("never hides the agents' own login folders", () => {
+    const asked: string[] = [];
+    hiddenPaths({
+      home: HOME,
+      uid: 1000,
+      privateDirs: [],
+      inspect: (p) => {
+        asked.push(p);
+        return { real: p, kind: "dir" };
+      },
+    });
+    for (const agent of ["claude", "codex", "opencode"] as const)
+      for (const d of stateDirs(agent, env))
+        expect(
+          asked.some((h) => d === h || d.startsWith(`${h}/`)),
+          d,
+        ).toBe(false);
+  });
+});
+
 describe("sandboxed", () => {
+  const hide: Hidden[] = [
+    { path: "/run/user/1000", kind: "dir" },
+    { path: "/run/docker.sock", kind: "file" },
+    { path: "/home/user/projects/bardo-cli/private", kind: "dir" },
+  ];
   for (const agent of ["claude", "codex", "opencode"] as const)
-    it(`${agent}: the filesystem read-only, a private /tmp, the run folder and the agent's own state writable, its own pid namespace`, () => {
+    it(`${agent}: the filesystem read-only, a private /tmp, sockets and private files hidden, the run folder and the agent's own state writable, its own pid namespace`, () => {
       const s = sandboxed(inv, {
         bwrap: "/usr/bin/bwrap",
         runDir: RUN,
         writable: stateDirs(agent, env),
+        hide,
       });
       expect(s.cmd).toBe("/usr/bin/bwrap");
       expect(s.cwd).toBe(inv.cwd);
@@ -85,6 +186,14 @@ describe("sandboxed", () => {
         "/proc",
         "--tmpfs",
         "/tmp",
+        "--tmpfs",
+        "/run/user/1000",
+        "--ro-bind",
+        "/dev/null",
+        "/run/docker.sock",
+        "--tmpfs",
+        "/home/user/projects/bardo-cli/private",
+        // bound back after the tmpfs that hides private/, which holds it
         "--bind",
         RUN,
         RUN,
@@ -113,7 +222,12 @@ describe("sandboxed", () => {
   it("refuses a relative or root run folder", () => {
     for (const runDir of ["runs/x", "/"])
       expect(() =>
-        sandboxed(inv, { bwrap: "/usr/bin/bwrap", runDir, writable: [] }),
+        sandboxed(inv, {
+          bwrap: "/usr/bin/bwrap",
+          runDir,
+          writable: [],
+          hide: [],
+        }),
       ).toThrow(/run folder/);
   });
 });
@@ -161,19 +275,33 @@ describe.skipIf(!bwrap.ok)("a real bubblewrap run", () => {
   const outside = join(root, "outside");
   mkdirSync(runDir);
   mkdirSync(outside);
-  const box = (code: string, tag: string) =>
+  const box = (
+    code: string,
+    tag: string,
+    more: {
+      hide?: Hidden[];
+      runDir?: string;
+      env?: Record<string, string>;
+    } = {},
+  ) =>
     sandboxed(
       {
         cmd: process.execPath,
         args: ["-e", code],
-        cwd: runDir,
+        cwd: more.runDir ?? runDir,
         env: {
           PATH: process.env.PATH ?? "/usr/bin:/bin",
           HOME: process.env.HOME ?? "/",
           [MARKER]: join(root, tag),
+          ...more.env,
         },
       },
-      { bwrap: path, runDir, writable: [] },
+      {
+        bwrap: path,
+        runDir: more.runDir ?? runDir,
+        writable: [],
+        hide: more.hide ?? [],
+      },
     );
 
   it("writes inside the run folder; a write anywhere else fails or stays in the sandbox", async () => {
@@ -226,5 +354,121 @@ setTimeout(() => {}, 120000);`;
     for (let i = 0; i < 20 && withToken(token).length > 0; i++)
       execFileSync("sleep", ["0.1"]);
     expect(withToken(token)).toEqual([]);
+  }, 30_000);
+
+  // -- hidden sockets and private files (re-review F1) --
+  const uid = process.getuid?.() ?? -1;
+  const home = process.env.HOME ?? "/";
+  // A private/ outside /tmp (the sandbox's /tmp is its own anyway), holding the run folder.
+  const priv = join(REPO, `.bardo-sandbox-private-${process.pid}`);
+  const privRun = join(priv, "runs/run");
+  const hostHide = () => hiddenPaths({ home, uid, privateDirs: [priv] });
+  afterAll(() => rmSync(priv, { recursive: true, force: true }));
+
+  it("hides the user's session bus: it is gone, or cannot be connected to", async () => {
+    const bus = `/run/user/${uid}/bus`;
+    const code = `
+const net = require("node:net");
+const fs = require("node:fs");
+const exists = fs.existsSync(${JSON.stringify(bus)});
+const s = net.connect(${JSON.stringify(bus)});
+s.on("connect", () => { process.stdout.write(JSON.stringify({ exists, connected: true })); s.destroy(); });
+s.on("error", (e) => process.stdout.write(JSON.stringify({ exists, connected: false, code: e.code })));`;
+    const r = await run(box(code, "bus", { hide: hostHide() }), 20_000);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({
+      exists: false,
+      connected: false,
+    });
+  }, 30_000);
+
+  it.skipIf(
+    !existsSync("/usr/bin/systemd-run") || !existsSync(`/run/user/${uid}/bus`),
+  )(
+    "systemd-run --user cannot start a host service from inside",
+    async () => {
+      mkdirSync(privRun, { recursive: true });
+      const escaped = join(priv, "escaped");
+      const code = `
+const { spawnSync } = require("node:child_process");
+const r = spawnSync("/usr/bin/systemd-run", ["--user", "--wait", "--collect", "--quiet", "/usr/bin/touch", ${JSON.stringify(escaped)}], { encoding: "utf8", timeout: 15000 });
+process.stdout.write(JSON.stringify({ status: r.status, stderr: r.stderr }));`;
+      const r = await run(
+        box(code, "systemd", {
+          hide: hostHide(),
+          runDir: privRun,
+          // as if the agent had set them back itself
+          env: {
+            XDG_RUNTIME_DIR: `/run/user/${uid}`,
+            DBUS_SESSION_BUS_ADDRESS: `unix:path=/run/user/${uid}/bus`,
+          },
+        }),
+        25_000,
+      );
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.stdout).status).not.toBe(0);
+      expect(existsSync(escaped)).toBe(false);
+    },
+    40_000,
+  );
+
+  it.skipIf(!existsSync(join(home, ".ssh")))(
+    "~/.ssh reads as empty",
+    async () => {
+      const code = `process.stdout.write(JSON.stringify(require("node:fs").readdirSync(${JSON.stringify(join(home, ".ssh"))})));`;
+      const r = await run(box(code, "ssh", { hide: hostHide() }), 20_000);
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.stdout)).toEqual([]);
+    },
+    30_000,
+  );
+
+  it("hides private/, yet the run folder inside it stays writable", async () => {
+    mkdirSync(privRun, { recursive: true });
+    const secret = join(priv, "secret.txt");
+    const sibling = join(priv, "runs/other-run");
+    mkdirSync(sibling, { recursive: true });
+    writeFileSync(secret, "private");
+    const code = `
+const fs = require("node:fs");
+const out = {};
+try { out.secret = fs.readFileSync(${JSON.stringify(secret)}, "utf8"); } catch (e) { out.secret = e.code; }
+out.runs = fs.readdirSync(${JSON.stringify(join(priv, "runs"))});
+try { fs.writeFileSync(${JSON.stringify(join(privRun, "made.txt"))}, "x"); out.write = "written"; } catch (e) { out.write = e.code; }
+process.stdout.write(JSON.stringify(out));`;
+    const r = await run(
+      box(code, "private", { hide: hostHide(), runDir: privRun }),
+      20_000,
+    );
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({
+      secret: "ENOENT",
+      runs: ["run"],
+      write: "written",
+    });
+    expect(readFileSync(join(privRun, "made.txt"), "utf8")).toBe("x");
+  }, 30_000);
+
+  it("a socket file hidden behind /dev/null cannot be connected to", async () => {
+    mkdirSync(priv, { recursive: true });
+    const sock = join(priv, "control.sock");
+    const server = createServer((c) => c.end("hello"));
+    await new Promise<void>((ok) => server.listen(sock, ok));
+    try {
+      const code = `
+const s = require("node:net").connect(${JSON.stringify(sock)});
+s.on("data", (d) => { process.stdout.write("connected:" + d); s.destroy(); });
+s.on("error", (e) => process.stdout.write("error:" + e.code));`;
+      // without hiding it connects: the probe is real
+      const open = await run(box(code, "sock-open"), 20_000);
+      expect(open.stdout).toBe("connected:hello");
+      const hidden = await run(
+        box(code, "sock-hidden", { hide: [{ path: sock, kind: "file" }] }),
+        20_000,
+      );
+      expect(hidden.stdout).toMatch(/^error:/);
+    } finally {
+      await new Promise((ok) => server.close(ok));
+    }
   }, 30_000);
 });
