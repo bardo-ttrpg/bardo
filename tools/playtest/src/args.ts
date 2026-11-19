@@ -16,7 +16,7 @@ export const DEFAULT_MODELS: Readonly<Record<Agent, string | null>> = {
   claude: "sonnet",
   codex: null,
   // A free OpenCode Zen model (chosen by the M4 smoke run; see tools/playtest/README.md).
-  opencode: "opencode/deepseek-v4.1-flash-free",
+  opencode: "opencode/hy4-flash-free",
   scripted: null,
 };
 
