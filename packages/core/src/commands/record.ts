@@ -141,6 +141,9 @@ export function decideRecord(
     data: { text: input.text, gm: input.gm, place, witnesses: w.holders },
     changes,
     // A GM-only record is not echoed: the player may read this output.
+    // The text of a plain record: this echoes only what the agent typed on this command line, which
+    // the player already sees in the command itself, so it is not a leak; no stored hidden
+    // material is added (review r3: F2 scope).
     output: {
       event: ev,
       ...(input.gm ? {} : { text: input.text }),

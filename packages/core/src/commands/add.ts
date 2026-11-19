@@ -48,6 +48,9 @@ export function parseAssignments(
   what: string,
   numbersOnly = false,
 ): Record<string, Scalar> | Refusal {
+  // The refusals below quote the item as typed: this echoes only what the agent typed on this
+  // command line, which the player already sees in the command itself, so it is not a leak; no
+  // stored hidden material is added (review r3: F2 scope).
   const out: Record<string, Scalar> = {};
   for (const item of items) {
     const eq = item.indexOf("=");
@@ -254,6 +257,10 @@ export function decideAdd(
     changes,
     // The player may read this output: it confirms what was stored without echoing the GM-only
     // text, the secret values or a name hidden behind shown_as.
+    // The id, path and shown_as: this echoes only what the agent typed on this command line, which
+    // the player already sees in the command itself, so it is not a leak; no stored hidden
+    // material is added (review r3: F2 scope). An id made for a shown-as entity comes from its
+    // shown-as text.
     output: {
       kind: input.kind,
       id,

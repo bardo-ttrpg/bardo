@@ -591,6 +591,9 @@ const roll = Command.make(
             if (t.kind === "stat") return `${sign}${t.name}(${t.value})`;
             return `${sign}${t.value}`;
           });
+          // The reason and roller: this echoes only what the agent typed on this command line,
+          // which the player already sees in the command itself, so it is not a leak; no
+          // stored hidden material is added (review r3: F2 scope).
           text = `${draft.id}: ${who ?? "GM"} rolls ${parts.join(" ").replace(/^\+/, "")} = ${draft.total}${draft.reason ? ` (${draft.reason})` : ""}`;
         }
         return committed(r, text, warnings);
@@ -763,6 +766,9 @@ const learn = Command.make(
           text?: string;
           mode?: string;
         };
+        // The holder and fact: this echoes only what the agent typed on this command line, which
+        // the player already sees in the command itself, so it is not a leak; no stored hidden
+        // material is added (review r3: F2 scope).
         return committed(
           r,
           o.forgot
