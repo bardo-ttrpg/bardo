@@ -933,6 +933,8 @@ const check = Command.make(
             data,
             warnings: [],
             text: lines.join("\n"),
+            // Errors exit 2 (warnings alone exit 0), so agents can rely on the exit code.
+            ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
           } satisfies Success;
         }
         const r = yield* store.commit((ctx) => decideAccept(report, ctx));

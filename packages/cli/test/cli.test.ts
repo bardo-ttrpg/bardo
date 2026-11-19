@@ -302,7 +302,7 @@ describe("errors and envelopes", () => {
     expect(r.code).toBe(4);
     expect(r.json).toMatchObject({ ok: false, error: { code: "BAD_FILE" } });
     const c = await bardoIn(dir, "check", "--json");
-    expect(c.code).toBe(0);
+    expect(c.code).toBe(2);
     expect(c.json).toMatchObject({
       ok: true,
       data: { errors: [{ code: "BAD_FILE", path: "npcs/hollis.md" }] },
@@ -1560,5 +1560,25 @@ describe("hidden identities stay out of ids and paths", () => {
     const hits = c.data.warnings.filter((x) => x.code === "ID_REVEALS_NAME");
     expect(hits.map((x) => x.path)).toEqual(["npcs/duchess-midnight.md"]);
     expect(hits[0]?.message).not.toMatch(/duchess|midnight/i);
+  });
+});
+
+describe("check exit codes", () => {
+  // Plan: check exits 2 when it finds errors and 0 when it finds only warnings, so an agent
+  // can rely on the exit code without parsing the report.
+  it("exits 0 when clean and 2 when it finds errors, in text and JSON", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, "check")).code).toBe(0);
+    writeFileSync(
+      join(dir, "npcs/broken.md"),
+      "---\nbardo: npc\nid: broken\nname: [unclosed\n---\n",
+    );
+    expect((await bardoIn(dir, "check")).code).toBe(2);
+    const json = await bardoIn(dir, "check", "--json");
+    expect(json.code).toBe(2);
+    expect(json.json).toMatchObject({
+      ok: true,
+      data: { errors: [{ code: "BAD_FILE" }] },
+    });
   });
 });

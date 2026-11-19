@@ -17,6 +17,8 @@ export interface Success {
   readonly data: unknown;
   readonly warnings: readonly Warning[];
   readonly text: string;
+  /** A successful command that still reports problems (check finding errors) exits non-zero. */
+  readonly exitCode?: number;
 }
 
 export const writeOut = (s: string) => {
@@ -27,6 +29,7 @@ const writeErr = (s: string) => {
 };
 
 export function emitSuccess(s: Success, json: boolean) {
+  if (s.exitCode !== undefined) process.exitCode = s.exitCode;
   if (json) {
     writeOut(
       JSON.stringify({
