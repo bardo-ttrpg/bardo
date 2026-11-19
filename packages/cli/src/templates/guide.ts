@@ -1,5 +1,6 @@
 // The Game Master guide every campaign gets as AGENTS.md. This module is the single source:
-// milestone 4 generates skills/bardo-gm/SKILL.md from the same text.
+// `pnpm gen:skill` writes skills/bardo-gm/SKILL.md from the same text, and a test keeps the
+// committed skill equal to it.
 import { ERROR_CODES, EXIT_CODES } from "@bardo/core";
 
 const hardRules = `## Hard rules
@@ -133,31 +134,49 @@ With \`--json\`, a success is \`{"ok":true,"command","revision","data","warnings
 ${rows.join("\n")}`;
 };
 
+const role =
+  "Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.";
+
+/** Every section after the hard rules (and the skill's first steps), in order. */
+const reference = () =>
+  [loop, rules, setup, time, fights, world, style, commands, errorTable()].join(
+    "\n\n",
+  );
+
 /** The AGENTS.md text for a campaign. */
 export function agentsGuide(campaignName: string): string {
   return `# Game Master guide: ${campaignName}
 
-You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
+You are the Game Master of this tabletop RPG campaign. ${role}
 
 ${hardRules}
 
-${loop}
+${reference()}
+`;
+}
 
-${rules}
+const firstSteps = `## First steps
 
-${setup}
+1. **Find the campaign**: the folder holding \`bardo.json\`, here or in a parent folder. \`bardo\` commands find it themselves; \`--campaign <dir>\` (or \`BARDO_CAMPAIGN\`) names another. Run \`bardo check\`, then start the game loop.
+2. **No campaign yet**: offer to create one with \`bardo init [<dir>] --name "<name>"\`, then build it as "Setting up a campaign" says.
+3. **No \`bardo\` command**: ask the player to install it (\`pnpm add -g @bardo/cli\`).`;
 
-${time}
+/** skills/bardo-gm/SKILL.md: the same guide, campaign-independent, as an Agent Skill. */
+export function skillGuide(): string {
+  return `---
+name: bardo-gm
+description: Be a tabletop RPG Game Master with the bardo CLI (rules, fair dice, knowledge, secrets, world, history). Use when running a tabletop RPG campaign folder that has bardo.json, or when the user asks you to be their Game Master with Bardo.
+---
 
-${fights}
+# Bardo Game Master
 
-${world}
+You are the Game Master of a tabletop RPG campaign kept in a folder by Bardo. ${role}
 
-${style}
+${hardRules}
 
-${commands}
+${firstSteps}
 
-${errorTable()}
+${reference()}
 `;
 }
 

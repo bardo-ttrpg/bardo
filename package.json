@@ -12,7 +12,8 @@
     "test": "vitest run",
     "format": "biome format --write .",
     "lint": "biome ci .",
-    "check": "biome ci . && pnpm typecheck && pnpm build && vitest run"
+    "check": "biome ci . && pnpm typecheck && pnpm build && vitest run",
+    "gen:skill": "node packages/cli/scripts/gen-skill.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

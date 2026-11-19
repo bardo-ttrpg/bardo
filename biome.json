@@ -9,6 +9,7 @@
       "!**/private",
       "!pnpm-lock.yaml",
       "!examples/**/*.md",
+      "!skills/**/*.md",
       "!packages/cli/test/golden/*.json"
     ]
   },
