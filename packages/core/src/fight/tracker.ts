@@ -36,7 +36,12 @@ export function joinFight(f: Fight, id: string, after: string | null): Fight {
   const holder = f.order[f.current]?.id;
   const rest = f.order.filter((c) => c.id !== id);
   const was = f.order.find((c) => c.id === id);
-  const joined: Combatant = { id, init: was?.init ?? null, left: null };
+  const joined: Combatant = {
+    id,
+    init: was?.init ?? null,
+    left: null,
+    ...(was?.secretInit ? { secretInit: true as const } : {}),
+  };
   let order: Combatant[];
   if (after !== null) {
     const at = rest.findIndex((c) => c.id === after);

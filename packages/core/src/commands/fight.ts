@@ -71,6 +71,8 @@ export function fightStatus(f: Fight) {
       init: c.init,
       in: c.left === null,
       ...(c.left ? { reason: c.left.reason } : {}),
+      // Whether the initiative used a secret stat: views hide `init` then (review m2 r3 F1).
+      secretInit: c.secretInit === true,
     })),
   };
 }
@@ -150,7 +152,12 @@ export function decideFightStart(
     ordered = ids
       .map((id, i) => ({ id, init: totals[i] as number, left: null, i }))
       .sort((a, b) => b.init - a.init || a.i - b.i)
-      .map(({ id, init }) => ({ id, init, left: null }));
+      .map(({ id, init }) => ({
+        id,
+        init,
+        left: null,
+        ...(secretInit.has(id) ? { secretInit: true as const } : {}),
+      }));
   }
   const fight: Fight = {
     started: ctx.seq,

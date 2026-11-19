@@ -33,6 +33,9 @@ export interface Combatant {
   readonly id: string;
   readonly init: number | null; // the initiative total, when rolled
   readonly left: { readonly reason: string | null } | null;
+  // The initiative roll added a secret stat (review m2 r3 F1): player views hide `init` for the
+  // whole fight, whatever the stat has become since. Written only when true.
+  readonly secretInit?: true;
 }
 
 export interface Fight {
@@ -97,6 +100,7 @@ function parseFight(x: unknown): Fight | null {
   for (const c of x.order) {
     if (!isObj(c) || typeof c.id !== "string" || !isValidId(c.id)) return null;
     if (!(c.init === null || Number.isSafeInteger(c.init))) return null;
+    if (!(c.secretInit === undefined || c.secretInit === true)) return null;
     const left = c.left;
     if (
       !(
@@ -109,6 +113,7 @@ function parseFight(x: unknown): Fight | null {
       id: c.id,
       init: c.init as number | null,
       left: left === null ? null : { reason: left.reason as string | null },
+      ...(c.secretInit === true ? { secretInit: true as const } : {}),
     });
   }
   if (new Set(order.map((c) => c.id)).size !== order.length) return null;

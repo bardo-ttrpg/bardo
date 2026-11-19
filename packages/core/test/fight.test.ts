@@ -249,3 +249,45 @@ describe("tally (ported from encounterTally)", () => {
     expect(tallyText(tally([]))).toBe("no checks");
   });
 });
+
+describe("review m2 r3 F1: the fight state keeps the initiative's secret-stat provenance", () => {
+  const fight = (secretInit?: unknown) => ({
+    clock: 0,
+    fight: {
+      started: 1,
+      startedAt: 0,
+      round: 1,
+      current: 0,
+      turns: 0,
+      order: [
+        {
+          id: "wren",
+          init: 9733,
+          left: null,
+          ...(secretInit === undefined ? {} : { secretInit }),
+        },
+      ],
+    },
+  });
+  it("parses the flag, keeps it through join, and refuses another value", async () => {
+    const { parseEngine, engineFields } = await import("../src/state.ts");
+    const { joinFight, leaveFight } = await import("../src/fight/tracker.ts");
+    const e = parseEngine(fight(true));
+    expect(e?.fight?.order[0]?.secretInit).toBe(true);
+    // A canonical round trip.
+    expect(
+      parseEngine(JSON.parse(JSON.stringify(engineFields(e as EngineState)))),
+    ).toEqual(e);
+    const back = joinFight(
+      leaveFight(e?.fight as Fight, "wren", null),
+      "wren",
+      null,
+    );
+    expect(back.order[0]?.secretInit).toBe(true);
+    expect(parseEngine(fight())?.fight?.order[0]).not.toHaveProperty(
+      "secretInit",
+    );
+    expect(parseEngine(fight(false))).toBeNull();
+    expect(parseEngine(fight("yes"))).toBeNull();
+  });
+});

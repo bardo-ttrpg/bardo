@@ -901,3 +901,64 @@ describe("review r2 R3, R4, R5: secrecy by classification, not by value", () => 
     expect(gm.stdout).toMatch(/= 973[23]/);
   });
 });
+
+// ---- review r3 -------------------------------------------------------------------------------
+// The third review found close variants of the round-2 fixes. Each block is one of them.
+
+describe("review r3 F1: a fight remembers which initiative used a secret stat", () => {
+  it("fight status keeps a secret-derived initiative hidden after the secret is removed", async () => {
+    const dir = fresh();
+    edit(dir, "characters/wren.md", "  wits: 2", "  wits: 9731");
+    edit(
+      dir,
+      "characters/wren.md",
+      "---\n\nA wiry",
+      "secret:\n  wits: 9731\n---\n\nA wiry",
+    );
+    const start = await bardoIn(
+      dir,
+      "fight",
+      "start",
+      "wren",
+      "tamsin",
+      "--initiative",
+      "d2+WITS",
+      "--json",
+    );
+    expect(start.code, start.stdout).toBe(0);
+    // The GM makes wits public, and much lower, in the middle of the fight.
+    edit(dir, "characters/wren.md", "secret:\n  wits: 9731\n", "");
+    edit(dir, "characters/wren.md", "  wits: 9731", "  wits: 2");
+    expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
+    const outs = await collect(dir, [
+      ["fight"],
+      ["fight", "turn"],
+      ["fight", "join", "hollis"],
+      ["fight", "leave", "tamsin"],
+      ["fight", "end"],
+    ]);
+    expect(leaked(outs, [tok("973\\d")])).toEqual([]);
+    expect(outs.some((o) => o.out.includes(HIDDEN))).toBe(true);
+    // The GM still sees it.
+    const gm = await bardoIn(dir, "history", "--rolls", "--gm");
+    expect(gm.stdout).toMatch(/= 973[23]/);
+  });
+
+  it("the initiative of a combatant without a secret stat stays visible", async () => {
+    const dir = fresh();
+    const start = await bardoIn(
+      dir,
+      "fight",
+      "start",
+      "wren",
+      "tamsin",
+      "--initiative",
+      "d2+100",
+      "--json",
+    );
+    expect(start.code).toBe(0);
+    const status = await bardoIn(dir, "fight", "--json");
+    const order = dataOf<{ order: { init: unknown }[] }>(status).order;
+    expect(order.every((c) => typeof c.init === "number")).toBe(true);
+  });
+});

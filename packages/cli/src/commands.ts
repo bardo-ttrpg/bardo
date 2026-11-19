@@ -1692,14 +1692,20 @@ const fightFor = (
   entities: ReadonlyMap<string, Entity>,
   o: FightOut,
 ) => {
+  // Hidden when the fight recorded that the roll used a secret stat (the provenance written at
+  // fight start, review m2 r3 F1), or when the combatant has a secret stat now.
+  const recorded = new Set(
+    o.order.filter((c) => c.secretInit).map((c) => c.id),
+  );
   const secretInit = (id: string) =>
-    lens.kind !== "gm" && secretStats(entities.get(id)).length > 0;
+    lens.kind !== "gm" &&
+    (recorded.has(id) || secretStats(entities.get(id)).length > 0);
   return {
     action: o.action,
     round: o.round,
     turns: o.turns,
     current: o.current === null ? null : lens.display(o.current),
-    order: o.order.map((c) => ({
+    order: o.order.map(({ secretInit: _s, ...c }) => ({
       ...c,
       ...lens.display(c.id),
       id: lens.display(c.id).id,
@@ -1712,7 +1718,11 @@ const fightFor = (
             id: r.id,
             who: lens.display(r.who as string),
             expr: r.expr,
-            total: secretInit(r.who as string) ? HIDDEN : r.total,
+            total:
+              lens.kind !== "gm" &&
+              (r.secretStat === true || secretInit(r.who as string))
+                ? HIDDEN
+                : r.total,
           })),
         }
       : {}),
