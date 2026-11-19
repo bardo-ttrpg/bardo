@@ -96,6 +96,16 @@ export interface Shown {
   readonly name: string;
 }
 
+/**
+ * Characters output never carries: C0 controls but tab and newline, DEL, C1 controls, line and
+ * paragraph separators and invisible format characters (zero-width spaces and joiners, bidi
+ * controls, soft hyphens). The output boundary strips them before it redacts (review m2 r3 F3),
+ * so a name split by one cannot join up again after hiding.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\p{Cf}]/gu;
+export const stripControl = (text: string) => text.replace(CONTROL, "");
+
 export const HIDDEN = "[hidden]";
 /** What a player view shows in place of a value it hides. */
 export type Hidden = typeof HIDDEN;

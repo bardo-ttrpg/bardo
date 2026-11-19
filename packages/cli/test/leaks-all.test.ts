@@ -1042,3 +1042,57 @@ describe("review r3 F6: check reports a broken bardo.json, and check --gm repair
     expect(gm.stdout + gm.stderr).toMatch(/npcs\/sister-ide\.md/);
   });
 });
+
+describe("review r3 F3: control characters are stripped before the last redaction", () => {
+  const ESC = "\u001b";
+  // The name split by a control character, as the lens would see it before cleaning.
+  const SPLIT = [/sister[- ]ide/i, /sis(\\u001b|\u001b)ter/i];
+  // An escape, a C1 control, a zero-width space and a bidi override.
+  for (const c of [ESC, "\u0085", "\u200b", "\u202e"])
+    it(`in prose, in text and JSON alike (U+${c.charCodeAt(0).toString(16).padStart(4, "0")})`, async () => {
+      const dir = fresh();
+      edit(
+        dir,
+        "npcs/hooded-pilgrim.md",
+        "A pilgrim in a grey hood",
+        `Sis${c}ter Ide is waiting. A pilgrim in a grey hood`,
+      );
+      const outs = await collect(dir, [["scene"], ["scene", "--as", "wren"]]);
+      expect(leaked(outs, [...SPLIT, new RegExp(`sis${c}ter`, "iu")])).toEqual(
+        [],
+      );
+      expect(outs[0]?.out).toMatch(/a hooded pilgrim is waiting/i);
+      expect(outs.map((o) => o.out).join("")).not.toMatch(
+        /\\u(001b|0085|200b|202e)/,
+      );
+    });
+  it("in error messages and hints", async () => {
+    const dir = fresh();
+    const outs = await collect(dir, [
+      ["counter", "wren", `Sis${ESC}ter Ide`, "-1"],
+      ["rules", "show", `Sis${ESC}ter Ide`],
+    ]);
+    expect(leaked(outs, SPLIT)).toEqual([]);
+  });
+  it("in warnings (a lock taken over)", async () => {
+    const dir = fresh();
+    const outs = await collect(
+      dir,
+      [["roll", "d6", "--reason", "Test"]],
+      () => {
+        mkdirSync(join(dir, ".bardo"), { recursive: true });
+        writeFileSync(
+          join(dir, ".bardo/lock"),
+          JSON.stringify({
+            pid: 123,
+            host: `Sis${ESC}ter Ide`,
+            ts: 0,
+            token: "r3",
+          }),
+        );
+      },
+    );
+    expect(outs.every((o) => o.out.includes("LOCK_TAKEN_OVER"))).toBe(true);
+    expect(leaked(outs, SPLIT)).toEqual([]);
+  });
+});

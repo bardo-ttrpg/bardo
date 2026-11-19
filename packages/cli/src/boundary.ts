@@ -24,6 +24,7 @@ import {
   parseEntityFile,
   protectedOf,
   redactDeep,
+  stripControl,
   type ViewSpec,
   type Warning,
 } from "@bardo/core";
@@ -204,6 +205,58 @@ const recorded = (
   text: `Recorded (event ${c.seq}).`,
 });
 
+/**
+ * `value` with control and invisible characters stripped from every string, before anything is
+ * redacted (review m2 r3 F3): a name split by one would otherwise join up after the redaction.
+ * An object key that changes is campaign-made (Bardo's own keys hold none), so `key` redacts it.
+ */
+const sanitize = (value: unknown, key: (k: string) => string): unknown => {
+  if (typeof value === "string") return stripControl(value);
+  if (Array.isArray(value)) return value.map((x) => sanitize(x, key));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => {
+      const s = stripControl(k);
+      return [s === k ? k : key(s), sanitize(v, key)];
+    }),
+  );
+};
+const sanitizeOutcome = (o: Outcome, key: (k: string) => string): Outcome => {
+  const s = (t: string) => stripControl(t);
+  if (o.ok)
+    return {
+      ok: true,
+      success: {
+        ...o.success,
+        data: sanitize(o.success.data, key),
+        text: s(o.success.text),
+        warnings: o.success.warnings.map((w) => ({
+          ...w,
+          message: s(w.message),
+          ...(w.path === undefined ? {} : { path: s(w.path) }),
+        })),
+      },
+    };
+  const e = o.error;
+  return {
+    ok: false,
+    error: new BardoError({
+      code: e.code,
+      message: s(e.message),
+      hint: e.hint === null ? null : s(e.hint),
+      ...(e.report
+        ? {
+            report: {
+              command: e.report.command,
+              data: sanitize(e.report.data, key),
+              text: s(e.report.text),
+            },
+          }
+        : {}),
+    }),
+  };
+};
+
 /** Everything a command prints, protected for the view it shows (see the top of this file). */
 export const protect = (outcome: Outcome) =>
   Effect.gen(function* () {
@@ -223,11 +276,13 @@ export const protect = (outcome: Outcome) =>
     const store = emission.store;
     // A --gm view prints everything, marked. Before the campaign is open, nothing stored can
     // be in the output (a usage error, a missing campaign).
-    if (emission.view === "gm" || store === null) return o;
+    if (emission.view === "gm" || store === null)
+      return sanitizeOutcome(o, (k) => k);
     const built = yield* Effect.result(
       emission.tolerant ? tolerantLens(store) : partyLens(store),
     );
     const lens = built._tag === "Success" ? built.success : null;
+    if (lens !== null) o = sanitizeOutcome(o, (k) => lens.redact(k));
     if (lens === null) {
       if (!o.ok)
         return {

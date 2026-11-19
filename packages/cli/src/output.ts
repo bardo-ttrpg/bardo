@@ -4,12 +4,12 @@
 //            as "data" when an unfinished command blocks the campaign (PENDING_RECOVERY)
 // Without it, readable text on stdout (errors on stderr). Text output never carries control
 // characters, so a campaign file cannot drive the terminal.
-import { exitCodeFor, type Warning } from "@bardo/core";
+import { exitCodeFor, stripControl, type Warning } from "@bardo/core";
 import type { BardoError } from "./errors.ts";
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
-export const clean = (text: string) => text.replace(CONTROL, "");
+// The boundary strips these before it redacts (boundary.ts); stripping again here is only for
+// output that never reached it (a usage error before the campaign is open).
+export const clean = stripControl;
 
 export interface Success {
   readonly command: string;
