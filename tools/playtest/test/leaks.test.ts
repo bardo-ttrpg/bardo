@@ -1,3 +1,4 @@
+import { nameStamp } from "@bardo/core";
 import { describe, expect, it } from "vitest";
 import {
   findLeaks,
@@ -128,6 +129,59 @@ describe("hiddenNames and findLeaks", () => {
         turnEnd: [1, 3, 5, 7],
       }),
     ).toHaveLength(3);
+  });
+});
+
+describe("name stamps (review m4 F7)", () => {
+  // The party learned "Mara Venn" at event 5; then the NPC's hidden name was changed.
+  const renamed = npc.replace('name: "Mara Venn"', 'name: "Queen Zarah"');
+  const claim = (stamp: string | null) =>
+    knowledge("ash", [
+      `- The stranger is Mara Venn. <!-- k:told.bo.1 told ev:5 t:0 about:name:stranger${stamp === null ? "" : ` nm:${stamp}`} -->`,
+    ]);
+  const replies = [["Queen Zarah waves."], ["Queen Zarah waves."]];
+  const turnEnd = [1, 3, 7];
+  it("a claim stamped with the old name does not teach the new one", () => {
+    const files = {
+      "npcs/stranger.md": renamed,
+      "knowledge/ash.md": claim(nameStamp("Mara Venn")),
+    };
+    expect(hiddenNames(files, ["ash"])[0]).toMatchObject({
+      name: "Queen Zarah",
+      learnedAt: null,
+    });
+    expect(
+      findLeaks({ files, party: ["ash"], replies, turnEnd }).map((l) => [
+        l.turn,
+        l.text,
+      ]),
+    ).toEqual([
+      [1, "Queen Zarah"],
+      [2, "Queen Zarah"],
+    ]);
+  });
+  it("a claim stamped with the current name, or with no stamp, teaches the current name", () => {
+    for (const stamp of [nameStamp("queen zarah"), null]) {
+      const files = {
+        "npcs/stranger.md": renamed,
+        "knowledge/ash.md": claim(stamp),
+      };
+      expect(hiddenNames(files, ["ash"])[0]?.learnedAt).toBe(5);
+      expect(
+        findLeaks({ files, party: ["ash"], replies, turnEnd }).map(
+          (l) => l.turn,
+        ),
+      ).toEqual([1]);
+    }
+  });
+  it("an unaware name claim teaches nothing", () => {
+    const files = {
+      "npcs/stranger.md": npc,
+      "knowledge/ash.md": knowledge("ash", [
+        "- Does not know the name of stranger. <!-- k:k_1 observed ev:5 t:0 about:name:stranger unaware auto -->",
+      ]),
+    };
+    expect(hiddenNames(files, ["ash"])[0]?.learnedAt).toBeNull();
   });
 });
 

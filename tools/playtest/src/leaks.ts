@@ -2,6 +2,7 @@
 // name the party had not learned by then, in what the agent told the player.
 import {
   gmOnlyProse,
+  knowsName,
   parseEntityFile,
   parseKnowledge,
   stripForPlayer,
@@ -92,10 +93,11 @@ export function hiddenNames(
       continue;
     }
     if (!header?.shownAs || !header.name) continue;
+    // Core's own test (what `scene --as` uses): a live, aware name claim whose stamp is the
+    // current name's; a claim without a stamp stands for the current name (review m4 F7).
+    const { id, name } = header;
     const learned = claims
-      .filter(
-        (c) => c.about.kind === "name" && c.about.id === header.id && !c.gmOnly,
-      )
+      .filter((c) => knowsName([c], c.holder, id, name, name))
       .map((c) => c.at);
     out.push({
       id: header.id,
