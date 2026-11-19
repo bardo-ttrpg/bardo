@@ -392,16 +392,47 @@ function worldSeeded(c: Collected) {
   );
 }
 
+/** JSON with object keys sorted: equal for equal values, whatever the layout or key order. */
+const canonical = (v: unknown): string =>
+  Array.isArray(v)
+    ? `[${v.map(canonical).join(",")}]`
+    : v !== null && typeof v === "object"
+      ? `{${Object.keys(v)
+          .sort()
+          .map(
+            (k) =>
+              `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`,
+          )
+          .join(",")}}`
+      : JSON.stringify(v);
+
+const parsed = (text: string): { ok: true; value: unknown } | { ok: false } => {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false };
+  }
+};
+
+/** The pack's values differ from the default's: whitespace or key order alone is no change. */
 function packChanged(c: Collected) {
   const pack = c.files["rules/world/pack.json"];
+  const mine = pack === undefined ? null : parsed(pack);
+  const def = parsed(c.defaultPack);
+  const same =
+    mine?.ok === true &&
+    def.ok &&
+    canonical(mine.value) === canonical(def.value);
   return result(
     "pack-changed",
-    pack !== undefined && pack !== c.defaultPack,
-    pack === undefined
+    mine?.ok === true && def.ok && !same,
+    mine === null
       ? "no rules/world/pack.json"
-      : pack === c.defaultPack
-        ? "the pack is the built-in default"
-        : "rules/world/pack.json differs from the default",
+      : !mine.ok
+        ? "rules/world/pack.json does not parse"
+        : same
+          ? "the pack is the built-in default"
+          : "rules/world/pack.json differs from the default",
   );
 }
 

@@ -420,6 +420,33 @@ describe("per script", () => {
     });
     expect(failing(none)).toEqual(["pack-changed"]);
   });
+  it("pack-changed: compares the pack's values, so whitespace or key order alone fails (review m4 F11)", () => {
+    const reordered = (text: string) => {
+      const o = JSON.parse(text) as Record<string, unknown>;
+      return JSON.stringify(Object.fromEntries(Object.entries(o).reverse()));
+    };
+    for (const pack of [
+      (d: string) => `${d}\n`,
+      (d: string) => `  ${d.replaceAll("\n", "\n\n")}  `,
+      (d: string) => JSON.stringify(JSON.parse(d)),
+      reordered,
+    ]) {
+      const c = edit("world-10", (c) => {
+        c.files = { ...c.files, "rules/world/pack.json": pack(c.defaultPack) };
+      });
+      expect(failing(c)).toEqual(["pack-changed"]);
+      expect(detail(c, "pack-changed")).toBe(
+        "the pack is the built-in default",
+      );
+    }
+    const broken = edit("world-10", (c) => {
+      c.files = { ...c.files, "rules/world/pack.json": "{ not json" };
+    });
+    expect(failing(broken)).toContain("pack-changed");
+    expect(detail(broken, "pack-changed")).toBe(
+      "rules/world/pack.json does not parse",
+    );
+  });
   it("npc-routine", () => {
     const c = edit("world-10", (c) => {
       c.files = {
