@@ -1,0 +1,336 @@
+// bardo fight [start|turn|join|leave|end] — a generic fight tracker (fight/tracker.ts).
+//
+//   fight start <ids...> [--order a,b,c | --initiative <expr>]
+//                        one fight at a time (FIGHT_ACTIVE); --initiative rolls for each
+//                        combatant (logged with the reason "initiative"), high to low
+//   fight turn [--note]  the next combatant still in the fight; counts rounds
+//   fight join <id> [--after <id>] / fight leave <id> [--reason]
+//   fight end [--note]   clears the fight and tallies the checks rolled during it
+//
+// Every fight event's witnesses are its combatants. Bardo applies no damage: the rules give
+// the numbers, and the agent applies them with bardo counter and bardo condition.
+import type { CampaignConfig } from "../campaign/config.ts";
+import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
+import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { tally, tallyText } from "../fight/tally.ts";
+import {
+  currentOf,
+  inFight,
+  joinFight,
+  leaveFight,
+  MAX_COMBATANTS,
+  nextTurn,
+} from "../fight/tracker.ts";
+import type { Rng } from "../rng.ts";
+import type { Combatant, EngineState, Fight } from "../state.ts";
+import type { CommitContext, Entity } from "../world.ts";
+import {
+  engineOf,
+  type Plan,
+  plan,
+  type RollDraft,
+  validLine,
+} from "./plan.ts";
+import { rollIdFor, statsOf } from "./roll.ts";
+
+export interface FightWorld {
+  readonly config: CampaignConfig;
+  readonly entities: ReadonlyMap<string, Entity>;
+}
+
+const nameOf = (w: FightWorld, id: string) =>
+  w.entities.get(id)?.header.name ?? id;
+
+function person(w: FightWorld, id: string): Entity | Refusal {
+  const e = w.entities.get(id);
+  if (!e)
+    return refuse("UNKNOWN_ENTITY", `No character or NPC has the id “${id}”.`);
+  if (e.header.kind !== "character" && e.header.kind !== "npc")
+    return refuse("NOT_A_CHARACTER", `“${id}” is not a character or NPC.`);
+  return e;
+}
+
+const running = (engine: EngineState): Fight | Refusal =>
+  engine.fight ??
+  refuse("NO_FIGHT", undefined, "Start one with bardo fight start <ids...>.");
+
+const noteRefusal = (note: string | null, flag = "--note") =>
+  note !== null && !validLine(note, 200)
+    ? refuse("BAD_TEXT", `${flag} must be one line of up to 200 characters.`)
+    : null;
+
+/** What a fight command reports about the fight. */
+export function fightStatus(f: Fight) {
+  const cur = currentOf(f);
+  return {
+    round: f.round,
+    turns: f.turns,
+    current: cur?.id ?? null,
+    order: f.order.map((c) => ({
+      id: c.id,
+      init: c.init,
+      in: c.left === null,
+      ...(c.left ? { reason: c.left.reason } : {}),
+    })),
+  };
+}
+
+export function decideFightStart(
+  input: {
+    readonly ids: readonly string[];
+    readonly order: readonly string[] | null;
+    readonly initiative: string | null;
+  },
+  world: FightWorld,
+  ctx: CommitContext,
+  rng: Rng,
+): Plan | Refusal {
+  const engine = engineOf(ctx);
+  if (engine.fight)
+    return refuse(
+      "FIGHT_ACTIVE",
+      `A fight started at event ${engine.fight.started} is still running.`,
+      "End it with bardo fight end, or bring newcomers in with bardo fight join.",
+    );
+  const ids = [...new Set(input.ids)];
+  if (ids.length === 0) return refuse("USAGE", "Name the combatants.");
+  if (ids.length > MAX_COMBATANTS)
+    return refuse("USAGE", `At most ${MAX_COMBATANTS} combatants.`);
+  const people: Entity[] = [];
+  for (const id of ids) {
+    const p = person(world, id);
+    if (isRefusal(p)) return p;
+    people.push(p);
+  }
+  if (input.order !== null && input.initiative !== null)
+    return refuse("USAGE", "Give --order or --initiative, not both.");
+  let ordered: Combatant[] = ids.map((id) => ({ id, init: null, left: null }));
+  const rolls: RollDraft[] = [];
+  if (input.order !== null) {
+    const order = [...new Set(input.order)];
+    if (order.length !== ids.length || order.some((id) => !ids.includes(id)))
+      return refuse(
+        "USAGE",
+        "--order must list exactly the combatants, each once.",
+      );
+    ordered = order.map((id) => ({ id, init: null, left: null }));
+  } else if (input.initiative !== null) {
+    const parsed = parseExpr(input.initiative);
+    if (!parsed.ok)
+      return refuse(
+        "BAD_DICE",
+        "--initiative is not a valid dice expression (for example d20+AGI).",
+      );
+    const names = statNames(parsed.expr);
+    const totals: number[] = [];
+    for (const [n, p] of people.entries()) {
+      const stats = statsOf(names, p);
+      if (isRefusal(stats)) return stats;
+      const r = rollExpr(rng, parsed.expr, stats);
+      if (!Number.isSafeInteger(r.total))
+        return refuse("BAD_DICE", "The total is too large to record.");
+      totals.push(r.total);
+      rolls.push({
+        id: rollIdFor(ctx.seq, n),
+        expr: canonicalExpr(parsed.expr),
+        who: p.header.id,
+        reason: "initiative",
+        check: null,
+        terms: r.terms,
+        total: r.total,
+      });
+    }
+    // High to low; a tie keeps the order the combatants were named in.
+    ordered = ids
+      .map((id, i) => ({ id, init: totals[i] as number, left: null, i }))
+      .sort((a, b) => b.init - a.init || a.i - b.i)
+      .map(({ id, init }) => ({ id, init, left: null }));
+  }
+  const fight: Fight = {
+    started: ctx.seq,
+    startedAt: engine.clock,
+    round: 1,
+    current: 0,
+    turns: 0,
+    order: ordered,
+  };
+  const warnings: Warning[] = [];
+  const combat = world.config.combat ?? null;
+  if (combat === "none")
+    warnings.push({
+      code: "NO_COMBAT_RULES",
+      message:
+        'This campaign has no combat rules ("combat": "none"). Agree with the player how each exchange is resolved; Bardo only tracks the turns.',
+    });
+  else if (combat === null)
+    warnings.push({
+      code: "COMBAT_RULES_UNSET",
+      message:
+        'bardo.json does not say how fights are resolved ("combat": null). Ask the player, then set "combat" to a rule id or "none".',
+    });
+  const first = ordered[0]?.id as string;
+  return plan({
+    command: "fight",
+    summary: `Fight started: ${ordered.map((c) => `${nameOf(world, c.id)}${c.init === null ? "" : ` (${c.init})`}`).join(", ")}. Round 1: ${nameOf(world, first)}'s turn`,
+    data: {
+      action: "start",
+      combatants: ordered.map((c) => c.id),
+      initiative: input.initiative,
+      witnesses: ordered.map((c) => c.id),
+    },
+    rolls,
+    state: { ...engine, fight },
+    output: { action: "start", ...fightStatus(fight), rolls },
+    warnings,
+  });
+}
+
+export function decideFightTurn(
+  input: { readonly note: string | null },
+  world: FightWorld,
+  ctx: CommitContext,
+): Plan | Refusal {
+  const engine = engineOf(ctx);
+  const f = running(engine);
+  if (isRefusal(f)) return f;
+  const bad = noteRefusal(input.note);
+  if (bad) return bad;
+  const next = nextTurn(f);
+  if (!next)
+    return refuse(
+      "NOT_IN_FIGHT",
+      "No one is left in the fight.",
+      "End it with bardo fight end, or bring someone in with bardo fight join.",
+    );
+  const who = (currentOf(next) as Combatant).id;
+  return plan({
+    command: "fight",
+    summary: `Round ${next.round}: ${nameOf(world, who)}'s turn${input.note ? ` (${input.note})` : ""}`,
+    data: {
+      action: "turn",
+      round: next.round,
+      who,
+      note: input.note,
+      witnesses: inFight(next).map((c) => c.id),
+    },
+    state: { ...engine, fight: next },
+    output: { action: "turn", ...fightStatus(next), note: input.note },
+  });
+}
+
+export function decideFightJoin(
+  input: { readonly id: string; readonly after: string | null },
+  world: FightWorld,
+  ctx: CommitContext,
+): Plan | Refusal {
+  const engine = engineOf(ctx);
+  const f = running(engine);
+  if (isRefusal(f)) return f;
+  const p = person(world, input.id);
+  if (isRefusal(p)) return p;
+  if (inFight(f).some((c) => c.id === input.id))
+    return refuse(
+      "ALREADY_IN_FIGHT",
+      `${nameOf(world, input.id)} is already in the fight.`,
+    );
+  if (input.after !== null && !inFight(f).some((c) => c.id === input.after))
+    return refuse(
+      "NOT_IN_FIGHT",
+      `--after names someone who is not in the fight.`,
+    );
+  if (
+    f.order.length >= MAX_COMBATANTS &&
+    !f.order.some((c) => c.id === input.id)
+  )
+    return refuse("USAGE", `At most ${MAX_COMBATANTS} combatants.`);
+  const next = joinFight(f, input.id, input.after);
+  return plan({
+    command: "fight",
+    summary: `${nameOf(world, input.id)} joined the fight${input.after ? ` after ${nameOf(world, input.after)}` : ""}`,
+    data: {
+      action: "join",
+      id: input.id,
+      after: input.after,
+      witnesses: inFight(next).map((c) => c.id),
+    },
+    state: { ...engine, fight: next },
+    output: { action: "join", id: input.id, ...fightStatus(next) },
+  });
+}
+
+export function decideFightLeave(
+  input: { readonly id: string; readonly reason: string | null },
+  world: FightWorld,
+  ctx: CommitContext,
+): Plan | Refusal {
+  const engine = engineOf(ctx);
+  const f = running(engine);
+  if (isRefusal(f)) return f;
+  const bad = noteRefusal(input.reason, "--reason");
+  if (bad) return bad;
+  if (!inFight(f).some((c) => c.id === input.id))
+    return refuse("NOT_IN_FIGHT", `“${input.id}” is not in the fight.`);
+  const next = leaveFight(f, input.id, input.reason);
+  return plan({
+    command: "fight",
+    summary: `${nameOf(world, input.id)} left the fight${input.reason ? ` (${input.reason})` : ""}`,
+    data: {
+      action: "leave",
+      id: input.id,
+      reason: input.reason,
+      witnesses: inFight(f).map((c) => c.id),
+    },
+    state: { ...engine, fight: next },
+    output: {
+      action: "leave",
+      id: input.id,
+      reason: input.reason,
+      ...fightStatus(next),
+    },
+  });
+}
+
+/** A roll from the dice log, for the end-of-fight tally. */
+export interface FightRoll {
+  readonly seq: number;
+  readonly check: string | null;
+  readonly band?: string | null;
+  readonly voided: boolean;
+}
+
+export function decideFightEnd(
+  input: { readonly note: string | null; readonly rolls: readonly FightRoll[] },
+  _world: FightWorld,
+  ctx: CommitContext,
+): Plan | Refusal {
+  const engine = engineOf(ctx);
+  const f = running(engine);
+  if (isRefusal(f)) return f;
+  const bad = noteRefusal(input.note);
+  if (bad) return bad;
+  const t = tally(
+    input.rolls.filter(
+      (r) => r.seq > f.started && r.check !== null && !r.voided,
+    ),
+  );
+  return plan({
+    command: "fight",
+    summary: `Fight ended after ${f.round} round(s), ${f.turns} turn(s); ${tallyText(t)}${input.note ? ` (${input.note})` : ""}`,
+    data: {
+      action: "end",
+      rounds: f.round,
+      turns: f.turns,
+      tally: t,
+      note: input.note,
+      witnesses: f.order.map((c) => c.id),
+    },
+    state: { ...engine, fight: null },
+    output: {
+      action: "end",
+      ...fightStatus(f),
+      tally: t,
+      tallyText: tallyText(t),
+      note: input.note,
+    },
+  });
+}

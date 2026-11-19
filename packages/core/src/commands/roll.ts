@@ -111,7 +111,7 @@ export function checkRule(
 }
 
 /** The roller's value for each named stat, or why one cannot be used. */
-function statsOf(
+export function statsOf(
   names: readonly string[],
   roller: Entity | null,
 ): Record<string, number> | Refusal {
