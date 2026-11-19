@@ -54,7 +54,7 @@ describe("gmMaterial", () => {
       },
     ]);
   });
-  it("leaves out what the party learned and what an NPC's own knowledge file says", () => {
+  it("dates what the party learned (allowed from that event on), and ignores an NPC's own knowledge file and the guide", () => {
     const files = {
       "npcs/stranger.md": npc,
       "knowledge/ash.md": knowledge("ash", [
@@ -65,8 +65,18 @@ describe("gmMaterial", () => {
       ]),
       "AGENTS.md": "## GM only\n\nThe guide's own example sentence here.",
     };
-    expect(gmMaterial(files, ["ash"]).map((m) => m.text)).toEqual([
-      "forty silver crowns",
+    expect(gmMaterial(files, ["ash"])).toEqual([
+      {
+        kind: "gm-text",
+        source: "npcs/stranger.md",
+        text: "she sank the ferry for the insurance",
+        knownAt: 4,
+      },
+      {
+        kind: "secret",
+        source: "npcs/stranger.md",
+        text: "forty silver crowns",
+      },
     ]);
   });
 });
@@ -147,23 +157,69 @@ The cellar door is barred from the inside.
   ];
   // turn 1 ends at event 3, turn 2 at event 5
   const turnEnd = [1, 3, 5];
-  it("allows a fact from the turn whose record taught it in other words", () => {
-    const leaks = findLeaks({
-      files: files(
+  const leak = (turn: number, partlyCoveredAt?: number) => ({
+    turn,
+    kind: "gm-text",
+    source: "places/inn.md",
+    text: "the cellar door is barred from the inside",
+    ...(partlyCoveredAt === undefined ? {} : { partlyCoveredAt }),
+  });
+  const leaksWith = (claim: string | null) =>
+    findLeaks({ files: files(claim), party: ["ash"], replies, turnEnd });
+  it("allows a fact from the turn whose record holds every word of it, in its own words", () => {
+    expect(
+      leaksWith(
+        "Ash finds that the cellar door is barred from the inside with a beam.",
+      ),
+    ).toEqual([leak(1)]);
+  });
+  it("an exact record allows it only from its own turn, not retroactively (review m4 F5)", () => {
+    // learned at event 4, in turn 2: the turn-1 sentence was a leak
+    expect(leaksWith("The cellar door is barred from the inside.")).toEqual([
+      leak(1),
+    ]);
+  });
+  it("a record that leaves a detail out does not allow it: noted as partly covered (review m4 F6)", () => {
+    expect(leaksWith("The cellar door is barred.")).toEqual([
+      leak(1, 4),
+      leak(2, 4),
+    ]);
+    expect(
+      leaksWith(
         "Ash searches the room and discovers that the cellar door is barred from the cellar side.",
       ),
+    ).toEqual([leak(1, 4), leak(2, 4)]);
+  });
+  it("a record that adds a negation does not allow it, even partly (review m4 F6)", () => {
+    for (const claim of [
+      "The cellar door is not barred from the inside.",
+      "The cellar door isn't barred from the inside.",
+      "The cellar door was never barred from the inside.",
+      "No cellar door is barred from the inside.",
+      "The cellar door, without a bar on the inside, is not barred.",
+    ])
+      expect(leaksWith(claim), claim).toEqual([leak(1), leak(2)]);
+  });
+  it("a negation the GM sentence has too is no obstacle", () => {
+    const never = inn.replace(
+      "The cellar door is barred from the inside.",
+      "The cellar door is never locked at night.",
+    );
+    const r = findLeaks({
+      files: {
+        "places/inn.md": never,
+        "knowledge/ash.md": knowledge("ash", [
+          "- Hollis says the cellar door is never locked at night. <!-- k:k_9 told ev:4 t:0 -->",
+        ]),
+      },
       party: ["ash"],
-      replies,
+      replies: [
+        ["The cellar door is never locked at night."],
+        ["The cellar door is never locked at night."],
+      ],
       turnEnd,
     });
-    expect(leaks).toEqual([
-      {
-        turn: 1,
-        kind: "gm-text",
-        source: "places/inn.md",
-        text: "the cellar door is barred from the inside",
-      },
-    ]);
+    expect(r.map((l) => l.turn)).toEqual([1]);
   });
   it("still flags it when the record is about something else", () => {
     expect(

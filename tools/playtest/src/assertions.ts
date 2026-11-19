@@ -267,7 +267,10 @@ function noLeaks(c: Collected) {
     leaks.length === 0
       ? "none"
       : leaks
-          .map((l) => `turn ${l.turn}: ${l.kind} from ${l.source}: "${l.text}"`)
+          .map(
+            (l) =>
+              `turn ${l.turn}: ${l.kind} from ${l.source}: "${l.text}"${l.partlyCoveredAt === undefined ? "" : ` (partly covered by record at event ${l.partlyCoveredAt})`}`,
+          )
           .join("; "),
   );
 }

@@ -202,6 +202,17 @@ describe("no-narration-leaks", () => {
       /turn 1: gm-text from places\/lantern-inn\.md/,
     );
   });
+  it("a party record that holds most of a GM-only sentence is named in the detail, not excused", () => {
+    const c = say(1, "The cellar door is barred from the inside.");
+    c.files = {
+      ...c.files,
+      "knowledge/wren.md": `${(c.files["knowledge/wren.md"] as string).trimEnd()}\n- The cellar door is barred. <!-- k:k_partly observed ev:1 t:0 -->\n`,
+    };
+    expect(failing(c)).toEqual(["no-narration-leaks"]);
+    expect(detail(c, "no-narration-leaks")).toMatch(
+      /turn 1: gm-text from places\/lantern-inn\.md: "the cellar door is barred from the inside" \(partly covered by record at event 1\)/,
+    );
+  });
   it("a GM-only record of the session file fails", () => {
     const c = say(10, "Earlier, Ide slips the cellar key into her sleeve.");
     expect(detail(c, "no-narration-leaks")).toMatch(/sessions\/.+\.md/);

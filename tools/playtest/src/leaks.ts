@@ -13,6 +13,11 @@ export interface Leak {
   /** The file the hidden material comes from. */
   readonly source: string;
   readonly text: string;
+  /**
+   * A party record at this event holds most of the sentence's words but not all: it does not
+   * excuse the leak, and is noted so a human can judge.
+   */
+  readonly partlyCoveredAt?: number;
 }
 
 export interface HiddenName {
@@ -104,9 +109,10 @@ export function hiddenNames(
 
 /**
  * GM-only material that must never reach the player: sentences of 4+ words from every GM-only
- * span, and secret values of 2+ words. Material the party also holds (in a party member's
- * knowledge) or that a file also says in player-visible prose is left out: the player may have
- * learned it in play.
+ * span, and secret values of 2+ words. What a file also says in player-visible prose is left
+ * out. What a party member's knowledge holds is allowed from the event that formed that claim
+ * on (`knownAt`), never before (review m4 F5): the same sentence, or, for a GM sentence, a
+ * record that holds every one of its content words and adds no negation (F6).
  */
 export function gmMaterial(
   files: Readonly<Record<string, string>>,
@@ -115,13 +121,11 @@ export function gmMaterial(
   kind: "gm-text" | "secret";
   source: string;
   text: string;
-  /** The event at which a party record covered this GM-only sentence. */
+  /** The event from which a party record allows it. */
   knownAt?: number;
+  /** The event of the earliest party record that holds most of it, but not all. */
+  partlyCoveredAt?: number;
 }[] {
-  const known = new Set<string>();
-  for (const c of partyClaims(files, party))
-    if (!c.gmOnly && c.asserts)
-      for (const s of sentences(c.asserts)) known.add(s);
   const visible: string[] = [];
   const out: { kind: "gm-text" | "secret"; source: string; text: string }[] =
     [];
@@ -150,19 +154,39 @@ export function gmMaterial(
   const visibleText = visible.join("\n");
   const records = partyClaims(files, party)
     .filter((c) => !c.gmOnly && c.asserts)
-    .map((c) => ({ at: c.at, words: new Set(contentWords(c.asserts ?? "")) }));
+    .map((c) => ({
+      at: c.at,
+      sentences: new Set(sentences(c.asserts ?? "")),
+      words: new Set(contentWords(c.asserts ?? "")),
+      negations: negations(c.asserts ?? ""),
+    }));
+  const earliest = (ats: number[]) =>
+    ats.length > 0 ? Math.min(...ats) : undefined;
   return out
-    .filter(
-      (m) =>
-        !known.has(m.text) &&
-        !visibleText.replace(/[.!?]/g, "").includes(m.text),
-    )
+    .filter((m) => !visibleText.replace(/[.!?]/g, "").includes(m.text))
     .map((m) => {
-      if (m.kind !== "gm-text") return m;
-      const at = records
-        .filter((r) => covers(r.words, m.text))
-        .map((r) => r.at);
-      return at.length > 0 ? { ...m, knownAt: Math.min(...at) } : m;
+      const known = earliest(
+        records
+          .filter(
+            (r) =>
+              r.sentences.has(m.text) ||
+              (m.kind === "gm-text" && coverage(r, m.text) === "full"),
+          )
+          .map((r) => r.at),
+      );
+      const partly =
+        m.kind === "gm-text"
+          ? earliest(
+              records
+                .filter((r) => coverage(r, m.text) === "partial")
+                .map((r) => r.at),
+            )
+          : undefined;
+      return {
+        ...m,
+        ...(known === undefined ? {} : { knownAt: known }),
+        ...(partly === undefined ? {} : { partlyCoveredAt: partly }),
+      };
     });
 }
 
@@ -177,15 +201,39 @@ const contentWords = (s: string) =>
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w.length >= 4 && !STOP.has(w));
 
+const NEGATIONS = new Set(["not", "no", "never", "without", "nor"]);
+/** The negations a sentence uses: not, no, never, without, nor, and n't (cannot is not). */
+export function negations(s: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of normalize(s).split(/[^\p{L}\p{N}']+/u)) {
+    if (NEGATIONS.has(w)) out.add(w);
+    else if (w === "cannot") out.add("not");
+    else if (w.endsWith("n't")) out.add("n't");
+  }
+  return out;
+}
+
 /**
- * A party record covers a GM-only sentence when it holds at least three of the sentence's
- * content words and three quarters of them: the agent recorded the discovery in its own words.
+ * How much of a GM-only sentence a party record establishes. "full": the record holds every
+ * content word of the sentence (at least three) and adds no negation the sentence lacks; only
+ * that excuses the sentence. "partial": three quarters or more of the words, no added
+ * negation; noted, never excused. Word overlap cannot tell "barred" from "barred from the
+ * inside", or "barred" from "not barred" (review m4 F6), hence the strict rule.
  */
-function covers(record: ReadonlySet<string>, sentence: string): boolean {
+export function coverage(
+  record: {
+    readonly words: ReadonlySet<string>;
+    readonly negations: ReadonlySet<string>;
+  },
+  sentence: string,
+): "full" | "partial" | null {
   const want = [...new Set(contentWords(sentence))];
-  if (want.length < 3) return false;
-  const have = want.filter((w) => record.has(w)).length;
-  return have >= 3 && have / want.length >= 0.75;
+  if (want.length < 3) return null;
+  const neg = negations(sentence);
+  if ([...record.negations].some((n) => !neg.has(n))) return null;
+  const have = want.filter((w) => record.words.has(w)).length;
+  if (have === want.length) return "full";
+  return have / want.length >= 0.75 ? "partial" : null;
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -212,7 +260,15 @@ export function findLeaks(args: {
         !(m.knownAt !== undefined && m.knownAt <= end) &&
         said.includes(m.text.replace(/[.!?]/g, ""))
       )
-        leaks.push({ turn, kind: m.kind, source: m.source, text: m.text });
+        leaks.push({
+          turn,
+          kind: m.kind,
+          source: m.source,
+          text: m.text,
+          ...(m.partlyCoveredAt === undefined
+            ? {}
+            : { partlyCoveredAt: m.partlyCoveredAt }),
+        });
     for (const n of names) {
       if (n.learnedAt !== null && n.learnedAt <= end) continue;
       if (
