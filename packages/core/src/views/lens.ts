@@ -15,6 +15,7 @@ import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { type Claim, knowsName } from "../knowledge/knowledge.ts";
+import { stripControl } from "../text.ts";
 import type { Entity } from "../world.ts";
 
 export type ViewSpec =
@@ -124,15 +125,8 @@ export interface Shown {
   readonly name: string;
 }
 
-/**
- * Characters output never carries: C0 controls but tab and newline, DEL, C1 controls, line and
- * paragraph separators and invisible format characters (zero-width spaces and joiners, bidi
- * controls, soft hyphens). The output boundary strips them before it redacts (review m2 r3 F3),
- * so a name split by one cannot join up again after hiding.
- */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\p{Cf}]/gu;
-export const stripControl = (text: string) => text.replace(CONTROL, "");
+// Characters output never carries (see text.ts); protections are normalized with the same class.
+export { stripControl } from "../text.ts";
 
 export const HIDDEN = "[hidden]";
 /** What a player view shows in place of a value it hides. */
@@ -194,9 +188,16 @@ export type SecretFit =
   // empty: nothing to hide
   | "empty";
 
+/**
+ * A secret value as Bardo searches for it: without the characters output never carries, trimmed,
+ * NFC. Length and hideability are judged on this form (review m2 r4 F2).
+ */
+const normalSecret = (value: Scalar) =>
+  stripControl(String(value)).trim().normalize("NFC");
+
 export function secretFit(value: Scalar): SecretFit {
   if (typeof value === "boolean") return "unsearchable";
-  const s = String(value).trim().normalize("NFC");
+  const s = normalSecret(value);
   if (s === "") return "empty";
   if (s.length < MIN_REDACTED) return "short";
   if (!/[\p{L}\p{N}]/u.test(s) || PROTOCOL_WORDS.has(s.toLowerCase()))
@@ -206,13 +207,12 @@ export function secretFit(value: Scalar): SecretFit {
 
 /** The text a secret value is searched for by; null when it cannot be (see secretFit). */
 export function secretToken(value: Scalar): string | null {
-  return secretFit(value) === "searchable"
-    ? String(value).trim().normalize("NFC")
-    : null;
+  return secretFit(value) === "searchable" ? normalSecret(value) : null;
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const key = (s: string) => s.normalize("NFC").toLowerCase();
+// Terms are compared as output shows them: without control or invisible characters (r4 F2).
+const key = (s: string) => stripControl(s).normalize("NFC").toLowerCase();
 // Whole words: no letter, digit or _ on either side, and a number is not part of a longer one
 // (4.42 does not contain the token 42).
 const BEFORE = "(?<![\\p{L}\\p{N}_])(?<!\\p{N}[.,])";
@@ -221,7 +221,7 @@ const AFTER = "(?![\\p{L}\\p{N}_])(?![.,]\\p{N})";
 /** Whether `text` holds `term` as a whole word, ignoring case. */
 export function hasWord(text: string, term: string): boolean {
   return new RegExp(`${BEFORE}${escapeRe(key(term))}${AFTER}`, "iu").test(
-    text.normalize("NFC"),
+    stripControl(text).normalize("NFC"),
   );
 }
 
@@ -406,23 +406,43 @@ export interface Protected {
   readonly secrets: readonly string[]; // secretToken of each secret value
 }
 
+/** A name or shown_as as a protection keeps it: as output shows it (review m2 r4 F2). */
+const normalName = (s: string) => stripControl(s).normalize("NFC");
+
 /** The protected part of an entity, or null when it hides nothing. */
 export function protectedOf(h: EntityHeader): Protected | null {
+  return normalProtected({
+    id: h.id,
+    names: h.shownAs === undefined ? [] : [h.name, ...(h.aliases ?? [])],
+    ...(h.shownAs === undefined ? {} : { shownAs: h.shownAs }),
+    secrets: Object.values(h.secret).map(String),
+  });
+}
+
+/**
+ * A protection with its names, shown_as and secrets normalized the way output is sanitized:
+ * control and invisible characters stripped (review m2 r4 F2), so the protection matches the
+ * output it guards. A secret that is too short or not searchable once normalized is dropped,
+ * as secretToken drops it. Null when nothing is left to hide.
+ */
+export function normalProtected(p: Protected): Protected | null {
   const secrets = [
     ...new Set(
-      Object.values(h.secret)
-        .map(secretToken)
-        .filter((t): t is string => t !== null),
+      p.secrets.map(secretToken).filter((t): t is string => t !== null),
     ),
   ];
-  if (h.shownAs === undefined && secrets.length === 0) return null;
+  const shownAs =
+    p.shownAs === undefined || normalName(p.shownAs).trim() === ""
+      ? undefined
+      : normalName(p.shownAs);
+  if (shownAs === undefined && secrets.length === 0) return null;
   return {
-    id: h.id,
+    id: p.id,
     names:
-      h.shownAs === undefined
+      shownAs === undefined
         ? []
-        : [h.name, ...(h.aliases ?? [])].filter((n) => n.trim() !== ""),
-    ...(h.shownAs === undefined ? {} : { shownAs: h.shownAs }),
+        : p.names.map(normalName).filter((n) => n.trim() !== ""),
+    ...(shownAs === undefined ? {} : { shownAs }),
     secrets,
   };
 }
@@ -492,7 +512,11 @@ export function makeLens(
     const p = protectedOf(e.header);
     return p ? [p] : [];
   });
-  const all = [...(world.retired ?? []), ...current];
+  // Protections read back from the event log are normalized like current ones (r4 F2).
+  const all = [...(world.retired ?? []), ...current].flatMap((p) => {
+    const n = normalProtected(p);
+    return n ? [n] : [];
+  });
   /** Whether the view may show the names a protection hides: a viewer learned its name. */
   const lifted = (p: Protected) => {
     if (p.shownAs === undefined) return true;

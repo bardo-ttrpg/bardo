@@ -18,7 +18,7 @@ import {
 } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { gmSection } from "../secrets.ts";
-import { utf8Length } from "../text.ts";
+import { hasControl, utf8Length } from "../text.ts";
 import {
   idRevealsName,
   MIN_REDACTED,
@@ -140,6 +140,22 @@ export function decideAdd(
   world: AddWorld,
   ctx: CommitContext,
 ): Plan | Refusal {
+  // A name, shown-as or secret value with a control or invisible character could never be
+  // matched in what player views print, which strips them (review m2 r4 F2). The message
+  // quotes no value.
+  const invisible = (what: string) =>
+    refuse(
+      "BAD_INPUT",
+      `${what} holds a control or invisible character (such as a zero-width space, a bidi control or a soft hyphen).`,
+      "Retype it without one.",
+    );
+  if (hasControl(input.name)) return invisible("The name");
+  if (input.shownAs !== undefined && hasControl(input.shownAs))
+    return invisible("The --shown-as text");
+  if (
+    (input.secrets ?? []).some((s) => hasControl(s.slice(s.indexOf("=") + 1)))
+  )
+    return invisible("A --secret value");
   if (!validLine(input.name, 120))
     return refuse(
       "BAD_TEXT",

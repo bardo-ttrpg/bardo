@@ -17,7 +17,7 @@
 // minute (t:N); anything that differs from its default follows (see serializeKnowledge).
 import { sha256Hex } from "../hash.ts";
 import { gmOnlyLines } from "../secrets.ts";
-import { utf8Length } from "../text.ts";
+import { stripControl, utf8Length } from "../text.ts";
 
 export type RefKind = "place" | "link" | "fact" | "event" | "name";
 export interface Ref {
@@ -62,9 +62,15 @@ export interface Claim {
   readonly named?: string;
 }
 
-/** The stamp a name claim stores for the name learned: 16 hex of SHA-256, case-blind. */
+/**
+ * The stamp a name claim stores for the name learned: 16 hex of SHA-256, case-blind, and blind to
+ * the control and invisible characters output strips (review m2 r4 F2).
+ */
 export const nameStamp = (name: string) =>
-  sha256Hex(name.normalize("NFC").trim().toLowerCase()).slice(0, 16);
+  sha256Hex(stripControl(name).normalize("NFC").trim().toLowerCase()).slice(
+    0,
+    16,
+  );
 const STAMP = /^[0-9a-f]{16}$/;
 
 export type ClaimIssue =

@@ -30,7 +30,7 @@
 //   exits:
 //     - square
 //     - old-mill: 20
-import { utf8Length } from "../text.ts";
+import { hasControl, utf8Length } from "../text.ts";
 export type Scalar = string | number | boolean;
 export type EntityKind = "character" | "npc" | "place" | "thing";
 export const ENTITY_KINDS: readonly EntityKind[] = [
@@ -133,6 +133,14 @@ function scalar(raw: string, line: number): Scalar {
   );
 }
 
+// Protected metadata (name, shown_as, aliases, secret: values) may not hold a control or
+// invisible character: output strips them, so a protection that held one could never match what
+// a player view prints (review m2 r4 F2). The message names the field and quotes no value.
+const INVISIBLE_HINT =
+  "holds a control or invisible character (such as a zero-width space, a bidi control or a soft hyphen). Retype it without one.";
+const refuseInvisible = (field: string, line: number) =>
+  fail("INVISIBLE_CHARACTER", `${field} ${INVISIBLE_HINT}`, line);
+
 export const quote = (value: Scalar) =>
   typeof value === "string" ? JSON.stringify(value) : String(value);
 
@@ -185,6 +193,14 @@ export function parseEntityFile(text: string): {
   for (const [index, rawLine] of headLines.entries()) {
     const line = index + 2;
     if (rawLine.trim() === "" || rawLine.trimStart().startsWith("#")) continue;
+    // A raw line or paragraph separator ends a line for the patterns below, which would call
+    // the line not understood: in protected metadata, name the field instead (r4 F2).
+    if (/[\u2028\u2029]/.test(rawLine)) {
+      const field = /^(name|shown_as|aliases):/.exec(rawLine)?.[1];
+      if (field) refuseInvisible(field, line);
+      if (block === "secret" && rawLine.startsWith("  "))
+        refuseInvisible("A secret: value", line);
+    }
     if (block === "extra" && rawLine.startsWith(" ")) {
       header.extra.push(rawLine);
       continue;
@@ -241,6 +257,8 @@ export function parseEntityFile(text: string): {
       const target = header[block];
       if (key in target) fail("DUPLICATE_KEY", "A key appears twice.", line);
       const value = scalar(m[2] ?? "", line);
+      if (block === "secret" && typeof value === "string" && hasControl(value))
+        refuseInvisible("A secret: value", line);
       if (block === "counters") {
         if (typeof value !== "number" || !Number.isSafeInteger(value))
           fail("BAD_VALUE", "A counter must be a whole number.", line);
@@ -274,6 +292,7 @@ export function parseEntityFile(text: string): {
         const v = scalar(value, line);
         if (typeof v !== "string" || v.trim() === "")
           fail("BAD_NAME", `${key} must be text in quotes.`, line);
+        if (hasControl(v as string)) refuseInvisible(key, line);
         if (key === "name") header.name = v as string;
         else header.shownAs = v as string;
         break;
@@ -289,6 +308,11 @@ export function parseEntityFile(text: string): {
             line,
           );
         }
+        if (
+          Array.isArray(aliases) &&
+          aliases.some((a) => typeof a === "string" && hasControl(a))
+        )
+          refuseInvisible("aliases", line);
         if (
           !Array.isArray(aliases) ||
           aliases.length > 8 ||

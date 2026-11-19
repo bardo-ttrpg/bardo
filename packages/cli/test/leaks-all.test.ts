@@ -1400,3 +1400,82 @@ describe("review r4 F1: the last net over rendered text never exempts campaign-d
     expect(dataRanges("a\u0002b\u0003", "ax")).toBeNull();
   });
 });
+
+describe("review r4 F2: invisible characters in protected metadata are refused at the source", () => {
+  /** The review's reproduction: the name and the secret each split, and prose that spells them. */
+  const metadata = (name: string, secret: string) => {
+    const dir = fresh();
+    edit(
+      dir,
+      "npcs/hooded-pilgrim.md",
+      'name: "Sister Ide"',
+      `name: "${name}"`,
+    );
+    edit(
+      dir,
+      "npcs/hooded-pilgrim.md",
+      'carries: "the cellar key"',
+      `carries: "${secret}"`,
+    );
+    const notice = join(dir, "rules/notice.md");
+    writeFileSync(
+      notice,
+      `${readFileSync(notice, "utf8")}\n${name} carries ${secret}.\nSister Ide carries the cellar key.\n`,
+    );
+    return dir;
+  };
+  const SECRET = [...SISTER, /cellar key/i, /cellar\u200b key/i];
+  for (const [name, secret, field] of [
+    [
+      "Sis\u200bter Ide",
+      "the cellar\u200b key",
+      /name holds a control or invisible character/,
+    ],
+    ["Sis\u200bter Ide", "the cellar key", /name holds/],
+    ["Sister Ide", "the cellar\u200b key", /A secret: value holds/],
+    ["Sis\u00adter Ide", "the cellar key", /name holds/],
+    ["Sister Ide", "the cellar\u202e key", /A secret: value holds/],
+  ] as const)
+    it(`check names the field, and no view prints it (${JSON.stringify(name)}, ${JSON.stringify(secret)})`, async () => {
+      const dir = metadata(name, secret);
+      const c = await bardoIn(dir, "check", "--json");
+      expect(c.code).toBe(2);
+      const errors = (
+        c.json as {
+          error?: unknown;
+          data?: { errors: { code: string; message: string; path?: string }[] };
+        }
+      ).data?.errors;
+      const bad = errors?.find((e) => e.code === "BAD_FILE");
+      expect(bad?.message).toMatch(field);
+      expect(bad?.message).toMatch(/\[INVISIBLE_CHARACTER\]/);
+      expect(bad?.path).toBe("npcs/hooded-pilgrim.md");
+      const outs = await collect(dir, [
+        ["check"],
+        ["rules", "show", "notice"],
+        ["scene"],
+      ]);
+      expect(leaked(outs, SECRET)).toEqual([]);
+      // Commands that read entities fail closed with BAD_FILE.
+      const r = await bardoIn(dir, "rules", "show", "notice", "--json");
+      expect(r.code).not.toBe(0);
+      expect(r.json).toMatchObject({ ok: false, error: { code: "BAD_FILE" } });
+    });
+  it("add refuses one in the name, --shown-as or a --secret value with BAD_INPUT", async () => {
+    const dir = fresh();
+    for (const c of ["\u200b", "\u00ad", "\u202e", "\u0085", "\u001b"])
+      for (const args of [
+        ["add", "npc", `Sis${c}ter Vey`, "--shown-as", "a grey nun"],
+        ["add", "npc", "Sister Vey", "--shown-as", `a grey${c} nun`],
+        ["add", "npc", "Sister Vey", "--secret", `carries=the vault${c} key`],
+      ]) {
+        const r = await bardoIn(dir, ...args, "--json");
+        expect(r.json, JSON.stringify(args)).toMatchObject({
+          ok: false,
+          error: { code: "BAD_INPUT" },
+        });
+        expect(JSON.stringify(r.json)).not.toMatch(/vey|grey nun|vault/i);
+      }
+    expect((await bardoIn(dir, "check", "--json")).code).toBe(0);
+  });
+});

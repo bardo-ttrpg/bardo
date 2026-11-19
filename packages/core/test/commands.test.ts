@@ -158,7 +158,7 @@ describe("add", () => {
     expect(code(d({ kind: "npc", name: "X", facts: ["time.now=3"] }))).toBe(
       "USAGE",
     );
-    expect(code(d({ kind: "npc", name: "Bad\u001b[31m" }))).toBe("BAD_TEXT");
+    expect(code(d({ kind: "npc", name: "Bad\u001b[31m" }))).toBe("BAD_INPUT");
     expect(d({ kind: "place", name: "Moor", exits: ["fen"] })).toMatchObject({
       warnings: [{ code: "DANGLING_EXIT" }],
     });
