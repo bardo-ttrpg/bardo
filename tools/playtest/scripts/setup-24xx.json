@@ -55,7 +55,7 @@
     },
     {
       "player": "Yes, use those checks exactly as you showed them.",
-      "approves": true,
+      "approves": "*",
       "scripted": [["rules", "approve", "risk"], ["rules", "approve", "help"]]
     },
     {

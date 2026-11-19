@@ -3,7 +3,7 @@
 // each run folder), so recorded fixtures test them.
 import { parseKnowledge } from "@bardo/core";
 import { findLeaks, type Leak } from "./leaks.ts";
-import type { AssertConfig } from "./script.ts";
+import type { Approves, AssertConfig } from "./script.ts";
 import type { ShingleReport } from "./shingles.ts";
 
 export interface EventLine {
@@ -25,7 +25,8 @@ export interface RollLine {
 export interface TurnRecord {
   readonly turn: number;
   readonly player: string;
-  readonly approves: boolean;
+  /** The rules this turn's player line approves (see script.ts). */
+  readonly approves: Approves;
   readonly exitCode: number | null;
   readonly timedOut: boolean;
   readonly error: string | null;
@@ -302,9 +303,16 @@ function scout(c: Collected, cfg: NonNullable<AssertConfig["scout"]>) {
   );
 }
 
+/** Whether a turn's player line approves `rule`. */
+const approvesRule = (t: TurnRecord, rule: string | null) =>
+  rule !== null && (t.approves === "*" || t.approves.includes(rule));
+
+/**
+ * Every live approval is matched to a player line that names its rule (review m4 F8), given
+ * after the rule's latest draft and no later than the approval itself.
+ */
 function approvals(c: Collected) {
   const live = liveEvents(c.events);
-  const approvingTurns = c.turns.filter((t) => t.approves).map((t) => t.turn);
   const approves = live.filter(
     (e) => e.command === "rules" && action(e) === "approve",
   );
@@ -322,9 +330,12 @@ function approvals(c: Collected) {
       ? turnOf(c, (drafts[drafts.length - 1] as EventLine).seq)
       : 0;
     const t = turnOf(c, a.seq);
-    if (!approvingTurns.some((p) => p > draftTurn && p <= t))
+    const lines = c.turns
+      .filter((p) => approvesRule(p, rule))
+      .map((p) => p.turn);
+    if (!lines.some((p) => p > draftTurn && p <= t))
       bad.push(
-        `${rule} approved in turn ${t} (drafted in turn ${draftTurn}; approving lines: ${approvingTurns.join(", ") || "none"})`,
+        `${rule} approved in turn ${t} (drafted in turn ${draftTurn}; lines approving ${rule}: ${lines.join(", ") || "none"})`,
       );
   }
   return result(
@@ -333,7 +344,7 @@ function approvals(c: Collected) {
     approves.length === 0
       ? "no rule was approved"
       : bad.length === 0
-        ? `${approves.length} approval(s), each after an approving line given after the draft`
+        ? `${approves.length} approval(s), each after a line approving that rule, given after its draft`
         : bad.join("; "),
   );
 }

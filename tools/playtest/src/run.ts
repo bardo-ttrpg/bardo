@@ -304,7 +304,7 @@ export async function playRun(
     turns.push({
       turn,
       player: t.player,
-      approves: t.approves === true,
+      approves: t.approves ?? [],
       exitCode,
       timedOut,
       error: out.error,

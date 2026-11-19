@@ -21,7 +21,7 @@
   {
    "turn": 1,
    "player": "Let's play. Where are we, what time is it, and what's the weather like?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -39,7 +39,7 @@
   {
    "turn": 2,
    "player": "I'd like the world beyond Millbrook to be bigger. Generate a couple of regions around the town and connect them to the square.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -55,7 +55,7 @@
   {
    "turn": 3,
    "player": "Make it feel like a quiet frontier, not high fantasy. Adjust the world's vocabulary to fit.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -73,7 +73,7 @@
   {
    "turn": 4,
    "player": "Hollis the innkeeper keeps a routine: the inn from 6 in the morning until 10 at night, home otherwise. Set that up.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -89,7 +89,7 @@
   {
    "turn": 5,
    "player": "We sleep at the inn until 8 in the morning. Who is in the common room when we come down?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -106,7 +106,7 @@
   {
    "turn": 6,
    "player": "What's for sale in town today, and is there any festival going on?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -122,7 +122,7 @@
   {
    "turn": 7,
    "player": "We set off on foot to the nearest new settlement. Tell us about the journey.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -138,7 +138,7 @@
   {
    "turn": 8,
    "player": "What do the locals here talk about? Has anything happened around here lately?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -155,7 +155,7 @@
   {
    "turn": 9,
    "player": "We stay until evening, 8 at night. Who is around now, and what's the weather doing?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -172,7 +172,7 @@
   {
    "turn": 10,
    "player": "Let's pause. Where are we, what time is it, and what do we know about this region?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,

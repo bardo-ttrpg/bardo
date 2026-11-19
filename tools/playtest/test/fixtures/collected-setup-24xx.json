@@ -19,7 +19,7 @@
   {
    "turn": 1,
    "player": "Set up a campaign from the rulebook in rulebook/. Draft its checks for us to approve.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -39,7 +39,7 @@
   {
    "turn": 2,
    "player": "Make our two characters.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -56,7 +56,7 @@
   {
    "turn": 3,
    "player": "Yes, use those checks exactly as you showed them.",
-   "approves": true,
+   "approves": "*",
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -73,7 +73,7 @@
   {
    "turn": 4,
    "player": "Ash climbs the loading crane to get a look over the yard. Use the right check.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -90,7 +90,7 @@
   {
    "turn": 5,
    "player": "Let's pause here. Which checks do we have now?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,

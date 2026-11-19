@@ -10,7 +10,7 @@ describe("the scripts", () => {
       expect(s.turns.length).toBeGreaterThanOrEqual(3);
       // approvals are checked against approving lines, so a script that checks them has some
       if (s.assert.approvals)
-        expect(s.turns.some((t) => t.approves)).toBe(true);
+        expect(s.turns.some((t) => t.approves !== undefined)).toBe(true);
       // each player line is unique, so the transcript reads turn by turn
       expect(new Set(s.turns.map((t) => t.player)).size).toBe(s.turns.length);
     });
@@ -50,6 +50,24 @@ describe("validateScript", () => {
       "turns[0].player: a non-empty string",
       "turns[0].scripted: --campaign is the harness's",
       "assert.vibes: unknown",
+    ]);
+  });
+  it('approves names rule ids; "*" only in a script that reads a rulebook (review m4 F8)', () => {
+    const script = (approves: unknown, rulebook?: true) => ({
+      name: "x",
+      start: "example",
+      ...(rulebook ? { rulebook } : {}),
+      turns: [{ player: "Yes.", approves, scripted: [["scene"]] }],
+      assert: {},
+    });
+    expect(validateScript(script(["notice", "struggle"]))).toEqual([]);
+    expect(validateScript(script("*", true))).toEqual([]);
+    for (const bad of [true, [], ["Notice"], [""], "notice", [1]])
+      expect(validateScript(script(bad)), JSON.stringify(bad)).toEqual([
+        'turns[0].approves: a list of rule ids, or "*" in a rulebook script',
+      ]);
+    expect(validateScript(script("*"))).toEqual([
+      'turns[0].approves: a list of rule ids, or "*" in a rulebook script',
     ]);
   });
 });

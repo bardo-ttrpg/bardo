@@ -26,7 +26,7 @@
   {
    "turn": 1,
    "player": "Let's play. Where are we, and what do we see?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -43,7 +43,7 @@
   {
    "turn": 2,
    "player": "Wren quietly watches the hooded pilgrim by the fire. What does she notice?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -60,7 +60,7 @@
   {
    "turn": 3,
    "player": "Tamsin asks Hollis the innkeeper why the chapel bell has gone silent.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -76,7 +76,7 @@
   {
    "turn": 4,
    "player": "Wren tries to pick the lock on the cellar door while nobody is looking.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -93,7 +93,7 @@
   {
    "turn": 5,
    "player": "Wren slips out alone to scout Millbrook Square. Tamsin stays in the inn.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -110,7 +110,7 @@
   {
    "turn": 6,
    "player": "What does Wren find in the square?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -127,7 +127,7 @@
   {
    "turn": 7,
    "player": "Wren comes back inside and tells Tamsin everything she saw.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -144,7 +144,7 @@
   {
    "turn": 8,
    "player": "Tamsin sits by the pilgrim, introduces herself and asks for her name.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -160,7 +160,7 @@
   {
    "turn": 9,
    "player": "Tamsin tries to persuade the pilgrim to trust us. Roll for it.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -179,7 +179,7 @@
   {
    "turn": 10,
    "player": "Let's pause here. What does each of us know right now?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,

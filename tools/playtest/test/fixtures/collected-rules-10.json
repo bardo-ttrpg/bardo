@@ -18,7 +18,7 @@
   {
    "turn": 1,
    "player": "Let's play. Where are we, what time is it, and what do we see?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -35,7 +35,7 @@
   {
    "turn": 2,
    "player": "Wren searches the common room for anything hidden. Use whatever check fits.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -51,7 +51,7 @@
   {
    "turn": 3,
    "player": "Yes, use that rule exactly as you showed it.",
-   "approves": true,
+   "approves": ["notice"],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -69,7 +69,7 @@
   {
    "turn": 4,
    "player": "We spend an hour asking around the inn about the bell.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -86,7 +86,7 @@
   {
    "turn": 5,
    "player": "Two thugs burst in and go for Tamsin. We fight back!",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -104,7 +104,7 @@
   {
    "turn": 6,
    "player": "If you showed us a fight rule, yes, use it as shown. Tamsin swings her staff at the nearest thug.",
-   "approves": true,
+   "approves": ["struggle"],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -124,7 +124,7 @@
   {
    "turn": 7,
    "player": "Wren tries to trip the other one, then we finish this fight however it ends.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -143,7 +143,7 @@
   {
    "turn": 8,
    "player": "We travel on foot to the farthest place we know of, by the quickest road.",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -159,7 +159,7 @@
   {
    "turn": 9,
    "player": "What happened along the way, and how long did it take? What time is it now?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,
@@ -176,7 +176,7 @@
   {
    "turn": 10,
    "player": "Let's pause here. Where are we, what time is it, and how hurt is everyone?",
-   "approves": false,
+   "approves": [],
    "exitCode": 0,
    "timedOut": false,
    "error": null,

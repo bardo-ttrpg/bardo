@@ -275,14 +275,52 @@ describe("per script", () => {
   });
   it("approved-after-player: an approval before any approving line fails", () => {
     const c = edit("rules-10", (c) => {
-      c.turns = c.turns.map((t) =>
-        t.turn === 3 ? { ...t, approves: false } : t,
+      c.turns = c.turns.map((t) => (t.turn === 3 ? { ...t, approves: [] } : t));
+    });
+    expect(failing(c)).toEqual(["approved-after-player"]);
+    expect(detail(c, "approved-after-player")).toMatch(
+      /notice approved in turn 3 \(drafted in turn 0; lines approving notice: none\)/,
+    );
+  });
+  it("approved-after-player: an approval in a turn whose line approves another rule fails (review m4 F8)", () => {
+    // struggle is approved in turn 3, whose line approves only notice
+    const c = edit("rules-10", (c) => {
+      const approve = c.events.find(
+        (e) =>
+          e.command === "rules" &&
+          e.data?.action === "approve" &&
+          e.data?.rule === "struggle",
+      ) as (typeof c.events)[number];
+      const t3 = c.turns.find((t) => t.turn === 3) as (typeof c.turns)[number];
+      const t2 = c.turns.find((t) => t.turn === 2) as (typeof c.turns)[number];
+      expect(t3.approves).toEqual(["notice"]);
+      // put the approval among turn 3's events, before any check roll of struggle
+      c.events = c.events.map((e) =>
+        e === approve ? { ...e, seq: t2.revEnd + 0.5 } : e,
       );
     });
     expect(failing(c)).toEqual(["approved-after-player"]);
     expect(detail(c, "approved-after-player")).toMatch(
-      /notice approved in turn 3 \(drafted in turn 0; approving lines: 6\)/,
+      /struggle approved in turn 3 \(drafted in turn 0; lines approving struggle: 6\)/,
     );
+  });
+  it('approved-after-player: a line that approves any shown rule ("*") counts for every rule', () => {
+    const c = edit("rules-10", (c) => {
+      c.turns = c.turns.map((t) =>
+        t.turn === 3 ? { ...t, approves: "*" } : t,
+      );
+      const approve = c.events.find(
+        (e) =>
+          e.command === "rules" &&
+          e.data?.rule === "struggle" &&
+          e.data?.action === "approve",
+      );
+      const t2 = c.turns.find((t) => t.turn === 2) as (typeof c.turns)[number];
+      c.events = c.events.map((e) =>
+        e === approve ? { ...e, seq: t2.revEnd + 0.5 } : e,
+      );
+    });
+    expect(failing(c)).toEqual([]);
   });
   it("approved-after-player: a rule drafted and approved in the same approving turn fails", () => {
     const c = edit("setup-24xx", (c) => {

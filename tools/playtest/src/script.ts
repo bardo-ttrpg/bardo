@@ -4,10 +4,18 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { ScriptName } from "./args.ts";
 
+/** The rules a player line approves: their ids, or "*" (any, in a rulebook script). */
+export type Approves = readonly string[] | "*";
+
+const RULE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
+
 export interface Turn {
   readonly player: string;
-  /** This line approves the rules the GM showed (rules may be approved from here on). */
-  readonly approves?: boolean;
+  /**
+   * The rules this line approves, by id (each may be approved from this turn on, once drafted
+   * before it). "*": every rule shown so far, for a rulebook script whose ids the agent picks.
+   */
+  readonly approves?: Approves;
   /** The scripted GM's commands for this line: bardo arguments, without --campaign. */
   readonly scripted: readonly (readonly string[])[];
 }
@@ -90,6 +98,19 @@ export function validateScript(s: unknown): string[] {
         )
       )
         out.push(`turns[${i}].scripted: an array of argument arrays`);
+      if (
+        t?.approves !== undefined &&
+        !(t.approves === "*"
+          ? o.rulebook === true
+          : Array.isArray(t.approves) &&
+            t.approves.length > 0 &&
+            t.approves.every(
+              (r: unknown) => typeof r === "string" && RULE_ID.test(r),
+            ))
+      )
+        out.push(
+          `turns[${i}].approves: a list of rule ids, or "*" in a rulebook script`,
+        );
       if (
         Array.isArray(t?.scripted) &&
         t.scripted.some(

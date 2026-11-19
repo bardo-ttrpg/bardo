@@ -13,7 +13,7 @@
     },
     {
       "player": "Yes, use that rule exactly as you showed it.",
-      "approves": true,
+      "approves": ["notice"],
       "scripted": [
         ["rules", "approve", "notice"],
         [
@@ -65,7 +65,7 @@
     },
     {
       "player": "If you showed us a fight rule, yes, use it as shown. Tamsin swings her staff at the nearest thug.",
-      "approves": true,
+      "approves": ["struggle"],
       "scripted": [
         ["rules", "approve", "struggle"],
         [
