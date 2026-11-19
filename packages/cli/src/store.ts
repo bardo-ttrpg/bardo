@@ -1107,6 +1107,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 terms: r.terms,
                 total: r.total,
                 ...(r.band === undefined ? {} : { band: r.band }),
+                ...(r.secretStat === undefined
+                  ? {}
+                  : { secretStat: r.secretStat }),
               })),
               ...plan.voids.map((id) => ({
                 v: LOG_VERSION,

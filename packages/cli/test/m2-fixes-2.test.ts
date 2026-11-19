@@ -20,8 +20,6 @@ const edit = (dir: string, file: string, from: string, to: string) => {
   if (!t.includes(from)) throw new Error(`${file} lacks ${from}`);
   writeFileSync(p, t.replace(from, to));
 };
-void edit;
-void lines;
 
 /** Runs bardo in this process with the test seam BARDO_TEST_FAULT=<step> set. */
 const withFault = async (step: string, dir: string, ...args: string[]) => {
@@ -82,5 +80,72 @@ describe("review r2 R6: output that fails after a commit", () => {
     const r = await withFault("render", dir, "time", "--json");
     expect(r.json?.ok).toBe(false);
     expect(r.json?.error).toMatchObject({ code: "INTERNAL" });
+  });
+});
+
+describe("review r2 R5: each roll records whether a secret stat fed into it", () => {
+  const secretWits = (dir: string) => {
+    edit(dir, "characters/wren.md", "  wits: 2", "  wits: 9731");
+    edit(
+      dir,
+      "characters/wren.md",
+      "---\n\nA wiry",
+      "secret:\n  wits: 9731\n---\n\nA wiry",
+    );
+  };
+  it("in the dice log, for plain rolls, checks and initiative", async () => {
+    const dir = campaign();
+    secretWits(dir);
+    await bardoIn(dir, "roll", "d2+WITS", "--who", "wren", "--reason", "A");
+    await bardoIn(dir, "roll", "d2+GRIT", "--who", "wren", "--reason", "B");
+    await bardoIn(dir, "roll", "d6", "--reason", "C");
+    await bardoIn(
+      dir,
+      "fight",
+      "start",
+      "wren",
+      "tamsin",
+      "--initiative",
+      "d6+WITS",
+    );
+    const dice = lines(join(dir, ".bardo/dice.jsonl"));
+    expect(dice.map((d) => [d.reason, d.who, d.secretStat])).toEqual([
+      ["A", "wren", true],
+      ["B", "wren", false],
+      ["C", null, false],
+      ["initiative", "wren", true],
+      ["initiative", "tamsin", false],
+    ]);
+  });
+  it("an old line without it is unknown: hidden only when it matches a current secret", async () => {
+    const dir = campaign();
+    edit(
+      dir,
+      "characters/wren.md",
+      "---\n\nA wiry",
+      "secret:\n  debt: 12\n---\n\nA wiry",
+    );
+    await bardoIn(dir, "roll", "d2+WITS", "--who", "wren", "--reason", "Old");
+    await bardoIn(
+      dir,
+      "roll",
+      "d2>=1+11",
+      "--who",
+      "wren",
+      "--reason",
+      "Equal",
+    );
+    const p = join(dir, ".bardo/dice.jsonl");
+    writeFileSync(
+      p,
+      readFileSync(p, "utf8").replace(/,"secretStat":(true|false)/g, ""),
+    );
+    const h = await bardoIn(dir, "history", "--rolls", "--json");
+    const totals = (
+      h.json as unknown as { data: { rolls: { total: unknown }[] } }
+    ).data.rolls.map((r) => r.total);
+    expect(typeof totals[0]).toBe("number"); // d2+2: no secret then or now
+    expect(totals[1]).toBe("[hidden]"); // 12, a current secret value
+    expect((await bardoIn(dir, "check", "--json")).json?.ok).toBe(true);
   });
 });

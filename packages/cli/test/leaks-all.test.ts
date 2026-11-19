@@ -11,7 +11,7 @@
 // read): every party-view command must then fail closed, with nothing committed.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ERROR_CODES, PROTOCOL_WORDS } from "@bardo/core";
+import { ERROR_CODES, HIDDEN, PROTOCOL_WORDS } from "@bardo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bardoBin, bardoIn, cleanup, copyExample, lines } from "./helpers.ts";
 
@@ -801,5 +801,103 @@ describe("review r2 R2: a disguise name never holds another hidden name", () => 
         path: "npcs/hooded-pilgrim.md",
       }),
     );
+  });
+});
+
+describe("review r2 R3, R4, R5: secrecy by classification, not by value", () => {
+  it("a secret counter changed after the secret was written stays hidden in refusals (R3)", async () => {
+    const dir = fresh();
+    edit(dir, "characters/wren.md", "  hp: 8", "  hp: 73142");
+    edit(
+      dir,
+      "characters/wren.md",
+      "---\n\nA wiry",
+      "secret:\n  hp: 73142\n---\n\nA wiry",
+    );
+    expect((await bardoIn(dir, "counter", "wren", "hp", "+1000000")).code).toBe(
+      0,
+    );
+    const outs = await collect(dir, [
+      ["roll", "d6+HP", "--who", "wren"],
+      ["roll", "d6+HP", "--who", "wren", "--reason", "Test"],
+      ["fight", "start", "wren", "hollis", "--initiative", "d6+HP"],
+    ]);
+    expect(leaked(outs, [tok("1?073142"), tok("73142")])).toEqual([]);
+    expect(outs.every((o) => o.out.includes("BAD_DICE"))).toBe(true);
+  });
+
+  it("history hides a roll total equal to a secret value, as the roll did (R4)", async () => {
+    const dir = fresh();
+    edit(
+      dir,
+      "characters/wren.md",
+      "---\n\nA wiry",
+      "secret:\n  debt: 12\n---\n\nA wiry",
+    );
+    const roll = await bardoIn(
+      dir,
+      "roll",
+      "d2>=1+11",
+      "--who",
+      "wren",
+      "--reason",
+      "Test",
+      "--json",
+    );
+    expect(dataOf<{ total: unknown }>(roll).total).toBe(HIDDEN);
+    const outs = await collect(dir, [
+      ["history", "--rolls"],
+      ["history", "--rolls", "--as", "wren"],
+      ["history"],
+    ]);
+    expect(leaked(outs, [/= 12\b/, /"total":12\b/])).toEqual([]);
+    const h = await bardoIn(dir, "history", "--rolls", "--json");
+    expect(dataOf<{ rolls: { total: unknown }[] }>(h).rolls[0]?.total).toBe(
+      HIDDEN,
+    );
+    const gm = await bardoIn(dir, "history", "--rolls", "--gm", "--json");
+    expect(dataOf<{ rolls: { total: unknown }[] }>(gm).rolls[0]?.total).toBe(
+      12,
+    );
+  });
+
+  it("history after the secret was removed keeps a secret-derived total hidden (R5)", async () => {
+    const dir = fresh();
+    edit(dir, "characters/wren.md", "  wits: 2", "  wits: 9731");
+    edit(
+      dir,
+      "characters/wren.md",
+      "---\n\nA wiry",
+      "secret:\n  wits: 9731\n---\n\nA wiry",
+    );
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "roll",
+          "d2+WITS",
+          "--who",
+          "wren",
+          "--reason",
+          "Test",
+        )
+      ).code,
+    ).toBe(0);
+    // The GM makes wits public, and much lower.
+    edit(dir, "characters/wren.md", "secret:\n  wits: 9731\n", "");
+    edit(dir, "characters/wren.md", "  wits: 9731", "  wits: 2");
+    expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
+    const outs = await collect(dir, [
+      ["history", "--rolls"],
+      ["history", "--rolls", "--as", "wren"],
+      ["history"],
+    ]);
+    expect(leaked(outs, [tok("973\\d")])).toEqual([]);
+    const h = await bardoIn(dir, "history", "--rolls", "--json");
+    expect(dataOf<{ rolls: { total: unknown }[] }>(h).rolls[0]?.total).toBe(
+      HIDDEN,
+    );
+    const gm = await bardoIn(dir, "history", "--rolls", "--gm");
+    expect(gm.stdout).toMatch(/= 973[23]/);
   });
 });

@@ -138,7 +138,7 @@ export const PROTOCOL_WORDS: ReadonlySet<string> = new Set(
     "duration advance schedule movers mover to legs leg arrive forced factor by from move",
     "travel fight action start turn turns round current order init left join leave end",
     "note tally tallytext who before after delta atorbelowzero minute op",
-    "approval hash was",
+    "approval hash was secretstat",
   ]
     .join(" ")
     .split(/\s+/)

@@ -58,3 +58,35 @@ describe("logRepair", () => {
     });
   });
 });
+
+// Review m2 r2 R5: a roll line may record whether a secret stat fed into it (additive).
+describe("the dice log's secretStat field", () => {
+  const roll = (extra: Record<string, unknown>) =>
+    JSON.stringify({
+      v: 1,
+      type: "roll",
+      id: "r-1",
+      seq: 1,
+      ts: "2026-11-18T00:00:00.000Z",
+      minute: 0,
+      expr: "1d6",
+      who: null,
+      reason: "x",
+      check: null,
+      terms: [],
+      total: 3,
+      ...extra,
+    });
+  it("reads lines with it, and old lines without it", () => {
+    expect(parseDiceLine(roll({ secretStat: true }))).toMatchObject({
+      secretStat: true,
+    });
+    expect(parseDiceLine(roll({}))?.type).toBe("roll");
+    expect(
+      (parseDiceLine(roll({})) as { secretStat?: boolean }).secretStat,
+    ).toBeUndefined();
+  });
+  it("refuses a line where it is not a boolean", () => {
+    expect(parseDiceLine(roll({ secretStat: "yes" }))).toBeNull();
+  });
+});

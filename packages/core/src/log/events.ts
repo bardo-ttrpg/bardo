@@ -49,6 +49,10 @@ export interface RollLine {
   readonly total: number;
   // The outcome band of a check whose rule has bands.
   readonly band?: string | null;
+  // Whether a secret stat of the roller fed into it (review m2 r2 R5). Absent on lines written
+  // before it was recorded: unknown, so player views hide such a total only when it uses a stat
+  // that is secret now or equals a secret value.
+  readonly secretStat?: boolean;
 }
 
 export interface VoidLine {
@@ -139,6 +143,8 @@ export function parseDiceLine(text: string): DiceLine | null {
     return null;
   if (!(o.check === null || isStr(o.check)) || !isNat(o.minute)) return null;
   if (!(o.band === undefined || o.band === null || isStr(o.band))) return null;
+  if (!(o.secretStat === undefined || typeof o.secretStat === "boolean"))
+    return null;
   return o as unknown as RollLine;
 }
 

@@ -131,10 +131,14 @@ export function statsOf(
         "STAT_NOT_NUMBER",
         `${roller.header.id}'s “${key}” is not a whole number.`,
       );
+    // A stat that is also under secret: is the GM's: the refusal never quotes its value,
+    // whatever it is now (review m2 r2 R3).
     if (Math.abs(value) > MAX_STAT)
       return refuse(
         "BAD_DICE",
-        `${roller.header.id}'s “${key}” is ${value}; a stat added to a roll must be between -1,000,000 and 1,000,000.`,
+        Object.hasOwn(roller.header.secret, key)
+          ? `${roller.header.id}'s secret “${key}” is out of range; a stat added to a roll must be between -1,000,000 and 1,000,000.`
+          : `${roller.header.id}'s “${key}” is ${value}; a stat added to a roll must be between -1,000,000 and 1,000,000.`,
       );
     stats[name] = value;
   }
@@ -235,6 +239,10 @@ export function decideRoll(
     terms: r.terms,
     total: r.total,
     ...(rule?.bands.length ? { band } : {}),
+    secretStat: addsSecretStat(
+      names,
+      who === vs && vs !== null ? (world.opponent ?? null) : world.roller,
+    ),
   });
   const why = input.reason ? ` (${input.reason})` : "";
   if (rule && vs !== null && opponentStats) {

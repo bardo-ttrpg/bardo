@@ -23,6 +23,9 @@ export interface RollDraft {
   readonly total: number;
   // The outcome band, for a check whose rule has bands.
   readonly band?: string | null;
+  // Whether a secret stat of the roller fed into it: player views then hide its total, in the
+  // roll's own output and in history, whatever the entity holds later (review m2 r2 R5).
+  readonly secretStat?: boolean;
 }
 
 export interface FileWrite {

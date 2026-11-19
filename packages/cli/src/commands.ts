@@ -672,7 +672,9 @@ const rollLine = (d: ShownRoll, who: string) =>
  */
 const rollFor = (lens: Lens, d: RollDraft): ShownRoll => {
   const hidden = (t: Term) =>
-    t.kind === "stat" && d.who !== null && lens.hides(d.who, t.name);
+    t.kind === "stat" &&
+    lens.kind !== "gm" &&
+    (d.secretStat === true || (d.who !== null && lens.hides(d.who, t.name)));
   if (!d.terms.some(hidden)) return d;
   return {
     ...d,

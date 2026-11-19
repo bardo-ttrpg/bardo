@@ -138,12 +138,19 @@ export function historyView(
       seq: r.seq,
       ts: r.ts,
       expr: r.expr,
-      // A total that adds the roller's secret stat gives it away (review m2 F5).
-      total: r.terms.some(
-        (t) => t.kind === "stat" && r.who !== null && lens.hides(r.who, t.name),
-      )
-        ? HIDDEN
-        : r.total,
+      // A total that a secret stat fed into gives it away (review m2 F5): the roll recorded
+      // that, so it stays hidden whatever the entity holds now (r2 R5); a stat secret now is
+      // hidden too. The output boundary then hides a total equal to a secret value, as it does
+      // in the roll's own output (r2 R4).
+      total:
+        lens.kind !== "gm" &&
+        (r.secretStat === true ||
+          r.terms.some(
+            (t) =>
+              t.kind === "stat" && r.who !== null && lens.hides(r.who, t.name),
+          ))
+          ? HIDDEN
+          : r.total,
       who: r.who,
       reason: r.reason === null ? null : lens.redact(r.reason),
       check: r.check,

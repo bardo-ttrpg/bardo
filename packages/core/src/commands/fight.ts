@@ -143,6 +143,7 @@ export function decideFightStart(
         check: null,
         terms: r.terms,
         total: r.total,
+        secretStat: secretInit.has(p.header.id),
       });
     }
     // High to low; a tie keeps the order the combatants were named in.
