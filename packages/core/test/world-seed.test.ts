@@ -228,6 +228,34 @@ describe("world seed", () => {
     expect(isRefusal(n) && n.code).toBe("WORLD_CONFLICT");
   });
 
+  it("refuses an unrelated place at a generated id: only this world's places and --join targets change (M3 fix 2)", () => {
+    const p = seeded(campaign());
+    const generated = p.changes
+      .map((c) => c.path)
+      .filter((path) => path.startsWith("places/"));
+    expect(generated.length).toBeGreaterThan(1);
+    for (const path of generated) {
+      const id = path.slice("places/".length, -3);
+      const vault = `---\nbardo: place\nid: ${id}\nname: "Handwritten vault"\n---\n\nMy prose.\n`;
+      for (const joins of [[], [id], ["square"]]) {
+        const files = campaign([[path, vault]]);
+        const r = decideWorldSeed(input({ joins }), stateOf(files));
+        expect(isRefusal(r) && r.code, `${path} ${joins}`).toBe(
+          "WORLD_CONFLICT",
+        );
+        expect(isRefusal(r) && r.message).toContain(path);
+      }
+    }
+    // the same place, once the saved geography lists it, is this world's own and may grow
+    const once = apply(campaign(), p);
+    const grown = seeded(once, { regions: 3 });
+    expect(
+      grown.changes.some(
+        (c) => c.path.startsWith("places/") && once.has(c.path),
+      ),
+    ).toBe(true);
+  });
+
   it("joins a hand-made place by road, adding an exit at both ends and nothing else", () => {
     const once = apply(campaign(), seeded(campaign()));
     const p = seeded(once, { joins: ["square"] });

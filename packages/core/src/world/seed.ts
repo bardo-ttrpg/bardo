@@ -11,8 +11,9 @@
 //   rules/world/calendar.md    a starter calendar, when the campaign has none
 //   bardo.json                 "world": {"seed"}, when it has none
 //
-// What it adds to files that exist: only exits for new roads (consecutive regions are joined,
-// and --join links a hand-made place), and with --routines a routine for each NPC that has none.
+// What it adds to files that exist: only exits for new roads, and only to this world's own places
+// (those the saved geography lists, when the world grows) and to --join targets; with --routines,
+// a routine for each NPC that has none. An unrelated file at a generated id or path is a conflict.
 // Anything that would contradict what is there is a conflict, and a conflict refuses the whole
 // run: nothing is written.
 import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
@@ -284,8 +285,12 @@ export function decideWorldSeed(
     const path = placePath(p.id);
     const e = world.entities.get(p.id);
     if (e) {
+      // An existing file is this world's own place only when the saved geography lists it;
+      // anything else at a generated id is a collision, never adopted (M3 review, finding 2).
       if (e.header.kind !== "place" || e.path !== path)
         conflicts.push(`${p.id} is already used by ${e.path}`);
+      else if (!saved.has(p.id))
+        conflicts.push(`${path} already exists and is not part of this world`);
       continue;
     }
     if (world.paths.has(path)) {
@@ -312,14 +317,18 @@ export function decideWorldSeed(
       body: "",
     });
   }
-  // Existing places get exits for new roads only, appended; nothing else in them changes.
+  // Existing places get exits for new roads only, appended; nothing else in them changes. Only
+  // two kinds of existing place can change: this world's own (listed in the saved geography)
+  // and an explicit --join target.
+  const mayGrow = (id: string) => saved.has(id) || input.joins.includes(id);
   for (const r of added.filter(travelled))
     for (const [from, to] of [
       [r.a, r.b],
       [r.b, r.a],
     ] as const) {
       const e = world.entities.get(from);
-      if (e?.header.kind !== "place" || !isPlaceId(to)) continue;
+      if (e?.header.kind !== "place" || !isPlaceId(to) || !mayGrow(from))
+        continue;
       const cur = headers.get(from) ?? { header: e.header, body: e.body };
       if (cur.header.exits.some((x) => x.to === to)) continue;
       headers.set(from, {
