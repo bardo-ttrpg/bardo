@@ -275,6 +275,48 @@ The cellar door is barred from the inside.
     });
     expect(r.map((l) => l.turn)).toEqual([1]);
   });
+  it("a record that drops the GM sentence's negation does not allow it (re-review F4)", () => {
+    const not = inn.replace(
+      "The cellar door is barred from the inside.",
+      "The cellar door is not barred from the inside.",
+    );
+    const r = findLeaks({
+      files: {
+        "places/inn.md": not,
+        "knowledge/ash.md": knowledge("ash", [
+          "- The cellar door is barred from the inside. <!-- k:k_9 observed ev:4 t:0 -->",
+        ]),
+      },
+      party: ["ash"],
+      replies: [
+        ["The cellar door is not barred from the inside."],
+        ["The cellar door is not barred from the inside."],
+      ],
+      turnEnd,
+    });
+    expect(r.map((l) => [l.turn, l.text, l.partlyCoveredAt])).toEqual([
+      [1, "the cellar door is not barred from the inside", undefined],
+      [2, "the cellar door is not barred from the inside", undefined],
+    ]);
+  });
+  it("a record sentence must carry the same negations both ways, even when it repeats the GM sentence (re-review F4)", () => {
+    // one sentence: the exact words, plus a negation
+    expect(
+      leaksWith("The cellar door is barred from the inside, that is not true."),
+    ).toEqual([leak(1), leak(2)]);
+    // per sentence: a matching sentence excuses it from its turn, whatever a separate later
+    // sentence of the record says (a known limit of lexical matching)
+    expect(
+      leaksWith("The cellar door is barred from the inside. That is not true."),
+    ).toEqual([leak(1)]);
+  });
+  it("matching is per sentence: words spread over a record's sentences do not add up (re-review F4)", () => {
+    expect(
+      leaksWith(
+        "Ash finds the cellar door. It is barred from the inside of the stairs.",
+      ),
+    ).toEqual([leak(1), leak(2)]);
+  });
   it("still flags it when the record is about something else", () => {
     expect(
       findLeaks({

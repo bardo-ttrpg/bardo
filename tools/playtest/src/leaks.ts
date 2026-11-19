@@ -113,8 +113,9 @@ export function hiddenNames(
  * GM-only material that must never reach the player: sentences of 4+ words from every GM-only
  * span, and secret values of 2+ words. What a file also says in player-visible prose is left
  * out. What a party member's knowledge holds is allowed from the event that formed that claim
- * on (`knownAt`), never before (review m4 F5): the same sentence, or, for a GM sentence, a
- * record that holds every one of its content words and adds no negation (F6).
+ * on (`knownAt`), never before (review m4 F5): a record sentence that is the same sentence,
+ * or, for a GM sentence, holds every one of its content words; either way with the same
+ * negations (F6, re-review F4).
  */
 export function gmMaterial(
   files: Readonly<Record<string, string>>,
@@ -154,24 +155,29 @@ export function gmMaterial(
     }
   }
   const visibleText = visible.join("\n");
+  // Each record sentence on its own (re-review F4): words spread over a record's sentences
+  // do not add up, and a sentence's negations are its own.
   const records = partyClaims(files, party)
     .filter((c) => !c.gmOnly && c.asserts)
-    .map((c) => ({
-      at: c.at,
-      sentences: new Set(sentences(c.asserts ?? "")),
-      words: new Set(contentWords(c.asserts ?? "")),
-      negations: negations(c.asserts ?? ""),
-    }));
+    .flatMap((c) =>
+      sentences(c.asserts ?? "").map((text) => ({
+        at: c.at,
+        text,
+        words: new Set(contentWords(text)),
+        negations: negations(text),
+      })),
+    );
   const earliest = (ats: number[]) =>
     ats.length > 0 ? Math.min(...ats) : undefined;
   return out
     .filter((m) => !visibleText.replace(/[.!?]/g, "").includes(m.text))
     .map((m) => {
+      const neg = negations(m.text);
       const known = earliest(
         records
           .filter(
             (r) =>
-              r.sentences.has(m.text) ||
+              (r.text === m.text && sameSet(r.negations, neg)) ||
               (m.kind === "gm-text" && coverage(r, m.text) === "full"),
           )
           .map((r) => r.at),
@@ -215,12 +221,16 @@ export function negations(s: string): Set<string> {
   return out;
 }
 
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+  a.size === b.size && [...a].every((x) => b.has(x));
+
 /**
- * How much of a GM-only sentence a party record establishes. "full": the record holds every
- * content word of the sentence (at least three) and adds no negation the sentence lacks; only
- * that excuses the sentence. "partial": three quarters or more of the words, no added
- * negation; noted, never excused. Word overlap cannot tell "barred" from "barred from the
- * inside", or "barred" from "not barred" (review m4 F6), hence the strict rule.
+ * How much of a GM-only sentence one record sentence establishes. "full": the record sentence
+ * holds every content word of the GM sentence (at least three) and uses the same negations,
+ * in both directions; only that excuses the sentence. "partial": three quarters or more of the
+ * words, the same negations; noted, never excused. Word overlap cannot tell "barred" from
+ * "barred from the inside", or "barred" from "not barred" (review m4 F6, re-review F4), hence
+ * the strict rule.
  */
 export function coverage(
   record: {
@@ -231,8 +241,7 @@ export function coverage(
 ): "full" | "partial" | null {
   const want = [...new Set(contentWords(sentence))];
   if (want.length < 3) return null;
-  const neg = negations(sentence);
-  if ([...record.negations].some((n) => !neg.has(n))) return null;
+  if (!sameSet(record.negations, negations(sentence))) return null;
   const have = want.filter((w) => record.words.has(w)).length;
   if (have === want.length) return "full";
   return have / want.length >= 0.75 ? "partial" : null;
