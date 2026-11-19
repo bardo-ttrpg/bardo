@@ -140,9 +140,11 @@ describe("planRoute", () => {
     fc.assert(
       fc.property(fc.array(edge, { maxLength: 18 }), node, (es, to) => {
         const edges: Record<string, [string, number][]> = {};
-        for (const [a, b, m] of es)
-          if (a !== b && !(edges[`n${a}`] ?? []).some(([t]) => t === `n${b}`))
-            (edges[`n${a}`] ??= []).push([`n${b}`, m]);
+        for (const [a, b, m] of es) {
+          const out = edges[`n${a}`] ?? [];
+          if (a !== b && !out.some(([t]) => t === `n${b}`))
+            edges[`n${a}`] = [...out, [`n${b}`, m]];
+        }
         const graph = g(edges);
         let best: number | null = null;
         const walk = (
