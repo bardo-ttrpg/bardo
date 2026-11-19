@@ -4,7 +4,7 @@
 // redacted. Only --as lists a character's sheet and own knowledge. --gm shows everything.
 import type { CampaignConfig } from "../campaign/config.ts";
 import type { Scalar } from "../entity/entityFile.ts";
-import { type Refusal, refuse } from "../errors.ts";
+import type { Refusal } from "../errors.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import { visibleClaims } from "../knowledge/knowledge.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
@@ -13,6 +13,7 @@ import {
   makeLens,
   redactDeep,
   type ViewSpec,
+  viewRefusal,
 } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 
@@ -147,17 +148,9 @@ export function sceneView(
   spec: ViewSpec,
 ): SceneView | Refusal {
   const { config, entities } = world;
-  let me: Entity | undefined;
-  if (spec.kind === "character") {
-    me = entities.get(spec.id);
-    if (!me)
-      return refuse("UNKNOWN_ENTITY", `No character has the id “${spec.id}”.`);
-    if (me.header.kind !== "character" && me.header.kind !== "npc")
-      return refuse(
-        "NOT_A_CHARACTER",
-        `“${spec.id}” is not a character or NPC.`,
-      );
-  }
+  const refused = viewRefusal(spec, world);
+  if (refused) return refused;
+  const me = spec.kind === "character" ? entities.get(spec.id) : undefined;
   const viewers =
     spec.kind === "character"
       ? [spec.id]
@@ -186,7 +179,7 @@ export function sceneView(
       ),
     ];
     return redactDeep(lens, {
-      view: spec.kind,
+      view: lens.view,
       viewer: null,
       party,
       scenes: places.map((p) => placeScene(p, entities, lens, null)),
@@ -198,7 +191,7 @@ export function sceneView(
     .sort(byId)
     .map(ref);
   return redactDeep(lens, {
-    view: spec.kind,
+    view: lens.view,
     viewer: id,
     party,
     scenes: [placeScene(me.header.at, entities, lens, id)],

@@ -6,7 +6,7 @@ const hardRules = `## Hard rules
 
 1. Use \`bardo\` commands for every roll, move and piece of knowledge. Never edit the campaign files to change state when a command exists for it.
 2. Never invent a dice result. A roll exists only when \`bardo roll\` made it; narrate from the total it printed.
-3. Never reveal \`## GM only\` material, \`secret:\` facts, or a name the party has not learned. The player can see what commands print, so plain commands are spoiler-safe: \`bardo scene\` and \`bardo history\` show only what the party knows, \`--as <character>\` what one character knows. Add \`--gm\` only when you need hidden material to adjudicate, and never quote \`--gm\` output to the player.
+3. Never reveal \`## GM only\` material, \`secret:\` facts, or a name the party has not learned. The player can see what commands print, so plain commands are spoiler-safe: \`bardo scene\` and \`bardo history\` show only what the party knows, \`--as <character>\` what one party character knows. Add \`--gm\` only when you need hidden material to adjudicate (\`--gm --as <npc>\` shows what an NPC knows), and never quote \`--gm\` output to the player.
 4. Never act, speak or think for the player's characters. Describe the world and what it does; the player decides what their characters do, say and feel.`;
 
 const loop = `## The game loop
@@ -55,13 +55,13 @@ Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir
 
 | Command | What it does |
 | --- | --- |
-| \`bardo scene [--as <character> \\| --gm]\` | Where the party is and what is there, as the party knows it. |
+| \`bardo scene [--as <character> \\| --gm [--as <id>]]\` | Where the party is and what is there, as the party knows it. |
 | \`bardo roll <dice> [--who] [--reason] [--check]\` | One fair roll, logged with its reason. |
 | \`bardo record "<text>" [--who a,b] [--gm] [--at <place>]\` | Something happened; witnesses learn it. |
 | \`bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--forget <claimId>]\` | One character learns or forgets one thing. |
 | \`bardo add character\\|npc\\|place\\|thing "<name>" [...]\` | A new entity. |
 | \`bardo check [--accept\\|--fix]\` | Is the campaign sound? Lists errors and warnings. \`--accept\` adopts hand edits; \`--fix\` repairs a torn last log line left by a crash. |
-| \`bardo history [-n <count>] [--rolls] [--as <character> \\| --gm]\` | What happened, newest last, as the party knows it; re-rolls are flagged. |
+| \`bardo history [-n <count>] [--rolls] [--as <character> \\| --gm [--as <id>]]\` | What happened, newest last, as the party knows it; re-rolls are flagged. |
 | \`bardo undo\` | Restores the files before the latest event; its rolls stay in the log, voided. |`;
 
 const errorTable = () => {

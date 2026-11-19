@@ -509,9 +509,13 @@ describe("spoiler-safe output", () => {
     expect((await bardoIn(dir, "scene", "--gm", "--json")).json).toMatchObject({
       data: { view: "gm" },
     });
+    // --gm --as: one character's viewpoint, marked as GM output (review r3 F6)
     const both = await bardoIn(dir, "scene", "--as", "wren", "--gm", "--json");
-    expect(both.code).toBe(1);
-    expect(both.json).toMatchObject({ ok: false, error: { code: "USAGE" } });
+    expect(both.code).toBe(0);
+    expect(both.json).toMatchObject({
+      ok: true,
+      data: { view: "gm", viewer: "wren" },
+    });
     // check still tells the author, without printing what it found
     const c = await bardoIn(dir, "check", "--json");
     const codes = (
@@ -1054,6 +1058,74 @@ describe("damaged logs", () => {
           },
         ]),
       },
+    });
+  });
+});
+
+// Review r3 F6: --as <npc> is GM information. A plain --as takes a party character only; an NPC
+// viewpoint needs --gm --as <npc>, and that output carries the GM marker.
+describe("--as takes party characters; --gm --as for anyone else", () => {
+  it("refuses a plain --as for an NPC or an unknown id, alike, with USAGE", async () => {
+    const dir = campaign();
+    expect(
+      (await bardoIn(dir, "learn", "ide", "NPC_PRIVATE_SENTINEL")).code,
+    ).toBe(0);
+    for (const cmd of ["scene", "history"])
+      for (const who of ["ide", "hollis", "nobody"]) {
+        const t = await bardoIn(dir, cmd, "--as", who);
+        expect(t.code, `${cmd} ${who}`).toBe(1);
+        expect(t.stdout + t.stderr).not.toContain("Sister Ide");
+        expect(t.stdout + t.stderr).not.toContain("NPC_PRIVATE_SENTINEL");
+        const j = await bardoIn(dir, cmd, "--as", who, "--json");
+        expect(j.json, `${cmd} ${who}`).toMatchObject({
+          ok: false,
+          error: { code: "USAGE" },
+        });
+        // the same message whether or not the id is an NPC: it reveals nothing
+        expect(JSON.stringify(j.json).replaceAll(who, "?")).toBe(
+          JSON.stringify(
+            (await bardoIn(dir, cmd, "--as", "nobody", "--json")).json,
+          ).replaceAll("nobody", "?"),
+        );
+      }
+    const pc = await bardoIn(dir, "scene", "--as", "wren", "--json");
+    expect(pc.json).toMatchObject({ ok: true, data: { view: "character" } });
+  });
+  it("shows an NPC's viewpoint with --gm --as, marked as the GM view", async () => {
+    const dir = campaign();
+    expect(
+      (await bardoIn(dir, "learn", "ide", "NPC_PRIVATE_SENTINEL")).code,
+    ).toBe(0);
+    const s = await bardoIn(dir, "scene", "--gm", "--as", "ide");
+    expect(s.code, s.stdout + s.stderr).toBe(0);
+    expect(s.stdout.split("\n")[0]).toBe("GM VIEW (spoilers)");
+    expect(s.stdout).toContain("NPC_PRIVATE_SENTINEL");
+    const sj = await bardoIn(dir, "scene", "--gm", "--as", "ide", "--json");
+    expect(sj.json).toMatchObject({
+      ok: true,
+      data: { view: "gm", viewer: "ide" },
+    });
+    const h = await bardoIn(dir, "history", "--gm", "--as", "ide");
+    expect(h.code).toBe(0);
+    expect(h.stdout.split("\n")[0]).toBe("GM VIEW (spoilers)");
+    expect(h.stdout).toContain("NPC_PRIVATE_SENTINEL");
+    const hj = await bardoIn(dir, "history", "--gm", "--as", "ide", "--json");
+    expect(hj.json).toMatchObject({ ok: true, data: { view: "gm" } });
+    // a party member's history does not show the NPC's private learning
+    expect(
+      (await bardoIn(dir, "history", "--as", "wren")).stdout,
+    ).not.toContain("NPC_PRIVATE_SENTINEL");
+    const bad = await bardoIn(
+      dir,
+      "scene",
+      "--gm",
+      "--as",
+      "lantern-inn",
+      "--json",
+    );
+    expect(bad.json).toMatchObject({
+      ok: false,
+      error: { code: "NOT_A_CHARACTER" },
     });
   });
 });

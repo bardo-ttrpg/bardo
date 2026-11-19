@@ -1,4 +1,4 @@
-// bardo history [-n] [--rolls] [--as <pc> | --gm] — what happened, newest last, with undone
+// bardo history [-n] [--rolls] [--as <pc> | --gm [--as <id>]] — what happened, newest last, with undone
 // events and voided or repeated rolls marked, through a lens (see views/lens.ts).
 //
 // The GM view shows every event. A player view shows only what its viewers know:
@@ -100,7 +100,7 @@ export function historyView(
     }));
     for (const r of shown) if (r.rerollOf) flag(r.id, r.rerollOf, r.seq);
     return {
-      data: { view: lens.kind, rolls: shown, total: rolls.length },
+      data: { view: lens.view, rolls: shown, total: rolls.length },
       warnings,
     };
   }
@@ -124,7 +124,7 @@ export function historyView(
     };
   });
   return {
-    data: { view: lens.kind, events: shown, total: visible.length },
+    data: { view: lens.view, events: shown, total: visible.length },
     warnings,
   };
 }

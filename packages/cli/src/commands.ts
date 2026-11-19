@@ -35,6 +35,7 @@ import {
   undoTarget,
   type ViewSpec,
   validLine,
+  viewRefusal,
   type Warning,
   witnessesOf,
 } from "@bardo/core";
@@ -370,7 +371,9 @@ const add = Command.make(
 // Commands that print world content take --as <character> or --gm; without either they show
 // the party view (see @bardo/core views/lens.ts).
 const asFlag = Flag.String("as").pipe(
-  Flag.withDescription("Show only what this character knows"),
+  Flag.withDescription(
+    "Show only what this party character knows (with --gm: any character or NPC)",
+  ),
   Flag.optional,
 );
 const gmFlag = Flag.Boolean("gm").pipe(
@@ -380,17 +383,14 @@ const gmFlag = Flag.Boolean("gm").pipe(
   Flag.withDefault(false),
 );
 const viewSpec = (input: { as: Option.Option<string>; gm: boolean }) =>
-  Effect.gen(function* () {
+  Effect.sync(() => {
     const as = opt(input.as);
-    if (as !== null && input.gm)
-      return yield* bardoError(
-        "USAGE",
-        "Pass --as <character> or --gm, not both.",
-      );
-    return (input.gm
-      ? { kind: "gm" }
-      : as !== null
-        ? { kind: "character", id: as }
+    // --gm --as <id> is anyone's viewpoint, GM information (review r3 F6); a plain --as takes
+    // a party character only, which viewRefusal checks once the campaign is loaded.
+    return (as !== null
+      ? { kind: "character", id: as, ...(input.gm ? { gm: true } : {}) }
+      : input.gm
+        ? { kind: "gm" }
         : { kind: "party" }) satisfies ViewSpec as ViewSpec;
   });
 /** What a lens needs: the config, the entities and the knowledge of its viewers. */
@@ -427,7 +427,9 @@ function sceneText(v: SceneView): string {
     r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name;
   const out: string[] = [];
   if (v.viewer !== null && v.sheet) {
-    out.push(`Viewing as ${v.sheet.name} [${v.sheet.id}] (player-safe).`);
+    out.push(
+      `Viewing as ${v.sheet.name} [${v.sheet.id}] (${v.view === "gm" ? "what they know; GM information" : "player-safe"}).`,
+    );
     const f = facts({ ...v.sheet.facts, ...v.sheet.counters });
     if (f) out.push(`Sheet: ${f}`);
     if (v.sheet.carrying.length)
@@ -934,22 +936,11 @@ const history = Command.make(
                 claims: [],
               })
             : yield* Effect.flatMap(lensWorld(store, spec), (w) => {
-                const me =
-                  spec.kind === "character" ? w.map.get(spec.id) : null;
-                if (me === undefined)
-                  return bardoError(
-                    "UNKNOWN_ENTITY",
-                    "No character has that id.",
-                  );
-                if (
-                  me !== null &&
-                  me.header.kind !== "character" &&
-                  me.header.kind !== "npc"
-                )
-                  return bardoError(
-                    "NOT_A_CHARACTER",
-                    "--as needs a character or NPC.",
-                  );
+                const refused = viewRefusal(spec, {
+                  config: w.config,
+                  entities: w.map,
+                });
+                if (refused) return fromRefusal(refused);
                 return Effect.succeed(
                   makeLens(spec, {
                     config: w.config,

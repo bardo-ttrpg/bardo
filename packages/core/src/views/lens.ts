@@ -2,24 +2,66 @@
 // command that prints world content prints it through a lens:
 //
 //   party      (the default) what at least one party member knows,
-//   character  (--as <id>) what one character knows,
-//   gm         (--gm) everything; every GM output is marked as such.
+//   character  (--as <pc>) what one party character knows,
+//   gm         (--gm) everything; every GM output is marked as such. --gm --as <id> shows what
+//              any character or NPC knows; it is GM information, so it is marked as GM output.
 //
 // A non-GM lens hides GM-only prose and `secret:` facts (the commands leave them out) and
 // redacts what is left: a name no viewer has learned becomes the entity's shown_as, and a
 // `secret:` value becomes [hidden], wherever it appears (whole words, any case, possessives
 // included). `bardo check` still warns about such repetitions so authors fix the source.
 import type { CampaignConfig } from "../campaign/config.ts";
+import { type Refusal, refuse } from "../errors.ts";
 import { type Claim, knowsName } from "../knowledge/knowledge.ts";
 import type { Entity } from "../world.ts";
 
 export type ViewSpec =
   | { readonly kind: "gm" }
   | { readonly kind: "party" }
-  | { readonly kind: "character"; readonly id: string };
+  | {
+      readonly kind: "character";
+      readonly id: string;
+      // --gm --as <id>: anyone's viewpoint, which is GM information (review r3 F6).
+      readonly gm?: boolean;
+    };
+
+/** What output calls the view: "gm" for --gm, with or without --as. */
+export const viewLabel = (spec: ViewSpec): ViewSpec["kind"] =>
+  spec.kind === "character" && spec.gm ? "gm" : spec.kind;
+
+/**
+ * Refuses a view the caller may not take. A plain --as takes a party character only, and every
+ * other id gets the same USAGE answer, so the refusal does not tell an NPC from a typo. With
+ * --gm, --as takes any character or NPC.
+ */
+export function viewRefusal(
+  spec: ViewSpec,
+  world: {
+    readonly config: CampaignConfig;
+    readonly entities: ReadonlyMap<string, Entity>;
+  },
+): Refusal | null {
+  if (spec.kind !== "character") return null;
+  const me = world.entities.get(spec.id);
+  if (!spec.gm)
+    return world.config.party.includes(spec.id) &&
+      me?.header.kind === "character"
+      ? null
+      : refuse(
+          "USAGE",
+          "--as takes a character in the party. To see what anyone else knows, use --gm --as <id> (GM information: never show it to the player).",
+        );
+  if (!me)
+    return refuse("UNKNOWN_ENTITY", `No character has the id “${spec.id}”.`);
+  if (me.header.kind !== "character" && me.header.kind !== "npc")
+    return refuse("NOT_A_CHARACTER", `“${spec.id}” is not a character or NPC.`);
+  return null;
+}
 
 export interface Lens {
   readonly kind: ViewSpec["kind"];
+  // What output calls the view ("gm" for --gm --as too).
+  readonly view: ViewSpec["kind"];
   // The characters whose knowledge the view shows ([] for the GM).
   readonly viewers: readonly string[];
   /** Whether the view may show this entity's real name (and id). */
@@ -62,7 +104,13 @@ export function makeLens(
   },
 ): Lens {
   if (spec.kind === "gm")
-    return { kind: "gm", viewers: [], knows: () => true, redact: (t) => t };
+    return {
+      kind: "gm",
+      view: "gm",
+      viewers: [],
+      knows: () => true,
+      redact: (t) => t,
+    };
   const viewers = spec.kind === "party" ? world.config.party : [spec.id];
   const knows = (id: string) => {
     const e = world.entities.get(id);
@@ -86,7 +134,13 @@ export function makeLens(
       if (n.trim().length > 0 && !secrets.has(key(n.trim())))
         terms.set(key(n.trim()), shown);
   }
-  return { kind: spec.kind, viewers, knows, redact: replacer(terms) };
+  return {
+    kind: spec.kind,
+    view: viewLabel(spec),
+    viewers,
+    knows,
+    redact: replacer(terms),
+  };
 }
 
 /** Every string inside `value` passed through the lens (objects and arrays are copied). */
