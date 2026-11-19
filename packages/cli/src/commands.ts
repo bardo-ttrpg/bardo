@@ -522,20 +522,22 @@ const guarded = <D, R>(
         revision: out.revision,
         data: out.data,
         warnings: out.warnings ?? [],
-        text: gmMark(gm ? "gm" : "party", render(out)),
+        text: "",
+        // Rendered by the output boundary, from the data as the view may see it.
+        render: (d) => gmMark(gm ? "gm" : "party", render(out.text, d as D)),
       } satisfies Success;
     }),
     { gm },
   );
 
 /** A command's text, rendered from its data (with the test seam BARDO_TEST_FAULT=render). */
-const render = <D>(out: Shown<D>) => {
+const render = <D>(text: (data: D) => string, data: D) => {
   if (
     process.env.BARDO_TESTING === "1" &&
     process.env.BARDO_TEST_FAULT === "render"
   )
     throw new Error("test fault: render");
-  return out.text(out.data);
+  return text(data);
 };
 
 /** The fact or counter keys of an entity that are also under its secret: (secret stats). */
@@ -623,7 +625,8 @@ const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
         revision: st.revision,
         data: v,
         warnings: [],
-        text: sceneText(v),
+        text: "",
+        render: (d) => sceneText(d as SceneView),
       } satisfies Success;
     }),
     { gm: input.gm },
@@ -2169,7 +2172,12 @@ const loadCheckInput = (store: Store) =>
     return { configText, files, events, dice } satisfies CheckInput;
   });
 
-const reportLines = (report: ReturnType<typeof checkCampaign>) => [
+const reportLines = (
+  report: Pick<
+    ReturnType<typeof checkCampaign>,
+    "errors" | "warnings" | "counts"
+  >,
+) => [
   `check: ${report.errors.length} error(s), ${report.warnings.length} warning(s). ${Object.entries(
     report.counts,
   )
@@ -2216,19 +2224,23 @@ const fixLogs = Effect.gen(function* () {
   }
   const cleared = yield* store.clearGuards;
   const report = checkCampaign(yield* loadCheckInput(store));
-  const lines = [
-    ...(repaired.length
-      ? repaired.map(
-          (d) =>
-            `Repaired line ${d.line} of ${d.path}; the damaged bytes are in ${d.archive}.`,
+  type Fixed = Pick<typeof report, "errors" | "warnings" | "counts"> & {
+    repaired: typeof repaired;
+    cleared: typeof cleared;
+  };
+  const lines = (d: Fixed) => [
+    ...(d.repaired.length
+      ? d.repaired.map(
+          (x) =>
+            `Repaired line ${x.line} of ${x.path}; the damaged bytes are in ${x.archive}.`,
         )
       : ["Nothing to repair."]),
-    ...(cleared.length
+    ...(d.cleared.length
       ? [
-          `Removed ${cleared.length} leftover lock guard(s) whose command is gone.`,
+          `Removed ${d.cleared.length} leftover lock guard(s) whose command is gone.`,
         ]
       : []),
-    ...reportLines(report),
+    ...reportLines(d),
   ];
   return {
     command: "check",
@@ -2241,7 +2253,8 @@ const fixLogs = Effect.gen(function* () {
       cleared,
     },
     warnings: [],
-    text: lines.join("\n"),
+    text: "",
+    render: (d) => lines(d as Fixed).join("\n"),
     // Like a plain check: errors that remain exit 2 (review r5 P2).
     ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
   } satisfies Success;
@@ -2272,14 +2285,16 @@ const check = Command.make(
       Effect.gen(function* () {
         // check --gm is the GM's repair view: real paths and names, marked like any --gm
         // output (review m2 r3 F6).
-        const gmView = (s: Success): Success =>
-          input.gm
-            ? {
-                ...s,
-                data: { ...(s.data as object), view: "gm" },
-                text: gmMark("gm", s.text),
-              }
-            : s;
+        const gmView = (s: Success): Success => {
+          if (!input.gm) return s;
+          const { render } = s;
+          return {
+            ...s,
+            data: { ...(s.data as object), view: "gm" },
+            text: gmMark("gm", s.text),
+            ...(render ? { render: (d) => gmMark("gm", render(d)) } : {}),
+          };
+        };
         if (input.fix && input.accept)
           return yield* bardoError(
             "USAGE",
@@ -2322,7 +2337,8 @@ const check = Command.make(
             revision: st.revision,
             data,
             warnings: [],
-            text: lines.join("\n"),
+            text: "",
+            render: (d) => reportLines(d as typeof data).join("\n"),
             // Errors exit 2 (warnings alone exit 0), so agents can rely on the exit code.
             ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
           } satisfies Success);
@@ -2333,7 +2349,9 @@ const check = Command.make(
           revision: r.seq,
           data: { ...data, accepted: report.handEdits.map((h) => h.path) },
           warnings: [],
-          text: `${lines.join("\n")}\nAccepted ${report.handEdits.length} hand-edited file(s).`,
+          text: "",
+          render: (d) =>
+            `${reportLines(d as typeof data).join("\n")}\nAccepted ${(d as { accepted: string[] }).accepted.length} hand-edited file(s).`,
         } satisfies Success);
       }),
       { tolerant: true, gm: input.gm },
@@ -2396,7 +2414,8 @@ const history = Command.make(
           dice.lines,
           { limit, rolls: input.rolls, lens },
         );
-        const body =
+        type HistoryData = typeof v;
+        const bodyOf = (v: HistoryData) =>
           "rolls" in v
             ? v.rolls
                 .map(
@@ -2410,7 +2429,6 @@ const history = Command.make(
                     `${e.seq} ${e.command}: ${e.summary}${e.undone ? " [undone]" : ""}${e.rerollOf ? ` [REROLL of ${e.rerollOf}]` : ""}`,
                 )
                 .join("\n") || "No events yet.";
-        const text = gmMark(v.view, body);
         // A line that does not parse is reported, never silently left out.
         const badLines = (
           bad: readonly number[],
@@ -2436,7 +2454,8 @@ const history = Command.make(
           revision: st.revision,
           data: v,
           warnings,
-          text,
+          text: "",
+          render: (d) => gmMark(v.view, bodyOf(d as HistoryData)),
         } satisfies Success;
       }),
       { gm: input.gm },
@@ -2539,16 +2558,18 @@ const undo = Command.make("undo", {}, () =>
       const restored = o.files.map((path) =>
         restoredFile(path, lens, w?.map ?? new Map(), prior.get(path) ?? null),
       );
+      const data = {
+        ...o,
+        files: restored,
+        summary: shown,
+        hidden: shown === null,
+      };
       return {
-        ...committed(
-          r,
-          `Undid event ${o.undid} (${o.command}${shown === null ? ", hidden from the party" : `: ${shown}`}).${restored.length ? ` Restored: ${restored.map((f) => f.name).join(", ")}.` : ""}${o.voided.length ? ` Voided: ${o.voided.join(", ")}.` : ""}`,
-        ),
-        data: {
-          ...o,
-          files: restored,
-          summary: shown,
-          hidden: shown === null,
+        ...committed(r, ""),
+        data,
+        render: (v) => {
+          const d = v as typeof data;
+          return `Undid event ${d.undid} (${d.command}${d.summary === null ? ", hidden from the party" : `: ${d.summary}`}).${d.files.length ? ` Restored: ${d.files.map((f) => f.name).join(", ")}.` : ""}${d.voided.length ? ` Voided: ${d.voided.join(", ")}.` : ""}`;
         },
       };
     }),

@@ -76,8 +76,12 @@ export interface Lens {
     entityId: string,
     header?: Pick<EntityHeader, "name" | "shownAs">,
   ) => Shown;
-  /** Redacts unlearned names and secret values (the identity for the GM). */
-  readonly redact: (text: string) => string;
+  /**
+   * Redacts unlearned names and secret values (the identity for the GM). By default the text is
+   * campaign prose: a secret number is hidden wherever it stands, also inside something that
+   * looks like an id, a date or a time (review m2 r3 F5). See RedactOptions for Bardo's own text.
+   */
+  readonly redact: (text: string, opts?: RedactOptions) => string;
   /**
    * One fact value: text redacted, a number equal to a secret value hidden. A boolean is never
    * hidden: a hidden value must not read as a yes (review m2 r2 R7).
@@ -88,6 +92,22 @@ export interface Lens {
    * is also under the entity's `secret:` (a secret counter, as the scene sheet hides it).
    */
   readonly hides: (entityId: string, key: string) => boolean;
+}
+
+/** How `Lens.redact` treats a text that is not campaign prose. */
+export interface RedactOptions {
+  /**
+   * The text is Bardo's own bookkeeping (an event or roll id, a timestamp, clock text), or text
+   * Bardo rendered from data whose campaign fields were already redacted: a secret number inside
+   * an id, a date or a time (r-12, 2026-11-12, 00:12) is not hidden there.
+   */
+  readonly bookkeeping?: boolean;
+  /**
+   * The text was rendered from data whose campaign fields were already redacted: a hidden name
+   * that is one of Bardo's own words (PROTOCOL_WORDS, such as "End" or "Party") is left alone,
+   * since what is left of it is Bardo's fixed text (review m2 r3 F4).
+   */
+  readonly fixedWords?: boolean;
 }
 
 /** An entity as a view names it: the id only when the name is known (review r3 F5). */
@@ -203,8 +223,9 @@ interface Keep {
   readonly at: number; // where the term starts inside it
 }
 const WORDISH = /[\p{L}\p{N}_]/u;
-// A number inside an identifier, a date or a time (r-12, ev-12, 2026-11-12, 00:12) is part of
-// Bardo's own bookkeeping, not a value from the campaign: a secret number is not hidden there.
+// A number inside an identifier, a date or a time (r-12, ev-12, 2026-11-12, 00:12). In Bardo's
+// own bookkeeping (RedactOptions.bookkeeping) a secret number is not hidden there; in campaign
+// prose it is (review m2 r3 F5).
 const NUMERIC = /^[+-]?\p{N}+(?:[.,]\p{N}+)?$/u;
 const PART_BEFORE = /(?:[\p{L}\p{N}_]-|\p{N}:)$/u;
 const PART_AFTER = /^(?:-[\p{L}\p{N}]|:\p{N})/u;
@@ -225,13 +246,23 @@ const STARTS_WITH_ARTICLE = /^(a|an|the)\s/i;
  * term (default: its value in `terms`), so a lens can resolve replacements that hold other
  * terms (see makeLens).
  */
+interface ReplaceOptions {
+  // A number inside an id, a date or a time is left alone (Bardo's own bookkeeping).
+  readonly bookkeeping?: boolean;
+  // Terms left alone wherever they appear.
+  readonly skip?: (term: string) => boolean;
+}
+
 function replacer(
   terms: ReadonlyMap<string, string>,
   keeps: ReadonlyMap<string, readonly Keep[]> = new Map(),
 ) {
   if (terms.size === 0)
-    return (text: string, _get?: (term: string) => string) =>
-      text.normalize("NFC");
+    return (
+      text: string,
+      _get?: (term: string) => string,
+      _opts?: ReplaceOptions,
+    ) => text.normalize("NFC");
   const sorted = [...terms.keys()].sort((a, b) => b.length - a.length);
   const re = new RegExp(
     `${BEFORE}(?:${sorted.map(escapeRe).join("|")})${AFTER}`,
@@ -251,7 +282,11 @@ function replacer(
       !WORDISH.test(text.slice(end, end + 1) || " ")
     );
   };
-  return (input: string, get?: (term: string) => string) => {
+  return (
+    input: string,
+    get?: (term: string) => string,
+    opts: ReplaceOptions = {},
+  ) => {
     const text = input.normalize("NFC");
     let out = "";
     let last = 0;
@@ -264,7 +299,8 @@ function replacer(
         (keeps.get(t) ?? []).some((k) => fits(text, at, k))
       )
         continue;
-      if (inBookkeeping(text, at, word)) continue;
+      if (t !== undefined && opts.skip?.(t)) continue;
+      if (opts.bookkeeping && inBookkeeping(text, at, word)) continue;
       if (at > 0 && key(text.slice(at - 1, at + word.length + 1)) === HIDDEN)
         continue;
       let rep =
@@ -536,12 +572,16 @@ export function makeLens(
   // "somewhere" for a place), and so does one whose result still holds a hidden name. So one
   // pass of `redact` hides every name, and text and JSON hide the same things.
   const base = replacer(terms, keeps);
-  const termsIn = (text: string) => {
+  const termsIn = (text: string, opts: ReplaceOptions = {}) => {
     const found: string[] = [];
-    base(text, (t) => {
-      found.push(t);
-      return "";
-    });
+    base(
+      text,
+      (t) => {
+        found.push(t);
+        return "";
+      },
+      opts,
+    );
     return found;
   };
   const deps = new Map([...terms].map(([k, v]) => [k, termsIn(v)]));
@@ -574,12 +614,22 @@ export function makeLens(
     resolved.set(k, r);
     return r;
   };
+  // Hidden names that are also Bardo's own words: left alone in text Bardo rendered from data
+  // it already redacted (RedactOptions.fixedWords).
+  const fixedNames = new Set(
+    [...terms.keys()].filter((k) => !secrets.has(k) && PROTOCOL_WORDS.has(k)),
+  );
   /** Text with every hidden name and secret value replaced, to a fixed point. */
-  const redact = (text: string) => {
-    let out = base(text, resolve);
+  const redact = (text: string, how: RedactOptions = {}) => {
+    const opts: ReplaceOptions = {
+      bookkeeping: how.bookkeeping === true,
+      ...(how.fixedWords ? { skip: (t: string) => fixedNames.has(t) } : {}),
+    };
+    let out = base(text, resolve, opts);
     // Public text next to a replacement can spell a hidden name ("Grey" + "wolf").
-    for (let i = 0; i < 3 && termsIn(out).length; i++) out = base(out, resolve);
-    return termsIn(out).length ? base(out, () => HIDDEN) : out;
+    for (let i = 0; i < 3 && termsIn(out, opts).length; i++)
+      out = base(out, resolve, opts);
+    return termsIn(out, opts).length ? base(out, () => HIDDEN, opts) : out;
   };
   const display = (
     id: string,
@@ -618,47 +668,148 @@ export function makeLens(
   };
 }
 
-/**
- * `value` with every string redacted, and nothing else changed: for views that hide what they
- * know to be secret themselves (the scene sheet hides secret stats by key).
- */
-export function redactStrings<T>(lens: Lens, value: T): T {
-  if (lens.kind === "gm") return value;
-  const walk = (v: unknown): unknown => {
-    if (typeof v === "string") return lens.redact(v);
-    if (Array.isArray(v)) return v.map(walk);
-    if (typeof v === "object" && v !== null)
-      return Object.fromEntries(
-        Object.entries(v).map(([k, x]) => [k, walk(x)]),
-      );
-    return v;
-  };
-  return walk(value) as T;
+// ---- the output schema ------------------------------------------------------------------------
+// A player view hides only what campaign text holds (review m2 r3 F4, F5). The JSON fields of
+// Bardo's output are of three kinds, by key:
+//
+//   fixed        Bardo's own enum and protocol values (an action, a view, a kind, a command, a
+//                code, a status): never rewritten, whatever an entity is called.
+//   bookkeeping  what Bardo itself writes: timestamps, event, roll, consequence and claim ids,
+//                session paths, clock text, and counts. A secret number inside an id, a date
+//                or a time is not hidden there, and a number there is never hidden; hidden
+//                names still are.
+//   campaign     everything else: text that comes from the campaign or the agent. Every hidden
+//                name and secret value is hidden, numbers inside ids, dates and times included.
+//
+// An unknown field is campaign text, so a new field can only over-hide.
+
+/** JSON fields whose values are Bardo's fixed words: never rewritten. */
+export const FIXED_FIELDS: ReadonlySet<string> = new Set([
+  "action",
+  "approval",
+  "code",
+  "command",
+  "hash",
+  "kind",
+  "mode",
+  "op",
+  "sign",
+  "status",
+  "tie",
+  "type",
+  "view",
+  "was",
+  "winner",
+]);
+// Fields that hold Bardo's own ids, timestamps and paths, when their value has Bardo's shape.
+const BOOKKEEPING_FIELDS = new Set([
+  "ts",
+  "id",
+  "event",
+  "claim",
+  "forgot",
+  "rolls",
+  "rerollOf",
+  "voided",
+  "path",
+]);
+const BARDO_SHAPE =
+  /^(?:ev-\d+|r-\d+(?:-\d+)?|c\d+|k_[0-9a-f]{24}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z|sessions\/\d{4}-\d{2}-\d{2}\.md)$/;
+// Numbers Bardo counts itself (events, rounds, minutes of its clock): never hidden.
+const COUNT_FIELDS = new Set([
+  "seq",
+  "revision",
+  "round",
+  "turns",
+  "minute",
+  "day",
+  "undid",
+  "line",
+  "pending",
+  "gmFired",
+  "started",
+  "startedAt",
+]);
+// Fields whose values are all counts.
+const COUNTS = new Set(["counts"]);
+/** A clock as Bardo prints it: {minute, text, day}; its text is Bardo's clock text. */
+const isClock = (o: object | null) =>
+  o !== null &&
+  !Array.isArray(o) &&
+  typeof (o as { minute?: unknown }).minute === "number" &&
+  typeof (o as { text?: unknown }).text === "string" &&
+  Object.keys(o).every((k) => k === "minute" || k === "text" || k === "day");
+
+/** Which kind of field a string sits in (see the top of this section). */
+export function fieldKind(
+  key: string | null,
+  value: string,
+  parent: object | null = null,
+): "fixed" | "bookkeeping" | "campaign" {
+  if (key === null) return "campaign";
+  if (FIXED_FIELDS.has(key)) return "fixed";
+  if (BOOKKEEPING_FIELDS.has(key) && BARDO_SHAPE.test(value))
+    return "bookkeeping";
+  if (key === "text" && isClock(parent)) return "bookkeeping";
+  return "campaign";
 }
 
 /**
- * `value` as a player view may see it, the last safety net of the output boundary: every string
- * redacted and every number equal to a secret value hidden. Object keys are the output's schema
- * and stay as they are (review m2 r2 R6): a key taken from the campaign (a band label, a fact
- * key) is redacted where it is made, with `redactKeys`. A boolean stays as it is (R7). The GM
- * view is the identity. A hidden number becomes the string [hidden]: the result is honestly
- * typed `unknown`.
+ * `value` as a player view may see it, field by field (see the top of this section). With
+ * `numbers`, a number in a campaign field equal to a secret value becomes [hidden] too.
  */
-export function redactDeep(lens: Lens, value: unknown): unknown {
+function redactBySchema(lens: Lens, value: unknown, numbers: boolean): unknown {
   if (lens.kind === "gm") return value;
-  const walk = (v: unknown, k: string | null): unknown => {
-    // Bardo's own timestamps hold nothing from the campaign.
-    if (k === "ts" && typeof v === "string") return v;
-    if (typeof v === "string") return lens.redact(v);
-    if (typeof v === "number") return lens.redactValue(v);
-    if (Array.isArray(v)) return v.map((x) => walk(x, null));
+  const walk = (
+    v: unknown,
+    k: string | null,
+    parent: object | null,
+    counts: boolean,
+  ): unknown => {
+    if (typeof v === "string") {
+      const kind = fieldKind(k, v, parent);
+      return kind === "fixed"
+        ? v
+        : lens.redact(v, { bookkeeping: kind === "bookkeeping" });
+    }
+    if (typeof v === "number")
+      return !numbers ||
+        counts ||
+        (k !== null && (FIXED_FIELDS.has(k) || COUNT_FIELDS.has(k)))
+        ? v
+        : lens.redactValue(v);
+    if (Array.isArray(v)) return v.map((x) => walk(x, k, parent, counts));
     if (typeof v === "object" && v !== null)
       return Object.fromEntries(
-        Object.entries(v).map(([k2, x]) => [k2, walk(x, k2)]),
+        Object.entries(v).map(([k2, x]) => [
+          k2,
+          walk(x, k2, v, k !== null && COUNTS.has(k)),
+        ]),
       );
     return v;
   };
-  return walk(value, null);
+  return walk(value, null, null, false);
+}
+
+/**
+ * `value` with every string redacted by the output schema, and nothing else changed: for views
+ * that hide what they know to be secret themselves (the scene sheet hides secret stats by key),
+ * and for the text Bardo renders from data (boundary.ts).
+ */
+export function redactStrings<T>(lens: Lens, value: T): T {
+  return redactBySchema(lens, value, false) as T;
+}
+
+/**
+ * `value` as a player view may see it, the last safety net of the output boundary: strings
+ * redacted by the output schema (fixed values never), and every number in a campaign field
+ * equal to a secret value hidden. Object keys are the output's schema and stay as they are
+ * (review m2 r2 R6): a key taken from the campaign (a band label, a fact key) is redacted where
+ * it is made, with `redactKeys`. A boolean stays as it is (R7). The GM view is the identity. A
+ * hidden number becomes the string [hidden]: the result is honestly typed `unknown`.
+ */
+export function redactDeep(lens: Lens, value: unknown): unknown {
+  return redactBySchema(lens, value, true);
 }
 
 /**

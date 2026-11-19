@@ -17,6 +17,12 @@ export interface Success {
   readonly data: unknown;
   readonly warnings: readonly Warning[];
   readonly text: string;
+  /**
+   * The text, rendered from the data. The output boundary calls it with the data as the view may
+   * see it, so Bardo's own words in the text are never redacted (boundary.ts); `text` is then
+   * unused.
+   */
+  readonly render?: (data: unknown) => string;
   /** A successful command that still reports problems (check finding errors) exits non-zero. */
   readonly exitCode?: number;
 }

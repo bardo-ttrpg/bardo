@@ -17,6 +17,7 @@ import {
   defaultConfig,
   ENTITY_FOLDERS,
   type Entity,
+  fieldKind,
   type Knowledge,
   type Lens,
   makeLens,
@@ -24,6 +25,7 @@ import {
   parseEntityFile,
   protectedOf,
   redactDeep,
+  redactStrings,
   stripControl,
   type ViewSpec,
   type Warning,
@@ -164,7 +166,9 @@ const hidesPath = (lens: Lens, value: unknown): boolean => {
   if (typeof value !== "object" || value === null) return false;
   return Object.entries(value).some(([k, v]) =>
     k === "path" && typeof v === "string"
-      ? lens.redact(v) !== v
+      ? lens.redact(v, {
+          bookkeeping: fieldKind("path", v) === "bookkeeping",
+        }) !== v
       : hidesPath(lens, v),
   );
 };
@@ -176,7 +180,13 @@ const redactWarnings = (lens: Lens, ws: readonly Warning[]): Warning[] =>
   ws.map((w) => ({
     ...w,
     message: lens.redact(w.message),
-    ...(w.path === undefined ? {} : { path: lens.redact(w.path) }),
+    ...(w.path === undefined
+      ? {}
+      : {
+          path: lens.redact(w.path, {
+            bookkeeping: fieldKind("path", w.path) === "bookkeeping",
+          }),
+        }),
   }));
 
 /** The outcome of a command as it reaches the boundary. */
@@ -257,6 +267,44 @@ const sanitizeOutcome = (o: Outcome, key: (k: string) => string): Outcome => {
   };
 };
 
+/**
+ * A success whose text is rendered from its data (Success.render), rendered: for a player view
+ * from the data with its campaign fields already redacted (`view`), so Bardo's own words in the
+ * text are never rewritten (review m2 r3 F4). When rendering fails after a commit, the change is
+ * acknowledged as recorded; before one, it is an INTERNAL error.
+ */
+const rendered = (
+  o: Outcome,
+  view: (data: unknown) => unknown,
+  committed: Emission["committed"],
+): { outcome: Outcome; fromData: boolean } => {
+  if (!o.ok || o.success.render === undefined)
+    return { outcome: o, fromData: false };
+  const { render, ...s } = o.success;
+  try {
+    return {
+      outcome: { ok: true, success: { ...s, text: render(view(s.data)) } },
+      fromData: true,
+    };
+  } catch (d) {
+    if (committed !== null)
+      return {
+        outcome: { ok: true, success: recorded(committed, "INTERNAL") },
+        fromData: false,
+      };
+    return {
+      outcome: {
+        ok: false,
+        error: bardoError(
+          "INTERNAL",
+          `Unexpected error: ${String((d as Error)?.message ?? d)}`,
+        ),
+      },
+      fromData: false,
+    };
+  }
+};
+
 /** Everything a command prints, protected for the view it shows (see the top of this file). */
 export const protect = (outcome: Outcome) =>
   Effect.gen(function* () {
@@ -277,12 +325,25 @@ export const protect = (outcome: Outcome) =>
     // A --gm view prints everything, marked. Before the campaign is open, nothing stored can
     // be in the output (a usage error, a missing campaign).
     if (emission.view === "gm" || store === null)
-      return sanitizeOutcome(o, (k) => k);
+      return rendered(
+        sanitizeOutcome(o, (k) => k),
+        (d) => d,
+        committed,
+      ).outcome;
     const built = yield* Effect.result(
       emission.tolerant ? tolerantLens(store) : partyLens(store),
     );
     const lens = built._tag === "Success" ? built.success : null;
-    if (lens !== null) o = sanitizeOutcome(o, (k) => lens.redact(k));
+    let fromData = false;
+    if (lens !== null) {
+      const r = rendered(
+        sanitizeOutcome(o, (k) => lens.redact(k)),
+        (d) => redactStrings(lens, d),
+        committed,
+      );
+      o = r.outcome;
+      fromData = r.fromData;
+    }
     if (lens === null) {
       if (!o.ok)
         return {
@@ -347,7 +408,15 @@ export const protect = (outcome: Outcome) =>
           ...redactWarnings(lens, s.warnings),
           ...(pathsHidden ? [PATHS_HIDDEN] : []),
         ],
-        text: lens.redact(s.text),
+        // Text rendered from redacted data is Bardo's own text with redacted campaign text in
+        // it: the last net hides what is left, but leaves Bardo's words and bookkeeping alone.
+        // Any other text is treated as campaign prose (review m2 r3 F4, F5).
+        text: fromData
+          ? lens.redact(stripControl(s.text), {
+              bookkeeping: true,
+              fixedWords: true,
+            })
+          : lens.redact(s.text),
       },
     } as Outcome;
   });

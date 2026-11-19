@@ -323,3 +323,64 @@ describe("replacements that hold other hidden names (review m2 r2 R2)", () => {
     );
   });
 });
+
+describe("review m2 r3 F4, F5: hiding by the output schema", () => {
+  const END =
+    '---\nbardo: npc\nid: stranger\nname: "End"\nshown_as: "a tall stranger"\nsecret:\n  minute: 12\n---\n';
+  const lens = party(world(WREN, END));
+  it("campaign prose hides a secret number inside a time or an id; bookkeeping does not", () => {
+    expect(lens.redact("The vault opens at 00:12, room r-12.")).toBe(
+      `The vault opens at 00:${HIDDEN}, room r-${HIDDEN}.`,
+    );
+    expect(lens.redact("r-12 at 00:12", { bookkeeping: true })).toBe(
+      "r-12 at 00:12",
+    );
+    // A plain number is hidden either way.
+    expect(lens.redact("Round 12", { bookkeeping: true })).toBe(
+      `Round ${HIDDEN}`,
+    );
+  });
+  it("text rendered from redacted data keeps Bardo's own words, but not other names", () => {
+    expect(lens.redact("End it with bardo fight end.")).toBe(
+      "a tall stranger it with bardo fight a tall stranger.",
+    );
+    expect(
+      lens.redact("End it with bardo fight end.", { fixedWords: true }),
+    ).toBe("End it with bardo fight end.");
+  });
+  it("redactDeep leaves fixed fields, Bardo's ids, clock text and counts alone", () => {
+    const out = redactDeep(lens, {
+      action: "end",
+      view: "end",
+      kind: "npc",
+      command: "fight",
+      text: "End waits until 00:12.",
+      id: "r-12",
+      ts: "2026-11-12T00:12:00.000Z",
+      clock: { minute: 12, text: "Day 1, 00:12", day: 1 },
+      seq: 12,
+      counts: { events: 12 },
+      total: 12,
+      who: "end",
+    });
+    expect(out).toEqual({
+      action: "end",
+      view: "end",
+      kind: "npc",
+      command: "fight",
+      text: `a tall stranger waits until 00:${HIDDEN}.`,
+      id: "r-12",
+      ts: "2026-11-12T00:12:00.000Z",
+      clock: { minute: 12, text: "Day 1, 00:12", day: 1 },
+      seq: 12,
+      counts: { events: 12 },
+      total: HIDDEN,
+      who: "a tall stranger",
+    });
+  });
+  it("an id field that does not have Bardo's shape is campaign text", () => {
+    expect(redactDeep(lens, { id: "cell-12" })).toEqual({
+      id: `cell-${HIDDEN}`,
+    });
+  });
+});

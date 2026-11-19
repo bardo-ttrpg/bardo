@@ -11,7 +11,7 @@
 // read): every party-view command must then fail closed, with nothing committed.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ERROR_CODES, HIDDEN, PROTOCOL_WORDS } from "@bardo/core";
+import { ERROR_CODES, FIXED_FIELDS, HIDDEN, PROTOCOL_WORDS } from "@bardo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bardoBin, bardoIn, cleanup, copyExample, lines } from "./helpers.ts";
 
@@ -1033,9 +1033,9 @@ describe("review r3 F6: check reports a broken bardo.json, and check --gm repair
     edit(dir, "npcs/sister-ide.md", "  hp: 7", "  hp: 5");
     const r = await bardoIn(dir, "time", "--json");
     expect(r.json?.error).toMatchObject({ code: "RECOVERY_CONFLICT" });
-    expect(String((r.json?.error as { hint: string }).hint)).toMatch(
-      /run bardo check --gm to see real file paths/,
-    );
+    expect(
+      String((r.json?.error as { hint?: string } | undefined)?.hint),
+    ).toMatch(/run bardo check --gm to see real file paths/);
     expect(JSON.stringify(r.json)).not.toMatch(/sister/i);
     const gm = await bardoIn(dir, "check", "--gm");
     expect(gm.stdout).toMatch(/^GM VIEW \(spoilers\)/);
@@ -1046,7 +1046,7 @@ describe("review r3 F6: check reports a broken bardo.json, and check --gm repair
 describe("review r3 F3: control characters are stripped before the last redaction", () => {
   const ESC = "\u001b";
   // The name split by a control character, as the lens would see it before cleaning.
-  const SPLIT = [/sister[- ]ide/i, /sis(\\u001b|\u001b)ter/i];
+  const SPLIT = [/sister[- ]ide/i, new RegExp(`sis(\\\\u001b|${ESC})ter`, "i")];
   // An escape, a C1 control, a zero-width space and a bidi override.
   for (const c of [ESC, "\u0085", "\u200b", "\u202e"])
     it(`in prose, in text and JSON alike (U+${c.charCodeAt(0).toString(16).padStart(4, "0")})`, async () => {
@@ -1094,5 +1094,165 @@ describe("review r3 F3: control characters are stripped before the last redactio
     );
     expect(outs.every((o) => o.out.includes("LOCK_TAKEN_OVER"))).toBe(true);
     expect(leaked(outs, SPLIT)).toEqual([]);
+  });
+});
+
+describe("review r3 F4: hidden names never rewrite Bardo's fixed values", () => {
+  /** Hidden NPCs named End, Party and Turn, who talk about each other in their prose. */
+  const protocolNames = async () => {
+    const dir = fresh();
+    edit(dir, "npcs/hooded-pilgrim.md", 'name: "Sister Ide"', 'name: "End"');
+    edit(
+      dir,
+      "npcs/hooded-pilgrim.md",
+      "A pilgrim in a grey hood",
+      "End waits for Party. A pilgrim in a grey hood",
+    );
+    for (const [id, name, shown] of [
+      ["tall-stranger", "Party", "a tall stranger"],
+      ["short-stranger", "Turn", "a short stranger"],
+    ] as const)
+      writeFileSync(
+        join(dir, `npcs/${id}.md`),
+        `---\nbardo: npc\nid: ${id}\nname: "${name}"\nshown_as: "${shown}"\nat: lantern-inn\n---\n\n${name} sits with Turn by the hearth.\n`,
+      );
+    const c = await bardoIn(dir, "check", "--accept", "--json");
+    expect(c.code, c.stdout).toBe(0);
+    return dir;
+  };
+  const NAMES = [/\bEnd waits/, /\bParty sits/, /\bTurn sits/, /with Turn\b/];
+  /** Every string value under a fixed field, across one JSON output. */
+  const fixedValues = (v: unknown, k: string | null, out: string[]) => {
+    if (Array.isArray(v)) for (const x of v) fixedValues(x, k, out);
+    else if (typeof v === "object" && v !== null)
+      for (const [k2, x] of Object.entries(v)) fixedValues(x, k2, out);
+    else if (typeof v === "string" && k !== null && FIXED_FIELDS.has(k))
+      out.push(v);
+    return out;
+  };
+
+  it("in JSON: action, view, kind, command, code and status stay whole", async () => {
+    const dir = await protocolNames();
+    const json = async (...args: string[]) => {
+      const r = await bardoIn(dir, ...args, "--json");
+      expect(r.code, `${args.join(" ")}: ${r.stdout}`).not.toBe(5);
+      return r.json as Record<string, unknown>;
+    };
+    const scene = await json("scene");
+    expect(scene).toMatchObject({ command: "scene", data: { view: "party" } });
+    const kinds = (
+      scene.data as { scenes: { present: { kind: string }[] }[] }
+    ).scenes[0]?.present.map((p) => p.kind);
+    expect(new Set(kinds)).toEqual(new Set(["npc", "character"]));
+    expect(await json("scene", "--as", "wren")).toMatchObject({
+      data: { view: "character" },
+    });
+    expect(await json("fight", "start", "wren", "hollis")).toMatchObject({
+      data: { action: "start" },
+    });
+    expect(await json("fight")).toMatchObject({ data: { action: "status" } });
+    expect(await json("fight", "turn")).toMatchObject({
+      data: { action: "turn" },
+    });
+    expect(await json("fight", "end")).toMatchObject({
+      data: { action: "end" },
+    });
+    expect(await json("fight")).toMatchObject({
+      ok: false,
+      error: { code: "NO_FIGHT" },
+    });
+    expect(await json("rules", "show", "struggle")).toMatchObject({
+      data: { view: "party", status: "draft" },
+    });
+    const outs: unknown[] = [scene];
+    for (const args of [
+      ["rules", "approve", "struggle"],
+      ["roll", "--check", "struggle", "--who", "tamsin", "--vs", "hollis"],
+      ["history", "-n", "50"],
+      ["history", "--rolls"],
+      ["time", "schedule", "Rain.", "--in", "5m"],
+      ["time", "schedule", "--list"],
+      ["counter", "wren", "hp", "-1"],
+      ["check"],
+      ["undo"],
+    ])
+      outs.push(await json(...args));
+    const fixed = outs.flatMap((o) => fixedValues(o, null, []));
+    expect(fixed.length).toBeGreaterThan(20);
+    // Fixed values are Bardo's own words and codes, never a shown_as.
+    expect(
+      fixed.filter((v) => !/^[a-z_]+$|^[A-Z_]+$|^[0-9a-f]+$/.test(v)),
+    ).toEqual([]);
+    const all = JSON.stringify(outs);
+    expect(NAMES.filter((re) => re.test(all)).map(String)).toEqual([]);
+    expect(all).toMatch(/a hooded pilgrim waits for a tall stranger/);
+  });
+
+  it("in text: Bardo's own words stay, the names in campaign text are hidden", async () => {
+    const dir = await protocolNames();
+    const text = async (...args: string[]) => {
+      const r = await bardoIn(dir, ...args);
+      return r.stdout + r.stderr;
+    };
+    const scene = await text("scene");
+    expect(scene).toMatch(/^Party view \(player-safe\)\. Party: Wren \[wren\]/);
+    expect(scene).toMatch(/a hooded pilgrim waits for a tall stranger/);
+    expect(scene).toMatch(/a tall stranger sits with a short stranger/);
+    expect(await text("fight", "start", "wren", "hollis")).toMatch(
+      /Round 1: Wren's turn\./,
+    );
+    expect(await text("fight", "turn")).toMatch(/Round 1: Hollis's turn\./);
+    expect(await text("fight", "end")).toMatch(/^The fight ends after/);
+    const all = [scene, await text("scene", "--as", "wren")].join("\n");
+    expect(NAMES.filter((re) => re.test(all)).map(String)).toEqual([]);
+  });
+});
+
+describe("review r3 F5: a secret number in campaign prose is hidden, also in a time", () => {
+  const vault = async () => {
+    const dir = fresh();
+    edit(
+      dir,
+      "npcs/hooded-pilgrim.md",
+      "---\n\nA pilgrim in a grey hood",
+      "secret:\n  minute: 12\n---\n\nThe vault opens at 00:12, room r-12. A pilgrim in a grey hood",
+    );
+    return dir;
+  };
+  it("scene hides it in text and JSON, and check's SECRET_IN_PROSE says so truly", async () => {
+    const dir = await vault();
+    const c = await bardoIn(dir, "check", "--json");
+    const w = dataOf<{ warnings: { code: string; message: string }[] }>(
+      c,
+    ).warnings.find((x) => x.code === "SECRET_IN_PROSE");
+    expect(w?.message).toMatch(/player views show \[hidden\] there/);
+    const outs = await collect(dir, [["scene"], ["scene", "--as", "wren"]]);
+    expect(leaked(outs, [/00:12/, /r-12/])).toEqual([]);
+    for (const o of outs) expect(o.out).toMatch(/00:\[hidden\]/);
+  });
+  it("Bardo's own clock text, roll ids and counts keep the number", async () => {
+    const dir = await vault();
+    expect((await bardoIn(dir, "time", "advance", "12m")).code).toBe(0);
+    const t = await bardoIn(dir, "time");
+    expect(t.stdout).toMatch(/00:12/);
+    const tj = await bardoIn(dir, "time", "--json");
+    expect(tj.json).toMatchObject({
+      data: { clock: { minute: 12, text: expect.stringMatching(/00:12/) } },
+    });
+    // Roll ids r-<seq>: get to event 12 with rolls.
+    for (let i = 0; i < 14; i++)
+      await bardoIn(
+        dir,
+        "roll",
+        "d6",
+        "--who",
+        "wren",
+        "--reason",
+        `Roll ${i}`,
+      );
+    const h = await bardoIn(dir, "history", "--rolls", "--json");
+    expect(JSON.stringify(h.json)).toMatch(/"r-12"/);
+    const ht = await bardoIn(dir, "history", "--rolls");
+    expect(ht.stdout).toMatch(/^r-12 /m);
   });
 });
