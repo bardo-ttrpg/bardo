@@ -60,7 +60,7 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo record "<text>" [--who a,b] [--gm] [--at <place>]` | Something happened; witnesses learn it. |
 | `bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--forget <claimId>]` | One character learns or forgets one thing. |
 | `bardo add character\|npc\|place\|thing "<name>" [...]` | A new entity. |
-| `bardo check [--accept]` | Is the campaign sound? Lists errors and warnings. |
+| `bardo check [--accept\|--fix]` | Is the campaign sound? Lists errors and warnings. `--accept` adopts hand edits; `--fix` repairs a torn last log line left by a crash. |
 | `bardo history [-n <count>] [--rolls]` | What happened, newest last. |
 | `bardo undo` | Restores the files before the latest event; its rolls stay in the log, voided. |
 
@@ -103,5 +103,6 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `BAD_JOURNAL` | 4 | .bardo/pending.json (an unfinished command) is damaged or points outside the campaign. Nothing was changed. Check the files, then remove it by hand. |
 | `RECOVERY_CONFLICT` | 4 | An unfinished command would overwrite a file that changed since it stopped. Nothing was changed. Keep the version you want, then remove .bardo/pending.json by hand. |
 | `PENDING_RECOVERY` | 2 | A command stopped before it finished (.bardo/pending.json). check reports on the campaign, but it cannot change until that command is completed or removed. |
+| `CANNOT_REPAIR` | 2 | check --fix repairs only a torn last line of .bardo/events.jsonl or .bardo/dice.jsonl; this damage needs a person. |
 | `CHECK_FAILED` | 2 | check found errors; --accept adopts hand edits only when every file is valid. |
 | `INTERNAL` | 5 | Bardo hit an unexpected error. Please report it. |

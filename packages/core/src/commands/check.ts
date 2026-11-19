@@ -230,13 +230,13 @@ export function checkCampaign(input: CheckInput): CheckReport {
   for (const n of input.events.bad)
     err(
       "BAD_LOG",
-      `Line ${n} of the event log does not parse.`,
+      `Line ${n} of the event log does not parse. If it is the torn last line of an interrupted command, bardo check --fix repairs it.`,
       ".bardo/events.jsonl",
     );
   for (const n of input.dice.bad)
     err(
       "BAD_LOG",
-      `Line ${n} of the dice log does not parse.`,
+      `Line ${n} of the dice log does not parse. If it is the torn last line of an interrupted command, bardo check --fix repairs it.`,
       ".bardo/dice.jsonl",
     );
   const seqs = input.events.lines.map((e) => e.seq);

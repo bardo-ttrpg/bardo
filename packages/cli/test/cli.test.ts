@@ -2,6 +2,7 @@
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -740,6 +741,107 @@ describe("check and an unfinished command", () => {
     expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
     expect(readFileSync(join(dir, "sessions/a.md"), "utf8")).toBe("# A\n");
     expect((await bardoIn(dir, "check", "--json")).code).toBe(0);
+  });
+});
+
+// Review r2 item 6: a torn append is repaired by check --fix, keeping the damaged bytes.
+describe("check --fix", () => {
+  const crashAt = (dir: string, step: string) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const s = yield* openStore(dir, {
+          fault: (st) => (st === step ? Effect.die("crash") : Effect.void),
+        });
+        yield* s
+          .commit(() =>
+            plan({
+              command: "record",
+              summary: "crash",
+              changes: [{ path: "sessions/a.md", content: "# A\n" }],
+              output: null,
+            }),
+          )
+          .pipe(Effect.exit);
+      }).pipe(Effect.provide(NodeServices.layer)),
+    );
+  it("repairs the review's torn event append: fragment, then the recovered copy", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, "roll", "1d6", "--reason", "a")).code).toBe(0);
+    await crashAt(dir, "state");
+    const events = join(dir, ".bardo/events.jsonl");
+    const j = JSON.parse(
+      readFileSync(join(dir, ".bardo/pending.json"), "utf8"),
+    );
+    const sound = readFileSync(events, "utf8");
+    writeFileSync(events, sound + (j.event as string).slice(0, 80));
+    rmSync(join(dir, ".bardo/lock"), { force: true });
+    const bad = await bardoIn(dir, "check", "--accept", "--json");
+    expect(bad.json).toMatchObject({ error: { code: "CHECK_FAILED" } });
+    const c = await bardoIn(dir, "check", "--json");
+    expect(JSON.stringify(c.json)).toContain("check --fix");
+    const fix = await bardoIn(dir, "check", "--fix", "--json");
+    expect(fix.code, fix.stdout).toBe(0);
+    expect(fix.json).toMatchObject({
+      ok: true,
+      data: {
+        errors: [],
+        repaired: [{ path: ".bardo/events.jsonl", line: 2 }],
+      },
+    });
+    const kept = readFileSync(events, "utf8");
+    const log = kept
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(log.map((e) => e.command)).toEqual(["roll", "record", "repair"]);
+    expect(kept.startsWith(`${sound}${j.event}\n`)).toBe(true);
+    const archived = readdirSync(join(dir, ".bardo/damaged"));
+    expect(archived).toHaveLength(1);
+    expect(archived[0]).toMatch(/-events\.jsonl$/);
+    expect(
+      readFileSync(join(dir, ".bardo/damaged", archived[0] as string), "utf8"),
+    ).toBe(`${(j.event as string).slice(0, 80)}\n`);
+    expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
+      ok: true,
+      data: { errors: [] },
+    });
+    // a sound campaign has nothing to repair
+    const again = await bardoIn(dir, "check", "--fix", "--json");
+    expect(again.json).toMatchObject({ ok: true, data: { repaired: [] } });
+  });
+  it("removes a partial last dice line with no copy", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, "roll", "1d6", "--reason", "a")).code).toBe(0);
+    const dice = join(dir, ".bardo/dice.jsonl");
+    const sound = readFileSync(dice, "utf8");
+    writeFileSync(dice, `${sound}{"v":1,"type":"roll","id":"r-2`);
+    const fix = await bardoIn(dir, "check", "--fix");
+    expect(fix.code, fix.stderr).toBe(0);
+    expect(fix.stdout).toContain(".bardo/damaged/");
+    expect(readFileSync(dice, "utf8")).toBe(sound);
+  });
+  it("refuses any other damage and changes nothing", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, "roll", "1d6", "--reason", "a")).code).toBe(0);
+    expect((await bardoIn(dir, "roll", "1d6", "--reason", "b")).code).toBe(0);
+    const events = join(dir, ".bardo/events.jsonl");
+    const [first, second] = readFileSync(events, "utf8").trim().split("\n");
+    for (const text of [
+      `${first?.slice(0, 50)}\n${second}\n`, // damage before the end
+      `${first}\n{"v":1,"seq":2}\n`, // complete, but not a record
+    ]) {
+      writeFileSync(events, text);
+      const before = snapshot(dir, false);
+      const r = await bardoIn(dir, "check", "--fix", "--json");
+      expect(r.code, text).toBe(2);
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: { code: "CANNOT_REPAIR" },
+      });
+      expect(snapshot(dir, false)).toEqual(before);
+    }
+    const both = await bardoIn(dir, "check", "--fix", "--accept", "--json");
+    expect(both.json).toMatchObject({ error: { code: "USAGE" } });
   });
 });
 

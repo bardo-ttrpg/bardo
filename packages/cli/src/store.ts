@@ -50,6 +50,8 @@ import {
   type Knowledge,
   knowledgePath,
   LOG_VERSION,
+  type LogRepair,
+  logRepair,
   type ParsedLog,
   type Plan,
   parseConfig,
@@ -820,6 +822,52 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     });
 
+    // ---- repair (check --fix) ----------------------------------------------------------
+    const LOGS = [
+      { path: EVENTS, parse: parseEventLine as (l: string) => unknown },
+      { path: DICE, parse: parseDiceLine as (l: string) => unknown },
+    ] as const;
+    /** What check --fix would do to each log; only logs with damage are listed. */
+    const logDamage = Effect.gen(function* () {
+      const out: { path: string; text: string; repair: LogRepair }[] = [];
+      for (const l of LOGS) {
+        const text = (yield* readRaw(l.path)) ?? "";
+        const repair = logRepair(text, l.parse);
+        if (repair) out.push({ path: l.path, text, repair });
+      }
+      return out;
+    });
+    /**
+     * Under the lock: moves each torn last line to .bardo/damaged/<time>-<log> and rewrites the
+     * log atomically without it. Refuses (CANNOT_REPAIR, nothing changed) any other damage.
+     */
+    const repairLogs = (token: string) =>
+      Effect.gen(function* () {
+        const damage = yield* logDamage;
+        for (const d of damage)
+          if (!d.repair.ok)
+            return yield* bardoError(
+              "CANNOT_REPAIR",
+              `${d.path} line ${d.repair.line}: ${d.repair.reason}. Nothing was changed.`,
+              "Fix or remove that line by hand (keep a copy), then run bardo check.",
+            );
+        const stamp = now().toISOString().replace(/[:.]/g, "-");
+        const done: { path: string; line: number; archive: string }[] = [];
+        for (const d of damage) {
+          if (!d.repair.ok) continue;
+          const name = d.path.slice(".bardo/".length);
+          let archive = `.bardo/damaged/${stamp}-${name}`;
+          for (let n = 2; (yield* readRaw(archive)) !== null; n++)
+            archive = `.bardo/damaged/${stamp}-${n}-${name}`;
+          yield* own(token);
+          yield* writeAtomic(archive, d.repair.damaged);
+          yield* own(token);
+          yield* writeAtomic(d.path, d.repair.kept);
+          done.push({ path: d.path, line: d.repair.line, archive });
+        }
+        return done;
+      });
+
     // ---- commit ----------------------------------------------------------------------------
     type Decided = Plan | Refusal;
     const stale = (what: string) =>
@@ -832,6 +880,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       decide: (
         ctx: CommitContext,
       ) => Decided | Effect.Effect<Decided, BardoError>,
+      // Store-level work done under the same lock before deciding (check --fix's log repair).
+      before?: (token: string) => Effect.Effect<void, BardoError>,
     ) =>
       Effect.gen(function* () {
         yield* recover;
@@ -847,6 +897,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             for (const [folder, names] of listings)
               if ((yield* listRaw(folder)).join("/") !== names)
                 return yield* stale(`The folder ${folder}/`);
+            if (before) yield* before(token);
             const st = yield* state;
             // The event number follows the log's actual tail, whatever state.json says.
             const seq = Math.max(yield* tailSeq, st.revision) + 1;
@@ -987,6 +1038,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       undoBlob,
       recover,
       journalIssue,
+      logDamage,
+      repairLogs,
       commit,
       writeAtomic,
     };

@@ -177,7 +177,7 @@ export function expectedHashes(
 // reason, the same expression) and nothing happened in the story in between. Undo is not a
 // story event, so undoing a roll and rolling again is a re-roll. Undone story events do not
 // count either.
-const NOT_STORY = new Set(["roll", "undo", "accept", "init"]);
+const NOT_STORY = new Set(["roll", "undo", "accept", "init", "repair"]);
 const normal = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 const rollKey = (r: Pick<RollLine, "who" | "reason" | "expr" | "check">) =>
   `${r.who ?? ""}|${r.check ?? ""}|${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
@@ -231,3 +231,73 @@ export function rerollOf(
 
 export const voidedRolls = (dice: readonly DiceLine[]) =>
   new Set(dice.filter((d) => d.type === "void").map((d) => d.id));
+
+// ---- repair (check --fix) ---------------------------------------------------------------
+export type LogRepair =
+  | {
+      readonly ok: true;
+      readonly kept: string; // the log without the damaged bytes
+      readonly damaged: string; // the bytes removed
+      readonly line: number; // 1-based line of the damage
+    }
+  | { readonly ok: false; readonly line: number; readonly reason: string };
+
+/**
+ * What `check --fix` may do to a log: null when every line parses; a repair when the only
+ * damage is a torn last line (a partial line, or a partial line followed by a complete copy
+ * of the same record, which is what recovery leaves after a crash mid-append); a refusal for
+ * anything else, which needs a person.
+ */
+export function logRepair<T>(
+  text: string,
+  parse: (line: string) => T | null,
+): LogRepair | null {
+  const lines = text.split("\n");
+  const bad = lines.flatMap((l, i) =>
+    l.trim() !== "" && parse(l) === null ? [i] : [],
+  );
+  if (bad.length === 0) return null;
+  const i = bad[0] as number;
+  if (bad.length > 1)
+    return { ok: false, line: i + 1, reason: "more than one line is damaged" };
+  const frag = lines[i] as string;
+  let partial = false;
+  try {
+    JSON.parse(frag);
+  } catch {
+    partial = true;
+  }
+  if (!partial)
+    return {
+      ok: false,
+      line: i + 1,
+      reason: "the line is complete but is not a valid record",
+    };
+  const start = lines.slice(0, i).reduce((n, l) => n + l.length + 1, 0);
+  const rest = lines.slice(i + 1);
+  const blank = (ls: readonly string[]) => ls.every((l) => l.trim() === "");
+  if (blank(rest))
+    return {
+      ok: true,
+      kept: text.slice(0, start),
+      damaged: text.slice(start),
+      line: i + 1,
+    };
+  const next = rest[0] as string;
+  if (
+    blank(rest.slice(1)) &&
+    next.length > frag.length &&
+    next.startsWith(frag)
+  )
+    return {
+      ok: true,
+      kept: text.slice(0, start) + text.slice(start + frag.length + 1),
+      damaged: `${frag}\n`,
+      line: i + 1,
+    };
+  return {
+    ok: false,
+    line: i + 1,
+    reason: "the damaged line is not a torn last line",
+  };
+}

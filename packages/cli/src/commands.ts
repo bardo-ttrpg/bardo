@@ -20,6 +20,7 @@ import {
   type Knowledge,
   MAX_CAMPAIGN_NAME,
   type Plan,
+  plan,
   type Rng,
   refuse,
   rerollOf,
@@ -721,6 +722,72 @@ const loadCheckInput = (store: Store) =>
     return { configText, files, events, dice } satisfies CheckInput;
   });
 
+const reportLines = (report: ReturnType<typeof checkCampaign>) => [
+  `check: ${report.errors.length} error(s), ${report.warnings.length} warning(s). ${Object.entries(
+    report.counts,
+  )
+    .map(([k, v]) => `${k} ${v}`)
+    .join(", ")}`,
+  ...report.errors.map(
+    (e) => `error ${e.code}: ${e.message}${e.path ? ` (${e.path})` : ""}`,
+  ),
+  ...report.warnings.map(
+    (w) => `warning ${w.code}: ${w.message}${w.path ? ` (${w.path})` : ""}`,
+  ),
+];
+
+/** check --fix: repairs a torn last log line, records a repair event, then checks. */
+const fixLogs = Effect.gen(function* () {
+  const store = yield* open;
+  const damage = yield* store.logDamage;
+  let repaired: { path: string; line: number; archive: string }[] = [];
+  let revision = (yield* store.state).revision;
+  if (damage.length) {
+    const r = yield* store.commit(
+      () =>
+        plan({
+          command: "repair",
+          summary: `Repaired the torn last line of ${repaired.map((d) => d.path).join(" and ")}`,
+          data: { repaired },
+          undoable: false,
+          output: null,
+        }),
+      (token) =>
+        store.repairLogs(token).pipe(
+          Effect.tap((done) =>
+            Effect.sync(() => {
+              repaired = done;
+            }),
+          ),
+          Effect.asVoid,
+        ),
+    );
+    revision = r.seq;
+  }
+  const report = checkCampaign(yield* loadCheckInput(store));
+  const lines = [
+    ...(repaired.length
+      ? repaired.map(
+          (d) =>
+            `Repaired line ${d.line} of ${d.path}; the damaged bytes are in ${d.archive}.`,
+        )
+      : ["Nothing to repair."]),
+    ...reportLines(report),
+  ];
+  return {
+    command: "check",
+    revision,
+    data: {
+      errors: report.errors,
+      warnings: report.warnings,
+      counts: report.counts,
+      repaired,
+    },
+    warnings: [],
+    text: lines.join("\n"),
+  } satisfies Success;
+});
+
 const check = Command.make(
   "check",
   {
@@ -728,10 +795,22 @@ const check = Command.make(
       Flag.withDescription("Adopt hand edits once there are no errors"),
       Flag.withDefault(false),
     ),
+    fix: Flag.Boolean("fix").pipe(
+      Flag.withDescription(
+        "Repair a torn last line of the event or dice log (the bytes are kept in .bardo/damaged/)",
+      ),
+      Flag.withDefault(false),
+    ),
   },
   (input) =>
     run(
       Effect.gen(function* () {
+        if (input.fix && input.accept)
+          return yield* bardoError(
+            "USAGE",
+            "Run check --fix and check --accept one at a time.",
+          );
+        if (input.fix) return yield* fixLogs;
         // A plain check changes nothing, so it does not replay a journal a crash left: it
         // reports it with everything else. --accept changes the campaign, so it replays first.
         const store = yield* openWith(input.accept);
@@ -740,21 +819,7 @@ const check = Command.make(
         const report = pending
           ? { ...found, errors: [pending, ...found.errors] }
           : found;
-        const lines = [
-          `check: ${report.errors.length} error(s), ${report.warnings.length} warning(s). ${Object.entries(
-            report.counts,
-          )
-            .map(([k, v]) => `${k} ${v}`)
-            .join(", ")}`,
-          ...report.errors.map(
-            (e) =>
-              `error ${e.code}: ${e.message}${e.path ? ` (${e.path})` : ""}`,
-          ),
-          ...report.warnings.map(
-            (w) =>
-              `warning ${w.code}: ${w.message}${w.path ? ` (${w.path})` : ""}`,
-          ),
-        ];
+        const lines = reportLines(report);
         const data = {
           errors: report.errors,
           warnings: report.warnings,
@@ -840,7 +905,7 @@ const history = Command.make(
             ? [
                 {
                   code: "BAD_LOG",
-                  message: `Line(s) ${bad.join(", ")} of the ${what} log do not parse and are not shown. Run bardo check.`,
+                  message: `Line(s) ${bad.join(", ")} of the ${what} log do not parse and are not shown. Run bardo check (check --fix repairs a torn last line).`,
                   path,
                 },
               ]

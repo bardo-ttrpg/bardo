@@ -60,7 +60,7 @@ Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir
 | \`bardo record "<text>" [--who a,b] [--gm] [--at <place>]\` | Something happened; witnesses learn it. |
 | \`bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--forget <claimId>]\` | One character learns or forgets one thing. |
 | \`bardo add character\\|npc\\|place\\|thing "<name>" [...]\` | A new entity. |
-| \`bardo check [--accept]\` | Is the campaign sound? Lists errors and warnings. |
+| \`bardo check [--accept\\|--fix]\` | Is the campaign sound? Lists errors and warnings. \`--accept\` adopts hand edits; \`--fix\` repairs a torn last log line left by a crash. |
 | \`bardo history [-n <count>] [--rolls]\` | What happened, newest last. |
 | \`bardo undo\` | Restores the files before the latest event; its rolls stay in the log, voided. |`;
 

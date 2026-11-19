@@ -123,6 +123,10 @@ export const ERROR_CODES = {
     "refusal",
     "A command stopped before it finished (.bardo/pending.json). check reports on the campaign, but it cannot change until that command is completed or removed.",
   ],
+  CANNOT_REPAIR: [
+    "refusal",
+    "check --fix repairs only a torn last line of .bardo/events.jsonl or .bardo/dice.jsonl; this damage needs a person.",
+  ],
   CHECK_FAILED: [
     "refusal",
     "check found errors; --accept adopts hand edits only when every file is valid.",
