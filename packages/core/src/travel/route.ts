@@ -43,57 +43,87 @@ export function planRoute(input: {
       a.to < b.to ? -1 : a.to > b.to ? 1 : 0,
     );
 
-  // Dijkstra over timed exits, ordered by (minutes, legs, id), so the answer never depends on
-  // the order of the files.
-  type Best = {
+  // Dijkstra over (place, legs used) states and timed exits, ordered by (minutes, legs, id), so
+  // the cheapest route of at most MAX_TRAVEL_LEGS legs is found even when a cheaper route has
+  // more legs (review m2 F8), and the answer never depends on the order of the files. A state
+  // is skipped when the same place was already reached in no more legs (it can do no better).
+  type State = {
+    id: string;
     minutes: number;
     legs: number;
-    prev: string | null;
+    prev: State | null;
     via: Exit | null;
   };
-  const best = new Map<string, Best>([
-    [from, { minutes: 0, legs: 0, prev: null, via: null }],
-  ]);
-  const done = new Set<string>();
-  const better = (a: Best, b: Best | undefined) =>
-    b === undefined ||
-    a.minutes < b.minutes ||
-    (a.minutes === b.minutes && a.legs < b.legs);
-  for (;;) {
-    let node: string | null = null;
-    for (const [id, b] of best) {
-      if (done.has(id)) continue;
-      const n = node === null ? undefined : best.get(node);
-      if (
-        node === null ||
-        better(b, n) ||
-        (n && b.minutes === n.minutes && b.legs === n.legs && id < node)
-      )
-        node = id;
+  const before = (a: State, b: State) =>
+    a.minutes !== b.minutes
+      ? a.minutes < b.minutes
+      : a.legs !== b.legs
+        ? a.legs < b.legs
+        : a.id < b.id;
+  const heap: State[] = [];
+  const push = (x: State) => {
+    heap.push(x);
+    for (let i = heap.length - 1; i > 0; ) {
+      const up = (i - 1) >> 1;
+      if (!before(heap[i] as State, heap[up] as State)) break;
+      [heap[i], heap[up]] = [heap[up] as State, heap[i] as State];
+      i = up;
     }
-    if (node === null || node === to) break;
-    done.add(node);
-    const here = best.get(node) as Best;
-    for (const e of exits(node)) {
-      if (e.minutes === null || done.has(e.to)) continue;
-      const next: Best = {
-        minutes: here.minutes + e.minutes,
-        legs: here.legs + 1,
-        prev: node,
+  };
+  const pop = (): State | undefined => {
+    const top = heap[0];
+    const last = heap.pop();
+    if (heap.length > 0 && last) {
+      heap[0] = last;
+      for (let i = 0; ; ) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < heap.length && before(heap[l] as State, heap[m] as State))
+          m = l;
+        if (r < heap.length && before(heap[r] as State, heap[m] as State))
+          m = r;
+        if (m === i) break;
+        [heap[i], heap[m]] = [heap[m] as State, heap[i] as State];
+        i = m;
+      }
+    }
+    return top;
+  };
+  // The fewest legs in which each place was settled so far (settled in order of minutes).
+  const settled = new Map<string, number>();
+  push({ id: from, minutes: 0, legs: 0, prev: null, via: null });
+  let found: State | null = null;
+  for (let s = pop(); s; s = pop()) {
+    const fewest = settled.get(s.id);
+    if (fewest !== undefined && fewest <= s.legs) continue;
+    settled.set(s.id, s.legs);
+    if (s.id === to) {
+      found = s;
+      break;
+    }
+    if (s.legs >= MAX_TRAVEL_LEGS) continue;
+    for (const e of exits(s.id)) {
+      if (e.minutes === null) continue;
+      const seen = settled.get(e.to);
+      if (seen !== undefined && seen <= s.legs + 1) continue;
+      push({
+        id: e.to,
+        minutes: s.minutes + e.minutes,
+        legs: s.legs + 1,
+        prev: s,
         via: e,
-      };
-      if (better(next, best.get(e.to))) best.set(e.to, next);
+      });
     }
   }
-  const found = best.get(to);
   if (found) {
     const legs: Leg[] = [];
-    for (let id = to, b = found; b.prev !== null; ) {
-      legs.unshift({ from: b.prev, to: id, minutes: (b.via as Exit).minutes });
-      id = b.prev;
-      b = best.get(id) as Best;
-    }
-    if (legs.length > MAX_TRAVEL_LEGS) return NO_ROUTE;
+    for (let s: State = found; s.prev !== null; s = s.prev)
+      legs.unshift({
+        from: s.prev.id,
+        to: s.id,
+        minutes: (s.via as Exit).minutes,
+      });
     return { ok: true, legs, minutes: found.minutes };
   }
 

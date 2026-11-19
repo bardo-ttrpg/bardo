@@ -110,6 +110,70 @@ describe("planRoute", () => {
       },
     );
   });
+  // Review m2 F8: the cheapest route overall is too long, but a dearer one fits the cap.
+  it("finds the cheapest route within the leg cap when a cheaper one is too long", () => {
+    const edges: Record<string, [string, number][]> = {
+      start: [
+        ["c1", 1],
+        ["a", 10],
+        ["end", 50],
+      ],
+      a: [["b", 10]],
+      b: [["end", 20]],
+    };
+    for (let i = 1; i <= 12; i++)
+      edges[`c${i}`] = [[i < 12 ? `c${i + 1}` : "end", 1]];
+    const r = planRoute({ from: "start", to: "end", graph: g(edges) });
+    expect(r).toMatchObject({ ok: true, minutes: 40 });
+    if (r.ok) expect(r.legs.map((l) => l.to)).toEqual(["a", "b", "end"]);
+    // with no dearer way, the 13-leg route is still refused
+    delete edges.a;
+    (edges.start as [string, number][]).splice(1, 2);
+    expect(
+      planRoute({ from: "start", to: "end", graph: g(edges) }),
+    ).toMatchObject({ ok: false, code: "NO_ROUTE" });
+  });
+  it("is the cheapest route of at most MAX_TRAVEL_LEGS legs (property)", () => {
+    // Brute force over every simple path of small random graphs.
+    const node = fc.integer({ min: 0, max: 5 });
+    const edge = fc.tuple(node, node, fc.integer({ min: 1, max: 9 }));
+    fc.assert(
+      fc.property(fc.array(edge, { maxLength: 18 }), node, (es, to) => {
+        const edges: Record<string, [string, number][]> = {};
+        for (const [a, b, m] of es)
+          if (a !== b && !(edges[`n${a}`] ?? []).some(([t]) => t === `n${b}`))
+            (edges[`n${a}`] ??= []).push([`n${b}`, m]);
+        const graph = g(edges);
+        let best: number | null = null;
+        const walk = (
+          at: string,
+          seen: Set<string>,
+          cost: number,
+          legs: number,
+        ) => {
+          if (at === `n${to}`) {
+            if (best === null || cost < best) best = cost;
+            return;
+          }
+          if (legs === MAX_TRAVEL_LEGS) return;
+          for (const e of graph.get(at) ?? [])
+            if (!seen.has(e.to))
+              walk(
+                e.to,
+                new Set([...seen, e.to]),
+                cost + (e.minutes as number),
+                legs + 1,
+              );
+        };
+        if (to === 0) return;
+        walk("n0", new Set(["n0"]), 0, 0);
+        const r = planRoute({ from: "n0", to: `n${to}`, graph });
+        if (best === null) expect(r.ok).toBe(false);
+        else expect(r).toMatchObject({ ok: true, minutes: best });
+      }),
+      { numRuns: 300 },
+    );
+  });
   it("the route's length is the sum of its leg times (property)", () => {
     fc.assert(
       fc.property(
