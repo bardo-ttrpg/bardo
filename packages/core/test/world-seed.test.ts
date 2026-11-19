@@ -24,6 +24,10 @@ import {
   parsePack,
   type SeedInput,
   type SeedState,
+  serializePack,
+  validatePack,
+  validateWrite,
+  type WorldPack,
 } from "../src/index.ts";
 
 type Files = Map<string, string>;
@@ -336,6 +340,131 @@ describe("world seed", () => {
         },
       ),
       { numRuns: 25 },
+    );
+  });
+
+  it("refuses good names the markets file cannot hold, naming the field (M3 fix 4)", () => {
+    // renames the first good everywhere the pack names it
+    const withGood = (name: string) => {
+      const old = DEFAULT_PACK.goods[0]?.name as string;
+      return validatePack(
+        JSON.parse(
+          JSON.stringify(DEFAULT_PACK, (_k, v) => (v === old ? name : v)),
+        ),
+      );
+    };
+    for (const name of ["-", "", " salt", "a,b", "a|b", "a\u200bb"]) {
+      const r = withGood(name);
+      expect(r.ok, JSON.stringify(name)).toBe(false);
+      if (!r.ok) expect(r.issues.map((i) => i.at)).toContain("goods[0].name");
+    }
+    const dash = withGood("-");
+    expect(
+      !dash.ok && dash.issues.find((i) => i.at === "goods[0].name")?.message,
+    ).toMatch(/-/);
+    expect(withGood("salt-fish").ok).toBe(true);
+  });
+
+  it("every pack that check accepts gives files that read back (property, M3 fix 4)", () => {
+    const CHARS = [
+      ..."ab -,|:#\"'<!>\\*[]é",
+      "\u00a0",
+      "\u200b",
+      "\t",
+      "\n",
+      "-->",
+      "<!--",
+    ];
+    const tricky = fc
+      .array(fc.constantFrom(...CHARS), { minLength: 0, maxLength: 5 })
+      .map((a) => a.join(""));
+    const word = fc.oneof(tricky, fc.constantFrom("-", "Salt", "none", "x"));
+    // Each edit puts a tricky word somewhere in the default pack; a good is renamed everywhere.
+    const edit = fc.oneof(
+      fc.tuple(fc.constant("good"), fc.nat(7), word),
+      fc.tuple(fc.constant("month"), fc.nat(15), word),
+      fc.tuple(fc.constant("weekday"), fc.nat(7), word),
+      fc.tuple(fc.constant("season"), fc.nat(1), word),
+      fc.tuple(fc.constant("stem"), fc.nat(20), word),
+      fc.tuple(fc.constant("suffix"), fc.nat(3), word),
+      fc.tuple(fc.constant("festival"), fc.nat(10), word),
+      fc.tuple(fc.constant("era"), fc.nat(3), word),
+    );
+    fc.assert(
+      fc.property(
+        fc.array(edit, { minLength: 1, maxLength: 4 }),
+        fc.stringMatching(/^[0-9a-f]{8}$/),
+        (edits, seed) => {
+          const pack = JSON.parse(JSON.stringify(DEFAULT_PACK)) as WorldPack & {
+            [k: string]: unknown;
+          };
+          const m = pack as unknown as {
+            goods: { name: string }[];
+            terrains: Record<string, { goods: string[] }>;
+            madeGoods: string[];
+            festivalGoods: string[];
+            calendar: {
+              months: string[];
+              weekdays: string[];
+              seasons: string[][];
+            };
+            names: { stems: string[]; suffixes: Record<string, string> };
+            festivals: string[];
+            eras: { name: string }[];
+          };
+          for (const [what, i, w] of edits) {
+            if (what === "good") {
+              const g = m.goods[i % m.goods.length] as { name: string };
+              const old = g.name;
+              const swap = (xs: string[]) => xs.map((x) => (x === old ? w : x));
+              g.name = w;
+              for (const t of Object.values(m.terrains))
+                t.goods = swap(t.goods);
+              m.madeGoods = swap(m.madeGoods);
+              m.festivalGoods = swap(m.festivalGoods);
+            } else if (what === "month")
+              m.calendar.months[i % m.calendar.months.length] = w;
+            else if (what === "weekday")
+              m.calendar.weekdays[i % m.calendar.weekdays.length] = w;
+            else if (what === "season")
+              (m.calendar.seasons[0] as string[])[i % 2] = w;
+            else if (what === "stem")
+              m.names.stems[i % m.names.stems.length] = w;
+            else if (what === "suffix")
+              m.names.suffixes[
+                ["region", "subregion", "settlement", "landmark"][
+                  i % 4
+                ] as string
+              ] = w;
+            else if (what === "festival")
+              m.festivals[i % m.festivals.length] = w;
+            else (m.eras[i % m.eras.length] as { name: string }).name = w;
+          }
+          if (!validatePack(pack).ok) return; // check reports it: nothing to generate
+          const files = campaign([[PACK_PATH, serializePack(pack)]]);
+          const r = decideWorldSeed(
+            input({ seed, regions: 2, routines: true }),
+            stateOf(files),
+          );
+          if (isRefusal(r)) throw new Error(`${r.code}: ${r.message}`);
+          const known = pack.goods.map((g) => g.name);
+          for (const c of r.changes) {
+            expect(validateWrite(c.path, c.content), c.path).toBeNull();
+            if (c.path === CALENDAR_PATH)
+              expect(parseCalendar(c.content as string).ok, c.path).toBe(true);
+            if (c.path === MARKETS_PATH)
+              expect(parseMarkets(c.content as string, known).ok, c.path).toBe(
+                true,
+              );
+          }
+          // and they read back as the next run's input: a second run creates nothing
+          expect(
+            seeded(apply(files, r), { seed, regions: 2, routines: true })
+              .changes,
+          ).toEqual([]);
+        },
+      ),
+      { numRuns: 300 },
     );
   });
 });

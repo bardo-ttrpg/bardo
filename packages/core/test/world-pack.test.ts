@@ -161,7 +161,7 @@ describe("world packs", () => {
     expect(at).toEqual(
       expect.arrayContaining([
         "extra",
-        "goods[1]",
+        "goods[1].price",
         "terrains.plains.goods[1]",
         "weather.tables.mild",
         "moon",

@@ -261,16 +261,29 @@ export function validatePack(raw: unknown): PackParse {
     raw.goods.forEach((g, i) => {
       if (
         !isObj(g) ||
-        Object.keys(g).some((k) => k !== "name" && k !== "price") ||
-        !word(g.name, 1, 30) ||
-        !int(g.price, 1, 1_000_000)
-      )
+        Object.keys(g).some((k) => k !== "name" && k !== "price")
+      ) {
         bad(
           `goods[${i}]`,
           'must be {"name": "<word>", "price": <whole number from 1>}',
         );
+        return;
+      }
+      if (!int(g.price, 1, 1_000_000))
+        bad(`goods[${i}].price`, "must be a whole number from 1 to 1000000");
+      // The markets file lists goods split by commas, and writes "-" for no goods (M3 fix 4).
+      if (g.name === "-")
+        bad(
+          `goods[${i}].name`,
+          'is reserved: "-" stands for no goods in rules/world/markets.md',
+        );
+      else if (!word(g.name, 1, 30))
+        bad(
+          `goods[${i}].name`,
+          "must be 1 to 30 characters, trimmed, with no comma, |, comment marker or invisible character",
+        );
       else if (goodNames.includes(g.name as string))
-        bad(`goods[${i}]`, "names a good twice");
+        bad(`goods[${i}].name`, "names a good twice");
       else goodNames.push(g.name as string);
     });
   const goodList = (at: string, x: unknown, min: number) =>
