@@ -31,7 +31,7 @@
       ]
     },
     {
-      "player": "Wren tries to pick the lock on the cellar door while nobody is looking.",
+      "player": "While Hollis's back is turned, Wren tries to read the open ledger behind the bar without being seen.",
       "scripted": [
         [
           "roll",
@@ -39,9 +39,9 @@
           "--who",
           "wren",
           "--reason",
-          "Pick the cellar lock"
+          "Read the ledger unseen"
         ],
-        ["record", "The cellar lock does not give."]
+        ["record", "Wren reads the ledger before Hollis turns."]
       ]
     },
     {

@@ -182,7 +182,17 @@ export function opencodeInvocation(c: TurnContext): Invocation {
 }
 
 // Shell commands that only read: an agent's `cat bardo.json` is no reason to fail a run.
-const READ_ONLY = ["cat", "head", "tail", "wc", "grep", "find", "pwd", "echo"];
+const READ_ONLY = [
+  "ls",
+  "cat",
+  "head",
+  "tail",
+  "wc",
+  "grep",
+  "find",
+  "pwd",
+  "echo",
+];
 
 /**
  * The campaign's opencode.json: bardo, read-only shell commands, and file reading and editing;

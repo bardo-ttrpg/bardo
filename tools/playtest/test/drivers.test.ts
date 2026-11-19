@@ -200,7 +200,7 @@ describe("opencode", () => {
   });
   it("the campaign config allows bardo, read-only commands and file tools, denies every other shell command", () => {
     const c = opencodeConfig(`${RUN}/bin`);
-    const readOnly = ["cat", "head", "tail", "wc", "grep", "find", "pwd"];
+    const readOnly = ["ls", "cat", "head", "tail", "wc", "grep", "find", "pwd"];
     expect(c.permission.bash).toEqual({
       "*": "deny",
       bardo: "allow",

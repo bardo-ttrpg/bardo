@@ -40,7 +40,7 @@
       ]
     },
     {
-      "player": "Hollis the innkeeper keeps a routine: the inn from 6 in the morning until 10 at night, home otherwise. Set that up.",
+      "player": "Hollis the innkeeper keeps a routine: the inn from 6 in the morning until 10 at night, and at home the rest of the time. He lives on Millbrook Square, so the square is his home. Set that up.",
       "scripted": [
         [
           "world",
