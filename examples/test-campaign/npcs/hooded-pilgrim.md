@@ -1,6 +1,6 @@
 ---
 bardo: npc
-id: ide
+id: hooded-pilgrim
 name: "Sister Ide"
 shown_as: "a hooded pilgrim"
 at: lantern-inn

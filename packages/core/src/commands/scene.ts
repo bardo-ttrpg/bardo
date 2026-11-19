@@ -120,14 +120,10 @@ function placeScene(
       : null,
     exits: (place?.header.exits ?? []).map((x) => {
       const to = entities.get(x.to);
+      // An exit to a place that is gone is named as the view may name it.
       return to
         ? { ...ref(to), minutes: x.minutes }
-        : {
-            ...(gm ? { id: x.to } : {}),
-            name: x.to,
-            kind: "place",
-            minutes: x.minutes,
-          };
+        : { ...lens.display(x.to), kind: "place", minutes: x.minutes };
     }),
     present: here
       .filter(

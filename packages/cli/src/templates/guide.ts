@@ -40,7 +40,7 @@ bardo add thing "Brass Key" --at wren
 
 - Characters are the player's party; NPCs are everyone else. Things can lie at a place or be carried.
 - Exits are one-way: add them on both places. \`--exit place:minutes\` records how long the leg takes.
-- Put secrets in \`--gm-text\` or \`--secret key=value\`, never in \`--text\`. \`bardo check\` warns when a secret appears in normal prose. Make each secret value at least 2 characters: player views hide a value wherever it appears, but cannot hide a single letter or digit (\`bardo check\` warns \`SECRET_TOO_SHORT\`). Give an NPC with \`--shown-as\` a neutral \`--id\` (\`--id stranger\`): ids appear in command output.
+- Put secrets in \`--gm-text\` or \`--secret key=value\`, never in \`--text\`. \`bardo check\` warns when a secret appears in normal prose. Make each secret value at least 2 characters: player views hide a value wherever it appears, but cannot hide a single letter or digit (\`bardo check\` warns \`SECRET_TOO_SHORT\`). Without \`--id\`, an entity with \`--shown-as\` gets its id from the shown-as text (\`hooded-pilgrim\`), never from the hidden name; if you choose an \`--id\` for it, keep it neutral (\`bardo check\` warns \`ID_REVEALS_NAME\`).
 - Never copy rulebook text into the campaign. Write the rules in your own words.
 - After editing a file by hand, run \`bardo check\`; \`bardo check --accept\` adopts the edit. Files that were already there before Bardo's first change (a copied example, files you wrote first) are adopted as they are by that first change; only later edits count as hand edits.
 - Moving a character: until \`bardo move\` arrives, edit its \`at:\` line by hand and run \`bardo check --accept\`.`;

@@ -26,9 +26,16 @@ export interface LearnInput {
 const isPerson = (e: Entity | undefined) =>
   e !== undefined && (e.header.kind === "character" || e.header.kind === "npc");
 
-// A told claim's id names its teller (told.<teller>.<hash>) when the teller's id leaves room.
-const claimIdFor = (input: LearnInput, ev: string, about: Ref) => {
-  if (input.from !== null) {
+// A told claim's id names its teller (told.<teller>.<hash>) when the teller's id leaves room
+// and the teller hides no name behind shown_as: claim ids appear in player views, and an id can
+// give a hidden name away (review r3 F5).
+const claimIdFor = (
+  input: LearnInput,
+  ev: string,
+  about: Ref,
+  teller: Entity | undefined,
+) => {
+  if (input.from !== null && teller?.header.shownAs === undefined) {
     const told = toldClaimId(input.from, ev, "said");
     if (told.length <= 64) return told;
   }
@@ -144,7 +151,12 @@ export function decideLearn(
       ],
     };
   const claim: Claim = {
-    id: claimIdFor(input, ev, about),
+    id: claimIdFor(
+      input,
+      ev,
+      about,
+      input.from === null ? undefined : world.entities.get(input.from),
+    ),
     holder: input.who,
     about,
     mode: input.from === null ? "observed" : "told",

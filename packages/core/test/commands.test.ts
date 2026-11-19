@@ -24,6 +24,7 @@ import {
   undoTarget,
 } from "../src/log/events.ts";
 import { scriptedRng } from "../src/rng.ts";
+import { idRevealsName } from "../src/views/lens.ts";
 import type { CommitContext, Entity, Knowledge } from "../src/world.ts";
 
 const ctx = (seq: number): CommitContext => ({
@@ -106,7 +107,7 @@ describe("add", () => {
   it("writes the entity file and puts a character in the party", () => {
     const w = world();
     expect(w.config.party).toEqual(["wren", "tamsin"]);
-    expect(w.entities.get("sister-ide")?.header.shownAs).toBe(
+    expect(w.entities.get("hooded-pilgrim")?.header.shownAs).toBe(
       "a hooded pilgrim",
     );
     expect(w.entities.get("the-lantern-inn")?.header.exits).toEqual([
@@ -162,6 +163,48 @@ describe("add writes only what parses", () => {
       ctx(9),
     );
     expect(code(fits)).toBe("OK");
+  });
+  // Review r3 F5: without --id, a shown_as entity's id comes from what players see.
+  it("makes a unique id from shown_as that never gives the hidden name away (property)", () => {
+    const w = world();
+    const word = fc.stringMatching(/^[a-z]{2,8}$/);
+    const phrase = fc
+      .array(word, { minLength: 1, maxLength: 3 })
+      .map((ws) => ws.join(" "));
+    fc.assert(
+      fc.property(phrase, phrase, (name, shownAs) => {
+        const taken = new Map(w.entities);
+        const ids: string[] = [];
+        for (let i = 0; i < 3; i++) {
+          const p = decideAdd(
+            { kind: "npc", name, shownAs },
+            { config: w.config, entities: taken, paths: new Set() },
+            ctx(9),
+          );
+          if (isRefusal(p)) throw new Error(p.message);
+          const id = (p.output as { id: string }).id;
+          expect(idRevealsName({ id, name, shownAs })).toBe(false);
+          expect(taken.has(id)).toBe(false);
+          ids.push(id);
+          const { header, body } = parseEntityFile(
+            p.changes[0]?.content as string,
+          );
+          if (!header) throw new Error("no header");
+          taken.set(id, { path: `npcs/${id}.md`, header, body });
+        }
+        expect(new Set(ids).size).toBe(3);
+      }),
+      { numRuns: 300 },
+    );
+    expect(
+      (
+        decideAdd(
+          { kind: "npc", name: "Sister Ide", shownAs: "a hooded pilgrim" },
+          { config: w.config, entities: new Map(), paths: new Set() },
+          ctx(9),
+        ) as Plan
+      ).output,
+    ).toMatchObject({ id: "hooded-pilgrim" });
   });
   it("every file an accepted add writes parses back to the same header (property)", () => {
     const w = world();
@@ -267,7 +310,7 @@ describe("witnesses", () => {
           who: null,
         }),
       ),
-    ).toEqual(["sister-ide", "tamsin", "wren"]);
+    ).toEqual(["hooded-pilgrim", "tamsin", "wren"]);
     expect(
       h(witnessesOf(entities, { place: "square", gm: false, who: null })),
     ).toEqual(["hollis"]);
@@ -314,7 +357,7 @@ describe("record and learn", () => {
       ),
     );
     expect(p.changes.map((c) => c.path)).toEqual([
-      "knowledge/sister-ide.md",
+      "knowledge/hooded-pilgrim.md",
       "knowledge/tamsin.md",
       "knowledge/wren.md",
       "sessions/2026-11-18.md",
@@ -384,7 +427,7 @@ describe("record and learn", () => {
         ctx(seq),
       );
     const p = ok(
-      learn({ fact: "The pilgrim is Sister Ide.", name: "sister-ide" }),
+      learn({ fact: "The pilgrim is Sister Ide.", name: "hooded-pilgrim" }),
     );
     expect(p.changes.map((c) => c.path)).toEqual(["knowledge/wren.md"]);
     const k = parseKnowledge(p.changes[0]?.content as string);
@@ -404,7 +447,7 @@ describe("record and learn", () => {
     const tamsinView = JSON.stringify(view("tamsin", []));
     expect(wrenView).toContain("Sister Ide");
     expect(tamsinView).not.toContain("Sister Ide");
-    expect(tamsinView).not.toContain("sister-ide");
+    expect(tamsinView).not.toContain("hooded-pilgrim");
     expect(tamsinView).toContain("a hooded pilgrim");
     // GM-only prose and secret facts never reach a player view
     expect(tamsinView).not.toContain("cellar");
@@ -426,7 +469,7 @@ describe("record and learn", () => {
     expect(told.output).toMatchObject({ mode: "told" });
     expect(
       learn(
-        { fact: "The pilgrim is Sister Ide.", name: "sister-ide" },
+        { fact: "The pilgrim is Sister Ide.", name: "hooded-pilgrim" },
         wrenK,
         12,
       ),

@@ -11,6 +11,7 @@ import {
   decideRoll,
   decideUndo,
   defaultConfig,
+  ENTITY_FOLDERS,
   ENTITY_KINDS,
   type Entity,
   ERROR_CODES,
@@ -19,9 +20,11 @@ import {
   historyView,
   isRefusal,
   type Knowledge,
+  type Lens,
   MAX_CAMPAIGN_NAME,
   makeLens,
   type Plan,
+  parseEntityFile,
   plan,
   type Rng,
   refuse,
@@ -415,6 +418,19 @@ const lensWorld = (store: Store, spec: ViewSpec) =>
       if (map.has(id)) claims.push(...(yield* store.knowledge(id)).claims);
     return { config, map, claims, retired };
   });
+/** The default party lens, for naming entities in command confirmations. */
+const partyLens = (store: Store) =>
+  Effect.map(lensWorld(store, { kind: "party" }), (w) =>
+    makeLens(
+      { kind: "party" },
+      {
+        config: w.config,
+        entities: w.map,
+        claims: w.claims,
+        retired: w.retired,
+      },
+    ),
+  );
 /** GM output starts with a line that says so. */
 const gmMark = (view: string, text: string) =>
   view === "gm" ? `GM VIEW (spoilers)\n${text}` : text;
@@ -656,10 +672,18 @@ const record = Command.make(
           place: string | null;
           gm: boolean;
         };
-        return committed(
-          r,
-          `Recorded ${o.event}${o.gm ? " (GM only)" : ""}${o.place ? ` at ${o.place}` : ""}. Witnesses: ${o.witnesses.join(", ") || "none"}.`,
-        );
+        // The player may read this: the place and witnesses are named as the party knows
+        // them, with ids only for names the party has learned (review r3 F5).
+        const lens = yield* partyLens(store);
+        const where = o.place === null ? null : lens.display(o.place);
+        const witnesses = o.witnesses.map((id) => lens.display(id));
+        return {
+          ...committed(
+            r,
+            `Recorded ${o.event}${o.gm ? " (GM only)" : ""}${where ? ` at ${where.name}` : ""}. Witnesses: ${witnesses.map((w) => w.name).join(", ") || "none"}.`,
+          ),
+          data: { ...(r.plan.output as object), place: where, witnesses },
+        };
       }),
     ),
 ).pipe(
@@ -1012,11 +1036,45 @@ const history = Command.make(
 );
 
 // ---- undo ------------------------------------------------------------------------------
+/**
+ * A file undo restored, as the party may see it: an entity file by the entity's display name,
+ * a knowledge file by its holder's, with the path only when it gives nothing away; any other
+ * file (bardo.json, a session log) by its path. Without a lens nothing is named.
+ */
+function restoredFile(
+  path: string,
+  lens: Lens | null,
+  entities: ReadonlyMap<string, Entity>,
+  prior: string | null,
+): { name: string; id?: string; path?: string } {
+  if (lens === null) return { name: "a file" };
+  if (path.startsWith("knowledge/")) {
+    const s = lens.display(path.slice("knowledge/".length, -".md".length));
+    const name = `knowledge of ${s.name}`;
+    return s.id === undefined ? { name } : { name, id: s.id, path };
+  }
+  const folder = path.split("/")[0] ?? "";
+  if (!ENTITY_FOLDERS.includes(folder)) return { name: path, path };
+  const now = [...entities.values()].find((e) => e.path === path)?.header;
+  let header = now;
+  if (!header && prior !== null)
+    try {
+      header = parseEntityFile(prior).header ?? undefined;
+    } catch {
+      header = undefined;
+    }
+  if (!header) return { name: "an entity file" };
+  const s = lens.display(header.id, header);
+  return s.id === undefined ? { name: s.name } : { ...s, path };
+}
+
 const undo = Command.make("undo", {}, () =>
   run(
     Effect.gen(function* () {
       const store = yield* open;
       // Everything is read under the lock: undo must see the latest log.
+      // The files as they were before the undo, to name an entity the undo removes.
+      const prior = new Map<string, string | null>();
       const r = yield* store.commit((ctx) =>
         Effect.gen(function* () {
           const { events } = yield* store.logs;
@@ -1025,6 +1083,7 @@ const undo = Command.make("undo", {}, () =>
           const hashes = new Map<string, string | null>();
           for (const f of blob?.files ?? []) {
             const text = yield* store.read(f.path);
+            prior.set(f.path, text);
             hashes.set(f.path, text === null ? null : sha256Hex(text));
           }
           return decideUndo(
@@ -1046,35 +1105,39 @@ const undo = Command.make("undo", {}, () =>
       };
       // The player may read this output: the undone event's summary is shown only as the
       // party view would show it (hidden when that view does not show the event at all).
+      // The restored files are named the same way: a path holds an id, and an id can give a
+      // hidden name away (review r3 F5).
       const { events } = yield* store.logs;
       const bySeq = new Map(events.lines.map((e) => [e.seq, e]));
       const target = bySeq.get(o.undid);
-      const shown = yield* lensWorld(store, { kind: "party" }).pipe(
-        Effect.map((w) =>
-          target
-            ? eventFor(
-                makeLens(
-                  { kind: "party" },
-                  {
-                    config: w.config,
-                    entities: w.map,
-                    claims: w.claims,
-                    retired: w.retired,
-                  },
-                ),
-                target,
-                bySeq,
-              )
-            : null,
-        ),
-        Effect.orElseSucceed(() => null),
+      const view = yield* Effect.result(lensWorld(store, { kind: "party" }));
+      const w = view._tag === "Success" ? view.success : null;
+      const lens = w
+        ? makeLens(
+            { kind: "party" },
+            {
+              config: w.config,
+              entities: w.map,
+              claims: w.claims,
+              retired: w.retired,
+            },
+          )
+        : null;
+      const shown = lens && target ? eventFor(lens, target, bySeq) : null;
+      const restored = o.files.map((path) =>
+        restoredFile(path, lens, w?.map ?? new Map(), prior.get(path) ?? null),
       );
       return {
         ...committed(
           r,
-          `Undid event ${o.undid} (${o.command}${shown === null ? ", hidden from the party" : `: ${shown}`}).${o.files.length ? ` Restored: ${o.files.join(", ")}.` : ""}${o.voided.length ? ` Voided: ${o.voided.join(", ")}.` : ""}`,
+          `Undid event ${o.undid} (${o.command}${shown === null ? ", hidden from the party" : `: ${shown}`}).${restored.length ? ` Restored: ${restored.map((f) => f.name).join(", ")}.` : ""}${o.voided.length ? ` Voided: ${o.voided.join(", ")}.` : ""}`,
         ),
-        data: { ...o, summary: shown, hidden: shown === null },
+        data: {
+          ...o,
+          files: restored,
+          summary: shown,
+          hidden: shown === null,
+        },
       };
     }),
   ),

@@ -117,6 +117,12 @@ describe("init", () => {
     expect(rules).toMatch(/never quote `--gm` output to the player/);
     expect(rules.split("\n").filter((l) => /^\d\./.test(l))).toHaveLength(4);
   });
+  // Review r3 F5: the guide explains where ids come from and keeps a chosen one neutral.
+  it("tells the GM that shown-as ids come from the shown-as text", () => {
+    expect(agentsGuide("X")).toMatch(
+      /gets its id from the shown-as text[^\n]*ID_REVEALS_NAME/,
+    );
+  });
   // Review r3 F4: a 1-character secret cannot be hidden, so the guide says to avoid it.
   it("tells the GM to avoid 1-character secret values", () => {
     expect(agentsGuide("X")).toMatch(
@@ -610,7 +616,7 @@ describe("spoiler-safe output", () => {
   // Review r2 item 3, end to end.
   it("a tab-indented GM heading hides its prose from player views", async () => {
     const dir = campaign();
-    const p = join(dir, "npcs/ide.md");
+    const p = join(dir, "npcs/hooded-pilgrim.md");
     writeFileSync(
       p,
       readFileSync(p, "utf8").replace("## GM only", "\t## GM only"),
@@ -646,7 +652,7 @@ describe("the GM view of scene", () => {
           }[];
         };
       }
-    ).data.scenes[0]?.present.find((p) => p.id === "ide");
+    ).data.scenes[0]?.present.find((p) => p.id === "hooded-pilgrim");
     expect(ide?.text).toBe(
       "A pilgrim in a grey hood sits alone by the fire, a staff across her knees.",
     );
@@ -673,7 +679,7 @@ describe("player views", () => {
       "clapper",
       "cellar key",
       "Sister Ide",
-      '"ide"',
+      '"hooded-pilgrim"',
       "barred",
     ])
       expect(text).not.toContain(hidden);
@@ -691,7 +697,7 @@ describe("player views", () => {
       "wren",
       "The pilgrim is called Sister Ide.",
       "--name",
-      "ide",
+      "hooded-pilgrim",
       "--json",
     );
     expect(learned.code).toBe(0);
@@ -712,7 +718,7 @@ describe("player views", () => {
       "wren",
       "The pilgrim is called Sister Ide.",
       "--name",
-      "ide",
+      "hooded-pilgrim",
       "--json",
     );
     expect(again.json).toMatchObject({
@@ -797,7 +803,13 @@ describe("undo", () => {
         "--from",
         "tamsin",
       ],
-      ["learn", "wren", "The pilgrim is Sister Ide.", "--name", "ide"],
+      [
+        "learn",
+        "wren",
+        "The pilgrim is Sister Ide.",
+        "--name",
+        "hooded-pilgrim",
+      ],
       ["check", "--accept"],
     ),
     fc
@@ -1074,10 +1086,11 @@ describe("--as takes party characters; --gm --as for anyone else", () => {
   it("refuses a plain --as for an NPC or an unknown id, alike, with USAGE", async () => {
     const dir = campaign();
     expect(
-      (await bardoIn(dir, "learn", "ide", "NPC_PRIVATE_SENTINEL")).code,
+      (await bardoIn(dir, "learn", "hooded-pilgrim", "NPC_PRIVATE_SENTINEL"))
+        .code,
     ).toBe(0);
     for (const cmd of ["scene", "history"])
-      for (const who of ["ide", "hollis", "nobody"]) {
+      for (const who of ["hooded-pilgrim", "hollis", "nobody"]) {
         const t = await bardoIn(dir, cmd, "--as", who);
         expect(t.code, `${cmd} ${who}`).toBe(1);
         expect(t.stdout + t.stderr).not.toContain("Sister Ide");
@@ -1100,22 +1113,37 @@ describe("--as takes party characters; --gm --as for anyone else", () => {
   it("shows an NPC's viewpoint with --gm --as, marked as the GM view", async () => {
     const dir = campaign();
     expect(
-      (await bardoIn(dir, "learn", "ide", "NPC_PRIVATE_SENTINEL")).code,
+      (await bardoIn(dir, "learn", "hooded-pilgrim", "NPC_PRIVATE_SENTINEL"))
+        .code,
     ).toBe(0);
-    const s = await bardoIn(dir, "scene", "--gm", "--as", "ide");
+    const s = await bardoIn(dir, "scene", "--gm", "--as", "hooded-pilgrim");
     expect(s.code, s.stdout + s.stderr).toBe(0);
     expect(s.stdout.split("\n")[0]).toBe("GM VIEW (spoilers)");
     expect(s.stdout).toContain("NPC_PRIVATE_SENTINEL");
-    const sj = await bardoIn(dir, "scene", "--gm", "--as", "ide", "--json");
+    const sj = await bardoIn(
+      dir,
+      "scene",
+      "--gm",
+      "--as",
+      "hooded-pilgrim",
+      "--json",
+    );
     expect(sj.json).toMatchObject({
       ok: true,
-      data: { view: "gm", viewer: "ide" },
+      data: { view: "gm", viewer: "hooded-pilgrim" },
     });
-    const h = await bardoIn(dir, "history", "--gm", "--as", "ide");
+    const h = await bardoIn(dir, "history", "--gm", "--as", "hooded-pilgrim");
     expect(h.code).toBe(0);
     expect(h.stdout.split("\n")[0]).toBe("GM VIEW (spoilers)");
     expect(h.stdout).toContain("NPC_PRIVATE_SENTINEL");
-    const hj = await bardoIn(dir, "history", "--gm", "--as", "ide", "--json");
+    const hj = await bardoIn(
+      dir,
+      "history",
+      "--gm",
+      "--as",
+      "hooded-pilgrim",
+      "--json",
+    );
     expect(hj.json).toMatchObject({ ok: true, data: { view: "gm" } });
     // a party member's history does not show the NPC's private learning
     expect(
@@ -1257,5 +1285,126 @@ describe("history keeps its redaction when an entity is removed", () => {
     ).toBe(0);
     rmSync(join(dir, "npcs/stranger.md"));
     await expectHidden(dir);
+  });
+});
+
+// Review r3 F5: a hidden identity does not leak through an id or a path.
+describe("hidden identities stay out of ids and paths", () => {
+  it("add makes a neutral, unique id from --shown-as, never from the hidden name", async () => {
+    const dir = campaign();
+    const args = [
+      "add",
+      "npc",
+      "Duchess Midnight",
+      "--at",
+      "lantern-inn",
+      "--shown-as",
+      "a cloaked guest",
+    ];
+    const one = await bardoIn(dir, ...args);
+    expect(one.code, one.stdout).toBe(0);
+    expect(one.stdout.toLowerCase()).not.toMatch(/duchess|midnight/);
+    const two = await bardoIn(dir, ...args, "--json");
+    expect(two.stdout.toLowerCase()).not.toMatch(/duchess|midnight/);
+    expect(two.json).toMatchObject({
+      ok: true,
+      data: { id: "cloaked-guest-2", path: "npcs/cloaked-guest-2.md" },
+    });
+    expect(existsSync(join(dir, "npcs/cloaked-guest.md"))).toBe(true);
+    // an explicit id is the GM's choice
+    expect(
+      (await bardoIn(dir, ...args, "--id", "veiled", "--json")).json,
+    ).toMatchObject({ data: { id: "veiled" } });
+  });
+  it("record, undo, scene and history name entities by what the party knows", async () => {
+    const dir = campaign();
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "add",
+          "npc",
+          "Duchess Midnight",
+          "--id",
+          "duchess-midnight",
+          "--at",
+          "lantern-inn",
+          "--shown-as",
+          "a cloaked guest",
+        )
+      ).code,
+    ).toBe(0);
+    const leaks = (s: string) => /duchess|midnight|sister ide/i.test(s);
+    const text = await bardoIn(dir, "record", "A guest enters");
+    expect(text.code).toBe(0);
+    expect(leaks(text.stdout), text.stdout).toBe(false);
+    expect(text.stdout).toContain("a cloaked guest");
+    expect(text.stdout).toContain("Wren");
+    const json = await bardoIn(dir, "record", "A guest remains", "--json");
+    expect(leaks(json.stdout), json.stdout).toBe(false);
+    const w = (json.json as unknown as { data: { witnesses: unknown[] } }).data
+      .witnesses;
+    expect(w).toContainEqual({ name: "a cloaked guest" });
+    expect(w).toContainEqual({ id: "wren", name: "Wren" });
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "learn",
+          "wren",
+          "A tale.",
+          "--from",
+          "duchess-midnight",
+        )
+      ).code,
+    ).toBe(0);
+    for (const args of [
+      ["scene"],
+      ["scene", "--json"],
+      ["scene", "--as", "wren", "--json"],
+      ["history"],
+      ["history", "--json"],
+      ["history", "--as", "wren"],
+      ["history", "--as", "wren", "--json"],
+    ]) {
+      const r = await bardoIn(dir, ...args);
+      expect(leaks(r.stdout), `${args.join(" ")}: ${r.stdout}`).toBe(false);
+    }
+    for (const json of [[], ["--json"]]) {
+      const u = await bardoIn(dir, "undo", ...json);
+      expect(u.code).toBe(0);
+      expect(leaks(u.stdout), u.stdout).toBe(false);
+    }
+    const u = await bardoIn(dir, "undo", "--json");
+    expect(leaks(u.stdout), u.stdout).toBe(false);
+    expect(u.stdout).toContain("a cloaked guest");
+  });
+  it("check warns ID_REVEALS_NAME when a shown_as entity's id holds a word of its name", async () => {
+    const dir = campaign();
+    for (const [id, shownAs] of [
+      ["duchess-midnight", "a cloaked guest"],
+      ["cloaked-guest", "a cloaked guest"],
+      ["masked-duchess", "a masked duchess"],
+    ])
+      expect(
+        (
+          await bardoIn(
+            dir,
+            "add",
+            "npc",
+            "Duchess Midnight",
+            "--id",
+            id as string,
+            "--shown-as",
+            shownAs as string,
+          )
+        ).code,
+      ).toBe(0);
+    const c = (await bardoIn(dir, "check", "--json")).json as unknown as {
+      data: { warnings: { code: string; path?: string; message: string }[] };
+    };
+    const hits = c.data.warnings.filter((x) => x.code === "ID_REVEALS_NAME");
+    expect(hits.map((x) => x.path)).toEqual(["npcs/duchess-midnight.md"]);
+    expect(hits[0]?.message).not.toMatch(/duchess|midnight/i);
   });
 });

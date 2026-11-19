@@ -11,6 +11,7 @@
 // `secret:` value becomes [hidden], wherever it appears (whole words, any case, possessives
 // included). `bardo check` still warns about such repetitions so authors fix the source.
 import type { CampaignConfig } from "../campaign/config.ts";
+import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { type Claim, knowsName } from "../knowledge/knowledge.ts";
@@ -67,10 +68,24 @@ export interface Lens {
   readonly viewers: readonly string[];
   /** Whether the view may show this entity's real name (and id). */
   readonly knows: (entityId: string) => boolean;
+  /**
+   * How the view names an entity: its id and name when the name is known, else only its
+   * shown_as. `header` stands in for an entity that is gone (an undone add).
+   */
+  readonly display: (
+    entityId: string,
+    header?: Pick<EntityHeader, "name" | "shownAs">,
+  ) => Shown;
   /** Redacts unlearned names and secret values (the identity for the GM). */
   readonly redact: (text: string) => string;
   /** One fact value: text redacted, a number or boolean equal to a secret value hidden. */
   readonly redactValue: (value: Scalar) => Scalar;
+}
+
+/** An entity as a view names it: the id only when the name is known (review r3 F5). */
+export interface Shown {
+  readonly id?: string;
+  readonly name: string;
 }
 
 export const HIDDEN = "[hidden]";
@@ -114,6 +129,27 @@ function replacer(terms: ReadonlyMap<string, string>) {
     ) ??
     HIDDEN;
   return (text: string) => text.normalize("NFC").replace(re, lookup);
+}
+
+const STOP_WORDS = new Set(["a", "an", "the", "of", "and"]);
+const wordsOf = (s: string) =>
+  (slugify(s) ?? "").split("-").filter((w) => w !== "" && !STOP_WORDS.has(w));
+
+/**
+ * Whether an entity's id gives away the name it hides behind shown_as: the id holds a word of
+ * its name or aliases that its shown_as does not hold (review r3 F5).
+ */
+export function idRevealsName(
+  h: Pick<EntityHeader, "id" | "name" | "aliases" | "shownAs">,
+): boolean {
+  if (h.shownAs === undefined) return false;
+  const shown = new Set(wordsOf(h.shownAs));
+  const hidden = new Set(
+    [h.name, ...(h.aliases ?? [])]
+      .flatMap(wordsOf)
+      .filter((w) => !shown.has(w)),
+  );
+  return h.id.split(/[-_]/).some((part) => hidden.has(part));
 }
 
 /**
@@ -181,6 +217,10 @@ export function makeLens(
       view: "gm",
       viewers: [],
       knows: () => true,
+      display: (id, header) => ({
+        id,
+        name: world.entities.get(id)?.header.name ?? header?.name ?? id,
+      }),
       redact: (t) => t,
       redactValue: (v) => v,
     };
@@ -219,15 +259,47 @@ export function makeLens(
       if (n.trim().length > 0 && !secrets.has(key(n.trim())))
         terms.set(key(n.trim()), shown);
   };
-  for (const [id, g] of gone) hide(id, g.names);
-  for (const e of world.entities.values())
-    hide(e.header.id, [e.header.name, ...(e.header.aliases ?? [])]);
+  for (const [id, g] of gone) {
+    const [name = id, ...aliases] = [...g.names];
+    const reveals =
+      !world.entities.has(id) &&
+      idRevealsName({
+        id,
+        name,
+        aliases,
+        ...(g.shownAs === undefined ? {} : { shownAs: g.shownAs }),
+      });
+    hide(id, reveals ? [...g.names, id] : g.names);
+  }
+  // An id that gives the name away is hidden like the name (it reaches prose through --from,
+  // a path or a summary).
+  for (const e of world.entities.values()) {
+    const h = e.header;
+    const names = [h.name, ...(h.aliases ?? [])];
+    hide(h.id, idRevealsName(h) ? [...names, h.id] : names);
+  }
   const redact = replacer(terms);
+  const display = (
+    id: string,
+    header?: Pick<EntityHeader, "name" | "shownAs">,
+  ): Shown => {
+    const e = world.entities.get(id)?.header;
+    const shownAs = e ? e.shownAs : (gone.get(id)?.shownAs ?? header?.shownAs);
+    const known =
+      shownAs === undefined ||
+      viewers.includes(id) ||
+      viewers.some((v) => knowsName(world.claims, v, id));
+    if (!known) return { name: hideSecrets(shownAs as string) };
+    const name =
+      e?.name ?? header?.name ?? [...(gone.get(id)?.names ?? [])][0] ?? id;
+    return { id, name: redact(name) };
+  };
   return {
     kind: spec.kind,
     view: viewLabel(spec),
     viewers,
     knows,
+    display,
     redact,
     redactValue: (v) =>
       typeof v === "string"

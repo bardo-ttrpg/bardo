@@ -23,7 +23,7 @@ import {
   voidedRolls,
 } from "../log/events.ts";
 import { gmOnlyLines } from "../secrets.ts";
-import { hasWord, secretToken } from "../views/lens.ts";
+import { hasWord, idRevealsName, secretToken } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
 
@@ -219,6 +219,12 @@ export function checkCampaign(input: CheckInput): CheckReport {
       warn(
         "SECRET_TOO_SHORT",
         "A secret: value is a single character, which player views cannot hide (it would match ordinary text). Use a longer value or move it into the GM-only section.",
+        e.path,
+      );
+    if (idRevealsName(h))
+      warn(
+        "ID_REVEALS_NAME",
+        "Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).",
         e.path,
       );
     if (h.shownAs !== undefined && h.name.length >= 3) {

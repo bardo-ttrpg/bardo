@@ -38,7 +38,7 @@ describe("core-10", () => {
     // Setup: plant markers in the GM-only sections, then adopt the copy as Bardo's own.
     for (const [file, mark] of [
       ["places/lantern-inn.md", MARKERS[0]],
-      ["npcs/ide.md", MARKERS[1]],
+      ["npcs/hooded-pilgrim.md", MARKERS[1]],
     ] as const) {
       const p = join(dir, file);
       writeFileSync(p, `${readFileSync(p, "utf8").trimEnd()} ${mark}\n`);
@@ -67,7 +67,7 @@ describe("core-10", () => {
       "wren",
       "The pilgrim is called Sister Ide.",
       "--name",
-      "ide",
+      "hooded-pilgrim",
       "--from",
       "hollis",
     );
@@ -135,12 +135,13 @@ describe("core-10", () => {
       "record",
       "Bram bursts in, shouting that the brook is rising.",
     );
+    // Named as the party knows them: Wren learned the pilgrim's name in turn 2.
     expect(seen.data.witnesses).toEqual([
-      "bram",
-      "hollis",
-      "ide",
-      "tamsin",
-      "wren",
+      { id: "bram", name: "Bram" },
+      { id: "hollis", name: "Hollis" },
+      { id: "hooded-pilgrim", name: "Sister Ide" },
+      { id: "tamsin", name: "Tamsin" },
+      { id: "wren", name: "Wren" },
     ]);
 
     // 9. A mistake, undone byte for byte.

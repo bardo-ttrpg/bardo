@@ -105,6 +105,26 @@ export function parseExits(items: readonly string[]): Exit[] | Refusal {
   return out;
 }
 
+/** A free id made from shown_as: "a hooded pilgrim" -> hooded-pilgrim, then hooded-pilgrim-2. */
+export function neutralId(
+  shownAs: string,
+  kind: EntityKind,
+  world: Pick<AddWorld, "entities" | "paths">,
+): string {
+  const base =
+    slugify(shownAs.replace(/^\s*(a|an|the)\s+/i, "")) ??
+    slugify(shownAs) ??
+    kind;
+  for (let n = 1; ; n++) {
+    const id = n === 1 ? base : `${base.slice(0, 56).replace(/-+$/, "")}-${n}`;
+    if (
+      !world.entities.has(id) &&
+      !world.paths.has(`${folderFor(kind)}/${id}.md`)
+    )
+      return id;
+  }
+}
+
 export function decideAdd(
   input: AddInput,
   world: AddWorld,
@@ -120,7 +140,13 @@ export function decideAdd(
       "BAD_TEXT",
       "--shown-as must be one line of up to 120 characters.",
     );
-  const id = input.id ?? slugify(input.name);
+  // An NPC hidden behind --shown-as gets its id from what players see, never from its name:
+  // ids appear in command output (review r3 F5).
+  const id =
+    input.id ??
+    (input.shownAs !== undefined
+      ? neutralId(input.shownAs, input.kind, world)
+      : slugify(input.name));
   if (id === null || !isValidId(id))
     return refuse(
       "BAD_ID",
