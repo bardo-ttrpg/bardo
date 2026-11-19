@@ -12,6 +12,8 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  CAMPAIGN_MAPS,
+  DEFAULT_PACK,
   defaultConfig,
   ERROR_CODES,
   FIXED_FIELDS,
@@ -21,6 +23,7 @@ import {
   PROTOCOL_WORDS,
   parseEntityFile,
   redactStrings,
+  serializePack,
 } from "@bardo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dataRanges, lastNet } from "../src/boundary.ts";
@@ -1477,5 +1480,242 @@ describe("review r4 F2: invisible characters in protected metadata are refused a
         expect(JSON.stringify(r.json)).not.toMatch(/vey|grey nun|vault/i);
       }
     expect((await bardoIn(dir, "check", "--json")).code).toBe(0);
+  });
+});
+
+// ---- M3: the world -----------------------------------------------------------------------
+describe("M3: the world keeps every planted secret out of player views", () => {
+  let dir = "";
+  let hidden = ""; // the generated settlement given a shown_as
+  const outputs: Ran[] = [];
+  const run = async (...args: string[]) => {
+    const r = await bardoIn(dir, ...args);
+    outputs.push({ args, out: r.stdout + r.stderr });
+    return r;
+  };
+  const both = async (
+    args: string[],
+    opts: { fails?: string; mutates?: boolean; keep?: boolean } = {},
+  ) => {
+    for (const json of [false, true]) {
+      const a = json ? [...args, "--json"] : args;
+      const r = await run(...a);
+      if (opts.fails) {
+        expect(r.code, `${a.join(" ")}: ${r.stdout}${r.stderr}`).not.toBe(0);
+        if (json)
+          expect(r.json?.error, a.join(" ")).toMatchObject({
+            code: opts.fails,
+          });
+        continue;
+      }
+      expect(r.code, `${a.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
+      if (opts.mutates && (!json || !opts.keep))
+        expect((await run("undo")).code).toBe(0);
+    }
+  };
+  const planted3 = () => [
+    ...PLANTED,
+    new RegExp(`\\b${hidden}\\b`, "i"),
+    /GMLEAK-ERA/i,
+  ];
+
+  beforeAll(async () => {
+    dir = await planted();
+    // A pack whose words collide with the hidden names and the secrets.
+    const pack = JSON.parse(serializePack(DEFAULT_PACK));
+    pack.festivals = [
+      "Festival of Sister Ide",
+      "Feast of the cellar key",
+      "Silverbriar Night",
+    ];
+    for (const k of Object.keys(pack.weather.kinds))
+      pack.weather.kinds[k].text = `Sister Ide feels the ${k} near Silverbriar`;
+    // the good is named exactly like the pilgrim's secret
+    const swap = (g: string) => (g === "grain" ? "the cellar key" : g);
+    pack.goods = pack.goods.map((g: { name: string }) => ({
+      ...g,
+      name: swap(g.name),
+    }));
+    for (const t of Object.values(pack.terrains) as { goods: string[] }[])
+      t.goods = t.goods.map(swap);
+    pack.signs.shortage = "{good} is scarce, says Sister Ide";
+    pack.signs.glut = "{good} is plentiful at Silverbriar";
+    pack.signs.caravan = "a caravan brought {good} for Sister Ide";
+    pack.eras[0].name = "GMLEAK-ERA";
+    writeFileSync(join(dir, "rules/world/pack.json"), serializePack(pack));
+    const s = await bardoIn(
+      dir,
+      "world",
+      "seed",
+      "--regions",
+      "2",
+      "--seed",
+      "a1b2c3d4",
+      "--join",
+      "square",
+      "--routines",
+      "--json",
+    );
+    expect(s.code, s.stdout).toBe(0);
+    // The settlement the square was joined to gets a shown_as: its generated name is hidden.
+    const square = readFileSync(join(dir, "places/square.md"), "utf8");
+    const anchor = /- ([a-z]+-[0-9a-f]{6}): \d+/.exec(square)?.[1] as string;
+    const file = join(dir, `places/${anchor}.md`);
+    const text = readFileSync(file, "utf8");
+    hidden = /name: "([^"]+)"/.exec(text)?.[1] as string;
+    writeFileSync(
+      file,
+      text.replace(/name: "[^"]+"\n/, `$&shown_as: "a misty hamlet"\n`),
+    );
+    const c = await bardoIn(dir, "check", "--accept", "--json");
+    expect(c.code, c.stdout).toBe(0);
+    // The party walks there: past the square, then by the road.
+    expect(
+      (await bardoIn(dir, "move", "wren", "tamsin", "--to", "square")).code,
+    ).toBe(0);
+    const t = await bardoIn(dir, "travel", "wren", "tamsin", "--to", anchor);
+    expect(t.code, t.stdout).toBe(0);
+    // Let the months pass until news reaches the party from a place it has been.
+    for (let i = 0; i < 12; i++) {
+      const w = await bardoIn(dir, "world", "--json");
+      if ((w.json?.data as { events: unknown[] }).events.length) break;
+      await bardoIn(dir, "time", "advance", "30d");
+    }
+  });
+
+  it("world, world line, scene and time", async () => {
+    await both(["world"]);
+    await both(["scene"]);
+    await both(["scene", "--as", "wren"]);
+    await both(["time"]);
+    const w = await bardoIn(dir, "world", "--json");
+    const data = w.json?.data as {
+      places: { weather: unknown; prices: unknown[] }[];
+      events: unknown[];
+      date: { nextFestival: unknown };
+    };
+    expect(data.places[0]?.prices.length).toBeGreaterThan(0);
+    expect(data.events.length).toBeGreaterThan(0);
+    expect(data.date.nextFestival).not.toBeNull();
+  });
+
+  it("world seed, world pack use and world routine, done and refused", async () => {
+    await both(["world", "seed"]); // nothing to fill
+    await both(["world", "seed", "--regions", "3"], { mutates: true });
+    await both(["world", "seed", "--seed", "00000000"], {
+      fails: "WORLD_CONFLICT",
+    });
+    await both(["world", "seed", "--join", "nowhere-at-all"], {
+      fails: "UNKNOWN_ENTITY",
+    });
+    await both(["world", "pack", "use", "neutral"], { mutates: true });
+    await both(["world", "pack", "use", "elvish"], { fails: "USAGE" });
+    await both(
+      [
+        "world",
+        "routine",
+        "hooded-pilgrim",
+        "--home",
+        "lantern-inn",
+        "--slot",
+        "08:00-18:00 silverbriar",
+      ],
+      { mutates: true, keep: true },
+    );
+    await both(
+      [
+        "world",
+        "routine",
+        "hooded-pilgrim",
+        "--home",
+        "lantern-inn",
+        "--slot",
+        "08:00-30:00 silverbriar",
+      ],
+      { fails: "BAD_ROUTINE" },
+    );
+    await both(["world", "routine", "wren", "--resume"], {
+      fails: "NOT_A_CHARACTER",
+    });
+    await both(
+      [
+        "move",
+        "hooded-pilgrim",
+        "--to",
+        "ford",
+        "--force",
+        "--reason",
+        "Slips away",
+      ],
+      {
+        mutates: true,
+        keep: true,
+      },
+    );
+    await both(["scene"]);
+    await both(["fight", "start", "wren", "tamsin", "hooded-pilgrim"], {
+      fails: "NOT_HERE",
+    });
+    await both(["world", "routine", "hooded-pilgrim", "--resume"], {
+      mutates: true,
+      keep: true,
+    });
+    await both(["world", "routine", "hooded-pilgrim", "--resume"], {
+      mutates: true,
+    });
+    await both(["history", "-n", "500"]);
+    await both(["check"]);
+  });
+
+  it("every JSON key is a protocol word, and every fixed value is Bardo's own", () => {
+    const keys = new Set<string>();
+    const fixed: string[] = [];
+    const walk = (v: unknown, parent: string | null) => {
+      if (Array.isArray(v)) for (const x of v) walk(x, parent);
+      else if (typeof v === "object" && v !== null)
+        for (const [k, x] of Object.entries(v)) {
+          // the entries of campaign maps, and check's counts, are not schema keys
+          if (
+            parent === null ||
+            !(CAMPAIGN_MAPS.has(parent) || parent === "counts")
+          )
+            keys.add(k);
+          if (typeof x === "string" && FIXED_FIELDS.has(k)) fixed.push(x);
+          walk(x, k);
+        }
+    };
+    for (const o of outputs)
+      if (o.args.includes("--json")) walk(JSON.parse(o.out.trim()), null);
+    for (const k of ["world", "weather", "prices", "festival", "events"])
+      expect(keys.has(k), k).toBe(true);
+    expect(
+      [...keys].filter((k) => !PROTOCOL_WORDS.has(k.toLowerCase())),
+    ).toEqual([]);
+    expect(fixed.filter((v) => !/^[a-z_]+$|^[A-Z_]+$/.test(v))).toEqual([]);
+  });
+
+  it("nothing leaked, the collisions were really exercised, and --gm shows it all", async () => {
+    const leaks = outputs.flatMap((o) =>
+      planted3()
+        .filter((re) => re.test(o.out))
+        .map((re) => `${o.args.join(" ")} -> ${re}`),
+    );
+    expect(leaks).toEqual([]);
+    const all = outputs.map((o) => o.out).join("\n");
+    expect(all).toMatch(/a misty hamlet/);
+    expect(all).toMatch(/a hooded pilgrim feels the/);
+    expect(all).toMatch(/\[hidden\] \d+/); // the good named like a secret, with its price
+    expect(all).toMatch(/World at a misty hamlet/);
+    const gm = await bardoIn(dir, "world", "--gm");
+    expect(gm.stdout).toMatch(/^GM VIEW \(spoilers\)/);
+    for (const re of [
+      /GMLEAK-ERA/,
+      /Sister Ide/,
+      new RegExp(hidden),
+      /cellar key/,
+    ])
+      expect(gm.stdout).toMatch(re);
+    const gmJson = await bardoIn(dir, "world", "--gm", "--json");
+    expect(gmJson.json?.data).toMatchObject({ view: "gm" });
   });
 });

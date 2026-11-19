@@ -116,6 +116,15 @@ const word = (x: unknown, min: number, max: number): x is string =>
   x === x.normalize("NFC") &&
   !hasControl(x) &&
   !/[|,]|<!--|-->/.test(x);
+// A line of narration words (weather, signs, festivals, eras, the moon): commas are fine there.
+const sentence = (x: unknown, min: number, max: number): x is string =>
+  typeof x === "string" &&
+  x.length >= min &&
+  x.length <= max &&
+  x === x.trim() &&
+  x === x.normalize("NFC") &&
+  !hasControl(x) &&
+  !/[|]|<!--|-->/.test(x);
 const syllable = (x: unknown, min: number): x is string =>
   typeof x === "string" &&
   x.length >= min &&
@@ -360,7 +369,7 @@ export function validatePack(raw: unknown): PackParse {
             (f) => !["speed", "text", "climate"].includes(f),
           ) ||
           !int(v.speed, 1, 100) ||
-          !word(v.text, 1, 80) ||
+          !sentence(v.text, 1, 80) ||
           (v.climate !== undefined && !CLIMATES.includes(v.climate as Climate))
         )
           bad(
@@ -413,7 +422,7 @@ export function validatePack(raw: unknown): PackParse {
     raw.festivals,
     1,
     64,
-    (v) => word(v, 1, 60),
+    (v) => sentence(v, 1, 60),
     "festival names of up to 60 characters",
   );
 
@@ -425,7 +434,7 @@ export function validatePack(raw: unknown): PackParse {
       const final = i === (raw.eras as unknown[]).length - 1;
       if (
         !isObj(e) ||
-        !word(e.name, 1, 40) ||
+        !sentence(e.name, 1, 40) ||
         (final ? e.until !== null : !int(e.until, last + 1, 1_000_000))
       )
         bad(
@@ -443,7 +452,7 @@ export function validatePack(raw: unknown): PackParse {
     raw.moon,
     8,
     8,
-    (v) => word(v, 1, 40),
+    (v) => sentence(v, 1, 40),
     "phase names (exactly 8, from the new moon)",
   );
 
@@ -452,7 +461,7 @@ export function validatePack(raw: unknown): PackParse {
   else
     for (const k of ["shortage", "glut", "caravan", "other"])
       if (
-        !word(signs[k], 1, 80) ||
+        !sentence(signs[k], 1, 80) ||
         (signs[k] as string).split("{good}").length !== 2
       )
         bad(`signs.${k}`, "must be one line holding {good} once");

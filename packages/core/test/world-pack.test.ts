@@ -181,11 +181,23 @@ describe("world packs", () => {
   });
 
   it("refuses words that would break the world files or the entity parser", () => {
-    for (const word of ["a|b", "a,b", "tab\there", "<!-- x", " lead", "x‮"]) {
+    for (const word of ["a|b", "tab\there", "<!-- x", " lead", "x\u202e"]) {
       const p = JSON.parse(serializePack(DEFAULT_PACK));
       p.festivals[0] = word;
       expect(validatePack(p).ok, JSON.stringify(word)).toBe(false);
     }
+    // a good or a weekday holds no comma (the markets file and routine slots split on it);
+    // narration words may
+    const g = JSON.parse(serializePack(DEFAULT_PACK));
+    g.goods[0].name = "a,b";
+    expect(validatePack(g).ok).toBe(false);
+    const w = JSON.parse(serializePack(DEFAULT_PACK));
+    w.calendar.weekdays[0] = "Moon,day";
+    expect(validatePack(w).ok).toBe(false);
+    const n = JSON.parse(serializePack(DEFAULT_PACK));
+    n.signs.shortage = "{good} is scarce, they say";
+    n.festivals[0] = "Lanterns, Bells";
+    expect(validatePack(n).ok).toBe(true);
     const s = JSON.parse(serializePack(DEFAULT_PACK));
     s.names.vowels = ["a​"];
     expect(validatePack(s).ok).toBe(false);

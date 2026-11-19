@@ -2806,11 +2806,11 @@ const worldShow = (gm: boolean) =>
         config.party,
       );
       for (const p of here) visited.add(p);
+      // The sign text says what happened; the event's kind stays in the GM's report.
       const news = offscreenAt(w.world, clock, visited).map((e) => ({
         place: lens.display(e.place),
         text: e.text,
         good: e.good,
-        kind: e.kind,
         window: e.window,
       }));
       if (!gm) {

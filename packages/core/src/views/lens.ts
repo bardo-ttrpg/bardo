@@ -171,6 +171,10 @@ export const PROTOCOL_WORDS: ReadonlySet<string> = new Set(
     "travel fight action start turn turns round current order init left join leave end",
     "note tally tallytext who before after delta atorbelowzero minute op",
     "approval hash was secretstat",
+    // the world (M3)
+    "world weather festival prices good price travelpercent date season moon nextfestival",
+    "daysuntil regions files joined routines skipped pack npc home slots pinned window",
+    "seed resume routine",
   ]
     .join(" ")
     .split(/\s+/)
@@ -781,6 +785,15 @@ const COUNT_FIELDS = new Set([
   "gmFired",
   "started",
   "startedAt",
+  // the world (M3): offscreen windows, days to a festival, and what world seed made
+  "window",
+  "daysUntil",
+  "regions",
+  "places",
+  "files",
+  "joined",
+  "routines",
+  "skipped",
 ]);
 // Fields whose values are all counts.
 const COUNTS = new Set(["counts"]);
