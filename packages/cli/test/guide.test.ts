@@ -143,6 +143,12 @@ describe("the guide (M3: the world)", () => {
     expect(s).toMatch(/adapt it to the campaign's genre/);
     expect(s).toMatch(/bardo world pack use default/);
   });
+  it("the pack is set before the seed, or the world re-seeded (M4 fix 2)", () => {
+    const s = section("The world");
+    expect(s).toMatch(/Set the pack before `bardo world seed`/);
+    expect(s).toContain("`PACK_IN_USE`");
+    expect(s).toMatch(/`bardo undo` the seed, set the pack, and seed again/);
+  });
   it("routines and pinned", () => {
     const s = section("The world");
     expect(s).toMatch(/bardo world routine <npc> --home <place> --slot/);

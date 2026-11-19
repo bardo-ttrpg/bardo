@@ -199,6 +199,10 @@ export const ERROR_CODES = {
     "refusal",
     "The campaign has no world seed yet. Run bardo world seed (only when the player wants a generated world).",
   ],
+  PACK_IN_USE: [
+    "refusal",
+    "The seeded world was made with other pack words than this pack can keep (its markets' goods) or make again (its regions). Nothing was changed; the message says which. Set the pack before bardo world seed.",
+  ],
   NO_ROUTINE: ["refusal", "That NPC has no routine."],
   BAD_ROUTINE: [
     "usage",

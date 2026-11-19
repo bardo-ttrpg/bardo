@@ -3026,15 +3026,26 @@ const worldPackUse = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store } = yield* view;
-        yield* store.read(PACK_PATH);
-        const r = yield* store.commit(() => decidePackUse(input.name));
+        const world = {
+          packText: yield* store.read(PACK_PATH),
+          marketsText: yield* store.read(MARKETS_PATH),
+          geographyText: yield* store.read(GEOGRAPHY_PATH),
+        };
+        const r = yield* store.commit(() => decidePackUse(input.name, world));
+        type Out = {
+          pack: string;
+          path: string;
+          kept: { goods: string[]; terrains: string[] };
+        };
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: r.plan.output as { pack: string; path: string },
-          text: (d) =>
-            `The world pack is now ${d.pack} (${d.path}); adapt its words to the campaign's genre.`,
-        } satisfies Shown<{ pack: string; path: string }>;
+          data: r.plan.output as Out,
+          text: (d) => {
+            const kept = [...d.kept.goods, ...d.kept.terrains];
+            return `The world pack is now ${d.pack} (${d.path})${kept.length ? `; it keeps ${kept.join(", ")}, which the seeded world already uses (its files keep their words)` : ""}. Adapt its words to the campaign's genre before seeding more.`;
+          },
+        } satisfies Shown<Out>;
       }),
     ),
 ).pipe(

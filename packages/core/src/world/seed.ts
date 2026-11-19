@@ -223,6 +223,21 @@ export function decideWorldSeed(
   const perStage =
     world.config.world?.minutesPerStage ?? DEFAULT_MINUTES_PER_STAGE;
   const gen = generateWorld(seed, n, world.pack);
+  // A generated id is its name and a piece of its permanent id (campaignId). When a saved
+  // place holds that piece under another name, the pack's words changed after the seed, and
+  // growing would make the saved regions a second time under the new names.
+  const savedIds = new Set((world.geography?.places ?? []).map((p) => p.id));
+  const piece = (id: string) => id.slice(id.lastIndexOf("-") + 1);
+  const savedPieces = new Set([...savedIds].map(piece));
+  const remade = gen.places.some(
+    (p) => !savedIds.has(p.id) && savedPieces.has(piece(p.id)),
+  );
+  if (remade)
+    return refuse(
+      "PACK_IN_USE",
+      `This world was seeded with other words than ${PACK_PATH} holds now, so growing it would make its regions again under other names. Nothing was changed.`,
+      "Grow it with the pack it was made with (put that pack back), or bardo undo the seed and seed again with this pack. Set the pack before bardo world seed.",
+    );
 
   // ---- geography: saved records win -----------------------------------------------------
   const saved = new Map((world.geography?.places ?? []).map((p) => [p.id, p]));

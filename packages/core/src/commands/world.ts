@@ -1,7 +1,8 @@
 // bardo world pack use <name> and bardo world routine <npc> (bardo world seed is in
 // world/seed.ts, and the world views in world/view.ts).
 //
-//   world pack use default|neutral      copies a built-in pack into rules/world/pack.json
+//   world pack use default|neutral      copies a built-in pack into rules/world/pack.json,
+//                                        keeping the words a seeded world already uses
 //   world routine <npc> --home <place> --slot "08:00-18:00 <place> [Weekday, Weekday]"...
 //                                        writes the NPC's routine into its front matter
 //   world routine <npc> --resume         clears pinned: the NPC keeps to its routine again
@@ -9,18 +10,49 @@ import { serializeEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { minutesPerDay } from "../time/calendar.ts";
-import { PACK_PATH, serializePack } from "../world/pack.ts";
-import { BUILT_IN_PACKS } from "../world/packs.ts";
+import {
+  keepWorldWords,
+  PACK_PATH,
+  packIssueText,
+  parsePack,
+  serializePack,
+  type WorldPack,
+} from "../world/pack.ts";
+import { BUILT_IN_PACKS, DEFAULT_PACK } from "../world/packs.ts";
 import {
   formatSlot,
   parseSlot,
   type RoutineSlotText,
   routineOf,
 } from "../world/routineText.ts";
+import {
+  GEOGRAPHY_PATH,
+  MARKETS_PATH,
+  parseGeography,
+  parseMarkets,
+} from "../world/worldFiles.ts";
 import type { Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
 
-export function decidePackUse(name: string): Plan | Refusal {
+/** What `world pack use` reads: the pack as it is, and the seeded world's files (null: absent). */
+export interface PackUseWorld {
+  readonly packText: string | null;
+  readonly marketsText: string | null;
+  readonly geographyText: string | null;
+}
+
+const listed = (words: readonly string[]) =>
+  words.slice(0, 8).join(", ") + (words.length > 8 ? ", ..." : "");
+
+/**
+ * Copies a built-in pack into rules/world/pack.json. A seeded world's files keep the words
+ * they were made with, so the new pack also keeps the goods and terrains they name that it
+ * lacks, taken from the current pack; when it cannot, nothing is written (PACK_IN_USE).
+ */
+export function decidePackUse(
+  name: string,
+  world: PackUseWorld,
+): Plan | Refusal {
   const pack = Object.hasOwn(BUILT_IN_PACKS, name)
     ? BUILT_IN_PACKS[name]
     : undefined;
@@ -30,12 +62,42 @@ export function decidePackUse(name: string): Plan | Refusal {
       `There is no built-in pack called “${name}”.`,
       `Built-in packs: ${Object.keys(BUILT_IN_PACKS).join(", ")}.`,
     );
+  let current: WorldPack | null = DEFAULT_PACK;
+  if (world.packText !== null) {
+    const p = parsePack(world.packText);
+    current = p.ok ? p.pack : null;
+  }
+  const markets =
+    world.marketsText === null ? null : parseMarkets(world.marketsText);
+  const geography =
+    world.geographyText === null ? null : parseGeography(world.geographyText);
+  const kept = keepWorldWords(pack, current, {
+    goods: markets?.ok
+      ? markets.doc.flatMap((m) => [...m.produces, ...m.needs])
+      : [],
+    terrains: geography?.ok ? geography.doc.places.map((p) => p.terrain) : [],
+  });
+  const hint =
+    "Set the pack before bardo world seed. To re-word a seeded world, bardo undo the seed and seed again; or add the goods to rules/world/pack.json by hand (any price) and run bardo check.";
+  if (!kept.ok)
+    return "missing" in kept
+      ? refuse(
+          "PACK_IN_USE",
+          `The seeded world's markets (${MARKETS_PATH}) name goods the ${name} pack lacks (${listed(kept.missing)}), and ${current ? "the current pack does not hold them either" : "the current pack does not read"}, so they cannot be kept. Nothing was changed.`,
+          hint,
+        )
+      : refuse(
+          "PACK_IN_USE",
+          `The ${name} pack cannot also hold the goods and terrains the seeded world's markets and map (${MARKETS_PATH}, ${GEOGRAPHY_PATH}) use: ${packIssueText(kept.issues)}. Nothing was changed.`,
+          hint,
+        );
+  const words = [...kept.kept.goods, ...kept.kept.terrains];
   return plan({
     command: "world",
-    summary: `World pack: ${name}`,
-    data: { action: "pack", pack: name },
-    changes: [{ path: PACK_PATH, content: serializePack(pack) }],
-    output: { action: "pack", pack: name, path: PACK_PATH },
+    summary: `World pack: ${name}${words.length ? ` (keeps ${listed(words)})` : ""}`,
+    data: { action: "pack", pack: name, kept: kept.kept },
+    changes: [{ path: PACK_PATH, content: serializePack(kept.pack) }],
+    output: { action: "pack", pack: name, path: PACK_PATH, kept: kept.kept },
   });
 }
 

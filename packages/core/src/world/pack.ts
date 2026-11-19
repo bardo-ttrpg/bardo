@@ -550,3 +550,83 @@ export const basePrice = (p: WorldPack, good: string) =>
 /** The terrain a settlement generated on `t` stands on. */
 export const settleOn = (p: WorldPack, t: string) =>
   p.terrains[t]?.settleAs ?? t;
+
+/** The goods the market profiles name that the pack lacks, sorted. */
+export const goodsLacking = (
+  p: WorldPack,
+  profiles: readonly {
+    readonly produces: readonly string[];
+    readonly needs: readonly string[];
+  }[],
+) => {
+  const have = new Set(goodNames(p));
+  return [...new Set(profiles.flatMap((x) => [...x.produces, ...x.needs]))]
+    .filter((g) => !have.has(g))
+    .sort();
+};
+
+export type KeepWords =
+  | {
+      readonly ok: true;
+      readonly pack: WorldPack;
+      readonly kept: {
+        readonly goods: readonly string[];
+        readonly terrains: readonly string[];
+      };
+    }
+  | { readonly ok: false; readonly missing: readonly string[] }
+  | { readonly ok: false; readonly issues: readonly PackIssue[] };
+
+/**
+ * `next`, plus the goods and terrains a seeded world already uses that it lacks, taken from
+ * `current` (the pack the world was made with): the world files keep the words they were
+ * made with, so the pack must still hold them. A used good that `current` lacks too is
+ * `missing`; a used terrain that neither holds is left out (check warns, as before). Fails with
+ * `issues` when the result is no valid pack (for example more than 32 goods).
+ */
+export function keepWorldWords(
+  next: WorldPack,
+  current: WorldPack | null,
+  used: {
+    readonly goods: Iterable<string>;
+    readonly terrains: Iterable<string>;
+  },
+): KeepWords {
+  const goods = [...next.goods];
+  const terrains: Record<string, TerrainDef> = { ...next.terrains };
+  const keptGoods: string[] = [];
+  const keptTerrains: string[] = [];
+  const missing: string[] = [];
+  const addGood = (name: string) => {
+    if (goods.some((g) => g.name === name)) return true;
+    const g = current?.goods.find((x) => x.name === name);
+    if (!g) return false;
+    goods.push(g);
+    keptGoods.push(name);
+    return true;
+  };
+  const addTerrain = (t: string) => {
+    if (Object.hasOwn(terrains, t)) return;
+    const def =
+      current && Object.hasOwn(current.terrains, t)
+        ? current.terrains[t]
+        : undefined;
+    if (!def) return;
+    terrains[t] = def;
+    keptTerrains.push(t);
+    // a valid current pack holds every good its terrains name, and the terrain it settles as
+    for (const g of def.goods) addGood(g);
+    if (def.settleAs !== undefined) addTerrain(def.settleAs);
+  };
+  for (const t of [...new Set(used.terrains)].sort()) addTerrain(t);
+  for (const g of [...new Set(used.goods)].sort())
+    if (!addGood(g)) missing.push(g);
+  if (missing.length) return { ok: false, missing };
+  const v = validatePack({ ...next, goods, terrains });
+  if (!v.ok) return { ok: false, issues: v.issues };
+  return {
+    ok: true,
+    pack: v.pack,
+    kept: { goods: keptGoods.sort(), terrains: keptTerrains.sort() },
+  };
+}

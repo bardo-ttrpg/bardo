@@ -36,6 +36,7 @@ import {
 } from "../views/lens.ts";
 import { validateHistory } from "../world/history.ts";
 import {
+  goodsLacking,
   PACK_PATH,
   packIssueText,
   parsePack,
@@ -389,15 +390,18 @@ export function checkCampaign(input: CheckInput): CheckReport {
 
   // The world: its pack, its files, and the NPCs' routines.
   let pack: WorldPack = DEFAULT_PACK;
+  let packBroken = false;
   if (input.packText !== undefined && input.packText !== null) {
     const p = parsePack(input.packText);
     if (p.ok) pack = p.pack;
-    else
+    else {
+      packBroken = true;
       err(
         "BAD_PACK",
         `The world pack does not read: ${packIssueText(p.issues)}. Fix it, or run bardo world pack use default.`,
         PACK_PATH,
       );
+    }
   }
   const worldFile = (path: string) => input.files.find((f) => f.path === path);
   const settlements = new Set<string>();
@@ -456,17 +460,25 @@ export function checkCampaign(input: CheckInput): CheckReport {
   }
   const marketText = worldFile(MARKETS_PATH);
   if (marketText) {
-    const m = parseMarkets(
-      marketText.text,
-      pack.goods.map((g) => g.name),
-    );
+    // Read without the pack first, so a pack that lost a good the markets name is reported
+    // at the pack (the markets file is fine; the views leave the world out until it is fixed).
+    const m = parseMarkets(marketText.text);
     if (!m.ok)
       err(
         "BAD_WORLD_FILE",
-        `The world markets do not read (${m.issues.join(", ")}); every good must be one of the pack's goods.`,
+        `The world markets do not read (${m.issues.join(", ")}).`,
         MARKETS_PATH,
       );
-    else if (m.doc.some((p) => !settlements.has(p.settlementId)))
+    else {
+      const lacking = goodsLacking(pack, m.doc);
+      if (lacking.length && !packBroken)
+        err(
+          "PACK_LACKS_GOOD",
+          `The world pack lacks goods the world markets name (${lacking.slice(0, 8).join(", ")}${lacking.length > 8 ? ", ..." : ""}), so the world is left out of the views. Add them back to the pack's goods (any price); the generated files keep the words they were made with.`,
+          PACK_PATH,
+        );
+    }
+    if (m.ok && m.doc.some((p) => !settlements.has(p.settlementId)))
       warn(
         "UNKNOWN_REFERENCE",
         "A market names a settlement the world geography does not hold.",

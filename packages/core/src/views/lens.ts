@@ -175,6 +175,8 @@ export const PROTOCOL_WORDS: ReadonlySet<string> = new Set(
     "world weather festival prices good price travelpercent date season moon nextfestival",
     "daysuntil regions files joined routines skipped pack npc home slots pinned window",
     "seed resume routine",
+    // world pack use after a seed (M4)
+    "goods terrains",
   ]
     .join(" ")
     .split(/\s+/)
