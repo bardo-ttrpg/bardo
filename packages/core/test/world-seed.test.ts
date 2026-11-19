@@ -267,7 +267,7 @@ describe("world seed", () => {
     expect(isRefusal(r2) && r2.code).toBe("USAGE");
   });
 
-  it("never modifies an existing file (property): only new files, and the seed in bardo.json", () => {
+  it("is deterministic and idempotent, and never modifies an existing file (property): only new files, and the seed in bardo.json", () => {
     const ID = fc.stringMatching(/^[a-z]{3,8}$/);
     fc.assert(
       fc.property(
@@ -284,6 +284,10 @@ describe("world seed", () => {
           const files = campaign(extra);
           const r = decideWorldSeed(input({ seed, regions }), stateOf(files));
           if (isRefusal(r)) throw new Error(r.message);
+          // deterministic: the same seed, pack and campaign give the same files
+          expect(
+            decideWorldSeed(input({ seed, regions }), stateOf(files)),
+          ).toEqual(r);
           for (const c of r.changes) {
             if (c.path === "bardo.json") {
               const before = parseConfig(files.get("bardo.json") as string);
