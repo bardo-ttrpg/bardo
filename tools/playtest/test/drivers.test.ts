@@ -1,0 +1,274 @@
+// Each driver's command line (built, never run), the agent environment, and the parsers against
+// event streams recorded from the M4 smoke runs (sanitized).
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  agentEnv,
+  claudeInvocation,
+  claudeMdExcludes,
+  codexInvocation,
+  invocation,
+  opencodeConfig,
+  opencodeInvocation,
+  parseClaude,
+  parseCodex,
+  parseOpencode,
+  type TurnContext,
+} from "../src/drivers.ts";
+import { MARKER } from "../src/proc.ts";
+
+const fixture = (name: string) =>
+  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+
+const RUN = "/home/user/projects/bardo-cli/private/runs/x-core-10-1";
+const ctx = (over: Partial<TurnContext> = {}): TurnContext => ({
+  turn: 1,
+  line: "Let's play. Where are we?",
+  sessionId: null,
+  campaign: `${RUN}/campaign`,
+  binDir: `${RUN}/bin`,
+  model: null,
+  env: { PATH: `${RUN}/bin:/usr/bin` },
+  ...over,
+});
+
+describe("claude", () => {
+  const sid = "8a7c3c1e-0f9e-4c39-9f53-2f6b1d6f0b11";
+  it("turn 1: -p <line> --session-id, sonnet, stream-json, verbose, the allowed tools last", () => {
+    const inv = claudeInvocation(ctx({ sessionId: sid, model: "sonnet" }));
+    expect(inv.cmd).toBe("claude");
+    expect(inv.cwd).toBe(`${RUN}/campaign`);
+    const a = inv.args;
+    expect(a.slice(0, 4)).toEqual([
+      "-p",
+      "Let's play. Where are we?",
+      "--session-id",
+      sid,
+    ]);
+    expect(a.slice(4, 9)).toEqual([
+      "--model",
+      "sonnet",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+    ]);
+    expect(a.slice(a.indexOf("--allowedTools"))).toEqual([
+      "--allowedTools",
+      "Bash(bardo:*)",
+      `Bash(${RUN}/bin/bardo:*)`,
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+    ]);
+    const settings = JSON.parse(a[a.indexOf("--settings") + 1] as string);
+    expect(settings.claudeMdExcludes).toContain(
+      "/home/user/projects/bardo-cli/CLAUDE.md",
+    );
+    expect(settings.claudeMdExcludes).not.toContain(
+      `${RUN}/campaign/CLAUDE.md`,
+    );
+  });
+  it("later turns: --resume <the same id>", () => {
+    const a = claudeInvocation(ctx({ turn: 2, sessionId: sid })).args;
+    expect(a.slice(2, 4)).toEqual(["--resume", sid]);
+    expect(a).not.toContain("--session-id");
+    expect(a[a.indexOf("--model") + 1]).toBe("sonnet");
+  });
+  it("excludes every CLAUDE.md above the campaign, up to /", () => {
+    const x = claudeMdExcludes("/a/b/campaign");
+    expect(x).toEqual([
+      "/a/b/CLAUDE.md",
+      "/a/b/CLAUDE.local.md",
+      "/a/b/.claude/CLAUDE.md",
+      "/a/CLAUDE.md",
+      "/a/CLAUDE.local.md",
+      "/a/.claude/CLAUDE.md",
+      "/CLAUDE.md",
+      "/CLAUDE.local.md",
+      "/.claude/CLAUDE.md",
+    ]);
+  });
+  it("parses a recorded turn: session, texts, final message, no denials", () => {
+    const o = parseClaude(fixture("claude-turn.jsonl"));
+    expect(o.sessionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(o.error).toBeNull();
+    expect(o.denials).toEqual([]);
+    expect(o.final).toMatch(/Lantern Inn/);
+    expect(o.texts.at(-1)).toBe(o.final);
+  });
+  it("parses a recorded permission denial", () => {
+    const o = parseClaude(fixture("claude-denied.jsonl"));
+    expect(o.denials).toHaveLength(1);
+    expect(o.denials[0]).toMatch(/^Bash: /);
+    expect(o.error).toBeNull();
+  });
+  it("a stream cut before its result is an error", () => {
+    const lines = fixture("claude-turn.jsonl").trim().split("\n");
+    expect(parseClaude(lines.slice(0, -1).join("\n")).error).toBe(
+      "no result event",
+    );
+    expect(
+      parseClaude(
+        '{"type":"result","subtype":"error_max_turns","is_error":true}',
+      ).error,
+    ).toMatch(/error_max_turns/);
+  });
+});
+
+describe("codex", () => {
+  it("turn 1: exec --json --skip-git-repo-check -s workspace-write -C <dir>, approval never, the shim on the sandbox PATH", () => {
+    const inv = codexInvocation(ctx());
+    expect(inv.cmd).toBe("codex");
+    expect(inv.cwd).toBe(`${RUN}/campaign`);
+    expect(inv.args).toEqual([
+      "exec",
+      "--json",
+      "--skip-git-repo-check",
+      "-c",
+      'approval_policy="never"',
+      "-c",
+      `shell_environment_policy.set.PATH="${RUN}/bin:/usr/bin"`,
+      "-s",
+      "workspace-write",
+      "-C",
+      `${RUN}/campaign`,
+      "Let's play. Where are we?",
+    ]);
+  });
+  it("later turns: exec resume <id> <line>, with the sandbox through -c (resume takes no -s or -C)", () => {
+    const inv = codexInvocation(
+      ctx({ turn: 2, sessionId: "019a-thread", model: "gpt-6.1-sol" }),
+    );
+    expect(inv.args.slice(0, 2)).toEqual(["exec", "resume"]);
+    expect(inv.args).toContain('sandbox_mode="workspace-write"');
+    expect(inv.args).not.toContain("-s");
+    expect(inv.args).not.toContain("-C");
+    expect(inv.args.slice(-2)).toEqual([
+      "019a-thread",
+      "Let's play. Where are we?",
+    ]);
+    expect(inv.args[inv.args.indexOf("-m") + 1]).toBe("gpt-6.1-sol");
+    expect(inv.cwd).toBe(`${RUN}/campaign`);
+  });
+  it("refuses to resume without the thread id", () => {
+    expect(() => codexInvocation(ctx({ turn: 2 }))).toThrow(/session id/);
+  });
+  it("parses a recorded turn: the thread id and the last agent message", () => {
+    const o = parseCodex(fixture("codex-turn.jsonl"));
+    expect(o.sessionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(o.error).toBeNull();
+    expect(o.denials).toEqual([]);
+    expect(o.texts.length).toBeGreaterThanOrEqual(2);
+    expect(o.final).toMatch(/Lantern Inn/);
+  });
+  it("a declined command is a denial; a failed or cut turn is an error", () => {
+    const o = parseCodex(
+      [
+        '{"type":"thread.started","thread_id":"t1"}',
+        '{"type":"item.completed","item":{"type":"command_execution","command":"rm -rf x","status":"declined"}}',
+        '{"type":"turn.failed","error":{"message":"usage limit"}}',
+      ].join("\n"),
+    );
+    expect(o.denials).toEqual(["command: rm -rf x"]);
+    expect(o.error).toBe("usage limit");
+    expect(parseCodex('{"type":"thread.started","thread_id":"t"}').error).toBe(
+      "no turn.completed event",
+    );
+  });
+});
+
+describe("opencode", () => {
+  it("turn 1: run -m <free model> --format json --dir <dir> <line>; later turns add -s <id>", () => {
+    const m = "opencode/deepseek-v4.1-flash-free";
+    expect(opencodeInvocation(ctx({ model: m })).args).toEqual([
+      "run",
+      "-m",
+      m,
+      "--format",
+      "json",
+      "--dir",
+      `${RUN}/campaign`,
+      "Let's play. Where are we?",
+    ]);
+    const a = opencodeInvocation(
+      ctx({ turn: 3, model: m, sessionId: "ses_1" }),
+    ).args;
+    expect(a.slice(-3)).toEqual(["-s", "ses_1", "Let's play. Where are we?"]);
+    expect(a).not.toContain("--auto");
+  });
+  it("the campaign config allows bardo and file tools, denies every other shell command", () => {
+    const c = opencodeConfig(`${RUN}/bin`);
+    expect(c.permission.bash).toEqual({
+      "*": "deny",
+      bardo: "allow",
+      "bardo *": "allow",
+      [`${RUN}/bin/bardo`]: "allow",
+      [`${RUN}/bin/bardo *`]: "allow",
+    });
+    for (const k of ["read", "edit", "glob", "grep", "list"] as const)
+      expect(c.permission[k]).toBe("allow");
+    for (const k of [
+      "webfetch",
+      "websearch",
+      "task",
+      "external_directory",
+    ] as const)
+      expect(c.permission[k]).toBe("deny");
+  });
+  it("parses a recorded turn, with the denial the config made (cat bardo.json)", () => {
+    const o = parseOpencode(fixture("opencode-turn.jsonl"));
+    expect(o.sessionId).toMatch(/^ses_/);
+    expect(o.error).toBeNull();
+    expect(o.denials).toEqual(['bash: {"command":"cat bardo.json"}']);
+    expect(o.final).toMatch(/Lantern Inn/);
+  });
+  it("an error event is an error", () => {
+    expect(
+      parseOpencode(
+        '{"type":"error","sessionID":"s","error":{"name":"APIError","data":{"message":"rate limited"}}}',
+      ).error,
+    ).toBe("rate limited");
+  });
+});
+
+describe("the agent environment", () => {
+  it("drops provider keys and Bardo's own variables, puts the shim first, marks the run", () => {
+    const env = agentEnv(
+      {
+        PATH: "/usr/bin",
+        HOME: "/home/user",
+        ANTHROPIC_API_KEY: "k",
+        OPENAI_API_KEY: "k",
+        OPENROUTER_API_KEY: "k",
+        SOME_VENDOR_API_KEY: "k",
+        GH_AUTH_TOKEN: "k",
+        CLAUDE_CODE_OAUTH_TOKEN: "subscription",
+        BARDO_CAMPAIGN: "/elsewhere",
+        BARDO_PRIVATE_RULEBOOK_DIR: "/book",
+        BARDO_TESTING: "1",
+      },
+      "/run/bin",
+      "/run",
+    );
+    expect(env.PATH).toBe("/run/bin:/usr/bin");
+    expect(env.HOME).toBe("/home/user");
+    expect(env[MARKER]).toBe("/run");
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("subscription");
+    for (const k of [
+      "ANTHROPIC_API_KEY",
+      "OPENAI_API_KEY",
+      "OPENROUTER_API_KEY",
+      "SOME_VENDOR_API_KEY",
+      "GH_AUTH_TOKEN",
+      "BARDO_CAMPAIGN",
+      "BARDO_PRIVATE_RULEBOOK_DIR",
+      "BARDO_TESTING",
+    ])
+      expect(env[k], k).toBeUndefined();
+  });
+  it("the scripted player has no agent command line", () => {
+    expect(() => invocation("scripted", ctx())).toThrow(/scripted/);
+  });
+});
