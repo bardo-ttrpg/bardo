@@ -77,12 +77,18 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
   });
 
   it("setup-24xx: an empty campaign, the rulebook copied in, and the shingle check over this checkout", async () => {
-    // An invented stand-in for the private rulebook: none of it is in any tracked file.
+    // An invented stand-in for the private rulebook: none of it is in any tracked file. Its
+    // words are spelt backwards here, since this file is tracked and the check scans it too.
     const book = mkdtempSync(join(root, "book-"));
     writeFileSync(join(book, "24XX.pdf"), "%PDF-1.4 stand-in\n");
+    const words =
+      "arbez ztrauq niloiv edalamram tibro ardnut elkcip enohpoxas reicalg tunlaw temoc drojf";
     writeFileSync(
       join(book, "24XX.txt"),
-      "Zebra quartz violin marmalade orbit tundra pickle saxophone glacier walnut comet fjord.\n",
+      `${words
+        .split(" ")
+        .map((w) => [...w].reverse().join(""))
+        .join(" ")}.\n`,
     );
     const r = await playRun(options("setup-24xx"), loadScript("setup-24xx"), {
       ...env,
