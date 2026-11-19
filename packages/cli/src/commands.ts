@@ -54,7 +54,6 @@ import {
   type RollDraft,
   type RuleLookup,
   recordedApprovals,
-  redactDeep,
   refuse,
   rerollOf,
   rulePath,
@@ -77,6 +76,14 @@ import {
 } from "@bardo/core";
 import { Effect, FileSystem, Option, Path } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import {
+  emission,
+  lensWorld,
+  type Outcome,
+  partyLens,
+  protect,
+  resetEmission,
+} from "./boundary.ts";
 import { BardoError, bardoError, fromRefusal } from "./errors.ts";
 import { emitFailure, emitSuccess, type Success } from "./output.ts";
 import {
@@ -111,18 +118,20 @@ const cryptoRng: Rng = { int: (n) => randomInt(n) };
 
 // Test seams (see the repository's AGENTS.md). They change nothing unless BARDO_TESTING=1 is
 // set as well, so a stray variable cannot make a real campaign crash or skip the lock wait.
-// Notices the store gives while a command runs (a lock taken over); run() adds them to the
-// command's warnings.
-const notices: Warning[] = [];
+// The store tells the output boundary about notices (a lock taken over) and about a commit.
 const storeOptions = (): StoreOptions => {
   const warn = (w: Warning) => {
-    notices.push(w);
+    emission.notices.push(w);
   };
-  if (process.env.BARDO_TESTING !== "1") return { warn };
+  const onCommit = (c: { seq: number; command: string }) => {
+    emission.committed = c;
+  };
+  if (process.env.BARDO_TESTING !== "1") return { warn, onCommit };
   const fault = process.env.BARDO_TEST_FAULT;
   const wait = Number(process.env.BARDO_LOCK_WAIT_MS);
   return {
     warn,
+    onCommit,
     ...(fault
       ? {
           fault: (step: string) =>
@@ -151,42 +160,53 @@ const openWith = (recover: boolean) =>
       process.cwd(),
     );
     const store = yield* openStore(dir, storeOptions());
+    // Known to the output boundary before recovery, which can fail naming stored paths.
+    emission.store = store;
     if (recover) yield* store.recover;
     return store;
   });
 const open = openWith(true);
 
-/** Runs a handler body and prints its outcome; every failure becomes a stable error code. */
-const run = <R>(body: Effect.Effect<Success, BardoError, R>) =>
+const asError = (d: unknown) =>
+  d instanceof BardoError
+    ? d
+    : bardoError(
+        "INTERNAL",
+        `Unexpected error: ${String((d as Error)?.message ?? d)}`,
+      );
+
+/**
+ * Runs a handler body and prints its outcome; every failure becomes a stable error code. This
+ * is the only place that prints a command's outcome, and everything it prints passes the
+ * output boundary first (boundary.ts): `gm` marks a --gm view, `tolerant` is for check.
+ */
+const run = <R>(
+  body: Effect.Effect<Success, BardoError, R>,
+  opts: { readonly gm?: boolean; readonly tolerant?: boolean } = {},
+) =>
   Effect.gen(function* () {
     const root = yield* bardo;
-    notices.length = 0;
-    yield* body.pipe(
-      Effect.tap((s) =>
-        Effect.sync(() =>
-          emitSuccess(
-            { ...s, warnings: [...s.warnings, ...notices.splice(0)] },
-            root.json,
-          ),
-        ),
-      ),
-      Effect.catchTag("BardoError", (e) =>
-        Effect.sync(() => emitFailure(e, root.json)),
+    resetEmission(opts);
+    const outcome: Outcome = yield* body.pipe(
+      Effect.map((success): Outcome => ({ ok: true, success })),
+      Effect.catchTag("BardoError", (error) =>
+        Effect.succeed<Outcome>({ ok: false, error }),
       ),
       Effect.catchDefect((d) =>
-        Effect.sync(() =>
-          emitFailure(
-            d instanceof BardoError
-              ? d
-              : bardoError(
-                  "INTERNAL",
-                  `Unexpected error: ${String((d as Error)?.message ?? d)}`,
-                ),
-            root.json,
-          ),
-        ),
+        Effect.succeed<Outcome>({ ok: false, error: asError(d) }),
       ),
     );
+    const shown = yield* protect(outcome).pipe(
+      // The boundary itself failed: nothing but a code.
+      Effect.catchDefect(() =>
+        Effect.succeed<Outcome>({
+          ok: false,
+          error: bardoError("INTERNAL", undefined, null),
+        }),
+      ),
+    );
+    if (shown.ok) emitSuccess(shown.success, root.json);
+    else emitFailure(shown.error, root.json);
   });
 
 const committed = (
@@ -264,6 +284,7 @@ const init = Command.make(
             .makeDirectory(path.join(dir, ...f.split("/")), { recursive: true })
             .pipe(Effect.mapError((e) => bardoError("INTERNAL", String(e))));
         const store = yield* openStore(dir, storeOptions());
+        emission.store = store;
         const warnings: { code: string; message: string; path?: string }[] = [];
         for (const [file, text] of [
           ["README.md", readme(name)],
@@ -429,50 +450,16 @@ const viewSpec = (input: { as: Option.Option<string>; gm: boolean }) =>
         ? { kind: "gm" }
         : { kind: "party" }) satisfies ViewSpec as ViewSpec;
   });
-/**
- * What a lens needs: the config, the entities, the knowledge of its viewers, and what the event
- * log says entities hid (so a removed entity's name and secrets stay hidden).
- */
-const lensWorld = (store: Store, spec: ViewSpec) =>
-  Effect.gen(function* () {
-    const config = yield* store.config;
-    const { map } = yield* store.entities;
-    const retired = (yield* store.logs).events.lines.flatMap(
-      (e) => e.protect ?? [],
-    );
-    const viewers =
-      spec.kind === "party"
-        ? config.party
-        : spec.kind === "character"
-          ? [spec.id]
-          : [];
-    const claims: Knowledge["claims"][number][] = [];
-    for (const id of viewers)
-      if (map.has(id)) claims.push(...(yield* store.knowledge(id)).claims);
-    return { config, map, claims, retired };
-  });
-/** The default party lens, for naming entities in command confirmations. */
-const partyLens = (store: Store) =>
-  Effect.map(lensWorld(store, { kind: "party" }), (w) =>
-    makeLens(
-      { kind: "party" },
-      {
-        config: w.config,
-        entities: w.map,
-        claims: w.claims,
-        retired: w.retired,
-      },
-    ),
-  );
 /** GM output starts with a line that says so. */
 const gmMark = (view: string, text: string) =>
   view === "gm" ? `GM VIEW (spoilers)\n${text}` : text;
 
 // ---- player views of stored content ----------------------------------------------------------
 /**
- * What a command shows before its view is applied: the data as decided, and how to print data.
- * `guarded` redacts the data through the view's lens and prints the text from the redacted data
- * only, so text and --json always show the same thing (review m2 F1, F3 to F6).
+ * What a command shows: its data, with what it knows to be secret already hidden (secret stats
+ * and counters, GM-only parts), and how to print that data. The text is rendered from this data,
+ * before the output boundary redacts both the same way (boundary.ts), so no rendering decision
+ * reads a redacted value (review m2 r2 R6, R7).
  */
 interface Shown<D> {
   readonly command: string;
@@ -480,16 +467,12 @@ interface Shown<D> {
   readonly data: D;
   readonly warnings?: readonly Warning[];
   readonly text: (data: D) => string;
-  // The command changed the campaign: the lens is built again from the files as they are now.
-  readonly committed?: boolean;
 }
 /** The open campaign and the lens of the view a guarded command shows. */
 interface Viewed {
   readonly store: Store;
   readonly lens: Lens;
 }
-const UNVIEWABLE =
-  "The party view could not be built, so Bardo shows no details and changed nothing. Run bardo check, fix what it reports, then run the command again.";
 
 /** The GM lens, for --gm views: it names everything. */
 const gmLens = (store: Store) =>
@@ -516,13 +499,10 @@ type View = ReturnType<typeof viewOf>;
 const anyShown = <D>(s: Shown<D>) => s as unknown as Shown<unknown>;
 
 /**
- * Runs a command whose output may hold stored world content and shows it through one view: the
- * party's, or with `gm` the GM's, marked. Everything the command prints passes the lens: its
- * data (strings, numbers equal to a secret value, object keys), the text printed from that
- * data, its warnings, and the message and hint of any error raised once the campaign is open.
- * A party view never fails open: the body gets the campaign only with a lens built, so when the
- * lens cannot be built the command stops before it changes anything, and its error keeps only
- * its code and a generic message.
+ * Runs a command that shows one view: the party's, or with `gm` the GM's, marked. The body gets
+ * the campaign only together with a lens that was built, so when the party view cannot be built
+ * the command stops before it changes anything (it fails closed). What it prints passes the
+ * output boundary in run().
  */
 const guarded = <D, R>(
   gm: boolean,
@@ -534,79 +514,27 @@ const guarded = <D, R>(
         store: null,
         lens: null,
       };
-      const view = viewOf(gm, held);
-      // An error raised before the campaign is open holds no stored content: it stands as it is.
-      const shield = (e: BardoError) =>
-        Effect.gen(function* () {
-          if (gm || held.store === null) return yield* Effect.fail(e);
-          let lens = held.lens;
-          if (lens === null) {
-            const r = yield* Effect.result(partyLens(held.store));
-            lens = r._tag === "Success" ? r.success : null;
-          }
-          return yield* Effect.fail(
-            lens === null
-              ? bardoError(e.code, undefined, UNVIEWABLE)
-              : new BardoError({
-                  code: e.code,
-                  message: lens.redact(e.message),
-                  hint: e.hint === null ? null : lens.redact(e.hint),
-                }),
-          );
-        });
-      const out = yield* body(view).pipe(
-        Effect.catchDefect((d) =>
-          Effect.fail(
-            d instanceof BardoError
-              ? d
-              : bardoError(
-                  "INTERNAL",
-                  `Unexpected error: ${String((d as Error)?.message ?? d)}`,
-                ),
-          ),
-        ),
-        Effect.catchTag("BardoError", shield),
-      );
-      const warnings = out.warnings ?? [];
-      if (gm || held.store === null)
-        return {
-          command: out.command,
-          revision: out.revision,
-          data: out.data,
-          warnings,
-          text: gmMark(gm ? "gm" : "party", out.text(out.data)),
-        } satisfies Success;
-      // After a change, the view is built again from the files as they are now; if it cannot
-      // be, the output is withheld (the change stands).
-      let lens = held.lens;
-      if (out.committed) {
-        const fresh = yield* Effect.result(partyLens(held.store));
-        lens = fresh._tag === "Success" ? fresh.success : null;
-      }
-      if (lens === null)
-        return {
-          command: out.command,
-          revision: out.revision,
-          data: null,
-          warnings: [
-            {
-              code: "VIEW_UNAVAILABLE",
-              message:
-                "The command was recorded, but the party view could not be built afterwards, so its output is withheld. Run bardo check.",
-            },
-          ],
-          text: `Done (event ${out.revision}).`,
-        } satisfies Success;
-      const data = redactDeep(lens, out.data);
+      const out = yield* body(viewOf(gm, held));
       return {
         command: out.command,
         revision: out.revision,
-        data,
-        warnings: redactDeep(lens, warnings),
-        text: lens.redact(out.text(data)),
+        data: out.data,
+        warnings: out.warnings ?? [],
+        text: gmMark(gm ? "gm" : "party", render(out)),
       } satisfies Success;
     }),
+    { gm },
   );
+
+/** A command's text, rendered from its data (with the test seam BARDO_TEST_FAULT=render). */
+const render = <D>(out: Shown<D>) => {
+  if (
+    process.env.BARDO_TESTING === "1" &&
+    process.env.BARDO_TEST_FAULT === "render"
+  )
+    throw new Error("test fault: render");
+  return out.text(out.data);
+};
 
 /** The fact or counter keys of an entity that are also under its secret: (secret stats). */
 const secretStats = (e: Entity | null | undefined) =>
@@ -696,6 +624,7 @@ const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
         text: sceneText(v),
       } satisfies Success;
     }),
+    { gm: input.gm },
   ),
 ).pipe(
   Command.withDescription(
@@ -853,7 +782,6 @@ const roll = Command.make(
           revision: r.seq,
           data: data as Record<string, unknown>,
           warnings: [...r.plan.warnings, ...warnings],
-          committed: true,
           text: (d) => {
             if (opposed) {
               const a = d.attacker as RollDraft;
@@ -957,7 +885,6 @@ const rulesAdd = Command.make(
           revision: r.seq,
           data: r.plan.output as { roll: string; bands: string[] },
           warnings: r.plan.warnings,
-          committed: true,
           text: (o) =>
             `Drafted the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}. Show the player this exact rule and ask "use this rule?"; run bardo rules approve ${input.id} only after a yes.`,
         } satisfies Shown<{ roll: string; bands: string[] }>;
@@ -1013,7 +940,6 @@ const rulesApprove = Command.make("approve", { id: ruleId }, (input) =>
         revision: r.seq,
         data: r.plan.output as Out,
         warnings: r.plan.warnings,
-        committed: true,
         text: (o) =>
           `Approved the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}.`,
       } satisfies Shown<Out>;
@@ -1395,7 +1321,6 @@ const timeAdvance = Command.make(
           revision: r.seq,
           data,
           warnings: [...r.plan.warnings, ...warnings],
-          committed: true,
           text: (d) =>
             [
               `Time passes (${d.duration}). It is now ${d.to.text}.`,
@@ -1494,7 +1419,6 @@ const timeSchedule = Command.make(
             revision: r.seq,
             data: r.plan.output as Record<string, unknown>,
             warnings: [...r.plan.warnings, ...warnings],
-            committed: true,
             text: () => `Cancelled ${cancel}.`,
           } satisfies Shown<Record<string, unknown>>);
         }
@@ -1524,7 +1448,6 @@ const timeSchedule = Command.make(
           revision: r.seq,
           data,
           warnings: [...r.plan.warnings, ...warnings],
-          committed: true,
           text: (d) =>
             `Scheduled ${d.id}${d.gm ? " (GM only)" : ""} in ${d.in} (${d.due.text})${d.at ? ` at ${d.at.name}` : ""}.`,
         } satisfies Shown<typeof data>);
@@ -1647,7 +1570,6 @@ const move = Command.make(
           revision: r.seq,
           data,
           warnings: [...r.plan.warnings, ...warnings],
-          committed: true,
           text: (d) =>
             [
               `${d.movers.map((m) => m.name).join(", ")} moved to ${d.to.name}${d.minutes ? ` (${d.minutes} min)` : ""}${d.forced ? ` [forced: ${d.reason}]` : ""}. It is now ${d.clock.text}.`,
@@ -1716,7 +1638,6 @@ const travel = Command.make(
           revision: r.seq,
           data,
           warnings: [...r.plan.warnings, ...warnings],
-          committed: true,
           text: (d) => {
             const legs = d.legs ?? [];
             return [
@@ -1810,7 +1731,6 @@ const fightCommitted = (
       revision: r.seq,
       data,
       warnings: r.plan.warnings,
-      committed: true,
       text: (v) => [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
     } satisfies Shown<FightShown>;
   });
@@ -2112,7 +2032,6 @@ const counter = Command.make(
           revision: r.seq,
           data,
           warnings: r.plan.warnings,
-          committed: true,
           text: (d) =>
             `${d.name}: ${d.counter} ${d.before ?? "unset"} -> ${d.after}${d.secret ? ` (a secret counter: its value is not shown; bardo scene --gm --as ${input.id} shows it, never to the player)` : d.atOrBelowZero === true ? " (0 or below: apply what the rules say)" : ""}.`,
         } satisfies Shown<typeof data>;
@@ -2183,7 +2102,6 @@ const condition = Command.make(
             name: who.name,
           } as Out,
           warnings: r.plan.warnings,
-          committed: true,
           text: (d) =>
             `${d.name} ${input.op === "add" ? "is now" : "is no longer"} ${d.condition}. Conditions: ${d.conditions.join(", ") || "none"}.`,
         } satisfies Shown<Out>;
@@ -2358,6 +2276,7 @@ const check = Command.make(
           text: `${lines.join("\n")}\nAccepted ${report.handEdits.length} hand-edited file(s).`,
         } satisfies Success;
       }),
+      { tolerant: true },
     ),
 ).pipe(
   Command.withDescription("Check the campaign; --accept adopts hand edits"),
@@ -2458,6 +2377,7 @@ const history = Command.make(
           text,
         } satisfies Success;
       }),
+      { gm: input.gm },
     ),
 ).pipe(
   Command.withDescription(

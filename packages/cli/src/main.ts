@@ -50,7 +50,9 @@ Effect.runPromiseExit(program).then((exit) => {
     return;
   }
   process.exitCode = EXIT_CODES.internal;
-  const message = `Unexpected error: ${String((error as Error)?.message ?? error)}`;
+  // Every command prints through the output boundary in run(); this is the last resort for an
+  // error that escaped it, so it prints no detail that could hold stored content.
+  const message = "Unexpected error.";
   if (wantsJson)
     process.stdout.write(
       `${JSON.stringify({ ok: false, error: { code: "INTERNAL", message, hint: ERROR_CODES.INTERNAL[1] } })}\n`,

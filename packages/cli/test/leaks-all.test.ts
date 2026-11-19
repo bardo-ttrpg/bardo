@@ -9,10 +9,11 @@
 //
 // A second part breaks the party lens (a knowledge file or an unrelated NPC file that does not
 // read): every party-view command must then fail closed, with nothing committed.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ERROR_CODES } from "@bardo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { bardoIn, cleanup, copyExample, lines } from "./helpers.ts";
+import { bardoBin, bardoIn, cleanup, copyExample, lines } from "./helpers.ts";
 
 const made: string[] = [];
 const fresh = () => {
@@ -428,4 +429,122 @@ describe("a party view that cannot be built fails closed", () => {
       expect(leaks).toEqual([]);
       expect(lines(join(dir, ".bardo/events.jsonl")).length).toBe(before);
     });
+});
+
+// ---- review r2 -------------------------------------------------------------------------------
+// The second review showed the gaps a search for secret values leaves. Each block below is one
+// of them: output that never went through the redaction, replacements that hold another hidden
+// name, values that changed since the secret was written, history that lost where a value came
+// from, and secret values that are protocol words or booleans.
+
+/** Runs each command in text and in --json, collecting everything printed. */
+const collect = async (
+  dir: string,
+  runs: readonly (readonly string[])[],
+  before: () => void = () => {},
+) => {
+  const out: Ran[] = [];
+  for (const args of runs)
+    for (const json of [false, true]) {
+      before();
+      const a = json ? [...args, "--json"] : [...args];
+      const r = await bardoIn(dir, ...a);
+      out.push({ args: a, out: r.stdout + r.stderr });
+    }
+  return out;
+};
+const leaked = (outs: readonly Ran[], forbidden: readonly RegExp[]) =>
+  outs.flatMap((o) =>
+    forbidden
+      .filter((re) => re.test(o.out))
+      .map((re) => `${o.args.join(" ")} -> ${re}`),
+  );
+
+/** The hooded pilgrim under an id that gives her name away, as the review's fixtures have it. */
+const sisterIde = (dir: string) => {
+  const from = join(dir, "npcs/hooded-pilgrim.md");
+  writeFileSync(
+    join(dir, "npcs/sister-ide.md"),
+    readFileSync(from, "utf8").replace("id: hooded-pilgrim", "id: sister-ide"),
+  );
+  rmSync(from);
+};
+const SISTER = [/sister[- ]ide/i];
+
+describe("review r2 R1: nothing reaches the terminal without passing the one boundary", () => {
+  /** A campaign whose next command meets RECOVERY_CONFLICT on npcs/sister-ide.md. */
+  const conflicted = () => {
+    const dir = fresh();
+    sisterIde(dir);
+    const crashed = bardoBin(
+      dir,
+      ["counter", "sister-ide", "hp", "-1", "--json"],
+      { BARDO_TESTING: "1", BARDO_TEST_FAULT: "journal" },
+    );
+    expect(crashed.code, crashed.stdout + crashed.stderr).toBe(86);
+    // Neither the content before the crash nor the content the journal would write.
+    edit(dir, "npcs/sister-ide.md", "  hp: 7", "  hp: 5");
+    return dir;
+  };
+  const READS = [
+    ["time"],
+    ["rules", "list"],
+    ["scene"],
+    ["history"],
+    ["roll", "d6", "--reason", "Test"],
+    ["fight"],
+    ["counter", "wren", "hp", "-1"],
+    ["check"],
+    ["check", "--accept"],
+  ] as const;
+
+  it("recovery errors name no hidden entity, in any command", async () => {
+    const dir = conflicted();
+    const outs = await collect(dir, READS);
+    expect(leaked(outs, SISTER)).toEqual([]);
+    const r = await bardoIn(dir, "time", "--json");
+    expect(r.json?.error).toMatchObject({ code: "RECOVERY_CONFLICT" });
+    // The conflicting file is still named, as the party may see it.
+    expect(JSON.stringify(r.json)).toMatch(/npcs\//);
+  });
+
+  it("a recovery error without a safe party view keeps only its code and a generic message", async () => {
+    const dir = conflicted();
+    mkdirSync(join(dir, "knowledge"), { recursive: true });
+    writeFileSync(
+      join(dir, "knowledge/wren.md"),
+      "---\nbardo: nonsense\n---\n",
+    );
+    const outs = await collect(dir, READS.slice(0, 7));
+    expect(leaked(outs, [...SISTER, /npcs\//])).toEqual([]);
+    const r = await bardoIn(dir, "time", "--json");
+    expect(r.json?.error).toMatchObject({
+      code: "RECOVERY_CONFLICT",
+      message: ERROR_CODES.RECOVERY_CONFLICT[1],
+    });
+  });
+
+  it("store notices (a lock taken over) name no hidden entity", async () => {
+    const dir = fresh();
+    sisterIde(dir);
+    const lock = () => {
+      mkdirSync(join(dir, ".bardo"), { recursive: true });
+      writeFileSync(
+        join(dir, ".bardo/lock"),
+        JSON.stringify({ pid: 123, host: "Sister Ide", ts: 0, token: "r2" }),
+      );
+    };
+    const outs = await collect(
+      dir,
+      [
+        ["roll", "d6", "--reason", "Test"],
+        ["time", "advance", "1m"],
+        ["record", "Rain falls."],
+        ["counter", "wren", "hp", "-1"],
+      ],
+      lock,
+    );
+    expect(leaked(outs, SISTER)).toEqual([]);
+    expect(outs.every((o) => o.out.includes("LOCK_TAKEN_OVER"))).toBe(true);
+  });
 });

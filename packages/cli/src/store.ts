@@ -192,6 +192,9 @@ export interface StoreOptions {
   readonly now?: () => Date;
   // Notices for the command's output (a lock taken over).
   readonly warn?: (w: Warning) => void;
+  // Told once a commit is final (its journal rolled forward): the output boundary then reports
+  // a later failure as recorded, never as a refusal.
+  readonly onCommit?: (c: { seq: number; command: string }) => void;
 }
 
 const JOURNAL = ".bardo/pending.json";
@@ -1148,6 +1151,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             yield* writeAtomic(JOURNAL, JSON.stringify(journal));
             yield* step("journal");
             yield* rollForward(journal, token);
+            options.onCommit?.({ seq, command: plan.command });
             return { plan, seq, event };
           }),
         );

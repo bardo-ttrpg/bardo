@@ -1,0 +1,253 @@
+// The one output boundary (review m2 r2 R1). Every byte a command prints passes `protect`
+// once, in run(), just before it is written: data, text, warnings, store notices (a lock taken
+// over), errors, hints and recovery errors. Only the --gm views pass it unchanged.
+//
+//   - The campaign's store is known from the moment it is opened, before any journal is
+//     replayed, so even a recovery error is redacted.
+//   - The party lens is built fresh from the files as they are when the output is written.
+//   - When that lens cannot be built, an error keeps only its code and the generic message of
+//     the error table, a committed change is acknowledged without its output, and a read fails
+//     with BAD_FILE. `check`, whose job is to report broken files, uses a lens built from
+//     whatever still reads instead (see `tolerantLens`).
+//   - Redaction here is the last safety net: commands hide what they know to be secret by
+//     classification (secret stats and counters, GM-only parts) before they render. Text is
+//     rendered before this point, so no rendering decision ever reads a redacted value.
+import {
+  ENTITY_FOLDERS,
+  type Entity,
+  type Knowledge,
+  type Lens,
+  makeLens,
+  parseEntityFile,
+  redactDeep,
+  type ViewSpec,
+  type Warning,
+} from "@bardo/core";
+import { Effect } from "effect";
+import { BardoError, bardoError } from "./errors.ts";
+import type { Success } from "./output.ts";
+import type { Store } from "./store.ts";
+
+/** What run() knows about the command being run, for the boundary. */
+export interface Emission {
+  // The open campaign, set as soon as it is opened (before recovery); null before that.
+  store: Store | null;
+  // "gm" for a --gm view: printed as it is, marked GM VIEW.
+  view: "party" | "gm";
+  // check: build the lens from what still reads (it reports broken files).
+  tolerant: boolean;
+  // The change this command committed, if any.
+  committed: { readonly seq: number; readonly command: string } | null;
+  // Notices the store gave while the command ran (a lock taken over).
+  readonly notices: Warning[];
+}
+
+export const emission: Emission = {
+  store: null,
+  view: "party",
+  tolerant: false,
+  committed: null,
+  notices: [],
+};
+
+export function resetEmission(opts: { gm?: boolean; tolerant?: boolean }) {
+  emission.store = null;
+  emission.view = opts.gm ? "gm" : "party";
+  emission.tolerant = opts.tolerant ?? false;
+  emission.committed = null;
+  emission.notices.length = 0;
+}
+
+/**
+ * What a lens needs: the config, the entities, the knowledge of its viewers, and what the event
+ * log says entities hid (so a removed entity's name and secrets stay hidden).
+ */
+export const lensWorld = (store: Store, spec: ViewSpec) =>
+  Effect.gen(function* () {
+    const config = yield* store.config;
+    const { map } = yield* store.entities;
+    const retired = (yield* store.logs).events.lines.flatMap(
+      (e) => e.protect ?? [],
+    );
+    const viewers =
+      spec.kind === "party"
+        ? config.party
+        : spec.kind === "character"
+          ? [spec.id]
+          : [];
+    const claims: Knowledge["claims"][number][] = [];
+    for (const id of viewers)
+      if (map.has(id)) claims.push(...(yield* store.knowledge(id)).claims);
+    return { config, map, claims, retired };
+  });
+
+/** The party lens, from the files as they are now. */
+export const partyLens = (store: Store) =>
+  Effect.map(lensWorld(store, { kind: "party" }), (w) =>
+    makeLens(
+      { kind: "party" },
+      {
+        config: w.config,
+        entities: w.map,
+        claims: w.claims,
+        retired: w.retired,
+      },
+    ),
+  );
+
+/**
+ * The party lens from whatever still reads, for check: an entity file that does not parse is
+ * left out (what the event log recorded about it still hides its names and secrets), and so are
+ * knowledge files that do not parse, which can only hide more.
+ */
+export const tolerantLens = (store: Store) =>
+  Effect.gen(function* () {
+    const config = yield* store.config;
+    const map = new Map<string, Entity>();
+    for (const folder of ENTITY_FOLDERS)
+      for (const name of yield* store.listMarkdown(folder)) {
+        const path = `${folder}/${name}`;
+        const text = yield* Effect.orElseSucceed(store.read(path), () => null);
+        if (text === null) continue;
+        try {
+          const { header, body } = parseEntityFile(text);
+          if (header && !map.has(header.id))
+            map.set(header.id, { path, header, body });
+        } catch {
+          // check reports it.
+        }
+      }
+    const retired = (yield* store.logs).events.lines.flatMap(
+      (e) => e.protect ?? [],
+    );
+    const claims: Knowledge["claims"][number][] = [];
+    for (const id of config.party) {
+      if (!map.has(id)) continue;
+      const k = yield* Effect.result(store.knowledge(id));
+      if (k._tag === "Success") claims.push(...k.success.claims);
+    }
+    return makeLens(
+      { kind: "party" },
+      { config, entities: map, claims, retired },
+    );
+  });
+
+export const UNVIEWABLE =
+  "The party view could not be built, so Bardo shows no details. Run bardo check, fix what it reports, then run the command again.";
+
+const redactWarnings = (lens: Lens, ws: readonly Warning[]): Warning[] =>
+  ws.map((w) => ({
+    ...w,
+    message: lens.redact(w.message),
+    ...(w.path === undefined ? {} : { path: lens.redact(w.path) }),
+  }));
+
+/** The outcome of a command as it reaches the boundary. */
+export type Outcome =
+  | { readonly ok: true; readonly success: Success }
+  | { readonly ok: false; readonly error: BardoError };
+
+/**
+ * A failure after the command committed is not a refusal: the change stands. It is reported as
+ * recorded, with its revision, so nobody runs the command again (review m2 r2 R6). The error's
+ * text is not shown: only its code.
+ */
+const recorded = (
+  c: { readonly seq: number; readonly command: string },
+  code: string,
+): Success => ({
+  command: c.command,
+  revision: c.seq,
+  data: null,
+  warnings: [
+    {
+      code: "OUTPUT_FAILED",
+      message: `The change was recorded as event ${c.seq}, but its output could not be shown (${code}). Do not run the command again: bardo history shows what happened.`,
+    },
+  ],
+  text: `Recorded (event ${c.seq}).`,
+});
+
+/** Everything a command prints, protected for the view it shows (see the top of this file). */
+export const protect = (outcome: Outcome) =>
+  Effect.gen(function* () {
+    const notices = emission.notices.splice(0);
+    const committed = emission.committed;
+    let o: Outcome = outcome;
+    if (!o.ok && committed !== null)
+      o = { ok: true, success: recorded(committed, o.error.code) };
+    if (o.ok)
+      o = {
+        ok: true,
+        success: {
+          ...o.success,
+          warnings: [...o.success.warnings, ...notices],
+        },
+      };
+    const store = emission.store;
+    // A --gm view prints everything, marked. Before the campaign is open, nothing stored can
+    // be in the output (a usage error, a missing campaign).
+    if (emission.view === "gm" || store === null) return o;
+    const built = yield* Effect.result(
+      emission.tolerant ? tolerantLens(store) : partyLens(store),
+    );
+    const lens = built._tag === "Success" ? built.success : null;
+    if (lens === null) {
+      if (!o.ok)
+        return {
+          ok: false,
+          error: bardoError(o.error.code, undefined, UNVIEWABLE),
+        } as Outcome;
+      if (committed !== null)
+        return {
+          ok: true,
+          success: {
+            command: o.success.command,
+            revision: o.success.revision,
+            data: null,
+            warnings: [
+              {
+                code: "VIEW_UNAVAILABLE",
+                message:
+                  "The command was recorded, but the party view could not be built afterwards, so its output is withheld. Run bardo check.",
+              },
+            ],
+            text: `Done (event ${o.success.revision}).`,
+          },
+        } as Outcome;
+      return {
+        ok: false,
+        error: bardoError("BAD_FILE", undefined, UNVIEWABLE),
+      } as Outcome;
+    }
+    if (!o.ok) {
+      const e = o.error;
+      return {
+        ok: false,
+        error: new BardoError({
+          code: e.code,
+          message: lens.redact(e.message),
+          hint: e.hint === null ? null : lens.redact(e.hint),
+          ...(e.report
+            ? {
+                report: {
+                  command: e.report.command,
+                  data: redactDeep(lens, e.report.data),
+                  text: lens.redact(e.report.text),
+                },
+              }
+            : {}),
+        }),
+      } as Outcome;
+    }
+    const s = o.success;
+    return {
+      ok: true,
+      success: {
+        ...s,
+        data: redactDeep(lens, s.data),
+        warnings: redactWarnings(lens, s.warnings),
+        text: lens.redact(s.text),
+      },
+    } as Outcome;
+  });
