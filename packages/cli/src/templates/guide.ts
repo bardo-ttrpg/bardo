@@ -73,7 +73,8 @@ const time = `## Time
 const fights = `## Fights
 
 - \`bardo fight start <ids...> --initiative <dice>\` (or \`--order a,b,c\`), then \`bardo fight turn\` after each combatant acts, \`bardo fight join <id>\` and \`bardo fight leave <id> --reason "<why>"\` for arrivals, the defeated and the fled, and \`bardo fight end\`. \`bardo fight\` shows whose turn it is.
-- Resolve each exchange with the approved combat rule (\`bardo roll --check <rule>\`), then apply the result with \`bardo counter <id> hp -3 --reason "<rule>"\` and \`bardo condition <id> add prone\`. Apply damage only as the approved rules say: Bardo tracks the numbers and never decides what a hit does.`;
+- Resolve each exchange with the approved combat rule (\`bardo roll --check <rule>\`), then apply the result with \`bardo counter <id> hp -3 --reason "<rule>"\` and \`bardo condition <id> add prone\`. Apply damage only as the approved rules say: Bardo tracks the numbers and never decides what a hit does.
+- A counter or fact whose key is also under \`secret:\` (an NPC's hidden hp) is the GM's: player views show its value, and the total of any roll that adds it, as \`[hidden]\`. \`bardo scene --gm --as <id>\` and \`bardo history --gm --rolls\` show them; never show those to the player.`;
 
 const style = `## House style
 
