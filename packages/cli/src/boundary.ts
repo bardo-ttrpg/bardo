@@ -21,6 +21,7 @@ import {
   type Knowledge,
   type Lens,
   makeLens,
+  markData,
   type Protected,
   parseEntityFile,
   protectedOf,
@@ -267,30 +268,104 @@ const sanitizeOutcome = (o: Outcome, key: (k: string) => string): Outcome => {
   };
 };
 
+// Marks around the data's own text in a second rendering (see `lastNet`). The data was
+// sanitized first, so it holds neither; nor does any renderer's own text.
+const OPEN = "\u0002";
+const CLOSE = "\u0003";
+
+/**
+ * Where text rendered from marked data (markData) came from the data: [start, end) ranges in
+ * the text without its marks. Null when the marks do not pair up or the text without them is
+ * not `plain` (the renderer treated the marked data differently): the source of the text is
+ * then unknown.
+ */
+export function dataRanges(
+  marked: string,
+  plain: string,
+): (readonly [number, number])[] | null {
+  const ranges: [number, number][] = [];
+  let out = "";
+  let start = -1;
+  for (const c of marked) {
+    if (c === OPEN) {
+      if (start >= 0) return null;
+      start = out.length;
+    } else if (c === CLOSE) {
+      if (start < 0) return null;
+      if (out.length > start) ranges.push([start, out.length]);
+      start = -1;
+    } else out += c;
+  }
+  return start < 0 && out === plain ? ranges : null;
+}
+
+/**
+ * The last net over text a player view rendered from its redacted data (review m2 r3 F4, r4
+ * F1). Bardo's ids, dates and times are left alone, and so is a hidden name that is one of
+ * Bardo's own words ("Party view", "Round 1: …'s turn") where Bardo's own text holds it. Where
+ * such a word overlaps text that came from the data, or where it cannot be told where the text
+ * came from, every hidden name is hidden, Bardo's words included: campaign-derived text never
+ * gets the exemption.
+ */
+export function lastNet(
+  lens: Lens,
+  plain: string,
+  marked: string | null,
+): string {
+  const text = stripControl(plain);
+  const ranges =
+    marked === null || text !== plain || text.normalize("NFC") !== text
+      ? null
+      : dataRanges(marked, plain);
+  const exempt =
+    ranges !== null &&
+    !lens
+      .fixedWordHits(text)
+      .some(([s, e]) => ranges.some(([a, b]) => s < b && a < e));
+  return lens.redact(text, {
+    bookkeeping: true,
+    ...(exempt ? { fixedWords: true } : {}),
+  });
+}
+
 /**
  * A success whose text is rendered from its data (Success.render), rendered: for a player view
  * from the data with its campaign fields already redacted (`view`), so Bardo's own words in the
- * text are never rewritten (review m2 r3 F4). When rendering fails after a commit, the change is
- * acknowledged as recorded; before one, it is an INTERNAL error.
+ * text are never rewritten (review m2 r3 F4). With `mark`, it is rendered a second time from the
+ * marked data, so the last net knows which parts of the text came from the data (r4 F1). When
+ * rendering fails after a commit, the change is acknowledged as recorded; before one, it is an
+ * INTERNAL error.
  */
 const rendered = (
   o: Outcome,
   view: (data: unknown) => unknown,
   committed: Emission["committed"],
-): { outcome: Outcome; fromData: boolean } => {
+  mark = false,
+): { outcome: Outcome; fromData: boolean; marked: string | null } => {
   if (!o.ok || o.success.render === undefined)
-    return { outcome: o, fromData: false };
+    return { outcome: o, fromData: false, marked: null };
   const { render, ...s } = o.success;
   try {
+    const data = view(s.data);
+    const text = render(data);
+    let marked: string | null = null;
+    if (mark)
+      try {
+        marked = render(markData(data, OPEN, CLOSE));
+      } catch {
+        marked = null;
+      }
     return {
-      outcome: { ok: true, success: { ...s, text: render(view(s.data)) } },
+      outcome: { ok: true, success: { ...s, text } },
       fromData: true,
+      marked,
     };
   } catch (d) {
     if (committed !== null)
       return {
         outcome: { ok: true, success: recorded(committed, "INTERNAL") },
         fromData: false,
+        marked: null,
       };
     return {
       outcome: {
@@ -301,6 +376,7 @@ const rendered = (
         ),
       },
       fromData: false,
+      marked: null,
     };
   }
 };
@@ -335,14 +411,17 @@ export const protect = (outcome: Outcome) =>
     );
     const lens = built._tag === "Success" ? built.success : null;
     let fromData = false;
+    let marked: string | null = null;
     if (lens !== null) {
       const r = rendered(
         sanitizeOutcome(o, (k) => lens.redact(k)),
         (d) => redactStrings(lens, d),
         committed,
+        true,
       );
       o = r.outcome;
       fromData = r.fromData;
+      marked = r.marked;
     }
     if (lens === null) {
       if (!o.ok)
@@ -409,14 +488,10 @@ export const protect = (outcome: Outcome) =>
           ...(pathsHidden ? [PATHS_HIDDEN] : []),
         ],
         // Text rendered from redacted data is Bardo's own text with redacted campaign text in
-        // it: the last net hides what is left, but leaves Bardo's words and bookkeeping alone.
-        // Any other text is treated as campaign prose (review m2 r3 F4, F5).
-        text: fromData
-          ? lens.redact(stripControl(s.text), {
-              bookkeeping: true,
-              fixedWords: true,
-            })
-          : lens.redact(s.text),
+        // it: the last net hides what is left, but leaves Bardo's words and bookkeeping alone
+        // where Bardo's own text holds them (lastNet). Any other text is treated as campaign
+        // prose (review m2 r3 F4, F5, r4 F1).
+        text: fromData ? lastNet(lens, s.text, marked) : lens.redact(s.text),
       },
     } as Outcome;
   });

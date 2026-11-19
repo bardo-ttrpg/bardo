@@ -92,6 +92,14 @@ export interface Lens {
    * is also under the entity's `secret:` (a secret counter, as the scene sheet hides it).
    */
   readonly hides: (entityId: string, key: string) => boolean;
+  /**
+   * Where `redact(text, { fixedWords: true })` may leave a hidden name alone because it is one
+   * of Bardo's words: [start, end) of each such word in `text` (NFC). The boundary redacts it
+   * after all when it overlaps campaign text (review m2 r4 F1). [] for the GM.
+   */
+  readonly fixedWordHits: (
+    text: string,
+  ) => readonly (readonly [number, number])[];
 }
 
 /** How `Lens.redact` treats a text that is not campaign prose. */
@@ -457,6 +465,7 @@ export function makeLens(
       redact: (t) => t,
       redactValue: (v) => v,
       hides: () => false,
+      fixedWordHits: () => [],
     };
   const viewers = spec.kind === "party" ? world.config.party : [spec.id];
   const nameKey = (n: string) => key(n.trim());
@@ -619,6 +628,16 @@ export function makeLens(
   const fixedNames = new Set(
     [...terms.keys()].filter((k) => !secrets.has(k) && PROTOCOL_WORDS.has(k)),
   );
+  const fixedRe =
+    fixedNames.size === 0
+      ? null
+      : new RegExp(
+          `${BEFORE}(?:${[...fixedNames]
+            .sort((a, b) => b.length - a.length)
+            .map(escapeRe)
+            .join("|")})${AFTER}`,
+          "giu",
+        );
   /** Text with every hidden name and secret value replaced, to a fixed point. */
   const redact = (text: string, how: RedactOptions = {}) => {
     const opts: ReplaceOptions = {
@@ -665,12 +684,18 @@ export function makeLens(
       const secret = world.entities.get(id)?.header.secret;
       return secret !== undefined && Object.hasOwn(secret, k.toLowerCase());
     },
+    fixedWordHits: (text) =>
+      fixedRe === null
+        ? []
+        : [...text.matchAll(fixedRe)].map(
+            (m) => [m.index, m.index + m[0].length] as const,
+          ),
   };
 }
 
 // ---- the output schema ------------------------------------------------------------------------
 // A player view hides only what campaign text holds (review m2 r3 F4, F5). The JSON fields of
-// Bardo's output are of three kinds, by key:
+// Bardo's output are of three kinds, by where they sit in the output's schema:
 //
 //   fixed        Bardo's own enum and protocol values (an action, a view, a kind, a command, a
 //                code, a status): never rewritten, whatever an entity is called.
@@ -681,7 +706,10 @@ export function makeLens(
 //   campaign     everything else: text that comes from the campaign or the agent. Every hidden
 //                name and secret value is hidden, numbers inside ids, dates and times included.
 //
-// An unknown field is campaign text, so a new field can only over-hide.
+// An unknown field is campaign text, so a new field can only over-hide. The entries of a
+// campaign map (CAMPAIGN_MAPS: facts, counters, conditions, secrets, any front-matter map) are
+// campaign content whatever their keys are called: a fact named `action` or a counter named
+// `round` is the campaign's, not Bardo's (review m2 r4 F1).
 
 /** JSON fields whose values are Bardo's fixed words: never rewritten. */
 export const FIXED_FIELDS: ReadonlySet<string> = new Set([
@@ -732,6 +760,19 @@ const COUNT_FIELDS = new Set([
 ]);
 // Fields whose values are all counts.
 const COUNTS = new Set(["counts"]);
+/**
+ * Maps whose keys and values come from the campaign: an entity's front-matter maps (facts,
+ * counters, conditions, managed, secret) as any output carries them. Their entries are campaign
+ * content, whatever their keys.
+ */
+export const CAMPAIGN_MAPS: ReadonlySet<string> = new Set([
+  "facts",
+  "counters",
+  "conditions",
+  "managed",
+  "secret",
+  "secrets",
+]);
 /** A clock as Bardo prints it: {minute, text, day}; its text is Bardo's clock text. */
 const isClock = (o: object | null) =>
   o !== null &&
@@ -740,12 +781,17 @@ const isClock = (o: object | null) =>
   typeof (o as { text?: unknown }).text === "string" &&
   Object.keys(o).every((k) => k === "minute" || k === "text" || k === "day");
 
-/** Which kind of field a string sits in (see the top of this section). */
+export type FieldKind = "fixed" | "bookkeeping" | "campaign";
+
+/**
+ * Which kind of field a string sits in (see the top of this section). `key` is the field's key
+ * in Bardo's schema: null for an entry of a campaign map (or the top level), which is campaign.
+ */
 export function fieldKind(
   key: string | null,
   value: string,
   parent: object | null = null,
-): "fixed" | "bookkeeping" | "campaign" {
+): FieldKind {
   if (key === null) return "campaign";
   if (FIXED_FIELDS.has(key)) return "fixed";
   if (BOOKKEEPING_FIELDS.has(key) && BARDO_SHAPE.test(value))
@@ -754,41 +800,75 @@ export function fieldKind(
   return "campaign";
 }
 
-/**
- * `value` as a player view may see it, field by field (see the top of this section). With
- * `numbers`, a number in a campaign field equal to a secret value becomes [hidden] too.
- */
-function redactBySchema(lens: Lens, value: unknown, numbers: boolean): unknown {
-  if (lens.kind === "gm") return value;
+/** What a walk over the output schema does with each value it meets. */
+interface SchemaVisit {
+  readonly string: (value: string, kind: FieldKind) => string;
+  // `campaign`: the number sits in a campaign field (not a fixed field or one of Bardo's counts).
+  readonly number: (value: number, campaign: boolean) => unknown;
+  // The key of a campaign map's entry (campaign-made); other keys are the schema's own.
+  readonly mapKey?: (key: string) => string;
+}
+
+/** `value` walked field by field by the output schema (see the top of this section). */
+function bySchema(value: unknown, visit: SchemaVisit): unknown {
+  // `k` is the field's key in Bardo's schema; null inside a campaign map, whose entries are
+  // campaign content whatever their keys (review m2 r4 F1).
   const walk = (
     v: unknown,
     k: string | null,
     parent: object | null,
     counts: boolean,
   ): unknown => {
-    if (typeof v === "string") {
-      const kind = fieldKind(k, v, parent);
-      return kind === "fixed"
-        ? v
-        : lens.redact(v, { bookkeeping: kind === "bookkeeping" });
-    }
+    if (typeof v === "string") return visit.string(v, fieldKind(k, v, parent));
     if (typeof v === "number")
-      return !numbers ||
-        counts ||
-        (k !== null && (FIXED_FIELDS.has(k) || COUNT_FIELDS.has(k)))
-        ? v
-        : lens.redactValue(v);
+      return visit.number(
+        v,
+        !counts &&
+          !(k !== null && (FIXED_FIELDS.has(k) || COUNT_FIELDS.has(k))),
+      );
     if (Array.isArray(v)) return v.map((x) => walk(x, k, parent, counts));
-    if (typeof v === "object" && v !== null)
+    if (typeof v === "object" && v !== null) {
+      const map = k !== null && CAMPAIGN_MAPS.has(k);
       return Object.fromEntries(
         Object.entries(v).map(([k2, x]) => [
-          k2,
-          walk(x, k2, v, k !== null && COUNTS.has(k)),
+          map && visit.mapKey ? visit.mapKey(k2) : k2,
+          walk(x, map ? null : k2, map ? null : v, k !== null && COUNTS.has(k)),
         ]),
       );
+    }
     return v;
   };
   return walk(value, null, null, false);
+}
+
+/**
+ * `value` as a player view may see it, field by field (see the top of this section). With
+ * `numbers`, a number in a campaign field equal to a secret value becomes [hidden] too.
+ */
+function redactBySchema(lens: Lens, value: unknown, numbers: boolean): unknown {
+  if (lens.kind === "gm") return value;
+  return bySchema(value, {
+    string: (v, kind) =>
+      kind === "fixed"
+        ? v
+        : lens.redact(v, { bookkeeping: kind === "bookkeeping" }),
+    number: (v, campaign) => (numbers && campaign ? lens.redactValue(v) : v),
+  });
+}
+
+/**
+ * `value` with every non-empty string that is not a fixed field, and every key of a campaign
+ * map, wrapped in `open` and `close`: so text rendered from it shows which parts came from the
+ * data (boundary.ts; review m2 r4 F1). Empty strings stay empty, so a renderer's tests of them
+ * do not change.
+ */
+export function markData(value: unknown, open: string, close: string): unknown {
+  const wrap = (s: string) => (s === "" ? s : `${open}${s}${close}`);
+  return bySchema(value, {
+    string: (v, kind) => (kind === "fixed" ? v : wrap(v)),
+    number: (v) => v,
+    mapKey: wrap,
+  });
 }
 
 /**

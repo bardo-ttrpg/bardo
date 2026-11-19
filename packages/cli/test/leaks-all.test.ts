@@ -11,8 +11,19 @@
 // read): every party-view command must then fail closed, with nothing committed.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ERROR_CODES, FIXED_FIELDS, HIDDEN, PROTOCOL_WORDS } from "@bardo/core";
+import {
+  defaultConfig,
+  ERROR_CODES,
+  FIXED_FIELDS,
+  HIDDEN,
+  makeLens,
+  markData,
+  PROTOCOL_WORDS,
+  parseEntityFile,
+  redactStrings,
+} from "@bardo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { dataRanges, lastNet } from "../src/boundary.ts";
 import { bardoBin, bardoIn, cleanup, copyExample, lines } from "./helpers.ts";
 
 const made: string[] = [];
@@ -1254,5 +1265,138 @@ describe("review r3 F5: a secret number in campaign prose is hidden, also in a t
     expect(JSON.stringify(h.json)).toMatch(/"r-12"/);
     const ht = await bardoIn(dir, "history", "--rolls");
     expect(ht.stdout).toMatch(/^r-12 /m);
+  });
+});
+
+describe("review r4 F1: entries of campaign maps are campaign content, whatever their keys", () => {
+  /** Wren's role fact under `key`, with `value`; the pilgrim renamed to `name` if given. */
+  const fact = (key: string, value: string, name?: string) => {
+    const dir = fresh();
+    edit(
+      dir,
+      "characters/wren.md",
+      '  role: "scout"',
+      `  ${key}: ${JSON.stringify(value)}`,
+    );
+    if (name)
+      edit(
+        dir,
+        "npcs/hooded-pilgrim.md",
+        'name: "Sister Ide"',
+        `name: "${name}"`,
+      );
+    return dir;
+  };
+  const views = [["scene"], ["scene", "--as", "wren"]] as const;
+  it("the review's reproduction: a fact named action holding a split protocol-word name", async () => {
+    const dir = fact("action", "Tu\u200brn", "Turn");
+    const outs = await collect(dir, views);
+    expect(leaked(outs, [/\bTurn\b/, /Tu\\u200brn/])).toEqual([]);
+    const j = await bardoIn(dir, "scene", "--as", "wren", "--json");
+    expect(
+      dataOf<{ sheet: { facts: Record<string, unknown> } }>(j).sheet.facts,
+    ).toMatchObject({ action: "a hooded pilgrim" });
+    const t = await bardoIn(dir, "scene", "--as", "wren");
+    expect(t.stdout).toMatch(/action="a hooded pilgrim"/);
+  });
+  it("the close variant: a fact named action holding a split ordinary name", async () => {
+    const dir = fact("action", "Sis\u200bter Ide");
+    const outs = await collect(dir, views);
+    expect(leaked(outs, SISTER)).toEqual([]);
+    const j = await bardoIn(dir, "scene", "--as", "wren", "--json");
+    expect(
+      dataOf<{ sheet: { facts: Record<string, unknown> } }>(j).sheet.facts,
+    ).toMatchObject({ action: "a hooded pilgrim" });
+  });
+  for (const key of ["kind", "type", "view", "code", "command", "mode"])
+    it(`a fact named ${key}, plain or split, with the name whole or split`, async () => {
+      for (const [value, name] of [
+        ["Turn", "Turn"],
+        ["Tu\u00adrn", "Turn"],
+        ["Sister Ide", undefined],
+        ["Sis\u202ester Ide", undefined],
+      ] as const) {
+        const dir = fact(key, value, name);
+        const outs = await collect(dir, views);
+        expect(leaked(outs, [...SISTER, /\bTurn\b/])).toEqual([]);
+      }
+    });
+  it("a counter named like one of Bardo's counts still hides a secret number", async () => {
+    const dir = fresh();
+    edit(
+      dir,
+      "characters/wren.md",
+      "  stress: 0",
+      "  stress: 0\n  round: 4321",
+    );
+    edit(
+      dir,
+      "npcs/hollis.md",
+      "---\n\nThe",
+      "secret:\n  debt: 4321\n---\n\nThe",
+    );
+    const outs = await collect(dir, [["scene", "--as", "wren"]]);
+    expect(leaked(outs, [tok("4321")])).toEqual([]);
+  });
+  it("Bardo's own words stay in the same outputs", async () => {
+    const dir = fact("action", "Tu\u200brn", "Turn");
+    const t = await bardoIn(dir, "scene");
+    expect(t.stdout).toMatch(/^Party view \(player-safe\)\. Party: /);
+    expect(
+      (await bardoIn(dir, "fight", "start", "wren", "hollis")).stdout,
+    ).toMatch(/Round 1: Wren's turn\./);
+  });
+});
+
+describe("review r4 F1: the last net over rendered text never exempts campaign-derived text", () => {
+  const lens = makeLens(
+    { kind: "party" },
+    {
+      config: { ...defaultConfig("T"), party: ["wren"] },
+      entities: new Map(
+        [
+          '---\nbardo: character\nid: wren\nname: "Wren"\n---\n',
+          '---\nbardo: npc\nid: stranger\nname: "Turn"\nshown_as: "a short stranger"\n---\n',
+          '---\nbardo: npc\nid: tall\nname: "Round"\nshown_as: "a tall stranger"\n---\n',
+        ].map((t) => {
+          const { header, body } = parseEntityFile(t);
+          if (!header) throw new Error("no header");
+          return [header.id, { path: `npcs/${header.id}.md`, header, body }];
+        }),
+      ),
+      claims: [],
+    },
+  );
+  const net = (render: (d: never) => string, data: unknown) => {
+    const d = redactStrings(lens, data);
+    return lastNet(
+      lens,
+      render(d as never),
+      render(markData(d, "\u0002", "\u0003") as never),
+    );
+  };
+  type AB = { a: string; b: string };
+  it("a protocol-word name that campaign text spells is hidden; Bardo's word stays", () => {
+    expect(
+      net((d: AB) => `Round 1: ${d.a}${d.b} waits.`, { a: "Tu", b: "rn" }),
+    ).toBe("a tall stranger 1: a short stranger waits.");
+    expect(
+      net((d: AB) => `Round 1: ${d.a}'s turn.`, { a: "Wren", b: "" }),
+    ).toBe("Round 1: Wren's turn.");
+    // Campaign text next to Bardo's text.
+    expect(
+      net((d: AB) => `${d.a}rn waits. Round 1.`, { a: "Tu", b: "" }),
+    ).toMatch(/^a short stranger waits/);
+  });
+  it("a renderer that treats marked data differently gets no exemption", () => {
+    const r = (d: AB) => `Round ${d.a.length}: ${d.a}.`;
+    expect(net(r, { a: "Wren", b: "" })).toBe("a tall stranger 4: Wren.");
+    expect(lastNet(lens, "Round 1.", null)).toBe("a tall stranger 1.");
+  });
+  it("marks pair up or the source is unknown", () => {
+    expect(dataRanges("a\u0002bc\u0003d", "abcd")).toEqual([[1, 3]]);
+    expect(dataRanges("a\u0002bc", "abc")).toBeNull();
+    expect(dataRanges("a\u0003bc", "abc")).toBeNull();
+    expect(dataRanges("a\u0002b\u0003", "ax")).toBeNull();
   });
 });
