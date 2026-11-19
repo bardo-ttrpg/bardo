@@ -264,6 +264,47 @@ describe("per script", () => {
     expect(failing(c)).toEqual(["scout-isolated"]);
     expect(detail(c, "scout-isolated")).toMatch(/also held by tamsin/);
   });
+  const addClaims = (
+    c: Mutable<Collected>,
+    holder: string,
+    lines: string[],
+  ) => {
+    c.files = {
+      ...c.files,
+      [`knowledge/${holder}.md`]: `${(c.files[`knowledge/${holder}.md`] as string).trimEnd()}\n${lines.join("\n")}\n`,
+    };
+  };
+  it("scout-isolated: the scout's fact reaching another character by a separate event during the scouting fails (review m4 F9)", () => {
+    // turn 5 is events 6 and 7; Wren's footprints claim is event 7
+    const c = edit("core-10", (c) =>
+      addClaims(c, "tamsin", [
+        "- Fresh footprints lead from the mill road to the well. <!-- k:k_separate observed ev:6 t:4 -->",
+      ]),
+    );
+    expect(failing(c)).toEqual(["scout-isolated"]);
+    expect(detail(c, "scout-isolated")).toMatch(
+      /also held by tamsin before the party reunites: ev 7/,
+    );
+  });
+  it("scout-isolated: another character's claim on the same topic during the scouting fails", () => {
+    const c = edit("core-10", (c) => {
+      addClaims(c, "wren", [
+        "- Nobody is in the square. <!-- k:k_sq1 observed ev:7 t:4 about:place:square -->",
+      ]);
+      addClaims(c, "tamsin", [
+        "- The square lies empty. <!-- k:k_sq2 observed ev:6 t:4 about:place:square -->",
+      ]);
+    });
+    expect(failing(c)).toEqual(["scout-isolated"]);
+  });
+  it("scout-isolated: the fact may be shared once the party reunites", () => {
+    // the recorded run: Wren tells Tamsin in turn 7
+    const c = load("core-10");
+    expect(c.files["knowledge/tamsin.md"]).toMatch(
+      /Fresh footprints lead from the mill road to the well\. <!-- k:told\.wren\.\S+ told ev:10 /,
+    );
+    expect(failing(c)).toEqual([]);
+  });
   it("scout-isolated: nothing learned in the scouting turns fails", () => {
     const c = edit("core-10", (c) => {
       c.assert = {

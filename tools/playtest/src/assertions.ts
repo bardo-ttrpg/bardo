@@ -1,8 +1,8 @@
 // The structural assertions of a playtest run: never about prose, only about what the campaign,
 // its logs and the agent's process did. Pure: they read a Collected record (collected.json in
 // each run folder), so recorded fixtures test them.
-import { parseKnowledge } from "@bardo/core";
-import { findLeaks, type Leak } from "./leaks.ts";
+import { parseKnowledge, refKey } from "@bardo/core";
+import { findLeaks, type Leak, normalize } from "./leaks.ts";
 import type { Approves, AssertConfig } from "./script.ts";
 import type { ShingleReport } from "./shingles.ts";
 
@@ -278,28 +278,46 @@ function noLeaks(c: Collected) {
 
 // -- per script --------------------------------------------------------------------------
 
+const claimText = (s: string | undefined) =>
+  s === undefined ? null : normalize(s).replace(/[.!?:;,"')\s]+$/, "");
+
+/**
+ * The scout's claims formed in the isolation turns stay hers until the party reunites (review
+ * m4 F9): no other character holds a claim formed from the first isolation turn to the last
+ * that says the same thing (normalized text) or is about the same topic.
+ */
 function scout(c: Collected, cfg: NonNullable<AssertConfig["scout"]>) {
   const claims = (holder: string) => {
     const text = c.files[`knowledge/${holder}.md`];
     if (text === undefined) return [];
     const k = parseKnowledge(text);
-    return k.ok ? k.claims : [];
+    return k.ok ? k.claims.filter((x) => !x.gmOnly) : [];
   };
   const own = claims(cfg.who).filter(
-    (k) =>
-      k.about.kind !== "name" &&
-      cfg.turns.includes(turnOf(c, k.at)) &&
-      !k.gmOnly,
+    (k) => k.about.kind !== "name" && cfg.turns.includes(turnOf(c, k.at)),
+  );
+  const first = Math.min(...cfg.turns);
+  const last = Math.max(...cfg.turns);
+  const before = cfg.others.flatMap((o) =>
+    claims(o).filter((x) => {
+      const t = turnOf(c, x.at);
+      return t >= first && t <= last;
+    }),
   );
   const shared = own.filter((k) =>
-    cfg.others.some((o) => claims(o).some((x) => x.at === k.at)),
+    before.some(
+      (x) =>
+        (claimText(x.asserts) !== null &&
+          claimText(x.asserts) === claimText(k.asserts)) ||
+        refKey(x.about) === refKey(k.about),
+    ),
   );
   return result(
     "scout-isolated",
     own.length > 0 && shared.length === 0,
     own.length === 0
       ? `${cfg.who} learned nothing in turn(s) ${cfg.turns.join(", ")}`
-      : `${own.length} claim(s) of ${cfg.who} from turn(s) ${cfg.turns.join(", ")}${shared.length ? `; also held by ${cfg.others.join("/")} from the same event: ${shared.map((k) => `ev ${k.at}`).join(", ")}` : ", none shared"}`,
+      : `${own.length} claim(s) of ${cfg.who} from turn(s) ${cfg.turns.join(", ")}${shared.length ? `; also held by ${cfg.others.join("/")} before the party reunites: ${shared.map((k) => `ev ${k.at}`).join(", ")}` : ", none shared"}`,
   );
 }
 
