@@ -1245,19 +1245,23 @@ const timeSchedule = Command.make(
           const st = yield* store.state;
           const engine = parseEngine(st) ?? defaultEngine;
           const items = scheduleView(engine, calendar, input.gm);
-          const lens = input.gm ? null : yield* partyLens(store);
+          const lens = input.gm
+            ? makeLens(
+                { kind: "gm" },
+                {
+                  config: yield* store.config,
+                  entities: (yield* store.entities).map,
+                  claims: [],
+                },
+              )
+            : yield* partyLens(store);
           const shown = items.map((c) => ({
             ...c,
-            at:
-              c.at === null
-                ? null
-                : lens
-                  ? lens.display(c.at)
-                  : { id: c.at, name: c.at },
+            at: c.at === null ? null : lens.display(c.at),
           }));
           const data = {
             view: input.gm ? "gm" : "party",
-            pending: lens ? redactDeep(lens, shown) : shown,
+            pending: redactDeep(lens, shown),
           };
           return {
             command: "time",
@@ -1561,7 +1565,7 @@ const fightFor = (lens: Lens, o: FightOut) =>
     ...("tally" in o ? { tally: (o as { tally: unknown }).tally } : {}),
   });
 const fightLines = (v: ReturnType<typeof fightFor>) => [
-  `Round ${v.round}${v.current ? `: ${v.current.name}'s turn` : ""}.`,
+  `Round ${v.round}${v.current ? `: ${v.current.name}'s turn` : v.action === "end" ? "" : ": whoever had the turn has left; bardo fight turn passes it on"}.`,
   `Order: ${v.order
     .map(
       (c) =>

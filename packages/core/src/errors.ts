@@ -124,10 +124,7 @@ export const ERROR_CODES = {
     "refusal",
     "A fight is already running. End it first (bardo fight end).",
   ],
-  NO_FIGHT: [
-    "refusal",
-    "No fight is running. Start one with bardo fight start.",
-  ],
+  NO_FIGHT: ["refusal", "No fight is running."],
   NOT_IN_FIGHT: ["refusal", "That combatant is not in the fight."],
   ALREADY_IN_FIGHT: ["refusal", "That combatant is already in the fight."],
   UNKNOWN_COUNTER: [

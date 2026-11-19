@@ -145,7 +145,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `NO_ROUTE` | 2 | No route of exits leads there. |
 | `LEG_TIME_UNKNOWN` | 2 | A leg of the route has no time. Set its minutes on the exit (place-id: minutes), then travel. |
 | `FIGHT_ACTIVE` | 2 | A fight is already running. End it first (bardo fight end). |
-| `NO_FIGHT` | 2 | No fight is running. Start one with bardo fight start. |
+| `NO_FIGHT` | 2 | No fight is running. |
 | `NOT_IN_FIGHT` | 2 | That combatant is not in the fight. |
 | `ALREADY_IN_FIGHT` | 2 | That combatant is already in the fight. |
 | `UNKNOWN_COUNTER` | 2 | The entity has no counter with that name. Set one first with =n. |
