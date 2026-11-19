@@ -1,0 +1,424 @@
+// One generic leak test for every M2 command (review m2 F1, F3 to F6). A campaign is planted
+// with secrets of every kind: a hidden NPC name, a hidden place whose id gives its name away
+// (on an untimed exit, so it reaches refusal hints), secret: values as text, as numbers and as
+// a counter of the same name, a secret condition, rule band labels and rule prose that repeat
+// protected material, GM-only rule prose and a GM-only schedule. Every M2 command then runs,
+// successful and refused, in text and in --json, and no planted secret may appear in anything
+// it prints: data, text, warnings, error messages and hints. The undo that resets each text
+// run is checked too.
+//
+// A second part breaks the party lens (a knowledge file or an unrelated NPC file that does not
+// read): every party-view command must then fail closed, with nothing committed.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { bardoIn, cleanup, copyExample, lines } from "./helpers.ts";
+
+const made: string[] = [];
+const fresh = () => {
+  const d = copyExample();
+  made.push(join(d, ".."));
+  return d;
+};
+afterAll(() => {
+  for (const d of made) cleanup(d);
+});
+
+// What must never reach a player view. Numbers are matched as whole tokens, so a hex hash or
+// a timestamp that happens to hold the digits does not count.
+const tok = (s: string) => new RegExp(`(?<![\\w.])${s}(?![\\w])`, "i");
+const PLANTED = [
+  /Sister Ide/i,
+  /sister-ide/i,
+  /cellar key/i,
+  /GMLEAK/i,
+  /silverbriar/i,
+  /black-sigil/i,
+  tok("731[45]\\d"), // wren's secret hp, what it becomes, and rolls that add it
+  tok("-?26858"), // wren's hp after -100000
+  tok("973\\d"), // the pilgrim's secret ward counter
+  tok("4321"), // hollis's coins, equal to a secret: value
+];
+const found = (s: string) =>
+  PLANTED.filter((re) => re.test(s)).map((re) => String(re));
+
+const edit = (dir: string, file: string, from: string, to: string) => {
+  const p = join(dir, file);
+  const t = readFileSync(p, "utf8");
+  if (!t.includes(from)) throw new Error(`${file} lacks ${from}`);
+  writeFileSync(p, t.replace(from, to));
+};
+
+/** The example with every kind of secret planted, adopted as Bardo's own. */
+async function planted(): Promise<string> {
+  const dir = fresh();
+  edit(dir, "characters/wren.md", "  hp: 8", "  hp: 73142");
+  edit(
+    dir,
+    "characters/wren.md",
+    "---\n\nA wiry",
+    'conditions:\n  - black-sigil\nsecret:\n  hp: 73142\n  password: "black-sigil"\n---\n\nA wiry',
+  );
+  edit(dir, "npcs/hooded-pilgrim.md", "  hp: 7", "  hp: 7\n  ward: 9731");
+  edit(
+    dir,
+    "npcs/hooded-pilgrim.md",
+    '  carries: "the cellar key"',
+    '  carries: "the cellar key"\n  ward: 9731',
+  );
+  edit(dir, "npcs/hollis.md", "  hp: 6", "  hp: 6\n  coins: 4321");
+  edit(
+    dir,
+    "npcs/hollis.md",
+    "---\n\nThe",
+    "secret:\n  debt: 4321\n---\n\nThe",
+  );
+  edit(
+    dir,
+    "places/lantern-inn.md",
+    "  - square: 4",
+    "  - silverbriar\n  - square: 4",
+  );
+  writeFileSync(
+    join(dir, "places/silverbriar.md"),
+    '---\nbardo: place\nid: silverbriar\nname: "Silverbriar"\nshown_as: "a nameless crossing"\nexits:\n  - ford: 2\n---\n\nA river crossing.\n',
+  );
+  writeFileSync(
+    join(dir, "rules/reveal.md"),
+    "---\nbardo: rule\nid: reveal\nstatus: draft\nroll: d6\nbands:\n  - 4+: the cellar key\n  - 1-3: sister ide\n---\n\n# Reveal\n\nRoll a die.\n\n## GM only\n\nGMLEAK-REVEAL: fudge it.\n",
+  );
+  const notice = join(dir, "rules/notice.md");
+  writeFileSync(
+    notice,
+    `${readFileSync(notice, "utf8")}\nSister Ide holds the cellar key.\n\n## GM only\n\nGMLEAK-RULE: the GM may lower a band.\n`,
+  );
+  const accepted = await bardoIn(dir, "check", "--accept", "--json");
+  expect(accepted.code, accepted.stdout).toBe(0);
+  const s = await bardoIn(
+    dir,
+    "time",
+    "schedule",
+    "GMLEAK-SCHED the thief slips away.",
+    "--in",
+    "5m",
+    "--gm",
+  );
+  expect(s.code, s.stdout + s.stderr).toBe(0);
+  return dir;
+}
+
+interface Ran {
+  args: string[];
+  out: string;
+}
+
+describe("every M2 command keeps every planted secret out of player views", () => {
+  let dir = "";
+  const outputs: Ran[] = [];
+  const run = async (...args: string[]) => {
+    const r = await bardoIn(dir, ...args);
+    outputs.push({ args, out: r.stdout + r.stderr });
+    return r;
+  };
+  /**
+   * Text, then --json, from the same world: a change made by a run is undone (through the
+   * printed undo, which is checked too) unless `keep`, which keeps the JSON run's change.
+   * `fails` is the refusal code expected in both formats.
+   */
+  const both = async (
+    args: string[],
+    opts: { fails?: string; mutates?: boolean; keep?: boolean } = {},
+  ) => {
+    for (const json of [false, true]) {
+      const a = json ? [...args, "--json"] : args;
+      const r = await run(...a);
+      if (opts.fails) {
+        expect(r.code, `${a.join(" ")}: ${r.stdout}${r.stderr}`).not.toBe(0);
+        if (json)
+          expect(r.json?.error, a.join(" ")).toMatchObject({
+            code: opts.fails,
+          });
+        else expect(r.stderr, a.join(" ")).toContain(opts.fails);
+        continue;
+      }
+      expect(r.code, `${a.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
+      if (opts.mutates && (!json || !opts.keep))
+        expect((await run("undo")).code).toBe(0);
+    }
+  };
+  beforeAll(async () => {
+    dir = await planted();
+  });
+
+  it("rules and checks", async () => {
+    await both(["rules"]);
+    await both(["rules", "list"]);
+    await both(["rules", "show", "notice"]);
+    await both(["rules", "show", "reveal"]);
+    await both(["rules", "show", "nope"], { fails: "UNKNOWN_CHECK" });
+    await both(["roll", "--check", "reveal", "--who", "wren"], {
+      fails: "CHECK_NOT_APPROVED",
+    });
+    await both(
+      ["rules", "add", "climb", "--roll", "2d6", "--band", "7+:up,-6:down"],
+      {
+        mutates: true,
+      },
+    );
+    await both(["rules", "add", "notice", "--roll", "2d6"], {
+      fails: "RULE_EXISTS",
+    });
+    await both(["rules", "approve", "reveal"], { mutates: true, keep: true });
+    await both(["rules", "approve", "reveal"]); // already approved: a no-op
+    await both(["rules", "approve", "notice"], { mutates: true, keep: true });
+    await run("rules", "approve", "struggle");
+    await both(["rules", "list"]);
+    await both(
+      ["roll", "--check", "reveal", "--who", "wren", "--reason", "Look"],
+      {
+        mutates: true,
+      },
+    );
+    await both(["roll", "--check", "notice", "--who", "wren"], {
+      mutates: true,
+    });
+    await both(
+      [
+        "roll",
+        "--check",
+        "struggle",
+        "--who",
+        "tamsin",
+        "--vs",
+        "hooded-pilgrim",
+      ],
+      { mutates: true },
+    );
+    await both(["roll", "--check", "nope", "--who", "wren"], {
+      fails: "UNKNOWN_CHECK",
+    });
+    await both(["roll", "2d6+HP", "--who", "tamsin"], { mutates: true });
+  });
+
+  it("time and schedules", async () => {
+    await both(["time"]);
+    await both(["time", "schedule", "--list"]);
+    await both(
+      [
+        "time",
+        "schedule",
+        "The bell rings.",
+        "--in",
+        "3m",
+        "--at",
+        "silverbriar",
+      ],
+      {
+        mutates: true,
+        keep: true,
+      },
+    );
+    await both(["time", "schedule", "--list"]);
+    await both(["time", "schedule", "--cancel", "c99"], {
+      fails: "UNKNOWN_CONSEQUENCE",
+    });
+    await both(
+      ["time", "schedule", "Nothing.", "--in", "3m", "--at", "nowhere-at-all"],
+      {
+        fails: "UNKNOWN_ENTITY",
+      },
+    );
+    await both(["time", "advance", "10m"], { mutates: true }); // fires both schedules
+    await both(["time", "advance", "1000d"], { fails: "BAD_DURATION" });
+  });
+
+  it("move and travel", async () => {
+    await both(["move", "hooded-pilgrim", "--to", "square"], { mutates: true });
+    await both(["move", "wren", "--to", "ford"], { fails: "NO_EXIT" });
+    await both(["move", "wren", "--to", "silverbriar"], { mutates: true });
+    await both(["move", "hooded-pilgrim", "--to", "lantern-inn"], {
+      fails: "ALREADY_THERE",
+    });
+    await both(["move", "wren", "--to", "ford", "--force"], {
+      fails: "REASON_REQUIRED",
+    });
+    await both(["travel", "wren", "--to", "silverbriar"], {
+      fails: "LEG_TIME_UNKNOWN",
+    });
+    await both(["travel", "wren", "tamsin", "hooded-pilgrim", "--to", "ford"], {
+      mutates: true,
+    });
+    await both(["travel", "wren", "--to", "ford", "--by", "boat"], {
+      fails: "BAD_INPUT",
+    });
+  });
+
+  it("fights", async () => {
+    await both(["fight"], { fails: "NO_FIGHT" });
+    await both(
+      [
+        "fight",
+        "start",
+        "wren",
+        "hooded-pilgrim",
+        "hollis",
+        "--initiative",
+        "2d6+HP",
+      ],
+      {
+        mutates: true,
+        keep: true,
+      },
+    );
+    await both(["fight", "start", "wren"], { fails: "FIGHT_ACTIVE" });
+    await both(["fight", "join", "hooded-pilgrim"], {
+      fails: "ALREADY_IN_FIGHT",
+    });
+    await both(["fight"]);
+    await run(
+      "roll",
+      "--check",
+      "reveal",
+      "--who",
+      "wren",
+      "--reason",
+      "Strike",
+    );
+    await run("roll", "--check", "reveal", "--who", "hooded-pilgrim");
+    await both(["fight", "turn", "--note", "Steel rings"], {
+      mutates: true,
+      keep: true,
+    });
+    await both(["fight", "leave", "hooded-pilgrim", "--reason", "yields"], {
+      mutates: true,
+      keep: true,
+    });
+    await both(["fight", "leave", "hooded-pilgrim"], { fails: "NOT_IN_FIGHT" });
+    await both(["fight", "join", "hooded-pilgrim", "--after", "wren"], {
+      mutates: true,
+      keep: true,
+    });
+    await both(["fight", "end", "--note", "A truce"], {
+      mutates: true,
+      keep: true,
+    });
+    await both(["fight", "end"], { fails: "NO_FIGHT" });
+  });
+
+  it("counters and conditions", async () => {
+    await both(["counter", "wren", "hp", "-1"], { mutates: true });
+    await both(["counter", "wren", "hp", "-100000"], { mutates: true });
+    await both(["counter", "wren", "hp", "=73142"], { mutates: true });
+    await both(["counter", "hooded-pilgrim", "ward", "-1"], { mutates: true });
+    await both(["counter", "hollis", "coins", "+0"], { mutates: true });
+    await both(["counter", "wren", "nosuch", "-1"], {
+      fails: "UNKNOWN_COUNTER",
+    });
+    await both(["condition", "wren", "add", "prone"], {
+      mutates: true,
+      keep: true,
+    });
+    await both(["condition", "wren", "add", "prone"]); // a no-op
+    await both(["condition", "wren", "remove", "prone"], { mutates: true });
+    await both(["condition", "wren", "remove", "dazed"]); // a no-op
+    await both(["condition", "hooded-pilgrim", "add", "prone"], {
+      mutates: true,
+    });
+    await both(["condition", "nobody-here", "add", "prone"], {
+      fails: "UNKNOWN_ENTITY",
+    });
+  });
+
+  it("history, scene and check afterwards", async () => {
+    for (const args of [
+      ["history", "-n", "500"],
+      ["history", "-n", "500", "--rolls"],
+      ["history", "-n", "500", "--as", "wren"],
+      ["history", "-n", "500", "--as", "tamsin"],
+      ["scene"],
+      ["scene", "--as", "wren"],
+    ])
+      await both(args);
+  });
+
+  it("nothing leaked, and the planted secrets were really exercised", async () => {
+    const leaks = outputs.flatMap((o) =>
+      found(o.out).map((re) => `${o.args.join(" ")} -> ${re}`),
+    );
+    expect(leaks).toEqual([]);
+    const all = outputs.map((o) => o.out).join("\n");
+    expect(all).toMatch(/a hooded pilgrim/);
+    expect(all).toMatch(/a nameless crossing/);
+    expect(all).toMatch(/\[hidden\]/);
+    // The GM sees it all, marked.
+    const gm = await bardoIn(dir, "history", "-n", "500", "--gm");
+    expect(gm.stdout).toMatch(/^GM VIEW \(spoilers\)/);
+    for (const re of [/GMLEAK-SCHED/, /Sister Ide/, /Silverbriar/])
+      expect(gm.stdout).toMatch(re);
+    const gmRolls = await bardoIn(dir, "history", "-n", "500", "--rolls", "--gm");
+    expect(gmRolls.stdout).toMatch(/= 731[45]\d/);
+    const show = await bardoIn(dir, "rules", "show", "reveal", "--gm");
+    expect(show.stdout).toMatch(/GMLEAK-REVEAL/);
+    expect(show.stdout).toMatch(/cellar key/);
+  });
+});
+
+describe("a party view that cannot be built fails closed", () => {
+  // Two ways the lens breaks: a party member's knowledge file and an unrelated NPC file that
+  // do not read. The notice rule's ordinary prose repeats protected material.
+  const broken = async (how: "knowledge" | "npc") => {
+    const dir = fresh();
+    const notice = join(dir, "rules/notice.md");
+    writeFileSync(
+      notice,
+      `${readFileSync(notice, "utf8")}\nSister Ide holds the cellar key.\n`,
+    );
+    expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
+    if (how === "knowledge") {
+      mkdirSync(join(dir, "knowledge"), { recursive: true });
+      writeFileSync(
+        join(dir, "knowledge/wren.md"),
+        "---\nbardo: nonsense\n---\n",
+      );
+    } else edit(dir, "npcs/hollis.md", "counters:", "counters: broken");
+    return dir;
+  };
+  for (const how of ["knowledge", "npc"] as const)
+    it(`when ${how === "knowledge" ? "a knowledge file" : "an NPC file"} does not read`, async () => {
+      const dir = await broken(how);
+      const before = lines(join(dir, ".bardo/events.jsonl")).length;
+      const leaks: string[] = [];
+      for (const args of [
+        ["rules", "list"],
+        ["rules", "show", "notice"],
+        ["rules", "approve", "notice"],
+        ["rules", "add", "climb", "--roll", "2d6"],
+        ["roll", "--check", "notice", "--who", "wren"],
+        ["roll", "2d6", "--who", "wren"],
+        ["time"],
+        ["time", "advance", "10m"],
+        ["time", "schedule", "--list"],
+        ["time", "schedule", "Rain.", "--in", "5m"],
+        ["move", "hooded-pilgrim", "--to", "square"],
+        ["move", "wren", "--to", "ford"],
+        ["travel", "wren", "--to", "ford"],
+        ["fight", "start", "wren", "hooded-pilgrim"],
+        ["fight"],
+        ["counter", "hooded-pilgrim", "hp", "-1"],
+        ["condition", "hooded-pilgrim", "add", "prone"],
+      ])
+        for (const json of [false, true]) {
+          const a = json ? [...args, "--json"] : args;
+          const r = await bardoIn(dir, ...a);
+          leaks.push(
+            ...found(r.stdout + r.stderr).map(
+              (re) => `${a.join(" ")} -> ${re}`,
+            ),
+          );
+          // Fails closed: an error, never a success without the party view.
+          expect(r.code, `${a.join(" ")}: ${r.stdout}${r.stderr}`).not.toBe(0);
+        }
+      expect(leaks).toEqual([]);
+      expect(lines(join(dir, ".bardo/events.jsonl")).length).toBe(before);
+    });
+});

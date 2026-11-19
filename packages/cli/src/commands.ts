@@ -36,6 +36,7 @@ import {
   eventPlace,
   type Fired,
   fightStatus,
+  HIDDEN,
   historyView,
   isRefusal,
   type Knowledge,
@@ -467,6 +468,154 @@ const partyLens = (store: Store) =>
 const gmMark = (view: string, text: string) =>
   view === "gm" ? `GM VIEW (spoilers)\n${text}` : text;
 
+// ---- player views of stored content ----------------------------------------------------------
+/**
+ * What a command shows before its view is applied: the data as decided, and how to print data.
+ * `guarded` redacts the data through the view's lens and prints the text from the redacted data
+ * only, so text and --json always show the same thing (review m2 F1, F3 to F6).
+ */
+interface Shown<D> {
+  readonly command: string;
+  readonly revision: number;
+  readonly data: D;
+  readonly warnings?: readonly Warning[];
+  readonly text: (data: D) => string;
+  // The command changed the campaign: the lens is built again from the files as they are now.
+  readonly committed?: boolean;
+}
+/** The open campaign and the lens of the view a guarded command shows. */
+interface Viewed {
+  readonly store: Store;
+  readonly lens: Lens;
+}
+const UNVIEWABLE =
+  "The party view could not be built, so Bardo shows no details and changed nothing. Run bardo check, fix what it reports, then run the command again.";
+
+/** The GM lens, for --gm views: it names everything. */
+const gmLens = (store: Store) =>
+  Effect.gen(function* () {
+    const config = yield* store.config;
+    const { map } = yield* store.entities;
+    return makeLens({ kind: "gm" }, { config, entities: map, claims: [] });
+  });
+
+/** Opens the campaign once and builds the view's lens once (see `guarded`). */
+const viewOf = (
+  gm: boolean,
+  held: { store: Store | null; lens: Lens | null },
+) =>
+  Effect.gen(function* () {
+    const store = held.store ?? (yield* open);
+    held.store = store;
+    const lens = held.lens ?? (yield* gm ? gmLens(store) : partyLens(store));
+    held.lens = lens;
+    return { store, lens } satisfies Viewed;
+  });
+type View = ReturnType<typeof viewOf>;
+/** Any one Shown, for a command whose branches show different data. */
+const anyShown = <D>(s: Shown<D>) => s as unknown as Shown<unknown>;
+
+/**
+ * Runs a command whose output may hold stored world content and shows it through one view: the
+ * party's, or with `gm` the GM's, marked. Everything the command prints passes the lens: its
+ * data (strings, numbers equal to a secret value, object keys), the text printed from that
+ * data, its warnings, and the message and hint of any error raised once the campaign is open.
+ * A party view never fails open: the body gets the campaign only with a lens built, so when the
+ * lens cannot be built the command stops before it changes anything, and its error keeps only
+ * its code and a generic message.
+ */
+const guarded = <D, R>(
+  gm: boolean,
+  body: (view: View) => Effect.Effect<Shown<D>, BardoError, R>,
+) =>
+  run(
+    Effect.gen(function* () {
+      const held: { store: Store | null; lens: Lens | null } = {
+        store: null,
+        lens: null,
+      };
+      const view = viewOf(gm, held);
+      // An error raised before the campaign is open holds no stored content: it stands as it is.
+      const shield = (e: BardoError) =>
+        Effect.gen(function* () {
+          if (gm || held.store === null) return yield* Effect.fail(e);
+          let lens = held.lens;
+          if (lens === null) {
+            const r = yield* Effect.result(partyLens(held.store));
+            lens = r._tag === "Success" ? r.success : null;
+          }
+          return yield* Effect.fail(
+            lens === null
+              ? bardoError(e.code, undefined, UNVIEWABLE)
+              : new BardoError({
+                  code: e.code,
+                  message: lens.redact(e.message),
+                  hint: e.hint === null ? null : lens.redact(e.hint),
+                }),
+          );
+        });
+      const out = yield* body(view).pipe(
+        Effect.catchDefect((d) =>
+          Effect.fail(
+            d instanceof BardoError
+              ? d
+              : bardoError(
+                  "INTERNAL",
+                  `Unexpected error: ${String((d as Error)?.message ?? d)}`,
+                ),
+          ),
+        ),
+        Effect.catchTag("BardoError", shield),
+      );
+      const warnings = out.warnings ?? [];
+      if (gm || held.store === null)
+        return {
+          command: out.command,
+          revision: out.revision,
+          data: out.data,
+          warnings,
+          text: gmMark(gm ? "gm" : "party", out.text(out.data)),
+        } satisfies Success;
+      // After a change, the view is built again from the files as they are now; if it cannot
+      // be, the output is withheld (the change stands).
+      let lens = held.lens;
+      if (out.committed) {
+        const fresh = yield* Effect.result(partyLens(held.store));
+        lens = fresh._tag === "Success" ? fresh.success : null;
+      }
+      if (lens === null)
+        return {
+          command: out.command,
+          revision: out.revision,
+          data: null,
+          warnings: [
+            {
+              code: "VIEW_UNAVAILABLE",
+              message:
+                "The command was recorded, but the party view could not be built afterwards, so its output is withheld. Run bardo check.",
+            },
+          ],
+          text: `Done (event ${out.revision}).`,
+        } satisfies Success;
+      const data = redactDeep(lens, out.data);
+      return {
+        command: out.command,
+        revision: out.revision,
+        data,
+        warnings: redactDeep(lens, warnings),
+        text: lens.redact(out.text(data)),
+      } satisfies Success;
+    }),
+  );
+
+/** The fact or counter keys of an entity that are also under its secret: (secret stats). */
+const secretStats = (e: Entity | null | undefined) =>
+  e
+    ? Object.keys(e.header.secret).filter(
+        (k) => typeof (e.header.facts[k] ?? e.header.counters[k]) === "number",
+      )
+    : [];
+
 // ---- scene -----------------------------------------------------------------------------
 const facts = (o: Record<string, unknown>) =>
   Object.entries(o)
@@ -575,6 +724,23 @@ const termText = (t: RollDraft["terms"][number]) => {
 const rollLine = (d: RollDraft, who: string) =>
   `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")} = ${d.total}${d.band ? ` (${d.band})` : ""}`;
 
+/**
+ * A roll as the party may see it: a stat that is also under the roller's secret: shows as
+ * [hidden], and so does the total, which would give it away (review m2 F5).
+ */
+const rollFor = (lens: Lens, d: RollDraft): RollDraft => {
+  const hidden = (t: RollDraft["terms"][number]) =>
+    t.kind === "stat" && d.who !== null && lens.hides(d.who, t.name);
+  if (!d.terms.some(hidden)) return d;
+  return {
+    ...d,
+    terms: d.terms.map((t) =>
+      hidden(t) ? ({ ...t, value: HIDDEN } as unknown as typeof t) : t,
+    ),
+    total: HIDDEN as unknown as number,
+  };
+};
+
 const roll = Command.make(
   "roll",
   {
@@ -606,7 +772,7 @@ const roll = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
         const who = opt(input.who);
         const check = opt(input.check);
@@ -617,7 +783,7 @@ const roll = Command.make(
             "USAGE",
             "Give the dice to roll (bardo roll 2d6+1), or an approved check (bardo roll --check <rule>).",
           );
-        const store = yield* open;
+        const { store, lens } = yield* view;
         const person = (id: string | null) =>
           Effect.gen(function* () {
             const e = id === null ? null : yield* store.entity(id);
@@ -630,24 +796,34 @@ const roll = Command.make(
           });
         const roller = yield* person(who);
         const opponent = yield* person(vs);
-        const rule = check === null ? null : yield* lookupRule(store, check);
         const before = yield* store.logs;
-        const recorded = recordedApprovals(before.events.lines);
         const r = yield* store.commit((ctx) =>
-          decideRoll(
-            {
-              expr: opt(input.expr),
-              who,
-              reason: opt(input.reason),
-              check,
-              vs,
-            },
-            { roller, opponent, rule: () => rule, recorded },
-            ctx,
-            cryptoRng,
-          ),
+          Effect.gen(function* () {
+            // The rule and the approvals recorded for it are read under the lock: an undo of
+            // the approval that committed while this roll waited revokes it (review m2 F2).
+            const rule =
+              check === null ? null : yield* lookupRule(store, check);
+            const { events } = yield* store.logs;
+            return decideRoll(
+              {
+                expr: opt(input.expr),
+                who,
+                reason: opt(input.reason),
+                check,
+                vs,
+              },
+              {
+                roller,
+                opponent,
+                rule: () => rule,
+                recorded: recordedApprovals(events.lines),
+              },
+              ctx,
+              cryptoRng,
+            );
+          }),
         );
-        const warnings: Success["warnings"][number][] = [];
+        const warnings: Warning[] = [];
         for (const draft of r.plan.rolls) {
           const of = rerollOf(before.dice.lines, before.events.lines, {
             ...draft,
@@ -659,18 +835,36 @@ const roll = Command.make(
               message: `${draft.id} repeats ${of} with nothing happening in between. Narrate the first result.`,
             });
         }
+        const o = r.plan.output as Record<string, unknown>;
+        const opposed = "attacker" in o;
+        const data = opposed
+          ? {
+              ...o,
+              attacker: rollFor(lens, o.attacker as RollDraft),
+              defender: rollFor(lens, o.defender as RollDraft),
+            }
+          : rollFor(lens, o as unknown as RollDraft);
         // The reason and the rollers: this echoes only what the agent typed on this command
         // line, which the player already sees in the command itself, so it is not a leak; no
         // stored hidden material is added (review r3: F2 scope).
         const why = (d: RollDraft) => (d.reason ? ` (${d.reason})` : "");
-        const [a, d] = r.plan.rolls;
-        let text = "";
-        if (a && d) {
-          const o = r.plan.output as { winner: string };
-          text = `${check}: ${rollLine(a, who ?? "GM")}; ${rollLine(d, vs ?? "")}. ${o.winner === "stalemate" ? "Stalemate" : `${o.winner === "attacker" ? who : vs} wins`}${why(a)}`;
-        } else if (a)
-          text = `${check ? `${check}: ` : ""}${rollLine(a, who ?? "GM")}${why(a)}`;
-        return committed(r, text, warnings);
+        return {
+          command: r.plan.command,
+          revision: r.seq,
+          data: data as Record<string, unknown>,
+          warnings: [...r.plan.warnings, ...warnings],
+          committed: true,
+          text: (d) => {
+            if (opposed) {
+              const a = d.attacker as RollDraft;
+              const b = d.defender as RollDraft;
+              const winner = String(d.winner);
+              return `${d.check}: ${rollLine(a, String(d.who))}; ${rollLine(b, String(d.vs))}. ${winner === "stalemate" ? "Stalemate" : `${winner === "attacker" ? d.who : d.vs} wins`}${why(a)}`;
+            }
+            const s = d as unknown as RollDraft;
+            return `${s.check ? `${s.check}: ` : ""}${rollLine(s, s.who ?? "GM")}${why(s)}`;
+          },
+        } satisfies Shown<Record<string, unknown>>;
       }),
     ),
 ).pipe(
@@ -687,30 +881,34 @@ const ruleId = Argument.String("id").pipe(
   Argument.withDescription("The check's id (rules/<id>.md)"),
 );
 
-const rulesListBody = Effect.gen(function* () {
-  const store = yield* open;
-  const files: { path: string; text: string }[] = [];
-  for (const name of yield* store.listMarkdown("rules")) {
-    const text = yield* store.read(`rules/${name}`);
-    if (text !== null) files.push({ path: `rules/${name}`, text });
-  }
-  const l = rulesList(files, yield* recordedNow(store));
-  const st = yield* store.state;
-  const text =
-    l.rules
-      .map(
-        (r) =>
-          `${r.id}  ${r.changed ? "CHANGED since approval" : r.status}  ${r.roll}${r.bands.length ? `  [${r.bands.join(", ")}]` : ""}`,
-      )
-      .join("\n") || "No rules yet. Draft one with bardo rules add.";
-  return {
-    command: "rules",
-    revision: st.revision,
-    data: { rules: l.rules, unreadable: l.unreadable },
-    warnings: [...l.warnings],
-    text,
-  } satisfies Success;
-});
+const rulesListBody = guarded(false, (view) =>
+  Effect.gen(function* () {
+    const { store } = yield* view;
+    const files: { path: string; text: string }[] = [];
+    for (const name of yield* store.listMarkdown("rules")) {
+      const text = yield* store.read(`rules/${name}`);
+      if (text !== null) files.push({ path: `rules/${name}`, text });
+    }
+    const l = rulesList(files, yield* recordedNow(store));
+    const st = yield* store.state;
+    return {
+      command: "rules",
+      revision: st.revision,
+      data: { rules: l.rules, unreadable: l.unreadable },
+      warnings: l.warnings,
+      text: (d) =>
+        d.rules
+          .map(
+            (r) =>
+              `${r.id}  ${r.changed ? "CHANGED since approval" : r.status}  ${r.roll}${r.bands.length ? `  [${r.bands.join(", ")}]` : ""}`,
+          )
+          .join("\n") || "No rules yet. Draft one with bardo rules add.",
+    } satisfies Shown<{
+      rules: typeof l.rules;
+      unreadable: typeof l.unreadable;
+    }>;
+  }),
+);
 
 const rulesAdd = Command.make(
   "add",
@@ -735,9 +933,9 @@ const rulesAdd = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
-        const store = yield* open;
+        const { store } = yield* view;
         const exists = /^[a-z][a-z0-9_-]{0,63}$/.test(input.id)
           ? (yield* store.read(rulePath(input.id))) !== null
           : false;
@@ -754,24 +952,30 @@ const rulesAdd = Command.make(
             ctx,
           ),
         );
-        const o = r.plan.output as { roll: string; bands: string[] };
-        return committed(
-          r,
-          `Drafted the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}. Show the player this exact rule and ask "use this rule?"; run bardo rules approve ${input.id} only after a yes.`,
-        );
+        return {
+          command: r.plan.command,
+          revision: r.seq,
+          data: r.plan.output as { roll: string; bands: string[] },
+          warnings: r.plan.warnings,
+          committed: true,
+          text: (o) =>
+            `Drafted the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}. Show the player this exact rule and ask "use this rule?"; run bardo rules approve ${input.id} only after a yes.`,
+        } satisfies Shown<{ roll: string; bands: string[] }>;
       }),
     ),
 ).pipe(Command.withDescription("Draft a named check (status: draft)"));
 
 const rulesApprove = Command.make("approve", { id: ruleId }, (input) =>
-  run(
+  guarded(false, (view) =>
     Effect.gen(function* () {
-      const store = yield* open;
-      const lookup = yield* lookupRule(store, input.id);
-      const recorded = yield* recordedNow(store);
+      const { store } = yield* view;
+      type Out = { roll: string; bands: string[] };
       const probe = decideRulesApprove(
         input.id,
-        { lookup, recorded },
+        {
+          lookup: yield* lookupRule(store, input.id),
+          recorded: yield* recordedNow(store),
+        },
         { seq: 0, ts: "", today: "", minute: 0 },
       );
       if (isRefusal(probe)) return yield* fromRefusal(probe);
@@ -780,22 +984,39 @@ const rulesApprove = Command.make("approve", { id: ruleId }, (input) =>
         return {
           command: "rules",
           revision: st.revision,
-          data: probe.output,
-          warnings: [],
-          text: `${input.id} is already approved as it stands.`,
-        } satisfies Success;
+          data: probe.output as Out,
+          text: () => `${input.id} is already approved as it stands.`,
+        } satisfies Shown<Out>;
       }
-      const r = yield* store.commit((ctx) => {
-        const d = decideRulesApprove(input.id, { lookup, recorded }, ctx);
-        return "noop" in d
-          ? refuse("INTERNAL", "rules approve changed under the lock")
-          : d;
-      });
-      const o = r.plan.output as { roll: string; bands: string[] };
-      return committed(
-        r,
-        `Approved the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}.`,
+      const r = yield* store.commit((ctx) =>
+        Effect.gen(function* () {
+          // The rule and its recorded approvals are read again under the lock (review m2 F2).
+          const d = decideRulesApprove(
+            input.id,
+            {
+              lookup: yield* lookupRule(store, input.id),
+              recorded: yield* recordedNow(store),
+            },
+            ctx,
+          );
+          return "noop" in d
+            ? refuse(
+                "STALE",
+                "The check was approved while this command waited.",
+                "Run bardo rules list.",
+              )
+            : d;
+        }),
       );
+      return {
+        command: r.plan.command,
+        revision: r.seq,
+        data: r.plan.output as Out,
+        warnings: r.plan.warnings,
+        committed: true,
+        text: (o) =>
+          `Approved the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}.`,
+      } satisfies Shown<Out>;
     }),
   ),
 ).pipe(
@@ -804,46 +1025,38 @@ const rulesApprove = Command.make("approve", { id: ruleId }, (input) =>
   ),
 );
 
-const rulesListCommand = Command.make("list", {}, () =>
-  run(rulesListBody),
-).pipe(
+const rulesListCommand = Command.make("list", {}, () => rulesListBody).pipe(
   Command.withDescription(
     "List the checks: id, status, roll, and whether one changed since approval",
   ),
 );
 
 const rulesShow = Command.make("show", { id: ruleId, gm: gmFlag }, (input) =>
-  run(
+  guarded(input.gm, (view) =>
     Effect.gen(function* () {
-      const store = yield* open;
-      const lookup = yield* lookupRule(store, input.id);
+      const { store } = yield* view;
       const shown = ruleShow(
         input.id,
-        lookup,
+        yield* lookupRule(store, input.id),
         yield* recordedNow(store),
         input.gm,
       );
       if (isRefusal(shown)) return yield* fromRefusal(shown);
-      const lens = input.gm
-        ? null
-        : yield* partyLens(store).pipe(Effect.orElseSucceed(() => null));
-      const data = lens ? redactDeep(lens, shown) : shown;
-      const view = input.gm ? "gm" : "party";
       const st = yield* store.state;
-      const lines = [
-        `${data.id} (${data.changed ? "CHANGED since approval: approve again after the player says yes" : data.status}): roll ${data.roll}`,
-        ...(data.bands.length ? [`Bands: ${data.bands.join(", ")}`] : []),
-        ...(data.tie ? [`Tie (opposed): ${data.tie} wins`] : []),
-        ...(data.text ? ["", data.text] : []),
-        ...(data.gmText ? ["", `GM only: ${data.gmText}`] : []),
-      ];
+      const data = { view: input.gm ? "gm" : "party", ...shown };
       return {
         command: "rules",
         revision: st.revision,
-        data: { view, ...data },
-        warnings: [],
-        text: gmMark(view, lines.join("\n")),
-      } satisfies Success;
+        data,
+        text: (d) =>
+          [
+            `${d.id} (${d.changed ? "CHANGED since approval: approve again after the player says yes" : d.status}): roll ${d.roll}`,
+            ...(d.bands.length ? [`Bands: ${d.bands.join(", ")}`] : []),
+            ...(d.tie ? [`Tie (opposed): ${d.tie} wins`] : []),
+            ...(d.text ? ["", d.text] : []),
+            ...(d.gmText ? ["", `GM only: ${d.gmText}`] : []),
+          ].join("\n"),
+      } satisfies Shown<typeof data>;
     }),
   ),
 ).pipe(
@@ -852,7 +1065,7 @@ const rulesShow = Command.make("show", { id: ruleId, gm: gmFlag }, (input) =>
   ),
 );
 
-const rules = Command.make("rules", {}, () => run(rulesListBody)).pipe(
+const rules = Command.make("rules", {}, () => rulesListBody).pipe(
   Command.withDescription(
     "Named checks: add a draft, approve it after the player says yes, list, show",
   ),
@@ -1103,42 +1316,43 @@ const withKnowledge = <T>(
 const firedForParty = (lens: Lens, fired: readonly Fired[]) => {
   const shown = fired
     .filter((f) => !f.gm)
-    .map((f) =>
-      redactDeep(lens, {
-        id: f.id,
-        text: f.text,
-        place: f.place === null ? null : lens.display(f.place),
-        witnesses: f.witnesses.map((w) => lens.display(w)),
-      }),
-    );
-  return { shown, gm: fired.length - shown.length };
+    .map((f) => ({
+      id: f.id,
+      text: f.text,
+      place: f.place === null ? null : lens.display(f.place),
+      witnesses: f.witnesses.map((w) => lens.display(w)),
+    }));
+  return { fired: shown, gmFired: fired.length - shown.length };
 };
-const firedLines = (f: ReturnType<typeof firedForParty>) => [
-  ...f.shown.map(
+type FiredShown = ReturnType<typeof firedForParty>;
+const firedLines = (f: FiredShown) => [
+  ...f.fired.map(
     (x) =>
       `Fired ${x.id}${x.place ? ` at ${x.place.name}` : ""}: ${x.text} Witnesses: ${x.witnesses.map((w) => w.name).join(", ") || "none"}.`,
   ),
-  ...(f.gm
+  ...(f.gmFired
     ? [
-        `${f.gm} GM-only consequence(s) also fired; bardo history --gm shows them (never to the player).`,
+        `${f.gmFired} GM-only consequence(s) also fired; bardo history --gm shows them (never to the player).`,
       ]
     : []),
 ];
 
-const timeShow = Effect.gen(function* () {
-  const store = yield* open;
-  const { calendar, warnings } = yield* calendarOf(store);
-  const st = yield* store.state;
-  const engine = parseEngine(st) ?? defaultEngine;
-  const now = clockView(engine.clock, calendar);
-  return {
-    command: "time",
-    revision: st.revision,
-    data: { clock: now, calendar: calendar !== null },
-    warnings,
-    text: `It is ${now.text}.`,
-  } satisfies Success;
-});
+const timeShow = guarded(false, (view) =>
+  Effect.gen(function* () {
+    const { store } = yield* view;
+    const { calendar, warnings } = yield* calendarOf(store);
+    const st = yield* store.state;
+    const engine = parseEngine(st) ?? defaultEngine;
+    const now = clockView(engine.clock, calendar);
+    return {
+      command: "time",
+      revision: st.revision,
+      data: { clock: now, calendar: calendar !== null },
+      warnings,
+      text: (d) => `It is ${d.clock.text}.`,
+    } satisfies Shown<{ clock: typeof now; calendar: boolean }>;
+  }),
+);
 
 const timeAdvance = Command.make(
   "advance",
@@ -1152,9 +1366,9 @@ const timeAdvance = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
-        const store = yield* open;
+        const { store, lens } = yield* view;
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
@@ -1175,19 +1389,19 @@ const timeAdvance = Command.make(
           duration: string;
           fired: Fired[];
         };
-        const lens = yield* partyLens(store);
-        const f = firedForParty(lens, o.fired);
+        const data = { ...o, ...firedForParty(lens, o.fired) };
         return {
-          ...committed(
-            r,
+          command: r.plan.command,
+          revision: r.seq,
+          data,
+          warnings: [...r.plan.warnings, ...warnings],
+          committed: true,
+          text: (d) =>
             [
-              `Time passes (${o.duration}). It is now ${o.to.text}.`,
-              ...firedLines(f),
+              `Time passes (${d.duration}). It is now ${d.to.text}.`,
+              ...firedLines(d),
             ].join("\n"),
-            warnings,
-          ),
-          data: { ...(r.plan.output as object), fired: f.shown, gmFired: f.gm },
-        };
+        } satisfies Shown<typeof data>;
       }),
     ),
 ).pipe(
@@ -1229,71 +1443,70 @@ const timeSchedule = Command.make(
     ),
   },
   (input) =>
-    run(
+    // --gm is the GM view only for --list; a --gm schedule is reported in the party view.
+    guarded(input.list && input.gm, (view) =>
       Effect.gen(function* () {
         const text = opt(input.text);
         const cancel = opt(input.cancel);
         const when = opt(input.in);
-        const store = yield* open;
+        if (input.list && (text !== null || cancel !== null || when !== null))
+          return yield* bardoError(
+            "USAGE",
+            "--list takes no text, --in or --cancel.",
+          );
+        if (cancel !== null && (text !== null || when !== null))
+          return yield* bardoError("USAGE", "--cancel takes only the id.");
+        if (!input.list && cancel === null && (text === null || when === null))
+          return yield* bardoError(
+            "USAGE",
+            'Schedule with bardo time schedule "<text>" --in <duration>, or use --list or --cancel <id>.',
+          );
+        const { store, lens } = yield* view;
         const { calendar, warnings } = yield* calendarOf(store);
         if (input.list) {
-          if (text !== null || cancel !== null || when !== null)
-            return yield* bardoError(
-              "USAGE",
-              "--list takes no text, --in or --cancel.",
-            );
           const st = yield* store.state;
           const engine = parseEngine(st) ?? defaultEngine;
-          const items = scheduleView(engine, calendar, input.gm);
-          const lens = input.gm
-            ? makeLens(
-                { kind: "gm" },
-                {
-                  config: yield* store.config,
-                  entities: (yield* store.entities).map,
-                  claims: [],
-                },
-              )
-            : yield* partyLens(store);
-          const shown = items.map((c) => ({
-            ...c,
-            at: c.at === null ? null : lens.display(c.at),
-          }));
           const data = {
             view: input.gm ? "gm" : "party",
-            pending: redactDeep(lens, shown),
+            pending: scheduleView(engine, calendar, input.gm).map((c) => ({
+              ...c,
+              at: c.at === null ? null : lens.display(c.at),
+            })),
           };
-          return {
+          return anyShown({
             command: "time",
             revision: st.revision,
             data,
             warnings,
-            text: gmMark(
-              data.view,
-              data.pending
+            text: (d) =>
+              d.pending
                 .map(
                   (c) =>
                     `${c.id} in ${c.in} (${c.due.text})${c.at ? ` at ${c.at.name}` : ""}${c.gm ? " [GM only]" : ""}: ${c.text}`,
                 )
                 .join("\n") || "Nothing is scheduled.",
-            ),
-          } satisfies Success;
+          } satisfies Shown<typeof data>);
         }
         if (cancel !== null) {
-          if (text !== null || when !== null)
-            return yield* bardoError("USAGE", "--cancel takes only the id.");
           const r = yield* store.commit((ctx) => decideCancel(cancel, ctx));
-          return committed(r, `Cancelled ${cancel}.`, warnings);
+          return anyShown({
+            command: r.plan.command,
+            revision: r.seq,
+            data: r.plan.output as Record<string, unknown>,
+            warnings: [...r.plan.warnings, ...warnings],
+            committed: true,
+            text: () => `Cancelled ${cancel}.`,
+          } satisfies Shown<Record<string, unknown>>);
         }
-        if (text === null || when === null)
-          return yield* bardoError(
-            "USAGE",
-            'Schedule with bardo time schedule "<text>" --in <duration>, or use --list or --cancel <id>.',
-          );
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
           decideSchedule(
-            { text, in: when, at: opt(input.at), gm: input.gm },
+            {
+              text: text as string,
+              in: when as string,
+              at: opt(input.at),
+              gm: input.gm,
+            },
             { entities: map, calendar },
             ctx,
           ),
@@ -1305,16 +1518,16 @@ const timeSchedule = Command.make(
           at: string | null;
           gm: boolean;
         };
-        const lens = yield* partyLens(store);
-        const where = o.at === null ? null : lens.display(o.at);
-        return {
-          ...committed(
-            r,
-            `Scheduled ${o.id}${o.gm ? " (GM only)" : ""} in ${o.in} (${o.due.text})${where ? ` at ${where.name}` : ""}.`,
-            warnings,
-          ),
-          data: { ...(r.plan.output as object), at: where },
-        };
+        const data = { ...o, at: o.at === null ? null : lens.display(o.at) };
+        return anyShown({
+          command: r.plan.command,
+          revision: r.seq,
+          data,
+          warnings: [...r.plan.warnings, ...warnings],
+          committed: true,
+          text: (d) =>
+            `Scheduled ${d.id}${d.gm ? " (GM only)" : ""} in ${d.in} (${d.due.text})${d.at ? ` at ${d.at.name}` : ""}.`,
+        } satisfies Shown<typeof data>);
       }),
     ),
 ).pipe(
@@ -1323,7 +1536,7 @@ const timeSchedule = Command.make(
   ),
 );
 
-const time = Command.make("time", {}, () => run(timeShow)).pipe(
+const time = Command.make("time", {}, () => timeShow).pipe(
   Command.withDescription(
     "Show the time; advance it; schedule consequences the world will act on",
   ),
@@ -1339,7 +1552,7 @@ const toFlag = Flag.String("to").pipe(
   Flag.withDescription("The place they go to (an id)"),
 );
 
-/** What a move or travel prints: names as the party knows them, GM-only consequences left out. */
+/** What a move or travel shows: names as the party knows them, GM-only consequences left out. */
 const movedFor = (
   lens: Lens,
   o: {
@@ -1354,29 +1567,22 @@ const movedFor = (
       arrive: { text: string };
     }[];
   },
-) => {
-  const f = firedForParty(lens, o.fired);
-  return {
-    f,
-    data: redactDeep(lens, {
-      movers: o.movers.map((m) => lens.display(m)),
-      to: lens.display(o.to),
-      clock: o.clock,
-      ...(o.legs
-        ? {
-            legs: o.legs.map((l) => ({
-              from: lens.display(l.from),
-              to: lens.display(l.to),
-              minutes: l.scaled,
-              arrive: l.arrive,
-            })),
-          }
-        : {}),
-      fired: f.shown,
-      gmFired: f.gm,
-    }),
-  };
-};
+) => ({
+  movers: o.movers.map((m) => lens.display(m)),
+  to: lens.display(o.to),
+  clock: o.clock,
+  ...(o.legs
+    ? {
+        legs: o.legs.map((l) => ({
+          from: lens.display(l.from),
+          to: lens.display(l.to),
+          minutes: l.scaled,
+          arrive: l.arrive,
+        })),
+      }
+    : {}),
+  ...firedForParty(lens, o.fired),
+});
 
 const move = Command.make(
   "move",
@@ -1395,13 +1601,12 @@ const move = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
-        const store = yield* open;
+        const { store, lens } = yield* view;
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
-        const lens = yield* partyLens(store);
         const r = yield* store.commit((ctx) =>
           Effect.gen(function* () {
             const session = yield* store.read(sessionPath(ctx.today));
@@ -1431,23 +1636,24 @@ const move = Command.make(
           forced: boolean;
           reason: string | null;
         };
-        const shown = movedFor(lens, o);
-        return {
-          ...committed(
-            r,
-            [
-              `${shown.data.movers.map((m) => m.name).join(", ")} moved to ${shown.data.to.name}${o.minutes ? ` (${o.minutes} min)` : ""}${o.forced ? ` [forced: ${o.reason}]` : ""}. It is now ${o.clock.text}.`,
-              ...firedLines(shown.f),
-            ].join("\n"),
-            warnings,
-          ),
-          data: {
-            ...shown.data,
-            minutes: o.minutes,
-            forced: o.forced,
-            reason: o.reason,
-          },
+        const data = {
+          ...movedFor(lens, o),
+          minutes: o.minutes,
+          forced: o.forced,
+          reason: o.reason,
         };
+        return {
+          command: r.plan.command,
+          revision: r.seq,
+          data,
+          warnings: [...r.plan.warnings, ...warnings],
+          committed: true,
+          text: (d) =>
+            [
+              `${d.movers.map((m) => m.name).join(", ")} moved to ${d.to.name}${d.minutes ? ` (${d.minutes} min)` : ""}${d.forced ? ` [forced: ${d.reason}]` : ""}. It is now ${d.clock.text}.`,
+              ...firedLines(d),
+            ].join("\n"),
+        } satisfies Shown<typeof data>;
       }),
     ),
 ).pipe(
@@ -1469,13 +1675,12 @@ const travel = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
-        const store = yield* open;
+        const { store, lens } = yield* view;
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
-        const lens = yield* partyLens(store);
         const r = yield* store.commit((ctx) =>
           Effect.gen(function* () {
             const session = yield* store.read(sessionPath(ctx.today));
@@ -1499,30 +1704,31 @@ const travel = Command.make(
           minutes: number;
           by: string | null;
           factor: number;
-          legs: NonNullable<Parameters<typeof movedFor>[1]["legs"]>;
         };
-        const shown = movedFor(lens, o);
-        const legs = shown.data.legs ?? [];
+        const data = {
+          ...movedFor(lens, o),
+          minutes: o.minutes,
+          by: o.by,
+          factor: o.factor,
+        };
         return {
-          ...committed(
-            r,
-            [
-              `${shown.data.movers.map((m) => m.name).join(", ")} travelled to ${shown.data.to.name}${o.by ? ` by ${o.by}` : ""}: ${legs.length} leg(s), ${o.minutes} min. It is now ${o.clock.text}.`,
+          command: r.plan.command,
+          revision: r.seq,
+          data,
+          warnings: [...r.plan.warnings, ...warnings],
+          committed: true,
+          text: (d) => {
+            const legs = d.legs ?? [];
+            return [
+              `${d.movers.map((m) => m.name).join(", ")} travelled to ${d.to.name}${d.by ? ` by ${d.by}` : ""}: ${legs.length} leg(s), ${d.minutes} min. It is now ${d.clock.text}.`,
               ...legs.map(
                 (l, n) =>
                   `  leg ${n + 1}: ${l.from.name} to ${l.to.name}, ${l.minutes} min (arrive ${l.arrive.text})`,
               ),
-              ...firedLines(shown.f),
-            ].join("\n"),
-            warnings,
-          ),
-          data: {
-            ...shown.data,
-            minutes: o.minutes,
-            by: o.by,
-            factor: o.factor,
+              ...firedLines(d),
+            ].join("\n");
           },
-        };
+        } satisfies Shown<typeof data>;
       }),
     ),
 ).pipe(
@@ -1534,13 +1740,24 @@ const travel = Command.make(
 // ---- fight -------------------------------------------------------------------------------
 type FightOut = ReturnType<typeof fightStatus> & {
   action: string;
+  id?: string;
   rolls?: RollDraft[];
   tallyText?: string;
   note?: string | null;
+  tally?: unknown;
 };
-/** A fight as the party may see it: combatants named as the party knows them. */
-const fightFor = (lens: Lens, o: FightOut) =>
-  redactDeep(lens, {
+/**
+ * A fight as the party may see it: combatants named as the party knows them, and the
+ * initiative of anyone with a secret stat hidden (it may have been rolled with it).
+ */
+const fightFor = (
+  lens: Lens,
+  entities: ReadonlyMap<string, Entity>,
+  o: FightOut,
+) => {
+  const secretInit = (id: string) =>
+    lens.kind !== "gm" && secretStats(entities.get(id)).length > 0;
+  return {
     action: o.action,
     round: o.round,
     turns: o.turns,
@@ -1549,23 +1766,27 @@ const fightFor = (lens: Lens, o: FightOut) =>
       ...c,
       ...lens.display(c.id),
       id: lens.display(c.id).id,
+      init: c.init !== null && secretInit(c.id) ? HIDDEN : c.init,
     })),
+    ...(o.id === undefined ? {} : { who: lens.display(o.id) }),
     ...(o.rolls
       ? {
           rolls: o.rolls.map((r) => ({
             id: r.id,
             who: lens.display(r.who as string),
             expr: r.expr,
-            total: r.total,
+            total: secretInit(r.who as string) ? HIDDEN : r.total,
           })),
         }
       : {}),
     ...(o.tallyText === undefined ? {} : { tallyText: o.tallyText }),
     ...(o.note === undefined ? {} : { note: o.note }),
-    ...("tally" in o ? { tally: (o as { tally: unknown }).tally } : {}),
-  });
-const fightLines = (v: ReturnType<typeof fightFor>) => [
-  `Round ${v.round}${v.current ? `: ${v.current.name}'s turn` : v.action === "end" ? "" : ": whoever had the turn has left; bardo fight turn passes it on"}.`,
+    ...(o.tally === undefined ? {} : { tally: o.tally }),
+  };
+};
+type FightShown = ReturnType<typeof fightFor>;
+const fightLines = (v: FightShown) => [
+  `Round ${v.round}${v.current ? `: ${v.current.name}'s turn` : ": whoever had the turn has left; bardo fight turn passes it on"}.`,
   `Order: ${v.order
     .map(
       (c) =>
@@ -1573,18 +1794,25 @@ const fightLines = (v: ReturnType<typeof fightFor>) => [
     )
     .join(", ")}`,
 ];
+/** A committed fight command's output; `head` comes first, then the round and the order. */
 const fightCommitted = (
   store: Store,
+  lens: Lens,
   r: { plan: Plan; seq: number },
-  head: (v: ReturnType<typeof fightFor>) => string[],
+  head: (v: FightShown) => string[],
+  status = true,
 ) =>
   Effect.gen(function* () {
-    const lens = yield* partyLens(store);
-    const v = fightFor(lens, r.plan.output as FightOut);
+    const { map } = yield* store.entities;
+    const data = fightFor(lens, map, r.plan.output as FightOut);
     return {
-      ...committed(r, [...head(v), ...fightLines(v)].join("\n")),
-      data: v,
-    };
+      command: r.plan.command,
+      revision: r.seq,
+      data,
+      warnings: r.plan.warnings,
+      committed: true,
+      text: (v) => [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
+    } satisfies Shown<FightShown>;
   });
 
 const fightStart = Command.make(
@@ -1606,9 +1834,9 @@ const fightStart = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
-        const store = yield* open;
+        const { store, lens } = yield* view;
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const order = opt(input.order);
@@ -1624,7 +1852,7 @@ const fightStart = Command.make(
             cryptoRng,
           ),
         );
-        return yield* fightCommitted(store, r, (v) => [
+        return yield* fightCommitted(store, lens, r, (v) => [
           `The fight begins.${v.rolls ? ` Initiative: ${v.rolls.map((x) => `${x.who.name} ${x.total}`).join(", ")}.` : ""}`,
         ]);
       }),
@@ -1644,9 +1872,9 @@ const fightTurn = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
-        const store = yield* open;
+        const { store, lens } = yield* view;
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
@@ -1656,7 +1884,7 @@ const fightTurn = Command.make(
             ctx,
           ),
         );
-        return yield* fightCommitted(store, r, () => []);
+        return yield* fightCommitted(store, lens, r, () => []);
       }),
     ),
 ).pipe(
@@ -1677,9 +1905,9 @@ const fightJoin = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
-        const store = yield* open;
+        const { store, lens } = yield* view;
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
@@ -1689,8 +1917,8 @@ const fightJoin = Command.make(
             ctx,
           ),
         );
-        return yield* fightCommitted(store, r, (v) => [
-          `${v.order.find((c) => c.id === (r.plan.output as { id: string }).id)?.name ?? "Someone"} joins the fight.`,
+        return yield* fightCommitted(store, lens, r, (v) => [
+          `${v.who?.name ?? "Someone"} joins the fight.`,
         ]);
       }),
     ),
@@ -1708,9 +1936,9 @@ const fightLeave = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
-        const store = yield* open;
+        const { store, lens } = yield* view;
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
@@ -1720,9 +1948,8 @@ const fightLeave = Command.make(
             ctx,
           ),
         );
-        const lens = yield* partyLens(store);
-        return yield* fightCommitted(store, r, () => [
-          `${lens.display(input.id).name} leaves the fight.`,
+        return yield* fightCommitted(store, lens, r, (v) => [
+          `${v.who?.name ?? "Someone"} leaves the fight.`,
         ]);
       }),
     ),
@@ -1739,9 +1966,9 @@ const fightEnd = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
-        const store = yield* open;
+        const { store, lens } = yield* view;
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
@@ -1767,9 +1994,16 @@ const fightEnd = Command.make(
             );
           }),
         );
-        return yield* fightCommitted(store, r, (v) => [
-          `The fight ends after ${v.round} round(s), ${v.turns} turn(s): ${(r.plan.output as FightOut).tallyText}.`,
-        ]);
+        // Once the fight is over, only the end and the tally (playtest finding 11).
+        return yield* fightCommitted(
+          store,
+          lens,
+          r,
+          (v) => [
+            `The fight ends after ${v.round} round(s), ${v.turns} turn(s): ${v.tallyText}.`,
+          ],
+          false,
+        );
       }),
     ),
 ).pipe(
@@ -1779,9 +2013,9 @@ const fightEnd = Command.make(
 );
 
 const fight = Command.make("fight", {}, () =>
-  run(
+  guarded(false, (view) =>
     Effect.gen(function* () {
-      const store = yield* open;
+      const { store, lens } = yield* view;
       const st = yield* store.state;
       const engine = parseEngine(st) ?? defaultEngine;
       if (!engine.fight)
@@ -1790,18 +2024,17 @@ const fight = Command.make("fight", {}, () =>
           undefined,
           "Start one with bardo fight start <ids...>.",
         );
-      const lens = yield* partyLens(store);
-      const v = fightFor(lens, {
+      const { map } = yield* store.entities;
+      const data = fightFor(lens, map, {
         action: "status",
         ...fightStatus(engine.fight),
       });
       return {
         command: "fight",
         revision: st.revision,
-        data: v,
-        warnings: [],
-        text: fightLines(v).join("\n"),
-      } satisfies Success;
+        data,
+        text: (v) => fightLines(v).join("\n"),
+      } satisfies Shown<FightShown>;
     }),
   ),
 ).pipe(
@@ -1838,9 +2071,9 @@ const counter = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
-        const store = yield* open;
+        const { store, lens } = yield* view;
         const entity = yield* store.entity(input.id);
         const r = yield* store.commit((ctx) =>
           decideCounter(
@@ -1859,20 +2092,30 @@ const counter = Command.make(
           counter: string;
           before: number | null;
           after: number;
+          delta: number;
+          atOrBelowZero: boolean;
+          secret: boolean;
         };
-        const lens = yield* partyLens(store);
         const who = lens.display(o.id);
+        // A counter that is also under secret: shows no value at all (review m2 F5).
+        const values = o.secret
+          ? {
+              before: HIDDEN,
+              after: HIDDEN,
+              delta: HIDDEN,
+              atOrBelowZero: HIDDEN,
+            }
+          : {};
+        const data = { ...o, ...values, id: who.id, name: who.name };
         return {
-          ...committed(
-            r,
-            `${who.name}: ${o.counter} ${o.before ?? "unset"} -> ${o.after}${o.after <= 0 ? " (0 or below: apply what the rules say)" : ""}.`,
-          ),
-          data: redactDeep(lens, {
-            ...(r.plan.output as object),
-            id: who.id,
-            name: who.name,
-          }),
-        };
+          command: r.plan.command,
+          revision: r.seq,
+          data,
+          warnings: r.plan.warnings,
+          committed: true,
+          text: (d) =>
+            `${d.name}: ${d.counter} ${d.before ?? "unset"} -> ${d.after}${d.secret ? ` (a secret counter: its value is not shown; bardo scene --gm --as ${input.id} shows it, never to the player)` : d.atOrBelowZero === true ? " (0 or below: apply what the rules say)" : ""}.`,
+        } satisfies Shown<typeof data>;
       }),
     ),
 ).pipe(
@@ -1893,9 +2136,9 @@ const condition = Command.make(
     ),
   },
   (input) =>
-    run(
+    guarded(false, (view) =>
       Effect.gen(function* () {
-        const store = yield* open;
+        const { store, lens } = yield* view;
         const entity = yield* store.entity(input.id);
         const li = { id: input.id, op: input.op, name: input.name };
         const probe = decideCondition(
@@ -1904,21 +2147,26 @@ const condition = Command.make(
           { seq: 0, ts: "", today: "", minute: 0 },
         );
         if (isRefusal(probe)) return yield* fromRefusal(probe);
-        const lens = yield* partyLens(store);
         const who = lens.display(input.id);
+        type Out = {
+          condition: string;
+          conditions: string[];
+          id?: string;
+          name: string;
+        };
         if ("noop" in probe) {
           const st = yield* store.state;
           return {
             command: "condition",
             revision: st.revision,
-            data: redactDeep(lens, {
-              ...(probe.output as object),
+            data: {
+              ...(probe.output as Out),
               id: who.id,
               name: who.name,
-            }),
-            warnings: [],
-            text: `Nothing changed: ${who.name} ${input.op === "add" ? "already has" : "does not have"} ${input.name}.`,
-          } satisfies Success;
+            } as Out,
+            text: (d) =>
+              `Nothing changed: ${d.name} ${input.op === "add" ? "already has" : "does not have"} ${d.condition}.`,
+          } satisfies Shown<Out>;
         }
         const r = yield* store.commit((ctx) => {
           const d = decideCondition(li, { entity }, ctx);
@@ -1926,18 +2174,19 @@ const condition = Command.make(
             ? refuse("INTERNAL", "condition changed under the lock")
             : d;
         });
-        const o = r.plan.output as { conditions: string[] };
         return {
-          ...committed(
-            r,
-            `${who.name} ${input.op === "add" ? "is now" : "is no longer"} ${input.name}. Conditions: ${o.conditions.join(", ") || "none"}.`,
-          ),
-          data: redactDeep(lens, {
-            ...(r.plan.output as object),
+          command: r.plan.command,
+          revision: r.seq,
+          data: {
+            ...(r.plan.output as Out),
             id: who.id,
             name: who.name,
-          }),
-        };
+          } as Out,
+          warnings: r.plan.warnings,
+          committed: true,
+          text: (d) =>
+            `${d.name} ${input.op === "add" ? "is now" : "is no longer"} ${d.condition}. Conditions: ${d.conditions.join(", ") || "none"}.`,
+        } satisfies Shown<Out>;
       }),
     ),
 ).pipe(
