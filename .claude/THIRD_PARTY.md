@@ -35,7 +35,7 @@ SOFTWARE.
 
 ## Matt Pocock's skills
 
-These folders under `.claude/skills/` are copied unchanged from https://github.com/mattpocock/skills, commit abeeaf95660ba9e8b7c753eb38f441ca707a8823, under the MIT licence below: `tdd`, `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `grilling`, `grill-with-docs`, `improve-codebase-architecture`, `writing-for-agents`.
+These folders under `.claude/skills/` are copied unchanged from https://github.com/mattpocock/skills, commit abeeaf95660ba9e8b7c753eb38f441ca707a8823, under the MIT licence below: `tdd`, `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `grilling`, `grill-with-docs`, `improve-codebase-architecture`, `writing-for-agents`, `retro`, `prototype`, `research`.
 
 MIT License
 
