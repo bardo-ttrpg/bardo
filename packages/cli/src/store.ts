@@ -53,7 +53,7 @@ import {
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
 import { BardoError, bardoError, fromRefusal, messageOf } from "./errors.ts";
-import { capOf, readBounded } from "./files.ts";
+import { capOf, isUnder, readBounded, resolved } from "./files.ts";
 
 const isEntityPath = (rel: string) =>
   rel.endsWith(".md") &&
@@ -319,9 +319,19 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
      * comes back as its first cap + 1 bytes, which that parser refuses as too large; any other
      * file over its cap, and anything that is not a regular file, is refused here.
      */
+    let rootResolved: string | null = null;
     const readCapped = (rel: string, decode: (b: Buffer) => string) => {
+      rootResolved ??= resolved(root) ?? root;
+      const real = resolved(abs(rel));
+      if (real === null) return null;
+      if (!isUnder(rootResolved, real))
+        throw bardoError(
+          "BAD_FILE",
+          `${rel} leads outside the campaign through a symbolic link.`,
+          "Replace the link with a real file or folder.",
+        );
       const cap = capOf(rel);
-      const r = readBounded(abs(rel), cap?.bytes ?? null);
+      const r = readBounded(real, cap?.bytes ?? null);
       if (r.kind === "absent") return null;
       if (r.kind === "not-file")
         throw bardoError(

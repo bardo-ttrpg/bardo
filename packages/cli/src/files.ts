@@ -4,8 +4,10 @@ import {
   fstatSync,
   openSync,
   readSync,
+  realpathSync,
   statSync,
 } from "node:fs";
+import { sep } from "node:path";
 import {
   CALENDAR_PATH,
   ENTITY_FOLDERS,
@@ -74,9 +76,25 @@ export type Bounded =
 // Absent on Windows, which keeps no named pipes among files. Elsewhere it makes opening a
 // pipe return at once, so the type check after opening cannot hang either.
 const NONBLOCK = constants.O_NONBLOCK ?? 0;
+// Absent on Windows. readBounded opens a resolved path, so a link there is a swap since.
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
 const errno = (e: unknown) =>
   typeof e === "object" && e !== null && "code" in e ? e.code : undefined;
+
+/** The path with every link resolved, or null when nothing is there (a dangling link included). */
+export function resolved(abs: string): string | null {
+  try {
+    return realpathSync.native(abs);
+  } catch (e) {
+    if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return null;
+    throw e;
+  }
+}
+
+/** Whether a resolved path is the resolved folder `top` or lies under it. */
+export const isUnder = (top: string, p: string) =>
+  p === top || p.startsWith(top.endsWith(sep) ? top : top + sep);
 
 /**
  * Reads at most `cap + 1` bytes of the regular file at `abs` (all of it when `cap` is null).
@@ -93,7 +111,7 @@ export function readBounded(abs: string, cap: number | null): Bounded {
   }
   let fd: number;
   try {
-    fd = openSync(abs, constants.O_RDONLY | NONBLOCK);
+    fd = openSync(abs, constants.O_RDONLY | NONBLOCK | NOFOLLOW);
   } catch (e) {
     if (errno(e) === "ENOENT") return { kind: "absent" };
     throw e;
