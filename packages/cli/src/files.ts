@@ -165,7 +165,8 @@ export type Bounded =
 // Absent on Windows, which keeps no named pipes among files. Elsewhere it makes opening a
 // pipe return at once, so the type check after opening cannot hang either.
 const NONBLOCK = constants.O_NONBLOCK ?? 0;
-// Absent on Windows. readBounded opens a resolved path, so a link there is a swap since.
+// Absent on Windows. The store reads resolved paths, so a link found at one was planted after
+// resolving: opening it fails instead of following it.
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
 const errno = (e: unknown) =>
