@@ -1,4 +1,4 @@
-import { isSafePath } from "../campaign/path.ts";
+import { isSafePath, isValidId } from "../campaign/path.ts";
 import { ENTITY_FOLDERS, parseEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { isRecord } from "../guards.ts";
@@ -6,10 +6,15 @@ import { isSha256, type Sha256 } from "../hash.ts";
 import type { EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
 import { engineHash, parseEngine } from "../state.ts";
+import { CALENDAR_PATH } from "../time/calendarFile.ts";
 import type { Lens, Shown } from "../views/lens.ts";
 import { PACK_PATH } from "../world/pack.ts";
+import {
+  GEOGRAPHY_PATH,
+  HISTORY_PATH,
+  MARKETS_PATH,
+} from "../world/worldFiles.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { isTrackedPath } from "./check.ts";
 import { eventFor } from "./history.ts";
 import {
   engineOf,
@@ -110,13 +115,31 @@ export interface UndoBlob {
 export const UNDO_KEEP = 200;
 export const undoBlobPath = (seq: number) => `.bardo/undo/${seq}.json`;
 
+const WORLD_FILES: ReadonlySet<string> = new Set([
+  PACK_PATH,
+  CALENDAR_PATH,
+  GEOGRAPHY_PATH,
+  HISTORY_PATH,
+  MARKETS_PATH,
+]);
+const BY_ID =
+  /^(?:characters|npcs|places|things|knowledge|rules)\/([^/]+)\.md$/;
+const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;
+
 /**
- * A path a command, a journal replay or an undo may write: a safe campaign-relative path to a
- * file Bardo manages (the game files `check` tracks, and the world pack). Never .bardo/, the
- * guides `init` writes once, or any other file an agent or editor loads (`.claude/`, `.mcp.json`).
+ * A path a command, a journal replay or an undo may write: exactly a file name Bardo itself
+ * writes. bardo.json; an entity, knowledge or rule file named by a valid id; a session log named
+ * by its date; the fixed world files. Never .bardo/, the guides `init` writes once, or any other
+ * name, in a tracked folder or not, that an agent or editor loads (`sessions/CLAUDE.md`,
+ * `.claude/settings.json`, `.mcp.json`).
  */
-export const isWritablePath = (path: string) =>
-  isSafePath(path) && (isTrackedPath(path) || path === PACK_PATH);
+export const isWritablePath = (path: string): boolean => {
+  if (!isSafePath(path)) return false;
+  if (path === "bardo.json" || WORLD_FILES.has(path) || SESSION.test(path))
+    return true;
+  const id = BY_ID.exec(path)?.[1];
+  return id !== undefined && isValidId(id);
+};
 
 /** Parses an undo image, refusing (null) any path a command may not write. */
 export function parseUndoBlob(text: string): UndoBlob | null {

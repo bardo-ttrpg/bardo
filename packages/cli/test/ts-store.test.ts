@@ -24,8 +24,8 @@ const stored = (over: Record<string, unknown> = {}) => ({
   v: 2,
   seq: 2,
   writes: [
-    { path: "sessions/a.md", content: "# A\n", before: hash },
-    { path: "sessions/b.md", content: null, before: null },
+    { path: "sessions/2026-01-01.md", content: "# A\n", before: hash },
+    { path: "sessions/2026-01-02.md", content: null, before: null },
   ],
   undo: null,
   prune: null,
@@ -67,7 +67,7 @@ describe("parseJournal", () => {
       expect(
         parse(
           stored({
-            writes: [{ path: "sessions/a.md", content: "x", before }],
+            writes: [{ path: "sessions/2026-01-01.md", content: "x", before }],
           }),
         ),
         String(before),
@@ -95,11 +95,13 @@ describe("parseJournal", () => {
       { dice: [1] },
       { dice: ['{"v":1}'] },
       { writes: [{ path: "../x.md", content: "x", before: null }] },
-      { writes: [{ path: "sessions/a.md", content: 1, before: null }] },
+      {
+        writes: [{ path: "sessions/2026-01-01.md", content: 1, before: null }],
+      },
       {
         writes: [
-          { path: "sessions/a.md", content: "x", before: null },
-          { path: "sessions/a.md", content: "y", before: null },
+          { path: "sessions/2026-01-01.md", content: "x", before: null },
+          { path: "sessions/2026-01-01.md", content: "y", before: null },
         ],
       },
       { writes: [null] },
@@ -116,12 +118,14 @@ describe("parseJournal", () => {
       {
         v: 1,
         seq: 2,
-        files: [{ path: "sessions/a.md", before: "old", after: hash, zz: 2 }],
+        files: [
+          { path: "sessions/2026-01-01.md", before: "old", after: hash, zz: 2 },
+        ],
         zzz: 1,
       },
       {
         zzz: 1,
-        files: [{ after: hash, before: null, path: "sessions/a.md" }],
+        files: [{ after: hash, before: null, path: "sessions/2026-01-01.md" }],
         seq: 2,
         v: 1,
         state: { zz: 1, after: hash, before: { clock: 0 } },
