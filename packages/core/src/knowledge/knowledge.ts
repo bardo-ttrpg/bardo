@@ -1,3 +1,4 @@
+import { elementAt, isMember } from "../guards.ts";
 import { sha256Hex } from "../hash.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import {
@@ -8,10 +9,17 @@ import {
 } from "../text.ts";
 
 export type RefKind = "place" | "link" | "fact" | "event" | "name";
-export interface Ref {
-  readonly kind: RefKind;
-  readonly id: string;
-}
+/** How a fact is named in a Ref: the entity that holds it, `#`, then the fact's key. */
+export type FactId = `${string}#${string}`;
+export const isFactId = (s: string): s is FactId => s.includes("#");
+
+/** What a claim is about. `event` ids are `ev-<seq>`, `place` and `name` ids are entity ids. */
+export type Ref =
+  | { readonly kind: "fact"; readonly id: FactId }
+  | {
+      readonly kind: Exclude<RefKind, "fact">;
+      readonly id: string;
+    };
 export type Mode =
   | "observed"
   | "told"
@@ -195,11 +203,12 @@ const LINE = /^- (.+?) <!-- (k:\S+(?: \S+)*) -->$/;
 function parseClaimLine(line: string, holder: string): Claim | null {
   const m = LINE.exec(line);
   if (!m) return null;
-  const sentence = m[1] as string;
-  const tokens = (m[2] as string).split(" ");
-  const id = (tokens[0] as string).slice(2);
-  const mode = tokens[1] as Mode;
+  const sentence = elementAt(m, 1);
+  const tokens = elementAt(m, 2).split(" ");
+  const id = elementAt(tokens, 0).slice(2);
+  const mode = tokens[1];
   const evTok = tokens[2];
+  if (!isMember(MODES, mode)) return null;
   if (!evTok || !/^ev:\d{1,15}$/.test(evTok)) return null;
   const at = Number(evTok.slice(3));
   let time: number | undefined;
@@ -222,12 +231,18 @@ function parseClaimLine(line: string, holder: string): Claim | null {
       time = Number(val);
     } else if (key === "about") {
       const [k, ...rest] = val.split(":");
-      about = { kind: k as RefKind, id: rest.join(":") };
+      const refId = rest.join(":");
+      if (!isMember(REFS, k)) return null;
+      if (k === "fact") {
+        if (!isFactId(refId)) return null;
+        about = { kind: k, id: refId };
+      } else about = { kind: k, id: refId };
     } else if (key === "nm") {
       named = val;
     } else if (key === "src") {
       const [k, ...rest] = val.split(":");
-      source = { kind: k as SourceRef["kind"], ref: rest.join(":") };
+      if (!isMember(SOURCES, k)) return null;
+      source = { kind: k, ref: rest.join(":") };
     } else if (key === "rev") {
       if (!/^\d{1,15}$/.test(val)) return null;
       sourceRevision = Number(val);
@@ -274,7 +289,7 @@ export function parseKnowledge(text: string): KnowledgeParse {
       /^<!-- bardo:knowledge v1 holder:([A-Za-z0-9_.-]{1,64}) -->$/.exec(line);
     if (marker) {
       if (holder) issues.add("BAD_HEADER");
-      holder = marker[1] as string;
+      holder = elementAt(marker, 1);
       continue;
     }
     if (!holder || !line.startsWith("- ")) {
@@ -367,7 +382,8 @@ export function resolveTopics(
   const out: Topic[] = [];
   for (const [key, list] of [...groups].sort((x, y) => cmp(x[0], y[0]))) {
     const sorted = [...list].sort((a, b) => b.at - a.at || cmp(a.id, b.id));
-    const first = sorted[0] as Claim;
+    const [first] = sorted;
+    if (first === undefined) continue;
     const newest = sorted.filter((c) => c.at === first.at);
     const view = (c: Claim) => `${c.aware}|${c.asserts ?? ""}`;
     const contested = new Set(newest.map(view)).size > 1;

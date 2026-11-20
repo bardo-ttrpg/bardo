@@ -22,6 +22,7 @@ export * from "./entity/entityFile.ts";
 export * from "./errors.ts";
 export * from "./fight/tally.ts";
 export * from "./fight/tracker.ts";
+export * from "./guards.ts";
 export * from "./hash.ts";
 export * from "./knowledge/claimsFromEvents.ts";
 export * from "./knowledge/knowledge.ts";

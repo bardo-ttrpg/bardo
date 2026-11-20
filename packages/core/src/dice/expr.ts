@@ -2,6 +2,7 @@ import type { Rng } from "../rng.ts";
 import {
   canonical as canonicalDice,
   type DiceSpec,
+  type DieIndex,
   MAX_DICE,
   MAX_MODIFIER,
   MAX_SIDES,
@@ -131,7 +132,7 @@ export type RolledTerm =
       readonly sign: 1 | -1;
       readonly notation: string;
       readonly dice: readonly number[];
-      readonly kept: readonly number[];
+      readonly kept: readonly DieIndex[];
       readonly value: number;
       readonly pool?: number;
     }
@@ -160,7 +161,9 @@ export function rollExpr(
       const r = rollDice(rng, t.spec);
       if (t.pool !== undefined) {
         const target = t.pool;
-        const hits = r.dice.flatMap((d, i) => (d >= target ? [i] : []));
+        const hits: DieIndex[] = r.dice.flatMap((d, i) =>
+          d >= target ? [i] : [],
+        );
         return {
           kind: "dice",
           sign: t.sign,

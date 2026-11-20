@@ -35,7 +35,10 @@ function randomClaims(): Claim[] {
       about:
         rnd() < 0.5
           ? { kind: "place" as const, id: `p${Math.floor(rnd() * 6)}` }
-          : { kind: "fact" as const, id: `s${Math.floor(rnd() * 3)}#k` },
+          : {
+              kind: "fact" as const,
+              id: `s${Math.floor(rnd() * 3)}#k` as const,
+            },
       mode: pick(modes),
       aware,
       state: pick(["active", "active", "distrusted", "forgotten"] as const),

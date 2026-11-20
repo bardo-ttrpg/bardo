@@ -1,3 +1,5 @@
+import { elementAt } from "./guards.ts";
+
 const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
 const LOOSE_ATX = /^[ \t>]*(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
 const EMPHASIS_GM = /^[ \t>]*(?:\*\*|__|\*|_)[ \t]*gm[\s-]*only\b/i;
@@ -13,14 +15,17 @@ const isGmText = (text: string) =>
       .trim(),
   );
 
-const atxLevel = (line: string) => {
+/** A heading's depth: 1 for `#` to 6 for `######`. */
+type HeadingLevel = number;
+
+const atxLevel = (line: string): HeadingLevel | null => {
   const m = ATX.exec(line);
-  return m ? (m[1] as string).length : 0;
+  return m ? elementAt(m, 1).length : null;
 };
-const gmMarkerLevel = (line: string) => {
+const gmMarkerLevel = (line: string): HeadingLevel | null => {
   const m = LOOSE_ATX.exec(line);
-  if (m && isGmText(m[2] ?? "")) return (m[1] as string).length;
-  return EMPHASIS_GM.test(line) ? 1 : 0;
+  if (m && isGmText(m[2] ?? "")) return elementAt(m, 1).length;
+  return EMPHASIS_GM.test(line) ? 1 : null;
 };
 const setextText = (line: string) => line.replace(/^[ \t>]*/, "");
 
@@ -32,51 +37,47 @@ interface Span {
 
 function classify(lines: readonly string[]): Span[] {
   const out: Span[] = [];
-  let gmLevel = 0;
+  let gmLevel: HeadingLevel | null = null;
   let fence: { char: string; len: number } | null = null;
   for (let i = 0; i < lines.length; i++) {
-    const line = (lines[i] as string).replace(/\r$/, "");
+    const line = (lines[i] ?? "").replace(/\r$/, "");
     const next = (lines[i + 1] ?? "").replace(/\r$/, "");
     const gmAtx = gmMarkerLevel(line);
     const gmSetext =
-      gmAtx === 0 &&
+      gmAtx === null &&
       isGmText(setextText(line)) &&
       line.trim() !== "" &&
       SETEXT.test(next);
-    if (gmAtx > 0 || gmSetext) {
-      const level =
-        gmAtx > 0 ? gmAtx : setextText(next).trim().startsWith("=") ? 1 : 2;
-      gmLevel = gmLevel === 0 ? level : Math.min(gmLevel, level);
+    if (gmAtx !== null || gmSetext) {
+      const level = gmAtx ?? (setextText(next).trim().startsWith("=") ? 1 : 2);
+      gmLevel = gmLevel === null ? level : Math.min(gmLevel, level);
       out.push({ line: i, gm: true, head: true });
       if (gmSetext) out.push({ line: ++i, gm: true, head: true });
       continue;
     }
     if (fence) {
       const m = FENCE.exec(line);
+      const run = m ? elementAt(m, 1) : "";
       if (
-        m &&
-        (m[1] as string)[0] === fence.char &&
-        (m[1] as string).length >= fence.len &&
-        line
-          .slice(line.indexOf(m[1] as string) + (m[1] as string).length)
-          .trim() === ""
+        run !== "" &&
+        run.charAt(0) === fence.char &&
+        run.length >= fence.len &&
+        line.slice(line.indexOf(run) + run.length).trim() === ""
       )
         fence = null;
-      out.push({ line: i, gm: gmLevel > 0 });
+      out.push({ line: i, gm: gmLevel !== null });
       continue;
     }
-    const f = (gmLevel > 0 ? LOOSE_FENCE : FENCE).exec(line);
+    const f = (gmLevel !== null ? LOOSE_FENCE : FENCE).exec(line);
     if (f) {
-      fence = {
-        char: (f[1] as string)[0] as string,
-        len: (f[1] as string).length,
-      };
-      out.push({ line: i, gm: gmLevel > 0 });
+      const run = elementAt(f, 1);
+      fence = { char: run.charAt(0), len: run.length };
+      out.push({ line: i, gm: gmLevel !== null });
       continue;
     }
     const level = atxLevel(line);
-    if (gmLevel > 0 && level > 0 && level <= gmLevel) gmLevel = 0;
-    out.push({ line: i, gm: gmLevel > 0 });
+    if (gmLevel !== null && level !== null && level <= gmLevel) gmLevel = null;
+    out.push({ line: i, gm: gmLevel !== null });
   }
   return out;
 }

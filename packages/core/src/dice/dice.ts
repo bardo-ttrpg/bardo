@@ -51,32 +51,45 @@ export function parseDice(notation: string): ParseDice {
   return { ok: true, spec: { count, sides, keep, modifier } };
 }
 
+/** Positions in `dice` (0-based, ascending), not die faces. */
+export type DieIndex = number;
+
 export interface RollResult {
   readonly dice: readonly number[];
-  readonly kept: readonly number[];
+  readonly kept: readonly DieIndex[];
   readonly total: number;
 }
 
 export function roll(rng: Rng, spec: DiceSpec): RollResult {
-  const dice = Array.from(
-    { length: spec.count },
-    () => 1 + rng.int(spec.sides),
-  );
-  let kept = dice.map((_, i) => i);
+  const faces = Array.from({ length: spec.count }, (_, index) => ({
+    index,
+    face: 1 + rng.int(spec.sides),
+  }));
   const keep = spec.keep;
-  if (keep) {
-    const order = [...kept].sort(
-      (a, b) =>
-        (keep.mode === "high"
-          ? (dice[b] as number) - (dice[a] as number)
-          : (dice[a] as number) - (dice[b] as number)) || a - b,
-    );
-    kept = order.slice(0, keep.n).sort((a, b) => a - b);
-  }
-  const total =
-    kept.reduce((s, i) => s + (dice[i] as number), 0) + spec.modifier;
-  return { dice, kept, total };
+  const kept = keep
+    ? faces
+        .toSorted(
+          (a, b) =>
+            (keep.mode === "high" ? b.face - a.face : a.face - b.face) ||
+            a.index - b.index,
+        )
+        .slice(0, keep.n)
+        .sort((a, b) => a.index - b.index)
+    : faces;
+  const total = kept.reduce((s, d) => s + d.face, 0) + spec.modifier;
+  return {
+    dice: faces.map((d) => d.face),
+    kept: kept.map((d) => d.index),
+    total,
+  };
 }
+
+/** The faces `r.kept` points at. */
+export const keptFaces = (r: RollResult): number[] =>
+  r.kept.flatMap((i) => {
+    const face = r.dice[i];
+    return face === undefined ? [] : [face];
+  });
 
 export const canonical = (s: DiceSpec) =>
   `${s.count}d${s.sides}${s.keep ? `k${s.keep.mode === "high" ? "h" : "l"}${s.keep.n}` : ""}${s.modifier === 0 ? "" : s.modifier > 0 ? `+${s.modifier}` : String(s.modifier)}`;
@@ -100,7 +113,7 @@ export function check(
   degree: Degree;
 } {
   const success = r.total >= difficulty;
-  const kept = r.kept.map((i) => r.dice[i] as number);
+  const kept = keptFaces(r);
   const allMax = kept.every((d) => d === spec.sides);
   const allMin = kept.every((d) => d === 1);
   return {

@@ -1,3 +1,4 @@
+import { elementAt, isMember, isStringArray } from "../guards.ts";
 import {
   C0_OR_DEL_ALL,
   hasControl,
@@ -184,7 +185,7 @@ export function parseEntityFile(text: string): {
           "An exit looks like  - place-id  or  - place-id: 20",
           line,
         );
-      const to = m[1] as string;
+      const to = elementAt(m, 1);
       if (header.exits.some((e) => e.to === to))
         fail("DUPLICATE_KEY", "An exit appears twice.", line);
       const minutes = m[2] === undefined ? null : Number(m[2]);
@@ -200,11 +201,11 @@ export function parseEntityFile(text: string): {
       if (home) {
         if (routineHome !== null)
           fail("DUPLICATE_KEY", "The routine names its home twice.", line);
-        routineHome = home[1] as string;
+        routineHome = elementAt(home, 1);
         continue;
       }
       const m = /^ {2}- (.+)$/.exec(rawLine);
-      const slot = m ? parseSlot(m[1] as string) : null;
+      const slot = m ? parseSlot(elementAt(m, 1)) : null;
       if (!slot)
         fail(
           "BAD_ROUTINE",
@@ -218,13 +219,13 @@ export function parseEntityFile(text: string): {
     }
     if (block === "conditions" && rawLine.startsWith("  ")) {
       const m = /^ {2}- (\S+)\s*$/.exec(rawLine);
-      if (!m || !CONDITION.test(m[1] as string))
+      const name = m ? elementAt(m, 1) : "";
+      if (!m || !CONDITION.test(name))
         fail(
           "BAD_CONDITIONS",
           "A condition looks like  - prone  (lowercase letters, digits, - or _).",
           line,
         );
-      const name = m[1] as string;
       if (header.conditions.includes(name))
         fail("DUPLICATE_KEY", "A condition appears twice.", line);
       if (header.conditions.length >= MAX_CONDITIONS)
@@ -259,18 +260,18 @@ export function parseEntityFile(text: string): {
     }
     const top = /^([A-Za-z_][A-Za-z0-9_-]*):(?: (.*))?$/.exec(rawLine);
     if (!top) fail("BAD_LINE", "This line is not understood.", line);
-    const key = top[1] as string;
+    const key = elementAt(top, 1);
     const value = (top[2] ?? "").trim();
     block = null;
     switch (key) {
       case "bardo":
-        if (!ENTITY_KINDS.includes(value as EntityKind))
+        if (!isMember(ENTITY_KINDS, value))
           fail(
             "BAD_KIND",
             "bardo must be character, npc, place or thing.",
             line,
           );
-        header.kind = value as EntityKind;
+        header.kind = value;
         kindSeen = true;
         break;
       case "id":
@@ -283,9 +284,9 @@ export function parseEntityFile(text: string): {
         const v = scalar(value, line);
         if (typeof v !== "string" || v.trim() === "")
           fail("BAD_NAME", `${key} must be text in quotes.`, line);
-        if (hasControl(v as string)) refuseInvisible(key, line);
-        if (key === "name") header.name = v as string;
-        else header.shownAs = v as string;
+        if (hasControl(v)) refuseInvisible(key, line);
+        if (key === "name") header.name = v;
+        else header.shownAs = v;
         break;
       }
       case "aliases": {
@@ -305,17 +306,12 @@ export function parseEntityFile(text: string): {
         )
           refuseInvisible("aliases", line);
         if (
-          !Array.isArray(aliases) ||
+          !isStringArray(aliases) ||
           aliases.length > 8 ||
-          aliases.some(
-            (alias) =>
-              typeof alias !== "string" || !alias.trim() || alias.length > 80,
-          )
+          aliases.some((alias) => !alias.trim() || alias.length > 80)
         )
           fail("BAD_ALIASES", "Use up to eight short names.", line);
-        header.aliases = (aliases as string[]).map((name) =>
-          name.normalize("NFC"),
-        );
+        header.aliases = aliases.map((name) => name.normalize("NFC"));
         break;
       }
       case "at":
