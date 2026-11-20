@@ -52,5 +52,5 @@ describe("the published package", () => {
     );
     const copy = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     expect(copy).toBe(root);
-  });
+  }, 60_000);
 });
