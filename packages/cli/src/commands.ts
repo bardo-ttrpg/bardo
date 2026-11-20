@@ -10,11 +10,6 @@ import {
   decideAccept,
   decideAdd,
   decideCancel,
-  decideFightEnd,
-  decideFightJoin,
-  decideFightLeave,
-  decideFightStart,
-  decideFightTurn,
   decideLearn,
   decideMove,
   decidePackUse,
@@ -35,10 +30,8 @@ import {
   ERROR_CODES,
   eventFor,
   type Fired,
-  fightStatus,
   GEOGRAPHY_PATH,
   gmReport,
-  HIDDEN,
   HISTORY_PATH,
   historyView,
   isRefusal,
@@ -51,10 +44,8 @@ import {
   parseEngine,
   parseEntityFile,
   plan,
-  type RollDraft,
   readWorld,
   recordedApprovals,
-  redactKeys,
   rulePath,
   ruleShow,
   rulesList,
@@ -68,7 +59,6 @@ import {
   undoTarget,
   validLine,
   visitedPlaces,
-  voidedRolls,
   type WorldData,
   type WorldLine,
   worldLine,
@@ -77,6 +67,7 @@ import { Effect, FileSystem, Path } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { emission } from "./boundary.ts";
 import { condition, counter } from "./commands/counter.ts";
+import { fight } from "./commands/fight.ts";
 import { roll } from "./commands/roll.ts";
 import {
   anyShown,
@@ -84,7 +75,6 @@ import {
   bardo,
   calendarOf,
   committed,
-  cryptoRng,
   explicitCampaign,
   gmFlag,
   gmMark,
@@ -303,14 +293,6 @@ const add = Command.make(
       }),
     ),
 ).pipe(Command.withDescription("Add a character, NPC, place or thing"));
-
-/** The fact or counter keys of an entity that are also under its secret: (secret stats). */
-const secretStats = (e: Entity | null | undefined) =>
-  e
-    ? Object.keys(e.header.secret).filter(
-        (k) => typeof (e.header.facts[k] ?? e.header.counters[k]) === "number",
-      )
-    : [];
 
 // ---- scene -----------------------------------------------------------------------------
 const facts = (o: Record<string, unknown>) =>
@@ -1244,349 +1226,6 @@ const travel = Command.make(
   Command.withDescription(
     "Travel by the shortest route of exits; the clock runs for every leg",
   ),
-);
-
-// ---- fight -------------------------------------------------------------------------------
-type FightOut = ReturnType<typeof fightStatus> & {
-  action: string;
-  id?: string;
-  rolls?: RollDraft[];
-  tallyText?: string;
-  note?: string | null;
-  tally?: { checks: number; bands: Record<string, number>; plain: number };
-};
-/**
- * A fight as the party may see it: combatants named as the party knows them, and the
- * initiative of anyone with a secret stat hidden (it may have been rolled with it).
- */
-const fightFor = (
-  lens: Lens,
-  entities: ReadonlyMap<string, Entity>,
-  o: FightOut,
-) => {
-  // Hidden when the fight recorded that the roll used a secret stat (the provenance written at
-  // fight start, review m2 r3 F1), or when the combatant has a secret stat now.
-  const recorded = new Set(
-    o.order.filter((c) => c.secretInit).map((c) => c.id),
-  );
-  const secretInit = (id: string) =>
-    lens.kind !== "gm" &&
-    (recorded.has(id) || secretStats(entities.get(id)).length > 0);
-  return {
-    action: o.action,
-    round: o.round,
-    turns: o.turns,
-    current: o.current === null ? null : lens.display(o.current),
-    order: o.order.map(({ secretInit: _s, ...c }) => ({
-      ...c,
-      ...lens.display(c.id),
-      id: lens.display(c.id).id,
-      init: c.init !== null && secretInit(c.id) ? HIDDEN : c.init,
-    })),
-    ...(o.id === undefined ? {} : { who: lens.display(o.id) }),
-    ...(o.rolls
-      ? {
-          rolls: o.rolls.map((r) => ({
-            id: r.id,
-            who: lens.display(r.who as string),
-            expr: r.expr,
-            total:
-              lens.kind !== "gm" &&
-              (r.secretStat === true || secretInit(r.who as string))
-                ? HIDDEN
-                : r.total,
-          })),
-        }
-      : {}),
-    ...(o.tallyText === undefined ? {} : { tallyText: o.tallyText }),
-    ...(o.note === undefined ? {} : { note: o.note }),
-    // Band labels come from the campaign's rules: the tally's keys are redacted explicitly.
-    ...(o.tally === undefined
-      ? {}
-      : { tally: { ...o.tally, bands: redactKeys(lens, o.tally.bands) } }),
-  };
-};
-type FightShown = ReturnType<typeof fightFor>;
-const fightLines = (v: FightShown) => [
-  `Round ${v.round}${v.current ? `: ${v.current.name}'s turn` : ": whoever had the turn has left; bardo fight turn passes it on"}.`,
-  `Order: ${v.order
-    .map(
-      (c) =>
-        `${c.name}${c.init === null ? "" : ` (${c.init})`}${c.in ? "" : ` [out${c.reason ? `: ${c.reason}` : ""}]`}`,
-    )
-    .join(", ")}`,
-];
-/** A committed fight command's output; `head` comes first, then the round and the order. */
-const fightCommitted = (
-  store: Store,
-  lens: Lens,
-  r: { plan: Plan; seq: number },
-  head: (v: FightShown) => string[],
-  status = true,
-) =>
-  Effect.gen(function* () {
-    const { map } = yield* store.entities;
-    const data = fightFor(lens, map, r.plan.output as FightOut);
-    return {
-      command: r.plan.command,
-      revision: r.seq,
-      data,
-      warnings: r.plan.warnings,
-      text: (v) => [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
-    } satisfies Shown<FightShown>;
-  });
-
-const fightStart = Command.make(
-  "start",
-  {
-    ids: Argument.String("ids").pipe(
-      Argument.withDescription("The combatants: character and NPC ids"),
-      Argument.atLeast(1),
-    ),
-    order: Flag.String("order").pipe(
-      Flag.withDescription("The turn order, as a,b,c"),
-      Flag.optional,
-    ),
-    initiative: Flag.String("initiative").pipe(
-      Flag.withDescription(
-        "Each combatant rolls this (d20+AGI), logged with the reason initiative; high to low",
-      ),
-      Flag.optional,
-    ),
-    force: Flag.Boolean("force").pipe(
-      Flag.withDescription(
-        "Start it although a combatant is not here (story fiat); needs --reason",
-      ),
-      Flag.withDefault(false),
-    ),
-    reason: Flag.String("reason").pipe(
-      Flag.withDescription("Why (required with --force)"),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    guarded(false, (view) =>
-      Effect.gen(function* () {
-        const { store, lens } = yield* view;
-        const config = yield* store.config;
-        const { map } = yield* store.entities;
-        const { calendar } = yield* calendarOf(store);
-        const order = opt(input.order);
-        const r = yield* store.commit((ctx) =>
-          decideFightStart(
-            {
-              ids: splitList(input.ids),
-              order: order === null ? null : splitList([order]),
-              initiative: opt(input.initiative),
-              force: input.force,
-              reason: opt(input.reason),
-            },
-            {
-              config,
-              entities: map,
-              calendar,
-              display: (id) => lens.display(id),
-            },
-            ctx,
-            cryptoRng,
-          ),
-        );
-        return yield* fightCommitted(store, lens, r, (v) => [
-          `The fight begins.${v.rolls ? ` Initiative: ${v.rolls.map((x) => `${x.who.name} ${x.total}`).join(", ")}.` : ""}`,
-        ]);
-      }),
-    ),
-).pipe(
-  Command.withDescription(
-    "Start tracking a fight: turn order given, or rolled with --initiative",
-  ),
-);
-
-const fightTurn = Command.make(
-  "turn",
-  {
-    note: Flag.String("note").pipe(
-      Flag.withDescription("What happened on the turn that ends"),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    guarded(false, (view) =>
-      Effect.gen(function* () {
-        const { store, lens } = yield* view;
-        const config = yield* store.config;
-        const { map } = yield* store.entities;
-        const r = yield* store.commit((ctx) =>
-          decideFightTurn(
-            { note: opt(input.note) },
-            { config, entities: map },
-            ctx,
-          ),
-        );
-        return yield* fightCommitted(store, lens, r, () => []);
-      }),
-    ),
-).pipe(
-  Command.withDescription(
-    "Pass the turn to the next combatant still in the fight",
-  ),
-);
-
-const fightJoin = Command.make(
-  "join",
-  {
-    id: Argument.String("id").pipe(Argument.withDescription("Who joins")),
-    after: Flag.String("after").pipe(
-      Flag.withDescription(
-        "Their place in the order: right after this combatant",
-      ),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    guarded(false, (view) =>
-      Effect.gen(function* () {
-        const { store, lens } = yield* view;
-        const config = yield* store.config;
-        const { map } = yield* store.entities;
-        const r = yield* store.commit((ctx) =>
-          decideFightJoin(
-            { id: input.id, after: opt(input.after) },
-            { config, entities: map },
-            ctx,
-          ),
-        );
-        return yield* fightCommitted(store, lens, r, (v) => [
-          `${v.who?.name ?? "Someone"} joins the fight.`,
-        ]);
-      }),
-    ),
-).pipe(
-  Command.withDescription("Bring a combatant into the fight (an arrival)"),
-);
-
-const fightLeave = Command.make(
-  "leave",
-  {
-    id: Argument.String("id").pipe(Argument.withDescription("Who leaves")),
-    reason: Flag.String("reason").pipe(
-      Flag.withDescription("Why: defeated, fled, surrendered"),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    guarded(false, (view) =>
-      Effect.gen(function* () {
-        const { store, lens } = yield* view;
-        const config = yield* store.config;
-        const { map } = yield* store.entities;
-        const r = yield* store.commit((ctx) =>
-          decideFightLeave(
-            { id: input.id, reason: opt(input.reason) },
-            { config, entities: map },
-            ctx,
-          ),
-        );
-        return yield* fightCommitted(store, lens, r, (v) => [
-          `${v.who?.name ?? "Someone"} leaves the fight.`,
-        ]);
-      }),
-    ),
-).pipe(
-  Command.withDescription("Take a combatant out of the fight (defeated, fled)"),
-);
-
-const fightEnd = Command.make(
-  "end",
-  {
-    note: Flag.String("note").pipe(
-      Flag.withDescription("How it ended"),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    guarded(false, (view) =>
-      Effect.gen(function* () {
-        const { store, lens } = yield* view;
-        const config = yield* store.config;
-        const { map } = yield* store.entities;
-        const r = yield* store.commit((ctx) =>
-          Effect.gen(function* () {
-            const { dice } = yield* store.logs;
-            const voided = voidedRolls(dice.lines);
-            const rolls = dice.lines.flatMap((d) =>
-              d.type === "roll"
-                ? [
-                    {
-                      seq: d.seq,
-                      check: d.check,
-                      band: d.band ?? null,
-                      voided: voided.has(d.id),
-                    },
-                  ]
-                : [],
-            );
-            return decideFightEnd(
-              { note: opt(input.note), rolls },
-              { config, entities: map },
-              ctx,
-            );
-          }),
-        );
-        // Once the fight is over, only the end and the tally (playtest finding 11).
-        return yield* fightCommitted(
-          store,
-          lens,
-          r,
-          (v) => [
-            `The fight ends after ${v.round} round(s), ${v.turns} turn(s): ${v.tallyText}.`,
-          ],
-          false,
-        );
-      }),
-    ),
-).pipe(
-  Command.withDescription(
-    "End the fight and report a tally of the checks rolled in it",
-  ),
-);
-
-const fight = Command.make("fight", {}, () =>
-  guarded(false, (view) =>
-    Effect.gen(function* () {
-      const { store, lens } = yield* view;
-      const st = yield* store.state;
-      const engine = parseEngine(st) ?? defaultEngine;
-      if (!engine.fight)
-        return yield* bardoError(
-          "NO_FIGHT",
-          undefined,
-          "Start one with bardo fight start <ids...>.",
-        );
-      const { map } = yield* store.entities;
-      const data = fightFor(lens, map, {
-        action: "status",
-        ...fightStatus(engine.fight),
-      });
-      return {
-        command: "fight",
-        revision: st.revision,
-        data,
-        text: (v) => fightLines(v).join("\n"),
-      } satisfies Shown<FightShown>;
-    }),
-  ),
-).pipe(
-  Command.withDescription(
-    "Track a fight: start, turn, join, leave, end; alone it shows the fight",
-  ),
-  Command.withSubcommands([
-    fightStart,
-    fightTurn,
-    fightJoin,
-    fightLeave,
-    fightEnd,
-  ]),
 );
 
 // ---- check -----------------------------------------------------------------------------

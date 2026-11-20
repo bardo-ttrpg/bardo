@@ -12,7 +12,7 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { tally, tallyText } from "../fight/tally.ts";
+import { type Tally, tally, tallyText } from "../fight/tally.ts";
 import {
   currentOf,
   inFight,
@@ -24,6 +24,7 @@ import {
 import type { Rng } from "../rng.ts";
 import type { Combatant, EngineState, Fight } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
+import { HIDDEN, type Lens, redactKeys } from "../views/lens.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import {
@@ -83,6 +84,91 @@ export function fightStatus(f: Fight) {
     })),
   };
 }
+export type FightStatus = ReturnType<typeof fightStatus>;
+
+/** What a fight command reports: the fight's status, and what the action adds to it. */
+export type FightOutput = FightStatus &
+  (
+    | { readonly action: "status" }
+    | { readonly action: "start"; readonly rolls: readonly RollDraft[] }
+    | { readonly action: "turn"; readonly note: string | null }
+    | { readonly action: "join"; readonly id: string }
+    | {
+        readonly action: "leave";
+        readonly id: string;
+        readonly reason: string | null;
+      }
+    | {
+        readonly action: "end";
+        readonly tally: Tally;
+        readonly tallyText: string;
+        readonly note: string | null;
+      }
+  );
+
+/** The fact or counter keys of an entity that are also under its secret: (secret stats). */
+export const secretStats = (e: Entity | null | undefined): string[] =>
+  e
+    ? Object.keys(e.header.secret).filter(
+        (k) => typeof (e.header.facts[k] ?? e.header.counters[k]) === "number",
+      )
+    : [];
+
+/**
+ * A fight as the view may see it: combatants named as the view knows them, and the initiative
+ * of anyone with a secret stat hidden (it may have been rolled with it). It is hidden when the
+ * fight recorded that the roll used a secret stat (the provenance written at fight start, review
+ * m2 r3 F1), or when the combatant has a secret stat now.
+ */
+export function fightView(
+  lens: Lens,
+  entities: ReadonlyMap<string, Entity>,
+  o: FightOutput,
+) {
+  const recorded = new Set(
+    o.order.filter((c) => c.secretInit).map((c) => c.id),
+  );
+  const secretInit = (id: string) =>
+    lens.kind !== "gm" &&
+    (recorded.has(id) || secretStats(entities.get(id)).length > 0);
+  return {
+    action: o.action,
+    round: o.round,
+    turns: o.turns,
+    current: o.current === null ? null : lens.display(o.current),
+    order: o.order.map(({ secretInit: _s, ...c }) => ({
+      ...c,
+      ...lens.display(c.id),
+      id: lens.display(c.id).id,
+      init: c.init !== null && secretInit(c.id) ? HIDDEN : c.init,
+    })),
+    ...("id" in o ? { who: lens.display(o.id) } : {}),
+    ...("rolls" in o
+      ? {
+          rolls: o.rolls.map((r) => {
+            // Every initiative roll has its combatant as the roller.
+            const who = r.who ?? "";
+            return {
+              id: r.id,
+              who: lens.display(who),
+              expr: r.expr,
+              total:
+                lens.kind !== "gm" && (r.secretStat === true || secretInit(who))
+                  ? HIDDEN
+                  : r.total,
+            };
+          }),
+        }
+      : {}),
+    ...("tallyText" in o ? { tallyText: o.tallyText } : {}),
+    ...("note" in o ? { note: o.note } : {}),
+    // Band labels come from the campaign's rules: the tally's keys are redacted explicitly.
+    ...("tally" in o
+      ? { tally: { ...o.tally, bands: redactKeys(lens, o.tally.bands) } }
+      : {}),
+  };
+}
+export type FightView = ReturnType<typeof fightView>;
 
 export function decideFightStart(
   input: {
@@ -96,7 +182,7 @@ export function decideFightStart(
   world: FightWorld,
   ctx: CommitContext,
   rng: Rng,
-): Plan | Refusal {
+): Plan<FightOutput> | Refusal {
   const engine = engineOf(ctx);
   if (engine.fight)
     return refuse(
@@ -251,7 +337,7 @@ export function decideFightTurn(
   input: { readonly note: string | null },
   world: FightWorld,
   ctx: CommitContext,
-): Plan | Refusal {
+): Plan<FightOutput> | Refusal {
   const engine = engineOf(ctx);
   const f = running(engine);
   if (isRefusal(f)) return f;
@@ -284,7 +370,7 @@ export function decideFightJoin(
   input: { readonly id: string; readonly after: string | null },
   world: FightWorld,
   ctx: CommitContext,
-): Plan | Refusal {
+): Plan<FightOutput> | Refusal {
   const engine = engineOf(ctx);
   const f = running(engine);
   if (isRefusal(f)) return f;
@@ -324,7 +410,7 @@ export function decideFightLeave(
   input: { readonly id: string; readonly reason: string | null },
   world: FightWorld,
   ctx: CommitContext,
-): Plan | Refusal {
+): Plan<FightOutput> | Refusal {
   const engine = engineOf(ctx);
   const f = running(engine);
   if (isRefusal(f)) return f;
@@ -364,7 +450,7 @@ export function decideFightEnd(
   input: { readonly note: string | null; readonly rolls: readonly FightRoll[] },
   _world: FightWorld,
   ctx: CommitContext,
-): Plan | Refusal {
+): Plan<FightOutput> | Refusal {
   const engine = engineOf(ctx);
   const f = running(engine);
   if (isRefusal(f)) return f;

@@ -9,6 +9,13 @@ import {
   conditionView,
   counterView,
 } from "../src/commands/counter.ts";
+import {
+  decideFightEnd,
+  decideFightStart,
+  type FightOutput,
+  fightView,
+  secretStats,
+} from "../src/commands/fight.ts";
 import type { RollDraft } from "../src/commands/plan.ts";
 import { decideRoll, rollView } from "../src/commands/roll.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
@@ -20,7 +27,7 @@ import { lcgRng } from "./helpers.ts";
 const FILES = [
   '---\nbardo: character\nid: wren\nname: "Wren"\nat: inn\nfacts:\n  wits: 2\ncounters:\n  hp: 73142\nsecret:\n  hp: 73142\n---\n',
   '---\nbardo: character\nid: tamsin\nname: "Tamsin"\nat: inn\ncounters:\n  hp: 10\n---\n',
-  '---\nbardo: npc\nid: hooded\nname: "Sister Ide"\nshown_as: "a hooded pilgrim"\nat: inn\ncounters:\n  ward: 9731\nsecret:\n  ward: 9731\n---\n',
+  '---\nbardo: npc\nid: hooded\nname: "Sister Ide"\nshown_as: "a hooded pilgrim"\nat: inn\ncounters:\n  hp: 7\n  ward: 9731\nsecret:\n  ward: 9731\n---\n',
   '---\nbardo: place\nid: inn\nname: "The Inn"\n---\n',
   '---\nbardo: place\nid: crossing\nname: "Silverbriar"\nshown_as: "a nameless crossing"\n---\n',
 ];
@@ -217,6 +224,111 @@ describe("rollView", () => {
           expect(leaks(v)).toEqual([]);
         },
       ),
+    );
+  });
+});
+
+/** A fight between wren (secret hp), tamsin and the hidden NPC, rolled with +HP. */
+const started = (seed = 1): FightOutput => {
+  const p = decideFightStart(
+    {
+      ids: ["wren", "tamsin", "hooded"],
+      order: null,
+      initiative: "2d6+HP",
+      force: true,
+      reason: "Test",
+    },
+    { config, entities },
+    ctx,
+    lcgRng(seed),
+  );
+  if (isRefusal(p)) throw new Error(p.message);
+  return p.output;
+};
+
+describe("secretStats", () => {
+  it("lists the numeric facts and counters that are also under secret:", () => {
+    expect(secretStats(entities.get("wren"))).toEqual(["hp"]);
+    expect(secretStats(entities.get("hooded"))).toEqual(["ward"]);
+    expect(secretStats(entities.get("tamsin"))).toEqual([]);
+    expect(secretStats(undefined)).toEqual([]);
+  });
+});
+
+describe("fightView", () => {
+  it("hides the initiative and roll of anyone with a secret stat, and names the hidden NPC as shown", () => {
+    const v = fightView(party, entities, started());
+    expect(v.action).toBe("start");
+    const byName = new Map(v.order.map((c) => [c.name, c]));
+    expect(byName.get("Wren")?.init).toBe(HIDDEN);
+    expect(byName.get("a hooded pilgrim")).toMatchObject({ init: HIDDEN });
+    expect(byName.get("a hooded pilgrim")?.id).toBeUndefined();
+    expect(typeof byName.get("Tamsin")?.init).toBe("number");
+    expect(v.rolls?.map((r) => [r.who.name, r.total === HIDDEN])).toEqual([
+      ["Wren", true],
+      ["Tamsin", false],
+      ["a hooded pilgrim", true],
+    ]);
+    expect(Object.keys(v)).toEqual([
+      "action",
+      "round",
+      "turns",
+      "current",
+      "order",
+      "rolls",
+    ]);
+  });
+  it("keeps a recorded secret initiative hidden after the secret is gone; the GM sees it", () => {
+    const o = started();
+    const plain = new Map(entities);
+    const tamsin = entities.get("tamsin");
+    if (!tamsin) throw new Error("tamsin");
+    plain.set("wren", { ...tamsin, header: { ...tamsin.header, id: "wren" } });
+    const v = fightView(party, plain, o);
+    expect(v.order.find((c) => c.id === "wren")?.init).toBe(HIDDEN);
+    const g = fightView(gm, entities, o);
+    expect(g.order.every((c) => typeof c.init === "number")).toBe(true);
+    expect(g.order.map((c) => c.name)).toContain("Sister Ide");
+  });
+  it("shows the end's tally with its band labels redacted", () => {
+    const o = started();
+    const engine = {
+      clock: 0,
+      fight: {
+        started: 1,
+        startedAt: 0,
+        round: 2,
+        current: 0,
+        turns: 3,
+        order: o.order.map((c) => ({ id: c.id, init: c.init, left: null })),
+      },
+      schedule: { next: 1, pending: [] },
+    };
+    const end = decideFightEnd(
+      {
+        note: "Done",
+        rolls: [
+          { seq: 2, check: "struggle", band: "Sister Ide wins", voided: false },
+        ],
+      },
+      { config, entities },
+      { ...ctx, state: engine },
+    );
+    if (isRefusal(end)) throw new Error(end.message);
+    const v = fightView(party, entities, end.output);
+    expect(v).toMatchObject({ tallyText: expect.any(String), note: "Done" });
+    expect(Object.keys(v.tally?.bands ?? {})).not.toContain("Sister Ide wins");
+  });
+  it("property: a party view of any fight never shows a hidden name or a secret initiative", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 2 ** 31 }), (seed) => {
+        const o = started(seed);
+        const v = fightView(party, entities, o);
+        expect(leaks(v)).toEqual([]);
+        for (const c of v.order)
+          if (c.name !== "Tamsin") expect(c.init).toBe(HIDDEN);
+        expect(JSON.stringify(v)).not.toMatch(/7314\d|973\d/);
+      }),
     );
   });
 });
