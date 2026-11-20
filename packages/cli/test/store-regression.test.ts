@@ -368,7 +368,7 @@ describe("journal recovery (review items 3 and 8)", () => {
             plan({
               command: "record",
               summary: "x",
-              changes: [{ path: "sessions/a.md", content: "# A\n" }],
+              changes: [{ path: "sessions/2026-01-01.md", content: "# A\n" }],
               output: null,
             }),
           );
@@ -401,7 +401,9 @@ describe("journal recovery (review items 3 and 8)", () => {
       },
     });
     expect(existsSync(join(dir, "..", "..", "escape.md"))).toBe(false);
-    expect(readFileSync(join(dir, "sessions/a.md"), "utf8")).toBe("# A\n");
+    expect(readFileSync(join(dir, "sessions/2026-01-01.md"), "utf8")).toBe(
+      "# A\n",
+    );
   });
 
   it("refuses to overwrite a file edited by hand after the crash (RECOVERY_CONFLICT)", async () => {
@@ -435,7 +437,7 @@ describe("journal recovery (review items 3 and 8)", () => {
       plan({
         command: "record",
         summary: "x",
-        changes: [{ path: "sessions/a.md", content: "# A\n" }],
+        changes: [{ path: "sessions/2026-01-01.md", content: "# A\n" }],
         output: null,
       }),
     );
@@ -458,7 +460,7 @@ describe("journal recovery (review items 3 and 8)", () => {
     expect((e as { message: string }).message).toContain(".bardo/events.jsonl");
     expect(readFileSync(events, "utf8")).toBe(`${theirs}\n`);
     expect(existsSync(pending)).toBe(true);
-    expect(existsSync(join(dir, "sessions/a.md"))).toBe(false);
+    expect(existsSync(join(dir, "sessions/2026-01-01.md"))).toBe(false);
     expect(snapshot(dir, false)).toEqual(before);
   });
 
@@ -469,7 +471,7 @@ describe("journal recovery (review items 3 and 8)", () => {
       plan({
         command: "record",
         summary: "x",
-        changes: [{ path: "sessions/a.md", content: "# A\n" }],
+        changes: [{ path: "sessions/2026-01-01.md", content: "# A\n" }],
         output: null,
       }),
     );
@@ -486,7 +488,9 @@ describe("journal recovery (review items 3 and 8)", () => {
       ),
     );
     expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
-    expect(readFileSync(join(dir, "sessions/a.md"), "utf8")).toBe("# A\n");
+    expect(readFileSync(join(dir, "sessions/2026-01-01.md"), "utf8")).toBe(
+      "# A\n",
+    );
     expect(lines(join(dir, ".bardo/events.jsonl"))).toHaveLength(1);
   });
 
@@ -499,7 +503,7 @@ describe("journal recovery (review items 3 and 8)", () => {
         summary: "x",
         changes: [
           { path: "npcs/hollis.md", content: hollis("new hollis\n") },
-          { path: "sessions/a.md", content: "# A\n" },
+          { path: "sessions/2026-01-01.md", content: "# A\n" },
         ],
         output: null,
       }),
@@ -514,7 +518,9 @@ describe("journal recovery (review items 3 and 8)", () => {
         }),
       ),
     );
-    expect(readFileSync(join(dir, "sessions/a.md"), "utf8")).toBe("# A\n");
+    expect(readFileSync(join(dir, "sessions/2026-01-01.md"), "utf8")).toBe(
+      "# A\n",
+    );
     const [ev] = lines(join(dir, ".bardo/events.jsonl"));
     expect(ev.files).toContainEqual({
       path: "npcs/hollis.md",

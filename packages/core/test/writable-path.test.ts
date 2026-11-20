@@ -42,6 +42,26 @@ describe("isWritablePath", () => {
       expect(isWritablePath(p), p).toBe(false);
   });
 
+  it("refuses any name in a tracked folder that Bardo never writes (re-review P1-1)", () => {
+    for (const p of [
+      "sessions/CLAUDE.md",
+      "sessions/AGENTS.md",
+      "sessions/claude.md",
+      "sessions/notes.md",
+      "sessions/2026-1-1.md",
+      "rules/world/CLAUDE.md",
+      "rules/world/notes.md",
+      "rules/CLAUDE.md",
+      "rules/AGENTS.md",
+      "knowledge/CLAUDE.md",
+      "npcs/CLAUDE.md",
+      "npcs/con.md",
+      "npcs/a.b.md",
+      "knowledge/x..y.md",
+    ])
+      expect(isWritablePath(p), p).toBe(false);
+  });
+
   it("refuses .bardo/ under any case or Unicode form, which a case-insensitive file system aliases", () => {
     for (const p of [
       ".bardo/state.json",

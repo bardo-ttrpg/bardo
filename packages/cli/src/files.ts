@@ -2,8 +2,10 @@ import { randomBytes } from "node:crypto";
 import {
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   fsyncSync,
+  lstatSync,
   openSync,
   readSync,
   realpathSync,
@@ -11,7 +13,7 @@ import {
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import {
   CALENDAR_PATH,
   ENTITY_FOLDERS,
@@ -29,14 +31,26 @@ import {
 
 const MB = 1024 * 1024;
 
+// Absent on Windows, which keeps no named pipes among files. Elsewhere it makes opening a
+// pipe return at once, so the type check after opening cannot hang either.
+const NONBLOCK = constants.O_NONBLOCK ?? 0;
+// Absent on Windows. The store opens resolved paths, so a link found at one was planted after
+// resolving: opening it fails instead of following it.
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+
+const errno = (e: unknown) =>
+  typeof e === "object" && e !== null && "code" in e ? e.code : undefined;
+
 /**
  * How many bytes of a campaign file the store reads. `parsed`: the file's parser refuses
  * anything over `bytes` as too large before it looks at the text, so a file over the cap is
  * read as its first `bytes + 1` bytes and refused by its parser exactly as the whole file
- * would be. Otherwise a file over the cap is refused by the store. `null`: no cap (the event
- * and dice logs, which grow with the campaign).
+ * would be. Otherwise a file over the cap is refused by the store without reading it.
  */
-export type Cap = { readonly bytes: number; readonly parsed: boolean } | null;
+export interface Cap {
+  readonly bytes: number;
+  readonly parsed: boolean;
+}
 
 const WORLD_FILES: ReadonlyMap<string, number> = new Map([
   [CALENDAR_PATH, MAX_CALENDAR_FILE_BYTES],
@@ -53,6 +67,11 @@ const inFolder = (rel: string, folder: string) =>
 
 /** The largest journal or undo image a command writes: 2,000 entity files of 64 KB, twice. */
 export const MAX_JOURNAL_BYTES = 256 * MB;
+/**
+ * The largest event or dice log Bardo reads: some 250,000 events, far beyond a campaign's play,
+ * and well under what a process can hold. A larger log is refused, not rotated.
+ */
+export const MAX_LOG_BYTES = 256 * MB;
 
 export function capOf(rel: string): Cap {
   const world = WORLD_FILES.get(rel);
@@ -63,7 +82,8 @@ export function capOf(rel: string): Cap {
     return { bytes: MAX_KNOWLEDGE_FILE_BYTES, parsed: true };
   if (inFolder(rel, "rules"))
     return { bytes: MAX_RULE_FILE_BYTES, parsed: true };
-  if (rel === ".bardo/events.jsonl" || rel === ".bardo/dice.jsonl") return null;
+  if (rel === ".bardo/events.jsonl" || rel === ".bardo/dice.jsonl")
+    return { bytes: MAX_LOG_BYTES, parsed: false };
   if (rel === ".bardo/pending.json" || rel.startsWith(".bardo/undo/"))
     return { bytes: MAX_JOURNAL_BYTES, parsed: false };
   if (rel === "bardo.json" || rel.startsWith(".bardo/"))
@@ -80,50 +100,127 @@ export function removeTemp(tmp: string) {
   }
 }
 
-export const tempName = (abs: string) =>
-  `${abs}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+/** A temp file name for `target` (a file name, not a path): pid and 32 random bits. */
+export const tempName = (target: string) =>
+  `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+
+/** A new file written and synced, for the caller to rename from `tmp` to `target`. */
+export interface Staged {
+  /** The temp file's path. */
+  readonly tmp: string;
+  /** The path it is renamed to. */
+  readonly target: string;
+  /** The verified folder's descriptor, when both paths go through it; closed by `release`. */
+  readonly dir: number | null;
+}
+
+const writeAll = (fd: number, content: string) => {
+  const bytes = Buffer.from(content, "utf8");
+  for (let at = 0; at < bytes.length; )
+    at += writeSync(fd, bytes, at, bytes.length - at);
+  fsyncSync(fd);
+};
+
+const CREATE_NEW =
+  constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW;
+
+/** Whether paths under /proc/self/fd/<n>/ reach the folder a descriptor holds (Linux). */
+let procFolders: boolean | null = null;
+const hasProcFolders = () => {
+  procFolders ??= process.platform === "linux" && existsSync("/proc/self/fd");
+  return procFolders;
+};
 
 /**
- * Writes `content` to a new temp file next to `abs` and syncs it, for the store to rename over
- * `abs`. The temp file is created exclusively and without following a link at its name; after
- * writing, its resolved path must lie under the resolved campaign folder `root`. When it does
- * not (a folder was swapped for a link after the store's link check), the temp file is removed
- * and the answer is "outside". Node cannot open relative to a folder handle, so a swap between
- * this check and the rename is not closed; the rename then finds no temp file and fails.
+ * Writes `content` to a new temp file in the folder of `abs`, to be renamed over `abs`.
+ * The folder is resolved and must lie under the resolved campaign folder `root`, else "outside".
+ *
+ * On Linux the folder is then opened, its descriptor is checked to be under `root`, and the temp
+ * file is created, written and later renamed through /proc/self/fd/<n>/: every step reaches that
+ * very folder, so swapping a folder on the path for a link at any moment changes nothing.
+ *
+ * Elsewhere Node cannot reach a folder through a descriptor. The temp file is created by its
+ * resolved path, exclusively and without following a link at its name, and checked to still
+ * resolve under `root` to the file just created before any content is written; on a mismatch
+ * it is removed where it can be found and the answer is "outside". Residual: a swap made and
+ * undone around that create can leave an empty temp file outside, and a swap between the check
+ * and the rename makes the rename fail or, if undone in time, land the file by the swapped path.
  */
-export function writeTemp(
+export function stage(
   abs: string,
   content: string,
   root: string,
-  tmp = tempName(abs),
-): string | "outside" {
-  const fd = openSync(
-    tmp,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW,
-  );
-  let ino: number;
-  try {
-    const bytes = Buffer.from(content, "utf8");
-    for (let at = 0; at < bytes.length; )
-      at += writeSync(fd, bytes, at, bytes.length - at);
-    fsyncSync(fd);
-    ino = fstatSync(fd).ino;
-  } catch (e) {
-    closeSync(fd);
-    removeTemp(tmp);
-    throw e;
-  }
-  closeSync(fd);
-  const real = resolved(tmp);
-  if (real !== null && isUnder(root, real) && statSync(real).ino === ino)
-    return tmp;
-  for (const p of [real, tmp])
+  name = tempName(basename(abs)),
+): Staged | "outside" {
+  const folder = resolved(dirname(abs));
+  if (folder === null || !isUnder(root, folder)) return "outside";
+  if (hasProcFolders()) {
+    const dir = openSync(
+      folder,
+      constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | NOFOLLOW,
+    );
     try {
-      if (p !== null && statSync(p).ino === ino) unlinkSync(p);
-    } catch {
-      // already gone
+      const at = `/proc/self/fd/${dir}`;
+      const held = resolved(at);
+      if (held === null || !isUnder(root, held)) {
+        closeSync(dir);
+        return "outside";
+      }
+      const tmp = `${at}/${name}`;
+      const fd = openSync(tmp, CREATE_NEW);
+      try {
+        writeAll(fd, content);
+      } catch (e) {
+        removeTemp(tmp);
+        throw e;
+      } finally {
+        closeSync(fd);
+      }
+      return { tmp, target: `${at}/${basename(abs)}`, dir };
+    } catch (e) {
+      closeSync(dir);
+      throw e;
     }
-  return "outside";
+  }
+  const tmp = join(folder, name);
+  const fd = openSync(tmp, CREATE_NEW);
+  try {
+    const ino = fstatSync(fd).ino;
+    const real = resolved(tmp);
+    if (real === null || !isUnder(root, real) || statSync(real).ino !== ino) {
+      for (const p of [real, tmp])
+        try {
+          if (p !== null && statSync(p).ino === ino) unlinkSync(p);
+        } catch {
+          // gone already
+        }
+      return "outside";
+    }
+    try {
+      writeAll(fd, content);
+    } catch (e) {
+      removeTemp(tmp);
+      throw e;
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return { tmp, target: join(folder, basename(abs)), dir: null };
+}
+
+/**
+ * After the caller renamed `s.tmp` over `s.target`: syncs the folder through its descriptor and
+ * closes it. Without a descriptor, the caller syncs the folder by its path.
+ */
+export function release(s: Staged, renamed: boolean) {
+  if (s.dir === null) return;
+  try {
+    if (renamed) fsyncSync(s.dir);
+  } catch {
+    // not every file system syncs a folder; the rename itself is done
+  } finally {
+    closeSync(s.dir);
+  }
 }
 
 /** Why a log append was refused; nothing was written. */
@@ -162,16 +259,6 @@ export type Bounded =
   | { readonly kind: "absent" }
   | { readonly kind: "not-file" };
 
-// Absent on Windows, which keeps no named pipes among files. Elsewhere it makes opening a
-// pipe return at once, so the type check after opening cannot hang either.
-const NONBLOCK = constants.O_NONBLOCK ?? 0;
-// Absent on Windows. The store reads resolved paths, so a link found at one was planted after
-// resolving: opening it fails instead of following it.
-const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
-
-const errno = (e: unknown) =>
-  typeof e === "object" && e !== null && "code" in e ? e.code : undefined;
-
 /** The path with every link resolved, or null when nothing is there (a dangling link included). */
 export function resolved(abs: string): string | null {
   try {
@@ -186,6 +273,16 @@ export function resolved(abs: string): string | null {
 export function isNonFile(abs: string): boolean {
   try {
     return !statSync(abs).isFile();
+  } catch (e) {
+    if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return false;
+    throw e;
+  }
+}
+
+/** Whether the path itself (not what it points to) is a symbolic link. */
+export function isLink(abs: string): boolean {
+  try {
+    return lstatSync(abs).isSymbolicLink();
   } catch (e) {
     if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return false;
     throw e;
@@ -207,11 +304,12 @@ export const isUnder = (top: string, p: string) =>
   p === top || p.startsWith(top.endsWith(sep) ? top : top + sep);
 
 /**
- * Reads at most `cap + 1` bytes of the regular file at `abs` (all of it when `cap` is null).
- * Anything that is not a regular file (a folder, a pipe, a device) is `not-file` and is
- * checked before opening, then again on the opened descriptor.
+ * Reads at most `cap + 1` bytes of the regular file at `abs`; with `prefix` false, a file whose
+ * size is already over `cap` is not read at all (`over`, with no bytes). Anything that is not a
+ * regular file (a folder, a pipe, a device) is `not-file` and is checked before opening, then
+ * again on the opened descriptor.
  */
-export function readBounded(abs: string, cap: number | null): Bounded {
+export function readBounded(abs: string, cap: number, prefix = true): Bounded {
   try {
     if (!statSync(abs).isFile()) return { kind: "not-file" };
   } catch (e) {
@@ -229,7 +327,9 @@ export function readBounded(abs: string, cap: number | null): Bounded {
   try {
     const st = fstatSync(fd);
     if (!st.isFile()) return { kind: "not-file" };
-    const limit = cap === null ? Number.POSITIVE_INFINITY : cap + 1;
+    if (!prefix && st.size > cap)
+      return { kind: "file", bytes: Buffer.alloc(0), over: true };
+    const limit = cap + 1;
     const chunks: Buffer[] = [];
     let total = 0;
     for (;;) {
@@ -247,7 +347,7 @@ export function readBounded(abs: string, cap: number | null): Bounded {
     return {
       kind: "file",
       bytes: Buffer.concat(chunks, total),
-      over: cap !== null && total > cap,
+      over: total > cap,
     };
   } finally {
     closeSync(fd);

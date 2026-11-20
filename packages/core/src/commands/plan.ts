@@ -165,8 +165,8 @@ export function validateWrite(
       return r.issue === "TOO_LARGE"
         ? refuse("TOO_LARGE", `${path} would be larger than 64 KB.`)
         : bad(`[${r.issue}]`);
-    if (r.rule && r.rule.id !== rule[1])
-      return bad("its id does not match its name");
+    if (!r.rule) return bad("it has no bardo: rule header");
+    if (r.rule.id !== rule[1]) return bad("its id does not match its name");
     return null;
   }
   const knowledge = /^knowledge\/([^/]+)\.md$/.exec(path);

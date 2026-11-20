@@ -6,6 +6,8 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -27,7 +29,7 @@ import {
 } from "@bardo/core";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
-import { capOf, readBounded, writeTemp } from "../src/files.ts";
+import { capOf, readBounded, release, stage } from "../src/files.ts";
 import { cleanup, tempDir } from "./helpers.ts";
 
 const dir = tempDir();
@@ -73,11 +75,11 @@ const tooLarge: Record<string, (text: string) => boolean> = {
 };
 
 describe("capOf", () => {
-  it("gives every parsed file its parser's cap and the logs none", () => {
+  it("gives every parsed file its parser's cap, and the logs a 256 MB ceiling (re-review P2-5)", () => {
     for (const rel of Object.keys(tooLarge))
-      expect(capOf(rel)?.parsed, rel).toBe(true);
-    expect(capOf(".bardo/events.jsonl")).toBeNull();
-    expect(capOf(".bardo/dice.jsonl")).toBeNull();
+      expect(capOf(rel).parsed, rel).toBe(true);
+    for (const log of [".bardo/events.jsonl", ".bardo/dice.jsonl"])
+      expect(capOf(log)).toEqual({ bytes: 256 * 1024 * 1024, parsed: false });
     for (const rel of [
       "bardo.json",
       "sessions/2026-01-01.md",
@@ -86,7 +88,7 @@ describe("capOf", () => {
       ".bardo/undo/3.json",
       "rules/world/other.md",
     ])
-      expect(capOf(rel)?.parsed, rel).toBe(false);
+      expect(capOf(rel).parsed, rel).toBe(false);
   });
 });
 
@@ -103,6 +105,9 @@ describe("readBounded", () => {
       kind: "absent",
     });
     expect(readBounded(dir, 10)).toEqual({ kind: "not-file" });
+    const unread = readBounded(f, 10, false);
+    expect(unread).toMatchObject({ kind: "file", over: true });
+    expect(unread.kind === "file" && unread.bytes.length).toBe(0);
   });
 
   it("a prefix of a file over a parser's cap is refused by that parser as too large, whatever the text", () => {
@@ -130,13 +135,18 @@ describe("readBounded", () => {
   }, 60_000);
 });
 
-describe("writeTemp (review m5-store #5)", () => {
-  it("writes a temp file next to its target and returns its path", () => {
+describe("stage (review m5-store #5, re-review P2-4)", () => {
+  it("writes a temp file in the target's folder, to be renamed over the target", () => {
     const root = realpathSync(tempDir());
     mkdirSync(join(root, "sessions"));
-    const t = writeTemp(join(root, "sessions/a.md"), "# A\n", root);
-    expect(typeof t).toBe("string");
-    expect(readFileSync(String(t), "utf8")).toBe("# A\n");
+    const target = join(root, "sessions/a.md");
+    const s = stage(target, "# A\n", root);
+    if (s === "outside") throw new Error("staged outside");
+    expect(readFileSync(s.tmp, "utf8")).toBe("# A\n");
+    renameSync(s.tmp, s.target);
+    release(s, true);
+    expect(readFileSync(target, "utf8")).toBe("# A\n");
+    expect(readdirSync(join(root, "sessions"))).toEqual(["a.md"]);
     cleanup(root);
   });
 
@@ -145,13 +155,31 @@ describe("writeTemp (review m5-store #5)", () => {
     const out = realpathSync(tempDir("bardo-outside-"));
     // the state a concurrent swap leaves between the store's link check and its write
     symlinkSync(out, join(root, "sessions"));
-    expect(writeTemp(join(root, "sessions/a.md"), "# A\n", root)).toBe(
-      "outside",
-    );
+    expect(stage(join(root, "sessions/a.md"), "# A\n", root)).toBe("outside");
     expect(readdirSync(out)).toEqual([]);
     cleanup(root);
     cleanup(out);
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "on Linux the temp file and the rename stay in the checked folder when its path is swapped after staging",
+    () => {
+      const root = realpathSync(tempDir());
+      const out = realpathSync(tempDir("bardo-outside-"));
+      mkdirSync(join(root, "real"));
+      symlinkSync(join(root, "real"), join(root, "sessions"));
+      const s = stage(join(root, "sessions/a.md"), "# A\n", root);
+      if (s === "outside") throw new Error("staged outside");
+      rmSync(join(root, "sessions"));
+      symlinkSync(out, join(root, "sessions"));
+      renameSync(s.tmp, s.target);
+      release(s, true);
+      expect(readdirSync(out)).toEqual([]);
+      expect(readFileSync(join(root, "real/a.md"), "utf8")).toBe("# A\n");
+      cleanup(root);
+      cleanup(out);
+    },
+  );
 
   it("never follows a link planted at the temp file's own name", () => {
     const root = realpathSync(tempDir());
@@ -160,9 +188,8 @@ describe("writeTemp (review m5-store #5)", () => {
     const target = join(root, "sessions/a.md");
     const victim = join(out, "victim.md");
     writeFileSync(victim, "keep\n");
-    const planted = `${target}.planted.tmp`;
-    symlinkSync(victim, planted);
-    expect(() => writeTemp(target, "x", root, planted)).toThrow();
+    symlinkSync(victim, join(root, "sessions/a.md.planted.tmp"));
+    expect(() => stage(target, "x", root, "a.md.planted.tmp")).toThrow();
     expect(readFileSync(victim, "utf8")).toBe("keep\n");
     cleanup(root);
     cleanup(out);

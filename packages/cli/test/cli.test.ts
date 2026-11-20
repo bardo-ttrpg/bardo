@@ -926,7 +926,7 @@ describe("check and an unfinished command", () => {
             plan({
               command: "record",
               summary: "x",
-              changes: [{ path: "sessions/a.md", content: "# A\n" }],
+              changes: [{ path: "sessions/2026-01-01.md", content: "# A\n" }],
               output: null,
             }),
           )
@@ -945,7 +945,9 @@ describe("check and an unfinished command", () => {
     expect(snapshot(dir, false)).toEqual(before);
     expect((await bardoIn(dir, "check", "--accept", "--json")).code).toBe(0);
     expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
-    expect(readFileSync(join(dir, "sessions/a.md"), "utf8")).toBe("# A\n");
+    expect(readFileSync(join(dir, "sessions/2026-01-01.md"), "utf8")).toBe(
+      "# A\n",
+    );
     expect((await bardoIn(dir, "check", "--json")).code).toBe(0);
   });
 });
@@ -963,7 +965,7 @@ describe("check --fix", () => {
             plan({
               command: "record",
               summary: "crash",
-              changes: [{ path: "sessions/a.md", content: "# A\n" }],
+              changes: [{ path: "sessions/2026-01-01.md", content: "# A\n" }],
               output: null,
             }),
           )
