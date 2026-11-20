@@ -4,6 +4,7 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -11,7 +12,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { sha256Hex } from "@bardo/core";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Effect } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+import { openStore } from "../src/store.ts";
 import {
   bardoBin,
   bardoBinAsync,
@@ -451,3 +455,64 @@ describe.skipIf(process.platform === "win32")(
       }, 20_000);
   },
 );
+
+/** Every file under `dir` whose name ends in .tmp. */
+const temps = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((n) =>
+    n.endsWith(".tmp"),
+  );
+
+describe("store #7: a failed write leaves no temp file, and a folder at a target is a refusal", () => {
+  it("a folder at the undo image's path is refused before anything is written, every time", async () => {
+    const dir = campaign();
+    mkdirSync(join(dir, ".bardo/undo/1.json/x"), { recursive: true });
+    const before = snapshot(dir, false);
+    for (const i of [1, 2, 3]) {
+      const r = await bardoIn(dir, "--json", "record", `hello ${i}`);
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: { code: "BAD_FILE" },
+      });
+      expect(r.code).toBe(4);
+    }
+    expect(temps(dir)).toEqual([]);
+    expect(existsSync(join(dir, PENDING))).toBe(false);
+    expect(snapshot(dir, false)).toEqual(before);
+    rmSync(join(dir, ".bardo/undo/1.json"), { recursive: true });
+    expect(
+      (await bardoIn(dir, "--json", "record", "hello")).json,
+    ).toMatchObject({ ok: true });
+  });
+
+  it("a journal whose undo image path is a folder is refused (BAD_JOURNAL) and changes nothing", async () => {
+    const dir = campaign();
+    const r = bardoBin(dir, ["time", "advance", "10m", "--reason", "x"], FAULT);
+    expect(r.code).toBe(86);
+    rmSync(join(dir, ".bardo/lock"));
+    mkdirSync(join(dir, ".bardo/undo/1.json/x"), { recursive: true });
+    const before = snapshot(dir, false);
+    const again = await bardoIn(dir, "--json", "record", "x");
+    expect(again.json).toMatchObject({
+      ok: false,
+      error: { code: "BAD_JOURNAL" },
+    });
+    expect(snapshot(dir, false)).toEqual(before);
+    const c = await bardoIn(dir, "--json", "check");
+    expect(JSON.stringify(c.json)).toContain("BAD_JOURNAL");
+  });
+
+  it("an atomic write whose rename fails removes its temp file", async () => {
+    const dir = campaign();
+    mkdirSync(join(dir, "sessions/x.md/inner"), { recursive: true });
+    const e = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* openStore(dir);
+        return yield* store
+          .writeAtomic("sessions/x.md", "# X\n")
+          .pipe(Effect.flip);
+      }).pipe(Effect.provide(NodeServices.layer)),
+    );
+    expect(e).toMatchObject({ code: expect.any(String) });
+    expect(temps(dir)).toEqual([]);
+  });
+});
