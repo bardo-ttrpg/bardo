@@ -1,7 +1,7 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
-import { elementAt, isRecord, isStringArray } from "../guards.ts";
+import { groupAt, isRecord, isStringArray } from "../guards.ts";
 import { type Claim, knowsName } from "../knowledge/knowledge.ts";
 import { escapeRe, stripControl } from "../text.ts";
 import type { Entity } from "../world.ts";
@@ -233,10 +233,10 @@ function replacer(
       let head = text.slice(last, at);
       const art = ARTICLE_BEFORE.exec(head);
       if (art && STARTS_WITH_ARTICLE.test(rep)) {
-        const article = elementAt(art, 2);
+        const article = groupAt(art, 2);
         head = head.slice(
           0,
-          head.length - article.length - elementAt(art, 3).length,
+          head.length - article.length - groupAt(art, 3).length,
         );
         if (/^\p{Lu}/u.test(article))
           rep = rep.charAt(0).toUpperCase() + rep.slice(1);

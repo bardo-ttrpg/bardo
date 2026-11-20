@@ -1,5 +1,5 @@
 import { canonicalExpr, type Expr, parseExpr } from "../dice/expr.ts";
-import { elementAt, isMember } from "../guards.ts";
+import { groupAt, isMember } from "../guards.ts";
 import { sha256Hex } from "../hash.ts";
 import { utf8Length } from "../text.ts";
 import { type Band, bandIssues, bandText, parseBand } from "./bands.ts";
@@ -90,7 +90,7 @@ export function parseRuleFile(text: string): RuleParse {
     if (raw.trim() === "" || raw.trimStart().startsWith("#")) continue;
     if (inBands && raw.startsWith("  ")) {
       const m = /^ {2}- (.*)$/.exec(raw);
-      const b = m ? parseBand(elementAt(m, 1).trim()) : null;
+      const b = m ? parseBand(groupAt(m, 1).trim()) : null;
       if (!b) return fail("BAD_BAND");
       bands.push(b);
       continue;
@@ -98,7 +98,7 @@ export function parseRuleFile(text: string): RuleParse {
     inBands = false;
     const m = /^([a-z_]+):(?: (.*))?$/.exec(raw);
     if (!m) return fail("BAD_LINE");
-    const key = elementAt(m, 1);
+    const key = groupAt(m, 1);
     const given = (m[2] ?? "").trim();
     const value = given.startsWith('"')
       ? given

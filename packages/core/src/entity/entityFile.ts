@@ -1,4 +1,4 @@
-import { elementAt, isMember, isStringArray } from "../guards.ts";
+import { groupAt, isMember, isStringArray } from "../guards.ts";
 import {
   C0_OR_DEL_ALL,
   hasControl,
@@ -185,7 +185,7 @@ export function parseEntityFile(text: string): {
           "An exit looks like  - place-id  or  - place-id: 20",
           line,
         );
-      const to = elementAt(m, 1);
+      const to = groupAt(m, 1);
       if (header.exits.some((e) => e.to === to))
         fail("DUPLICATE_KEY", "An exit appears twice.", line);
       const minutes = m[2] === undefined ? null : Number(m[2]);
@@ -201,11 +201,11 @@ export function parseEntityFile(text: string): {
       if (home) {
         if (routineHome !== null)
           fail("DUPLICATE_KEY", "The routine names its home twice.", line);
-        routineHome = elementAt(home, 1);
+        routineHome = groupAt(home, 1);
         continue;
       }
       const m = /^ {2}- (.+)$/.exec(rawLine);
-      const slot = m ? parseSlot(elementAt(m, 1)) : null;
+      const slot = m ? parseSlot(groupAt(m, 1)) : null;
       if (!slot)
         fail(
           "BAD_ROUTINE",
@@ -219,7 +219,7 @@ export function parseEntityFile(text: string): {
     }
     if (block === "conditions" && rawLine.startsWith("  ")) {
       const m = /^ {2}- (\S+)\s*$/.exec(rawLine);
-      const name = m ? elementAt(m, 1) : "";
+      const name = m ? groupAt(m, 1) : "";
       if (!m || !CONDITION.test(name))
         fail(
           "BAD_CONDITIONS",
@@ -260,7 +260,7 @@ export function parseEntityFile(text: string): {
     }
     const top = /^([A-Za-z_][A-Za-z0-9_-]*):(?: (.*))?$/.exec(rawLine);
     if (!top) fail("BAD_LINE", "This line is not understood.", line);
-    const key = elementAt(top, 1);
+    const key = groupAt(top, 1);
     const value = (top[2] ?? "").trim();
     block = null;
     switch (key) {

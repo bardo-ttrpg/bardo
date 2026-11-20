@@ -1,4 +1,4 @@
-import { elementAt, isMember } from "../guards.ts";
+import { elementAt, groupAt, isMember } from "../guards.ts";
 import { sha256Hex } from "../hash.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import {
@@ -203,8 +203,8 @@ const LINE = /^- (.+?) <!-- (k:\S+(?: \S+)*) -->$/;
 function parseClaimLine(line: string, holder: string): Claim | null {
   const m = LINE.exec(line);
   if (!m) return null;
-  const sentence = elementAt(m, 1);
-  const tokens = elementAt(m, 2).split(" ");
+  const sentence = groupAt(m, 1);
+  const tokens = groupAt(m, 2).split(" ");
   const id = elementAt(tokens, 0).slice(2);
   const mode = tokens[1];
   const evTok = tokens[2];
@@ -289,7 +289,7 @@ export function parseKnowledge(text: string): KnowledgeParse {
       /^<!-- bardo:knowledge v1 holder:([A-Za-z0-9_.-]{1,64}) -->$/.exec(line);
     if (marker) {
       if (holder) issues.add("BAD_HEADER");
-      holder = elementAt(marker, 1);
+      holder = groupAt(marker, 1);
       continue;
     }
     if (!holder || !line.startsWith("- ")) {

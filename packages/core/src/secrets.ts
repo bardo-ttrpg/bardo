@@ -1,4 +1,4 @@
-import { elementAt } from "./guards.ts";
+import { groupAt } from "./guards.ts";
 
 const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
 const LOOSE_ATX = /^[ \t>]*(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
@@ -20,11 +20,11 @@ type HeadingLevel = number;
 
 const atxLevel = (line: string): HeadingLevel | null => {
   const m = ATX.exec(line);
-  return m ? elementAt(m, 1).length : null;
+  return m ? groupAt(m, 1).length : null;
 };
 const gmMarkerLevel = (line: string): HeadingLevel | null => {
   const m = LOOSE_ATX.exec(line);
-  if (m && isGmText(m[2] ?? "")) return elementAt(m, 1).length;
+  if (m && isGmText(m[2] ?? "")) return groupAt(m, 1).length;
   return EMPHASIS_GM.test(line) ? 1 : null;
 };
 const setextText = (line: string) => line.replace(/^[ \t>]*/, "");
@@ -57,7 +57,7 @@ function classify(lines: readonly string[]): Span[] {
     }
     if (fence) {
       const m = FENCE.exec(line);
-      const run = m ? elementAt(m, 1) : "";
+      const run = m ? groupAt(m, 1) : "";
       if (
         run !== "" &&
         run.charAt(0) === fence.char &&
@@ -70,7 +70,7 @@ function classify(lines: readonly string[]): Span[] {
     }
     const f = (gmLevel !== null ? LOOSE_FENCE : FENCE).exec(line);
     if (f) {
-      const run = elementAt(f, 1);
+      const run = groupAt(f, 1);
       fence = { char: run.charAt(0), len: run.length };
       out.push({ line: i, gm: gmLevel !== null });
       continue;

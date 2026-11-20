@@ -1,4 +1,4 @@
-import { elementAt } from "../guards.ts";
+import { groupAt } from "../guards.ts";
 import { C0_OR_DEL, utf8Length } from "../text.ts";
 import { type CalendarDef, validateCalendar } from "./calendar.ts";
 
@@ -76,9 +76,9 @@ export function parseCalendar(text: string): CalendarParse {
     else if (line === "## Seasons") section = "seasons";
     else if (section === "head") {
       const m = /^(hours per day|moon period|start|leap): (.*)$/.exec(line);
-      const field = m ? elementAt(m, 1) : "";
+      const field = m ? groupAt(m, 1) : "";
       if (!m || Object.hasOwn(f, field)) issues.add("BAD_FIELD");
-      else f[field] = elementAt(m, 2).trim();
+      else f[field] = groupAt(m, 2).trim();
     } else if (line.startsWith("- ")) {
       const parts = line
         .slice(2)

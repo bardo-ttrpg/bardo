@@ -1,5 +1,5 @@
 import { isValidId } from "../campaign/path.ts";
-import { elementAt, hasLength, isMember } from "../guards.ts";
+import { groupAt, hasLength, isMember } from "../guards.ts";
 import { hasControl, utf8Length } from "../text.ts";
 import { type EconomyProfile, MARKET_SIZES } from "./economy.ts";
 import {
@@ -188,7 +188,7 @@ function readAll(
     const line = raw.trim();
     if (line === "") continue;
     const marker = line.startsWith("<!--") ? header.exec(line) : null;
-    if (marker) version = Number(elementAt(marker, 1));
+    if (marker) version = Number(groupAt(marker, 1));
     else if (line.startsWith("# ")) continue;
     else if (line.startsWith("## ")) current = line.slice(3).trim();
     else if (line.startsWith("- ") && current !== null)

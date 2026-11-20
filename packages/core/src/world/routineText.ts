@@ -1,5 +1,5 @@
 import { isValidId } from "../campaign/path.ts";
-import { elementAt } from "../guards.ts";
+import { elementAt, groupAt } from "../guards.ts";
 import { hasControl } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { minutesPerDay } from "../time/calendar.ts";
@@ -29,12 +29,12 @@ const dayName = (s: string) =>
 export function parseSlot(text: string): RoutineSlotText | null {
   const m = SLOT.exec(text.trim());
   if (!m) return null;
-  const num = (group: number) => Number(elementAt(m, group));
+  const num = (group: number) => Number(groupAt(m, group));
   const [h1, m1, h2, m2] = [num(1), num(2), num(3), num(4)];
   if (m1 > 59 || m2 > 59) return null;
   const from = h1 * 60 + m1;
   const to = h2 * 60 + m2;
-  const place = elementAt(m, 5);
+  const place = groupAt(m, 5);
   if (to <= from || !isValidId(place)) return null;
   const list = m[6];
   const days =

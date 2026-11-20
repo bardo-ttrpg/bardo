@@ -36,12 +36,24 @@ export const isStringArray = (x: unknown): x is string[] =>
   Array.isArray(x) && x.every((s) => typeof s === "string");
 
 /**
- * `xs[i]` for an index the caller has already established is inside the array (a regex group
- * the pattern requires, a heap slot below its length). A miss throws instead of becoming
- * `undefined` further on.
+ * `xs[i]` for an index the caller has already established is inside the array (a heap slot
+ * below its length, a list that was just built). A miss throws instead of becoming `undefined`
+ * further on. For a regex match use `groupAt`: a group can be absent inside the array.
  */
 export function elementAt<T>(xs: readonly T[], i: number): T {
   if (!Number.isInteger(i) || i < 0 || i >= xs.length)
     throw new RangeError(`index ${i} is outside 0..${xs.length - 1}`);
   return xs[i] as T;
+}
+
+/**
+ * Group `i` of a regex match, for a group the pattern requires. A group of an optional part
+ * that did not take part is `undefined` although its slot exists, so this refuses that too;
+ * read an optional group with `m[i]` and test it.
+ */
+export function groupAt(m: RegExpMatchArray, i: number): string {
+  const g = Number.isInteger(i) && i >= 0 ? m[i] : undefined;
+  if (g === undefined)
+    throw new RangeError(`group ${i} did not take part in the match`);
+  return g;
 }
