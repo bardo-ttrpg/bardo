@@ -3,6 +3,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -264,5 +265,50 @@ describe("agentsOnPath", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the playtest tiers in package.json", () => {
+  const scripts = JSON.parse(
+    readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
+  ).scripts as Record<string, string>;
+  const tier = (name: string) => {
+    const s = scripts[name] ?? "";
+    expect(s.startsWith("pnpm playtest ")).toBe(true);
+    return cmd(s.slice("pnpm playtest ".length).split(" "));
+  };
+  const cmd = (argv: string[]) => {
+    const r = parseCommand(argv);
+    if (!r.ok) throw new Error(r.error);
+    return r.command;
+  };
+  it("quick: core-10, 3 turns, one run, every agent on PATH", () => {
+    expect(tier("playtest:quick")).toEqual({
+      kind: "matrix",
+      matrix: {
+        agents: null,
+        scripts: ["core-10"],
+        runs: 1,
+        turns: 3,
+        timeoutSec: null,
+        onlyFailed: null,
+      },
+    });
+  });
+  it("full: the whole matrix, two runs in a row", () => {
+    expect(tier("playtest:full")).toEqual({
+      kind: "matrix",
+      matrix: {
+        agents: null,
+        scripts: null,
+        runs: 2,
+        turns: null,
+        timeoutSec: null,
+        onlyFailed: null,
+      },
+    });
+  });
+  it("check runs no real agent", () => {
+    expect(scripts.check).not.toMatch(/playtest/);
   });
 });

@@ -137,6 +137,22 @@ export function loadScript(name: ScriptName, dir = SCRIPTS_DIR): Script {
   return parsed as Script;
 }
 
-/** The first N turns of a script (a smoke run). */
-export const firstTurns = (s: Script, n: number | null): Script =>
-  n === null || n >= s.turns.length ? s : { ...s, turns: s.turns.slice(0, n) };
+/**
+ * The first N turns of a script (a smoke run). It keeps the invariants every run must hold
+ * (approvals follow approving lines, no rulebook text in the repo, the scout's turns when all
+ * were played) and drops the script's goals (minimum events, clock, world, travel, rules
+ * drafted), which the unplayed lines would have reached.
+ */
+export function firstTurns(s: Script, n: number | null): Script {
+  if (n === null || n >= s.turns.length) return s;
+  const a = s.assert;
+  return {
+    ...s,
+    turns: s.turns.slice(0, n),
+    assert: {
+      ...(a.approvals ? { approvals: a.approvals } : {}),
+      ...(a.shingles ? { shingles: a.shingles } : {}),
+      ...(a.scout?.turns.every((t) => t <= n) ? { scout: a.scout } : {}),
+    },
+  };
+}

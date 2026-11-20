@@ -136,7 +136,7 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
       book,
     );
   }, 120_000);
-  it("pnpm playtest --matrix plays its cells, writes the matrix file, and --only-failed and --regrade read it", () => {
+  it("pnpm playtest --matrix plays its cells (a 3-turn smoke run passes), writes the matrix file, and --only-failed and --regrade read it", () => {
     const runs = mkdtempSync(join(root, "matrix-"));
     const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
     const playtest = (...args: string[]) =>
@@ -153,6 +153,8 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
       "core-10",
       "--runs",
       "1",
+      "--turns",
+      "3", // the quick tier's shape: a smoke run checks the invariants only
     );
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);

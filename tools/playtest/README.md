@@ -6,12 +6,60 @@ Drives a coding agent through a scripted game against a fresh campaign, then che
 
 ```sh
 pnpm playtest --agent claude|codex|opencode|scripted --script core-10|rules-10|world-10|setup-24xx [--model <m>] [--runs N] [--turns N] [--timeout <s>]
+pnpm playtest --matrix [...]          # every agent x script (see "The matrix")
+pnpm playtest --regrade <run-dir>...  # the assertions again on saved runs (see "Re-grade")
 ```
 
 - `pnpm playtest` builds the CLI first; the agent's `bardo` is a shim for this checkout's `packages/cli/dist/bardo.mjs`.
-- `--runs N` plays N fresh runs one after another. `--turns N` plays only the first N player lines (a smoke run). `--timeout` is per turn (default 900 s); when it passes, the agent's whole sandbox is killed.
-- One agent at a time: the machine has 7 GB of RAM.
+- `--runs N` plays N fresh runs one after another. `--turns N` plays only the first N player lines (a smoke run). A smoke run checks the invariants every run must hold and drops the script's goals, which the unplayed lines would reach: the minimum events, the clock, the world, travel and drafted rules go; approvals, the shingle check and (when all its turns were played) the scout's isolation stay, as do the checks every script makes. `--timeout` is per turn (default 900 s); when it passes, the agent's whole sandbox is killed.
 - Exit code 0 when every run passed.
+
+## Which tier when
+
+| Command                                | What it runs                                                             | Use it                                                                                | Time         |
+| -------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | ------------ |
+| `pnpm check`                           | unit tests and the scripted player; no real agent                        | before every commit and merge                                                         | about 1 min  |
+| `pnpm playtest --regrade <run-dir>...` | every assertion again on saved runs; no agent                            | after changing an assertion or the leak check: re-grade the runs that showed the case | seconds      |
+| `pnpm playtest:quick`                  | `--matrix --scripts core-10 --turns 3 --runs 1` over every agent on PATH | the smoke test after a change to the guide, the shim or the sandbox                   | about 5 min  |
+| `pnpm playtest:full`                   | `--matrix --runs 2`: every agent on PATH x core-10, rules-10, world-10   | the gate at the end of a milestone and before a release                               | about 1 hour |
+
+### Re-grade
+
+```sh
+pnpm playtest --regrade private/runs/claude-core-10-20261119T231559Z-edebb1 private/runs/codex-*
+```
+
+Runs every assertion of the current code on each run folder's `collected.json`, prints `PASS` or `FAIL` per run with each failing assertion and its details (and `(result.json said FAIL)` when the verdict changed), and writes `result.regraded.json` beside `result.json`, which stays as the run wrote it. Run folders from older harness versions work: without `startFiles`, `startRules`, `turns[].rules` or `shim` the assertions fall back as they always did. A folder without a readable `collected.json` fails. Exit code 0 when every run passes.
+
+### The matrix
+
+```sh
+pnpm playtest --matrix [--agents claude,codex,opencode] [--scripts core-10,rules-10,world-10] [--runs N] [--turns N] [--timeout <s>]
+pnpm playtest --matrix --only-failed private/runs/matrix-<stamp>.json
+```
+
+- **Cells.** Every agent x script. `--agents` defaults to the real agents whose binary is on PATH (`scripted` can be named too); a named agent that is not on PATH is reported unavailable. `--scripts` defaults to core-10, rules-10 and world-10. Each agent plays its default model (OpenCode a free one); `--model` is for single runs.
+- **In parallel.** Different agents run at the same time, since their models are remote and the local load is small; each agent's own cells run one after another. Ctrl-C kills every agent's process tree, and the per-turn timeout still kills a stuck one.
+- **Two in a row.** A cell passes after N passing runs in a row (`--runs`, default 2). After a fail it runs again, up to N+2 runs in all, and stops early once N in a row can no longer be reached.
+- **Unavailable.** A failed run that hit the agent's usage limit (a usage-limit or rate-limit message in a failed turn's error, reply or stderr) or a provider outage (a turn with no model reply at all: no text, no denial, no campaign change, not a timeout) is `unavailable`, not a fail. That agent's remaining cells are skipped, and the summary says so. A turn whose stderr shows bubblewrap failing is the harness's fault and stays a fail.
+- **Output.** One line per finished run, then a table (cell, runs, result, time, run folders), who was unavailable, the counts and the total time. `private/runs/matrix-<stamp>.json` holds the settings and every run of every cell; it is rewritten after each run, so an interrupted matrix keeps what finished.
+- **`--only-failed <matrix.json>`** runs again only the cells that did not pass there (failed, unavailable or skipped), with that file's runs, turns and timeout unless given. `--agents` and `--scripts` narrow it further.
+- Exit code 1 when a cell failed or no cell passed at all; unavailable cells alone are not a fail.
+
+```text
+== matrix: claude, opencode x core-10; 1 passing run(s) in a row per cell, 3 turn(s)
+codex: codex is not on PATH; its cells are skipped
+21:14:03 opencode core-10 run 1: PASS, 1 min 12 s, opencode-core-10-20261119T211251Z-1a2b3c
+21:14:40 claude core-10 run 1: PASS, 1 min 49 s, claude-core-10-20261119T211251Z-4d5e6f
+
+cell              runs  result       time         run folders
+claude core-10    1     PASS         1 min 49 s   claude-core-10-20261119T211251Z-4d5e6f
+codex core-10     0     unavailable  0 s          -
+opencode core-10  1     PASS         1 min 12 s   opencode-core-10-20261119T211251Z-1a2b3c
+codex unavailable: codex is not on PATH; its remaining cells were skipped
+2/3 cell(s) passed, 0 failed, 1 unavailable or skipped; total time 1 min 49 s
+matrix: /home/me/bardo/private/runs/matrix-20261119T211251Z.json
+```
 
 | Agent      | Turn 1                                                                            | Later turns                                       | Model                                                                |
 | ---------- | --------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
@@ -62,7 +110,8 @@ Each run gets `private/runs/<agent>-<script>-<stamp>/` in the main checkout (nev
 - `out/turn-NN.*`: each turn's command line, raw event stream and stderr;
 - `check.json`, `history.json`, `rolls.json`, `history-gm.json`, `rolls-gm.json`, `final-messages.json`: what Bardo and the agent reported;
 - `collected.json`: everything the assertions read, including the campaign's files before turn 1 (`startFiles`), each rule's version (core's `ruleHash`) before turn 1 and at each turn's end (`startRules`, `turns[].rules`), and the shim's path;
-- `result.json`: pass or fail per assertion; `transcript.md`: each player line and the agent's reply.
+- `result.json`: pass or fail per assertion; `transcript.md`: each player line and the agent's reply;
+- `result.regraded.json`: written by `--regrade`, the assertions of the code at that time.
 
 ## Scripts and assertions
 

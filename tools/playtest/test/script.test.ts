@@ -33,6 +33,22 @@ describe("the scripts", () => {
     expect(firstTurns(s, null)).toBe(s);
     expect(firstTurns(s, 99)).toBe(s);
   });
+  it("a smoke run keeps the invariants every run must hold and drops the goals of unplayed lines", () => {
+    // core-10's scout learns in turns 5 and 6: after 3 turns there is nothing to check yet.
+    expect(firstTurns(loadScript("core-10"), 3).assert).toEqual({});
+    expect(firstTurns(loadScript("core-10"), 6).assert).toEqual({
+      scout: loadScript("core-10").assert.scout,
+    });
+    // approvals follow approving lines, and no book text is in the repo, however short the run.
+    expect(firstTurns(loadScript("rules-10"), 2).assert).toEqual({
+      approvals: true,
+    });
+    expect(firstTurns(loadScript("setup-24xx"), 1).assert).toEqual({
+      approvals: true,
+      shingles: true,
+    });
+    expect(firstTurns(loadScript("world-10"), 9).assert).toEqual({});
+  });
 });
 
 describe("validateScript", () => {
