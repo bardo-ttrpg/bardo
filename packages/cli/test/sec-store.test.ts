@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -16,6 +17,7 @@ import {
   cleanup,
   copyExample,
   snapshot,
+  tempDir,
 } from "./helpers.ts";
 
 const made: string[] = [];
@@ -313,5 +315,71 @@ describe("format #6: a journal's log records are single lines", () => {
     expect(r.json).toMatchObject({ ok: true });
     const c = await bardoIn(dir, "--json", "check");
     expect(c.json).toMatchObject({ ok: true });
+  });
+});
+
+/** A folder outside every campaign. */
+const outside = () => {
+  const d = tempDir("bardo-outside-");
+  made.push(d);
+  return d;
+};
+
+describe("store #3: reads do not follow a link out of the campaign", () => {
+  it("refuses a linked rule file and a linked entity file that live outside, and prints neither", async () => {
+    const out = outside();
+    const dir = campaign();
+    const rule = readFileSync(join(dir, "rules/notice.md"), "utf8")
+      .replaceAll("notice", "leak")
+      .concat("\nOUTSIDE-PRIVATE-NOTES: token=abc123\n");
+    writeFileSync(join(out, "private-rule.md"), rule);
+    symlinkSync(join(out, "private-rule.md"), join(dir, "rules/leak.md"));
+    const shown = await bardoIn(dir, "--json", "rules", "show", "leak");
+    expect(shown.stdout).not.toContain("OUTSIDE-PRIVATE");
+    expect(shown.json).toMatchObject({
+      ok: false,
+      error: { code: "BAD_FILE" },
+    });
+    expect(shown.stdout).toContain("leads outside the campaign");
+
+    const d2 = campaign();
+    writeFileSync(
+      join(out, "outsider.md"),
+      '---\nbardo: npc\nid: outsider\nname: "Outsider"\nat: lantern-inn\n---\n\nOUTSIDE-PRIVATE-PROSE token=abc123\n',
+    );
+    symlinkSync(join(out, "outsider.md"), join(d2, "npcs/outsider.md"));
+    for (const args of [["scene"], ["scene", "--gm"], ["check"]]) {
+      const r = await bardoIn(d2, "--json", ...args);
+      expect(r.stdout, args.join(" ")).not.toContain("OUTSIDE-PRIVATE");
+      expect(r.json, args.join(" ")).toMatchObject({ ok: false });
+    }
+  });
+
+  it("refuses a linked folder that leads outside", async () => {
+    const out = outside();
+    const dir = campaign();
+    writeFileSync(
+      join(out, "outsider.md"),
+      '---\nbardo: npc\nid: outsider\nname: "Outsider"\nat: lantern-inn\n---\n\nOUTSIDE-PRIVATE-PROSE\n',
+    );
+    rmSync(join(dir, "things"), { recursive: true });
+    symlinkSync(out, join(dir, "things"));
+    const r = await bardoIn(dir, "--json", "scene", "--gm");
+    expect(r.stdout).not.toContain("OUTSIDE-PRIVATE");
+    expect(r.json).toMatchObject({ ok: false, error: { code: "BAD_FILE" } });
+  });
+
+  it("still reads a link that stays inside the campaign", async () => {
+    const dir = campaign();
+    mkdirSync(join(dir, "extra"));
+    writeFileSync(
+      join(dir, "extra/hollis.md"),
+      readFileSync(join(dir, "npcs/hollis.md")),
+    );
+    rmSync(join(dir, "npcs/hollis.md"));
+    symlinkSync(join("..", "extra", "hollis.md"), join(dir, "npcs/hollis.md"));
+    const r = await bardoIn(dir, "--json", "scene");
+    expect(r.json).toMatchObject({ ok: true });
+    expect(r.stdout).toContain("Hollis");
   });
 });
