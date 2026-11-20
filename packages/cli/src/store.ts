@@ -17,6 +17,7 @@ import {
   isRecord,
   isRefusal,
   isSafePath,
+  isSeq,
   isSha256,
   isTrackedPath,
   isValidId,
@@ -26,6 +27,7 @@ import {
   LOG_VERSION,
   type LogRepair,
   logRepair,
+  MAX_SEQ,
   type Noop,
   type Plan,
   type Protected,
@@ -104,12 +106,7 @@ export interface Journal {
 }
 
 const validState = (s: unknown): s is State =>
-  isRecord(s) &&
-  s.bardo === 1 &&
-  typeof s.revision === "number" &&
-  Number.isSafeInteger(s.revision) &&
-  s.revision >= 0 &&
-  parseEngine(s) !== null;
+  isRecord(s) && s.bardo === 1 && isSeq(s.revision) && parseEngine(s) !== null;
 
 /** A `state.json` text as a State, or null when it is not JSON or not a valid state. */
 const parseState = (text: string): State | null => {
@@ -137,8 +134,7 @@ export function parseJournal(text: string): Journal | null {
   if (!isRecord(j) || j.v !== 2) return null;
   const { seq, writes: rawWrites, dice: rawDice, event, state } = j;
   if (
-    typeof seq !== "number" ||
-    !Number.isSafeInteger(seq) ||
+    !isSeq(seq) ||
     seq < 1 ||
     !Array.isArray(rawWrites) ||
     !Array.isArray(rawDice) ||
@@ -1177,6 +1173,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             yield* prepare(token);
             const st = yield* state;
             const seq = Math.max(yield* tailSeq, st.revision) + 1;
+            if (!isSeq(seq))
+              return yield* bardoError(
+                "BAD_CAMPAIGN",
+                `The campaign has used its last event number (${MAX_SEQ}).`,
+                "The event log or .bardo/state.json was edited by hand: run bardo check.",
+              );
             const ctx = contextAt(st, seq);
             const d = decide(ctx);
             const decided = Effect.isEffect(d) ? yield* d : d;

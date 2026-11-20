@@ -57,6 +57,15 @@ export type DiceLine = RollLine | VoidLine;
 const isObj = isRecord;
 const isInt = (x: unknown): x is number => Number.isSafeInteger(x);
 const isNat = (x: unknown): x is number => isInt(x) && x >= 0;
+
+/**
+ * The largest event number Bardo stores: far beyond any campaign (a thousand events a day for
+ * two million years) and far below 2^53, so the next number is always exact. A state, journal
+ * or log line above it is damaged.
+ */
+export const MAX_SEQ = 10 ** 12;
+/** An event number, or a count of them (a state's revision, an undone event), within MAX_SEQ. */
+export const isSeq = (x: unknown): x is number => isNat(x) && x <= MAX_SEQ;
 const isStr = (x: unknown): x is string => typeof x === "string";
 const isHashOrNull = (x: unknown): x is Sha256 | null =>
   x === null || isSha256(x);
@@ -72,7 +81,7 @@ export function parseEventLine(text: string): EventLine | null {
   }
   if (!isObj(o) || o.v !== LOG_VERSION) return null;
   if (
-    !isNat(o.seq) ||
+    !isSeq(o.seq) ||
     o.seq < 1 ||
     !isStr(o.id) ||
     !isStr(o.ts) ||
@@ -83,7 +92,7 @@ export function parseEventLine(text: string): EventLine | null {
   if (!isArrayOf(o.files, isFileChange)) return null;
   if (!isArrayOf(o.rolls, isStr)) return null;
   if (
-    !(o.undoes === null || isNat(o.undoes)) ||
+    !(o.undoes === null || isSeq(o.undoes)) ||
     typeof o.undoable !== "boolean"
   )
     return null;
@@ -117,7 +126,7 @@ export function parseDiceLine(text: string): DiceLine | null {
     !isObj(o) ||
     o.v !== LOG_VERSION ||
     !isStr(o.id) ||
-    !isNat(o.seq) ||
+    !isSeq(o.seq) ||
     !isStr(o.ts)
   )
     return null;

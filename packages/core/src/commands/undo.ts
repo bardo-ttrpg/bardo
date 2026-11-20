@@ -4,7 +4,7 @@ import { type Refusal, refuse } from "../errors.ts";
 import { isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
 import type { EventLine } from "../log/events.ts";
-import { undoTarget } from "../log/events.ts";
+import { isSeq, undoTarget } from "../log/events.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import type { Lens, Shown } from "../views/lens.ts";
 import { PACK_PATH } from "../world/pack.ts";
@@ -145,8 +145,7 @@ export function checkUndoBlob(o: unknown): UndoBlob | null {
   if (
     !isRecord(o) ||
     o.v !== 1 ||
-    typeof o.seq !== "number" ||
-    !Number.isSafeInteger(o.seq) ||
+    !isSeq(o.seq) ||
     o.seq < 1 ||
     !Array.isArray(o.files)
   )

@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { sha256Hex } from "@bardo/core";
+import { MAX_SEQ, sha256Hex } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
@@ -694,6 +694,22 @@ describe("store #11: the event number has an upper bound", () => {
         error: { code: "BAD_CAMPAIGN" },
       });
     }
+    expect(snapshot(dir, false)).toEqual(before);
+  });
+
+  it("a state at the last event number refuses the next command (BAD_CAMPAIGN) and changes nothing", async () => {
+    const dir = campaign();
+    mkdirSync(join(dir, ".bardo"));
+    writeFileSync(
+      join(dir, ".bardo/state.json"),
+      `${JSON.stringify({ bardo: 1, revision: MAX_SEQ, clock: 0 })}\n`,
+    );
+    const before = snapshot(dir, false);
+    const r = await bardoIn(dir, "--json", "counter", "wren", "hp", "-1");
+    expect(r.json).toMatchObject({
+      ok: false,
+      error: { code: "BAD_CAMPAIGN" },
+    });
     expect(snapshot(dir, false)).toEqual(before);
   });
 
