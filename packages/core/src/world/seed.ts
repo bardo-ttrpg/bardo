@@ -195,6 +195,17 @@ export interface SeedInput {
   readonly routines: boolean;
 }
 
+/** What world seed tells the player: counts only (bardo world --gm lists what was made). */
+export interface SeedOutput {
+  readonly action: "seed";
+  readonly regions: number;
+  readonly places: number;
+  readonly files: number;
+  readonly joined: number;
+  readonly routines: number;
+  readonly skipped: number;
+}
+
 const travelled = (r: WorldRoute) =>
   r.mode !== "border" && r.crossing !== "blocked";
 const isLeaf = (p: WorldPlace) =>
@@ -204,7 +215,7 @@ const placePath = (id: string) => `places/${id}.md`;
 export function decideWorldSeed(
   input: SeedInput,
   world: SeedState,
-): Plan | Refusal {
+): Plan<SeedOutput> | Refusal {
   const conflicts: string[] = [];
   const have = world.config.world?.seed;
   if (input.seed !== null && have !== undefined && input.seed !== have)

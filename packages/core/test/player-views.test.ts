@@ -26,6 +26,7 @@ import {
   timeAdvanceView,
 } from "../src/commands/time.ts";
 import { restoredFile, undoView } from "../src/commands/undo.ts";
+import { routineView } from "../src/commands/world.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
 import { isRefusal } from "../src/errors.ts";
 import type { EventLine } from "../src/log/events.ts";
@@ -669,6 +670,35 @@ describe("restoredFile and undoView", () => {
         },
       ),
     );
+  });
+});
+
+describe("routineView", () => {
+  it("names the NPC and its home as the view knows them", () => {
+    const v = routineView(
+      {
+        action: "routine",
+        npc: "hooded",
+        home: "crossing",
+        slots: ["08:00-18:00 inn"],
+        pinned: true,
+      },
+      party,
+    );
+    expect(v).toEqual({
+      action: "routine",
+      npc: { name: "a hooded pilgrim" },
+      home: { name: "a nameless crossing" },
+      slots: ["08:00-18:00 inn"],
+      pinned: true,
+    });
+    expect(
+      routineView({ action: "resume", npc: "hooded", pinned: false }, gm),
+    ).toEqual({
+      action: "resume",
+      npc: { id: "hooded", name: "Sister Ide" },
+      pinned: false,
+    });
   });
 });
 

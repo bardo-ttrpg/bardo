@@ -10,6 +10,7 @@ import { serializeEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { minutesPerDay } from "../time/calendar.ts";
+import type { Lens } from "../views/lens.ts";
 import {
   keepWorldWords,
   PACK_PATH,
@@ -27,6 +28,37 @@ import {
 import { GEOGRAPHY_PATH, MARKETS_PATH } from "../world/worldFiles.ts";
 import type { Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
+
+export interface PackUseOutput {
+  readonly action: "pack";
+  readonly pack: string;
+  readonly path: string;
+  // The goods and terrains the new pack keeps because the seeded world uses them.
+  readonly kept: {
+    readonly goods: readonly string[];
+    readonly terrains: readonly string[];
+  };
+}
+
+export type RoutineOutput =
+  | { readonly action: "resume"; readonly npc: string; readonly pinned: false }
+  | {
+      readonly action: "routine";
+      readonly npc: string;
+      readonly home: string;
+      readonly slots: readonly string[];
+      readonly pinned: boolean;
+    };
+
+/** A routine as the view may see it: the NPC and its home named as the view knows them. */
+export const routineView = (o: RoutineOutput, lens: Lens) => ({
+  action: o.action,
+  npc: lens.display(o.npc),
+  ...("home" in o ? { home: lens.display(o.home) } : {}),
+  ...("slots" in o ? { slots: o.slots } : {}),
+  pinned: o.pinned,
+});
+export type RoutineView = ReturnType<typeof routineView>;
 
 /** What `world pack use` reads: the pack as it is, and the seeded world's files (null: absent). */
 export interface PackUseWorld {
@@ -46,7 +78,7 @@ const listed = (words: readonly string[]) =>
 export function decidePackUse(
   name: string,
   world: PackUseWorld,
-): Plan | Refusal {
+): Plan<PackUseOutput> | Refusal {
   const pack = Object.hasOwn(BUILT_IN_PACKS, name)
     ? BUILT_IN_PACKS[name]
     : undefined;
@@ -128,7 +160,7 @@ export function decideRoutine(
     readonly entities: ReadonlyMap<string, Entity>;
     readonly calendar: CalendarDef | null;
   },
-): Plan | Refusal {
+): Plan<RoutineOutput> | Refusal {
   const e = npcOf(world.entities, input.npc);
   if ("_tag" in e) return e;
   if (input.resume) {
