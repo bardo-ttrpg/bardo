@@ -2,10 +2,12 @@ import {
   closeSync,
   constants,
   fstatSync,
+  fsyncSync,
   openSync,
   readSync,
   realpathSync,
   statSync,
+  writeSync,
 } from "node:fs";
 import { sep } from "node:path";
 import {
@@ -65,6 +67,36 @@ export function capOf(rel: string): Cap {
   if (rel === "bardo.json" || rel.startsWith(".bardo/"))
     return { bytes: 4 * MB, parsed: false };
   return { bytes: 16 * MB, parsed: false };
+}
+
+/** Why a log append was refused; nothing was written. */
+export type AppendRefusal = "not-file" | "linked";
+
+/**
+ * Appends `text` to the log at `abs`, creating it, and syncs it. Refused when the opened file
+ * is not a regular file or has another hard link (another name, maybe outside the campaign).
+ */
+export function appendTo(abs: string, text: string): AppendRefusal | null {
+  const fd = openSync(
+    abs,
+    constants.O_WRONLY |
+      constants.O_APPEND |
+      constants.O_CREAT |
+      NOFOLLOW |
+      NONBLOCK,
+  );
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) return "not-file";
+    if (st.nlink !== 1) return "linked";
+    const bytes = Buffer.from(text, "utf8");
+    for (let at = 0; at < bytes.length; )
+      at += writeSync(fd, bytes, at, bytes.length - at);
+    fsyncSync(fd);
+    return null;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** What a bounded read found at a path. */

@@ -53,7 +53,14 @@ import {
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
 import { BardoError, bardoError, fromRefusal, messageOf } from "./errors.ts";
-import { capOf, isUnder, readBounded, resolved } from "./files.ts";
+import {
+  type AppendRefusal,
+  appendTo,
+  capOf,
+  isUnder,
+  readBounded,
+  resolved,
+} from "./files.ts";
 
 const isEntityPath = (rel: string) =>
   rel.endsWith(".md") &&
@@ -624,6 +631,19 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         );
       }).pipe(Effect.mapError(internal));
 
+    const logRefusal = (rel: string, why: AppendRefusal) =>
+      why === "linked"
+        ? bardoError(
+            "BAD_FILE",
+            `${rel} has another name (a hard link), so Bardo will not append to it.`,
+            "Replace it with a copy of its own (copy the file, remove the original, rename the copy).",
+          )
+        : bardoError(
+            "BAD_FILE",
+            `${rel} is not a regular file.`,
+            "Replace it with a real file, or remove it.",
+          );
+
     const appendNew = (rel: string, wanted: readonly string[]) =>
       Effect.gen(function* () {
         const text = (yield* readRaw(rel)) ?? "";
@@ -633,17 +653,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         yield* mustContain(rel);
         yield* ensureDir(rel);
         const prefix = text !== "" && !text.endsWith("\n") ? "\n" : "";
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const f = yield* fs.open(abs(rel), { flag: "a" });
-            yield* f.writeAll(
-              new TextEncoder().encode(
-                prefix + add.map((l) => `${l}\n`).join(""),
-              ),
-            );
-            yield* f.sync;
-          }),
-        );
+        const refused = yield* Effect.try({
+          try: () =>
+            appendTo(abs(rel), prefix + add.map((l) => `${l}\n`).join("")),
+          catch: internal,
+        });
+        if (refused) return yield* logRefusal(rel, refused);
       }).pipe(Effect.mapError(internal));
 
     const tailSeq = Effect.gen(function* () {
