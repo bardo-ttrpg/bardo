@@ -34,10 +34,25 @@ export interface RollDraft {
   readonly secretStat?: boolean;
 }
 
-export interface FileWrite {
+/** A file a command writes: the text it will hold afterwards. */
+export interface FileSet {
   readonly path: string;
-  readonly content: string | null;
+  readonly content: string;
 }
+
+/** A file a command deletes. Only undo does, for a file that did not exist before the undone event. */
+export interface FileRemoval {
+  readonly path: string;
+  readonly remove: true;
+}
+
+export type FileWrite = FileSet | FileRemoval;
+
+export const isRemoval = (w: FileWrite): w is FileRemoval => "remove" in w;
+
+/** What the file holds after the write: its text, or null when it is gone. The stored formats say null for gone. */
+export const contentOf = (w: FileWrite): string | null =>
+  isRemoval(w) ? null : w.content;
 
 /** `Output` is the decision's answer, the envelope's `data` before a player view shapes it. */
 export interface Plan<Output = unknown> {

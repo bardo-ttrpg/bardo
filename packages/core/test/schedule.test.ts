@@ -18,6 +18,7 @@ import {
 } from "../src/state.ts";
 import { MAX_FIRED_PER_ADVANCE, MAX_PENDING } from "../src/time/schedule.ts";
 import type { CommitContext, Entity, Knowledge } from "../src/world.ts";
+import { written } from "./helpers.ts";
 
 const ok = (r: unknown): Plan => {
   if (isRefusal(r)) throw new Error(`${r.code}: ${r.message}`);
@@ -141,11 +142,11 @@ describe("time advance", () => {
       ["c1", ["hollis", "wren"]],
     ]);
     const wren = p.changes.find((c) => c.path === "knowledge/wren.md");
-    const k = parseKnowledge(wren?.content as string);
+    const k = parseKnowledge(written(wren));
     expect(k.ok && k.claims.map((c) => c.asserts)).toEqual(["The bell rings."]);
     const session = p.changes.find((c) => c.path.startsWith("sessions/"));
     // the GM-only one goes under ## GM only
-    expect(session?.content).toMatch(/## GM only[\s\S]*GMSECRET/);
+    expect(written(session)).toMatch(/## GM only[\s\S]*GMSECRET/);
   });
   it("without --at, it happens where the party stands", () => {
     const s = scheduled(defaultEngine, "A crow lands.", "10m");

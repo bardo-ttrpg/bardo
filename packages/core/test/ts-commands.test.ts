@@ -4,7 +4,16 @@ import {
   parseCounterAssignments,
   parseExits,
 } from "../src/commands/add.ts";
+import {
+  contentOf,
+  type FileRemoval,
+  type FileWrite,
+  isRemoval,
+} from "../src/commands/plan.ts";
+import { decideUndo } from "../src/commands/undo.ts";
 import { isRefusal, refuse } from "../src/errors.ts";
+import { sha256Hex } from "../src/hash.ts";
+import type { EventLine } from "../src/log/events.ts";
 import { planRoute, type Route } from "../src/travel/route.ts";
 
 const message = (r: unknown) => (isRefusal(r) ? `${r.code}: ${r.message}` : r);
@@ -125,5 +134,70 @@ describe("planRoute legs", () => {
       code: "LEG_TIME_UNKNOWN",
       leg: { from: "a", to: "b", minutes: null },
     });
+  });
+});
+
+describe("FileWrite", () => {
+  const set: FileWrite = { path: "a.md", content: "text" };
+  const gone: FileWrite = { path: "b.md", remove: true };
+
+  it("is a write or a removal, and a removal holds no text", () => {
+    expect(isRemoval(set)).toBe(false);
+    expect(isRemoval(gone)).toBe(true);
+    expect(contentOf(set)).toBe("text");
+    expect(contentOf(gone)).toBeNull();
+    expect(contentOf({ path: "c.md", content: "" })).toBe("");
+    if (isRemoval(gone)) expectTypeOf(gone).toEqualTypeOf<FileRemoval>();
+    if (!isRemoval(set)) expectTypeOf(set.content).toEqualTypeOf<string>();
+    // @ts-expect-error a removal has no content to read
+    expectTypeOf<FileRemoval["content"]>();
+  });
+
+  it("undo deletes a file the undone event created and restores one it changed", () => {
+    const created = sha256Hex("n");
+    const changed = sha256Hex("now\n");
+    const blob = {
+      v: 1 as const,
+      seq: 5,
+      files: [
+        { path: "new.md", before: null, after: created },
+        { path: "old.md", before: "was\n", after: changed },
+      ],
+    };
+    const event: EventLine = {
+      v: 1,
+      seq: 5,
+      id: "ev-5",
+      ts: "2026-11-20T10:00:00.000Z",
+      minute: 0,
+      command: "add",
+      summary: "s",
+      data: {},
+      files: [
+        { path: "new.md", before: null, after: created },
+        { path: "old.md", before: sha256Hex("was\n"), after: changed },
+      ],
+      rolls: [],
+      undoes: null,
+      undoable: true,
+    };
+    const p = decideUndo(
+      {
+        events: [event],
+        blob: () => blob,
+        currentHash: (path) => (path === "new.md" ? created : changed),
+      },
+      {
+        seq: 6,
+        ts: "2026-11-20T10:01:00.000Z",
+        today: "2026-11-20",
+        minute: 0,
+      },
+    );
+    if (isRefusal(p)) throw new Error(`${p.code}: ${p.message}`);
+    expect(p.changes).toEqual([
+      { path: "new.md", remove: true },
+      { path: "old.md", content: "was\n" },
+    ]);
   });
 });

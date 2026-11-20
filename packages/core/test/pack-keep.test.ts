@@ -13,6 +13,7 @@ import {
   serializePack,
   type WorldPack,
 } from "../src/index.ts";
+import { written } from "./helpers.ts";
 
 const withGoods = (p: WorldPack, n: number): WorldPack => ({
   ...p,
@@ -108,7 +109,7 @@ describe("decidePackUse", () => {
     });
     expect(isRefusal(p)).toBe(false);
     if (isRefusal(p)) return;
-    expect(p.changes[0]?.content).toBe(serializePack(NEUTRAL_PACK));
+    expect(written(p.changes[0])).toBe(serializePack(NEUTRAL_PACK));
     expect(p.output).toMatchObject({ kept: { goods: [], terrains: [] } });
   });
 

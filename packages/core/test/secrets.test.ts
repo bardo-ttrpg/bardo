@@ -6,6 +6,7 @@ import type { Plan } from "../src/commands/plan.ts";
 import { isRefusal } from "../src/errors.ts";
 import { parseKnowledge, visibleClaims } from "../src/knowledge/knowledge.ts";
 import { gmOnlyText, stripForPlayer, stripGmOnly } from "../src/secrets.ts";
+import { written } from "./helpers.ts";
 
 describe("GM-only spans", () => {
   it("removes a GM-only section up to the next heading of the same or higher level", () => {
@@ -227,7 +228,7 @@ describe("GM-only spans", () => {
       { seq: 1, ts: "", today: "2026-11-18", minute: 0 },
     );
     if (isRefusal(p)) throw new Error(p.message);
-    return (p as Plan).changes[0]?.content as string;
+    return written((p as Plan).changes[0]);
   };
   it("keeps a heading inside --gm-text inside the GM-only span", () => {
     const file = addWithGmText(

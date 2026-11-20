@@ -9,7 +9,7 @@ import { engineHash, parseEngine } from "../state.ts";
 import type { Lens, Shown } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { eventFor } from "./history.ts";
-import { engineOf, type Plan, plan } from "./plan.ts";
+import { engineOf, type FileWrite, type Plan, plan } from "./plan.ts";
 
 export interface UndoOutput {
   readonly undid: number;
@@ -200,7 +200,12 @@ export function decideUndo(
     command: "undo",
     summary: `Undid event ${target.seq}: ${target.summary}`,
     data: { undid: target.seq, command: target.command },
-    changes: blob.files.map((f) => ({ path: f.path, content: f.before })),
+    changes: blob.files.map(
+      (f): FileWrite =>
+        f.before === null
+          ? { path: f.path, remove: true }
+          : { path: f.path, content: f.before },
+    ),
     voids: target.rolls,
     undoes: target.seq,
     undoable: false,

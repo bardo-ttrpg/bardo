@@ -7,7 +7,7 @@ import {
 } from "../src/campaign/config.ts";
 import { decideAdd } from "../src/commands/add.ts";
 import { decideLearn } from "../src/commands/learn.ts";
-import { type Plan, validateWrite } from "../src/commands/plan.ts";
+import { isRemoval, type Plan, validateWrite } from "../src/commands/plan.ts";
 import { decideRecord } from "../src/commands/record.ts";
 import { decideRoll } from "../src/commands/roll.ts";
 import { appendSessionLine } from "../src/commands/session.ts";
@@ -27,7 +27,7 @@ import { scriptedRng } from "../src/rng.ts";
 import { parseRuleFile } from "../src/rules/rule.ts";
 import { idRevealsName } from "../src/views/lens.ts";
 import type { CommitContext, Entity, Knowledge } from "../src/world.ts";
-import { sceneAs } from "./helpers.ts";
+import { sceneAs, written } from "./helpers.ts";
 
 const ctx = (seq: number): CommitContext => ({
   seq,
@@ -58,9 +58,9 @@ function world() {
       ),
     );
     for (const c of p.changes) {
-      if (c.path === "bardo.json") config = JSON.parse(c.content as string);
+      if (c.path === "bardo.json") config = JSON.parse(written(c));
       else {
-        const { header, body } = parseEntityFile(c.content as string);
+        const { header, body } = parseEntityFile(written(c));
         if (header) entities.set(header.id, { path: c.path, header, body });
       }
     }
@@ -206,9 +206,7 @@ describe("add writes only what parses", () => {
           expect(idRevealsName({ id, name, shownAs })).toBe(false);
           expect(taken.has(id)).toBe(false);
           ids.push(id);
-          const { header, body } = parseEntityFile(
-            p.changes[0]?.content as string,
-          );
+          const { header, body } = parseEntityFile(written(p.changes[0]));
           if (!header) throw new Error("no header");
           taken.set(id, { path: `npcs/${id}.md`, header, body });
         }
@@ -264,7 +262,7 @@ describe("add writes only what parses", () => {
           );
           if (isRefusal(p)) return;
           for (const c of p.changes) {
-            if (c.content === null) continue;
+            if (isRemoval(c)) continue;
             if (c.path === "bardo.json") {
               expect(parseConfig(c.content).ok).toBe(true);
               continue;
@@ -382,7 +380,7 @@ describe("record and learn", () => {
       "knowledge/wren.md",
       "sessions/2026-11-18.md",
     ]);
-    const k = parseKnowledge(p.changes[2]?.content as string);
+    const k = parseKnowledge(written(p.changes[2]));
     expect(k.ok && k.claims[0]).toMatchObject({
       holder: "wren",
       mode: "observed",
@@ -396,13 +394,13 @@ describe("record and learn", () => {
           config: w.config,
           entities: w.entities,
           knowledge: empty,
-          session: p.changes[3]?.content as string,
+          session: written(p.changes[3]),
         },
         ctx(9),
       ),
     );
     expect(gm.changes.map((c) => c.path)).toEqual(["sessions/2026-11-18.md"]);
-    expect(gm.changes[0]?.content).toBe(
+    expect(written(gm.changes[0])).toBe(
       "# Session 2026-11-18\n\n- The pilgrim drops a coin. <!-- ev-8 -->\n\n## GM only\n\n- Ide hides the bell. <!-- ev-9 -->\n",
     );
     expect(
@@ -450,7 +448,7 @@ describe("record and learn", () => {
       learn({ fact: "The pilgrim is Sister Ide.", name: "hooded-pilgrim" }),
     );
     expect(p.changes.map((c) => c.path)).toEqual(["knowledge/wren.md"]);
-    const k = parseKnowledge(p.changes[0]?.content as string);
+    const k = parseKnowledge(written(p.changes[0]));
     if (!k.ok) throw new Error("bad");
     const wrenK: Knowledge = {
       path: "knowledge/wren.md",
@@ -496,7 +494,7 @@ describe("record and learn", () => {
     ).toMatchObject({ noop: true });
     const claimId = wrenK.claims[0]?.id as string;
     const forgot = ok(learn({ forget: claimId }, wrenK, 13));
-    expect(forgot.changes[0]?.content).toContain("forgotten");
+    expect(written(forgot.changes[0])).toContain("forgotten");
     expect(code(learn({ forget: "k_nope" }, wrenK))).toBe("UNKNOWN_CLAIM");
     expect(code(learn({ who: "lantern", fact: "x" }))).toBe("NOT_A_CHARACTER");
     expect(code(learn({ fact: "x", from: "wren" }))).toBe("USAGE");
@@ -683,7 +681,7 @@ describe("re-rolls and undo targets", () => {
       ok(
         decideUndo({ events, blob: () => blob, currentHash: () => h1 }, ctx(4)),
       ).changes,
-    ).toEqual([{ path: "a.md", content: null }]);
+    ).toEqual([{ path: "a.md", remove: true }]);
     expect(
       code(
         decideUndo(

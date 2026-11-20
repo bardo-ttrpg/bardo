@@ -17,6 +17,7 @@ import {
   validateCalendar,
   type WorldDna,
 } from "../src/index.ts";
+import { written } from "./helpers.ts";
 
 const dnaOf = (seed: string): WorldDna => ({
   seed,
@@ -149,7 +150,7 @@ describe("a world seed plan", () => {
     expect(readable).not.toContain("a1b2c3d4");
     const names = plan.changes
       .filter((c) => c.path.startsWith("places/"))
-      .map((c) => parseEntityFile(c.content as string).header?.name as string);
+      .map((c) => parseEntityFile(written(c)).header?.name as string);
     expect(names.length).toBeGreaterThan(0);
     for (const n of names) expect(readable).not.toContain(n);
   });

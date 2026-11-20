@@ -157,7 +157,7 @@ export function fireConsequences(
     if (isRefusal(w)) return w;
     changes.push(w);
   }
-  if (fire.length)
+  if (fire.length && session !== null)
     changes.push({ path: sessionPath(ctx.today), content: session });
   return { changes, fired };
 }

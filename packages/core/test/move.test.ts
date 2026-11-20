@@ -8,6 +8,7 @@ import { parseEntityFile } from "../src/entity/entityFile.ts";
 import { isRefusal, type Refusal } from "../src/errors.ts";
 import { defaultEngine, type EngineState } from "../src/state.ts";
 import type { CommitContext, Entity, Knowledge } from "../src/world.ts";
+import { written } from "./helpers.ts";
 
 const ok = (r: unknown): Plan => {
   if (isRefusal(r)) throw new Error(`${r.code}: ${r.message}`);
@@ -56,7 +57,7 @@ const ctx = (state: EngineState, seq = 7): CommitContext => ({
 });
 const at = (p: Plan, id: string) => {
   const c = p.changes.find((x) => x.path === `characters/${id}.md`);
-  return c ? parseEntityFile(c.content as string).header?.at : undefined;
+  return c ? parseEntityFile(written(c)).header?.at : undefined;
 };
 
 describe("move", () => {

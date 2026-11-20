@@ -1,4 +1,5 @@
 import type { CampaignConfig } from "../src/campaign/config.ts";
+import { type FileWrite, isRemoval } from "../src/commands/plan.ts";
 import { sceneView } from "../src/commands/scene.ts";
 import { isRefusal } from "../src/errors.ts";
 import type { Claim } from "../src/knowledge/knowledge.ts";
@@ -20,6 +21,13 @@ export const sceneAs = (
   const lens = lensFor(spec, { retired: [], ...world });
   if (isRefusal(lens)) throw new Error(lens.message);
   return sceneView(world, lens);
+};
+
+/** The text a command writes to a file; a missing write or a deletion throws. */
+export const written = (w: FileWrite | undefined): string => {
+  if (w === undefined) throw new Error("no such write");
+  if (isRemoval(w)) throw new Error(`${w.path} is deleted, not written`);
+  return w.content;
 };
 
 /** A small deterministic Rng for property-style loops (not for play: the CLI uses crypto). */

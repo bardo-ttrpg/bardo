@@ -5,12 +5,14 @@ import { describe, expect, it } from "vitest";
 import {
   CALENDAR_PATH,
   type CampaignConfig,
+  contentOf,
   DEFAULT_PACK,
   decideWorldSeed,
   type Entity,
   GEOGRAPHY_PATH,
   HISTORY_PATH,
   isRefusal,
+  isRemoval,
   MARKETS_PATH,
   NEUTRAL_PACK,
   PACK_PATH,
@@ -29,6 +31,7 @@ import {
   validateWrite,
   type WorldPack,
 } from "../src/index.ts";
+import { written } from "./helpers.ts";
 
 type Files = Map<string, string>;
 
@@ -113,7 +116,7 @@ const seeded = (files: Files, over: Partial<SeedInput> = {}): Plan => {
 const apply = (files: Files, p: Plan): Files => {
   const out = new Map(files);
   for (const c of p.changes)
-    if (c.content === null) out.delete(c.path);
+    if (isRemoval(c)) out.delete(c.path);
     else out.set(c.path, c.content);
   return out;
 };
@@ -134,7 +137,7 @@ describe("world seed", () => {
     const places = p.changes.filter((c) => c.path.startsWith("places/"));
     expect(places.length).toBeGreaterThan(3);
     for (const c of places) {
-      const { header } = parseEntityFile(c.content as string);
+      const { header } = parseEntityFile(written(c));
       expect(header?.kind).toBe("place");
       expect(c.path).toBe(`places/${header?.id}.md`);
       expect(header?.exits.length).toBeGreaterThan(0);
@@ -176,7 +179,7 @@ describe("world seed", () => {
     );
     const minutes = seeded(slow)
       .changes.filter((c) => c.path.startsWith("places/"))
-      .flatMap((c) => parseEntityFile(c.content as string).header?.exits ?? [])
+      .flatMap((c) => parseEntityFile(written(c)).header?.exits ?? [])
       .map((x) => x.minutes as number);
     expect(Math.min(...minutes)).toBe(5);
     expect(minutes.every((m) => m % 5 === 0)).toBe(true);
@@ -198,7 +201,7 @@ describe("world seed", () => {
       if (before === undefined || c.path.startsWith("rules/world/")) continue;
       // an existing place only gains exits, appended
       const a = parseEntityFile(before).header;
-      const b = parseEntityFile(c.content as string).header;
+      const b = parseEntityFile(written(c)).header;
       expect(b?.exits.slice(0, a?.exits.length)).toEqual(a?.exits);
       expect({ ...b, exits: [] }).toEqual({ ...a, exits: [] });
     }
@@ -266,7 +269,7 @@ describe("world seed", () => {
     const square = p.changes.find((c) => c.path === "places/square.md");
     expect(square).toBeDefined();
     const before = parseEntityFile(once.get("places/square.md") as string);
-    const after = parseEntityFile(square?.content as string);
+    const after = parseEntityFile(written(square));
     expect(after.body).toBe(before.body);
     expect(after.header?.exits.slice(0, 1)).toEqual(before.header?.exits);
     const road = after.header?.exits[1];
@@ -274,7 +277,7 @@ describe("world seed", () => {
     expect(road?.minutes).toBeLessThanOrEqual(8 * 60);
     const other = p.changes.find((c) => c.path === `places/${road?.to}.md`);
     expect(
-      parseEntityFile(other?.content as string).header?.exits.map((x) => x.to),
+      parseEntityFile(written(other)).header?.exits.map((x) => x.to),
     ).toContain("square");
     // joining again changes nothing
     expect(seeded(apply(once, p), { joins: ["square"] }).changes).toEqual([]);
@@ -329,7 +332,7 @@ describe("world seed", () => {
   it("--routines gives NPCs without one a routine at their place, deterministic", () => {
     const p = seeded(campaign(), { routines: true });
     const hollis = p.changes.find((c) => c.path === "npcs/hollis.md");
-    const h = parseEntityFile(hollis?.content as string).header;
+    const h = parseEntityFile(written(hollis)).header;
     expect(h?.routine?.home).toBe("inn");
     expect(h?.routine?.slots.length).toBeGreaterThan(0);
     expect(h?.routine?.slots.every((s) => s.place === "square")).toBe(true);
@@ -370,7 +373,7 @@ describe("world seed", () => {
           for (const c of r.changes) {
             if (c.path === "bardo.json") {
               const before = parseConfig(files.get("bardo.json") as string);
-              const after = parseConfig(c.content as string);
+              const after = parseConfig(written(c));
               if (!before.ok || !after.ok) throw new Error("config");
               const { world, ...rest } = after.config;
               expect(rest).toEqual(before.config);
@@ -378,7 +381,7 @@ describe("world seed", () => {
               continue;
             }
             expect(files.has(c.path), c.path).toBe(false);
-            expect(c.content).not.toBeNull();
+            expect(isRemoval(c)).toBe(false);
           }
           // and the second run creates nothing
           const once = apply(files, r);
@@ -505,13 +508,11 @@ describe("world seed", () => {
           if (isRefusal(r)) throw new Error(`${r.code}: ${r.message}`);
           const known = pack.goods.map((g) => g.name);
           for (const c of r.changes) {
-            expect(validateWrite(c.path, c.content), c.path).toBeNull();
+            expect(validateWrite(c.path, contentOf(c)), c.path).toBeNull();
             if (c.path === CALENDAR_PATH)
-              expect(parseCalendar(c.content as string).ok, c.path).toBe(true);
+              expect(parseCalendar(written(c)).ok, c.path).toBe(true);
             if (c.path === MARKETS_PATH)
-              expect(parseMarkets(c.content as string, known).ok, c.path).toBe(
-                true,
-              );
+              expect(parseMarkets(written(c), known).ok, c.path).toBe(true);
           }
           // and they read back as the next run's input: a second run creates nothing
           expect(

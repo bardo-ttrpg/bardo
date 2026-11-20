@@ -10,6 +10,7 @@ import {
 } from "../src/entity/entityFile.ts";
 import { isRefusal, type Refusal } from "../src/errors.ts";
 import type { CommitContext, Entity } from "../src/world.ts";
+import { written } from "./helpers.ts";
 
 const ok = (r: unknown): Plan => {
   if (isRefusal(r)) throw new Error(`${r.code}: ${r.message}`);
@@ -87,8 +88,8 @@ describe("counter", () => {
     const p = ok(run("-3"));
     expect(p.output).toMatchObject({ before: 8, after: 5, delta: -3 });
     const file = p.changes[0]!;
-    expect(validateWrite(file.path, file.content)).toBeNull();
-    expect(parseEntityFile(file.content as string).header?.counters.hp).toBe(5);
+    expect(validateWrite(file.path, written(file))).toBeNull();
+    expect(parseEntityFile(written(file)).header?.counters.hp).toBe(5);
     expect(ok(run("+2")).output).toMatchObject({ after: 10 });
     expect(ok(run("=0", "stress")).output).toMatchObject({
       before: null,
@@ -130,11 +131,11 @@ describe("condition", () => {
     const p = run("add", "prone");
     const plan = ok(p);
     expect(
-      parseEntityFile(plan.changes[0]!.content as string).header?.conditions,
+      parseEntityFile(written(plan.changes[0])).header?.conditions,
     ).toEqual(["tired", "prone"]);
     expect(
-      parseEntityFile(ok(run("remove", "tired")).changes[0]!.content as string)
-        .header?.conditions,
+      parseEntityFile(written(ok(run("remove", "tired")).changes[0])).header
+        ?.conditions,
     ).toEqual([]);
   });
   it("adding one it has, or removing one it lacks, changes nothing", () => {

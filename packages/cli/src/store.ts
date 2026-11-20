@@ -5,15 +5,16 @@ import {
   type CampaignConfig,
   type CommitContext,
   checkUndoBlob,
+  contentOf,
   type DiceLine,
   ENTITY_FOLDERS,
   type EngineState,
   type Entity,
   EntityFileError,
   type EventLine,
-  type FileChange,
   engineFields,
   engineHash,
+  type FileChange,
   isRefusal,
   isSafePath,
   isTrackedPath,
@@ -973,7 +974,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 return yield* bardoError("INTERNAL", `Unsafe path ${c.path}.`);
               yield* mustContain(c.path);
               const unreadable =
-                plan.undoes === null ? validateWrite(c.path, c.content) : null;
+                plan.undoes === null
+                  ? validateWrite(c.path, contentOf(c))
+                  : null;
               if (unreadable) return yield* fromRefusal(unreadable);
             }
             const files: FileChange[] = [];
@@ -985,8 +988,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 ? (reads.get(c.path) as string | null)
                 : null;
               if (beforeHash !== expected) return yield* stale(c.path);
-              const afterHash =
-                c.content === null ? null : sha256Hex(c.content);
+              const written = contentOf(c);
+              const afterHash = written === null ? null : sha256Hex(written);
               files.push({
                 path: c.path,
                 before: beforeHash,
@@ -1005,7 +1008,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             };
             for (const [i, c] of plan.changes.entries()) {
               note(c.path, images[i]?.before ?? null);
-              note(c.path, c.content);
+              note(c.path, contentOf(c));
             }
             for (const a of plan.adopt) {
               files.push({ path: a.path, before: a.hash, after: a.hash });
@@ -1073,7 +1076,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               seq,
               writes: plan.changes.map((c, i) => ({
                 path: c.path,
-                content: c.content,
+                content: contentOf(c),
                 before: (files[i] as { before: string | null }).before,
               })),
               undo: plan.undoable

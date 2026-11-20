@@ -15,6 +15,7 @@ import type { EventLine } from "../src/log/events.ts";
 import { scriptedRng } from "../src/rng.ts";
 import { approveRuleText, parseRuleFile, ruleHash } from "../src/rules/rule.ts";
 import type { CommitContext, Entity } from "../src/world.ts";
+import { written } from "./helpers.ts";
 
 const ctx = (seq: number): CommitContext => ({
   seq,
@@ -76,8 +77,8 @@ describe("rules add", () => {
     const p = ok(added());
     const file = p.changes[0]!;
     expect(file.path).toBe("rules/notice.md");
-    expect(validateWrite(file.path, file.content)).toBeNull();
-    const r = parseRuleFile(file.content as string);
+    expect(validateWrite(file.path, written(file))).toBeNull();
+    const r = parseRuleFile(written(file));
     expect(r.ok && r.rule).toMatchObject({
       id: "notice",
       status: "draft",
@@ -107,7 +108,7 @@ describe("rules add", () => {
 });
 
 describe("rules approve", () => {
-  const draft = ok(added()).changes[0]!.content as string;
+  const draft = written(ok(added()).changes[0]);
   it("marks the rule approved and records its hash in the event", () => {
     const p = ok(
       decideRulesApprove(
@@ -121,7 +122,7 @@ describe("rules approve", () => {
       rule: "notice",
       hash: ruleHash(draft),
     });
-    expect(p.changes[0]!.content).toBe(approveRuleText(draft));
+    expect(written(p.changes[0])).toBe(approveRuleText(draft));
   });
   it("is a no-op for a rule already approved as it stands", () => {
     const approved = approveRuleText(draft);
@@ -175,7 +176,7 @@ describe("rules approve", () => {
 });
 
 describe("roll --check", () => {
-  const draft = ok(added()).changes[0]!.content as string;
+  const draft = written(ok(added()).changes[0]);
   const approved = approveRuleText(draft);
   const recorded = new Set([`notice:${ruleHash(draft)}`]);
   const roll = (
@@ -232,19 +233,21 @@ describe("roll --check", () => {
   it("an opposed check needs a tie rule, then rolls both sides", () => {
     expect(code(roll(approved, { vs: "hollis" }))).toBe("NO_TIE_RULE");
     const tug = approveRuleText(
-      ok(
-        decideRulesAdd(
-          {
-            id: "notice",
-            roll: "1d10+GRIP",
-            bands: [],
-            tie: "defender",
-            text: null,
-          },
-          { exists: false },
-          ctx(2),
-        ),
-      ).changes[0]!.content as string,
+      written(
+        ok(
+          decideRulesAdd(
+            {
+              id: "notice",
+              roll: "1d10+GRIP",
+              bands: [],
+              tie: "defender",
+              text: null,
+            },
+            { exists: false },
+            ctx(2),
+          ),
+        ).changes[0],
+      ),
     );
     const rec = new Set([`notice:${ruleHash(tug)}`]);
     // wren 5+1 = 6, hollis 3+3 = 6: tie, the defender wins
@@ -262,7 +265,7 @@ describe("roll --check", () => {
 });
 
 describe("rules list and show", () => {
-  const draft = ok(added()).changes[0]!.content as string;
+  const draft = written(ok(added()).changes[0]);
   const withGm = `${draft}\n## GM only\n\nGMSECRET-RULE\n`;
   it("list gives each rule's status, roll and whether it changed", () => {
     const approved = approveRuleText(draft);

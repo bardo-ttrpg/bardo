@@ -6,6 +6,7 @@ import { type AddInput, decideAdd } from "../src/commands/add.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
 import { isRefusal, type Refusal } from "../src/errors.ts";
 import type { CommitContext, Entity } from "../src/world.ts";
+import { written } from "./helpers.ts";
 
 const ctx: CommitContext = {
   seq: 4,
@@ -138,7 +139,7 @@ describe("an accepted add confirms without the hidden material", () => {
     if (isRefusal(plan)) throw new Error("refused");
     expect(plan.warnings.map((w) => w.code)).toEqual(["SECRET_NOT_HIDEABLE"]);
     const stored = plan.changes.find((c) => c.path.startsWith("npcs/"));
-    const { header } = parseEntityFile(stored?.content as string);
+    const { header } = parseEntityFile(written(stored));
     expect(header?.secret).toEqual({ errand: "PURPLESEAL", code: true });
   });
   it("a plain add echoes what the agent typed: its name and id", () => {
