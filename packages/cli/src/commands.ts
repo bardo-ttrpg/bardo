@@ -629,11 +629,11 @@ const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
       const store = yield* open;
       // The lens data is read first, then the state and the world, and only then is a view
       // refused: an unreadable file wins over a refusal, as in history.
-      const source = yield* lensSource(store, spec, { gm: "log" });
+      const read = yield* lensSource(store, spec, { gm: "log" });
       const st = yield* store.state;
       const clock = (parseEngine(st) ?? defaultEngine).clock;
       const w = yield* worldOf(store, { history: false, view: true });
-      const { lens, config, entities, claims } = yield* lensOf(spec, source);
+      const { lens, config, entities, claims } = yield* lensOf(read);
       // NPCs stand where their routines put them now (world/whereabouts.ts).
       const standing = standingAt(entities, w.world.calendar, clock);
       const v = sceneView({ config, entities: standing, claims }, lens);

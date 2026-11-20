@@ -25,7 +25,7 @@ import {
   type ViewSpec,
 } from "@bardo/core";
 import { Effect } from "effect";
-import { type BardoError, fromRefusal } from "./errors.ts";
+import { type BardoError, bardoError, fromRefusal } from "./errors.ts";
 import type { Store } from "./store.ts";
 
 export type LensMode = "fail-closed" | "tolerant" | "optional";
@@ -49,15 +49,7 @@ export interface LensOptions {
   readonly gm?: GmReads;
 }
 
-/**
- * What the lens of `spec` is built from, fail-closed. With `lensOf` it is the two steps of
- * viewLens, for a caller that reads more before a view may be refused (scene).
- */
-export const lensSource = (
-  store: Store,
-  spec: ViewSpec,
-  options: LensOptions = {},
-) =>
+const readSource = (store: Store, spec: ViewSpec, options: LensOptions) =>
   Effect.gen(function* () {
     const gm = spec.kind === "gm" ? (options.gm ?? "entities") : null;
     const config = yield* store.config;
@@ -104,12 +96,49 @@ const tolerantSource = (store: Store, spec: ViewSpec) =>
     return { config, entities, claims, retired } satisfies LensSource;
   });
 
-/** The lens of `spec` from `source`, or the view's refusal. */
-export const lensOf = (spec: ViewSpec, source: LensSource) =>
+const built = (spec: ViewSpec, source: LensSource) =>
   Effect.gen(function* () {
     const lens = lensFor(spec, source);
     if (isRefusal(lens)) return yield* fromRefusal(lens);
     return { ...source, lens } satisfies Viewing;
+  });
+
+declare const lensReadBrand: unique symbol;
+/**
+ * What lensSource read, together with the spec it read it for. It is opaque: only lensOf opens
+ * it, so a source read for one view (a GM read that names nothing) never builds another's lens
+ * (review m5-lens P3-4).
+ */
+export interface LensRead {
+  readonly [lensReadBrand]: true;
+}
+const reads = new WeakMap<LensRead, { spec: ViewSpec; source: LensSource }>();
+
+/**
+ * Step 1 of viewLens in fail-closed mode: what the lens of `spec` is built from. With `lensOf`
+ * it is for a caller that reads more before a view may be refused (scene).
+ */
+export const lensSource = (
+  store: Store,
+  spec: ViewSpec,
+  options: LensOptions = {},
+) =>
+  Effect.map(readSource(store, spec, options), (source) => {
+    const read = Object.freeze({}) as LensRead;
+    reads.set(read, { spec, source });
+    return read;
+  });
+
+/** Step 2: the lens of what lensSource read, or the view's refusal. */
+export const lensOf = (read: LensRead) =>
+  Effect.gen(function* () {
+    const r = reads.get(read);
+    if (r === undefined)
+      return yield* bardoError(
+        "INTERNAL",
+        "A lens was asked for from a read that lensSource did not make.",
+      );
+    return yield* built(r.spec, r.source);
   });
 
 /**
@@ -140,9 +169,9 @@ export function viewLens(
   options: LensOptions = {},
 ): Effect.Effect<Viewing | null, BardoError> {
   if (mode === "tolerant")
-    return Effect.flatMap(tolerantSource(store, spec), (s) => lensOf(spec, s));
-  const strict = Effect.flatMap(lensSource(store, spec, options), (s) =>
-    lensOf(spec, s),
+    return Effect.flatMap(tolerantSource(store, spec), (s) => built(spec, s));
+  const strict = Effect.flatMap(readSource(store, spec, options), (s) =>
+    built(spec, s),
   );
   return mode === "optional"
     ? Effect.orElseSucceed(strict, () => null)
