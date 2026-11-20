@@ -170,6 +170,32 @@ describe("re-review P2-2: a 60 kB line of blanks in GM text and in a rule", () =
   });
 });
 
+describe("re-review P2-1: invisible and lookalike characters the output keeps", () => {
+  const c = String.fromCharCode;
+  for (const [name, heading] of [
+    ["a variation selector", `## GM${c(0xfe0f)} only`],
+    ["U+034F inside GM", `## G${c(0x34f)}M only`],
+    ["a Hangul filler before the hashes", `${c(0x3164)}## GM only`],
+    ["a combining acute on M", `## GM${c(0x301)} only`],
+    ["a Cyrillic M", `## G${c(0x41c)} only`],
+    ["a Greek omicron", `## GM ${c(0x3bf)}nly`],
+    ["a variation selector in a bold marker", `**GM${c(0xfe00)} only**`],
+  ] as const)
+    it(`scene shows nothing under a heading with ${name}, in text and JSON`, async () => {
+      const dir = campaign();
+      appendFileSync(
+        join(dir, "npcs/hollis.md"),
+        `\n${heading}\n\nGMLEAK-INVISIBLE: the innkeeper is the killer.\n`,
+      );
+      expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
+      for (const args of [["scene"], ["scene", "--json"]]) {
+        const r = await bardoIn(dir, ...args);
+        expect(r.code, args.join(" ")).toBe(0);
+        expect(r.stdout + r.stderr, args.join(" ")).not.toContain("GMLEAK");
+      }
+    });
+});
+
 describe("review #1: invisible characters in a GM heading", () => {
   it("scene shows nothing under `## GM<ZWSP> only`, in text and JSON", async () => {
     const dir = campaign();
