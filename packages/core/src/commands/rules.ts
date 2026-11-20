@@ -56,11 +56,31 @@ export interface RulesAddInput {
   readonly text: string | null;
 }
 
+/** A drafted check: its roll and bands as the player will be shown them. */
+export interface RulesAddOutput {
+  readonly id: string;
+  readonly status: "draft";
+  readonly roll: string;
+  readonly bands: readonly string[];
+  readonly tie: string | null;
+  readonly path: string;
+}
+/** An approved check, and what its approval was before. */
+export interface RulesApproveOutput {
+  readonly id: string;
+  readonly status: "approved";
+  readonly roll: string;
+  readonly bands: readonly string[];
+  readonly tie: TieRule | null;
+  readonly hash: string;
+  readonly was: Approval;
+}
+
 export function decideRulesAdd(
   input: RulesAddInput,
   world: { readonly exists: boolean },
   _ctx: CommitContext,
-): Plan | Refusal {
+): Plan<RulesAddOutput> | Refusal {
   if (!RULE_ID.test(input.id) || !isValidId(input.id)) return refuse("BAD_ID");
   if (world.exists)
     return refuse(
@@ -133,13 +153,13 @@ export function decideRulesApprove(
     readonly recorded: ReadonlySet<string>;
   },
   _ctx: CommitContext,
-): Plan | Noop | Refusal {
+): Plan<RulesApproveOutput> | Noop<RulesApproveOutput> | Refusal {
   const r = ruleOf(id, world.lookup);
   if ("_tag" in r) return r;
   const { rule, text } = r;
   const hash = ruleHash(text);
   const before = ruleApproval(rule, text, world.recorded);
-  const output = {
+  const output: RulesApproveOutput = {
     id,
     status: "approved",
     roll: rule.roll,
