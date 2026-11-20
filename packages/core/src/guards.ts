@@ -2,6 +2,24 @@
 export const isRecord = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 
+type TupleOf<T, N extends number, R extends T[] = []> = R["length"] extends N
+  ? R
+  : TupleOf<T, N, [T, ...R]>;
+
+/** Whether `xs` has exactly `n` elements, so it can be destructured as an `n`-tuple. */
+export const hasLength = <N extends number>(
+  xs: readonly string[],
+  n: N,
+): xs is TupleOf<string, N> => xs.length === n;
+
+/** Exchanges two slots that are both inside the array. */
+export function swap<T>(xs: T[], i: number, j: number): void {
+  const a = elementAt(xs, i);
+  const b = elementAt(xs, j);
+  xs[i] = b;
+  xs[j] = a;
+}
+
 /** Whether `x` is one of `members`: the verifying guard for a string union kept as a list. */
 export const isMember = <T extends string>(
   members: readonly T[],

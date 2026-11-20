@@ -1,3 +1,4 @@
+import { elementAt } from "../guards.ts";
 import { C0_OR_DEL, utf8Length } from "../text.ts";
 import { type CalendarDef, validateCalendar } from "./calendar.ts";
 
@@ -75,24 +76,24 @@ export function parseCalendar(text: string): CalendarParse {
     else if (line === "## Seasons") section = "seasons";
     else if (section === "head") {
       const m = /^(hours per day|moon period|start|leap): (.*)$/.exec(line);
-      if (!m || Object.hasOwn(f, m[1] as string)) issues.add("BAD_FIELD");
-      else f[m[1] as string] = (m[2] as string).trim();
+      const field = m ? elementAt(m, 1) : "";
+      if (!m || Object.hasOwn(f, field)) issues.add("BAD_FIELD");
+      else f[field] = elementAt(m, 2).trim();
     } else if (line.startsWith("- ")) {
       const parts = line
         .slice(2)
         .split("|")
         .map((s) => s.trim());
+      const name = parts[0] ?? "";
       if (section === "weekdays") {
-        if (parts.length === 1 && clean(parts[0] as string))
-          weekdays.push(parts[0] as string);
+        if (parts.length === 1 && clean(name)) weekdays.push(name);
         else issues.add("BAD_RECORD");
       } else {
         const n = nat(parts[1]);
-        if (parts.length !== 2 || !clean(parts[0] as string) || n === null)
+        if (parts.length !== 2 || !clean(name) || n === null)
           issues.add("BAD_RECORD");
-        else if (section === "months")
-          months.push({ name: parts[0] as string, days: n });
-        else seasons.push({ name: parts[0] as string, startDay: n });
+        else if (section === "months") months.push({ name, days: n });
+        else seasons.push({ name, startDay: n });
       }
     } else issues.add("UNKNOWN_LINE");
   }
@@ -114,23 +115,25 @@ export function parseCalendar(text: string): CalendarParse {
       issues.add("BAD_FIELD");
     else leap = { every, month: lm - 1 };
   }
-  if (
-    start.length !== 3 ||
-    sy === null ||
-    sm === null ||
-    sm < 1 ||
-    sd === null ||
-    hours === null ||
-    (f["moon period"] !== undefined && moon === null)
-  )
-    issues.add("BAD_FIELD");
-  if (issues.size > 0) return { ok: false, issues: [...issues].sort() };
+  const fields =
+    start.length === 3 &&
+    sy !== null &&
+    sm !== null &&
+    sm >= 1 &&
+    sd !== null &&
+    hours !== null &&
+    !(f["moon period"] !== undefined && moon === null)
+      ? { sy, sm, sd, hours }
+      : null;
+  if (fields === null) issues.add("BAD_FIELD");
+  if (issues.size > 0 || fields === null)
+    return { ok: false, issues: [...issues].sort() };
   const calendar: CalendarDef = {
     months,
     weekdays,
     leap,
-    hoursPerDay: hours as number,
-    start: { year: sy as number, month: (sm as number) - 1, day: sd as number },
+    hoursPerDay: fields.hours,
+    start: { year: fields.sy, month: fields.sm - 1, day: fields.sd },
     seasons,
     moonPeriodDays: moon,
   };

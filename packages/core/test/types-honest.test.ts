@@ -12,7 +12,7 @@ describe("Ref", () => {
       Extract<Ref, { kind: "fact" }>["id"]
     >().toEqualTypeOf<FactId>();
     expectTypeOf<
-      Extract<Ref, { kind: "place" }>["id"]
+      Exclude<Ref, { kind: "fact" }>["id"]
     >().toEqualTypeOf<string>();
     // @ts-expect-error a fact id without a key is not a fact id
     const _bad: Ref = { kind: "fact", id: "rook" };

@@ -61,10 +61,8 @@ export function validateRoutine(r: Routine, d: DayShape): RoutineIssue[] {
       out.add("BAD_SLOT");
   }
   if (out.has("BAD_SLOT")) return [...out];
-  for (let i = 0; i < r.slots.length; i++)
-    for (let j = i + 1; j < r.slots.length; j++) {
-      const a = r.slots[i] as Slot;
-      const b = r.slots[j] as Slot;
+  for (const [i, a] of r.slots.entries())
+    for (const b of r.slots.slice(i + 1)) {
       const shared = (a.weekdays ?? allDays(d)).some((x: number) =>
         (b.weekdays ?? allDays(d)).includes(x),
       );
@@ -100,7 +98,8 @@ export function whereIs(
   weekday: number | null,
 ): Where {
   const issues = validateRoutine(r, d);
-  if (issues.length > 0) return { ok: false, code: issues[0] as RoutineIssue };
+  const [issue] = issues;
+  if (issue !== undefined) return { ok: false, code: issue };
   const slot = slotAt(r, minute % d.minutesPerDay, weekday);
   return {
     ok: true,

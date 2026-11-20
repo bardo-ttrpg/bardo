@@ -1,4 +1,5 @@
 import type { Exit } from "../entity/entityFile.ts";
+import { elementAt, swap } from "../guards.ts";
 
 export const MAX_TRAVEL_LEGS = 12;
 export const MAX_TRAVEL_NODES = 2000;
@@ -37,13 +38,9 @@ export function planRoute(input: {
       a.to < b.to ? -1 : a.to > b.to ? 1 : 0,
     );
 
-  type State = {
-    id: string;
-    minutes: number;
-    legs: number;
-    prev: State | null;
-    via: Exit | null;
-  };
+  type State =
+    | { id: string; minutes: number; legs: number; prev: null; via: null }
+    | { id: string; minutes: number; legs: number; prev: State; via: Exit };
   const before = (a: State, b: State) =>
     a.minutes !== b.minutes
       ? a.minutes < b.minutes
@@ -55,8 +52,8 @@ export function planRoute(input: {
     heap.push(x);
     for (let i = heap.length - 1; i > 0; ) {
       const up = (i - 1) >> 1;
-      if (!before(heap[i] as State, heap[up] as State)) break;
-      [heap[i], heap[up]] = [heap[up] as State, heap[i] as State];
+      if (!before(elementAt(heap, i), elementAt(heap, up))) break;
+      swap(heap, i, up);
       i = up;
     }
   };
@@ -69,12 +66,12 @@ export function planRoute(input: {
         const l = 2 * i + 1;
         const r = l + 1;
         let m = i;
-        if (l < heap.length && before(heap[l] as State, heap[m] as State))
+        if (l < heap.length && before(elementAt(heap, l), elementAt(heap, m)))
           m = l;
-        if (r < heap.length && before(heap[r] as State, heap[m] as State))
+        if (r < heap.length && before(elementAt(heap, r), elementAt(heap, m)))
           m = r;
         if (m === i) break;
-        [heap[i], heap[m]] = [heap[m] as State, heap[i] as State];
+        swap(heap, i, m);
         i = m;
       }
     }
@@ -111,7 +108,7 @@ export function planRoute(input: {
       legs.unshift({
         from: s.prev.id,
         to: s.id,
-        minutes: (s.via as Exit).minutes,
+        minutes: s.via.minutes,
       });
     return { ok: true, legs, minutes: found.minutes };
   }
@@ -129,7 +126,8 @@ export function planRoute(input: {
         if (e.to === to) {
           const path: Leg[] = [];
           for (let id = to; id !== from; ) {
-            const p = parent.get(id) as Exit & { from: string };
+            const p = parent.get(id);
+            if (p === undefined) break;
             path.unshift({ from: p.from, to: id, minutes: p.minutes });
             id = p.from;
           }

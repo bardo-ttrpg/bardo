@@ -1,3 +1,4 @@
+import { elementAt, swap } from "../guards.ts";
 import { makeName, regionCulture } from "./culture.ts";
 import { entityId, materialize, type SeedRng, type WorldDna } from "./dna.ts";
 import { settleOn, type WorldPack } from "./pack.ts";
@@ -312,7 +313,7 @@ export function expandRegion(
   }
 
   for (let i = 1; i < subs.length; i++) {
-    const cur = subs[i] as (typeof subs)[number];
+    const cur = subs[i];
     const parentIndex = materialize<number>(
       dna,
       {},
@@ -320,7 +321,8 @@ export function expandRegion(
       [...regionPath, "sub", String(i), "tree"],
       (rng) => rng.int(i),
     ).record;
-    const par = subs[parentIndex] as (typeof subs)[number];
+    const par = subs[parentIndex];
+    if (!cur || !par) continue;
     const curSub = cur.sub;
     const parSub = par.sub;
     if (!curSub || !parSub) continue;
@@ -469,32 +471,29 @@ export function route(
     if (l.mode === "border" || l.crossing === "blocked" || !allow(l)) continue;
     for (const x of [l.a, l.b]) edges.set(x, [...(edges.get(x) ?? []), l]);
   }
-  const best = new Map<
-    string,
-    { cost: number; via: Link | null; prev: string | null }
-  >([[from, { cost: 0, via: null, prev: null }]]);
+  type Reached =
+    | { cost: number; via: Link; prev: string }
+    | { cost: 0; via: null; prev: null };
+  const best = new Map<string, Reached>([
+    [from, { cost: 0, via: null, prev: null }],
+  ]);
   const heap: [number, string][] = [[0, from]];
   const less = (a: [number, string], b: [number, string]) =>
     a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
-  const at = (i: number) => heap[i] as [number, string];
-  const swap = (i: number, j: number) => {
-    const t = at(i);
-    heap[i] = at(j);
-    heap[j] = t;
-  };
+  const at = (i: number) => elementAt(heap, i);
   const push = (item: [number, string]) => {
     heap.push(item);
     for (let i = heap.length - 1; i > 0; ) {
       const parent = (i - 1) >> 1;
       if (!less(at(i), at(parent))) break;
-      swap(i, parent);
+      swap(heap, i, parent);
       i = parent;
     }
   };
   const pop = () => {
     const top = at(0);
-    const last = heap.pop() as [number, string];
-    if (heap.length > 0) {
+    const last = heap.pop();
+    if (heap.length > 0 && last !== undefined) {
       heap[0] = last;
       for (let i = 0; ; ) {
         const l = 2 * i + 1;
@@ -503,7 +502,7 @@ export function route(
         if (l < heap.length && less(at(l), at(m))) m = l;
         if (r < heap.length && less(at(r), at(m))) m = r;
         if (m === i) break;
-        swap(i, m);
+        swap(heap, i, m);
         i = m;
       }
     }
@@ -527,8 +526,9 @@ export function route(
   if (!end) return null;
   const path: string[] = [to];
   const via: string[] = [];
-  for (let c = to; best.get(c)?.prev != null; ) {
-    const b = best.get(c) as { via: Link; prev: string };
+  for (let c = to; ; ) {
+    const b = best.get(c);
+    if (b === undefined || b.prev === null) break;
     path.unshift(b.prev);
     via.unshift(b.via.id);
     c = b.prev;

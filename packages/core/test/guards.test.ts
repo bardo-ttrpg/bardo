@@ -1,6 +1,13 @@
 import fc from "fast-check";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { elementAt, isMember, isRecord, isStringArray } from "../src/guards.ts";
+import {
+  elementAt,
+  hasLength,
+  isMember,
+  isRecord,
+  isStringArray,
+  swap,
+} from "../src/guards.ts";
 import { isSha256, type Sha256, sha256Hex } from "../src/hash.ts";
 
 describe("elementAt", () => {
@@ -27,6 +34,25 @@ describe("elementAt", () => {
         for (const [i, x] of xs.entries()) expect(elementAt(xs, i)).toBe(x);
       }),
     );
+  });
+});
+
+describe("hasLength and swap", () => {
+  it("hasLength narrows to a tuple of that many strings", () => {
+    const f: string[] = ["a", "b", "c"];
+    if (hasLength(f, 3))
+      expectTypeOf(f).toEqualTypeOf<[string, string, string]>();
+    expect(hasLength(f, 3)).toBe(true);
+    expect(hasLength(f, 2)).toBe(false);
+    expect(hasLength([], 0)).toBe(true);
+  });
+
+  it("swap exchanges two slots and refuses one outside the array", () => {
+    const xs = [1, 2, 3];
+    swap(xs, 0, 2);
+    expect(xs).toEqual([3, 2, 1]);
+    expect(() => swap(xs, 0, 3)).toThrow(RangeError);
+    expect(xs).toEqual([3, 2, 1]);
   });
 });
 

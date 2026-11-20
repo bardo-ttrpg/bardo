@@ -1,4 +1,5 @@
 import { isValidId } from "../campaign/path.ts";
+import { elementAt, hasLength, isMember } from "../guards.ts";
 import { hasControl, utf8Length } from "../text.ts";
 import type { EconomyProfile } from "./economy.ts";
 import {
@@ -9,7 +10,7 @@ import {
   PLACE_KINDS,
   type PlaceKind,
 } from "./geography.ts";
-import { EVENT_KINDS, type EventKind, type HistoryEvent } from "./history.ts";
+import { EVENT_KINDS, type HistoryEvent } from "./history.ts";
 
 export const GEOGRAPHY_PATH = "rules/world/geography.md";
 export const HISTORY_PATH = "rules/world/history.md";
@@ -118,20 +119,14 @@ export function parseGeography(text: string): WorldParse<GeographyDoc> {
     const line = l.slice(l.indexOf("\u0000") + 1);
     const f = fields(line);
     if (section === "Places") {
-      if (f.length !== 5) {
+      if (!hasLength(f, 5)) {
         issues.add("BAD_PLACE");
         continue;
       }
-      const [id, kind, parent, terrain, name] = f as [
-        string,
-        string,
-        string,
-        string,
-        string,
-      ];
+      const [id, kind, parent, terrain, name] = f;
       if (
         !isValidId(id) ||
-        !PLACE_KINDS.includes(kind as PlaceKind) ||
+        !isMember(PLACE_KINDS, kind) ||
         !TERRAIN.test(terrain) ||
         !(parent === "-" || isValidId(parent)) ||
         (kind === "region") !== (parent === "-")
@@ -144,40 +139,31 @@ export function parseGeography(text: string): WorldParse<GeographyDoc> {
       ids.add(id);
       places.push({
         id,
-        kind: kind as PlaceKind,
+        kind,
         parent: parent === "-" ? null : parent,
         terrain,
         name,
       });
     } else if (section === "Routes") {
-      const [a, b, mode, crossing, stages] = f as [
-        string,
-        string,
-        string,
-        string,
-        string,
-      ];
+      if (!hasLength(f, 5)) {
+        issues.add("BAD_ROUTE");
+        continue;
+      }
+      const [a, b, mode, crossing, stages] = f;
       const n = Number(stages);
       if (
-        f.length !== 5 ||
         !isValidId(a) ||
         !isValidId(b) ||
         a >= b ||
-        !LINK_MODES.includes(mode as LinkMode) ||
-        !CROSSINGS.includes(crossing as Crossing) ||
+        !isMember(LINK_MODES, mode) ||
+        !isMember(CROSSINGS, crossing) ||
         !/^\d{1,4}$/.test(stages) ||
         n < 1
       ) {
         issues.add("BAD_ROUTE");
         continue;
       }
-      const r: WorldRoute = {
-        a,
-        b,
-        mode: mode as LinkMode,
-        crossing: crossing as Crossing,
-        stages: n,
-      };
+      const r: WorldRoute = { a, b, mode, crossing, stages: n };
       if (keys.has(routeKey(r))) issues.add("DUPLICATE_ID");
       keys.add(routeKey(r));
       routes.push(r);
@@ -202,7 +188,7 @@ function readAll(
     const line = raw.trim();
     if (line === "") continue;
     const marker = line.startsWith("<!--") ? header.exec(line) : null;
-    if (marker) version = Number(marker[1]);
+    if (marker) version = Number(elementAt(marker, 1));
     else if (line.startsWith("# ")) continue;
     else if (line.startsWith("## ")) current = line.slice(3).trim();
     else if (line.startsWith("- ") && current !== null)
@@ -247,14 +233,18 @@ export function parseHistory(
       continue;
     }
     const f = fields(l.slice(l.indexOf("\u0000") + 1));
-    const causes = f[5] === "-" ? [] : (f[5] ?? "").split(",");
+    if (!hasLength(f, 6)) {
+      issues.add("BAD_EVENT");
+      continue;
+    }
+    const [id, kind, year, settlementId, otherId, causeField] = f;
+    const causes = causeField === "-" ? [] : causeField.split(",");
     if (
-      f.length !== 6 ||
-      !HISTORY_ID.test(f[0] as string) ||
-      !EVENT_KINDS.includes(f[1] as EventKind) ||
-      !/^\d{1,5}$/.test(f[2] as string) ||
-      !isValidId(f[3] as string) ||
-      !(f[4] === "-" || isValidId(f[4] as string)) ||
+      !HISTORY_ID.test(id) ||
+      !isMember(EVENT_KINDS, kind) ||
+      !/^\d{1,5}$/.test(year) ||
+      !isValidId(settlementId) ||
+      !(otherId === "-" || isValidId(otherId)) ||
       causes.some((c) => !HISTORY_ID.test(c)) ||
       new Set(causes).size !== causes.length
     ) {
@@ -262,11 +252,11 @@ export function parseHistory(
       continue;
     }
     events.push({
-      id: f[0] as string,
-      kind: f[1] as EventKind,
-      year: Number(f[2]),
-      settlementId: f[3] as string,
-      otherId: f[4] === "-" ? null : (f[4] as string),
+      id,
+      kind,
+      year: Number(year),
+      settlementId,
+      otherId: otherId === "-" ? null : otherId,
       causes,
     });
   }
@@ -318,12 +308,16 @@ export function parseMarkets(
       continue;
     }
     const f = fields(l.slice(l.indexOf("\u0000") + 1));
-    const produces = f.length === 4 ? goods(f[2] as string, known) : null;
-    const needs = f.length === 4 ? goods(f[3] as string, known) : null;
+    if (!hasLength(f, 4)) {
+      issues.add("BAD_PROFILE");
+      continue;
+    }
+    const [settlementId, size, producesField, needsField] = f;
+    const produces = goods(producesField, known);
+    const needs = goods(needsField, known);
     if (
-      f.length !== 4 ||
-      !isValidId(f[0] as string) ||
-      !/^[1-5]$/.test(f[1] as string) ||
+      !isValidId(settlementId) ||
+      !/^[1-5]$/.test(size) ||
       !produces ||
       !needs ||
       produces.length < 1 ||
@@ -334,11 +328,11 @@ export function parseMarkets(
       issues.add("BAD_PROFILE");
       continue;
     }
-    if (seen.has(f[0] as string)) issues.add("DUPLICATE_SETTLEMENT");
-    seen.add(f[0] as string);
+    if (seen.has(settlementId)) issues.add("DUPLICATE_SETTLEMENT");
+    seen.add(settlementId);
     profiles.push({
-      settlementId: f[0] as string,
-      size: Number(f[1]),
+      settlementId,
+      size: Number(size),
       produces: [...produces].sort(),
       needs: [...needs].sort(),
     });

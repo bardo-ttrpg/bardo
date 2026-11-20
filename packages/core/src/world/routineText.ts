@@ -1,4 +1,5 @@
 import { isValidId } from "../campaign/path.ts";
+import { elementAt } from "../guards.ts";
 import { hasControl } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { minutesPerDay } from "../time/calendar.ts";
@@ -28,20 +29,16 @@ const dayName = (s: string) =>
 export function parseSlot(text: string): RoutineSlotText | null {
   const m = SLOT.exec(text.trim());
   if (!m) return null;
-  const [h1, m1, h2, m2] = [m[1], m[2], m[3], m[4]].map(Number) as [
-    number,
-    number,
-    number,
-    number,
-  ];
+  const num = (group: number) => Number(elementAt(m, group));
+  const [h1, m1, h2, m2] = [num(1), num(2), num(3), num(4)];
   if (m1 > 59 || m2 > 59) return null;
   const from = h1 * 60 + m1;
   const to = h2 * 60 + m2;
-  if (to <= from || !isValidId(m[5] as string)) return null;
+  const place = elementAt(m, 5);
+  if (to <= from || !isValidId(place)) return null;
+  const list = m[6];
   const days =
-    m[6] === undefined
-      ? undefined
-      : (m[6] as string).split(",").map((d) => d.trim());
+    list === undefined ? undefined : list.split(",").map((d) => d.trim());
   if (
     days &&
     (days.length === 0 ||
@@ -50,7 +47,7 @@ export function parseSlot(text: string): RoutineSlotText | null {
       new Set(days).size !== days.length)
   )
     return null;
-  return { from, to, place: m[5] as string, ...(days ? { days } : {}) };
+  return { from, to, place, ...(days ? { days } : {}) };
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -102,9 +99,10 @@ export function routineOf(
     minutesPerDay: minutesPerDay(calendar),
     weekdays: calendar?.weekdays.length ?? 7,
   });
-  return issues.length
-    ? { ok: false, code: issues[0] as RoutineIssue }
-    : { ok: true, routine };
+  const [issue] = issues;
+  return issue === undefined
+    ? { ok: true, routine }
+    : { ok: false, code: issue };
 }
 
 /** A generated routine in front-matter form: weekday indices become the calendar's names. */
@@ -119,7 +117,7 @@ export function routineText(
       to: s.to,
       place: s.place,
       ...(s.weekdays && calendar
-        ? { days: s.weekdays.map((i) => calendar.weekdays[i] as string) }
+        ? { days: s.weekdays.map((i) => elementAt(calendar.weekdays, i)) }
         : {}),
     })),
   };
