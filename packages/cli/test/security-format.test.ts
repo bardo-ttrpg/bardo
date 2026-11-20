@@ -1,6 +1,6 @@
 // Review m5-format #1 to #3 and #8, from the reviewer's reproductions. Each runs the command as
 // the party would and looks at every byte it prints.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -18,6 +18,45 @@ const campaign = () => {
 };
 afterAll(() => {
   for (const d of dirs) cleanup(d);
+});
+
+describe("review #8: deeply nested bardo.json extension data", () => {
+  const deepConfig = () => {
+    const dir = campaign();
+    const file = join(dir, "bardo.json");
+    const config = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(
+      file,
+      `${JSON.stringify({ ...config, extension: "@@" }).replace('"@@"', `${"[".repeat(15_000)}${"]".repeat(15_000)}`)}\n`,
+    );
+    return dir;
+  };
+  it("check reports it as an error, and world seed refuses it instead of crashing", async () => {
+    const dir = deepConfig();
+    const checked = await bardoIn(dir, "check", "--gm", "--json");
+    expect(checked.code).toBe(2);
+    expect(checked.json).toMatchObject({
+      data: {
+        errors: [
+          {
+            code: "BAD_CAMPAIGN",
+            path: "bardo.json",
+            message: expect.stringContaining("levels"),
+          },
+        ],
+      },
+    });
+    const seeded = await bardoIn(
+      dir,
+      "world",
+      "seed",
+      "--seed",
+      "aabbccdd",
+      "--json",
+    );
+    expect(seeded.json?.error).toMatchObject({ code: "BAD_CAMPAIGN" });
+    expect(seeded.stdout).not.toContain("INTERNAL");
+  });
 });
 
 describe("review #4: a heading-like line with thousands of spaces", () => {
