@@ -6,9 +6,11 @@ import type { ViewSpec } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+import type { BardoError } from "../src/errors.ts";
 import {
   type LensMode,
   type LensOptions,
+  type LensRead,
   lensOf,
   lensSource,
   viewLens,
@@ -170,23 +172,74 @@ describe("which GM lens reads the event log (review m5-lens P2-2)", () => {
   });
 });
 
+/** lensOf of what `read` gives, in `dir`: the lens's view and entity count, or the error. */
+const twoSteps = (
+  dir: string,
+  read: (store: Store) => Effect.Effect<LensRead, BardoError>,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* openStore(dir);
+      const r = yield* Effect.result(lensOf(yield* read(store)));
+      return r._tag === "Success"
+        ? {
+            ok: true as const,
+            view: r.success.lens.view,
+            entities: r.success.entities.size,
+            shown: r.success.lens.redact("Sister Ide carries the cellar key."),
+          }
+        : { ok: false as const, code: r.failure.code };
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
 describe("lensSource then lensOf: viewLens in two steps (scene)", () => {
   it("reads first and refuses only when the lens is built", async () => {
     const dir = campaign();
-    const spec: ViewSpec = { kind: "character", id: "hollis" };
-    const r = await Effect.runPromise(
-      Effect.gen(function* () {
-        const store = yield* openStore(dir);
-        const source = yield* lensSource(store, spec);
-        const built = yield* Effect.result(lensOf(spec, source));
-        return {
-          entities: source.entities.size,
-          refused: built._tag === "Failure" ? built.failure.code : null,
-        };
-      }).pipe(Effect.provide(NodeServices.layer)),
-    );
-    expect(r.entities).toBeGreaterThan(0);
-    expect(r.refused).toBe("USAGE");
+    expect(
+      await twoSteps(dir, (s) =>
+        lensSource(s, { kind: "character", id: "hollis" }),
+      ),
+    ).toEqual({ ok: false, code: "USAGE" });
+    expect(await twoSteps(dir, (s) => lensSource(s, party))).toEqual({
+      ok: true,
+      view: "party",
+      entities: 9,
+      shown: "a hooded pilgrim carries [hidden].",
+    });
+  });
+  it("a read keeps the spec it was read for (review m5-lens P3-4)", async () => {
+    const dir = campaign();
+    // A GM read that names nothing builds the GM lens it was read for, never a party lens.
+    expect(
+      await twoSteps(dir, (s) =>
+        lensSource(s, { kind: "gm" }, { gm: "config" }),
+      ),
+    ).toEqual({
+      ok: true,
+      view: "gm",
+      entities: 0,
+      shown: "Sister Ide carries the cellar key.",
+    });
+    const pairings = (read: LensRead) => [
+      // @ts-expect-error lensOf takes the read alone: its spec cannot be swapped
+      lensOf({ kind: "party" }, read),
+      // @ts-expect-error a read is made only by lensSource
+      lensOf({ spec: { kind: "party" }, source: {} }),
+    ];
+    expect(typeof pairings).toBe("function");
+  });
+  it("lensOf refuses a read lensSource did not make", async () => {
+    const dir = campaign();
+    const forged = (spread: boolean) => (s: Store) =>
+      Effect.map(lensSource(s, { kind: "gm" }, { gm: "config" }), (r) =>
+        // Forging needs a cast; even a copy of a real read is refused.
+        spread ? ({ ...r } as LensRead) : ({} as LensRead),
+      );
+    for (const spread of [false, true])
+      expect(await twoSteps(dir, forged(spread))).toEqual({
+        ok: false,
+        code: "INTERNAL",
+      });
   });
 });
 
