@@ -1,0 +1,127 @@
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readSync,
+  statSync,
+} from "node:fs";
+import {
+  CALENDAR_PATH,
+  ENTITY_FOLDERS,
+  GEOGRAPHY_PATH,
+  HISTORY_PATH,
+  MARKETS_PATH,
+  MAX_CALENDAR_FILE_BYTES,
+  MAX_ENTITY_FILE_BYTES,
+  MAX_KNOWLEDGE_FILE_BYTES,
+  MAX_PACK_FILE_BYTES,
+  MAX_RULE_FILE_BYTES,
+  MAX_WORLD_FILE_BYTES,
+  PACK_PATH,
+} from "@bardo/core";
+
+const MB = 1024 * 1024;
+
+/**
+ * How many bytes of a campaign file the store reads. `parsed`: the file's parser refuses
+ * anything over `bytes` as too large before it looks at the text, so a file over the cap is
+ * read as its first `bytes + 1` bytes and refused by its parser exactly as the whole file
+ * would be. Otherwise a file over the cap is refused by the store. `null`: no cap (the event
+ * and dice logs, which grow with the campaign).
+ */
+export type Cap = { readonly bytes: number; readonly parsed: boolean } | null;
+
+const WORLD_FILES: ReadonlyMap<string, number> = new Map([
+  [CALENDAR_PATH, MAX_CALENDAR_FILE_BYTES],
+  [PACK_PATH, MAX_PACK_FILE_BYTES],
+  [GEOGRAPHY_PATH, MAX_WORLD_FILE_BYTES],
+  [HISTORY_PATH, MAX_WORLD_FILE_BYTES],
+  [MARKETS_PATH, MAX_WORLD_FILE_BYTES],
+]);
+
+const inFolder = (rel: string, folder: string) =>
+  rel.startsWith(`${folder}/`) &&
+  rel.endsWith(".md") &&
+  !rel.slice(folder.length + 1).includes("/");
+
+/** The largest journal or undo image a command writes: 2,000 entity files of 64 KB, twice. */
+export const MAX_JOURNAL_BYTES = 256 * MB;
+
+export function capOf(rel: string): Cap {
+  const world = WORLD_FILES.get(rel);
+  if (world !== undefined) return { bytes: world, parsed: true };
+  if (ENTITY_FOLDERS.some((f) => inFolder(rel, f)))
+    return { bytes: MAX_ENTITY_FILE_BYTES, parsed: true };
+  if (inFolder(rel, "knowledge"))
+    return { bytes: MAX_KNOWLEDGE_FILE_BYTES, parsed: true };
+  if (inFolder(rel, "rules"))
+    return { bytes: MAX_RULE_FILE_BYTES, parsed: true };
+  if (rel === ".bardo/events.jsonl" || rel === ".bardo/dice.jsonl") return null;
+  if (rel === ".bardo/pending.json" || rel.startsWith(".bardo/undo/"))
+    return { bytes: MAX_JOURNAL_BYTES, parsed: false };
+  if (rel === "bardo.json" || rel.startsWith(".bardo/"))
+    return { bytes: 4 * MB, parsed: false };
+  return { bytes: 16 * MB, parsed: false };
+}
+
+/** What a bounded read found at a path. */
+export type Bounded =
+  | { readonly kind: "file"; readonly bytes: Buffer; readonly over: boolean }
+  | { readonly kind: "absent" }
+  | { readonly kind: "not-file" };
+
+// Absent on Windows, which keeps no named pipes among files. Elsewhere it makes opening a
+// pipe return at once, so the type check after opening cannot hang either.
+const NONBLOCK = constants.O_NONBLOCK ?? 0;
+
+const errno = (e: unknown) =>
+  typeof e === "object" && e !== null && "code" in e ? e.code : undefined;
+
+/**
+ * Reads at most `cap + 1` bytes of the regular file at `abs` (all of it when `cap` is null).
+ * Anything that is not a regular file (a folder, a pipe, a device) is `not-file` and is
+ * checked before opening, then again on the opened descriptor.
+ */
+export function readBounded(abs: string, cap: number | null): Bounded {
+  try {
+    if (!statSync(abs).isFile()) return { kind: "not-file" };
+  } catch (e) {
+    if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR")
+      return { kind: "absent" };
+    throw e;
+  }
+  let fd: number;
+  try {
+    fd = openSync(abs, constants.O_RDONLY | NONBLOCK);
+  } catch (e) {
+    if (errno(e) === "ENOENT") return { kind: "absent" };
+    throw e;
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) return { kind: "not-file" };
+    const limit = cap === null ? Number.POSITIVE_INFINITY : cap + 1;
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const want = Math.min(
+        limit - total,
+        Math.max(st.size - total + 1, 64 * 1024),
+      );
+      if (want <= 0) break;
+      const buf = Buffer.allocUnsafe(want);
+      const n = readSync(fd, buf, 0, want, null);
+      if (n === 0) break;
+      chunks.push(n === want ? buf : buf.subarray(0, n));
+      total += n;
+    }
+    return {
+      kind: "file",
+      bytes: Buffer.concat(chunks, total),
+      over: cap !== null && total > cap,
+    };
+  } finally {
+    closeSync(fd);
+  }
+}

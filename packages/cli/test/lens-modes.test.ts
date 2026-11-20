@@ -208,9 +208,9 @@ describe("scene's order: lens data, then state and world, then the refusal", () 
       for (const view of REFUSED) {
         const r = await json(dir, "scene", ...view);
         expect(errorOf(r.json).code, `scene ${view.join(" ")}`).toBe(
-          "INTERNAL",
+          "BAD_FILE",
         );
-        expect(r.code).toBe(5);
+        expect(r.code).toBe(4);
       }
     });
   it("an unreadable lens file still wins over a corrupt state.json", async () => {
@@ -236,8 +236,8 @@ describe("which GM views read the event and dice logs", () => {
       const dir = campaign();
       unreadable(dir, rel);
       const scene = await json(dir, "scene", "--gm");
-      expect(errorOf(scene.json).code).toBe("INTERNAL");
-      expect(scene.code).toBe(5);
+      expect(errorOf(scene.json).code).toBe("BAD_FILE");
+      expect(scene.code).toBe(4);
       for (const cmd of [
         ["time", "schedule", "--list", "--gm"],
         ["world", "--gm"],

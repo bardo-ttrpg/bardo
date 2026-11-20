@@ -159,7 +159,7 @@ describe("which GM lens reads the event log (review m5-lens P2-2)", () => {
     const gm: ViewSpec = { kind: "gm" };
     expect(await viewIn(dir, gm, "fail-closed", { gm: "log" })).toEqual({
       ok: false,
-      code: "INTERNAL",
+      code: "BAD_FILE",
     });
     for (const reads of ["config", "entities"] as const)
       expect((await viewIn(dir, gm, "fail-closed", { gm: reads })).ok).toBe(
@@ -167,7 +167,7 @@ describe("which GM lens reads the event log (review m5-lens P2-2)", () => {
       );
     expect(await viewIn(dir, party, "fail-closed", { gm: "config" })).toEqual({
       ok: false,
-      code: "INTERNAL",
+      code: "BAD_FILE",
     });
   });
 });

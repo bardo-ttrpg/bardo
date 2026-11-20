@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import {
   type CommitContext,
@@ -54,6 +53,7 @@ import {
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
 import { BardoError, bardoError, fromRefusal, messageOf } from "./errors.ts";
+import { capOf, readBounded } from "./files.ts";
 
 const isEntityPath = (rel: string) =>
   rel.endsWith(".md") &&
@@ -311,15 +311,35 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const listings = new Map<string, string>();
     const texts = new Map<string, EntityRead>();
 
+    /**
+     * The file's text through `decode`, or null when there is none. A file over a parser's cap
+     * comes back as its first cap + 1 bytes, which that parser refuses as too large; any other
+     * file over its cap, and anything that is not a regular file, is refused here.
+     */
+    const readCapped = (rel: string, decode: (b: Buffer) => string) => {
+      const cap = capOf(rel);
+      const r = readBounded(abs(rel), cap?.bytes ?? null);
+      if (r.kind === "absent") return null;
+      if (r.kind === "not-file")
+        throw bardoError(
+          "BAD_FILE",
+          `${rel} is not a regular file.`,
+          "Replace it with a real file, or remove it.",
+        );
+      if (r.over && cap && !cap.parsed)
+        throw bardoError(
+          "BAD_FILE",
+          `${rel} is larger than ${Math.floor(cap.bytes / (1024 * 1024))} MB.`,
+          "Fix the file by hand, then run bardo check.",
+        );
+      return decode(r.bytes);
+    };
+    const utf8 = new TextDecoder();
     const readRaw = (rel: string) =>
-      fs.readFileString(abs(rel)).pipe(
-        Effect.map((t): string | null => t),
-        Effect.catchIf(
-          (e) => isTag(e, "NotFound"),
-          () => Effect.succeed(null),
-        ),
-        Effect.mapError(internal),
-      );
+      Effect.try({
+        try: () => readCapped(rel, (b) => utf8.decode(b)),
+        catch: internal,
+      });
 
     const read = (rel: string) =>
       Effect.gen(function* () {
@@ -386,14 +406,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const readEntityFile = (rel: string): EntityRead => {
       const cached = texts.get(rel);
       if (cached !== undefined) return cached;
-      let r: EntityRead;
-      try {
-        const text = readFileSync(abs(rel), "utf8");
-        r = { kind: "file", text, hash: sha256Hex(text) };
-      } catch (e) {
-        if (errnoCode(e) !== "ENOENT") throw e;
-        r = { kind: "absent" };
-      }
+      const text = readCapped(rel, (b) => b.toString("utf8"));
+      const r: EntityRead =
+        text === null
+          ? { kind: "absent" }
+          : { kind: "file", text, hash: sha256Hex(text) };
       texts.set(rel, r);
       return r;
     };
