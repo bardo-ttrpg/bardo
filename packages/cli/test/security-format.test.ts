@@ -1,6 +1,12 @@
 // Review m5-format #1 to #3 and #8, from the reviewer's reproductions. Each runs the command as
 // the party would and looks at every byte it prints.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -18,6 +24,55 @@ const campaign = () => {
 };
 afterAll(() => {
   for (const d of dirs) cleanup(d);
+});
+
+describe("review #3: check and a file whose header does not parse", () => {
+  const brokenPilgrim = () => {
+    const dir = campaign();
+    const file = readFileSync(join(dir, "npcs/hooded-pilgrim.md"), "utf8");
+    rmSync(join(dir, "npcs/hooded-pilgrim.md"));
+    writeFileSync(
+      join(dir, "npcs/Sister Ide.md"),
+      file.replace("grit: 1", "grit: oops"),
+    );
+    return dir;
+  };
+  it("the party report withholds the path, in text and JSON; check --gm still shows it", async () => {
+    const dir = brokenPilgrim();
+    for (const args of [
+      ["check"],
+      ["check", "--json"],
+      ["check", "--as", "wren", "--json"],
+    ]) {
+      const r = await bardoIn(dir, ...args);
+      expect(r.code, args.join(" ")).toBe(2);
+      expect(r.stdout + r.stderr, args.join(" ")).not.toMatch(/Sister|Ide/);
+      expect(r.stdout, args.join(" ")).toContain("BAD_FILE");
+    }
+    const party = await bardoIn(dir, "check", "--json");
+    expect(party.json).toMatchObject({
+      warnings: expect.arrayContaining([
+        expect.objectContaining({ code: "PATHS_HIDDEN" }),
+      ]),
+    });
+    for (const args of [
+      ["check", "--gm"],
+      ["check", "--gm", "--json"],
+    ]) {
+      const gm = await bardoIn(dir, ...args);
+      expect(gm.stdout, args.join(" ")).toContain("npcs/Sister Ide.md");
+    }
+  });
+  it("a valid header with the same file name is still shown as the party knows it", async () => {
+    const dir = campaign();
+    renameSync(
+      join(dir, "npcs/hooded-pilgrim.md"),
+      join(dir, "npcs/Sister Ide.md"),
+    );
+    const r = await bardoIn(dir, "check", "--json");
+    expect(r.stdout).not.toMatch(/Sister|Ide/);
+    expect(r.stdout).toContain("npcs/a hooded pilgrim.md");
+  });
 });
 
 describe("review #8: deeply nested bardo.json extension data", () => {
