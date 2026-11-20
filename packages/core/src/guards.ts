@@ -26,6 +26,12 @@ export const isMember = <T extends string>(
   x: unknown,
 ): x is T => members.some((m) => m === x);
 
+/** Whether `x` is an array whose every element passes `guard`. */
+export const isArrayOf = <T>(
+  x: unknown,
+  guard: (e: unknown) => e is T,
+): x is T[] => Array.isArray(x) && x.every(guard);
+
 export const isStringArray = (x: unknown): x is string[] =>
   Array.isArray(x) && x.every((s) => typeof s === "string");
 

@@ -667,13 +667,13 @@ describe("re-rolls and undo targets", () => {
     ]).toEqual([]);
   });
   it("undo walks back past undone events and refuses a changed file", () => {
+    const h1 = sha256Hex("h1");
     const events = [
-      ev(1, "add", { files: [{ path: "a.md", before: null, after: "h1" }] }),
+      ev(1, "add", { files: [{ path: "a.md", before: null, after: h1 }] }),
       ev(2, "roll"),
       ev(3, "undo", { undoes: 2 }),
     ];
     expect(undoTarget(events)?.seq).toBe(1);
-    const h1 = sha256Hex("h1");
     const blob = {
       v: 1 as const,
       seq: 1,

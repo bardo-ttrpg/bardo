@@ -11,6 +11,7 @@ import {
   type Entity,
   EntityFileError,
   type EventLine,
+  type FileChange,
   engineFields,
   engineHash,
   isRefusal,
@@ -975,11 +976,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 plan.undoes === null ? validateWrite(c.path, c.content) : null;
               if (unreadable) return yield* fromRefusal(unreadable);
             }
-            const files: {
-              path: string;
-              before: string | null;
-              after: string | null;
-            }[] = [];
+            const files: FileChange[] = [];
             const images: UndoBlob["files"][number][] = [];
             for (const c of plan.changes) {
               const before = yield* readRaw(c.path);

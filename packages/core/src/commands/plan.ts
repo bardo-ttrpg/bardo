@@ -6,6 +6,7 @@ import {
   parseEntityFile,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
+import type { Sha256 } from "../hash.ts";
 import { parseKnowledge } from "../knowledge/knowledge.ts";
 import { parseRuleFile } from "../rules/rule.ts";
 import { defaultEngine, type EngineState } from "../state.ts";
@@ -46,7 +47,7 @@ export interface Plan<Output = unknown> {
   readonly changes: readonly FileWrite[];
   readonly adopt: readonly {
     readonly path: string;
-    readonly hash: string | null;
+    readonly hash: Sha256 | null;
   }[];
   readonly rolls: readonly RollDraft[];
   readonly voids: readonly string[];

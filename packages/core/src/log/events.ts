@@ -1,12 +1,14 @@
 import type { RolledTerm } from "../dice/expr.ts";
+import { isArrayOf, isRecord } from "../guards.ts";
+import { isSha256, type Sha256 } from "../hash.ts";
 import { isProtected, type Protected } from "../views/lens.ts";
 
 export const LOG_VERSION: 1 = 1;
 
 export interface FileChange {
   readonly path: string;
-  readonly before: string | null;
-  readonly after: string | null;
+  readonly before: Sha256 | null;
+  readonly after: Sha256 | null;
 }
 
 export interface EventLine {
@@ -52,13 +54,14 @@ export interface VoidLine {
 
 export type DiceLine = RollLine | VoidLine;
 
-const isObj = (x: unknown): x is Record<string, unknown> =>
-  typeof x === "object" && x !== null && !Array.isArray(x);
-const isNat = (x: unknown): x is number =>
-  Number.isSafeInteger(x) && (x as number) >= 0;
+const isObj = isRecord;
+const isInt = (x: unknown): x is number => Number.isSafeInteger(x);
+const isNat = (x: unknown): x is number => isInt(x) && x >= 0;
 const isStr = (x: unknown): x is string => typeof x === "string";
-const isHash = (x: unknown) =>
-  x === null || (isStr(x) && /^[0-9a-f]{64}$/.test(x));
+const isHashOrNull = (x: unknown): x is Sha256 | null =>
+  x === null || isSha256(x);
+const isFileChange = (f: unknown): f is FileChange =>
+  isObj(f) && isStr(f.path) && isHashOrNull(f.before) && isHashOrNull(f.after);
 
 export function parseEventLine(text: string): EventLine | null {
   let o: unknown;
@@ -77,25 +80,30 @@ export function parseEventLine(text: string): EventLine | null {
   )
     return null;
   if (!isStr(o.command) || !isStr(o.summary) || !isObj(o.data)) return null;
-  if (
-    !Array.isArray(o.files) ||
-    !o.files.every(
-      (f) => isObj(f) && isStr(f.path) && isHash(f.before) && isHash(f.after),
-    )
-  )
-    return null;
-  if (!Array.isArray(o.rolls) || !o.rolls.every(isStr)) return null;
+  if (!isArrayOf(o.files, isFileChange)) return null;
+  if (!isArrayOf(o.rolls, isStr)) return null;
   if (
     !(o.undoes === null || isNat(o.undoes)) ||
     typeof o.undoable !== "boolean"
   )
     return null;
-  if (
-    o.protect !== undefined &&
-    !(Array.isArray(o.protect) && o.protect.every(isProtected))
-  )
+  if (o.protect !== undefined && !isArrayOf(o.protect, isProtected))
     return null;
-  return o as unknown as EventLine;
+  return {
+    ...o,
+    v: LOG_VERSION,
+    seq: o.seq,
+    id: o.id,
+    ts: o.ts,
+    minute: o.minute,
+    command: o.command,
+    summary: o.summary,
+    data: o.data,
+    files: o.files,
+    rolls: o.rolls,
+    undoes: o.undoes,
+    undoable: o.undoable,
+  };
 }
 
 export function parseDiceLine(text: string): DiceLine | null {
@@ -113,14 +121,17 @@ export function parseDiceLine(text: string): DiceLine | null {
     !isStr(o.ts)
   )
     return null;
-  if (o.type === "void") return o as unknown as VoidLine;
+  if (o.type === "void")
+    return {
+      ...o,
+      v: LOG_VERSION,
+      type: "void",
+      id: o.id,
+      seq: o.seq,
+      ts: o.ts,
+    };
   if (o.type !== "roll") return null;
-  if (
-    !isStr(o.expr) ||
-    !Number.isSafeInteger(o.total) ||
-    !Array.isArray(o.terms)
-  )
-    return null;
+  if (!isStr(o.expr) || !isInt(o.total) || !Array.isArray(o.terms)) return null;
   if (
     !(o.who === null || isStr(o.who)) ||
     !(o.reason === null || isStr(o.reason))
@@ -130,7 +141,22 @@ export function parseDiceLine(text: string): DiceLine | null {
   if (!(o.band === undefined || o.band === null || isStr(o.band))) return null;
   if (!(o.secretStat === undefined || typeof o.secretStat === "boolean"))
     return null;
-  return o as unknown as RollLine;
+  return {
+    ...o,
+    v: LOG_VERSION,
+    type: "roll",
+    id: o.id,
+    seq: o.seq,
+    ts: o.ts,
+    minute: o.minute,
+    expr: o.expr,
+    who: o.who,
+    reason: o.reason,
+    check: o.check,
+    // Only that it is an array is checked, as it always was: a hand-edited line with odd terms still parses.
+    terms: o.terms as readonly RolledTerm[],
+    total: o.total,
+  };
 }
 
 export interface ParsedLog<T> {
@@ -160,11 +186,12 @@ export const undoneSeqs = (events: readonly EventLine[]) =>
 /** The event `undo` would reverse: the latest undoable one not yet undone. */
 export function undoTarget(events: readonly EventLine[]): EventLine | null {
   const undone = undoneSeqs(events);
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i] as EventLine;
-    if (e.undoable && e.undoes === null && !undone.has(e.seq)) return e;
-  }
-  return null;
+  return (
+    events
+      .toReversed()
+      .find((e) => e.undoable && e.undoes === null && !undone.has(e.seq)) ??
+    null
+  );
 }
 
 /** What every file written by Bardo should hash to now, from the event log. */
@@ -199,7 +226,11 @@ export function findRerolls(
   let s = 0;
   const sorted = [...story].sort((a, b) => a - b);
   for (const r of rolls) {
-    while (s < sorted.length && (sorted[s] as number) < r.seq) {
+    for (
+      let seq = sorted[s];
+      seq !== undefined && seq < r.seq;
+      seq = sorted[s]
+    ) {
       last.clear();
       s++;
     }
@@ -217,7 +248,7 @@ export function rerollOf(
   events: readonly EventLine[],
   draft: Pick<RollLine, "who" | "reason" | "expr" | "check" | "seq" | "id">,
 ): string | null {
-  const probe = {
+  const probe: RollLine = {
     ...draft,
     v: 1,
     type: "roll",
@@ -225,7 +256,7 @@ export function rerollOf(
     minute: 0,
     terms: [],
     total: 0,
-  } as RollLine;
+  };
   return findRerolls([...dice, probe], events).get(draft.id) ?? null;
 }
 
@@ -253,13 +284,13 @@ export function logRepair<T>(
 ): LogRepair | null {
   const lines = text.split("\n");
   const bad = lines.flatMap((l, i) =>
-    l.trim() !== "" && parse(l) === null ? [i] : [],
+    l.trim() !== "" && parse(l) === null ? [{ i, frag: l }] : [],
   );
-  if (bad.length === 0) return null;
-  const i = bad[0] as number;
+  const [first] = bad;
+  if (first === undefined) return null;
+  const { i, frag } = first;
   if (bad.length > 1)
     return { ok: false, line: i + 1, reason: "more than one line is damaged" };
-  const frag = lines[i] as string;
   let partial = false;
   try {
     JSON.parse(frag);
@@ -282,12 +313,8 @@ export function logRepair<T>(
       damaged: text.slice(start),
       line: i + 1,
     };
-  const next = rest[0] as string;
-  if (
-    blank(rest.slice(1)) &&
-    next.length > frag.length &&
-    next.startsWith(frag)
-  )
+  const [next = "", ...afterNext] = rest;
+  if (blank(afterNext) && next.length > frag.length && next.startsWith(frag))
     return {
       ok: true,
       kept: text.slice(0, start) + text.slice(start + frag.length + 1),

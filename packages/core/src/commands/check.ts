@@ -13,6 +13,7 @@ import {
   parseEntityFile,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
+import type { Sha256 } from "../hash.ts";
 import { escapeRe } from "../text.ts";
 import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
 import {
@@ -58,7 +59,7 @@ export interface CheckInput {
   readonly files: readonly {
     readonly path: string;
     readonly text: string;
-    readonly hash: string;
+    readonly hash: Sha256;
   }[];
   readonly events: ParsedLog<EventLine>;
   readonly dice: ParsedLog<DiceLine>;
@@ -71,7 +72,7 @@ export interface CheckReport {
   readonly counts: Readonly<Record<string, number>>;
   readonly handEdits: readonly {
     readonly path: string;
-    readonly hash: string | null;
+    readonly hash: Sha256 | null;
   }[];
 }
 
@@ -536,7 +537,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
   const baseline =
     input.events.lines.length === 0 && input.events.bad.length === 0;
   const expected = expectedHashes(input.events.lines);
-  const handEdits: { path: string; hash: string | null }[] = [];
+  const handEdits: { path: string; hash: Sha256 | null }[] = [];
   const present = new Map(input.files.map((f) => [f.path, f.hash]));
   for (const f of input.files) {
     if (!isTrackedPath(f.path) || baseline) continue;

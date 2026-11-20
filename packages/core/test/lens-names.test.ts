@@ -7,6 +7,7 @@ import { decideAdd } from "../src/commands/add.ts";
 import { checkCampaign } from "../src/commands/check.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
 import { isRefusal } from "../src/errors.ts";
+import { sha256Hex } from "../src/hash.ts";
 import {
   HIDDEN,
   makeLens,
@@ -224,8 +225,8 @@ describe("add and check catch a name that shown_as or the id gives away (finding
     const report = checkCampaign({
       configText: serializeConfig(config),
       files: [
-        { path: "characters/wren.md", text: WREN, hash: "w" },
-        { path: "npcs/scarred-thug.md", text, hash: "x" },
+        { path: "characters/wren.md", text: WREN, hash: sha256Hex(WREN) },
+        { path: "npcs/scarred-thug.md", text, hash: sha256Hex(text) },
       ],
       events: { lines: [], bad: [] },
       dice: { lines: [], bad: [] },
