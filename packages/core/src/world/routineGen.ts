@@ -73,6 +73,9 @@ export function generateRoutine(
       );
       break;
     }
+    default: {
+      const _exhaustive: never = role;
+    }
   }
   const routine: Routine = { npc, home, slots };
   return validateRoutine(routine, day).length === 0

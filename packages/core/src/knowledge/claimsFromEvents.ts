@@ -60,10 +60,12 @@ export function deriveClaims(e: CanonicalEvent, ctx: DeriveContext): Derived {
     !Array.isArray(e.operations)
   )
     return { claims, skipped: [{ op: -1, reason: "INVALID_EVENT" }] };
+  // Array.isArray narrows the elements to any; the declared type is the one to loop over.
+  const operations: readonly EventOperation[] = e.operations;
   if (e.visibility === "gm")
     return {
       claims,
-      skipped: e.operations.map((_, op) => ({
+      skipped: operations.map((_, op) => ({
         op,
         reason: "GM_ONLY_EVENT" as const,
       })),
@@ -94,7 +96,7 @@ export function deriveClaims(e: CanonicalEvent, ctx: DeriveContext): Derived {
       return void skipped.push({ op, reason: "TOPIC_UNSUPPORTED" });
     claims.push(claim);
   };
-  for (const [op, o] of e.operations.entries()) {
+  for (const [op, o] of operations.entries()) {
     switch (o.kind) {
       case "awareness": {
         const t = o.topic;
@@ -175,6 +177,10 @@ export function deriveClaims(e: CanonicalEvent, ctx: DeriveContext): Derived {
             }
           }
         if (!made) skipped.push({ op, reason: "TOPIC_UNSUPPORTED" });
+        continue;
+      }
+      default: {
+        const _exhaustive: never = o;
         continue;
       }
     }
