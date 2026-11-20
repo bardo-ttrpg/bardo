@@ -92,12 +92,19 @@ const daysBeforeYear = (c: CalendarDef, year: number) =>
   (year - 1) * yearLength(c) +
   (c.leap ? Math.floor((year - 1) / c.leap.every) : 0);
 
+/** A date in a campaign calendar. The numbering differs by field; the bases are as noted. */
 export interface CalendarDate {
+  /** Counted from 1. */
   readonly year: number;
+  /** An index into `months`, counted from 0. */
   readonly month: number;
+  /** Day of the month, counted from 1. */
   readonly day: number;
+  /** Days since the first day of the year, counted from 0. */
   readonly dayOfYear: number;
+  /** An index into `weekdays`, counted from 0. */
   readonly weekday: number;
+  /** Days since the first day of year 1, counted from 0. */
   readonly absoluteDay: number;
 }
 

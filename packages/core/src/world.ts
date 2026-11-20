@@ -16,7 +16,12 @@ export interface Knowledge {
   readonly claims: readonly Claim[];
 }
 
-/** The context a command decides in. `seq` is the number the new event will get. */
+/**
+ * The context a command decides in. `seq` is the number the new event will get. The three
+ * times are three clocks, not one: `ts` is the wall-clock instant (ISO 8601, UTC) stamped on
+ * the event, `today` is the wall-clock date at the player's computer (YYYY-MM-DD, local) that
+ * names the session file, and `minute` is the in-world clock in minutes since the campaign began.
+ */
 export interface CommitContext {
   readonly seq: number;
   readonly ts: string;
