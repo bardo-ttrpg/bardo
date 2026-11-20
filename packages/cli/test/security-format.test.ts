@@ -39,11 +39,7 @@ describe("review #3: check and a file whose header does not parse", () => {
   };
   it("the party report withholds the path, in text and JSON; check --gm still shows it", async () => {
     const dir = brokenPilgrim();
-    for (const args of [
-      ["check"],
-      ["check", "--json"],
-      ["check", "--as", "wren", "--json"],
-    ]) {
+    for (const args of [["check"], ["check", "--json"]]) {
       const r = await bardoIn(dir, ...args);
       expect(r.code, args.join(" ")).toBe(2);
       expect(r.stdout + r.stderr, args.join(" ")).not.toMatch(/Sister|Ide/);

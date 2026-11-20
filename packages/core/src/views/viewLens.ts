@@ -19,6 +19,8 @@ export interface LensSource {
   readonly claims: readonly Claim[];
   /** What the event log says entities hid, including entities that are gone now. */
   readonly retired: readonly Protected[];
+  /** Entity files that do not parse: a party view shows their paths as a neutral label. */
+  readonly unreadable?: readonly string[];
 }
 
 /** Whose knowledge a view's lens needs: its viewers that are entities ([] for the GM). */
@@ -66,13 +68,20 @@ export function lensFor(spec: ViewSpec, source: LensSource): Lens | Refusal {
  * The entities of whatever entity files parse, for check's lens: a file that does not parse is
  * left out, and so is one without a header. Every header that parses adds its protections, also
  * one whose id an earlier file already holds (review m2 r3 F2): those come back as
- * `duplicates`, to be hidden like retired protections.
+ * `duplicates`, to be hidden like retired protections. A file that does not parse protects
+ * nothing the lens can see, and its name may be what it should hide, so its path comes back in
+ * `unreadable`, for the lens to show as a neutral label (review m5-format #3).
  */
 export function tolerantEntities(
   files: readonly { readonly path: string; readonly text: string }[],
-): { entities: Map<string, Entity>; duplicates: Protected[] } {
+): {
+  entities: Map<string, Entity>;
+  duplicates: Protected[];
+  unreadable: string[];
+} {
   const entities = new Map<string, Entity>();
   const duplicates: Protected[] = [];
+  const unreadable: string[] = [];
   for (const { path, text } of files)
     try {
       const { header, body } = parseEntityFile(text);
@@ -83,6 +92,8 @@ export function tolerantEntities(
         const p = protectedOf(header);
         if (p) duplicates.push(p);
       }
-    } catch {}
-  return { entities, duplicates };
+    } catch {
+      unreadable.push(path);
+    }
+  return { entities, duplicates, unreadable };
 }
