@@ -1,36 +1,9 @@
-// Error messages never quote the file's keys or values (they may be secret): codes and line
-// numbers only.
-//
-// The text form of a campaign entity (character, NPC, place or thing), ported from the old
-// storyteller package. The file is the canonical record: its header holds the mechanical
-// facts, its body is free prose that players and agents may edit at will. The reader accepts
-// a strict, small subset of YAML so ordinary editing stays safe; anything it does not
-// understand is kept and written back unchanged.
-//
-//   ---
-//   bardo: npc
-//   id: ide
-//   name: "Sister Ide"
-//   shown_as: "a hooded pilgrim"
-//   at: lantern-inn
-//   facts:
-//     mood: "wary"
-//   counters:
-//     hp: 8
-//   secret:
-//     carries: "the stolen bell"
-//   ---
-//   Prose…
-//
-//   ## GM only
-//   Prose only the GM sees.
-//
-// Places list their exits in block form, each with an optional leg time in minutes:
-//
-//   exits:
-//     - square
-//     - old-mill: 20
-import { hasControl, utf8Length } from "../text.ts";
+import {
+  C0_OR_DEL_ALL,
+  hasControl,
+  PATH_FORBIDDEN_ALL,
+  utf8Length,
+} from "../text.ts";
 import {
   formatSlot,
   parseSlot,
@@ -55,26 +28,17 @@ export type EntityHeader = {
   kind: EntityKind;
   id: string;
   name: string;
-  // What someone who has not learned the name sees instead ("a hooded pilgrim").
   shownAs?: string;
   aliases?: string[];
-  // Where a character, NPC or thing is: a place id, or for a thing also its holder's id.
   at: string | null;
-  // An NPC that keeps to its at: whatever its routine says (bardo move sets it).
   pinned?: true;
   exits: Exit[];
-  // An NPC's usual day (world/routineText.ts).
   routine?: RoutineText;
   facts: Record<string, Scalar>;
-  // Whole numbers commands change (hit points, supplies, ...).
   counters: Record<string, number>;
-  // Conditions the rules give it (prone, frightened, ...): bardo condition adds and removes.
   conditions: string[];
-  // Lines Bardo's rules own. Readable, but an edit to them is not trusted.
   managed: Record<string, Scalar>;
-  // Facts only the GM may use; never shown in a player view.
   secret: Record<string, Scalar>;
-  // Unrecognised lines, preserved verbatim.
   extra: string[];
 };
 
@@ -104,7 +68,6 @@ export const MAX_CONDITIONS = 32;
 export const CONDITION = /^[a-z][a-z0-9_-]{0,39}$/;
 const MAX_MINUTES = 100_000;
 
-// Engine-owned fact keys. The key alone decides, so it cannot be gamed by a value.
 const reserved =
   /^(check|location|holder|owner|inventory|status|mechanics|rule|awareness|knowledge|time|communication|dialogue|relationship|investigation|progress)(\.|$)/;
 export const isManagedKey = (key: string) => reserved.test(key);
@@ -143,9 +106,6 @@ function scalar(raw: string, line: number): Scalar {
   );
 }
 
-// Protected metadata (name, shown_as, aliases, secret: values) may not hold a control or
-// invisible character: output strips them, so a protection that held one could never match what
-// a player view prints (review m2 r4 F2). The message names the field and quotes no value.
 const INVISIBLE_HINT =
   "holds a control or invisible character (such as a zero-width space, a bidi control or a soft hyphen). Retype it without one.";
 const refuseInvisible = (field: string, line: number) =>
@@ -162,8 +122,6 @@ export function parseEntityFile(text: string): {
     fail("TOO_LARGE", "The file is larger than 64 KB.");
   const normalized = text.replace(/\r\n/g, "\n");
   if (!normalized.startsWith("---\n")) return { header: null, body: text };
-  // Ordinary notes may carry their own front matter; only a bardo: line makes a file
-  // an entity.
   if (!/^bardo:/m.test(normalized.split("\n").slice(0, 200).join("\n")))
     return { header: null, body: text };
   const end = normalized.indexOf("\n---\n", 3);
@@ -206,8 +164,6 @@ export function parseEntityFile(text: string): {
   for (const [index, rawLine] of headLines.entries()) {
     const line = index + 2;
     if (rawLine.trim() === "" || rawLine.trimStart().startsWith("#")) continue;
-    // A raw line or paragraph separator ends a line for the patterns below, which would call
-    // the line not understood: in protected metadata, name the field instead (r4 F2).
     if (/[\u2028\u2029]/.test(rawLine)) {
       const field = /^(name|shown_as|aliases):/.exec(rawLine)?.[1];
       if (field) refuseInvisible(field, line);
@@ -353,11 +309,7 @@ export function parseEntityFile(text: string): {
           aliases.length > 8 ||
           aliases.some(
             (alias) =>
-              typeof alias !== "string" ||
-              !alias.trim() ||
-              alias.length > 80 ||
-              // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point
-              /[\u0000-\u001f]/.test(alias),
+              typeof alias !== "string" || !alias.trim() || alias.length > 80,
           )
         )
           fail("BAD_ALIASES", "Use up to eight short names.", line);
@@ -376,7 +328,6 @@ export function parseEntityFile(text: string): {
           block = "exits";
           break;
         }
-        // The older inline form, [place-a, place-b], is still read.
         const m = /^\[(.*)\]$/.exec(value);
         if (!m)
           fail(
@@ -526,8 +477,8 @@ export function fileNameFor(name: string, fallback: string, suffix = 0) {
   const clean =
     name
       .normalize("NFC")
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point
-      .replace(/[/\\:*?"<>|\u0000-\u001f\u007f]/g, "-")
+      .replaceAll(PATH_FORBIDDEN_ALL, "-")
+      .replaceAll(C0_OR_DEL_ALL, "-")
       .replace(/\s+/g, " ")
       .replace(/^[ .-]+|[ .]+$/g, "")
       .slice(0, 100) || fallback;

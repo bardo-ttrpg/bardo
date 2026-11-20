@@ -1,22 +1,4 @@
-// A campaign's calendar as one ordinary Markdown file, rules/world/calendar.md. Ported from the
-// old world/calendarFile.ts: strict, capped, never auto-repaired; a file that does not parse is
-// reported by check and the clock shows "Day N, HH:MM" meanwhile. Months are numbered from 1 in
-// the file and from 0 in CalendarDef. The leap, moon period and seasons lines are optional.
-//
-//   # Calendar
-//   <!-- bardo:calendar v1 -->
-//   hours per day: 24
-//   start: 1 | 1 | 1          year | month | day
-//   leap: 4 | 2               every | month   (or: none)
-//   moon period: 28
-//
-//   ## Months
-//   - Frost | 30
-//   ## Weekdays
-//   - Moonday
-//   ## Seasons
-//   - Winter | 0              name | first day of the year (0-based)
-import { utf8Length } from "../text.ts";
+import { C0_OR_DEL, utf8Length } from "../text.ts";
 import { type CalendarDef, validateCalendar } from "./calendar.ts";
 
 export const CALENDAR_PATH = "rules/world/calendar.md";
@@ -37,8 +19,8 @@ const clean = (s: string) =>
   s.length <= 40 &&
   s === s.trim() &&
   s === s.normalize("NFC") &&
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point
-  !/[|\u0000-\u001f\u007f]/.test(s);
+  !s.includes("|") &&
+  !C0_OR_DEL.test(s);
 
 export function serializeCalendar(c: CalendarDef): string {
   return [

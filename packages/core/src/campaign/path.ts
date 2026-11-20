@@ -1,7 +1,4 @@
-// The only gate for what an id, a file name or a campaign-relative path may contain, ported
-// from the old markdown package. Ids become file names (npcs/<id>.md), so an id that passes
-// here is a safe file name on Linux, macOS and Windows.
-import { utf8Length } from "../text.ts";
+import { C0_OR_DEL, PATH_FORBIDDEN, utf8Length } from "../text.ts";
 
 const MAX_NAME_LENGTH = 120;
 export const MAX_PATH_DEPTH = 16;
@@ -19,12 +16,9 @@ export class InvalidPath extends Error {
 }
 
 const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point
-const forbidden = /[/\\:*?"<>|\u0000-\u001f\u007f]/;
 
 const normalizeName = (name: string) => name.normalize("NFC");
 
-// The comparison key: two names that differ only by case or Unicode form collide.
 export const nameKey = (name: string) =>
   normalizeName(name).toLocaleLowerCase("en-US");
 
@@ -35,7 +29,8 @@ export function validateName(raw: string, kind: "file" | "directory"): string {
   };
   if (name.length === 0 || name.length > MAX_NAME_LENGTH)
     fail("INVALID_NAME_LENGTH");
-  if (forbidden.test(name)) fail("INVALID_NAME_CHARACTER");
+  if (PATH_FORBIDDEN.test(name) || C0_OR_DEL.test(name))
+    fail("INVALID_NAME_CHARACTER");
   if (name === "." || name === "..") fail("INVALID_NAME_DOT");
   if (/[. ]$/.test(name) || /^ /.test(name)) fail("INVALID_NAME_EDGE");
   if (reserved.test(name)) fail("INVALID_NAME_RESERVED");
@@ -51,8 +46,6 @@ function hasAllowedExtension(name: string) {
   );
 }
 
-// "npcs/ide.md" -> ["npcs", "ide.md"]. Absolute paths, empty segments and ".." are refused
-// rather than repaired.
 export function splitPath(path: string): string[] {
   if (path.length === 0 || path.length > MAX_PATH_LENGTH)
     throw new InvalidPath({ code: "INVALID_PATH_LENGTH" });
@@ -89,7 +82,6 @@ export const utf8Bytes = utf8Length;
 export function validateContent(text: string) {
   if (text.includes("\u0000"))
     throw new InvalidPath({ code: "INVALID_CONTENT_NUL" });
-  // A replacement character means the bytes were not valid UTF-8 when decoded.
   if (text.includes("�"))
     throw new InvalidPath({ code: "INVALID_CONTENT_ENCODING" });
   if (utf8Bytes(text) > MAX_FILE_BYTES)
@@ -97,9 +89,6 @@ export function validateContent(text: string) {
   return text;
 }
 
-// ---- entity ids ------------------------------------------------------------------------
-// Stricter than a file name: lowercase ASCII, digits, - and _, starting with a letter, at most
-// 64 characters, never a Windows device name. Ids are also knowledge-file and claim names.
 const ID = /^[a-z][a-z0-9_-]{0,63}$/;
 export const isValidId = (id: string) => ID.test(id) && !reserved.test(id);
 

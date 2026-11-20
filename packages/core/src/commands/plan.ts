@@ -1,5 +1,3 @@
-// What a command decided: the files to write, the event to log, the rolls to append. The CLI
-// store commits a Plan as one unit (lock, journal, undo image, atomic writes, logs).
 import { parseConfig } from "../campaign/config.ts";
 import type { RolledTerm } from "../dice/expr.ts";
 import {
@@ -11,6 +9,7 @@ import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { parseKnowledge } from "../knowledge/knowledge.ts";
 import { parseRuleFile } from "../rules/rule.ts";
 import { defaultEngine, type EngineState } from "../state.ts";
+import { COMMENT_MARK, LINE_CONTROL, PROSE_CONTROL } from "../text.ts";
 import { PACK_PATH, packIssueText, parsePack } from "../world/pack.ts";
 import {
   GEOGRAPHY_PATH,
@@ -30,26 +29,21 @@ export interface RollDraft {
   readonly check: string | null;
   readonly terms: readonly RolledTerm[];
   readonly total: number;
-  // The outcome band, for a check whose rule has bands.
   readonly band?: string | null;
-  // Whether a secret stat of the roller fed into it: player views then hide its total, in the
-  // roll's own output and in history, whatever the entity holds later (review m2 r2 R5).
   readonly secretStat?: boolean;
 }
 
 export interface FileWrite {
   readonly path: string;
-  readonly content: string | null; // null deletes the file
+  readonly content: string | null;
 }
 
 /** `Output` is the decision's answer, the envelope's `data` before a player view shapes it. */
 export interface Plan<Output = unknown> {
   readonly command: string;
   readonly summary: string;
-  // Stored in the event line. Keep it small: the files hold the state.
   readonly data: Readonly<Record<string, unknown>>;
   readonly changes: readonly FileWrite[];
-  // Files whose current content is adopted as Bardo's own without writing them (check --accept).
   readonly adopt: readonly {
     readonly path: string;
     readonly hash: string | null;
@@ -58,7 +52,6 @@ export interface Plan<Output = unknown> {
   readonly voids: readonly string[];
   readonly undoes: number | null;
   readonly undoable: boolean;
-  // The new engine state (.bardo/state.json: clock, fight, schedule); absent: unchanged.
   readonly state?: EngineState;
   readonly output: Output;
   readonly warnings: readonly Warning[];
@@ -86,23 +79,16 @@ export const plan = <Output>(
   ...p,
 });
 
-/** The engine state a decision starts from. */
 export const engineOf = (ctx: CommitContext): EngineState =>
   ctx.state ?? { ...defaultEngine, clock: ctx.minute };
 
-/** One line of text a command stores: a name, a reason, a recorded sentence. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 export const validLine = (s: string, max = 500) =>
   s.length > 0 &&
   s.length <= max &&
   s === s.trim() &&
-  !CONTROL.test(s) &&
-  !/<!--|-->/.test(s);
+  !LINE_CONTROL.test(s) &&
+  !COMMENT_MARK.test(s);
 
-/** Free prose for an entity body: several lines, no other control characters. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point
-const PROSE_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
 export const validProse = (s: string, max = 8000) =>
   s.trim().length > 0 && s.length <= max && !PROSE_CONTROL.test(s);
 

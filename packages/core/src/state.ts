@@ -1,49 +1,37 @@
-// Engine-only state: .bardo/state.json. The files are the truth for the world; this holds what
-// has no file of its own: the clock (minutes since the campaign started), the fight being
-// tracked, and the consequences scheduled to fire. A command that changes it returns the new
-// value in its plan; the undo image keeps the value before, so undo restores it.
-//
-//   {"bardo":1,"revision":12,"clock":485,"fight":{...},"schedule":{...}}
-//
-// The file is written in one canonical form (keys in this order, the fight and the schedule
-// left out while empty), so undo gives back the same bytes, apart from the revision, which
-// counts events and always moves forward.
 import { isValidId } from "./campaign/path.ts";
 import { sha256Hex } from "./hash.ts";
+import { COMMENT_MARK, LINE_CONTROL } from "./text.ts";
 
-export const MAX_CLOCK = 1_000_000_000; // minutes: about 1,900 years
+export const MAX_CLOCK = 1_000_000_000;
 
-/** One scheduled consequence (time/schedule.ts). */
 export interface Consequence {
-  readonly id: string; // c1, c2, ...
+  readonly id: string;
   readonly text: string;
-  readonly due: number; // clock minute it fires at
-  readonly at: string | null; // the place it happens; null: where the party is
-  readonly gm: boolean; // GM-only: nobody witnesses it
-  readonly made: number; // the event that scheduled it
+  readonly due: number;
+  readonly at: string | null;
+  readonly gm: boolean;
+  readonly made: number;
 }
 
 export interface Schedule {
-  readonly next: number; // the number of the next consequence id
+  readonly next: number;
   readonly pending: readonly Consequence[];
 }
 
 /** One combatant in turn order. `left` is set once they leave the fight. */
 export interface Combatant {
   readonly id: string;
-  readonly init: number | null; // the initiative total, when rolled
+  readonly init: number | null;
   readonly left: { readonly reason: string | null } | null;
-  // The initiative roll added a secret stat (review m2 r3 F1): player views hide `init` for the
-  // whole fight, whatever the stat has become since. Written only when true.
   readonly secretInit?: true;
 }
 
 export interface Fight {
-  readonly started: number; // the event that started it
-  readonly startedAt: number; // clock minute
-  readonly round: number; // 1-based
-  readonly current: number; // index into order: whose turn it is
-  readonly turns: number; // turns taken so far
+  readonly started: number;
+  readonly startedAt: number;
+  readonly round: number;
+  readonly current: number;
+  readonly turns: number;
   readonly order: readonly Combatant[];
 }
 
@@ -69,8 +57,8 @@ const line = (x: unknown, max: number): x is string =>
   x.length > 0 &&
   x.length <= max &&
   x === x.trim() &&
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point
-  !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]|<!--|-->/.test(x);
+  !LINE_CONTROL.test(x) &&
+  !COMMENT_MARK.test(x);
 
 function parseConsequence(x: unknown): Consequence | null {
   if (!isObj(x)) return null;

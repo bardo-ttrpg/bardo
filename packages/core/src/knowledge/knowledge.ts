@@ -1,36 +1,24 @@
-// Character-owned knowledge, ported from the old storyteller package (memory/knowledge.ts).
-// A claim is what one character or NPC holds, with where it came from. Pure.
-//
-// Boundaries (fail closed):
-//   - claims are private to their holder; another character's claims are never visible,
-//   - a secret claim is visible only to its holder and the GM, and can never be told,
-//   - telling creates a NEW claim in the listener, never reveals the teller's record,
-//     never upgrades hearsay to observation,
-//   - a forgotten claim is not knowledge; a distrusted one is returned but flagged,
-//   - no provenance, no claim.
-//
-// On disk (knowledge/<holder>.md) each claim is one readable line:
-//
-//   - The bell hangs in the mill loft. <!-- k:k_3f2a… observed ev:12 t:480 -->
-//
-// The marker holds the id, the mode, the event that formed the claim (ev:N) and the clock
-// minute (t:N); anything that differs from its default follows (see serializeKnowledge).
 import { sha256Hex } from "../hash.ts";
 import { gmOnlyLines } from "../secrets.ts";
-import { stripControl, utf8Length } from "../text.ts";
+import {
+  COMMENT_MARK,
+  LINE_CONTROL,
+  stripControl,
+  utf8Length,
+} from "../text.ts";
 
 export type RefKind = "place" | "link" | "fact" | "event" | "name";
 export interface Ref {
   readonly kind: RefKind;
-  readonly id: string; // fact: "<subject>#<key>"; name: the entity id whose name is known
+  readonly id: string;
 }
 export type Mode =
-  | "observed" // the holder saw or did it
-  | "told" // another character said so
+  | "observed"
+  | "told"
   | "inferred"
   | "belief"
   | "rumor"
-  | "historical"; // learned from a record or lore, with its source
+  | "historical";
 export type ClaimState = "active" | "distrusted" | "forgotten";
 export type SourceRef = {
   readonly kind: "event" | "character" | "file" | "observation";
@@ -42,23 +30,15 @@ export interface Claim {
   readonly holder: string;
   readonly about: Ref;
   readonly mode: Mode;
-  // false: an explicit record that the holder is NOT aware of the topic.
   readonly aware: boolean;
   readonly state: ClaimState;
-  // What the holder takes to be true, as one sentence.
   readonly asserts?: string;
   readonly source: SourceRef;
-  // Revision of the referent this claim was formed against.
   readonly sourceRevision: number;
-  readonly at: number; // campaign revision (event number) when formed
-  readonly time?: number; // campaign clock, in minutes, when formed
+  readonly at: number;
+  readonly time?: number;
   readonly secret: boolean;
-  // Written by the GM under a "## GM only" heading of the knowledge file: a note about the
-  // holder, not something the holder knows. Never in a player view, never told, never a name.
   readonly gmOnly?: true;
-  // A name claim: the nameStamp of the exact name the holder learned. It unlocks that name
-  // only, never another identity that held the id before or after (review r5 P1). A claim
-  // without it (written before the stamp existed) unlocks the entity's current name only.
   readonly named?: string;
 }
 
@@ -97,15 +77,14 @@ const STATES: readonly ClaimState[] = ["active", "distrusted", "forgotten"];
 const REFS: readonly RefKind[] = ["place", "link", "fact", "event", "name"];
 const SOURCES = ["event", "character", "file", "observation"] as const;
 export const MAX_ASSERTS = 500;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point
-const BAD_TEXT = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]|<!--|-->/;
 
 /** A sentence that can be stored in a knowledge or session line. */
 export const validSentence = (s: string) =>
   s.length > 0 &&
   s.length <= MAX_ASSERTS &&
   s === s.trim() &&
-  !BAD_TEXT.test(s);
+  !LINE_CONTROL.test(s) &&
+  !COMMENT_MARK.test(s);
 
 export function validateClaim(c: Claim): ClaimIssue[] {
   const out = new Set<ClaimIssue>();
@@ -149,7 +128,6 @@ export function validateClaim(c: Claim): ClaimIssue[] {
 
 export const refKey = (r: Ref) => `${r.kind}:${r.id}`;
 
-// ---- persistence: knowledge/<holder>.md, one readable line per claim -------------------
 export const knowledgePath = (holder: string) => {
   if (!NAME.test(holder)) throw new Error("BAD_HOLDER");
   return `knowledge/${holder}.md`;
@@ -320,7 +298,6 @@ export function parseKnowledge(text: string): KnowledgeParse {
     : { ok: true, holder, claims: sortClaims(claims) };
 }
 
-// ---- transitions: pure, return a new claim, never mutate ------------------------------
 export const forget = (c: Claim): Claim => ({ ...c, state: "forgotten" });
 export const distrust = (c: Claim): Claim =>
   c.state === "forgotten" ? c : { ...c, state: "distrusted" };
@@ -332,9 +309,6 @@ export type TellRefusal =
   | "SELF"
   | "BAD_CLAIM";
 
-// What B says to A. The listener gets their own claim, at best `told`, sourced to the
-// telling event. Hearsay stays hearsay. Secrets, forgotten claims and ignorance cannot
-// be told. The teller's record is not touched or exposed.
 export function tell(
   claim: Claim,
   listener: string,
@@ -371,7 +345,6 @@ export function tell(
     : { ok: true, claim: out };
 }
 
-// ---- reading: resolution, conflicts, freshness ----------------------------------------
 export interface Topic {
   readonly about: Ref;
   readonly effective: Claim | null;
@@ -381,8 +354,6 @@ export interface Topic {
   readonly distrusted: boolean;
 }
 
-// Per topic, newest wins; equal-age disagreement is contested, not resolved. Forgotten
-// claims are not knowledge and never take part.
 export function resolveTopics(
   claims: readonly Claim[],
   latestRevision: Readonly<Record<string, number>>,
@@ -419,8 +390,6 @@ export function resolveTopics(
   return out;
 }
 
-// A claim differs from the established value: a misconception. Derived on demand and only
-// for the GM, never shown to the holder, who believes it.
 export function misconceptions(
   claims: readonly Claim[],
   canonValue: (r: Ref) => string | undefined,
@@ -433,7 +402,6 @@ export function misconceptions(
   });
 }
 
-// Who is looking: the GM (the agent, full view) or one character.
 export type Viewer =
   | { readonly kind: "owner" }
   | { readonly kind: "narrator" }
@@ -442,7 +410,7 @@ export type Viewer =
 
 export type ClaimView = {
   readonly claim: Claim;
-  readonly exposure: "own" | "private"; // private: GM view of someone else's
+  readonly exposure: "own" | "private";
 };
 export function visibleClaims(
   claims: readonly Claim[],
