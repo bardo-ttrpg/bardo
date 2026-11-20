@@ -731,3 +731,42 @@ describe("store #11: the event number has an upper bound", () => {
     expect(stateRevision(dir)).toBeLessThan(HUGE);
   });
 });
+
+describe("format #7: the 2,000-entity cap holds at load", () => {
+  /** The example campaign plus `n` NPCs at the inn (it already holds 9 entities). */
+  const crowded = (n: number) => {
+    const dir = campaign();
+    for (let i = 0; i < n; i++)
+      writeFileSync(
+        join(dir, `npcs/extra-${i}.md`),
+        `---\nbardo: npc\nid: extra-${i}\nname: "Extra ${i}"\nat: lantern-inn\n---\n`,
+      );
+    return dir;
+  };
+
+  it("2,010 entities: commands refuse with TOO_MANY_ENTITIES and write nothing; check reports it", async () => {
+    const dir = crowded(2001);
+    const before = snapshot(dir, false);
+    for (const args of [
+      ["roll", "d6", "--reason", "cap-review"],
+      ["record", "x"],
+      ["scene"],
+    ]) {
+      const r = await bardoIn(dir, "--json", ...args);
+      expect(r.json, args[0]).toMatchObject({
+        ok: false,
+        error: { code: "TOO_MANY_ENTITIES" },
+      });
+    }
+    expect(snapshot(dir, false)).toEqual(before);
+    const c = await bardoIn(dir, "--json", "check", "--gm");
+    expect(c.json).toMatchObject({ ok: false });
+    expect(JSON.stringify(c.json)).toContain("TOO_MANY_ENTITIES");
+  }, 60_000);
+
+  it("exactly 2,000 entities still load", async () => {
+    const dir = crowded(1991);
+    const r = await bardoIn(dir, "--json", "roll", "d6", "--reason", "x");
+    expect(r.json).toMatchObject({ ok: true });
+  }, 60_000);
+});
