@@ -1,4 +1,26 @@
+import type { CampaignConfig } from "../src/campaign/config.ts";
+import { sceneView } from "../src/commands/scene.ts";
+import { isRefusal } from "../src/errors.ts";
+import type { Claim } from "../src/knowledge/knowledge.ts";
 import type { Rng } from "../src/rng.ts";
+import type { Protected, ViewSpec } from "../src/views/lens.ts";
+import { lensFor } from "../src/views/viewLens.ts";
+import type { Entity } from "../src/world.ts";
+
+/** The scene as `spec` sees it, through the lens lensFor builds; a refused view throws. */
+export const sceneAs = (
+  world: {
+    readonly config: CampaignConfig;
+    readonly entities: ReadonlyMap<string, Entity>;
+    readonly claims: readonly Claim[];
+    readonly retired?: readonly Protected[];
+  },
+  spec: ViewSpec,
+) => {
+  const lens = lensFor(spec, { retired: [], ...world });
+  if (isRefusal(lens)) throw new Error(lens.message);
+  return sceneView(world, lens);
+};
 
 /** A small deterministic Rng for property-style loops (not for play: the CLI uses crypto). */
 export const lcgRng = (seed: number): Rng => {

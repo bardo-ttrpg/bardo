@@ -44,6 +44,7 @@ export * from "./time/duration.ts";
 export * from "./time/schedule.ts";
 export * from "./travel/route.ts";
 export * from "./views/lens.ts";
+export * from "./views/viewLens.ts";
 export * from "./world/calendarGen.ts";
 export * from "./world/culture.ts";
 export * from "./world/dna.ts";

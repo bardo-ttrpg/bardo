@@ -3,7 +3,6 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
 import { historyView } from "../src/commands/history.ts";
-import { sceneView } from "../src/commands/scene.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
 import { type Claim, nameStamp } from "../src/knowledge/knowledge.ts";
 import {
@@ -18,6 +17,7 @@ import {
   type ViewSpec,
 } from "../src/views/lens.ts";
 import type { Entity } from "../src/world.ts";
+import { sceneAs } from "./helpers.ts";
 
 const entity = (text: string): Entity => {
   const { header, body } = parseEntityFile(text);
@@ -56,7 +56,7 @@ const learnedName = (holder: string, name: string): Claim => ({
   named: nameStamp(name),
 });
 const scene = (spec: ViewSpec, claims: Claim[] = []) =>
-  JSON.stringify(sceneView({ config, entities, viewerClaims: claims }, spec));
+  JSON.stringify(sceneAs({ config, entities, claims }, spec));
 
 describe("lens redaction (review r2 item 4)", () => {
   it("replaces unlearned names and secret values: whole words, any case, possessives", () => {
@@ -328,11 +328,10 @@ describe("short, numeric and boolean secrets (review r3 F4)", () => {
     );
   });
   it("hides a fact value equal to a secret in the sheet, in JSON as in text", () => {
-    const v = sceneView(
-      { config: party, entities: world, viewerClaims: [] },
+    const v = sceneAs(
+      { config: party, entities: world, claims: [] },
       { kind: "character", id: "numeric" },
     );
-    if ("_tag" in v) throw new Error(v.message);
     // pin is also a secret: key, so the sheet leaves it out (review r4 P2)
     // alive: true stays: a boolean is never hidden by its value (review m2 r2 R7).
     expect(v.sheet?.facts).toEqual({
@@ -612,7 +611,7 @@ describe("secret keys and 1-character secrets on a sheet (review r4 P2)", () => 
   const map = new Map(entities).set("single", single);
   const cfg = { ...config, party: [...config.party, "single"] };
   const view = (spec: ViewSpec) =>
-    sceneView({ config: cfg, entities: map, viewerClaims: [] }, spec) as {
+    sceneAs({ config: cfg, entities: map, claims: [] }, spec) as {
       sheet: { facts: object; counters: object };
     };
   it("leaves secret keys out of the sheet outside --gm, whatever their value", () => {

@@ -1,0 +1,157 @@
+// The lens module (src/lens.ts): one builder for every view, and its three modes for when the
+// store data does not read.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ViewSpec } from "@bardo/core";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Effect } from "effect";
+import { afterAll, describe, expect, it } from "vitest";
+import { type LensMode, type LensOptions, viewLens } from "../src/lens.ts";
+import { openStore } from "../src/store.ts";
+import { cleanup, copyExample } from "./helpers.ts";
+
+const made: string[] = [];
+const campaign = () => {
+  const d = copyExample();
+  made.push(join(d, ".."));
+  return d;
+};
+afterAll(() => {
+  for (const d of made) cleanup(d);
+});
+const put = (dir: string, rel: string, text: string) => {
+  mkdirSync(join(dir, rel, ".."), { recursive: true });
+  writeFileSync(join(dir, rel), text);
+};
+const BROKEN_KNOWLEDGE = "---\nbardo: knowledge\nholder: [\n---\n";
+const BROKEN_ENTITY = "---\nbardo: npc\nid: [\n---\n";
+
+/** What viewLens gives in `dir`: the viewing, or the error code it failed with. */
+const viewIn = (
+  dir: string,
+  spec: ViewSpec,
+  mode: LensMode,
+  options?: LensOptions,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* openStore(dir);
+      const r = yield* Effect.result(
+        mode === "optional"
+          ? viewLens(store, spec, mode, options)
+          : viewLens(store, spec, mode, options),
+      );
+      return r._tag === "Success"
+        ? { ok: true as const, view: r.success }
+        : { ok: false as const, code: r.failure.code };
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+const party: ViewSpec = { kind: "party" };
+
+describe("viewLens on a sound campaign", () => {
+  it("every mode builds the same party lens", async () => {
+    const dir = campaign();
+    const text = "Sister Ide waits by the fire with the cellar key.";
+    const shown: string[] = [];
+    for (const mode of ["fail-closed", "tolerant", "optional"] as const) {
+      const r = await viewIn(dir, party, mode);
+      if (!r.ok || r.view === null) throw new Error(mode);
+      shown.push(r.view.lens.redact(text));
+      expect(r.view.lens.viewers).toEqual(["wren", "tamsin"]);
+    }
+    expect(new Set(shown).size).toBe(1);
+    expect(shown[0]).toBe("a hooded pilgrim waits by the fire with [hidden].");
+  });
+  it("returns what the lens was built from", async () => {
+    const dir = campaign();
+    const r = await viewIn(dir, party, "fail-closed");
+    if (!r.ok || r.view === null) throw new Error("no view");
+    expect(r.view.config.party).toEqual(["wren", "tamsin"]);
+    expect(r.view.entities.has("hooded-pilgrim")).toBe(true);
+  });
+  it("a refused view fails with the refusal, and an optional one is null", async () => {
+    const dir = campaign();
+    const spec: ViewSpec = { kind: "character", id: "hollis" };
+    expect(await viewIn(dir, spec, "fail-closed")).toEqual({
+      ok: false,
+      code: "USAGE",
+    });
+    expect(await viewIn(dir, spec, "optional")).toEqual({
+      ok: true,
+      view: null,
+    });
+  });
+});
+
+describe("viewLens when a party member's knowledge does not read", () => {
+  it("fail-closed fails, optional is null, tolerant builds the lens without it", async () => {
+    const dir = campaign();
+    put(dir, "knowledge/wren.md", BROKEN_KNOWLEDGE);
+    expect(await viewIn(dir, party, "fail-closed")).toEqual({
+      ok: false,
+      code: "BAD_FILE",
+    });
+    expect(await viewIn(dir, party, "optional")).toEqual({
+      ok: true,
+      view: null,
+    });
+    const t = await viewIn(dir, party, "tolerant");
+    if (!t.ok || t.view === null) throw new Error("no tolerant view");
+    expect(t.view.claims).toEqual([]);
+    expect(t.view.lens.redact("Sister Ide")).toBe("a hooded pilgrim");
+  });
+});
+
+describe("viewLens when an entity file does not parse", () => {
+  it("only tolerant builds a player lens, and it leaves the file out", async () => {
+    const dir = campaign();
+    put(dir, "npcs/broken.md", BROKEN_ENTITY);
+    expect(await viewIn(dir, party, "fail-closed")).toEqual({
+      ok: false,
+      code: "BAD_FILE",
+    });
+    expect(await viewIn(dir, party, "optional")).toEqual({
+      ok: true,
+      view: null,
+    });
+    const t = await viewIn(dir, party, "tolerant");
+    if (!t.ok || t.view === null) throw new Error("no tolerant view");
+    expect(t.view.entities.has("hooded-pilgrim")).toBe(true);
+    expect(t.view.lens.redact("Sister Ide")).toBe("a hooded pilgrim");
+  });
+  it("a GM lens that names nothing reads no entity file", async () => {
+    const dir = campaign();
+    put(dir, "npcs/broken.md", BROKEN_ENTITY);
+    const gm: ViewSpec = { kind: "gm" };
+    expect(await viewIn(dir, gm, "fail-closed")).toEqual({
+      ok: false,
+      code: "BAD_FILE",
+    });
+    const r = await viewIn(dir, gm, "fail-closed", { names: false });
+    if (!r.ok || r.view === null) throw new Error("no GM view");
+    expect(r.view.entities.size).toBe(0);
+    expect(r.view.lens.view).toBe("gm");
+    // A player view always needs the entities.
+    expect(await viewIn(dir, party, "fail-closed", { names: false })).toEqual({
+      ok: false,
+      code: "BAD_FILE",
+    });
+  });
+});
+
+describe("tolerant viewLens without a readable bardo.json", () => {
+  it("has no viewers, so it hides every protected name and secret", async () => {
+    const dir = campaign();
+    put(dir, "bardo.json", "{");
+    expect(await viewIn(dir, party, "fail-closed")).toEqual({
+      ok: false,
+      code: "BAD_CAMPAIGN",
+    });
+    const t = await viewIn(dir, party, "tolerant");
+    if (!t.ok || t.view === null) throw new Error("no tolerant view");
+    expect(t.view.lens.viewers).toEqual([]);
+    expect(t.view.lens.redact("Sister Ide has the cellar key.")).toBe(
+      "a hooded pilgrim has [hidden].",
+    );
+  });
+});

@@ -56,7 +56,6 @@ import {
   type Lens,
   MARKETS_PATH,
   MAX_CAMPAIGN_NAME,
-  makeLens,
   offscreenAt,
   PACK_PATH,
   type Plan,
@@ -90,7 +89,6 @@ import {
   undoTarget,
   type ViewSpec,
   validLine,
-  viewRefusal,
   visitedPlaces,
   voidedRolls,
   type Warning,
@@ -100,15 +98,9 @@ import {
 } from "@bardo/core";
 import { Effect, FileSystem, Option, Path } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import {
-  emission,
-  lensWorld,
-  type Outcome,
-  partyLens,
-  protect,
-  resetEmission,
-} from "./boundary.ts";
+import { emission, type Outcome, protect, resetEmission } from "./boundary.ts";
 import { BardoError, bardoError, fromRefusal } from "./errors.ts";
+import { type Viewing, viewLens } from "./lens.ts";
 import { emitFailure, emitSuccess, type Success } from "./output.ts";
 import {
   locateCampaign,
@@ -467,7 +459,7 @@ const viewSpec = (input: { as: Option.Option<string>; gm: boolean }) =>
   Effect.sync(() => {
     const as = opt(input.as);
     // --gm --as <id> is anyone's viewpoint, GM information (review r3 F6); a plain --as takes
-    // a party character only, which viewRefusal checks once the campaign is loaded.
+    // a party character only, which viewLens (lens.ts) checks once the campaign is loaded.
     return (as !== null
       ? { kind: "character", id: as, ...(input.gm ? { gm: true } : {}) }
       : input.gm
@@ -498,14 +490,6 @@ interface Viewed {
   readonly lens: Lens;
 }
 
-/** The GM lens, for --gm views: it names everything. */
-const gmLens = (store: Store) =>
-  Effect.gen(function* () {
-    const config = yield* store.config;
-    const { map } = yield* store.entities;
-    return makeLens({ kind: "gm" }, { config, entities: map, claims: [] });
-  });
-
 /** Opens the campaign once and builds the view's lens once (see `guarded`). */
 const viewOf = (
   gm: boolean,
@@ -514,7 +498,13 @@ const viewOf = (
   Effect.gen(function* () {
     const store = held.store ?? (yield* open);
     held.store = store;
-    const lens = held.lens ?? (yield* gm ? gmLens(store) : partyLens(store));
+    const lens =
+      held.lens ??
+      (yield* viewLens(
+        store,
+        gm ? { kind: "gm" } : { kind: "party" },
+        "fail-closed",
+      )).lens;
     held.lens = lens;
     return { store, lens } satisfies Viewed;
   });
@@ -637,18 +627,17 @@ const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
     Effect.gen(function* () {
       const spec = yield* viewSpec(input);
       const store = yield* open;
-      const { config, map, claims, retired } = yield* lensWorld(store, spec);
+      const { lens, config, entities, claims } = yield* viewLens(
+        store,
+        spec,
+        "fail-closed",
+      );
       const st = yield* store.state;
       const clock = (parseEngine(st) ?? defaultEngine).clock;
       const w = yield* worldOf(store, { history: false, view: true });
       // NPCs stand where their routines put them now (world/whereabouts.ts).
-      const standing = standingAt(map, w.world.calendar, clock);
-      const v = sceneView(
-        { config, entities: standing, viewerClaims: claims, retired },
-        spec,
-      );
-      if (isRefusal(v)) return yield* fromRefusal(v);
-      const lens = makeLens(spec, { config, entities: map, claims, retired });
+      const standing = standingAt(entities, w.world.calendar, clock);
+      const v = sceneView({ config, entities: standing, claims }, lens);
       const world = worldLinesAt(
         w,
         standing,
@@ -1118,7 +1107,11 @@ const record = Command.make(
         };
         // The player may read this: the place and witnesses are named as the party knows
         // them, with ids only for names the party has learned (review r3 F5).
-        const lens = yield* partyLens(store);
+        const { lens } = yield* viewLens(
+          store,
+          { kind: "party" },
+          "fail-closed",
+        );
         const where = o.place === null ? null : lens.display(o.place);
         const witnesses = o.witnesses.map((id) => lens.display(id));
         return {
@@ -2584,29 +2577,9 @@ const history = Command.make(
         const { events, dice } = yield* store.logs;
         const st = yield* store.state;
         const limit = Math.max(1, Math.min(input.limit, 1000));
-        // The GM view needs no entities; a player view cannot be redacted without them.
-        const lens =
-          spec.kind === "gm"
-            ? makeLens(spec, {
-                config: yield* store.config,
-                entities: new Map(),
-                claims: [],
-              })
-            : yield* Effect.flatMap(lensWorld(store, spec), (w) => {
-                const refused = viewRefusal(spec, {
-                  config: w.config,
-                  entities: w.map,
-                });
-                if (refused) return fromRefusal(refused);
-                return Effect.succeed(
-                  makeLens(spec, {
-                    config: w.config,
-                    entities: w.map,
-                    claims: w.claims,
-                    retired: w.retired,
-                  }),
-                );
-              });
+        const { lens } = yield* viewLens(store, spec, "fail-closed", {
+          names: false,
+        });
         const { data: v, warnings: flagged } = historyView(
           events.lines,
           dice.lines,
@@ -2668,15 +2641,15 @@ const history = Command.make(
 /**
  * A file undo restored, as the party may see it: an entity file by the entity's display name,
  * a knowledge file by its holder's, with the path only when it gives nothing away; any other
- * file (bardo.json, a session log) by its path. Without a lens nothing is named.
+ * file (bardo.json, a session log) by its path. Without a view nothing is named.
  */
 function restoredFile(
   path: string,
-  lens: Lens | null,
-  entities: ReadonlyMap<string, Entity>,
+  view: Viewing | null,
   prior: string | null,
 ): { name: string; id?: string; path?: string } {
-  if (lens === null) return { name: "a file" };
+  if (view === null) return { name: "a file" };
+  const { lens, entities } = view;
   if (path.startsWith("knowledge/")) {
     const s = lens.display(path.slice("knowledge/".length, -".md".length));
     const name = `knowledge of ${s.name}`;
@@ -2739,22 +2712,10 @@ const undo = Command.make("undo", {}, () =>
       const { events } = yield* store.logs;
       const bySeq = new Map(events.lines.map((e) => [e.seq, e]));
       const target = bySeq.get(o.undid);
-      const view = yield* Effect.result(lensWorld(store, { kind: "party" }));
-      const w = view._tag === "Success" ? view.success : null;
-      const lens = w
-        ? makeLens(
-            { kind: "party" },
-            {
-              config: w.config,
-              entities: w.map,
-              claims: w.claims,
-              retired: w.retired,
-            },
-          )
-        : null;
-      const shown = lens && target ? eventFor(lens, target, bySeq) : null;
+      const view = yield* viewLens(store, { kind: "party" }, "optional");
+      const shown = view && target ? eventFor(view.lens, target, bySeq) : null;
       const restored = o.files.map((path) =>
-        restoredFile(path, lens, w?.map ?? new Map(), prior.get(path) ?? null),
+        restoredFile(path, view, prior.get(path) ?? null),
       );
       const data = {
         ...o,

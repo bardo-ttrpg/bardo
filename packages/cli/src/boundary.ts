@@ -8,31 +8,22 @@
 //   - When that lens cannot be built, an error keeps only its code and the generic message of
 //     the error table, a committed change is acknowledged without its output, and a read fails
 //     with BAD_FILE. `check`, whose job is to report broken files, uses a lens built from
-//     whatever still reads instead (see `tolerantLens`).
+//     whatever still reads instead (the tolerant mode of lens.ts).
 //   - Redaction here is the last safety net: commands hide what they know to be secret by
 //     classification (secret stats and counters, GM-only parts) before they render. Text is
 //     rendered before this point, so no rendering decision ever reads a redacted value.
 import {
-  type CampaignConfig,
-  defaultConfig,
-  ENTITY_FOLDERS,
-  type Entity,
   fieldKind,
-  type Knowledge,
   type Lens,
-  makeLens,
   markData,
-  type Protected,
-  parseEntityFile,
-  protectedOf,
   redactDeep,
   redactStrings,
   stripControl,
-  type ViewSpec,
   type Warning,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { BardoError, bardoError } from "./errors.ts";
+import { viewLens } from "./lens.ts";
 import type { Success } from "./output.ts";
 import type { Store } from "./store.ts";
 
@@ -65,93 +56,6 @@ export function resetEmission(opts: { gm?: boolean; tolerant?: boolean }) {
   emission.committed = null;
   emission.notices.length = 0;
 }
-
-/**
- * What a lens needs: the config, the entities, the knowledge of its viewers, and what the event
- * log says entities hid (so a removed entity's name and secrets stay hidden).
- */
-export const lensWorld = (store: Store, spec: ViewSpec) =>
-  Effect.gen(function* () {
-    const config = yield* store.config;
-    const { map } = yield* store.entities;
-    const retired = (yield* store.logs).events.lines.flatMap(
-      (e) => e.protect ?? [],
-    );
-    const viewers =
-      spec.kind === "party"
-        ? config.party
-        : spec.kind === "character"
-          ? [spec.id]
-          : [];
-    const claims: Knowledge["claims"][number][] = [];
-    for (const id of viewers)
-      if (map.has(id)) claims.push(...(yield* store.knowledge(id)).claims);
-    return { config, map, claims, retired };
-  });
-
-/** The party lens, from the files as they are now. */
-export const partyLens = (store: Store) =>
-  Effect.map(lensWorld(store, { kind: "party" }), (w) =>
-    makeLens(
-      { kind: "party" },
-      {
-        config: w.config,
-        entities: w.map,
-        claims: w.claims,
-        retired: w.retired,
-      },
-    ),
-  );
-
-/**
- * The party lens from whatever still reads, for check: an entity file that does not parse is
- * left out (what the event log recorded about it still hides its names and secrets), and so are
- * knowledge files that do not parse, which can only hide more. Every header that parses adds
- * its protections, also one whose id another file already holds (review m2 r3 F2).
- */
-export const tolerantLens = (store: Store) =>
-  Effect.gen(function* () {
-    // A broken bardo.json is one of the things check reports (review m2 r3 F6): without it the
-    // lens has no viewers, so it hides every protected name and secret it can gather.
-    const read = yield* Effect.result(store.config);
-    const config: CampaignConfig =
-      read._tag === "Success"
-        ? read.success
-        : { ...defaultConfig(""), party: [] };
-    const map = new Map<string, Entity>();
-    const duplicates: Protected[] = [];
-    for (const folder of ENTITY_FOLDERS)
-      for (const name of yield* store.listMarkdown(folder)) {
-        const path = `${folder}/${name}`;
-        const text = yield* Effect.orElseSucceed(store.read(path), () => null);
-        if (text === null) continue;
-        try {
-          const { header, body } = parseEntityFile(text);
-          if (!header) continue;
-          if (!map.has(header.id)) map.set(header.id, { path, header, body });
-          else {
-            const p = protectedOf(header);
-            if (p) duplicates.push(p);
-          }
-        } catch {
-          // check reports it.
-        }
-      }
-    const retired = [
-      ...(yield* store.logs).events.lines.flatMap((e) => e.protect ?? []),
-      ...duplicates,
-    ];
-    const claims: Knowledge["claims"][number][] = [];
-    for (const id of config.party) {
-      if (!map.has(id)) continue;
-      const k = yield* Effect.result(store.knowledge(id));
-      if (k._tag === "Success") claims.push(...k.success.claims);
-    }
-    return makeLens(
-      { kind: "party" },
-      { config, entities: map, claims, retired },
-    );
-  });
 
 /** What a party view adds when it showed a path with a hidden name replaced (review m2 r3 F6). */
 export const PATHS_HIDDEN_HINT =
@@ -407,9 +311,13 @@ export const protect = (outcome: Outcome) =>
         committed,
       ).outcome;
     const built = yield* Effect.result(
-      emission.tolerant ? tolerantLens(store) : partyLens(store),
+      viewLens(
+        store,
+        { kind: "party" },
+        emission.tolerant ? "tolerant" : "fail-closed",
+      ),
     );
-    const lens = built._tag === "Success" ? built.success : null;
+    const lens = built._tag === "Success" ? built.success.lens : null;
     let fromData = false;
     let marked: string | null = null;
     if (lens !== null) {

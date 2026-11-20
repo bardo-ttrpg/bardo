@@ -4,20 +4,16 @@
 // redacted. Only --as lists a character's sheet and own knowledge. --gm shows everything.
 import type { CampaignConfig } from "../campaign/config.ts";
 import type { Scalar } from "../entity/entityFile.ts";
-import type { Refusal } from "../errors.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import { visibleClaims } from "../knowledge/knowledge.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
 import {
   HIDDEN,
   type Lens,
-  makeLens,
-  type Protected,
   redactKeys,
   redactStrings,
   secretFit,
   type ViewSpec,
-  viewRefusal,
 } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 
@@ -148,34 +144,22 @@ function placeScene(
   };
 }
 
+/** The scene through `lens` (views/viewLens.ts builds it, and refuses a view first). */
 export function sceneView(
   world: {
     readonly config: CampaignConfig;
     readonly entities: ReadonlyMap<string, Entity>;
-    // The knowledge of the viewers: the party's for the party view, the character's for --as.
-    readonly viewerClaims: readonly Claim[];
-    // What the event log says entities hid (see views/lens.ts).
-    readonly retired?: readonly Protected[];
+    // The knowledge of the viewers: the --as view lists the character's own.
+    readonly claims: readonly Claim[];
   },
-  spec: ViewSpec,
-): SceneView | Refusal {
-  const { config, entities } = world;
-  const refused = viewRefusal(spec, world);
-  if (refused) return refused;
-  const me = spec.kind === "character" ? entities.get(spec.id) : undefined;
-  const viewers =
-    spec.kind === "character"
-      ? [spec.id]
-      : spec.kind === "party"
-        ? config.party
-        : [];
-  const claims = world.viewerClaims.filter((c) => viewers.includes(c.holder));
-  const lens = makeLens(spec, {
-    config,
-    entities,
-    claims,
-    ...(world.retired ? { retired: world.retired } : {}),
-  });
+  lens: Lens,
+): SceneView {
+  const { config, entities, claims } = world;
+  const [viewer] = lens.viewers;
+  const me =
+    lens.kind === "character" && viewer !== undefined
+      ? entities.get(viewer)
+      : undefined;
   const ref = refOf(lens);
   const party = config.party.map((id) => {
     const e = entities.get(id);

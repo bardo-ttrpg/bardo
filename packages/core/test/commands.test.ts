@@ -10,7 +10,6 @@ import { decideLearn } from "../src/commands/learn.ts";
 import { type Plan, validateWrite } from "../src/commands/plan.ts";
 import { decideRecord } from "../src/commands/record.ts";
 import { decideRoll } from "../src/commands/roll.ts";
-import { sceneView } from "../src/commands/scene.ts";
 import { appendSessionLine } from "../src/commands/session.ts";
 import { decideUndo } from "../src/commands/undo.ts";
 import { MAX_EXITS, parseEntityFile } from "../src/entity/entityFile.ts";
@@ -27,6 +26,7 @@ import { scriptedRng } from "../src/rng.ts";
 import { parseRuleFile } from "../src/rules/rule.ts";
 import { idRevealsName } from "../src/views/lens.ts";
 import type { CommitContext, Entity, Knowledge } from "../src/world.ts";
+import { sceneAs } from "./helpers.ts";
 
 const ctx = (seq: number): CommitContext => ({
   seq,
@@ -458,8 +458,8 @@ describe("record and learn", () => {
       claims: k.claims,
     };
     const view = (viewer: string, claims: Knowledge["claims"]) =>
-      sceneView(
-        { config: w.config, entities: w.entities, viewerClaims: claims },
+      sceneAs(
+        { config: w.config, entities: w.entities, claims },
         { kind: "character", id: viewer },
       );
     const wrenView = JSON.stringify(view("wren", wrenK.claims));
@@ -476,8 +476,8 @@ describe("record and learn", () => {
     );
     expect(
       JSON.stringify(
-        sceneView(
-          { config: w.config, entities: w.entities, viewerClaims: [] },
+        sceneAs(
+          { config: w.config, entities: w.entities, claims: [] },
           { kind: "gm" },
         ),
       ),

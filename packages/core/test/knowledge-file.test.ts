@@ -1,7 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
-import { sceneView } from "../src/commands/scene.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
 import {
   type Claim,
@@ -16,6 +15,7 @@ import {
   visibleClaims,
 } from "../src/knowledge/knowledge.ts";
 import type { Entity } from "../src/world.ts";
+import { sceneAs } from "./helpers.ts";
 
 const base: Claim = {
   id: "k_1",
@@ -271,11 +271,11 @@ describe("knowledge file format", () => {
         ),
       ],
     ]);
-    const view = sceneView(
+    const view = sceneAs(
       {
         config: { ...defaultConfig("T"), party: ["wren"] },
         entities,
-        viewerClaims: k.claims,
+        claims: k.claims,
       },
       { kind: "character", id: "wren" },
     );

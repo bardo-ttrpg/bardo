@@ -13,7 +13,6 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
-import { type Refusal, refuse } from "../errors.ts";
 import { type Claim, knowsName } from "../knowledge/knowledge.ts";
 import { stripControl } from "../text.ts";
 import type { Entity } from "../world.ts";
@@ -31,35 +30,6 @@ export type ViewSpec =
 /** What output calls the view: "gm" for --gm, with or without --as. */
 export const viewLabel = (spec: ViewSpec): ViewSpec["kind"] =>
   spec.kind === "character" && spec.gm ? "gm" : spec.kind;
-
-/**
- * Refuses a view the caller may not take. A plain --as takes a party character only, and every
- * other id gets the same USAGE answer, so the refusal does not tell an NPC from a typo. With
- * --gm, --as takes any character or NPC.
- */
-export function viewRefusal(
-  spec: ViewSpec,
-  world: {
-    readonly config: CampaignConfig;
-    readonly entities: ReadonlyMap<string, Entity>;
-  },
-): Refusal | null {
-  if (spec.kind !== "character") return null;
-  const me = world.entities.get(spec.id);
-  if (!spec.gm)
-    return world.config.party.includes(spec.id) &&
-      me?.header.kind === "character"
-      ? null
-      : refuse(
-          "USAGE",
-          "--as takes a character in the party. To see what anyone else knows, use --gm --as <id> (GM information: never show it to the player).",
-        );
-  if (!me)
-    return refuse("UNKNOWN_ENTITY", `No character has the id “${spec.id}”.`);
-  if (me.header.kind !== "character" && me.header.kind !== "npc")
-    return refuse("NOT_A_CHARACTER", `“${spec.id}” is not a character or NPC.`);
-  return null;
-}
 
 export interface Lens {
   readonly kind: ViewSpec["kind"];
