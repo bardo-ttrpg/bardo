@@ -83,9 +83,48 @@ describe("review #2: a usage error does not echo what was typed", () => {
     expect(text.stderr).toMatch(/\S/);
     expect(text.stderr).not.toContain("nosuchcommand");
   });
+  it("a cluster of unknown short flags is one message, not one per letter (re-review P3-7)", () => {
+    for (const args of [
+      ["scene", "-Sister Ide"],
+      ["--json", "scene", "-xyz"],
+    ]) {
+      const r = run(args);
+      expect(r.code, args.join(" ")).toBe(1);
+      const said = everything(r).match(/Unrecognized flag/g) ?? [];
+      expect(said.length, args.join(" ")).toBe(1);
+    }
+  });
   it("still names a flag the command does have", () => {
     const r = run(["--json", "check", "--gmm"]);
     expect(r.code).toBe(1);
     expect(JSON.parse(r.stdout).error.message).toContain("--gm");
+  });
+});
+
+// Re-review m5-sec P3-8: NO_CAMPAIGN is not a parser error, but it is the one other place where
+// what was typed (the --campaign path, which may be a hidden name) came back.
+describe("re-review P3-8: NO_CAMPAIGN does not echo the --campaign path", () => {
+  it("in text and JSON, for an absolute and a relative path", () => {
+    for (const path of [
+      "/nonexistent/Sister Ide",
+      "../the-cellar-key",
+      `/nonexistent/Sis${ZWSP}ter Ide`,
+    ])
+      for (const args of [
+        ["--campaign", path, "scene"],
+        ["--campaign", path, "--json", "scene"],
+        ["--campaign", path, "check"],
+      ]) {
+        const r = run(args);
+        expect(r.code, args.join(" ")).toBe(4);
+        expect(everything(r), args.join(" ")).toContain("NO_CAMPAIGN");
+        expect(everything(r), args.join(" ")).not.toMatch(
+          /Sister|Ide|cellar|nonexistent|Sis/,
+        );
+      }
+  });
+  it("says where to look instead", () => {
+    const r = run(["--campaign", "/nonexistent/x", "--json", "scene"]);
+    expect(JSON.parse(r.stdout).error.message).toContain("pass --campaign");
   });
 });
