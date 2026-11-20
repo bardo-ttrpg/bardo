@@ -1,0 +1,41 @@
+# Security
+
+## Supported versions
+
+Only the latest release of `@bardo/cli` gets security fixes. Until 1.0.0 is released, that means the `main` branch.
+
+## Report a vulnerability
+
+Use GitHub private vulnerability reporting: open the repository's **Security** tab and choose **Report a vulnerability**. Please do not open a public issue for a security problem.
+
+Say what you ran, what happened and what you expected. A campaign folder or a short script that reproduces it helps most.
+
+You can expect a first answer within a week. If the report is valid, a fix and a note in `CHANGELOG.md` follow, and you are credited if you wish. Bardo is a small project run by one person, so there is no bug bounty and no fixed deadline.
+
+## Threat model
+
+Bardo runs on your computer, reads and writes a campaign folder, and calls no AI and no network service.
+
+- **The campaign folder is untrusted input.** A folder you downloaded, or one an agent edited, may hold hostile files: oversized, malformed, linked outside the folder, or forged. Bardo reads them defensively and refuses what it cannot read safely. It never runs campaign content: no scripts, no commands, no code from a file.
+- **Player views keep secrets.** `## GM only` text, secret facts and hidden names stay out of everything the player can see, in text and in `--json`, including error messages. `--gm` is the explicit GM view.
+- **Bardo writes only its own files.** Journal recovery and undo write only the files Bardo manages (entity files, rules, knowledge, session logs, its world files and `.bardo/`), with content that reads back. They never write agent configuration such as `.claude/settings.json`, `.mcp.json` or `CLAUDE.md`.
+- **Out of scope:** another process on your computer that changes the campaign while Bardo runs and races it on purpose, and a coding agent that you have allowed to run any command. Bardo cannot stop an agent from reading a file it is allowed to read. Keep secrets out of the campaign folder if the agent must not see them: Bardo's secrecy applies to what Bardo prints, not to what an agent reads from the files directly.
+
+## Known limits
+
+These are known and accepted.
+
+- **No `openat` on macOS and Windows.** On Linux, an atomic write creates and renames its temp file through a checked folder descriptor. Elsewhere it checks the path before and after. A hostile process that swaps a folder for a link in between can leave an empty temp file outside the campaign. No final file is written outside.
+- **A renamed folder on Linux.** The checked folder descriptor cannot tell that the campaign folder, or a folder above it, was renamed while a command ran. This needs another process acting on purpose, like the other races here.
+- **The lock is created by path.** The lock file in `.bardo/` is created by path, so a hostile process that swaps `.bardo` for a link at that moment can leave a `lock` file (pid, host, time and token, no campaign text) outside the campaign.
+- **Case-insensitive file systems.** On macOS and Windows, `npcs/claude.md` is the same file as `npcs/CLAUDE.md`. Bardo's file gate refuses `CLAUDE.md` and `AGENTS.md` by name in the folders where it writes, but an entity or rule file with a valid Bardo header and a lowercase agent-file name is accepted. Neither platform has been tested yet. CI covers them once the repository is public.
+- **The lookalike-character table is partial.** A `## GM only` heading is recognised after control and format characters are stripped, compatibility forms are folded, combining marks and default-ignorable characters are dropped, and common lookalike letters are mapped. A lookalike character not in the table can still defeat the heading.
+- **An unreadable header keeps a hidden name in its file name.** If an entity file's header cannot be read at all (no `shown_as` line, no `name` line, an empty file or no header), `bardo check` cannot know which name to hide and shows the file's path as it is. Bardo names its own files by id, so this arises only from a file named by hand. `bardo check --gm` shows real paths anyway.
+- **The log ceiling is 256 MB.** `.bardo/events.jsonl` and `.bardo/dice.jsonl` are read whole, so a log under the ceiling can still be slow and use a lot of memory (a log of about 190 MB takes several seconds to read). Over the ceiling, Bardo refuses the log. A session file under its 16 MB cap can exhaust a very small heap.
+- **`bardo check` reads every tracked file.** Each file is size-capped, but a campaign with tens of thousands of session or entity files makes `check` slow. Other commands refuse a campaign over the 2,000-entity cap.
+- **Player views can over-hide.** To stay safe, a view may hide a harmless word that matches a secret. How initiative order is shown in a fight is also an accepted residual.
+- **Paraphrased leaks.** Bardo hides exact secrets. It cannot stop the agent from paraphrasing a secret it was told with `--gm`. The playtest leak check matches words, so it does not catch a paraphrase either.
+
+## Playtests
+
+The playtest harness (`tools/playtest`) runs real agents inside bubblewrap on Linux: the filesystem is read-only except the run folder and the agent's own state, and host sockets and private folders are hidden. The network stays open because the agents need their model APIs, and agents can still read most files outside the hidden list, such as other projects and most of `~/.config`. Do not run a playtest on a machine with files you cannot let an agent read. See `tools/playtest/README.md`.

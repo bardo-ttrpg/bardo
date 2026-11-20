@@ -1,16 +1,115 @@
 # Bardo
 
-Bardo turns any coding agent (Claude Code, Codex, OpenCode) into a capable tabletop RPG Game Master.
+Bardo turns a coding agent (Claude Code, Codex or OpenCode) into a tabletop RPG Game Master.
 
-The agent tells the story. Bardo keeps it honest. It handles your campaign's rules, fair dice, what each character knows, GM-only secrets, the world's clock and simulation, history and undo. Everything lives in plain files in a campaign folder on your computer, with no cloud and no account. Bardo calls no AI itself, so you need no API key for it.
+The agent tells the story. Bardo is the referee and the memory: it rolls the dice fairly, keeps the rules you agreed, remembers what each character knows, hides what the GM keeps secret, runs the clock and lets you undo. Bardo calls no AI of its own, so it needs no API key and no account. Everything lives in plain files in a folder on your computer.
 
 > Status: early development, not released yet.
 
-## Requirements
+## What you need
 
 - Node.js 22 or newer
 - pnpm
+- One coding agent: Claude Code, Codex or OpenCode
 
-## License
+## Install
+
+```sh
+pnpm add -g @bardo/cli
+```
+
+To try it without installing:
+
+```sh
+pnpx @bardo/cli --help
+```
+
+The command is `bardo`.
+
+## Quick start
+
+Make a campaign folder:
+
+```sh
+bardo init the-lost-bell --name "The Lost Bell"
+```
+
+This creates the folder with `bardo.json`, a guide for the agent (`AGENTS.md` and `CLAUDE.md`) and empty folders for your characters, places and rules.
+
+Add a place, a character and someone for them to meet. Your agent can do this for you from a setting you describe, but this is what it runs:
+
+```sh
+bardo add place "The Lantern Inn" --text "A low, smoky room." --gm-text "The cellar hides the bell."
+bardo add character "Wren" --at the-lantern-inn --fact wits=2 --counter hp=10
+bardo add npc "Sister Ide" --shown-as "a hooded pilgrim" --at the-lantern-inn --secret carries="the stolen bell"
+```
+
+Play a scene:
+
+```sh
+bardo scene
+bardo roll 2d6+WITS --who wren --reason "Wren looks for the bell"
+bardo record "Wren searches the cellar and finds only dust."
+```
+
+`scene` shows what the party can see. `roll` makes one fair roll and logs it with its reason. `record` writes down what happened, and everyone present learns it.
+
+Run these from inside the campaign folder, or add `--campaign <folder>` to any command.
+
+## Play with an agent
+
+Open the campaign folder with your agent and ask it to run the game.
+
+- **Claude Code:** start `claude` in the campaign folder. It reads `CLAUDE.md`, which points to `AGENTS.md`.
+- **Codex:** start `codex` in the campaign folder. It reads `AGENTS.md`.
+- **OpenCode:** start `opencode` in the campaign folder. It reads `AGENTS.md`.
+
+`AGENTS.md` is the Game Master guide Bardo wrote into your campaign. It tells the agent to use `bardo` for every roll, move and fact, and never to reveal secrets. The agent needs permission to run `bardo` commands.
+
+The same guide also exists as an agent skill, `bardo-gm`, in `skills/bardo-gm/SKILL.md` in this repository. Copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`) if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
+
+## What stays secret
+
+The player sees only what the party knows.
+
+- **GM-only text.** In any entity file, everything under a `## GM only` heading stays out of the player's view. Use `--gm-text` when adding an entity, or write the heading by hand.
+- **Secret facts.** `--secret key=value` hides that fact, and the value is hidden wherever it appears.
+- **Hidden names.** An NPC added with `--shown-as "a hooded pilgrim"` appears under that description until a character learns the real name (`bardo learn wren "…" --name hooded-pilgrim`).
+- **Per-character knowledge.** `bardo scene --as wren` shows what Wren alone knows.
+
+The plain commands (`scene`, `history`, `world`) are safe to show to the player. The GM views add `--gm` (for example `bardo scene --gm`) and show everything, so the agent keeps those to itself.
+
+## Files are the truth
+
+A campaign is a folder of Markdown files you can open and read:
+
+- `bardo.json`: the name, party and house style.
+- `characters/`, `npcs/`, `places/`, `things/`: one file per entity.
+- `rules/`: the rules of play, in your own words.
+- `knowledge/`: what each character knows.
+- `sessions/`: one log per day of play.
+- `.bardo/`: Bardo's own history, dice log and undo images. Do not edit it.
+
+Put the folder in git or a backup tool and it is your save game. After you edit a file by hand, run `bardo check`. It lists problems, and `bardo check --accept` adopts your edit.
+
+## Undo
+
+```sh
+bardo undo
+```
+
+This undoes the latest event: its files, the clock, the fight and the schedule. Its dice rolls stay in the log, marked void, so no one can quietly re-roll a bad result. `bardo history` shows what happened.
+
+## Support Bardo
+
+Bardo is free and MIT-licensed. If it is useful to you, you can support its development with [GitHub Sponsors](https://github.com/sponsors/armando-andre).
+
+<!-- STRIPE_LINK -->
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to work on Bardo, and [SECURITY.md](SECURITY.md) to report a vulnerability. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
 
 MIT

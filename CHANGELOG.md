@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to Bardo are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Bardo follows [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] – Unreleased
+
+The first release. Bardo is a local, file-based referee and memory for an AI Game Master. The agent narrates; Bardo calls no AI.
+
+### Added
+
+- **Campaign folders.** `bardo init` creates a campaign: `bardo.json`, a Game Master guide for the agent (`AGENTS.md` and `CLAUDE.md`) and folders for characters, NPCs, places, things, rules, knowledge and sessions. `bardo add` adds a character, NPC, place or thing. Everything is plain Markdown you can read and edit.
+- **Fair dice.** `bardo roll` rolls dice (`2d6+1`, `d20+STR`, keep-highest and keep-lowest, success pools), reads named stats from the roller, and logs every roll with its reason. Re-rolls are flagged.
+- **Rules with the player's approval.** `bardo rules` drafts a named check with outcome bands. A check can be rolled only after the player approves the exact rule, and again if the rule changes.
+- **What each character knows.** `bardo record` and `bardo learn` keep per-character knowledge. `bardo scene --as <character>` shows what one character knows.
+- **Secrets.** Text under `## GM only`, `secret:` facts, secret counters and stats, and the real names of NPCs shown under a description stay out of the player's view, in every command and in `--json`. `--gm` views show everything for the GM. Player output goes through one boundary that hides them.
+- **Time.** A clock with an optional calendar, `bardo time advance`, and scheduled consequences that fire when the clock passes them.
+- **Places and travel.** `bardo move` and `bardo travel` move characters along exits and run the clock for each leg.
+- **Fights and numbers.** A generic fight tracker (`bardo fight`), counters (`bardo counter`) and conditions (`bardo condition`). Bardo tracks the numbers; the approved rules decide what a hit does.
+- **A generated world.** `bardo world seed` fills a campaign's blanks with regions, settlements, routes, history and markets from a seed. `bardo world pack use` picks the words the world uses. `bardo world routine` gives NPCs a daily routine. `bardo scene` and `bardo world` show today's weather, festivals, prices and news.
+- **History and undo.** `bardo history` shows what happened. `bardo undo` restores the files, clock, fight and schedule from before the latest event; its rolls stay in the log, marked void.
+- **Checks and repair.** `bardo check` reports problems in a campaign, `--accept` adopts hand edits, `--fix` repairs a torn last log line, and `--gm` shows real paths for repairs. It exits 2 when it finds errors.
+- **Crash safety.** A change is journaled, so a crash mid-command is completed or rolled forward by the next command. One command at a time holds the campaign lock.
+- **Machine output.** Every command takes `--json` and returns one JSON object, with stable error codes and exit codes.
+- **The `bardo-gm` agent skill**, generated from the same source as the campaign guide.
+- **A playtest harness** (`pnpm playtest`) that plays Claude Code, Codex, OpenCode or a scripted player through a game inside a sandbox and checks the result: no leaked secrets, no invented rolls, approvals respected. It is not published.
+- **Tests.** Unit and property tests, mutation testing (`pnpm mutate`) and coverage (`pnpm coverage`).
+- **Project docs and CI.** README, CONTRIBUTING, SECURITY, this changelog, funding links, and a CI workflow for Linux, macOS and Windows on Node 22 and 24.
+
+### Security
+
+- A hostile campaign folder is treated as untrusted input. Bardo never runs anything it finds there.
+- Invisible, lookalike and combining characters in a `## GM only` heading no longer defeat it.
+- Usage and parse errors no longer echo the text you typed, so they cannot show a hidden name or secret.
+- `bardo check` no longer shows a hidden name through a file path.
+- File reads are bounded and checked before they are read: size caps, no symbolic links out of the campaign, no hard-linked logs, no named pipes, and a 2,000-entity cap. The event and dice logs have a 256 MB ceiling.
+- Parsing is linear: long adversarial lines no longer hang a command.
+- A forged or hand-edited journal or undo image can write only the files Bardo itself manages, with content that reads back. It can no longer write agent configuration such as `.claude/settings.json`, `.mcp.json` or `CLAUDE.md`.
+- Journal records must each be one line, so recovery cannot add forged lines to the logs.
+- A forged lock file cannot block the campaign or add lines to the output.
+- Event numbers have an upper bound.
+- Files that cannot be written safely are refused before anything is changed, so a command does not half-apply.
+
+[1.0.0]: https://github.com/armando-andre/bardo/releases/tag/v1.0.0
