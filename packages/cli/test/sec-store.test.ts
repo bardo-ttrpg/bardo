@@ -864,3 +864,34 @@ describe("fix round P1-1: replay, undo and commit write only the exact files Bar
     expect(snapshot(dir, false)).toEqual(before);
   });
 });
+
+describe("fix round P2-3: a .bardo file that is a link inside the campaign is refused before any write", () => {
+  const cases = [
+    [".bardo/events.jsonl", "real.jsonl", ["record", "hello"]],
+    [".bardo/dice.jsonl", "real.jsonl", ["roll", "2d6", "--reason", "x"]],
+    [".bardo/events.jsonl", "../npcs/hollis.md", ["record", "hello"]],
+    [".bardo/state.json", "real.json", ["record", "hello"]],
+  ] as const;
+  for (const [rel, target, cmd] of cases)
+    it(`${rel} -> ${target}: ${cmd[0]} is BAD_FILE and writes nothing`, async () => {
+      const dir = campaign();
+      mkdirSync(join(dir, ".bardo"));
+      if (!target.startsWith(".."))
+        writeFileSync(
+          join(dir, ".bardo", target),
+          target.endsWith(".json")
+            ? `${JSON.stringify({ bardo: 1, revision: 0, clock: 0 })}\n`
+            : "",
+        );
+      symlinkSync(target, join(dir, rel));
+      const before = snapshot(dir, false);
+      const r = await bardoIn(dir, "--json", ...cmd);
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: { code: "BAD_FILE" },
+      });
+      expect(snapshot(dir, false)).toEqual(before);
+      const gm = await bardoIn(dir, "--json", "check", "--gm");
+      expect(JSON.stringify(gm.json)).not.toContain("PENDING_RECOVERY");
+    });
+});
