@@ -1,13 +1,17 @@
 import { isValidId } from "./campaign/path.ts";
+import { isRecord } from "./guards.ts";
 import { sha256Hex } from "./hash.ts";
 import { COMMENT_MARK, LINE_CONTROL } from "./text.ts";
 
-export const MAX_CLOCK = 1_000_000_000;
+/** The furthest the world clock may run, in minutes since the campaign's start. */
+export const MAX_CLOCK_MINUTES = 1_000_000_000;
 
 export interface Consequence {
   readonly id: string;
   readonly text: string;
+  /** The world-clock minute it fires. */
   readonly due: number;
+  /** The place whose witnesses see it fire; null: wherever the party stands together then. */
   readonly at: string | null;
   readonly gm: boolean;
   readonly made: number;
@@ -48,10 +52,10 @@ export const defaultEngine: EngineState = {
   schedule: EMPTY_SCHEDULE,
 };
 
-const isObj = (x: unknown): x is Record<string, unknown> =>
-  typeof x === "object" && x !== null && !Array.isArray(x);
+const isObj = isRecord;
+const isInt = (x: unknown): x is number => Number.isSafeInteger(x);
 const nat = (x: unknown, max = Number.MAX_SAFE_INTEGER): x is number =>
-  Number.isSafeInteger(x) && (x as number) >= 0 && (x as number) <= max;
+  isInt(x) && x >= 0 && x <= max;
 const line = (x: unknown, max: number): x is string =>
   typeof x === "string" &&
   x.length > 0 &&
@@ -66,7 +70,7 @@ function parseConsequence(x: unknown): Consequence | null {
     typeof x.id !== "string" ||
     !/^c[1-9]\d{0,8}$/.test(x.id) ||
     !line(x.text, 500) ||
-    !nat(x.due, MAX_CLOCK) ||
+    !nat(x.due, MAX_CLOCK_MINUTES) ||
     !(x.at === null || (typeof x.at === "string" && isValidId(x.at))) ||
     typeof x.gm !== "boolean" ||
     !nat(x.made)
@@ -76,9 +80,27 @@ function parseConsequence(x: unknown): Consequence | null {
     id: x.id,
     text: x.text,
     due: x.due,
-    at: x.at as string | null,
+    at: x.at,
     gm: x.gm,
     made: x.made,
+  };
+}
+
+function parseCombatant(c: unknown): Combatant | null {
+  if (!isObj(c) || typeof c.id !== "string" || !isValidId(c.id)) return null;
+  if (!(c.init === null || isInt(c.init))) return null;
+  if (!(c.secretInit === undefined || c.secretInit === true)) return null;
+  const raw = c.left;
+  let left: Combatant["left"];
+  if (raw === null) left = null;
+  else if (isObj(raw) && (raw.reason === null || line(raw.reason, 200)))
+    left = { reason: raw.reason };
+  else return null;
+  return {
+    id: c.id,
+    init: c.init,
+    left,
+    ...(c.secretInit === true ? { secretInit: true as const } : {}),
   };
 }
 
@@ -86,55 +108,41 @@ function parseFight(x: unknown): Fight | null {
   if (!isObj(x) || !Array.isArray(x.order) || x.order.length > 64) return null;
   const order: Combatant[] = [];
   for (const c of x.order) {
-    if (!isObj(c) || typeof c.id !== "string" || !isValidId(c.id)) return null;
-    if (!(c.init === null || Number.isSafeInteger(c.init))) return null;
-    if (!(c.secretInit === undefined || c.secretInit === true)) return null;
-    const left = c.left;
-    if (
-      !(
-        left === null ||
-        (isObj(left) && (left.reason === null || line(left.reason, 200)))
-      )
-    )
-      return null;
-    order.push({
-      id: c.id,
-      init: c.init as number | null,
-      left: left === null ? null : { reason: left.reason as string | null },
-      ...(c.secretInit === true ? { secretInit: true as const } : {}),
-    });
+    const combatant = parseCombatant(c);
+    if (combatant === null) return null;
+    order.push(combatant);
   }
   if (new Set(order.map((c) => c.id)).size !== order.length) return null;
   if (
     !nat(x.started) ||
-    !nat(x.startedAt, MAX_CLOCK) ||
+    !nat(x.startedAt, MAX_CLOCK_MINUTES) ||
     !nat(x.round) ||
-    (x.round as number) < 1 ||
+    x.round < 1 ||
     !nat(x.turns) ||
     !nat(x.current) ||
-    (order.length > 0 && (x.current as number) >= order.length)
+    (order.length > 0 && x.current >= order.length)
   )
     return null;
   return {
     started: x.started,
-    startedAt: x.startedAt as number,
-    round: x.round as number,
-    current: x.current as number,
-    turns: x.turns as number,
+    startedAt: x.startedAt,
+    round: x.round,
+    current: x.current,
+    turns: x.turns,
     order,
   };
 }
 
 /** The engine part of a parsed state.json (or of an undo image); null when it is invalid. */
 export function parseEngine(o: unknown): EngineState | null {
-  if (!isObj(o) || !nat(o.clock, MAX_CLOCK)) return null;
+  if (!isObj(o) || !nat(o.clock, MAX_CLOCK_MINUTES)) return null;
   const fight =
     o.fight === undefined || o.fight === null ? null : parseFight(o.fight);
   if (o.fight !== undefined && o.fight !== null && fight === null) return null;
   let schedule = EMPTY_SCHEDULE;
   if (o.schedule !== undefined) {
     const s = o.schedule;
-    if (!isObj(s) || !nat(s.next) || (s.next as number) < 1) return null;
+    if (!isObj(s) || !nat(s.next) || s.next < 1) return null;
     if (!Array.isArray(s.pending) || s.pending.length > 64) return null;
     const pending: Consequence[] = [];
     for (const c of s.pending) {
@@ -143,13 +151,19 @@ export function parseEngine(o: unknown): EngineState | null {
       pending.push(p);
     }
     if (new Set(pending.map((c) => c.id)).size !== pending.length) return null;
-    schedule = { next: s.next as number, pending };
+    schedule = { next: s.next, pending };
   }
-  return { clock: o.clock as number, fight, schedule };
+  return { clock: o.clock, fight, schedule };
 }
 
+export type EngineFields = {
+  readonly clock: number;
+  readonly fight?: Fight;
+  readonly schedule?: Schedule;
+};
+
 /** The canonical JSON of the engine part: the clock, then the fight and schedule if any. */
-export function engineFields(e: EngineState): Record<string, unknown> {
+export function engineFields(e: EngineState): EngineFields {
   return {
     clock: e.clock,
     ...(e.fight ? { fight: e.fight } : {}),
@@ -180,7 +194,7 @@ export function stateObject(
   return {
     bardo: 1,
     revision,
-    ...(engineFields(engine) as { clock: number }),
+    ...engineFields(engine),
     ...extra,
   };
 }

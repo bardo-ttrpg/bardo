@@ -1,7 +1,7 @@
 import { isValidId } from "../campaign/path.ts";
 import { elementAt, hasLength, isMember } from "../guards.ts";
 import { hasControl, utf8Length } from "../text.ts";
-import type { EconomyProfile } from "./economy.ts";
+import { type EconomyProfile, MARKET_SIZES } from "./economy.ts";
 import {
   CROSSINGS,
   type Crossing,
@@ -312,12 +312,13 @@ export function parseMarkets(
       issues.add("BAD_PROFILE");
       continue;
     }
-    const [settlementId, size, producesField, needsField] = f;
+    const [settlementId, sizeField, producesField, needsField] = f;
+    const size = MARKET_SIZES.find((s) => String(s) === sizeField);
     const produces = goods(producesField, known);
     const needs = goods(needsField, known);
     if (
       !isValidId(settlementId) ||
-      !/^[1-5]$/.test(size) ||
+      size === undefined ||
       !produces ||
       !needs ||
       produces.length < 1 ||
@@ -332,7 +333,7 @@ export function parseMarkets(
     seen.add(settlementId);
     profiles.push({
       settlementId,
-      size: Number(size),
+      size,
       produces: [...produces].sort(),
       needs: [...needs].sort(),
     });

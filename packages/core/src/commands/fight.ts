@@ -1,4 +1,4 @@
-import type { CampaignConfig } from "../campaign/config.ts";
+import { type CampaignConfig, combatChoice } from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { type Tally, tally, tallyText } from "../fight/tally.ts";
@@ -278,14 +278,14 @@ export function decideFightStart(
     order: ordered,
   };
   const warnings: Warning[] = [];
-  const combat = world.config.combat ?? null;
-  if (combat === "none")
+  const combat = combatChoice(world.config);
+  if (combat.kind === "none")
     warnings.push({
       code: "NO_COMBAT_RULES",
       message:
         'This campaign has no combat rules ("combat": "none"). Agree with the player how each exchange is resolved; Bardo only tracks the turns.',
     });
-  else if (combat === null)
+  else if (combat.kind === "unset")
     warnings.push({
       code: "COMBAT_RULES_UNSET",
       message:

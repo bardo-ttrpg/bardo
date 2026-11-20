@@ -2,7 +2,7 @@ import type { CampaignConfig } from "../campaign/config.ts";
 import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
 import { type Claim, knowsName } from "../knowledge/knowledge.ts";
-import { stripControl } from "../text.ts";
+import { escapeRe, stripControl } from "../text.ts";
 import type { Entity } from "../world.ts";
 
 export type ViewSpec =
@@ -146,7 +146,6 @@ export function secretToken(value: Scalar): string | null {
   return secretFit(value) === "searchable" ? normalSecret(value) : null;
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const key = (s: string) => stripControl(s).normalize("NFC").toLowerCase();
 const BEFORE = "(?<![\\p{L}\\p{N}_])(?<!\\p{N}[.,])";
 const AFTER = "(?![\\p{L}\\p{N}_])(?![.,]\\p{N})";

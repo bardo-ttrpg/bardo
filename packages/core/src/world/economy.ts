@@ -1,12 +1,17 @@
+import { elementAt } from "../guards.ts";
 import { materialize, type WorldDna } from "./dna.ts";
 import { type Canon, route } from "./geography.ts";
 import { basePrice, goodNames, type WorldPack } from "./pack.ts";
 
 export type Good = string;
 
+/** How big a settlement is, from 1 (hamlet) to 5 (city). From 3 up it also trades made goods. */
+export type MarketSize = 1 | 2 | 3 | 4 | 5;
+export const MARKET_SIZES: readonly MarketSize[] = [1, 2, 3, 4, 5];
+
 export interface EconomyProfile {
   readonly settlementId: string;
-  readonly size: number;
+  readonly size: MarketSize;
   readonly produces: readonly Good[];
   readonly needs: readonly Good[];
 }
@@ -28,7 +33,7 @@ export function settlementEconomy(
     "economy",
     [settlementId],
     (rng): EconomyProfile => {
-      const size = 1 + rng.int(5);
+      const size = elementAt(MARKET_SIZES, rng.int(MARKET_SIZES.length));
       const natural = pack.terrains[place.terrain]?.goods ?? [];
       const pool = [...natural, ...(size >= 3 ? pack.madeGoods : [])];
       const produces = new Set<Good>();

@@ -1,4 +1,4 @@
-import { MAX_CLOCK } from "../state.ts";
+import { MAX_CLOCK_MINUTES } from "../state.ts";
 import { rngFrom, subSeed, type WorldDna } from "./dna.ts";
 import type { Climate, WorldPack } from "./pack.ts";
 
@@ -12,7 +12,7 @@ export interface Weather {
 }
 
 export const MAX_DAY =
-  Math.floor(MAX_CLOCK / MIN_MINUTES_PER_DAY) + MAX_FORECAST_DAYS;
+  Math.floor(MAX_CLOCK_MINUTES / MIN_MINUTES_PER_DAY) + MAX_FORECAST_DAYS;
 
 const climateOfTerrain = (terrain: string, pack: WorldPack): Climate =>
   pack.terrains[terrain]?.climate ?? "mild";

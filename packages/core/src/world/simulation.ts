@@ -6,6 +6,12 @@ export const WINDOW_DAYS = 30;
 export const MAX_WINDOWS = 120;
 export const EVENT_WINDOWS = 2;
 
+/** A settlement has an event in a window when its roll is below this; of those, the lowest
+ * third are shortages, the next third gluts, the rest caravans. */
+const EVENT_CHANCE = 0.35;
+const SHORTAGE_BELOW = 0.12;
+const GLUT_BELOW = 0.24;
+
 export type SimKind = "shortage" | "glut" | "caravan";
 export interface SimEvent {
   readonly id: string;
@@ -33,9 +39,9 @@ function decide(
     subSeed(dna, "simulation", [profile.settlementId, String(window)]),
   );
   const roll = rng.next();
-  if (roll >= 0.35) return null;
+  if (roll >= EVENT_CHANCE) return null;
   const kind: SimKind =
-    roll < 0.12 ? "shortage" : roll < 0.24 ? "glut" : "caravan";
+    roll < SHORTAGE_BELOW ? "shortage" : roll < GLUT_BELOW ? "glut" : "caravan";
   const pool: readonly Good[] =
     kind === "glut"
       ? profile.produces

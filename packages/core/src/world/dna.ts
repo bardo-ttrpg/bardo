@@ -1,5 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { elementAt } from "../guards.ts";
 
 export interface WorldDna {
   readonly seed: string;
@@ -86,10 +87,17 @@ export function rngFrom(seed: number): SeedRng {
     },
     pick(items) {
       if (items.length === 0) throw new Error("pick() needs items");
-      return items[Math.floor(next() * items.length)] as never;
+      return elementAt(items, Math.floor(next() * items.length));
     },
   };
 }
+
+/** An integer from `min` to `max`, both included. */
+export const intBetween = (
+  rng: Pick<SeedRng, "int">,
+  min: number,
+  max: number,
+): number => min + rng.int(max - min + 1);
 
 export interface Materialized<R> {
   readonly id: string;

@@ -1,5 +1,6 @@
 import type { CalendarDef } from "../time/calendar.ts";
-import { rngFrom, subSeed, type WorldDna } from "./dna.ts";
+import { elementAt } from "../guards.ts";
+import { intBetween, rngFrom, subSeed, type WorldDna } from "./dna.ts";
 import type { WorldPack } from "./pack.ts";
 
 export type GeneratedCalendar =
@@ -28,11 +29,11 @@ export function generateCalendar(
     return { ok: false, code: "BAD_PACK" };
   const dna: WorldDna = { seed, generators: { calendar: 1 }, constraints: {} };
   const rng = rngFrom(subSeed(dna, "calendar", []));
-  const count = 8 + rng.int(5);
+  const count = intBetween(rng, 8, 12);
   const pool = [...names.months];
   const months = Array.from({ length: count }, () => ({
-    name: pool.splice(rng.int(pool.length), 1)[0] as string,
-    days: 20 + rng.int(13),
+    name: elementAt(pool.splice(rng.int(pool.length), 1), 0),
+    days: intBetween(rng, 20, 32),
   }));
   const seasonNames = rng.pick(names.seasons);
   const seasons = seasonNames.map((name, i) => ({
@@ -41,7 +42,7 @@ export function generateCalendar(
       .slice(0, Math.floor((i * count) / seasonNames.length))
       .reduce((n, m) => n + m.days, 0),
   }));
-  const weekdays = names.weekdays.slice(0, 5 + rng.int(4));
+  const weekdays = names.weekdays.slice(0, intBetween(rng, 5, 8));
   return {
     ok: true,
     calendar: {
@@ -49,9 +50,9 @@ export function generateCalendar(
       weekdays,
       leap: null,
       hoursPerDay,
-      start: { year: 1 + rng.int(900), month: 0, day: 1 },
+      start: { year: intBetween(rng, 1, 900), month: 0, day: 1 },
       seasons,
-      moonPeriodDays: 24 + rng.int(9),
+      moonPeriodDays: intBetween(rng, 24, 32),
     },
   };
 }

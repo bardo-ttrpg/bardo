@@ -4,7 +4,7 @@ import {
   chillInWinter,
   climateIn,
   forecast,
-  MAX_CLOCK,
+  MAX_CLOCK_MINUTES,
   MAX_DAY,
   MAX_FORECAST_DAYS,
   DEFAULT_PACK as P,
@@ -129,7 +129,7 @@ describe("climateIn", () => {
 describe("weather at the largest clocks (M3 fix 5)", () => {
   it("covers every day the clock can reach, with 1-hour days, plus a full forecast", () => {
     // the shortest day a calendar allows is one hour
-    const lastDay = Math.floor(MAX_CLOCK / 60);
+    const lastDay = Math.floor(MAX_CLOCK_MINUTES / 60);
     expect(MAX_DAY).toBeGreaterThanOrEqual(lastDay + MAX_FORECAST_DAYS - 1);
     for (const day of [600_000_060 / 60, lastDay - 1, lastDay])
       for (const c of ["mild", "hot", "cold"] as const)

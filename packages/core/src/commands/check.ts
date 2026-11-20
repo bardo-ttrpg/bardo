@@ -1,4 +1,8 @@
-import { type CampaignConfig, parseConfig } from "../campaign/config.ts";
+import {
+  type CampaignConfig,
+  combatChoice,
+  parseConfig,
+} from "../campaign/config.ts";
 import { isValidId } from "../campaign/path.ts";
 import {
   EntityFileError,
@@ -9,6 +13,7 @@ import {
   parseEntityFile,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
+import { escapeRe } from "../text.ts";
 import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
 import {
   type DiceLine,
@@ -97,7 +102,7 @@ const at = (text: string, re: RegExp) => {
   return i < 0 ? "" : ` (line ${i + 1})`;
 };
 const exitLine = (to: string) => {
-  const t = to.replace(/\./g, "\\.");
+  const t = escapeRe(to);
   return new RegExp(`^(?: {2}- ${t}(?::|\\s|$)|exits:.*[[, ]${t}[\\],])`);
 };
 function proseLine(
@@ -463,12 +468,8 @@ export function checkCampaign(input: CheckInput): CheckReport {
         e.path,
       );
   }
-  if (
-    config &&
-    typeof config.combat === "string" &&
-    config.combat !== "none" &&
-    !ruleIds.has(config.combat)
-  )
+  const combat = config ? combatChoice(config) : { kind: "unset" as const };
+  if (combat.kind === "rule" && !ruleIds.has(combat.rule))
     warn(
       "UNKNOWN_RULE",
       '"combat" names a rule that has no file under rules/.',

@@ -1,3 +1,4 @@
+import { isRecord, isStringArray } from "../guards.ts";
 import { isValidId } from "./path.ts";
 
 export const CAMPAIGN_FORMAT = 1;
@@ -36,7 +37,26 @@ export type ConfigParse =
   | { ok: true; config: CampaignConfig }
   | { ok: false; message: string };
 
-const nullableString = (v: unknown) => v === null || typeof v === "string";
+const nullableString = (v: unknown): v is string | null =>
+  v === null || typeof v === "string";
+
+const isCombatSetting = (v: unknown): v is string | null =>
+  v === null ||
+  (typeof v === "string" &&
+    (v === "none" || /^[a-z][a-z0-9_-]{0,63}$/.test(v)));
+
+/** How a campaign resolves fights: not decided yet, no rules at all, or a rule file's id. */
+export type CombatChoice =
+  | { readonly kind: "unset" }
+  | { readonly kind: "none" }
+  | { readonly kind: "rule"; readonly rule: string };
+
+/** The stored `combat` field (absent or null, "none", or a rule id) as a choice. */
+export const combatChoice = (config: CampaignConfig): CombatChoice => {
+  const c = config.combat ?? null;
+  if (c === null) return { kind: "unset" };
+  return c === "none" ? { kind: "none" } : { kind: "rule", rule: c };
+};
 
 export function parseConfig(text: string): ConfigParse {
   let raw: unknown;
@@ -45,9 +65,9 @@ export function parseConfig(text: string): ConfigParse {
   } catch {
     return { ok: false, message: "bardo.json is not valid JSON." };
   }
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+  if (!isRecord(raw))
     return { ok: false, message: "bardo.json must hold one JSON object." };
-  const o = raw as Record<string, unknown>;
+  const o = raw;
   if (o.bardo !== CAMPAIGN_FORMAT)
     return {
       ok: false,
@@ -64,8 +84,8 @@ export function parseConfig(text: string): ConfigParse {
     };
   const party = o.party ?? [];
   if (
-    !Array.isArray(party) ||
-    party.some((p) => typeof p !== "string" || !isValidId(p)) ||
+    !isStringArray(party) ||
+    party.some((p) => !isValidId(p)) ||
     new Set(party).size !== party.length
   )
     return {
@@ -76,27 +96,17 @@ export function parseConfig(text: string): ConfigParse {
   if (!nullableString(dice))
     return { ok: false, message: '"dice" must be text or null.' };
   const combat = o.combat ?? null;
-  if (
-    !(
-      combat === null ||
-      combat === "none" ||
-      (typeof combat === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(combat))
-    )
-  )
+  if (!isCombatSetting(combat))
     return {
       ok: false,
       message: '"combat" must be null, "none" or a rule id.',
     };
   if (o.travel !== undefined) {
-    const t = o.travel as { modes?: unknown };
-    const modes = t?.modes;
+    const t = o.travel;
+    const modes = isRecord(t) ? t.modes : undefined;
     if (
-      typeof t !== "object" ||
-      t === null ||
-      Array.isArray(t) ||
-      typeof modes !== "object" ||
-      modes === null ||
-      Array.isArray(modes) ||
+      !isRecord(t) ||
+      !isRecord(modes) ||
       Object.keys(modes).length > 32 ||
       Object.entries(modes).some(
         ([k, v]) =>
@@ -114,11 +124,9 @@ export function parseConfig(text: string): ConfigParse {
       };
   }
   if (o.world !== undefined) {
-    const w = o.world as Record<string, unknown>;
+    const w = o.world;
     if (
-      typeof w !== "object" ||
-      w === null ||
-      Array.isArray(w) ||
+      !isRecord(w) ||
       (w.seed !== undefined &&
         (typeof w.seed !== "string" || !WORLD_SEED.test(w.seed))) ||
       (w.minutesPerStage !== undefined &&
@@ -133,16 +141,10 @@ export function parseConfig(text: string): ConfigParse {
           '"world" must be {"seed": "<8 to 64 lowercase hex digits>", "minutesPerStage": <1 to 1440>}.',
       };
   }
-  const style = (o.style ?? { tone: null, narration: null }) as Record<
-    string,
-    unknown
-  >;
-  if (
-    typeof style !== "object" ||
-    style === null ||
-    !nullableString(style.tone ?? null) ||
-    !nullableString(style.narration ?? null)
-  )
+  const style = o.style ?? { tone: null, narration: null };
+  const tone = isRecord(style) ? (style.tone ?? null) : undefined;
+  const narration = isRecord(style) ? (style.narration ?? null) : undefined;
+  if (!isRecord(style) || !nullableString(tone) || !nullableString(narration))
     return {
       ok: false,
       message: '"style" must hold "tone" and "narration" as text or null.',
@@ -153,14 +155,10 @@ export function parseConfig(text: string): ConfigParse {
       ...o,
       bardo: 1,
       name: o.name,
-      party: party as string[],
-      dice: dice as string | null,
-      ...(o.combat === undefined ? {} : { combat: combat as string | null }),
-      style: {
-        ...style,
-        tone: (style.tone ?? null) as string | null,
-        narration: (style.narration ?? null) as string | null,
-      },
+      party,
+      dice,
+      ...(o.combat === undefined ? {} : { combat }),
+      style: { ...style, tone, narration },
     },
   };
 }

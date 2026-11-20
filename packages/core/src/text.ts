@@ -25,6 +25,8 @@ export const PATH_FORBIDDEN = /[/\\:*?"<>|]/u;
 export const PATH_FORBIDDEN_ALL = /[/\\:*?"<>|]/gu;
 const CONTROL = /(?![\t\n])[\p{Cc}\p{Cf}\u2028\u2029]/gu;
 const HAS_CONTROL = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+/** `s` as a regular-expression source that matches exactly that text. */
+export const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export const stripControl = (text: string) => text.replace(CONTROL, "");
 /** Whether a protected value holds a control or invisible character (tab and newline too). */
 export const hasControl = (text: string) => HAS_CONTROL.test(text);

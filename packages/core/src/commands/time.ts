@@ -1,6 +1,10 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
-import { type Consequence, type EngineState, MAX_CLOCK } from "../state.ts";
+import {
+  type Consequence,
+  type EngineState,
+  MAX_CLOCK_MINUTES,
+} from "../state.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration, parseDuration } from "../time/duration.ts";
@@ -101,7 +105,7 @@ export function decideTimeAdvance(
   const bad = reasonRefusal(input.reason);
   if (bad) return bad;
   const to = engine.clock + d.minutes;
-  if (to > MAX_CLOCK)
+  if (to > MAX_CLOCK_MINUTES)
     return refuse("BAD_DURATION", "The clock cannot run that far.");
   const passed = passTime(
     engine,
@@ -170,7 +174,8 @@ export function decideSchedule(
   const full = pendingRefusal(engine.schedule.pending);
   if (full) return full;
   const due = engine.clock + d.minutes;
-  if (due > MAX_CLOCK) return refuse("BAD_DURATION", "That is too far ahead.");
+  if (due > MAX_CLOCK_MINUTES)
+    return refuse("BAD_DURATION", "That is too far ahead.");
   const c: Consequence = {
     id: `c${engine.schedule.next}`,
     text: input.text,

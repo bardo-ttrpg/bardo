@@ -3,6 +3,7 @@ import type { EconomyProfile } from "../src/index.ts";
 import {
   EVENT_WINDOWS,
   eventPercent,
+  MARKET_SIZES,
   MAX_WINDOWS,
   DEFAULT_PACK as P,
   recentEvents,
@@ -152,7 +153,7 @@ describe("simulation cost", () => {
   it("a full 10-year span for a large region stays well under a second, and recent events are far cheaper", () => {
     const big: EconomyProfile[] = Array.from({ length: 300 }, (_, i) => ({
       settlementId: `place_${String(i).padStart(20, "0")}`,
-      size: 1 + (i % 5),
+      size: MARKET_SIZES[i % 5] ?? 1,
       produces: ["grain"],
       needs: ["salt"],
     }));

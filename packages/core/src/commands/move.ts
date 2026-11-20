@@ -1,7 +1,7 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { serializeEntityFile } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { MAX_CLOCK } from "../state.ts";
+import { MAX_CLOCK_MINUTES } from "../state.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration } from "../time/duration.ts";
@@ -250,7 +250,7 @@ export function decideMove(
   }
   const engine = engineOf(ctx);
   const reach = engine.clock + minutes;
-  if (reach > MAX_CLOCK)
+  if (reach > MAX_CLOCK_MINUTES)
     return refuse("BAD_DURATION", "The clock cannot run that far.");
   const ids = new Set(movers.map((m) => m.header.id));
   const others = routineWhere(world.entities, world.calendar);
@@ -383,7 +383,7 @@ export function decideTravel(
     return leg;
   });
   const total = leave - engine.clock;
-  if (leave > MAX_CLOCK)
+  if (leave > MAX_CLOCK_MINUTES)
     return refuse("BAD_DURATION", "The clock cannot run that far.");
   const ids = new Set(movers.map((m) => m.header.id));
   const where = underway(world.entities, world.calendar, ids, legs);
