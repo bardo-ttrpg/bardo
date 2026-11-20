@@ -387,11 +387,12 @@ export function checkCampaign(input: CheckInput): CheckReport {
 
   // The world: its pack, its files, and the NPCs' routines.
   const pack = world.pack;
-  const packBroken = parsed.pack !== null && !parsed.pack.ok;
-  if (parsed.pack && !parsed.pack.ok)
+  const badPack = parsed.pack?.ok === false ? parsed.pack : null;
+  const packBroken = badPack !== null;
+  if (badPack)
     err(
       "BAD_PACK",
-      `The world pack does not read: ${packIssueText(parsed.pack.issues)}. Fix it, or run bardo world pack use default.`,
+      `The world pack does not read: ${packIssueText(badPack.issues)}. Fix it, or run bardo world pack use default.`,
       PACK_PATH,
     );
   const settlements = new Set<string>();
