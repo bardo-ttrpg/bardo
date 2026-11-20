@@ -91,7 +91,7 @@ describe("a default-ignorable code point or a combining mark in a GM heading", (
           ["__gm only__"],
         ),
         (inserts, form) => {
-          const lines = [...form];
+          const lines: string[] = [...form];
           for (const [col, ch] of inserts) {
             const line = Array.from(lines[0] ?? "");
             line.splice(col % (line.length + 1), 0, ch);
