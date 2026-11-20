@@ -68,10 +68,11 @@ const tolerantSource = (store: Store, spec: ViewSpec) =>
         const text = yield* Effect.orElseSucceed(store.read(path), () => null);
         if (text !== null) files.push({ path, text });
       }
-    const { entities, duplicates } = tolerantEntities(files);
+    const { entities, duplicates, recovered } = tolerantEntities(files);
     const retired = [
       ...retiredOf((yield* store.logs).events.lines),
       ...duplicates,
+      ...recovered,
     ];
     const claims: Claim[] = [];
     for (const id of lensViewers(spec, config, entities)) {

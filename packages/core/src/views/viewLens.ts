@@ -11,6 +11,7 @@ import {
   protectedOf,
   type ViewSpec,
 } from "./lens.ts";
+import { recoverProtected } from "./recover.ts";
 
 export interface LensSource {
   readonly config: CampaignConfig;
@@ -66,13 +67,20 @@ export function lensFor(spec: ViewSpec, source: LensSource): Lens | Refusal {
  * The entities of whatever entity files parse, for check's lens: a file that does not parse is
  * left out, and so is one without a header. Every header that parses adds its protections, also
  * one whose id an earlier file already holds (review m2 r3 F2): those come back as
- * `duplicates`, to be hidden like retired protections.
+ * `duplicates`, to be hidden like retired protections. A file that does not parse is left out
+ * too, but what it still says to hide comes back in `recovered` (review m5-format #3): its path
+ * may hold the name it hides.
  */
 export function tolerantEntities(
   files: readonly { readonly path: string; readonly text: string }[],
-): { entities: Map<string, Entity>; duplicates: Protected[] } {
+): {
+  entities: Map<string, Entity>;
+  duplicates: Protected[];
+  recovered: Protected[];
+} {
   const entities = new Map<string, Entity>();
   const duplicates: Protected[] = [];
+  const recovered: Protected[] = [];
   for (const { path, text } of files)
     try {
       const { header, body } = parseEntityFile(text);
@@ -83,6 +91,9 @@ export function tolerantEntities(
         const p = protectedOf(header);
         if (p) duplicates.push(p);
       }
-    } catch {}
-  return { entities, duplicates };
+    } catch {
+      const p = recoverProtected(text);
+      if (p) recovered.push(p);
+    }
+  return { entities, duplicates, recovered };
 }

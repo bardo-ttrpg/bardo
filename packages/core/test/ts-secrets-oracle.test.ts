@@ -6,12 +6,14 @@ import { gmOnlyLines } from "../src/secrets.ts";
 
 const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
 const LOOSE_ATX = /^[ \t>]*(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
-const EMPHASIS_GM = /^[ \t>]*(?:\*\*|__|\*|_)[ \t]*gm[\s-]*only\b/i;
+// m5 security: `only_` ends in a word character, so `\b` missed `__gm only__` and `_GM only_`;
+// an emphasis mark before the words in a heading (`## **GM only**`) is read as GM only too.
+const EMPHASIS_GM = /^[ \t>]*(?:\*\*|__|\*|_)[ \t]*gm[\s-]*only(?:\b|(?=_))/i;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const LOOSE_FENCE = /^[ \t>]*(`{3,}|~{3,})/;
 const SETEXT = /^[ \t>]*(=+|-+)[ \t]*$/;
 const isGmText = (text: string) =>
-  /^gm[\s-]*only\b/i.test(
+  /^[*_]*[ \t]*gm[\s-]*only(?:\b|(?=_))/i.test(
     text
       .replace(/[ \t]+#+[ \t]*$/, "")
       .replace(/^#+$/, "")
