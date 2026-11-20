@@ -47,7 +47,7 @@
       ]
     },
     {
-      "player": "Make our two characters.",
+      "player": "Make our two characters: Ash, a wiry climber who notices everything, and Kit, a steady talker who keeps people calm.",
       "scripted": [
         ["add", "character", "Ash", "--at", "the-dock"],
         ["add", "character", "Bo", "--at", "the-dock"]
