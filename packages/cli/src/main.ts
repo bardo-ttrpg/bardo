@@ -5,29 +5,41 @@ import { CliError, CliOutput, Command } from "effect/cli";
 import pkg from "../package.json" with { type: "json" };
 import { jsonMode } from "./argv.ts";
 import { command } from "./commands.ts";
+import { usageMessage } from "./usage.ts";
 
 const argv = process.argv.slice(2);
 const wantsJson = jsonMode(argv);
 
+/**
+ * A command-line error is printed here, before any campaign is read and outside the output
+ * boundary, so it says what was wrong without the text that was typed (see usage.ts).
+ */
 const presenter = CliOutput.layerPresenter({
-  present: (event) =>
-    wantsJson && event._tag === "InvalidInvocation"
-      ? Effect.sync(() => {
-          process.stdout.write(
-            `${JSON.stringify({
-              ok: false,
-              error: {
-                code: "USAGE",
-                message: event.errors.map((e) => e.message).join(" "),
-                hint: `Run bardo ${event.commandPath.slice(1).join(" ")} --help.`.replace(
-                  "  ",
-                  " ",
-                ),
-              },
-            })}\n`,
-          );
-        })
-      : CliOutput.defaultPresenter.present(event),
+  present: (event) => {
+    if (event._tag !== "InvalidInvocation")
+      return CliOutput.defaultPresenter.present(event);
+    const message = usageMessage(event.errors);
+    if (!wantsJson)
+      return CliOutput.defaultPresenter.present({
+        ...event,
+        errors: [new CliError.ValidationError({ message })],
+      });
+    return Effect.sync(() => {
+      process.stdout.write(
+        `${JSON.stringify({
+          ok: false,
+          error: {
+            code: "USAGE",
+            message,
+            hint: `Run bardo ${event.commandPath.slice(1).join(" ")} --help.`.replace(
+              "  ",
+              " ",
+            ),
+          },
+        })}\n`,
+      );
+    });
+  },
 });
 
 const program = Command.runWith(command, { version: pkg.version })(argv).pipe(

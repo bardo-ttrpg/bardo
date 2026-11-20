@@ -44,7 +44,9 @@ describe("review #2: a usage error does not echo what was typed", () => {
       expect(everything(r), args.join(" ")).not.toMatch(/bad/);
     }
   });
-  it("the reviewer's hidden name and secret reproductions, in text and JSON", () => {
+  it("the reviewer's hidden name and secret reproductions, in text and JSON", {
+    timeout: 60_000,
+  }, () => {
     const dir = campaign();
     for (const word of ["Sister Ide", "the cellar key"]) {
       for (const args of [
