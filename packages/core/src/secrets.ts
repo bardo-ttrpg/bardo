@@ -1,14 +1,15 @@
 import { groupAt } from "./guards.ts";
+import { stripControl } from "./text.ts";
 
 const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
 const LOOSE_ATX = /^[ \t>]*(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
-const EMPHASIS_GM = /^[ \t>]*(?:\*\*|__|\*|_)[ \t]*gm[\s-]*only\b/i;
+const EMPHASIS_GM = /^[ \t>]*(?:\*\*|__|\*|_)[ \t]*gm[\s-]*only(?:\b|(?=_))/i;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const LOOSE_FENCE = /^[ \t>]*(`{3,}|~{3,})/;
 const SETEXT = /^[ \t>]*(=+|-+)[ \t]*$/;
 
 const isGmText = (text: string) =>
-  /^gm[\s-]*only\b/i.test(
+  /^[*_]*[ \t]*gm[\s-]*only(?:\b|(?=_))/i.test(
     text
       .replace(/[ \t]+#+[ \t]*$/, "")
       .replace(/^#+$/, "")
@@ -35,6 +36,29 @@ interface Span {
   readonly head?: true;
 }
 
+/**
+ * The ways a line can read. The viewer reads it with control and format characters stripped, and
+ * a compatibility form (a fullwidth `＃＃`) may be read as its plain twin, so a GM marker or a
+ * fence counts if any of the three reads as one. Anything that ends a span uses the raw line only:
+ * both choices can only make a span longer.
+ */
+const readings = (line: string): readonly string[] => {
+  const seen = stripControl(line);
+  const folded = stripControl(seen.normalize("NFKC"));
+  return [...new Set([line, seen, folded])];
+};
+
+const fenceRun = (re: RegExp, rs: readonly string[]): string | null => {
+  let longest: string | null = null;
+  for (const r of rs) {
+    const m = re.exec(r);
+    const run = m ? groupAt(m, 1) : null;
+    if (run !== null && (longest === null || run.length > longest.length))
+      longest = run;
+  }
+  return longest;
+};
+
 function classify(lines: readonly string[]): Span[] {
   const out: Span[] = [];
   let gmLevel: HeadingLevel | null = null;
@@ -42,14 +66,23 @@ function classify(lines: readonly string[]): Span[] {
   for (let i = 0; i < lines.length; i++) {
     const line = (lines[i] ?? "").replace(/\r$/, "");
     const next = (lines[i + 1] ?? "").replace(/\r$/, "");
-    const gmAtx = gmMarkerLevel(line);
-    const gmSetext =
+    const reads = readings(line);
+    let gmAtx: HeadingLevel | null = null;
+    for (const r of reads) {
+      const l = gmMarkerLevel(r);
+      if (l !== null) gmAtx = gmAtx === null ? l : Math.min(gmAtx, l);
+    }
+    const underlines =
       gmAtx === null &&
-      isGmText(setextText(line)) &&
       line.trim() !== "" &&
-      SETEXT.test(next);
+      reads.some((r) => isGmText(setextText(r)))
+        ? readings(next).filter((r) => SETEXT.test(r))
+        : [];
+    const gmSetext = underlines.length > 0;
     if (gmAtx !== null || gmSetext) {
-      const level = gmAtx ?? (setextText(next).trim().startsWith("=") ? 1 : 2);
+      const level =
+        gmAtx ??
+        (underlines.some((r) => setextText(r).trim().startsWith("=")) ? 1 : 2);
       gmLevel = gmLevel === null ? level : Math.min(gmLevel, level);
       out.push({ line: i, gm: true, head: true });
       if (gmSetext) out.push({ line: ++i, gm: true, head: true });
@@ -68,9 +101,8 @@ function classify(lines: readonly string[]): Span[] {
       out.push({ line: i, gm: gmLevel !== null });
       continue;
     }
-    const f = (gmLevel !== null ? LOOSE_FENCE : FENCE).exec(line);
-    if (f) {
-      const run = groupAt(f, 1);
+    const run = fenceRun(gmLevel !== null ? LOOSE_FENCE : FENCE, reads);
+    if (run !== null) {
       fence = { char: run.charAt(0), len: run.length };
       out.push({ line: i, gm: gmLevel !== null });
       continue;

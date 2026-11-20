@@ -52,6 +52,7 @@ const FORMS: Record<string, string[]> = {
   atxQuoted: ["> ## GM only"],
   atxTabbed: ["\t## GM only"],
   atxWithTail: ["## GM only: the vault"],
+  atxEmphasised: ["## **GM only**"],
   setextDash: ["GM only", "-------"],
   setextEquals: ["gm-only", "====="],
   emphasisStars: ["**GM only**"],
@@ -59,8 +60,11 @@ const FORMS: Record<string, string[]> = {
   emphasisSingle: ["_GM only_"],
 };
 
-const insertAt = (line: string, at: number, ch: string) =>
-  line.slice(0, at) + ch + line.slice(at);
+const insertAt = (line: string, at: number, ch: string) => {
+  const chars = Array.from(line);
+  chars.splice(at, 0, ch);
+  return chars.join("");
+};
 
 /** The lines with invisible characters put at random places inside them. */
 const withInsertions = (lines: string[]) =>
@@ -77,7 +81,7 @@ const withInsertions = (lines: string[]) =>
       const out = [...lines];
       for (const [row, col, ch] of inserts) {
         const line = out[row] ?? "";
-        out[row] = insertAt(line, col % (line.length + 1), ch);
+        out[row] = insertAt(line, col % (Array.from(line).length + 1), ch);
       }
       return out;
     });
@@ -124,7 +128,9 @@ describe("a GM heading with invisible characters inside it still hides its secti
   it("the heading classifies like its stripped self, line for line (property)", () => {
     fc.assert(
       fc.property(
-        fc.constantFrom(...Object.values(FORMS)).chain((f) => withInsertions(f)),
+        fc
+          .constantFrom(...Object.values(FORMS))
+          .chain((f) => withInsertions(f)),
         (heading) => {
           const doc = [PUBLIC, ...heading, SECRET, "## Back", PUBLIC];
           const plain = doc.map(stripControl);
@@ -143,9 +149,11 @@ describe("a GM heading with invisible characters inside it still hides its secti
   it("a fence whose marks hold an invisible character still shelters the GM span", () => {
     const text = `## GM only\n\`${c(0x200b)}\`\`\n## Public\n${SECRET}\n\`\`\`\n${SECRET} after`;
     expect(player(text)).not.toContain(SECRET);
-    expect(player(`intro\n\`\`${c(0x200b)}\`\n## G${c(0xad)}M only\n\`\`\`\n${SECRET}`)).not.toContain(
-      SECRET,
-    );
+    expect(
+      player(
+        `intro\n\`\`${c(0x200b)}\`\n## G${c(0xad)}M only\n\`\`\`\n${SECRET}`,
+      ),
+    ).not.toContain(SECRET);
   });
 
   it("a heading inside a GM section that only looks like one after stripping does not end it", () => {

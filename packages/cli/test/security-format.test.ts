@@ -1,6 +1,6 @@
 // Review m5-format #1 to #3 and #8, from the reviewer's reproductions. Each runs the command as
 // the party would and looks at every byte it prints.
-import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
