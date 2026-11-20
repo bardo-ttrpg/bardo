@@ -18,9 +18,17 @@ import {
 } from "../src/commands/fight.ts";
 import type { RollDraft } from "../src/commands/plan.ts";
 import { decideRoll, rollView } from "../src/commands/roll.ts";
+import {
+  firedView,
+  scheduledView,
+  timeAdvanceView,
+} from "../src/commands/time.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
 import { isRefusal } from "../src/errors.ts";
+import { clockView } from "../src/time/clock.ts";
+import type { Fired } from "../src/time/schedule.ts";
 import { HIDDEN, makeLens } from "../src/views/lens.ts";
+import { worldLineView } from "../src/world/view.ts";
 import type { Entity } from "../src/world.ts";
 import { lcgRng } from "./helpers.ts";
 
@@ -328,6 +336,115 @@ describe("fightView", () => {
         for (const c of v.order)
           if (c.name !== "Tamsin") expect(c.init).toBe(HIDDEN);
         expect(JSON.stringify(v)).not.toMatch(/7314\d|973\d/);
+      }),
+    );
+  });
+});
+
+const firedOf = (o: Partial<Fired> = {}): Fired => ({
+  id: "c1",
+  text: "The bell rings.",
+  gm: false,
+  due: 5,
+  firedAt: 5,
+  place: "crossing",
+  witnesses: ["wren", "hooded"],
+  ...o,
+});
+const arbFired = fc.record({
+  id: fc.stringMatching(/^c\d{1,3}$/),
+  text: fc.constantFrom("Rain.", "The bell rings."),
+  gm: fc.boolean(),
+  due: fc.nat(),
+  firedAt: fc.nat(),
+  place: fc.option(fc.constantFrom(...entities.keys()), { nil: null }),
+  witnesses: fc.array(fc.constantFrom(...entities.keys()), { maxLength: 4 }),
+});
+
+describe("firedView and the time views", () => {
+  it("leaves GM-only consequences out, counting them, and names places and witnesses as known", () => {
+    const v = firedView(party, [
+      firedOf(),
+      firedOf({ id: "c2", gm: true, text: "GM secret." }),
+    ]);
+    expect(v).toEqual({
+      fired: [
+        {
+          id: "c1",
+          text: "The bell rings.",
+          place: { name: "a nameless crossing" },
+          witnesses: [
+            { id: "wren", name: "Wren" },
+            { name: "a hooded pilgrim" },
+          ],
+        },
+      ],
+      gmFired: 1,
+    });
+  });
+  it("time advance replaces what fired by what the view may see, in place", () => {
+    const o = {
+      from: clockView(0, null),
+      to: clockView(10, null),
+      minutes: 10,
+      duration: "10m",
+      reason: null,
+      fired: [firedOf({ gm: true })],
+    };
+    const v = timeAdvanceView(o, party);
+    expect(Object.keys(v)).toEqual([
+      "from",
+      "to",
+      "minutes",
+      "duration",
+      "reason",
+      "fired",
+      "gmFired",
+    ]);
+    expect(v).toMatchObject({ fired: [], gmFired: 1 });
+  });
+  it("a scheduled consequence names its place as the view knows it", () => {
+    const o = {
+      id: "c3",
+      due: clockView(5, null),
+      in: "5m",
+      at: "crossing",
+      gm: false,
+      text: "Rain.",
+      pending: 1,
+    };
+    expect(scheduledView(o, party).at).toEqual({ name: "a nameless crossing" });
+    expect(scheduledView(o, gm).at).toEqual({
+      id: "crossing",
+      name: "Silverbriar",
+    });
+    expect(scheduledView({ ...o, at: null }, party).at).toBeNull();
+  });
+  it("a world line names its place and who is there as the view knows them", () => {
+    const l = {
+      place: "crossing",
+      weather: null,
+      festival: null,
+      prices: null,
+      present: ["hooded", "tamsin"],
+    };
+    expect(worldLineView(party, l)).toEqual({
+      place: { name: "a nameless crossing" },
+      weather: null,
+      festival: null,
+      prices: null,
+      present: [{ name: "a hooded pilgrim" }, { id: "tamsin", name: "Tamsin" }],
+    });
+  });
+  it("property: no GM-only consequence and no hidden name reaches a party view", () => {
+    fc.assert(
+      fc.property(fc.array(arbFired, { maxLength: 6 }), (fired) => {
+        const v = firedView(party, fired);
+        expect(v.gmFired).toBe(fired.filter((f) => f.gm).length);
+        expect(v.fired.map((f) => f.id)).toEqual(
+          fired.filter((f) => !f.gm).map((f) => f.id),
+        );
+        expect(leaks(v)).toEqual([]);
       }),
     );
   });

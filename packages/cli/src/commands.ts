@@ -2,14 +2,12 @@
 // @bardo/core, commit through the store, print.
 import { randomBytes } from "node:crypto";
 import {
-  CALENDAR_PATH,
   type CheckInput,
   checkCampaign,
   clockView,
   dateFacts,
   decideAccept,
   decideAdd,
-  decideCancel,
   decideLearn,
   decideMove,
   decidePackUse,
@@ -17,8 +15,6 @@ import {
   decideRoutine,
   decideRulesAdd,
   decideRulesApprove,
-  decideSchedule,
-  decideTimeAdvance,
   decideTravel,
   decideUndo,
   decideWorldSeed,
@@ -30,9 +26,9 @@ import {
   ERROR_CODES,
   eventFor,
   type Fired,
+  firedView,
   GEOGRAPHY_PATH,
   gmReport,
-  HISTORY_PATH,
   historyView,
   isRefusal,
   type Lens,
@@ -44,14 +40,12 @@ import {
   parseEngine,
   parseEntityFile,
   plan,
-  readWorld,
   recordedApprovals,
   rulePath,
   ruleShow,
   rulesList,
   type SceneView,
   sceneView,
-  scheduleView,
   serializeConfig,
   sha256Hex,
   standingAt,
@@ -59,9 +53,7 @@ import {
   undoTarget,
   validLine,
   visitedPlaces,
-  type WorldData,
-  type WorldLine,
-  worldLine,
+  type WorldLineView,
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -90,6 +82,13 @@ import {
   storeOptions,
   viewSpec,
 } from "./commands/shared.ts";
+import { firedLines, time } from "./commands/time.ts";
+import {
+  loadWorld,
+  placesOf,
+  worldLinesAt,
+  worldLineText,
+} from "./commands/worldLines.ts";
 import { BardoError, bardoError, fromRefusal } from "./errors.ts";
 import { lensOf, lensSource, type Viewing, viewLens } from "./lens.ts";
 import type { Success } from "./output.ts";
@@ -303,7 +302,7 @@ const facts = (o: Record<string, unknown>) =>
     )
     .join(", ");
 
-type SceneShown = SceneView & { readonly world?: readonly WorldLineShown[] };
+type SceneShown = SceneView & { readonly world?: readonly WorldLineView[] };
 function sceneText(v: SceneShown): string {
   const ref = (r: { id?: string; name: string }) =>
     r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name;
@@ -725,327 +724,6 @@ const learn = Command.make(
   ),
 );
 
-// ---- time ------------------------------------------------------------------------------
-
-// ---- the world (M3) --------------------------------------------------------------------
-/**
- * The campaign's world (see readWorld in core), from its files. The caller names how they are
- * read: a command that commits passes `store.read`, which records each file's hash for the
- * STALE check; a view commits nothing and passes `store.readRaw`. `history: false` skips
- * history.md, which only the reports and world seed need.
- */
-const loadWorld = (
-  store: Store,
-  readFile: Store["read"] | Store["readRaw"],
-  opts: { readonly history: boolean },
-) =>
-  Effect.gen(function* () {
-    const config = yield* store.config;
-    const calendar = yield* readFile(CALENDAR_PATH);
-    const pack = yield* readFile(PACK_PATH);
-    const geography = yield* readFile(GEOGRAPHY_PATH);
-    const markets = yield* readFile(MARKETS_PATH);
-    const history = opts.history ? yield* readFile(HISTORY_PATH) : null;
-    return readWorld(
-      { pack, calendar, geography, markets, history },
-      config.world,
-    );
-  });
-
-/** A place's world line as a view names things. */
-const worldLineFor = (lens: Lens, l: WorldLine) => ({
-  place: lens.display(l.place),
-  weather: l.weather,
-  festival: l.festival,
-  prices: l.prices,
-  present: l.present.map((id) => lens.display(id)),
-});
-type WorldLineShown = ReturnType<typeof worldLineFor>;
-const worldLineText = (l: WorldLineShown) =>
-  `World at ${l.place.name}: ${[
-    ...(l.weather
-      ? [`${l.weather.text} (travel ${l.weather.travelPercent}%)`]
-      : []),
-    ...(l.festival ? [`${l.festival} today`] : []),
-    ...(l.prices?.length
-      ? [`prices ${l.prices.map((p) => `${p.good} ${p.price}`).join(", ")}`]
-      : []),
-    ...(l.present.length
-      ? [`here by routine: ${l.present.map((p) => p.name).join(", ")}`]
-      : []),
-  ].join("; ")}.`;
-
-/** The distinct places the party (or one character) stands at. */
-const placesOf = (
-  ids: readonly string[],
-  standing: ReadonlyMap<string, Entity>,
-) => [
-  ...new Set(
-    ids.flatMap((id) => {
-      const at = standing.get(id)?.header.at;
-      return at && standing.get(at)?.header.kind === "place" ? [at] : [];
-    }),
-  ),
-];
-
-/** The world lines of the given places, or none when the campaign has no world data. */
-const worldLinesAt = (
-  w: { world: WorldData; broken: boolean },
-  standing: ReadonlyMap<string, Entity>,
-  places: readonly string[],
-  minute: number,
-  lens: Lens,
-) =>
-  w.broken || w.world.seed === null
-    ? []
-    : places.flatMap((p) => {
-        const l = worldLine(w.world, standing, p, minute);
-        return l ? [worldLineFor(lens, l)] : [];
-      });
-
-/** What fired, as the party may see it: GM-only ones left out, names as the party knows them. */
-const firedForParty = (lens: Lens, fired: readonly Fired[]) => {
-  const shown = fired
-    .filter((f) => !f.gm)
-    .map((f) => ({
-      id: f.id,
-      text: f.text,
-      place: f.place === null ? null : lens.display(f.place),
-      witnesses: f.witnesses.map((w) => lens.display(w)),
-    }));
-  return { fired: shown, gmFired: fired.length - shown.length };
-};
-type FiredShown = ReturnType<typeof firedForParty>;
-const firedLines = (f: FiredShown) => [
-  ...f.fired.map(
-    (x) =>
-      `Fired ${x.id}${x.place ? ` at ${x.place.name}` : ""}: ${x.text} Witnesses: ${x.witnesses.map((w) => w.name).join(", ") || "none"}.`,
-  ),
-  ...(f.gmFired
-    ? [
-        `${f.gmFired} GM-only consequence(s) also fired; bardo history --gm shows them (never to the player).`,
-      ]
-    : []),
-];
-
-const timeShow = guarded(false, (view) =>
-  Effect.gen(function* () {
-    const { store, lens } = yield* view;
-    const config = yield* store.config;
-    const { map } = yield* store.entities;
-    const w = yield* loadWorld(store, store.readRaw, { history: false });
-    const { calendar } = w.world;
-    const { warnings } = w;
-    const st = yield* store.state;
-    const engine = parseEngine(st) ?? defaultEngine;
-    const now = clockView(engine.clock, calendar);
-    const standing = standingAt(map, calendar, engine.clock);
-    const world = worldLinesAt(
-      w,
-      standing,
-      placesOf(config.party, standing),
-      engine.clock,
-      lens,
-    );
-    const data = {
-      clock: now,
-      calendar: calendar !== null,
-      ...(world.length ? { world } : {}),
-    };
-    return {
-      command: "time",
-      revision: st.revision,
-      data,
-      warnings,
-      text: (d) =>
-        [`It is ${d.clock.text}.`, ...(d.world ?? []).map(worldLineText)].join(
-          "\n",
-        ),
-    } satisfies Shown<typeof data>;
-  }),
-);
-
-const timeAdvance = Command.make(
-  "advance",
-  {
-    duration: Argument.String("duration").pipe(
-      Argument.withDescription("How long: 30m, 2h, 3d, 1d4h"),
-    ),
-    reason: Flag.String("reason").pipe(
-      Flag.withDescription("What fills the time"),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    guarded(false, (view) =>
-      Effect.gen(function* () {
-        const { store, lens } = yield* view;
-        const config = yield* store.config;
-        const { map } = yield* store.entities;
-        const { calendar, warnings } = yield* calendarOf(store);
-        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
-          decideTimeAdvance(
-            { duration: input.duration, reason: opt(input.reason) },
-            { config, entities: map, calendar, knowledge, session },
-            ctx,
-          ),
-        );
-        const o = r.plan.output as {
-          to: { text: string };
-          duration: string;
-          fired: Fired[];
-        };
-        const data = { ...o, ...firedForParty(lens, o.fired) };
-        return {
-          command: r.plan.command,
-          revision: r.seq,
-          data,
-          warnings: [...r.plan.warnings, ...warnings],
-          text: (d) =>
-            [
-              `Time passes (${d.duration}). It is now ${d.to.text}.`,
-              ...firedLines(d),
-            ].join("\n"),
-        } satisfies Shown<typeof data>;
-      }),
-    ),
-).pipe(
-  Command.withDescription(
-    "Let time pass; consequences scheduled on the way fire",
-  ),
-);
-
-const timeSchedule = Command.make(
-  "schedule",
-  {
-    text: Argument.String("text").pipe(
-      Argument.withDescription("What the world will do, in one sentence"),
-      Argument.optional,
-    ),
-    in: Flag.String("in").pipe(
-      Flag.withDescription("When, from now: 30m, 2h, 3d, 1d4h"),
-      Flag.optional,
-    ),
-    at: Flag.String("at").pipe(
-      Flag.withDescription(
-        "Where it happens: whoever is there then witnesses it (default: where the party is)",
-      ),
-      Flag.optional,
-    ),
-    gm: Flag.Boolean("gm").pipe(
-      Flag.withDescription(
-        "GM-only: nobody witnesses it; with --list, show GM-only ones too",
-      ),
-      Flag.withDefault(false),
-    ),
-    list: Flag.Boolean("list").pipe(
-      Flag.withDescription("List the pending consequences"),
-      Flag.withDefault(false),
-    ),
-    cancel: Flag.String("cancel").pipe(
-      Flag.withDescription("Cancel the pending consequence with this id"),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    // --gm is the GM view only for --list; a --gm schedule is reported in the party view.
-    guarded(input.list && input.gm, (view) =>
-      Effect.gen(function* () {
-        const text = opt(input.text);
-        const cancel = opt(input.cancel);
-        const when = opt(input.in);
-        if (input.list && (text !== null || cancel !== null || when !== null))
-          return yield* bardoError(
-            "USAGE",
-            "--list takes no text, --in or --cancel.",
-          );
-        if (cancel !== null && (text !== null || when !== null))
-          return yield* bardoError("USAGE", "--cancel takes only the id.");
-        if (!input.list && cancel === null && (text === null || when === null))
-          return yield* bardoError(
-            "USAGE",
-            'Schedule with bardo time schedule "<text>" --in <duration>, or use --list or --cancel <id>.',
-          );
-        const { store, lens } = yield* view;
-        const { calendar, warnings } = yield* calendarOf(store);
-        if (input.list) {
-          const st = yield* store.state;
-          const engine = parseEngine(st) ?? defaultEngine;
-          const data = {
-            view: input.gm ? "gm" : "party",
-            pending: scheduleView(engine, calendar, input.gm).map((c) => ({
-              ...c,
-              at: c.at === null ? null : lens.display(c.at),
-            })),
-          };
-          return anyShown({
-            command: "time",
-            revision: st.revision,
-            data,
-            warnings,
-            text: (d) =>
-              d.pending
-                .map(
-                  (c) =>
-                    `${c.id} in ${c.in} (${c.due.text})${c.at ? ` at ${c.at.name}` : ""}${c.gm ? " [GM only]" : ""}: ${c.text}`,
-                )
-                .join("\n") || "Nothing is scheduled.",
-          } satisfies Shown<typeof data>);
-        }
-        if (cancel !== null) {
-          const r = yield* store.commit((ctx) => decideCancel(cancel, ctx));
-          return anyShown({
-            command: r.plan.command,
-            revision: r.seq,
-            data: r.plan.output as Record<string, unknown>,
-            warnings: [...r.plan.warnings, ...warnings],
-            text: () => `Cancelled ${cancel}.`,
-          } satisfies Shown<Record<string, unknown>>);
-        }
-        const { map } = yield* store.entities;
-        const r = yield* store.commit((ctx) =>
-          decideSchedule(
-            {
-              text: text as string,
-              in: when as string,
-              at: opt(input.at),
-              gm: input.gm,
-            },
-            { entities: map, calendar },
-            ctx,
-          ),
-        );
-        const o = r.plan.output as {
-          id: string;
-          due: { text: string };
-          in: string;
-          at: string | null;
-          gm: boolean;
-        };
-        const data = { ...o, at: o.at === null ? null : lens.display(o.at) };
-        return anyShown({
-          command: r.plan.command,
-          revision: r.seq,
-          data,
-          warnings: [...r.plan.warnings, ...warnings],
-          text: (d) =>
-            `Scheduled ${d.id}${d.gm ? " (GM only)" : ""} in ${d.in} (${d.due.text})${d.at ? ` at ${d.at.name}` : ""}.`,
-        } satisfies Shown<typeof data>);
-      }),
-    ),
-).pipe(
-  Command.withDescription(
-    "Schedule what the world will do; --list shows what is pending, --cancel <id> removes one",
-  ),
-);
-
-const time = Command.make("time", {}, () => timeShow).pipe(
-  Command.withDescription(
-    "Show the time; advance it; schedule consequences the world will act on",
-  ),
-  Command.withSubcommands([timeAdvance, timeSchedule]),
-);
-
 // ---- move and travel ---------------------------------------------------------------------
 const moversArg = Argument.String("ids").pipe(
   Argument.withDescription("Who moves: character or NPC ids"),
@@ -1084,7 +762,7 @@ const movedFor = (
         })),
       }
     : {}),
-  ...firedForParty(lens, o.fired),
+  ...firedView(lens, o.fired),
 });
 
 const move = Command.make(

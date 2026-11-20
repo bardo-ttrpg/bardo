@@ -10,6 +10,7 @@ import {
   seasonAt,
   toDate,
 } from "../time/calendar.ts";
+import type { Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 import { type EconomyProfile, pricesOf } from "./economy.ts";
 import { type Festival, festivalOn, nextFestival } from "./festivals.ts";
@@ -203,6 +204,16 @@ export interface WorldLine {
   readonly prices: readonly { good: string; price: number }[] | null;
   readonly present: readonly string[];
 }
+
+/** A place's world line as the view names things. */
+export const worldLineView = (lens: Lens, l: WorldLine) => ({
+  place: lens.display(l.place),
+  weather: l.weather,
+  festival: l.festival,
+  prices: l.prices,
+  present: l.present.map((id) => lens.display(id)),
+});
+export type WorldLineView = ReturnType<typeof worldLineView>;
 
 export function worldLine(
   w: WorldData,

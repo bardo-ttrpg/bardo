@@ -9,12 +9,65 @@ import type { CampaignConfig } from "../campaign/config.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
 import { type Consequence, type EngineState, MAX_CLOCK } from "../state.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
-import { clockView } from "../time/clock.ts";
+import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration, parseDuration } from "../time/duration.ts";
 import { type Fired, passTime, pendingRefusal } from "../time/schedule.ts";
+import type { Lens } from "../views/lens.ts";
 import { routineWhere } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { engineOf, type Plan, plan, validLine } from "./plan.ts";
+
+export interface TimeAdvanceOutput {
+  readonly from: ClockView;
+  readonly to: ClockView;
+  readonly minutes: number;
+  readonly duration: string;
+  readonly reason: string | null;
+  readonly fired: readonly Fired[];
+}
+export interface ScheduleOutput {
+  readonly id: string;
+  readonly due: ClockView;
+  readonly in: string;
+  readonly at: string | null;
+  readonly gm: boolean;
+  // A GM-only consequence's text is not echoed.
+  readonly text?: string;
+  readonly pending: number;
+}
+export interface CancelOutput {
+  readonly cancelled: string;
+  readonly gm: boolean;
+  readonly pending: number;
+}
+
+/** What fired, as the view may see it: GM-only ones left out (only counted), names as known. */
+export function firedView(lens: Lens, fired: readonly Fired[]) {
+  const shown = fired
+    .filter((f) => !f.gm)
+    .map((f) => ({
+      id: f.id,
+      text: f.text,
+      place: f.place === null ? null : lens.display(f.place),
+      witnesses: f.witnesses.map((w) => lens.display(w)),
+    }));
+  return { fired: shown, gmFired: fired.length - shown.length };
+}
+export type FiredView = ReturnType<typeof firedView>;
+
+/** Time passing as the view may see it: what fired, through firedView. */
+export const timeAdvanceView = (o: TimeAdvanceOutput, lens: Lens) => ({
+  ...o,
+  ...firedView(lens, o.fired),
+});
+export type TimeAdvanceView = ReturnType<typeof timeAdvanceView>;
+
+/** A scheduled consequence as the view may see it: its place named as the view knows it. */
+export const scheduledView = (o: ScheduleOutput, lens: Lens) => ({
+  ...o,
+  at: o.at === null ? null : lens.display(o.at),
+});
+export type ScheduledView = ReturnType<typeof scheduledView>;
 
 export interface TimeWorld {
   readonly config: CampaignConfig;
@@ -45,7 +98,7 @@ export function decideTimeAdvance(
   input: { readonly duration: string; readonly reason: string | null },
   world: TimeWorld,
   ctx: CommitContext,
-): Plan | Refusal {
+): Plan<TimeAdvanceOutput> | Refusal {
   const engine = engineOf(ctx);
   const d = parseDuration(input.duration, minutesPerDay(world.calendar));
   if (!d.ok)
@@ -103,7 +156,7 @@ export function decideSchedule(
   },
   world: Pick<TimeWorld, "entities" | "calendar">,
   ctx: CommitContext,
-): Plan | Refusal {
+): Plan<ScheduleOutput> | Refusal {
   const engine = engineOf(ctx);
   if (!validLine(input.text))
     return refuse(
@@ -167,7 +220,10 @@ export function decideSchedule(
   });
 }
 
-export function decideCancel(id: string, ctx: CommitContext): Plan | Refusal {
+export function decideCancel(
+  id: string,
+  ctx: CommitContext,
+): Plan<CancelOutput> | Refusal {
   const engine = engineOf(ctx);
   const c = engine.schedule.pending.find((p) => p.id === id);
   if (!c)

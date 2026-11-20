@@ -28,3 +28,4 @@ export const clockView = (minute: number, calendar: CalendarDef | null) => ({
   text: formatClock(minute, calendar),
   day: Math.floor(minute / minutesPerDay(calendar)) + 1,
 });
+export type ClockView = ReturnType<typeof clockView>;
