@@ -11,15 +11,80 @@ import {
 } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import type { Rng } from "../rng.ts";
-import { resolveCheck, resolveOpposed } from "../rules/resolve.ts";
+import { resolveCheck, resolveOpposed, type Winner } from "../rules/resolve.ts";
 import {
   type Rule,
   type RuleParse,
   ruleApproval,
   type TieRule,
 } from "../rules/rule.ts";
+import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan, type RollDraft, validLine } from "./plan.ts";
+
+/** One roll's output; an opposed check has both sides' rolls and the winner. */
+export type SingleRollOutput = RollDraft & { readonly band: string | null };
+export interface OpposedRollOutput {
+  readonly check: string;
+  readonly expr: string;
+  readonly who: string | null;
+  readonly vs: string;
+  readonly reason: string | null;
+  readonly attacker: RollDraft;
+  readonly defender: RollDraft;
+  readonly winner: Winner;
+}
+export type RollOutput = SingleRollOutput | OpposedRollOutput;
+
+type Term = RollDraft["terms"][number];
+/** A roll term as a view shows it: a secret stat's value may be hidden. */
+export type ShownTerm =
+  | Exclude<Term, { kind: "stat" }>
+  | (Omit<Extract<Term, { kind: "stat" }>, "value"> & {
+      readonly value: number | Hidden;
+    });
+/** A roll as a view shows it: a secret stat's value and the total it gives away may be hidden. */
+export type ShownRoll = Omit<RollDraft, "terms" | "total"> & {
+  readonly terms: readonly ShownTerm[];
+  readonly total: number | Hidden;
+};
+
+/**
+ * A roll as the view may see it: a stat that is also under the roller's secret: shows as
+ * [hidden], and so does the total, which would give it away (review m2 F5). A roll recorded as
+ * using a secret stat keeps it hidden whatever the roller holds now.
+ */
+export function shownRoll(lens: Lens, d: RollDraft): ShownRoll {
+  const hidden = (t: Term) =>
+    t.kind === "stat" &&
+    lens.kind !== "gm" &&
+    (d.secretStat === true || (d.who !== null && lens.hides(d.who, t.name)));
+  if (!d.terms.some(hidden)) return d;
+  return {
+    ...d,
+    terms: d.terms.map(
+      (t): ShownTerm =>
+        t.kind === "stat" && hidden(t) ? { ...t, value: HIDDEN } : t,
+    ),
+    total: HIDDEN,
+  };
+}
+
+export type OpposedRollView = Omit<
+  OpposedRollOutput,
+  "attacker" | "defender"
+> & { readonly attacker: ShownRoll; readonly defender: ShownRoll };
+export type RollView = ShownRoll | OpposedRollView;
+
+/** What a roll shows: each side's roll as the view may see it. */
+export const rollView = (o: RollOutput, lens: Lens): RollView =>
+  "attacker" in o
+    ? {
+        ...o,
+        attacker: shownRoll(lens, o.attacker),
+        defender: shownRoll(lens, o.defender),
+      }
+    : shownRoll(lens, o);
 
 /** The largest stat (fact or counter) a roll may add or subtract. */
 export const MAX_STAT = 1_000_000;
@@ -165,7 +230,7 @@ export function decideRoll(
   world: RollWorld,
   ctx: CommitContext,
   rng: Rng,
-): Plan | Refusal {
+): Plan<RollOutput> | Refusal {
   const vs = input.vs ?? null;
   if (input.expr === null && input.check === null)
     return refuse("USAGE", "Give the dice to roll, or --check <rule>.");

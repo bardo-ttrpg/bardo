@@ -9,9 +9,13 @@ import {
   conditionView,
   counterView,
 } from "../src/commands/counter.ts";
+import type { RollDraft } from "../src/commands/plan.ts";
+import { decideRoll, rollView } from "../src/commands/roll.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
+import { isRefusal } from "../src/errors.ts";
 import { HIDDEN, makeLens } from "../src/views/lens.ts";
 import type { Entity } from "../src/world.ts";
+import { lcgRng } from "./helpers.ts";
 
 const FILES = [
   '---\nbardo: character\nid: wren\nname: "Wren"\nat: inn\nfacts:\n  wits: 2\ncounters:\n  hp: 73142\nsecret:\n  hp: 73142\n---\n',
@@ -118,6 +122,98 @@ describe("counterView", () => {
           );
           expect(JSON.stringify(v)).not.toMatch(/\d/);
           expect(v.atOrBelowZero).toBeNull();
+          expect(leaks(v)).toEqual([]);
+        },
+      ),
+    );
+  });
+});
+
+const ctx = {
+  seq: 7,
+  ts: "2026-11-20T00:00:00.000Z",
+  today: "2026-11-20",
+  minute: 0,
+};
+/** A plain roll's output, decided by core with a seeded Rng. */
+const rolled = (expr: string, who: string | null, seed = 1) => {
+  const p = decideRoll(
+    { expr, who, reason: "Test", check: null },
+    {
+      roller: who === null ? null : (entities.get(who) ?? null),
+      opponent: null,
+      rule: () => null,
+      recorded: new Set(),
+    },
+    ctx,
+    lcgRng(seed),
+  );
+  if (isRefusal(p)) throw new Error(p.message);
+  return p.output;
+};
+const draftOf = (o: ReturnType<typeof rolled>): RollDraft => {
+  if ("attacker" in o) throw new Error("opposed");
+  return o;
+};
+
+describe("rollView", () => {
+  it("hides a secret stat and the total it gives away, and nothing else", () => {
+    const v = rollView(rolled("2d6+HP", "wren"), party);
+    expect(v).toMatchObject({ who: "wren", total: HIDDEN });
+    if ("attacker" in v) throw new Error("opposed");
+    expect(v.terms.find((t) => t.kind === "stat")).toMatchObject({
+      name: "HP",
+      value: HIDDEN,
+    });
+    expect(v.terms.find((t) => t.kind === "dice")).toMatchObject({
+      kind: "dice",
+    });
+  });
+  it("leaves a roll without a secret stat as it is, and the GM sees everything", () => {
+    const plain = rolled("2d6+WITS", "wren");
+    expect(rollView(plain, party)).toBe(plain);
+    const secret = rolled("2d6+HP", "wren");
+    expect(rollView(secret, gm)).toBe(secret);
+  });
+  it("keeps a recorded secret stat hidden whatever the roller holds now", () => {
+    const o = { ...draftOf(rolled("2d6+WITS", "wren")), secretStat: true };
+    expect(rollView({ ...o, band: null }, party)).toMatchObject({
+      total: HIDDEN,
+    });
+  });
+  it("hides each side of an opposed roll on its own", () => {
+    const a = draftOf(rolled("2d6+HP", "wren"));
+    const d = draftOf(rolled("2d6+HP", "tamsin", 2));
+    const v = rollView(
+      {
+        check: "struggle",
+        expr: a.expr,
+        who: "wren",
+        vs: "tamsin",
+        reason: null,
+        attacker: a,
+        defender: d,
+        winner: "defender",
+      },
+      party,
+    );
+    expect(v).toMatchObject({
+      attacker: { total: HIDDEN },
+      defender: { total: d.total },
+      winner: "defender",
+    });
+  });
+  it("property: a party view of a roll that adds a secret stat holds neither the stat nor the total", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 2 ** 31 }),
+        fc.constantFrom("d6+HP", "2d6+HP", "4d6kh3+HP", "d20-HP"),
+        (seed, expr) => {
+          const o = draftOf(rolled(expr, "wren", seed));
+          const v = rollView({ ...o, band: null }, party);
+          const json = JSON.stringify(v);
+          expect(json).not.toContain("73142");
+          expect(json).not.toContain(`"total":${o.total}`);
           expect(leaks(v)).toEqual([]);
         },
       ),

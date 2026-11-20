@@ -19,7 +19,6 @@ import {
   decideMove,
   decidePackUse,
   decideRecord,
-  decideRoll,
   decideRoutine,
   decideRulesAdd,
   decideRulesApprove,
@@ -41,7 +40,6 @@ import {
   gmReport,
   HIDDEN,
   HISTORY_PATH,
-  type Hidden,
   historyView,
   isRefusal,
   type Lens,
@@ -52,14 +50,11 @@ import {
   type Plan,
   parseEngine,
   parseEntityFile,
-  parseRuleFile,
   plan,
   type RollDraft,
-  type RuleLookup,
   readWorld,
   recordedApprovals,
   redactKeys,
-  rerollOf,
   rulePath,
   ruleShow,
   rulesList,
@@ -74,7 +69,6 @@ import {
   validLine,
   visitedPlaces,
   voidedRolls,
-  type Warning,
   type WorldData,
   type WorldLine,
   worldLine,
@@ -83,6 +77,7 @@ import { Effect, FileSystem, Path } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { emission } from "./boundary.ts";
 import { condition, counter } from "./commands/counter.ts";
+import { roll } from "./commands/roll.ts";
 import {
   anyShown,
   asFlag,
@@ -94,6 +89,7 @@ import {
   gmFlag,
   gmMark,
   guarded,
+  lookupRule,
   many,
   open,
   openWith,
@@ -417,189 +413,6 @@ const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
 ).pipe(
   Command.withDescription(
     "Show where the party is, as the party knows it; --as <character> for one character, --gm for everything",
-  ),
-);
-
-// ---- roll ------------------------------------------------------------------------------
-/** rules/<id>.md as read for a check (null when there is none). */
-const lookupRule = (store: Store, id: string) =>
-  Effect.gen(function* () {
-    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(id)) return null;
-    const text = yield* store.read(rulePath(id));
-    return text === null
-      ? null
-      : ({ text, parse: parseRuleFile(text) } satisfies RuleLookup);
-  });
-
-type Term = RollDraft["terms"][number];
-/** A roll as a view shows it: a secret stat's value and the total it gives away may be hidden. */
-type ShownTerm =
-  | Exclude<Term, { kind: "stat" }>
-  | (Omit<Extract<Term, { kind: "stat" }>, "value"> & {
-      value: number | Hidden;
-    });
-type ShownRoll = Omit<RollDraft, "terms" | "total"> & {
-  readonly terms: readonly ShownTerm[];
-  readonly total: number | Hidden;
-};
-const termText = (t: ShownTerm) => {
-  const sign = t.sign < 0 ? "-" : "+";
-  if (t.kind === "dice")
-    return `${sign}${t.notation}[${t.dice.join(",")}]${t.pool === undefined ? "" : `=${t.value}`}`;
-  if (t.kind === "stat") return `${sign}${t.name}(${t.value})`;
-  return `${sign}${t.value}`;
-};
-const rollLine = (d: ShownRoll, who: string) =>
-  `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")} = ${d.total}${d.band ? ` (${d.band})` : ""}`;
-
-/**
- * A roll as the party may see it: a stat that is also under the roller's secret: shows as
- * [hidden], and so does the total, which would give it away (review m2 F5).
- */
-const rollFor = (lens: Lens, d: RollDraft): ShownRoll => {
-  const hidden = (t: Term) =>
-    t.kind === "stat" &&
-    lens.kind !== "gm" &&
-    (d.secretStat === true || (d.who !== null && lens.hides(d.who, t.name)));
-  if (!d.terms.some(hidden)) return d;
-  return {
-    ...d,
-    terms: d.terms.map(
-      (t): ShownTerm =>
-        t.kind === "stat" && hidden(t) ? { ...t, value: HIDDEN } : t,
-    ),
-    total: HIDDEN,
-  };
-};
-
-const roll = Command.make(
-  "roll",
-  {
-    expr: Argument.String("dice").pipe(
-      Argument.withDescription(
-        "Dice to roll: 2d6+1, d20+STR, 4d6kh3, 6d10>=8 (leave out with --check)",
-      ),
-      Argument.optional,
-    ),
-    who: Flag.String("who").pipe(
-      Flag.withDescription("Who rolls (needed for named stats like +STR)"),
-      Flag.optional,
-    ),
-    reason: Flag.String("reason").pipe(
-      Flag.withDescription("Why this roll happens"),
-      Flag.optional,
-    ),
-    check: Flag.String("check").pipe(
-      Flag.withDescription(
-        "Roll an approved check from rules/<id>.md and report its band",
-      ),
-      Flag.optional,
-    ),
-    vs: Flag.String("vs").pipe(
-      Flag.withDescription(
-        "An opposed check: this character or NPC rolls it too; the higher total wins",
-      ),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    guarded(false, (view) =>
-      Effect.gen(function* () {
-        const who = opt(input.who);
-        const check = opt(input.check);
-        const vs = opt(input.vs);
-        // A usage error, whatever the folder: checked before the campaign is opened.
-        if (opt(input.expr) === null && check === null)
-          return yield* bardoError(
-            "USAGE",
-            "Give the dice to roll (bardo roll 2d6+1), or an approved check (bardo roll --check <rule>).",
-          );
-        const { store, lens } = yield* view;
-        const person = (id: string | null) =>
-          Effect.gen(function* () {
-            const e = id === null ? null : yield* store.entity(id);
-            if (e && e.header.kind !== "character" && e.header.kind !== "npc")
-              return yield* bardoError(
-                "NOT_A_CHARACTER",
-                `“${id}” is not a character or NPC.`,
-              );
-            return e;
-          });
-        const roller = yield* person(who);
-        const opponent = yield* person(vs);
-        const before = yield* store.logs;
-        const r = yield* store.commit((ctx) =>
-          Effect.gen(function* () {
-            // The rule and the approvals recorded for it are read under the lock: an undo of
-            // the approval that committed while this roll waited revokes it (review m2 F2).
-            const rule =
-              check === null ? null : yield* lookupRule(store, check);
-            const { events } = yield* store.logs;
-            return decideRoll(
-              {
-                expr: opt(input.expr),
-                who,
-                reason: opt(input.reason),
-                check,
-                vs,
-              },
-              {
-                roller,
-                opponent,
-                rule: () => rule,
-                recorded: recordedApprovals(events.lines),
-              },
-              ctx,
-              cryptoRng,
-            );
-          }),
-        );
-        const warnings: Warning[] = [];
-        for (const draft of r.plan.rolls) {
-          const of = rerollOf(before.dice.lines, before.events.lines, {
-            ...draft,
-            seq: r.seq,
-          });
-          if (of)
-            warnings.push({
-              code: "REROLL",
-              message: `${draft.id} repeats ${of} with nothing happening in between. Narrate the first result.`,
-            });
-        }
-        const o = r.plan.output as Record<string, unknown>;
-        const opposed = "attacker" in o;
-        const data = opposed
-          ? {
-              ...o,
-              attacker: rollFor(lens, o.attacker as RollDraft),
-              defender: rollFor(lens, o.defender as RollDraft),
-            }
-          : rollFor(lens, o as unknown as RollDraft);
-        // The reason and the rollers: this echoes only what the agent typed on this command
-        // line, which the player already sees in the command itself, so it is not a leak; no
-        // stored hidden material is added (review r3: F2 scope).
-        const why = (d: ShownRoll) => (d.reason ? ` (${d.reason})` : "");
-        return {
-          command: r.plan.command,
-          revision: r.seq,
-          data: data as Record<string, unknown>,
-          warnings: [...r.plan.warnings, ...warnings],
-          text: (d) => {
-            if (opposed) {
-              const a = d.attacker as ShownRoll;
-              const b = d.defender as ShownRoll;
-              const winner = String(d.winner);
-              return `${d.check}: ${rollLine(a, String(d.who))}; ${rollLine(b, String(d.vs))}. ${winner === "stalemate" ? "Stalemate" : `${winner === "attacker" ? d.who : d.vs} wins`}${why(a)}`;
-            }
-            const s = d as unknown as ShownRoll;
-            return `${s.check ? `${s.check}: ` : ""}${rollLine(s, s.who ?? "GM")}${why(s)}`;
-          },
-        } satisfies Shown<Record<string, unknown>>;
-      }),
-    ),
-).pipe(
-  Command.withDescription(
-    "Roll dice fairly and log the roll with its reason, or an approved check with --check",
   ),
 );
 
