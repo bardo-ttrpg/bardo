@@ -101,12 +101,6 @@ bardo undo
 
 This undoes the latest event: its files, the clock, the fight and the schedule. Its dice rolls stay in the log, marked void, so no one can quietly re-roll a bad result. `bardo history` shows what happened.
 
-## Support Bardo
-
-Bardo is free and MIT-licensed. If it is useful to you, you can support its development with [GitHub Sponsors](https://github.com/sponsors/armando-andre).
-
-<!-- STRIPE_LINK -->
-
 ## Contributing and security
 
 See [CONTRIBUTING.md](https://github.com/armando-andre/bardo/blob/main/CONTRIBUTING.md) to work on Bardo, and [SECURITY.md](https://github.com/armando-andre/bardo/blob/main/SECURITY.md) to report a vulnerability. Changes are listed in [CHANGELOG.md](https://github.com/armando-andre/bardo/blob/main/CHANGELOG.md).
