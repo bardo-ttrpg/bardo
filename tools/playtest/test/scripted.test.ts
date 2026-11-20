@@ -1,6 +1,7 @@
 // The whole harness, end to end, with the scripted player (no model): each script's run passes
 // every assertion, writes its outputs, and leaves no process behind. Runs go to a temp folder
 // here (BARDO_PLAYTEST_RUNS_DIR); real runs go to private/runs/.
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import type { Options, ScriptName } from "../src/args.ts";
 import { markedProcesses } from "../src/proc.ts";
@@ -133,5 +135,48 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     expect(readFileSync(join(r.runDir, "bin/bardo"), "utf8")).not.toContain(
       book,
     );
+  }, 120_000);
+  it("pnpm playtest --matrix plays its cells, writes the matrix file, and --only-failed and --regrade read it", () => {
+    const runs = mkdtempSync(join(root, "matrix-"));
+    const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+    const playtest = (...args: string[]) =>
+      spawnSync(process.execPath, [main, ...args], {
+        encoding: "utf8",
+        env: { ...env, BARDO_PLAYTEST_RUNS_DIR: runs },
+        timeout: 120_000,
+      });
+    const r = playtest(
+      "--matrix",
+      "--agents",
+      "scripted",
+      "--scripts",
+      "core-10",
+      "--runs",
+      "1",
+    );
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(
+      /^\d\d:\d\d:\d\d scripted core-10 run 1: PASS, \d+ s, scripted-core-10-/m,
+    );
+    expect(r.stdout).toMatch(/^cell +runs +result +time +run folders$/m);
+    expect(r.stdout).toMatch(/^scripted core-10 +1 +PASS /m);
+    expect(r.stdout).toContain("1/1 cell(s) passed");
+    const file = readdirSync(runs).find((f) => /^matrix-.*\.json$/.test(f));
+    expect(file).toBeDefined();
+    const m = JSON.parse(readFileSync(join(runs, file as string), "utf8"));
+    expect(m.finished).not.toBeNull();
+    expect(m.cells).toMatchObject([
+      { agent: "scripted", script: "core-10", result: "pass" },
+    ]);
+    const again = playtest("--only-failed", join(runs, file as string));
+    expect(again.status).toBe(0);
+    expect(again.stdout).toMatch(/nothing to re-run/);
+    const runDir = m.cells[0].runs[0].runDir as string;
+    const regraded = playtest("--regrade", runDir);
+    expect(regraded.status).toBe(0);
+    expect(regraded.stdout).toBe(`PASS ${runDir}\n1/1 run(s) passed\n`);
+    expect(existsSync(join(runDir, "result.regraded.json"))).toBe(true);
+    expect(markedProcesses(runDir)).toEqual([]);
   }, 120_000);
 });

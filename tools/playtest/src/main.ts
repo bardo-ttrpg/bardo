@@ -1,8 +1,20 @@
 // pnpm playtest --agent <a> --script <s> [...] | --matrix [...] | --regrade <run-dir>...
-import { parseCommand, USAGE } from "./args.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { agentsOnPath, parseCommand, USAGE } from "./args.ts";
+import {
+  formatRun,
+  formatSummary,
+  type MatrixReport,
+  matrixExitCode,
+  planMatrix,
+  playOnce,
+  readMatrixFile,
+  runMatrix,
+} from "./matrix.ts";
 import { killActive } from "./proc.ts";
 import { formatRegrade, regradeRun } from "./regrade.ts";
-import { playRun } from "./run.ts";
+import { playRun, runsRoot, stamp } from "./run.ts";
 import { firstTurns, loadScript } from "./script.ts";
 
 const parsed = parseCommand(process.argv.slice(2));
@@ -16,9 +28,12 @@ if (!parsed.ok) {
 }
 const command = parsed.command;
 
+// On the way out, the matrix file gets what has finished so far.
+let onExit = () => {};
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
   process.on(signal, () => {
     killActive();
+    onExit();
     process.exit(130);
   });
 
@@ -55,4 +70,50 @@ if (command.kind === "single") {
   }
   if (o.runs > 1) console.log(`${o.runs - failed}/${o.runs} run(s) passed`);
   process.exit(failed === 0 ? 0 : 1);
+}
+
+if (command.kind === "matrix") {
+  const m = command.matrix;
+  let plan: ReturnType<typeof planMatrix>;
+  try {
+    plan = planMatrix(
+      m,
+      agentsOnPath(process.env),
+      m.onlyFailed ? readMatrixFile(m.onlyFailed) : null,
+    );
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
+  if (plan.cells.length === 0) {
+    console.log(`Every cell passed in ${m.onlyFailed}: nothing to re-run.`);
+    process.exit(0);
+  }
+  const root = runsRoot(process.env);
+  mkdirSync(root, { recursive: true });
+  const file = join(root, `matrix-${stamp()}.json`);
+  let last: MatrixReport | null = null;
+  const save = (r: MatrixReport) => {
+    last = r;
+    writeFileSync(file, `${JSON.stringify(r, null, 2)}\n`);
+  };
+  onExit = () => {
+    if (last) {
+      save(last);
+      console.log(`interrupted; what finished is in ${file}`);
+    }
+  };
+  const agents = [...new Set(plan.cells.map((c) => c.agent))];
+  console.log(
+    `== matrix: ${agents.join(", ")} x ${[...new Set(plan.cells.map((c) => c.script))].join(", ")}; ${plan.runs} passing run(s) in a row per cell${plan.turns ? `, ${plan.turns} turn(s)` : ""}`,
+  );
+  for (const [agent, why] of Object.entries(plan.missing))
+    console.log(`${agent}: ${why}; its cells are skipped`);
+  const report = await runMatrix(plan, playOnce(plan, process.env), {
+    onRun: (cell, i, o) => console.log(formatRun(cell, i, o, new Date())),
+    onChange: save,
+  });
+  console.log("");
+  for (const line of formatSummary(report, file)) console.log(line);
+  process.exit(matrixExitCode(report));
 }

@@ -95,19 +95,22 @@ export interface RunPaths {
   readonly out: string;
 }
 
+/** A UTC time stamp for folder and file names: 20261119T122250Z. */
+export const stamp = (at = new Date()) =>
+  at
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d+Z$/, "Z");
+
 export function newRunDir(
   root: string,
   agent: Agent,
   script: string,
 ): RunPaths {
   mkdirSync(root, { recursive: true });
-  const stamp = new Date()
-    .toISOString()
-    .replace(/[-:]/g, "")
-    .replace(/\.\d+Z$/, "Z");
   const dir = join(
     root,
-    `${agent}-${script}-${stamp}-${randomBytes(3).toString("hex")}`,
+    `${agent}-${script}-${stamp()}-${randomBytes(3).toString("hex")}`,
   );
   mkdirSync(dir); // fails if it exists: every run is fresh
   const paths = {
@@ -170,6 +173,7 @@ export interface RunReport {
   readonly runDir: string;
   readonly pass: boolean;
   readonly assertions: readonly AssertionResult[];
+  readonly collected: Collected;
 }
 
 export async function playRun(
@@ -486,7 +490,7 @@ export async function playRun(
     )}\n`,
   );
   writeFileSync(join(p.dir, "transcript.md"), transcript(collected, p.dir));
-  return { runDir: p.dir, pass, assertions };
+  return { runDir: p.dir, pass, assertions, collected };
 }
 
 export function transcript(c: Collected, runDir: string): string {
