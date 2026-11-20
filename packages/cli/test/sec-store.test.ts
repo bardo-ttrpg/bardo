@@ -5,6 +5,7 @@ import { sha256Hex } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   bardoBin,
+  bardoBinAsync,
   bardoIn,
   cleanup,
   copyExample,
@@ -179,4 +180,77 @@ describe("store #1: a forged journal or undo image writes only Bardo's own files
     });
     expect(readFileSync(join(dir, "characters/wren.md"), "utf8")).toBe(wren);
   });
+});
+
+describe("format #5: a file is read only up to its cap", () => {
+  const MB = 1024 * 1024;
+  /** `head` followed by `a`s, 64 MB in all. */
+  const huge = (file: string, head: string) => {
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(
+      file,
+      Buffer.concat([Buffer.from(head), Buffer.alloc(64 * MB, "a")]),
+    );
+  };
+  const smallHeap = ["--max-old-space-size=32"];
+
+  it("a 64 MB NPC file is refused under a 32 MB heap, by scene and by check", async () => {
+    const dir = campaign();
+    huge(
+      join(dir, "npcs/huge.md"),
+      '---\nbardo: npc\nid: huge\nname: "Huge"\nat: lantern-inn\n---\n\n',
+    );
+    const s = await bardoBinAsync(
+      dir,
+      ["scene", "--gm", "--json"],
+      {},
+      smallHeap,
+    );
+    expect(s.json, s.stderr).toMatchObject({
+      ok: false,
+      error: {
+        code: "BAD_FILE",
+        message: "npcs/huge.md: The file is larger than 64 KB.",
+      },
+    });
+    const c = await bardoBinAsync(
+      dir,
+      ["check", "--gm", "--json"],
+      {},
+      smallHeap,
+    );
+    expect(c.code, c.stderr).toBe(2);
+    expect(JSON.stringify(c.json)).toContain("npcs/huge.md");
+  }, 60_000);
+
+  it("a 64 MB rule, knowledge or world file is refused under a 32 MB heap", async () => {
+    for (const [rel, cmd] of [
+      ["rules/huge.md", ["rules", "--json"]],
+      ["knowledge/wren.md", ["scene", "--as", "wren", "--json"]],
+      ["rules/world/geography.md", ["world", "--json"]],
+    ] as const) {
+      const dir = campaign();
+      huge(join(dir, rel), "");
+      const r = await bardoBinAsync(dir, [...cmd], {}, smallHeap);
+      expect(r.json, `${rel}: ${r.stderr}`).not.toBeNull();
+    }
+  }, 120_000);
+
+  it("a 64 MB bardo.json or session log is refused (BAD_FILE) under a 32 MB heap", async () => {
+    const today = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const session = `sessions/${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}.md`;
+    for (const rel of ["bardo.json", session]) {
+      const dir = campaign();
+      huge(join(dir, rel), "");
+      const r = await bardoBinAsync(
+        dir,
+        ["record", "x", "--json"],
+        {},
+        smallHeap,
+      );
+      expect(r.json, `${rel}: ${r.stderr}`).toMatchObject({ ok: false });
+      expect(JSON.stringify(r.json)).toMatch(/BAD_FILE|BAD_CAMPAIGN/);
+    }
+  }, 120_000);
 });
