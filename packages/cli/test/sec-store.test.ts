@@ -543,3 +543,44 @@ describe("store #8: a bad log or state file is refused before anything is writte
       expect(readFileSync(victim, "utf8")).toBe("");
     });
 });
+
+describe("store #9: an id the path gate refuses is refused where it is read, not INTERNAL", () => {
+  for (const id of ["con", "nul", "com1.x", "a.", "x..y", `a${"b".repeat(79)}`])
+    it(`an NPC with id ${id} is BAD_FILE at load`, async () => {
+      const dir = campaign();
+      writeFileSync(
+        join(dir, "npcs/evil.md"),
+        `---\nbardo: npc\nid: ${id}\nname: "Evil"\nat: lantern-inn\n---\n\nAn evil thing.\n`,
+      );
+      const r = await bardoIn(dir, "--json", "record", "Something happened");
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: { code: "BAD_FILE" },
+      });
+      const gm = await bardoIn(dir, "--json", "scene", "--gm");
+      expect(gm.json).toMatchObject({
+        ok: false,
+        error: {
+          code: "BAD_FILE",
+          message: expect.stringContaining("npcs/evil.md"),
+        },
+      });
+      expect(existsSync(join(dir, "knowledge"))).toBe(false);
+    });
+
+  for (const args of [
+    ["rules", "add", "con", "--roll", "2d6", "--text", "x"],
+    ["rules", "add", "nul", "--roll", "2d6", "--text", "x"],
+    ["rules", "show", "con"],
+    ["rules", "approve", "con"],
+    ["roll", "--check", "com1", "--who", "wren"],
+  ])
+    it(`${args.slice(0, 3).join(" ")} is refused with a clear code`, async () => {
+      const dir = campaign();
+      const r = await bardoIn(dir, "--json", ...args);
+      expect(r.json).toMatchObject({ ok: false });
+      expect(r.json).not.toMatchObject({ error: { code: "INTERNAL" } });
+      if (args[1] === "add")
+        expect(r.json).toMatchObject({ error: { code: "BAD_ID" } });
+    });
+});
