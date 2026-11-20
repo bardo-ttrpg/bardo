@@ -8,34 +8,76 @@ import {
   type Warning,
 } from "@bardo/core";
 import { Effect } from "effect";
-import { BardoError, bardoError } from "./errors.ts";
+import { BardoError, bardoError, messageOf, ReportedError } from "./errors.ts";
 import { viewLens } from "./lens.ts";
-import type { Success } from "./output.ts";
+import type { Printable, Success } from "./output.ts";
 import type { Store } from "./store.ts";
 
-export interface Emission {
-  store: Store | null;
-  view: "party" | "gm";
-  tolerant: boolean;
-  committed: { readonly seq: number; readonly command: string } | null;
-  readonly notices: Warning[];
+/** A command that committed: the event it wrote. */
+export interface Recorded {
+  readonly seq: number;
+  readonly command: string;
 }
 
-export const emission: Emission = {
-  store: null,
-  view: "party",
-  tolerant: false,
-  committed: null,
-  notices: [],
-};
+/** Whether the party view applies to this command's output, and what it is built from. */
+export type Lensing =
+  | { readonly kind: "none" }
+  | {
+      readonly kind: "party";
+      readonly store: Store;
+      readonly tolerant: boolean;
+    };
 
-export function resetEmission(opts: { gm?: boolean; tolerant?: boolean }) {
-  emission.store = null;
-  emission.view = opts.gm ? "gm" : "party";
-  emission.tolerant = opts.tolerant ?? false;
-  emission.committed = null;
-  emission.notices.length = 0;
+/** What one command left behind for the boundary to act on. */
+export interface Settled {
+  readonly notices: readonly Warning[];
+  readonly recorded: Recorded | null;
+  readonly lensing: Lensing;
 }
+
+/**
+ * What the running command tells the boundary: its store, its notices, the event it committed.
+ * One command runs per process, so this is a single instance; commands report through its
+ * methods and only `protect` reads it, through `settle`.
+ */
+class Emission {
+  #gm = false;
+  #tolerant = false;
+  #store: Store | null = null;
+  #recorded: Recorded | null = null;
+  readonly #notices: Warning[] = [];
+
+  begin(opts: { gm?: boolean; tolerant?: boolean }) {
+    this.#gm = opts.gm ?? false;
+    this.#tolerant = opts.tolerant ?? false;
+    this.#store = null;
+    this.#recorded = null;
+    this.#notices.length = 0;
+  }
+
+  opened(store: Store) {
+    this.#store = store;
+  }
+
+  notice(w: Warning) {
+    this.#notices.push(w);
+  }
+
+  committed(c: Recorded) {
+    this.#recorded = c;
+  }
+
+  settle(): Settled {
+    const notices = this.#notices.splice(0);
+    const lensing: Lensing =
+      this.#gm || this.#store === null
+        ? { kind: "none" }
+        : { kind: "party", store: this.#store, tolerant: this.#tolerant };
+    return { notices, recorded: this.#recorded, lensing };
+  }
+}
+
+export const emission = new Emission();
 
 export const PATHS_HIDDEN_HINT =
   "run bardo check --gm to see real file paths (GM information: never show it to the player)";
@@ -72,14 +114,17 @@ const redactWarnings = (lens: Lens, ws: readonly Warning[]): Warning[] =>
         }),
   }));
 
-export type Outcome =
-  | { readonly ok: true; readonly success: Success }
+/** A command's result: `Success` as it comes out of the command, `Printable` once the text is final. */
+export type Outcome<S = Success> =
+  | { readonly ok: true; readonly success: S }
   | { readonly ok: false; readonly error: BardoError };
 
-const recorded = (
-  c: { readonly seq: number; readonly command: string },
-  code: string,
-): Success => ({
+export type Printed = Outcome<Printable>;
+
+const printed = (success: Printable): Printed => ({ ok: true, success });
+const failed = (error: BardoError): Printed => ({ ok: false, error });
+
+const recordedSuccess = (c: Recorded, code: string): Printable => ({
   command: c.command,
   revision: c.seq,
   data: null,
@@ -105,42 +150,46 @@ const sanitize = (value: unknown, key: (k: string) => string): unknown => {
 };
 const sanitizeOutcome = (o: Outcome, key: (k: string) => string): Outcome => {
   const s = (t: string) => stripControl(t);
-  if (o.ok)
+  if (o.ok) {
+    const success = o.success;
+    const common = {
+      data: sanitize(success.data, key),
+      warnings: success.warnings.map((w) => ({
+        ...w,
+        message: s(w.message),
+        ...(w.path === undefined ? {} : { path: s(w.path) }),
+      })),
+    };
     return {
       ok: true,
-      success: {
-        ...o.success,
-        data: sanitize(o.success.data, key),
-        text: s(o.success.text),
-        warnings: o.success.warnings.map((w) => ({
-          ...w,
-          message: s(w.message),
-          ...(w.path === undefined ? {} : { path: s(w.path) }),
-        })),
-      },
+      success:
+        success.render === undefined
+          ? { ...success, ...common, text: s(success.text) }
+          : { ...success, ...common },
     };
+  }
   const e = o.error;
+  const props = {
+    code: e.code,
+    message: s(e.message),
+    hint: e.hint === null ? null : s(e.hint),
+  };
   return {
     ok: false,
-    error: new BardoError({
-      code: e.code,
-      message: s(e.message),
-      hint: e.hint === null ? null : s(e.hint),
-      ...(e.report
-        ? {
-            report: {
-              command: e.report.command,
-              data: sanitize(e.report.data, key),
-              text: s(e.report.text),
-            },
-          }
-        : {}),
-    }),
+    error:
+      e instanceof ReportedError
+        ? new ReportedError(props, {
+            command: e.report.command,
+            data: sanitize(e.report.data, key),
+            text: s(e.report.text),
+          })
+        : new BardoError(props),
   };
 };
 
-const OPEN = "\u0002";
-const CLOSE = "\u0003";
+/** Bytes around the parts of a rendered text that came from data. Control characters, so no sanitised data holds them. */
+export const DATA_OPEN = "\u0002";
+export const DATA_CLOSE = "\u0003";
 
 export function dataRanges(
   marked: string,
@@ -150,10 +199,10 @@ export function dataRanges(
   let out = "";
   let start = -1;
   for (const c of marked) {
-    if (c === OPEN) {
+    if (c === DATA_OPEN) {
       if (start >= 0) return null;
       start = out.length;
-    } else if (c === CLOSE) {
+    } else if (c === DATA_CLOSE) {
       if (start < 0) return null;
       if (out.length > start) ranges.push([start, out.length]);
       start = -1;
@@ -186,42 +235,40 @@ export function lastNet(
 const rendered = (
   o: Outcome,
   view: (data: unknown) => unknown,
-  committed: Emission["committed"],
+  recorded: Recorded | null,
   mark = false,
-): { outcome: Outcome; fromData: boolean; marked: string | null } => {
-  if (!o.ok || o.success.render === undefined)
-    return { outcome: o, fromData: false, marked: null };
-  const { render, ...s } = o.success;
+): { outcome: Printed; fromData: boolean; marked: string | null } => {
+  if (!o.ok) return { outcome: o, fromData: false, marked: null };
+  const success = o.success;
+  if (success.render === undefined)
+    return { outcome: printed(success), fromData: false, marked: null };
+  const { render, ...s } = success;
   try {
     const data = view(s.data);
     const text = render(data);
     let marked: string | null = null;
     if (mark)
       try {
-        marked = render(markData(data, OPEN, CLOSE));
+        marked = render(markData(data, DATA_OPEN, DATA_CLOSE));
       } catch {
         marked = null;
       }
     return {
-      outcome: { ok: true, success: { ...s, text } },
+      outcome: printed({ ...s, text }),
       fromData: true,
       marked,
     };
   } catch (d) {
-    if (committed !== null)
+    if (recorded !== null)
       return {
-        outcome: { ok: true, success: recorded(committed, "INTERNAL") },
+        outcome: printed(recordedSuccess(recorded, "INTERNAL")),
         fromData: false,
         marked: null,
       };
     return {
-      outcome: {
-        ok: false,
-        error: bardoError(
-          "INTERNAL",
-          `Unexpected error: ${String((d as Error)?.message ?? d)}`,
-        ),
-      },
+      outcome: failed(
+        bardoError("INTERNAL", `Unexpected error: ${String(messageOf(d))}`),
+      ),
       fromData: false,
       marked: null,
     };
@@ -230,11 +277,10 @@ const rendered = (
 
 export const protect = (outcome: Outcome) =>
   Effect.gen(function* () {
-    const notices = emission.notices.splice(0);
-    const committed = emission.committed;
+    const { notices, recorded, lensing } = emission.settle();
     let o: Outcome = outcome;
-    if (!o.ok && committed !== null)
-      o = { ok: true, success: recorded(committed, o.error.code) };
+    if (!o.ok && recorded !== null)
+      o = { ok: true, success: recordedSuccess(recorded, o.error.code) };
     if (o.ok)
       o = {
         ok: true,
@@ -243,99 +289,73 @@ export const protect = (outcome: Outcome) =>
           warnings: [...o.success.warnings, ...notices],
         },
       };
-    const store = emission.store;
-    if (emission.view === "gm" || store === null)
+    if (lensing.kind === "none")
       return rendered(
         sanitizeOutcome(o, (k) => k),
         (d) => d,
-        committed,
+        recorded,
       ).outcome;
     const built = yield* Effect.result(
       viewLens(
-        store,
+        lensing.store,
         { kind: "party" },
-        emission.tolerant ? "tolerant" : "fail-closed",
+        lensing.tolerant ? "tolerant" : "fail-closed",
       ),
     );
     const lens = built._tag === "Success" ? built.success.lens : null;
-    let fromData = false;
-    let marked: string | null = null;
-    if (lens !== null) {
-      const r = rendered(
-        sanitizeOutcome(o, (k) => lens.redact(k)),
-        (d) => redactStrings(lens, d),
-        committed,
-        true,
-      );
-      o = r.outcome;
-      fromData = r.fromData;
-      marked = r.marked;
-    }
     if (lens === null) {
-      if (!o.ok)
-        return {
-          ok: false,
-          error: bardoError(o.error.code, undefined, UNVIEWABLE),
-        } as Outcome;
-      if (committed !== null)
-        return {
-          ok: true,
-          success: {
-            command: o.success.command,
-            revision: o.success.revision,
-            data: null,
-            warnings: [
-              {
-                code: "VIEW_UNAVAILABLE",
-                message:
-                  "The command was recorded, but the party view could not be built afterwards, so its output is withheld. Run bardo check.",
-              },
-            ],
-            text: `Done (event ${o.success.revision}).`,
-          },
-        } as Outcome;
-      return {
-        ok: false,
-        error: bardoError("BAD_FILE", undefined, UNVIEWABLE),
-      } as Outcome;
+      if (!o.ok) return failed(bardoError(o.error.code, undefined, UNVIEWABLE));
+      if (recorded !== null)
+        return printed({
+          command: o.success.command,
+          revision: o.success.revision,
+          data: null,
+          warnings: [
+            {
+              code: "VIEW_UNAVAILABLE",
+              message:
+                "The command was recorded, but the party view could not be built afterwards, so its output is withheld. Run bardo check.",
+            },
+          ],
+          text: `Done (event ${o.success.revision}).`,
+        });
+      return failed(bardoError("BAD_FILE", undefined, UNVIEWABLE));
     }
-    if (!o.ok) {
-      const e = o.error;
-      const pathsHidden = e.report ? hidesPath(lens, e.report.data) : false;
+    const r = rendered(
+      sanitizeOutcome(o, (k) => lens.redact(k)),
+      (d) => redactStrings(lens, d),
+      recorded,
+      true,
+    );
+    const p = r.outcome;
+    if (!p.ok) {
+      const e = p.error;
+      const report = e instanceof ReportedError ? e.report : null;
+      const pathsHidden = report ? hidesPath(lens, report.data) : false;
       const hint =
         e.hint === null
           ? null
           : `${lens.redact(e.hint)}${pathsHidden ? ` To repair files, ${PATHS_HIDDEN_HINT}.` : ""}`;
-      return {
-        ok: false,
-        error: new BardoError({
-          code: e.code,
-          message: lens.redact(e.message),
-          hint,
-          ...(e.report
-            ? {
-                report: {
-                  command: e.report.command,
-                  data: redactDeep(lens, e.report.data),
-                  text: lens.redact(e.report.text),
-                },
-              }
-            : {}),
-        }),
-      } as Outcome;
+      const props = { code: e.code, message: lens.redact(e.message), hint };
+      return failed(
+        report
+          ? new ReportedError(props, {
+              command: report.command,
+              data: redactDeep(lens, report.data),
+              text: lens.redact(report.text),
+            })
+          : new BardoError(props),
+      );
     }
-    const s = o.success;
+    const s = p.success;
     const pathsHidden = hidesPath(lens, s.data) || hidesPath(lens, s.warnings);
-    return {
-      ok: true,
-      success: {
-        ...s,
-        data: redactDeep(lens, s.data),
-        warnings: [
-          ...redactWarnings(lens, s.warnings),
-          ...(pathsHidden ? [PATHS_HIDDEN] : []),
-        ],
-        text: fromData ? lastNet(lens, s.text, marked) : lens.redact(s.text),
-      },
-    } as Outcome;
+    return printed({
+      ...s,
+      data: redactDeep(lens, s.data),
+      warnings: [
+        ...redactWarnings(lens, s.warnings),
+        ...(pathsHidden ? [PATHS_HIDDEN] : []),
+      ],
+      text: r.fromData ? lastNet(lens, s.text, r.marked) : lens.redact(s.text),
+    });
   });

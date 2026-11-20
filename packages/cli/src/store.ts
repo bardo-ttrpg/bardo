@@ -53,7 +53,7 @@ import {
   type Warning,
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
-import { BardoError, bardoError, fromRefusal } from "./errors.ts";
+import { BardoError, bardoError, fromRefusal, messageOf } from "./errors.ts";
 
 const isEntityPath = (rel: string) =>
   rel.endsWith(".md") &&
@@ -192,8 +192,6 @@ const isTag = (e: unknown, ...tags: string[]) => {
   const tag = isRecord(reason) ? reason._tag : undefined;
   return typeof tag === "string" && tags.includes(tag);
 };
-
-const messageOf = (e: unknown): unknown => (isRecord(e) ? (e.message ?? e) : e);
 
 const internal = (e: unknown) =>
   e instanceof BardoError

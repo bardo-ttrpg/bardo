@@ -8,8 +8,8 @@ import {
 import { Effect } from "effect";
 import { Command } from "effect/cli";
 import { viewLens } from "../lens.ts";
-import type { Success } from "../output.ts";
-import { committed, open, run } from "./shared.ts";
+import { erased, type Success } from "../output.ts";
+import { open, run } from "./shared.ts";
 
 const undoText = (d: UndoView) =>
   `Undid event ${d.undid} (${d.command}${d.summary === null ? ", hidden from the party" : `: ${d.summary}`}).${d.files.length ? ` Restored: ${d.files.map((f) => f.name).join(", ")}.` : ""}${d.voided.length ? ` Voided: ${d.voided.join(", ")}.` : ""}`;
@@ -44,9 +44,10 @@ export const undo = Command.make("undo", {}, () =>
       const view = yield* viewLens(store, { kind: "party" }, "optional");
       const data = undoView(r.plan.output, view, events.lines, prior);
       return {
-        ...committed(r, ""),
-        data,
-        render: (v) => undoText(v as UndoView),
+        command: r.plan.command,
+        revision: r.seq,
+        warnings: r.plan.warnings,
+        ...erased(data, undoText),
       } satisfies Success;
     }),
   ),

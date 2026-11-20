@@ -78,7 +78,7 @@ export const init = Command.make(
             .makeDirectory(path.join(dir, ...f.split("/")), { recursive: true })
             .pipe(Effect.mapError((e) => bardoError("INTERNAL", String(e))));
         const store = yield* openStore(dir, storeOptions());
-        emission.store = store;
+        emission.opened(store);
         const warnings: { code: string; message: string; path?: string }[] = [];
         for (const [file, text] of [
           ["README.md", readme(name)],

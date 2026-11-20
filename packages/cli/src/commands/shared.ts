@@ -13,10 +13,11 @@ import {
 } from "@bardo/core";
 import { Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
-import { emission, type Outcome, protect, resetEmission } from "../boundary.ts";
-import { BardoError, bardoError } from "../errors.ts";
+import { emission, type Outcome, type Printed, protect } from "../boundary.ts";
+import { BardoError, bardoError, messageOf } from "../errors.ts";
 import { viewLens } from "../lens.ts";
-import { emitFailure, emitSuccess, type Success } from "../output.ts";
+import { emitFailure, emitSuccess, erased, type Success } from "../output.ts";
+import { readSeams } from "../seams.ts";
 import {
   locateCampaign,
   openStore,
@@ -47,19 +48,12 @@ export const bardo = Command.make("bardo").pipe(
 export const cryptoRng: Rng = { int: (n) => randomInt(n) };
 
 export const storeOptions = (): StoreOptions => {
-  const warn = (w: Warning) => {
-    emission.notices.push(w);
-  };
-  const onCommit = (c: { seq: number; command: string }) => {
-    emission.committed = c;
-  };
-  if (process.env.BARDO_TESTING !== "1") return { warn, onCommit };
-  const fault = process.env.BARDO_TEST_FAULT;
-  const wait = Number(process.env.BARDO_LOCK_WAIT_MS);
+  const seams = readSeams(process.env);
+  const fault = seams.fault;
   return {
-    warn,
-    onCommit,
-    ...(fault
+    warn: (w: Warning) => emission.notice(w),
+    onCommit: (c) => emission.committed(c),
+    ...(fault !== undefined
       ? {
           fault: (step: string) =>
             Effect.sync(() => {
@@ -67,7 +61,7 @@ export const storeOptions = (): StoreOptions => {
             }),
         }
       : {}),
-    ...(Number.isFinite(wait) && wait > 0 ? { lockWaitMs: wait } : {}),
+    ...(seams.lockWaitMs !== undefined ? { lockWaitMs: seams.lockWaitMs } : {}),
   };
 };
 
@@ -78,27 +72,27 @@ export const explicitCampaign = (flag: Option.Option<string>) =>
       ? process.env.BARDO_CAMPAIGN
       : null;
 
-export const openWith = (recover: boolean) =>
-  Effect.gen(function* () {
-    const root = yield* bardo;
-    const dir = yield* locateCampaign(
-      explicitCampaign(root.campaign),
-      process.cwd(),
-    );
-    const store = yield* openStore(dir, storeOptions());
-    emission.store = store;
-    if (recover) yield* store.recover;
-    return store;
-  });
-export const open = openWith(true);
+const openCampaign = Effect.gen(function* () {
+  const root = yield* bardo;
+  const dir = yield* locateCampaign(
+    explicitCampaign(root.campaign),
+    process.cwd(),
+  );
+  const store = yield* openStore(dir, storeOptions());
+  emission.opened(store);
+  return store;
+});
+
+/** Opens the campaign without finishing a command that stopped half way (so `check` can report it). */
+export const openUnrecovered = openCampaign;
+
+/** Opens the campaign, first finishing a command that stopped half way. */
+export const open = openCampaign.pipe(Effect.tap((store) => store.recover));
 
 const asError = (d: unknown) =>
   d instanceof BardoError
     ? d
-    : bardoError(
-        "INTERNAL",
-        `Unexpected error: ${String((d as Error)?.message ?? d)}`,
-      );
+    : bardoError("INTERNAL", `Unexpected error: ${String(messageOf(d))}`);
 
 export const run = <R>(
   body: Effect.Effect<Success, BardoError, R>,
@@ -106,7 +100,7 @@ export const run = <R>(
 ) =>
   Effect.gen(function* () {
     const root = yield* bardo;
-    resetEmission(opts);
+    emission.begin(opts);
     const outcome: Outcome = yield* body.pipe(
       Effect.map((success): Outcome => ({ ok: true, success })),
       Effect.catchTag("BardoError", (error) =>
@@ -118,7 +112,7 @@ export const run = <R>(
     );
     const shown = yield* protect(outcome).pipe(
       Effect.catchDefect(() =>
-        Effect.succeed<Outcome>({
+        Effect.succeed<Printed>({
           ok: false,
           error: bardoError("INTERNAL", undefined, null),
         }),
@@ -179,11 +173,13 @@ export const gmFlag = Flag.Boolean("gm").pipe(
 export const viewSpec = (input: { as: Option.Option<string>; gm: boolean }) =>
   Effect.sync(() => {
     const as = opt(input.as);
-    return (as !== null
-      ? { kind: "character", id: as, ...(input.gm ? { gm: true } : {}) }
-      : input.gm
-        ? { kind: "gm" }
-        : { kind: "party" }) satisfies ViewSpec as ViewSpec;
+    const spec: ViewSpec =
+      as !== null
+        ? { kind: "character", id: as, ...(input.gm ? { gm: true } : {}) }
+        : input.gm
+          ? { kind: "gm" }
+          : { kind: "party" };
+    return spec;
   });
 export const gmMark = (view: string, text: string) =>
   view === "gm" ? `GM VIEW (spoilers)\n${text}` : text;
@@ -218,7 +214,17 @@ const viewOf = (
     return { store, lens } satisfies Viewed;
   });
 export type View = ReturnType<typeof viewOf>;
-export const anyShown = <D>(s: Shown<D>) => s as unknown as Shown<unknown>;
+/** A `Shown` whose data type the caller no longer tracks, for a body whose branches show different data. */
+export const anyShown = <D>(s: Shown<D>): Shown<unknown> => {
+  const { data, render: text } = erased(s.data, s.text);
+  return {
+    command: s.command,
+    revision: s.revision,
+    ...(s.warnings === undefined ? {} : { warnings: s.warnings }),
+    data,
+    text,
+  };
+};
 
 export const guarded = <D, R>(
   gm: boolean,
@@ -231,23 +237,22 @@ export const guarded = <D, R>(
         lens: null,
       };
       const out = yield* body(viewOf(gm, held));
+      const { data, render: show } = erased(out.data, (d) =>
+        gmMark(gm ? "gm" : "party", render(out.text, d)),
+      );
       return {
         command: out.command,
         revision: out.revision,
-        data: out.data,
+        data,
         warnings: out.warnings ?? [],
-        text: "",
-        render: (d) => gmMark(gm ? "gm" : "party", render(out.text, d as D)),
+        render: show,
       } satisfies Success;
     }),
     { gm },
   );
 
 export const render = <D>(text: (data: D) => string, data: D) => {
-  if (
-    process.env.BARDO_TESTING === "1" &&
-    process.env.BARDO_TEST_FAULT === "render"
-  )
+  if (readSeams(process.env).fault === "render")
     throw new Error("test fault: render");
   return text(data);
 };

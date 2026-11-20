@@ -2,7 +2,7 @@ import { historyView } from "@bardo/core";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 import { viewLens } from "../lens.ts";
-import type { Success } from "../output.ts";
+import { erased, type Success } from "../output.ts";
 import { asFlag, gmFlag, gmMark, open, run, viewSpec } from "./shared.ts";
 
 export const history = Command.make(
@@ -73,10 +73,8 @@ export const history = Command.make(
         return {
           command: "history",
           revision: st.revision,
-          data: v,
           warnings,
-          text: "",
-          render: (d) => gmMark(v.view, bodyOf(d as HistoryData)),
+          ...erased(v, (d) => gmMark(v.view, bodyOf(d))),
         } satisfies Success;
       }),
       { gm: input.gm },

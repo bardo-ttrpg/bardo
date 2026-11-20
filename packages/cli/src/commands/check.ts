@@ -3,6 +3,7 @@ import {
   checkCampaign,
   decideAccept,
   ERROR_CODES,
+  isRecord,
   PACK_PATH,
   plan,
   sha256Hex,
@@ -10,10 +11,10 @@ import {
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
-import { BardoError, bardoError } from "../errors.ts";
-import type { Success } from "../output.ts";
+import { bardoError, ReportedError } from "../errors.ts";
+import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
-import { gmMark, open, openWith, run } from "./shared.ts";
+import { gmMark, open, openUnrecovered, run } from "./shared.ts";
 
 const loadCheckInput = (store: Store) =>
   Effect.gen(function* () {
@@ -94,19 +95,18 @@ const fixLogs = Effect.gen(function* () {
       : []),
     ...reportLines(d),
   ];
+  const data: Fixed = {
+    errors: report.errors,
+    warnings: report.warnings,
+    counts: report.counts,
+    repaired,
+    cleared,
+  };
   return {
     command: "check",
     revision,
-    data: {
-      errors: report.errors,
-      warnings: report.warnings,
-      counts: report.counts,
-      repaired,
-      cleared,
-    },
     warnings: [],
-    text: "",
-    render: (d) => lines(d as Fixed).join("\n"),
+    ...erased(data, (d) => lines(d).join("\n")),
     ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
   } satisfies Success;
 });
@@ -134,23 +134,24 @@ export const check = Command.make(
   (input) =>
     run(
       Effect.gen(function* () {
-        const gmView = (s: Success): Success => {
-          if (!input.gm) return s;
-          const { render } = s;
-          return {
-            ...s,
-            data: { ...(s.data as object), view: "gm" },
-            text: gmMark("gm", s.text),
-            ...(render ? { render: (d) => gmMark("gm", render(d)) } : {}),
-          };
-        };
+        const gmData = (d: unknown) =>
+          input.gm ? { ...(isRecord(d) ? d : {}), view: "gm" } : d;
+        const gmText = (text: string) => (input.gm ? gmMark("gm", text) : text);
+        const gmView = (s: Success): Success =>
+          s.render === undefined
+            ? { ...s, data: gmData(s.data), text: gmText(s.text) }
+            : {
+                ...s,
+                data: gmData(s.data),
+                render: (d) => gmText(s.render(d)),
+              };
         if (input.fix && input.accept)
           return yield* bardoError(
             "USAGE",
             "Run check --fix and check --accept one at a time.",
           );
         if (input.fix) return gmView(yield* fixLogs);
-        const store = yield* openWith(input.accept);
+        const store = yield* input.accept ? open : openUnrecovered;
         const pending = input.accept ? null : yield* store.journalIssue;
         const found = checkCampaign(yield* loadCheckInput(store));
         const report = pending
@@ -163,29 +164,26 @@ export const check = Command.make(
           counts: report.counts,
         };
         if (pending) {
-          const shown = gmView({
-            command: "check",
-            revision: 0,
-            data,
-            warnings: [],
-            text: lines.join("\n"),
-          });
-          return yield* new BardoError({
-            code: "PENDING_RECOVERY",
-            message: ERROR_CODES.PENDING_RECOVERY[1],
-            hint: pending.message,
-            report: { command: "check", data: shown.data, text: shown.text },
-          });
+          return yield* new ReportedError(
+            {
+              code: "PENDING_RECOVERY",
+              message: ERROR_CODES.PENDING_RECOVERY[1],
+              hint: pending.message,
+            },
+            {
+              command: "check",
+              data: gmData(data),
+              text: gmText(lines.join("\n")),
+            },
+          );
         }
         if (!input.accept) {
           const st = yield* store.state;
           return gmView({
             command: "check",
             revision: st.revision,
-            data,
             warnings: [],
-            text: "",
-            render: (d) => reportLines(d as typeof data).join("\n"),
+            ...erased(data, (d) => reportLines(d).join("\n")),
             ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
           } satisfies Success);
         }
@@ -193,11 +191,12 @@ export const check = Command.make(
         return gmView({
           command: "check",
           revision: r.seq,
-          data: { ...data, accepted: report.handEdits.map((h) => h.path) },
           warnings: [],
-          text: "",
-          render: (d) =>
-            `${reportLines(d as typeof data).join("\n")}\nAccepted ${(d as { accepted: string[] }).accepted.length} hand-edited file(s).`,
+          ...erased(
+            { ...data, accepted: report.handEdits.map((h) => h.path) },
+            (d) =>
+              `${reportLines(d).join("\n")}\nAccepted ${d.accepted.length} hand-edited file(s).`,
+          ),
         } satisfies Success);
       }),
       { tolerant: true, gm: input.gm },

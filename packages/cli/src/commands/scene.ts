@@ -9,7 +9,7 @@ import {
 import { Effect } from "effect";
 import { Command } from "effect/cli";
 import { lensOf, lensSource } from "../lens.ts";
-import type { Success } from "../output.ts";
+import { erased, type Success } from "../output.ts";
 import { asFlag, gmFlag, gmMark, open, run, viewSpec } from "./shared.ts";
 import {
   loadWorld,
@@ -107,10 +107,8 @@ export const scene = Command.make(
         return {
           command: "scene",
           revision: st.revision,
-          data: world.length ? { ...v, world } : v,
           warnings: w.warnings,
-          text: "",
-          render: (d) => sceneText(d as SceneShown),
+          ...erased<SceneShown>(world.length ? { ...v, world } : v, sceneText),
         } satisfies Success;
       }),
       { gm: input.gm },
