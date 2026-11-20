@@ -10,6 +10,9 @@
       "!pnpm-lock.yaml",
       "!examples/**/*.md",
       "!skills/**/*.md",
+      "!.claude/skills",
+      "!.claude/agents",
+      "!.claude/THIRD_PARTY.md",
       "!packages/cli/test/golden/*.json",
       "!tools/playtest/test/fixtures"
     ]
