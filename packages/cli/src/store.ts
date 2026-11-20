@@ -745,17 +745,25 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           pid > 0
         )
           return alive(pid) ? null : ({ ok: true } as const);
+        const at = now().getTime();
+        // A time in the future (or no whole number of milliseconds) is no age: the file's is used.
         const age =
           typeof lockHost === "string" &&
           typeof ts === "number" &&
-          Number.isFinite(ts)
-            ? now().getTime() - ts
+          Number.isSafeInteger(ts) &&
+          ts >= 0 &&
+          ts <= at
+            ? at - ts
             : yield* mtimeAge(rel);
         if (age <= LOCK_UNVERIFIABLE_MS) return null;
         const minutes = Math.floor(age / 60_000);
+        const shownHost =
+          typeof lockHost === "string" && /^[\w.-]{1,64}$/.test(lockHost)
+            ? ` (${lockHost})`
+            : "";
         const message =
           typeof lockHost === "string"
-            ? `Took over a campaign lock from another computer (${lockHost}), ${minutes} minutes old. If a bardo command is still running there, its changes may conflict: run bardo check.`
+            ? `Took over a campaign lock from another computer${shownHost}, ${minutes} minutes old. If a bardo command is still running there, its changes may conflict: run bardo check.`
             : `Took over a campaign lock that could not be read, ${minutes} minutes old. Run bardo check.`;
         return {
           ok: true,
