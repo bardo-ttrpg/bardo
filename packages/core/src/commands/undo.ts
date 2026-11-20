@@ -1,6 +1,8 @@
 import { isSafePath } from "../campaign/path.ts";
 import { ENTITY_FOLDERS, parseEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
+import { isRecord } from "../guards.ts";
+import { isSha256, type Sha256 } from "../hash.ts";
 import type { EventLine } from "../log/events.ts";
 import { undoTarget } from "../log/events.ts";
 import { engineHash, parseEngine } from "../state.ts";
@@ -89,11 +91,11 @@ export interface UndoBlob {
   readonly files: readonly {
     readonly path: string;
     readonly before: string | null;
-    readonly after: string | null;
+    readonly after: Sha256 | null;
   }[];
   readonly state?: {
     readonly before: Readonly<Record<string, unknown>>;
-    readonly after: string;
+    readonly after: Sha256;
   };
 }
 
@@ -108,8 +110,6 @@ export const undoBlobPath = (seq: number) => `.bardo/undo/${seq}.json`;
 export const isWritablePath = (path: string) =>
   isSafePath(path) && path.split("/")[0] !== ".bardo";
 
-const HASH = /^[0-9a-f]{64}$/;
-
 /** Parses an undo image, refusing (null) any path a command may not write. */
 export function parseUndoBlob(text: string): UndoBlob | null {
   try {
@@ -119,41 +119,51 @@ export function parseUndoBlob(text: string): UndoBlob | null {
   }
 }
 
-export function checkUndoBlob(o: unknown): UndoBlob | null {
-  const b = o as UndoBlob;
+function checkUndoFile(f: unknown): UndoBlob["files"][number] | null {
   if (
-    typeof b !== "object" ||
-    b === null ||
-    b.v !== 1 ||
-    !Number.isSafeInteger(b.seq) ||
-    b.seq < 1 ||
-    !Array.isArray(b.files)
+    !isRecord(f) ||
+    typeof f.path !== "string" ||
+    !isWritablePath(f.path) ||
+    !(f.before === null || typeof f.before === "string")
+  )
+    return null;
+  if (f.after !== null && !isSha256(f.after)) return null;
+  return { path: f.path, before: f.before, after: f.after };
+}
+
+export function checkUndoBlob(o: unknown): UndoBlob | null {
+  if (
+    !isRecord(o) ||
+    o.v !== 1 ||
+    typeof o.seq !== "number" ||
+    !Number.isSafeInteger(o.seq) ||
+    o.seq < 1 ||
+    !Array.isArray(o.files)
   )
     return null;
   const seen = new Set<string>();
-  for (const f of b.files) {
-    if (
-      typeof f !== "object" ||
-      f === null ||
-      typeof f.path !== "string" ||
-      !isWritablePath(f.path) ||
-      seen.has(f.path) ||
-      !(f.before === null || typeof f.before === "string") ||
-      !(f.after === null || (typeof f.after === "string" && HASH.test(f.after)))
-    )
-      return null;
+  const files: UndoBlob["files"][number][] = [];
+  for (const raw of o.files) {
+    const f = checkUndoFile(raw);
+    if (f === null || seen.has(f.path)) return null;
     seen.add(f.path);
+    files.push(f);
   }
+  if (o.state === undefined) return { v: 1, seq: o.seq, files };
+  const st = o.state;
   if (
-    b.state !== undefined &&
-    (typeof b.state !== "object" ||
-      b.state === null ||
-      parseEngine(b.state.before) === null ||
-      typeof b.state.after !== "string" ||
-      !HASH.test(b.state.after))
+    !isRecord(st) ||
+    !isRecord(st.before) ||
+    parseEngine(st.before) === null ||
+    !isSha256(st.after)
   )
     return null;
-  return b;
+  return {
+    v: 1,
+    seq: o.seq,
+    files,
+    state: { before: st.before, after: st.after },
+  };
 }
 
 export function decideUndo(

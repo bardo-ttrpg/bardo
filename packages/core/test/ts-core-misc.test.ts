@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   combatChoice,
   defaultConfig,
@@ -9,6 +9,8 @@ import {
   serializeConfig,
   serializeMarkets,
 } from "../src/index.ts";
+import { checkUndoBlob, type UndoBlob } from "../src/commands/undo.ts";
+import { type Sha256, sha256Hex } from "../src/hash.ts";
 import { scriptedRng } from "../src/rng.ts";
 import { escapeRe } from "../src/text.ts";
 import { intBetween } from "../src/world/dna.ts";
@@ -150,5 +152,73 @@ describe("parseConfig shapes", () => {
       tone: "grim",
       narration: null,
     });
+  });
+});
+
+describe("checkUndoBlob", () => {
+  const h = sha256Hex("x");
+  const good = {
+    v: 1,
+    seq: 3,
+    files: [{ path: "a.md", before: null, after: h }],
+    state: { before: { clock: 5 }, after: h },
+  };
+  it("carries Sha256 in the type for both after fields", () => {
+    expectTypeOf<
+      UndoBlob["files"][number]["after"]
+    >().toEqualTypeOf<Sha256 | null>();
+    expectTypeOf<
+      NonNullable<UndoBlob["state"]>["after"]
+    >().toEqualTypeOf<Sha256>();
+  });
+  it("accepts a well-formed image with and without a state, and keeps the stored keys", () => {
+    expect(checkUndoBlob(good)).toEqual(good);
+    const { state: _state, ...bare } = good;
+    expect(checkUndoBlob(bare)).toEqual(bare);
+    expect(JSON.stringify(checkUndoBlob(good))).toBe(JSON.stringify(good));
+    const withNull = {
+      ...bare,
+      files: [{ path: "a.md", before: "old", after: null }],
+    };
+    expect(checkUndoBlob(withNull)).toEqual(withNull);
+  });
+  it("refuses every malformed part", () => {
+    const bad: unknown[] = [
+      null,
+      [],
+      "x",
+      { ...good, v: 2 },
+      { ...good, seq: 0 },
+      { ...good, seq: 1.5 },
+      { ...good, seq: "3" },
+      { ...good, files: {} },
+      { ...good, files: [null] },
+      { ...good, files: [{ path: "../a.md", before: null, after: h }] },
+      {
+        ...good,
+        files: [{ path: ".bardo/state.json", before: null, after: h }],
+      },
+      { ...good, files: [{ path: "a.md", before: 1, after: h }] },
+      { ...good, files: [{ path: "a.md", before: null, after: "h1" }] },
+      {
+        ...good,
+        files: [{ path: "a.md", before: null, after: h.toUpperCase() }],
+      },
+      { ...good, files: [{ path: "a.md", before: null }] },
+      {
+        ...good,
+        files: [
+          { path: "a.md", before: null, after: h },
+          { path: "a.md", before: null, after: h },
+        ],
+      },
+      { ...good, state: null },
+      { ...good, state: [] },
+      { ...good, state: { before: {}, after: h } },
+      { ...good, state: { before: [], after: h } },
+      { ...good, state: { before: { clock: 5 }, after: "nope" } },
+      { ...good, state: { before: { clock: 5 } } },
+    ];
+    for (const b of bad) expect(checkUndoBlob(b), JSON.stringify(b)).toBeNull();
   });
 });

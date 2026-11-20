@@ -14,6 +14,7 @@ import { appendSessionLine } from "../src/commands/session.ts";
 import { decideUndo } from "../src/commands/undo.ts";
 import { MAX_EXITS, parseEntityFile } from "../src/entity/entityFile.ts";
 import { isRefusal, type Refusal } from "../src/errors.ts";
+import { sha256Hex } from "../src/hash.ts";
 import { parseKnowledge } from "../src/knowledge/knowledge.ts";
 import { witnessesOf } from "../src/knowledge/witnesses.ts";
 import {
@@ -672,17 +673,15 @@ describe("re-rolls and undo targets", () => {
       ev(3, "undo", { undoes: 2 }),
     ];
     expect(undoTarget(events)?.seq).toBe(1);
+    const h1 = sha256Hex("h1");
     const blob = {
       v: 1 as const,
       seq: 1,
-      files: [{ path: "a.md", before: null, after: "h1" }],
+      files: [{ path: "a.md", before: null, after: h1 }],
     };
     expect(
       ok(
-        decideUndo(
-          { events, blob: () => blob, currentHash: () => "h1" },
-          ctx(4),
-        ),
+        decideUndo({ events, blob: () => blob, currentHash: () => h1 }, ctx(4)),
       ).changes,
     ).toEqual([{ path: "a.md", content: null }]);
     expect(
