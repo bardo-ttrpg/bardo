@@ -1,5 +1,7 @@
 // Review m5-format #1: the viewer sees text after control and format characters are stripped, so
 // a heading that only reads "GM only" after stripping must already count as GM only.
+// Invisible characters are built from char codes, because Biome rewrites an escape for one into
+// the character itself.
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
@@ -165,8 +167,8 @@ describe("a GM heading with invisible characters inside it still hides its secti
     for (const heading of [
       "## ＧＭ ｏｎｌｙ",
       "＃＃ GM only",
-      "## GM only",
-      "## GM only",
+      `## GM${c(0xa0)}only`,
+      `## GM${c(0x2003)}only`,
     ]) {
       const text = `${PUBLIC}\n${heading}\n${SECRET}`;
       expect(player(text), heading).not.toContain(SECRET);

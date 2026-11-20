@@ -1,31 +1,22 @@
 import { groupAt } from "./guards.ts";
+import { atxHeading, isGmHeadingText } from "./headings.ts";
 import { stripControl } from "./text.ts";
 
-const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
-const LOOSE_ATX = /^[ \t>]*(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
 const EMPHASIS_GM = /^[ \t>]*(?:\*\*|__|\*|_)[ \t]*gm[\s-]*only(?:\b|(?=_))/i;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const LOOSE_FENCE = /^[ \t>]*(`{3,}|~{3,})/;
 const SETEXT = /^[ \t>]*(=+|-+)[ \t]*$/;
 
-const isGmText = (text: string) =>
-  /^[*_]*[ \t]*gm[\s-]*only(?:\b|(?=_))/i.test(
-    text
-      .replace(/[ \t]+#+[ \t]*$/, "")
-      .replace(/^#+$/, "")
-      .trim(),
-  );
+const isGmText = isGmHeadingText;
 
 /** A heading's depth: 1 for `#` to 6 for `######`. */
 type HeadingLevel = number;
 
-const atxLevel = (line: string): HeadingLevel | null => {
-  const m = ATX.exec(line);
-  return m ? groupAt(m, 1).length : null;
-};
+const atxLevel = (line: string): HeadingLevel | null =>
+  atxHeading(line, "tight")?.level ?? null;
 const gmMarkerLevel = (line: string): HeadingLevel | null => {
-  const m = LOOSE_ATX.exec(line);
-  if (m && isGmText(m[2] ?? "")) return groupAt(m, 1).length;
+  const h = atxHeading(line, "loose");
+  if (h && isGmText(h.text)) return h.level;
   return EMPHASIS_GM.test(line) ? 1 : null;
 };
 const setextText = (line: string) => line.replace(/^[ \t>]*/, "");
@@ -42,7 +33,10 @@ interface Span {
  * fence counts if any of the three reads as one. Anything that ends a span uses the raw line only:
  * both choices can only make a span longer.
  */
+const PLAIN = /^[\t -~]*$/;
+
 const readings = (line: string): readonly string[] => {
+  if (PLAIN.test(line)) return [line];
   const seen = stripControl(line);
   const folded = stripControl(seen.normalize("NFKC"));
   return [...new Set([line, seen, folded])];

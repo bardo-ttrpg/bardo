@@ -5,6 +5,11 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
 
+// Built from char codes, because Biome rewrites an escape for an invisible character into the
+// character itself.
+const LS = String.fromCharCode(0x2028);
+const ZWSP = String.fromCharCode(0x200b);
+
 const dirs: string[] = [];
 const campaign = () => {
   const dir = copyExample();
@@ -15,12 +20,29 @@ afterAll(() => {
   for (const d of dirs) cleanup(d);
 });
 
+describe("review #4: a heading-like line with thousands of spaces", () => {
+  it("scene answers promptly, in text and JSON", async () => {
+    const dir = campaign();
+    appendFileSync(
+      join(dir, "npcs/hollis.md"),
+      `\n## ${" ".repeat(4000)}${LS}X\n`,
+    );
+    expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
+    for (const args of [["scene"], ["scene", "--json"]]) {
+      const t = Date.now();
+      const r = await bardoIn(dir, ...args);
+      expect(r.code, args.join(" ")).toBe(0);
+      expect(Date.now() - t, args.join(" ")).toBeLessThan(2000);
+    }
+  });
+});
+
 describe("review #1: invisible characters in a GM heading", () => {
   it("scene shows nothing under `## GM<ZWSP> only`, in text and JSON", async () => {
     const dir = campaign();
     appendFileSync(
       join(dir, "npcs/hollis.md"),
-      "\n## GM​ only\n\nGMLEAK-ZEROWIDTH: the innkeeper is the killer.\n",
+      `\n## GM${ZWSP} only\n\nGMLEAK-ZEROWIDTH: the innkeeper is the killer.\n`,
     );
     expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
     for (const args of [["scene"], ["scene", "--json"]]) {

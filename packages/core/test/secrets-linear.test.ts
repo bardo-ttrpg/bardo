@@ -11,7 +11,11 @@ import {
 } from "../src/secrets.ts";
 
 const SIZE = 100_000;
-const LS = " ";
+// Built from char codes, because Biome rewrites an escape for an invisible character into the
+// character itself.
+const LS = String.fromCharCode(0x2028);
+const PS = String.fromCharCode(0x2029);
+const ZWSP = String.fromCharCode(0x200b);
 
 const adversarial: Record<string, string> = {
   "the reviewer's line": `## ${" ".repeat(SIZE)}${LS}X`,
@@ -19,7 +23,7 @@ const adversarial: Record<string, string> = {
   "tabs and spaces": `## ${" \t".repeat(SIZE / 2)}${LS}X`,
   "a heading that ends in a hash run": `## gm only${" ".repeat(SIZE)}#${LS}`,
   "a setext candidate with trailing spaces": `x${" ".repeat(SIZE)}\n---`,
-  "a setext candidate that looks closed": `x${" #".repeat(SIZE / 2)}  \n===`,
+  "a setext candidate that looks closed": `x${" #".repeat(SIZE / 2)} ${PS}\n===`,
   "closing hashes with spaces between": `## a ${"# ".repeat(SIZE / 2)}x`,
   "a quote prefix": `${"> ".repeat(SIZE / 2)}x`,
   "emphasis marks": `${"*_".repeat(SIZE / 2)} gm${" ".repeat(10)}`,
@@ -30,15 +34,15 @@ const adversarial: Record<string, string> = {
     (_, i) => `## a${i % 10}`,
   ).join("\n"),
   "a long fence run": `${"`".repeat(SIZE)} x`,
-  "invisible characters": `## G${"​".repeat(SIZE / 2)}M only${" ".repeat(1000)}${LS}`,
+  "invisible characters": `## G${ZWSP.repeat(SIZE / 2)}M only${" ".repeat(1000)}${LS}`,
 };
 
 const fastest = (run: () => unknown, tries = 3) => {
   let best = Number.POSITIVE_INFINITY;
   for (let i = 0; i < tries; i++) {
-    const t = performance.now();
+    const t = Date.now();
     run();
-    best = Math.min(best, performance.now() - t);
+    best = Math.min(best, Date.now() - t);
   }
   return best;
 };
