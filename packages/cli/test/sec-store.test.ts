@@ -92,6 +92,9 @@ describe("store #1: a forged journal or undo image writes only Bardo's own files
     ".vscode/tasks.json",
     "rules/world/x.json",
     "npcs/sub/x.md",
+    // review m5-store #2: .BARDO/ is .bardo/ on a case-insensitive file system
+    ".BARDO/state.json",
+    ".Bardo/lock",
   ])
     it(`refuses a journal that writes ${path}`, async () => {
       const base = baseJournal();
