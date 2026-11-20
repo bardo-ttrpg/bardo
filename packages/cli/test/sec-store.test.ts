@@ -649,3 +649,69 @@ describe("store #10: a forged lock", () => {
     expect(JSON.stringify(ok.json)).toContain("(a-host.example)");
   });
 });
+
+describe("store #11: the event number has an upper bound", () => {
+  const HUGE = Number.MAX_SAFE_INTEGER;
+  const stateRevision = (dir: string): number =>
+    JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8")).revision;
+  it("a journal at 2^53-1 is refused (BAD_JOURNAL), and check reports it", async () => {
+    const base = baseJournal();
+    const dir = campaign();
+    const event = JSON.parse(String(base.event));
+    forge(dir, base, {
+      seq: HUGE,
+      undo: null,
+      event: JSON.stringify({ ...event, seq: HUGE, id: `ev-${HUGE}` }),
+      state: { ...(base.state as object), revision: HUGE },
+    });
+    const before = snapshot(dir, false);
+    const r = await bardoIn(dir, "--json", "record", "one");
+    expect(r.json).toMatchObject({
+      ok: false,
+      error: { code: "BAD_JOURNAL" },
+    });
+    expect(snapshot(dir, false)).toEqual(before);
+    const c = await bardoIn(dir, "--json", "check");
+    expect(JSON.stringify(c.json)).toContain("BAD_JOURNAL");
+  });
+
+  it("a state.json at 2^53-1 is refused before anything is written", async () => {
+    const dir = campaign();
+    mkdirSync(join(dir, ".bardo"));
+    writeFileSync(
+      join(dir, ".bardo/state.json"),
+      `${JSON.stringify({ bardo: 1, revision: HUGE, clock: 0 })}\n`,
+    );
+    const before = snapshot(dir, false);
+    for (const args of [
+      ["counter", "wren", "hp", "-1"],
+      ["roll", "2d6", "--reason", "x"],
+      ["record", "one"],
+    ]) {
+      const r = await bardoIn(dir, "--json", ...args);
+      expect(r.json, args[0]).toMatchObject({
+        ok: false,
+        error: { code: "BAD_CAMPAIGN" },
+      });
+    }
+    expect(snapshot(dir, false)).toEqual(before);
+  });
+
+  it("an event line at 2^53-1 is a damaged line that check reports", async () => {
+    const dir = campaign();
+    await bardoIn(dir, "--json", "record", "one");
+    const events = join(dir, ".bardo/events.jsonl");
+    const [first] = readFileSync(events, "utf8").split("\n");
+    const line = JSON.parse(String(first));
+    writeFileSync(
+      events,
+      `${first}\n${JSON.stringify({ ...line, seq: HUGE, id: `ev-${HUGE}` })}\n`,
+    );
+    const c = await bardoIn(dir, "--json", "check");
+    expect(c.json).toMatchObject({ ok: true });
+    expect(JSON.stringify(c.json)).toContain("BAD_LOG");
+    const r = await bardoIn(dir, "--json", "counter", "wren", "hp", "-1");
+    if (r.json?.ok) expect(r.json).toMatchObject({ revision: 2 });
+    expect(stateRevision(dir)).toBeLessThan(HUGE);
+  });
+});
