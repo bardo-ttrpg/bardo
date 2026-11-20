@@ -428,6 +428,68 @@ describe("journal recovery (review items 3 and 8)", () => {
     expect(snapshot(dir, false)).toEqual(before);
   });
 
+  it("refuses to roll a journal forward once another event took its number (RECOVERY_CONFLICT on the event log)", async () => {
+    const dir = campaign();
+    await crashAfterJournal(
+      dir,
+      plan({
+        command: "record",
+        summary: "x",
+        changes: [{ path: "sessions/a.md", content: "# A\n" }],
+        output: null,
+      }),
+    );
+    const pending = join(dir, ".bardo/pending.json");
+    const j = JSON.parse(readFileSync(pending, "utf8")) as {
+      seq: number;
+      event: string;
+    };
+    const theirs = JSON.stringify({
+      ...JSON.parse(j.event),
+      id: `ev-${j.seq}-other`,
+      summary: "another command got this number",
+    });
+    expect(theirs).not.toBe(j.event);
+    const events = join(dir, ".bardo/events.jsonl");
+    writeFileSync(events, `${theirs}\n`);
+    const before = snapshot(dir, false);
+    const e = await recover(dir);
+    expect(e).toMatchObject({ code: "RECOVERY_CONFLICT" });
+    expect((e as { message: string }).message).toContain(".bardo/events.jsonl");
+    expect(readFileSync(events, "utf8")).toBe(`${theirs}\n`);
+    expect(existsSync(pending)).toBe(true);
+    expect(existsSync(join(dir, "sessions/a.md"))).toBe(false);
+    expect(snapshot(dir, false)).toEqual(before);
+  });
+
+  it("rolls a journal forward when its own event is already in the log", async () => {
+    const dir = campaign();
+    await crashAfterJournal(
+      dir,
+      plan({
+        command: "record",
+        summary: "x",
+        changes: [{ path: "sessions/a.md", content: "# A\n" }],
+        output: null,
+      }),
+    );
+    const j = JSON.parse(
+      readFileSync(join(dir, ".bardo/pending.json"), "utf8"),
+    ) as { event: string };
+    writeFileSync(join(dir, ".bardo/events.jsonl"), `${j.event}\n`);
+    await run(
+      node(
+        Effect.gen(function* () {
+          const s = yield* openStore(dir);
+          yield* s.recover;
+        }),
+      ),
+    );
+    expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
+    expect(readFileSync(join(dir, "sessions/a.md"), "utf8")).toBe("# A\n");
+    expect(lines(join(dir, ".bardo/events.jsonl"))).toHaveLength(1);
+  });
+
   it("rolls forward a file already written before the crash, and one not yet written", async () => {
     const dir = campaign();
     await crashAfterJournal(

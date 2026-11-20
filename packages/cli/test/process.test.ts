@@ -431,6 +431,24 @@ describe("lock", () => {
   // Supervisor item 12: the test seams do nothing unless BARDO_TESTING=1 is set as well.
   it("ignores BARDO_TEST_FAULT and BARDO_LOCK_WAIT_MS without BARDO_TESTING=1", () => {
     const dir = campaign();
+    const withSeam = bardoBin(dir, ["time", "--json"], {
+      BARDO_TESTING: "1",
+      BARDO_TEST_FAULT: "render",
+    });
+    expect(withSeam.json).toMatchObject({
+      ok: false,
+      error: { code: "INTERNAL" },
+    });
+    for (const testing of ["", "0", "true"]) {
+      const r = bardoBin(dir, ["time", "--json"], {
+        BARDO_TESTING: testing,
+        BARDO_TEST_FAULT: "render",
+      });
+      expect(r.code, `BARDO_TESTING=${testing}: ${r.stdout}${r.stderr}`).toBe(
+        0,
+      );
+      expect(r.json).toMatchObject({ ok: true });
+    }
     const r = bardoBin(dir, ["roll", "1d6", "--reason", "plain", "--json"], {
       BARDO_TESTING: "",
       BARDO_TEST_FAULT: "journal",
