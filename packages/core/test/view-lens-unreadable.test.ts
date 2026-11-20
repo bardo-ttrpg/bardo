@@ -96,6 +96,79 @@ describe("recoverProtected", () => {
   });
 });
 
+// Re-review m5-sec P3-1: the variants of a header that a person can write by hand and that the
+// parser refuses, while the name is still plainly there to read.
+const indented = (text: string, keepFences = false) =>
+  text
+    .split("\n")
+    .map((l) => (l === "" || (keepFences && l === "---") ? l : ` ${l}`))
+    .join("\n");
+
+const variants: Record<string, (text: string) => string> = {
+  "a blank line before the opening line": (t) => `\n${t}`,
+  "several blank lines and a BOM first": (t) =>
+    `${String.fromCharCode(0xfeff)}\n\n  \n${t}`,
+  "a trailing space on the opening line": (t) => t.replace("---\n", "--- \n"),
+  "a trailing space on both fence lines": (t) =>
+    t.replaceAll("---\n", "--- \n"),
+  "CR-only line ends": (t) => t.replaceAll("\n", "\r"),
+  "every header line indented by one space": (t) => indented(t),
+  "the fields indented and the fences not": (t) => indented(t, true),
+  "a space before the colon of the name": (t) =>
+    t.replace('name: "', 'name : "'),
+  "a tab before the colon of the name": (t) =>
+    t.replace('name: "', 'name\t: "'),
+  "a single-quoted name": (t) =>
+    t.replace('name: "Sister Ide"', "name: 'Sister Ide'"),
+  "a single-quoted shown_as": (t) =>
+    t.replace('shown_as: "a hooded pilgrim"', "shown_as: 'a hooded pilgrim'"),
+  "a space before the colon of shown_as": (t) =>
+    t.replace("shown_as:", "shown_as :"),
+  "no space after the colon": (t) => t.replace('name: "', 'name:"'),
+};
+
+describe("recoverProtected reads the variants of a header a person writes by hand", () => {
+  for (const [name, change] of Object.entries(variants))
+    it(name, () => {
+      const p = recoverProtected(
+        change(
+          file({ extra: 'aliases: ["Old Ide"]', secret: "the cellar key" }),
+        ),
+      );
+      expect(p?.shownAs).toBe("a hooded pilgrim");
+      expect(p?.names).toEqual(["Sister Ide", "Old Ide"]);
+      expect(p?.secrets).toEqual(["the cellar key"]);
+    });
+
+  it("reads a single-quoted name with a doubled quote", () => {
+    const p = recoverProtected(
+      file().replace('name: "Sister Ide"', "name: 'Ide''s Mother'"),
+    );
+    expect(p?.names).toEqual(["Ide's Mother"]);
+  });
+  it("a header that is not at the top of the file after blank lines is still no header", () => {
+    expect(recoverProtected(`\n\nSome prose first.\n${file()}`)).toBeNull();
+  });
+  it("a key that only ends in `name` is not a name", () => {
+    const p = recoverProtected(
+      file().replace("facts:", 'nickname: "Wolf"\nfacts:'),
+    );
+    expect(p?.names).toEqual(["Sister Ide"]);
+  });
+  it("answers quickly for 60 kB of blanks and colons", () => {
+    for (const text of [
+      `---\nname${" ".repeat(60_000)}:\n`,
+      `---\n${" ".repeat(60_000)}name: x\n`,
+      `${"\n".repeat(60_000)}---\nname: x\nshown_as: y\n`,
+      `---\n${"name :".repeat(10_000)}\n`,
+    ]) {
+      const start = Date.now();
+      recoverProtected(text);
+      expect(Date.now() - start).toBeLessThan(100);
+    }
+  });
+});
+
 describe("tolerantEntities returns what a file that does not parse hides", () => {
   it("only for files that fail to parse", () => {
     const ok = file().replace("  grit: oops", "  grit: 1");

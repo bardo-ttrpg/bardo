@@ -28,16 +28,40 @@ afterAll(() => {
 });
 
 describe("review #3: check and a file whose header does not parse", () => {
-  const brokenPilgrim = () => {
+  const brokenPilgrim = (change: (text: string) => string = (t) => t) => {
     const dir = campaign();
     const file = readFileSync(join(dir, "npcs/hooded-pilgrim.md"), "utf8");
     rmSync(join(dir, "npcs/hooded-pilgrim.md"));
     writeFileSync(
       join(dir, "npcs/Sister Ide.md"),
-      file.replace("grit: 1", "grit: oops"),
+      change(file.replace("grit: 1", "grit: oops")),
     );
     return dir;
   };
+  // Re-review m5-sec P3-1: the name is still plainly in the file, however the header was written.
+  const written: Record<string, (text: string) => string> = {
+    "a blank line before ---": (t) => `\n${t}`,
+    "--- with a trailing space": (t) => t.replace("---\n", "--- \n"),
+    "CR-only line ends": (t) => t.replaceAll("\n", "\r"),
+    "a header indented by one space": (t) =>
+      t
+        .split("\n")
+        .map((l) => (l === "" ? l : ` ${l}`))
+        .join("\n"),
+    "name : with a space before the colon": (t) =>
+      t.replace('name: "', 'name : "'),
+    "a single-quoted name": (t) =>
+      t.replace('name: "Sister Ide"', "name: 'Sister Ide'"),
+  };
+  for (const [name, change] of Object.entries(written))
+    it(`party check hides the name of a file written with ${name}`, async () => {
+      const dir = brokenPilgrim(change);
+      for (const args of [["check"], ["check", "--json"]]) {
+        const r = await bardoIn(dir, ...args);
+        expect(r.stdout + r.stderr, args.join(" ")).not.toMatch(/Sister|Ide/);
+        expect(r.stdout, args.join(" ")).toContain("a hooded pilgrim.md");
+      }
+    });
   it("the party report withholds the path, in text and JSON; check --gm still shows it", async () => {
     const dir = brokenPilgrim();
     for (const args of [["check"], ["check", "--json"]]) {
