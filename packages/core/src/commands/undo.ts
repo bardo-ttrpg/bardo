@@ -7,9 +7,17 @@ import type { EventLine } from "../log/events.ts";
 import { undoTarget } from "../log/events.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import type { Lens, Shown } from "../views/lens.ts";
+import { PACK_PATH } from "../world/pack.ts";
 import type { CommitContext, Entity } from "../world.ts";
+import { isTrackedPath } from "./check.ts";
 import { eventFor } from "./history.ts";
-import { engineOf, type FileWrite, type Plan, plan } from "./plan.ts";
+import {
+  engineOf,
+  type FileWrite,
+  type Plan,
+  plan,
+  validateWrite,
+} from "./plan.ts";
 
 export interface UndoOutput {
   readonly undid: number;
@@ -103,12 +111,12 @@ export const UNDO_KEEP = 200;
 export const undoBlobPath = (seq: number) => `.bardo/undo/${seq}.json`;
 
 /**
- * A path a command may write: campaign-relative, POSIX, no "..", no absolute or drive paths,
- * an allowed file name, and never Bardo's own .bardo/ folder. (The CLI store also refuses a
- * path that leaves the campaign through a symlink.)
+ * A path a command, a journal replay or an undo may write: a safe campaign-relative path to a
+ * file Bardo manages (the game files `check` tracks, and the world pack). Never .bardo/, the
+ * guides `init` writes once, or any other file an agent or editor loads (`.claude/`, `.mcp.json`).
  */
 export const isWritablePath = (path: string) =>
-  isSafePath(path) && path.split("/")[0] !== ".bardo";
+  isSafePath(path) && (isTrackedPath(path) || path === PACK_PATH);
 
 /** Parses an undo image, refusing (null) any path a command may not write. */
 export function parseUndoBlob(text: string): UndoBlob | null {
@@ -125,7 +133,8 @@ function checkUndoFile(f: unknown): UndoBlob["files"][number] | null {
     !isRecord(f) ||
     typeof f.path !== "string" ||
     !isWritablePath(f.path) ||
-    !(f.before === null || typeof f.before === "string")
+    !(f.before === null || typeof f.before === "string") ||
+    validateWrite(f.path, f.before) !== null
   )
     return null;
   if (f.after !== null && !isSha256(f.after)) return null;

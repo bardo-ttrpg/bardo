@@ -197,7 +197,7 @@ describe("checkUndoBlob keeps what it was given", () => {
   const h = sha256Hex("x");
 
   it("passes unknown keys and key order through at every level (review m5-ts P2-2)", () => {
-    const text = `{"zzz":1,"state":{"zz":1,"after":"${h}","before":{"clock":5}},"files":[{"zz":2,"after":"${h}","path":"a.md","before":null}],"seq":3,"v":1}`;
+    const text = `{"zzz":1,"state":{"zz":1,"after":"${h}","before":{"clock":5}},"files":[{"zz":2,"after":"${h}","path":"sessions/a.md","before":null}],"seq":3,"v":1}`;
     const blob = checkUndoBlob(JSON.parse(text));
     expect(JSON.stringify(blob)).toBe(text);
   });
@@ -225,7 +225,7 @@ describe("checkUndoBlob keeps what it was given", () => {
             first ? [...more, ...own] : [...own, ...more];
           const fileEntries = mix(
             [
-              ["path", "a.md"],
+              ["path", "sessions/a.md"],
               ["before", null],
               ["after", h],
             ] as [string, unknown][],
@@ -263,7 +263,7 @@ describe("checkUndoBlob", () => {
   const good = {
     v: 1,
     seq: 3,
-    files: [{ path: "a.md", before: null, after: h }],
+    files: [{ path: "sessions/a.md", before: null, after: h }],
     state: { before: { clock: 5 }, after: h },
   };
   it("carries Sha256 in the type for both after fields", () => {
@@ -281,7 +281,7 @@ describe("checkUndoBlob", () => {
     expect(JSON.stringify(checkUndoBlob(good))).toBe(JSON.stringify(good));
     const withNull = {
       ...bare,
-      files: [{ path: "a.md", before: "old", after: null }],
+      files: [{ path: "sessions/a.md", before: "old", after: null }],
     };
     expect(checkUndoBlob(withNull)).toEqual(withNull);
   });
@@ -301,18 +301,23 @@ describe("checkUndoBlob", () => {
         ...good,
         files: [{ path: ".bardo/state.json", before: null, after: h }],
       },
-      { ...good, files: [{ path: "a.md", before: 1, after: h }] },
-      { ...good, files: [{ path: "a.md", before: null, after: "h1" }] },
+      { ...good, files: [{ path: "sessions/a.md", before: 1, after: h }] },
       {
         ...good,
-        files: [{ path: "a.md", before: null, after: h.toUpperCase() }],
+        files: [{ path: "sessions/a.md", before: null, after: "h1" }],
       },
-      { ...good, files: [{ path: "a.md", before: null }] },
       {
         ...good,
         files: [
-          { path: "a.md", before: null, after: h },
-          { path: "a.md", before: null, after: h },
+          { path: "sessions/a.md", before: null, after: h.toUpperCase() },
+        ],
+      },
+      { ...good, files: [{ path: "sessions/a.md", before: null }] },
+      {
+        ...good,
+        files: [
+          { path: "sessions/a.md", before: null, after: h },
+          { path: "sessions/a.md", before: null, after: h },
         ],
       },
       { ...good, state: null },

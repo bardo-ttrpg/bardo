@@ -116,12 +116,12 @@ describe("parseJournal", () => {
       {
         v: 1,
         seq: 2,
-        files: [{ path: "a.md", before: "old", after: hash, zz: 2 }],
+        files: [{ path: "sessions/a.md", before: "old", after: hash, zz: 2 }],
         zzz: 1,
       },
       {
         zzz: 1,
-        files: [{ after: hash, before: null, path: "a.md" }],
+        files: [{ after: hash, before: null, path: "sessions/a.md" }],
         seq: 2,
         v: 1,
         state: { zz: 1, after: hash, before: { clock: 0 } },

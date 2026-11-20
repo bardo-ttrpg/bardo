@@ -142,7 +142,8 @@ export function parseJournal(text: string): Journal | null {
       !isWritablePath(w.path) ||
       seen.has(w.path) ||
       !(w.content === null || typeof w.content === "string") ||
-      !(w.before === null || isSha256(w.before))
+      !(w.before === null || isSha256(w.before)) ||
+      validateWrite(w.path, w.content) !== null
     )
       return null;
     seen.add(w.path);
@@ -868,7 +869,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         );
       const j = parseJournal(text);
       if (!j)
-        return yield* bad("it is damaged or names a path Bardo may not write");
+        return yield* bad(
+          "it is damaged, or writes a file Bardo does not manage or could not read back",
+        );
       for (const rel of [
         ...j.writes.map((w) => w.path),
         ...(j.prune ? [j.prune] : []),
@@ -1084,10 +1087,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               if (!isWritablePath(c.path))
                 return yield* bardoError("INTERNAL", `Unsafe path ${c.path}.`);
               yield* mustContain(c.path);
-              const unreadable =
-                plan.undoes === null
-                  ? validateWrite(c.path, contentOf(c))
-                  : null;
+              const unreadable = validateWrite(c.path, contentOf(c));
               if (unreadable) return yield* fromRefusal(unreadable);
             }
             const files: FileChange[] = [];
