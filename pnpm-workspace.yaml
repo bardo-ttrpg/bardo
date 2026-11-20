@@ -4,3 +4,7 @@ packages:
 # New dependency versions must be at least three days old before they can be resolved
 # (supply-chain guard). A frozen-lockfile install resolves nothing and is unaffected.
 minimumReleaseAge: 4320
+# Patched transitive dev-only dependencies of @stryker-mutator/core (pnpm audit advisories).
+overrides:
+  qs: 6.17.1
+  minimatch: 11.0.9
