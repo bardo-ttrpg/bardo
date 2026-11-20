@@ -55,7 +55,7 @@ pnpm playtest --matrix --only-failed private/runs/matrix-<stamp>.json
 cell              runs  result  time        run folders
 opencode core-10  1     PASS    1 min 27 s  opencode-core-10-20261120T010317Z-19f45f
 1/1 cell(s) passed, 0 failed, 0 unavailable or skipped; total time 1 min 27 s
-matrix: /home/armando/projects/bardo-cli/private/runs/matrix-20261120T010317Z.json
+matrix: <repo>/private/runs/matrix-20261120T010317Z.json
 ```
 
 An agent that runs out of usage, or is not on PATH, shows in the table as `unavailable` (and its later cells as `skipped`), with a line such as `codex unavailable: codex rules-10: turn 7: usage limit: You've hit your usage limit. ...; its remaining cells were skipped`.
@@ -82,7 +82,7 @@ bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
 
 - Hidden behind an empty tmpfs (a folder) or `/dev/null` (a file or socket), each only when it exists and each real path once:
   - the host's control sockets: `/run/user/<uid>` (the user's systemd and D-Bus session bus), `/run/dbus`, `/var/run/dbus`, `/run/docker.sock`, `/var/run/docker.sock`, `/run/containerd`, `/var/run/containerd`, and on WSL `/run/WSL` (interop, which runs Windows programs) and `/mnt/wslg`. A read-only socket still connects, and `systemd-run --user`, D-Bus or WSL interop would start a process outside the sandbox;
-  - private files: `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.netrc`, `~/bardo-evaluation`, and `private/` of the main checkout and of this one. The run folder, which lives under `private/runs/`, and the agent's state are bound back after the tmpfs mounts, so they stay visible; other runs and the private rulebook folder do not.
+  - private files: `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.netrc`, one more private folder of the maintainer's, and `private/` of the main checkout and of this one. The run folder, which lives under `private/runs/`, and the agent's state are bound back after the tmpfs mounts, so they stay visible; other runs and the private rulebook folder do not.
 - The whole filesystem is read-only. The only writable binds are the run folder and the agent's own login and session state:
 
   | Agent      | Writable state (when it exists)                                                                                                 |

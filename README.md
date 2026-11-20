@@ -8,8 +8,8 @@ The agent tells the story. Bardo is the referee and the memory: it rolls the dic
 
 ## What you need
 
-- Node.js 22 or newer
-- pnpm
+- [Node.js](https://nodejs.org/en/download) 22 or newer
+- [pnpm](https://pnpm.io/installation)
 - One coding agent: Claude Code, Codex or OpenCode
 
 ## Install
@@ -32,9 +32,10 @@ Make a campaign folder:
 
 ```sh
 bardo init the-lost-bell --name "The Lost Bell"
+cd the-lost-bell
 ```
 
-This creates the folder with `bardo.json`, a guide for the agent (`AGENTS.md` and `CLAUDE.md`) and empty folders for your characters, places and rules.
+This creates the folder with `bardo.json`, a short `README.md`, a guide for the agent (`AGENTS.md` and `CLAUDE.md`) and empty folders for your characters, places and rules. The commands below run from inside that folder; from anywhere else, add `--campaign <folder>` to a command.
 
 Add a place, a character and someone for them to meet. Your agent can do this for you from a setting you describe, but this is what it runs:
 
@@ -66,14 +67,14 @@ Open the campaign folder with your agent and ask it to run the game.
 
 `AGENTS.md` is the Game Master guide Bardo wrote into your campaign. It tells the agent to use `bardo` for every roll, move and fact, and never to reveal secrets. The agent needs permission to run `bardo` commands.
 
-The same guide also exists as an agent skill, `bardo-gm`, in `skills/bardo-gm/SKILL.md` in this repository. Copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`) if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
+The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/armando-andre/bardo/tree/main/skills/bardo-gm) in the repository. Copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`) if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
 
 ## What stays secret
 
 The player sees only what the party knows.
 
-- **GM-only text.** In any entity file, everything under a `## GM only` heading stays out of the player's view. Use `--gm-text` when adding an entity, or write the heading by hand.
-- **Secret facts.** `--secret key=value` hides that fact, and the value is hidden wherever it appears.
+- **GM-only text.** Every character, NPC, place and thing has its own file. Everything in one of those files under a `## GM only` heading stays out of the player's view. Use `--gm-text` when adding one, or write the heading by hand.
+- **Secret facts.** `--secret key=value` hides that fact, and the value is hidden wherever it appears, except very short or common values (such as `true`, `no` or a single character). Bardo refuses a one-character value and warns about the others (`SECRET_NOT_HIDEABLE`), so put those under `## GM only` instead.
 - **Hidden names.** An NPC added with `--shown-as "a hooded pilgrim"` appears under that description until a character learns the real name (`bardo learn wren "…" --name hooded-pilgrim`).
 - **Per-character knowledge.** `bardo scene --as wren` shows what Wren alone knows.
 
@@ -84,7 +85,7 @@ The plain commands (`scene`, `history`, `world`) are safe to show to the player.
 A campaign is a folder of Markdown files you can open and read:
 
 - `bardo.json`: the name, party and house style.
-- `characters/`, `npcs/`, `places/`, `things/`: one file per entity.
+- `characters/`, `npcs/`, `places/`, `things/`: one Markdown file for each character, NPC (a character the GM plays), place and thing.
 - `rules/`: the rules of play, in your own words.
 - `knowledge/`: what each character knows.
 - `sessions/`: one log per day of play.
@@ -108,7 +109,7 @@ Bardo is free and MIT-licensed. If it is useful to you, you can support its deve
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) to work on Bardo, and [SECURITY.md](SECURITY.md) to report a vulnerability. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+See [CONTRIBUTING.md](https://github.com/armando-andre/bardo/blob/main/CONTRIBUTING.md) to work on Bardo, and [SECURITY.md](https://github.com/armando-andre/bardo/blob/main/SECURITY.md) to report a vulnerability. Changes are listed in [CHANGELOG.md](https://github.com/armando-andre/bardo/blob/main/CHANGELOG.md).
 
 ## Licence
 

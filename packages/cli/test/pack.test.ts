@@ -40,6 +40,7 @@ describe("the published package", () => {
     expect(MANIFEST.bugs).toEqual({
       url: "https://github.com/armando-andre/bardo/issues",
     });
+    expect(MANIFEST.publishConfig).toEqual({ access: "public" });
     expect(Array.isArray(MANIFEST.keywords)).toBe(true);
     expect((MANIFEST.keywords as unknown[]).length).toBeGreaterThan(0);
   });

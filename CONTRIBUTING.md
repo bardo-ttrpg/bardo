@@ -4,7 +4,7 @@ Bardo is an MIT-licensed, local, file-based CLI that turns coding agents into ta
 
 ## Set up
 
-You need Node.js 22 or newer and pnpm. Use pnpm and pnpx only, never npm or npx.
+You need Node.js 22.18 or newer (the scripts run TypeScript files directly) and pnpm. Use pnpm and pnpx only, never npm or npx.
 
 ```sh
 pnpm install
