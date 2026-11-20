@@ -183,6 +183,18 @@ describe("tolerantEntities returns what a file that does not parse hides", () =>
   });
 });
 
+describe("tolerantEntities and a file Bardo takes for no entity", () => {
+  it("returns what its header hides, and nothing for an ordinary note", () => {
+    const got = tolerantEntities([
+      { path: "npcs/Sister Ide.md", text: `\n${file({ shown: "a pilgrim" })}` },
+      { path: "npcs/notes.md", text: "# Notes\n\nname: x\nshown_as: y\n" },
+      { path: "npcs/empty.md", text: "" },
+    ]);
+    expect(got.entities.size).toBe(0);
+    expect(got.recovered.map((p) => p.shownAs)).toEqual(["a pilgrim"]);
+  });
+});
+
 describe("a party view of a campaign with such a file", () => {
   it("shows the file's path as the party knows it, as it does for a valid header", () => {
     const { recovered } = tolerantEntities([
