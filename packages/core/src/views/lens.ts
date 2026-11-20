@@ -1,5 +1,5 @@
 import type { CampaignConfig } from "../campaign/config.ts";
-import { plainSlug } from "../campaign/path.ts";
+import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
 import { groupAt, isRecord, isStringArray } from "../guards.ts";
 import { type Claim, knowsName } from "../knowledge/knowledge.ts";
@@ -250,7 +250,7 @@ function replacer(
 
 const STOP_WORDS = new Set(["a", "an", "the", "of", "and"]);
 const wordsOf = (s: string) =>
-  (plainSlug(s) ?? "").split("-").filter((w) => w !== "" && !STOP_WORDS.has(w));
+  (slugify(s) ?? "").split("-").filter((w) => w !== "" && !STOP_WORDS.has(w));
 
 /**
  * Whether an entity's id gives away the name it hides behind shown_as: the id holds a word of

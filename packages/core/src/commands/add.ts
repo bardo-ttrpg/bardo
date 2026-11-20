@@ -1,8 +1,8 @@
 import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
 import {
   isAgentFileName,
+  isNewId,
   isValidId,
-  plainSlug,
   slugify,
 } from "../campaign/path.ts";
 import {
@@ -155,13 +155,13 @@ export function neutralId(
   world: Pick<AddWorld, "entities" | "paths">,
 ): string {
   const base =
-    plainSlug(shownAs.replace(/^\s*(a|an|the)\s+/i, "")) ??
-    plainSlug(shownAs) ??
+    slugify(shownAs.replace(/^\s*(a|an|the)\s+/i, "")) ??
+    slugify(shownAs) ??
     kind;
   for (let n = 1; ; n++) {
     const id = n === 1 ? base : `${base.slice(0, 56).replace(/-+$/, "")}-${n}`;
     if (
-      isValidId(id) &&
+      isNewId(id) &&
       !world.entities.has(id) &&
       !world.paths.has(`${folderFor(kind)}/${id}.md`) &&
       (kind === "place" || exitInto(id, world.entities) === undefined)
@@ -245,12 +245,15 @@ export function decideAdd(
         );
     }
   }
+  const named = slugify(input.name);
   const id =
     input.id ??
     (input.shownAs !== undefined
       ? neutralId(input.shownAs, input.kind, world)
-      : slugify(input.name));
-  if (id !== undefined && id !== null && isAgentFileName(id))
+      : named !== null && isAgentFileName(named)
+        ? `${named}-2`
+        : named);
+  if (id !== null && isAgentFileName(id))
     return refuse(
       "BAD_ID",
       `“${id}” cannot be an id: it must not be a reserved device name or an agent instruction file name such as claude, agents or gemini.`,

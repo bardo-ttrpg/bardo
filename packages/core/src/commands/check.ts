@@ -135,16 +135,14 @@ export function checkCampaign(input: CheckInput): CheckReport {
     else err("BAD_CAMPAIGN", c.message, "bardo.json");
   }
 
-  const files = input.files.filter((f) => {
-    if (!isAgentFileName(f.path.slice(f.path.lastIndexOf("/") + 1)))
-      return true;
-    warn(
-      "AGENT_FILE_NAME",
-      "A coding agent loads a file named claude, agents or gemini as instructions, so Bardo ignores it. Rename the file and its id (for example to claude-2), then run bardo check again.",
-      f.path,
-    );
-    return false;
-  });
+  const { files } = input;
+  for (const f of files)
+    if (isAgentFileName(f.path.slice(f.path.lastIndexOf("/") + 1)))
+      warn(
+        "AGENT_FILE_NAME",
+        "A coding agent loads a file named claude, agents, agent, gemini or qwen as instructions, and this one holds game text. Bardo reads it but will not write it. Rename the file and its id (for example to claude-2, and fix every at: and exit that names it), then run bardo check again.",
+        f.path,
+      );
 
   const entities = new Map<string, Entity>();
   const texts = new Map<string, string>();

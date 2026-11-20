@@ -1,4 +1,5 @@
 import { isAgentFileName, isSafePath, isValidId } from "../campaign/path.ts";
+
 import { ENTITY_FOLDERS, parseEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { isRecord } from "../guards.ts";
@@ -131,20 +132,32 @@ const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;
  * writes. bardo.json; an entity, knowledge or rule file named by a valid id; a session log named
  * by its date; the fixed world files. Never .bardo/, the guides `init` writes once, or any other
  * name, in a tracked folder or not, that an agent or editor loads (`sessions/CLAUDE.md`,
- * `.claude/settings.json`, `.mcp.json`), nor a claude, agents or gemini file in any case and any
- * folder (`npcs/Agents.md`), which a case-insensitive file system aliases to one.
+ * `.claude/settings.json`, `.mcp.json`), nor a file an agent loads as instructions in any case and
+ * any folder (`npcs/Agents.md`), which a case-insensitive file system aliases to one.
  */
-export const isWritablePath = (path: string): boolean => {
-  if (
-    !isSafePath(path) ||
-    isAgentFileName(path.slice(path.lastIndexOf("/") + 1))
-  )
-    return false;
+export const isWritablePath = (path: string): boolean =>
+  isManagedPath(path) && !isAgentFilePath(path);
+
+/** A file name Bardo manages, read or written: an old campaign's npcs/claude.md is one. */
+const isManagedPath = (path: string): boolean => {
+  if (!isSafePath(path)) return false;
   if (path === "bardo.json" || WORLD_FILES.has(path) || SESSION.test(path))
     return true;
   const id = BY_ID.exec(path)?.[1];
   return id !== undefined && isValidId(id);
 };
+
+/** The last segment of the path names a file an agent loads as instructions. */
+export const isAgentFilePath = (path: string): boolean =>
+  isAgentFileName(path.slice(path.lastIndexOf("/") + 1));
+
+/** The refusal for a write to such a file: Bardo reads it, never writes it. */
+export const refuseAgentFile = (path: string): Refusal =>
+  refuse(
+    "AGENT_FILE_NAME",
+    `${path} is named like a file a coding agent loads as instructions (claude, agents, agent, gemini or qwen), so Bardo reads it but will not write it.`,
+    "Rename the file and its id by hand (for example to claude-2, and fix every at: and exit that names it), then run bardo check.",
+  );
 
 /** Parses an undo image, refusing (null) any path a command may not write. */
 export function parseUndoBlob(text: string): UndoBlob | null {
@@ -160,7 +173,7 @@ function checkUndoFile(f: unknown): UndoBlob["files"][number] | null {
   if (
     !isRecord(f) ||
     typeof f.path !== "string" ||
-    !isWritablePath(f.path) ||
+    !isManagedPath(f.path) ||
     !(f.before === null || typeof f.before === "string") ||
     validateWrite(f.path, f.before) !== null
   )
@@ -221,6 +234,8 @@ export function decideUndo(
       `The undo image of event ${target.seq} is missing or damaged.`,
       `Bardo keeps the last ${UNDO_KEEP} events.`,
     );
+  const agentFile = blob.files.find((f) => isAgentFilePath(f.path));
+  if (agentFile) return refuseAgentFile(agentFile.path);
   const changed = blob.files
     .filter((f) => world.currentHash(f.path) !== f.after)
     .map((f) => f.path);

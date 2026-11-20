@@ -1,6 +1,7 @@
 // The gate for every file a command, a journal replay or an undo writes (review m5-store #1, #2).
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { isAgentFileName } from "../src/campaign/path.ts";
 import { isTrackedPath } from "../src/commands/check.ts";
 import { isWritablePath } from "../src/commands/undo.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
@@ -94,6 +95,9 @@ describe("isWritablePath", () => {
         "com1.x",
         "a.",
         "x..y",
+        "claude",
+        "agents",
+        "qwen",
       ),
     );
     fc.assert(
@@ -107,6 +111,7 @@ describe("isWritablePath", () => {
           accepted = false;
         }
         if (!accepted) return true;
+        if (isAgentFileName(id)) return !isWritablePath(`npcs/${id}.md`);
         return (
           isWritablePath(knowledgePath(id)) && isWritablePath(`npcs/${id}.md`)
         );

@@ -14,7 +14,7 @@ import {
   engineHash,
   type FileChange,
   groupAt,
-  isAgentFileName,
+  isAgentFilePath,
   isRecord,
   isRefusal,
   isSafePath,
@@ -43,6 +43,7 @@ import {
   parseUndoBlob,
   protectedOf,
   type Refusal,
+  refuseAgentFile,
   type Sha256,
   sessionPath,
   sha256Hex,
@@ -477,7 +478,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               paths.add(rel);
               if (!isSafePath(rel))
                 throw bardoError("INTERNAL", `Unsafe path ${rel}.`);
-              if (isAgentFileName(name)) continue;
               const r = readEntityFile(rel);
               if (!reads.has(rel))
                 reads.set(rel, r.kind === "file" ? r.hash : null);
@@ -1274,6 +1274,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             for (const c of plan.changes) {
               // First, so a hand-named entity file (npcs/Hollis.md) is the BAD_INPUT `check`
               // warns about (ID_MISMATCH), not the gate's INTERNAL.
+              if (isAgentFilePath(c.path))
+                return yield* fromRefusal(refuseAgentFile(c.path));
               const unreadable = validateWrite(c.path, contentOf(c));
               if (unreadable) return yield* fromRefusal(unreadable);
               if (!isWritablePath(c.path))

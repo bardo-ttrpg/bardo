@@ -1,19 +1,26 @@
-// An entity's file is named after its id, and a coding agent loads CLAUDE.md, AGENTS.md and
-// GEMINI.md as instructions (case-insensitively on macOS and Windows). So those words are never an
-// id, and an id Bardo derives from a name steers around them. The character keeps its name.
+// An entity's file is named after its id, and a coding agent loads CLAUDE.md, AGENTS.md, GEMINI.md
+// and the like as instructions (case-insensitively on macOS and Windows). So a new id is never one
+// of those words, and an id Bardo derives from a name steers around them. A campaign that already
+// holds such a file is read like any other; only writing to it is refused.
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
 import {
   AGENT_FILE_STEMS,
   isAgentFileName,
+  isNewId,
   isValidId,
   slugify,
 } from "../src/campaign/path.ts";
 import { type AddInput, decideAdd, neutralId } from "../src/commands/add.ts";
 import { checkCampaign } from "../src/commands/check.ts";
-import { isWritablePath } from "../src/commands/undo.ts";
-import { EntityFileError, parseEntityFile } from "../src/entity/entityFile.ts";
+import {
+  checkUndoBlob,
+  decideUndo,
+  isWritablePath,
+  refuseAgentFile,
+} from "../src/commands/undo.ts";
+import { parseEntityFile } from "../src/entity/entityFile.ts";
 import { ERROR_CODES, isRefusal, type Refusal } from "../src/errors.ts";
 import { sha256Hex } from "../src/hash.ts";
 import { type DiceLine, type EventLine, parseLog } from "../src/log/events.ts";
@@ -44,47 +51,59 @@ const stored = (input: AddInput, entities: Entity[] = []) => {
 };
 
 describe("the reserved agent file stems", () => {
-  it("are one list, compared without regard to case", () => {
-    expect([...AGENT_FILE_STEMS]).toEqual(["claude", "agents", "gemini"]);
+  it("are one list, compared without regard to case or Unicode case folding", () => {
+    expect([...AGENT_FILE_STEMS]).toEqual([
+      "claude",
+      "agents",
+      "agent",
+      "gemini",
+      "qwen",
+    ]);
     for (const n of [
       "claude",
       "CLAUDE.md",
       "Agents.md",
+      "AGENT.md",
       "gemini.MD",
       "GeMiNi.md",
+      "QWEN.md",
+      "qwen.md",
       "claude.local.md",
+      "agentſ.md",
     ])
       expect(isAgentFileName(n), n).toBe(true);
     for (const n of [
       "claudia.md",
       "claude-2.md",
-      "agent.md",
+      "agentic.md",
       "the-agents.md",
       "geminid.md",
       "xclaude.md",
+      "qwen-2.md",
     ])
       expect(isAgentFileName(n), n).toBe(false);
   });
 
-  it("are not ids, and near misses are", () => {
-    for (const id of AGENT_FILE_STEMS) expect(isValidId(id), id).toBe(false);
-    for (const id of ["claude-2", "claudia", "agent", "the-agents", "gemini2"])
-      expect(isValidId(id), id).toBe(true);
+  it("are not new ids, and near misses are", () => {
+    for (const id of AGENT_FILE_STEMS) expect(isNewId(id), id).toBe(false);
+    for (const id of [
+      "claude-2",
+      "claudia",
+      "agentic",
+      "the-agents",
+      "gemini2",
+    ])
+      expect(isNewId(id), id).toBe(true);
+    expect(isNewId("con")).toBe(false);
   });
 
-  it("are refused as an id in an entity file, with the reason", () => {
+  it("stay readable: an existing entity with such an id loads", () => {
     for (const id of AGENT_FILE_STEMS) {
-      let error: unknown;
-      try {
-        parseEntityFile(`---\nbardo: npc\nid: ${id}\nname: "X"\n---\n`);
-      } catch (e) {
-        error = e;
-      }
-      expect(error, id).toBeInstanceOf(EntityFileError);
-      const e = error as EntityFileError;
-      expect(e.code).toBe("BAD_ID");
-      expect(e.message).toMatch(/agent instruction file name/);
-      expect(e.message).toMatch(/claude, agents or gemini/);
+      expect(isValidId(id), id).toBe(true);
+      const { header } = parseEntityFile(
+        `---\nbardo: npc\nid: ${id}\nname: "X"\n---\n`,
+      );
+      expect(header?.id).toBe(id);
     }
   });
 
@@ -97,17 +116,33 @@ describe("the reserved agent file stems", () => {
 
 describe("an id Bardo derives from a name", () => {
   it("steers around the reserved stems and never errors", () => {
-    expect(slugify("Claude")).toBe("claude-2");
-    expect(slugify("GEMINI")).toBe("gemini-2");
+    expect(slugify("Claude")).toBe("claude");
     expect(slugify("Sister Ide")).toBe("sister-ide");
+    const w = world();
+    expect(neutralId("Claude", "npc", w)).toBe("claude-2");
+    expect(neutralId("QWEN", "thing", w)).toBe("qwen-2");
+  });
+
+  it("keeps the old output for device names (byte-identical)", () => {
     expect(slugify("Con")).toBe("con-x");
+    expect(slugify("nul")).toBe("nul-x");
+    expect(neutralId("Con", "npc", world())).toBe("con-x");
+    expect(neutralId("a Nul", "npc", world())).toBe("nul-x");
+    expect(neutralId("a hooded pilgrim", "npc", world())).toBe(
+      "hooded-pilgrim",
+    );
   });
 
   it("numbers a neutral id with the existing collision scheme", () => {
     const w = world();
     expect(neutralId("The Agents", "npc", w)).toBe("agents-2");
     expect(neutralId("a Claude", "npc", w)).toBe("claude-2");
-    expect(neutralId("a hooded pilgrim", "npc", w)).toBe("hooded-pilgrim");
+  });
+
+  it("keeps a seeded id's stem plain: claude-<hex>, never claude-2-<hex>", () => {
+    const stem = slugify("Claude") ?? "";
+    expect(stem).toBe("claude");
+    expect(isNewId(`${stem}-1a2b3c`)).toBe(true);
   });
 
   it("keeps the name: add Claude stores npcs/claude-2.md, shown as Claude", () => {
@@ -129,8 +164,8 @@ describe("an id Bardo derives from a name", () => {
 });
 
 describe("an explicit id", () => {
-  it("claude, agents or gemini is refused with the reason", () => {
-    for (const id of AGENT_FILE_STEMS) {
+  it("claude, agents, agent, gemini or qwen is refused with the reason", () => {
+    for (const id of [...AGENT_FILE_STEMS, "Agents", "GEMINI"]) {
       const r = add({ kind: "npc", name: "Claude", id }) as Refusal;
       expect(isRefusal(r), id).toBe(true);
       expect(r.code).toBe("BAD_ID");
@@ -149,6 +184,8 @@ describe("the write gate", () => {
       "npcs/CLAUDE.md",
       "npcs/Agents.md",
       "npcs/agents.md",
+      "npcs/agent.md",
+      "npcs/qwen.md",
       "characters/gemini.md",
       "places/GEMINI.md",
       "things/Gemini.md",
@@ -158,6 +195,7 @@ describe("the write gate", () => {
       "sessions/claude.md",
       "rules/world/gemini.md",
       "rules/world/AGENTS.md",
+      "npcs/agentſ.md",
     ])
       expect(isWritablePath(p), p).toBe(false);
   });
@@ -171,13 +209,65 @@ describe("the write gate", () => {
     ])
       expect(isWritablePath(p), p).toBe(true);
   });
+
+  it("refuses with its own code, naming the file and the fix", () => {
+    const r = refuseAgentFile("npcs/claude.md");
+    expect(r.code).toBe("AGENT_FILE_NAME");
+    expect(r.message).toContain("npcs/claude.md");
+    expect(`${r.message} ${r.hint}`).toMatch(/[Rr]ename/);
+    expect(ERROR_CODES.AGENT_FILE_NAME[0]).toBe("refusal");
+  });
 });
 
-describe("a campaign that already holds such a file", () => {
+describe("undo of an event that touched such a file", () => {
+  const before = '---\nbardo: npc\nid: agents\nname: "Hollis"\n---\n';
+  const image = (path: string) => ({
+    v: 1,
+    seq: 5,
+    files: [{ path, before, after: sha256Hex("now") }],
+  });
+  const event = (path: string): EventLine =>
+    ({
+      v: 1,
+      seq: 5,
+      id: "ev-5",
+      ts: "",
+      minute: 0,
+      command: "counter",
+      summary: "hp",
+      data: {},
+      files: [{ path, before: sha256Hex(before), after: sha256Hex("now") }],
+      rolls: [],
+      undoes: null,
+      undoable: true,
+    }) as unknown as EventLine;
+
+  it("keeps its image readable", () => {
+    expect(checkUndoBlob(image("npcs/agents.md"))).not.toBeNull();
+  });
+
+  it("is refused with the specific code, not NOTHING_TO_UNDO", () => {
+    const blob = checkUndoBlob(image("npcs/agents.md"));
+    const r = decideUndo(
+      {
+        events: [event("npcs/agents.md")],
+        blob: () => blob,
+        currentHash: () => sha256Hex("now"),
+      },
+      ctx,
+    );
+    expect(isRefusal(r)).toBe(true);
+    const refusal = r as Refusal;
+    expect(refusal.code).toBe("AGENT_FILE_NAME");
+    expect(refusal.message).toContain("npcs/agents.md");
+  });
+});
+
+describe("a campaign that already holds such files", () => {
   const config = JSON.stringify({
     bardo: 1,
     name: "T",
-    party: [],
+    party: ["hero"],
     dice: null,
     style: { tone: null, narration: null },
   });
@@ -190,67 +280,74 @@ describe("a campaign that already holds such a file", () => {
     events: parseLog<EventLine>("", () => null),
     dice: parseLog<DiceLine>("", () => null),
   };
-  const secretText =
-    '---\nbardo: npc\nid: claude\nname: "Quillon Marsh"\nshown_as: "a hooded pilgrim"\nsecret:\n  carries: "the cellar key"\n---\nQuillon Marsh holds the cellar key.\n';
+  const place = '---\nbardo: place\nid: claude\nname: "The Keep"\n---\n';
+  const hero =
+    '---\nbardo: character\nid: hero\nname: "Hero"\nat: claude\n---\n';
+  const lord =
+    '---\nbardo: npc\nid: gemini\nname: "Lord Vex"\nat: claude\n---\n';
+  const rule =
+    "---\nbardo: rule\nid: gemini\nstatus: draft\nroll: 2d6\n---\nSneak.\n";
+  const files = [
+    file("places/claude.md", place),
+    file("characters/hero.md", hero),
+    file("npcs/gemini.md", lord),
+    file("rules/gemini.md", rule),
+  ];
 
-  it("is reported as a warning with a fix, not an error and not a crash", () => {
-    const r = checkCampaign({
-      configText: config,
-      files: [
-        file("npcs/claude.md", secretText),
-        file("npcs/Agents.md", secretText),
-        file("rules/gemini.md", "x"),
-      ],
-      ...noLogs,
-    });
+  it("loads them: references to them resolve and nothing is an error", () => {
+    const r = checkCampaign({ configText: config, files, ...noLogs });
     expect(r.errors).toEqual([]);
-    expect(r.warnings.map((w) => w.code)).toEqual([
-      "AGENT_FILE_NAME",
-      "AGENT_FILE_NAME",
-      "AGENT_FILE_NAME",
-    ]);
-    expect(r.warnings.map((w) => w.path)).toEqual([
-      "npcs/claude.md",
-      "npcs/Agents.md",
-      "rules/gemini.md",
-    ]);
-    for (const w of r.warnings) expect(w.message).toMatch(/[Rr]ename/);
-    expect(r.counts.entities).toBe(0);
+    expect(r.counts.entities).toBe(3);
   });
 
-  it("shows no hidden name, no secret and no text of the file", () => {
+  it("warns once per file with the fix, naming no hidden text", () => {
+    const secret =
+      '---\nbardo: npc\nid: agents\nname: "Quillon Marsh"\nshown_as: "a hooded pilgrim"\nsecret:\n  carries: "the cellar key"\n---\nA pilgrim.\n';
     const r = checkCampaign({
       configText: config,
-      files: [file("npcs/claude.md", secretText)],
+      files: [...files, file("npcs/agents.md", secret)],
       ...noLogs,
     });
+    const agent = r.warnings.filter((w) => w.code === "AGENT_FILE_NAME");
+    expect(agent.map((w) => w.path).sort()).toEqual([
+      "npcs/agents.md",
+      "npcs/gemini.md",
+      "places/claude.md",
+      "rules/gemini.md",
+    ]);
+    for (const w of agent) expect(w.message).toMatch(/[Rr]ename/);
     const said = JSON.stringify(r);
     for (const hidden of ["Quillon", "Marsh", "cellar key", "hooded pilgrim"])
       expect(said).not.toContain(hidden);
   });
 
-  it("is not a hand edit to adopt", () => {
-    const event = JSON.stringify({
-      v: 1,
-      seq: 1,
-      id: "ev-1",
-      ts: "",
-      minute: 0,
-      command: "roll",
-      summary: "",
-      data: {},
-      files: [],
-      rolls: [],
-      undoes: null,
-      undoable: true,
-    });
+  it("is no hand edit and no deletion when an event wrote the file", () => {
+    const event = (path: string, text: string) =>
+      JSON.stringify({
+        v: 1,
+        seq: 1,
+        id: "ev-1",
+        ts: "",
+        minute: 0,
+        command: "add",
+        summary: "",
+        data: {},
+        files: [{ path, before: null, after: sha256Hex(text) }],
+        rolls: [],
+        undoes: null,
+        undoable: true,
+      });
     const r = checkCampaign({
       configText: config,
-      files: [file("npcs/claude.md", secretText)],
-      events: parseLog(event, (l) => JSON.parse(l) as EventLine),
+      files: [file("rules/gemini.md", rule)],
+      events: parseLog(
+        event("rules/gemini.md", rule),
+        (l) => JSON.parse(l) as EventLine,
+      ),
       dice: noLogs.dice,
     });
     expect(r.handEdits).toEqual([]);
+    expect(r.warnings.map((w) => w.code)).not.toContain("HAND_EDIT");
   });
 });
 
@@ -279,58 +376,37 @@ describe("derived ids, for any spelling of the reserved words", () => {
 
   const reservedStem = (id: string) =>
     AGENT_FILE_STEMS.some((s) => s === id.toLowerCase());
+  const kinds = fc.constantFrom("character", "npc", "place", "thing");
 
-  it("slugify yields a valid id that is not a reserved stem", () => {
+  it("neutralId yields a valid new id that is not a reserved stem", () => {
     fc.assert(
-      fc.property(names, (name) => {
-        const id = slugify(name);
-        return id === null || (isValidId(id) && !reservedStem(id));
+      fc.property(names, kinds, (name, kind) => {
+        const id = neutralId(name, kind, world());
+        return isNewId(id) && !reservedStem(id);
       }),
       { numRuns: 500 },
     );
   });
 
-  it("neutralId yields a valid id that is not a reserved stem", () => {
+  it("add never refuses such a name, stores a new id and keeps the name as typed", () => {
     fc.assert(
-      fc.property(
-        names,
-        fc.constantFrom("character", "npc", "place", "thing"),
-        (name, kind) => {
-          const id = neutralId(name, kind, world());
-          return isValidId(id) && !reservedStem(id);
-        },
-      ),
-      { numRuns: 500 },
-    );
-  });
-
-  it("add never refuses such a name, stores a valid id and keeps the name as typed", () => {
-    fc.assert(
-      fc.property(
-        names,
-        fc.boolean(),
-        fc.constantFrom("character", "npc", "place", "thing"),
-        (name, hidden, kind) => {
-          const input: AddInput = hidden
-            ? { kind, name: "Vexa Roth", shownAs: name }
-            : { kind, name };
-          const p = add(input);
-          if (isRefusal(p))
-            return p.code === "BAD_ID" && slugify(name) === null;
-          const w = p.changes[0];
-          if (w === undefined) return false;
-          const { header } = parseEntityFile(written(w));
-          return (
-            header !== null &&
-            isValidId(header.id) &&
-            !reservedStem(header.id) &&
-            isWritablePath(w.path) &&
-            (hidden
-              ? header.shownAs === name.trim()
-              : header.name === name.trim())
-          );
-        },
-      ),
+      fc.property(names, fc.boolean(), kinds, (name, hidden, kind) => {
+        const input: AddInput = hidden
+          ? { kind, name: "Vexa Roth", shownAs: name }
+          : { kind, name };
+        const p = add(input);
+        if (isRefusal(p)) return p.code === "BAD_ID" && slugify(name) === null;
+        const w = p.changes[0];
+        if (w === undefined) return false;
+        const { header } = parseEntityFile(written(w));
+        return (
+          header !== null &&
+          isNewId(header.id) &&
+          !reservedStem(header.id) &&
+          isWritablePath(w.path) &&
+          (hidden ? header.shownAs === name : header.name === name)
+        );
+      }),
       { numRuns: 500 },
     );
   });

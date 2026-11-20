@@ -274,7 +274,7 @@ export function parseEntityFile(text: string): {
         if (!isValidId(value))
           fail(
             "BAD_ID",
-            "id must be lowercase letters, digits, _ or -, start with a letter, be at most 64 characters, and not be a reserved device name or an agent instruction file name such as claude, agents or gemini.",
+            "id must be lowercase letters, digits, _ or -, start with a letter, be at most 64 characters, and not be a reserved device name.",
             line,
           );
         header.id = value;

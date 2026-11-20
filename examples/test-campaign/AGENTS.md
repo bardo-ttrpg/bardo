@@ -134,6 +134,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `CAMPAIGN_EXISTS` | 2 | This folder already holds a campaign (bardo.json exists). |
 | `BAD_CAMPAIGN` | 4 | bardo.json or a file under .bardo/ cannot be read. |
 | `BAD_FILE` | 4 | A campaign file cannot be read. Fix it by hand, then run bardo check. |
+| `AGENT_FILE_NAME` | 2 | The command would write a file named like one a coding agent loads as instructions (claude, agents, agent, gemini or qwen). Bardo reads such a file but never writes it. Rename its id and file by hand, then run bardo check. |
 | `ID_TAKEN` | 2 | Another entity already uses this id. |
 | `EXIT_TARGET` | 2 | A place's exit already leads to this id, so only a place may take it. Pass --id <other-id>, or add the place the exit means. |
 | `SHOWN_AS_REVEALS_NAME` | 1 | The --shown-as text holds the name it should hide, so it hides nothing. Pick a shown-as that does not name it, or leave --shown-as out. |

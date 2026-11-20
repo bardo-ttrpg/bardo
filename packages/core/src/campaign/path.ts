@@ -19,15 +19,22 @@ const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
 /**
  * File name stems a coding agent loads as instructions (Claude Code: CLAUDE.md; Codex and
- * OpenCode: AGENTS.md; Gemini CLI: GEMINI.md). An entity file is named after its id, and on a
- * case-insensitive file system npcs/claude.md is npcs/CLAUDE.md, so none is ever an id. To reserve
- * another, add it here.
+ * OpenCode: AGENTS.md; Amp: AGENT.md; Gemini CLI: GEMINI.md; Qwen Code: QWEN.md). An entity file
+ * is named after its id, and on a case-insensitive file system npcs/claude.md is npcs/CLAUDE.md,
+ * so no new id is one, and Bardo writes no such file. A campaign that already holds one is still
+ * read. To reserve another, add it here.
  */
-export const AGENT_FILE_STEMS = ["claude", "agents", "gemini"] as const;
+export const AGENT_FILE_STEMS = [
+  "claude",
+  "agents",
+  "agent",
+  "gemini",
+  "qwen",
+] as const;
 
 const agentFile = new RegExp(
   `^(?:${AGENT_FILE_STEMS.join("|")})(?:\\..*)?$`,
-  "i",
+  "iu",
 );
 
 /** A file name, or a bare id, that a coding agent would load as instructions, in any case. */
@@ -106,11 +113,14 @@ export function validateContent(text: string) {
 }
 
 const ID = /^[a-z][a-z0-9_-]{0,63}$/;
-export const isValidId = (id: string) =>
-  ID.test(id) && !reserved.test(id) && !agentFile.test(id);
+/** An id an entity file may hold when read: an existing claude.md still loads. */
+export const isValidId = (id: string) => ID.test(id) && !reserved.test(id);
 
-/** "Sister Ide" -> "sister-ide": the words of a name as an id spells them, usable or not. */
-export function plainSlug(name: string): string | null {
+/** An id Bardo gives to something new: valid, and not the name of an agent instruction file. */
+export const isNewId = (id: string) => isValidId(id) && !agentFile.test(id);
+
+/** "Sister Ide" -> "sister-ide". Returns null when nothing usable is left. */
+export function slugify(name: string): string | null {
   const slug = name
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
@@ -120,15 +130,6 @@ export function plainSlug(name: string): string | null {
     .replace(/-+$/, "")
     .slice(0, 64)
     .replace(/-+$/, "");
-  return slug || null;
-}
-
-/**
- * "Sister Ide" -> "sister-ide"; "Claude" -> "claude-2", numbered like a taken id. Returns null
- * when nothing usable is left.
- */
-export function slugify(name: string): string | null {
-  const slug = plainSlug(name);
-  if (slug === null || isValidId(slug)) return slug;
-  return agentFile.test(slug) ? `${slug}-2` : `${slug.slice(0, 62)}-x`;
+  if (!slug) return null;
+  return isValidId(slug) ? slug : `${slug.slice(0, 62)}-x`;
 }

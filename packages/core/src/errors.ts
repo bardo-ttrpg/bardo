@@ -51,6 +51,10 @@ export const ERROR_CODES = {
     "campaign",
     "A campaign file cannot be read. Fix it by hand, then run bardo check.",
   ],
+  AGENT_FILE_NAME: [
+    "refusal",
+    "The command would write a file named like one a coding agent loads as instructions (claude, agents, agent, gemini or qwen). Bardo reads such a file but never writes it. Rename its id and file by hand, then run bardo check.",
+  ],
   ID_TAKEN: ["refusal", "Another entity already uses this id."],
   EXIT_TARGET: [
     "refusal",
