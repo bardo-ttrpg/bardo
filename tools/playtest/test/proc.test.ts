@@ -3,7 +3,8 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { MARKER, markedProcesses, run } from "../src/proc.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "bardo-playtest-proc-"));
@@ -22,10 +23,39 @@ const alive = (pid: number) => {
     return false;
   }
 };
-const env = (tag: string) => ({
-  ...(process.env as Record<string, string>),
-  [MARKER]: join(dir, tag),
-});
+
+// Waits on a condition, not a fixed delay: the ceiling is generous because a loaded machine
+// (a full pnpm check) can take seconds to start a node process, and only a real failure waits it out.
+// Real timers, so it also works while the test has faked setTimeout.
+const until = async (what: string, cond: () => boolean, ceilingMs = 30_000) => {
+  const end = Date.now() + ceilingMs;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`gave up waiting for ${what}`);
+    await sleep(20);
+  }
+};
+const pidsOf = (file: string) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as number[];
+  } catch {
+    return null; // not written yet
+  }
+};
+
+// Every call gets its own marker and pid file: a leftover timer or process of one run must never
+// be able to reach another (the tests used to share one marker per name, and --repeats shows it).
+let n = 0;
+const fresh = (tag: string) => {
+  const name = `${tag}-${process.pid}-${n++}`;
+  return {
+    pids: join(dir, `${name}.json`),
+    marker: join(dir, name),
+    env: {
+      ...(process.env as Record<string, string>),
+      [MARKER]: join(dir, name),
+    },
+  };
+};
 // A parent that starts two sleeping node children (one in its group, one detached into its
 // own session), writes their pids, and then exits or hangs.
 const tree = (pidFile: string, hang: boolean) => `
@@ -42,46 +72,63 @@ describe("run", () => {
   it.skipIf(process.platform !== "linux")(
     "kills the group and a marked process that left it, once the main process exits",
     async () => {
-      const pids = join(dir, "exit.json");
+      const t = fresh("exit");
       const r = await run(
         {
           cmd: process.execPath,
-          args: ["-e", tree(pids, false)],
+          args: ["-e", tree(t.pids, false)],
           cwd: dir,
-          env: env("exit"),
+          env: t.env,
         },
-        20_000,
+        60_000,
       );
       expect(r.code).toBe(0);
       expect(r.timedOut).toBe(false);
-      const [a, b] = JSON.parse(readFileSync(pids, "utf8")) as number[];
-      expect(alive(a as number)).toBe(false);
-      expect(alive(b as number)).toBe(false);
-      expect(markedProcesses(join(dir, "exit"))).toEqual([]);
+      const [a, b] = pidsOf(t.pids) as number[];
+      await until(
+        "both children to be gone",
+        () => !alive(a as number) && !alive(b as number),
+      );
+      expect(markedProcesses(t.marker)).toEqual([]);
     },
-    30_000,
+    90_000,
   );
   it.skipIf(process.platform !== "linux")(
-    "on timeout, kills the whole tree and says so",
+    "on timeout, kills the whole tree and says so, and leaves no timer behind",
     async () => {
-      const pids = join(dir, "hang.json");
-      const r = await run(
-        {
-          cmd: process.execPath,
-          args: ["-e", tree(pids, true)],
-          cwd: dir,
-          env: env("hang"),
-        },
-        5000,
+      const t = fresh("hang");
+      // Only setTimeout is faked, so the timeout fires when the test says, after the children
+      // exist, however slowly a loaded machine starts them (a real 5 s deadline raced it).
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const done = run(
+          {
+            cmd: process.execPath,
+            args: ["-e", tree(t.pids, true)],
+            cwd: dir,
+            env: t.env,
+          },
+          5000,
+        );
+        await until("the children's pids", () => pidsOf(t.pids) !== null);
+        await vi.advanceTimersByTimeAsync(5000);
+        const r = await done;
+        expect(r.timedOut).toBe(true);
+        expect(r.code).toBeNull();
+        // The delayed SIGKILL is not left pending: it names the marker, which a later run
+        // of the same folder would share.
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+      const [a, b] = pidsOf(t.pids) as number[];
+      await until(
+        "both children to be gone",
+        () => !alive(a as number) && !alive(b as number),
       );
-      expect(r.timedOut).toBe(true);
-      expect(r.code).toBeNull();
-      const [a, b] = JSON.parse(readFileSync(pids, "utf8")) as number[];
-      expect(alive(a as number)).toBe(false);
-      expect(alive(b as number)).toBe(false);
-      expect(markedProcesses(join(dir, "hang"))).toEqual([]);
+      expect(markedProcesses(t.marker)).toEqual([]);
     },
-    30_000,
+    90_000,
   );
   it("captures stdout, stderr and the exit code, with stdin closed", async () => {
     const r = await run(
@@ -92,7 +139,7 @@ describe("run", () => {
           "process.stdout.write('out');process.stderr.write('err');process.stdin.on('data',()=>{});process.stdin.on('end',()=>process.exit(3))",
         ],
         cwd: dir,
-        env: env("io"),
+        env: fresh("io").env,
       },
       10_000,
     );
@@ -105,7 +152,12 @@ describe("run", () => {
   });
   it("reports a command that cannot start", async () => {
     const r = await run(
-      { cmd: join(dir, "no-such-agent"), args: [], cwd: dir, env: env("x") },
+      {
+        cmd: join(dir, "no-such-agent"),
+        args: [],
+        cwd: dir,
+        env: fresh("x").env,
+      },
       10_000,
     );
     expect(r.code).toBeNull();

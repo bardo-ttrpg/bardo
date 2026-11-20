@@ -101,10 +101,12 @@ export function run(
     child.stderr.on("data", (d: string) => {
       stderr += d;
     });
+    let hardKill: NodeJS.Timeout | undefined;
     const timer = setTimeout(() => {
       timedOut = true;
       if (child.pid !== undefined) kill(-child.pid, "SIGTERM");
-      setTimeout(() => killAll(child.pid, marker), 3000).unref();
+      hardKill = setTimeout(() => killAll(child.pid, marker), 3000);
+      hardKill.unref();
     }, timeoutMs);
     let closeTimer: NodeJS.Timeout | undefined;
     let done = false;
@@ -112,6 +114,8 @@ export function run(
       if (done) return;
       done = true;
       clearTimeout(timer);
+      // Once finished, the marker belongs to no run of ours: a later SIGKILL by marker could hit another.
+      if (hardKill) clearTimeout(hardKill);
       if (closeTimer) clearTimeout(closeTimer);
       killAll(child.pid, marker);
       if (child.pid !== undefined) active.delete(child.pid);
