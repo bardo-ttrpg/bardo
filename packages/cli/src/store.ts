@@ -314,6 +314,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }
     };
 
+    // Synchronous node:fs on purpose: with a seeded world (2,000 files) the cost was per-file
+    // overhead in the Effect file system, so entity folders are read in one pass.
     const readEntityFile = (rel: string) => {
       if (texts.has(rel)) return texts.get(rel) ?? null;
       let r: { text: string; hash: string } | null;
@@ -474,6 +476,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         .makeDirectory(path.dirname(abs(rel)), { recursive: true })
         .pipe(Effect.mapError(internal));
 
+    // Windows: a rename can fail with EPERM (or a remove with Busy), so both are retried.
     const retryBusy = <A, E, R>(op: Effect.Effect<A, E, R>) =>
       Effect.gen(function* () {
         for (let attempt = 1; ; attempt++) {
