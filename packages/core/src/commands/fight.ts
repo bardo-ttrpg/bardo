@@ -86,11 +86,14 @@ export function fightStatus(f: Fight) {
 }
 export type FightStatus = ReturnType<typeof fightStatus>;
 
+/** An initiative roll: its roller is always the combatant who rolled it. */
+export type InitiativeRoll = RollDraft & { readonly who: string };
+
 /** What a fight command reports: the fight's status, and what the action adds to it. */
 export type FightOutput = FightStatus &
   (
     | { readonly action: "status" }
-    | { readonly action: "start"; readonly rolls: readonly RollDraft[] }
+    | { readonly action: "start"; readonly rolls: readonly InitiativeRoll[] }
     | { readonly action: "turn"; readonly note: string | null }
     | { readonly action: "join"; readonly id: string }
     | {
@@ -145,19 +148,15 @@ export function fightView(
     ...("id" in o ? { who: lens.display(o.id) } : {}),
     ...("rolls" in o
       ? {
-          rolls: o.rolls.map((r) => {
-            // Every initiative roll has its combatant as the roller.
-            const who = r.who ?? "";
-            return {
-              id: r.id,
-              who: lens.display(who),
-              expr: r.expr,
-              total:
-                lens.kind !== "gm" && (r.secretStat === true || secretInit(who))
-                  ? HIDDEN
-                  : r.total,
-            };
-          }),
+          rolls: o.rolls.map((r) => ({
+            id: r.id,
+            who: lens.display(r.who),
+            expr: r.expr,
+            total:
+              lens.kind !== "gm" && (r.secretStat === true || secretInit(r.who))
+                ? HIDDEN
+                : r.total,
+          })),
         }
       : {}),
     ...("tallyText" in o ? { tallyText: o.tallyText } : {}),
@@ -243,7 +242,7 @@ export function decideFightStart(
   let ordered: Combatant[] = ids.map((id) => ({ id, init: null, left: null }));
   // Combatants whose initiative adds a secret stat: the summary leaves their total out.
   let secretInit = new Set<string>();
-  const rolls: RollDraft[] = [];
+  const rolls: InitiativeRoll[] = [];
   if (input.order !== null) {
     const order = [...new Set(input.order)];
     if (order.length !== ids.length || order.some((id) => !ids.includes(id)))
