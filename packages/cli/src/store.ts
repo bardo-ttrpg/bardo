@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import {
-  type CampaignConfig,
   type CommitContext,
   checkUndoBlob,
   contentOf,
@@ -12,11 +11,14 @@ import {
   type Entity,
   EntityFileError,
   type EventLine,
+  elementAt,
   engineFields,
   engineHash,
   type FileChange,
+  isRecord,
   isRefusal,
   isSafePath,
+  isSha256,
   isTrackedPath,
   isValidId,
   isWritablePath,
@@ -26,7 +28,6 @@ import {
   type LogRepair,
   logRepair,
   type Noop,
-  type ParsedLog,
   type Plan,
   type Protected,
   parseConfig,
@@ -39,6 +40,7 @@ import {
   parseUndoBlob,
   protectedOf,
   type Refusal,
+  type Sha256,
   sessionPath,
   sha256Hex,
   stateObject,
@@ -69,14 +71,20 @@ export interface State {
   readonly [key: string]: unknown;
 }
 
-interface Journal {
+/**
+ * One file a journal will write. `content` and `before` keep the keys of the stored
+ * `.bardo/pending.json`: null content deletes the file, `before` is the hash the file had.
+ */
+export interface JournalWrite {
+  readonly path: string;
+  readonly content: string | null;
+  readonly before: Sha256 | null;
+}
+
+export interface Journal {
   readonly v: 2;
   readonly seq: number;
-  readonly writes: readonly {
-    readonly path: string;
-    readonly content: string | null;
-    readonly before: string | null;
-  }[];
+  readonly writes: readonly JournalWrite[];
   readonly undo: UndoBlob | null;
   readonly prune: string | null;
   readonly event: string;
@@ -84,73 +92,85 @@ interface Journal {
   readonly state: State;
 }
 
-const HASH = /^[0-9a-f]{64}$/;
-const isHashOrNull = (x: unknown) =>
-  x === null || (typeof x === "string" && HASH.test(x));
-const validState = (s: unknown): s is State => {
-  const o = s as State;
-  return (
-    typeof o === "object" &&
-    o !== null &&
-    o.bardo === 1 &&
-    Number.isSafeInteger(o.revision) &&
-    o.revision >= 0 &&
-    parseEngine(o) !== null
-  );
-};
+const validState = (s: unknown): s is State =>
+  isRecord(s) &&
+  s.bardo === 1 &&
+  typeof s.revision === "number" &&
+  Number.isSafeInteger(s.revision) &&
+  s.revision >= 0 &&
+  parseEngine(s) !== null;
 
-function parseJournal(text: string): Journal | null {
-  let j: Journal;
+/** A `state.json` text as a State, or null when it is not JSON or not a valid state. */
+const parseState = (text: string): State | null => {
+  let s: unknown;
   try {
-    j = JSON.parse(text) as Journal;
+    s = JSON.parse(text);
   } catch {
     return null;
   }
+  return validState(s) ? s : null;
+};
+
+const PRUNE_PATH = /^\.bardo\/undo\/(\d{1,15})\.json$/;
+
+export function parseJournal(text: string): Journal | null {
+  let j: unknown;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(j) || j.v !== 2) return null;
+  const { seq, writes: rawWrites, dice: rawDice, event, state } = j;
   if (
-    typeof j !== "object" ||
-    j === null ||
-    j.v !== 2 ||
-    !Number.isSafeInteger(j.seq) ||
-    j.seq < 1 ||
-    !Array.isArray(j.writes) ||
-    !Array.isArray(j.dice) ||
-    typeof j.event !== "string" ||
-    !validState(j.state) ||
-    j.state.revision !== j.seq
+    typeof seq !== "number" ||
+    !Number.isSafeInteger(seq) ||
+    seq < 1 ||
+    !Array.isArray(rawWrites) ||
+    !Array.isArray(rawDice) ||
+    typeof event !== "string" ||
+    !validState(state) ||
+    state.revision !== seq
   )
     return null;
+  const writes: JournalWrite[] = [];
   const seen = new Set<string>();
-  for (const w of j.writes) {
+  for (const w of rawWrites) {
     if (
-      typeof w !== "object" ||
-      w === null ||
+      !isRecord(w) ||
       typeof w.path !== "string" ||
       !isWritablePath(w.path) ||
       seen.has(w.path) ||
       !(w.content === null || typeof w.content === "string") ||
-      !isHashOrNull(w.before)
+      !(w.before === null || isSha256(w.before))
     )
       return null;
     seen.add(w.path);
+    writes.push({ path: w.path, content: w.content, before: w.before });
   }
+  let undo: UndoBlob | null = null;
   if (j.undo !== null) {
-    const u = checkUndoBlob(j.undo);
-    if (!u || u.seq !== j.seq) return null;
+    undo = checkUndoBlob(j.undo);
+    if (!undo || undo.seq !== seq) return null;
   }
+  let prune: string | null = null;
   if (j.prune !== null) {
-    const m =
-      typeof j.prune === "string"
-        ? /^\.bardo\/undo\/(\d{1,15})\.json$/.exec(j.prune)
-        : null;
-    if (!m || Number(m[1]) < 1 || Number(m[1]) >= j.seq) return null;
+    const p = j.prune;
+    const m = typeof p === "string" ? PRUNE_PATH.exec(p) : null;
+    if (typeof p !== "string" || !m) return null;
+    const n = Number(elementAt(m, 1));
+    if (n < 1 || n >= seq) return null;
+    prune = p;
   }
-  const ev = parseEventLine(j.event);
-  if (!ev || ev.seq !== j.seq) return null;
-  for (const d of j.dice) {
+  const ev = parseEventLine(event);
+  if (!ev || ev.seq !== seq) return null;
+  const dice: string[] = [];
+  for (const d of rawDice) {
     const line = typeof d === "string" ? parseDiceLine(d) : null;
-    if (!line || line.seq !== j.seq) return null;
+    if (typeof d !== "string" || !line || line.seq !== seq) return null;
+    dice.push(d);
   }
-  return j;
+  return { v: 2, seq, writes, undo, prune, event, dice, state };
 }
 
 export interface StoreOptions {
@@ -168,17 +188,62 @@ const EVENTS = ".bardo/events.jsonl";
 const DICE = ".bardo/dice.jsonl";
 
 const isTag = (e: unknown, ...tags: string[]) => {
-  const reason = (e as { reason?: { _tag?: string } })?.reason;
-  return reason?._tag !== undefined && tags.includes(reason._tag);
+  const reason = isRecord(e) ? e.reason : undefined;
+  const tag = isRecord(reason) ? reason._tag : undefined;
+  return typeof tag === "string" && tags.includes(tag);
 };
+
+const messageOf = (e: unknown): unknown => (isRecord(e) ? (e.message ?? e) : e);
 
 const internal = (e: unknown) =>
   e instanceof BardoError
     ? e
-    : bardoError(
-        "INTERNAL",
-        `File system error: ${String((e as Error)?.message ?? e)}`,
-      );
+    : bardoError("INTERNAL", `File system error: ${String(messageOf(e))}`);
+
+const errnoCode = (e: unknown): unknown => (isRecord(e) ? e.code : undefined);
+
+/** The fields of a lock file, or null when its text is not a JSON object. */
+const lockFields = (text: string): Record<string, unknown> | null => {
+  try {
+    const o: unknown = JSON.parse(text);
+    return isRecord(o) ? o : null;
+  } catch {
+    return null;
+  }
+};
+
+/** A commit context that carries the engine state it was made from. */
+type EngineContext = CommitContext & { readonly state: EngineState };
+
+/** What a file's header protects, or null when the text is no entity file. */
+const protectionOf = (text: string): Protected | null => {
+  try {
+    const { header } = parseEntityFile(text);
+    return header ? protectedOf(header) : null;
+  } catch (e) {
+    if (e instanceof EntityFileError) return null;
+    throw e;
+  }
+};
+
+/** One log line the repair set aside: the damaged bytes are kept in `archive`. */
+export interface RepairedLog {
+  readonly path: string;
+  readonly line: number;
+  readonly archive: string;
+}
+
+const engineOf = (s: State): EngineState => {
+  const engine = parseEngine(s);
+  if (engine === null)
+    throw new RangeError("a validated state holds its engine fields");
+  return engine;
+};
+
+/** What the entity reader found at a path: the file's text and hash, or no file. */
+type EntityRead =
+  | { readonly kind: "file"; readonly text: string; readonly hash: Sha256 }
+  | { readonly kind: "absent" };
 
 export const locateCampaign = (explicit: string | null, cwd: string) =>
   Effect.gen(function* () {
@@ -242,9 +307,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const now = options.now ?? (() => new Date());
     const fault = options.fault ?? (() => Effect.void);
     const abs = (rel: string) => path.join(root, ...rel.split("/"));
-    const reads = new Map<string, string | null>();
+    const reads = new Map<string, Sha256 | null>();
     const listings = new Map<string, string>();
-    const texts = new Map<string, { text: string; hash: string } | null>();
+    const texts = new Map<string, EntityRead>();
 
     const readRaw = (rel: string) =>
       fs.readFileString(abs(rel)).pipe(
@@ -273,7 +338,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         ),
         Effect.catchIf(
           (e) => isTag(e, "NotFound"),
-          () => Effect.succeed([] as string[]),
+          (): Effect.Effect<string[]> => Effect.succeed([]),
         ),
         Effect.mapError(internal),
       );
@@ -297,7 +362,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           c.message,
           "Fix bardo.json by hand.",
         );
-      return c.config as CampaignConfig;
+      return c.config;
     });
 
     const parseEntity = (rel: string, text: string): Entity | null => {
@@ -318,20 +383,21 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     // Synchronous node:fs on purpose: with a seeded world (2,000 files) the cost was per-file
     // overhead in the Effect file system, so entity folders are read in one pass.
-    const readEntityFile = (rel: string) => {
-      if (texts.has(rel)) return texts.get(rel) ?? null;
-      let r: { text: string; hash: string } | null;
+    const readEntityFile = (rel: string): EntityRead => {
+      const cached = texts.get(rel);
+      if (cached !== undefined) return cached;
+      let r: EntityRead;
       try {
         const text = readFileSync(abs(rel), "utf8");
-        r = { text, hash: sha256Hex(text) };
+        r = { kind: "file", text, hash: sha256Hex(text) };
       } catch (e) {
-        if ((e as { code?: string }).code !== "ENOENT") throw e;
-        r = null;
+        if (errnoCode(e) !== "ENOENT") throw e;
+        r = { kind: "absent" };
       }
       texts.set(rel, r);
       return r;
     };
-    const parsed = new Map<string, { hash: string; entity: Entity | null }>();
+    const parsed = new Map<string, { hash: Sha256; entity: Entity | null }>();
 
     const entities = Effect.gen(function* () {
       const map = new Map<string, Entity>();
@@ -346,8 +412,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               if (!isSafePath(rel))
                 throw bardoError("INTERNAL", `Unsafe path ${rel}.`);
               const r = readEntityFile(rel);
-              if (!reads.has(rel)) reads.set(rel, r === null ? null : r.hash);
-              if (r === null) continue;
+              if (!reads.has(rel))
+                reads.set(rel, r.kind === "file" ? r.hash : null);
+              if (r.kind === "absent") continue;
               const known = parsed.get(rel);
               const entity =
                 known?.hash === r.hash
@@ -416,24 +483,24 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       const e = (yield* readRaw(EVENTS)) ?? "";
       const d = (yield* readRaw(DICE)) ?? "";
       return {
-        events: parseLog(e, parseEventLine) as ParsedLog<EventLine>,
-        dice: parseLog(d, parseDiceLine) as ParsedLog<DiceLine>,
+        events: parseLog(e, parseEventLine),
+        dice: parseLog(d, parseDiceLine),
       };
     });
 
     const state = Effect.gen(function* () {
       const text = yield* readRaw(STATE);
-      if (text === null) return { bardo: 1, revision: 0, clock: 0 } as State;
-      try {
-        const s = JSON.parse(text) as State;
-        if (!validState(s)) throw new Error();
-        return s;
-      } catch {
+      if (text === null) {
+        const fresh: State = { bardo: 1, revision: 0, clock: 0 };
+        return fresh;
+      }
+      const s = parseState(text);
+      if (s === null)
         return yield* bardoError(
           "BAD_CAMPAIGN",
           ".bardo/state.json cannot be read.",
         );
-      }
+      return s;
     });
 
     const undoBlob = (seq: number) =>
@@ -563,7 +630,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         process.kill(pid, 0);
         return true;
       } catch (e) {
-        return (e as NodeJS.ErrnoException).code === "EPERM";
+        return errnoCode(e) === "EPERM";
       }
     };
     const mtimeAge = (rel: string) =>
@@ -578,29 +645,28 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const takeover = (text: string | null, rel: string) =>
       Effect.gen(function* () {
         if (text === null) return null;
-        let l: { pid?: unknown; host?: unknown; ts?: unknown } | null = null;
-        try {
-          const o = JSON.parse(text);
-          if (typeof o === "object" && o !== null) l = o;
-        } catch {
-          l = null;
-        }
+        const l = lockFields(text);
+        const pid = l?.pid;
+        const lockHost = l?.host;
+        const ts = l?.ts;
         if (
-          l !== null &&
-          l.host === host &&
-          Number.isSafeInteger(l.pid) &&
-          (l.pid as number) > 0
+          lockHost === host &&
+          typeof pid === "number" &&
+          Number.isSafeInteger(pid) &&
+          pid > 0
         )
-          return alive(l.pid as number) ? null : ({ ok: true } as const);
+          return alive(pid) ? null : ({ ok: true } as const);
         const age =
-          l !== null && typeof l.host === "string" && Number.isFinite(l.ts)
-            ? now().getTime() - (l.ts as number)
+          typeof lockHost === "string" &&
+          typeof ts === "number" &&
+          Number.isFinite(ts)
+            ? now().getTime() - ts
             : yield* mtimeAge(rel);
         if (age <= LOCK_UNVERIFIABLE_MS) return null;
         const minutes = Math.floor(age / 60_000);
         const message =
-          l !== null && typeof l.host === "string"
-            ? `Took over a campaign lock from another computer (${l.host}), ${minutes} minutes old. If a bardo command is still running there, its changes may conflict: run bardo check.`
+          typeof lockHost === "string"
+            ? `Took over a campaign lock from another computer (${lockHost}), ${minutes} minutes old. If a bardo command is still running there, its changes may conflict: run bardo check.`
             : `Took over a campaign lock that could not be read, ${minutes} minutes old. Run bardo check.`;
         return {
           ok: true,
@@ -704,11 +770,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       return Effect.gen(function* () {
         const text = yield* readRaw(rel).pipe(Effect.orElseSucceed(() => null));
         if (text === null) return false;
-        try {
-          return (JSON.parse(text) as { token?: unknown }).token === token;
-        } catch {
-          return false;
-        }
+        return lockFields(text)?.token === token;
       });
     }
     const own = (token: string) =>
@@ -780,7 +842,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           STATE,
           stateText(
             Math.max(j.state.revision, st.revision),
-            parseEngine(j.state) as EngineState,
+            engineOf(j.state),
             j.state,
           ),
         );
@@ -856,10 +918,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     });
 
-    const LOGS = [
-      { path: EVENTS, parse: parseEventLine as (l: string) => unknown },
-      { path: DICE, parse: parseDiceLine as (l: string) => unknown },
-    ] as const;
+    const LOGS: readonly {
+      readonly path: string;
+      readonly parse: (line: string) => unknown;
+    }[] = [
+      { path: EVENTS, parse: parseEventLine },
+      { path: DICE, parse: parseDiceLine },
+    ];
     const logDamage = Effect.gen(function* () {
       const out: { path: string; text: string; repair: LogRepair }[] = [];
       for (const l of LOGS) {
@@ -880,7 +945,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               "Fix or remove that line by hand (keep a copy), then run bardo check.",
             );
         const stamp = now().toISOString().replace(/[:.]/g, "-");
-        const done: { path: string; line: number; archive: string }[] = [];
+        const done: RepairedLog[] = [];
         for (const d of damage) {
           if (!d.repair.ok) continue;
           const name = d.path.slice(".bardo/".length);
@@ -899,10 +964,10 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const clearGuards = Effect.gen(function* () {
       const names = (yield* fs
         .readDirectory(abs(".bardo"))
-        .pipe(Effect.orElseSucceed(() => [] as string[])))
+        .pipe(Effect.orElseSucceed((): string[] => [])))
         .filter((n) => /^lock\.steal-[0-9a-f]{16}$/.test(n))
         .sort();
-      if (!names.length) return [] as string[];
+      if (!names.length) return [];
       return yield* withLock((token) =>
         Effect.gen(function* () {
           const done: string[] = [];
@@ -928,17 +993,62 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         `${what} changed while the command ran.`,
         "Run the command again.",
       );
+    /** Work done under the lock after the stale checks and before the command decides. */
+    type Prepare = (token: string) => Effect.Effect<void, BardoError>;
+    const nothingFirst: Prepare = () => Effect.void;
+
     function commit<O>(
       decide: Deciding<Plan<O> | Refusal>,
-      before?: (token: string) => Effect.Effect<void, BardoError>,
     ): Effect.Effect<Committed<O>, BardoError>;
     function commit<O, N>(
       decide: Deciding<Plan<O> | Noop<N> | Refusal>,
-      before?: (token: string) => Effect.Effect<void, BardoError>,
     ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError>;
     function commit<O, N>(
       decide: Deciding<Plan<O> | Noop<N> | Refusal>,
-      before?: (token: string) => Effect.Effect<void, BardoError>,
+    ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError> {
+      return commitAfter(nothingFirst, decide);
+    }
+
+    /**
+     * Repairs the torn last line of the event and dice logs under the lock, then commits what
+     * `decide` makes of the repairs (the plan that records them).
+     */
+    const commitRepairing = <O>(
+      decide: (
+        ctx: CommitContext,
+        repaired: readonly RepairedLog[],
+      ) => Plan<O> | Refusal,
+    ): Effect.Effect<
+      {
+        readonly committed: Committed<O>;
+        readonly repaired: readonly RepairedLog[];
+      },
+      BardoError
+    > => {
+      let repaired: readonly RepairedLog[] = [];
+      const repair: Prepare = (token) =>
+        repairLogs(token).pipe(
+          Effect.tap((done) =>
+            Effect.sync(() => {
+              repaired = done;
+            }),
+          ),
+          Effect.asVoid,
+        );
+      return commitAfter<O, never>(repair, (ctx) => decide(ctx, repaired)).pipe(
+        Effect.flatMap((r) =>
+          "noop" in r
+            ? Effect.fail(
+                bardoError("INTERNAL", "A repair plan came back as unchanged."),
+              )
+            : Effect.succeed({ committed: r, repaired }),
+        ),
+      );
+    };
+
+    function commitAfter<O, N>(
+      prepare: Prepare,
+      decide: Deciding<Plan<O> | Noop<N> | Refusal>,
     ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError> {
       return Effect.gen(function* () {
         yield* recover;
@@ -954,7 +1064,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             for (const [folder, names] of listings)
               if ((yield* listRaw(folder)).join("/") !== names)
                 return yield* stale(`The folder ${folder}/`);
-            if (before) yield* before(token);
+            yield* prepare(token);
             const st = yield* state;
             const seq = Math.max(yield* tailSeq, st.revision) + 1;
             const ctx = contextAt(st, seq);
@@ -981,12 +1091,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             }
             const files: FileChange[] = [];
             const images: UndoBlob["files"][number][] = [];
+            const writes: JournalWrite[] = [];
             for (const c of plan.changes) {
               const before = yield* readRaw(c.path);
               const beforeHash = before === null ? null : sha256Hex(before);
-              const expected = reads.has(c.path)
-                ? (reads.get(c.path) as string | null)
-                : null;
+              const expected = reads.get(c.path) ?? null;
               if (beforeHash !== expected) return yield* stale(c.path);
               const written = contentOf(c);
               const afterHash = written === null ? null : sha256Hex(written);
@@ -996,15 +1105,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 after: afterHash,
               });
               images.push({ path: c.path, before, after: afterHash });
+              writes.push({
+                path: c.path,
+                content: written,
+                before: beforeHash,
+              });
             }
             const protect = new Map<string, Protected>();
             const note = (rel: string, text: string | null) => {
               if (text === null || !isEntityPath(rel)) return;
-              try {
-                const { header } = parseEntityFile(text);
-                const p = header ? protectedOf(header) : null;
-                if (p) protect.set(JSON.stringify(p), p);
-              } catch {}
+              const p = protectionOf(text);
+              if (p) protect.set(JSON.stringify(p), p);
             };
             for (const [i, c] of plan.changes.entries()) {
               note(c.path, images[i]?.before ?? null);
@@ -1074,11 +1185,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             const journal: Journal = {
               v: 2,
               seq,
-              writes: plan.changes.map((c, i) => ({
-                path: c.path,
-                content: contentOf(c),
-                before: (files[i] as { before: string | null }).before,
-              })),
+              writes,
               undo: plan.undoable
                 ? {
                     v: 1,
@@ -1087,7 +1194,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                     ...(plan.state
                       ? {
                           state: {
-                            before: engineFields(ctx.state as EngineState),
+                            before: engineFields(ctx.state),
                             after: engineHash(plan.state),
                           },
                         }
@@ -1112,14 +1219,14 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       });
     }
 
-    const contextAt = (st: State, seq: number): CommitContext => {
+    const contextAt = (st: State, seq: number): EngineContext => {
       const date = now();
       return {
         seq,
         ts: date.toISOString(),
         today: dayOf(date),
         minute: st.clock,
-        state: parseEngine(st) as EngineState,
+        state: engineOf(st),
       };
     };
 
@@ -1202,6 +1309,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       repairLogs,
       clearGuards,
       commit,
+      commitRepairing,
       commitProbed,
       commitWitnessed,
       writeAtomic,

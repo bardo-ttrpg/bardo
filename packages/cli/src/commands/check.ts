@@ -12,7 +12,7 @@ import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 import { BardoError, bardoError } from "../errors.ts";
 import type { Success } from "../output.ts";
-import type { Store } from "../store.ts";
+import type { RepairedLog, Store } from "../store.ts";
 import { gmMark, open, openWith, run } from "./shared.ts";
 
 const loadCheckInput = (store: Store) =>
@@ -59,29 +59,20 @@ const reportLines = (
 const fixLogs = Effect.gen(function* () {
   const store = yield* open;
   const damage = yield* store.logDamage;
-  let repaired: { path: string; line: number; archive: string }[] = [];
+  let repaired: readonly RepairedLog[] = [];
   let revision = (yield* store.state).revision;
   if (damage.length) {
-    const r = yield* store.commit(
-      () =>
-        plan({
-          command: "repair",
-          summary: `Repaired the torn last line of ${repaired.map((d) => d.path).join(" and ")}`,
-          data: { repaired },
-          undoable: false,
-          output: null,
-        }),
-      (token) =>
-        store.repairLogs(token).pipe(
-          Effect.tap((done) =>
-            Effect.sync(() => {
-              repaired = done;
-            }),
-          ),
-          Effect.asVoid,
-        ),
+    const r = yield* store.commitRepairing((_ctx, done) =>
+      plan({
+        command: "repair",
+        summary: `Repaired the torn last line of ${done.map((d) => d.path).join(" and ")}`,
+        data: { repaired: done },
+        undoable: false,
+        output: null,
+      }),
     );
-    revision = r.seq;
+    repaired = r.repaired;
+    revision = r.committed.seq;
   }
   const cleared = yield* store.clearGuards;
   const report = checkCampaign(yield* loadCheckInput(store));
