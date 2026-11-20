@@ -932,28 +932,10 @@ const rulesApprove = Command.make("approve", { id: ruleId }, (input) =>
     Effect.gen(function* () {
       const { store } = yield* view;
       type Out = { roll: string; bands: string[] };
-      const probe = decideRulesApprove(
-        input.id,
-        {
-          lookup: yield* lookupRule(store, input.id),
-          recorded: yield* recordedNow(store),
-        },
-        { seq: 0, ts: "", today: "", minute: 0 },
-      );
-      if (isRefusal(probe)) return yield* fromRefusal(probe);
-      if ("noop" in probe) {
-        const st = yield* store.state;
-        return {
-          command: "rules",
-          revision: st.revision,
-          data: probe.output as Out,
-          text: () => `${input.id} is already approved as it stands.`,
-        } satisfies Shown<Out>;
-      }
       const r = yield* store.commit((ctx) =>
         Effect.gen(function* () {
-          // The rule and its recorded approvals are read again under the lock (review m2 F2).
-          const d = decideRulesApprove(
+          // The rule and its recorded approvals are read under the lock (review m2 F2).
+          return decideRulesApprove(
             input.id,
             {
               lookup: yield* lookupRule(store, input.id),
@@ -961,15 +943,15 @@ const rulesApprove = Command.make("approve", { id: ruleId }, (input) =>
             },
             ctx,
           );
-          return "noop" in d
-            ? refuse(
-                "STALE",
-                "The check was approved while this command waited.",
-                "Run bardo rules list.",
-              )
-            : d;
         }),
       );
+      if ("noop" in r)
+        return {
+          command: "rules",
+          revision: r.seq,
+          data: r.output as Out,
+          text: () => `${input.id} is already approved as it stands.`,
+        } satisfies Shown<Out>;
       return {
         command: r.plan.command,
         revision: r.seq,
@@ -1152,28 +1134,17 @@ const learn = Command.make(
           name: opt(input.name),
           forget: opt(input.forget),
         };
-        // A fact the holder already has changes nothing: answer without taking the lock.
-        const probe = decideLearn(
-          li,
-          { entities, knowledge: k },
-          { seq: 0, ts: "", today: "", minute: 0 },
+        const r = yield* store.commit((ctx) =>
+          decideLearn(li, { entities, knowledge: k }, ctx),
         );
-        if ("noop" in probe) {
-          const st = yield* store.state;
+        if ("noop" in r)
           return {
             command: "learn",
-            revision: st.revision,
-            data: probe.output,
-            warnings: probe.warnings,
+            revision: r.seq,
+            data: r.output,
+            warnings: r.warnings,
             text: "Nothing new: they already know this.",
           } satisfies Success;
-        }
-        const r = yield* store.commit((ctx) => {
-          const d = decideLearn(li, { entities, knowledge: k }, ctx);
-          return "noop" in d
-            ? refuse("INTERNAL", "learn changed under the lock")
-            : d;
-        });
         const o = r.plan.output as {
           who: string;
           claim?: string;
@@ -2144,12 +2115,6 @@ const condition = Command.make(
         const { store, lens } = yield* view;
         const entity = yield* store.entity(input.id);
         const li = { id: input.id, op: input.op, name: input.name };
-        const probe = decideCondition(
-          li,
-          { entity },
-          { seq: 0, ts: "", today: "", minute: 0 },
-        );
-        if (isRefusal(probe)) return yield* fromRefusal(probe);
         const who = lens.display(input.id);
         type Out = {
           condition: string;
@@ -2157,26 +2122,21 @@ const condition = Command.make(
           id?: string;
           name: string;
         };
-        if ("noop" in probe) {
-          const st = yield* store.state;
+        const r = yield* store.commit((ctx) =>
+          decideCondition(li, { entity }, ctx),
+        );
+        if ("noop" in r)
           return {
             command: "condition",
-            revision: st.revision,
+            revision: r.seq,
             data: {
-              ...(probe.output as Out),
+              ...(r.output as Out),
               id: who.id,
               name: who.name,
             } as Out,
             text: (d) =>
               `Nothing changed: ${d.name} ${input.op === "add" ? "already has" : "does not have"} ${d.condition}.`,
           } satisfies Shown<Out>;
-        }
-        const r = yield* store.commit((ctx) => {
-          const d = decideCondition(li, { entity }, ctx);
-          return "noop" in d
-            ? refuse("INTERNAL", "condition changed under the lock")
-            : d;
-        });
         return {
           command: r.plan.command,
           revision: r.seq,
@@ -2769,8 +2729,21 @@ const worldSeed = Command.make(
             "Run bardo check and fix it first.",
           );
         const fresh = randomBytes(16).toString("hex");
-        const decide = () =>
-          decideWorldSeed(
+        type Out = {
+          action: string;
+          regions: number;
+          places: number;
+          files: number;
+          joined: number;
+          routines: number;
+          skipped: number;
+        };
+        const text = (d: Out) =>
+          d.files === 0
+            ? "Nothing to fill: the world already holds everything this seed makes."
+            : `World seeded: ${d.regions} region(s), ${d.places} new place(s)${d.joined ? `, ${d.joined} road(s) to your places` : ""}${d.routines ? `, ${d.routines} routine(s)` : ""}${d.skipped ? ` (${d.skipped} NPC(s) skipped: no place with exits)` : ""}; ${d.files} file(s) written. bardo world --gm lists it (never show that to the player).`;
+        const r = yield* store.commit(() => {
+          const d = decideWorldSeed(
             {
               seed: opt(input.seed),
               fresh,
@@ -2791,31 +2764,17 @@ const worldSeed = Command.make(
               markets: w.world.markets,
             },
           );
-        const first = decide();
-        if (isRefusal(first)) return yield* fromRefusal(first);
-        type Out = {
-          action: string;
-          regions: number;
-          places: number;
-          files: number;
-          joined: number;
-          routines: number;
-          skipped: number;
-        };
-        const text = (d: Out) =>
-          d.files === 0
-            ? "Nothing to fill: the world already holds everything this seed makes."
-            : `World seeded: ${d.regions} region(s), ${d.places} new place(s)${d.joined ? `, ${d.joined} road(s) to your places` : ""}${d.routines ? `, ${d.routines} routine(s)` : ""}${d.skipped ? ` (${d.skipped} NPC(s) skipped: no place with exits)` : ""}; ${d.files} file(s) written. bardo world --gm lists it (never show that to the player).`;
-        if (first.changes.length === 0) {
-          const st = yield* store.state;
+          return isRefusal(d) || d.changes.length > 0
+            ? d
+            : { noop: true as const, output: d.output };
+        });
+        if ("noop" in r)
           return {
             command: "world",
-            revision: st.revision,
-            data: first.output as Out,
+            revision: r.seq,
+            data: r.output as Out,
             text,
           } satisfies Shown<Out>;
-        }
-        const r = yield* store.commit(() => decide());
         return {
           command: r.plan.command,
           revision: r.seq,

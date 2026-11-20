@@ -11,7 +11,7 @@ import {
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { type Plan, plan, validLine } from "./plan.ts";
+import { type Noop, type Plan, plan, validLine } from "./plan.ts";
 
 export const MAX_COUNTER = 1_000_000_000;
 
@@ -113,7 +113,7 @@ export function decideCondition(
   },
   world: { readonly entity: Entity | null },
   _ctx: CommitContext,
-): Plan | { readonly noop: true; readonly output: unknown } | Refusal {
+): Plan | Noop | Refusal {
   const e = world.entity;
   if (!e) return refuse("UNKNOWN_ENTITY", `Nothing has the id “${input.id}”.`);
   const name = input.name.trim().toLowerCase();

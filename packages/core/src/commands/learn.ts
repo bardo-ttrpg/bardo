@@ -1,6 +1,6 @@
 // bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--forget <claimId>] — one
 // character or NPC learns (or forgets) one thing, privately. Nobody else gains anything.
-import { type Refusal, refuse, type Warning } from "../errors.ts";
+import { type Refusal, refuse } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
@@ -14,7 +14,7 @@ import {
 } from "../knowledge/knowledge.ts";
 import { toldClaimId } from "../knowledge/telling.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
-import { type Plan, plan, validLine } from "./plan.ts";
+import { type Noop, type Plan, plan, validLine } from "./plan.ts";
 import { knowledgeWrite } from "./record.ts";
 
 export interface LearnInput {
@@ -44,14 +44,7 @@ const claimIdFor = (
   return claimId(ev, input.who, about);
 };
 
-export type LearnDecision =
-  | Plan
-  | Refusal
-  | {
-      readonly noop: true;
-      readonly output: unknown;
-      readonly warnings: readonly Warning[];
-    };
+export type LearnDecision = Plan | Refusal | Noop;
 
 export function decideLearn(
   input: LearnInput,

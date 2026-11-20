@@ -35,7 +35,6 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
-import type { Warning } from "@bardo/core";
 import {
   type CampaignConfig,
   type CommitContext,
@@ -58,6 +57,7 @@ import {
   LOG_VERSION,
   type LogRepair,
   logRepair,
+  type Noop,
   type ParsedLog,
   type Plan,
   type Protected,
@@ -80,6 +80,7 @@ import {
   type UndoBlob,
   undoBlobPath,
   validateWrite,
+  type Warning,
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
 import { BardoError, bardoError, fromRefusal } from "./errors.ts";
@@ -256,6 +257,21 @@ export interface Witnessed {
   readonly ctx: CommitContext;
   readonly session: string | null;
   readonly knowledge: (holder: string) => Knowledge;
+}
+
+/** What a commit wrote. `seq` is the new event's number. */
+export interface Committed {
+  readonly plan: Plan;
+  readonly seq: number;
+  readonly event: EventLine;
+}
+
+/** What a commit answers when the decision had nothing to do: the revision as it stands. */
+export interface Unchanged {
+  readonly noop: true;
+  readonly seq: number;
+  readonly output: unknown;
+  readonly warnings: readonly Warning[];
 }
 
 const WITNESS_ROUNDS = 4;
@@ -1018,20 +1034,29 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     // ---- commit ----------------------------------------------------------------------------
     type Decided = Plan | Refusal;
+    type Deciding<D> = (ctx: CommitContext) => D | Effect.Effect<D, BardoError>;
     const stale = (what: string) =>
       bardoError(
         "STALE",
         `${what} changed while the command ran.`,
         "Run the command again.",
       );
-    const commit = (
-      decide: (
-        ctx: CommitContext,
-      ) => Decided | Effect.Effect<Decided, BardoError>,
+    // A decision that can be a noop gets Unchanged back for it: the revision as it stands, and
+    // nothing written. One that cannot be a noop never sees that case.
+    function commit(
+      decide: Deciding<Decided>,
+      before?: (token: string) => Effect.Effect<void, BardoError>,
+    ): Effect.Effect<Committed, BardoError>;
+    function commit(
+      decide: Deciding<Decided | Noop>,
+      before?: (token: string) => Effect.Effect<void, BardoError>,
+    ): Effect.Effect<Committed | Unchanged, BardoError>;
+    function commit(
+      decide: Deciding<Decided | Noop>,
       // Store-level work done under the same lock before deciding (check --fix's log repair).
       before?: (token: string) => Effect.Effect<void, BardoError>,
-    ) =>
-      Effect.gen(function* () {
+    ) {
+      return Effect.gen(function* () {
         yield* recover;
         return yield* withLock((token) =>
           Effect.gen(function* () {
@@ -1061,6 +1086,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             const d = decide(ctx);
             const decided = Effect.isEffect(d) ? yield* d : d;
             if (isRefusal(decided)) return yield* fromRefusal(decided);
+            if ("noop" in decided)
+              return {
+                noop: true as const,
+                seq: st.revision,
+                output: decided.output,
+                warnings: decided.warnings ?? [],
+              } satisfies Unchanged;
             const plan = decided;
             for (const c of plan.changes) {
               if (!isWritablePath(c.path))
@@ -1211,10 +1243,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             yield* step("journal");
             yield* rollForward(journal, token);
             options.onCommit?.({ seq, command: plan.command });
-            return { plan, seq, event };
+            return { plan, seq, event } satisfies Committed;
           }),
         );
       });
+    }
 
     /**
      * Commits a decision whose witnesses depend on the state read under the lock. It reads

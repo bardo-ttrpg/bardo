@@ -64,6 +64,13 @@ export interface Plan {
   readonly warnings: readonly Warning[];
 }
 
+/** A decision with nothing to do: the answer to show, and nothing to write. */
+export interface Noop {
+  readonly noop: true;
+  readonly output: unknown;
+  readonly warnings?: readonly Warning[];
+}
+
 export const plan = (
   p: Partial<Plan> & Pick<Plan, "command" | "summary" | "output">,
 ): Plan => ({
