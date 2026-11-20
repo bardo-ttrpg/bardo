@@ -4,6 +4,7 @@ import {
   constants,
   fstatSync,
   fsyncSync,
+  lstatSync,
   openSync,
   readSync,
   realpathSync,
@@ -186,6 +187,16 @@ export function resolved(abs: string): string | null {
 export function isNonFile(abs: string): boolean {
   try {
     return !statSync(abs).isFile();
+  } catch (e) {
+    if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return false;
+    throw e;
+  }
+}
+
+/** Whether the path itself (not what it points to) is a symbolic link. */
+export function isLink(abs: string): boolean {
+  try {
+    return lstatSync(abs).isSymbolicLink();
   } catch (e) {
     if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return false;
     throw e;

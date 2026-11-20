@@ -60,6 +60,7 @@ import {
   type AppendRefusal,
   appendTo,
   capOf,
+  isLink,
   isNonFile,
   isUnder,
   linkCount,
@@ -601,13 +602,20 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       });
 
     /**
-     * Bardo's own files a commit writes whatever it changes: each must stay inside the campaign
-     * and be a regular file, and a log, appended in place, must have no other name. Checked under
-     * the lock before anything is written, so a refusal changes nothing.
+     * Bardo's own files a commit writes whatever it changes: each must be a regular file of its
+     * own, not a symbolic link (even one inside the campaign), and a log, appended in place, must
+     * have no other name. Checked under the lock before anything is written, so a refusal
+     * changes nothing.
      */
     const ownFilesSound = Effect.gen(function* () {
       for (const rel of [JOURNAL, STATE, EVENTS, DICE]) {
         yield* mustContain(rel);
+        if (yield* Effect.try({ try: () => isLink(abs(rel)), catch: internal }))
+          return yield* bardoError(
+            "BAD_FILE",
+            `${rel} is a symbolic link; Bardo keeps its own files as real files.`,
+            "Replace the link with the file it points to, then run bardo check.",
+          );
         yield* mustBeFileOrAbsent(rel);
       }
       for (const rel of [EVENTS, DICE])
