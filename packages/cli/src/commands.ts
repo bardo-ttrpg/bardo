@@ -46,8 +46,6 @@ import {
   type Hidden,
   historyView,
   isRefusal,
-  type Knowledge,
-  knowledgePath,
   type Lens,
   MARKETS_PATH,
   MAX_CAMPAIGN_NAME,
@@ -74,7 +72,6 @@ import {
   sceneView,
   scheduleView,
   serializeConfig,
-  sessionPath,
   sha256Hex,
   standingAt,
   TRACKED_FOLDERS,
@@ -1076,19 +1073,12 @@ const record = Command.make(
         const who = input.who.length ? splitList(input.who) : null;
         const at = opt(input.at);
         const { calendar } = yield* calendarOf(store);
-        // Who witnesses it depends on the clock read under the lock (routines move NPCs), so
-        // the knowledge files are loaded as the decision asks for them.
-        const r = yield* store.commit((ctx) =>
-          Effect.gen(function* () {
-            const session = yield* store.read(sessionPath(ctx.today));
-            return yield* withKnowledge(store, (knowledge) =>
-              decideRecord(
-                { text: input.text, who, gm: input.gm, at },
-                { config, entities: map, knowledge, session, calendar },
-                ctx,
-              ),
-            );
-          }),
+        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
+          decideRecord(
+            { text: input.text, who, gm: input.gm, at },
+            { config, entities: map, knowledge, session, calendar },
+            ctx,
+          ),
         );
         const o = r.plan.output as {
           event: string;
@@ -1289,40 +1279,6 @@ const worldLinesAt = (
         return l ? [worldLineFor(lens, l)] : [];
       });
 
-/**
- * Runs a decision that reads knowledge files (who witnesses what depends on the state read
- * under the lock): once with the files loaded so far, then again with every file it asked
- * for. Only for decisions without randomness, which give the same answer when run again.
- */
-const withKnowledge = <T>(
-  store: Store,
-  decide: (knowledge: (holder: string) => Knowledge) => T,
-) =>
-  Effect.gen(function* () {
-    const loaded = new Map<string, Knowledge>();
-    for (let round = 0; round < 4; round++) {
-      const missing = new Set<string>();
-      const knowledge = (holder: string): Knowledge => {
-        const k = loaded.get(holder);
-        if (k) return k;
-        missing.add(holder);
-        return {
-          path: knowledgePath(holder),
-          holder,
-          text: null,
-          claims: [],
-        };
-      };
-      const r = decide(knowledge);
-      if (missing.size === 0) return r;
-      for (const h of missing) loaded.set(h, yield* store.knowledge(h));
-    }
-    return yield* bardoError(
-      "INTERNAL",
-      "Knowledge kept changing while deciding.",
-    );
-  });
-
 /** What fired, as the party may see it: GM-only ones left out, names as the party knows them. */
 const firedForParty = (lens: Lens, fired: readonly Fired[]) => {
   const shown = fired
@@ -1403,17 +1359,12 @@ const timeAdvance = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
-        const r = yield* store.commit((ctx) =>
-          Effect.gen(function* () {
-            const session = yield* store.read(sessionPath(ctx.today));
-            return yield* withKnowledge(store, (knowledge) =>
-              decideTimeAdvance(
-                { duration: input.duration, reason: opt(input.reason) },
-                { config, entities: map, calendar, knowledge, session },
-                ctx,
-              ),
-            );
-          }),
+        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
+          decideTimeAdvance(
+            { duration: input.duration, reason: opt(input.reason) },
+            { config, entities: map, calendar, knowledge, session },
+            ctx,
+          ),
         );
         const o = r.plan.output as {
           to: { text: string };
@@ -1635,29 +1586,24 @@ const move = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
-        const r = yield* store.commit((ctx) =>
-          Effect.gen(function* () {
-            const session = yield* store.read(sessionPath(ctx.today));
-            return yield* withKnowledge(store, (knowledge) =>
-              decideMove(
-                {
-                  ids: splitList(input.ids),
-                  to: input.to,
-                  force: input.force,
-                  reason: opt(input.reason),
-                },
-                {
-                  config,
-                  entities: map,
-                  calendar,
-                  knowledge,
-                  session,
-                  display: (id) => lens.display(id),
-                },
-                ctx,
-              ),
-            );
-          }),
+        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
+          decideMove(
+            {
+              ids: splitList(input.ids),
+              to: input.to,
+              force: input.force,
+              reason: opt(input.reason),
+            },
+            {
+              config,
+              entities: map,
+              calendar,
+              knowledge,
+              session,
+              display: (id) => lens.display(id),
+            },
+            ctx,
+          ),
         );
         const o = r.plan.output as Parameters<typeof movedFor>[1] & {
           minutes: number;
@@ -1708,24 +1654,19 @@ const travel = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
-        const r = yield* store.commit((ctx) =>
-          Effect.gen(function* () {
-            const session = yield* store.read(sessionPath(ctx.today));
-            return yield* withKnowledge(store, (knowledge) =>
-              decideTravel(
-                { ids: splitList(input.ids), to: input.to, by: opt(input.by) },
-                {
-                  config,
-                  entities: map,
-                  calendar,
-                  knowledge,
-                  session,
-                  display: (id) => lens.display(id),
-                },
-                ctx,
-              ),
-            );
-          }),
+        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
+          decideTravel(
+            { ids: splitList(input.ids), to: input.to, by: opt(input.by) },
+            {
+              config,
+              entities: map,
+              calendar,
+              knowledge,
+              session,
+              display: (id) => lens.display(id),
+            },
+            ctx,
+          ),
         );
         const o = r.plan.output as Parameters<typeof movedFor>[1] & {
           minutes: number;
