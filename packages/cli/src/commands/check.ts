@@ -1,4 +1,3 @@
-// bardo check [--accept | --fix] [--gm].
 import {
   type CheckInput,
   checkCampaign,
@@ -57,10 +56,6 @@ const reportLines = (
   ),
 ];
 
-/**
- * check --fix: repairs a torn last log line, records a repair event, removes takeover guards
- * whose takers are gone, then checks.
- */
 const fixLogs = Effect.gen(function* () {
   const store = yield* open;
   const damage = yield* store.logDamage;
@@ -121,7 +116,6 @@ const fixLogs = Effect.gen(function* () {
     warnings: [],
     text: "",
     render: (d) => lines(d as Fixed).join("\n"),
-    // Like a plain check: errors that remain exit 2 (review r5 P2).
     ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
   } satisfies Success;
 });
@@ -149,8 +143,6 @@ export const check = Command.make(
   (input) =>
     run(
       Effect.gen(function* () {
-        // check --gm is the GM's repair view: real paths and names, marked like any --gm
-        // output (review m2 r3 F6).
         const gmView = (s: Success): Success => {
           if (!input.gm) return s;
           const { render } = s;
@@ -167,8 +159,6 @@ export const check = Command.make(
             "Run check --fix and check --accept one at a time.",
           );
         if (input.fix) return gmView(yield* fixLogs);
-        // A plain check changes nothing, so it does not replay a journal a crash left: it
-        // reports it with everything else. --accept changes the campaign, so it replays first.
         const store = yield* openWith(input.accept);
         const pending = input.accept ? null : yield* store.journalIssue;
         const found = checkCampaign(yield* loadCheckInput(store));
@@ -205,7 +195,6 @@ export const check = Command.make(
             warnings: [],
             text: "",
             render: (d) => reportLines(d as typeof data).join("\n"),
-            // Errors exit 2 (warnings alone exit 0), so agents can rely on the exit code.
             ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
           } satisfies Success);
         }

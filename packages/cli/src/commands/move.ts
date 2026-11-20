@@ -1,4 +1,3 @@
-// bardo move and bardo travel.
 import {
   decideMove,
   decideTravel,

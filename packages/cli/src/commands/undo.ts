@@ -1,4 +1,3 @@
-// bardo undo.
 import {
   decideUndo,
   sha256Hex,
@@ -19,8 +18,6 @@ export const undo = Command.make("undo", {}, () =>
   run(
     Effect.gen(function* () {
       const store = yield* open;
-      // Everything is read under the lock: undo must see the latest log.
-      // The files as they were before the undo, to name an entity the undo removes.
       const prior = new Map<string, string | null>();
       const r = yield* store.commit((ctx) =>
         Effect.gen(function* () {
@@ -43,8 +40,6 @@ export const undo = Command.make("undo", {}, () =>
           );
         }),
       );
-      // The player may read this output: undoView names the event and the files as the party
-      // view would (nothing, when that view cannot be built).
       const { events } = yield* store.logs;
       const view = yield* viewLens(store, { kind: "party" }, "optional");
       const data = undoView(r.plan.output, view, events.lines, prior);

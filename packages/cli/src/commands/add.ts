@@ -1,4 +1,3 @@
-// bardo add.
 import { decideAdd, ENTITY_KINDS } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";

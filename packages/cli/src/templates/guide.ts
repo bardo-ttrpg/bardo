@@ -1,6 +1,3 @@
-// The Game Master guide every campaign gets as AGENTS.md. This module is the single source:
-// `pnpm gen:skill` writes skills/bardo-gm/SKILL.md from the same text, and a test keeps the
-// committed skill equal to it.
 import { ERROR_CODES, EXIT_CODES } from "@bardo/core";
 
 const hardRules = `## Hard rules
@@ -137,13 +134,11 @@ ${rows.join("\n")}`;
 const role =
   "Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.";
 
-/** Every section after the hard rules (and the skill's first steps), in order. */
 const reference = () =>
   [loop, rules, setup, time, fights, world, style, commands, errorTable()].join(
     "\n\n",
   );
 
-/** The AGENTS.md text for a campaign. */
 export function agentsGuide(campaignName: string): string {
   return `# Game Master guide: ${campaignName}
 
@@ -161,7 +156,6 @@ const firstSteps = `## First steps
 2. **No campaign yet**: offer to create one with \`bardo init [<dir>] --name "<name>"\`, then build it as "Setting up a campaign" says.
 3. **No \`bardo\` command**: ask the player to install it (\`pnpm add -g @bardo/cli\`).`;
 
-/** skills/bardo-gm/SKILL.md: the same guide, campaign-independent, as an Agent Skill. */
 export function skillGuide(): string {
   return `---
 name: bardo-gm

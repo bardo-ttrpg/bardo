@@ -1,4 +1,3 @@
-// bardo time [advance | schedule].
 import {
   type CancelOutput,
   clockView,
@@ -152,7 +151,6 @@ const timeSchedule = Command.make(
     ),
   },
   (input) =>
-    // --gm is the GM view only for --list; a --gm schedule is reported in the party view.
     guarded(input.list && input.gm, (view) =>
       Effect.gen(function* () {
         const text = opt(input.text);

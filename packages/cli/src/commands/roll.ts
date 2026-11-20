@@ -1,4 +1,3 @@
-// bardo roll.
 import {
   decideRoll,
   type RollView,
@@ -60,7 +59,6 @@ export const roll = Command.make(
         const who = opt(input.who);
         const check = opt(input.check);
         const vs = opt(input.vs);
-        // A usage error, whatever the folder: checked before the campaign is opened.
         if (opt(input.expr) === null && check === null)
           return yield* bardoError(
             "USAGE",
@@ -82,8 +80,6 @@ export const roll = Command.make(
         const before = yield* store.logs;
         const r = yield* store.commit((ctx) =>
           Effect.gen(function* () {
-            // The rule and the approvals recorded for it are read under the lock: an undo of
-            // the approval that committed while this roll waited revokes it (review m2 F2).
             const rule =
               check === null ? null : yield* lookupRule(store, check);
             const { events } = yield* store.logs;
@@ -118,9 +114,6 @@ export const roll = Command.make(
               message: `${draft.id} repeats ${of} with nothing happening in between. Narrate the first result.`,
             });
         }
-        // The reason and the rollers: this echoes only what the agent typed on this command
-        // line, which the player already sees in the command itself, so it is not a leak; no
-        // stored hidden material is added (review r3: F2 scope).
         const why = (d: ShownRoll) => (d.reason ? ` (${d.reason})` : "");
         return {
           command: r.plan.command,

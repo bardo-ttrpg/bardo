@@ -1,37 +1,3 @@
-// The campaign store: the one place that touches campaign files. Every mutating command is
-// "load, decide in core, commit", and a commit runs in this order:
-//
-//   1. take .bardo/lock (O_EXCL, retried for up to 5 s). The lock holds the owner's pid, host,
-//      time and a random token. A lock is never taken over from a live process: only when its
-//      pid is gone on this host, or, for a lock from another host or one that cannot be read,
-//      once it is older than 10 minutes (with a LOCK_TAKEN_OVER warning). Takers are serialised
-//      by a guard that follows the same rule, so a live taker is never overtaken either.
-//   2. re-hash every file the command read and re-list every folder it listed; a change gives
-//      STALE. The event number is the log's tail + 1, read under the lock.
-//   3. decide; every file the decision writes must parse back with the real parser (BAD_INPUT
-//      or a cap code otherwise), and every path it writes must still hold what the command
-//      read, or still be absent when it did not read it (STALE otherwise: no lost update).
-//      The first event of a campaign also adopts every tracked file already there (a copied
-//      example, files written by hand before play) as the baseline for check's HAND_EDIT.
-//   4. write the journal .bardo/pending.json (atomically), holding each write's before hash,
-//   5. write the undo image .bardo/undo/<seq>.json,
-//   6. write each file atomically (temp file, fsync, rename; rename retried on Windows EPERM),
-//      and .bardo/state.json (the clock, the fight and the schedule; the undo image keeps the
-//      engine state before the event, so undo restores it),
-//   7. append .bardo/events.jsonl and .bardo/dice.jsonl. The logs are append-only: a line is
-//      appended after the current tail unless it is already there, never truncated or rewritten.
-//   8. remove the journal and release the lock.
-//
-// Because a live writer keeps its lock however long it pauses, a writer cannot lose its lock
-// between proving it holds it and writing. As a second line of defence (a lock removed by hand,
-// a host that is wrongly judged dead), the writer still proves it holds the lock (its token is
-// in the lock file) before each irreversible step and stops with LOCK_LOST otherwise.
-//
-// Steps 5 to 8 are "roll forward": a journal left by a crash is replayed by the next command.
-// Replay is idempotent. It first validates the journal (every path is campaign-relative, outside
-// .bardo/, and does not leave the campaign through a symlink: BAD_JOURNAL otherwise) and checks
-// each file still holds its before or after content (RECOVERY_CONFLICT otherwise, so a hand
-// edit made after the crash is never overwritten). Either refusal changes nothing.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -92,7 +58,6 @@ const isEntityPath = (rel: string) =>
   );
 
 export const LOCK_WAIT_MS = 5000;
-// A lock from another host, or one that cannot be read, is taken over only after this long.
 export const LOCK_UNVERIFIABLE_MS = 10 * 60_000;
 
 export interface State {
@@ -108,7 +73,7 @@ interface Journal {
   readonly writes: readonly {
     readonly path: string;
     readonly content: string | null;
-    readonly before: string | null; // hash of the file before this command; null: absent
+    readonly before: string | null;
   }[];
   readonly undo: UndoBlob | null;
   readonly prune: string | null;
@@ -132,7 +97,6 @@ const validState = (s: unknown): s is State => {
   );
 };
 
-/** The pure part of journal validation: shape, numbers and paths. Null when anything is off. */
 function parseJournal(text: string): Journal | null {
   let j: Journal;
   try {
@@ -189,14 +153,9 @@ function parseJournal(text: string): Journal | null {
 
 export interface StoreOptions {
   readonly lockWaitMs?: number;
-  // Test seam: called after each commit step ("lock", "journal", "undo", "files", "state",
-  // "events", "dice", "clear"). With BARDO_TESTING=1 the CLI wires BARDO_TEST_FAULT to a hard exit.
   readonly fault?: (step: string) => Effect.Effect<void, unknown>;
   readonly now?: () => Date;
-  // Notices for the command's output (a lock taken over).
   readonly warn?: (w: Warning) => void;
-  // Told once a commit is final (its journal rolled forward): the output boundary then reports
-  // a later failure as recorded, never as a refusal.
   readonly onCommit?: (c: { seq: number; command: string }) => void;
 }
 
@@ -219,7 +178,6 @@ const internal = (e: unknown) =>
         `File system error: ${String((e as Error)?.message ?? e)}`,
       );
 
-/** Finds the campaign root: an explicit folder, or the nearest parent holding bardo.json. */
 export const locateCampaign = (explicit: string | null, cwd: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -248,25 +206,18 @@ export const locateCampaign = (explicit: string | null, cwd: string) =>
     }
   });
 
-/**
- * What a decision with witnesses is given under the lock: the commit context, today's session
- * file, and the knowledge of any holder it asks for. It is given no dice, so running it again
- * gives the same answer.
- */
 export interface Witnessed {
   readonly ctx: CommitContext;
   readonly session: string | null;
   readonly knowledge: (holder: string) => Knowledge;
 }
 
-/** What a commit wrote. `seq` is the new event's number. */
 export interface Committed<Output = unknown> {
   readonly plan: Plan<Output>;
   readonly seq: number;
   readonly event: EventLine;
 }
 
-/** What a commit answers when the decision had nothing to do: the revision as it stands. */
 export interface Unchanged<Output = unknown> {
   readonly noop: true;
   readonly seq: number;
@@ -289,14 +240,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const now = options.now ?? (() => new Date());
     const fault = options.fault ?? (() => Effect.void);
     const abs = (rel: string) => path.join(root, ...rel.split("/"));
-    // Every campaign file this command read, with its hash when first read (null: it did not
-    // exist), and every folder it listed. A decision rests on these, so the commit re-checks
-    // them under the lock.
     const reads = new Map<string, string | null>();
     const listings = new Map<string, string>();
-    // The bytes of each entity file this command read, so a second pass over the folders in the
-    // same command reads nothing again. It lives in memory only, for one command, and a write
-    // or removal by this store drops the file's entry.
     const texts = new Map<string, { text: string; hash: string } | null>();
 
     const readRaw = (rel: string) =>
@@ -309,7 +254,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         Effect.mapError(internal),
       );
 
-    /** Reads a campaign file and remembers its hash for the STALE check. */
     const read = (rel: string) =>
       Effect.gen(function* () {
         if (!isSafePath(rel))
@@ -332,7 +276,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         Effect.mapError(internal),
       );
 
-    /** Lists a folder's Markdown files and remembers the listing for the STALE check. */
     const listMarkdown = (folder: string) =>
       listRaw(folder).pipe(
         Effect.tap((names) =>
@@ -355,7 +298,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       return c.config as CampaignConfig;
     });
 
-    // A Markdown file without a bardo: header is a plain note: ignored here, flagged by check.
     const parseEntity = (rel: string, text: string): Entity | null => {
       try {
         const { header, body } = parseEntityFile(text);
@@ -372,12 +314,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }
     };
 
-    // Entity files are read in one synchronous pass a folder, since the cost of a seeded world
-    // (2,000 files) was per-file overhead in the Effect file system. Every command reads every
-    // file's own bytes: nothing is cached between commands, so no file under .bardo can stand
-    // in for a campaign file (M3 fix 1; a cross-command parse cache would save about 10 ms at
-    // 2,000 files, and a cached parse cannot be trusted without parsing again). The hash goes
-    // to the STALE check, exactly as read() records it.
     const readEntityFile = (rel: string) => {
       if (texts.has(rel)) return texts.get(rel) ?? null;
       let r: { text: string; hash: string } | null;
@@ -391,11 +327,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       texts.set(rel, r);
       return r;
     };
-    // Within one command, a file read again with the same hash is the same entity: parsing is
-    // pure and nothing changes a parsed header in place, so the parse is reused.
     const parsed = new Map<string, { hash: string; entity: Entity | null }>();
 
-    /** Every entity. A broken file stops the command (BAD_FILE): check explains it. */
     const entities = Effect.gen(function* () {
       const map = new Map<string, Entity>();
       const paths = new Set<string>();
@@ -433,7 +366,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       return { map, paths };
     });
 
-    /** One entity by id, reading only its own file when it is named after the id. */
     const entity = (id: string) =>
       Effect.gen(function* () {
         if (!isValidId(id)) return null;
@@ -447,7 +379,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           });
           if (e && e.header.id === id) return e;
         }
-        // A file whose name differs from its id (check warns): fall back to a full scan.
         return (yield* entities).map.get(id) ?? null;
       });
 
@@ -507,9 +438,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return text === null ? null : parseUndoBlob(text);
       });
 
-    // ---- containment -------------------------------------------------------------------
-    // A path must not leave the campaign through a symlink (a linked folder or file pointing
-    // outside, or a dangling link). Checked before every write and delete.
     let realRoot: string | null = null;
     const contained = (rel: string) =>
       Effect.gen(function* () {
@@ -526,7 +454,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             continue;
           }
           if (!isTag(r.failure, "NotFound")) return false;
-          // Missing: fine, unless it is a dangling symlink.
           const link = yield* Effect.result(fs.readLink(p));
           return link._tag === "Failure";
         }
@@ -542,7 +469,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           );
       });
 
-    // ---- low-level writes -------------------------------------------------------------
     const ensureDir = (rel: string) =>
       fs
         .makeDirectory(path.dirname(abs(rel)), { recursive: true })
@@ -596,10 +522,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         );
       }).pipe(Effect.mapError(internal));
 
-    /**
-     * Appends the lines a log does not hold yet, after its current tail. Never truncates: a torn
-     * last line (a crash mid-append) is closed with a newline and left for check to report.
-     */
     const appendNew = (rel: string, wanted: readonly string[]) =>
       Effect.gen(function* () {
         const text = (yield* readRaw(rel)) ?? "";
@@ -622,7 +544,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         );
       }).pipe(Effect.mapError(internal));
 
-    /** The highest event number in the log (0 when empty). Unparsable lines are skipped. */
     const tailSeq = Effect.gen(function* () {
       const { lines } = parseLog(
         (yield* readRaw(EVENTS)) ?? "",
@@ -631,7 +552,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       return lines.reduce((m, e) => Math.max(m, e.seq), 0);
     });
 
-    // ---- lock ----------------------------------------------------------------------------
     const host = hostname();
     const alive = (pid: number) => {
       try {
@@ -650,11 +570,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         ),
         Effect.orElseSucceed(() => 0),
       );
-    /**
-     * Whether a lock may be taken over, and the warning to give when it is. Never for a live
-     * process on this host; for a gone one at once; for another host's lock or one that cannot
-     * be read, only once it is older than LOCK_UNVERIFIABLE_MS.
-     */
     const takeover = (text: string | null, rel: string) =>
       Effect.gen(function* () {
         if (text === null) return null;
@@ -687,16 +602,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           warning: { code: "LOCK_TAKEN_OVER", message, path: LOCK },
         } as const;
       });
-    /**
-     * Removes `target` (the lock, or an abandoned guard) only if it still holds `seen` and is
-     * still abandoned. Takers are serialised by a guard keyed on the exact content they judged,
-     * `.bardo/lock.steal-<hash>`, created with O_EXCL. Only the guard's holder may remove that
-     * content, so no other taker can remove it and let a new lock appear in its place between
-     * the holder's re-read and its removal. A guard holds its owner's pid, host, time and token
-     * and follows the lock's own rule: it is never cleared while its owner is alive, however
-     * old it is. A guard whose owner is gone is cleared the same way, under a guard keyed on its
-     * own content (review r3 F1).
-     */
     const clearAbandoned = (
       target: string,
       seen: string,
@@ -723,7 +628,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (got._tag === "Failure") {
           if (!isTag(got.failure, "AlreadyExists"))
             return yield* internal(got.failure);
-          // Another taker holds this guard. Clear it only when that taker is gone too.
           const held = yield* readRaw(guard);
           if (
             depth < 4 &&
@@ -779,7 +683,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (seen === null) continue;
         if ((yield* takeover(seen, LOCK)) !== null) {
           yield* clearAbandoned(LOCK, seen);
-          // Cleared: try again at once. Still there (a live taker holds the guard): wait.
           if ((yield* readRaw(LOCK)) !== seen) continue;
         }
         if (Date.now() > deadline)
@@ -792,7 +695,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }
     });
     const owns = (token: string) => holds(LOCK, token);
-    /** Whether the lock or guard at `rel` names this token. */
     function holds(rel: string, token: string) {
       return Effect.gen(function* () {
         const text = yield* readRaw(rel).pipe(Effect.orElseSucceed(() => null));
@@ -804,7 +706,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         }
       });
     }
-    /** Proves this writer still holds the lock; LOCK_LOST when another took it over. */
     const own = (token: string) =>
       Effect.gen(function* () {
         if (!(yield* owns(token))) return yield* bardoError("LOCK_LOST");
@@ -824,8 +725,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     const step = (name: string) => fault(name).pipe(Effect.orDie);
 
-    // ---- roll forward ----------------------------------------------------------------------
-    /** Refuses (and changes nothing) unless every write still holds its before or after. */
     const preflight = (j: Journal) =>
       Effect.gen(function* () {
         const conflicts: string[] = [];
@@ -835,7 +734,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           const after = w.content === null ? null : sha256Hex(w.content);
           if (cur !== after && cur !== w.before) conflicts.push(w.path);
         }
-        // The log moved past this command without its line: replaying would fork history.
         const raw = (yield* readRaw(EVENTS)) ?? "";
         const tail = parseLog(raw, parseEventLine).lines.reduce(
           (m, e) => Math.max(m, e.seq),
@@ -893,7 +791,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         yield* step("clear");
       });
 
-    /** The journal a crashed command left, validated; BAD_JOURNAL when it cannot be trusted. */
     const pendingJournal = Effect.gen(function* () {
       const text = yield* readRaw(JOURNAL);
       if (text === null) return null;
@@ -916,10 +813,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       return j;
     });
 
-    /**
-     * What `check` reports about a journal a crashed command left, without replaying it: null
-     * when there is none, else the issue (BAD_JOURNAL, RECOVERY_CONFLICT or PENDING_RECOVERY).
-     */
     const journalIssue = Effect.gen(function* () {
       if ((yield* readRaw(JOURNAL)) === null) return null;
       const issue = (code: string, message: string) => ({
@@ -946,7 +839,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     });
 
-    /** Replays a journal a crashed command left behind. Safe to call from any command. */
     const recover = Effect.gen(function* () {
       if ((yield* readRaw(JOURNAL)) === null) return false;
       return yield* withLock((token) =>
@@ -959,12 +851,10 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     });
 
-    // ---- repair (check --fix) ----------------------------------------------------------
     const LOGS = [
       { path: EVENTS, parse: parseEventLine as (l: string) => unknown },
       { path: DICE, parse: parseDiceLine as (l: string) => unknown },
     ] as const;
-    /** What check --fix would do to each log; only logs with damage are listed. */
     const logDamage = Effect.gen(function* () {
       const out: { path: string; text: string; repair: LogRepair }[] = [];
       for (const l of LOGS) {
@@ -974,10 +864,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }
       return out;
     });
-    /**
-     * Under the lock: moves each torn last line to .bardo/damaged/<time>-<log> and rewrites the
-     * log atomically without it. Refuses (CANNOT_REPAIR, nothing changed) any other damage.
-     */
     const repairLogs = (token: string) =>
       Effect.gen(function* () {
         const damage = yield* logDamage;
@@ -1005,12 +891,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return done;
       });
 
-    /**
-     * check --fix: removes each takeover guard whose taker is gone, by the lock's own rule (a
-     * taker that dies after removing the lock leaves its guard behind; review r4 P3). Under
-     * the lock, and only when there is a guard to judge. A guard whose taker may still be
-     * running is kept. Returns the paths removed.
-     */
     const clearGuards = Effect.gen(function* () {
       const names = (yield* fs
         .readDirectory(abs(".bardo"))
@@ -1036,7 +916,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     });
 
-    // ---- commit ----------------------------------------------------------------------------
     type Deciding<D> = (ctx: CommitContext) => D | Effect.Effect<D, BardoError>;
     const stale = (what: string) =>
       bardoError(
@@ -1044,8 +923,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         `${what} changed while the command ran.`,
         "Run the command again.",
       );
-    // A decision that can be a noop gets Unchanged back for it: the revision as it stands, and
-    // nothing written. One that cannot be a noop never sees that case.
     function commit<O>(
       decide: Deciding<Plan<O> | Refusal>,
       before?: (token: string) => Effect.Effect<void, BardoError>,
@@ -1056,7 +933,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError>;
     function commit<O, N>(
       decide: Deciding<Plan<O> | Noop<N> | Refusal>,
-      // Store-level work done under the same lock before deciding (check --fix's log repair).
       before?: (token: string) => Effect.Effect<void, BardoError>,
     ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError> {
       return Effect.gen(function* () {
@@ -1075,7 +951,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 return yield* stale(`The folder ${folder}/`);
             if (before) yield* before(token);
             const st = yield* state;
-            // The event number follows the log's actual tail, whatever state.json says.
             const seq = Math.max(yield* tailSeq, st.revision) + 1;
             const ctx = contextAt(st, seq);
             const d = decide(ctx);
@@ -1093,8 +968,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               if (!isWritablePath(c.path))
                 return yield* bardoError("INTERNAL", `Unsafe path ${c.path}.`);
               yield* mustContain(c.path);
-              // Every file a command writes must read back with the real parser. Undo restores
-              // earlier contents exactly, so it is exempt.
               const unreadable =
                 plan.undoes === null ? validateWrite(c.path, c.content) : null;
               if (unreadable) return yield* fromRefusal(unreadable);
@@ -1108,7 +981,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             for (const c of plan.changes) {
               const before = yield* readRaw(c.path);
               const beforeHash = before === null ? null : sha256Hex(before);
-              // The decision assumed what it read, or that a file it did not read is absent.
               const expected = reads.has(c.path)
                 ? (reads.get(c.path) as string | null)
                 : null;
@@ -1122,8 +994,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               });
               images.push({ path: c.path, before, after: afterHash });
             }
-            // What the entity files written or adopted hide, before and after, so player views
-            // keep hiding it once the entity is gone (review r3 F3).
             const protect = new Map<string, Protected>();
             const note = (rel: string, text: string | null) => {
               if (text === null || !isEntityPath(rel)) return;
@@ -1131,9 +1001,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 const { header } = parseEntityFile(text);
                 const p = header ? protectedOf(header) : null;
                 if (p) protect.set(JSON.stringify(p), p);
-              } catch {
-                // A file that does not parse hides nothing a player view could show.
-              }
+              } catch {}
             };
             for (const [i, c] of plan.changes.entries()) {
               note(c.path, images[i]?.before ?? null);
@@ -1143,8 +1011,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               files.push({ path: a.path, before: a.hash, after: a.hash });
               note(a.path, yield* readRaw(a.path));
             }
-            // The first event adopts the tracked files already there as the baseline, so a
-            // copied example starts clean and check reports only edits made after it.
             if (((yield* readRaw(EVENTS)) ?? "").trim() === "") {
               const named = new Set(files.map((f) => f.path));
               const found = ["bardo.json"];
@@ -1215,7 +1081,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                     v: 1,
                     seq,
                     files: images,
-                    // The engine state before the event, so undo restores it (M2).
                     ...(plan.state
                       ? {
                           state: {
@@ -1244,9 +1109,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       });
     }
 
-    // The context a decision is given for a commit at `seq`, from the state it rests on.
-    // A campaign whose state does not read gets the first commit's context when probed, so a
-    // refusal there is still the refusal; a noop then fails on the state itself.
     const contextAt = (st: State, seq: number): CommitContext => {
       const date = now();
       return {
@@ -1258,12 +1120,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       };
     };
 
-    /**
-     * Commits a decision that may find nothing to do. It is decided first outside the lock, with
-     * the real next context: a refusal or a noop is answered there, without the lock, so it
-     * cannot be STALE, fail on a campaign that cannot be written, or create `.bardo/`. Only a plan
-     * takes the lock and is decided again under it. Only a decision without dice can be run twice.
-     */
     const commitProbed = <O, N>(
       decide: Deciding<Plan<O> | Noop<N> | Refusal>,
     ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError> =>
@@ -1291,11 +1147,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return yield* commit(decide);
       });
 
-    /**
-     * Commits a decision whose witnesses depend on the state read under the lock. It reads
-     * today's session, then runs the decision until it asks for no knowledge it has not been
-     * given. Only a decision without dice can be run again, so none is passed.
-     */
     const commitWitnessed = <O>(
       decide: (witnessed: Witnessed) => Plan<O> | Refusal,
     ): Effect.Effect<Committed<O>, BardoError> =>

@@ -1,4 +1,3 @@
-// bardo scene.
 import {
   defaultEngine,
   parseEngine,
@@ -88,14 +87,11 @@ export const scene = Command.make(
       Effect.gen(function* () {
         const spec = yield* viewSpec(input);
         const store = yield* open;
-        // The lens data is read first, then the state and the world, and only then is a view
-        // refused: an unreadable file wins over a refusal, as in history.
         const read = yield* lensSource(store, spec, { gm: "log" });
         const st = yield* store.state;
         const clock = (parseEngine(st) ?? defaultEngine).clock;
         const w = yield* loadWorld(store, store.readRaw, { history: false });
         const { lens, config, entities, claims } = yield* lensOf(read);
-        // NPCs stand where their routines put them now (world/whereabouts.ts).
         const standing = standingAt(entities, w.world.calendar, clock);
         const v = sceneView({ config, entities: standing, claims }, lens);
         const world = worldLinesAt(

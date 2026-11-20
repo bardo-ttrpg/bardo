@@ -1,4 +1,3 @@
-// bardo learn.
 import { decideLearn, type Entity } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -60,9 +59,6 @@ export const learn = Command.make(
             text: "Nothing new: they already know this.",
           } satisfies Success;
         const o = r.plan.output;
-        // The holder and fact: this echoes only what the agent typed on this command line, which
-        // the player already sees in the command itself, so it is not a leak; no stored hidden
-        // material is added (review r3: F2 scope).
         return committed(
           r,
           "forgot" in o

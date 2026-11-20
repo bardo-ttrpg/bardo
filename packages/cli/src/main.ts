@@ -1,5 +1,3 @@
-// Entry point of the `bardo` command. Commands stay thin: parse, call @bardo/core, print.
-
 import { ERROR_CODES, EXIT_CODES } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Cause, Effect, Exit } from "effect";
@@ -11,7 +9,6 @@ import { command } from "./commands.ts";
 const argv = process.argv.slice(2);
 const wantsJson = jsonMode(argv);
 
-// With --json, a usage error is a JSON envelope too, so an agent can always parse stdout.
 const presenter = CliOutput.layerPresenter({
   present: (event) =>
     wantsJson && event._tag === "InvalidInvocation"
@@ -42,7 +39,6 @@ Effect.runPromiseExit(program).then((exit) => {
   if (Exit.isSuccess(exit)) return;
   const error = Cause.squash(exit.cause);
   if (CliError.isCliError(error)) {
-    // Help and usage errors were already printed.
     process.exitCode =
       error._tag === "ShowHelp" && error.errors.length === 0
         ? 0
@@ -50,8 +46,6 @@ Effect.runPromiseExit(program).then((exit) => {
     return;
   }
   process.exitCode = EXIT_CODES.internal;
-  // Every command prints through the output boundary in run(); this is the last resort for an
-  // error that escaped it, so it prints no detail that could hold stored content.
   const message = "Unexpected error.";
   if (wantsJson)
     process.stdout.write(

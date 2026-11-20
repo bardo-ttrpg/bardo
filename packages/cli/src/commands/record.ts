@@ -1,4 +1,3 @@
-// bardo record.
 import { decideRecord, recordView } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -48,8 +47,6 @@ export const record = Command.make(
             ctx,
           ),
         );
-        // The player may read this: the place and witnesses are named as the party knows
-        // them (recordView).
         const { lens } = yield* viewLens(
           store,
           { kind: "party" },

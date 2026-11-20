@@ -1,6 +1,3 @@
-// The `bardo` command tree. Each handler (one file per command family under commands/) is thin:
-// load what the command needs, decide in @bardo/core, commit through the store, show the
-// decision's player view (in core, beside the decision), print.
 import { Command } from "effect/cli";
 import { add } from "./commands/add.ts";
 import { check } from "./commands/check.ts";

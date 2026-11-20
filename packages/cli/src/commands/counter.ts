@@ -1,4 +1,3 @@
-// bardo counter and bardo condition.
 import {
   type ConditionView,
   type CounterView,

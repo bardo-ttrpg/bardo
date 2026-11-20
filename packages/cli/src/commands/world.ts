@@ -1,4 +1,3 @@
-// bardo world [seed | pack use | routine].
 import { randomBytes } from "node:crypto";
 import {
   clockView,
@@ -42,7 +41,6 @@ import {
   worldLineText,
 } from "./worldLines.ts";
 
-/** What bardo world shows: the party's view, or with --gm the full report, marked. */
 const worldShow = (gm: boolean) =>
   guarded(gm, (view) =>
     Effect.gen(function* () {
@@ -72,14 +70,11 @@ const worldShow = (gm: boolean) =>
       const standing = standingAt(map, calendar, clock);
       const here = placesOf(config.party, standing);
       const places = worldLinesAt(w, standing, here, clock, lens);
-      // Offscreen news reaches the party only from places it has been (a move or travel a
-      // member witnessed) or stands at now.
       const visited = visitedPlaces(
         (yield* store.logs).events.lines,
         config.party,
       );
       for (const p of here) visited.add(p);
-      // The sign text says what happened; the event's kind stays in the GM's report.
       const news = offscreenAt(w.world, clock, visited).map((e) => ({
         place: lens.display(e.place),
         text: e.text,

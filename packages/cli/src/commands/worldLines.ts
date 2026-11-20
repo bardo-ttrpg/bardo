@@ -1,4 +1,3 @@
-// The world a view shows (M3): read from its files, and one line per place the party stands at.
 import {
   CALENDAR_PATH,
   type Entity,
@@ -16,12 +15,6 @@ import {
 import { Effect } from "effect";
 import type { Store } from "../store.ts";
 
-/**
- * The campaign's world (see readWorld in core), from its files. The caller names how they are
- * read: a command that commits passes `store.read`, which records each file's hash for the
- * STALE check; a view commits nothing and passes `store.readRaw`. `history: false` skips
- * history.md, which only the reports and world seed need.
- */
 export const loadWorld = (
   store: Store,
   readFile: Store["read"] | Store["readRaw"],
@@ -54,7 +47,6 @@ export const worldLineText = (l: WorldLineView) =>
       : []),
   ].join("; ")}.`;
 
-/** The distinct places the party (or one character) stands at. */
 export const placesOf = (
   ids: readonly string[],
   standing: ReadonlyMap<string, Entity>,
@@ -67,7 +59,6 @@ export const placesOf = (
   ),
 ];
 
-/** The world lines of the given places, or none when the campaign has no world data. */
 export const worldLinesAt = (
   w: { world: WorldData; broken: boolean },
   standing: ReadonlyMap<string, Entity>,

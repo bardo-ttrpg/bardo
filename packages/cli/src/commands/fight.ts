@@ -1,4 +1,3 @@
-// bardo fight [start|turn|join|leave|end].
 import {
   decideFightEnd,
   decideFightJoin,
@@ -36,7 +35,6 @@ const fightLines = (v: FightView) => [
     )
     .join(", ")}`,
 ];
-/** A committed fight command's output; `head` comes first, then the round and the order. */
 const fightCommitted = (
   store: Store,
   lens: Lens,
@@ -252,7 +250,6 @@ const fightEnd = Command.make(
             );
           }),
         );
-        // Once the fight is over, only the end and the tally (playtest finding 11).
         return yield* fightCommitted(
           store,
           lens,

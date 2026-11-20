@@ -1,4 +1,3 @@
-// bardo rules [add | approve | list | show].
 import {
   decideRulesAdd,
   decideRulesApprove,
@@ -119,7 +118,6 @@ const rulesApprove = Command.make("approve", { id: ruleId }, (input) =>
       const { store } = yield* view;
       const r = yield* store.commitProbed((ctx) =>
         Effect.gen(function* () {
-          // The rule and its recorded approvals are read under the lock (review m2 F2).
           return decideRulesApprove(
             input.id,
             {

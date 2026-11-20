@@ -1,4 +1,3 @@
-// bardo init.
 import {
   defaultConfig,
   MAX_CAMPAIGN_NAME,
@@ -64,8 +63,6 @@ export const init = Command.make(
             "CAMPAIGN_EXISTS",
             `${dir} already holds bardo.json.`,
           );
-        // The name must fit bardo.json (one line, at most 200 characters). A folder name that
-        // does not fit is not an error: the campaign is just called "Campaign".
         const given = opt(input.name);
         if (given !== null && !validLine(given.trim(), MAX_CAMPAIGN_NAME))
           return yield* bardoError(
