@@ -1,7 +1,7 @@
 // Pins what learn, condition, rules approve and world seed do when there is nothing to do: the
 // answer, that nothing is written (no event, no undo target, no pending.json), and that the
 // lock is free afterwards. They hold before and after commit learned to answer "nothing to do".
-import { existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample, lines, snapshot } from "./helpers.ts";
@@ -215,5 +215,50 @@ describe("world seed: the world already holds everything", () => {
     const u = await json(dir, "undo");
     expect(u.json.data).toMatchObject({ undid: 1 });
     expect(readFileSync(join(dir, "bardo.json"), "utf8")).toBeTruthy();
+  });
+});
+
+const NOOP_OR_REFUSAL: [string[], string, number][] = [
+  [["condition", "wren", "remove", "prone"], "Nothing changed", 0],
+  [["condition", "zed", "add", "prone"], "UNKNOWN_ENTITY", 2],
+  [["rules", "approve", "notice"], "already approved", 0],
+  [["rules", "approve", "nope"], "UNKNOWN_CHECK", 2],
+  [["learn", "zed", "A fact."], "UNKNOWN_ENTITY", 2],
+];
+
+describe("a noop or refusal touches nothing and needs no lock", () => {
+  it("leaves no .bardo folder in a fresh campaign", async () => {
+    for (const [args, , code] of NOOP_OR_REFUSAL) {
+      const dir = campaign();
+      expect((await text(dir, ...args)).code).toBe(code);
+      expect(existsSync(join(dir, ".bardo"))).toBe(false);
+    }
+  });
+
+  it("answers the same when .bardo cannot be written", async () => {
+    if (process.getuid?.() === 0) return;
+    for (const [args, word, code] of NOOP_OR_REFUSAL) {
+      const dir = campaign();
+      await json(dir, "record", "Something happened.");
+      chmodSync(join(dir, ".bardo"), 0o555);
+      try {
+        const r = await text(dir, ...args, "--json");
+        expect(r.code).toBe(code);
+        expect(r.stdout).toContain(
+          word === "Nothing changed" ? "Nothing changed" : word,
+        );
+      } finally {
+        chmodSync(join(dir, ".bardo"), 0o755);
+      }
+    }
+  });
+
+  it("a refusal is not turned into BAD_CAMPAIGN by an unreadable state.json", async () => {
+    const dir = campaign();
+    await json(dir, "record", "Something happened.");
+    writeFileSync(join(dir, ".bardo/state.json"), "{nope");
+    const r = await json(dir, "condition", "zed", "add", "prone");
+    expect(r.code).toBe(2);
+    expect(r.json.error?.code).toBe("UNKNOWN_ENTITY");
   });
 });
