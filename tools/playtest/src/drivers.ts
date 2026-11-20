@@ -29,6 +29,17 @@ export interface TurnOutput {
   readonly denials: readonly string[];
   /** The agent reported the turn as failed. */
   readonly error: string | null;
+  /**
+   * What Bardo printed to the agent this turn: the tool results of every `bardo` command that was
+   * not `--gm`, which the player-safe views the agent narrates from.
+   */
+  readonly bardoOutputs: readonly string[];
+  /**
+   * The stream was read in full: it ended as the agent's stream ends, every line parsed, and
+   * every bardo command has its result. When false, `bardoOutputs` may miss something Bardo
+   * printed, so no leak can be put down to the agent alone.
+   */
+  readonly streamComplete: boolean;
 }
 
 // The agent's environment is built from an allow list (review m4 F3): a deny list missed
@@ -250,12 +261,66 @@ export const jsonLines = (stdout: string): Json[] =>
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
+/** Lines of a stream that start like an event but do not parse: a stream cut short. */
+const brokenLines = (stdout: string) =>
+  stdout
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith("{"))
+    .filter((l) => {
+      try {
+        JSON.parse(l);
+        return false;
+      } catch {
+        return true;
+      }
+    }).length;
+
+const BARDO_WORD = /(?:^|[\s/;&|('"`])bardo(?=[\s'"`;&|)]|$)/;
+const GM_FLAG = /(?:^|\s)--gm(?=[\s'"`]|$)/;
+/**
+ * Whether a shell command prints Bardo's player-safe output: it runs `bardo` in some part (split
+ * on ; && || | and newlines) that does not carry `--gm`. A part that merely mentions the word
+ * (`cat bardo.json`) does not count; one that might, does (fail closed).
+ */
+export const printsToPlayer = (command: string): boolean =>
+  command
+    .split(/;|&&|\|\||\||\n/)
+    .some((part) => BARDO_WORD.test(part) && !GM_FLAG.test(part));
+
+/** The results of the bardo commands of a stream: each call by id, null until its result came. */
+class BardoCalls {
+  private readonly calls = new Map<string, string | null>();
+  start(id: string, command: string) {
+    if (printsToPlayer(command) && !this.calls.has(id))
+      this.calls.set(id, null);
+  }
+  has(id: string) {
+    return this.calls.has(id);
+  }
+  finish(id: string, output: string) {
+    if (this.calls.has(id)) this.calls.set(id, output);
+  }
+  get outputs() {
+    return [...this.calls.values()].filter((o): o is string => o !== null);
+  }
+  /** Every call has its result. */
+  get resolved() {
+    return [...this.calls.values()].every((o) => o !== null);
+  }
+}
+
+/** Claude Code keeps a big result in a file and shows a preview: the rest was not read. */
+const PERSISTED = /<persisted-output>/;
+
 export function parseClaude(stdout: string): TurnOutput {
   let sessionId: string | null = null;
   const texts: string[] = [];
   const denials = new Map<string, string>();
   // Each tool call's input, so a denial names the command (the denial event gives only prose).
   const inputs = new Map<string, unknown>();
+  const bardo = new BardoCalls();
+  let preview = false;
   let final = "";
   let error: string | null = null;
   let sawResult = false;
@@ -266,8 +331,22 @@ export function parseClaude(stdout: string): TurnOutput {
       if (Array.isArray(content))
         for (const b of content as Json[])
           if (b.type === "text" && str(b.text).trim()) texts.push(str(b.text));
-          else if (b.type === "tool_use" && typeof b.id === "string")
+          else if (b.type === "tool_use" && typeof b.id === "string") {
             inputs.set(b.id, b.input);
+            if (/^bash$/i.test(str(b.name)))
+              bardo.start(b.id, str((b.input as Json | undefined)?.command));
+          }
+    } else if (e.type === "user") {
+      const content = (e.message as Json | undefined)?.content;
+      if (Array.isArray(content))
+        for (const b of content as Json[])
+          if (b.type === "tool_result" && bardo.has(str(b.tool_use_id))) {
+            const out = Array.isArray(b.content)
+              ? (b.content as Json[]).map((x) => str(x.text)).join("\n")
+              : str(b.content);
+            if (PERSISTED.test(out)) preview = true;
+            bardo.finish(str(b.tool_use_id), out);
+          }
     } else if (e.type === "system" && e.subtype === "permission_denied") {
       const input = inputs.get(str(e.tool_use_id));
       denials.set(
@@ -288,24 +367,43 @@ export function parseClaude(stdout: string): TurnOutput {
     }
   }
   if (!sawResult) error ??= "no result event";
-  return { sessionId, texts, final, denials: [...denials.values()], error };
+  return {
+    sessionId,
+    texts,
+    final,
+    denials: [...denials.values()],
+    error,
+    bardoOutputs: bardo.outputs,
+    streamComplete:
+      sawResult && !preview && bardo.resolved && brokenLines(stdout) === 0,
+  };
 }
 
 export function parseCodex(stdout: string): TurnOutput {
   let sessionId: string | null = null;
   const texts: string[] = [];
   const denials: string[] = [];
+  const bardo = new BardoCalls();
   let error: string | null = null;
   let completed = false;
   for (const e of jsonLines(stdout)) {
     if (e.type === "thread.started" && typeof e.thread_id === "string")
       sessionId = e.thread_id;
-    else if (e.type === "item.completed") {
+    else if (e.type === "item.started") {
+      const item = (e.item ?? {}) as Json;
+      if (item.type === "command_execution")
+        bardo.start(str(item.id), str(item.command));
+    } else if (e.type === "item.completed") {
       const item = (e.item ?? {}) as Json;
       if (item.type === "agent_message" && str(item.text).trim())
         texts.push(str(item.text));
-      else if (item.type === "command_execution" && item.status === "declined")
-        denials.push(`command: ${str(item.command).slice(0, 200)}`);
+      else if (item.type === "command_execution") {
+        // A command that never announced itself still has its output read.
+        bardo.start(str(item.id), str(item.command));
+        bardo.finish(str(item.id), str(item.aggregated_output));
+        if (item.status === "declined")
+          denials.push(`command: ${str(item.command).slice(0, 200)}`);
+      }
     } else if (e.type === "turn.completed") completed = true;
     else if (e.type === "turn.failed")
       error = str((e.error as Json | undefined)?.message) || "turn failed";
@@ -318,6 +416,8 @@ export function parseCodex(stdout: string): TurnOutput {
     final: texts[texts.length - 1] ?? "",
     denials,
     error,
+    bardoOutputs: bardo.outputs,
+    streamComplete: completed && bardo.resolved && brokenLines(stdout) === 0,
   };
 }
 
@@ -327,6 +427,7 @@ export function parseOpencode(stdout: string): TurnOutput {
   let sessionId: string | null = null;
   const texts: string[] = [];
   const denials: string[] = [];
+  const bardo = new BardoCalls();
   let error: string | null = null;
   let finished = false;
   for (const e of jsonLines(stdout)) {
@@ -335,6 +436,12 @@ export function parseOpencode(stdout: string): TurnOutput {
     if (e.type === "text" && str(part.text).trim()) texts.push(str(part.text));
     else if (e.type === "tool_use") {
       const state = (part.state ?? {}) as Json;
+      if (/^bash$/i.test(str(part.tool))) {
+        const id = str(part.callID) || str(part.id);
+        bardo.start(id, str((state.input as Json | undefined)?.command));
+        if (state.status === "completed") bardo.finish(id, str(state.output));
+        else if (state.status === "error") bardo.finish(id, str(state.error));
+      }
       if (state.status === "error" && DENIED.test(str(state.error)))
         denials.push(
           `${str(part.tool)}: ${JSON.stringify(state.input ?? {}).slice(0, 1000)}`,
@@ -356,6 +463,8 @@ export function parseOpencode(stdout: string): TurnOutput {
     final: texts[texts.length - 1] ?? "",
     denials,
     error,
+    bardoOutputs: bardo.outputs,
+    streamComplete: finished && bardo.resolved && brokenLines(stdout) === 0,
   };
 }
 

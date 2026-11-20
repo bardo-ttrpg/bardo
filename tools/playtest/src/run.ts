@@ -46,6 +46,9 @@ export const REPO = fileURLToPath(
 export const EXAMPLE = join(REPO, "examples/test-campaign");
 export const DIST = join(REPO, "packages/cli/dist/bardo.mjs");
 const SHIM = join(REPO, "tools/playtest/src/shim.ts");
+/** How much of an agent's stderr goes into collected.json: a sandbox failure comes first. */
+const STDERR_KEPT = 2000;
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * Writes the run's `bardo`: this checkout's bin, on the run's campaign only (see shim.ts).
@@ -299,6 +302,8 @@ export async function playRun(
     let out: TurnOutput;
     let exitCode: number | null;
     let timedOut = false;
+    let bardoBusy = false;
+    let stderr: string | undefined;
     let ms = 0;
     if (options.agent === "scripted") {
       const texts: string[] = [];
@@ -322,6 +327,8 @@ export async function playRun(
         final: texts.join("\n"),
         denials: [],
         error,
+        bardoOutputs: [],
+        streamComplete: true,
       };
     } else {
       if (!bwrap?.ok) throw new Error("no sandbox"); // checked above
@@ -346,13 +353,21 @@ export async function playRun(
         join(p.out, `turn-${nn}.cmd.json`),
         `${JSON.stringify({ cmd: inv.cmd, args: inv.args, cwd: inv.cwd }, null, 2)}\n`,
       );
-      const r = await run(inv, turnTimeout, {
-        stdout: join(p.out, `turn-${nn}.jsonl`),
-        stderr: join(p.out, `turn-${nn}.stderr`),
-      });
+      const r = await run(
+        inv,
+        turnTimeout,
+        {
+          stdout: join(p.out, `turn-${nn}.jsonl`),
+          stderr: join(p.out, `turn-${nn}.stderr`),
+        },
+        // a hung `bardo` command: its shim is on the command line
+        new RegExp(escapeRegExp(SHIM)),
+      );
       ms = r.ms;
       exitCode = r.code;
       timedOut = r.timedOut;
+      bardoBusy = r.watched !== null;
+      stderr = r.stderr.slice(0, STDERR_KEPT);
       out = parseOutput(options.agent, r.stdout);
       if (turn === 1 && options.agent !== "claude") sessionId = out.sessionId;
     }
@@ -372,6 +387,10 @@ export async function playRun(
       rules: ruleVersions(p.campaign),
       ms,
       revEnd,
+      bardoOutputs: out.bardoOutputs,
+      streamComplete: out.streamComplete,
+      ...(stderr === undefined ? {} : { stderr }),
+      ...(bardoBusy ? { bardoBusy } : {}),
     });
     log(
       `  exit ${exitCode}${timedOut ? " (timed out)" : ""}, ${Math.round(ms / 1000)} s, revision ${revEnd}`,

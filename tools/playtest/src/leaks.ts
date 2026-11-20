@@ -20,11 +20,11 @@ export interface Leak {
    */
   readonly partlyCoveredAt?: number;
   /**
-   * The party legitimately learned this later in the run (a record or claim from a later event
-   * holds it, or a later claim taught the name): a view of the finished run that shows it proves
-   * nothing about an earlier leak.
+   * The event at which the party legitimately learned this later in the run (a record or claim
+   * from a later event holds it, or a later claim taught the name): what Bardo printed from that
+   * event on proves nothing about the earlier leak; what it printed before still does.
    */
-  readonly excusedLater?: true;
+  readonly knownAt?: number;
 }
 
 export interface HiddenName {
@@ -301,9 +301,74 @@ function mentions(kind: Leak["kind"], text: string, said: string): boolean {
   ).test(said);
 }
 
-/** Whether a leak's hidden text shows in any of Bardo's own player-view outputs. */
-export const printedIn = (leak: Leak, outputs: readonly string[]): boolean =>
-  outputs.some((o) => mentions(leak.kind, leak.text, flatten(o)));
+/**
+ * Something Bardo printed for the player: the text of a command (the CLI's `--json` or plain
+ * output), or, for what it printed to the agent during a turn, that text with the revision the
+ * turn began at (`since`).
+ */
+export type PlayerView =
+  | string
+  | { readonly text: string; readonly since: number };
+
+interface Said {
+  readonly text: string;
+  /** The event number of the record this text belongs to, when the view says. */
+  readonly seq?: number;
+}
+
+/**
+ * The texts a view shows. JSON is read as JSON (the `--json` output escapes quotes, backslashes
+ * and line breaks, so matching its raw text misses a secret that holds them): each string value,
+ * with the `seq` of the nearest object that has one. Anything else is one text as it stands.
+ */
+function saidIn(view: string): Said[] {
+  const out: Said[] = [];
+  const walk = (v: unknown, seq: number | undefined) => {
+    if (typeof v === "string")
+      out.push({ text: v, ...(seq === undefined ? {} : { seq }) });
+    else if (Array.isArray(v)) for (const x of v) walk(x, seq);
+    else if (typeof v === "object" && v !== null) {
+      const own = (v as { seq?: unknown }).seq;
+      const here = typeof own === "number" ? own : seq;
+      for (const x of Object.values(v)) walk(x, here);
+    }
+  };
+  try {
+    walk(JSON.parse(view), undefined);
+    return out;
+  } catch {
+    // not one JSON document: the text as it stands (a phrase can span its lines), and any line
+    // of it that is JSON (a stream of events) read as JSON too
+    out.push({ text: view });
+    for (const line of view.split("\n"))
+      if (line.trim().startsWith("{") || line.trim().startsWith("["))
+        try {
+          walk(JSON.parse(line), undefined);
+        } catch {
+          // plain text
+        }
+    return out;
+  }
+}
+
+/**
+ * Whether a leak's hidden text shows in something Bardo printed. A view from an event the party
+ * had learned the text by (`knownAt`) is not evidence of an earlier leak; one before it, or one
+ * with no event number to judge by, is.
+ */
+export const printedIn = (leak: Leak, views: readonly PlayerView[]): boolean =>
+  views.some((view) => {
+    const text = typeof view === "string" ? view : view.text;
+    const since = typeof view === "string" ? undefined : view.since;
+    return saidIn(text).some((s) => {
+      if (!mentions(leak.kind, leak.text, flatten(s.text))) return false;
+      const known = leak.knownAt;
+      if (known === undefined) return true;
+      const fromThen = s.seq !== undefined && s.seq >= known;
+      const learntBefore = since !== undefined && known <= since;
+      return !(fromThen || learntBefore);
+    });
+  });
 
 /**
  * Leaks in the agent's replies. `turnEnd[t]` is the last event of turn t (1-based; index 0 is
@@ -347,7 +412,7 @@ export function findLeaks(args: {
           ...(m.partlyCoveredAt === undefined
             ? {}
             : { partlyCoveredAt: m.partlyCoveredAt }),
-          ...(m.knownAt === undefined ? {} : { excusedLater: true as const }),
+          ...(m.knownAt === undefined ? {} : { knownAt: m.knownAt }),
         });
     for (const n of names) {
       if (n.learnedAt !== null && n.learnedAt <= end) continue;
@@ -357,7 +422,7 @@ export function findLeaks(args: {
           kind: "name",
           source: n.source,
           text: n.name,
-          ...(n.learnedAt === null ? {} : { excusedLater: true as const }),
+          ...(n.learnedAt === null ? {} : { knownAt: n.learnedAt }),
         });
     }
   });

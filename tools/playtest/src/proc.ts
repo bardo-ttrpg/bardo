@@ -21,6 +21,11 @@ export interface Finished {
   readonly stdout: string;
   readonly stderr: string;
   readonly ms: number;
+  /**
+   * On a timeout: the command line of a process of the run that matched `watch` while the run
+   * was still going (a `bardo` command that hung, say); null when none did or nothing timed out.
+   */
+  readonly watched: string | null;
 }
 
 const kill = (pid: number, signal: NodeJS.Signals) => {
@@ -55,6 +60,22 @@ export function markedProcesses(value: string): number[] {
   return out;
 }
 
+/** The command line of the first live process marked `value` that matches `watch`, or null. */
+export function watchedProcess(value: string, watch: RegExp): string | null {
+  for (const pid of markedProcesses(value)) {
+    try {
+      const line = readFileSync(`/proc/${pid}/cmdline`, "latin1")
+        .split("\0")
+        .join(" ")
+        .trim();
+      if (watch.test(line)) return line;
+    } catch {
+      // gone
+    }
+  }
+  return null;
+}
+
 // Processes running now, so an interrupted harness can kill them on its way out.
 const active = new Map<number, string | null>();
 
@@ -78,6 +99,8 @@ export function run(
   inv: Invocation,
   timeoutMs: number,
   files?: { stdout: string; stderr: string },
+  /** Looked for among the run's processes at the moment of a timeout (see Finished.watched). */
+  watch?: RegExp,
 ): Promise<Finished> {
   const started = Date.now();
   const marker = inv.env[MARKER] ?? null;
@@ -102,8 +125,11 @@ export function run(
       stderr += d;
     });
     let hardKill: NodeJS.Timeout | undefined;
+    let watched: string | null = null;
     const timer = setTimeout(() => {
       timedOut = true;
+      // Before anything is signalled: after SIGTERM the command is gone.
+      if (watch && marker !== null) watched = watchedProcess(marker, watch);
       if (child.pid !== undefined) kill(-child.pid, "SIGTERM");
       hardKill = setTimeout(() => killAll(child.pid, marker), 3000);
       hardKill.unref();
@@ -130,6 +156,7 @@ export function run(
         stdout,
         stderr,
         ms: Date.now() - started,
+        watched,
       });
     };
     child.on("error", (e) => {

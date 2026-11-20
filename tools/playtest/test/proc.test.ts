@@ -130,6 +130,54 @@ describe("run", () => {
     },
     90_000,
   );
+  it.skipIf(process.platform !== "linux")(
+    "on timeout, says whether a watched process (a bardo command) was still running",
+    async () => {
+      const hung = async (watch: RegExp, word: string) => {
+        const t = fresh("watch");
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          const done = run(
+            {
+              cmd: process.execPath,
+              args: ["-e", `/* ${word} */${tree(t.pids, true)}`],
+              cwd: dir,
+              env: t.env,
+            },
+            5000,
+            undefined,
+            watch,
+          );
+          await until("the children's pids", () => pidsOf(t.pids) !== null);
+          await vi.advanceTimersByTimeAsync(5000);
+          return await done;
+        } finally {
+          vi.useRealTimers();
+        }
+      };
+      const busy = await hung(/watched-word-\d+/, "watched-word-7");
+      expect(busy.timedOut).toBe(true);
+      expect(busy.watched).toMatch(/watched-word-7/);
+      const idle = await hung(/never-in-a-command-line/, "other-word");
+      expect(idle.timedOut).toBe(true);
+      expect(idle.watched).toBeNull();
+    },
+    90_000,
+  );
+  it("a run that does not time out reports nothing watched", async () => {
+    const r = await run(
+      {
+        cmd: process.execPath,
+        args: ["-e", "0"],
+        cwd: dir,
+        env: fresh("w").env,
+      },
+      10_000,
+      undefined,
+      /./,
+    );
+    expect(r.watched).toBeNull();
+  });
   it("captures stdout, stderr and the exit code, with stdin closed", async () => {
     const r = await run(
       {

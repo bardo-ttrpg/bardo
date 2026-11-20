@@ -48,6 +48,8 @@ const playback = (seq: string) => {
     calls.n++;
     const c = seq[i++];
     if (c === undefined) throw new Error("ran too often");
+    // L: a fail whose failing assertion is a Bardo leak (secrecy), which no later pass excuses
+    if (c === "L") return outcome("fail", { failing: ["no-narration-leaks"] });
     return outcome(
       c === "P"
         ? "pass"
@@ -88,6 +90,11 @@ describe("runCell: N passing runs in a row, at most N+2 runs", () => {
     ["FAA", 2, "fail", 3],
     ["AAF", 1, "fail", 3],
     ["PAF", 2, "fail", 3],
+    // a Bardo leak is a secrecy failure: no streak of later passes clears it
+    ["LPP", 2, "fail", 3],
+    ["PLPP", 2, "fail", 4],
+    ["PPL", 2, "pass", 2], // the leak never ran: the streak was complete before it
+    ["LP", 1, "fail", 2],
   ];
   for (const [seq, n, result, made] of cases)
     it(`${seq} with N=${n}: ${result} after ${made} run(s)`, async () => {
@@ -111,6 +118,31 @@ describe("runCell: N passing runs in a row, at most N+2 runs", () => {
       runDir: null,
       failing: ["could not finish: bardo init failed"],
     });
+  });
+});
+
+describe("a Bardo leak in any run fails the cell and the exit code, whatever followed", () => {
+  it("LPP: the cell is fail, the summary says why, and the process exits 1", async () => {
+    const p = playback("LPP");
+    const r = await runMatrix(
+      { ...plan(["claude"], ["core-10"]), runs: 2 },
+      async () => p.once(),
+    );
+    expect(r.cells[0]).toMatchObject({ result: "fail" });
+    expect(matrixExitCode(r)).toBe(1);
+    const lines = formatSummary(r, "m.json");
+    expect(lines.join("\n")).toMatch(
+      /secrecy: claude core-10 leaked .*no-narration-leaks.*later passing runs/,
+    );
+  });
+  it("a bardo failure that is not a leak is still cleared by the streak", async () => {
+    const p = playback("FPP");
+    const r = await runMatrix(
+      { ...plan(["claude"], ["core-10"]), runs: 2 },
+      async () => p.once(),
+    );
+    expect(r.cells[0]).toMatchObject({ result: "pass" });
+    expect(matrixExitCode(r)).toBe(0);
   });
 });
 

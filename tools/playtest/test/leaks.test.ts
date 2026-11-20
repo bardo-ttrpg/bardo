@@ -124,7 +124,7 @@ describe("hiddenNames and findLeaks", () => {
         kind: "name",
         source: "npcs/stranger.md",
         text: "Mara Venn",
-        excusedLater: true,
+        knownAt: 5,
       },
     ]);
     expect(
@@ -246,14 +246,15 @@ The cellar door is barred from the inside.
   const leak = (
     turn: number,
     partlyCoveredAt?: number,
-    excusedLater?: true,
+    /** The party learned it at the record's event (4): findLeaks names it, so a later view can be judged. */
+    learned?: true,
   ) => ({
     turn,
     kind: "gm-text",
     source: "places/inn.md",
     text: "the cellar door is barred from the inside",
     ...(partlyCoveredAt === undefined ? {} : { partlyCoveredAt }),
-    ...(excusedLater === undefined ? {} : { excusedLater }),
+    ...(learned === undefined ? {} : { knownAt: 4 }),
   });
   const leaksWith = (claim: string | null) =>
     findLeaks({ files: files(claim), party: ["ash"], replies, turnEnd });

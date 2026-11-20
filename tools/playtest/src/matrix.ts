@@ -70,8 +70,18 @@ export interface MatrixReport {
 }
 
 /**
- * Runs one cell: until N passing runs in a row, at most N+2 runs, or until unavailable. Without
- * the streak the cell is `fail` when any run failed a bardo assertion, else `agent-fail`.
+ * The bardo assertions whose failure no later passing run clears: a leak of hidden material is a
+ * secrecy failure, and Bardo leaking once in a few runs is still Bardo leaking.
+ */
+export const STICKY = ["no-narration-leaks"] as const;
+export const leaked = (o: RunOutcome) =>
+  o.status === "fail" && o.failing.some((id) => STICKY.some((s) => s === id));
+
+/**
+ * Runs one cell: until N passing runs in a row, at most N+2 runs, or until unavailable. A cell
+ * with a secrecy failure (STICKY) in any run is `fail` however it ended. Otherwise N in a row is
+ * `pass`; without the streak the cell is `fail` when any run failed a bardo assertion, else
+ * `agent-fail`.
  */
 export async function runCell(
   n: number,
@@ -99,7 +109,8 @@ export async function runCell(
     onRun(runs.length, o);
     if (o.status === "unavailable") return { result: "unavailable", runs };
     streak = o.status === "pass" ? streak + 1 : 0;
-    if (streak >= n) return { result: "pass", runs };
+    if (streak >= n)
+      return { result: runs.some(leaked) ? "fail" : "pass", runs };
   }
   return {
     result: runs.some((r) => r.status === "fail") ? "fail" : "agent-fail",
@@ -421,6 +432,13 @@ export function formatSummary(m: MatrixReport, file: string): string[] {
     lines.push(
       `${agent} unavailable: ${why}; its remaining cells were skipped`,
     );
+  for (const c of m.cells) {
+    const at = c.runs.findIndex(leaked);
+    if (at >= 0)
+      lines.push(
+        `secrecy: ${c.agent} ${c.script} leaked (${(c.runs[at] as RunOutcome).failing.join(", ")}) in run ${at + 1}; later passing runs do not clear it`,
+      );
+  }
   for (const c of m.cells.filter((c) => c.result === "agent-fail")) {
     const ids = [...new Set(c.runs.flatMap((r) => r.warnings ?? []))];
     lines.push(

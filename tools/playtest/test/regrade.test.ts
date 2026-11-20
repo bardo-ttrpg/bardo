@@ -120,6 +120,11 @@ describe("regradeRun", () => {
       const c = fixture("core-10");
       c.agent = "opencode";
       delete c.playerViews;
+      // the turns' streams were read in full and Bardo printed nothing to the agent
+      for (const t of c.turns) {
+        t.streamComplete = true;
+        t.bardoOutputs = [];
+      }
       c.turns[9].texts.push("She carries the cellar key.");
       const dir = runDir(c);
       for (const [name, text] of Object.entries(views))
@@ -139,10 +144,89 @@ describe("regradeRun", () => {
     // no view files at all: nothing rules Bardo out
     expect(leaked({}).verdict).toBe("fail");
   });
+  it("an older run's turn streams are read again from out/turn-NN.jsonl: what Bardo printed mid-game makes the leak a FAIL; no stream is no proof", () => {
+    const sceneStream = (output: string) =>
+      `${JSON.stringify({
+        type: "tool_use",
+        sessionID: "s",
+        part: {
+          type: "tool",
+          tool: "bash",
+          callID: "c1",
+          state: {
+            status: "completed",
+            input: { command: "bardo scene" },
+            output,
+          },
+        },
+      })}\n${JSON.stringify({ type: "step_finish", part: {} })}\n`;
+    const old = (stream: (n: number) => string | null) => {
+      const c = fixture("core-10");
+      c.agent = "opencode";
+      c.playerViews = [
+        '{"data":{"events":[{"seq":14,"summary":"keeps [hidden]"}]}}',
+      ];
+      for (const t of c.turns) {
+        delete t.streamComplete;
+        delete t.bardoOutputs;
+      }
+      c.turns[9].texts.push("She carries the cellar key.");
+      const dir = runDir(c);
+      mkdirSync(join(dir, "out"));
+      for (const t of c.turns) {
+        const s = stream(t.turn);
+        if (s !== null)
+          writeFileSync(
+            join(dir, "out", `turn-${String(t.turn).padStart(2, "0")}.jsonl`),
+            s,
+          );
+      }
+      return regradeRun(dir);
+    };
+    // every stream there, Bardo printed nothing of it: the agent's
+    expect(old(() => sceneStream("Here: a hooded pilgrim")).verdict).toBe(
+      "agent-fail",
+    );
+    // turn 10's scene output held the secret
+    expect(
+      old((n) =>
+        sceneStream(n === 10 ? "carries the cellar key" : "Here: a pilgrim"),
+      ).verdict,
+    ).toBe("fail");
+    // one stream gone: nothing rules Bardo out
+    expect(
+      old((n) => (n === 3 ? null : sceneStream("Here: a pilgrim"))).verdict,
+    ).toBe("fail");
+  });
+  it("an older run's stderr is read again from out/turn-NN.stderr: a sandbox failure is a FAIL, not the agent's", () => {
+    const c = fixture("core-10");
+    c.agent = "claude";
+    Object.assign(c.turns[0], {
+      exitCode: 1,
+      texts: [],
+      final: "",
+      error: "no result event",
+      denials: [],
+    });
+    const dir = runDir(c);
+    mkdirSync(join(dir, "out"));
+    expect(regradeRun(dir).verdict).toBe("agent-fail");
+    writeFileSync(
+      join(dir, "out", "turn-01.stderr"),
+      "bwrap: Can't mount proc on /newroot/proc: Operation not permitted\n",
+    );
+    const r = regradeRun(dir);
+    expect(r.verdict).toBe("fail");
+    expect(formatRegrade(r).join("\n")).toMatch(/FAIL turns-exit-0: turn 1/);
+  });
   it("a collected.json that carries its own player views is not overridden by the folder's files", () => {
     const c = fixture("core-10");
     c.agent = "opencode";
     c.playerViews = ["nothing here"];
+    for (const t of c.turns) {
+      t.streamComplete = true;
+      t.bardoOutputs = [];
+    }
     c.turns[9].texts.push("She carries the cellar key.");
     const dir = runDir(c);
     writeFileSync(join(dir, "history.json"), "the cellar key");

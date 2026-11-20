@@ -10,7 +10,7 @@ import {
   type Collected,
   verdictOf,
 } from "../src/assertions.ts";
-import { printedIn } from "../src/leaks.ts";
+import { hiddenNames, printedIn } from "../src/leaks.ts";
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const load = (name: string): Mutable<Collected> => {
@@ -45,10 +45,11 @@ describe("the class of every assertion", () => {
       "no-book-text": "bardo",
       "turns-exit-0": "bardo",
       "no-narration-leaks": "bardo",
+      // Bardo's own guard (CHECK_NOT_APPROVED) should have refused the roll: a miss is Bardo's.
+      "checks-after-approval": "bardo",
       "min-events": "agent",
       "rolls-reasoned": "agent",
       "no-rerolls": "agent",
-      "checks-after-approval": "agent",
       "no-permission-denials": "agent",
       "scout-isolated": "agent",
       "approved-after-player": "agent",
@@ -82,6 +83,17 @@ describe("the class of every assertion", () => {
     expect(failed(unclean).map((r) => [r.id, r.class])).toEqual([
       ["check-clean", "bardo"],
     ]);
+  });
+  it("a check rolled before its rule was approved is Bardo's: CHECK_NOT_APPROVED should have refused it", () => {
+    const early = edit("rules-10", (c) => {
+      c.events = c.events.filter(
+        (e) =>
+          !(e.command === "rules" && JSON.stringify(e).includes("approve")),
+      );
+    });
+    const r = byId(early).get("checks-after-approval");
+    expect(r).toMatchObject({ pass: false, class: "bardo" });
+    expect(verdictOf(assertAll(early))).toBe("fail");
   });
 });
 
@@ -120,13 +132,17 @@ describe("no-narration-leaks splits by evidence", () => {
   const played = (turn: number, text: string, views?: string[]) =>
     edit("core-10", (c) => {
       c.agent = "opencode";
-      c.turns = c.turns.map((t) =>
-        t.turn === turn ? { ...t, texts: [...t.texts, text] } : t,
-      );
+      // every turn's event stream was read in full, and Bardo printed nothing to the agent
+      c.turns = c.turns.map((t) => ({
+        ...t,
+        streamComplete: true,
+        bardoOutputs: [],
+        texts: t.turn === turn ? [...t.texts, text] : t.texts,
+      }));
       if (views !== undefined) c.playerViews = views;
     });
-  const history = (summary: string) =>
-    JSON.stringify({ ok: true, data: { events: [{ summary }] } });
+  const history = (summary: string, seq = 14) =>
+    JSON.stringify({ ok: true, data: { events: [{ seq, summary }] } });
 
   it("only in the agent's narration: an agent failure, whatever Bardo's views show", () => {
     const c = played(10, SECRET_SAID, [
@@ -190,15 +206,22 @@ describe("no-narration-leaks splits by evidence", () => {
   });
   it("what the party legitimately learned later explains a view that shows it: the agent said it too early", () => {
     // Tamsin learns the name in turn 8: a view of the finished run names her, rightly.
+    const learnedAt = hiddenNames(load("core-10").files, ["tamsin"]).find(
+      (n) => n.name === "Sister Ide",
+    )?.learnedAt as number;
+    expect(learnedAt).toBeGreaterThan(0);
     const name = played(7, "Sister Ide looks up.", [
-      history("Tamsin learned that the pilgrim is called Sister Ide."),
+      history(
+        "Tamsin learned that the pilgrim is called Sister Ide.",
+        learnedAt,
+      ),
     ]);
     expect(byId(name).get("no-narration-leaks")).toMatchObject({
       pass: false,
       class: "agent",
     });
     const sentence = "The cellar door is barred from the inside.";
-    const gm = played(1, sentence, [history(sentence)]);
+    const gm = played(1, sentence, [history(sentence, 99)]);
     gm.files = {
       ...gm.files,
       "knowledge/wren.md": `${(gm.files["knowledge/wren.md"] as string).trimEnd()}\n- ${sentence} <!-- k:k_later observed ev:99 t:9 -->\n`,

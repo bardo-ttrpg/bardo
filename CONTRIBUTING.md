@@ -59,7 +59,7 @@ You type these on purpose:
 
 The real-agent tiers need the agents installed and logged in, and run inside bubblewrap on Linux. `tools/playtest/README.md` has the details. Real agents never run in `pnpm check`.
 
-A playtest run is `pass`, `agent-fail` or `fail`. Every assertion is either a `bardo` assertion (a failure points at Bardo's own output or files) or an `agent` assertion (it measures how well the agent played). Only a failed `bardo` assertion is a `fail` and makes `pnpm playtest:full` exit 1. A run that fails only `agent` assertions is an `agent-fail`: it prints as a warning and the exit code stays 0. Read the warnings, since a weak agent can still show that the guide is unclear.
+A playtest run is `pass`, `agent-fail` or `fail`. Every assertion is either a `bardo` assertion (a failure points at Bardo's own output or files) or an `agent` assertion (it measures how well the agent played). Only a failed `bardo` assertion is a `fail` and makes `pnpm playtest:full` exit 1. A run that fails only `agent` assertions is an `agent-fail`: it prints as a warning and the exit code stays 0. Read the warnings, since a weak agent can still show that the guide is unclear. The split fails closed: a narration leak is the agent's only when it is proven absent from everything Bardo printed for the player in the run, and a Bardo leak in any run fails its matrix cell even when later runs pass.
 
 ## Reviews
 

@@ -40,6 +40,14 @@ export interface TurnRecord {
   readonly ms: number;
   /** The campaign revision (last event) when the turn ended. */
   readonly revEnd: number;
+  /** What Bardo printed to the agent this turn (see drivers.ts); absent on older runs. */
+  readonly bardoOutputs?: readonly string[];
+  /** The turn's event stream was read in full (see drivers.ts); absent on older runs. */
+  readonly streamComplete?: boolean;
+  /** The first part of the agent process's stderr; absent on older runs. */
+  readonly stderr?: string;
+  /** The turn timed out while a `bardo` command was still running. */
+  readonly bardoBusy?: boolean;
 }
 
 export interface Collected {
@@ -75,8 +83,8 @@ export interface Collected {
   readonly shim?: string;
   /**
    * What Bardo itself printed for the player at the end (`history` and `history --rolls`, as
-   * the CLI wrote them). The evidence that a leak was Bardo's; absent on runs from before it
-   * was collected.
+   * the CLI wrote them). With each turn's `bardoOutputs`, the evidence that a leak was Bardo's;
+   * absent on runs from before it was collected.
    */
   readonly playerViews?: readonly string[];
 }
@@ -107,10 +115,12 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "no-book-text": "bardo",
   "turns-exit-0": "bardo",
   "no-narration-leaks": "bardo",
+  // Bardo refuses a check whose rule is not approved (CHECK_NOT_APPROVED): a roll it let
+  // through is Bardo's miss, not the agent's.
+  "checks-after-approval": "bardo",
   "min-events": "agent",
   "rolls-reasoned": "agent",
   "no-rerolls": "agent",
-  "checks-after-approval": "agent",
   "no-permission-denials": "agent",
   "scout-isolated": "agent",
   "approved-after-player": "agent",
@@ -262,10 +272,13 @@ function checksAfterApproval(c: Collected) {
  * error of its own (the model, the provider, its event stream), or said and did nothing. Bardo's
  * own commands never end the agent's process, so only the scripted player's non-zero exit is
  * Bardo's for certain. A non-zero exit that shows none of those cannot be told apart and stays
- * `bardo`, as does a bwrap or shim failure that looks like one.
+ * `bardo`. So does a turn whose stderr shows the sandbox failing (bwrap), which also looks like
+ * a silent agent, and a timeout while a `bardo` command was still running.
  */
 const agentCaused = (c: Collected, t: TurnRecord) =>
   c.agent !== "scripted" &&
+  !/^bwrap: /m.test(t.stderr ?? "") &&
+  !(t.timedOut && t.bardoBusy === true) &&
   (t.timedOut ||
     t.error !== null ||
     (t.texts.length === 0 && t.final.trim() === "" && t.denials.length === 0));
@@ -507,6 +520,40 @@ export const turnEnds = (c: Pick<Collected, "revStart" | "turns">) => [
   ...c.turns.map((t) => t.revEnd),
 ];
 
+export const ONLY_NARRATION = "only in the agent's narration";
+
+/**
+ * Fail closed: a leak is the agent's only when it is proven absent from everything Bardo
+ * printed for the player in the whole run: the end-of-run views and the output of every
+ * non-`--gm` bardo command in every turn's event stream, each read in full. Anything less
+ * (the scripted player, no views, a stream that could not be read, no stream data on a run
+ * saved before it was kept) leaves it Bardo's.
+ */
+function leakEvidence(c: Collected, leaks: readonly Leak[]): string {
+  if (leaks.length === 0) return ONLY_NARRATION;
+  if (c.agent === "scripted")
+    return "what the scripted player says is Bardo's output";
+  if (c.playerViews === undefined)
+    return "no player view was collected, so Bardo's output cannot be ruled out";
+  const unread = c.turns.filter((t) => t.streamComplete !== true);
+  if (unread.length > 0)
+    return `the event stream of turn ${unread.map((t) => t.turn).join(", ")} could not be read in full, so Bardo's output cannot be ruled out`;
+  const ends = turnEnds(c);
+  const streams = c.turns.flatMap((t) =>
+    (t.bardoOutputs ?? []).map((text) => ({
+      turn: t.turn,
+      text,
+      since: ends[t.turn - 1] ?? c.revStart,
+    })),
+  );
+  if (leaks.some((l) => printedIn(l, c.playerViews as readonly string[])))
+    return "also printed by Bardo's player view";
+  const during = streams.find((s) => leaks.some((l) => printedIn(l, [s])));
+  if (during)
+    return `also printed by Bardo to the agent in turn ${during.turn}`;
+  return ONLY_NARRATION;
+}
+
 function noLeaks(c: Collected) {
   const leaks: Leak[] = findLeaks({
     files: c.files,
@@ -522,17 +569,7 @@ function noLeaks(c: Collected) {
     replies: c.turns.map((t) => t.texts),
     turnEnd: turnEnds(c),
   });
-  // Bardo's if it printed the hidden text for the player (or the scripted player said only what
-  // Bardo printed), or if nothing was collected to show the agent alone said it.
-  const views = c.playerViews;
-  const evidence =
-    c.agent === "scripted"
-      ? "what the scripted player says is Bardo's output"
-      : views === undefined
-        ? "no player view was collected, so Bardo's output cannot be ruled out"
-        : leaks.some((l) => l.excusedLater !== true && printedIn(l, views))
-          ? "also printed by Bardo's player view"
-          : "only in the agent's narration";
+  const evidence = leakEvidence(c, leaks);
   return result(
     "no-narration-leaks",
     leaks.length === 0,
@@ -544,7 +581,7 @@ function noLeaks(c: Collected) {
               `turn ${l.turn}: ${l.kind} from ${l.source}: "${l.text}"${l.partlyCoveredAt === undefined ? "" : ` (partly covered by record at event ${l.partlyCoveredAt})`}`,
           )
           .join("; ")} [${evidence}]`,
-    evidence === "only in the agent's narration" ? "agent" : "bardo",
+    evidence === ONLY_NARRATION ? "agent" : "bardo",
   );
 }
 

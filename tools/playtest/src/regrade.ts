@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_PACK, serializePack } from "@bardo/core";
+import type { Agent } from "./args.ts";
 import {
   type AssertionResult,
   assertAll,
@@ -11,6 +12,7 @@ import {
   type Verdict,
   verdictOf,
 } from "./assertions.ts";
+import { parseOutput } from "./drivers.ts";
 
 export interface Regraded {
   readonly runDir: string;
@@ -66,7 +68,48 @@ function readCollected(dir: string): Collected | string {
     });
     if (views.length > 0) c.playerViews = views;
   }
+  fillTurns(
+    dir,
+    c as unknown as { agent: unknown; turns: Record<string, unknown>[] },
+  );
   return c as unknown as Collected;
+}
+
+const AGENT_NAMES: readonly unknown[] = ["claude", "codex", "opencode"];
+
+/**
+ * Runs from before each turn's Bardo output, stream state and stderr were collected: they are
+ * still in the folder (out/turn-NN.jsonl and .stderr). Read again here; a stream that is gone
+ * stays unknown, which the leak check takes as "cannot rule Bardo out".
+ */
+function fillTurns(
+  dir: string,
+  c: { agent: unknown; turns: Record<string, unknown>[] },
+) {
+  const read = (name: string) => {
+    try {
+      return readFileSync(join(dir, "out", name), "utf8");
+    } catch {
+      return null;
+    }
+  };
+  for (const t of c.turns) {
+    if (typeof t !== "object" || t === null || typeof t.turn !== "number")
+      continue;
+    const nn = String(t.turn).padStart(2, "0");
+    if (t.streamComplete === undefined && AGENT_NAMES.includes(c.agent)) {
+      const stream = read(`turn-${nn}.jsonl`);
+      if (stream !== null) {
+        const o = parseOutput(c.agent as Agent, stream);
+        t.bardoOutputs = o.bardoOutputs;
+        t.streamComplete = o.streamComplete;
+      }
+    }
+    if (t.stderr === undefined) {
+      const stderr = read(`turn-${nn}.stderr`);
+      if (stderr !== null) t.stderr = stderr.slice(0, 2000);
+    }
+  }
 }
 
 function previous(dir: string): {
