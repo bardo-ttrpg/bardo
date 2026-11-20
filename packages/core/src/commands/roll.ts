@@ -1,6 +1,5 @@
 import {
   canonicalExpr,
-  type Expr,
   type ExprResult,
   parseExpr,
   rollExpr,
@@ -130,21 +129,26 @@ export function checkRule(
   if (!CHECK_ID.test(check))
     return refuse("UNKNOWN_CHECK", `“${check}” is not a check name.`);
   const found = world.rule(check);
-  if (found === null || (found.parse.ok && found.parse.rule === null))
+  if (found === null)
     return refuse(
       "UNKNOWN_CHECK",
       `No rule file defines the check “${check}”.`,
-      found === null
-        ? "Roll plain dice, or draft the rule with bardo rules add and ask the player."
-        : `rules/${check}.md has no bardo: rule header. Draft the check with bardo rules add.`,
+      "Roll plain dice, or draft the rule with bardo rules add and ask the player.",
     );
-  if (!found.parse.ok)
+  const { parse } = found;
+  if (!parse.ok)
     return refuse(
       "BAD_FILE",
-      `rules/${check}.md cannot be read [${found.parse.issue}]${found.parse.line ? ` (line ${found.parse.line})` : ""}.`,
+      `rules/${check}.md cannot be read [${parse.issue}]${parse.line ? ` (line ${parse.line})` : ""}.`,
       "Fix the file by hand, then run bardo check.",
     );
-  const rule = found.parse.rule as Rule;
+  const { rule } = parse;
+  if (rule === null)
+    return refuse(
+      "UNKNOWN_CHECK",
+      `No rule file defines the check “${check}”.`,
+      `rules/${check}.md has no bardo: rule header. Draft the check with bardo rules add.`,
+    );
   if (rule.id !== check)
     return refuse(
       "BAD_FILE",
@@ -245,12 +249,15 @@ export function decideRoll(
         `The check “${rule.id}” rolls ${rule.roll}; leave the dice out (bardo roll --check ${rule.id}).`,
       );
   }
-  const expr = rule ? rule.expr : (given as { ok: true; expr: Expr }).expr;
+  const expr = rule ? rule.expr : given?.ok ? given.expr : null;
+  if (expr === null)
+    return refuse("USAGE", "Give the dice to roll, or --check <rule>.");
   if (input.who !== null && !world.roller)
     return refuse(
       "UNKNOWN_ENTITY",
       `No character or NPC has the id “${input.who}”.`,
     );
+  let opposedRule: (Rule & { readonly tie: TieRule }) | null = null;
   if (vs !== null) {
     if (input.who === null)
       return refuse("USAGE", "--vs needs --who: the side that acts.");
@@ -261,12 +268,18 @@ export function decideRoll(
       );
     if (vs === input.who)
       return refuse("USAGE", "--vs names the other side, not the roller.");
-    if ((rule as Rule).tie === null)
+    if (rule === null)
+      return refuse(
+        "USAGE",
+        "--vs needs --check: an opposed roll uses a rule.",
+      );
+    if (rule.tie === null)
       return refuse(
         "NO_TIE_RULE",
-        `The check “${(rule as Rule).id}” does not say who wins a tie, so it cannot be opposed.`,
+        `The check “${rule.id}” does not say who wins a tie, so it cannot be opposed.`,
         "Add tie: attacker, defender or stalemate to the rule with the player, then approve it again.",
       );
+    opposedRule = { ...rule, tie: rule.tie };
   }
   const names = statNames(expr);
   const stats = statsOf(names, world.roller);
@@ -300,13 +313,8 @@ export function decideRoll(
     ),
   });
   const why = input.reason ? ` (${input.reason})` : "";
-  if (rule && vs !== null && opponentStats) {
-    const o = resolveOpposed(
-      rng,
-      rule as Rule & { tie: TieRule },
-      stats,
-      opponentStats,
-    );
+  if (rule && opposedRule && vs !== null && opponentStats) {
+    const o = resolveOpposed(rng, opposedRule, stats, opponentStats);
     const a = draftOf(0, input.who, o.attacker.roll, o.attacker.band);
     const d = draftOf(1, vs, o.defender.roll, o.defender.band);
     if (!Number.isSafeInteger(a.total) || !Number.isSafeInteger(d.total))

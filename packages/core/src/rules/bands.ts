@@ -1,5 +1,6 @@
 import type { Expr } from "../dice/expr.ts";
 import { exprRange } from "../dice/expr.ts";
+import { elementAt } from "../guards.ts";
 
 export const MAX_BANDS = 8;
 export const MAX_BOUND = 1000;
@@ -57,16 +58,15 @@ export function bandIssues(
   if (bands.length < 2 || bands.length > MAX_BANDS) return "TOO_MANY_BANDS";
   if (new Set(bands.map((b) => b.label)).size !== bands.length)
     return "DUPLICATE_LABEL";
-  for (let i = 0; i < bands.length; i++) {
-    const b = bands[i] as Band;
+  for (const [i, b] of bands.entries()) {
     if (i > 0 && b.max === null) return "BAND_GAP_OR_OVERLAP";
     if (i < bands.length - 1 && b.min === null) return "BAND_GAP_OR_OVERLAP";
     const lower = bands[i + 1];
-    if (lower && (lower.max as number) + 1 !== b.min)
+    if (lower && (lower.max === null || lower.max + 1 !== b.min))
       return "BAND_GAP_OR_OVERLAP";
   }
-  const top = bands[0] as Band;
-  const bottom = bands[bands.length - 1] as Band;
+  const top = elementAt(bands, 0);
+  const bottom = elementAt(bands, bands.length - 1);
   const range = exprRange(expr);
   if (range === null)
     return top.max === null && bottom.min === null

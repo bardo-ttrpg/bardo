@@ -19,8 +19,7 @@ export function resolveCheck(
 
 export const bandOf = (bands: readonly Band[], total: number) => {
   if (bands.length === 0) return null;
-  const i = bandIndexFor(bands, total);
-  return i < 0 ? null : (bands[i] as Band).label;
+  return bands[bandIndexFor(bands, total)]?.label ?? null;
 };
 
 export type Winner = "attacker" | "defender" | "stalemate";

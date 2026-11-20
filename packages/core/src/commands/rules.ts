@@ -1,6 +1,7 @@
 import { isValidId } from "../campaign/path.ts";
 import { canonicalExpr, parseExpr } from "../dice/expr.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
+import { isMember } from "../guards.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { type Band, bandIssues, bandText, parseBand } from "../rules/bands.ts";
 import {
@@ -106,7 +107,7 @@ export function decideRulesAdd(
         `The bands do not fit the roll [${issue}]: list them highest first, with no gap or overlap, covering every total${parsed.expr.terms.some((t) => t.kind === "stat") ? " (open-ended at both ends, since the roll adds a stat)" : ""}.`,
       );
   }
-  if (input.tie !== null && !TIE_RULES.includes(input.tie as TieRule))
+  if (input.tie !== null && !isMember(TIE_RULES, input.tie))
     return refuse("USAGE", "--tie is attacker, defender or stalemate.");
   if (input.text !== null && !validProse(input.text))
     return refuse(
@@ -116,7 +117,7 @@ export function decideRulesAdd(
   const roll = canonicalExpr(parsed.expr);
   const body = `\n# ${input.id}\n${input.text === null ? "" : `\n${input.text.trim()}\n`}`;
   const content = serializeRule(
-    { id: input.id, roll, tie: (input.tie as TieRule | null) ?? null, bands },
+    { id: input.id, roll, tie: input.tie, bands },
     body,
   );
   return plan({
@@ -175,19 +176,22 @@ export function ruleOf(
 ): { rule: Rule; text: string } | Refusal {
   if (!RULE_ID.test(id))
     return refuse("UNKNOWN_CHECK", `“${id}” is not a check name.`);
-  if (lookup === null || (lookup.parse.ok && lookup.parse.rule === null))
-    return refuse(
+  const unknown = () =>
+    refuse(
       "UNKNOWN_CHECK",
       `No rule file defines the check “${id}”.`,
       "Draft it with bardo rules add.",
     );
-  if (!lookup.parse.ok)
+  if (lookup === null) return unknown();
+  const { parse } = lookup;
+  if (!parse.ok)
     return refuse(
       "BAD_FILE",
-      `rules/${id}.md cannot be read [${lookup.parse.issue}]${lookup.parse.line ? ` (line ${lookup.parse.line})` : ""}.`,
+      `rules/${id}.md cannot be read [${parse.issue}]${parse.line ? ` (line ${parse.line})` : ""}.`,
       "Fix the file by hand, then run bardo check.",
     );
-  const rule = lookup.parse.rule as Rule;
+  const { rule } = parse;
+  if (rule === null) return unknown();
   if (rule.id !== id)
     return refuse("BAD_FILE", `rules/${id}.md defines a different id.`);
   return { rule, text: lookup.text };
