@@ -6,8 +6,6 @@ import {
   type CheckInput,
   checkCampaign,
   clockView,
-  DEFAULT_MINUTES_PER_STAGE,
-  DEFAULT_PACK,
   dateFacts,
   decideAccept,
   decideAdd,
@@ -34,7 +32,6 @@ import {
   decideWorldSeed,
   defaultConfig,
   defaultEngine,
-  type EconomyProfile,
   ENTITY_FOLDERS,
   ENTITY_KINDS,
   type Entity,
@@ -43,12 +40,10 @@ import {
   type Fired,
   fightStatus,
   GEOGRAPHY_PATH,
-  type GeographyDoc,
   gmReport,
   HIDDEN,
   HISTORY_PATH,
   type Hidden,
-  type HistoryEvent,
   historyView,
   isRefusal,
   type Knowledge,
@@ -59,18 +54,15 @@ import {
   offscreenAt,
   PACK_PATH,
   type Plan,
-  parseCalendar,
   parseEngine,
   parseEntityFile,
-  parseGeography,
-  parseHistory,
-  parseMarkets,
-  parsePack,
   parseRuleFile,
   plan,
   type Rng,
   type RollDraft,
   type RuleLookup,
+  readCalendar,
+  readWorld,
   recordedApprovals,
   redactKeys,
   refuse,
@@ -632,7 +624,7 @@ const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
       const read = yield* lensSource(store, spec, { gm: "log" });
       const st = yield* store.state;
       const clock = (parseEngine(st) ?? defaultEngine).clock;
-      const w = yield* worldOf(store, { history: false, view: true });
+      const w = yield* loadWorld(store, store.readRaw, { history: false });
       const { lens, config, entities, claims } = yield* lensOf(read);
       // NPCs stand where their routines put them now (world/whereabouts.ts).
       const standing = standingAt(entities, w.world.calendar, clock);
@@ -1219,108 +1211,31 @@ const learn = Command.make(
 // ---- time ------------------------------------------------------------------------------
 /** The campaign calendar, or null (with a warning when the file is there but does not read). */
 const calendarOf = (store: Store) =>
-  Effect.gen(function* () {
-    const text = yield* store.read(CALENDAR_PATH);
-    if (text === null) return { calendar: null, warnings: [] as Warning[] };
-    const c = parseCalendar(text);
-    return c.ok
-      ? { calendar: c.calendar, warnings: [] as Warning[] }
-      : {
-          calendar: null,
-          warnings: [
-            {
-              code: "BAD_CALENDAR",
-              message: `${CALENDAR_PATH} does not read (${c.issues.join(", ")}), so time shows as Day N, HH:MM. Run bardo check.`,
-              path: CALENDAR_PATH,
-            },
-          ] as Warning[],
-        };
-  });
+  store.read(CALENDAR_PATH).pipe(Effect.map(readCalendar));
 
 // ---- the world (M3) --------------------------------------------------------------------
 /**
- * The campaign's world data: its seed (bardo.json), pack, calendar and world files. A world
- * file that is there but does not read leaves the world out of views (`broken`), with a
- * warning: views never guess, and world seed refuses to write over it.
+ * The campaign's world (see readWorld in core), from its files. The caller names how they are
+ * read: a command that commits passes `store.read`, which records each file's hash for the
+ * STALE check; a view commits nothing and passes `store.readRaw`. `history: false` skips
+ * history.md, which only the reports and world seed need.
  */
-const worldOf = (
+const loadWorld = (
   store: Store,
-  // history: false skips history.md (the world line needs none); view: true reads without
-  // recording hashes for the STALE check (a view commits nothing).
-  opts: { readonly history?: boolean; readonly view?: boolean } = {},
+  readFile: Store["read"] | Store["readRaw"],
+  opts: { readonly history: boolean },
 ) =>
   Effect.gen(function* () {
-    const get = opts.view ? store.readRaw : store.read;
     const config = yield* store.config;
-    const { calendar, warnings: calWarnings } = yield* calendarOf(store);
-    const warnings: Warning[] = [...calWarnings];
-    let broken = false;
-    const unreadable = (path: string, what: string) => {
-      broken = true;
-      warnings.push({
-        code: "BAD_WORLD_FILE",
-        message: `${path} does not read (${what}), so the world is left out. Run bardo check.`,
-        path,
-      });
-    };
-    const packText = yield* get(PACK_PATH);
-    let pack = DEFAULT_PACK;
-    if (packText !== null) {
-      const p = parsePack(packText);
-      if (p.ok) pack = p.pack;
-      else unreadable(PACK_PATH, "its schema does not hold");
-    }
-    const load = <D>(
-      path: string,
-      text: string | null,
-      parse: (
-        t: string,
-      ) => { ok: true; doc: D } | { ok: false; issues: readonly string[] },
-    ): D | null => {
-      if (text === null) return null;
-      const r = parse(text);
-      if (r.ok) return r.doc;
-      unreadable(path, r.issues.join(", "));
-      return null;
-    };
-    const geography = load<GeographyDoc>(
-      GEOGRAPHY_PATH,
-      yield* get(GEOGRAPHY_PATH),
-      parseGeography,
+    const calendar = yield* readFile(CALENDAR_PATH);
+    const pack = yield* readFile(PACK_PATH);
+    const geography = yield* readFile(GEOGRAPHY_PATH);
+    const markets = yield* readFile(MARKETS_PATH);
+    const history = opts.history ? yield* readFile(HISTORY_PATH) : null;
+    return readWorld(
+      { pack, calendar, geography, markets, history },
+      config.world,
     );
-    const goods = pack.goods.map((g) => g.name);
-    const markets = load<readonly EconomyProfile[]>(
-      MARKETS_PATH,
-      yield* get(MARKETS_PATH),
-      (t) => parseMarkets(t, goods),
-    );
-    // The world line needs no history: only the reports and world seed read it.
-    const history =
-      opts.history === false
-        ? null
-        : load<readonly HistoryEvent[]>(
-            HISTORY_PATH,
-            yield* get(HISTORY_PATH),
-            parseHistory,
-          );
-    const calendarExists = (yield* get(CALENDAR_PATH)) !== null;
-    const world: WorldData = {
-      seed: config.world?.seed ?? null,
-      pack,
-      calendar,
-      geography,
-      markets,
-      history,
-      minutesPerStage:
-        config.world?.minutesPerStage ?? DEFAULT_MINUTES_PER_STAGE,
-    };
-    return {
-      world,
-      broken,
-      warnings,
-      packExists: packText !== null,
-      calendarExists,
-    };
   });
 
 /** A place's world line as a view names things. */
@@ -1438,7 +1353,7 @@ const timeShow = guarded(false, (view) =>
     const { store, lens } = yield* view;
     const config = yield* store.config;
     const { map } = yield* store.entities;
-    const w = yield* worldOf(store, { history: false, view: true });
+    const w = yield* loadWorld(store, store.readRaw, { history: false });
     const { calendar } = w.world;
     const { warnings } = w;
     const st = yield* store.state;
@@ -2746,7 +2661,7 @@ const worldShow = (gm: boolean) =>
       const { store, lens } = yield* view;
       const config = yield* store.config;
       const { map } = yield* store.entities;
-      const w = yield* worldOf(store, { history: gm, view: true });
+      const w = yield* loadWorld(store, store.readRaw, { history: gm });
       const st = yield* store.state;
       const clock = (parseEngine(st) ?? defaultEngine).clock;
       const calendar = w.world.calendar;
@@ -2905,7 +2820,7 @@ const worldSeed = Command.make(
         const { store } = yield* view;
         const config = yield* store.config;
         const { map, paths } = yield* store.entities;
-        const w = yield* worldOf(store);
+        const w = yield* loadWorld(store, store.read, { history: true });
         if (w.broken)
           return yield* bardoError(
             "BAD_FILE",
