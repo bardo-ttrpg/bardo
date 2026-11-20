@@ -1,4 +1,5 @@
 // Security review of the campaign store (M5): forged .bardo/ files, links, pipes and limits.
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   linkSync,
@@ -17,6 +18,7 @@ import {
   bardoIn,
   cleanup,
   copyExample,
+  ENTRY,
   snapshot,
   tempDir,
 } from "./helpers.ts";
@@ -404,3 +406,48 @@ describe("store #4: a hard-linked log is not appended to", () => {
       expect(readFileSync(out, "utf8")).toBe('{"keep":"me"}\n');
     });
 });
+
+describe.skipIf(process.platform === "win32")(
+  "store #6: a named pipe gives a clean error and does not hang",
+  () => {
+    /** bardo as a process, killed after 10 s so a hang fails the test instead of the run. */
+    const timed = (dir: string, args: string[]) => {
+      const r = spawnSync(
+        process.execPath,
+        [ENTRY, "--campaign", dir, ...args],
+        {
+          encoding: "utf8",
+          timeout: 10_000,
+        },
+      );
+      return {
+        signal: r.signal,
+        json: (() => {
+          try {
+            return JSON.parse(r.stdout.trim().split("\n").pop() ?? "");
+          } catch {
+            return null;
+          }
+        })(),
+      };
+    };
+    for (const [rel, args] of [
+      ["npcs/pipe.md", ["scene", "--json"]],
+      ["npcs/pipe.md", ["check", "--json"]],
+      ["rules/pipe.md", ["rules", "--json"]],
+      [".bardo/events.jsonl", ["record", "x", "--json"]],
+      [".bardo/state.json", ["roll", "d6", "--reason", "x", "--json"]],
+    ] as const)
+      it(`a pipe at ${rel}: ${args[0]} refuses with BAD_FILE`, () => {
+        const dir = campaign();
+        mkdirSync(join(dir, ".bardo"), { recursive: true });
+        expect(spawnSync("mkfifo", [join(dir, rel)]).status).toBe(0);
+        const r = timed(dir, [...args]);
+        expect(r.signal).toBeNull();
+        expect(r.json).toMatchObject({
+          ok: false,
+          error: { code: "BAD_FILE" },
+        });
+      }, 20_000);
+  },
+);
