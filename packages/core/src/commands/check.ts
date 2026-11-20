@@ -3,7 +3,7 @@ import {
   combatChoice,
   parseConfig,
 } from "../campaign/config.ts";
-import { isValidId } from "../campaign/path.ts";
+import { isAgentFileName, isValidId } from "../campaign/path.ts";
 import {
   EntityFileError,
   type EntityKind,
@@ -135,10 +135,21 @@ export function checkCampaign(input: CheckInput): CheckReport {
     else err("BAD_CAMPAIGN", c.message, "bardo.json");
   }
 
+  const files = input.files.filter((f) => {
+    if (!isAgentFileName(f.path.slice(f.path.lastIndexOf("/") + 1)))
+      return true;
+    warn(
+      "AGENT_FILE_NAME",
+      "A coding agent loads a file named claude, agents or gemini as instructions, so Bardo ignores it. Rename the file and its id (for example to claude-2), then run bardo check again.",
+      f.path,
+    );
+    return false;
+  });
+
   const entities = new Map<string, Entity>();
   const texts = new Map<string, string>();
   const text = (e: Entity) => texts.get(e.header.id) ?? "";
-  for (const f of input.files) {
+  for (const f of files) {
     const [folder = ""] = f.path.split("/");
     const kind = kindForFolder(folder);
     if (!kind) continue;
@@ -285,7 +296,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
 
   let claims = 0;
   const allClaims: Claim[] = [];
-  for (const f of input.files) {
+  for (const f of files) {
     if (!f.path.startsWith("knowledge/")) continue;
     const holder = f.path.slice("knowledge/".length, -".md".length);
     const k = parseKnowledge(f.text);
@@ -319,7 +330,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
 
   const recorded = recordedApprovals(input.events.lines);
   const ruleIds = new Set<string>();
-  for (const f of input.files) {
+  for (const f of files) {
     const m = /^rules\/([^/]+)\.md$/.exec(f.path);
     if (!m) continue;
     const r = parseRuleFile(f.text);
@@ -347,7 +358,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
       );
   }
   const textOf = (path: string) =>
-    input.files.find((f) => f.path === path)?.text ?? null;
+    files.find((f) => f.path === path)?.text ?? null;
   const { world, parsed } = readWorld(
     {
       pack: input.packText ?? null,
@@ -538,8 +549,8 @@ export function checkCampaign(input: CheckInput): CheckReport {
     input.events.lines.length === 0 && input.events.bad.length === 0;
   const expected = expectedHashes(input.events.lines);
   const handEdits: { path: string; hash: Sha256 | null }[] = [];
-  const present = new Map(input.files.map((f) => [f.path, f.hash]));
-  for (const f of input.files) {
+  const present = new Map(files.map((f) => [f.path, f.hash]));
+  for (const f of files) {
     if (!isTrackedPath(f.path) || baseline) continue;
     const want = expected.get(f.path);
     if (want === f.hash) continue;

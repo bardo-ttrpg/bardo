@@ -14,6 +14,7 @@ import {
   engineHash,
   type FileChange,
   groupAt,
+  isAgentFileName,
   isRecord,
   isRefusal,
   isSafePath,
@@ -476,6 +477,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               paths.add(rel);
               if (!isSafePath(rel))
                 throw bardoError("INTERNAL", `Unsafe path ${rel}.`);
+              if (isAgentFileName(name)) continue;
               const r = readEntityFile(rel);
               if (!reads.has(rel))
                 reads.set(rel, r.kind === "file" ? r.hash : null);

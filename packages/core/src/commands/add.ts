@@ -1,5 +1,10 @@
 import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
-import { isValidId, slugify } from "../campaign/path.ts";
+import {
+  isAgentFileName,
+  isValidId,
+  plainSlug,
+  slugify,
+} from "../campaign/path.ts";
 import {
   type EntityHeader,
   type EntityKind,
@@ -150,12 +155,13 @@ export function neutralId(
   world: Pick<AddWorld, "entities" | "paths">,
 ): string {
   const base =
-    slugify(shownAs.replace(/^\s*(a|an|the)\s+/i, "")) ??
-    slugify(shownAs) ??
+    plainSlug(shownAs.replace(/^\s*(a|an|the)\s+/i, "")) ??
+    plainSlug(shownAs) ??
     kind;
   for (let n = 1; ; n++) {
     const id = n === 1 ? base : `${base.slice(0, 56).replace(/-+$/, "")}-${n}`;
     if (
+      isValidId(id) &&
       !world.entities.has(id) &&
       !world.paths.has(`${folderFor(kind)}/${id}.md`) &&
       (kind === "place" || exitInto(id, world.entities) === undefined)
@@ -244,6 +250,12 @@ export function decideAdd(
     (input.shownAs !== undefined
       ? neutralId(input.shownAs, input.kind, world)
       : slugify(input.name));
+  if (id !== undefined && id !== null && isAgentFileName(id))
+    return refuse(
+      "BAD_ID",
+      `“${id}” cannot be an id: it must not be a reserved device name or an agent instruction file name such as claude, agents or gemini.`,
+      "Pass --id <other-id>, or leave --id out and Bardo makes one. The character can still be called that name.",
+    );
   if (id === null || !isValidId(id))
     return refuse(
       "BAD_ID",

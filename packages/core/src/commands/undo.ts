@@ -1,4 +1,4 @@
-import { isSafePath, isValidId } from "../campaign/path.ts";
+import { isAgentFileName, isSafePath, isValidId } from "../campaign/path.ts";
 import { ENTITY_FOLDERS, parseEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { isRecord } from "../guards.ts";
@@ -131,10 +131,15 @@ const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;
  * writes. bardo.json; an entity, knowledge or rule file named by a valid id; a session log named
  * by its date; the fixed world files. Never .bardo/, the guides `init` writes once, or any other
  * name, in a tracked folder or not, that an agent or editor loads (`sessions/CLAUDE.md`,
- * `.claude/settings.json`, `.mcp.json`).
+ * `.claude/settings.json`, `.mcp.json`), nor a claude, agents or gemini file in any case and any
+ * folder (`npcs/Agents.md`), which a case-insensitive file system aliases to one.
  */
 export const isWritablePath = (path: string): boolean => {
-  if (!isSafePath(path)) return false;
+  if (
+    !isSafePath(path) ||
+    isAgentFileName(path.slice(path.lastIndexOf("/") + 1))
+  )
+    return false;
   if (path === "bardo.json" || WORLD_FILES.has(path) || SESSION.test(path))
     return true;
   const id = BY_ID.exec(path)?.[1];

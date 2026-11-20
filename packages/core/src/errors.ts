@@ -21,7 +21,7 @@ export const ERROR_CODES = {
   ],
   BAD_ID: [
     "usage",
-    "An id must be lowercase letters, digits, - or _, start with a letter, and not be a reserved device name.",
+    "An id must be lowercase letters, digits, - or _, start with a letter, and not be a reserved device name or an agent instruction file name such as claude, agents or gemini.",
   ],
   BAD_TEXT: [
     "usage",
