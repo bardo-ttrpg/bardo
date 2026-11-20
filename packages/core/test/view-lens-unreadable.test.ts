@@ -5,8 +5,8 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
 import { isRefusal } from "../src/errors.ts";
-import { lensFor, tolerantEntities } from "../src/views/viewLens.ts";
 import { recoverProtected } from "../src/views/recover.ts";
+import { lensFor, tolerantEntities } from "../src/views/viewLens.ts";
 
 // Built from char codes, because Biome rewrites an escape for an invisible character into the
 // character itself.

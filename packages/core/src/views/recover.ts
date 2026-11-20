@@ -1,4 +1,4 @@
-import { type Protected, normalProtected } from "./lens.ts";
+import { normalProtected, type Protected } from "./lens.ts";
 
 const MAX_SCAN = 64 * 1024;
 const MAX_LINES = 400;
