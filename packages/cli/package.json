@@ -12,6 +12,16 @@
   "bugs": {
     "url": "https://github.com/armando-andre/bardo/issues"
   },
+  "funding": [
+    {
+      "type": "stripe",
+      "url": "https://buy.stripe.com/fZudR94Ix7eya4V6lyf7i07"
+    },
+    {
+      "type": "stripe",
+      "url": "https://buy.stripe.com/7sY8wP6QF7ey3GxdO0f7i08"
+    }
+  ],
   "keywords": [
     "rpg",
     "tabletop",

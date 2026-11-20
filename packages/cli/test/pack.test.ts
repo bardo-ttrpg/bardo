@@ -19,6 +19,15 @@ const packed = () => {
 };
 
 describe("the published package", () => {
+  it("lists the same support links as the repo's Sponsor button", () => {
+    const sponsor = readFileSync(
+      new URL("../../../.github/FUNDING.yml", import.meta.url),
+      "utf8",
+    ).match(/https:\/\/[^"\s]+/g);
+    const funding = MANIFEST.funding as { url: string }[];
+    expect(funding.map((f) => f.url)).toEqual(sponsor);
+  });
+
   it("holds package.json, the bundled bin, the licence and the README, and nothing else", () => {
     expect(packed()).toEqual([
       "LICENSE",
