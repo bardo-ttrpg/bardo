@@ -35,22 +35,42 @@ export interface Viewing extends LensSource {
   readonly lens: Lens;
 }
 
+/**
+ * What a GM view (--gm without --as) reads for its lens. A player view always reads the config,
+ * the entities, the event log and its viewers' knowledge: it cannot redact without them.
+ *   config    history --gm: it names no entity, so it works while an entity file is broken;
+ *   entities  the default: its lens names entities;
+ *   log       scene --gm: the entities and the event and dice logs, as scene always read them
+ *             (an unreadable log fails it).
+ */
+export type GmReads = "config" | "entities" | "log";
+
 export interface LensOptions {
-  /**
-   * false: a GM view that names no entity (history --gm) reads no entity file, so it works
-   * while one is broken. A player view always reads them: it cannot redact without them.
-   */
-  readonly names?: boolean;
+  readonly gm?: GmReads;
 }
 
-const strictSource = (store: Store, spec: ViewSpec, names: boolean) =>
+/**
+ * What the lens of `spec` is built from, fail-closed. With `lensOf` it is the two steps of
+ * viewLens, for a caller that reads more before a view may be refused (scene).
+ */
+export const lensSource = (
+  store: Store,
+  spec: ViewSpec,
+  options: LensOptions = {},
+) =>
   Effect.gen(function* () {
+    const gm = spec.kind === "gm" ? (options.gm ?? "entities") : null;
     const config = yield* store.config;
-    if (spec.kind === "gm" && !names)
-      return { config, entities: new Map(), claims: [], retired: [] };
+    if (gm === "config")
+      return {
+        config,
+        entities: new Map(),
+        claims: [],
+        retired: [],
+      } satisfies LensSource;
     const { map } = yield* store.entities;
     const retired =
-      spec.kind === "gm" ? [] : retiredOf((yield* store.logs).events.lines);
+      gm === "entities" ? [] : retiredOf((yield* store.logs).events.lines);
     const claims: Claim[] = [];
     for (const id of lensViewers(spec, config, map))
       claims.push(...(yield* store.knowledge(id)).claims);
@@ -84,14 +104,18 @@ const tolerantSource = (store: Store, spec: ViewSpec) =>
     return { config, entities, claims, retired } satisfies LensSource;
   });
 
-const built = (spec: ViewSpec, source: LensSource) =>
+/** The lens of `spec` from `source`, or the view's refusal. */
+export const lensOf = (spec: ViewSpec, source: LensSource) =>
   Effect.gen(function* () {
     const lens = lensFor(spec, source);
     if (isRefusal(lens)) return yield* fromRefusal(lens);
     return { ...source, lens } satisfies Viewing;
   });
 
-/** The lens of the view `spec`, from the files as they are now (see the top of this file). */
+/**
+ * The lens of the view `spec`, from the files as they are now (see the top of this file).
+ * Tolerant mode takes no options: check reads whatever it can.
+ */
 export function viewLens(
   store: Store,
   spec: ViewSpec,
@@ -101,8 +125,13 @@ export function viewLens(
 export function viewLens(
   store: Store,
   spec: ViewSpec,
-  mode: "fail-closed" | "tolerant",
+  mode: "fail-closed",
   options?: LensOptions,
+): Effect.Effect<Viewing, BardoError>;
+export function viewLens(
+  store: Store,
+  spec: ViewSpec,
+  mode: "fail-closed" | "tolerant",
 ): Effect.Effect<Viewing, BardoError>;
 export function viewLens(
   store: Store,
@@ -110,11 +139,10 @@ export function viewLens(
   mode: LensMode,
   options: LensOptions = {},
 ): Effect.Effect<Viewing | null, BardoError> {
-  const names = options.names ?? true;
   if (mode === "tolerant")
-    return Effect.flatMap(tolerantSource(store, spec), (s) => built(spec, s));
-  const strict = Effect.flatMap(strictSource(store, spec, names), (s) =>
-    built(spec, s),
+    return Effect.flatMap(tolerantSource(store, spec), (s) => lensOf(spec, s));
+  const strict = Effect.flatMap(lensSource(store, spec, options), (s) =>
+    lensOf(spec, s),
   );
   return mode === "optional"
     ? Effect.orElseSucceed(strict, () => null)

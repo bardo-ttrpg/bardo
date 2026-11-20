@@ -100,7 +100,7 @@ import { Effect, FileSystem, Option, Path } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { emission, type Outcome, protect, resetEmission } from "./boundary.ts";
 import { BardoError, bardoError, fromRefusal } from "./errors.ts";
-import { type Viewing, viewLens } from "./lens.ts";
+import { lensOf, lensSource, type Viewing, viewLens } from "./lens.ts";
 import { emitFailure, emitSuccess, type Success } from "./output.ts";
 import {
   locateCampaign,
@@ -627,14 +627,13 @@ const scene = Command.make("scene", { as: asFlag, gm: gmFlag }, (input) =>
     Effect.gen(function* () {
       const spec = yield* viewSpec(input);
       const store = yield* open;
-      const { lens, config, entities, claims } = yield* viewLens(
-        store,
-        spec,
-        "fail-closed",
-      );
+      // The lens data is read first, then the state and the world, and only then is a view
+      // refused: an unreadable file wins over a refusal, as in history.
+      const source = yield* lensSource(store, spec, { gm: "log" });
       const st = yield* store.state;
       const clock = (parseEngine(st) ?? defaultEngine).clock;
       const w = yield* worldOf(store, { history: false, view: true });
+      const { lens, config, entities, claims } = yield* lensOf(spec, source);
       // NPCs stand where their routines put them now (world/whereabouts.ts).
       const standing = standingAt(entities, w.world.calendar, clock);
       const v = sceneView({ config, entities: standing, claims }, lens);
@@ -2578,7 +2577,7 @@ const history = Command.make(
         const st = yield* store.state;
         const limit = Math.max(1, Math.min(input.limit, 1000));
         const { lens } = yield* viewLens(store, spec, "fail-closed", {
-          names: false,
+          gm: "config",
         });
         const { data: v, warnings: flagged } = historyView(
           events.lines,

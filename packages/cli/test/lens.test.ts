@@ -6,8 +6,14 @@ import type { ViewSpec } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
-import { type LensMode, type LensOptions, viewLens } from "../src/lens.ts";
-import { openStore } from "../src/store.ts";
+import {
+  type LensMode,
+  type LensOptions,
+  lensOf,
+  lensSource,
+  viewLens,
+} from "../src/lens.ts";
+import { openStore, type Store } from "../src/store.ts";
 import { cleanup, copyExample } from "./helpers.ts";
 
 const made: string[] = [];
@@ -39,7 +45,9 @@ const viewIn = (
       const r = yield* Effect.result(
         mode === "optional"
           ? viewLens(store, spec, mode, options)
-          : viewLens(store, spec, mode, options),
+          : mode === "fail-closed"
+            ? viewLens(store, spec, mode, options)
+            : viewLens(store, spec, mode),
       );
       return r._tag === "Success"
         ? { ok: true as const, view: r.success }
@@ -119,23 +127,77 @@ describe("viewLens when an entity file does not parse", () => {
     expect(t.view.entities.has("hooded-pilgrim")).toBe(true);
     expect(t.view.lens.redact("Sister Ide")).toBe("a hooded pilgrim");
   });
-  it("a GM lens that names nothing reads no entity file", async () => {
+  it("a GM lens that reads only the config reads no entity file", async () => {
     const dir = campaign();
     put(dir, "npcs/broken.md", BROKEN_ENTITY);
     const gm: ViewSpec = { kind: "gm" };
-    expect(await viewIn(dir, gm, "fail-closed")).toEqual({
-      ok: false,
-      code: "BAD_FILE",
-    });
-    const r = await viewIn(dir, gm, "fail-closed", { names: false });
-    if (!r.ok || r.view === null) throw new Error("no GM view");
-    expect(r.view.entities.size).toBe(0);
-    expect(r.view.lens.view).toBe("gm");
+    for (const reads of [undefined, "entities", "log"] as const)
+      expect(
+        await viewIn(dir, gm, "fail-closed", reads ? { gm: reads } : {}),
+        String(reads),
+      ).toEqual({ ok: false, code: "BAD_FILE" });
+    for (const mode of ["fail-closed", "optional"] as const) {
+      const r = await viewIn(dir, gm, mode, { gm: "config" });
+      if (!r.ok || r.view === null) throw new Error("no GM view");
+      expect(r.view.entities.size).toBe(0);
+      expect(r.view.lens.view).toBe("gm");
+    }
     // A player view always needs the entities.
-    expect(await viewIn(dir, party, "fail-closed", { names: false })).toEqual({
+    expect(await viewIn(dir, party, "fail-closed", { gm: "config" })).toEqual({
       ok: false,
       code: "BAD_FILE",
     });
+  });
+});
+
+describe("which GM lens reads the event log (review m5-lens P2-2)", () => {
+  it("only gm: log fails on an unreadable log; a player lens always reads it", async () => {
+    const dir = campaign();
+    mkdirSync(join(dir, ".bardo/events.jsonl"), { recursive: true });
+    const gm: ViewSpec = { kind: "gm" };
+    expect(await viewIn(dir, gm, "fail-closed", { gm: "log" })).toEqual({
+      ok: false,
+      code: "INTERNAL",
+    });
+    for (const reads of ["config", "entities"] as const)
+      expect((await viewIn(dir, gm, "fail-closed", { gm: reads })).ok).toBe(
+        true,
+      );
+    expect(await viewIn(dir, party, "fail-closed", { gm: "config" })).toEqual({
+      ok: false,
+      code: "INTERNAL",
+    });
+  });
+});
+
+describe("lensSource then lensOf: viewLens in two steps (scene)", () => {
+  it("reads first and refuses only when the lens is built", async () => {
+    const dir = campaign();
+    const spec: ViewSpec = { kind: "character", id: "hollis" };
+    const r = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* openStore(dir);
+        const source = yield* lensSource(store, spec);
+        const built = yield* Effect.result(lensOf(spec, source));
+        return {
+          entities: source.entities.size,
+          refused: built._tag === "Failure" ? built.failure.code : null,
+        };
+      }).pipe(Effect.provide(NodeServices.layer)),
+    );
+    expect(r.entities).toBeGreaterThan(0);
+    expect(r.refused).toBe("USAGE");
+  });
+});
+
+describe("tolerant mode takes no options (review m5-lens P3-1)", () => {
+  it("the types refuse a tolerant lens with options", () => {
+    const typed = (store: Store) => [
+      // @ts-expect-error tolerant mode reads whatever it can, so it takes no options
+      viewLens(store, { kind: "gm" }, "tolerant", { gm: "config" }),
+      viewLens(store, { kind: "gm" }, "tolerant"),
+    ];
+    expect(typeof typed).toBe("function");
   });
 });
 
