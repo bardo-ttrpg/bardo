@@ -46,20 +46,19 @@ pnpm playtest --matrix --only-failed private/runs/matrix-<stamp>.json
 - **`--only-failed <matrix.json>`** runs again only the cells that did not pass there (failed, unavailable or skipped), with that file's runs, turns and timeout unless given. `--agents` and `--scripts` narrow it further.
 - Exit code 1 when a cell failed or no cell passed at all; unavailable cells alone are not a fail.
 
-```text
-== matrix: claude, opencode x core-10; 1 passing run(s) in a row per cell, 3 turn(s)
-codex: codex is not on PATH; its cells are skipped
-21:14:03 opencode core-10 run 1: PASS, 1 min 12 s, opencode-core-10-20261119T211251Z-1a2b3c
-21:14:40 claude core-10 run 1: PASS, 1 min 49 s, claude-core-10-20261119T211251Z-4d5e6f
+`pnpm playtest:quick --agents opencode` on 2026-11-20 (90 s in all, build included):
 
-cell              runs  result       time         run folders
-claude core-10    1     PASS         1 min 49 s   claude-core-10-20261119T211251Z-4d5e6f
-codex core-10     0     unavailable  0 s          -
-opencode core-10  1     PASS         1 min 12 s   opencode-core-10-20261119T211251Z-1a2b3c
-codex unavailable: codex is not on PATH; its remaining cells were skipped
-2/3 cell(s) passed, 0 failed, 1 unavailable or skipped; total time 1 min 49 s
-matrix: /home/me/bardo/private/runs/matrix-20261119T211251Z.json
+```text
+== matrix: opencode x core-10; 1 passing run(s) in a row per cell, 3 turn(s)
+01:04:44 opencode core-10 run 1: PASS, 1 min 27 s, opencode-core-10-20261120T010317Z-19f45f
+
+cell              runs  result  time        run folders
+opencode core-10  1     PASS    1 min 27 s  opencode-core-10-20261120T010317Z-19f45f
+1/1 cell(s) passed, 0 failed, 0 unavailable or skipped; total time 1 min 27 s
+matrix: /home/armando/projects/bardo-cli/private/runs/matrix-20261120T010317Z.json
 ```
+
+An agent that runs out of usage, or is not on PATH, shows in the table as `unavailable` (and its later cells as `skipped`), with a line such as `codex unavailable: codex rules-10: turn 7: usage limit: You've hit your usage limit. ...; its remaining cells were skipped`.
 
 | Agent      | Turn 1                                                                            | Later turns                                       | Model                                                                |
 | ---------- | --------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
