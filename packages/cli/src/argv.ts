@@ -7,8 +7,8 @@ const FALSE = new Set(["false", "no", "off", "0", "n"]);
 export function jsonMode(argv: readonly string[]): boolean {
   let json = false;
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i] as string;
-    if (a === "--") break;
+    const a = argv[i];
+    if (a === undefined || a === "--") break;
     if (a === "--no-json") json = false;
     else if (a.startsWith("--json=")) json = !FALSE.has(a.slice(7));
     else if (a === "--json") {

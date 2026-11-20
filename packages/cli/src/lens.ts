@@ -22,6 +22,11 @@ export interface Viewing extends LensSource {
   readonly lens: Lens;
 }
 
+/**
+ * How much of the campaign a lens reads. A GM lens may stop early: `config` reads bardo.json only,
+ * `entities` adds the entity files, `log` adds the event log (the retired names). Any other view
+ * reads everything, as `log` does.
+ */
 export type GmReads = "config" | "entities" | "log";
 
 export interface LensOptions {
@@ -30,9 +35,10 @@ export interface LensOptions {
 
 const readSource = (store: Store, spec: ViewSpec, options: LensOptions) =>
   Effect.gen(function* () {
-    const gm = spec.kind === "gm" ? (options.gm ?? "entities") : null;
+    const reads: GmReads =
+      spec.kind === "gm" ? (options.gm ?? "entities") : "log";
     const config = yield* store.config;
-    if (gm === "config")
+    if (reads === "config")
       return {
         config,
         entities: new Map(),
@@ -41,7 +47,7 @@ const readSource = (store: Store, spec: ViewSpec, options: LensOptions) =>
       } satisfies LensSource;
     const { map } = yield* store.entities;
     const retired =
-      gm === "entities" ? [] : retiredOf((yield* store.logs).events.lines);
+      reads === "entities" ? [] : retiredOf((yield* store.logs).events.lines);
     const claims: Claim[] = [];
     for (const id of lensViewers(spec, config, map))
       claims.push(...(yield* store.knowledge(id)).claims);
@@ -82,9 +88,18 @@ const built = (spec: ViewSpec, source: LensSource) =>
     return { ...source, lens } satisfies Viewing;
   });
 
-declare const lensReadBrand: unique symbol;
-export interface LensRead {
-  readonly [lensReadBrand]: true;
+/** A token for what `lensSource` read. Only `lensSource` makes one, and `lensOf` takes it back. */
+export class LensRead {
+  // A private field makes the class nominal: no other object has this type.
+  readonly #token = true;
+  static made(): LensRead {
+    const read = new LensRead();
+    Object.freeze(read);
+    return read;
+  }
+  get isMade(): boolean {
+    return this.#token;
+  }
 }
 const reads = new WeakMap<LensRead, { spec: ViewSpec; source: LensSource }>();
 
@@ -94,7 +109,7 @@ export const lensSource = (
   options: LensOptions = {},
 ) =>
   Effect.map(readSource(store, spec, options), (source) => {
-    const read = Object.freeze({}) as LensRead;
+    const read = LensRead.made();
     reads.set(read, { spec, source });
     return read;
   });
