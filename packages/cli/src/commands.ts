@@ -9,13 +9,11 @@ import {
   decideAccept,
   decideAdd,
   decideLearn,
-  decideMove,
   decidePackUse,
   decideRecord,
   decideRoutine,
   decideRulesAdd,
   decideRulesApprove,
-  decideTravel,
   decideUndo,
   decideWorldSeed,
   defaultConfig,
@@ -25,13 +23,10 @@ import {
   type Entity,
   ERROR_CODES,
   eventFor,
-  type Fired,
-  firedView,
   GEOGRAPHY_PATH,
   gmReport,
   historyView,
   isRefusal,
-  type Lens,
   MARKETS_PATH,
   MAX_CAMPAIGN_NAME,
   offscreenAt,
@@ -60,6 +55,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { emission } from "./boundary.ts";
 import { condition, counter } from "./commands/counter.ts";
 import { fight } from "./commands/fight.ts";
+import { move, travel } from "./commands/move.ts";
 import { roll } from "./commands/roll.ts";
 import {
   anyShown,
@@ -82,7 +78,7 @@ import {
   storeOptions,
   viewSpec,
 } from "./commands/shared.ts";
-import { firedLines, time } from "./commands/time.ts";
+import { time } from "./commands/time.ts";
 import {
   loadWorld,
   placesOf,
@@ -721,188 +717,6 @@ const learn = Command.make(
 ).pipe(
   Command.withDescription(
     "One character learns (or forgets) one thing, privately",
-  ),
-);
-
-// ---- move and travel ---------------------------------------------------------------------
-const moversArg = Argument.String("ids").pipe(
-  Argument.withDescription("Who moves: character or NPC ids"),
-  Argument.atLeast(1),
-);
-const toFlag = Flag.String("to").pipe(
-  Flag.withDescription("The place they go to (an id)"),
-);
-
-/** What a move or travel shows: names as the party knows them, GM-only consequences left out. */
-const movedFor = (
-  lens: Lens,
-  o: {
-    movers: string[];
-    to: string;
-    clock: { text: string };
-    fired: Fired[];
-    legs?: {
-      from: string;
-      to: string;
-      scaled: number;
-      arrive: { text: string };
-    }[];
-  },
-) => ({
-  movers: o.movers.map((m) => lens.display(m)),
-  to: lens.display(o.to),
-  clock: o.clock,
-  ...(o.legs
-    ? {
-        legs: o.legs.map((l) => ({
-          from: lens.display(l.from),
-          to: lens.display(l.to),
-          minutes: l.scaled,
-          arrive: l.arrive,
-        })),
-      }
-    : {}),
-  ...firedView(lens, o.fired),
-});
-
-const move = Command.make(
-  "move",
-  {
-    ids: moversArg,
-    to: toFlag,
-    force: Flag.Boolean("force").pipe(
-      Flag.withDescription(
-        "Skip the exit check (a teleport, story fiat); needs --reason; takes no time",
-      ),
-      Flag.withDefault(false),
-    ),
-    reason: Flag.String("reason").pipe(
-      Flag.withDescription("Why (required with --force)"),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    guarded(false, (view) =>
-      Effect.gen(function* () {
-        const { store, lens } = yield* view;
-        const config = yield* store.config;
-        const { map } = yield* store.entities;
-        const { calendar, warnings } = yield* calendarOf(store);
-        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
-          decideMove(
-            {
-              ids: splitList(input.ids),
-              to: input.to,
-              force: input.force,
-              reason: opt(input.reason),
-            },
-            {
-              config,
-              entities: map,
-              calendar,
-              knowledge,
-              session,
-              display: (id) => lens.display(id),
-            },
-            ctx,
-          ),
-        );
-        const o = r.plan.output as Parameters<typeof movedFor>[1] & {
-          minutes: number;
-          forced: boolean;
-          reason: string | null;
-        };
-        const data = {
-          ...movedFor(lens, o),
-          minutes: o.minutes,
-          forced: o.forced,
-          reason: o.reason,
-        };
-        return {
-          command: r.plan.command,
-          revision: r.seq,
-          data,
-          warnings: [...r.plan.warnings, ...warnings],
-          text: (d) =>
-            [
-              `${d.movers.map((m) => m.name).join(", ")} moved to ${d.to.name}${d.minutes ? ` (${d.minutes} min)` : ""}${d.forced ? ` [forced: ${d.reason}]` : ""}. It is now ${d.clock.text}.`,
-              ...firedLines(d),
-            ].join("\n"),
-        } satisfies Shown<typeof data>;
-      }),
-    ),
-).pipe(
-  Command.withDescription(
-    "Move characters or NPCs along an exit to a place; the clock runs for the leg",
-  ),
-);
-
-const travel = Command.make(
-  "travel",
-  {
-    ids: moversArg,
-    to: toFlag,
-    by: Flag.String("by").pipe(
-      Flag.withDescription(
-        'A travel mode from bardo.json ("travel": {"modes": {"horse": 0.5}}) that multiplies the minutes',
-      ),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    guarded(false, (view) =>
-      Effect.gen(function* () {
-        const { store, lens } = yield* view;
-        const config = yield* store.config;
-        const { map } = yield* store.entities;
-        const { calendar, warnings } = yield* calendarOf(store);
-        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
-          decideTravel(
-            { ids: splitList(input.ids), to: input.to, by: opt(input.by) },
-            {
-              config,
-              entities: map,
-              calendar,
-              knowledge,
-              session,
-              display: (id) => lens.display(id),
-            },
-            ctx,
-          ),
-        );
-        const o = r.plan.output as Parameters<typeof movedFor>[1] & {
-          minutes: number;
-          by: string | null;
-          factor: number;
-        };
-        const data = {
-          ...movedFor(lens, o),
-          minutes: o.minutes,
-          by: o.by,
-          factor: o.factor,
-        };
-        return {
-          command: r.plan.command,
-          revision: r.seq,
-          data,
-          warnings: [...r.plan.warnings, ...warnings],
-          text: (d) => {
-            const legs = d.legs ?? [];
-            return [
-              `${d.movers.map((m) => m.name).join(", ")} travelled to ${d.to.name}${d.by ? ` by ${d.by}` : ""}: ${legs.length} leg(s), ${d.minutes} min. It is now ${d.clock.text}.`,
-              ...legs.map(
-                (l, n) =>
-                  `  leg ${n + 1}: ${l.from.name} to ${l.to.name}, ${l.minutes} min (arrive ${l.arrive.text})`,
-              ),
-              ...firedLines(d),
-            ].join("\n");
-          },
-        } satisfies Shown<typeof data>;
-      }),
-    ),
-).pipe(
-  Command.withDescription(
-    "Travel by the shortest route of exits; the clock runs for every leg",
   ),
 );
 

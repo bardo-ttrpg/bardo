@@ -15,11 +15,11 @@ import { serializeEntityFile } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { MAX_CLOCK } from "../state.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
-import { clockView } from "../time/clock.ts";
+import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration } from "../time/duration.ts";
-import { passTime, type Whereabouts } from "../time/schedule.ts";
+import { type Fired, passTime, type Whereabouts } from "../time/schedule.ts";
 import { type Leg, planRoute } from "../travel/route.ts";
-import type { Shown } from "../views/lens.ts";
+import type { Lens, Shown } from "../views/lens.ts";
 import {
   effectivePlace,
   followsRoutine,
@@ -33,7 +33,73 @@ import {
   plan,
   validLine,
 } from "./plan.ts";
-import { firedData } from "./time.ts";
+import { firedData, firedView } from "./time.ts";
+
+/** What a move or travel did: who went where, the clock after, and what fired on the way. */
+interface Moved {
+  readonly movers: readonly string[];
+  readonly to: string;
+  readonly minutes: number;
+  readonly clock: ClockView;
+  readonly fired: readonly Fired[];
+}
+export interface MoveOutput extends Moved {
+  // Where each mover was (null: nowhere).
+  readonly from: Readonly<Record<string, string | null>>;
+  readonly forced: boolean;
+  readonly reason: string | null;
+}
+export interface TravelLeg {
+  readonly from: string;
+  readonly to: string;
+  readonly minutes: number;
+  // The leg's minutes in the travel mode.
+  readonly scaled: number;
+  readonly arrive: ClockView;
+}
+export interface TravelOutput extends Moved {
+  readonly from: string;
+  readonly by: string | null;
+  readonly factor: number;
+  readonly legs: readonly TravelLeg[];
+}
+
+/** What a move or travel shows: names as the view knows them, GM-only consequences left out. */
+const movedView = (
+  lens: Lens,
+  o: Moved & { readonly legs?: readonly TravelLeg[] },
+) => ({
+  movers: o.movers.map((m) => lens.display(m)),
+  to: lens.display(o.to),
+  clock: o.clock,
+  ...(o.legs
+    ? {
+        legs: o.legs.map((l) => ({
+          from: lens.display(l.from),
+          to: lens.display(l.to),
+          minutes: l.scaled,
+          arrive: l.arrive,
+        })),
+      }
+    : {}),
+  ...firedView(lens, o.fired),
+});
+
+export const moveView = (o: MoveOutput, lens: Lens) => ({
+  ...movedView(lens, o),
+  minutes: o.minutes,
+  forced: o.forced,
+  reason: o.reason,
+});
+export type MoveView = ReturnType<typeof moveView>;
+
+export const travelView = (o: TravelOutput, lens: Lens) => ({
+  ...movedView(lens, o),
+  minutes: o.minutes,
+  by: o.by,
+  factor: o.factor,
+});
+export type TravelView = ReturnType<typeof travelView>;
 
 export interface MoveWorld {
   readonly config: CampaignConfig;
@@ -154,7 +220,7 @@ export function decideMove(
   },
   world: MoveWorld,
   ctx: CommitContext,
-): Plan | Refusal {
+): Plan<MoveOutput> | Refusal {
   if (input.force && input.reason === null)
     return refuse(
       "REASON_REQUIRED",
@@ -268,7 +334,7 @@ export function decideTravel(
   },
   world: MoveWorld,
   ctx: CommitContext,
-): Plan | Refusal {
+): Plan<TravelOutput> | Refusal {
   const movers = moversOf(input.ids, world.entities);
   if (isRefusal(movers)) return movers;
   const place = destination(input.to, world.entities);

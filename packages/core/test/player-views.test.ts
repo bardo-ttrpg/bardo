@@ -16,6 +16,7 @@ import {
   fightView,
   secretStats,
 } from "../src/commands/fight.ts";
+import { moveView, travelView } from "../src/commands/move.ts";
 import type { RollDraft } from "../src/commands/plan.ts";
 import { decideRoll, rollView } from "../src/commands/roll.ts";
 import {
@@ -446,6 +447,97 @@ describe("firedView and the time views", () => {
         );
         expect(leaks(v)).toEqual([]);
       }),
+    );
+  });
+});
+
+describe("moveView and travelView", () => {
+  const clock = clockView(4, null);
+  it("names movers and places as the view knows them and leaves GM-only consequences out", () => {
+    const v = moveView(
+      {
+        movers: ["wren", "hooded"],
+        from: { wren: "inn", hooded: "inn" },
+        to: "crossing",
+        minutes: 4,
+        forced: false,
+        reason: null,
+        clock,
+        fired: [firedOf({ gm: true })],
+      },
+      party,
+    );
+    expect(v).toEqual({
+      movers: [{ id: "wren", name: "Wren" }, { name: "a hooded pilgrim" }],
+      to: { name: "a nameless crossing" },
+      clock,
+      fired: [],
+      gmFired: 1,
+      minutes: 4,
+      forced: false,
+      reason: null,
+    });
+  });
+  it("shows each leg's scaled minutes, its ends named as known", () => {
+    const v = travelView(
+      {
+        movers: ["wren"],
+        from: "inn",
+        to: "crossing",
+        by: "horse",
+        factor: 0.5,
+        legs: [
+          { from: "inn", to: "crossing", minutes: 8, scaled: 4, arrive: clock },
+        ],
+        minutes: 4,
+        clock,
+        fired: [],
+      },
+      party,
+    );
+    expect(Object.keys(v)).toEqual([
+      "movers",
+      "to",
+      "clock",
+      "legs",
+      "fired",
+      "gmFired",
+      "minutes",
+      "by",
+      "factor",
+    ]);
+    expect(v.legs).toEqual([
+      {
+        from: { id: "inn", name: "The Inn" },
+        to: { name: "a nameless crossing" },
+        minutes: 4,
+        arrive: clock,
+      },
+    ]);
+  });
+  it("property: a party view of a move never names a hidden entity", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom(...entities.keys()), { minLength: 1 }),
+        fc.constantFrom(...entities.keys()),
+        fc.array(arbFired, { maxLength: 4 }),
+        (movers, to, fired) => {
+          const v = moveView(
+            {
+              movers,
+              from: {},
+              to,
+              minutes: 0,
+              forced: false,
+              reason: null,
+              clock,
+              fired,
+            },
+            party,
+          );
+          expect(leaks(v)).toEqual([]);
+        },
+      ),
     );
   });
 });
