@@ -23,12 +23,9 @@ export function effectivePlace(
   minute: number,
 ): string | null {
   const at = e.header.at;
-  if (!followsRoutine(e)) return at;
-  const r = routineOf(
-    e.header.id,
-    e.header.routine as NonNullable<Entity["header"]["routine"]>,
-    calendar,
-  );
+  const routine = e.header.routine;
+  if (routine === undefined || !followsRoutine(e)) return at;
+  const r = routineOf(e.header.id, routine, calendar);
   if (!r.ok) return at;
   const slot = slotAt(
     r.routine,

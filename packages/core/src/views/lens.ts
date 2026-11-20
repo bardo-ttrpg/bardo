@@ -1,6 +1,7 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
+import { elementAt, isRecord, isStringArray } from "../guards.ts";
 import { type Claim, knowsName } from "../knowledge/knowledge.ts";
 import { escapeRe, stripControl } from "../text.ts";
 import type { Entity } from "../world.ts";
@@ -232,11 +233,12 @@ function replacer(
       let head = text.slice(last, at);
       const art = ARTICLE_BEFORE.exec(head);
       if (art && STARTS_WITH_ARTICLE.test(rep)) {
+        const article = elementAt(art, 2);
         head = head.slice(
           0,
-          head.length - (art[2] as string).length - (art[3] as string).length,
+          head.length - article.length - elementAt(art, 3).length,
         );
-        if (/^\p{Lu}/u.test(art[2] as string))
+        if (/^\p{Lu}/u.test(article))
           rep = rep.charAt(0).toUpperCase() + rep.slice(1);
       }
       out += head + rep;
@@ -362,17 +364,14 @@ export function normalProtected(p: Protected): Protected | null {
   };
 }
 
-const isStrs = (x: unknown): x is string[] =>
-  Array.isArray(x) && x.every((s) => typeof s === "string");
 /** Validates a Protected entry read back from the event log. */
 export function isProtected(x: unknown): x is Protected {
-  if (typeof x !== "object" || x === null || Array.isArray(x)) return false;
-  const o = x as Record<string, unknown>;
   return (
-    typeof o.id === "string" &&
-    isStrs(o.names) &&
-    isStrs(o.secrets) &&
-    (o.shownAs === undefined || typeof o.shownAs === "string")
+    isRecord(x) &&
+    typeof x.id === "string" &&
+    isStringArray(x.names) &&
+    isStringArray(x.secrets) &&
+    (x.shownAs === undefined || typeof x.shownAs === "string")
   );
 }
 
@@ -483,15 +482,16 @@ export function makeLens(
           "giu",
         );
   const ids = new Set([...world.entities.keys(), ...all.map((p) => p.id)]);
-  for (const id of nameRe === null ? [] : ids) {
-    if (terms.has(key(id))) continue;
-    for (const m of id.matchAll(nameRe as RegExp)) {
-      const k = key(m[0]);
-      if (secrets.has(k)) continue;
-      if (own.get(id)?.has(k)) keep(k, id, m.index);
-      else terms.set(key(id), HIDDEN);
+  if (nameRe !== null)
+    for (const id of ids) {
+      if (terms.has(key(id))) continue;
+      for (const m of id.matchAll(nameRe)) {
+        const k = key(m[0]);
+        if (secrets.has(k)) continue;
+        if (own.get(id)?.has(k)) keep(k, id, m.index);
+        else terms.set(key(id), HIDDEN);
+      }
     }
-  }
   const base = replacer(terms, keeps);
   const termsIn = (text: string, opts: ReplaceOptions = {}) => {
     const found: string[] = [];
@@ -571,7 +571,10 @@ export function makeLens(
         ? lifted(gone)
         : shownAs === undefined ||
           (header?.name !== undefined && learned(id, header.name));
-    if (!known) return { name: redact(hideSecrets(shownAs as string)) };
+    if (!known)
+      return {
+        name: shownAs === undefined ? HIDDEN : redact(hideSecrets(shownAs)),
+      };
     const name = e?.name ?? header?.name ?? gone?.names[0] ?? id;
     return { id, name: redact(name) };
   };
@@ -669,10 +672,9 @@ export const CAMPAIGN_MAPS: ReadonlySet<string> = new Set([
   "secrets",
 ]);
 const isClock = (o: object | null) =>
-  o !== null &&
-  !Array.isArray(o) &&
-  typeof (o as { minute?: unknown }).minute === "number" &&
-  typeof (o as { text?: unknown }).text === "string" &&
+  isRecord(o) &&
+  typeof o.minute === "number" &&
+  typeof o.text === "string" &&
   Object.keys(o).every((k) => k === "minute" || k === "text" || k === "day");
 
 export type FieldKind = "fixed" | "bookkeeping" | "campaign";
@@ -789,8 +791,13 @@ export function redactKeys<V>(
   for (const [k, v] of Object.entries(record)) {
     const rk = lens.redact(k);
     if (!Object.hasOwn(out, rk)) out[rk] = v;
-    else if (typeof out[rk] === "number" && typeof v === "number")
-      out[rk] = ((out[rk] as number) + v) as V;
+    else {
+      const prev = out[rk];
+      // V is the caller's own value type: two numbers sum to a number, which is a V only when
+      // V includes number, as it does for the counters and band counts this is called with.
+      if (typeof prev === "number" && typeof v === "number")
+        out[rk] = (prev + v) as V;
+    }
   }
   return out;
 }

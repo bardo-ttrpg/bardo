@@ -132,10 +132,9 @@ export type HistoryIssue =
 
 type Settlements = Pick<Canon, "places"> | ReadonlySet<string>;
 const isSettlement = (s: Settlements, id: string) =>
-  s instanceof Set
-    ? s.has(id)
-    : Object.hasOwn((s as Canon).places, id) &&
-      (s as Canon).places[id]?.kind === "settlement";
+  "places" in s
+    ? Object.hasOwn(s.places, id) && s.places[id]?.kind === "settlement"
+    : s.has(id);
 
 export function validateHistory(
   canon: Settlements,

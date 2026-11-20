@@ -29,8 +29,7 @@ export function festivalsOfYear(
 ): Festival[] {
   if (!Number.isSafeInteger(year) || year < 1) return [];
   const out: Festival[] = [];
-  for (let i = 0; i < c.seasons.length; i++) {
-    const season = c.seasons[i] as CalendarDef["seasons"][number];
+  for (const [i, season] of c.seasons.entries()) {
     const start = season.startDay;
     const end = c.seasons[i + 1]?.startDay ?? baseYear(c);
     const room = end - start;

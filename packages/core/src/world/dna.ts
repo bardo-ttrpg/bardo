@@ -114,10 +114,11 @@ export function materialize<R>(
   generate: (rng: SeedRng) => R,
 ): Materialized<R> {
   const id = entityId(dna, module, path);
-  if (Object.hasOwn(committed, id))
+  const stored = committed[id];
+  if (Object.hasOwn(committed, id) && stored !== undefined)
     return {
       id,
-      record: committed[id] as R,
+      record: stored,
       source: "committed",
       generatorVersion: null,
     };

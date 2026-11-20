@@ -7,6 +7,7 @@ import {
   serializeEntityFile,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
+import { isMember } from "../guards.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { CALENDAR_PATH, serializeCalendar } from "../time/calendarFile.ts";
 import type { Entity } from "../world.ts";
@@ -82,7 +83,9 @@ const campaignId = (p: Place, taken: Set<string>) => {
 };
 
 const routeOf = (l: Link, id: (x: string) => string): WorldRoute => {
-  const [a, b] = [id(l.a), id(l.b)].sort() as [string, string];
+  const x = id(l.a);
+  const y = id(l.b);
+  const [a, b]: [string, string] = x <= y ? [x, y] : [y, x];
   return { a, b, mode: l.mode, crossing: l.crossing, stages: l.stages };
 };
 
@@ -283,9 +286,11 @@ export function decideWorldSeed(
         to: r.a === id ? r.b : r.a,
         minutes: r.stages * perStage,
       }));
-  const isPlaceId = (id: string) =>
-    world.entities.get(id)?.header.kind === "place" ||
-    (placeOf.has(id) && isLeaf(placeOf.get(id) as WorldPlace));
+  const isPlaceId = (id: string) => {
+    if (world.entities.get(id)?.header.kind === "place") return true;
+    const generated = placeOf.get(id);
+    return generated !== undefined && isLeaf(generated);
+  };
   for (const p of places.filter(isLeaf)) {
     const path = placePath(p.id);
     const e = world.entities.get(p.id);
@@ -370,11 +375,7 @@ export function decideWorldSeed(
       const rng = rngFrom(subSeed(dna, "routine", [npc.header.id, "work"]));
       const work = rng.pick(exits);
       const given = npc.header.facts.role;
-      const role: Role =
-        typeof given === "string" &&
-        (ROLES as readonly string[]).includes(given)
-          ? (given as Role)
-          : rng.pick(ROLES);
+      const role: Role = isMember(ROLES, given) ? given : rng.pick(ROLES);
       const r = generateRoutine(
         seed,
         npc.header.id,

@@ -1,3 +1,4 @@
+import { isRecord } from "../guards.ts";
 import type { EventLine } from "../log/events.ts";
 import {
   type CalendarDef,
@@ -240,14 +241,10 @@ export function visitedPlaces(
   for (const e of events) {
     if (undone.has(e.seq) || (e.command !== "move" && e.command !== "travel"))
       continue;
-    const d = e.data as {
-      witnesses?: unknown;
-      from?: unknown;
-      to?: unknown;
-      legs?: unknown;
-    };
+    const d = e.data;
     const witnesses = Array.isArray(d.witnesses) ? d.witnesses : [];
-    if (!witnesses.some((x) => party.includes(x as string))) continue;
+    if (!witnesses.some((x) => typeof x === "string" && party.includes(x)))
+      continue;
     const add = (x: unknown) => {
       if (typeof x === "string") out.add(x);
     };
@@ -257,10 +254,11 @@ export function visitedPlaces(
       for (const [who, p] of Object.entries(d.from))
         if (party.includes(who)) add(p);
     if (Array.isArray(d.legs))
-      for (const l of d.legs as { from?: unknown; to?: unknown }[]) {
-        add(l.from);
-        add(l.to);
-      }
+      for (const l of d.legs)
+        if (isRecord(l)) {
+          add(l.from);
+          add(l.to);
+        }
   }
   return out;
 }

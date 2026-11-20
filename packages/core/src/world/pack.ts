@@ -1,3 +1,4 @@
+import { isMember, isRecord } from "../guards.ts";
 import { hasControl, utf8Length } from "../text.ts";
 
 export type Climate = "mild" | "hot" | "cold";
@@ -82,8 +83,7 @@ export type PackParse =
   | { readonly ok: true; readonly pack: WorldPack }
   | { readonly ok: false; readonly issues: readonly PackIssue[] };
 
-const isObj = (x: unknown): x is Record<string, unknown> =>
-  typeof x === "object" && x !== null && !Array.isArray(x);
+const isObj = isRecord;
 const KEY = /^[a-z][a-z0-9-]{0,23}$/;
 const word = (x: unknown, min: number, max: number): x is string =>
   typeof x === "string" &&
@@ -159,7 +159,7 @@ export function validatePack(raw: unknown): PackParse {
     });
     if (!repeats && new Set(x).size !== x.length)
       bad(at, "holds the same entry twice");
-    return x.filter(each) as string[];
+    return x.filter(each).filter((v) => typeof v === "string");
   };
 
   const names = isObj(raw.names) ? raw.names : null;
@@ -215,7 +215,7 @@ export function validatePack(raw: unknown): PackParse {
       for (const k of ["region", "subregion", "settlement", "landmark"])
         if (
           !(typeof s[k] === "string" && (s[k] === "" || /^ ?\S/.test(s[k]))) ||
-          !(s[k] === "" || word((s[k] as string).trim(), 1, 20))
+          !(s[k] === "" || word(s[k].trim(), 1, 20))
         )
           bad(
             `names.suffixes.${k}`,
@@ -254,9 +254,9 @@ export function validatePack(raw: unknown): PackParse {
           `goods[${i}].name`,
           "must be 1 to 30 characters, trimmed, with no comma, |, comment marker or invisible character",
         );
-      else if (goodNames.includes(g.name as string))
+      else if (goodNames.includes(g.name))
         bad(`goods[${i}].name`, "names a good twice");
-      else goodNames.push(g.name as string);
+      else goodNames.push(g.name);
     });
   const goodList = (at: string, x: unknown, min: number) =>
     list(
@@ -289,16 +289,13 @@ export function validatePack(raw: unknown): PackParse {
       for (const f of Object.keys(v))
         if (!["climate", "goods", "crossing", "settleAs"].includes(f))
           bad(`${at}.${f}`, "is not a terrain field");
-      if (!CLIMATES.includes(v.climate as Climate))
+      if (!isMember(CLIMATES, v.climate))
         bad(`${at}.climate`, "must be mild, hot or cold");
       goodList(`${at}.goods`, v.goods, 1);
-      if (
-        v.crossing !== undefined &&
-        !TERRAIN_CROSSINGS.includes(v.crossing as TerrainCrossing)
-      )
+      if (v.crossing !== undefined && !isMember(TERRAIN_CROSSINGS, v.crossing))
         bad(`${at}.crossing`, "must be ferry, pass or ford");
       if (v.settleAs !== undefined) {
-        const to = t[v.settleAs as string];
+        const to = typeof v.settleAs === "string" ? t[v.settleAs] : undefined;
         if (
           typeof v.settleAs !== "string" ||
           !isObj(to) ||
@@ -352,7 +349,7 @@ export function validatePack(raw: unknown): PackParse {
           ) ||
           !int(v.speed, 1, 100) ||
           !sentence(v.text, 1, 80) ||
-          (v.climate !== undefined && !CLIMATES.includes(v.climate as Climate))
+          (v.climate !== undefined && !isMember(CLIMATES, v.climate))
         )
           bad(
             at,
@@ -382,7 +379,7 @@ export function validatePack(raw: unknown): PackParse {
               `${at}[${i}]`,
               "must be [a kind from weather.kinds, a percent from 1]",
             );
-          else sum += r[1] as number;
+          else sum += r[1];
         });
         if (sum !== 100) bad(at, "the percents must add up to 100");
       }
@@ -408,12 +405,13 @@ export function validatePack(raw: unknown): PackParse {
     "festival names of up to 60 characters",
   );
 
-  if (!Array.isArray(raw.eras) || raw.eras.length < 1 || raw.eras.length > 12)
+  const eras = raw.eras;
+  if (!Array.isArray(eras) || eras.length < 1 || eras.length > 12)
     bad("eras", "must be a list of 1 to 12 eras");
   else {
     let last = 0;
-    raw.eras.forEach((e, i) => {
-      const final = i === (raw.eras as unknown[]).length - 1;
+    eras.forEach((e, i) => {
+      const final = i === eras.length - 1;
       if (
         !isObj(e) ||
         !sentence(e.name, 1, 40) ||
@@ -425,7 +423,7 @@ export function validatePack(raw: unknown): PackParse {
             ? 'must be {"name": "<word>", "until": null} (the last era never ends)'
             : 'must be {"name": "<word>", "until": <a year later than the era before>}',
         );
-      else if (!final) last = e.until as number;
+      else if (!final && typeof e.until === "number") last = e.until;
     });
   }
 
@@ -442,10 +440,7 @@ export function validatePack(raw: unknown): PackParse {
   if (!signs) bad("signs", "must be an object");
   else
     for (const k of ["shortage", "glut", "caravan", "other"])
-      if (
-        !sentence(signs[k], 1, 80) ||
-        (signs[k] as string).split("{good}").length !== 2
-      )
+      if (!sentence(signs[k], 1, 80) || signs[k].split("{good}").length !== 2)
         bad(`signs.${k}`, "must be one line holding {good} once");
 
   const cal = isObj(raw.calendar) ? raw.calendar : null;
