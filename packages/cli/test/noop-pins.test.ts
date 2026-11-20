@@ -221,17 +221,19 @@ describe("world seed: the world already holds everything", () => {
 const NOOP_OR_REFUSAL: [string[], string, number][] = [
   [["condition", "wren", "remove", "prone"], "Nothing changed", 0],
   [["condition", "zed", "add", "prone"], "UNKNOWN_ENTITY", 2],
-  [["rules", "approve", "notice"], "already approved", 0],
+  [["rules", "approve", "climb"], "already approved", 0],
   [["rules", "approve", "nope"], "UNKNOWN_CHECK", 2],
   [["learn", "zed", "A fact."], "UNKNOWN_ENTITY", 2],
 ];
 
 describe("a noop or refusal touches nothing and needs no lock", () => {
   it("leaves no .bardo folder in a fresh campaign", async () => {
-    for (const [args, , code] of NOOP_OR_REFUSAL) {
+    for (const [args, , code] of NOOP_OR_REFUSAL.filter(
+      ([a]) => a[2] !== "climb",
+    )) {
       const dir = campaign();
-      expect((await text(dir, ...args)).code).toBe(code);
-      expect(existsSync(join(dir, ".bardo"))).toBe(false);
+      expect((await text(dir, ...args)).code, args.join(" ")).toBe(code);
+      expect(existsSync(join(dir, ".bardo")), args.join(" ")).toBe(false);
     }
   });
 
@@ -239,14 +241,13 @@ describe("a noop or refusal touches nothing and needs no lock", () => {
     if (process.getuid?.() === 0) return;
     for (const [args, word, code] of NOOP_OR_REFUSAL) {
       const dir = campaign();
-      await json(dir, "record", "Something happened.");
+      await json(dir, "rules", "add", "climb", "--roll", "2d6");
+      await json(dir, "rules", "approve", "climb");
       chmodSync(join(dir, ".bardo"), 0o555);
       try {
-        const r = await text(dir, ...args, "--json");
+        const r = await text(dir, ...args);
         expect(r.code).toBe(code);
-        expect(r.stdout).toContain(
-          word === "Nothing changed" ? "Nothing changed" : word,
-        );
+        expect(r.stdout + r.stderr).toContain(word);
       } finally {
         chmodSync(join(dir, ".bardo"), 0o755);
       }

@@ -931,7 +931,7 @@ const rulesApprove = Command.make("approve", { id: ruleId }, (input) =>
     Effect.gen(function* () {
       const { store } = yield* view;
       type Out = { roll: string; bands: string[] };
-      const r = yield* store.commit((ctx) =>
+      const r = yield* store.commitProbed((ctx) =>
         Effect.gen(function* () {
           // The rule and its recorded approvals are read under the lock (review m2 F2).
           return decideRulesApprove(
@@ -1133,7 +1133,7 @@ const learn = Command.make(
           name: opt(input.name),
           forget: opt(input.forget),
         };
-        const r = yield* store.commit((ctx) =>
+        const r = yield* store.commitProbed((ctx) =>
           decideLearn(li, { entities, knowledge: k }, ctx),
         );
         if ("noop" in r)
@@ -2121,7 +2121,7 @@ const condition = Command.make(
           id?: string;
           name: string;
         };
-        const r = yield* store.commit((ctx) =>
+        const r = yield* store.commitProbed((ctx) =>
           decideCondition(li, { entity }, ctx),
         );
         if ("noop" in r)
@@ -2741,7 +2741,7 @@ const worldSeed = Command.make(
           d.files === 0
             ? "Nothing to fill: the world already holds everything this seed makes."
             : `World seeded: ${d.regions} region(s), ${d.places} new place(s)${d.joined ? `, ${d.joined} road(s) to your places` : ""}${d.routines ? `, ${d.routines} routine(s)` : ""}${d.skipped ? ` (${d.skipped} NPC(s) skipped: no place with exits)` : ""}; ${d.files} file(s) written. bardo world --gm lists it (never show that to the player).`;
-        const r = yield* store.commit(() => {
+        const r = yield* store.commitProbed(() => {
           const d = decideWorldSeed(
             {
               seed: opt(input.seed),

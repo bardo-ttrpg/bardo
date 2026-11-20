@@ -274,6 +274,10 @@ export interface Unchanged {
   readonly warnings: readonly Warning[];
 }
 
+const pad = (n: number) => String(n).padStart(2, "0");
+const dayOf = (d: Date) =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
 const WITNESS_ROUNDS = 4;
 
 export type Store = Effect.Success<ReturnType<typeof openStore>>;
@@ -1074,15 +1078,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             const st = yield* state;
             // The event number follows the log's actual tail, whatever state.json says.
             const seq = Math.max(yield* tailSeq, st.revision) + 1;
-            const date = now();
-            const pad = (n: number) => String(n).padStart(2, "0");
-            const ctx: CommitContext = {
-              seq,
-              ts: date.toISOString(),
-              today: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
-              minute: st.clock,
-              state: parseEngine(st) as EngineState,
-            };
+            const ctx = contextAt(st, seq);
             const d = decide(ctx);
             const decided = Effect.isEffect(d) ? yield* d : d;
             if (isRefusal(decided)) return yield* fromRefusal(decided);
@@ -1249,6 +1245,51 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       });
     }
 
+    // The context a decision is given for a commit at `seq`, from the state it rests on.
+    // A campaign whose state does not read gets the first commit's context when probed, so a
+    // refusal there is still the refusal; a noop then fails on the state itself.
+    const contextAt = (st: State, seq: number): CommitContext => {
+      const date = now();
+      return {
+        seq,
+        ts: date.toISOString(),
+        today: dayOf(date),
+        minute: st.clock,
+        state: parseEngine(st) as EngineState,
+      };
+    };
+
+    /**
+     * Commits a decision that may find nothing to do. It is decided first outside the lock, with
+     * the real next context: a refusal or a noop is answered there, without the lock, so it
+     * cannot be STALE, fail on a campaign that cannot be written, or create `.bardo/`. Only a plan
+     * takes the lock and is decided again under it. Only a decision without dice can be run twice.
+     */
+    const commitProbed = (decide: Deciding<Decided | Noop>) =>
+      Effect.gen(function* () {
+        const known = yield* Effect.result(
+          Effect.gen(function* () {
+            const st = yield* state;
+            return contextAt(st, Math.max(yield* tailSeq, st.revision) + 1);
+          }),
+        );
+        const ctx =
+          known._tag === "Success"
+            ? known.success
+            : contextAt({ bardo: 1, revision: 0, clock: 0 }, 1);
+        const d = decide(ctx);
+        const decided = Effect.isEffect(d) ? yield* d : d;
+        if (isRefusal(decided)) return yield* fromRefusal(decided);
+        if ("noop" in decided)
+          return {
+            noop: true as const,
+            seq: (yield* state).revision,
+            output: decided.output,
+            warnings: decided.warnings ?? [],
+          } satisfies Unchanged;
+        return yield* commit(decide);
+      });
+
     /**
      * Commits a decision whose witnesses depend on the state read under the lock. It reads
      * today's session, then runs the decision until it asks for no knowledge it has not been
@@ -1304,6 +1345,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       repairLogs,
       clearGuards,
       commit,
+      commitProbed,
       commitWitnessed,
       writeAtomic,
     };
