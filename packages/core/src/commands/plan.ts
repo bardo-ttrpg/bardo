@@ -42,7 +42,8 @@ export interface FileWrite {
   readonly content: string | null; // null deletes the file
 }
 
-export interface Plan {
+/** `Output` is the decision's answer, the envelope's `data` before a player view shapes it. */
+export interface Plan<Output = unknown> {
   readonly command: string;
   readonly summary: string;
   // Stored in the event line. Keep it small: the files hold the state.
@@ -59,21 +60,21 @@ export interface Plan {
   readonly undoable: boolean;
   // The new engine state (.bardo/state.json: clock, fight, schedule); absent: unchanged.
   readonly state?: EngineState;
-  // The envelope's `data`.
-  readonly output: unknown;
+  readonly output: Output;
   readonly warnings: readonly Warning[];
 }
 
 /** A decision with nothing to do: the answer to show, and nothing to write. */
-export interface Noop {
+export interface Noop<Output = unknown> {
   readonly noop: true;
-  readonly output: unknown;
+  readonly output: Output;
   readonly warnings?: readonly Warning[];
 }
 
-export const plan = (
-  p: Partial<Plan> & Pick<Plan, "command" | "summary" | "output">,
-): Plan => ({
+export const plan = <Output>(
+  p: Partial<Plan<Output>> &
+    Pick<Plan<Output>, "command" | "summary" | "output">,
+): Plan<Output> => ({
   data: {},
   changes: [],
   adopt: [],

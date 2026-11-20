@@ -260,17 +260,17 @@ export interface Witnessed {
 }
 
 /** What a commit wrote. `seq` is the new event's number. */
-export interface Committed {
-  readonly plan: Plan;
+export interface Committed<Output = unknown> {
+  readonly plan: Plan<Output>;
   readonly seq: number;
   readonly event: EventLine;
 }
 
 /** What a commit answers when the decision had nothing to do: the revision as it stands. */
-export interface Unchanged {
+export interface Unchanged<Output = unknown> {
   readonly noop: true;
   readonly seq: number;
-  readonly output: unknown;
+  readonly output: Output;
   readonly warnings: readonly Warning[];
 }
 
@@ -1037,7 +1037,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     });
 
     // ---- commit ----------------------------------------------------------------------------
-    type Decided = Plan | Refusal;
     type Deciding<D> = (ctx: CommitContext) => D | Effect.Effect<D, BardoError>;
     const stale = (what: string) =>
       bardoError(
@@ -1047,19 +1046,19 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     // A decision that can be a noop gets Unchanged back for it: the revision as it stands, and
     // nothing written. One that cannot be a noop never sees that case.
-    function commit(
-      decide: Deciding<Decided>,
+    function commit<O>(
+      decide: Deciding<Plan<O> | Refusal>,
       before?: (token: string) => Effect.Effect<void, BardoError>,
-    ): Effect.Effect<Committed, BardoError>;
-    function commit(
-      decide: Deciding<Decided | Noop>,
+    ): Effect.Effect<Committed<O>, BardoError>;
+    function commit<O, N>(
+      decide: Deciding<Plan<O> | Noop<N> | Refusal>,
       before?: (token: string) => Effect.Effect<void, BardoError>,
-    ): Effect.Effect<Committed | Unchanged, BardoError>;
-    function commit(
-      decide: Deciding<Decided | Noop>,
+    ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError>;
+    function commit<O, N>(
+      decide: Deciding<Plan<O> | Noop<N> | Refusal>,
       // Store-level work done under the same lock before deciding (check --fix's log repair).
       before?: (token: string) => Effect.Effect<void, BardoError>,
-    ) {
+    ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError> {
       return Effect.gen(function* () {
         yield* recover;
         return yield* withLock((token) =>
@@ -1088,7 +1087,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 seq: st.revision,
                 output: decided.output,
                 warnings: decided.warnings ?? [],
-              } satisfies Unchanged;
+              } satisfies Unchanged<N>;
             const plan = decided;
             for (const c of plan.changes) {
               if (!isWritablePath(c.path))
@@ -1239,7 +1238,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             yield* step("journal");
             yield* rollForward(journal, token);
             options.onCommit?.({ seq, command: plan.command });
-            return { plan, seq, event } satisfies Committed;
+            return { plan, seq, event } satisfies Committed<O>;
           }),
         );
       });
@@ -1265,7 +1264,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
      * cannot be STALE, fail on a campaign that cannot be written, or create `.bardo/`. Only a plan
      * takes the lock and is decided again under it. Only a decision without dice can be run twice.
      */
-    const commitProbed = (decide: Deciding<Decided | Noop>) =>
+    const commitProbed = <O, N>(
+      decide: Deciding<Plan<O> | Noop<N> | Refusal>,
+    ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError> =>
       Effect.gen(function* () {
         const known = yield* Effect.result(
           Effect.gen(function* () {
@@ -1286,7 +1287,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             seq: (yield* state).revision,
             output: decided.output,
             warnings: decided.warnings ?? [],
-          } satisfies Unchanged;
+          } satisfies Unchanged<N>;
         return yield* commit(decide);
       });
 
@@ -1295,7 +1296,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
      * today's session, then runs the decision until it asks for no knowledge it has not been
      * given. Only a decision without dice can be run again, so none is passed.
      */
-    const commitWitnessed = (decide: (witnessed: Witnessed) => Decided) =>
+    const commitWitnessed = <O>(
+      decide: (witnessed: Witnessed) => Plan<O> | Refusal,
+    ): Effect.Effect<Committed<O>, BardoError> =>
       commit((ctx) =>
         Effect.gen(function* () {
           const session = yield* read(sessionPath(ctx.today));
