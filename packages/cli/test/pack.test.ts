@@ -1,0 +1,56 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const CLI = fileURLToPath(new URL("..", import.meta.url));
+const MANIFEST = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as Record<string, unknown>;
+
+const packed = () => {
+  const out = execFileSync("pnpm", ["pack", "--dry-run", "--json"], {
+    cwd: CLI,
+    encoding: "utf8",
+    shell: process.platform === "win32",
+  });
+  const json: { files: { path: string }[] } = JSON.parse(out);
+  return json.files.map((f) => f.path).sort();
+};
+
+describe("the published package", () => {
+  it("holds package.json, the bundled bin, the licence and the README, and nothing else", () => {
+    expect(packed()).toEqual([
+      "LICENSE",
+      "README.md",
+      "dist/bardo.mjs",
+      "package.json",
+    ]);
+  }, 60_000);
+
+  it("names its repository (npm provenance needs it), home page, bug tracker and keywords", () => {
+    expect(MANIFEST.repository).toEqual({
+      type: "git",
+      url: "git+https://github.com/armando-andre/bardo.git",
+      directory: "packages/cli",
+    });
+    expect(MANIFEST.homepage).toBe(
+      "https://github.com/armando-andre/bardo#readme",
+    );
+    expect(MANIFEST.bugs).toEqual({
+      url: "https://github.com/armando-andre/bardo/issues",
+    });
+    expect(Array.isArray(MANIFEST.keywords)).toBe(true);
+    expect((MANIFEST.keywords as unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it("ships the root README unchanged", () => {
+    packed();
+    const root = readFileSync(
+      new URL("../../../README.md", import.meta.url),
+      "utf8",
+    );
+    const copy = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    expect(copy).toBe(root);
+  });
+});

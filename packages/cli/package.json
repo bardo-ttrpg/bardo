@@ -3,17 +3,39 @@
   "version": "0.0.0",
   "description": "Turn any coding agent into a capable tabletop RPG Game Master over plain files.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/armando-andre/bardo.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/armando-andre/bardo#readme",
+  "bugs": {
+    "url": "https://github.com/armando-andre/bardo/issues"
+  },
+  "keywords": [
+    "rpg",
+    "tabletop",
+    "game-master",
+    "ttrpg",
+    "cli",
+    "ai-agent",
+    "claude-code",
+    "codex",
+    "opencode"
+  ],
   "type": "module",
   "bin": {
     "bardo": "./dist/bardo.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
+    "prepack": "node scripts/copy-readme.ts",
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.json"
   },
