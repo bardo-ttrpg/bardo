@@ -8,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -583,4 +584,68 @@ describe("store #9: an id the path gate refuses is refused where it is read, not
       if (args[1] === "add")
         expect(r.json).toMatchObject({ error: { code: "BAD_ID" } });
     });
+});
+
+describe("store #10: a forged lock", () => {
+  const lock = (dir: string, fields: Record<string, unknown>, ageMs = 0) => {
+    mkdirSync(join(dir, ".bardo"), { recursive: true });
+    const f = join(dir, ".bardo/lock");
+    writeFileSync(f, JSON.stringify(fields));
+    const t = new Date(Date.now() - ageMs);
+    utimesSync(f, t, t);
+  };
+  const quickLock = { BARDO_TESTING: "1", BARDO_LOCK_WAIT_MS: "600" };
+
+  it("with a future ts ages by the file's time, so an old one is taken over", () => {
+    const dir = campaign();
+    lock(
+      dir,
+      { pid: 1, host: "elsewhere", ts: 99999999999999, token: "aa" },
+      11 * 60_000,
+    );
+    const r = bardoBin(dir, ["record", "x", "--json"], quickLock);
+    expect(r.json).toMatchObject({
+      ok: true,
+      warnings: [{ code: "LOCK_TAKEN_OVER" }],
+    });
+  });
+
+  it("with a future ts and a fresh file is still respected", () => {
+    const dir = campaign();
+    lock(dir, { pid: 1, host: "elsewhere", ts: 99999999999999, token: "aa" });
+    const r = bardoBin(dir, ["record", "x", "--json"], quickLock);
+    expect(r.json).toMatchObject({
+      ok: false,
+      error: { code: "LOCK_TIMEOUT" },
+    });
+  });
+
+  for (const ts of [1.5, -5, "1000"])
+    it(`with ts ${JSON.stringify(ts)} ages by the file's time`, () => {
+      const dir = campaign();
+      lock(dir, { pid: 1, host: "elsewhere", ts, token: "aa" });
+      const r = bardoBin(dir, ["record", "x", "--json"], quickLock);
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: { code: "LOCK_TIMEOUT" },
+      });
+    });
+
+  it("cannot add a line to the output through its host", async () => {
+    const dir = campaign();
+    lock(dir, {
+      pid: 1,
+      host: "evil\u001b[31mRED\nerror INTERNAL: fake line",
+      ts: 1000,
+      token: "aa",
+    });
+    const r = await bardoIn(dir, "record", "x");
+    expect(r.stdout + r.stderr).toContain("LOCK_TAKEN_OVER");
+    expect(r.stdout + r.stderr).not.toContain("fake line");
+    expect(r.stdout + r.stderr).not.toMatch(/^error INTERNAL/m);
+    const j = campaign();
+    lock(j, { pid: 1, host: "a-host.example", ts: 1000, token: "aa" });
+    const ok = await bardoIn(j, "--json", "record", "x");
+    expect(JSON.stringify(ok.json)).toContain("(a-host.example)");
+  });
 });
