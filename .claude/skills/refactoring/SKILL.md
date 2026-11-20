@@ -10,5 +10,4 @@ Follow `playbook.md` in this folder (pstack's refactoring playbook, kept verbati
 
 - Delegate mechanical edits with the Agent tool; ignore the playbook's Cursor model name.
 - The pin is a test that runs in `pnpm check`. For changes that touch the CLI's output, the scripted playtests (`pnpm playtest --agent scripted --script core-10|rules-10|world-10`) and the leak tests are part of the pin.
-- Skills the playbook names but this repo does not have (architect, figure-it-out, the other principle skills) are guidance by name only.
-- Related principles here: `principle-subtract-before-you-add`, `principle-migrate-callers-then-delete-legacy-apis`.
+- Skills the playbook names but this repo does not have (architect, figure-it-out, the principle skills) are guidance by name only.

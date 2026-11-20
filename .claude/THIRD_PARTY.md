@@ -2,13 +2,11 @@
 
 ## pstack
 
-These files are copied unchanged from pstack (https://github.com/cursor/plugins/tree/main/pstack), commit 0b46ec399d55f2829e88822998f53b84944837d3, under the MIT licence below. Do not edit them; replace them from upstream instead.
+These files are copied from pstack (https://github.com/cursor/plugins/tree/main/pstack), commit 0b46ec399d55f2829e88822998f53b84944837d3, under the MIT licence below, with the one change noted in the list. Do not edit them further; replace them from upstream instead.
 
 - `.claude/agents/comment-sicko.md`
 - `.claude/skills/no-comments/`
-- `.claude/skills/typescript-best-practices/`
-- `.claude/skills/principle-subtract-before-you-add/`
-- `.claude/skills/principle-migrate-callers-then-delete-legacy-apis/`
+- `.claude/skills/typescript-best-practices/` (one change: the `paths` frontmatter line is removed, because with `disable-model-invocation: true` it hid the skill from the `/` menu)
 - `.claude/skills/refactoring/playbook.md` (from `pstack/skills/poteto-mode/playbooks/refactoring.md`; the `SKILL.md` beside it is Bardo's own)
 
 MIT License

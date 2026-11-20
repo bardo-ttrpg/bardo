@@ -4,3 +4,4 @@ coverage/
 *.tsbuildinfo
 private/
 .DS_Store
+.claude/settings.local.json
