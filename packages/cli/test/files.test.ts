@@ -1,6 +1,14 @@
-// The store's bounded reader: it never reads more than a file's cap + 1 bytes, and a file over a
-// parser's cap reads as a prefix that parser refuses exactly as it refuses the whole file.
-import { writeFileSync } from "node:fs";
+// The store's file primitives. The bounded reader never reads more than a file's cap + 1 bytes,
+// and a file over a parser's cap reads as a prefix that parser refuses as it refuses the whole
+// file. The temp writer never writes through a link out of the campaign.
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   CALENDAR_PATH,
@@ -19,7 +27,7 @@ import {
 } from "@bardo/core";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
-import { capOf, readBounded } from "../src/files.ts";
+import { capOf, readBounded, writeTemp } from "../src/files.ts";
 import { cleanup, tempDir } from "./helpers.ts";
 
 const dir = tempDir();
@@ -120,4 +128,43 @@ describe("readBounded", () => {
       );
     }
   }, 60_000);
+});
+
+describe("writeTemp (review m5-store #5)", () => {
+  it("writes a temp file next to its target and returns its path", () => {
+    const root = realpathSync(tempDir());
+    mkdirSync(join(root, "sessions"));
+    const t = writeTemp(join(root, "sessions/a.md"), "# A\n", root);
+    expect(typeof t).toBe("string");
+    expect(readFileSync(String(t), "utf8")).toBe("# A\n");
+    cleanup(root);
+  });
+
+  it("refuses, and leaves nothing behind, when the folder became a link out of the campaign after the link check", () => {
+    const root = realpathSync(tempDir());
+    const out = realpathSync(tempDir("bardo-outside-"));
+    // the state a concurrent swap leaves between the store's link check and its write
+    symlinkSync(out, join(root, "sessions"));
+    expect(writeTemp(join(root, "sessions/a.md"), "# A\n", root)).toBe(
+      "outside",
+    );
+    expect(readdirSync(out)).toEqual([]);
+    cleanup(root);
+    cleanup(out);
+  });
+
+  it("never follows a link planted at the temp file's own name", () => {
+    const root = realpathSync(tempDir());
+    const out = realpathSync(tempDir("bardo-outside-"));
+    mkdirSync(join(root, "sessions"));
+    const target = join(root, "sessions/a.md");
+    const victim = join(out, "victim.md");
+    writeFileSync(victim, "keep\n");
+    const planted = `${target}.planted.tmp`;
+    symlinkSync(victim, planted);
+    expect(() => writeTemp(target, "x", root, planted)).toThrow();
+    expect(readFileSync(victim, "utf8")).toBe("keep\n");
+    cleanup(root);
+    cleanup(out);
+  });
 });
