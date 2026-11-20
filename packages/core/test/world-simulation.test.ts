@@ -11,6 +11,7 @@ import {
   simulate,
   WINDOW_DAYS,
 } from "../src/index.ts";
+import { budget, skipTiming } from "./timing.ts";
 
 const region = "place_0123456789abcdef0123";
 const profiles: EconomyProfile[] = [
@@ -150,21 +151,24 @@ describe("lazy simulation", () => {
 });
 
 describe("simulation cost", () => {
-  it("a full 10-year span for a large region stays well under a second, and recent events are far cheaper", () => {
-    const big: EconomyProfile[] = Array.from({ length: 300 }, (_, i) => ({
-      settlementId: `place_${String(i).padStart(20, "0")}`,
-      size: MARKET_SIZES[i % 5] ?? 1,
-      produces: ["grain"],
-      needs: ["salt"],
-    }));
-    const t0 = Date.now();
-    const r = simulate(region, big, 0, WINDOW_DAYS * MAX_WINDOWS, P);
-    const full = Date.now() - t0;
-    expect(r.ok && r.events.length).toBeGreaterThan(0);
-    const t1 = Date.now();
-    for (let i = 0; i < 20; i++) recentEvents(region, big, 1000 + i, P);
-    const recent = (Date.now() - t1) / 20;
-    expect(full).toBeLessThan(1500);
-    expect(recent).toBeLessThan(full / 10);
-  });
+  it.skipIf(skipTiming)(
+    "a full 10-year span for a large region stays well under a second, and recent events are far cheaper",
+    () => {
+      const big: EconomyProfile[] = Array.from({ length: 300 }, (_, i) => ({
+        settlementId: `place_${String(i).padStart(20, "0")}`,
+        size: MARKET_SIZES[i % 5] ?? 1,
+        produces: ["grain"],
+        needs: ["salt"],
+      }));
+      const t0 = Date.now();
+      const r = simulate(region, big, 0, WINDOW_DAYS * MAX_WINDOWS, P);
+      const full = Date.now() - t0;
+      expect(r.ok && r.events.length).toBeGreaterThan(0);
+      const t1 = Date.now();
+      for (let i = 0; i < 20; i++) recentEvents(region, big, 1000 + i, P);
+      const recent = (Date.now() - t1) / 20;
+      expect(full).toBeLessThan(budget(1500));
+      expect(recent).toBeLessThan(full / 10);
+    },
+  );
 });

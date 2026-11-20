@@ -9,6 +9,7 @@ import {
   DEFAULT_PACK as P,
   toDate,
 } from "../src/index.ts";
+import { budget, skipTiming } from "./timing.ts";
 
 const cal: CalendarDef = {
   months: [
@@ -199,29 +200,32 @@ describe("next festival", () => {
 });
 
 describe("festival cost", () => {
-  it("answers on the largest calendar within a few milliseconds, for a far-future date", () => {
-    const big: CalendarDef = {
-      months: Array.from({ length: 24 }, (_, i) => ({
-        name: `M${i}`,
-        days: 100,
-      })),
-      weekdays: Array.from({ length: 20 }, (_, i) => `d${i}`),
-      leap: { every: 2, month: 3 },
-      hoursPerDay: 24,
-      start: { year: 1, month: 0, day: 1 },
-      seasons: Array.from({ length: 24 }, (_, i) => ({
-        name: `S${i}`,
-        startDay: i * 100,
-      })),
-      moonPeriodDays: 30,
-    };
-    const date = toDate(big, 600_000_000 * 1440)!;
-    const t0 = Date.now();
-    for (let i = 0; i < 20; i++) {
-      festivalOn(big, "seed", date, P);
-      nextFestival(big, "seed", date, P);
-    }
-    const ms = (Date.now() - t0) / 20;
-    expect(ms).toBeLessThan(25);
-  });
+  it.skipIf(skipTiming)(
+    "answers on the largest calendar within a few milliseconds, for a far-future date",
+    () => {
+      const big: CalendarDef = {
+        months: Array.from({ length: 24 }, (_, i) => ({
+          name: `M${i}`,
+          days: 100,
+        })),
+        weekdays: Array.from({ length: 20 }, (_, i) => `d${i}`),
+        leap: { every: 2, month: 3 },
+        hoursPerDay: 24,
+        start: { year: 1, month: 0, day: 1 },
+        seasons: Array.from({ length: 24 }, (_, i) => ({
+          name: `S${i}`,
+          startDay: i * 100,
+        })),
+        moonPeriodDays: 30,
+      };
+      const date = toDate(big, 600_000_000 * 1440)!;
+      const t0 = Date.now();
+      for (let i = 0; i < 20; i++) {
+        festivalOn(big, "seed", date, P);
+        nextFestival(big, "seed", date, P);
+      }
+      const ms = (Date.now() - t0) / 20;
+      expect(ms).toBeLessThan(budget(25));
+    },
+  );
 });

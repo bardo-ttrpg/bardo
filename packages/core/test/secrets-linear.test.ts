@@ -9,7 +9,7 @@ import {
   stripForPlayer,
   stripGmOnly,
 } from "../src/secrets.ts";
-import { fastest, underStryker } from "./timing.ts";
+import { budget, fastest, skipTiming } from "./timing.ts";
 
 const SIZE = 100_000;
 // Built from char codes, because Biome rewrites an escape for an invisible character into the
@@ -46,7 +46,7 @@ const adversarial: Record<string, string> = {
   ).join("\n"),
 };
 
-describe.skipIf(underStryker)(
+describe.skipIf(skipTiming)(
   "classifying a 100 kB adversarial text takes well under 100 ms",
   () => {
     for (const [name, text] of Object.entries(adversarial)) {
@@ -58,7 +58,7 @@ describe.skipIf(underStryker)(
           gmOnlyProse(text);
           stripForPlayer(`---\nbardo: npc\n---\n${text}`);
         });
-        expect(ms).toBeLessThan(100);
+        expect(ms).toBeLessThan(budget(100));
       });
     }
   },

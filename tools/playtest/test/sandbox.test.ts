@@ -269,76 +269,79 @@ const withToken = (token: string) =>
       }
     });
 
-describe.skipIf(!bwrap.ok)("a real bubblewrap run", () => {
-  const path = bwrap.ok ? bwrap.path : "";
-  const runDir = join(root, "run");
-  const outside = join(root, "outside");
-  mkdirSync(runDir);
-  mkdirSync(outside);
-  const box = (
-    code: string,
-    tag: string,
-    more: {
-      hide?: Hidden[];
-      runDir?: string;
-      env?: Record<string, string>;
-    } = {},
-  ) =>
-    sandboxed(
-      {
-        cmd: process.execPath,
-        args: ["-e", code],
-        cwd: more.runDir ?? runDir,
-        env: {
-          PATH: process.env.PATH ?? "/usr/bin:/bin",
-          HOME: process.env.HOME ?? "/",
-          [MARKER]: join(root, tag),
-          ...more.env,
+// Hosted CI runners restrict unprivileged user namespaces, which bubblewrap needs.
+describe.skipIf(!bwrap.ok || process.env.CI !== undefined)(
+  "a real bubblewrap run",
+  () => {
+    const path = bwrap.ok ? bwrap.path : "";
+    const runDir = join(root, "run");
+    const outside = join(root, "outside");
+    mkdirSync(runDir);
+    mkdirSync(outside);
+    const box = (
+      code: string,
+      tag: string,
+      more: {
+        hide?: Hidden[];
+        runDir?: string;
+        env?: Record<string, string>;
+      } = {},
+    ) =>
+      sandboxed(
+        {
+          cmd: process.execPath,
+          args: ["-e", code],
+          cwd: more.runDir ?? runDir,
+          env: {
+            PATH: process.env.PATH ?? "/usr/bin:/bin",
+            HOME: process.env.HOME ?? "/",
+            [MARKER]: join(root, tag),
+            ...more.env,
+          },
         },
-      },
-      {
-        bwrap: path,
-        runDir: more.runDir ?? runDir,
-        writable: [],
-        hide: more.hide ?? [],
-      },
-    );
+        {
+          bwrap: path,
+          runDir: more.runDir ?? runDir,
+          writable: [],
+          hide: more.hide ?? [],
+        },
+      );
 
-  it("writes inside the run folder; a write anywhere else fails or stays in the sandbox", async () => {
-    const probe = join(REPO, `.bardo-sandbox-probe-${process.pid}`);
-    try {
-      const code = `
+    it("writes inside the run folder; a write anywhere else fails or stays in the sandbox", async () => {
+      const probe = join(REPO, `.bardo-sandbox-probe-${process.pid}`);
+      try {
+        const code = `
 const fs = require("node:fs");
 const out = {};
 for (const [k, p] of Object.entries(${JSON.stringify({
-        run: join(runDir, "inside.txt"),
-        repo: probe,
-        outside: join(outside, "escaped.txt"),
-        tmp: "/tmp/escaped.txt",
-      })})) {
+          run: join(runDir, "inside.txt"),
+          repo: probe,
+          outside: join(outside, "escaped.txt"),
+          tmp: "/tmp/escaped.txt",
+        })})) {
   try { fs.writeFileSync(p, "x"); out[k] = "written"; } catch (e) { out[k] = e.code; }
 }
 process.stdout.write(JSON.stringify(out));`;
-      const r = await run(box(code, "write"), 20_000);
-      expect(r.code).toBe(0);
-      const out = JSON.parse(r.stdout);
-      expect(out.run).toBe("written");
-      expect(out.repo).toBe("EROFS");
-      expect(out.outside).not.toBe("written"); // the host's /tmp is not the sandbox's
-      expect(out.tmp).toBe("written"); // the sandbox's own /tmp
-      expect(existsSync(join(runDir, "inside.txt"))).toBe(true);
-      expect(existsSync(probe)).toBe(false);
-      expect(existsSync(join(outside, "escaped.txt"))).toBe(false);
-      expect(existsSync("/tmp/escaped.txt")).toBe(false);
-    } finally {
-      rmSync(probe, { force: true });
-    }
-  }, 30_000);
+        const r = await run(box(code, "write"), 20_000);
+        expect(r.code).toBe(0);
+        const out = JSON.parse(r.stdout);
+        expect(out.run).toBe("written");
+        expect(out.repo).toBe("EROFS");
+        expect(out.outside).not.toBe("written"); // the host's /tmp is not the sandbox's
+        expect(out.tmp).toBe("written"); // the sandbox's own /tmp
+        expect(existsSync(join(runDir, "inside.txt"))).toBe(true);
+        expect(existsSync(probe)).toBe(false);
+        expect(existsSync(join(outside, "escaped.txt"))).toBe(false);
+        expect(existsSync("/tmp/escaped.txt")).toBe(false);
+      } finally {
+        rmSync(probe, { force: true });
+      }
+    }, 30_000);
 
-  it("on timeout, a detached child with an empty environment dies too; nothing is left", async () => {
-    const token = `bardo-sandbox-orphan-${process.pid}-${Date.now()}`;
-    const started = join(runDir, "orphan-started");
-    const code = `
+    it("on timeout, a detached child with an empty environment dies too; nothing is left", async () => {
+      const token = `bardo-sandbox-orphan-${process.pid}-${Date.now()}`;
+      const started = join(runDir, "orphan-started");
+      const code = `
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const c = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000) // ${token}"], {
@@ -347,128 +350,130 @@ const c = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000) // ${toke
 c.unref();
 fs.writeFileSync(${JSON.stringify(started)}, String(c.pid));
 setTimeout(() => {}, 120000);`;
-    const r = await run(box(code, "orphan"), 3000);
-    expect(r.timedOut).toBe(true);
-    expect(existsSync(started)).toBe(true); // the orphan did start
-    // pid namespace teardown is asynchronous: give the kernel a moment
-    for (let i = 0; i < 20 && withToken(token).length > 0; i++)
-      execFileSync("sleep", ["0.1"]);
-    expect(withToken(token)).toEqual([]);
-  }, 30_000);
+      const r = await run(box(code, "orphan"), 3000);
+      expect(r.timedOut).toBe(true);
+      expect(existsSync(started)).toBe(true); // the orphan did start
+      // pid namespace teardown is asynchronous: give the kernel a moment
+      for (let i = 0; i < 20 && withToken(token).length > 0; i++)
+        execFileSync("sleep", ["0.1"]);
+      expect(withToken(token)).toEqual([]);
+    }, 30_000);
 
-  // -- hidden sockets and private files (re-review F1) --
-  const uid = process.getuid?.() ?? -1;
-  const home = process.env.HOME ?? "/";
-  // A private/ outside /tmp (the sandbox's /tmp is its own anyway), holding the run folder.
-  const priv = join(REPO, `.bardo-sandbox-private-${process.pid}`);
-  const privRun = join(priv, "runs/run");
-  const hostHide = () => hiddenPaths({ home, uid, privateDirs: [priv] });
-  afterAll(() => rmSync(priv, { recursive: true, force: true }));
+    // -- hidden sockets and private files (re-review F1) --
+    const uid = process.getuid?.() ?? -1;
+    const home = process.env.HOME ?? "/";
+    // A private/ outside /tmp (the sandbox's /tmp is its own anyway), holding the run folder.
+    const priv = join(REPO, `.bardo-sandbox-private-${process.pid}`);
+    const privRun = join(priv, "runs/run");
+    const hostHide = () => hiddenPaths({ home, uid, privateDirs: [priv] });
+    afterAll(() => rmSync(priv, { recursive: true, force: true }));
 
-  it("hides the user's session bus: it is gone, or cannot be connected to", async () => {
-    const bus = `/run/user/${uid}/bus`;
-    const code = `
+    it("hides the user's session bus: it is gone, or cannot be connected to", async () => {
+      const bus = `/run/user/${uid}/bus`;
+      const code = `
 const net = require("node:net");
 const fs = require("node:fs");
 const exists = fs.existsSync(${JSON.stringify(bus)});
 const s = net.connect(${JSON.stringify(bus)});
 s.on("connect", () => { process.stdout.write(JSON.stringify({ exists, connected: true })); s.destroy(); });
 s.on("error", (e) => process.stdout.write(JSON.stringify({ exists, connected: false, code: e.code })));`;
-    const r = await run(box(code, "bus", { hide: hostHide() }), 20_000);
-    expect(r.code).toBe(0);
-    expect(JSON.parse(r.stdout)).toMatchObject({
-      exists: false,
-      connected: false,
-    });
-  }, 30_000);
+      const r = await run(box(code, "bus", { hide: hostHide() }), 20_000);
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.stdout)).toMatchObject({
+        exists: false,
+        connected: false,
+      });
+    }, 30_000);
 
-  it.skipIf(
-    !existsSync("/usr/bin/systemd-run") || !existsSync(`/run/user/${uid}/bus`),
-  )(
-    "systemd-run --user cannot start a host service from inside",
-    async () => {
-      mkdirSync(privRun, { recursive: true });
-      const escaped = join(priv, "escaped");
-      const code = `
+    it.skipIf(
+      !existsSync("/usr/bin/systemd-run") ||
+        !existsSync(`/run/user/${uid}/bus`),
+    )(
+      "systemd-run --user cannot start a host service from inside",
+      async () => {
+        mkdirSync(privRun, { recursive: true });
+        const escaped = join(priv, "escaped");
+        const code = `
 const { spawnSync } = require("node:child_process");
 const r = spawnSync("/usr/bin/systemd-run", ["--user", "--wait", "--collect", "--quiet", "/usr/bin/touch", ${JSON.stringify(escaped)}], { encoding: "utf8", timeout: 15000 });
 process.stdout.write(JSON.stringify({ status: r.status, stderr: r.stderr }));`;
-      const r = await run(
-        box(code, "systemd", {
-          hide: hostHide(),
-          runDir: privRun,
-          // as if the agent had set them back itself
-          env: {
-            XDG_RUNTIME_DIR: `/run/user/${uid}`,
-            DBUS_SESSION_BUS_ADDRESS: `unix:path=/run/user/${uid}/bus`,
-          },
-        }),
-        25_000,
-      );
-      expect(r.code).toBe(0);
-      expect(JSON.parse(r.stdout).status).not.toBe(0);
-      expect(existsSync(escaped)).toBe(false);
-    },
-    40_000,
-  );
+        const r = await run(
+          box(code, "systemd", {
+            hide: hostHide(),
+            runDir: privRun,
+            // as if the agent had set them back itself
+            env: {
+              XDG_RUNTIME_DIR: `/run/user/${uid}`,
+              DBUS_SESSION_BUS_ADDRESS: `unix:path=/run/user/${uid}/bus`,
+            },
+          }),
+          25_000,
+        );
+        expect(r.code).toBe(0);
+        expect(JSON.parse(r.stdout).status).not.toBe(0);
+        expect(existsSync(escaped)).toBe(false);
+      },
+      40_000,
+    );
 
-  it.skipIf(!existsSync(join(home, ".ssh")))(
-    "~/.ssh reads as empty",
-    async () => {
-      const code = `process.stdout.write(JSON.stringify(require("node:fs").readdirSync(${JSON.stringify(join(home, ".ssh"))})));`;
-      const r = await run(box(code, "ssh", { hide: hostHide() }), 20_000);
-      expect(r.code).toBe(0);
-      expect(JSON.parse(r.stdout)).toEqual([]);
-    },
-    30_000,
-  );
+    it.skipIf(!existsSync(join(home, ".ssh")))(
+      "~/.ssh reads as empty",
+      async () => {
+        const code = `process.stdout.write(JSON.stringify(require("node:fs").readdirSync(${JSON.stringify(join(home, ".ssh"))})));`;
+        const r = await run(box(code, "ssh", { hide: hostHide() }), 20_000);
+        expect(r.code).toBe(0);
+        expect(JSON.parse(r.stdout)).toEqual([]);
+      },
+      30_000,
+    );
 
-  it("hides private/, yet the run folder inside it stays writable", async () => {
-    mkdirSync(privRun, { recursive: true });
-    const secret = join(priv, "secret.txt");
-    const sibling = join(priv, "runs/other-run");
-    mkdirSync(sibling, { recursive: true });
-    writeFileSync(secret, "private");
-    const code = `
+    it("hides private/, yet the run folder inside it stays writable", async () => {
+      mkdirSync(privRun, { recursive: true });
+      const secret = join(priv, "secret.txt");
+      const sibling = join(priv, "runs/other-run");
+      mkdirSync(sibling, { recursive: true });
+      writeFileSync(secret, "private");
+      const code = `
 const fs = require("node:fs");
 const out = {};
 try { out.secret = fs.readFileSync(${JSON.stringify(secret)}, "utf8"); } catch (e) { out.secret = e.code; }
 out.runs = fs.readdirSync(${JSON.stringify(join(priv, "runs"))});
 try { fs.writeFileSync(${JSON.stringify(join(privRun, "made.txt"))}, "x"); out.write = "written"; } catch (e) { out.write = e.code; }
 process.stdout.write(JSON.stringify(out));`;
-    const r = await run(
-      box(code, "private", { hide: hostHide(), runDir: privRun }),
-      20_000,
-    );
-    expect(r.code).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual({
-      secret: "ENOENT",
-      runs: ["run"],
-      write: "written",
-    });
-    expect(readFileSync(join(privRun, "made.txt"), "utf8")).toBe("x");
-  }, 30_000);
+      const r = await run(
+        box(code, "private", { hide: hostHide(), runDir: privRun }),
+        20_000,
+      );
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.stdout)).toEqual({
+        secret: "ENOENT",
+        runs: ["run"],
+        write: "written",
+      });
+      expect(readFileSync(join(privRun, "made.txt"), "utf8")).toBe("x");
+    }, 30_000);
 
-  it("a socket file hidden behind /dev/null cannot be connected to", async () => {
-    mkdirSync(priv, { recursive: true });
-    const sock = join(priv, "control.sock");
-    const server = createServer((c) => c.end("hello"));
-    await new Promise<void>((ok) => server.listen(sock, ok));
-    try {
-      const code = `
+    it("a socket file hidden behind /dev/null cannot be connected to", async () => {
+      mkdirSync(priv, { recursive: true });
+      const sock = join(priv, "control.sock");
+      const server = createServer((c) => c.end("hello"));
+      await new Promise<void>((ok) => server.listen(sock, ok));
+      try {
+        const code = `
 const s = require("node:net").connect(${JSON.stringify(sock)});
 s.on("data", (d) => { process.stdout.write("connected:" + d); s.destroy(); });
 s.on("error", (e) => process.stdout.write("error:" + e.code));`;
-      // without hiding it connects: the probe is real
-      const open = await run(box(code, "sock-open"), 20_000);
-      expect(open.stdout).toBe("connected:hello");
-      const hidden = await run(
-        box(code, "sock-hidden", { hide: [{ path: sock, kind: "file" }] }),
-        20_000,
-      );
-      expect(hidden.stdout).toMatch(/^error:/);
-    } finally {
-      await new Promise((ok) => server.close(ok));
-    }
-  }, 30_000);
-});
+        // without hiding it connects: the probe is real
+        const open = await run(box(code, "sock-open"), 20_000);
+        expect(open.stdout).toBe("connected:hello");
+        const hidden = await run(
+          box(code, "sock-hidden", { hide: [{ path: sock, kind: "file" }] }),
+          20_000,
+        );
+        expect(hidden.stdout).toMatch(/^error:/);
+      } finally {
+        await new Promise((ok) => server.close(ok));
+      }
+    }, 30_000);
+  },
+);

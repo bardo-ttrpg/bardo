@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { budget } from "../../core/test/timing.ts";
 import { bardoIn, cleanup, copyExample, ENTRY } from "./helpers.ts";
 
 // Built from char codes, because Biome rewrites an escape for an invisible character into the
@@ -147,7 +148,7 @@ describe("review #4: a heading-like line with thousands of spaces", () => {
       const t = Date.now();
       const r = await bardoIn(dir, ...args);
       expect(r.code, args.join(" ")).toBe(0);
-      expect(Date.now() - t, args.join(" ")).toBeLessThan(2000);
+      expect(Date.now() - t, args.join(" ")).toBeLessThan(budget(2000));
     }
   });
 });
@@ -173,7 +174,7 @@ describe("re-review P2-2: a 60 kB line of blanks in GM text and in a rule", () =
       );
       expect(r.status, args.join(" ")).toBe(0);
       expect(r.stdout.length, args.join(" ")).toBeGreaterThan(60_000);
-      expect(Date.now() - t, args.join(" ")).toBeLessThan(2000);
+      expect(Date.now() - t, args.join(" ")).toBeLessThan(budget(2000));
     }
   });
   it("rules and check parse a rule whose header value is a long run of blanks promptly", async () => {
@@ -189,7 +190,7 @@ describe("re-review P2-2: a 60 kB line of blanks in GM text and in a rule", () =
     for (const args of [["rules"], ["check"]]) {
       const t = Date.now();
       await bardoIn(dir, ...args);
-      expect(Date.now() - t, args.join(" ")).toBeLessThan(1500);
+      expect(Date.now() - t, args.join(" ")).toBeLessThan(budget(1500));
     }
   });
 });

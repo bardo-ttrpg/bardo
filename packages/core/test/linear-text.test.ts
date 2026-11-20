@@ -3,7 +3,7 @@
 // to parse, and every `rules`, `check` and `roll --check` parses every rule file.
 import { describe, expect, it } from "vitest";
 import { parseRuleFile } from "../src/rules/rule.ts";
-import { fastest, underStryker } from "./timing.ts";
+import { budget, fastest, skipTiming } from "./timing.ts";
 
 const SIZE = 60_000;
 const LS = String.fromCharCode(0x2028);
@@ -19,7 +19,7 @@ const adversarial: Record<string, string> = {
   "blanks ending in a line separator": `status: draft${" ".repeat(SIZE)}${LS}x`,
 };
 
-describe.skipIf(underStryker)(
+describe.skipIf(skipTiming)(
   "parsing a rule file with a 60 kB header line takes well under 100 ms",
   () => {
     for (const [name, line] of Object.entries(adversarial)) {
@@ -27,7 +27,7 @@ describe.skipIf(underStryker)(
         const text = rule(line);
         // Under the file's 64 KB cap, so it is parsed and not refused for its size.
         expect(text.length).toBeLessThan(64 * 1024);
-        expect(fastest(() => parseRuleFile(text))).toBeLessThan(100);
+        expect(fastest(() => parseRuleFile(text))).toBeLessThan(budget(100));
       });
     }
   },

@@ -5,7 +5,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { joinLines, withoutComment } from "../src/lineText.ts";
-import { fastest, underStryker } from "./timing.ts";
+import { budget, fastest, skipTiming } from "./timing.ts";
 
 const oldComment = (s: string) => s.replace(/\s+#.*$/, "");
 const oldJoin = (s: string) => s.replace(/\s*\n\s*/g, " ");
@@ -70,7 +70,7 @@ describe("joinLines", () => {
   });
 });
 
-describe.skipIf(underStryker)("a 60 kB line takes well under 100 ms", () => {
+describe.skipIf(skipTiming)("a 60 kB line takes well under 100 ms", () => {
   const SIZE = 60_000;
   it("withoutComment", () => {
     for (const s of [
@@ -80,7 +80,7 @@ describe.skipIf(underStryker)("a 60 kB line takes well under 100 ms", () => {
       `#${" ".repeat(SIZE)}`,
       "#".repeat(SIZE),
     ])
-      expect(fastest(() => withoutComment(s))).toBeLessThan(100);
+      expect(fastest(() => withoutComment(s))).toBeLessThan(budget(100));
   });
   it("joinLines", () => {
     for (const s of [
@@ -89,6 +89,6 @@ describe.skipIf(underStryker)("a 60 kB line takes well under 100 ms", () => {
       `a${" ".repeat(SIZE)}\nb`,
       `${" \n".repeat(SIZE / 2)}b`,
     ])
-      expect(fastest(() => joinLines(s))).toBeLessThan(100);
+      expect(fastest(() => joinLines(s))).toBeLessThan(budget(100));
   });
 });

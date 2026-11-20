@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { budget } from "../../core/test/timing.ts";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
 
 const dir = copyExample();
@@ -82,7 +83,7 @@ describe("a seeded world at scale", () => {
         `world-scale: ${entities} entities; scene ${warm.map(Math.round).join("/")} ms; check ${Math.round(check.ms)} ms\n`,
       );
     // a loose bound: catches a return to per-file overhead, not a slow machine
-    expect(best).toBeLessThan(1500);
+    expect(best).toBeLessThan(budget(1500));
   }, 300_000);
 
   it("a file edited between commands is read again", async () => {

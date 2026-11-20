@@ -7,6 +7,7 @@ import { defaultConfig } from "../src/campaign/config.ts";
 import { isRefusal } from "../src/errors.ts";
 import { recoverProtected } from "../src/views/recover.ts";
 import { lensFor, tolerantEntities } from "../src/views/viewLens.ts";
+import { budget, skipTiming } from "./timing.ts";
 
 // Built from char codes, because Biome rewrites an escape for an invisible character into the
 // character itself.
@@ -88,11 +89,11 @@ describe("recoverProtected", () => {
     expect(recoverProtected("# Notes\n\nname: x\nshown_as: y\n")).toBeNull();
     expect(recoverProtected("")).toBeNull();
   });
-  it("answers quickly for a large file of odd lines", () => {
+  it.skipIf(skipTiming)("answers quickly for a large file of odd lines", () => {
     const text = `---\n${'name: "'.repeat(20_000)}\n${'  k: "'.repeat(20_000)}`;
     const start = Date.now();
     recoverProtected(text);
-    expect(Date.now() - start).toBeLessThan(100);
+    expect(Date.now() - start).toBeLessThan(budget(100));
   });
 });
 
@@ -155,18 +156,21 @@ describe("recoverProtected reads the variants of a header a person writes by han
     );
     expect(p?.names).toEqual(["Sister Ide"]);
   });
-  it("answers quickly for 60 kB of blanks and colons", () => {
-    for (const text of [
-      `---\nname${" ".repeat(60_000)}:\n`,
-      `---\n${" ".repeat(60_000)}name: x\n`,
-      `${"\n".repeat(60_000)}---\nname: x\nshown_as: y\n`,
-      `---\n${"name :".repeat(10_000)}\n`,
-    ]) {
-      const start = Date.now();
-      recoverProtected(text);
-      expect(Date.now() - start).toBeLessThan(100);
-    }
-  });
+  it.skipIf(skipTiming)(
+    "answers quickly for 60 kB of blanks and colons",
+    () => {
+      for (const text of [
+        `---\nname${" ".repeat(60_000)}:\n`,
+        `---\n${" ".repeat(60_000)}name: x\n`,
+        `${"\n".repeat(60_000)}---\nname: x\nshown_as: y\n`,
+        `---\n${"name :".repeat(10_000)}\n`,
+      ]) {
+        const start = Date.now();
+        recoverProtected(text);
+        expect(Date.now() - start).toBeLessThan(budget(100));
+      }
+    },
+  );
 });
 
 describe("tolerantEntities returns what a file that does not parse hides", () => {

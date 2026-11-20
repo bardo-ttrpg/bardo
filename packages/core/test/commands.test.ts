@@ -184,6 +184,15 @@ describe("add writes only what parses", () => {
     );
     expect(code(fits)).toBe("OK");
   });
+  it("refuses a shown_as that holds the hidden name (the counterexample of seed 1319338937)", () => {
+    const w = world();
+    const d = decideAdd(
+      { kind: "npc", name: "sw", shownAs: "sw aa" },
+      { config: w.config, entities: w.entities, paths: new Set() },
+      ctx(9),
+    );
+    expect(code(d)).toBe("SHOWN_AS_REVEALS_NAME");
+  });
   // Review r3 F5: without --id, a shown_as entity's id comes from what players see.
   it("makes a unique id from shown_as that never gives the hidden name away (property)", () => {
     const w = world();
@@ -201,7 +210,11 @@ describe("add writes only what parses", () => {
             { config: w.config, entities: taken, paths: new Set() },
             ctx(9),
           );
-          if (isRefusal(p)) throw new Error(p.message);
+          if (isRefusal(p)) {
+            // A shown_as that holds the name is refused on purpose; only other refusals are bugs.
+            fc.pre(p.code !== "SHOWN_AS_REVEALS_NAME");
+            throw new Error(p.message);
+          }
           const id = (p.output as { id: string }).id;
           expect(idRevealsName({ id, name, shownAs })).toBe(false);
           expect(taken.has(id)).toBe(false);

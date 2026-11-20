@@ -2,7 +2,12 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["packages/*/test/**/*.test.ts", "tools/*/test/**/*.test.ts"],
+    env: process.argv.includes("--coverage") ? { BARDO_COVERAGE: "1" } : {},
+    // The playtest harness is Linux-only by design (bubblewrap, /proc, sh shims).
+    include: [
+      "packages/*/test/**/*.test.ts",
+      ...(process.platform === "linux" ? ["tools/*/test/**/*.test.ts"] : []),
+    ],
     pool: "forks",
     maxWorkers: 4,
     coverage: {
