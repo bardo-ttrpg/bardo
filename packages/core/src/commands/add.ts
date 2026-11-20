@@ -1,5 +1,6 @@
 import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
 import {
+  AGENT_FILE_STEMS_TEXT,
   isAgentFileName,
   isNewId,
   isValidId,
@@ -256,7 +257,7 @@ export function decideAdd(
   if (id !== null && isAgentFileName(id))
     return refuse(
       "BAD_ID",
-      `“${id}” cannot be an id: it must not be a reserved device name or an agent instruction file name such as claude, agents or gemini.`,
+      `“${id}” cannot be an id: it must not be a reserved device name or an agent instruction file name such as ${AGENT_FILE_STEMS_TEXT}.`,
       "Pass --id <other-id>, or leave --id out and Bardo makes one. The character can still be called that name.",
     );
   if (id === null || !isValidId(id))

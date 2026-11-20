@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
 import {
   AGENT_FILE_STEMS,
+  AGENT_FILE_STEMS_TEXT,
   isAgentFileName,
   isNewId,
   isValidId,
@@ -14,6 +15,7 @@ import {
 } from "../src/campaign/path.ts";
 import { type AddInput, decideAdd, neutralId } from "../src/commands/add.ts";
 import { checkCampaign } from "../src/commands/check.ts";
+import { decideRulesAdd } from "../src/commands/rules.ts";
 import {
   checkUndoBlob,
   decideUndo,
@@ -107,9 +109,14 @@ describe("the reserved agent file stems", () => {
     }
   });
 
-  it("are named in the BAD_ID error text", () => {
-    expect(ERROR_CODES.BAD_ID[1]).toMatch(
-      /reserved device name or an agent instruction file name such as claude, agents or gemini/,
+  it("are all named, from the one list, in every message that names them", () => {
+    expect(AGENT_FILE_STEMS_TEXT).toBe("claude, agents, agent, gemini or qwen");
+    expect(ERROR_CODES.BAD_ID[1]).toContain(
+      `reserved device name or an agent instruction file name such as ${AGENT_FILE_STEMS_TEXT}`,
+    );
+    expect(ERROR_CODES.AGENT_FILE_NAME[1]).toContain(AGENT_FILE_STEMS_TEXT);
+    expect(refuseAgentFile("npcs/claude.md").message).toContain(
+      AGENT_FILE_STEMS_TEXT,
     );
   });
 });
@@ -169,10 +176,31 @@ describe("an explicit id", () => {
       const r = add({ kind: "npc", name: "Claude", id }) as Refusal;
       expect(isRefusal(r), id).toBe(true);
       expect(r.code).toBe("BAD_ID");
-      expect(`${r.message} ${r.hint ?? ""}`).toMatch(
-        /agent instruction file name such as claude, agents or gemini/,
+      expect(`${r.message} ${r.hint ?? ""}`).toContain(
+        `agent instruction file name such as ${AGENT_FILE_STEMS_TEXT}`,
       );
     }
+  });
+
+  it("is refused for a new rule too, as BAD_ID (no file exists to name)", () => {
+    for (const id of [...AGENT_FILE_STEMS, "Agent"]) {
+      const r = decideRulesAdd(
+        { id, roll: "2d6", bands: [], tie: null, text: null },
+        { exists: false },
+        ctx,
+      ) as Refusal;
+      expect(isRefusal(r), id).toBe(true);
+      expect(r.code, id).toBe("BAD_ID");
+    }
+    expect(
+      isRefusal(
+        decideRulesAdd(
+          { id: "sneak", roll: "2d6", bands: [], tie: null, text: null },
+          { exists: false },
+          ctx,
+        ),
+      ),
+    ).toBe(false);
   });
 });
 

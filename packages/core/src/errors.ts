@@ -1,3 +1,5 @@
+import { AGENT_FILE_STEMS_TEXT } from "./campaign/path.ts";
+
 /** Exit codes: 0 ok, 1 usage, 2 refusal, 3 conflict, 4 invalid campaign, 5 internal. */
 export type ErrorKind =
   | "usage"
@@ -21,7 +23,7 @@ export const ERROR_CODES = {
   ],
   BAD_ID: [
     "usage",
-    "An id must be lowercase letters, digits, - or _, start with a letter, and not be a reserved device name or an agent instruction file name such as claude, agents or gemini.",
+    `An id must be lowercase letters, digits, - or _, start with a letter, and not be a reserved device name or an agent instruction file name such as ${AGENT_FILE_STEMS_TEXT}.`,
   ],
   BAD_TEXT: [
     "usage",
@@ -53,7 +55,7 @@ export const ERROR_CODES = {
   ],
   AGENT_FILE_NAME: [
     "refusal",
-    "The command would write a file named like one a coding agent loads as instructions (claude, agents, agent, gemini or qwen). Bardo reads such a file but never writes it. Rename its id and file by hand, then run bardo check.",
+    `The command would write a file named like one a coding agent loads as instructions (${AGENT_FILE_STEMS_TEXT}). Bardo reads such a file but never writes it. Rename its id and file by hand, then run bardo check.`,
   ],
   ID_TAKEN: ["refusal", "Another entity already uses this id."],
   EXIT_TARGET: [

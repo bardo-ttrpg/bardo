@@ -1,4 +1,4 @@
-import { isValidId } from "../campaign/path.ts";
+import { isNewId } from "../campaign/path.ts";
 import { canonicalExpr, parseExpr } from "../dice/expr.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { isMember } from "../guards.ts";
@@ -74,7 +74,7 @@ export function decideRulesAdd(
   world: { readonly exists: boolean },
   _ctx: CommitContext,
 ): Plan<RulesAddOutput> | Refusal {
-  if (!RULE_ID.test(input.id) || !isValidId(input.id)) return refuse("BAD_ID");
+  if (!RULE_ID.test(input.id) || !isNewId(input.id)) return refuse("BAD_ID");
   if (world.exists)
     return refuse(
       "RULE_EXISTS",

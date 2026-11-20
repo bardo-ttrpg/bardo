@@ -75,7 +75,7 @@ describe("bardo add", () => {
       );
       expect(r.code, id).not.toBe(0);
       expect(JSON.stringify(r.json)).toMatch(
-        /agent instruction file name such as claude, agents or gemini/,
+        /agent instruction file name such as claude, agents, agent, gemini or qwen/,
       );
     }
     expect(snapshot(dir)).toEqual(before);

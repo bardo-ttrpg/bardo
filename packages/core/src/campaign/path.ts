@@ -32,6 +32,9 @@ export const AGENT_FILE_STEMS = [
   "qwen",
 ] as const;
 
+/** The stems as prose: "claude, agents, agent, gemini or qwen". Every message that names them uses this. */
+export const AGENT_FILE_STEMS_TEXT = `${AGENT_FILE_STEMS.slice(0, -1).join(", ")} or ${AGENT_FILE_STEMS.at(-1)}`;
+
 const agentFile = new RegExp(
   `^(?:${AGENT_FILE_STEMS.join("|")})(?:\\..*)?$`,
   "iu",

@@ -1,4 +1,9 @@
-import { isAgentFileName, isSafePath, isValidId } from "../campaign/path.ts";
+import {
+  AGENT_FILE_STEMS_TEXT,
+  isAgentFileName,
+  isSafePath,
+  isValidId,
+} from "../campaign/path.ts";
 
 import { ENTITY_FOLDERS, parseEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
@@ -155,7 +160,7 @@ export const isAgentFilePath = (path: string): boolean =>
 export const refuseAgentFile = (path: string): Refusal =>
   refuse(
     "AGENT_FILE_NAME",
-    `${path} is named like a file a coding agent loads as instructions (claude, agents, agent, gemini or qwen), so Bardo reads it but will not write it.`,
+    `${path} is named like a file a coding agent loads as instructions (${AGENT_FILE_STEMS_TEXT}), so Bardo reads it but will not write it.`,
     "Rename the file and its id by hand (for example to claude-2, and fix every at: and exit that names it), then run bardo check.",
   );
 
