@@ -1,0 +1,126 @@
+// bardo scene.
+import {
+  defaultEngine,
+  parseEngine,
+  type SceneView,
+  sceneView,
+  standingAt,
+  type WorldLineView,
+} from "@bardo/core";
+import { Effect } from "effect";
+import { Command } from "effect/cli";
+import { lensOf, lensSource } from "../lens.ts";
+import type { Success } from "../output.ts";
+import { asFlag, gmFlag, gmMark, open, run, viewSpec } from "./shared.ts";
+import {
+  loadWorld,
+  placesOf,
+  worldLinesAt,
+  worldLineText,
+} from "./worldLines.ts";
+
+const facts = (o: Record<string, unknown>) =>
+  Object.entries(o)
+    .map(
+      ([k, v]) =>
+        `${k}=${typeof v === "string" ? JSON.stringify(v) : String(v)}`,
+    )
+    .join(", ");
+
+type SceneShown = SceneView & { readonly world?: readonly WorldLineView[] };
+function sceneText(v: SceneShown): string {
+  const ref = (r: { id?: string; name: string }) =>
+    r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name;
+  const out: string[] = [];
+  if (v.viewer !== null && v.sheet) {
+    out.push(
+      `Viewing as ${v.sheet.name} [${v.sheet.id}] (${v.view === "gm" ? "what they know; GM information" : "player-safe"}).`,
+    );
+    const f = facts({ ...v.sheet.facts, ...v.sheet.counters });
+    if (f) out.push(`Sheet: ${f}`);
+    if (v.sheet.carrying.length)
+      out.push(`Carrying: ${v.sheet.carrying.map(ref).join(", ")}`);
+  } else
+    out.push(
+      `${v.view === "gm" ? "GM view" : "Party view (player-safe)"}. Party: ${v.party.map((p) => `${p.name} [${p.id}]${p.at ? ` at ${p.at}` : " (nowhere)"}`).join(", ") || "none"}`,
+    );
+  if (!v.scenes.length)
+    out.push("", "No scene: nobody in the party stands at a place yet.");
+  for (const s of v.scenes) {
+    out.push("");
+    if (!s.place) {
+      out.push("Nowhere: this character is not at a place.");
+      continue;
+    }
+    out.push(`== ${ref(s.place)} ==`);
+    if (s.place.text) out.push(s.place.text);
+    if (s.place.gmText)
+      out.push(`GM only: ${s.place.gmText.replace(/\s*\n\s*/g, " ")}`);
+    if (s.place.secret) out.push(`Secret: ${facts(s.place.secret)}`);
+    if (s.exits.length)
+      out.push(
+        `Exits: ${s.exits.map((x) => `${ref(x)}${x.minutes !== null ? ` (${x.minutes} min)` : ""}`).join(", ")}`,
+      );
+    for (const p of s.present) {
+      out.push(
+        `Here: ${ref(p)} (${p.kind})${p.text ? ` — ${p.text.replace(/\n+/g, " ")}` : ""}`,
+      );
+      if (p.gmText)
+        out.push(`  GM only: ${p.gmText.replace(/\s*\n\s*/g, " ")}`);
+      if (p.secret) out.push(`  Secret: ${facts(p.secret)}`);
+    }
+    if (s.things.length) out.push(`Things: ${s.things.map(ref).join(", ")}`);
+  }
+  if (v.world?.length) out.push("", ...v.world.map(worldLineText));
+  if (v.knowledge) {
+    out.push("", v.knowledge.length ? "Knows:" : "Knows nothing yet.");
+    for (const k of v.knowledge)
+      out.push(`- ${k.text}${k.distrusted ? " (doubted)" : ""} [${k.id}]`);
+  }
+  return gmMark(v.view, out.join("\n"));
+}
+
+export const scene = Command.make(
+  "scene",
+  { as: asFlag, gm: gmFlag },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const spec = yield* viewSpec(input);
+        const store = yield* open;
+        // The lens data is read first, then the state and the world, and only then is a view
+        // refused: an unreadable file wins over a refusal, as in history.
+        const read = yield* lensSource(store, spec, { gm: "log" });
+        const st = yield* store.state;
+        const clock = (parseEngine(st) ?? defaultEngine).clock;
+        const w = yield* loadWorld(store, store.readRaw, { history: false });
+        const { lens, config, entities, claims } = yield* lensOf(read);
+        // NPCs stand where their routines put them now (world/whereabouts.ts).
+        const standing = standingAt(entities, w.world.calendar, clock);
+        const v = sceneView({ config, entities: standing, claims }, lens);
+        const world = worldLinesAt(
+          w,
+          standing,
+          placesOf(
+            spec.kind === "character" ? [spec.id] : config.party,
+            standing,
+          ),
+          clock,
+          lens,
+        );
+        return {
+          command: "scene",
+          revision: st.revision,
+          data: world.length ? { ...v, world } : v,
+          warnings: w.warnings,
+          text: "",
+          render: (d) => sceneText(d as SceneShown),
+        } satisfies Success;
+      }),
+      { gm: input.gm },
+    ),
+).pipe(
+  Command.withDescription(
+    "Show where the party is, as the party knows it; --as <character> for one character, --gm for everything",
+  ),
+);
