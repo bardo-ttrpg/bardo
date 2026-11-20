@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import {
   CALENDAR_PATH,
+  isValidId,
   type Lens,
   type Plan,
   parseRuleFile,
@@ -148,7 +149,7 @@ export const splitList = (items: readonly string[]) =>
 
 export const lookupRule = (store: Store, id: string) =>
   Effect.gen(function* () {
-    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(id)) return null;
+    if (!isValidId(id)) return null;
     const text = yield* store.read(rulePath(id));
     return text === null
       ? null

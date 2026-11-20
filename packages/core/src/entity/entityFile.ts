@@ -1,3 +1,4 @@
+import { isValidId } from "../campaign/path.ts";
 import { groupAt, isMember, isStringArray } from "../guards.ts";
 import {
   C0_OR_DEL_ALL,
@@ -275,8 +276,12 @@ export function parseEntityFile(text: string): {
         kindSeen = true;
         break;
       case "id":
-        if (!bare.test(value))
-          fail("BAD_ID", "id must be lowercase letters, digits, . _ -", line);
+        if (!isValidId(value))
+          fail(
+            "BAD_ID",
+            "id must be lowercase letters, digits, _ or -, start with a letter, be at most 64 characters, and not be a reserved device name.",
+            line,
+          );
         header.id = value;
         break;
       case "name":

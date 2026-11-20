@@ -3,6 +3,8 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { isTrackedPath } from "../src/commands/check.ts";
 import { isWritablePath } from "../src/commands/undo.ts";
+import { parseEntityFile } from "../src/entity/entityFile.ts";
+import { knowledgePath } from "../src/knowledge/knowledge.ts";
 import { PACK_PATH } from "../src/world/pack.ts";
 
 describe("isWritablePath", () => {
@@ -54,6 +56,43 @@ describe("isWritablePath", () => {
       "RULES/world/pack.json",
     ])
       expect(isWritablePath(p), p).toBe(false);
+  });
+
+  it("every id the entity parser accepts names files the gate accepts (review m5-store #9)", () => {
+    const idChars = fc.constantFrom(
+      ..."abcdefghijklmnopqrstuvwxyz0123456789_-.".split(""),
+    );
+    const ids = fc.oneof(
+      fc.string({ unit: idChars, minLength: 1, maxLength: 90 }),
+      fc.constantFrom(
+        "con",
+        "nul",
+        "aux",
+        "prn",
+        "com1",
+        "lpt9",
+        "com1.x",
+        "a.",
+        "x..y",
+      ),
+    );
+    fc.assert(
+      fc.property(ids, (id) => {
+        let accepted: boolean;
+        try {
+          accepted =
+            parseEntityFile(`---\nbardo: npc\nid: ${id}\nname: "X"\n---\n`)
+              .header?.id === id;
+        } catch {
+          accepted = false;
+        }
+        if (!accepted) return true;
+        return (
+          isWritablePath(knowledgePath(id)) && isWritablePath(`npcs/${id}.md`)
+        );
+      }),
+      { numRuns: 500 },
+    );
   });
 
   it("accepts only paths whose folder is spelled exactly as Bardo spells it", () => {

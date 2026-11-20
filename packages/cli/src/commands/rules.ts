@@ -2,6 +2,7 @@ import {
   decideRulesAdd,
   decideRulesApprove,
   isRefusal,
+  isValidId,
   type RulesAddOutput,
   type RulesApproveOutput,
   recordedApprovals,
@@ -84,7 +85,7 @@ const rulesAdd = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store } = yield* view;
-        const exists = /^[a-z][a-z0-9_-]{0,63}$/.test(input.id)
+        const exists = isValidId(input.id)
           ? (yield* store.read(rulePath(input.id))) !== null
           : false;
         const r = yield* store.commit((ctx) =>
