@@ -1,6 +1,7 @@
 // Security review of the campaign store (M5): forged .bardo/ files, links, pipes and limits.
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -382,4 +383,24 @@ describe("store #3: reads do not follow a link out of the campaign", () => {
     expect(r.json).toMatchObject({ ok: true });
     expect(r.stdout).toContain("Hollis");
   });
+});
+
+describe("store #4: a hard-linked log is not appended to", () => {
+  for (const [log, cmd] of [
+    [".bardo/events.jsonl", ["record", "hello"]],
+    [".bardo/dice.jsonl", ["roll", "2d6", "--reason", "x"]],
+  ] as const)
+    it(`refuses a hard-linked ${log} and leaves the outside file as it was`, async () => {
+      const out = join(outside(), "log.jsonl");
+      writeFileSync(out, '{"keep":"me"}\n');
+      const dir = campaign();
+      mkdirSync(join(dir, ".bardo"), { recursive: true });
+      linkSync(out, join(dir, log));
+      const r = await bardoIn(dir, "--json", ...cmd);
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: { code: "BAD_FILE" },
+      });
+      expect(readFileSync(out, "utf8")).toBe('{"keep":"me"}\n');
+    });
 });
