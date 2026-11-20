@@ -60,7 +60,6 @@ import {
   type AppendRefusal,
   appendTo,
   capOf,
-  finish,
   isLink,
   isNonFile,
   isUnder,
@@ -575,9 +574,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return text === null ? null : parseUndoBlob(text);
       });
 
+    /**
+     * Where a path leads: "inside" the campaign, "outside" it through a link, or "blocked" by a
+     * file (named by `at`) standing where one of its folders should be.
+     */
+    type Containment =
+      | { readonly kind: "inside" | "outside" }
+      | { readonly kind: "blocked"; readonly at: string };
     let realRoot: string | null = null;
     const contained = (rel: string) =>
-      Effect.gen(function* () {
+      Effect.gen(function* (): Effect.fn.Return<Containment, BardoError> {
         if (realRoot === null)
           realRoot = yield* fs.realPath(root).pipe(Effect.mapError(internal));
         const top = realRoot;
@@ -587,18 +593,33 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           const p = path.join(root, ...segs.slice(0, i));
           const r = yield* Effect.result(fs.realPath(p));
           if (r._tag === "Success") {
-            if (!inside(r.success)) return false;
+            if (!inside(r.success)) return { kind: "outside" };
+            if (
+              i < segs.length &&
+              (yield* Effect.try({
+                try: () => isNonFile(p),
+                catch: internal,
+              })) === false
+            )
+              return { kind: "blocked", at: segs.slice(0, i).join("/") };
             continue;
           }
-          if (!isTag(r.failure, "NotFound")) return false;
+          if (!isTag(r.failure, "NotFound")) return { kind: "outside" };
           const link = yield* Effect.result(fs.readLink(p));
-          return link._tag === "Failure";
+          return { kind: link._tag === "Failure" ? "inside" : "outside" };
         }
-        return true;
+        return { kind: "inside" };
       });
     const mustContain = (rel: string) =>
       Effect.gen(function* () {
-        if (!(yield* contained(rel)))
+        const c = yield* contained(rel);
+        if (c.kind === "blocked")
+          return yield* bardoError(
+            "BAD_FILE",
+            `${c.at} is a file, not a folder, so ${rel} cannot be written.`,
+            "Move the file away, then run bardo check.",
+          );
+        if (c.kind === "outside")
           return yield* bardoError(
             "BAD_FILE",
             `${rel} leads outside the campaign through a symbolic link.`,
@@ -686,23 +707,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             `${rel} leads outside the campaign through a symbolic link.`,
             "Replace the link with a real file or folder.",
           );
-        yield* Effect.gen(function* () {
-          for (let attempt = 1; ; attempt++) {
-            const r = yield* Effect.result(
-              Effect.try({ try: () => finish(staged), catch: (e) => e }),
-            );
-            if (r._tag === "Success") break;
-            const busy = ["EPERM", "EACCES", "EBUSY"].includes(
-              String(errnoCode(r.failure)),
-            );
-            if (attempt >= 10 || !busy) {
-              removeTemp(staged.tmp);
-              return yield* internal(r.failure);
-            }
-            yield* Effect.sleep(`${attempt * 20} millis`);
-          }
-          if (staged.dir === null) yield* syncDir(rel);
-        }).pipe(Effect.ensuring(Effect.sync(() => releaseStaged(staged))));
+        let renamed = false;
+        yield* retryBusy(fs.rename(staged.tmp, staged.target)).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              renamed = true;
+            }),
+          ),
+          Effect.onError(() => Effect.sync(() => removeTemp(staged.tmp))),
+          Effect.ensuring(Effect.sync(() => releaseStaged(staged, renamed))),
+        );
+        if (staged.dir === null) yield* syncDir(rel);
       }).pipe(Effect.mapError(internal));
 
     const remove = (rel: string) =>
@@ -1015,9 +1030,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         ...j.writes.map((w) => w.path),
         ...(j.prune ? [j.prune] : []),
         undoBlobPath(j.seq),
-      ])
-        if (!(yield* contained(rel)))
+      ]) {
+        const c = yield* contained(rel);
+        if (c.kind === "blocked")
+          return yield* bad(`${c.at} is a file, not a folder`);
+        if (c.kind === "outside")
           return yield* bad(`${rel} leads outside the campaign`);
+      }
       for (const rel of [
         ...j.writes.map((w) => w.path),
         ...(j.prune ? [j.prune] : []),
@@ -1245,9 +1264,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               if (unreadable) return yield* fromRefusal(unreadable);
               yield* mustBeFileOrAbsent(c.path);
             }
-            if (plan.undoable) yield* mustBeFileOrAbsent(undoBlobPath(seq));
-            if (seq > UNDO_KEEP)
-              yield* mustBeFileOrAbsent(undoBlobPath(seq - UNDO_KEEP));
+            for (const rel of [
+              ...(plan.undoable ? [undoBlobPath(seq)] : []),
+              ...(seq > UNDO_KEEP ? [undoBlobPath(seq - UNDO_KEEP)] : []),
+            ]) {
+              yield* mustContain(rel);
+              yield* mustBeFileOrAbsent(rel);
+            }
             const files: FileChange[] = [];
             const images: UndoBlob["files"][number][] = [];
             const writes: JournalWrite[] = [];

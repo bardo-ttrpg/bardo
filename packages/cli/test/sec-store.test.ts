@@ -1023,3 +1023,43 @@ describe("fix round P3-3: files without a header count toward the entity cap", (
     expect(r.json).toMatchObject({ ok: true });
   }, 60_000);
 });
+
+describe("fix round P3-5: a file where a folder should be is named as such, before anything is written", () => {
+  for (const folder of ["knowledge", ".bardo/undo"])
+    it(`a regular file at ${folder}: a commit is BAD_FILE, says so, and writes nothing`, async () => {
+      const dir = campaign();
+      mkdirSync(join(dir, ".bardo"), { recursive: true });
+      writeFileSync(join(dir, folder), "not a folder\n");
+      const before = snapshot(dir, false);
+      const e = await Effect.runPromise(
+        Effect.gen(function* () {
+          const store = yield* openStore(dir);
+          return yield* store
+            .commit(() =>
+              plan({
+                command: "record",
+                summary: "x",
+                changes: [
+                  {
+                    path: "knowledge/wren.md",
+                    content:
+                      "# What wren knows\n<!-- bardo:knowledge v1 holder:wren -->\n",
+                  },
+                ],
+                output: null,
+              }),
+            )
+            .pipe(Effect.flip);
+        }).pipe(Effect.provide(NodeServices.layer)),
+      );
+      expect(e).toMatchObject({
+        code: "BAD_FILE",
+        message: expect.stringContaining("is a file, not a folder"),
+      });
+      expect(e.message).not.toContain("symbolic link");
+      expect(snapshot(dir, false)).toEqual(before);
+      const r = await bardoIn(dir, "--json", "record", "x");
+      expect(r.json).toMatchObject({ ok: false, error: { code: "BAD_FILE" } });
+      expect(existsSync(join(dir, PENDING))).toBe(false);
+    });
+});

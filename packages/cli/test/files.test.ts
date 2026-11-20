@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -28,7 +29,7 @@ import {
 } from "@bardo/core";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
-import { capOf, finish, readBounded, release, stage } from "../src/files.ts";
+import { capOf, readBounded, release, stage } from "../src/files.ts";
 import { cleanup, tempDir } from "./helpers.ts";
 
 const dir = tempDir();
@@ -134,16 +135,16 @@ describe("readBounded", () => {
   }, 60_000);
 });
 
-describe("stage and finish (review m5-store #5, re-review P2-4)", () => {
-  it("writes a temp file in the target's folder, and finish renames it over the target", () => {
+describe("stage (review m5-store #5, re-review P2-4)", () => {
+  it("writes a temp file in the target's folder, to be renamed over the target", () => {
     const root = realpathSync(tempDir());
     mkdirSync(join(root, "sessions"));
     const target = join(root, "sessions/a.md");
     const s = stage(target, "# A\n", root);
     if (s === "outside") throw new Error("staged outside");
     expect(readFileSync(s.tmp, "utf8")).toBe("# A\n");
-    finish(s);
-    release(s);
+    renameSync(s.tmp, s.target);
+    release(s, true);
     expect(readFileSync(target, "utf8")).toBe("# A\n");
     expect(readdirSync(join(root, "sessions"))).toEqual(["a.md"]);
     cleanup(root);
@@ -171,8 +172,8 @@ describe("stage and finish (review m5-store #5, re-review P2-4)", () => {
       if (s === "outside") throw new Error("staged outside");
       rmSync(join(root, "sessions"));
       symlinkSync(out, join(root, "sessions"));
-      finish(s);
-      release(s);
+      renameSync(s.tmp, s.target);
+      release(s, true);
       expect(readdirSync(out)).toEqual([]);
       expect(readFileSync(join(root, "real/a.md"), "utf8")).toBe("# A\n");
       cleanup(root);

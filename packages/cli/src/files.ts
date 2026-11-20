@@ -9,7 +9,6 @@ import {
   openSync,
   readSync,
   realpathSync,
-  renameSync,
   statSync,
   unlinkSync,
   writeSync,
@@ -105,7 +104,7 @@ export function removeTemp(tmp: string) {
 export const tempName = (target: string) =>
   `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
 
-/** A new file written and synced, ready to be renamed over its target by `finish`. */
+/** A new file written and synced, for the caller to rename from `tmp` to `target`. */
 export interface Staged {
   /** The temp file's path. */
   readonly tmp: string;
@@ -133,7 +132,7 @@ const hasProcFolders = () => {
 };
 
 /**
- * Writes `content` to a new temp file in the folder of `abs`, for `finish` to rename over `abs`.
+ * Writes `content` to a new temp file in the folder of `abs`, to be renamed over `abs`.
  * The folder is resolved and must lie under the resolved campaign folder `root`, else "outside".
  *
  * On Linux the folder is then opened, its descriptor is checked to be under `root`, and the temp
@@ -209,20 +208,19 @@ export function stage(
   return { tmp, target: join(folder, basename(abs)), dir: null };
 }
 
-/** Renames the staged file over its target and syncs the folder where the platform can. */
-export function finish(s: Staged) {
-  renameSync(s.tmp, s.target);
-  if (s.dir !== null)
-    try {
-      fsyncSync(s.dir);
-    } catch {
-      // not every file system syncs a folder; the rename itself is done
-    }
-}
-
-/** Closes the staged file's folder descriptor, if it has one. */
-export function release(s: Staged) {
-  if (s.dir !== null) closeSync(s.dir);
+/**
+ * After the caller renamed `s.tmp` over `s.target`: syncs the folder through its descriptor and
+ * closes it. Without a descriptor, the caller syncs the folder by its path.
+ */
+export function release(s: Staged, renamed: boolean) {
+  if (s.dir === null) return;
+  try {
+    if (renamed) fsyncSync(s.dir);
+  } catch {
+    // not every file system syncs a folder; the rename itself is done
+  } finally {
+    closeSync(s.dir);
+  }
 }
 
 /** Why a log append was refused; nothing was written. */
