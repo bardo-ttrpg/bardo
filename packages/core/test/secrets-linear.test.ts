@@ -36,6 +36,14 @@ const adversarial: Record<string, string> = {
   ).join("\n"),
   "a long fence run": `${"`".repeat(SIZE)} x`,
   "invisible characters": `## G${ZWSP.repeat(SIZE / 2)}M only${" ".repeat(1000)}${LS}`,
+  "combining marks and variation selectors": `## G${String.fromCharCode(0x301).repeat(SIZE / 2)}${String.fromCharCode(0xfe0f).repeat(SIZE / 4)}M only`,
+  "a plain line of capital I (the lookalike fold)": `## ${"I".repeat(SIZE)}`,
+  // A line with a non-ASCII character is read four ways (two normalisations and a fold), about
+  // 10 µs a line over the five passes, so this one has a quarter of the lines of the ASCII case.
+  "many short lines with lookalikes": Array.from(
+    { length: SIZE / 32 },
+    (_, i) => `## G${String.fromCharCode(0x41c)}${i % 10} I`,
+  ).join("\n"),
 };
 
 describe.skipIf(underStryker)(
