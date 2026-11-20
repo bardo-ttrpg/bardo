@@ -10,6 +10,7 @@ import {
   validKey,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
+import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Noop, type Plan, plan, validLine } from "./plan.ts";
 
@@ -17,6 +18,50 @@ export const MAX_COUNTER = 1_000_000_000;
 
 const isPerson = (e: Entity) =>
   e.header.kind === "character" || e.header.kind === "npc";
+
+export interface CounterOutput {
+  readonly id: string;
+  readonly counter: string;
+  readonly before: number | null;
+  readonly after: number;
+  readonly delta: number;
+  readonly atOrBelowZero: boolean;
+  readonly reason: string | null;
+  readonly secret: boolean;
+}
+
+/**
+ * A counter change as the view may see it: the entity named as the view knows it, and a counter
+ * that is also under secret: with no value at all (review m2 F5). Whether it reached 0 is then
+ * unknown, null: never the string [hidden], which would read as a yes (review m2 r2 R7).
+ */
+export function counterView(o: CounterOutput, lens: Lens) {
+  const who = lens.display(o.id);
+  const values: {
+    before?: Hidden;
+    after?: Hidden;
+    delta?: Hidden;
+    atOrBelowZero?: null;
+  } = o.secret
+    ? { before: HIDDEN, after: HIDDEN, delta: HIDDEN, atOrBelowZero: null }
+    : {};
+  return { ...o, ...values, id: who.id, name: who.name };
+}
+export type CounterView = ReturnType<typeof counterView>;
+
+export interface ConditionOutput {
+  readonly id: string;
+  readonly condition: string;
+  readonly op: "add" | "remove";
+  readonly conditions: readonly string[];
+}
+
+/** A condition change as the view may see it: the entity named as the view knows it. */
+export function conditionView(o: ConditionOutput, lens: Lens) {
+  const who = lens.display(o.id);
+  return { ...o, id: who.id, name: who.name };
+}
+export type ConditionView = ReturnType<typeof conditionView>;
 
 export function decideCounter(
   input: {
@@ -27,7 +72,7 @@ export function decideCounter(
   },
   world: { readonly entity: Entity | null },
   _ctx: CommitContext,
-): Plan | Refusal {
+): Plan<CounterOutput> | Refusal {
   const e = world.entity;
   if (!e) return refuse("UNKNOWN_ENTITY", `Nothing has the id “${input.id}”.`);
   const name = input.name.trim().toLowerCase();
@@ -113,7 +158,7 @@ export function decideCondition(
   },
   world: { readonly entity: Entity | null },
   _ctx: CommitContext,
-): Plan | Noop | Refusal {
+): Plan<ConditionOutput> | Noop<ConditionOutput> | Refusal {
   const e = world.entity;
   if (!e) return refuse("UNKNOWN_ENTITY", `Nothing has the id “${input.id}”.`);
   const name = input.name.trim().toLowerCase();
@@ -129,7 +174,12 @@ export function decideCondition(
         ? e.header.conditions
         : [...e.header.conditions, name]
       : e.header.conditions.filter((c) => c !== name);
-  const output = { id: e.header.id, condition: name, op: input.op, conditions };
+  const output: ConditionOutput = {
+    id: e.header.id,
+    condition: name,
+    op: input.op,
+    conditions,
+  };
   if (has === (input.op === "add")) return { noop: true, output };
   if (conditions.length > MAX_CONDITIONS)
     return refuse("TOO_LARGE", "An entity holds at most 32 conditions.");
