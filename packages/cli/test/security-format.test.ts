@@ -1,5 +1,6 @@
 // Review m5-format #1 to #3 and #8, from the reviewer's reproductions. Each runs the command as
 // the party would and looks at every byte it prints.
+import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   readFileSync,
@@ -9,7 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { bardoIn, cleanup, copyExample, ENTRY } from "./helpers.ts";
 
 // Built from char codes, because Biome rewrites an escape for an invisible character into the
 // character itself.
@@ -123,6 +124,48 @@ describe("review #4: a heading-like line with thousands of spaces", () => {
       const r = await bardoIn(dir, ...args);
       expect(r.code, args.join(" ")).toBe(0);
       expect(Date.now() - t, args.join(" ")).toBeLessThan(2000);
+    }
+  });
+});
+
+describe("re-review P2-2: a 60 kB line of blanks in GM text and in a rule", () => {
+  // A fresh process, as the reviewer ran it: in the warm test process V8 has already compiled the
+  // pattern to native code and the same line takes under a second.
+  it("scene --gm joins a long GM section promptly", { timeout: 60_000 }, () => {
+    const dir = campaign();
+    appendFileSync(
+      join(dir, "npcs/hollis.md"),
+      `\n## GM only\n\na${" ".repeat(60_000)}b\n`,
+    );
+    for (const args of [
+      ["scene", "--gm"],
+      ["scene", "--gm", "--json"],
+    ]) {
+      const t = Date.now();
+      const r = spawnSync(
+        process.execPath,
+        [ENTRY, "--campaign", dir, ...args],
+        { encoding: "utf8" },
+      );
+      expect(r.status, args.join(" ")).toBe(0);
+      expect(r.stdout, args.join(" ")).toContain("GM only");
+      expect(Date.now() - t, args.join(" ")).toBeLessThan(2000);
+    }
+  });
+  it("rules and check parse a rule whose header value is a long run of blanks promptly", async () => {
+    const dir = campaign();
+    const file = join(dir, "rules/notice.md");
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8").replace(
+        "roll: 2d6+WITS",
+        `roll: 2d6${" ".repeat(60_000)}x`,
+      ),
+    );
+    for (const args of [["rules"], ["check"]]) {
+      const t = Date.now();
+      await bardoIn(dir, ...args);
+      expect(Date.now() - t, args.join(" ")).toBeLessThan(1500);
     }
   });
 });
