@@ -46,10 +46,12 @@ const errno = (e: unknown) =>
  * How many bytes of a campaign file the store reads. `parsed`: the file's parser refuses
  * anything over `bytes` as too large before it looks at the text, so a file over the cap is
  * read as its first `bytes + 1` bytes and refused by its parser exactly as the whole file
- * would be. Otherwise a file over the cap is refused by the store. `null`: no cap (the event
- * and dice logs, which grow with the campaign).
+ * would be. Otherwise a file over the cap is refused by the store without reading it.
  */
-export type Cap = { readonly bytes: number; readonly parsed: boolean } | null;
+export interface Cap {
+  readonly bytes: number;
+  readonly parsed: boolean;
+}
 
 const WORLD_FILES: ReadonlyMap<string, number> = new Map([
   [CALENDAR_PATH, MAX_CALENDAR_FILE_BYTES],
@@ -66,6 +68,11 @@ const inFolder = (rel: string, folder: string) =>
 
 /** The largest journal or undo image a command writes: 2,000 entity files of 64 KB, twice. */
 export const MAX_JOURNAL_BYTES = 256 * MB;
+/**
+ * The largest event or dice log Bardo reads: some 250,000 events, far beyond a campaign's play,
+ * and well under what a process can hold. A larger log is refused, not rotated.
+ */
+export const MAX_LOG_BYTES = 256 * MB;
 
 export function capOf(rel: string): Cap {
   const world = WORLD_FILES.get(rel);
@@ -76,7 +83,8 @@ export function capOf(rel: string): Cap {
     return { bytes: MAX_KNOWLEDGE_FILE_BYTES, parsed: true };
   if (inFolder(rel, "rules"))
     return { bytes: MAX_RULE_FILE_BYTES, parsed: true };
-  if (rel === ".bardo/events.jsonl" || rel === ".bardo/dice.jsonl") return null;
+  if (rel === ".bardo/events.jsonl" || rel === ".bardo/dice.jsonl")
+    return { bytes: MAX_LOG_BYTES, parsed: false };
   if (rel === ".bardo/pending.json" || rel.startsWith(".bardo/undo/"))
     return { bytes: MAX_JOURNAL_BYTES, parsed: false };
   if (rel === "bardo.json" || rel.startsWith(".bardo/"))
@@ -298,11 +306,12 @@ export const isUnder = (top: string, p: string) =>
   p === top || p.startsWith(top.endsWith(sep) ? top : top + sep);
 
 /**
- * Reads at most `cap + 1` bytes of the regular file at `abs` (all of it when `cap` is null).
- * Anything that is not a regular file (a folder, a pipe, a device) is `not-file` and is
- * checked before opening, then again on the opened descriptor.
+ * Reads at most `cap + 1` bytes of the regular file at `abs`; with `prefix` false, a file whose
+ * size is already over `cap` is not read at all (`over`, with no bytes). Anything that is not a
+ * regular file (a folder, a pipe, a device) is `not-file` and is checked before opening, then
+ * again on the opened descriptor.
  */
-export function readBounded(abs: string, cap: number | null): Bounded {
+export function readBounded(abs: string, cap: number, prefix = true): Bounded {
   try {
     if (!statSync(abs).isFile()) return { kind: "not-file" };
   } catch (e) {
@@ -320,7 +329,9 @@ export function readBounded(abs: string, cap: number | null): Bounded {
   try {
     const st = fstatSync(fd);
     if (!st.isFile()) return { kind: "not-file" };
-    const limit = cap === null ? Number.POSITIVE_INFINITY : cap + 1;
+    if (!prefix && st.size > cap)
+      return { kind: "file", bytes: Buffer.alloc(0), over: true };
+    const limit = cap + 1;
     const chunks: Buffer[] = [];
     let total = 0;
     for (;;) {
@@ -338,7 +349,7 @@ export function readBounded(abs: string, cap: number | null): Bounded {
     return {
       kind: "file",
       bytes: Buffer.concat(chunks, total),
-      over: cap !== null && total > cap,
+      over: total > cap,
     };
   } finally {
     closeSync(fd);

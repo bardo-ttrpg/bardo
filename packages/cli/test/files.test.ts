@@ -74,11 +74,11 @@ const tooLarge: Record<string, (text: string) => boolean> = {
 };
 
 describe("capOf", () => {
-  it("gives every parsed file its parser's cap and the logs none", () => {
+  it("gives every parsed file its parser's cap, and the logs a 256 MB ceiling (re-review P2-5)", () => {
     for (const rel of Object.keys(tooLarge))
-      expect(capOf(rel)?.parsed, rel).toBe(true);
-    expect(capOf(".bardo/events.jsonl")).toBeNull();
-    expect(capOf(".bardo/dice.jsonl")).toBeNull();
+      expect(capOf(rel).parsed, rel).toBe(true);
+    for (const log of [".bardo/events.jsonl", ".bardo/dice.jsonl"])
+      expect(capOf(log)).toEqual({ bytes: 256 * 1024 * 1024, parsed: false });
     for (const rel of [
       "bardo.json",
       "sessions/2026-01-01.md",
@@ -87,7 +87,7 @@ describe("capOf", () => {
       ".bardo/undo/3.json",
       "rules/world/other.md",
     ])
-      expect(capOf(rel)?.parsed, rel).toBe(false);
+      expect(capOf(rel).parsed, rel).toBe(false);
   });
 });
 
@@ -104,6 +104,9 @@ describe("readBounded", () => {
       kind: "absent",
     });
     expect(readBounded(dir, 10)).toEqual({ kind: "not-file" });
+    const unread = readBounded(f, 10, false);
+    expect(unread).toMatchObject({ kind: "file", over: true });
+    expect(unread.kind === "file" && unread.bytes.length).toBe(0);
   });
 
   it("a prefix of a file over a parser's cap is refused by that parser as too large, whatever the text", () => {

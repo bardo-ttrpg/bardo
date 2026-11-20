@@ -345,7 +345,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           "Replace the link with a real file or folder.",
         );
       const cap = capOf(rel);
-      const r = readBounded(real, cap?.bytes ?? null);
+      const r = readBounded(real, cap.bytes, cap.parsed);
       if (r.kind === "absent") return null;
       if (r.kind === "not-file")
         throw bardoError(
@@ -353,7 +353,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           `${rel} is not a regular file.`,
           "Replace it with a real file, or remove it.",
         );
-      if (r.over && cap && !cap.parsed)
+      if (r.over && !cap.parsed)
         throw bardoError(
           "BAD_FILE",
           `${rel} is larger than ${Math.floor(cap.bytes / (1024 * 1024))} MB.`,
