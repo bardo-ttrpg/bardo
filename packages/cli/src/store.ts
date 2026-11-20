@@ -1257,11 +1257,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               } satisfies Unchanged<N>;
             const plan = decided;
             for (const c of plan.changes) {
+              // First, so a hand-named entity file (npcs/Hollis.md) is the BAD_INPUT `check`
+              // warns about (ID_MISMATCH), not the gate's INTERNAL.
+              const unreadable = validateWrite(c.path, contentOf(c));
+              if (unreadable) return yield* fromRefusal(unreadable);
               if (!isWritablePath(c.path))
                 return yield* bardoError("INTERNAL", `Unsafe path ${c.path}.`);
               yield* mustContain(c.path);
-              const unreadable = validateWrite(c.path, contentOf(c));
-              if (unreadable) return yield* fromRefusal(unreadable);
               yield* mustBeFileOrAbsent(c.path);
             }
             for (const rel of [
