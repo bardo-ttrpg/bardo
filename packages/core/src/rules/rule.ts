@@ -1,6 +1,7 @@
 import { canonicalExpr, type Expr, parseExpr } from "../dice/expr.ts";
 import { groupAt, isMember } from "../guards.ts";
 import { sha256Hex } from "../hash.ts";
+import { withoutComment } from "../lineText.ts";
 import { utf8Length } from "../text.ts";
 import { type Band, bandIssues, bandText, parseBand } from "./bands.ts";
 
@@ -100,9 +101,7 @@ export function parseRuleFile(text: string): RuleParse {
     if (!m) return fail("BAD_LINE");
     const key = groupAt(m, 1);
     const given = (m[2] ?? "").trim();
-    const value = given.startsWith('"')
-      ? given
-      : given.replace(/\s+#.*$/, "").trim();
+    const value = given.startsWith('"') ? given : withoutComment(given).trim();
     if (seen.has(key)) return fail("DUPLICATE_KEY");
     seen.add(key);
     switch (key) {

@@ -29,6 +29,7 @@ export * from "./knowledge/knowledge.ts";
 export * from "./knowledge/names.ts";
 export * from "./knowledge/telling.ts";
 export * from "./knowledge/witnesses.ts";
+export * from "./lineText.ts";
 export * from "./log/events.ts";
 export * from "./rng.ts";
 export * from "./rules/bands.ts";

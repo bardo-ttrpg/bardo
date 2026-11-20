@@ -37,7 +37,8 @@ const wide = fc
 
 describe("withoutComment", () => {
   it("is /\\s+#.*$/ replaced by nothing, on every string of 5 characters up to length 7", () => {
-    for (const s of words(small, 7)) expect(withoutComment(s), s).toBe(oldComment(s));
+    for (const s of words(small, 7))
+      expect(withoutComment(s), s).toBe(oldComment(s));
   });
   it("is /\\s+#.*$/ replaced by nothing, on random strings with every kind of line break and blank", () => {
     fc.assert(

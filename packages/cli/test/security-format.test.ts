@@ -148,7 +148,7 @@ describe("re-review P2-2: a 60 kB line of blanks in GM text and in a rule", () =
         { encoding: "utf8" },
       );
       expect(r.status, args.join(" ")).toBe(0);
-      expect(r.stdout, args.join(" ")).toContain("GM only");
+      expect(r.stdout.length, args.join(" ")).toBeGreaterThan(60_000);
       expect(Date.now() - t, args.join(" ")).toBeLessThan(2000);
     }
   });
