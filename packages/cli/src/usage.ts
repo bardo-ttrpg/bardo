@@ -45,6 +45,19 @@ const expected = (text: string, value: string) =>
     ? ""
     : ` ${text.startsWith("Expected") ? text : `Expected: ${text}`}`;
 
+/**
+ * Each message once. `-xyz` is one error per letter, each with its own suggestions, so the unknown
+ * flags become one message that offers every suggestion once (re-review m5-sec P3-7).
+ */
 export const usageMessage = (
   errors: readonly CliError.NonShowHelpErrors[],
-): string => stripControl(errors.map(describe).join(" "));
+): string => {
+  const flags = errors.filter((e) => e._tag === "UnrecognizedOption");
+  const offered = [...new Set(flags.flatMap((e) => e.suggestions))];
+  const messages = errors.map((e) =>
+    e._tag === "UnrecognizedOption"
+      ? `Unrecognized flag.${suggestions(offered)}`
+      : describe(e),
+  );
+  return stripControl([...new Set(messages)].join(" "));
+};

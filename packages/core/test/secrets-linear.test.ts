@@ -9,6 +9,7 @@ import {
   stripForPlayer,
   stripGmOnly,
 } from "../src/secrets.ts";
+import { fastest, underStryker } from "./timing.ts";
 
 const SIZE = 100_000;
 // Built from char codes, because Biome rewrites an escape for an invisible character into the
@@ -35,23 +36,15 @@ const adversarial: Record<string, string> = {
   ).join("\n"),
   "a long fence run": `${"`".repeat(SIZE)} x`,
   "invisible characters": `## G${ZWSP.repeat(SIZE / 2)}M only${" ".repeat(1000)}${LS}`,
+  "combining marks and variation selectors": `## G${String.fromCharCode(0x301).repeat(SIZE / 2)}${String.fromCharCode(0xfe0f).repeat(SIZE / 4)}M only`,
+  "a plain line of capital I (the lookalike fold)": `## ${"I".repeat(SIZE)}`,
+  // A line with a non-ASCII character is read four ways (two normalisations and a fold), about
+  // 10 µs a line over the five passes, so this one has a quarter of the lines of the ASCII case.
+  "many short lines with lookalikes": Array.from(
+    { length: SIZE / 32 },
+    (_, i) => `## G${String.fromCharCode(0x41c)}${i % 10} I`,
+  ).join("\n"),
 };
-
-const fastest = (run: () => unknown, tries = 3) => {
-  let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < tries; i++) {
-    const t = Date.now();
-    run();
-    best = Math.min(best, Date.now() - t);
-  }
-  return best;
-};
-
-// Stryker's instrumented run is about ten times slower, so a wall-clock budget means nothing
-// there; the mutants are judged by the other tests (a backtracking mutant times out).
-const underStryker =
-  (globalThis as { process?: { env: Record<string, string | undefined> } })
-    .process?.env.STRYKER_MUTATOR_WORKER !== undefined;
 
 describe.skipIf(underStryker)(
   "classifying a 100 kB adversarial text takes well under 100 ms",

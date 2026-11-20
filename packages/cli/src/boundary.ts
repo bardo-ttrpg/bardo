@@ -279,6 +279,9 @@ export const protect = (outcome: Outcome) =>
   Effect.gen(function* () {
     const { notices, recorded, lensing } = emission.settle();
     let o: Outcome = outcome;
+    // Found before any campaign is read, so no lens exists to redact the path the GM typed with.
+    if (!o.ok && o.error.code === "NO_CAMPAIGN")
+      o = { ok: false, error: bardoError("NO_CAMPAIGN") };
     if (!o.ok && recorded !== null)
       o = { ok: true, success: recordedSuccess(recorded, o.error.code) };
     if (o.ok)

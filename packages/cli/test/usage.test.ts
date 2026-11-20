@@ -87,6 +87,41 @@ describe("usageMessage", () => {
       ]),
     ).toBe("Missing value for flag --seed. Expected: a hex number");
   });
+  // Re-review m5-sec P3-7: `bardo scene -Sister` is one error per letter of the cluster.
+  it("says a message once however many errors give it", () => {
+    const flag = (option: string) =>
+      new CliError.UnrecognizedOption({
+        option,
+        suggestions: ["--as", "--gm"],
+      });
+    expect(usageMessage([flag("-S"), flag("-i"), flag("-s")])).toBe(
+      "Unrecognized flag. Did you mean --as, --gm?",
+    );
+    expect(
+      usageMessage([
+        flag("-S"),
+        new CliError.MissingOption({ option: "check" }),
+        flag("-i"),
+      ]),
+    ).toBe(
+      "Unrecognized flag. Did you mean --as, --gm? Missing required flag: --check",
+    );
+  });
+  it("merges the unknown flags of a cluster into one message with every suggestion once", () => {
+    const flag = (option: string, suggestions: string[]) =>
+      new CliError.UnrecognizedOption({ option, suggestions });
+    expect(
+      usageMessage([
+        flag("-S", ["--as", "--gm"]),
+        flag("-i", []),
+        flag("-s", ["--as"]),
+        flag("-t", ["--gm", "--json"]),
+      ]),
+    ).toBe("Unrecognized flag. Did you mean --as, --gm, --json?");
+    expect(usageMessage([flag("-S", []), flag("-i", [])])).toBe(
+      "Unrecognized flag.",
+    );
+  });
   it("counts unexpected arguments instead of quoting them", () => {
     expect(
       usageMessage([new CliError.UnexpectedArgument({ arguments: ["a"] })]),

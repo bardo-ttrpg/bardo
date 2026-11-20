@@ -3,7 +3,6 @@
 import { describe, expect, it } from "vitest";
 import {
   EntityFileError,
-  fileNameFor,
   isManagedKey,
   MAX_ENTITY_FILE_BYTES,
   parseEntityFile,
@@ -115,12 +114,6 @@ describe("entity file", () => {
       expect(isManagedKey(k)).toBe(true);
     for (const k of ["mood", "gate_destroyed", "progressive", "hp"])
       expect(isManagedKey(k)).toBe(false);
-  });
-  it("makes safe file names", () => {
-    expect(fileNameFor("Odin/the:Wary", "odin")).toBe("Odin-the-Wary.md");
-    expect(fileNameFor("CON", "x")).toBe("CON-.md");
-    expect(fileNameFor("???", "fallback")).toBe("fallback.md");
-    expect(fileNameFor("Odin", "odin", 1)).toBe("Odin (2).md");
   });
 });
 

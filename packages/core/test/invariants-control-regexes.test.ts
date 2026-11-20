@@ -4,7 +4,6 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { validateName } from "../src/campaign/path.ts";
 import { validLine, validProse } from "../src/commands/plan.ts";
-import { fileNameFor } from "../src/entity/entityFile.ts";
 import { validSentence } from "../src/knowledge/knowledge.ts";
 import {
   C0_OR_DEL,
@@ -34,7 +33,6 @@ const OLD = {
     "gu",
   ),
   hasControl: new RegExp(`[${C0}${C1}${LS}${PS}\\p{Cf}]`, "u"),
-  fileName: new RegExp(`[/\\\\:*?"<>|${C0}${DEL}]`, "g"),
   alias: new RegExp(`[${C0}]`),
 };
 
@@ -116,26 +114,10 @@ describe("every code point, one character at a time", () => {
           }
           return !OLD.path.test(ch) || refused;
         },
-        fileNameFor: (ch) =>
-          fileNameFor(`a${ch}b`, "x") === legacyFileName(`a${ch}b`, "x"),
       }),
     ).toEqual([]);
   }, 120_000);
 });
-
-function legacyFileName(name: string, fallback: string) {
-  const clean =
-    name
-      .normalize("NFC")
-      .replace(OLD.fileName, "-")
-      .replace(/\s+/g, " ")
-      .replace(/^[ .-]+|[ .]+$/g, "")
-      .slice(0, 100) || fallback;
-  const stem = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(clean)
-    ? `${clean}-`
-    : clean;
-  return `${stem}.md`;
-}
 
 describe("any string, the old and the new agree (property)", () => {
   it("line, prose and comment marks", () => {
@@ -173,7 +155,6 @@ describe("any string, the old and the new agree (property)", () => {
         expect(s.includes("|") || C0_OR_DEL.test(s)).toBe(OLD.calendar.test(s));
         expect(hasControl(s)).toBe(OLD.hasControl.test(s));
         expect(stripControl(s)).toBe(s.replace(OLD.strip, ""));
-        expect(fileNameFor(s, "x")).toBe(legacyFileName(s, "x"));
       }),
       { numRuns: 2000 },
     );
