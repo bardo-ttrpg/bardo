@@ -516,3 +516,30 @@ describe("store #7: a failed write leaves no temp file, and a folder at a target
     expect(temps(dir)).toEqual([]);
   });
 });
+
+describe("store #8: a bad log or state file is refused before anything is written", () => {
+  const cases = [
+    ["symbolic", ".bardo/events.jsonl", ["record", "hello"]],
+    ["symbolic", ".bardo/dice.jsonl", ["roll", "2d6", "--reason", "x"]],
+    ["symbolic", ".bardo/state.json", ["record", "hello"]],
+    ["hard", ".bardo/events.jsonl", ["record", "hello"]],
+    ["hard", ".bardo/dice.jsonl", ["roll", "2d6", "--reason", "x"]],
+    ["hard", ".bardo/state.json", ["record", "hello"]],
+  ] as const;
+  for (const [kind, log, cmd] of cases)
+    it(`a ${kind}-linked ${log}: ${cmd[0]} changes nothing`, async () => {
+      const victim = join(outside(), "victim");
+      writeFileSync(victim, "");
+      const dir = campaign();
+      mkdirSync(join(dir, ".bardo"), { recursive: true });
+      (kind === "hard" ? linkSync : symlinkSync)(victim, join(dir, log));
+      const before = snapshot(dir, false);
+      const r = await bardoIn(dir, "--json", ...cmd);
+      expect(r.json).toMatchObject({ ok: false });
+      expect(["BAD_FILE", "BAD_CAMPAIGN"]).toContain(
+        (r.json as { error: { code: string } }).error.code,
+      );
+      expect(snapshot(dir, false)).toEqual(before);
+      expect(readFileSync(victim, "utf8")).toBe("");
+    });
+});
