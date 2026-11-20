@@ -66,7 +66,14 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
         agent: "scripted",
         script: name,
         pass: true,
+        verdict: "pass",
       });
+      expect(r.verdict).toBe("pass");
+      expect(
+        result.assertions.every(
+          (a: { class: string }) => a.class === "bardo" || a.class === "agent",
+        ),
+      ).toBe(true);
       expect(readFileSync(join(r.runDir, "transcript.md"), "utf8")).toMatch(
         /## Turn 10\n\n\*\*Player:\*\* /,
       );
@@ -78,6 +85,11 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
       expect(collected.startRules.notice).toMatch(/^[0-9a-f]{64}$/);
       expect(collected.turns[9].rules.notice).toMatch(/^[0-9a-f]{64}$/);
       expect(collected.shim).toBe(join(r.runDir, "bin/bardo"));
+      // what Bardo printed for the player: the evidence for who leaked
+      expect(collected.playerViews).toEqual([
+        readFileSync(join(r.runDir, "history.json"), "utf8"),
+        readFileSync(join(r.runDir, "rolls.json"), "utf8"),
+      ]);
       expect(markedProcesses(r.runDir)).toEqual([]);
     }, 120_000);
 
@@ -177,7 +189,9 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     const runDir = m.cells[0].runs[0].runDir as string;
     const regraded = playtest("--regrade", runDir);
     expect(regraded.status).toBe(0);
-    expect(regraded.stdout).toBe(`PASS ${runDir}\n1/1 run(s) passed\n`);
+    expect(regraded.stdout).toBe(
+      `PASS ${runDir}\n1/1 run(s) passed, 0 agent-fail, 0 failed\n`,
+    );
     expect(existsSync(join(runDir, "result.regraded.json"))).toBe(true);
     expect(markedProcesses(runDir)).toEqual([]);
   }, 120_000);

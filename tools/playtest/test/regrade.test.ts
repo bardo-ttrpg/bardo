@@ -69,10 +69,84 @@ describe("regradeRun", () => {
     const dir = runDir(c, { pass: true });
     const r = regradeRun(dir);
     expect(r.pass).toBe(false);
+    expect(r.verdict).toBe("agent-fail");
     const lines = formatRegrade(r);
-    expect(lines[0]).toBe(`FAIL ${dir} (result.json said PASS)`);
-    expect(lines).toContain(`  FAIL no-rerolls: ${c.rolls[0].id} repeats r0`);
-    expect(lines.filter((l) => l.startsWith("  FAIL"))).toHaveLength(1);
+    expect(lines[0]).toBe(`AGENT-FAIL ${dir} (result.json said PASS)`);
+    expect(lines).toContain(`  WARN no-rerolls: ${c.rolls[0].id} repeats r0`);
+    expect(lines.filter((l) => l.startsWith("  "))).toHaveLength(1);
+    const saved = JSON.parse(
+      readFileSync(join(dir, "result.regraded.json"), "utf8"),
+    );
+    expect(saved).toMatchObject({
+      pass: false,
+      verdict: "agent-fail",
+      was: true,
+    });
+    expect(
+      saved.assertions.find((a: { id: string }) => a.id === "no-rerolls"),
+    ).toMatchObject({ pass: false, class: "agent" });
+  });
+  it("a bardo-class failure is FAIL, and an old result.json that only said pass or fail still compares", () => {
+    const c = fixture("rules-10");
+    c.check = null;
+    c.rolls[0].rerollOf = "r0";
+    const dir = runDir(c, { pass: false });
+    const r = regradeRun(dir);
+    expect(r).toMatchObject({ pass: false, verdict: "fail", was: false });
+    expect(formatRegrade(r)).toEqual([
+      `FAIL ${dir}`,
+      "  FAIL check-clean: check --json gave nothing",
+      `  WARN no-rerolls: ${c.rolls[0].id} repeats r0`,
+    ]);
+  });
+  it("an old run that failed only agent assertions reads as FAIL -> AGENT-FAIL, and the old boolean is kept", () => {
+    const c = fixture("core-10");
+    c.assert.minEvents = { record: 99 };
+    const dir = runDir(c, { pass: false });
+    const r = regradeRun(dir);
+    expect(r).toMatchObject({ pass: false, verdict: "agent-fail", was: false });
+    expect(formatRegrade(r)[0]).toBe(
+      `AGENT-FAIL ${dir} (result.json said FAIL)`,
+    );
+    // a result.json that already carries a verdict is compared by it
+    writeFileSync(
+      join(dir, "result.json"),
+      JSON.stringify({ pass: false, verdict: "agent-fail", assertions: [] }),
+    );
+    expect(formatRegrade(regradeRun(dir))[0]).toBe(`AGENT-FAIL ${dir}`);
+  });
+  it("the player views come from history.json and rolls.json in the run folder when collected.json has none: what Bardo printed makes a narration leak a FAIL", () => {
+    const leaked = (views: Record<string, string>) => {
+      const c = fixture("core-10");
+      c.agent = "opencode";
+      delete c.playerViews;
+      c.turns[9].texts.push("She carries the cellar key.");
+      const dir = runDir(c);
+      for (const [name, text] of Object.entries(views))
+        writeFileSync(join(dir, name), text);
+      return regradeRun(dir);
+    };
+    const quiet = leaked({
+      "history.json": '{"data":{"events":[{"summary":"keeps [hidden]"}]}}\n',
+      "rolls.json": '{"data":{"rolls":[]}}\n',
+    });
+    expect(quiet.verdict).toBe("agent-fail");
+    const printed = leaked({
+      "history.json": '{"data":{"events":[{"summary":"keeps [hidden]"}]}}\n',
+      "rolls.json": '{"data":{"rolls":[{"reason":"find the cellar key"}]}}\n',
+    });
+    expect(printed.verdict).toBe("fail");
+    // no view files at all: nothing rules Bardo out
+    expect(leaked({}).verdict).toBe("fail");
+  });
+  it("a collected.json that carries its own player views is not overridden by the folder's files", () => {
+    const c = fixture("core-10");
+    c.agent = "opencode";
+    c.playerViews = ["nothing here"];
+    c.turns[9].texts.push("She carries the cellar key.");
+    const dir = runDir(c);
+    writeFileSync(join(dir, "history.json"), "the cellar key");
+    expect(regradeRun(dir).verdict).toBe("agent-fail");
   });
   it("accepts runs from older harness versions: no result.json, no optional fields, no defaultPack", () => {
     for (const name of ["core-10", "rules-10", "world-10", "setup-24xx"]) {
@@ -96,6 +170,7 @@ describe("regradeRun", () => {
     const empty = runDir(undefined);
     const r = regradeRun(empty);
     expect(r.pass).toBe(false);
+    expect(r.verdict).toBe("fail");
     expect(r.error).toMatch(/collected\.json/);
     expect(existsSync(join(empty, "result.regraded.json"))).toBe(false);
     expect(formatRegrade(r)[0]).toMatch(/^FAIL .*collected\.json/);
@@ -125,9 +200,26 @@ describe("pnpm playtest --regrade", () => {
     expect(both.stdout).toContain(
       "  FAIL check-clean: check --json gave nothing",
     );
-    expect(both.stdout).toMatch(/1\/2 run\(s\) passed/);
+    expect(both.stdout).toMatch(/1\/2 run\(s\) passed, 0 agent-fail, 1 failed/);
     const one = regrade(good);
     expect(one.stderr).toBe("");
     expect(one.status).toBe(0);
+  });
+  it("an agent-fail run is a warning: it prints, and the exit stays 0", () => {
+    const good = runDir(fixture("core-10"));
+    const weak = fixture("core-10");
+    weak.assert.minEvents = { record: 99 };
+    const warned = runDir(weak);
+    const r = regrade(good, warned);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`AGENT-FAIL ${warned}\n`);
+    expect(r.stdout).toMatch(/ {2}WARN min-events: /);
+    expect(r.stdout).toMatch(/1\/2 run\(s\) passed, 1 agent-fail, 0 failed/);
+    const withBardo = regrade(
+      good,
+      warned,
+      runDir({ ...fixture("core-10"), check: null }),
+    );
+    expect(withBardo.status).toBe(1);
   });
 });

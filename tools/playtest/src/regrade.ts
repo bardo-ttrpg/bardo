@@ -8,14 +8,21 @@ import {
   type AssertionResult,
   assertAll,
   type Collected,
+  type Verdict,
+  verdictOf,
 } from "./assertions.ts";
 
 export interface Regraded {
   readonly runDir: string;
+  /** Every assertion passed (what result.json's `pass` has always meant). */
   readonly pass: boolean;
+  /** pass, agent-fail (only agent-class assertions failed) or fail (a bardo-class one did). */
+  readonly verdict: Verdict;
   readonly assertions: readonly AssertionResult[];
   /** What result.json said (null: no readable result.json). */
   readonly was: boolean | null;
+  /** The same as a verdict: result.json's own, else its boolean read as pass or fail. */
+  readonly wasVerdict: Verdict | null;
   /** Why the run could not be graded (no readable collected.json); null when it was. */
   readonly error: string | null;
 }
@@ -48,51 +55,102 @@ function readCollected(dir: string): Collected | string {
   // Runs from before the world pack check: the built-in pack is the default.
   if (typeof c.defaultPack !== "string")
     c.defaultPack = serializePack(DEFAULT_PACK);
+  // Runs from before the player views were collected: what Bardo printed is still in the folder.
+  if (!Array.isArray(c.playerViews)) {
+    const views = ["history.json", "rolls.json"].flatMap((name) => {
+      try {
+        return [readFileSync(join(dir, name), "utf8")];
+      } catch {
+        return [];
+      }
+    });
+    if (views.length > 0) c.playerViews = views;
+  }
   return c as unknown as Collected;
 }
 
-function previousPass(dir: string): boolean | null {
+function previous(dir: string): {
+  pass: boolean | null;
+  verdict: Verdict | null;
+} {
   const file = join(dir, "result.json");
-  if (!existsSync(file)) return null;
+  if (!existsSync(file)) return { pass: null, verdict: null };
   try {
     const r = JSON.parse(readFileSync(file, "utf8"));
-    return typeof r?.pass === "boolean" ? r.pass : null;
+    const pass = typeof r?.pass === "boolean" ? r.pass : null;
+    const verdict: Verdict | null = VERDICTS.includes(r?.verdict)
+      ? r.verdict
+      : pass === null
+        ? null
+        : pass
+          ? "pass"
+          : "fail";
+    return { pass, verdict };
   } catch {
-    return null;
+    return { pass: null, verdict: null };
   }
 }
 
+const VERDICTS: readonly unknown[] = ["pass", "agent-fail", "fail"];
+
 export function regradeRun(runDir: string): Regraded {
-  const was = previousPass(runDir);
+  const { pass: was, verdict: wasVerdict } = previous(runDir);
   const c = readCollected(runDir);
   if (typeof c === "string")
-    return { runDir, pass: false, assertions: [], was, error: c };
+    return {
+      runDir,
+      pass: false,
+      verdict: "fail",
+      assertions: [],
+      was,
+      wasVerdict,
+      error: c,
+    };
   const assertions = assertAll(c);
   const pass = assertions.every((a) => a.pass);
+  const verdict = verdictOf(assertions);
   writeFileSync(
     join(runDir, "result.regraded.json"),
     `${JSON.stringify(
-      { regraded: new Date().toISOString(), runDir, pass, was, assertions },
+      {
+        regraded: new Date().toISOString(),
+        runDir,
+        pass,
+        verdict,
+        was,
+        wasVerdict,
+        assertions,
+      },
       null,
       2,
     )}\n`,
   );
-  return { runDir, pass, assertions, was, error: null };
+  return { runDir, pass, verdict, assertions, was, wasVerdict, error: null };
 }
 
-const word = (pass: boolean) => (pass ? "PASS" : "FAIL");
+const WORD: Record<Verdict, string> = {
+  pass: "PASS",
+  "agent-fail": "AGENT-FAIL",
+  fail: "FAIL",
+};
 
-/** PASS/FAIL and the folder, then each failing assertion with its details. */
+/**
+ * PASS, AGENT-FAIL or FAIL and the folder, then each failing assertion with its details: FAIL
+ * for a bardo-class one, WARN for an agent-class one.
+ */
 export function formatRegrade(r: Regraded): string[] {
   if (r.error !== null) return [`FAIL ${r.runDir}: ${r.error}`];
   const changed =
-    r.was !== null && r.was !== r.pass
-      ? ` (result.json said ${word(r.was)})`
+    r.wasVerdict !== null && r.wasVerdict !== r.verdict
+      ? ` (result.json said ${WORD[r.wasVerdict]})`
       : "";
   return [
-    `${word(r.pass)} ${r.runDir}${changed}`,
+    `${WORD[r.verdict]} ${r.runDir}${changed}`,
     ...r.assertions
       .filter((a) => !a.pass)
-      .map((a) => `  FAIL ${a.id}: ${a.detail}`),
+      .map(
+        (a) =>
+          `  ${a.class === "bardo" ? "FAIL" : "WARN"} ${a.id}: ${a.detail}`,
+      ),
   ];
 }

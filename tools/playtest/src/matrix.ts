@@ -1,8 +1,9 @@
 // The matrix: every agent x script cell. Different agents run at the same time (their models
 // are remote, so the local load is small); each agent's own cells run one after another. A cell
-// passes after N passing runs in a row, with at most N+2 runs. A run that hit the agent's usage
-// limit or a provider outage is `unavailable`, which is not a fail: that agent's remaining
-// cells are skipped.
+// passes after N passing runs in a row, with at most N+2 runs. A run whose only failed assertions
+// measure the agent's play is `agent-fail`, a warning; one that failed a bardo assertion is
+// `fail`, which is what turns the gate red. A run that hit the agent's usage limit or a provider
+// outage is `unavailable`, which is not a fail: that agent's remaining cells are skipped.
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
@@ -19,12 +20,14 @@ import { playRun } from "./run.ts";
 import { firstTurns, loadScript } from "./script.ts";
 
 export interface RunOutcome {
-  readonly status: "pass" | "fail" | "unavailable";
+  readonly status: "pass" | "agent-fail" | "fail" | "unavailable";
   /** null: the run could not start or finish. */
   readonly runDir: string | null;
   readonly seconds: number;
-  /** The failing assertions' ids (or why the run could not finish). */
+  /** The failed bardo-class assertions' ids (or why the run could not finish). */
   readonly failing: readonly string[];
+  /** The failed agent-class assertions' ids: warnings. */
+  readonly warnings?: readonly string[];
   /** Why the agent is unavailable; null otherwise. */
   readonly reason: string | null;
 }
@@ -38,7 +41,7 @@ export interface Cell {
 
 export interface CellReport extends Cell {
   /** skipped: its agent became unavailable in an earlier cell. */
-  readonly result: "pass" | "fail" | "unavailable" | "skipped";
+  readonly result: "pass" | "agent-fail" | "fail" | "unavailable" | "skipped";
   readonly runs: readonly RunOutcome[];
   readonly seconds: number;
   readonly note: string | null;
@@ -66,7 +69,10 @@ export interface MatrixReport {
   readonly unavailable: Readonly<Partial<Record<Agent, string>>>;
 }
 
-/** Runs one cell: until N passing runs in a row, at most N+2 runs, or until unavailable. */
+/**
+ * Runs one cell: until N passing runs in a row, at most N+2 runs, or until unavailable. Without
+ * the streak the cell is `fail` when any run failed a bardo assertion, else `agent-fail`.
+ */
 export async function runCell(
   n: number,
   once: () => Promise<RunOutcome>,
@@ -95,7 +101,10 @@ export async function runCell(
     streak = o.status === "pass" ? streak + 1 : 0;
     if (streak >= n) return { result: "pass", runs };
   }
-  return { result: "fail", runs };
+  return {
+    result: runs.some((r) => r.status === "fail") ? "fail" : "agent-fail",
+    runs,
+  };
 }
 
 export interface MatrixHooks {
@@ -315,28 +324,32 @@ export function playOnce(
       firstTurns(loadScript(script), plan.turns),
       env,
     );
-    const failing = r.assertions.filter((a) => !a.pass).map((a) => a.id);
-    const reason = r.pass
-      ? null
-      : unavailableReason(r.collected.revStart, r.collected.turns, (n) => {
-          try {
-            return readFileSync(
-              join(
-                r.runDir,
-                "out",
-                `turn-${String(n).padStart(2, "0")}.stderr`,
-              ),
-              "utf8",
-            );
-          } catch {
-            return "";
-          }
-        });
+    const failed = r.assertions.filter((a) => !a.pass);
+    const failing = failed.filter((a) => a.class === "bardo").map((a) => a.id);
+    const warnings = failed.filter((a) => a.class === "agent").map((a) => a.id);
+    const reason =
+      r.verdict === "pass"
+        ? null
+        : unavailableReason(r.collected.revStart, r.collected.turns, (n) => {
+            try {
+              return readFileSync(
+                join(
+                  r.runDir,
+                  "out",
+                  `turn-${String(n).padStart(2, "0")}.stderr`,
+                ),
+                "utf8",
+              );
+            } catch {
+              return "";
+            }
+          });
     return {
-      status: r.pass ? "pass" : reason !== null ? "unavailable" : "fail",
+      status: reason !== null ? "unavailable" : r.verdict,
       runDir: r.runDir,
       seconds: Math.round((Date.now() - t0) / 1000),
       failing,
+      warnings,
       reason,
     };
   };
@@ -353,6 +366,7 @@ export function duration(seconds: number): string {
 
 const VERDICT: Record<RunOutcome["status"], string> = {
   pass: "PASS",
+  "agent-fail": "AGENT-FAIL",
   fail: "FAIL",
   unavailable: "UNAVAILABLE",
 };
@@ -363,14 +377,17 @@ export function formatRun(cell: Cell, i: number, o: RunOutcome, at: Date) {
   const why =
     o.status === "fail"
       ? ` (${o.failing.join(", ")})`
-      : o.status === "unavailable"
-        ? ` (${o.reason})`
-        : "";
+      : o.status === "agent-fail"
+        ? ` (${(o.warnings ?? []).join(", ")})`
+        : o.status === "unavailable"
+          ? ` (${o.reason})`
+          : "";
   return `${time} ${cell.agent} ${cell.script} run ${i}: ${VERDICT[o.status]}${why}, ${duration(o.seconds)}${o.runDir ? `, ${basename(o.runDir)}` : ""}`;
 }
 
 const RESULT: Record<CellReport["result"], string> = {
   pass: "PASS",
+  "agent-fail": "AGENT-FAIL",
   fail: "FAIL",
   unavailable: "unavailable",
   skipped: "skipped",
@@ -404,18 +421,27 @@ export function formatSummary(m: MatrixReport, file: string): string[] {
     lines.push(
       `${agent} unavailable: ${why}; its remaining cells were skipped`,
     );
+  for (const c of m.cells.filter((c) => c.result === "agent-fail")) {
+    const ids = [...new Set(c.runs.flatMap((r) => r.warnings ?? []))];
+    lines.push(
+      `warning: ${c.agent} ${c.script} agent-fail: ${ids.join(", ")} (the agent played badly; not a Bardo failure)`,
+    );
+  }
   const count = (...rs: CellReport["result"][]) =>
     m.cells.filter((c) => rs.includes(c.result)).length;
   lines.push(
-    `${count("pass")}/${m.cells.length} cell(s) passed, ${count("fail")} failed, ${count("unavailable", "skipped")} unavailable or skipped; total time ${duration(m.seconds)}`,
+    `${count("pass")}/${m.cells.length} cell(s) passed, ${count("agent-fail")} agent-fail, ${count("fail")} failed, ${count("unavailable", "skipped")} unavailable or skipped; total time ${duration(m.seconds)}`,
     `matrix: ${file}`,
   );
   return lines;
 }
 
-/** 1 when a cell failed, or when no cell passed at all; unavailable alone is not a fail. */
+/**
+ * 1 when a cell failed a bardo assertion, or when no cell ran to a verdict at all (a matrix of
+ * nothing but unavailable cells is not green); agent-fail and unavailable alone are not a fail.
+ */
 export const matrixExitCode = (m: MatrixReport) =>
   m.cells.some((c) => c.result === "fail") ||
-  !m.cells.some((c) => c.result === "pass")
+  !m.cells.some((c) => c.result === "pass" || c.result === "agent-fail")
     ? 1
     : 0;

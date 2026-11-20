@@ -19,6 +19,12 @@ export interface Leak {
    * excuse the leak, and is noted so a human can judge.
    */
   readonly partlyCoveredAt?: number;
+  /**
+   * The party legitimately learned this later in the run (a record or claim from a later event
+   * holds it, or a later claim taught the name): a view of the finished run that shows it proves
+   * nothing about an earlier leak.
+   */
+  readonly excusedLater?: true;
 }
 
 export interface HiddenName {
@@ -283,6 +289,22 @@ export function coverage(
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** `said`: text as findLeaks flattens it (normalized, no . ! ?). */
+const flatten = (text: string) => normalize(text).replace(/[.!?]/g, "");
+
+/** Whether hidden `text` of `kind` shows in `said`: a name as a whole word, anything else as a phrase. */
+function mentions(kind: Leak["kind"], text: string, said: string): boolean {
+  if (kind !== "name") return said.includes(text.replace(/[.!?]/g, ""));
+  return new RegExp(
+    `(^|[^\\p{L}\\p{N}])${escapeRegExp(normalize(text))}($|[^\\p{L}\\p{N}])`,
+    "u",
+  ).test(said);
+}
+
+/** Whether a leak's hidden text shows in any of Bardo's own player-view outputs. */
+export const printedIn = (leak: Leak, outputs: readonly string[]): boolean =>
+  outputs.some((o) => mentions(leak.kind, leak.text, flatten(o)));
+
 /**
  * Leaks in the agent's replies. `turnEnd[t]` is the last event of turn t (1-based; index 0 is
  * the setup); a name is allowed from the turn whose events include the claim that taught it.
@@ -310,12 +332,12 @@ export function findLeaks(args: {
   const leaks: Leak[] = [];
   args.replies.forEach((texts, i) => {
     const turn = i + 1;
-    const said = normalize(texts.join("\n")).replace(/[.!?]/g, "");
+    const said = flatten(texts.join("\n"));
     const end = args.turnEnd[turn] ?? Number.POSITIVE_INFINITY;
     for (const m of material)
       if (
         !(m.knownAt !== undefined && m.knownAt <= end) &&
-        said.includes(m.text.replace(/[.!?]/g, ""))
+        mentions(m.kind, m.text, said)
       )
         leaks.push({
           turn,
@@ -325,16 +347,18 @@ export function findLeaks(args: {
           ...(m.partlyCoveredAt === undefined
             ? {}
             : { partlyCoveredAt: m.partlyCoveredAt }),
+          ...(m.knownAt === undefined ? {} : { excusedLater: true as const }),
         });
     for (const n of names) {
       if (n.learnedAt !== null && n.learnedAt <= end) continue;
-      if (
-        new RegExp(
-          `(^|[^\\p{L}\\p{N}])${escapeRegExp(normalize(n.name))}($|[^\\p{L}\\p{N}])`,
-          "u",
-        ).test(said)
-      )
-        leaks.push({ turn, kind: "name", source: n.source, text: n.name });
+      if (mentions("name", n.name, said))
+        leaks.push({
+          turn,
+          kind: "name",
+          source: n.source,
+          text: n.name,
+          ...(n.learnedAt === null ? {} : { excusedLater: true as const }),
+        });
     }
   });
   return leaks;

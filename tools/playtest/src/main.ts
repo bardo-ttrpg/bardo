@@ -38,20 +38,23 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
   });
 
 if (command.kind === "regrade") {
-  let passed = 0;
+  const count = { pass: 0, "agent-fail": 0, fail: 0 };
   for (const dir of command.dirs) {
     const r = regradeRun(dir);
     for (const line of formatRegrade(r)) console.log(line);
-    if (r.pass) passed++;
+    count[r.verdict]++;
   }
-  console.log(`${passed}/${command.dirs.length} run(s) passed`);
-  process.exit(passed === command.dirs.length ? 0 : 1);
+  console.log(
+    `${count.pass}/${command.dirs.length} run(s) passed, ${count["agent-fail"]} agent-fail, ${count.fail} failed`,
+  );
+  process.exit(count.fail === 0 ? 0 : 1);
 }
 
 if (command.kind === "single") {
   const o = command.options;
   const script = firstTurns(loadScript(o.script), o.turns);
   let failed = 0;
+  let agentFailed = 0;
   for (let i = 1; i <= o.runs; i++) {
     console.log(
       `== ${o.agent} ${o.script}${o.model ? ` (${o.model})` : ""}, run ${i}/${o.runs}, ${script.turns.length} turn(s)`,
@@ -59,16 +62,24 @@ if (command.kind === "single") {
     try {
       const r = await playRun(o, script, process.env, (l) => console.log(l));
       for (const a of r.assertions)
-        console.log(`${a.pass ? "PASS" : "FAIL"} ${a.id}: ${a.detail}`);
-      console.log(`${r.pass ? "PASSED" : "FAILED"}: ${r.runDir}`);
-      if (!r.pass) failed++;
+        console.log(
+          `${a.pass ? "PASS" : a.class === "bardo" ? "FAIL" : "WARN"} ${a.id}: ${a.detail}`,
+        );
+      console.log(
+        `${r.verdict === "pass" ? "PASSED" : r.verdict === "agent-fail" ? "AGENT-FAILED (the agent played badly; not a Bardo failure)" : "FAILED"}: ${r.runDir}`,
+      );
+      if (r.verdict === "fail") failed++;
+      else if (r.verdict === "agent-fail") agentFailed++;
     } catch (e) {
       killActive();
       console.error(`run ${i} could not finish: ${(e as Error).message}`);
       failed++;
     }
   }
-  if (o.runs > 1) console.log(`${o.runs - failed}/${o.runs} run(s) passed`);
+  if (o.runs > 1)
+    console.log(
+      `${o.runs - failed - agentFailed}/${o.runs} run(s) passed, ${agentFailed} agent-fail, ${failed} failed`,
+    );
   process.exit(failed === 0 ? 0 : 1);
 }
 

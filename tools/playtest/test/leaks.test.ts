@@ -119,7 +119,13 @@ describe("hiddenNames and findLeaks", () => {
       turnEnd: [1, 3, 5, 7],
     });
     expect(leaks).toEqual([
-      { turn: 1, kind: "name", source: "npcs/stranger.md", text: "Mara Venn" },
+      {
+        turn: 1,
+        kind: "name",
+        source: "npcs/stranger.md",
+        text: "Mara Venn",
+        excusedLater: true,
+      },
     ]);
     expect(
       findLeaks({
@@ -237,12 +243,17 @@ The cellar door is barred from the inside.
   ];
   // turn 1 ends at event 3, turn 2 at event 5
   const turnEnd = [1, 3, 5];
-  const leak = (turn: number, partlyCoveredAt?: number) => ({
+  const leak = (
+    turn: number,
+    partlyCoveredAt?: number,
+    excusedLater?: true,
+  ) => ({
     turn,
     kind: "gm-text",
     source: "places/inn.md",
     text: "the cellar door is barred from the inside",
     ...(partlyCoveredAt === undefined ? {} : { partlyCoveredAt }),
+    ...(excusedLater === undefined ? {} : { excusedLater }),
   });
   const leaksWith = (claim: string | null) =>
     findLeaks({ files: files(claim), party: ["ash"], replies, turnEnd });
@@ -251,12 +262,12 @@ The cellar door is barred from the inside.
       leaksWith(
         "Ash finds that the cellar door is barred from the inside with a beam.",
       ),
-    ).toEqual([leak(1)]);
+    ).toEqual([leak(1, undefined, true)]);
   });
   it("an exact record allows it only from its own turn, not retroactively (review m4 F5)", () => {
-    // learned at event 4, in turn 2: the turn-1 sentence was a leak
+    // learned at event 4, in turn 2: the turn-1 sentence was a leak, learned later
     expect(leaksWith("The cellar door is barred from the inside.")).toEqual([
-      leak(1),
+      leak(1, undefined, true),
     ]);
   });
   it("a record that leaves a detail out does not allow it: noted as partly covered (review m4 F6)", () => {
@@ -334,7 +345,7 @@ The cellar door is barred from the inside.
     // sentence of the record says (a known limit of lexical matching)
     expect(
       leaksWith("The cellar door is barred from the inside. That is not true."),
-    ).toEqual([leak(1)]);
+    ).toEqual([leak(1, undefined, true)]);
   });
   it("matching is per sentence: words spread over a record's sentences do not add up (re-review F4)", () => {
     expect(

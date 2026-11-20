@@ -24,6 +24,8 @@ import {
   type EventLine,
   type RollLine,
   type TurnRecord,
+  type Verdict,
+  verdictOf,
 } from "./assertions.ts";
 import {
   agentEnv,
@@ -171,7 +173,10 @@ const jsonl = (file: string) =>
 
 export interface RunReport {
   readonly runDir: string;
+  /** Every assertion passed. */
   readonly pass: boolean;
+  /** pass, agent-fail (only agent-class assertions failed) or fail (a bardo-class one did). */
+  readonly verdict: Verdict;
   readonly assertions: readonly AssertionResult[];
   readonly collected: Collected;
 }
@@ -376,14 +381,17 @@ export async function playRun(
   }
 
   // Collect.
-  const save = async (name: string, args: string[]) => {
+  // What Bardo itself printed for the player: the evidence that a leak was Bardo's.
+  const playerViews: string[] = [];
+  const save = async (name: string, args: string[], view = false) => {
     const r = await bardo(args);
     writeFileSync(join(p.dir, name), r.stdout);
+    if (view) playerViews.push(r.stdout);
     return r.json;
   };
   const check = await save("check.json", ["check"]);
-  await save("history.json", ["history", "-n", "1000"]);
-  await save("rolls.json", ["history", "--rolls", "-n", "1000"]);
+  await save("history.json", ["history", "-n", "1000"], true);
+  await save("rolls.json", ["history", "--rolls", "-n", "1000"], true);
   await save("history-gm.json", ["history", "--gm", "-n", "1000"]);
   const rollsGm = await save("rolls-gm.json", [
     "history",
@@ -444,6 +452,7 @@ export async function playRun(
     startRules,
     party,
     shim,
+    playerViews,
     defaultPack: serializePack(DEFAULT_PACK),
     shingles:
       script.assert.shingles && rulebookDir
@@ -460,6 +469,7 @@ export async function playRun(
   );
   const assertions = assertAll(collected);
   const pass = assertions.every((a) => a.pass);
+  const verdict = verdictOf(assertions);
   writeFileSync(
     join(p.dir, "result.json"),
     `${JSON.stringify(
@@ -473,6 +483,7 @@ export async function playRun(
         started,
         finished: new Date().toISOString(),
         pass,
+        verdict,
         assertions,
         turns: turns.map((t) => ({
           turn: t.turn,
@@ -490,7 +501,7 @@ export async function playRun(
     )}\n`,
   );
   writeFileSync(join(p.dir, "transcript.md"), transcript(collected, p.dir));
-  return { runDir: p.dir, pass, assertions, collected };
+  return { runDir: p.dir, pass, verdict, assertions, collected };
 }
 
 export function transcript(c: Collected, runDir: string): string {

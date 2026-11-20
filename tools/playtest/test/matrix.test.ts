@@ -9,6 +9,7 @@ import type { Agent, ScriptName } from "../src/args.ts";
 import type { TurnRecord } from "../src/assertions.ts";
 import {
   type CellReport,
+  formatRun,
   formatSummary,
   type MatrixReport,
   matrixExitCode,
@@ -31,11 +32,15 @@ const outcome = (
   status,
   runDir: `/runs/${status}`,
   seconds: 10,
-  failing: status === "fail" ? ["min-events"] : [],
+  failing: status === "fail" ? ["check-clean"] : [],
+  warnings: status === "agent-fail" ? ["min-events"] : [],
   reason: status === "unavailable" ? "turn 1: usage limit" : null,
   ...extra,
 });
-/** A runner that plays back `seq` (P pass, F fail, U unavailable), one letter per run. */
+/**
+ * A runner that plays back `seq` (P pass, A agent-fail, F fail, U unavailable), one letter per
+ * run.
+ */
 const playback = (seq: string) => {
   let i = 0;
   const calls = { n: 0 };
@@ -43,7 +48,15 @@ const playback = (seq: string) => {
     calls.n++;
     const c = seq[i++];
     if (c === undefined) throw new Error("ran too often");
-    return outcome(c === "P" ? "pass" : c === "F" ? "fail" : "unavailable");
+    return outcome(
+      c === "P"
+        ? "pass"
+        : c === "F"
+          ? "fail"
+          : c === "A"
+            ? "agent-fail"
+            : "unavailable",
+    );
   };
   return { once, calls };
 };
@@ -64,6 +77,17 @@ describe("runCell: N passing runs in a row, at most N+2 runs", () => {
     ["PPP", 3, "pass", 3],
     ["PU", 2, "unavailable", 2],
     ["U", 2, "unavailable", 1],
+    // agent-fail is not a pass (it breaks the streak) but not a Bardo failure either
+    ["AAA", 2, "agent-fail", 3],
+    ["APP", 2, "pass", 3],
+    ["PAPP", 2, "pass", 4],
+    ["PAPA", 2, "agent-fail", 4],
+    ["AAA", 1, "agent-fail", 3],
+    // a Bardo failure anywhere in a cell that never reached its streak makes the cell fail
+    ["AFA", 1, "fail", 3],
+    ["FAA", 2, "fail", 3],
+    ["AAF", 1, "fail", 3],
+    ["PAF", 2, "fail", 3],
   ];
   for (const [seq, n, result, made] of cases)
     it(`${seq} with N=${n}: ${result} after ${made} run(s)`, async () => {
@@ -87,6 +111,18 @@ describe("runCell: N passing runs in a row, at most N+2 runs", () => {
       runDir: null,
       failing: ["could not finish: bardo init failed"],
     });
+  });
+});
+
+describe("runMatrix: agent-fail", () => {
+  it("a cell whose runs only failed agent assertions is agent-fail, not fail", async () => {
+    const r = await runMatrix(
+      { ...plan(["opencode"], ["core-10"]), runs: 1 },
+      async () => outcome("agent-fail"),
+    );
+    expect(r.cells[0]).toMatchObject({ result: "agent-fail", note: null });
+    expect(r.cells[0]?.runs).toHaveLength(3);
+    expect(matrixExitCode(r)).toBe(0);
   });
 });
 
@@ -490,7 +526,9 @@ function cell(
                 ? "pass"
                 : result === "fail"
                   ? "fail"
-                  : "unavailable",
+                  : result === "agent-fail"
+                    ? "agent-fail"
+                    : "unavailable",
             ),
           ],
     seconds: result === "skipped" ? 0 : 10,
@@ -571,10 +609,68 @@ describe("formatSummary", () => {
       "codex unavailable: codex core-10: turn 1: usage limit; its remaining cells were skipped",
     );
     expect(text).toContain(
-      "3/6 cell(s) passed, 1 failed, 2 unavailable or skipped",
+      "3/6 cell(s) passed, 0 agent-fail, 1 failed, 2 unavailable or skipped",
     );
     expect(text).toContain("total time 1 h 0 min");
     expect(text).toContain("/runs/matrix-x.json");
+  });
+  it("shows pass, agent-fail and fail as three states, and warns about each agent-fail cell", () => {
+    const m = previousReport();
+    const mixed: MatrixReport = {
+      ...m,
+      cells: [
+        cell("claude", "core-10", "pass"),
+        {
+          ...cell("opencode", "core-10", "agent-fail"),
+          runs: [
+            outcome("agent-fail", {
+              warnings: ["min-events", "no-narration-leaks"],
+            }),
+            outcome("agent-fail", { warnings: ["min-events"] }),
+          ],
+        },
+        cell("claude", "world-10", "fail"),
+      ],
+    };
+    const lines = formatSummary(mixed, "/runs/matrix-x.json");
+    const text = lines.join("\n");
+    expect(text).toMatch(/^claude core-10\s+1\s+PASS\s/m);
+    expect(text).toMatch(/^opencode core-10\s+2\s+AGENT-FAIL\s/m);
+    expect(text).toMatch(/^claude world-10\s+1\s+FAIL\s/m);
+    expect(text).toContain(
+      "1/3 cell(s) passed, 1 agent-fail, 1 failed, 0 unavailable or skipped",
+    );
+    expect(lines).toContain(
+      "warning: opencode core-10 agent-fail: min-events, no-narration-leaks (the agent played badly; not a Bardo failure)",
+    );
+    expect(text).not.toMatch(/warning: claude/);
+  });
+});
+
+describe("formatRun", () => {
+  const cellOf = { agent: "opencode", script: "core-10" } as const;
+  const at = new Date("2026-11-20T16:26:07Z");
+  it("names a bardo failure by its assertions and an agent failure as a warning", () => {
+    expect(
+      formatRun(
+        cellOf,
+        1,
+        outcome("fail", { failing: ["check-clean", "no-book-text"] }),
+        at,
+      ),
+    ).toBe(
+      "16:26:07 opencode core-10 run 1: FAIL (check-clean, no-book-text), 10 s, fail",
+    );
+    expect(
+      formatRun(
+        cellOf,
+        2,
+        outcome("agent-fail", { warnings: ["min-events"] }),
+        at,
+      ),
+    ).toBe(
+      "16:26:07 opencode core-10 run 2: AGENT-FAIL (min-events), 10 s, agent-fail",
+    );
   });
 });
 
@@ -591,5 +687,55 @@ describe("matrixExitCode", () => {
       ),
     };
     expect(matrixExitCode(nonePassed)).toBe(1);
+  });
+  it("agent-fail cells alone exit 0 (a warning); a fail anywhere still exits 1", () => {
+    const m = previousReport();
+    const agentOnly = {
+      ...m,
+      cells: [
+        cell("claude", "core-10", "pass"),
+        cell("opencode", "core-10", "agent-fail"),
+      ],
+    };
+    expect(matrixExitCode(agentOnly)).toBe(0);
+    const everyCellAgentFail = {
+      ...m,
+      cells: [
+        cell("claude", "core-10", "agent-fail"),
+        cell("opencode", "core-10", "agent-fail"),
+      ],
+    };
+    expect(matrixExitCode(everyCellAgentFail)).toBe(0);
+    expect(
+      matrixExitCode({
+        ...agentOnly,
+        cells: [...agentOnly.cells, cell("codex", "core-10", "fail")],
+      }),
+    ).toBe(1);
+  });
+  it("--only-failed runs again a cell that was agent-fail", () => {
+    const m = previousReport();
+    const f = join(root, "matrix-agent-fail.json");
+    writeFileSync(
+      f,
+      JSON.stringify({
+        ...m,
+        cells: [cell("opencode", "core-10", "agent-fail")],
+      }),
+    );
+    expect(
+      planMatrix(
+        {
+          agents: null,
+          scripts: null,
+          runs: null,
+          turns: null,
+          timeoutSec: null,
+          onlyFailed: f,
+        },
+        ["opencode"],
+        readMatrixFile(f),
+      ).cells,
+    ).toEqual([{ agent: "opencode", script: "core-10" }]);
   });
 });

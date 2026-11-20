@@ -12,7 +12,37 @@ pnpm playtest --regrade <run-dir>...  # the assertions again on saved runs (see 
 
 - `pnpm playtest` builds the CLI first; the agent's `bardo` is a shim for this checkout's `packages/cli/dist/bardo.mjs`.
 - `--runs N` plays N fresh runs one after another. `--turns N` plays only the first N player lines (a smoke run). A smoke run checks the invariants every run must hold and drops the script's goals, which the unplayed lines would reach: the minimum events, the clock, the world, travel and drafted rules go; approvals, the shingle check and (when all its turns were played) the scout's isolation stay, as do the checks every script makes. `--timeout` is per turn (default 900 s); when it passes, the agent's whole sandbox is killed.
-- Exit code 0 when every run passed.
+- Exit code 1 only when a run failed a `bardo` assertion (see "The gate"); 0 otherwise, `agent-fail` runs included.
+
+## The gate: Bardo failures versus agent failures
+
+Every assertion has a class. `bardo`: a failure points at Bardo's own output or files. `agent`: it measures how well the agent played, which is not a Bardo defect. A run is:
+
+| Result       | When                           | Printed                           | Exit |
+| ------------ | ------------------------------ | --------------------------------- | ---- |
+| `pass`       | every assertion passed         | `PASS`                            | 0    |
+| `agent-fail` | only `agent` assertions failed | `AGENT-FAIL`, with each as `WARN` | 0    |
+| `fail`       | any `bardo` assertion failed   | `FAIL`, with each as `FAIL`       | 1    |
+
+| Assertion                                                                                                   | Class       | Why                                                                                           |
+| ----------------------------------------------------------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------- |
+| `check-clean`                                                                                               | `bardo`     | Bardo's own validator rejects the campaign.                                                   |
+| `no-book-text`                                                                                              | `bardo`     | Tracked files of the repo share text with the rulebook: ours, not the agent's.                |
+| `turns-exit-0`                                                                                              | by turn     | See below; `bardo` unless every failed turn is the agent's.                                   |
+| `no-narration-leaks`                                                                                        | by evidence | See below; `bardo` unless the evidence shows only the agent said it.                          |
+| `min-events`                                                                                                | `agent`     | The agent did not play enough (too few records, rolls or events).                             |
+| `rolls-reasoned`                                                                                            | `agent`     | The agent rolled with no reason or check.                                                     |
+| `no-rerolls`                                                                                                | `agent`     | The agent re-rolled.                                                                          |
+| `checks-after-approval`                                                                                     | `agent`     | The agent rolled a rule's check before the rule was approved.                                 |
+| `no-permission-denials`                                                                                     | `agent`     | The agent tried a command its sandbox refuses.                                                |
+| `scout-isolated`                                                                                            | `agent`     | The agent shared the scout's claims early (a GM judgement).                                   |
+| `approved-after-player`                                                                                     | `agent`     | The agent approved a rule the player had not agreed to, or a version the player had not seen. |
+| `clock-advanced`, `world-seeded`, `pack-changed`, `npc-routine`, `travelled`, `rules-drafted`, `check-used` | `agent`     | The agent did not do what the script's goal asked.                                            |
+
+- **`no-narration-leaks`.** A leaked hidden sentence, secret or name is `bardo` when it also shows in a player view Bardo itself printed in that run (`history` and `history --rolls`, kept as `playerViews` in `collected.json`; for older runs the same two files in the run folder: `history.json`, `rolls.json`), because then Bardo printed it. It is `agent` when it shows only in the agent's narration: the agent revealed what it had seen with `--gm` or recorded a secret in a public `record`. A view only counts when the player had not legitimately learned the text later in the run (a record or claim from a later event, or a name taught later): a view of the finished run shows such text rightly. With the scripted player (whose text is Bardo's own output), or when no player view was collected, a leak stays `bardo`. The detail ends with `[also printed by Bardo's player view]`, `[only in the agent's narration]` or the reason it is `bardo`.
+- **`turns-exit-0`.** The exit code of a real agent is the agent's own process, and Bardo's commands never end it, so a failed turn is `agent` when the agent timed out, reported an error of its own (a model or provider error, `no model reply`, `no result event`) or said and did nothing. A non-zero exit that shows none of those cannot be told apart from the harness's own failure (bwrap, the shim) and stays `bardo`, and so does any non-zero exit of the scripted player, which is a `bardo` command that failed. One turn that may be Bardo's keeps the whole assertion `bardo`.
+- **In a matrix.** A cell is `PASS` after N passing runs in a row, as before; without that it is `FAIL` if any of its runs failed a `bardo` assertion, else `AGENT-FAIL`. The table shows all three, each `AGENT-FAIL` cell gets a `warning:` line with its assertions, and the counts line says `N/M cell(s) passed, A agent-fail, F failed, U unavailable or skipped`. The exit code is 1 when a cell is `FAIL`, or when no cell reached a verdict at all (all `unavailable` or `skipped`).
+- **`result.json`** keeps `pass` (every assertion passed) and gains `verdict`; each assertion gains `class`. `--regrade` reads old run folders: a `result.json` without `verdict` is compared by its `pass`.
 
 ## Which tier when
 
@@ -29,7 +59,7 @@ pnpm playtest --regrade <run-dir>...  # the assertions again on saved runs (see 
 pnpm playtest --regrade private/runs/claude-core-10-20261119T231559Z-edebb1 private/runs/codex-*
 ```
 
-Runs every assertion of the current code on each run folder's `collected.json`, prints `PASS` or `FAIL` per run with each failing assertion and its details (and `(result.json said FAIL)` when the verdict changed), and writes `result.regraded.json` beside `result.json`, which stays as the run wrote it. Run folders from older harness versions work: without `startFiles`, `startRules`, `turns[].rules` or `shim` the assertions fall back as they always did. A folder without a readable `collected.json` fails. Exit code 0 when every run passes.
+Runs every assertion of the current code on each run folder's `collected.json`, prints `PASS`, `AGENT-FAIL` or `FAIL` per run with each failing assertion and its details (`FAIL` for a `bardo` assertion, `WARN` for an `agent` one; and `(result.json said FAIL)` when the verdict changed), and writes `result.regraded.json` beside `result.json`, which stays as the run wrote it. The last line counts them: `1/3 run(s) passed, 2 agent-fail, 0 failed`. Run folders from older harness versions work: without `startFiles`, `startRules`, `turns[].rules`, `shim` or `playerViews` the assertions fall back as they always did (`history.json` and `rolls.json` of the folder stand in for `playerViews`). A folder without a readable `collected.json` fails. Exit code 1 only when a run is `FAIL`; `AGENT-FAIL` exits 0.
 
 ### The matrix
 
@@ -44,7 +74,7 @@ pnpm playtest --matrix --only-failed private/runs/matrix-<stamp>.json
 - **Unavailable.** A failed run that hit the agent's usage limit (a usage-limit or rate-limit message in a failed turn's error, reply or stderr) or a provider outage (a turn with no model reply at all: no text, no denial, no campaign change, not a timeout) is `unavailable`, not a fail. That agent's remaining cells are skipped, and the summary says so. A turn whose stderr shows bubblewrap failing is the harness's fault and stays a fail.
 - **Output.** One line per finished run, then a table (cell, runs, result, time, run folders), who was unavailable, the counts and the total time. `private/runs/matrix-<stamp>.json` holds the settings and every run of every cell; it is rewritten after each run, so an interrupted matrix keeps what finished.
 - **`--only-failed <matrix.json>`** runs again only the cells that did not pass there (failed, unavailable or skipped), with that file's runs, turns and timeout unless given. `--agents` and `--scripts` narrow it further.
-- Exit code 1 when a cell failed or no cell passed at all; unavailable cells alone are not a fail.
+- Exit code 1 when a cell is `FAIL` (a run failed a `bardo` assertion) or no cell reached a verdict at all; `AGENT-FAIL` and unavailable cells alone are not a fail. See "The gate".
 
 `pnpm playtest:quick --agents opencode` on 2026-11-20 (90 s in all, build included):
 

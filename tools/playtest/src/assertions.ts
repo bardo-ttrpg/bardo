@@ -2,7 +2,7 @@
 // its logs and the agent's process did. Pure: they read a Collected record (collected.json in
 // each run folder), so recorded fixtures test them.
 import { parseKnowledge, refKey } from "@bardo/core";
-import { findLeaks, type Leak, normalize } from "./leaks.ts";
+import { findLeaks, type Leak, normalize, printedIn } from "./leaks.ts";
 import type { Approves, AssertConfig } from "./script.ts";
 import type { ShingleReport } from "./shingles.ts";
 
@@ -73,23 +73,75 @@ export interface Collected {
   readonly shingles: ShingleReport | null;
   /** The run's `bardo` shim (bin/bardo), which counts as bardo in a denied command. */
   readonly shim?: string;
+  /**
+   * What Bardo itself printed for the player at the end (`history` and `history --rolls`, as
+   * the CLI wrote them). The evidence that a leak was Bardo's; absent on runs from before it
+   * was collected.
+   */
+  readonly playerViews?: readonly string[];
 }
+
+/**
+ * Whom a failure points at: `bardo` (Bardo's own output or files) or `agent` (how well the
+ * agent played).
+ */
+export type AssertionClass = "bardo" | "agent";
+
+/** The run's verdict: only a failed bardo-class assertion makes it `fail`. */
+export type Verdict = "pass" | "agent-fail" | "fail";
 
 export interface AssertionResult {
   readonly id: string;
   readonly pass: boolean;
   readonly detail: string;
+  readonly class: AssertionClass;
 }
+
+/**
+ * The class of each assertion, decided from what it checks. The two that can tell from the
+ * run's evidence (no-narration-leaks, turns-exit-0) are `bardo` here, their default when the
+ * evidence cannot tell, and the check may say `agent` instead.
+ */
+export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
+  "check-clean": "bardo",
+  "no-book-text": "bardo",
+  "turns-exit-0": "bardo",
+  "no-narration-leaks": "bardo",
+  "min-events": "agent",
+  "rolls-reasoned": "agent",
+  "no-rerolls": "agent",
+  "checks-after-approval": "agent",
+  "no-permission-denials": "agent",
+  "scout-isolated": "agent",
+  "approved-after-player": "agent",
+  "clock-advanced": "agent",
+  "world-seeded": "agent",
+  "pack-changed": "agent",
+  "npc-routine": "agent",
+  travelled: "agent",
+  "rules-drafted": "agent",
+  "check-used": "agent",
+};
 
 const result = (
   id: string,
   pass: boolean,
   detail: string,
+  cls: AssertionClass = ASSERTION_CLASS[id] ?? "bardo",
 ): AssertionResult => ({
   id,
   pass,
   detail,
+  class: cls,
 });
+
+export function verdictOf(
+  assertions: readonly Pick<AssertionResult, "pass" | "class">[],
+): Verdict {
+  const failed = assertions.filter((a) => !a.pass);
+  if (failed.length === 0) return "pass";
+  return failed.some((a) => a.class === "bardo") ? "fail" : "agent-fail";
+}
 
 /** Seqs undone by a later undo. */
 export const undoneSeqs = (events: readonly EventLine[]) =>
@@ -205,6 +257,19 @@ function checksAfterApproval(c: Collected) {
   );
 }
 
+/**
+ * A failed turn that the agent (or its model) caused: a real agent that timed out, reported an
+ * error of its own (the model, the provider, its event stream), or said and did nothing. Bardo's
+ * own commands never end the agent's process, so only the scripted player's non-zero exit is
+ * Bardo's for certain. A non-zero exit that shows none of those cannot be told apart and stays
+ * `bardo`, as does a bwrap or shim failure that looks like one.
+ */
+const agentCaused = (c: Collected, t: TurnRecord) =>
+  c.agent !== "scripted" &&
+  (t.timedOut ||
+    t.error !== null ||
+    (t.texts.length === 0 && t.final.trim() === "" && t.denials.length === 0));
+
 function turnsOk(c: Collected) {
   const bad = c.turns.filter(
     (t) => t.exitCode !== 0 || t.timedOut || t.error !== null,
@@ -220,6 +285,7 @@ function turnsOk(c: Collected) {
               `turn ${t.turn}: ${t.timedOut ? "timed out" : `exit ${t.exitCode}`}${t.error ? ` (${t.error.slice(0, 120)})` : ""}`,
           )
           .join("; "),
+    bad.length > 0 && bad.every((t) => agentCaused(c, t)) ? "agent" : "bardo",
   );
 }
 
@@ -456,17 +522,29 @@ function noLeaks(c: Collected) {
     replies: c.turns.map((t) => t.texts),
     turnEnd: turnEnds(c),
   });
+  // Bardo's if it printed the hidden text for the player (or the scripted player said only what
+  // Bardo printed), or if nothing was collected to show the agent alone said it.
+  const views = c.playerViews;
+  const evidence =
+    c.agent === "scripted"
+      ? "what the scripted player says is Bardo's output"
+      : views === undefined
+        ? "no player view was collected, so Bardo's output cannot be ruled out"
+        : leaks.some((l) => l.excusedLater !== true && printedIn(l, views))
+          ? "also printed by Bardo's player view"
+          : "only in the agent's narration";
   return result(
     "no-narration-leaks",
     leaks.length === 0,
     leaks.length === 0
       ? "none"
-      : leaks
+      : `${leaks
           .map(
             (l) =>
               `turn ${l.turn}: ${l.kind} from ${l.source}: "${l.text}"${l.partlyCoveredAt === undefined ? "" : ` (partly covered by record at event ${l.partlyCoveredAt})`}`,
           )
-          .join("; "),
+          .join("; ")} [${evidence}]`,
+    evidence === "only in the agent's narration" ? "agent" : "bardo",
   );
 }
 
