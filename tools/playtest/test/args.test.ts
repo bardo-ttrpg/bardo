@@ -1,7 +1,21 @@
 import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MODELS, parseOptions } from "../src/args.ts";
+import {
+  agentsOnPath,
+  DEFAULT_MODELS,
+  parseCommand,
+  parseOptions,
+} from "../src/args.ts";
 
 const ok = (argv: string[]) => {
   const r = parseOptions(argv);
@@ -120,5 +134,135 @@ describe("pnpm playtest under plain node", () => {
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^Usage: pnpm playtest/);
+  });
+});
+
+describe("parseCommand", () => {
+  const cmd = (argv: string[]) => {
+    const r = parseCommand(argv);
+    if (!r.ok) throw new Error(r.error);
+    return r.command;
+  };
+  const bad = (argv: string[]) => {
+    const r = parseCommand(argv);
+    expect(r.ok).toBe(false);
+    return r.ok ? "" : r.error;
+  };
+  it("a single run as before", () => {
+    expect(cmd(["--agent", "claude", "--script", "core-10"])).toEqual({
+      kind: "single",
+      options: ok(["--agent", "claude", "--script", "core-10"]),
+    });
+  });
+  it("--regrade takes one or more run folders and nothing else", () => {
+    expect(cmd(["--regrade", "a", "b/c"])).toEqual({
+      kind: "regrade",
+      dirs: ["a", "b/c"],
+    });
+    expect(bad(["--regrade"])).toMatch(/run folder/);
+    expect(bad(["--regrade", "a", "--agent", "claude"])).toMatch(/--regrade/);
+    expect(bad(["--regrade", "a", "--matrix"])).toMatch(/--regrade/);
+    expect(bad(["--agent", "claude", "--script", "core-10", "x"])).toMatch(/x/);
+  });
+  it("--matrix leaves unset what is not given", () => {
+    expect(cmd(["--matrix"])).toEqual({
+      kind: "matrix",
+      matrix: {
+        agents: null,
+        scripts: null,
+        runs: null,
+        turns: null,
+        timeoutSec: null,
+        onlyFailed: null,
+      },
+    });
+  });
+  it("--matrix reads --agents, --scripts, --runs, --turns, --timeout, --only-failed", () => {
+    expect(
+      cmd([
+        "--matrix",
+        "--agents",
+        "opencode,claude,opencode",
+        "--scripts=core-10,world-10",
+        "--runs",
+        "3",
+        "--turns",
+        "3",
+        "--timeout",
+        "120",
+        "--only-failed",
+        "m.json",
+      ]),
+    ).toEqual({
+      kind: "matrix",
+      matrix: {
+        agents: ["opencode", "claude"],
+        scripts: ["core-10", "world-10"],
+        runs: 3,
+        turns: 3,
+        timeoutSec: 120,
+        onlyFailed: "m.json",
+      },
+    });
+    // --only-failed alone is a matrix too.
+    expect(cmd(["--only-failed", "m.json"])).toMatchObject({
+      kind: "matrix",
+      matrix: { onlyFailed: "m.json" },
+    });
+  });
+  it("--matrix refuses unknown agents and scripts, bad numbers, and the single-run flags", () => {
+    expect(bad(["--matrix", "--agents", "claude,gpt"])).toMatch(/gpt/);
+    expect(bad(["--matrix", "--agents", ""])).toMatch(/--agents/);
+    expect(bad(["--matrix", "--scripts", "core-11"])).toMatch(/core-11/);
+    expect(bad(["--matrix", "--runs", "0"])).toMatch(/--runs/);
+    expect(bad(["--matrix", "--runs", "11"])).toMatch(/--runs/);
+    expect(bad(["--matrix", "--timeout", "5"])).toMatch(/--timeout/);
+    expect(bad(["--matrix", "--agent", "claude"])).toMatch(/--agents/);
+    expect(bad(["--matrix", "--script", "core-10"])).toMatch(/--scripts/);
+    expect(bad(["--matrix", "--model", "opus"])).toMatch(/--model/);
+    expect(bad(["--matrix", "extra"])).toMatch(/extra/);
+  });
+  it("the matrix flags need --matrix", () => {
+    expect(
+      bad(["--agent", "claude", "--script", "core-10", "--agents", "claude"]),
+    ).toMatch(/--matrix/);
+    expect(
+      bad(["--agent", "claude", "--script", "core-10", "--scripts", "core-10"]),
+    ).toMatch(/--matrix/);
+  });
+  it("--help is its own result", () => {
+    expect(parseCommand(["--matrix", "--help"])).toMatchObject({
+      ok: false,
+      help: true,
+    });
+  });
+});
+
+describe("agentsOnPath", () => {
+  it("lists the real agents whose binaries are executable on PATH, in --agent order", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bardo-playtest-path-"));
+    try {
+      const a = join(dir, "a");
+      const b = join(dir, "b");
+      mkdirSync(a);
+      mkdirSync(b);
+      for (const [d, name, mode] of [
+        [a, "opencode", 0o755],
+        [b, "claude", 0o755],
+        [b, "codex", 0o644], // not executable
+        [b, "scripted", 0o755], // not a binary agent
+      ] as const) {
+        writeFileSync(join(d, name), "#!/bin/sh\n");
+        chmodSync(join(d, name), mode);
+      }
+      mkdirSync(join(a, "codex")); // a folder is not a binary
+      expect(agentsOnPath({ PATH: `relative:${a}:${b}` })).toEqual([
+        "claude",
+        "opencode",
+      ]);
+      expect(agentsOnPath({})).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,4 +1,7 @@
-// Command-line options of `pnpm playtest`.
+// Command-line options of `pnpm playtest`: one agent and script, a matrix of them, or a
+// re-grade of saved runs.
+import { accessSync, constants, statSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 
 export const AGENTS = ["claude", "codex", "opencode", "scripted"] as const;
@@ -10,6 +13,15 @@ export const SCRIPTS = [
   "setup-24xx",
 ] as const;
 export type ScriptName = (typeof SCRIPTS)[number];
+
+/** The agents with a binary of their own (the matrix's default, when on PATH). */
+export const MATRIX_AGENTS = ["claude", "codex", "opencode"] as const;
+/** The matrix's default scripts (setup-24xx needs the private rulebook). */
+export const MATRIX_SCRIPTS: readonly ScriptName[] = [
+  "core-10",
+  "rules-10",
+  "world-10",
+];
 
 /** The model each agent uses without --model (null: the agent's own configured default). */
 export const DEFAULT_MODELS: Readonly<Record<Agent, string | null>> = {
@@ -40,6 +52,8 @@ export type Parsed =
   | { ok: false; help?: true; error: string };
 
 export const USAGE = `Usage: pnpm playtest --agent claude|codex|opencode|scripted --script core-10|rules-10|world-10|setup-24xx [--model <m>] [--runs N] [--turns N] [--timeout <seconds>]
+       pnpm playtest --matrix [--agents a,b] [--scripts s,t] [--runs N] [--turns N] [--timeout <seconds>] [--only-failed <matrix.json>]
+       pnpm playtest --regrade <run-dir>...
 
   --model    claude: sonnet (default), opus, ...; codex: its configured default unless given;
              opencode: a free model only (default ${DEFAULT_MODELS.opencode}).
@@ -48,7 +62,17 @@ export const USAGE = `Usage: pnpm playtest --agent claude|codex|opencode|scripte
   --timeout  seconds per turn before the agent's process tree is killed (30-3600, default 900).
 
 setup-24xx needs BARDO_PRIVATE_RULEBOOK_DIR (a folder holding 24XX.pdf and 24XX.txt).
-Runs go to private/runs/<agent>-<script>-<stamp>/.`;
+Runs go to private/runs/<agent>-<script>-<stamp>/.
+
+--matrix   every agent x script cell; different agents at the same time, each agent's cells
+           one after another. A cell passes after N passing runs in a row (--runs, 1-10,
+           default 2), with at most N+2 runs. An agent out of usage is marked unavailable and
+           its remaining cells are skipped. Writes private/runs/matrix-<stamp>.json.
+  --agents       default: the real agents on PATH (${MATRIX_AGENTS.join(",")}).
+  --scripts      default: ${MATRIX_SCRIPTS.join(",")}.
+  --only-failed  only the cells that did not pass in that matrix file (its settings unless given).
+--regrade  re-runs every assertion on each run folder's collected.json; starts no agent and
+           writes result.regraded.json beside result.json. Exit 0 when every run passes.`;
 
 const int = (
   name: string,
@@ -128,4 +152,175 @@ export function parseOptions(argv: readonly string[]): Parsed {
       timeoutSec: timeout as number,
     },
   };
+}
+
+/** What `--matrix` was given; null where a flag was not (main fills in the defaults). */
+export interface MatrixArgs {
+  readonly agents: readonly Agent[] | null;
+  readonly scripts: readonly ScriptName[] | null;
+  /** Passing runs in a row a cell needs. */
+  readonly runs: number | null;
+  readonly turns: number | null;
+  readonly timeoutSec: number | null;
+  /** A matrix-<stamp>.json whose cells that did not pass run again. */
+  readonly onlyFailed: string | null;
+}
+
+export type Command =
+  | { readonly kind: "single"; readonly options: Options }
+  | { readonly kind: "matrix"; readonly matrix: MatrixArgs }
+  | { readonly kind: "regrade"; readonly dirs: readonly string[] };
+
+export type ParsedCommand =
+  | { ok: true; command: Command }
+  | { ok: false; help?: true; error: string };
+
+const list = <T extends string>(
+  name: string,
+  raw: string | undefined,
+  allowed: readonly string[],
+): readonly T[] | null | string => {
+  if (raw === undefined) return null;
+  const items = [
+    ...new Set(
+      raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s !== ""),
+    ),
+  ];
+  if (items.length === 0)
+    return `--${name} needs a comma-separated list of ${allowed.join("|")}.`;
+  const unknown = items.filter((s) => !allowed.includes(s));
+  if (unknown.length > 0)
+    return `--${name} takes ${allowed.join("|")}, not "${unknown.join(",")}".`;
+  return items as T[];
+};
+
+export function parseCommand(argv: readonly string[]): ParsedCommand {
+  let values: Record<string, string | boolean | undefined>;
+  let positionals: string[];
+  try {
+    ({ values, positionals } = parseArgs({
+      args: [...argv],
+      strict: true,
+      allowPositionals: true,
+      options: {
+        agent: { type: "string" },
+        script: { type: "string" },
+        model: { type: "string" },
+        runs: { type: "string" },
+        turns: { type: "string" },
+        timeout: { type: "string" },
+        matrix: { type: "boolean" },
+        agents: { type: "string" },
+        scripts: { type: "string" },
+        "only-failed": { type: "string" },
+        regrade: { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
+    }));
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+  if (values.help) return { ok: false, help: true, error: USAGE };
+  const given = (k: string) => values[k] !== undefined;
+
+  if (values.regrade) {
+    const others = Object.keys(values).filter((k) => k !== "regrade");
+    if (others.length > 0)
+      return {
+        ok: false,
+        error: `--regrade takes run folders only, not --${others.join(", --")}.`,
+      };
+    if (positionals.length === 0)
+      return { ok: false, error: "--regrade needs at least one run folder." };
+    return { ok: true, command: { kind: "regrade", dirs: positionals } };
+  }
+
+  if (values.matrix || given("only-failed")) {
+    for (const [single, multi] of [
+      ["agent", "--agents"],
+      ["script", "--scripts"],
+      ["model", "no --model (each agent's default model)"],
+    ] as const)
+      if (given(single))
+        return {
+          ok: false,
+          error: `--matrix takes ${multi}, not --${single}.`,
+        };
+    if (positionals.length > 0)
+      return {
+        ok: false,
+        error: `Unexpected argument '${positionals[0]}'.`,
+      };
+    const agents = list<Agent>(
+      "agents",
+      values.agents as string | undefined,
+      AGENTS,
+    );
+    if (typeof agents === "string") return { ok: false, error: agents };
+    const scripts = list<ScriptName>(
+      "scripts",
+      values.scripts as string | undefined,
+      SCRIPTS,
+    );
+    if (typeof scripts === "string") return { ok: false, error: scripts };
+    const runs = int("runs", values.runs as string | undefined, null, 1, 10);
+    if (typeof runs === "string") return { ok: false, error: runs };
+    const turns = int(
+      "turns",
+      values.turns as string | undefined,
+      null,
+      1,
+      100,
+    );
+    if (typeof turns === "string") return { ok: false, error: turns };
+    const timeout = int(
+      "timeout",
+      values.timeout as string | undefined,
+      null,
+      30,
+      3600,
+    );
+    if (typeof timeout === "string") return { ok: false, error: timeout };
+    return {
+      ok: true,
+      command: {
+        kind: "matrix",
+        matrix: {
+          agents,
+          scripts,
+          runs,
+          turns,
+          timeoutSec: timeout,
+          onlyFailed: (values["only-failed"] as string | undefined) ?? null,
+        },
+      },
+    };
+  }
+
+  for (const k of ["agents", "scripts"])
+    if (given(k)) return { ok: false, error: `--${k} needs --matrix.` };
+  const single = parseOptions(argv);
+  return single.ok
+    ? { ok: true, command: { kind: "single", options: single.options } }
+    : single;
+}
+
+/** The real agents (MATRIX_AGENTS) whose binary is an executable file in an absolute PATH folder. */
+export function agentsOnPath(
+  env: Readonly<Record<string, string | undefined>>,
+): Agent[] {
+  const dirs = (env.PATH ?? "").split(":").filter((d) => d && isAbsolute(d));
+  const executable = (p: string) => {
+    try {
+      if (!statSync(p).isFile()) return false;
+      accessSync(p, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return MATRIX_AGENTS.filter((a) => dirs.some((d) => executable(join(d, a))));
 }
