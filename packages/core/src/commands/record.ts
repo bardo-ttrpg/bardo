@@ -17,6 +17,7 @@ import {
 import { witnessesOf } from "../knowledge/witnesses.ts";
 import { utf8Length } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
+import type { Lens } from "../views/lens.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { type FileWrite, type Plan, plan, validLine } from "./plan.ts";
@@ -28,6 +29,27 @@ export interface RecordInput {
   readonly gm: boolean;
   readonly at: string | null;
 }
+
+export interface RecordOutput {
+  readonly event: string;
+  // A GM-only record's text is not echoed.
+  readonly text?: string;
+  readonly gm: boolean;
+  readonly place: string | null;
+  readonly witnesses: readonly string[];
+  readonly session: string;
+}
+
+/**
+ * A record as the view may see it: the place and witnesses named as the view knows them, with
+ * ids only for names it has learned (review r3 F5).
+ */
+export const recordView = (o: RecordOutput, lens: Lens) => ({
+  ...o,
+  place: o.place === null ? null : lens.display(o.place),
+  witnesses: o.witnesses.map((id) => lens.display(id)),
+});
+export type RecordView = ReturnType<typeof recordView>;
 
 /** Where the party stands, when every placed member stands in the same place. */
 export function partyPlace(
@@ -93,7 +115,7 @@ export function decideRecord(
     readonly calendar?: CalendarDef | null;
   },
   ctx: CommitContext,
-): Plan | Refusal {
+): Plan<RecordOutput> | Refusal {
   if (!validLine(input.text))
     return refuse(
       "BAD_TEXT",

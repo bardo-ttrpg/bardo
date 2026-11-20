@@ -8,9 +8,7 @@ import {
   dateFacts,
   decideAccept,
   decideAdd,
-  decideLearn,
   decidePackUse,
-  decideRecord,
   decideRoutine,
   decideRulesAdd,
   decideRulesApprove,
@@ -20,7 +18,6 @@ import {
   defaultEngine,
   ENTITY_FOLDERS,
   ENTITY_KINDS,
-  type Entity,
   ERROR_CODES,
   eventFor,
   GEOGRAPHY_PATH,
@@ -55,7 +52,9 @@ import { Argument, Command, Flag } from "effect/cli";
 import { emission } from "./boundary.ts";
 import { condition, counter } from "./commands/counter.ts";
 import { fight } from "./commands/fight.ts";
+import { learn } from "./commands/learn.ts";
 import { move, travel } from "./commands/move.ts";
+import { record } from "./commands/record.ts";
 import { roll } from "./commands/roll.ts";
 import {
   anyShown,
@@ -575,149 +574,6 @@ const rules = Command.make("rules", {}, () => rulesListBody).pipe(
     rulesListCommand,
     rulesShow,
   ]),
-);
-
-// ---- record ----------------------------------------------------------------------------
-const record = Command.make(
-  "record",
-  {
-    text: Argument.String("text").pipe(
-      Argument.withDescription("What happened, in one sentence"),
-    ),
-    who: many(
-      "who",
-      "Exactly who witnessed it (comma-separated or repeated); overrides the place",
-    ),
-    gm: Flag.Boolean("gm").pipe(
-      Flag.withDescription("GM-only: nobody witnesses it unless --who says so"),
-      Flag.withDefault(false),
-    ),
-    at: Flag.String("at").pipe(
-      Flag.withDescription("Where it happened (default: the party's place)"),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    run(
-      Effect.gen(function* () {
-        const store = yield* open;
-        const config = yield* store.config;
-        const { map } = yield* store.entities;
-        const who = input.who.length ? splitList(input.who) : null;
-        const at = opt(input.at);
-        const { calendar } = yield* calendarOf(store);
-        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
-          decideRecord(
-            { text: input.text, who, gm: input.gm, at },
-            { config, entities: map, knowledge, session, calendar },
-            ctx,
-          ),
-        );
-        const o = r.plan.output as {
-          event: string;
-          witnesses: string[];
-          place: string | null;
-          gm: boolean;
-        };
-        // The player may read this: the place and witnesses are named as the party knows
-        // them, with ids only for names the party has learned (review r3 F5).
-        const { lens } = yield* viewLens(
-          store,
-          { kind: "party" },
-          "fail-closed",
-        );
-        const where = o.place === null ? null : lens.display(o.place);
-        const witnesses = o.witnesses.map((id) => lens.display(id));
-        return {
-          ...committed(
-            r,
-            `Recorded ${o.event}${o.gm ? " (GM only)" : ""}${where ? ` at ${where.name}` : ""}. Witnesses: ${witnesses.map((w) => w.name).join(", ") || "none"}.`,
-          ),
-          data: { ...(r.plan.output as object), place: where, witnesses },
-        };
-      }),
-    ),
-).pipe(
-  Command.withDescription("Record what happened; everyone present learns it"),
-);
-
-// ---- learn -----------------------------------------------------------------------------
-const learn = Command.make(
-  "learn",
-  {
-    who: Argument.String("who").pipe(
-      Argument.withDescription("The character or NPC who learns"),
-    ),
-    fact: Argument.String("fact").pipe(
-      Argument.withDescription("What they learn, in one sentence"),
-      Argument.optional,
-    ),
-    from: Flag.String("from").pipe(
-      Flag.withDescription("Who told them"),
-      Flag.optional,
-    ),
-    name: Flag.String("name").pipe(
-      Flag.withDescription("They learn this entity's real name"),
-      Flag.optional,
-    ),
-    forget: Flag.String("forget").pipe(
-      Flag.withDescription("Forget the claim with this id"),
-      Flag.optional,
-    ),
-  },
-  (input) =>
-    run(
-      Effect.gen(function* () {
-        const store = yield* open;
-        const entities = new Map<string, Entity>();
-        for (const id of [input.who, opt(input.from), opt(input.name)]) {
-          if (id === null || entities.has(id)) continue;
-          const e = yield* store.entity(id);
-          if (e) entities.set(id, e);
-        }
-        const k = entities.has(input.who)
-          ? yield* store.knowledge(input.who)
-          : { path: "", holder: input.who, text: null, claims: [] };
-        const li = {
-          who: input.who,
-          fact: opt(input.fact),
-          from: opt(input.from),
-          name: opt(input.name),
-          forget: opt(input.forget),
-        };
-        const r = yield* store.commitProbed((ctx) =>
-          decideLearn(li, { entities, knowledge: k }, ctx),
-        );
-        if ("noop" in r)
-          return {
-            command: "learn",
-            revision: r.seq,
-            data: r.output,
-            warnings: r.warnings,
-            text: "Nothing new: they already know this.",
-          } satisfies Success;
-        const o = r.plan.output as {
-          who: string;
-          claim?: string;
-          forgot?: string;
-          text?: string;
-          mode?: string;
-        };
-        // The holder and fact: this echoes only what the agent typed on this command line, which
-        // the player already sees in the command itself, so it is not a leak; no stored hidden
-        // material is added (review r3: F2 scope).
-        return committed(
-          r,
-          o.forgot
-            ? `${o.who} forgot ${o.forgot}.`
-            : `${o.who} learned (${o.mode}) [${o.claim}]: ${o.text}`,
-        );
-      }),
-    ),
-).pipe(
-  Command.withDescription(
-    "One character learns (or forgets) one thing, privately",
-  ),
 );
 
 // ---- check -----------------------------------------------------------------------------

@@ -18,6 +18,7 @@ import {
 } from "../src/commands/fight.ts";
 import { moveView, travelView } from "../src/commands/move.ts";
 import type { RollDraft } from "../src/commands/plan.ts";
+import { recordView } from "../src/commands/record.ts";
 import { decideRoll, rollView } from "../src/commands/roll.ts";
 import {
   firedView,
@@ -536,6 +537,43 @@ describe("moveView and travelView", () => {
             party,
           );
           expect(leaks(v)).toEqual([]);
+        },
+      ),
+    );
+  });
+});
+
+describe("recordView", () => {
+  const o = {
+    event: "ev-3",
+    text: "A whisper.",
+    gm: false,
+    place: "crossing",
+    witnesses: ["hooded", "wren"],
+    session: "sessions/2026-11-20.md",
+  };
+  it("names the place and witnesses as the view knows them, in place", () => {
+    const v = recordView(o, party);
+    expect(Object.keys(v)).toEqual(Object.keys(o));
+    expect(v).toMatchObject({
+      place: { name: "a nameless crossing" },
+      witnesses: [{ name: "a hooded pilgrim" }, { id: "wren", name: "Wren" }],
+    });
+    expect(recordView({ ...o, place: null }, party).place).toBeNull();
+    expect(recordView(o, gm).place).toEqual({
+      id: "crossing",
+      name: "Silverbriar",
+    });
+  });
+  it("property: never names a hidden place or witness to the party", () => {
+    fc.assert(
+      fc.property(
+        fc.option(fc.constantFrom(...entities.keys()), { nil: null }),
+        fc.array(fc.constantFrom(...entities.keys())),
+        (place, witnesses) => {
+          expect(leaks(recordView({ ...o, place, witnesses }, party))).toEqual(
+            [],
+          );
         },
       ),
     );

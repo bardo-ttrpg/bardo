@@ -44,7 +44,31 @@ const claimIdFor = (
   return claimId(ev, input.who, about);
 };
 
-export type LearnDecision = Plan | Refusal | Noop;
+/** What learn answers: a claim forgotten, or one learned. It echoes only what was typed. */
+export type LearnOutput =
+  | {
+      readonly event: string;
+      readonly who: string;
+      readonly forgot: string;
+    }
+  | {
+      readonly event: string;
+      readonly who: string;
+      readonly claim: string;
+      readonly mode: Claim["mode"];
+      readonly text: string;
+      readonly from: string | null;
+      readonly name: string | null;
+    };
+/** The claim they already hold, when learn has nothing new. */
+export interface LearnKnown {
+  readonly event: null;
+  readonly who: string;
+  readonly claim: string;
+  readonly text: string | undefined;
+}
+
+export type LearnDecision = Plan<LearnOutput> | Refusal | Noop<LearnKnown>;
 
 export function decideLearn(
   input: LearnInput,
