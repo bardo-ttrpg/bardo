@@ -9,12 +9,9 @@ import {
   decideAccept,
   decidePackUse,
   decideRoutine,
-  decideUndo,
   decideWorldSeed,
   defaultEngine,
-  ENTITY_FOLDERS,
   ERROR_CODES,
-  eventFor,
   GEOGRAPHY_PATH,
   gmReport,
   historyView,
@@ -23,14 +20,12 @@ import {
   offscreenAt,
   PACK_PATH,
   parseEngine,
-  parseEntityFile,
   plan,
   type SceneView,
   sceneView,
   sha256Hex,
   standingAt,
   TRACKED_FOLDERS,
-  undoTarget,
   visitedPlaces,
   type WorldLineView,
 } from "@bardo/core";
@@ -50,7 +45,6 @@ import {
   asFlag,
   bardo,
   calendarOf,
-  committed,
   gmFlag,
   gmMark,
   guarded,
@@ -64,6 +58,7 @@ import {
   viewSpec,
 } from "./commands/shared.ts";
 import { time } from "./commands/time.ts";
+import { undo } from "./commands/undo.ts";
 import {
   loadWorld,
   placesOf,
@@ -71,7 +66,7 @@ import {
   worldLineText,
 } from "./commands/worldLines.ts";
 import { BardoError, bardoError } from "./errors.ts";
-import { lensOf, lensSource, type Viewing, viewLens } from "./lens.ts";
+import { lensOf, lensSource, viewLens } from "./lens.ts";
 import type { Success } from "./output.ts";
 import type { Store } from "./store.ts";
 
@@ -473,108 +468,6 @@ const history = Command.make(
 ).pipe(
   Command.withDescription(
     "Show what happened, newest last, as the party knows it; --as <character>, --gm; --rolls lists the dice log",
-  ),
-);
-
-// ---- undo ------------------------------------------------------------------------------
-/**
- * A file undo restored, as the party may see it: an entity file by the entity's display name,
- * a knowledge file by its holder's, with the path only when it gives nothing away; any other
- * file (bardo.json, a session log) by its path. Without a view nothing is named.
- */
-function restoredFile(
-  path: string,
-  view: Viewing | null,
-  prior: string | null,
-): { name: string; id?: string; path?: string } {
-  if (view === null) return { name: "a file" };
-  const { lens, entities } = view;
-  if (path.startsWith("knowledge/")) {
-    const s = lens.display(path.slice("knowledge/".length, -".md".length));
-    const name = `knowledge of ${s.name}`;
-    return s.id === undefined ? { name } : { name, id: s.id, path };
-  }
-  const folder = path.split("/")[0] ?? "";
-  if (!ENTITY_FOLDERS.includes(folder)) return { name: path, path };
-  const now = [...entities.values()].find((e) => e.path === path)?.header;
-  let header = now;
-  if (!header && prior !== null)
-    try {
-      header = parseEntityFile(prior).header ?? undefined;
-    } catch {
-      header = undefined;
-    }
-  if (!header) return { name: "an entity file" };
-  const s = lens.display(header.id, header);
-  return s.id === undefined ? { name: s.name } : { ...s, path };
-}
-
-const undo = Command.make("undo", {}, () =>
-  run(
-    Effect.gen(function* () {
-      const store = yield* open;
-      // Everything is read under the lock: undo must see the latest log.
-      // The files as they were before the undo, to name an entity the undo removes.
-      const prior = new Map<string, string | null>();
-      const r = yield* store.commit((ctx) =>
-        Effect.gen(function* () {
-          const { events } = yield* store.logs;
-          const target = undoTarget(events.lines);
-          const blob = target ? yield* store.undoBlob(target.seq) : null;
-          const hashes = new Map<string, string | null>();
-          for (const f of blob?.files ?? []) {
-            const text = yield* store.read(f.path);
-            prior.set(f.path, text);
-            hashes.set(f.path, text === null ? null : sha256Hex(text));
-          }
-          return decideUndo(
-            {
-              events: events.lines,
-              blob: () => blob,
-              currentHash: (p) => hashes.get(p) ?? null,
-            },
-            ctx,
-          );
-        }),
-      );
-      const o = r.plan.output as {
-        undid: number;
-        command: string;
-        summary: string;
-        files: string[];
-        voided: string[];
-      };
-      // The player may read this output: the undone event's summary is shown only as the
-      // party view would show it (hidden when that view does not show the event at all).
-      // The restored files are named the same way: a path holds an id, and an id can give a
-      // hidden name away (review r3 F5).
-      const { events } = yield* store.logs;
-      const bySeq = new Map(events.lines.map((e) => [e.seq, e]));
-      const target = bySeq.get(o.undid);
-      const view = yield* viewLens(store, { kind: "party" }, "optional");
-      const shown = view && target ? eventFor(view.lens, target, bySeq) : null;
-      const restored = o.files.map((path) =>
-        restoredFile(path, view, prior.get(path) ?? null),
-      );
-      const data = {
-        ...o,
-        files: restored,
-        summary: shown,
-        hidden: shown === null,
-      };
-      return {
-        ...committed(r, ""),
-        data,
-        render: (v) => {
-          const d = v as typeof data;
-          return `Undid event ${d.undid} (${d.command}${d.summary === null ? ", hidden from the party" : `: ${d.summary}`}).${d.files.length ? ` Restored: ${d.files.map((f) => f.name).join(", ")}.` : ""}${d.voided.length ? ` Voided: ${d.voided.join(", ")}.` : ""}`;
-        },
-      };
-    }),
-  ),
-).pipe(
-  Command.withDescription(
-    "Undo the latest event: its files, the clock, the fight and the schedule (its rolls stay in the log, voided)",
   ),
 );
 

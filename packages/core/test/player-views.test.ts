@@ -25,8 +25,10 @@ import {
   scheduledView,
   timeAdvanceView,
 } from "../src/commands/time.ts";
+import { restoredFile, undoView } from "../src/commands/undo.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
 import { isRefusal } from "../src/errors.ts";
+import type { EventLine } from "../src/log/events.ts";
 import { clockView } from "../src/time/clock.ts";
 import type { Fired } from "../src/time/schedule.ts";
 import { HIDDEN, makeLens } from "../src/views/lens.ts";
@@ -44,7 +46,7 @@ const FILES = [
 const entityOf = (text: string): Entity => {
   const { header, body } = parseEntityFile(text);
   if (!header) throw new Error("no header");
-  return { path: `x/${header.id}.md`, header, body };
+  return { path: `${header.kind}s/${header.id}.md`, header, body };
 };
 const entities: ReadonlyMap<string, Entity> = new Map(
   FILES.map((t) => {
@@ -574,6 +576,96 @@ describe("recordView", () => {
           expect(leaks(recordView({ ...o, place, witnesses }, party))).toEqual(
             [],
           );
+        },
+      ),
+    );
+  });
+});
+
+describe("restoredFile and undoView", () => {
+  const viewing = { lens: party, entities };
+  it("names entity and knowledge files as the view knows them, other files by path", () => {
+    expect(restoredFile("npcs/nobody.md", viewing, null)).toEqual({
+      name: "an entity file",
+    });
+    const hooded = entities.get("hooded");
+    const wren = entities.get("wren");
+    if (!hooded || !wren) throw new Error("fixture");
+    expect(restoredFile(hooded.path, viewing, null)).toEqual({
+      name: "a hooded pilgrim",
+    });
+    expect(restoredFile(wren.path, viewing, null)).toEqual({
+      id: "wren",
+      name: "Wren",
+      path: wren.path,
+    });
+    expect(restoredFile("knowledge/hooded.md", viewing, null)).toEqual({
+      name: "knowledge of a hooded pilgrim",
+    });
+    expect(restoredFile("knowledge/wren.md", viewing, null)).toEqual({
+      name: "knowledge of Wren",
+      id: "wren",
+      path: "knowledge/wren.md",
+    });
+    expect(restoredFile("bardo.json", viewing, null)).toEqual({
+      name: "bardo.json",
+      path: "bardo.json",
+    });
+    expect(restoredFile("bardo.json", null, null)).toEqual({ name: "a file" });
+  });
+  it("names an entity the undo removes from its file before the undo", () => {
+    const prior =
+      '---\nbardo: npc\nid: ghost\nname: "Vesper"\nshown_as: "a pale shape"\nat: inn\n---\n';
+    expect(restoredFile("npcs/ghost.md", viewing, prior)).toEqual({
+      name: "a pale shape",
+    });
+    expect(restoredFile("npcs/ghost.md", viewing, "not a file")).toEqual({
+      name: "an entity file",
+    });
+  });
+  it("hides the summary of an event the view does not show, and names nothing without a view", () => {
+    const o = {
+      undid: 2,
+      command: "record",
+      summary: "[GM] A secret.",
+      files: ["sessions/2026-11-20.md", "knowledge/hooded.md"],
+      voided: [],
+      seq: 3,
+    };
+    const event: EventLine = {
+      v: 1,
+      seq: 2,
+      id: "ev-2",
+      ts: "2026-11-20T00:00:00.000Z",
+      minute: 0,
+      command: "record",
+      summary: "[GM] A secret.",
+      data: { text: "A secret.", gm: true, place: null, witnesses: [] },
+      files: [],
+      rolls: [],
+      undoes: null,
+      undoable: true,
+    };
+    const v = undoView(o, viewing, [event], new Map());
+    expect(v).toMatchObject({ summary: null, hidden: true });
+    expect(v.files.map((f) => f.name)).toEqual([
+      "sessions/2026-11-20.md",
+      "knowledge of a hooded pilgrim",
+    ]);
+    expect(undoView(o, null, [event], new Map()).files).toEqual([
+      { name: "a file" },
+      { name: "a file" },
+    ]);
+  });
+  it("property: a restored file never names a hidden entity to the party", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...entities.keys()),
+        fc.constantFrom("knowledge/", "x/", "npcs/", "places/"),
+        (id, folder) => {
+          const e = entities.get(id);
+          const path = folder === "x/" && e ? e.path : `${folder}${id}.md`;
+          expect(leaks(restoredFile(path, viewing, null))).toEqual([]);
         },
       ),
     );

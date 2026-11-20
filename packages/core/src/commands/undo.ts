@@ -2,12 +2,88 @@
 // when a file changed since that event (UNDO_CONFLICT) rather than lose the change. Rolls are
 // never erased: the event's rolls are voided in the dice log.
 import { isSafePath } from "../campaign/path.ts";
+import { ENTITY_FOLDERS, parseEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import type { EventLine } from "../log/events.ts";
 import { undoTarget } from "../log/events.ts";
 import { engineHash, parseEngine } from "../state.ts";
-import type { CommitContext } from "../world.ts";
+import type { Lens, Shown } from "../views/lens.ts";
+import type { CommitContext, Entity } from "../world.ts";
+import { eventFor } from "./history.ts";
 import { engineOf, type Plan, plan } from "./plan.ts";
+
+export interface UndoOutput {
+  readonly undid: number;
+  readonly command: string;
+  readonly summary: string;
+  readonly files: readonly string[];
+  readonly voided: readonly string[];
+  readonly seq: number;
+}
+
+/** The view an undo is named through, or null when it cannot be built (nothing is named). */
+export interface UndoViewing {
+  readonly lens: Lens;
+  readonly entities: ReadonlyMap<string, Entity>;
+}
+
+/**
+ * A file undo restored, as the view may see it: an entity file by the entity's display name,
+ * a knowledge file by its holder's, with the path only when it gives nothing away; any other
+ * file (bardo.json, a session log) by its path. Without a view nothing is named. `prior` is
+ * the file before the undo, to name an entity the undo removes.
+ */
+export function restoredFile(
+  path: string,
+  view: UndoViewing | null,
+  prior: string | null,
+): { name: string; id?: string; path?: string } {
+  if (view === null) return { name: "a file" };
+  const { lens, entities } = view;
+  if (path.startsWith("knowledge/")) {
+    const s = lens.display(path.slice("knowledge/".length, -".md".length));
+    const name = `knowledge of ${s.name}`;
+    return s.id === undefined ? { name } : { name, id: s.id, path };
+  }
+  const folder = path.split("/")[0] ?? "";
+  if (!ENTITY_FOLDERS.includes(folder)) return { name: path, path };
+  const now = [...entities.values()].find((e) => e.path === path)?.header;
+  let header = now;
+  if (!header && prior !== null)
+    try {
+      header = parseEntityFile(prior).header ?? undefined;
+    } catch {
+      header = undefined;
+    }
+  if (!header) return { name: "an entity file" };
+  const s: Shown = lens.display(header.id, header);
+  return s.id === undefined ? { name: s.name } : { ...s, path };
+}
+
+/**
+ * What undo shows: the undone event's summary only as the view would show that event (hidden
+ * when it does not show it at all), and the restored files named through restoredFile: a path
+ * holds an id, and an id can give a hidden name away (review r3 F5).
+ */
+export function undoView(
+  o: UndoOutput,
+  view: UndoViewing | null,
+  events: readonly EventLine[],
+  prior: ReadonlyMap<string, string | null>,
+) {
+  const bySeq = new Map(events.map((e) => [e.seq, e]));
+  const target = bySeq.get(o.undid);
+  const shown = view && target ? eventFor(view.lens, target, bySeq) : null;
+  return {
+    ...o,
+    files: o.files.map((path) =>
+      restoredFile(path, view, prior.get(path) ?? null),
+    ),
+    summary: shown,
+    hidden: shown === null,
+  };
+}
+export type UndoView = ReturnType<typeof undoView>;
 
 /** .bardo/undo/<seq>.json: what each file held before event <seq>. */
 export interface UndoBlob {
@@ -92,7 +168,7 @@ export function decideUndo(
     readonly currentHash: (path: string) => string | null;
   },
   ctx: CommitContext,
-): Plan | Refusal {
+): Plan<UndoOutput> | Refusal {
   const target = undoTarget(world.events);
   if (!target) return refuse("NOTHING_TO_UNDO");
   const blob = world.blob(target.seq);
