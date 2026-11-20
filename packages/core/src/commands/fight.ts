@@ -1,7 +1,6 @@
 import { type CampaignConfig, combatChoice } from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { elementAt } from "../guards.ts";
 import { type Tally, tally, tallyText } from "../fight/tally.ts";
 import {
   currentOf,
@@ -11,6 +10,7 @@ import {
   MAX_COMBATANTS,
   nextTurn,
 } from "../fight/tracker.ts";
+import { elementAt } from "../guards.ts";
 import type { Rng } from "../rng.ts";
 import type { Combatant, EngineState, Fight } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";

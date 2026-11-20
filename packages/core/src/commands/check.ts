@@ -14,7 +14,6 @@ import {
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import type { Sha256 } from "../hash.ts";
-import { escapeRe } from "../text.ts";
 import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
 import {
   type DiceLine,
@@ -26,6 +25,7 @@ import {
 } from "../log/events.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
+import { escapeRe } from "../text.ts";
 import { CALENDAR_PATH } from "../time/calendarFile.ts";
 import {
   hasWord,

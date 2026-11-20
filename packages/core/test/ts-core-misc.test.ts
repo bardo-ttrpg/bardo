@@ -1,5 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, expectTypeOf, it } from "vitest";
+import { checkUndoBlob, type UndoBlob } from "../src/commands/undo.ts";
+import { type Sha256, sha256Hex } from "../src/hash.ts";
 import {
   combatChoice,
   defaultConfig,
@@ -9,8 +11,6 @@ import {
   serializeConfig,
   serializeMarkets,
 } from "../src/index.ts";
-import { checkUndoBlob, type UndoBlob } from "../src/commands/undo.ts";
-import { type Sha256, sha256Hex } from "../src/hash.ts";
 import { scriptedRng } from "../src/rng.ts";
 import { escapeRe } from "../src/text.ts";
 import { intBetween } from "../src/world/dna.ts";

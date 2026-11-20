@@ -1,5 +1,5 @@
-import type { CalendarDef } from "../time/calendar.ts";
 import { elementAt } from "../guards.ts";
+import type { CalendarDef } from "../time/calendar.ts";
 import { intBetween, rngFrom, subSeed, type WorldDna } from "./dna.ts";
 import type { WorldPack } from "./pack.ts";
 
