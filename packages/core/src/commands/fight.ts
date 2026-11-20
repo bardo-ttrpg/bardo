@@ -1,14 +1,3 @@
-// bardo fight [start|turn|join|leave|end] — a generic fight tracker (fight/tracker.ts).
-//
-//   fight start <ids...> [--order a,b,c | --initiative <expr>]
-//                        one fight at a time (FIGHT_ACTIVE); --initiative rolls for each
-//                        combatant (logged with the reason "initiative"), high to low
-//   fight turn [--note]  the next combatant still in the fight; counts rounds
-//   fight join <id> [--after <id>] / fight leave <id> [--reason]
-//   fight end [--note]   clears the fight and tallies the checks rolled during it
-//
-// Every fight event's witnesses are its combatants. Bardo applies no damage: the rules give
-// the numbers, and the agent applies them with bardo counter and bardo condition.
 import type { CampaignConfig } from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
@@ -40,9 +29,7 @@ import { addsSecretStat, rollIdFor, statsOf } from "./roll.ts";
 export interface FightWorld {
   readonly config: CampaignConfig;
   readonly entities: ReadonlyMap<string, Entity>;
-  // Routines put NPCs where they are now (world/whereabouts.ts).
   readonly calendar?: CalendarDef | null;
-  // How a refusal names people (the party view); the GM's names without one.
   readonly display?: (id: string) => { readonly name: string };
 }
 
@@ -67,7 +54,6 @@ const noteRefusal = (note: string | null, flag = "--note") =>
     ? refuse("BAD_TEXT", `${flag} must be one line of up to 200 characters.`)
     : null;
 
-/** What a fight command reports about the fight. */
 export function fightStatus(f: Fight) {
   const cur = currentOf(f);
   return {
@@ -79,7 +65,6 @@ export function fightStatus(f: Fight) {
       init: c.init,
       in: c.left === null,
       ...(c.left ? { reason: c.left.reason } : {}),
-      // Whether the initiative used a secret stat: views hide `init` then (review m2 r3 F1).
       secretInit: c.secretInit === true,
     })),
   };
@@ -89,7 +74,6 @@ export type FightStatus = ReturnType<typeof fightStatus>;
 /** An initiative roll: its roller is always the combatant who rolled it. */
 export type InitiativeRoll = RollDraft & { readonly who: string };
 
-/** What a fight command reports: the fight's status, and what the action adds to it. */
 export type FightOutput = FightStatus &
   (
     | { readonly action: "status" }
@@ -161,7 +145,6 @@ export function fightView(
       : {}),
     ...("tallyText" in o ? { tallyText: o.tallyText } : {}),
     ...("note" in o ? { note: o.note } : {}),
-    // Band labels come from the campaign's rules: the tally's keys are redacted explicitly.
     ...("tally" in o
       ? { tally: { ...o.tally, bands: redactKeys(lens, o.tally.bands) } }
       : {}),
@@ -174,7 +157,6 @@ export function decideFightStart(
     readonly ids: readonly string[];
     readonly order: readonly string[] | null;
     readonly initiative: string | null;
-    // Start it although a combatant is not here (story fiat); needs a reason.
     readonly force?: boolean;
     readonly reason?: string | null;
   },
@@ -213,9 +195,6 @@ export function decideFightStart(
       "BAD_TEXT",
       "--reason must be one line of up to 200 characters.",
     );
-  // Everyone in a fight stands at one place: the party's when it stands together, else the
-  // first combatant's. Routines decide where NPCs are now (an NPC that is elsewhere by its
-  // routine is not here).
   if (!force) {
     const standing = standingAt(
       world.entities,
@@ -240,7 +219,6 @@ export function decideFightStart(
     }
   }
   let ordered: Combatant[] = ids.map((id) => ({ id, init: null, left: null }));
-  // Combatants whose initiative adds a secret stat: the summary leaves their total out.
   let secretInit = new Set<string>();
   const rolls: InitiativeRoll[] = [];
   if (input.order !== null) {
@@ -281,7 +259,6 @@ export function decideFightStart(
         secretStat: secretInit.has(p.header.id),
       });
     }
-    // High to low; a tie keeps the order the combatants were named in.
     ordered = ids
       .map((id, i) => ({ id, init: totals[i] as number, left: null, i }))
       .sort((a, b) => b.init - a.init || a.i - b.i)
@@ -437,7 +414,6 @@ export function decideFightLeave(
   });
 }
 
-/** A roll from the dice log, for the end-of-fight tally. */
 export interface FightRoll {
   readonly seq: number;
   readonly check: string | null;

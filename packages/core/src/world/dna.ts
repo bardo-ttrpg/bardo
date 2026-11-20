@@ -1,15 +1,8 @@
-// World DNA: reproducible generation input. Ported unchanged from the old world/dna.ts. Pure:
-// no clock, no Math.random, no I/O. A seed reproduces generation only under the same generator
-// versions, and never overrides a committed fact: materializing an id that already exists
-// returns the saved record untouched.
-//
-// This seeded generator is for world generation only. Dice use the CLI's secure randomness.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 export interface WorldDna {
   readonly seed: string;
-  // module id -> generator version (positive integer)
   readonly generators: Readonly<Record<string, number>>;
   readonly constraints: Readonly<Record<string, string | number | boolean>>;
 }
@@ -48,9 +41,6 @@ export function validateDna(dna: WorldDna): DnaIssue[] {
 const digest = (parts: readonly unknown[]) =>
   sha256(utf8ToBytes(JSON.stringify(parts)));
 
-// Permanent identity of a generated thing. Independent of the generator version, so a
-// generator upgrade never renames what already exists. `path` is the stable address of the
-// thing inside its module, e.g. ["region", "3"].
 export const entityId = (
   dna: WorldDna,
   module: string,
@@ -58,8 +48,6 @@ export const entityId = (
 ) =>
   `${module}_${bytesToHex(digest(["id", dna.seed, module, path])).slice(0, 20)}`;
 
-// Seed for one thing's generation. Depends on the module's version on purpose: a new generator
-// may produce different output for a thing that is not yet committed.
 export function subSeed(
   dna: WorldDna,
   module: string,
@@ -75,12 +63,11 @@ export function subSeed(
 
 /** A seeded generator for world generation (not the dice Rng, which is secure). */
 export interface SeedRng {
-  next(): number; // [0, 1)
+  next(): number;
   int(maxExclusive: number): number;
   pick<T>(items: readonly T[]): T;
 }
 
-// mulberry32: tiny, fast, fully specified. Not for security.
 export function rngFrom(seed: number): SeedRng {
   let a = seed >>> 0;
   const next = () => {
@@ -107,8 +94,6 @@ export function rngFrom(seed: number): SeedRng {
 export interface Materialized<R> {
   readonly id: string;
   readonly record: R;
-  // "committed": returned exactly as saved. "generated": new, the caller must commit it before
-  // anything depends on it.
   readonly source: "committed" | "generated";
   readonly generatorVersion: number | null;
 }

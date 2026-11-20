@@ -1,6 +1,3 @@
-// A campaign calendar: how the engine clock (minutes since the campaign started) reads as a
-// date. Ported from the old time/calendar.ts, with ticks replaced by minutes (a day lasts
-// hoursPerDay hours). A calendar interprets the clock; it never advances it.
 export interface Month {
   readonly name: string;
   readonly days: number;
@@ -8,16 +5,13 @@ export interface Month {
 export interface CalendarDef {
   readonly months: readonly Month[];
   readonly weekdays: readonly string[];
-  // Years that are a positive multiple of `every` get one extra day in month `month`.
   readonly leap: { readonly every: number; readonly month: number } | null;
   readonly hoursPerDay: number;
-  // Minute 0 is the start of this date. Years start at 1; months are 0-based here.
   readonly start: {
     readonly year: number;
     readonly month: number;
     readonly day: number;
   };
-  // Season starts as 0-based day of the year, ascending, the first at 0. May be empty.
   readonly seasons: readonly {
     readonly name: string;
     readonly startDay: number;
@@ -94,23 +88,20 @@ const isLeap = (c: CalendarDef, year: number) =>
 export const monthDays = (c: CalendarDef, year: number, m: number) =>
   (c.months[m]?.days ?? 0) +
   (c.leap && c.leap.month === m && isLeap(c, year) ? 1 : 0);
-// Days from the first day of year 1 to the first day of `year`.
 const daysBeforeYear = (c: CalendarDef, year: number) =>
   (year - 1) * yearLength(c) +
   (c.leap ? Math.floor((year - 1) / c.leap.every) : 0);
 
 export interface CalendarDate {
   readonly year: number;
-  readonly month: number; // 0-based
-  readonly day: number; // 1-based
-  readonly dayOfYear: number; // 0-based
-  readonly weekday: number; // 0-based
-  readonly absoluteDay: number; // 0-based days since year 1 day 1
+  readonly month: number;
+  readonly day: number;
+  readonly dayOfYear: number;
+  readonly weekday: number;
+  readonly absoluteDay: number;
 }
 
 function dateOfAbsoluteDay(c: CalendarDef, d: number): CalendarDate {
-  // Every year has at least one day, so day d falls in year d + 1 at the latest: the search is
-  // bounded by the day asked for, never by a fixed year (review m2 F9).
   let lo = 1;
   let hi = Math.max(1, d + 1);
   while (lo < hi) {
@@ -122,7 +113,6 @@ function dateOfAbsoluteDay(c: CalendarDef, d: number): CalendarDate {
   const dayOfYear = d - daysBeforeYear(c, year);
   let left = dayOfYear;
   let month = 0;
-  // Bounded by the number of months, whatever the arithmetic above gives.
   while (month < c.months.length - 1 && left >= monthDays(c, year, month))
     left -= monthDays(c, year, month++);
   return {
@@ -158,7 +148,6 @@ export function seasonAt(c: CalendarDef, date: CalendarDate): string | null {
   return name;
 }
 
-// 0..7 (new, waxing crescent, first quarter, ... waning crescent) from integer arithmetic.
 export const moonPhase = (c: CalendarDef, date: CalendarDate) =>
   c.moonPeriodDays === null
     ? null

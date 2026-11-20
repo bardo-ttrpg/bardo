@@ -1,24 +1,3 @@
-// How canonical play events become character knowledge claims. Pure. This is a derivation
-// TABLE, not an inference engine: it records only what the event itself establishes about
-// the characters it NAMES, and never invents knowledge.
-//
-//   awareness op        -> that NPC's aware/unaware claim about the topic (explicit evidence)
-//   move                -> the mover now knows the destination firsthand
-//   acquire/drop        -> the actor took part in that event
-//   transfer            -> the actor and the recipient took part in that event
-//   fact                -> NOTHING. A world fact changing teaches nobody; a character learns
-//                          it only through an explicit awareness op (a told fact), or
-//   fact + observation  -> when the caller states that ONE character established this fact
-//                          by looking at its subject (a clue kept from an inspection or a
-//                          reading), that character observed it: one claim, with the fact's
-//                          own words when they fit a claim. Nobody else, present or not.
-//   anything in a GM-only event, anyone merely present, the narrator, the owner -> NOTHING
-//
-// Presence is not perception (the existing awareness policy says the same): bystanders get
-// no claim. Derived claims never carry content (`asserts`) and are never secret; belief and
-// rumor claims come from `tell` and from owner-authored records, not from here.
-// Ids are a hash of (event, holder, topic), so replaying or rebuilding from history yields
-// the same claims, and merging never changes a claim that already exists.
 import { sha256Hex } from "../hash.ts";
 import { type Claim, type Ref, refKey, validateClaim } from "./knowledge.ts";
 
@@ -39,20 +18,14 @@ export type EventOperation =
 
 export interface CanonicalEvent {
   readonly id: string;
-  readonly revision: number; // world version the event produced
-  // "gm": hidden from the player; teaches no character anything.
+  readonly revision: number;
   readonly visibility?: "player" | "gm" | string;
   readonly operations: readonly EventOperation[];
 }
 
 export interface DeriveContext {
-  // Entity keys that are characters (player character or NPC). Anyone else holds no claims.
   readonly characters: ReadonlySet<string>;
-  // Place ids that exist in the geography; only these become place claims.
   readonly places: ReadonlySet<string>;
-  // Set by the caller, from records it has verified, only when the event records what one
-  // character saw for itself: who looked, and at which entity. Never taken from the event's
-  // own text. Facts about any other subject in the same event still teach nobody.
   readonly observation?: {
     readonly observer: string;
     readonly subject: string;
@@ -172,9 +145,6 @@ export function deriveClaims(e: CanonicalEvent, ctx: DeriveContext): Derived {
           skipped.push({ op, reason: "NOT_A_CHARACTER" });
           continue;
         }
-        // The claim points at the fact when its name fits a reference, else at the event that
-        // recorded it; it carries the fact's words only when they fit a claim's text. Each
-        // fallback drops detail, never invents any.
         const text = typeof o.value === "string" ? o.value.trim() : undefined;
         const refs: Ref[] = [
           { kind: "fact", id: `${o.subject}#${o.key}` },
@@ -209,24 +179,15 @@ export function deriveClaims(e: CanonicalEvent, ctx: DeriveContext): Derived {
       }
     }
   }
-  // One claim per (holder, topic) per event: later operations in the same event do not stack.
   const seen = new Set<string>();
   const unique = claims.filter((c) => !seen.has(c.id) && seen.add(c.id));
   return { claims: unique, skipped };
 }
 
-// ---- witnesses -----------------------------------------------------------------------
-// Characters who were in the place when a player-visible fact changed there. The CALLER
-// (knowledge/witnesses.ts) decides, from stored rows only, who they are and which fact
-// changes they could see; this only turns that record into claims. A witness holds the fact
-// firsthand (mode "observed", sourced to the event), with the fact's own words when they are
-// a string that fits a claim. Nothing else about the event: moves, takes and hand-overs teach
-// witnesses nothing, and a GM-only event teaches nobody.
 export const MAX_WITNESSES = 8;
 
 export interface Witnessed {
   readonly holders: readonly string[];
-  // The fact changes (subject, key) that were player-visible in that place at that time.
   readonly facts: readonly { readonly subject: string; readonly key: string }[];
 }
 
@@ -281,9 +242,6 @@ export function deriveWitnessClaims(
   return out;
 }
 
-// Adds derived claims that are not already present. An existing claim is never modified,
-// replaced or reordered: replaying history is idempotent and cannot rewrite what a
-// character already holds.
 export function mergeClaims(
   existing: readonly Claim[],
   derived: readonly Claim[],

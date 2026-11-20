@@ -1,11 +1,3 @@
-// bardo rules add|approve|list|show — named checks the player approves (see rules/rule.ts).
-//
-//   add       writes a draft rules/<id>.md from the roll and bands given.
-//   approve   marks the rule approved and stores its hash. The agent runs it only after the
-//             player said yes to the exact rule shown; the event log records each approval,
-//             so a rule marked approved by hand is still refused.
-//   list      every rule: its id, status, roll, and whether it changed since approval.
-//   show      one rule, without its `## GM only` part unless --gm.
 import { isValidId } from "../campaign/path.ts";
 import { canonicalExpr, parseExpr } from "../dice/expr.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
@@ -95,8 +87,6 @@ export function decideRulesAdd(
       "--roll is not a valid dice expression (for example 2d6+WITS).",
     );
   const bands: Band[] = [];
-  // Each --band may hold several, comma-separated: "10+:hit,7-9:partial,-6:miss" (a value
-  // that starts with "-" needs --band=-6:miss on the command line).
   for (const b of input.bands
     .flatMap((x) => x.split(","))
     .map((x) => x.trim())) {

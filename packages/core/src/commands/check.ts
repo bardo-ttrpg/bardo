@@ -1,7 +1,3 @@
-// bardo check [--accept] — is the campaign sound? Errors are things Bardo cannot work with
-// (a file that does not parse, a broken reference); warnings are things a GM should look at
-// (a hand edit, a re-roll, a roll without a reason). --accept adopts hand edits as Bardo's own
-// once there are no errors.
 import { type CampaignConfig, parseConfig } from "../campaign/config.ts";
 import { isValidId } from "../campaign/path.ts";
 import {
@@ -54,7 +50,6 @@ export interface Issue {
 
 export interface CheckInput {
   readonly configText: string | null;
-  // Every tracked file (see isTrackedPath) that exists, with its content hash.
   readonly files: readonly {
     readonly path: string;
     readonly text: string;
@@ -62,7 +57,6 @@ export interface CheckInput {
   }[];
   readonly events: ParsedLog<EventLine>;
   readonly dice: ParsedLog<DiceLine>;
-  // rules/world/pack.json (not a tracked file: the agent adapts it freely); null: absent.
   readonly packText?: string | null;
 }
 
@@ -70,14 +64,12 @@ export interface CheckReport {
   readonly errors: readonly Issue[];
   readonly warnings: readonly Issue[];
   readonly counts: Readonly<Record<string, number>>;
-  // Hand-edited files and what they hash to now, for --accept.
   readonly handEdits: readonly {
     readonly path: string;
     readonly hash: string | null;
   }[];
 }
 
-/** The folders holding tracked files (with bardo.json at the root). */
 export const TRACKED_FOLDERS = [
   "characters",
   "npcs",
@@ -97,8 +89,6 @@ export const isTrackedPath = (path: string) =>
   ) ||
   /^rules\/(?:world\/)?[^/]+\.md$/.test(path);
 
-// Messages never quote what they found (a secret value, GM-only text, an id or a name the
-// party has not learned): only codes, paths and line numbers. The player may read them.
 const at = (text: string, re: RegExp) => {
   const i = text
     .replace(/\r\n/g, "\n")
@@ -107,10 +97,9 @@ const at = (text: string, re: RegExp) => {
   return i < 0 ? "" : ` (line ${i + 1})`;
 };
 const exitLine = (to: string) => {
-  const t = to.replace(/\./g, "\\."); // ids hold only [a-z0-9_.-]
+  const t = to.replace(/\./g, "\\.");
   return new RegExp(`^(?: {2}- ${t}(?::|\\s|$)|exits:.*[[, ]${t}[\\],])`);
 };
-/** The file line (1-based) of the first player-visible body line holding `value`, or 0. */
 function proseLine(
   e: Entity & { readonly text?: string },
   matches: (line: string) => boolean,
@@ -140,7 +129,6 @@ export function checkCampaign(input: CheckInput): CheckReport {
     else err("BAD_CAMPAIGN", c.message, "bardo.json");
   }
 
-  // Entities.
   const entities = new Map<string, Entity>();
   const texts = new Map<string, string>();
   const text = (e: Entity) => texts.get(e.header.id) ?? "";
@@ -215,11 +203,6 @@ export function checkCampaign(input: CheckInput): CheckReport {
       else if (k !== "place")
         err("BAD_EXIT", `An exit leads to a ${k}, not a place${line}.`, e.path);
     }
-    // A secret value repeated in prose players can see is no longer secret.
-    // The messages give only the line: the value itself may be the secret.
-    // Any type: a string from 2 characters on as a whole word, a number or boolean as a whole
-    // token, as the player views redact them. A 1-character value cannot be redacted, so it is
-    // an error.
     let tooShort = false;
     let unsearchable = false;
     let inProse = 0;
@@ -238,24 +221,18 @@ export function checkCampaign(input: CheckInput): CheckReport {
         `A secret: value appears in player-visible prose (line ${inProse}); player views show [hidden] there.`,
         e.path,
       );
-    // An error, not a warning: player views cannot hide the value, so the agent must fix it
-    // (review r4 P2).
     if (tooShort)
       err(
         "SECRET_TOO_SHORT",
         "A secret: value is a single character, which player views cannot hide (it would match ordinary text). Use a longer value or move it into the GM-only section.",
         e.path,
       );
-    // A warning: a boolean, a word of Bardo's own output or pure punctuation cannot be searched
-    // for, so player views hide it by its key only (review m2 r2 R7). The message quotes no value.
     if (unsearchable)
       warn(
         "SECRET_NOT_HIDEABLE",
         "A secret: value is true, false, a word Bardo's own output uses (such as order or name) or only punctuation, so player views cannot hide it where it appears; they hide only the secret field itself. Use a more distinctive value if it must stay hidden in prose.",
         e.path,
       );
-    // An error, like SECRET_TOO_SHORT: a shown_as that holds the name hides nothing, and bardo
-    // add refuses one (playtest finding 10a). The message quotes neither.
     if (nameInShownAs(h))
       err(
         "SHOWN_AS_REVEALS_NAME",
@@ -300,7 +277,6 @@ export function checkCampaign(input: CheckInput): CheckReport {
         );
     }
 
-  // Knowledge.
   let claims = 0;
   const allClaims: Claim[] = [];
   for (const f of input.files) {
@@ -335,7 +311,6 @@ export function checkCampaign(input: CheckInput): CheckReport {
         `knowledge/${c.holder}.md`,
       );
 
-  // Rules: a named check that does not read, or that changed since the player approved it.
   const recorded = recordedApprovals(input.events.lines);
   const ruleIds = new Set<string>();
   for (const f of input.files) {
@@ -385,7 +360,6 @@ export function checkCampaign(input: CheckInput): CheckReport {
       CALENDAR_PATH,
     );
 
-  // The world: its pack, its files, and the NPCs' routines.
   const pack = world.pack;
   const badPack = parsed.pack?.ok === false ? parsed.pack : null;
   const packBroken = badPack !== null;
@@ -449,8 +423,6 @@ export function checkCampaign(input: CheckInput): CheckReport {
   }
   const mkts = parsed.markets;
   if (mkts) {
-    // Read without the pack's goods, so a pack that lost a good the markets name is reported
-    // at the pack (the markets file is fine; the views leave the world out until it is fixed).
     if (!mkts.ok)
       err(
         "BAD_WORLD_FILE",
@@ -503,7 +475,6 @@ export function checkCampaign(input: CheckInput): CheckReport {
       "bardo.json",
     );
 
-  // Logs.
   for (const n of input.events.bad)
     err(
       "BAD_LOG",
@@ -519,8 +490,6 @@ export function checkCampaign(input: CheckInput): CheckReport {
   const seqs = input.events.lines.map((e) => e.seq);
   if (seqs.some((s, i) => i > 0 && s <= (seqs[i - 1] as number)))
     err("BAD_LOG", "Event numbers are not increasing.", ".bardo/events.jsonl");
-  // Every roll an event made is in the dice log, and every roll in the dice log was made by
-  // the event it names.
   const rollLines = new Map(
     input.dice.lines.flatMap((d) => (d.type === "roll" ? [[d.id, d]] : [])),
   );
@@ -563,9 +532,6 @@ export function checkCampaign(input: CheckInput): CheckReport {
       );
   }
 
-  // Hand edits: a tracked file whose content is not what Bardo last wrote. Until the first
-  // event, nothing has been written yet: the files as they are (a copied example, files made
-  // by hand before play) are the baseline, which the first event adopts (see the store).
   const baseline =
     input.events.lines.length === 0 && input.events.bad.length === 0;
   const expected = expectedHashes(input.events.lines);

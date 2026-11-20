@@ -1,7 +1,3 @@
-// Resolving a named check: the rule's roll with the roller's stats, read against its bands.
-// Ported from the old resolveCheck, outcome_bands and opposed_check resolvers, with the seeded
-// roll replaced by the Rng the CLI passes in (crypto.randomInt), so a result cannot be
-// predicted or replayed.
 import { type ExprResult, rollExpr } from "../dice/expr.ts";
 import type { Rng } from "../rng.ts";
 import { type Band, bandIndexFor } from "./bands.ts";
@@ -9,7 +5,7 @@ import type { Rule, TieRule } from "./rule.ts";
 
 export interface CheckResult {
   readonly roll: ExprResult;
-  readonly band: string | null; // null when the rule has no bands
+  readonly band: string | null;
 }
 
 export function resolveCheck(
@@ -24,7 +20,6 @@ export function resolveCheck(
 export const bandOf = (bands: readonly Band[], total: number) => {
   if (bands.length === 0) return null;
   const i = bandIndexFor(bands, total);
-  // Parsed rules tile every total; this only guards a hand-built one.
   return i < 0 ? null : (bands[i] as Band).label;
 };
 

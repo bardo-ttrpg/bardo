@@ -1,14 +1,3 @@
-// Where an NPC is now. A routine says where someone usually is; the files say where they were
-// put. The effective place of a character or NPC at a clock minute is:
-//
-//   1. its at:, when it is pinned (bardo move pins an NPC that has a routine) or has no routine;
-//   2. else the place of the routine slot that applies then (time of day and weekday);
-//   3. else the routine's home;
-//
-// and always a place that exists: a routine place that is gone (or not a place) falls back to
-// the next rule, ending at at:. Everything that asks who is somewhere (scene, the witness rule,
-// fired consequences, fight start) uses this; files are never rewritten by it.
-
 import { type CalendarDef, minutesPerDay, toDate } from "../time/calendar.ts";
 import type { Entity } from "../world.ts";
 import { slotAt } from "./routine.ts";
@@ -19,7 +8,6 @@ export type PlaceLookup = ReadonlyMap<string, Entity>;
 const isPlace = (entities: PlaceLookup, id: string | null | undefined) =>
   id !== null && id !== undefined && entities.get(id)?.header.kind === "place";
 
-/** The weekday of a clock minute (null without a calendar). */
 const weekdayAt = (calendar: CalendarDef | null, minute: number) =>
   calendar ? (toDate(calendar, minute)?.weekday ?? null) : null;
 

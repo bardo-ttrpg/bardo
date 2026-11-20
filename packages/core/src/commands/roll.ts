@@ -1,6 +1,3 @@
-// bardo roll <expr> [--who] [--reason] | --check <rule> [--who] [--vs <id>] — one fair roll,
-// logged with its reason. A check rolls its rule's own dice, only once the player approved the
-// rule as it stands (rules/rule.ts), and reports its band. With --vs both sides roll it.
 import {
   canonicalExpr,
   type Expr,
@@ -90,12 +87,10 @@ export const rollView = (o: RollOutput, lens: Lens): RollView =>
 export const MAX_STAT = 1_000_000;
 
 export interface RollInput {
-  // The dice; null with --check, which rolls the rule's own dice.
   readonly expr: string | null;
   readonly who: string | null;
   readonly reason: string | null;
   readonly check: string | null;
-  // An opposed check: the other side rolls the same check with its own stats.
   readonly vs?: string | null;
 }
 
@@ -106,12 +101,9 @@ export type RuleLookup = {
 } | null;
 
 export interface RollWorld {
-  // The roller, when --who names one (already looked up by the CLI).
   readonly roller: Entity | null;
-  // The other side of an opposed check (--vs), looked up the same way.
   readonly opponent?: Entity | null;
   readonly rule: (check: string) => RuleLookup;
-  // "<rule>:<hash>" for every approval `bardo rules approve` recorded and undo did not undo.
   readonly recorded: ReadonlySet<string>;
 }
 
@@ -196,8 +188,6 @@ export function statsOf(
         "STAT_NOT_NUMBER",
         `${roller.header.id}'s “${key}” is not a whole number.`,
       );
-    // A stat that is also under secret: is the GM's: the refusal never quotes its value,
-    // whatever it is now (review m2 r2 R3).
     if (Math.abs(value) > MAX_STAT)
       return refuse(
         "BAD_DICE",
@@ -355,7 +345,6 @@ export function decideRoll(
   const result = rule
     ? resolveCheck(rng, rule, stats)
     : { roll: rollExpr(rng, expr, stats), band: null };
-  // With the caps above a total is at most a few million; this guards the dice log's format.
   if (!Number.isSafeInteger(result.roll.total))
     return refuse("BAD_DICE", "The total is too large to record.");
   const draft = draftOf(0, input.who, result.roll, result.band);

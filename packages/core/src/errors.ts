@@ -1,6 +1,3 @@
-// Stable error codes. AGENTS.md lists them from this table, so the docs cannot drift from the
-// code. A code never changes meaning once released; add new ones instead.
-
 /** Exit codes: 0 ok, 1 usage, 2 refusal, 3 conflict, 4 invalid campaign, 5 internal. */
 export type ErrorKind =
   | "usage"

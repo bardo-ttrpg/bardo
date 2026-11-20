@@ -1,10 +1,6 @@
-// The tally a fight reports when it ends. Ported from the old rules/encounterTally.ts, which
-// counted the three 24XX result tiers; here a band is whatever the campaign's rule calls it,
-// and Bardo decides nothing from the counts (what they mean is the rules' and the GM's call).
 export interface Tally {
   readonly checks: number;
   readonly bands: Readonly<Record<string, number>>;
-  // Checks whose rule has no bands.
   readonly plain: number;
 }
 

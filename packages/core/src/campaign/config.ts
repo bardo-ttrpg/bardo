@@ -1,10 +1,7 @@
-// bardo.json: the campaign's identity, its party and its house style. Unknown keys are kept,
-// so a later Bardo (or the player) can add settings without this version dropping them.
 import { isValidId } from "./path.ts";
 
 export const CAMPAIGN_FORMAT = 1;
 export const MAX_CAMPAIGN_NAME = 200;
-/** A world seed: 8 to 64 lowercase hex digits. */
 export const WORLD_SEED = /^[0-9a-f]{8,64}$/;
 
 export interface CampaignConfig {
@@ -12,13 +9,8 @@ export interface CampaignConfig {
   readonly name: string;
   readonly party: readonly string[];
   readonly dice: string | null;
-  // The rule fights use: null (not decided yet: ask the player), "none" (the system has no
-  // combat rules), or a rule id.
   readonly combat?: string | null;
-  // Travel modes multiply leg minutes: {"modes": {"foot": 1, "horse": 0.5}}.
   readonly travel?: { readonly modes: Readonly<Record<string, number>> };
-  // The generated world: its seed (hex, written by bardo world seed) and how many minutes one
-  // stage of a generated route takes (default 60).
   readonly world?: {
     readonly seed?: string;
     readonly minutesPerStage?: number;

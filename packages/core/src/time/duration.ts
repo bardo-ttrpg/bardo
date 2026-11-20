@@ -1,7 +1,4 @@
-// Durations for `bardo time advance` and `time schedule --in`: 30m, 2h, 3d, 1d4h, 1h30m.
-// Units go from days to minutes, each at most once. A day is as long as the calendar's day.
 export const MINUTES_PER_DAY = 1440;
-// The most one advance (or schedule) may span, in days of the campaign's calendar.
 export const MAX_ADVANCE_DAYS = 100;
 
 export type ParseDuration =

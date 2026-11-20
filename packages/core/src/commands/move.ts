@@ -1,15 +1,3 @@
-// bardo move <ids...> --to <place> [--force --reason] and bardo travel <ids...> --to <place>
-// [--by <mode>]: the only way characters change place. Both write the movers' at: lines, let
-// the clock run for the time the way takes, and fire what comes due on the way (each mover is
-// at the place they left until they arrive, and on the road in between).
-//
-//   move     one leg: every mover's place must have an exit to the destination (NO_EXIT
-//            otherwise, the hint listing the exits); the clock advances by the longest leg,
-//            or not at all, with a warning, when a leg has no time. --force skips the exit
-//            check for story fiat (a teleport), needs --reason, takes no time, and is flagged.
-//   travel   the shortest route by minutes over exits; every leg needs a time
-//            (LEG_TIME_UNKNOWN); every mover starts at the same place; a mode from bardo.json
-//            ("travel": {"modes": {"horse": 0.5}}) multiplies the minutes.
 import type { CampaignConfig } from "../campaign/config.ts";
 import { serializeEntityFile } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
@@ -35,7 +23,6 @@ import {
 } from "./plan.ts";
 import { firedData, firedView } from "./time.ts";
 
-/** What a move or travel did: who went where, the clock after, and what fired on the way. */
 interface Moved {
   readonly movers: readonly string[];
   readonly to: string;
@@ -44,7 +31,6 @@ interface Moved {
   readonly fired: readonly Fired[];
 }
 export interface MoveOutput extends Moved {
-  // Where each mover was (null: nowhere).
   readonly from: Readonly<Record<string, string | null>>;
   readonly forced: boolean;
   readonly reason: string | null;
@@ -53,7 +39,6 @@ export interface TravelLeg {
   readonly from: string;
   readonly to: string;
   readonly minutes: number;
-  // The leg's minutes in the travel mode.
   readonly scaled: number;
   readonly arrive: ClockView;
 }
@@ -64,7 +49,6 @@ export interface TravelOutput extends Moved {
   readonly legs: readonly TravelLeg[];
 }
 
-/** What a move or travel shows: names as the view knows them, GM-only consequences left out. */
 const movedView = (
   lens: Lens,
   o: Moved & { readonly legs?: readonly TravelLeg[] },
@@ -107,18 +91,15 @@ export interface MoveWorld {
   readonly calendar: CalendarDef | null;
   readonly knowledge: (holder: string) => Knowledge;
   readonly session: string | null;
-  // How refusals name places and people: the party view (the player may read them).
   readonly display?: (id: string) => Shown;
 }
 
 const MAX_MOVERS = 32;
 
-/** Names without a lens (tests, the GM). The CLI passes the party view's display. */
 const gmDisplay =
   (entities: ReadonlyMap<string, Entity>) =>
   (id: string): Shown => ({ id, name: entities.get(id)?.header.name ?? id });
 
-/** The movers, checked: distinct characters or NPCs that exist. */
 function moversOf(
   ids: readonly string[],
   entities: ReadonlyMap<string, Entity>,
@@ -156,10 +137,6 @@ function destination(
   return e;
 }
 
-/**
- * Writes each mover's new at: line. An NPC that has a routine is pinned there: it stays until
- * `bardo world routine <npc> --resume` sends it back to its day.
- */
 const arrive = (movers: readonly Entity[], to: string): FileWrite[] =>
   movers.map((m) => ({
     path: m.path,
@@ -173,7 +150,6 @@ const arrive = (movers: readonly Entity[], to: string): FileWrite[] =>
     ),
   }));
 
-/** Where each mover stands when it sets out: its routine place, unless it is pinned. */
 const startOf = (
   m: Entity,
   world: Pick<MoveWorld, "entities" | "calendar">,
@@ -183,10 +159,6 @@ const startOf = (
     ? effectivePlace(m, world.entities, world.calendar, minute)
     : m.header.at;
 
-/**
- * Who is where while movers cross `legs` (departure and arrival minutes of each): before a leg
- * they are at its start, after it at its end, and on the road (nowhere) in between.
- */
 function underway(
   entities: ReadonlyMap<string, Entity>,
   calendar: CalendarDef | null,
@@ -239,8 +211,6 @@ export function decideMove(
   const warnings: Warning[] = [];
   let minutes = 0;
   const from: Record<string, string | null> = {};
-  // Each mover's own leg time: they arrive when their leg ends, while the clock runs for the
-  // longest leg (review m2 F7).
   const legOf: Record<string, number> = {};
   const engine0 = engineOf(ctx);
   for (const m of movers) {
@@ -396,8 +366,6 @@ export function decideTravel(
     );
   }
   const engine = engineOf(ctx);
-  // Arrival times are rounded once, on the running total, so the clock moves by exactly the
-  // route's minutes times the mode's factor (rounded to the minute).
   let raw = 0;
   let leave = engine.clock;
   const legs = route.legs.map((l: Leg) => {

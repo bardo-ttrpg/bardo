@@ -1,8 +1,3 @@
-// The two built-in world packs. `bardo world pack use default|neutral` copies one into
-// rules/world/pack.json, and a campaign without that file uses `default`.
-//
-//   default   the old world modules' vocabularies, exactly (the golden tests hold it to them)
-//   neutral   plain, genre-free words (a test holds it to a deny-list of fantasy terms)
 import type { WorldPack } from "./pack.ts";
 
 const WEATHER: WorldPack["weather"] = {

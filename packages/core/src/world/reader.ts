@@ -1,7 +1,3 @@
-// What the campaign's world is, from the texts of its files alone: the one place that decides
-// the default pack (pack.json absent), when a file counts as broken, and markets read against
-// the pack's goods. The CLI fetches the texts; the views take `world`, and check, validateWrite
-// and `world pack use` build their stricter findings on `parsed`.
 import type { CampaignConfig } from "../campaign/config.ts";
 import type { Warning } from "../errors.ts";
 import type { CalendarDef } from "../time/calendar.ts";

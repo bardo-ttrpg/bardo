@@ -1,6 +1,3 @@
-// bardo add character|npc|place|thing <name> — a new entity file, and for a character a place
-// in the party.
-
 import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
 import { isValidId, slugify } from "../campaign/path.ts";
 import {
@@ -35,10 +32,10 @@ export interface AddInput {
   readonly id?: string | undefined;
   readonly at?: string | undefined;
   readonly shownAs?: string | undefined;
-  readonly exits?: readonly string[]; // "place" or "place:minutes"
-  readonly facts?: readonly string[]; // "key=value"
-  readonly counters?: readonly string[]; // "key=number"
-  readonly secrets?: readonly string[]; // "key=value"
+  readonly exits?: readonly string[];
+  readonly facts?: readonly string[];
+  readonly counters?: readonly string[];
+  readonly secrets?: readonly string[];
   readonly text?: string | undefined;
   readonly gmText?: string | undefined;
 }
@@ -46,7 +43,7 @@ export interface AddInput {
 export interface AddWorld {
   readonly config: CampaignConfig;
   readonly entities: ReadonlyMap<string, Entity>;
-  readonly paths: ReadonlySet<string>; // every entity-folder file that exists, parsed or not
+  readonly paths: ReadonlySet<string>;
 }
 
 /** "str=2" -> ["str", 2]; numbers, true and false are typed, anything else is text. */
@@ -55,9 +52,6 @@ export function parseAssignments(
   what: string,
   numbersOnly = false,
 ): Record<string, Scalar> | Refusal {
-  // The refusals below quote the item as typed: this echoes only what the agent typed on this
-  // command line, which the player already sees in the command itself, so it is not a leak; no
-  // stored hidden material is added (review r3: F2 scope).
   const out: Record<string, Scalar> = {};
   for (const item of items) {
     const eq = item.indexOf("=");
@@ -115,7 +109,6 @@ export function parseExits(items: readonly string[]): Exit[] | Refusal {
   return out;
 }
 
-/** The first place whose exit leads to `id`, if any: only a place may take such an id. */
 const exitInto = (
   id: string,
   entities: ReadonlyMap<string, Entity>,
@@ -172,9 +165,6 @@ export function decideAdd(
   world: AddWorld,
   ctx: CommitContext,
 ): Plan<AddOutput> | Refusal {
-  // A name, shown-as or secret value with a control or invisible character could never be
-  // matched in what player views print, which strips them (review m2 r4 F2). The message
-  // quotes no value.
   const invisible = (what: string) =>
     refuse(
       "BAD_INPUT",
@@ -198,9 +188,6 @@ export function decideAdd(
       "BAD_TEXT",
       "--shown-as must be one line of up to 120 characters.",
     );
-  // A shown-as that holds the name hides nothing, and a chosen --id that gives the hidden name
-  // away would show it wherever the id shows: both are refused here, while the agent can still
-  // pick freely (playtest finding 10a). The messages quote neither the name nor the shown-as.
   if (
     input.shownAs !== undefined &&
     nameInShownAs({ name: input.name, shownAs: input.shownAs })
@@ -212,8 +199,6 @@ export function decideAdd(
     idRevealsName({ id: input.id, name: input.name, shownAs: input.shownAs })
   )
     return refuse("ID_REVEALS_NAME");
-  // Nor may a shown-as hold another entity's hidden name, or the new hidden name be held by
-  // another entity's shown-as: the one would be shown in place of the other (review m2 r2 R2).
   if (input.shownAs !== undefined) {
     const me = {
       id: input.id ?? "",
@@ -233,8 +218,6 @@ export function decideAdd(
         );
     }
   }
-  // An NPC hidden behind --shown-as gets its id from what players see, never from its name:
-  // ids appear in command output (review r3 F5).
   const id =
     input.id ??
     (input.shownAs !== undefined
@@ -259,8 +242,6 @@ export function decideAdd(
       `${path} already exists.`,
       "Pass --id <other-id>.",
     );
-  // An exit may lead to an id nobody has yet (DANGLING_EXIT); whatever takes that id later must
-  // be a place, or the exit would lead to a character or thing (check: BAD_EXIT).
   const into =
     input.kind === "place" ? undefined : exitInto(id, world.entities);
   if (into)
@@ -312,8 +293,6 @@ export function decideAdd(
   if (isRefusal(counters)) return counters;
   const secret = parseAssignments(input.secrets ?? [], "secret");
   if (isRefusal(secret)) return secret;
-  // Player views cannot hide a value shorter than 2 characters (it would match ordinary text),
-  // so such a secret is refused, not stored (review r4 P2). The message quotes no value.
   const fits = Object.values(secret).map(secretFit);
   if (fits.some((f) => f === "short" || f === "empty"))
     return refuse(
@@ -321,8 +300,6 @@ export function decideAdd(
       `A secret value needs at least ${MIN_REDACTED} characters: player views cannot hide a single letter or digit.`,
       "Use a longer value, or put it under ## GM only with --gm-text.",
     );
-  // A boolean or a word of Bardo's own output cannot be searched for: it is kept, hidden by its
-  // key only (review m2 r2 R7). The message quotes no value.
   if (fits.includes("unsearchable"))
     warnings.push({
       code: "SECRET_NOT_HIDEABLE",
@@ -373,12 +350,6 @@ export function decideAdd(
     summary: `Added ${input.kind} ${id}${at ? ` at ${at}` : ""}`,
     data: { kind: input.kind, id, at },
     changes,
-    // The player may read this output: it confirms what was stored without echoing the GM-only
-    // text, the secret values or a name hidden behind shown_as.
-    // The id, path and shown_as: this echoes only what the agent typed on this command line, which
-    // the player already sees in the command itself, so it is not a leak; no stored hidden
-    // material is added (review r3: F2 scope). An id made for a shown-as entity comes from its
-    // shown-as text.
     output: {
       kind: input.kind,
       id,

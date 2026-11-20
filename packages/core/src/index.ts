@@ -1,5 +1,3 @@
-// @bardo/core: Bardo's pure game logic. Nothing here touches the filesystem, the clock,
-// randomness or the command line; packages/cli does that and passes the results in.
 export * from "./campaign/config.ts";
 export * from "./campaign/path.ts";
 export * from "./commands/add.ts";

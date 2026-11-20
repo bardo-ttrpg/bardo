@@ -1,20 +1,15 @@
-// Lazy offscreen simulation: what happened in a region's settlements between two days,
-// computed only when someone asks, never stored, never ticked. Ported from the old
-// world/simulation.ts; goods come from the pack. Each (settlement, window) is decided from its
-// own seed, so simulating days 0..100 in one call gives exactly the same events as 0..50
-// followed by 50..100 (seeded replay), and the cost is bounded by MAX_WINDOWS x settlements.
 import { entityId, rngFrom, subSeed, type WorldDna } from "./dna.ts";
 import type { EconomyProfile, Good } from "./economy.ts";
 import { goodNames, type WorldPack } from "./pack.ts";
 
 export const WINDOW_DAYS = 30;
-export const MAX_WINDOWS = 120; // ten years of 12 windows; larger spans are refused
-export const EVENT_WINDOWS = 2; // an event matters this many windows
+export const MAX_WINDOWS = 120;
+export const EVENT_WINDOWS = 2;
 
 export type SimKind = "shortage" | "glut" | "caravan";
 export interface SimEvent {
   readonly id: string;
-  readonly window: number; // 0-based window index since day 0
+  readonly window: number;
   readonly settlementId: string;
   readonly kind: SimKind;
   readonly good: Good;
@@ -38,10 +33,9 @@ function decide(
     subSeed(dna, "simulation", [profile.settlementId, String(window)]),
   );
   const roll = rng.next();
-  if (roll >= 0.35) return null; // most windows are quiet
+  if (roll >= 0.35) return null;
   const kind: SimKind =
     roll < 0.12 ? "shortage" : roll < 0.24 ? "glut" : "caravan";
-  // shortages hit what the town does not make, gluts what it does, caravans bring a need
   const pool: readonly Good[] =
     kind === "glut"
       ? profile.produces
@@ -62,7 +56,6 @@ export type SimResult =
   | { ok: true; events: SimEvent[] }
   | { ok: false; code: "BAD_DAYS" | "TOO_MANY_WINDOWS" };
 
-// Events whose window starts in [fromDay, toDay). Days are whole numbers >= 0.
 export function simulate(
   regionId: string,
   profiles: readonly EconomyProfile[],
@@ -77,7 +70,6 @@ export function simulate(
     toDay < fromDay
   )
     return { ok: false, code: "BAD_DAYS" };
-  // a window belongs to the call that contains its first day
   const first = Math.ceil(fromDay / WINDOW_DAYS);
   const last = Math.ceil(toDay / WINDOW_DAYS); // exclusive
   if (last - first > MAX_WINDOWS)
@@ -99,8 +91,6 @@ export function simulate(
   return { ok: true, events };
 }
 
-// Percent applied to a good's price in `settlementId` on `day`, from events in the last
-// EVENT_WINDOWS windows. Shortage +30, glut -25, caravan -15; effects add, floor 50.
 export function eventPercent(
   events: readonly SimEvent[],
   settlementId: string,
@@ -120,7 +110,6 @@ export function eventPercent(
   return Math.max(50, percent);
 }
 
-// Events that can still matter on `day`: the windows [now-EVENT_WINDOWS+1, now].
 export function recentEvents(
   regionId: string,
   profiles: readonly EconomyProfile[],

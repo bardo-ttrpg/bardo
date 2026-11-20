@@ -1,10 +1,3 @@
-// A world pack: every word the world engine uses, as campaign data (rules/world/pack.json).
-// The old world modules had fixed fantasy vocabularies; each generator now takes a pack. Two
-// packs ship as templates (packs.ts): `default`, which equals the old vocabularies exactly, and
-// `neutral`, in plain genre-free words. The agent may rewrite a pack for any genre.
-//
-// The pack holds words and the few numbers that go with them (base prices, weather weights).
-// What the engine does with them is fixed: a pack cannot change how a region is laid out.
 import { hasControl, utf8Length } from "../text.ts";
 
 export type Climate = "mild" | "hot" | "cold";
@@ -16,29 +9,25 @@ const TERRAIN_CROSSINGS: readonly TerrainCrossing[] = ["ferry", "pass", "ford"];
 
 export interface TerrainDef {
   readonly climate: Climate;
-  // What the land lends itself to (goods names).
   readonly goods: readonly string[];
   readonly crossing?: TerrainCrossing;
-  // Settlements never stand here: one generated here stands on this terrain instead.
   readonly settleAs?: string;
 }
 
 export interface WeatherKind {
-  readonly speed: number; // share of normal travel speed, percent
-  readonly text: string; // how a narrator may say it
-  readonly climate?: Climate; // the climate it makes the day (a heatwave is hot)
+  readonly speed: number;
+  readonly text: string;
+  readonly climate?: Climate;
 }
 
 export interface WorldPack {
   readonly bardo: 1;
   readonly name: string;
   readonly names: {
-    // Syllables of the culture each region gets (culture.ts).
     readonly onsets: readonly string[];
     readonly vowels: readonly string[];
     readonly codas: readonly string[];
     readonly endings: readonly string[];
-    // Place names of generator version 1: a stem and a fixed suffix per kind.
     readonly stems: readonly string[];
     readonly suffixes: {
       readonly region: string;
@@ -50,37 +39,28 @@ export interface WorldPack {
   readonly terrains: Readonly<Record<string, TerrainDef>>;
   readonly regionTerrains: readonly string[];
   readonly subregionTerrains: readonly string[];
-  // In order: a good's place in the list decides its glut season.
   readonly goods: readonly { readonly name: string; readonly price: number }[];
-  // Made goods: any settlement of size 3 or more may make them.
   readonly madeGoods: readonly string[];
-  // Dearer on festival days.
   readonly festivalGoods: readonly string[];
   readonly weather: {
     readonly kinds: Readonly<Record<string, WeatherKind>>;
-    // Per climate, the chance of each kind, in percent (the weights add up to 100).
     readonly tables: Readonly<
       Record<Climate, readonly (readonly [string, number])[]>
     >;
-    // Season names that chill a mild place (compared without case).
     readonly chillSeasons: readonly string[];
   };
   readonly festivals: readonly string[];
-  // Eras of history: each lasts until the year before `until`; the last has `until: null`.
   readonly eras: readonly {
     readonly name: string;
     readonly until: number | null;
   }[];
-  // The eight moon phases, from the new moon.
   readonly moon: readonly string[];
-  // How an offscreen event reads; {good} is the good.
   readonly signs: {
     readonly shortage: string;
     readonly glut: string;
     readonly caravan: string;
     readonly other: string;
   };
-  // Names a generated calendar draws from.
   readonly calendar: {
     readonly months: readonly string[];
     readonly weekdays: readonly string[];
@@ -105,9 +85,6 @@ export type PackParse =
 const isObj = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 const KEY = /^[a-z][a-z0-9-]{0,23}$/;
-// A word the files hold: no control or invisible character (names are protected metadata, so
-// the entity parser would refuse one), no | or comma (the world files' separators), no HTML
-// comment marker, trimmed and NFC.
 const word = (x: unknown, min: number, max: number): x is string =>
   typeof x === "string" &&
   x.length >= min &&
@@ -116,7 +93,6 @@ const word = (x: unknown, min: number, max: number): x is string =>
   x === x.normalize("NFC") &&
   !hasControl(x) &&
   !/[|,]|<!--|-->/.test(x);
-// A line of narration words (weather, signs, festivals, eras, the moon): commas are fine there.
 const sentence = (x: unknown, min: number, max: number): x is string =>
   typeof x === "string" &&
   x.length >= min &&
@@ -172,7 +148,6 @@ export function validatePack(raw: unknown): PackParse {
     max: number,
     each: (v: unknown) => boolean,
     what: string,
-    // Syllable lists may repeat an entry to make it likelier.
     repeats = false,
   ): readonly string[] => {
     if (!Array.isArray(x) || x.length < min || x.length > max) {
@@ -187,7 +162,6 @@ export function validatePack(raw: unknown): PackParse {
     return x.filter(each) as string[];
   };
 
-  // names
   const names = isObj(raw.names) ? raw.names : null;
   if (!names) bad("names", "must be an object");
   else {
@@ -249,7 +223,6 @@ export function validatePack(raw: unknown): PackParse {
           );
   }
 
-  // goods
   const goodNames: string[] = [];
   if (
     !Array.isArray(raw.goods) ||
@@ -271,7 +244,6 @@ export function validatePack(raw: unknown): PackParse {
       }
       if (!int(g.price, 1, 1_000_000))
         bad(`goods[${i}].price`, "must be a whole number from 1 to 1000000");
-      // The markets file lists goods split by commas, and writes "-" for no goods (M3 fix 4).
       if (g.name === "-")
         bad(
           `goods[${i}].name`,
@@ -296,7 +268,6 @@ export function validatePack(raw: unknown): PackParse {
       "goods named in goods",
     );
 
-  // terrains
   const terrainNames: string[] = [];
   if (
     !isObj(raw.terrains) ||
@@ -341,7 +312,6 @@ export function validatePack(raw: unknown): PackParse {
       }
     }
   }
-  // a list may repeat a terrain to weight it, so duplicates are allowed here
   const weighted = (at: string, x: unknown) => {
     if (!Array.isArray(x) || x.length < 1 || x.length > 32)
       return void bad(at, "must be a list of 1 to 32 terrains");
@@ -355,7 +325,6 @@ export function validatePack(raw: unknown): PackParse {
   goodList("madeGoods", raw.madeGoods, 0);
   goodList("festivalGoods", raw.festivalGoods, 0);
 
-  // weather
   const w = isObj(raw.weather) ? raw.weather : null;
   if (!w) bad("weather", "must be an object");
   else {
@@ -520,7 +489,6 @@ export function validatePack(raw: unknown): PackParse {
   return { ok: true, pack: raw as unknown as WorldPack };
 }
 
-/** Parses rules/world/pack.json. */
 export function parsePack(text: string): PackParse {
   if (utf8Length(text) > MAX_PACK_FILE_BYTES)
     return { ok: false, issues: [{ at: "", message: "is larger than 32 KB" }] };
@@ -543,7 +511,6 @@ export const packIssueText = (issues: readonly PackIssue[]) =>
     .map((i) => (i.at ? `${i.at} ${i.message}` : i.message))
     .join("; ") + (issues.length > 5 ? `; and ${issues.length - 5} more` : "");
 
-// ---- lookups the generators share -------------------------------------------------------
 export const goodNames = (p: WorldPack) => p.goods.map((g) => g.name);
 export const basePrice = (p: WorldPack, good: string) =>
   p.goods.find((g) => g.name === good)?.price ?? 1;
@@ -614,7 +581,6 @@ export function keepWorldWords(
     if (!def) return;
     terrains[t] = def;
     keptTerrains.push(t);
-    // a valid current pack holds every good its terrains name, and the terrain it settles as
     for (const g of def.goods) addGood(g);
     if (def.settleAs !== undefined) addTerrain(def.settleAs);
   };

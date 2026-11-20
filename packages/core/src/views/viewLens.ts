@@ -1,6 +1,3 @@
-// The lens of a view, from what the store loaded: who views, with which knowledge and which
-// retired protections, and whether the view is refused. The CLI fetches the data
-// (packages/cli/src/lens.ts); this module decides. Every view gets its lens here.
 import type { CampaignConfig } from "../campaign/config.ts";
 import { parseEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
@@ -15,7 +12,6 @@ import {
   type ViewSpec,
 } from "./lens.ts";
 
-/** What a view's lens is built from. */
 export interface LensSource {
   readonly config: CampaignConfig;
   readonly entities: ReadonlyMap<string, Entity>;
@@ -40,15 +36,9 @@ export function lensViewers(
   return viewers.filter((id) => entities.has(id));
 }
 
-/** What the event log says entities hid. */
 export const retiredOf = (events: readonly EventLine[]): Protected[] =>
   events.flatMap((e) => e.protect ?? []);
 
-/**
- * Refuses a view the caller may not take. A plain --as takes a party character only, and every
- * other id gets the same USAGE answer, so the refusal does not tell an NPC from a typo. With
- * --gm, --as takes any character or NPC.
- */
 function viewRefusal(spec: ViewSpec, source: LensSource): Refusal | null {
   if (spec.kind !== "character") return null;
   const me = source.entities.get(spec.id);
@@ -93,8 +83,6 @@ export function tolerantEntities(
         const p = protectedOf(header);
         if (p) duplicates.push(p);
       }
-    } catch {
-      // check reports it.
-    }
+    } catch {}
   return { entities, duplicates };
 }

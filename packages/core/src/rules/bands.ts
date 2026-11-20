@@ -1,12 +1,3 @@
-// Outcome bands: a check's total read against ordered, inclusive ranges ("10+: success,
-// 7-9: partial, -6: miss"). Ported from the old outcome_bands primitive: its tiling rules (no
-// gap, no overlap, every reachable total lands in exactly one band, no band out of reach) and
-// its band lookup. The old prose reader is not ported: a rule file states its bands as data.
-//
-//   10+    10 or more        7-9    7 to 9 (inclusive)
-//   -6     6 or less         7      exactly 7
-//
-// Bands are written highest first.
 import type { Expr } from "../dice/expr.ts";
 import { exprRange } from "../dice/expr.ts";
 
@@ -15,7 +6,6 @@ export const MAX_BOUND = 1000;
 const LABEL = /^[a-z][a-z0-9' _-]{0,39}$/;
 
 export interface Band {
-  // Inclusive. null: open on that side.
   readonly min: number | null;
   readonly max: number | null;
   readonly label: string;

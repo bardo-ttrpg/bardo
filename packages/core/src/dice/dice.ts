@@ -1,9 +1,3 @@
-// Dice notation and fair rolls, ported from the old storyteller package. Notation is a closed
-// grammar with hard limits, so no input can be expensive. A roll draws from the Rng it is
-// given (crypto.randomInt in the CLI), never from a seed: there is no roll secret.
-//
-//   NdS [kh|kl K] [+|- M]      3d6   2d20kh1   4d6kh3+2   d100-5     (N defaults to 1)
-//   advantage/disadvantage are 2d20kh1 / 2d20kl1; there is no other syntax.
 import type { Rng } from "../rng.ts";
 
 export const MAX_DICE = 50;
@@ -58,8 +52,8 @@ export function parseDice(notation: string): ParseDice {
 }
 
 export interface RollResult {
-  readonly dice: readonly number[]; // every die in the order rolled
-  readonly kept: readonly number[]; // indexes into `dice` that count
+  readonly dice: readonly number[];
+  readonly kept: readonly number[];
   readonly total: number;
 }
 
@@ -71,7 +65,6 @@ export function roll(rng: Rng, spec: DiceSpec): RollResult {
   let kept = dice.map((_, i) => i);
   const keep = spec.keep;
   if (keep) {
-    // stable: ties keep the earlier die, so the result never depends on sort internals
     const order = [...kept].sort(
       (a, b) =>
         (keep.mode === "high"
@@ -93,8 +86,6 @@ export const range = (s: DiceSpec) => {
   return { min: n + s.modifier, max: n * s.sides + s.modifier };
 };
 
-// A check against a difficulty: success on total >= difficulty. Natural extremes are
-// reported (every kept die at its minimum or maximum) so a ruleset can decide what they mean.
 export type Degree =
   | "critical_failure"
   | "failure"

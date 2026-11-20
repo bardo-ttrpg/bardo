@@ -1,9 +1,3 @@
-// Joins two regions with one road between their lowest-id settlements, ported from the old
-// world/joinRegions.ts. Pure and deterministic: the same two places always give the same link
-// (id, crossing, effort), so a repeat is recognised and nothing is ever added twice. It never
-// edits a saved place or link, refuses a pair declared NOT connected, and refuses regions that
-// are already joined by any road, trail or river. `joinPlaces` is the same road between any two
-// place ids (a generated settlement and a hand-made place).
 import { materialize, type WorldDna } from "./dna.ts";
 import {
   type Canon,

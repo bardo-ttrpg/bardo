@@ -1,10 +1,3 @@
-// The two append-only logs under .bardo/. Every line is one JSON object with a version, so a
-// later Bardo can read old campaigns.
-//
-//   events.jsonl  one line per command that changed the campaign: what changed (before and
-//                 after hashes of every file), which rolls it made, what it undid.
-//   dice.jsonl    one line per roll, and a "void" line when undo voids a roll. Rolls are
-//                 never erased.
 import type { RolledTerm } from "../dice/expr.ts";
 import { isProtected, type Protected } from "../views/lens.ts";
 
@@ -12,7 +5,7 @@ export const LOG_VERSION: 1 = 1;
 
 export interface FileChange {
   readonly path: string;
-  readonly before: string | null; // sha256 of the content, null: the file did not exist
+  readonly before: string | null;
   readonly after: string | null;
 }
 
@@ -29,8 +22,6 @@ export interface EventLine {
   readonly rolls: readonly string[];
   readonly undoes: number | null;
   readonly undoable: boolean;
-  // What the entity files this event wrote or adopted hid, before and after (see
-  // views/lens.ts): player views keep hiding it after the entity is gone. Absent: nothing.
   readonly protect?: readonly Protected[];
 }
 
@@ -47,19 +38,15 @@ export interface RollLine {
   readonly check: string | null;
   readonly terms: readonly RolledTerm[];
   readonly total: number;
-  // The outcome band of a check whose rule has bands.
   readonly band?: string | null;
-  // Whether a secret stat of the roller fed into it (review m2 r2 R5). Absent on lines written
-  // before it was recorded: unknown, so player views hide such a total only when it uses a stat
-  // that is secret now or equals a secret value.
   readonly secretStat?: boolean;
 }
 
 export interface VoidLine {
   readonly v: 1;
   readonly type: "void";
-  readonly id: string; // the roll voided
-  readonly seq: number; // the undo event that voided it
+  readonly id: string;
+  readonly seq: number;
   readonly ts: string;
 }
 
@@ -103,8 +90,6 @@ export function parseEventLine(text: string): EventLine | null {
     typeof o.undoable !== "boolean"
   )
     return null;
-  // A protect list that does not read cannot keep anything hidden: the line is bad (check
-  // reports it, and history leaves it out).
   if (
     o.protect !== undefined &&
     !(Array.isArray(o.protect) && o.protect.every(isProtected))
@@ -150,7 +135,7 @@ export function parseDiceLine(text: string): DiceLine | null {
 
 export interface ParsedLog<T> {
   readonly lines: readonly T[];
-  readonly bad: readonly number[]; // 1-based line numbers that did not parse
+  readonly bad: readonly number[];
 }
 
 export function parseLog<T>(
@@ -192,11 +177,6 @@ export function expectedHashes(
   return out;
 }
 
-// ---- re-rolls --------------------------------------------------------------------------
-// A roll repeats an earlier one when the same roller rolls for the same reason (or, without a
-// reason, the same expression) and nothing happened in the story in between. Undo is not a
-// story event, so undoing a roll and rolling again is a re-roll. Undone story events do not
-// count either.
 const NOT_STORY = new Set(["roll", "undo", "accept", "init", "repair"]);
 const normal = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 const rollKey = (r: Pick<RollLine, "who" | "reason" | "expr" | "check">) =>
@@ -252,13 +232,12 @@ export function rerollOf(
 export const voidedRolls = (dice: readonly DiceLine[]) =>
   new Set(dice.filter((d) => d.type === "void").map((d) => d.id));
 
-// ---- repair (check --fix) ---------------------------------------------------------------
 export type LogRepair =
   | {
       readonly ok: true;
-      readonly kept: string; // the log without the damaged bytes
-      readonly damaged: string; // the bytes removed
-      readonly line: number; // 1-based line of the damage
+      readonly kept: string;
+      readonly damaged: string;
+      readonly line: number;
     }
   | { readonly ok: false; readonly line: number; readonly reason: string };
 

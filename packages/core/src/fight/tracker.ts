@@ -1,7 +1,3 @@
-// The generic fight tracker: turn order, rounds, who is still in. Bardo tracks a fight but
-// never decides what a hit does: the numbers come from the campaign's rules (bardo roll
-// --check) and the agent applies them (bardo counter, bardo condition). The state lives in
-// .bardo/state.json, so undo restores it.
 import type { Combatant, Fight } from "../state.ts";
 
 export const MAX_COMBATANTS = 32;

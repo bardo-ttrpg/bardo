@@ -1,12 +1,3 @@
-// Multi-term roll expressions: dice terms, flat numbers and named stats joined by + and -.
-//
-//   2d6+1d4+2     d20+STR     4d6kh3     2d20kl1-1     d100 - 10     6d10>=8
-//
-// A success pool (`6d10>=8`) counts the dice that show the target or more: its value is that
-// count, not the sum (ported from the old dice_pool primitive). It takes no keep.
-// A stat is a name that is not dice; it is read from the roller's facts or counters
-// (case-insensitive: +STR reads the fact `str`). Spaces are ignored. Hard caps keep every
-// expression cheap: 64 characters, 8 terms, 100 dice in total.
 import type { Rng } from "../rng.ts";
 import {
   canonical as canonicalDice,
@@ -26,7 +17,6 @@ export type Term =
       readonly sign: 1 | -1;
       readonly kind: "dice";
       readonly spec: DiceSpec;
-      // A success pool: the value is the number of dice showing this face or more.
       readonly pool?: number;
     }
   | { readonly sign: 1 | -1; readonly kind: "number"; readonly value: number }
@@ -141,7 +131,6 @@ export type RolledTerm =
       readonly sign: 1 | -1;
       readonly notation: string;
       readonly dice: readonly number[];
-      // The dice that count: kept ones, or for a pool the successes.
       readonly kept: readonly number[];
       readonly value: number;
       readonly pool?: number;

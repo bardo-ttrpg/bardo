@@ -1,21 +1,16 @@
-// NPC daily routines: where a character usually is at a given moment, derived from a small
-// schedule and the clock. Ported from the old world/routine.ts, with minutes of the day in
-// place of ticks. Pure and never stored: the answer is recomputed from the routine, the
-// calendar and the clock, so it cannot disagree with the files. A routine says where someone
-// usually is, not what happened.
 import { isValidId } from "../campaign/path.ts";
 
 export const MAX_SLOTS = 12;
 
 export interface Slot {
-  readonly from: number; // minute of the day, inclusive
-  readonly to: number; // minute of the day, exclusive
+  readonly from: number;
+  readonly to: number;
   readonly place: string;
-  readonly weekdays?: readonly number[]; // 0-based; omitted = every day
+  readonly weekdays?: readonly number[];
 }
 export interface Routine {
   readonly npc: string;
-  readonly home: string; // where they are when no slot applies
+  readonly home: string;
   readonly slots: readonly Slot[];
 }
 
@@ -66,7 +61,6 @@ export function validateRoutine(r: Routine, d: DayShape): RoutineIssue[] {
       out.add("BAD_SLOT");
   }
   if (out.has("BAD_SLOT")) return [...out];
-  // Slots that can apply on the same weekday must not overlap.
   for (let i = 0; i < r.slots.length; i++)
     for (let j = i + 1; j < r.slots.length; j++) {
       const a = r.slots[i] as Slot;

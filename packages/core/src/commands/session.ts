@@ -1,5 +1,3 @@
-// sessions/YYYY-MM-DD.md: one file per play day. Player-visible lines first, GM-only lines
-// under a final "## GM only" heading, so stripForPlayer hides them.
 export const sessionPath = (today: string) => `sessions/${today}.md`;
 
 const GM_HEADING = "## GM only";
@@ -24,7 +22,6 @@ export function appendSessionLine(
     const last = lines[lines.length - 1] ?? "";
     return last.startsWith("- ") ? `${text}${line}\n` : `${text}\n${line}\n`;
   }
-  // Insert before the GM heading, after the last player line.
   const head = lines.slice(0, gmAt);
   while (head.length && head[head.length - 1] === "") head.pop();
   const last = head[head.length - 1] ?? "";

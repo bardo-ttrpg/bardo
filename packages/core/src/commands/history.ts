@@ -1,21 +1,3 @@
-// bardo history [-n] [--rolls] [--as <pc> | --gm [--as <id>]] — what happened, newest last, with undone
-// events and voided or repeated rolls marked, through a lens (see views/lens.ts).
-//
-// The GM view shows every event. A player view shows only what its viewers know:
-//   init       always,
-//   roll       when a viewer rolled it (either side of an opposed check),
-//   rules      an approval (the player gave it); a draft is the GM's,
-//   record     when a viewer witnessed it (so a --gm record without --who never shows),
-//   learn      only in the --as view of the character who learned (or forgot) it,
-//   undo       when the event it undid is shown, with that event's shown summary,
-//   time       time passing (advance); scheduling and cancelling are the GM's,
-//   move, travel, counter, condition, fight
-//              when a viewer is among the event's witnesses (the movers, the entity, the
-//              combatants),
-//   fired consequences (in time, move and travel events) each when a viewer witnessed it,
-//              never a GM-only one,
-//   anything else (add, accept, repair, ...) is the GM's bookkeeping and never shows.
-// What is shown is redacted (unlearned names, secret values).
 import type { Warning } from "../errors.ts";
 import {
   type DiceLine,
@@ -48,7 +30,6 @@ export function eventFor(
   let summary: string | null = null;
   switch (e.command) {
     case "time":
-      // Time passing is public; what the GM schedules or cancels is not.
       if (e.data.action === "advance") summary = e.summary;
       break;
     case "move":
@@ -65,7 +46,6 @@ export function eventFor(
       if (seen(e.data.who) || seen(e.data.vs)) summary = e.summary;
       break;
     case "rules":
-      // The player approves checks, so an approval is theirs to see; a draft is the GM's.
       if (e.data.action === "approve") summary = e.summary;
       break;
     case "record": {
@@ -84,7 +64,6 @@ export function eventFor(
       break;
     }
   }
-  // Consequences that fired in this event: each one its witnesses saw, never a GM-only one.
   const shownFired = fired
     .filter((f) => !f.gm && witnessed(f.witnesses))
     .map((f) => `${f.id}: ${f.text}`);
@@ -92,7 +71,6 @@ export function eventFor(
   return parts.length === 0 ? null : lens.redact(parts.join(" | "));
 }
 
-/** The consequences an event fired (time advance, move, travel), as stored in its data. */
 function firedOf(e: EventLine) {
   const f = e.data.fired;
   if (!Array.isArray(f)) return [];
@@ -138,10 +116,6 @@ export function historyView(
       seq: r.seq,
       ts: r.ts,
       expr: r.expr,
-      // A total that a secret stat fed into gives it away (review m2 F5): the roll recorded
-      // that, so it stays hidden whatever the entity holds now (r2 R5); a stat secret now is
-      // hidden too. The output boundary then hides a total equal to a secret value, as it does
-      // in the roll's own output (r2 R4).
       total:
         lens.kind !== "gm" &&
         (r.secretStat === true ||

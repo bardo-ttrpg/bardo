@@ -1,10 +1,3 @@
-// bardo time [advance <duration> | schedule ...] — the engine clock and what the world will do.
-//
-//   time                         the current time
-//   time advance 2h [--reason]   lets time pass; scheduled consequences fire on the way
-//   time schedule "<text>" --in 2h [--at <place>] [--gm]
-//                                something the world will do (at most 20 pending)
-//   time schedule --list | --cancel <id>
 import type { CampaignConfig } from "../campaign/config.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
 import { type Consequence, type EngineState, MAX_CLOCK } from "../state.ts";
@@ -31,7 +24,6 @@ export interface ScheduleOutput {
   readonly in: string;
   readonly at: string | null;
   readonly gm: boolean;
-  // A GM-only consequence's text is not echoed.
   readonly text?: string;
   readonly pending: number;
 }
@@ -114,7 +106,6 @@ export function decideTimeAdvance(
   const passed = passTime(
     engine,
     to,
-    // Everyone stays put, but NPCs keep to their routines as the clock runs.
     { ...world, where: routineWhere(world.entities, world.calendar) },
     ctx,
   );
@@ -206,8 +197,6 @@ export function decideSchedule(
         pending: [...engine.schedule.pending, c],
       },
     },
-    // A GM-only consequence is not echoed: the player may read this output. The text of a
-    // plain one echoes only what the agent typed on this command line (review r3: F2 scope).
     output: {
       id: c.id,
       due: clockView(due, world.calendar),

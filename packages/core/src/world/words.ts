@@ -1,6 +1,3 @@
-// Plain words for the moon, an offscreen event and the history eras, from the pack. Ported
-// from the old world/moonText.ts and world/signText.ts. Shared by every view so they never
-// disagree.
 import type { WorldPack } from "./pack.ts";
 
 /** The pack's name of a moon phase (0 = new moon, 4 = full moon); "" outside 0..7. */
@@ -22,7 +19,6 @@ export function signText(kind: string, good: string, pack: WorldPack): string {
   return t.replace("{good}", good);
 }
 
-// One sign line never exceeds this many characters; longer ones are cut, not rejected.
 export const MAX_SIGN_CHARS = 160;
 export const clipSign = (line: string): string => {
   if (line.length <= MAX_SIGN_CHARS) return line;

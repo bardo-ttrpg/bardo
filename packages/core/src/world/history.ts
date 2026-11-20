@@ -1,8 +1,3 @@
-// History and eras: a seeded, causally consistent timeline of settlement events, plus a checker
-// that rejects any timeline that is not. Ported from the old world/history.ts; era names come
-// from the pack. Pure, deterministic. Years are whole numbers, 1 = the start of recorded
-// history. Every event except a founding has causes, causes are strictly earlier, and nothing
-// happens to a settlement before it is founded.
 import {
   entityId,
   materialize,
@@ -24,23 +19,20 @@ export interface HistoryEvent {
   readonly id: string;
   readonly kind: EventKind;
   readonly year: number;
-  readonly settlementId: string; // whose history this is
-  readonly otherId: string | null; // the other side of a conflict
-  readonly causes: readonly string[]; // ids of strictly earlier events
+  readonly settlementId: string;
+  readonly otherId: string | null;
+  readonly causes: readonly string[];
 }
 
 export const MAX_YEAR = 1000;
-/** The pack's era a year falls in. */
 export const eraOf = (year: number, pack: WorldPack): string => {
   for (const e of pack.eras)
     if (e.until === null || year < e.until) return e.name;
   return pack.eras.at(-1)?.name ?? "";
 };
 
-const DISASTER_YEARS = 6; // a rebuilding follows within this many years
+const DISASTER_YEARS = 6;
 
-// Founding year and id depend only on the DNA seed and the settlement id, so another
-// settlement can name this one's founding as a cause without generating anything.
 export const foundingId = (dna: WorldDna, settlementId: string) =>
   entityId(dna, "history", [settlementId, "founded"]);
 export function foundingYear(dna: WorldDna, settlementId: string): number {
@@ -61,7 +53,6 @@ function generateFor(dna: WorldDna, canon: Canon, settlementId: string) {
       causes: [],
     },
   ];
-  // zero to two disasters, each followed by a rebuilding
   let last = year0;
   for (let i = 0, n = rng.int(3); i < n; i++) {
     const year = last + 20 + rng.int(200);
@@ -85,7 +76,6 @@ function generateFor(dna: WorldDna, canon: Canon, settlementId: string) {
     events.push(disaster, rebuilt);
     last = rebuilt.year;
   }
-  // at most one conflict, with a lexically smaller neighbour so each pair is told once
   const others = Object.values(canon.places)
     .filter(
       (p) =>
@@ -140,7 +130,6 @@ export type HistoryIssue =
   | { code: "CAUSELESS"; id: string }
   | { code: "BAD_CONFLICT"; id: string };
 
-/** The settlements a timeline may name: a canon, or any set of ids. */
 type Settlements = Pick<Canon, "places"> | ReadonlySet<string>;
 const isSettlement = (s: Settlements, id: string) =>
   s instanceof Set
@@ -148,7 +137,6 @@ const isSettlement = (s: Settlements, id: string) =>
     : Object.hasOwn((s as Canon).places, id) &&
       (s as Canon).places[id]?.kind === "settlement";
 
-// Every way a timeline can contradict itself. Sorted, so equal inputs give equal reports.
 export function validateHistory(
   canon: Settlements,
   events: readonly HistoryEvent[],
@@ -196,7 +184,6 @@ export function validateHistory(
     } else if (e.otherId !== null)
       issues.push({ code: "BAD_CONFLICT", id: e.id });
   }
-  // cycles (also catches equal-year loops the year rule would already flag)
   const state = new Map<string, 1 | 2>();
   const visit = (id: string): boolean => {
     if (state.get(id) === 2) return false;

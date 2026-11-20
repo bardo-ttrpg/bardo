@@ -1,6 +1,3 @@
-// A default routine for an NPC that has none, derived from the campaign seed, the NPC id and a
-// role. Ported from the old world/routineGen.ts, with minutes of the day in place of ticks.
-// Pure and deterministic; `world seed --routines` writes it into the NPC's file once.
 import { isValidId } from "../campaign/path.ts";
 import { rngFrom, subSeed, type WorldDna } from "./dna.ts";
 import {
@@ -37,7 +34,6 @@ export function generateRoutine(
   const days = Array.from({ length: day.weekdays }, (_, i) => i);
   const rest = rng.int(days.length);
   const workDays = days.filter((d) => d !== rest);
-  // Work starts in the first half of the day and lasts a quarter to a half of it.
   const start = Math.floor(tpd / 8) + rng.int(Math.max(1, Math.floor(tpd / 4)));
   const length = Math.max(
     1,
@@ -60,7 +56,6 @@ export function generateRoutine(
       hours(start, end, work, workDays);
       break;
     case "guard": {
-      // Guards also stand their watch on the rest day: a shorter turn, never off entirely.
       hours(start, end, work, workDays);
       hours(
         start,
@@ -71,7 +66,6 @@ export function generateRoutine(
       break;
     }
     case "devout": {
-      // A morning at the place of worship every day, the rest day included.
       hours(
         start,
         Math.min(end, start + Math.max(1, Math.floor(length / 2))),
@@ -81,8 +75,6 @@ export function generateRoutine(
     }
   }
   const routine: Routine = { npc, home, slots };
-  // The construction above is meant to be valid; if a day shape ever makes it otherwise,
-  // refuse rather than hand back a routine that would not load.
   return validateRoutine(routine, day).length === 0
     ? { ok: true, routine }
     : { ok: false, code: "BAD_CALENDAR" };

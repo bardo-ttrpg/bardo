@@ -1,14 +1,3 @@
-// The world's own files, under rules/world/: readable Markdown, strict, capped and never
-// auto-repaired (a file that does not parse is reported by check and left as it is). Ported
-// from the old geographyFile, historyFile and economyFile, with two changes: one file each for
-// the whole world (not one per region), and records name places by their campaign ids, so a
-// settlement in geography.md, history.md and markets.md is the place in places/<id>.md.
-//
-//   rules/world/geography.md   regions, subregions, settlements and sites, and their routes
-//   rules/world/history.md     the settlements' history
-//   rules/world/markets.md     what each settlement makes and lacks
-//
-// Derived things (weather, festivals, prices, offscreen events) are never stored.
 import { isValidId } from "../campaign/path.ts";
 import { hasControl, utf8Length } from "../text.ts";
 import type { EconomyProfile } from "./economy.ts";
@@ -26,8 +15,6 @@ export const GEOGRAPHY_PATH = "rules/world/geography.md";
 export const HISTORY_PATH = "rules/world/history.md";
 export const MARKETS_PATH = "rules/world/markets.md";
 export const WORLD_FILE_VERSION = 1;
-// One world holds at most 2,000 entities, and a region about a dozen places, so these caps are
-// far above any campaign; they bound what a hand edit can make Bardo read.
 export const MAX_WORLD_FILE_BYTES = 1024 * 1024;
 export const MAX_WORLD_PLACES = 4000;
 export const MAX_WORLD_ROUTES = 8000;
@@ -95,7 +82,6 @@ export { routeKey as worldRouteKey };
 
 const sectionOf = (l: string) => l.slice(0, l.indexOf("\u0000"));
 
-// ---- geography ----------------------------------------------------------------------------
 export function serializeGeography(doc: GeographyDoc): string {
   return [
     "# World geography",
@@ -119,7 +105,6 @@ export function serializeGeography(doc: GeographyDoc): string {
   ].join("\n");
 }
 
-// Strict on fields, tolerant of blank lines, spacing, CRLF and record order (hand edits).
 export function parseGeography(text: string): WorldParse<GeographyDoc> {
   const issues = new Set<WorldFileIssue>();
   if (utf8Length(text) > MAX_WORLD_FILE_BYTES)
@@ -204,7 +189,6 @@ export function parseGeography(text: string): WorldParse<GeographyDoc> {
   return { ok: true, doc: { places, routes } };
 }
 
-/** Every list line of a world file, tagged with its section; header issues go to `issues`. */
 function readAll(
   text: string,
   kind: string,
@@ -219,8 +203,7 @@ function readAll(
     if (line === "") continue;
     const marker = line.startsWith("<!--") ? header.exec(line) : null;
     if (marker) version = Number(marker[1]);
-    else if (line.startsWith("# "))
-      continue; // the title is cosmetic
+    else if (line.startsWith("# ")) continue;
     else if (line.startsWith("## ")) current = line.slice(3).trim();
     else if (line.startsWith("- ") && current !== null)
       out.push(`${current}\u0000${line}`);
@@ -231,7 +214,6 @@ function readAll(
   return out;
 }
 
-// ---- history ------------------------------------------------------------------------------
 const HISTORY_ID = /^[a-z]+_[0-9a-f]{20}$/;
 const byYear = (a: HistoryEvent, b: HistoryEvent) =>
   a.year - b.year || cmp(a.id, b.id);
@@ -295,7 +277,6 @@ export function parseHistory(
   return { ok: true, doc: events.sort(byYear) };
 }
 
-// ---- markets ------------------------------------------------------------------------------
 export function serializeMarkets(profiles: readonly EconomyProfile[]): string {
   return [
     "# World markets",

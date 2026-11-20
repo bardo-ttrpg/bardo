@@ -1,9 +1,3 @@
-// Scheduled consequences: what the world will do at a later time ("the bell-ringer returns in
-// 2 hours"). Ported from the old time/Consequence.ts: a consequence is intent, not state; it
-// waits in .bardo/state.json until the clock passes its time, then fires as part of the event
-// that moved the clock (time advance, move or travel) and becomes history like any record.
-// The old caps stay: at most 20 pending, at most 3 fired per advance. Due consequences beyond
-// the third stay pending, are overdue, and fire first on the next advance: none is lost.
 import type { CampaignConfig } from "../campaign/config.ts";
 import type { FileWrite } from "../commands/plan.ts";
 import { knowledgeWrite } from "../commands/record.ts";

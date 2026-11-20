@@ -1,22 +1,3 @@
-// A named check: rules/<id>.md. The front matter states the check as data, the body is the
-// human-readable rule (it may hold `## GM only`). Approval lives in the file itself:
-//
-//   ---
-//   bardo: rule
-//   id: notice
-//   status: approved          # draft | approved
-//   roll: 2d6+WITS            # named stats come from the roller's facts or counters
-//   tie: defender             # optional: who wins a tie in an opposed check (--vs)
-//   bands:                    # optional, highest first
-//     - 10+: success
-//     - 7-9: partial
-//     - -6: miss
-//   approved_hash: <hex>      # written by `bardo rules approve`, never by hand
-//   ---
-//
-// The hash covers the whole file except its status and approved_hash lines, so any edit after
-// approval (the roll, a band, a word of the prose) shows: the check is refused (CHECK_CHANGED)
-// until the player approves it again. Replaces the old approval store and its HMAC seals.
 import { canonicalExpr, type Expr, parseExpr } from "../dice/expr.ts";
 import { sha256Hex } from "../hash.ts";
 import { utf8Length } from "../text.ts";
@@ -34,7 +15,7 @@ export interface Rule {
   readonly id: string;
   readonly name: string | null;
   readonly status: "draft" | "approved";
-  readonly roll: string; // canonical
+  readonly roll: string;
   readonly expr: Expr;
   readonly tie: TieRule | null;
   readonly bands: readonly Band[];
@@ -44,7 +25,6 @@ export interface Rule {
 
 export type RuleParse =
   | { readonly ok: true; readonly rule: Rule }
-  // A Markdown note without a `bardo: rule` header: prose, not a check.
   | { readonly ok: true; readonly rule: null }
   | { readonly ok: false; readonly issue: string; readonly line?: number };
 
@@ -53,7 +33,6 @@ const HASH = /^[0-9a-f]{64}$/;
 const STATUS_LINE = /^status:/;
 const HASH_LINE = /^approved_hash:/;
 
-/** The front matter lines and where the header ends, or null when there is none. */
 function header(text: string): { lines: string[]; end: number } | null {
   const lines = text.split("\n");
   if ((lines[0] ?? "").replace(/\r$/, "") !== "---") return null;
@@ -120,7 +99,6 @@ export function parseRuleFile(text: string): RuleParse {
     if (!m) return fail("BAD_LINE");
     const key = m[1] as string;
     const given = (m[2] ?? "").trim();
-    // A trailing "# comment" is allowed after a bare value, not inside quotes.
     const value = given.startsWith('"')
       ? given
       : given.replace(/\s+#.*$/, "").trim();

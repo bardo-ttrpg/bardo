@@ -1,8 +1,3 @@
-// Settlement economy: what each settlement makes and lacks, derived from the seed and its
-// terrain, and what trading a good between two settlements would cost. Ported from the old
-// world/economy.ts; goods, base prices and what each terrain yields come from the pack. Pure,
-// integer-only. Prices are abstract units, not a currency. A saved profile is returned
-// untouched, so a generator upgrade never reprices an existing town.
 import { materialize, type WorldDna } from "./dna.ts";
 import { type Canon, route } from "./geography.ts";
 import { basePrice, goodNames, type WorldPack } from "./pack.ts";
@@ -11,9 +6,9 @@ export type Good = string;
 
 export interface EconomyProfile {
   readonly settlementId: string;
-  readonly size: number; // 1 hamlet .. 5 city
-  readonly produces: readonly Good[]; // sorted, 1 to 3
-  readonly needs: readonly Good[]; // sorted, 1 to 2, never also produced
+  readonly size: number;
+  readonly produces: readonly Good[];
+  readonly needs: readonly Good[];
 }
 
 export function settlementEconomy(
@@ -60,7 +55,6 @@ const marketPercent = (profile: EconomyProfile, good: Good) =>
       ? 150
       : 100;
 
-// Percent of the base price: cheap where made, dear where needed. Integers throughout.
 export function priceAt(
   profile: EconomyProfile,
   good: Good,
@@ -75,16 +69,15 @@ export function priceAt(
 export interface TradeQuote {
   readonly good: Good;
   readonly stages: number;
-  readonly buy: number; // price at the origin
-  readonly sell: number; // price at the destination
-  readonly transport: number; // per unit, rises with route effort
-  readonly margin: number; // sell - buy - transport, may be negative
+  readonly buy: number;
+  readonly sell: number;
+  readonly transport: number;
+  readonly margin: number;
 }
 
 const transportPerStage = (good: Good, pack: WorldPack) =>
   Math.max(1, Math.ceil(basePrice(pack, good) / 20));
 
-// null when no passable route exists (blocked and bordering-only links never count).
 export function tradeQuote(
   canon: Canon,
   from: EconomyProfile,
@@ -107,10 +100,6 @@ export function tradeQuote(
   };
 }
 
-// ---- seasons ---------------------------------------------------------------------------
-// Calendar-agnostic: each good has a glut season (index derived from the good's place in the
-// pack, 10% cheaper) and the season half a cycle later is lean (15% dearer). One season, or
-// none, changes nothing. Integers only.
 export function seasonPercent(
   good: Good,
   seasonIndex: number,
@@ -132,7 +121,6 @@ export function seasonPercent(
   return seasonIndex === glut ? 90 : seasonIndex === lean ? 115 : 100;
 }
 
-// Festival days: the pack's festival goods are 10% dearer, only when a festival is on.
 export const festivalPercent = (
   good: Good,
   festival: boolean,
@@ -155,11 +143,6 @@ export function priceAtSeason(
   );
 }
 
-/**
- * Every good's price in one settlement: adjusted by the season, by the offscreen events of the
- * last two windows (`eventPct`) and by a festival. Whole units, minimum 1. Ported from the old
- * owner's markets view.
- */
 export function pricesOf(
   profile: EconomyProfile,
   pack: WorldPack,

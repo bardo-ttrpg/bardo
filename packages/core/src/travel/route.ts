@@ -1,8 +1,3 @@
-// The route from one place to another over exits. Ported from the old gameplay/travelRoute.ts
-// (a pure route over the location graph, bounded in length), changed to take the shortest
-// route by minutes: each leg takes the minutes its exit records. A leg without a time cannot
-// be timed, so the planner prefers a fully timed route and otherwise refuses, naming the first
-// untimed leg of the fewest-legs route. Exits are one-way, as in the files.
 import type { Exit } from "../entity/entityFile.ts";
 
 export const MAX_TRAVEL_LEGS = 12;
@@ -32,7 +27,6 @@ const NO_ROUTE = { ok: false, code: "NO_ROUTE" } as const;
 export function planRoute(input: {
   readonly from: string;
   readonly to: string;
-  // place id -> its exits
   readonly graph: ReadonlyMap<string, readonly Exit[]>;
 }): Route {
   const { from, to, graph } = input;
@@ -43,10 +37,6 @@ export function planRoute(input: {
       a.to < b.to ? -1 : a.to > b.to ? 1 : 0,
     );
 
-  // Dijkstra over (place, legs used) states and timed exits, ordered by (minutes, legs, id), so
-  // the cheapest route of at most MAX_TRAVEL_LEGS legs is found even when a cheaper route has
-  // more legs (review m2 F8), and the answer never depends on the order of the files. A state
-  // is skipped when the same place was already reached in no more legs (it can do no better).
   type State = {
     id: string;
     minutes: number;
@@ -90,7 +80,6 @@ export function planRoute(input: {
     }
     return top;
   };
-  // The fewest legs in which each place was settled so far (settled in order of minutes).
   const settled = new Map<string, number>();
   push({ id: from, minutes: 0, legs: 0, prev: null, via: null });
   let found: State | null = null;
@@ -127,7 +116,6 @@ export function planRoute(input: {
     return { ok: true, legs, minutes: found.minutes };
   }
 
-  // No timed route: is there one at all? The fewest-legs route names the untimed leg.
   const parent = new Map<string, Exit & { from: string }>();
   const seen = new Set([from]);
   let layer = [from];

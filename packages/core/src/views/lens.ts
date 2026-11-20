@@ -1,15 +1,3 @@
-// Who is looking, and what they may see. The player watches the agent's terminal, so every
-// command that prints world content prints it through a lens:
-//
-//   party      (the default) what at least one party member knows,
-//   character  (--as <pc>) what one party character knows,
-//   gm         (--gm) everything; every GM output is marked as such. --gm --as <id> shows what
-//              any character or NPC knows; it is GM information, so it is marked as GM output.
-//
-// A non-GM lens hides GM-only prose and `secret:` facts (the commands leave them out) and
-// redacts what is left: a name no viewer has learned becomes the entity's shown_as, and a
-// `secret:` value becomes [hidden], wherever it appears (whole words, any case, possessives
-// included). `bardo check` still warns about such repetitions so authors fix the source.
 import type { CampaignConfig } from "../campaign/config.ts";
 import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
@@ -23,7 +11,6 @@ export type ViewSpec =
   | {
       readonly kind: "character";
       readonly id: string;
-      // --gm --as <id>: anyone's viewpoint, which is GM information (review r3 F6).
       readonly gm?: boolean;
     };
 
@@ -33,9 +20,7 @@ export const viewLabel = (spec: ViewSpec): ViewSpec["kind"] =>
 
 export interface Lens {
   readonly kind: ViewSpec["kind"];
-  // What output calls the view ("gm" for --gm --as too).
   readonly view: ViewSpec["kind"];
-  // The characters whose knowledge the view shows ([] for the GM).
   readonly viewers: readonly string[];
   /** Whether the view may show this entity's real name (and id). */
   readonly knows: (entityId: string) => boolean;
@@ -95,16 +80,11 @@ export interface Shown {
   readonly name: string;
 }
 
-// Characters output never carries (see text.ts); protections are normalized with the same class.
 export { stripControl } from "../text.ts";
 
 export const HIDDEN = "[hidden]";
 /** What a player view shows in place of a value it hides. */
 export type Hidden = typeof HIDDEN;
-// A secret value is redacted from 2 characters on, as a whole word (a number as a whole
-// token). A 1-character value would hit ordinary letters and digits, so it is not redacted in
-// text: add refuses one and check reports SECRET_TOO_SHORT as an error, and the scene sheet
-// hides a value equal to one whole (review r3 F4, r4 P2).
 export const MIN_REDACTED = 2;
 
 /**
@@ -118,34 +98,26 @@ export const MIN_REDACTED = 2;
  */
 export const PROTOCOL_WORDS: ReadonlySet<string> = new Set(
   [
-    // booleans, nothing, placeholders and very common words
     "true false null undefined yes no none nothing hidden someone somewhere unset",
     "a an the and or of to in on at by for is it as be if not no with from",
-    // the envelope
     "ok command revision data warnings warning error errors code message hint path report",
-    // views and entities
     "view gm party character characters npc npcs place places thing things kind viewer",
     "id name names aliases shown_as shownas text gmtext secret secrets facts fact counters",
     "counter conditions condition sheet scenes scene present exits exit carrying minutes at",
     "knowledge claim claims mode distrusted told heard seen learned forgot holder",
-    // history and the logs
     "events event rolls roll seq ts expr who reason check voided rerollof reroll summary",
     "undone undid total terms dice value sign notation pool stat band bands files folders",
     "dir repaired cleared accepted counts line archive kept",
-    // rules
     "rules rule draft approved status changed tie unreadable roll attacker defender winner",
     "stalemate vs checks plain issue",
-    // time, movement and fights
     "time clock calendar day text due in pending cancel cancelled fired gmfired witnesses",
     "duration advance schedule movers mover to legs leg arrive forced factor by from move",
     "travel fight action start turn turns round current order init left join leave end",
     "note tally tallytext who before after delta atorbelowzero minute op",
     "approval hash was secretstat",
-    // the world (M3)
     "world weather festival prices good price travelpercent date season moon nextfestival",
     "daysuntil regions files joined routines skipped pack npc home slots pinned window",
     "seed resume routine",
-    // world pack use after a seed (M4)
     "goods terrains",
   ]
     .join(" ")
@@ -154,20 +126,8 @@ export const PROTOCOL_WORDS: ReadonlySet<string> = new Set(
 );
 
 /** How a secret value can be hidden in a player view. */
-export type SecretFit =
-  // searched for wherever it appears (from 2 characters on, and not a protocol word)
-  | "searchable"
-  // a single character: add refuses it, check reports SECRET_TOO_SHORT
-  | "short"
-  // a boolean, a protocol word or pure punctuation: hidden by its key only (see PROTOCOL_WORDS)
-  | "unsearchable"
-  // empty: nothing to hide
-  | "empty";
+export type SecretFit = "searchable" | "short" | "unsearchable" | "empty";
 
-/**
- * A secret value as Bardo searches for it: without the characters output never carries, trimmed,
- * NFC. Length and hideability are judged on this form (review m2 r4 F2).
- */
 const normalSecret = (value: Scalar) =>
   stripControl(String(value)).trim().normalize("NFC");
 
@@ -187,10 +147,7 @@ export function secretToken(value: Scalar): string | null {
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// Terms are compared as output shows them: without control or invisible characters (r4 F2).
 const key = (s: string) => stripControl(s).normalize("NFC").toLowerCase();
-// Whole words: no letter, digit or _ on either side, and a number is not part of a longer one
-// (4.42 does not contain the token 42).
 const BEFORE = "(?<![\\p{L}\\p{N}_])(?<!\\p{N}[.,])";
 const AFTER = "(?![\\p{L}\\p{N}_])(?![.,]\\p{N})";
 
@@ -201,15 +158,11 @@ export function hasWord(text: string, term: string): boolean {
   );
 }
 
-/** Where a term sits inside a longer phrase that must stay as it is (see `replacer`). */
 interface Keep {
-  readonly core: string; // the phrase, NFC
-  readonly at: number; // where the term starts inside it
+  readonly core: string;
+  readonly at: number;
 }
 const WORDISH = /[\p{L}\p{N}_]/u;
-// A number inside an identifier, a date or a time (r-12, ev-12, 2026-11-12, 00:12). In Bardo's
-// own bookkeeping (RedactOptions.bookkeeping) a secret number is not hidden there; in campaign
-// prose it is (review m2 r3 F5).
 const NUMERIC = /^[+-]?\p{N}+(?:[.,]\p{N}+)?$/u;
 const PART_BEFORE = /(?:[\p{L}\p{N}_]-|\p{N}:)$/u;
 const PART_AFTER = /^(?:-[\p{L}\p{N}]|:\p{N})/u;
@@ -220,20 +173,8 @@ const inBookkeeping = (text: string, at: number, word: string) =>
 const ARTICLE_BEFORE = /(^|[^\p{L}\p{N}_])(a|an|the)(\s+)$/iu;
 const STARTS_WITH_ARTICLE = /^(a|an|the)\s/i;
 
-/**
- * Replaces every whole-word, case-insensitive occurrence of a term, longest first. A term that
- * sits inside one of its `keeps` phrases (the shown_as that holds the name, an id that holds
- * it) is left alone, so a replacement never lands inside an id or doubles a phrase
- * ("the scarred Thug" stays, "scarred-thug" stays). A replacement that starts with an article
- * takes the place of an article before the term ("the Thug" -> "a scarred thug"), so articles
- * never stack. The [hidden] placeholder is never rewritten. `get` gives the replacement of a
- * term (default: its value in `terms`), so a lens can resolve replacements that hold other
- * terms (see makeLens).
- */
 interface ReplaceOptions {
-  // A number inside an id, a date or a time is left alone (Bardo's own bookkeeping).
   readonly bookkeeping?: boolean;
-  // Terms left alone wherever they appear.
   readonly skip?: (term: string) => boolean;
 }
 
@@ -377,12 +318,11 @@ export function shownAsHoldsOtherName(a: Disguised, b: Disguised): boolean {
  */
 export interface Protected {
   readonly id: string;
-  readonly names: readonly string[]; // the name and aliases; [] without shown_as
+  readonly names: readonly string[];
   readonly shownAs?: string;
-  readonly secrets: readonly string[]; // secretToken of each secret value
+  readonly secrets: readonly string[];
 }
 
-/** A name or shown_as as a protection keeps it: as output shows it (review m2 r4 F2). */
 const normalName = (s: string) => stripControl(s).normalize("NFC");
 
 /** The protected part of an entity, or null when it hides nothing. */
@@ -442,9 +382,7 @@ export function makeLens(
   world: {
     readonly config: CampaignConfig;
     readonly entities: ReadonlyMap<string, Entity>;
-    // The knowledge of every viewer (the party's, or the one character's).
     readonly claims: readonly Claim[];
-    // What the event log says entities hid, including entities that are gone now.
     readonly retired?: readonly Protected[];
   },
 ): Lens {
@@ -465,13 +403,6 @@ export function makeLens(
     };
   const viewers = spec.kind === "party" ? world.config.party : [spec.id];
   const nameKey = (n: string) => key(n.trim());
-  /**
-   * Whether a viewer knows the entity with this id by exactly this name: the viewer is that
-   * entity and it bears the name now, or a viewer's name claim names it. A claim stores the
-   * name it learned, so learning the name of one identity never unlocks another that held the
-   * id before or after (review r4 P1, r5 P1); a claim without a stored name stands for the
-   * entity's current name only.
-   */
   const learned = (id: string, name: string) => {
     const now = world.entities.get(id)?.header.name;
     return (
@@ -481,25 +412,19 @@ export function makeLens(
       viewers.some((v) => knowsName(world.claims, v, id, name, now))
     );
   };
-  // Every protection: what each event recorded about the files it wrote, oldest first, then
-  // what the current entities hide. A protection stands for the identity that held the id when
-  // it was written.
   const current = [...world.entities.values()].flatMap((e) => {
     const p = protectedOf(e.header);
     return p ? [p] : [];
   });
-  // Protections read back from the event log are normalized like current ones (r4 F2).
   const all = [...(world.retired ?? []), ...current].flatMap((p) => {
     const n = normalProtected(p);
     return n ? [n] : [];
   });
-  /** Whether the view may show the names a protection hides: a viewer learned its name. */
   const lifted = (p: Protected) => {
     if (p.shownAs === undefined) return true;
     const name = p.names[0];
     return name !== undefined && learned(p.id, name);
   };
-  // The latest protection that hid a name behind the id, for an entity that is gone.
   const latestNamed = (id: string) =>
     all.findLast((p) => p.id === id && p.shownAs !== undefined);
   const knows = (id: string) => {
@@ -513,10 +438,7 @@ export function makeLens(
     for (const t of p.secrets) if (t !== "") secrets.set(key(t), HIDDEN);
   const hideSecrets = replacer(secrets);
   const terms = new Map(secrets);
-  const kinds = new Map<string, string>(); // a hidden name's key -> its entity's kind
-  // Each protection that is not lifted hides its names behind its own shown_as, and an id that
-  // gives a hidden name away is hidden like the name (it reaches prose through --from, a path
-  // or a summary). Later protections win, so current entities have the last word.
+  const kinds = new Map<string, string>();
   for (const p of all) {
     if (p.shownAs === undefined || lifted(p)) continue;
     const shown = hideSecrets(p.shownAs);
@@ -533,14 +455,10 @@ export function makeLens(
         kinds.set(nameKey(n), world.entities.get(p.id)?.header.kind ?? "");
       }
   }
-  // Where a hidden name must stay as it is (playtest finding 10b): inside its own shown_as
-  // (the shown_as holds the name, so writing the shown_as over it would double the phrase) and
-  // inside an id that holds it as a word without giving it away (an id is never rewritten). An
-  // id that holds another entity's hidden name is hidden whole instead.
   const keeps = new Map<string, Keep[]>();
   const keep = (k: string, core: string, at: number) =>
     keeps.set(k, [...(keeps.get(k) ?? []), { core, at }]);
-  const own = new Map<string, Set<string>>(); // id -> the keys of its hidden names
+  const own = new Map<string, Set<string>>();
   for (const p of all) {
     if (p.shownAs === undefined || lifted(p)) continue;
     const names = p.names
@@ -570,16 +488,11 @@ export function makeLens(
     if (terms.has(key(id))) continue;
     for (const m of id.matchAll(nameRe as RegExp)) {
       const k = key(m[0]);
-      if (secrets.has(k)) continue; // a secret inside an id is hidden where it stands
+      if (secrets.has(k)) continue;
       if (own.get(id)?.has(k)) keep(k, id, m.index);
       else terms.set(key(id), HIDDEN);
     }
   }
-  // A replacement may hold another hidden name ("a clerk called Obsidian", review m2 r2 R2).
-  // Each replacement is resolved to a fixed point: the names it holds are replaced by their own
-  // resolved replacements. One that reaches a cycle of such names falls back to "someone" (or
-  // "somewhere" for a place), and so does one whose result still holds a hidden name. So one
-  // pass of `redact` hides every name, and text and JSON hide the same things.
   const base = replacer(terms, keeps);
   const termsIn = (text: string, opts: ReplaceOptions = {}) => {
     const found: string[] = [];
@@ -595,7 +508,7 @@ export function makeLens(
   };
   const deps = new Map([...terms].map(([k, v]) => [k, termsIn(v)]));
   const colour = new Map<string, "open" | "done">();
-  const looping = new Set<string>(); // reaches a cycle
+  const looping = new Set<string>();
   const visit = (k: string): boolean => {
     const c = colour.get(k);
     if (c === "done") return looping.has(k);
@@ -623,8 +536,6 @@ export function makeLens(
     resolved.set(k, r);
     return r;
   };
-  // Hidden names that are also Bardo's own words: left alone in text Bardo rendered from data
-  // it already redacted (RedactOptions.fixedWords).
   const fixedNames = new Set(
     [...terms.keys()].filter((k) => !secrets.has(k) && PROTOCOL_WORDS.has(k)),
   );
@@ -638,14 +549,12 @@ export function makeLens(
             .join("|")})${AFTER}`,
           "giu",
         );
-  /** Text with every hidden name and secret value replaced, to a fixed point. */
   const redact = (text: string, how: RedactOptions = {}) => {
     const opts: ReplaceOptions = {
       bookkeeping: how.bookkeeping === true,
       ...(how.fixedWords ? { skip: (t: string) => fixedNames.has(t) } : {}),
     };
     let out = base(text, resolve, opts);
-    // Public text next to a replacement can spell a hidden name ("Grey" + "wolf").
     for (let i = 0; i < 3 && termsIn(out, opts).length; i++)
       out = base(out, resolve, opts);
     return termsIn(out, opts).length ? base(out, () => HIDDEN, opts) : out;
@@ -693,24 +602,6 @@ export function makeLens(
   };
 }
 
-// ---- the output schema ------------------------------------------------------------------------
-// A player view hides only what campaign text holds (review m2 r3 F4, F5). The JSON fields of
-// Bardo's output are of three kinds, by where they sit in the output's schema:
-//
-//   fixed        Bardo's own enum and protocol values (an action, a view, a kind, a command, a
-//                code, a status): never rewritten, whatever an entity is called.
-//   bookkeeping  what Bardo itself writes: timestamps, event, roll, consequence and claim ids,
-//                session paths, clock text, and counts. A secret number inside an id, a date
-//                or a time is not hidden there, and a number there is never hidden; hidden
-//                names still are.
-//   campaign     everything else: text that comes from the campaign or the agent. Every hidden
-//                name and secret value is hidden, numbers inside ids, dates and times included.
-//
-// An unknown field is campaign text, so a new field can only over-hide. The entries of a
-// campaign map (CAMPAIGN_MAPS: facts, counters, conditions, secrets, any front-matter map) are
-// campaign content whatever their keys are called: a fact named `action` or a counter named
-// `round` is the campaign's, not Bardo's (review m2 r4 F1).
-
 /** JSON fields whose values are Bardo's fixed words: never rewritten. */
 export const FIXED_FIELDS: ReadonlySet<string> = new Set([
   "action",
@@ -729,7 +620,6 @@ export const FIXED_FIELDS: ReadonlySet<string> = new Set([
   "was",
   "winner",
 ]);
-// Fields that hold Bardo's own ids, timestamps and paths, when their value has Bardo's shape.
 const BOOKKEEPING_FIELDS = new Set([
   "ts",
   "id",
@@ -743,7 +633,6 @@ const BOOKKEEPING_FIELDS = new Set([
 ]);
 const BARDO_SHAPE =
   /^(?:ev-\d+|r-\d+(?:-\d+)?|c\d+|k_[0-9a-f]{24}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z|sessions\/\d{4}-\d{2}-\d{2}\.md)$/;
-// Numbers Bardo counts itself (events, rounds, minutes of its clock): never hidden.
 const COUNT_FIELDS = new Set([
   "seq",
   "revision",
@@ -757,7 +646,6 @@ const COUNT_FIELDS = new Set([
   "gmFired",
   "started",
   "startedAt",
-  // the world (M3): offscreen windows, days to a festival, and what world seed made
   "window",
   "daysUntil",
   "regions",
@@ -767,7 +655,6 @@ const COUNT_FIELDS = new Set([
   "routines",
   "skipped",
 ]);
-// Fields whose values are all counts.
 const COUNTS = new Set(["counts"]);
 /**
  * Maps whose keys and values come from the campaign: an entity's front-matter maps (facts,
@@ -782,7 +669,6 @@ export const CAMPAIGN_MAPS: ReadonlySet<string> = new Set([
   "secret",
   "secrets",
 ]);
-/** A clock as Bardo prints it: {minute, text, day}; its text is Bardo's clock text. */
 const isClock = (o: object | null) =>
   o !== null &&
   !Array.isArray(o) &&
@@ -809,19 +695,13 @@ export function fieldKind(
   return "campaign";
 }
 
-/** What a walk over the output schema does with each value it meets. */
 interface SchemaVisit {
   readonly string: (value: string, kind: FieldKind) => string;
-  // `campaign`: the number sits in a campaign field (not a fixed field or one of Bardo's counts).
   readonly number: (value: number, campaign: boolean) => unknown;
-  // The key of a campaign map's entry (campaign-made); other keys are the schema's own.
   readonly mapKey?: (key: string) => string;
 }
 
-/** `value` walked field by field by the output schema (see the top of this section). */
 function bySchema(value: unknown, visit: SchemaVisit): unknown {
-  // `k` is the field's key in Bardo's schema; null inside a campaign map, whose entries are
-  // campaign content whatever their keys (review m2 r4 F1).
   const walk = (
     v: unknown,
     k: string | null,
@@ -850,10 +730,6 @@ function bySchema(value: unknown, visit: SchemaVisit): unknown {
   return walk(value, null, null, false);
 }
 
-/**
- * `value` as a player view may see it, field by field (see the top of this section). With
- * `numbers`, a number in a campaign field equal to a secret value becomes [hidden] too.
- */
 function redactBySchema(lens: Lens, value: unknown, numbers: boolean): unknown {
   if (lens.kind === "gm") return value;
   return bySchema(value, {

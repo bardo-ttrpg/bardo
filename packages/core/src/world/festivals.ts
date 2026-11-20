@@ -1,7 +1,3 @@
-// Seasonal festivals: one short festival per season per year, placed by the campaign seed and
-// named from the pack. Ported from the old world/festivals.ts. Pure and recomputed from a
-// calendar date, never stored, so it cannot disagree with the calendar. A festival is a custom
-// of the calendar, not an event that happened.
 import type { CalendarDate, CalendarDef } from "../time/calendar.ts";
 import { rngFrom, subSeed, type WorldDna } from "./dna.ts";
 import type { WorldPack } from "./pack.ts";
@@ -9,11 +5,11 @@ import type { WorldPack } from "./pack.ts";
 export const MAX_LENGTH_DAYS = 3;
 
 export interface Festival {
-  readonly id: string; // stable per (year, season)
+  readonly id: string;
   readonly name: string;
   readonly year: number;
   readonly season: string;
-  readonly firstDayOfYear: number; // 0-based, inclusive
+  readonly firstDayOfYear: number;
   readonly lengthDays: number;
 }
 
@@ -23,8 +19,6 @@ const dna = (seed: string): WorldDna => ({
   constraints: {},
 });
 
-// Length of the shortest possible year (leap days only ever add), used so a festival always
-// fits inside its season in every year.
 const baseYear = (c: CalendarDef) => c.months.reduce((n, m) => n + m.days, 0);
 
 export function festivalsOfYear(
@@ -73,8 +67,6 @@ export function festivalOn(
   );
 }
 
-// The next festival that STARTS after `date` (one already under way does not count), with the
-// whole days until its first day. Looks at this year and the next.
 export function nextFestival(
   c: CalendarDef,
   seed: string,

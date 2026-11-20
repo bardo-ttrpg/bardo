@@ -1,7 +1,3 @@
-// What the world is like now, computed from the seed, the pack and the world files and never
-// stored: the weather at a place, the festival on a date, the prices of a market, offscreen
-// events, and who is where by routine. scene and time show a short world line for the party's
-// place; bardo world shows what is local to the party, and bardo world --gm everything.
 import type { EventLine } from "../log/events.ts";
 import {
   type CalendarDef,
@@ -51,7 +47,6 @@ interface WorldIndex {
   readonly markets: ReadonlyMap<string, EconomyProfile>;
   readonly byRegion: Map<string, EconomyProfile[]>;
 }
-// Built once per loaded world: a view asks about thousands of places.
 const indexes = new WeakMap<WorldData, WorldIndex>();
 function indexOf(w: WorldData): WorldIndex {
   let ix = indexes.get(w);
@@ -95,7 +90,7 @@ export function regionOfPlace(w: WorldData, id: string): string | null {
 }
 
 export interface WeatherNow {
-  readonly name: string; // the pack's kind
+  readonly name: string;
   readonly text: string;
   readonly travelPercent: number;
 }
@@ -134,7 +129,6 @@ export function nextFestivalAt(w: WorldData, minute: number) {
   return date ? nextFestival(w.calendar, w.seed, date, w.pack) : null;
 }
 
-/** The settlements of one region that have a market. */
 const marketsOf = (w: WorldData, region: string) =>
   indexOf(w).byRegion.get(region) ?? [];
 

@@ -1,5 +1,3 @@
-// bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--forget <claimId>] — one
-// character or NPC learns (or forgets) one thing, privately. Nobody else gains anything.
 import { type Refusal, refuse } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
@@ -28,9 +26,6 @@ export interface LearnInput {
 const isPerson = (e: Entity | undefined) =>
   e !== undefined && (e.header.kind === "character" || e.header.kind === "npc");
 
-// A told claim's id names its teller (told.<teller>.<hash>) when the teller's id leaves room
-// and the teller hides no name behind shown_as: claim ids appear in player views, and an id can
-// give a hidden name away (review r3 F5).
 const claimIdFor = (
   input: LearnInput,
   ev: string,
@@ -125,8 +120,6 @@ export function decideLearn(
       "The fact must be one line of up to 500 characters.",
     );
   let about: Ref = { kind: "event", id: ev };
-  // The name learned is the entity's name now; the claim keeps it, so it never unlocks an
-  // identity that held the id before or after (review r5 P1).
   let current: string | undefined;
   if (input.name !== null) {
     current = world.entities.get(input.name)?.header.name;

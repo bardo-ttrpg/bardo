@@ -1,19 +1,4 @@
-// GM-only material and how it is kept out of player views.
-//
-// A file marks GM-only prose with a heading whose text starts with "GM only" (any level, any
-// case, "GM-only" too). The span runs to the next heading of the same or a higher level that
-// is outside a code fence. Every rule here fails closed: anything unclear hides more, never
-// less.
-//   - A GM marker is recognised leniently: an ATX or setext "GM only" heading with any leading
-//     whitespace (spaces or tabs), inside a blockquote, or a line that is only emphasis
-//     ("**GM only**", taken as level 1), and even inside a code fence.
-//   - What ends a span is recognised strictly: an ATX heading indented by at most three spaces
-//     and no tab. An indented heading-like line is text, so the span goes on.
-//   - Inside a span, a fence opens whatever its indentation, and closes only strictly.
-// An entity's `secret:` header block is GM-only too.
-
 const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
-// A GM marker: any leading whitespace or blockquote markers.
 const LOOSE_ATX = /^[ \t>]*(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
 const EMPHASIS_GM = /^[ \t>]*(?:\*\*|__|\*|_)[ \t]*gm[\s-]*only\b/i;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
@@ -28,12 +13,10 @@ const isGmText = (text: string) =>
       .trim(),
   );
 
-/** The heading level when `line` is an ATX heading that can end a span, else 0. */
 const atxLevel = (line: string) => {
   const m = ATX.exec(line);
   return m ? (m[1] as string).length : 0;
 };
-/** The level of a GM marker on `line` (heading-like, any indentation), else 0. */
 const gmMarkerLevel = (line: string) => {
   const m = LOOSE_ATX.exec(line);
   if (m && isGmText(m[2] ?? "")) return (m[1] as string).length;
@@ -44,18 +27,16 @@ const setextText = (line: string) => line.replace(/^[ \t>]*/, "");
 interface Span {
   readonly line: number;
   readonly gm: boolean;
-  readonly head?: true; // the "GM only" heading itself
+  readonly head?: true;
 }
 
-/** Marks each line of `text` as GM-only or not. Lines keep their `\r`, if any. */
 function classify(lines: readonly string[]): Span[] {
   const out: Span[] = [];
-  let gmLevel = 0; // 0: not in a GM span
+  let gmLevel = 0;
   let fence: { char: string; len: number } | null = null;
   for (let i = 0; i < lines.length; i++) {
     const line = (lines[i] as string).replace(/\r$/, "");
     const next = (lines[i + 1] ?? "").replace(/\r$/, "");
-    // A GM marker starts a span wherever it stands, even inside a fence (fail closed).
     const gmAtx = gmMarkerLevel(line);
     const gmSetext =
       gmAtx === 0 &&
@@ -84,8 +65,6 @@ function classify(lines: readonly string[]): Span[] {
       out.push({ line: i, gm: gmLevel > 0 });
       continue;
     }
-    // Outside a span a fence only matters for where headings are; inside one, any fence-like
-    // line opens a fence (so headings in it cannot end the span).
     const f = (gmLevel > 0 ? LOOSE_FENCE : FENCE).exec(line);
     if (f) {
       fence = {
@@ -157,7 +136,7 @@ export function stripForPlayer(fileText: string): string {
         : normalized.endsWith("\n---")
           ? normalized.length - 4
           : -1;
-    if (closed < 0) return ""; // an unterminated header: nothing is known to be safe
+    if (closed < 0) return "";
     const headLines = normalized.slice(4, closed).split("\n");
     const kept: string[] = [];
     let inSecret = false;

@@ -1,7 +1,3 @@
-// bardo counter <id> <name> <+n|-n|=n> [--reason] and bardo condition <id> add|remove <name>.
-// Generic trackers, inside and outside fights: an integer in the entity's counters (hp,
-// stress, ammo, torches) and a list of conditions. Bardo gives them no meaning: it reports
-// when a counter reaches 0 or below, and the campaign's rules say what that means.
 import {
   CONDITION,
   isManagedKey,
@@ -112,8 +108,6 @@ export function decideCounter(
     ...e.header,
     counters: { ...e.header.counters, [name]: after },
   };
-  // A counter that is also under secret: is the GM's (the scene sheet hides it): no value of it
-  // goes into the summary or a warning, and player views hide its values (review m2 F5).
   const secret = Object.hasOwn(e.header.secret, name);
   const warnings: Warning[] = [];
   if (after <= 0 && !secret)

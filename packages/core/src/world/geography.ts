@@ -1,10 +1,3 @@
-// Regional geography graph, lazily instantiated from World DNA. Ported from the old
-// world/geography.ts; terrains and names come from the pack. Pure: no store, no clock. It
-// PROPOSES places and links; the caller commits them. Committed (canonical) facts always win
-// and are never regenerated: a proposal that would contradict one is rejected with a code.
-//
-// Distances are abstract "stages" of effort; bardo.json's world.minutesPerStage turns them into
-// the minutes of a place's exits.
 import { makeName, regionCulture } from "./culture.ts";
 import { entityId, materialize, type SeedRng, type WorldDna } from "./dna.ts";
 import { settleOn, type WorldPack } from "./pack.ts";
@@ -22,12 +15,10 @@ export interface Place {
   readonly id: string;
   readonly kind: PlaceKind;
   readonly name: string;
-  readonly parent: string | null; // containment
+  readonly parent: string | null;
   readonly terrain: Terrain;
 }
 
-// "border": geographic adjacency between regions/subregions (not a way to travel).
-// The others are traversable connections between settlements/landmarks.
 export type LinkMode = "border" | "road" | "trail" | "river";
 export const LINK_MODES: readonly LinkMode[] = [
   "border",
@@ -53,13 +44,12 @@ export const CROSSINGS: readonly Crossing[] = [
 export interface Link {
   readonly id: string;
   readonly a: string;
-  readonly b: string; // a < b
+  readonly b: string;
   readonly mode: LinkMode;
   readonly crossing: Crossing;
-  readonly stages: number; // integer effort, >= 1
+  readonly stages: number;
 }
 
-// Authoritative facts. `noLink` lists pair keys (see pairKey) declared NOT connected.
 export interface Canon {
   readonly places: Readonly<Record<string, Place>>;
   readonly links: Readonly<Record<string, Link>>;
@@ -75,8 +65,8 @@ export type RejectCode =
   | "CANON_PARENT_MISMATCH"
   | "CANON_KIND_MISMATCH";
 export interface Proposal {
-  readonly places: readonly Place[]; // only newly generated ones
-  readonly links: readonly Link[]; // only newly generated ones
+  readonly places: readonly Place[];
+  readonly links: readonly Link[];
   readonly rejected: readonly {
     readonly id: string;
     readonly code: RejectCode;
@@ -91,9 +81,6 @@ const SUFFIX_KIND = {
 } as const;
 type SuffixKey = keyof typeof SUFFIX_KIND;
 
-// Place generator v1 names: a stem plus a fixed suffix. From v2 on, and only when the DNA also
-// carries a `culture` generator, names follow the region's own culture instead. A region keeps
-// the generator it was created with: saved places are never renamed.
 const nameOf = (
   dna: WorldDna,
   regionId: string,
@@ -158,8 +145,6 @@ function crossingFor(
   return hasCrossing(pack, pair, "ford") ? "ford" : "free";
 }
 
-// Expand ONE region: its subregions, their settlements and landmarks, and the links between
-// them. Idempotent: expanding again with the proposal committed returns nothing new.
 export function expandRegion(
   dna: WorldDna,
   canon: Canon,
@@ -185,10 +170,8 @@ export function expandRegion(
     };
   }
 
-  // A link is generated only when at least one end is new in this proposal. Two saved places
-  // with no saved link between them mean "no link".
   const fresh = new Set<string>(places.map((p) => p.id));
-  const emitted = new Set<string>(); // a chord can repeat a spanning-tree edge
+  const emitted = new Set<string>();
 
   const place = (
     path: readonly string[],
@@ -204,7 +187,6 @@ export function expandRegion(
     }));
     const p = withId(m);
     if (m.source === "committed") {
-      // A saved place that disagrees about where it lives or what it is blocks its subtree.
       if (p.kind !== kind) {
         rejected.push({ id: p.id, code: "CANON_KIND_MISMATCH" });
         return null;
@@ -246,8 +228,6 @@ export function expandRegion(
     links.push({ ...m.record, id: m.id });
   };
 
-  // The layout (how many children) is not stored, so a region that already has committed
-  // children keeps exactly that many: a generator upgrade must never reshape saved ground.
   const savedCount = (path: readonly string[], max: number) => {
     let n = 0;
     for (let i = 0; i < max; i++)
@@ -302,7 +282,6 @@ export function expandRegion(
         sub,
         (rng) => ({
           name: nameOf(dna, region.id, rng, "ford", pack),
-          // Settlements never stand in open water; landmarks may.
           terrain: settleOn(pack, sub.terrain),
         }),
       );
@@ -332,8 +311,6 @@ export function expandRegion(
     subs.push({ sub, anchor });
   }
 
-  // Subregion adjacency: a spanning tree (so the region is connected) plus one extra chord
-  // that may be a natural barrier. Tree borders are never blocked.
   for (let i = 1; i < subs.length; i++) {
     const cur = subs[i] as (typeof subs)[number];
     const parentIndex = materialize<number>(
@@ -376,7 +353,6 @@ export function expandRegion(
   return { places, links, rejected };
 }
 
-// Canon plus a proposal, as one read-only view for queries. Does not persist anything.
 export function withProposal(canon: Canon, p: Proposal): Canon {
   return {
     places: {
@@ -479,7 +455,6 @@ export function adjacent(g: Canon, id: string): string[] {
   return [...out].sort();
 }
 
-// Cheapest passable route over traversable links (never borders), deterministic ties by id.
 export function route(
   g: Canon,
   from: string,
@@ -498,8 +473,6 @@ export function route(
     string,
     { cost: number; via: Link | null; prev: string | null }
   >([[from, { cost: 0, via: null, prev: null }]]);
-  // Binary heap of [cost, id]; stale entries are skipped. Order is (cost, id), so ties resolve
-  // the same way whatever the insertion order.
   const heap: [number, string][] = [[0, from]];
   const less = (a: [number, string], b: [number, string]) =>
     a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);

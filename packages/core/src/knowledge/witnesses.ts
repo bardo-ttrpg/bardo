@@ -1,6 +1,3 @@
-// Who learns what just happened. Rewritten for files: the characters and NPCs standing at the
-// event's place witness it. A GM-only event (record --gm) has no witnesses. --who names the
-// witnesses exactly and overrides both rules.
 import { type Refusal, refuse } from "../errors.ts";
 import type { Entity } from "../world.ts";
 

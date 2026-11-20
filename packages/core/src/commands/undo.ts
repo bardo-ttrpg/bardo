@@ -1,6 +1,3 @@
-// bardo undo — restores the before-images of the latest event that can be undone. It refuses
-// when a file changed since that event (UNDO_CONFLICT) rather than lose the change. Rolls are
-// never erased: the event's rolls are voided in the dice log.
 import { isSafePath } from "../campaign/path.ts";
 import { ENTITY_FOLDERS, parseEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
@@ -91,11 +88,9 @@ export interface UndoBlob {
   readonly seq: number;
   readonly files: readonly {
     readonly path: string;
-    readonly before: string | null; // content; null: the file did not exist
-    readonly after: string | null; // hash after the event
+    readonly before: string | null;
+    readonly after: string | null;
   }[];
-  // The engine state (clock, fight, schedule) before the event, and the hash of its state
-  // after, when the event changed it.
   readonly state?: {
     readonly before: Readonly<Record<string, unknown>>;
     readonly after: string;

@@ -1,7 +1,3 @@
-// bardo scene [--as <pc> | --gm] — where the party is and what is there, through a lens (see
-// views/lens.ts). The default party view and the --as view are player-safe: GM-only prose and
-// secret facts are left out, unlearned names show as their shown_as, and what is left is
-// redacted. Only --as lists a character's sheet and own knowledge. --gm shows everything.
 import type { CampaignConfig } from "../campaign/config.ts";
 import type { Scalar } from "../entity/entityFile.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
@@ -18,7 +14,7 @@ import {
 import type { Entity } from "../world.ts";
 
 export interface SceneRef {
-  readonly id?: string; // omitted in a player view when the name is not known
+  readonly id?: string;
   readonly name: string;
   readonly kind: string;
 }
@@ -27,7 +23,7 @@ export interface PlaceScene {
   readonly place:
     | (SceneRef & {
         readonly text: string;
-        readonly gmText?: string; // GM view only: the GM-only prose
+        readonly gmText?: string;
         readonly secret?: Record<string, Scalar>;
       })
     | null;
@@ -35,26 +31,24 @@ export interface PlaceScene {
   readonly present: readonly (SceneRef & {
     readonly secret?: Record<string, Scalar>;
     readonly text?: string;
-    readonly gmText?: string; // GM view only: the GM-only prose
+    readonly gmText?: string;
   })[];
   readonly things: readonly (SceneRef & { readonly holder?: string })[];
 }
 
 export interface SceneView {
   readonly view: ViewSpec["kind"];
-  readonly viewer: string | null; // --as only
+  readonly viewer: string | null;
   readonly scenes: readonly PlaceScene[];
   readonly party: readonly {
     readonly id: string;
     readonly name: string;
     readonly at: string | null;
   }[];
-  // --as only: the viewer's own sheet and knowledge.
   readonly sheet?: {
     readonly id: string;
     readonly name: string;
     readonly facts: Record<string, Scalar>;
-    // A counter equal to a secret value shows as [hidden] in a player view.
     readonly counters: Record<string, Scalar>;
     readonly carrying: readonly SceneRef[];
   };
@@ -67,13 +61,10 @@ export interface SceneView {
 }
 
 const strip = (text: string) => stripGmOnly(text).trim();
-// The GM view shows the player-safe description and, apart, the GM-only prose.
 const gmPart = (body: string) => {
   const gm = gmOnlyProse(body);
   return gm ? { gmText: gm } : {};
 };
-// Numbers are not strings, so redactStrings leaves them alone: a number equal to a secret
-// value is hidden here. Fact and counter keys come from the campaign: they are redacted too.
 const values = (lens: Lens, o: Readonly<Record<string, Scalar>>) =>
   redactKeys(
     lens,
@@ -123,7 +114,6 @@ function placeScene(
       : null,
     exits: (place?.header.exits ?? []).map((x) => {
       const to = entities.get(x.to);
-      // An exit to a place that is gone is named as the view may name it.
       return to
         ? { ...ref(to), minutes: x.minutes }
         : { ...lens.display(x.to), kind: "place", minutes: x.minutes };
@@ -149,7 +139,6 @@ export function sceneView(
   world: {
     readonly config: CampaignConfig;
     readonly entities: ReadonlyMap<string, Entity>;
-    // The knowledge of the viewers: the --as view lists the character's own.
     readonly claims: readonly Claim[];
   },
   lens: Lens,
@@ -187,11 +176,6 @@ export function sceneView(
     });
   }
   const id = me.header.id;
-  // Outside --gm the sheet leaves out every key the entity keeps under secret:, whatever its
-  // value, and hides whole a value equal to a 1-character secret, which text redaction cannot
-  // hide (check refuses one; review r4 P2).
-  // A secret value Bardo cannot search for (a boolean, a protocol word) is hidden by its key
-  // only, never by its value: a hidden value must not read as a yes (review m2 r2 R7).
   const norm = (v: Scalar) => String(v).trim().normalize("NFC").toLowerCase();
   const short = new Set(
     [...entities.values()]

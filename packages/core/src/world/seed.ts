@@ -1,22 +1,3 @@
-// bardo world seed: fills the blanks of a campaign's world from its seed and pack, with the old
-// materialize semantics. The same seed, pack and campaign give byte-identical files, an existing
-// file or id is never overwritten, and a second run with the same arguments creates nothing.
-//
-//   places/<id>.md             each generated settlement and site, a normal place with exits
-//                              whose minutes are route stages x world.minutesPerStage
-//   rules/world/geography.md   regions, subregions, places and routes
-//   rules/world/history.md     the settlements' history
-//   rules/world/markets.md     the settlements' markets
-//   rules/world/pack.json      the pack used, when the campaign has none
-//   rules/world/calendar.md    a starter calendar, when the campaign has none
-//   bardo.json                 "world": {"seed"}, when it has none
-//
-// What it adds to files that exist: only exits for new roads, and only to this world's own places
-// (those the saved geography lists, when the world grows) and to --join targets; with --routines,
-// a routine for each NPC that has none. A --join target that a saved road already links to the
-// world is joined: it gets no second road. An unrelated file at a generated id or path is a conflict.
-// Anything that would contradict what is there is a conflict, and a conflict refuses the whole
-// run: nothing is written.
 import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
 import { slugify } from "../campaign/path.ts";
 import { type FileWrite, type Plan, plan } from "../commands/plan.ts";
@@ -81,14 +62,12 @@ export interface GeneratedWorld {
   readonly routes: readonly WorldRoute[];
   readonly history: readonly HistoryEvent[];
   readonly markets: readonly EconomyProfile[];
-  // The region id of each ordinal, and the lowest-id settlement of each (null: none).
   readonly regions: readonly {
     readonly id: string;
     readonly first: string | null;
   }[];
 }
 
-/** The campaign id of a generated thing: its name as an id, and a piece of its permanent id. */
 const campaignId = (p: Place, taken: Set<string>) => {
   const stem = (slugify(p.name) ?? p.kind).slice(0, 48).replace(/-+$/, "");
   const hex = p.id.slice(p.id.indexOf("_") + 1);
@@ -154,7 +133,6 @@ export function generateWorld(
     canon = withProposal(canon, p);
     const region = p.places.find((x) => x.kind === "region");
     if (!region) continue;
-    // Each region is joined to the one before it by a road (joinRegions).
     if (previous !== null) {
       const j = joinRegions(canon, previous, region.id);
       if (j.ok) {
@@ -176,7 +154,6 @@ export function generateWorld(
 export interface SeedState {
   readonly config: CampaignConfig;
   readonly entities: ReadonlyMap<string, Entity>;
-  // Every Markdown file under the entity folders (entities or not).
   readonly paths: ReadonlySet<string>;
   readonly pack: WorldPack;
   readonly packExists: boolean;
@@ -188,9 +165,9 @@ export interface SeedState {
 }
 
 export interface SeedInput {
-  readonly seed: string | null; // --seed
-  readonly fresh: string; // a random seed, used when neither bardo.json nor --seed has one
-  readonly regions: number | null; // --regions; default: the regions there are, else 1
+  readonly seed: string | null;
+  readonly fresh: string;
+  readonly regions: number | null;
   readonly joins: readonly string[];
   readonly routines: boolean;
 }
@@ -234,9 +211,6 @@ export function decideWorldSeed(
   const perStage =
     world.config.world?.minutesPerStage ?? DEFAULT_MINUTES_PER_STAGE;
   const gen = generateWorld(seed, n, world.pack);
-  // A generated id is its name and a piece of its permanent id (campaignId). When a saved
-  // place holds that piece under another name, the pack's words changed after the seed, and
-  // growing would make the saved regions a second time under the new names.
   const savedIds = new Set((world.geography?.places ?? []).map((p) => p.id));
   const piece = (id: string) => id.slice(id.lastIndexOf("-") + 1);
   const savedPieces = new Set([...savedIds].map(piece));
@@ -250,7 +224,6 @@ export function decideWorldSeed(
       "Grow it with the pack it was made with (put that pack back), or bardo undo the seed and seed again with this pack. Set the pack before bardo world seed.",
     );
 
-  // ---- geography: saved records win -----------------------------------------------------
   const saved = new Map((world.geography?.places ?? []).map((p) => [p.id, p]));
   const places = [...(world.geography?.places ?? [])];
   for (const p of gen.places) {
@@ -272,10 +245,6 @@ export function decideWorldSeed(
   };
   for (const r of gen.routes) addRoute(r);
 
-  // ---- joins to hand-made places -------------------------------------------------------
-  // A join is satisfied by any saved route from its target to another place of the saved world;
-  // only an unsatisfied join gets a road, so an exact repeat of a growth with --join (whose anchor
-  // was then a new region, and is now region 0) adds nothing (M3 review r2).
   const satisfied = (to: string) =>
     (world.geography?.routes ?? []).some(
       (r) =>
@@ -305,7 +274,6 @@ export function decideWorldSeed(
     });
   }
 
-  // ---- place files -----------------------------------------------------------------------
   const writes = new Map<string, string>();
   const headers = new Map<string, { header: EntityHeader; body: string }>();
   const exitsFor = (id: string, rs: readonly WorldRoute[]) =>
@@ -322,8 +290,6 @@ export function decideWorldSeed(
     const path = placePath(p.id);
     const e = world.entities.get(p.id);
     if (e) {
-      // An existing file is this world's own place only when the saved geography lists it;
-      // anything else at a generated id is a collision, never adopted (M3 review, finding 2).
       if (e.header.kind !== "place" || e.path !== path)
         conflicts.push(`${p.id} is already used by ${e.path}`);
       else if (!saved.has(p.id))
@@ -354,9 +320,6 @@ export function decideWorldSeed(
       body: "",
     });
   }
-  // Existing places get exits for new roads only, appended; nothing else in them changes. Only
-  // two kinds of existing place can change: this world's own (listed in the saved geography)
-  // and an explicit --join target.
   const mayGrow = (id: string) => saved.has(id) || input.joins.includes(id);
   for (const r of added.filter(travelled))
     for (const [from, to] of [
@@ -377,7 +340,6 @@ export function decideWorldSeed(
       });
     }
 
-  // ---- routines --------------------------------------------------------------------------
   let calendar = world.calendar;
   if (!world.calendarExists) {
     const c = generateCalendar(seed, 24, world.pack);
@@ -443,7 +405,6 @@ export function decideWorldSeed(
       "Nothing was changed. Rename or move what is in the way, or seed with another --regions count.",
     );
 
-  // ---- world files ---------------------------------------------------------------------
   const geoChanged =
     places.length !== (world.geography?.places.length ?? -1) ||
     routes.length !== (world.geography?.routes.length ?? -1);
@@ -507,7 +468,6 @@ export function decideWorldSeed(
       routines,
     },
     changes,
-    // The player may read this: counts only. bardo world --gm lists what was made.
     output: {
       action: "seed",
       regions,

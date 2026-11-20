@@ -1,6 +1,3 @@
-// bardo record "<text>" [--who] [--gm] [--at] — something happened. It goes into today's
-// session file, and every witness learns it as an observed claim.
-
 import type { CampaignConfig } from "../campaign/config.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
@@ -32,7 +29,6 @@ export interface RecordInput {
 
 export interface RecordOutput {
   readonly event: string;
-  // A GM-only record's text is not echoed.
   readonly text?: string;
   readonly gm: boolean;
   readonly place: string | null;
@@ -111,7 +107,6 @@ export function decideRecord(
     readonly entities: ReadonlyMap<string, Entity>;
     readonly knowledge: (holder: string) => Knowledge;
     readonly session: string | null;
-    // Routines put NPCs where they are at the event's minute (world/whereabouts.ts).
     readonly calendar?: CalendarDef | null;
   },
   ctx: CommitContext,
@@ -121,7 +116,6 @@ export function decideRecord(
       "BAD_TEXT",
       "The record must be one line of up to 500 characters.",
     );
-  // Who stands where at the event's minute: an NPC follows its routine unless pinned.
   const standing = standingAt(
     world.entities,
     world.calendar ?? null,
@@ -172,10 +166,6 @@ export function decideRecord(
     summary: `${input.gm ? "[GM] " : ""}${input.text}`,
     data: { text: input.text, gm: input.gm, place, witnesses: w.holders },
     changes,
-    // A GM-only record is not echoed: the player may read this output.
-    // The text of a plain record: this echoes only what the agent typed on this command line, which
-    // the player already sees in the command itself, so it is not a leak; no stored hidden
-    // material is added (review r3: F2 scope).
     output: {
       event: ev,
       ...(input.gm ? {} : { text: input.text }),

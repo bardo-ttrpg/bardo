@@ -1,31 +1,22 @@
-// Weather of one place on one day, decided from a seed and never stored, ported from the old
-// world/weather.ts; kinds, chances and words come from the pack. The same (region, place, day,
-// climate) always gives the same weather, so past days replay. It is narration material:
-// nothing enforces it, and travel speed is a percentage the agent may apply.
 import { MAX_CLOCK } from "../state.ts";
 import { rngFrom, subSeed, type WorldDna } from "./dna.ts";
 import type { Climate, WorldPack } from "./pack.ts";
 
 export const MAX_FORECAST_DAYS = 31;
-const MIN_MINUTES_PER_DAY = 60; // a calendar day is 1 to 100 hours
+const MIN_MINUTES_PER_DAY = 60;
 
 export interface Weather {
   readonly kind: string;
-  readonly travelPercent: number; // share of normal travel speed
-  readonly effectiveClimate: Climate; // the climate the day has
+  readonly travelPercent: number;
+  readonly effectiveClimate: Climate;
 }
 
-// The clock reaches MAX_CLOCK minutes, and the shortest day a calendar allows is one hour, so
-// the last day is MAX_CLOCK / 60; a forecast looks up to MAX_FORECAST_DAYS past it (M3 fix 5).
 export const MAX_DAY =
   Math.floor(MAX_CLOCK / MIN_MINUTES_PER_DAY) + MAX_FORECAST_DAYS;
 
-// Climate from terrain alone: the pack's terrain climate; an unknown terrain is mild.
 const climateOfTerrain = (terrain: string, pack: WorldPack): Climate =>
   pack.terrains[terrain]?.climate ?? "mild";
 
-// With the season: a chilling season (the pack's chillSeasons, any case) makes a mild place
-// cold; other climates stay.
 export const chillInWinter = (
   climate: Climate,
   season: string,
@@ -93,7 +84,6 @@ export function weatherOn(
   };
 }
 
-// The next `days` days starting at `fromDay`, capped so a caller cannot ask for a huge range.
 export function forecast(
   regionId: string,
   placeId: string,

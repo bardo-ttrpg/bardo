@@ -1,11 +1,3 @@
-// bardo world pack use <name> and bardo world routine <npc> (bardo world seed is in
-// world/seed.ts, and the world views in world/view.ts).
-//
-//   world pack use default|neutral      copies a built-in pack into rules/world/pack.json,
-//                                        keeping the words a seeded world already uses
-//   world routine <npc> --home <place> --slot "08:00-18:00 <place> [Weekday, Weekday]"...
-//                                        writes the NPC's routine into its front matter
-//   world routine <npc> --resume         clears pinned: the NPC keeps to its routine again
 import { serializeEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import type { CalendarDef } from "../time/calendar.ts";
@@ -33,7 +25,6 @@ export interface PackUseOutput {
   readonly action: "pack";
   readonly pack: string;
   readonly path: string;
-  // The goods and terrains the new pack keeps because the seeded world uses them.
   readonly kept: {
     readonly goods: readonly string[];
     readonly terrains: readonly string[];

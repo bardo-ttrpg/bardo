@@ -1,13 +1,3 @@
-// An NPC's routine as its front matter holds it (in place of the old .bardo/routines/<npc>.json):
-//
-//   routine:
-//     home: lantern-inn
-//     - 08:00-18:00 square
-//     - 18:00-20:00 old-mill Moonday, Restday
-//
-// Each slot is a span of the day (from inclusive, to exclusive, "24:00" ends the day), a place
-// id and, optionally, the calendar's weekday names it applies on. `pinned: true` (set by
-// `bardo move`) keeps the NPC at its `at:` until `bardo world routine <npc> --resume`.
 import { isValidId } from "../campaign/path.ts";
 import { hasControl } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
@@ -15,10 +5,9 @@ import { minutesPerDay } from "../time/calendar.ts";
 import { type Routine, type RoutineIssue, validateRoutine } from "./routine.ts";
 
 export interface RoutineSlotText {
-  readonly from: number; // minute of the day
+  readonly from: number;
   readonly to: number;
   readonly place: string;
-  // Weekday names as the calendar spells them; absent: every day.
   readonly days?: readonly string[];
 }
 export interface RoutineText {

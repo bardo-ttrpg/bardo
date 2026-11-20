@@ -1,7 +1,3 @@
-// Culture and naming: a small seeded phonotactic description of a people, and a name generator
-// that follows it. Ported from the old world/culture.ts; the syllables come from the pack.
-// Pure, deterministic. A saved culture is returned untouched (materialize), so a generator
-// upgrade never renames anything already committed. Names are 3 to 14 characters.
 import {
   materialize,
   rngFrom,
@@ -13,15 +9,13 @@ import type { WorldPack } from "./pack.ts";
 
 export interface Culture {
   readonly regionId: string;
-  readonly onsets: readonly string[]; // consonant starts, may include ""
+  readonly onsets: readonly string[];
   readonly vowels: readonly string[];
-  readonly codas: readonly string[]; // may include ""
-  readonly endings: readonly string[]; // typical place-name ends, e.g. "ford", "wick"
-  readonly syllables: readonly [number, number]; // min, max syllables before the ending
+  readonly codas: readonly string[];
+  readonly endings: readonly string[];
+  readonly syllables: readonly [number, number];
 }
 
-// A culture is a few picks from each list, so two regions rarely sound alike but each region
-// sounds consistent with itself.
 const some = (
   rng: SeedRng,
   items: readonly string[],
@@ -56,7 +50,6 @@ export function regionCulture(
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// One name, drawn with the caller's rng (so the caller decides what it is tied to).
 export function makeName(culture: Culture, rng: SeedRng): string {
   const [lo, hi] = culture.syllables;
   const count = lo + rng.int(hi - lo + 1);
@@ -69,8 +62,6 @@ export function makeName(culture: Culture, rng: SeedRng): string {
   return name.length > 14 ? name.slice(0, 14) : name;
 }
 
-// A personal name in the region's culture: the same sounds as its places, without a place
-// ending, 3 to 10 letters. Fixed by (seed, region, person) so a character keeps one name.
 export function personName(
   dna: WorldDna,
   regionId: string,
