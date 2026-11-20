@@ -71,6 +71,7 @@ import {
   parseUndoBlob,
   protectedOf,
   type Refusal,
+  sessionPath,
   sha256Hex,
   stateObject,
   stateText,
@@ -245,6 +246,19 @@ export const locateCampaign = (explicit: string | null, cwd: string) =>
       dir = up;
     }
   });
+
+/**
+ * What a decision with witnesses is given under the lock: the commit context, today's session
+ * file, and the knowledge of any holder it asks for. It is given no dice, so running it again
+ * gives the same answer.
+ */
+export interface Witnessed {
+  readonly ctx: CommitContext;
+  readonly session: string | null;
+  readonly knowledge: (holder: string) => Knowledge;
+}
+
+const WITNESS_ROUNDS = 4;
 
 export type Store = Effect.Success<ReturnType<typeof openStore>>;
 
@@ -1202,6 +1216,43 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         );
       });
 
+    /**
+     * Commits a decision whose witnesses depend on the state read under the lock. It reads
+     * today's session, then runs the decision until it asks for no knowledge it has not been
+     * given. Only a decision without dice can be run again, so none is passed.
+     */
+    const commitWitnessed = (decide: (witnessed: Witnessed) => Decided) =>
+      commit((ctx) =>
+        Effect.gen(function* () {
+          const session = yield* read(sessionPath(ctx.today));
+          const loaded = new Map<string, Knowledge>();
+          for (let round = 0; round < WITNESS_ROUNDS; round++) {
+            const missing = new Set<string>();
+            const decided = decide({
+              ctx,
+              session,
+              knowledge: (holder) => {
+                const k = loaded.get(holder);
+                if (k) return k;
+                missing.add(holder);
+                return {
+                  path: knowledgePath(holder),
+                  holder,
+                  text: null,
+                  claims: [],
+                };
+              },
+            });
+            if (missing.size === 0) return decided;
+            for (const h of missing) loaded.set(h, yield* knowledge(h));
+          }
+          return yield* bardoError(
+            "INTERNAL",
+            "Knowledge kept changing while deciding.",
+          );
+        }),
+      );
+
     return {
       root,
       read,
@@ -1220,6 +1271,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       repairLogs,
       clearGuards,
       commit,
+      commitWitnessed,
       writeAtomic,
     };
   });
