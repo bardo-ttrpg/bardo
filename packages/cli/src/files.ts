@@ -71,6 +71,15 @@ export function capOf(rel: string): Cap {
   return { bytes: 16 * MB, parsed: false };
 }
 
+/** Removes a temp file of ours that a failed write left; best effort, as the write already failed. */
+export function removeTemp(tmp: string) {
+  try {
+    unlinkSync(tmp);
+  } catch {
+    // gone already, or not removable: the write's own error is the one to report
+  }
+}
+
 export const tempName = (abs: string) =>
   `${abs}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
 
@@ -99,9 +108,12 @@ export function writeTemp(
       at += writeSync(fd, bytes, at, bytes.length - at);
     fsyncSync(fd);
     ino = fstatSync(fd).ino;
-  } finally {
+  } catch (e) {
     closeSync(fd);
+    removeTemp(tmp);
+    throw e;
   }
+  closeSync(fd);
   const real = resolved(tmp);
   if (real !== null && isUnder(root, real) && statSync(real).ino === ino)
     return tmp;
@@ -165,6 +177,16 @@ export function resolved(abs: string): string | null {
     return realpathSync.native(abs);
   } catch (e) {
     if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return null;
+    throw e;
+  }
+}
+
+/** Whether something other than a regular file (a folder, a pipe) is at the path. */
+export function isNonFile(abs: string): boolean {
+  try {
+    return !statSync(abs).isFile();
+  } catch (e) {
+    if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return false;
     throw e;
   }
 }

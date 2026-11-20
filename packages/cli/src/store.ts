@@ -57,8 +57,10 @@ import {
   type AppendRefusal,
   appendTo,
   capOf,
+  isNonFile,
   isUnder,
   readBounded,
+  removeTemp,
   resolved,
   writeTemp,
 } from "./files.ts";
@@ -581,6 +583,19 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           );
       });
 
+    const nonFile = (rel: string) =>
+      Effect.try({ try: () => isNonFile(abs(rel)), catch: internal });
+    /** Refuses before anything is written when a folder (or a pipe) sits where a file goes. */
+    const mustBeFileOrAbsent = (rel: string) =>
+      Effect.gen(function* () {
+        if (yield* nonFile(rel))
+          return yield* bardoError(
+            "BAD_FILE",
+            `${rel} is not a regular file.`,
+            "Replace it with a real file, or remove it.",
+          );
+      });
+
     const ensureDir = (rel: string) =>
       fs
         .makeDirectory(path.dirname(abs(rel)), { recursive: true })
@@ -621,7 +636,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             `${rel} leads outside the campaign through a symbolic link.`,
             "Replace the link with a real file or folder.",
           );
-        yield* retryBusy(fs.rename(tmp, abs(rel)));
+        yield* retryBusy(fs.rename(tmp, abs(rel))).pipe(
+          Effect.onError(() => Effect.sync(() => removeTemp(tmp))),
+        );
         yield* syncDir(rel);
       }).pipe(Effect.mapError(internal));
 
@@ -930,6 +947,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       ])
         if (!(yield* contained(rel)))
           return yield* bad(`${rel} leads outside the campaign`);
+      for (const rel of [
+        ...j.writes.map((w) => w.path),
+        ...(j.prune ? [j.prune] : []),
+        ...(j.undo ? [undoBlobPath(j.seq)] : []),
+      ])
+        if (yield* nonFile(rel))
+          return yield* bad(`${rel} is not a regular file`);
       return j;
     });
 
@@ -1140,7 +1164,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               yield* mustContain(c.path);
               const unreadable = validateWrite(c.path, contentOf(c));
               if (unreadable) return yield* fromRefusal(unreadable);
+              yield* mustBeFileOrAbsent(c.path);
             }
+            if (plan.undoable) yield* mustBeFileOrAbsent(undoBlobPath(seq));
+            if (seq > UNDO_KEEP)
+              yield* mustBeFileOrAbsent(undoBlobPath(seq - UNDO_KEEP));
             const files: FileChange[] = [];
             const images: UndoBlob["files"][number][] = [];
             const writes: JournalWrite[] = [];
