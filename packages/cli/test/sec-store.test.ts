@@ -980,18 +980,19 @@ describe("fix round P3-2: a folder linked out of the campaign is not listed", ()
     const dir = campaign();
     rmSync(join(dir, "things"), { recursive: true });
     symlinkSync(out, join(dir, "things"));
-    for (const args of [
-      ["check"],
-      ["check", "--gm"],
-      ["scene"],
-      ["record", "x"],
-    ]) {
+    for (const args of [["scene"], ["record", "x"]]) {
       const r = await bardoIn(dir, "--json", ...args);
       expect(r.stdout, args.join(" ")).not.toContain("PRIVATE-FILENAME");
       expect(r.json, args.join(" ")).toMatchObject({
         ok: false,
         error: { code: "BAD_FILE" },
       });
+    }
+    // check reports it as an error instead (final round N-P3-3)
+    for (const args of [["check"], ["check", "--gm"]]) {
+      const r = await bardoIn(dir, "--json", ...args);
+      expect(r.stdout, args.join(" ")).not.toContain("PRIVATE-FILENAME");
+      expect(r.code, args.join(" ")).toBe(2);
     }
     const gm = await bardoIn(dir, "--json", "check", "--gm");
     expect(gm.stdout).toContain(
@@ -1138,6 +1139,15 @@ describe("final round N-P3-3: party check reports what makes changing commands r
     const c = await bardoIn(dir, "--json", "check");
     expect(c.code).toBe(2);
     expect(report(c)).toContain(".bardo/dice.jsonl is larger than 256 MB.");
+    // without the log the party view lacks its protections: the refusal is all it reports
+    // (an array in toMatchObject must match in length)
+    expect(c.json).toMatchObject({
+      data: {
+        errors: [{ code: "BAD_FILE" }],
+        warnings: [],
+        counts: {},
+      },
+    });
   });
 
   it("a folder linked out of the campaign is a check error line with no outside name", async () => {

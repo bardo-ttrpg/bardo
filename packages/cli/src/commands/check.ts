@@ -1,41 +1,85 @@
 import {
   type CheckInput,
+  type CheckReport,
   checkCampaign,
   decideAccept,
   ERROR_CODES,
   isRecord,
   PACK_PATH,
+  parseDiceLine,
+  parseEventLine,
+  parseLog,
   plan,
   sha256Hex,
   TRACKED_FOLDERS,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
-import { bardoError, ReportedError } from "../errors.ts";
+import { type BardoError, bardoError, ReportedError } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
 import { gmMark, open, openUnrecovered, run } from "./shared.ts";
 
-const loadCheckInput = (store: Store) =>
-  Effect.gen(function* () {
+/**
+ * check's report: checkCampaign over what can be read, with errors first for what makes every
+ * changing command refuse: Bardo's own .bardo files (a link, a hard-linked log), a log over its
+ * ceiling, a folder linked out of the campaign. Their messages name only Bardo's own folders
+ * and files, never what lies outside. When a folder or a log could not be read, the party view
+ * also lacks the protections they carry, so the party report holds those errors alone.
+ */
+const campaignReport = (store: Store, gm: boolean) =>
+  Effect.gen(function* (): Effect.fn.Return<CheckReport, BardoError> {
+    const refused: { code: string; message: string }[] = [];
+    const note = (e: BardoError) => {
+      if (!refused.some((r) => r.message === e.message))
+        refused.push({ code: e.code, message: e.message });
+    };
     const configText = yield* store.read("bardo.json");
     const files: CheckInput["files"][number][] = [];
-    for (const folder of TRACKED_FOLDERS)
-      for (const name of yield* store.listMarkdown(folder)) {
+    for (const folder of TRACKED_FOLDERS) {
+      const listed = yield* Effect.result(store.listMarkdown(folder));
+      if (listed._tag === "Failure") {
+        if (listed.failure.code !== "BAD_FILE") return yield* listed.failure;
+        note(listed.failure);
+        continue;
+      }
+      for (const name of listed.success) {
         const rel = `${folder}/${name}`;
         const text = yield* store.read(rel);
         if (text !== null)
           files.push({ path: rel, text, hash: sha256Hex(text) });
       }
+    }
     if (configText !== null)
       files.push({
         path: "bardo.json",
         text: configText,
         hash: sha256Hex(configText),
       });
-    const { events, dice } = yield* store.logs;
+    const logs = yield* Effect.result(store.logs);
+    if (logs._tag === "Failure") {
+      if (logs.failure.code !== "BAD_FILE") return yield* logs.failure;
+      note(logs.failure);
+    }
+    if (refused.length && !gm)
+      return { errors: refused, warnings: [], counts: {}, handEdits: [] };
+    for (const e of yield* store.ownFileProblems) note(e);
+    const { events, dice } =
+      logs._tag === "Success"
+        ? logs.success
+        : {
+            events: parseLog("", parseEventLine),
+            dice: parseLog("", parseDiceLine),
+          };
     const packText = yield* store.read(PACK_PATH);
-    return { configText, files, events, dice, packText } satisfies CheckInput;
+    const report = checkCampaign({
+      configText,
+      files,
+      events,
+      dice,
+      packText,
+    } satisfies CheckInput);
+    return { ...report, errors: [...refused, ...report.errors] };
   });
 
 const reportLines = (
@@ -57,59 +101,60 @@ const reportLines = (
   ),
 ];
 
-const fixLogs = Effect.gen(function* () {
-  const store = yield* open;
-  const damage = yield* store.logDamage;
-  let repaired: readonly RepairedLog[] = [];
-  let revision = (yield* store.state).revision;
-  if (damage.length) {
-    const r = yield* store.commitRepairing((_ctx, done) =>
-      plan({
-        command: "repair",
-        summary: `Repaired the torn last line of ${done.map((d) => d.path).join(" and ")}`,
-        data: { repaired: done },
-        undoable: false,
-        output: null,
-      }),
-    );
-    repaired = r.repaired;
-    revision = r.committed.seq;
-  }
-  const cleared = yield* store.clearGuards;
-  const report = checkCampaign(yield* loadCheckInput(store));
-  type Fixed = Pick<typeof report, "errors" | "warnings" | "counts"> & {
-    repaired: typeof repaired;
-    cleared: typeof cleared;
-  };
-  const lines = (d: Fixed) => [
-    ...(d.repaired.length
-      ? d.repaired.map(
-          (x) =>
-            `Repaired line ${x.line} of ${x.path}; the damaged bytes are in ${x.archive}.`,
-        )
-      : ["Nothing to repair."]),
-    ...(d.cleared.length
-      ? [
-          `Removed ${d.cleared.length} leftover lock guard(s) whose command is gone.`,
-        ]
-      : []),
-    ...reportLines(d),
-  ];
-  const data: Fixed = {
-    errors: report.errors,
-    warnings: report.warnings,
-    counts: report.counts,
-    repaired,
-    cleared,
-  };
-  return {
-    command: "check",
-    revision,
-    warnings: [],
-    ...erased(data, (d) => lines(d).join("\n")),
-    ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
-  } satisfies Success;
-});
+const fixLogs = (gm: boolean) =>
+  Effect.gen(function* () {
+    const store = yield* open;
+    const damage = yield* store.logDamage;
+    let repaired: readonly RepairedLog[] = [];
+    let revision = (yield* store.state).revision;
+    if (damage.length) {
+      const r = yield* store.commitRepairing((_ctx, done) =>
+        plan({
+          command: "repair",
+          summary: `Repaired the torn last line of ${done.map((d) => d.path).join(" and ")}`,
+          data: { repaired: done },
+          undoable: false,
+          output: null,
+        }),
+      );
+      repaired = r.repaired;
+      revision = r.committed.seq;
+    }
+    const cleared = yield* store.clearGuards;
+    const report = yield* campaignReport(store, gm);
+    type Fixed = Pick<typeof report, "errors" | "warnings" | "counts"> & {
+      repaired: typeof repaired;
+      cleared: typeof cleared;
+    };
+    const lines = (d: Fixed) => [
+      ...(d.repaired.length
+        ? d.repaired.map(
+            (x) =>
+              `Repaired line ${x.line} of ${x.path}; the damaged bytes are in ${x.archive}.`,
+          )
+        : ["Nothing to repair."]),
+      ...(d.cleared.length
+        ? [
+            `Removed ${d.cleared.length} leftover lock guard(s) whose command is gone.`,
+          ]
+        : []),
+      ...reportLines(d),
+    ];
+    const data: Fixed = {
+      errors: report.errors,
+      warnings: report.warnings,
+      counts: report.counts,
+      repaired,
+      cleared,
+    };
+    return {
+      command: "check",
+      revision,
+      warnings: [],
+      ...erased(data, (d) => lines(d).join("\n")),
+      ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
+    } satisfies Success;
+  });
 
 export const check = Command.make(
   "check",
@@ -150,10 +195,10 @@ export const check = Command.make(
             "USAGE",
             "Run check --fix and check --accept one at a time.",
           );
-        if (input.fix) return gmView(yield* fixLogs);
+        if (input.fix) return gmView(yield* fixLogs(input.gm));
         const store = yield* input.accept ? open : openUnrecovered;
         const pending = input.accept ? null : yield* store.journalIssue;
-        const found = checkCampaign(yield* loadCheckInput(store));
+        const found = yield* campaignReport(store, input.gm);
         const report = pending
           ? { ...found, errors: [pending, ...found.errors] }
           : found;

@@ -646,8 +646,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
      * have no other name. Checked under the lock before anything is written, so a refusal
      * changes nothing.
      */
-    const ownFilesSound = Effect.gen(function* () {
-      for (const rel of [JOURNAL, STATE, EVENTS, DICE]) {
+    const ownFileSound = (rel: string) =>
+      Effect.gen(function* () {
         yield* mustContain(rel);
         if (yield* Effect.try({ try: () => isLink(abs(rel)), catch: internal }))
           return yield* bardoError(
@@ -656,15 +656,28 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             "Replace the link with the file it points to, then run bardo check.",
           );
         yield* mustBeFileOrAbsent(rel);
-      }
-      for (const rel of [EVENTS, DICE])
         if (
+          (rel === EVENTS || rel === DICE) &&
           (yield* Effect.try({
             try: () => linkCount(abs(rel)),
             catch: internal,
           })) > 1
         )
           return yield* logRefusal(rel, "linked");
+      });
+    const OWN_FILES = [JOURNAL, STATE, EVENTS, DICE] as const;
+    const ownFilesSound = Effect.forEach(OWN_FILES, ownFileSound, {
+      discard: true,
+    });
+    /** What `ownFilesSound` would refuse, every problem, for `check` to report. */
+    const ownFileProblems = Effect.gen(function* () {
+      const out: BardoError[] = [];
+      for (const rel of OWN_FILES) {
+        const r = yield* Effect.result(ownFileSound(rel));
+        if (r._tag === "Failure" && r.failure.code === "BAD_FILE")
+          out.push(r.failure);
+      }
+      return out;
     });
 
     const ensureDir = (rel: string) =>
@@ -1489,6 +1502,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       undoBlob,
       recover,
       journalIssue,
+      ownFileProblems,
       logDamage,
       repairLogs,
       clearGuards,
