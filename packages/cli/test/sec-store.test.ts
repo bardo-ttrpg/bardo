@@ -1,5 +1,5 @@
 // Security review of the campaign store (M5): forged .bardo/ files, links, pipes and limits.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   linkSync,
@@ -895,3 +895,54 @@ describe("fix round P2-3: a .bardo file that is a link inside the campaign is re
       expect(JSON.stringify(gm.json)).not.toContain("PENDING_RECOVERY");
     });
 });
+
+describe.skipIf(process.platform !== "linux")(
+  "fix round P2-4: a folder swapped back and forth under the writer never gets a file outside",
+  () => {
+    // A second process flips sessions between a folder inside the campaign and one outside, as
+    // the reviewer's race.mjs did, while this one writes the session log over and over.
+    const SWAP = `
+      const fs = require("node:fs");
+      const [dir, inside, out] = process.argv.slice(1);
+      for (let i = 0; ; i++) {
+        try {
+          fs.symlinkSync(i % 2 ? out : inside, dir + "/sessions.flip");
+          fs.renameSync(dir + "/sessions.flip", dir + "/sessions");
+        } catch {}
+      }`;
+    it("300 writes during the swaps leave nothing in the outside folder", async () => {
+      const dir = campaign();
+      const out = outside();
+      mkdirSync(join(dir, "sessions.real"));
+      symlinkSync(join(dir, "sessions.real"), join(dir, "sessions"));
+      const swapper = spawn(process.execPath, [
+        "-e",
+        SWAP,
+        dir,
+        join(dir, "sessions.real"),
+        out,
+      ]);
+      try {
+        await new Promise((r) => setTimeout(r, 100));
+        for (let i = 0; i < 300; i++)
+          await Effect.runPromise(
+            Effect.gen(function* () {
+              const store = yield* openStore(dir);
+              yield* store
+                .writeAtomic("sessions/2026-01-01.md", `# race ${i}\n`)
+                .pipe(Effect.ignore);
+            }).pipe(Effect.provide(NodeServices.layer)),
+          );
+      } finally {
+        swapper.kill("SIGKILL");
+        await new Promise((r) => swapper.once("exit", r));
+      }
+      expect(readdirSync(out)).toEqual([]);
+      expect(
+        readdirSync(join(dir, "sessions.real")).filter((n) =>
+          n.endsWith(".tmp"),
+        ),
+      ).toEqual([]);
+    }, 60_000);
+  },
+);
