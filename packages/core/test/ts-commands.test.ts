@@ -153,6 +153,14 @@ describe("FileWrite", () => {
     expectTypeOf<FileRemoval["content"]>();
   });
 
+  it("a write that carries remove: false is still a write", () => {
+    const flag = { remove: false };
+    const odd: FileWrite = { ...set, ...flag };
+    expect(isRemoval(odd)).toBe(false);
+    expect(contentOf(odd)).toBe("text");
+    expect(isRemoval({ ...gone, ...{ remove: true } })).toBe(true);
+  });
+
   it("undo deletes a file the undone event created and restores one it changed", () => {
     const created = sha256Hex("n");
     const changed = sha256Hex("now\n");

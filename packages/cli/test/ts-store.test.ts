@@ -111,6 +111,37 @@ describe("parseJournal", () => {
     expect(parseJournal("[]")).toBeNull();
   });
 
+  it("hands recovery the undo image as it was written: unknown keys and key order stay", () => {
+    const undos = [
+      {
+        v: 1,
+        seq: 2,
+        files: [{ path: "a.md", before: "old", after: hash, zz: 2 }],
+        zzz: 1,
+      },
+      {
+        zzz: 1,
+        files: [{ after: hash, before: null, path: "a.md" }],
+        seq: 2,
+        v: 1,
+        state: { zz: 1, after: hash, before: { clock: 0 } },
+      },
+      {
+        state: { before: { bardo: 1, clock: 0, extra: [1] }, after: hash },
+        seq: 2,
+        files: [],
+        v: 1,
+      },
+    ];
+    for (const undo of undos) {
+      const j = parse(stored({ undo }));
+      expect(j, JSON.stringify(undo)).not.toBeNull();
+      expect(JSON.stringify(j?.undo), JSON.stringify(undo)).toBe(
+        JSON.stringify(undo),
+      );
+    }
+  });
+
   it("accepts a prune below the journal's own number", () => {
     const j = parse(stored({ prune: ".bardo/undo/1.json" }));
     expect(j?.prune).toBe(".bardo/undo/1.json");

@@ -119,6 +119,7 @@ export function parseUndoBlob(text: string): UndoBlob | null {
   }
 }
 
+/** The image's own fields are checked and the rest is passed through as found: keys this version does not know (a later one may add them) and the key order are kept, because recovery writes the image back. */
 function checkUndoFile(f: unknown): UndoBlob["files"][number] | null {
   if (
     !isRecord(f) ||
@@ -128,7 +129,7 @@ function checkUndoFile(f: unknown): UndoBlob["files"][number] | null {
   )
     return null;
   if (f.after !== null && !isSha256(f.after)) return null;
-  return { path: f.path, before: f.before, after: f.after };
+  return { ...f, path: f.path, before: f.before, after: f.after };
 }
 
 export function checkUndoBlob(o: unknown): UndoBlob | null {
@@ -149,7 +150,7 @@ export function checkUndoBlob(o: unknown): UndoBlob | null {
     seen.add(f.path);
     files.push(f);
   }
-  if (o.state === undefined) return { v: 1, seq: o.seq, files };
+  if (o.state === undefined) return { ...o, v: 1, seq: o.seq, files };
   const st = o.state;
   if (
     !isRecord(st) ||
@@ -159,10 +160,11 @@ export function checkUndoBlob(o: unknown): UndoBlob | null {
   )
     return null;
   return {
+    ...o,
     v: 1,
     seq: o.seq,
     files,
-    state: { before: st.before, after: st.after },
+    state: { ...st, before: st.before, after: st.after },
   };
 }
 

@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { checkUndoBlob, type UndoBlob } from "../src/commands/undo.ts";
+import { elementAt, groupAt } from "../src/guards.ts";
 import { type Sha256, sha256Hex } from "../src/hash.ts";
 import {
   combatChoice,
@@ -14,6 +15,29 @@ import {
 import { scriptedRng } from "../src/rng.ts";
 import { escapeRe } from "../src/text.ts";
 import { intBetween } from "../src/world/dna.ts";
+
+describe("groupAt and elementAt", () => {
+  it("groupAt reads a group that took part and refuses one that did not (review m5-ts P3-5)", () => {
+    const m = /^(a)(b)?(c)$/.exec("ac");
+    expect(m).not.toBeNull();
+    if (!m) return;
+    expect(m[2]).toBeUndefined();
+    expect(groupAt(m, 0)).toBe("ac");
+    expect(groupAt(m, 1)).toBe("a");
+    expect(groupAt(m, 3)).toBe("c");
+    expectTypeOf(groupAt(m, 1)).toEqualTypeOf<string>();
+    expect(() => groupAt(m, 2)).toThrow(RangeError);
+    expect(() => groupAt(m, 4)).toThrow(RangeError);
+    expect(() => groupAt(m, -1)).toThrow(RangeError);
+  });
+
+  it("elementAt reads a slot inside the array and throws outside it", () => {
+    expect(elementAt(["x", "y"], 1)).toBe("y");
+    expect(() => elementAt(["x"], 1)).toThrow(RangeError);
+    expect(() => elementAt([], 0)).toThrow(RangeError);
+    expect(() => elementAt(["x"], 0.5)).toThrow(RangeError);
+  });
+});
 
 describe("escapeRe", () => {
   it("makes a pattern that matches exactly the text it was given", () => {
@@ -133,8 +157,10 @@ describe("parseConfig shapes", () => {
       { travel: { modes: [] } },
       { world: null },
       { world: [] },
-      { style: [] },
       { style: { tone: 1 } },
+      { style: "grim" },
+      { style: 5 },
+      { style: false },
       { party: "a" },
       { party: [1] },
       { party: ["a", "a"] },
@@ -152,6 +178,83 @@ describe("parseConfig shapes", () => {
       tone: "grim",
       narration: null,
     });
+  });
+
+  it("opens a campaign whose style is an array, as it always did (review m5-ts P2-1)", () => {
+    const empty = cfg({ style: [] });
+    expect(empty.ok && empty.config.style).toEqual({
+      tone: null,
+      narration: null,
+    });
+    const listed = cfg({ style: ["grim", "slow"] });
+    expect(listed.ok && JSON.stringify(listed.config.style)).toBe(
+      '{"0":"grim","1":"slow","tone":null,"narration":null}',
+    );
+  });
+});
+
+describe("checkUndoBlob keeps what it was given", () => {
+  const h = sha256Hex("x");
+
+  it("passes unknown keys and key order through at every level (review m5-ts P2-2)", () => {
+    const text = `{"zzz":1,"state":{"zz":1,"after":"${h}","before":{"clock":5}},"files":[{"zz":2,"after":"${h}","path":"a.md","before":null}],"seq":3,"v":1}`;
+    const blob = checkUndoBlob(JSON.parse(text));
+    expect(JSON.stringify(blob)).toBe(text);
+  });
+
+  it("is byte-identical to its input for any extra keys and any order", () => {
+    const known = new Set(["v", "seq", "files", "state", "path", "before"]);
+    const extras = fc.array(
+      fc.tuple(
+        fc
+          .string({ minLength: 1, maxLength: 6 })
+          .filter((k) => !known.has(k) && k !== "after"),
+        fc.jsonValue(),
+      ),
+      { maxLength: 3 },
+    );
+    fc.assert(
+      fc.property(
+        extras,
+        extras,
+        extras,
+        fc.boolean(),
+        fc.boolean(),
+        (top, file, st, topFirst, fileFirst) => {
+          const mix = <T>(own: T[], more: T[], first: boolean) =>
+            first ? [...more, ...own] : [...own, ...more];
+          const fileEntries = mix(
+            [
+              ["path", "a.md"],
+              ["before", null],
+              ["after", h],
+            ] as [string, unknown][],
+            file,
+            fileFirst,
+          );
+          const stateEntries = mix(
+            [
+              ["before", { clock: 5 }],
+              ["after", h],
+            ] as [string, unknown][],
+            st,
+            fileFirst,
+          );
+          const entries = mix(
+            [
+              ["v", 1],
+              ["seq", 3],
+              ["files", [Object.fromEntries(fileEntries)]],
+              ["state", Object.fromEntries(stateEntries)],
+            ] as [string, unknown][],
+            top,
+            topFirst,
+          );
+          const text = JSON.stringify(Object.fromEntries(entries));
+          expect(JSON.stringify(checkUndoBlob(JSON.parse(text)))).toBe(text);
+        },
+      ),
+    );
   });
 });
 

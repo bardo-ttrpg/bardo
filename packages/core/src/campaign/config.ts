@@ -142,9 +142,15 @@ export function parseConfig(text: string): ConfigParse {
       };
   }
   const style = o.style ?? { tone: null, narration: null };
-  const tone = isRecord(style) ? (style.tone ?? null) : undefined;
-  const narration = isRecord(style) ? (style.narration ?? null) : undefined;
-  if (!isRecord(style) || !nullableString(tone) || !nullableString(narration))
+  if (typeof style !== "object" || style === null)
+    return {
+      ok: false,
+      message: '"style" must hold "tone" and "narration" as text or null.',
+    };
+  // A JSON array passes: it has no tone or narration, and is kept as the object it spreads to.
+  const tone = isRecord(style) ? (style.tone ?? null) : null;
+  const narration = isRecord(style) ? (style.narration ?? null) : null;
+  if (!nullableString(tone) || !nullableString(narration))
     return {
       ok: false,
       message: '"style" must hold "tone" and "narration" as text or null.',

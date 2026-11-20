@@ -48,7 +48,8 @@ export interface FileRemoval {
 
 export type FileWrite = FileSet | FileRemoval;
 
-export const isRemoval = (w: FileWrite): w is FileRemoval => "remove" in w;
+export const isRemoval = (w: FileWrite): w is FileRemoval =>
+  "remove" in w && w.remove === true;
 
 /** What the file holds after the write: its text, or null when it is gone. The stored formats say null for gone. */
 export const contentOf = (w: FileWrite): string | null =>
