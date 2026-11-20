@@ -150,11 +150,28 @@ export function neutralId(
   }
 }
 
+/**
+ * What add confirms: what was stored, without the GM-only text, the secret values or a name
+ * hidden behind shown_as (only their count, and whether there is GM-only text).
+ */
+export interface AddOutput {
+  readonly kind: EntityKind;
+  readonly id: string;
+  readonly name?: string;
+  readonly shownAs?: string;
+  readonly path: string;
+  readonly at: string | null;
+  readonly party: readonly string[];
+  readonly secrets: number;
+  readonly gmText: boolean;
+  readonly seq: number;
+}
+
 export function decideAdd(
   input: AddInput,
   world: AddWorld,
   ctx: CommitContext,
-): Plan | Refusal {
+): Plan<AddOutput> | Refusal {
   // A name, shown-as or secret value with a control or invisible character could never be
   // matched in what player views print, which strips them (review m2 r4 F2). The message
   // quotes no value.
