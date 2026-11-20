@@ -191,6 +191,16 @@ export function isNonFile(abs: string): boolean {
   }
 }
 
+/** How many names the file at the path has (its hard links), or 0 when there is none. */
+export function linkCount(abs: string): number {
+  try {
+    return statSync(abs).nlink;
+  } catch (e) {
+    if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return 0;
+    throw e;
+  }
+}
+
 /** Whether a resolved path is the resolved folder `top` or lies under it. */
 export const isUnder = (top: string, p: string) =>
   p === top || p.startsWith(top.endsWith(sep) ? top : top + sep);

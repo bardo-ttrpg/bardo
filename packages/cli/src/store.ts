@@ -59,6 +59,7 @@ import {
   capOf,
   isNonFile,
   isUnder,
+  linkCount,
   readBounded,
   removeTemp,
   resolved,
@@ -596,6 +597,26 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           );
       });
 
+    /**
+     * Bardo's own files a commit writes whatever it changes: each must stay inside the campaign
+     * and be a regular file, and a log, appended in place, must have no other name. Checked under
+     * the lock before anything is written, so a refusal changes nothing.
+     */
+    const ownFilesSound = Effect.gen(function* () {
+      for (const rel of [JOURNAL, STATE, EVENTS, DICE]) {
+        yield* mustContain(rel);
+        yield* mustBeFileOrAbsent(rel);
+      }
+      for (const rel of [EVENTS, DICE])
+        if (
+          (yield* Effect.try({
+            try: () => linkCount(abs(rel)),
+            catch: internal,
+          })) > 1
+        )
+          return yield* logRefusal(rel, "linked");
+    });
+
     const ensureDir = (rel: string) =>
       fs
         .makeDirectory(path.dirname(abs(rel)), { recursive: true })
@@ -989,6 +1010,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         Effect.gen(function* () {
           const j = yield* pendingJournal;
           if (!j) return false;
+          yield* ownFilesSound;
           yield* rollForward(j, token);
           return true;
         }),
@@ -1133,6 +1155,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         yield* recover;
         return yield* withLock((token) =>
           Effect.gen(function* () {
+            yield* ownFilesSound;
             const leftover = yield* pendingJournal;
             if (leftover) yield* rollForward(leftover, token);
             for (const [rel, hash] of reads) {

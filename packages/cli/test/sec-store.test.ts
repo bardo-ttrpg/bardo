@@ -535,10 +535,10 @@ describe("store #8: a bad log or state file is refused before anything is writte
       (kind === "hard" ? linkSync : symlinkSync)(victim, join(dir, log));
       const before = snapshot(dir, false);
       const r = await bardoIn(dir, "--json", ...cmd);
-      expect(r.json).toMatchObject({ ok: false });
-      expect(["BAD_FILE", "BAD_CAMPAIGN"]).toContain(
-        (r.json as { error: { code: string } }).error.code,
-      );
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: { code: expect.stringMatching(/^(BAD_FILE|BAD_CAMPAIGN)$/) },
+      });
       expect(snapshot(dir, false)).toEqual(before);
       expect(readFileSync(victim, "utf8")).toBe("");
     });
