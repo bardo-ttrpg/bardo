@@ -1,10 +1,5 @@
 import { groupAt, isMember, isStringArray } from "../guards.ts";
-import {
-  C0_OR_DEL_ALL,
-  hasControl,
-  PATH_FORBIDDEN_ALL,
-  utf8Length,
-} from "../text.ts";
+import { hasControl, utf8Length } from "../text.ts";
 import {
   formatSlot,
   parseSlot,
@@ -468,18 +463,3 @@ export const folderFor = (kind: EntityKind) => folders[kind];
 export const ENTITY_FOLDERS = Object.values(folders);
 export const kindForFolder = (folder: string): EntityKind | undefined =>
   ENTITY_KINDS.find((k) => folders[k] === folder);
-
-export function fileNameFor(name: string, fallback: string, suffix = 0) {
-  const clean =
-    name
-      .normalize("NFC")
-      .replaceAll(PATH_FORBIDDEN_ALL, "-")
-      .replaceAll(C0_OR_DEL_ALL, "-")
-      .replace(/\s+/g, " ")
-      .replace(/^[ .-]+|[ .]+$/g, "")
-      .slice(0, 100) || fallback;
-  const stem = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(clean)
-    ? `${clean}-`
-    : clean;
-  return `${stem}${suffix ? ` (${suffix + 1})` : ""}.md`;
-}
