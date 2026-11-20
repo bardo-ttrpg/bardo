@@ -998,3 +998,28 @@ describe("fix round P3-2: a folder linked out of the campaign is not listed", ()
     );
   });
 });
+
+describe("fix round P3-3: files without a header count toward the entity cap", () => {
+  it("2,001 header-less files in npcs/ refuse with TOO_MANY_ENTITIES before any is read", async () => {
+    const dir = campaign();
+    for (let i = 0; i < 2001; i++)
+      writeFileSync(join(dir, `npcs/note-${i}.md`), "just a note\n");
+    const before = snapshot(dir, false);
+    for (const args of [["scene"], ["roll", "d6", "--reason", "x"]]) {
+      const r = await bardoIn(dir, "--json", ...args);
+      expect(r.json, args[0]).toMatchObject({
+        ok: false,
+        error: { code: "TOO_MANY_ENTITIES" },
+      });
+    }
+    expect(snapshot(dir, false)).toEqual(before);
+  }, 60_000);
+
+  it("2,000 files in the entity folders, entities and notes together, still load", async () => {
+    const dir = campaign();
+    for (let i = 0; i < 1991; i++)
+      writeFileSync(join(dir, `npcs/note-${i}.md`), "just a note\n");
+    const r = await bardoIn(dir, "--json", "scene");
+    expect(r.json).toMatchObject({ ok: true });
+  }, 60_000);
+});

@@ -459,8 +459,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const entities = Effect.gen(function* () {
       const map = new Map<string, Entity>();
       const paths = new Set<string>();
-      for (const folder of ENTITY_FOLDERS) {
-        const names = yield* listMarkdown(folder);
+      const listed: (readonly [string, readonly string[]])[] = [];
+      for (const folder of ENTITY_FOLDERS)
+        listed.push([folder, yield* listMarkdown(folder)]);
+      const files = listed.reduce((n, [, names]) => n + names.length, 0);
+      if (files > MAX_ENTITIES)
+        return yield* bardoError(
+          "TOO_MANY_ENTITIES",
+          `The entity folders hold ${files.toLocaleString("en-US")} Markdown files; Bardo reads at most ${MAX_ENTITIES.toLocaleString("en-US")}.`,
+          "Remove or merge files in characters/, npcs/, places/ and things/ by hand, then run bardo check.",
+        );
+      for (const [folder, names] of listed) {
         yield* Effect.try({
           try: () => {
             for (const name of names) {
@@ -486,12 +495,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                   `${rel} and ${dup.path} both use the id ${entity.header.id}.`,
                 );
               map.set(entity.header.id, entity);
-              if (map.size > MAX_ENTITIES)
-                throw bardoError(
-                  "TOO_MANY_ENTITIES",
-                  `The campaign holds more than ${MAX_ENTITIES.toLocaleString("en-US")} entities, so Bardo stopped reading them.`,
-                  "Remove or merge entity files by hand, then run bardo check.",
-                );
             }
           },
           catch: internal,
