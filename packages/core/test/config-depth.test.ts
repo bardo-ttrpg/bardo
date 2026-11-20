@@ -67,7 +67,7 @@ describe("configuration nesting", () => {
         tie("leaf"),
         fc.array(tie("node"), { maxLength: 3 }),
         fc.dictionary(fc.string({ maxLength: 3 }), tie("node"), {
-          maxLength: 3,
+          maxKeys: 3,
         }),
       ),
     })).node;

@@ -58,6 +58,22 @@ export const combatChoice = (config: CampaignConfig): CombatChoice => {
   return c === "none" ? { kind: "none" } : { kind: "rule", rule: c };
 };
 
+/** How many levels of arrays and objects bardo.json may nest, the file's own object being the first. */
+export const MAX_CONFIG_DEPTH = 32;
+
+/** Whether `root` nests containers deeper than `max` levels. Walks with a list, not recursion. */
+const nestsDeeperThan = (root: unknown, max: number): boolean => {
+  const todo: { value: unknown; depth: number }[] = [{ value: root, depth: 1 }];
+  for (let next = todo.pop(); next !== undefined; next = todo.pop()) {
+    const { value, depth } = next;
+    if (typeof value !== "object" || value === null) continue;
+    if (depth > max) return true;
+    for (const child of Object.values(value))
+      todo.push({ value: child, depth: depth + 1 });
+  }
+  return false;
+};
+
 export function parseConfig(text: string): ConfigParse {
   let raw: unknown;
   try {
@@ -67,6 +83,11 @@ export function parseConfig(text: string): ConfigParse {
   }
   if (!isRecord(raw))
     return { ok: false, message: "bardo.json must hold one JSON object." };
+  if (nestsDeeperThan(raw, MAX_CONFIG_DEPTH))
+    return {
+      ok: false,
+      message: `bardo.json nests data deeper than ${MAX_CONFIG_DEPTH} levels.`,
+    };
   const o = raw;
   if (o.bardo !== CAMPAIGN_FORMAT)
     return {
