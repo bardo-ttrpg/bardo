@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -7,6 +8,7 @@ import {
   readSync,
   realpathSync,
   statSync,
+  unlinkSync,
   writeSync,
 } from "node:fs";
 import { sep } from "node:path";
@@ -67,6 +69,49 @@ export function capOf(rel: string): Cap {
   if (rel === "bardo.json" || rel.startsWith(".bardo/"))
     return { bytes: 4 * MB, parsed: false };
   return { bytes: 16 * MB, parsed: false };
+}
+
+export const tempName = (abs: string) =>
+  `${abs}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+
+/**
+ * Writes `content` to a new temp file next to `abs` and syncs it, for the store to rename over
+ * `abs`. The temp file is created exclusively and without following a link at its name; after
+ * writing, its resolved path must lie under the resolved campaign folder `root`. When it does
+ * not (a folder was swapped for a link after the store's link check), the temp file is removed
+ * and the answer is "outside". Node cannot open relative to a folder handle, so a swap between
+ * this check and the rename is not closed; the rename then finds no temp file and fails.
+ */
+export function writeTemp(
+  abs: string,
+  content: string,
+  root: string,
+  tmp = tempName(abs),
+): string | "outside" {
+  const fd = openSync(
+    tmp,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW,
+  );
+  let ino: number;
+  try {
+    const bytes = Buffer.from(content, "utf8");
+    for (let at = 0; at < bytes.length; )
+      at += writeSync(fd, bytes, at, bytes.length - at);
+    fsyncSync(fd);
+    ino = fstatSync(fd).ino;
+  } finally {
+    closeSync(fd);
+  }
+  const real = resolved(tmp);
+  if (real !== null && isUnder(root, real) && statSync(real).ino === ino)
+    return tmp;
+  for (const p of [real, tmp])
+    try {
+      if (p !== null && statSync(p).ino === ino) unlinkSync(p);
+    } catch {
+      // already gone
+    }
+  return "outside";
 }
 
 /** Why a log append was refused; nothing was written. */

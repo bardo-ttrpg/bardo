@@ -60,6 +60,7 @@ import {
   isUnder,
   readBounded,
   resolved,
+  writeTemp,
 } from "./files.ts";
 
 const isEntityPath = (rel: string) =>
@@ -327,11 +328,14 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
      * file over its cap, and anything that is not a regular file, is refused here.
      */
     let rootResolved: string | null = null;
-    const readCapped = (rel: string, decode: (b: Buffer) => string) => {
+    const campaignRoot = () => {
       rootResolved ??= resolved(root) ?? root;
+      return rootResolved;
+    };
+    const readCapped = (rel: string, decode: (b: Buffer) => string) => {
       const real = resolved(abs(rel));
       if (real === null) return null;
-      if (!isUnder(rootResolved, real))
+      if (!isUnder(campaignRoot(), real))
         throw bardoError(
           "BAD_FILE",
           `${rel} leads outside the campaign through a symbolic link.`,
@@ -607,14 +611,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         texts.delete(rel);
         yield* mustContain(rel);
         yield* ensureDir(rel);
-        const tmp = `${abs(rel)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const f = yield* fs.open(tmp, { flag: "w" });
-            yield* f.writeAll(new TextEncoder().encode(content));
-            yield* f.sync;
-          }),
-        );
+        const tmp = yield* Effect.try({
+          try: () => writeTemp(abs(rel), content, campaignRoot()),
+          catch: internal,
+        });
+        if (tmp === "outside")
+          return yield* bardoError(
+            "BAD_FILE",
+            `${rel} leads outside the campaign through a symbolic link.`,
+            "Replace the link with a real file or folder.",
+          );
         yield* retryBusy(fs.rename(tmp, abs(rel)));
         yield* syncDir(rel);
       }).pipe(Effect.mapError(internal));
