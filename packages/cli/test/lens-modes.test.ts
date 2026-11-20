@@ -2,7 +2,7 @@
 // one module. Each call site keeps its failure behaviour: the guarded views and the boundary
 // fail closed, check builds what it can, undo goes on without naming anything, history --gm
 // needs no entity, and scene and history refuse a view the caller may not take.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -172,4 +172,76 @@ describe("tolerant: check builds the party lens from whatever reads", () => {
     expect(r.code).not.toBe(0);
     expect(r.stdout).not.toContain("Sister Ide");
   });
+});
+
+// Review m5-lens P2-1, P3-3: scene reads the lens data, then the state and the world, and only
+// then refuses a view (base 8550ea5). history reads the state before its lens, so the two agree.
+const unreadable = (dir: string, rel: string) => {
+  rmSync(join(dir, rel), { recursive: true, force: true });
+  mkdirSync(join(dir, rel), { recursive: true });
+};
+const REFUSED = [
+  ["--as", "hollis"],
+  ["--as", "nobody"],
+  ["--gm", "--as", "nobody"],
+  ["--gm", "--as", "lantern-inn"],
+];
+describe("scene's order: lens data, then state and world, then the refusal", () => {
+  it("a corrupt state.json wins over a refused view, in scene as in history", async () => {
+    const dir = campaign();
+    put(dir, ".bardo/state.json", "{");
+    for (const view of REFUSED) {
+      const r = await json(dir, "scene", ...view);
+      expect(errorOf(r.json).code, `scene ${view.join(" ")}`).toBe(
+        "BAD_CAMPAIGN",
+      );
+      expect(r.code).toBe(4);
+    }
+    expect(
+      errorOf((await json(dir, "history", "--as", "hollis")).json).code,
+    ).toBe("BAD_CAMPAIGN");
+  });
+  for (const rel of ["rules/world/geography.md", "rules/world/calendar.md"])
+    it(`an unreadable ${rel} wins over a refused view`, async () => {
+      const dir = campaign();
+      unreadable(dir, rel);
+      for (const view of REFUSED) {
+        const r = await json(dir, "scene", ...view);
+        expect(errorOf(r.json).code, `scene ${view.join(" ")}`).toBe(
+          "INTERNAL",
+        );
+        expect(r.code).toBe(5);
+      }
+    });
+  it("an unreadable lens file still wins over a corrupt state.json", async () => {
+    const dir = campaign();
+    put(dir, ".bardo/state.json", "{");
+    breakEntity(dir);
+    for (const view of [[], ["--gm"], ...REFUSED]) {
+      const r = await json(dir, "scene", ...view);
+      expect(errorOf(r.json).code, `scene ${view.join(" ")}`).toBe("BAD_FILE");
+    }
+    const k = campaign();
+    put(k, ".bardo/state.json", "{");
+    breakKnowledge(k);
+    expect(errorOf((await json(k, "scene")).json).code).toBe("BAD_FILE");
+  });
+});
+
+// Review m5-lens P2-2: scene --gm reads the event log for its lens, as it always did; the
+// guarded GM views never did.
+describe("which GM views read the event and dice logs", () => {
+  for (const rel of [".bardo/events.jsonl", ".bardo/dice.jsonl"])
+    it(`an unreadable ${rel} fails scene --gm, not the guarded GM views`, async () => {
+      const dir = campaign();
+      unreadable(dir, rel);
+      const scene = await json(dir, "scene", "--gm");
+      expect(errorOf(scene.json).code).toBe("INTERNAL");
+      expect(scene.code).toBe(5);
+      for (const cmd of [
+        ["time", "schedule", "--list", "--gm"],
+        ["world", "--gm"],
+      ])
+        expect((await json(dir, ...cmd)).json.ok, cmd.join(" ")).toBe(true);
+    });
 });
