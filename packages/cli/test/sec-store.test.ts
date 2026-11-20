@@ -7,7 +7,9 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
+  truncateSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -944,3 +946,28 @@ describe.skipIf(process.platform !== "linux")(
     }, 60_000);
   },
 );
+
+describe("fix round P2-5: the event and dice logs have a hard ceiling", () => {
+  for (const [log, args] of [
+    [".bardo/events.jsonl", ["scene"]],
+    [".bardo/events.jsonl", ["record", "x"]],
+    [".bardo/dice.jsonl", ["history", "--rolls"]],
+    [".bardo/dice.jsonl", ["roll", "d6", "--reason", "x"]],
+  ] as const)
+    it(`a 257 MB ${log}: ${args[0]} is BAD_FILE under a 64 MB heap, and writes nothing`, async () => {
+      const dir = campaign();
+      mkdirSync(join(dir, ".bardo"));
+      writeFileSync(join(dir, log), "");
+      truncateSync(join(dir, log), 257 * 1024 * 1024);
+      const before = statSync(join(dir, log)).size;
+      const r = await bardoBinAsync(dir, [...args, "--json"], {}, [
+        "--max-old-space-size=64",
+      ]);
+      expect(r.json, r.stderr).toMatchObject({
+        ok: false,
+        error: { code: "BAD_FILE" },
+      });
+      expect(statSync(join(dir, log)).size).toBe(before);
+      expect(existsSync(join(dir, PENDING))).toBe(false);
+    }, 60_000);
+});
