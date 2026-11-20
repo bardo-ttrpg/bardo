@@ -24,8 +24,7 @@ import {
 } from "../log/events.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
-import type { CalendarDef } from "../time/calendar.ts";
-import { CALENDAR_PATH, parseCalendar } from "../time/calendarFile.ts";
+import { CALENDAR_PATH } from "../time/calendarFile.ts";
 import {
   hasWord,
   idRevealsName,
@@ -35,22 +34,13 @@ import {
   shownAsHoldsOtherName,
 } from "../views/lens.ts";
 import { validateHistory } from "../world/history.ts";
-import {
-  goodsLacking,
-  PACK_PATH,
-  packIssueText,
-  parsePack,
-  type WorldPack,
-} from "../world/pack.ts";
-import { DEFAULT_PACK } from "../world/packs.ts";
+import { goodsLacking, PACK_PATH, packIssueText } from "../world/pack.ts";
+import { readWorld } from "../world/reader.ts";
 import { routineOf } from "../world/routineText.ts";
 import {
   GEOGRAPHY_PATH,
   HISTORY_PATH,
   MARKETS_PATH,
-  parseGeography,
-  parseHistory,
-  parseMarkets,
 } from "../world/worldFiles.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
@@ -375,48 +365,47 @@ export function checkCampaign(input: CheckInput): CheckReport {
         f.path,
       );
   }
-  const calendar = input.files.find((f) => f.path === CALENDAR_PATH);
-  let calendarDef: CalendarDef | null = null;
-  if (calendar) {
-    const c = parseCalendar(calendar.text);
-    if (!c.ok)
-      err(
-        "BAD_CALENDAR",
-        `The calendar does not read (${c.issues.join(", ")}); time shows as Day N, HH:MM until it is fixed.`,
-        CALENDAR_PATH,
-      );
-    else calendarDef = c.calendar;
-  }
+  const textOf = (path: string) =>
+    input.files.find((f) => f.path === path)?.text ?? null;
+  const { world, parsed } = readWorld(
+    {
+      pack: input.packText ?? null,
+      calendar: textOf(CALENDAR_PATH),
+      geography: textOf(GEOGRAPHY_PATH),
+      history: textOf(HISTORY_PATH),
+      markets: textOf(MARKETS_PATH),
+    },
+    config?.world,
+  );
+  const calendarDef = world.calendar;
+  if (parsed.calendar && !parsed.calendar.ok)
+    err(
+      "BAD_CALENDAR",
+      `The calendar does not read (${parsed.calendar.issues.join(", ")}); time shows as Day N, HH:MM until it is fixed.`,
+      CALENDAR_PATH,
+    );
 
   // The world: its pack, its files, and the NPCs' routines.
-  let pack: WorldPack = DEFAULT_PACK;
-  let packBroken = false;
-  if (input.packText !== undefined && input.packText !== null) {
-    const p = parsePack(input.packText);
-    if (p.ok) pack = p.pack;
-    else {
-      packBroken = true;
-      err(
-        "BAD_PACK",
-        `The world pack does not read: ${packIssueText(p.issues)}. Fix it, or run bardo world pack use default.`,
-        PACK_PATH,
-      );
-    }
-  }
-  const worldFile = (path: string) => input.files.find((f) => f.path === path);
+  const pack = world.pack;
+  const packBroken = parsed.pack !== null && !parsed.pack.ok;
+  if (parsed.pack && !parsed.pack.ok)
+    err(
+      "BAD_PACK",
+      `The world pack does not read: ${packIssueText(parsed.pack.issues)}. Fix it, or run bardo world pack use default.`,
+      PACK_PATH,
+    );
   const settlements = new Set<string>();
-  const geoText = worldFile(GEOGRAPHY_PATH);
-  if (geoText) {
-    const g = parseGeography(geoText.text);
-    if (!g.ok)
+  const geo = parsed.geography;
+  if (geo) {
+    if (!geo.ok)
       err(
         "BAD_WORLD_FILE",
-        `The world geography does not read (${g.issues.join(", ")}).`,
+        `The world geography does not read (${geo.issues.join(", ")}).`,
         GEOGRAPHY_PATH,
       );
     else {
-      const ids = new Set(g.doc.places.map((p) => p.id));
-      for (const p of g.doc.places) {
+      const ids = new Set(geo.doc.places.map((p) => p.id));
+      for (const p of geo.doc.places) {
         if (p.kind === "settlement") settlements.add(p.id);
         if (!Object.hasOwn(pack.terrains, p.terrain))
           warn(
@@ -442,35 +431,33 @@ export function checkCampaign(input: CheckInput): CheckReport {
       }
     }
   }
-  const histText = worldFile(HISTORY_PATH);
-  if (histText) {
-    const h = parseHistory(histText.text);
-    if (!h.ok)
+  const hist = parsed.history;
+  if (hist) {
+    if (!hist.ok)
       err(
         "BAD_WORLD_FILE",
-        `The world history does not read (${h.issues.join(", ")}).`,
+        `The world history does not read (${hist.issues.join(", ")}).`,
         HISTORY_PATH,
       );
-    else if (validateHistory(settlements, h.doc).length)
+    else if (validateHistory(settlements, hist.doc).length)
       warn(
         "BAD_HISTORY",
         "The world history contradicts itself or names a settlement the geography does not hold.",
         HISTORY_PATH,
       );
   }
-  const marketText = worldFile(MARKETS_PATH);
-  if (marketText) {
-    // Read without the pack first, so a pack that lost a good the markets name is reported
+  const mkts = parsed.markets;
+  if (mkts) {
+    // Read without the pack's goods, so a pack that lost a good the markets name is reported
     // at the pack (the markets file is fine; the views leave the world out until it is fixed).
-    const m = parseMarkets(marketText.text);
-    if (!m.ok)
+    if (!mkts.ok)
       err(
         "BAD_WORLD_FILE",
-        `The world markets do not read (${m.issues.join(", ")}).`,
+        `The world markets do not read (${mkts.issues.join(", ")}).`,
         MARKETS_PATH,
       );
     else {
-      const lacking = goodsLacking(pack, m.doc);
+      const lacking = goodsLacking(pack, mkts.doc);
       if (lacking.length && !packBroken)
         err(
           "PACK_LACKS_GOOD",
@@ -478,7 +465,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
           PACK_PATH,
         );
     }
-    if (m.ok && m.doc.some((p) => !settlements.has(p.settlementId)))
+    if (mkts.ok && mkts.doc.some((p) => !settlements.has(p.settlementId)))
       warn(
         "UNKNOWN_REFERENCE",
         "A market names a settlement the world geography does not hold.",

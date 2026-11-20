@@ -55,6 +55,7 @@ export * from "./world/history.ts";
 export * from "./world/joinRegions.ts";
 export * from "./world/pack.ts";
 export * from "./world/packs.ts";
+export * from "./world/reader.ts";
 export * from "./world/routine.ts";
 export * from "./world/routineGen.ts";
 export * from "./world/routineText.ts";

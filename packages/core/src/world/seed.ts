@@ -43,6 +43,7 @@ import {
 import { type HistoryEvent, regionHistory } from "./history.ts";
 import { joinPlaces, joinRegions } from "./joinRegions.ts";
 import { PACK_PATH, serializePack, type WorldPack } from "./pack.ts";
+import { DEFAULT_MINUTES_PER_STAGE } from "./reader.ts";
 import { generateRoutine, ROLES, type Role } from "./routineGen.ts";
 import { routineText } from "./routineText.ts";
 import {
@@ -67,7 +68,6 @@ export const WORLD_GENERATORS = {
 } as const;
 export const MAX_SEED_FILES = 200;
 export const MAX_REGIONS = 400;
-export const DEFAULT_MINUTES_PER_STAGE = 60;
 
 export const worldDna = (seed: string): WorldDna => ({
   seed,

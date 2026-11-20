@@ -14,23 +14,17 @@ import {
   keepWorldWords,
   PACK_PATH,
   packIssueText,
-  parsePack,
   serializePack,
-  type WorldPack,
 } from "../world/pack.ts";
-import { BUILT_IN_PACKS, DEFAULT_PACK } from "../world/packs.ts";
+import { BUILT_IN_PACKS } from "../world/packs.ts";
+import { readWorld } from "../world/reader.ts";
 import {
   formatSlot,
   parseSlot,
   type RoutineSlotText,
   routineOf,
 } from "../world/routineText.ts";
-import {
-  GEOGRAPHY_PATH,
-  MARKETS_PATH,
-  parseGeography,
-  parseMarkets,
-} from "../world/worldFiles.ts";
+import { GEOGRAPHY_PATH, MARKETS_PATH } from "../world/worldFiles.ts";
 import type { Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
 
@@ -62,15 +56,16 @@ export function decidePackUse(
       `There is no built-in pack called “${name}”.`,
       `Built-in packs: ${Object.keys(BUILT_IN_PACKS).join(", ")}.`,
     );
-  let current: WorldPack | null = DEFAULT_PACK;
-  if (world.packText !== null) {
-    const p = parsePack(world.packText);
-    current = p.ok ? p.pack : null;
-  }
-  const markets =
-    world.marketsText === null ? null : parseMarkets(world.marketsText);
-  const geography =
-    world.geographyText === null ? null : parseGeography(world.geographyText);
+  const { world: read, parsed } = readWorld(
+    {
+      pack: world.packText,
+      markets: world.marketsText,
+      geography: world.geographyText,
+    },
+    undefined,
+  );
+  const current = parsed.pack?.ok === false ? null : read.pack;
+  const { markets, geography } = parsed;
   const kept = keepWorldWords(pack, current, {
     goods: markets?.ok
       ? markets.doc.flatMap((m) => [...m.produces, ...m.needs])

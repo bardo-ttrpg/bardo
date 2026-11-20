@@ -11,16 +11,25 @@ import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { parseKnowledge } from "../knowledge/knowledge.ts";
 import { parseRuleFile } from "../rules/rule.ts";
 import { defaultEngine, type EngineState } from "../state.ts";
-import { PACK_PATH, packIssueText, parsePack } from "../world/pack.ts";
+import { PACK_PATH, packIssueText } from "../world/pack.ts";
+import { readWorld } from "../world/reader.ts";
 import {
   GEOGRAPHY_PATH,
   HISTORY_PATH,
   MARKETS_PATH,
-  parseGeography,
-  parseHistory,
-  parseMarkets,
 } from "../world/worldFiles.ts";
 import type { CommitContext } from "../world.ts";
+
+/** The world files a command may write, and the slot of `readWorld` that reads each. */
+const WORLD_SLOT = new Map<
+  string,
+  "pack" | "geography" | "history" | "markets"
+>([
+  [PACK_PATH, "pack"],
+  [GEOGRAPHY_PATH, "geography"],
+  [HISTORY_PATH, "history"],
+  [MARKETS_PATH, "markets"],
+]);
 
 export interface RollDraft {
   readonly id: string;
@@ -130,22 +139,18 @@ export function validateWrite(
       return bad(`[${e.code}]${e.line ? ` (line ${e.line})` : ""}`);
     }
   }
-  if (path === PACK_PATH) {
-    const p = parsePack(content);
-    return p.ok ? null : bad(packIssueText(p.issues));
+  const slot = WORLD_SLOT.get(path);
+  if (slot === "pack") {
+    const p = readWorld({ pack: content }, undefined).parsed.pack;
+    return p?.ok === false ? bad(packIssueText(p.issues)) : null;
   }
-  const worldFile =
-    path === GEOGRAPHY_PATH
-      ? parseGeography(content)
-      : path === HISTORY_PATH
-        ? parseHistory(content)
-        : path === MARKETS_PATH
-          ? parseMarkets(content)
-          : null;
-  if (worldFile && !worldFile.ok)
-    return worldFile.issues.includes("TOO_LARGE")
-      ? refuse("TOO_LARGE", `${path} would be larger than 1 MB.`)
-      : bad(worldFile.issues.join(", "));
+  if (slot) {
+    const w = readWorld({ [slot]: content }, undefined).parsed[slot];
+    if (w?.ok === false)
+      return w.issues.includes("TOO_LARGE")
+        ? refuse("TOO_LARGE", `${path} would be larger than 1 MB.`)
+        : bad(w.issues.join(", "));
+  }
   const rule = /^rules\/([^/]+)\.md$/.exec(path);
   if (rule) {
     const r = parseRuleFile(content);
