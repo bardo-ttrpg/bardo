@@ -47,17 +47,26 @@ const fastest = (run: () => unknown, tries = 3) => {
   return best;
 };
 
-describe("classifying a 100 kB adversarial text takes well under 100 ms", () => {
-  for (const [name, text] of Object.entries(adversarial)) {
-    it(name, () => {
-      const ms = fastest(() => {
-        gmOnlyLines(text);
-        stripGmOnly(text);
-        gmOnlyText(text);
-        gmOnlyProse(text);
-        stripForPlayer(`---\nbardo: npc\n---\n${text}`);
+// Stryker's instrumented run is about ten times slower, so a wall-clock budget means nothing
+// there; the mutants are judged by the other tests (a backtracking mutant times out).
+const underStryker =
+  (globalThis as { process?: { env: Record<string, string | undefined> } })
+    .process?.env.STRYKER_MUTATOR_WORKER !== undefined;
+
+describe.skipIf(underStryker)(
+  "classifying a 100 kB adversarial text takes well under 100 ms",
+  () => {
+    for (const [name, text] of Object.entries(adversarial)) {
+      it(name, () => {
+        const ms = fastest(() => {
+          gmOnlyLines(text);
+          stripGmOnly(text);
+          gmOnlyText(text);
+          gmOnlyProse(text);
+          stripForPlayer(`---\nbardo: npc\n---\n${text}`);
+        });
+        expect(ms).toBeLessThan(100);
       });
-      expect(ms).toBeLessThan(100);
-    });
-  }
-});
+    }
+  },
+);
