@@ -27,6 +27,7 @@ import {
   LOG_VERSION,
   type LogRepair,
   logRepair,
+  MAX_ENTITIES,
   MAX_SEQ,
   type Noop,
   type Plan,
@@ -469,6 +470,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                   `${rel} and ${dup.path} both use the id ${entity.header.id}.`,
                 );
               map.set(entity.header.id, entity);
+              if (map.size > MAX_ENTITIES)
+                throw bardoError(
+                  "TOO_MANY_ENTITIES",
+                  `The campaign holds more than ${MAX_ENTITIES.toLocaleString("en-US")} entities, so Bardo stopped reading them.`,
+                  "Remove or merge entity files by hand, then run bardo check.",
+                );
             }
           },
           catch: internal,

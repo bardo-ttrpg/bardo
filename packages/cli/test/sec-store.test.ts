@@ -759,9 +759,11 @@ describe("format #7: the 2,000-entity cap holds at load", () => {
       });
     }
     expect(snapshot(dir, false)).toEqual(before);
-    const c = await bardoIn(dir, "--json", "check", "--gm");
-    expect(c.json).toMatchObject({ ok: false });
-    expect(JSON.stringify(c.json)).toContain("TOO_MANY_ENTITIES");
+    for (const view of [["--gm"], []]) {
+      const c = await bardoIn(dir, "--json", "check", ...view);
+      expect(c.code, view.join(" ")).toBe(2);
+      expect(JSON.stringify(c.json)).toContain("TOO_MANY_ENTITIES");
+    }
   }, 60_000);
 
   it("exactly 2,000 entities still load", async () => {
