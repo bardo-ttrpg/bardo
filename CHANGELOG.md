@@ -35,6 +35,7 @@ The first release; the package version stays `0.0.0` until it is tagged. Bardo i
 - File reads are bounded and checked before they are read: size caps, no symbolic links out of the campaign, no hard-linked logs, no named pipes, and a 2,000-entity cap. The event and dice logs have a 256 MB ceiling.
 - Parsing takes time in proportion to the input: a very long line cannot hang a command.
 - A forged or hand-edited journal or undo image can write only the files Bardo itself manages, with content that reads back. It cannot write agent configuration such as `.claude/settings.json`, `.mcp.json` or `CLAUDE.md`.
+- An id is never `claude`, `agents` or `gemini`, whatever the case, because a coding agent loads a file of that name as instructions. A name like "Claude" gets the id `claude-2` and is still shown as "Claude". `bardo check` warns about an existing file with such a name.
 - Journal records must each be one line, so recovery cannot add forged lines to the logs.
 - A forged lock file cannot block the campaign or add lines to the output.
 - Event numbers have an upper bound.
