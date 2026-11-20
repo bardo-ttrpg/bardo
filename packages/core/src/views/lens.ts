@@ -375,27 +375,6 @@ export function isProtected(x: unknown): x is Protected {
   );
 }
 
-/**
- * What a party view shows in place of the path of an entity file that does not parse: its
- * folder and a neutral file name, since the real name may be the one the file should hide. Each
- * path as written, with control characters stripped and in NFC, longest first.
- */
-function unreadableLabels(
-  paths: readonly string[],
-): readonly (readonly [string, string])[] {
-  const labels = new Map<string, string>();
-  for (const path of paths) {
-    const label = `${path.split("/")[0] ?? ""}/an unreadable file.md`;
-    for (const variant of [
-      path,
-      stripControl(path),
-      stripControl(path).normalize("NFC"),
-    ])
-      if (variant !== "") labels.set(variant, label);
-  }
-  return [...labels].sort((a, b) => b[0].length - a[0].length);
-}
-
 export function makeLens(
   spec: ViewSpec,
   world: {
@@ -403,7 +382,6 @@ export function makeLens(
     readonly entities: ReadonlyMap<string, Entity>;
     readonly claims: readonly Claim[];
     readonly retired?: readonly Protected[];
-    readonly unreadable?: readonly string[];
   },
 ): Lens {
   if (spec.kind === "gm")
@@ -570,17 +548,12 @@ export function makeLens(
             .join("|")})${AFTER}`,
           "giu",
         );
-  const files = unreadableLabels(world.unreadable ?? []);
   const redact = (text: string, how: RedactOptions = {}) => {
     const opts: ReplaceOptions = {
       bookkeeping: how.bookkeeping === true,
       ...(how.fixedWords ? { skip: (t: string) => fixedNames.has(t) } : {}),
     };
-    let out = base(
-      files.reduce((t, [path, label]) => t.split(path).join(label), text),
-      resolve,
-      opts,
-    );
+    let out = base(text, resolve, opts);
     for (let i = 0; i < 3 && termsIn(out, opts).length; i++)
       out = base(out, resolve, opts);
     return termsIn(out, opts).length ? base(out, () => HIDDEN, opts) : out;
