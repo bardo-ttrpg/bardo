@@ -58,7 +58,8 @@ export function partyPlace(
       return at ? [at] : [];
     }),
   );
-  return places.size === 1 ? ([...places][0] as string) : null;
+  const [only = null] = places;
+  return places.size === 1 ? only : null;
 }
 
 /** Where the event happens: --at, else the party's place. Refuses an --at that is no place. */

@@ -6,7 +6,7 @@ import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration } from "../time/duration.ts";
 import { type Fired, passTime, type Whereabouts } from "../time/schedule.ts";
-import { type Leg, planRoute } from "../travel/route.ts";
+import { planRoute } from "../travel/route.ts";
 import type { Lens, Shown } from "../views/lens.ts";
 import {
   effectivePlace,
@@ -368,13 +368,13 @@ export function decideTravel(
   const engine = engineOf(ctx);
   let raw = 0;
   let leave = engine.clock;
-  const legs = route.legs.map((l: Leg) => {
-    raw += l.minutes as number;
+  const legs = route.legs.map((l) => {
+    raw += l.minutes;
     const reach = engine.clock + Math.round(raw * factor);
     const leg = {
       from: l.from,
       to: l.to,
-      minutes: l.minutes as number,
+      minutes: l.minutes,
       scaled: reach - leave,
       leave,
       reach,

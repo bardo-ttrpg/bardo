@@ -46,13 +46,46 @@ export interface AddWorld {
   readonly paths: ReadonlySet<string>;
 }
 
+const NUMBER = /^-?\d+(\.\d+)?$/;
+
 /** "str=2" -> ["str", 2]; numbers, true and false are typed, anything else is text. */
 export function parseAssignments(
   items: readonly string[],
   what: string,
-  numbersOnly = false,
 ): Record<string, Scalar> | Refusal {
-  const out: Record<string, Scalar> = {};
+  return parseKeyed(items, what, (key, raw) => {
+    let value: Scalar;
+    if (NUMBER.test(raw) && Number.isFinite(Number(raw))) value = Number(raw);
+    else if (raw === "true" || raw === "false") value = raw === "true";
+    else value = raw;
+    if (typeof value === "string" && !validLine(value))
+      return refuse(
+        "BAD_TEXT",
+        `The value of “${key}” must be one line of up to 500 characters.`,
+      );
+    return value;
+  });
+}
+
+/** "hp=+3" style counters: every value a whole number. */
+export function parseCounterAssignments(
+  items: readonly string[],
+  what: string,
+): Record<string, number> | Refusal {
+  return parseKeyed(items, what, (key, raw) => {
+    const value = Number(raw);
+    return NUMBER.test(raw) && Number.isSafeInteger(value)
+      ? value
+      : refuse("USAGE", `${what} “${key}” must be a whole number.`);
+  });
+}
+
+function parseKeyed<V>(
+  items: readonly string[],
+  what: string,
+  parseValue: (key: string, raw: string) => V | Refusal,
+): Record<string, V> | Refusal {
+  const out: Record<string, V> = {};
   for (const item of items) {
     const eq = item.indexOf("=");
     if (eq <= 0)
@@ -70,21 +103,8 @@ export function parseAssignments(
         `“${key}” is reserved for Bardo and cannot be a ${what}.`,
       );
     if (key in out) return refuse("USAGE", `${what} “${key}” is given twice.`);
-    let value: Scalar;
-    if (/^-?\d+(\.\d+)?$/.test(raw) && Number.isFinite(Number(raw)))
-      value = Number(raw);
-    else if (raw === "true" || raw === "false") value = raw === "true";
-    else value = raw;
-    if (
-      numbersOnly &&
-      (typeof value !== "number" || !Number.isSafeInteger(value))
-    )
-      return refuse("USAGE", `${what} “${key}” must be a whole number.`);
-    if (typeof value === "string" && !validLine(value))
-      return refuse(
-        "BAD_TEXT",
-        `The value of “${key}” must be one line of up to 500 characters.`,
-      );
+    const value = parseValue(key, raw);
+    if (isRefusal(value)) return value;
     out[key] = value;
   }
   return out;
@@ -93,18 +113,19 @@ export function parseAssignments(
 export function parseExits(items: readonly string[]): Exit[] | Refusal {
   const out: Exit[] = [];
   for (const item of items) {
-    const m = /^([a-z][a-z0-9_-]{0,63})(?::(\d{1,6}))?$/.exec(item.trim());
-    if (!m || !isValidId(m[1] as string))
+    const [, to, mins] =
+      /^([a-z][a-z0-9_-]{0,63})(?::(\d{1,6}))?$/.exec(item.trim()) ?? [];
+    if (to === undefined || !isValidId(to))
       return refuse(
         "USAGE",
         `An exit looks like place-id or place-id:minutes (got “${item}”).`,
       );
-    const minutes = m[2] === undefined ? null : Number(m[2]);
+    const minutes = mins === undefined ? null : Number(mins);
     if (minutes !== null && minutes > 100_000)
       return refuse("USAGE", "A leg takes at most 100,000 minutes.");
-    if (out.some((e) => e.to === m[1]))
-      return refuse("USAGE", `The exit “${m[1]}” is given twice.`);
-    out.push({ to: m[1] as string, minutes });
+    if (out.some((e) => e.to === to))
+      return refuse("USAGE", `The exit “${to}” is given twice.`);
+    out.push({ to, minutes });
   }
   return out;
 }
@@ -289,7 +310,7 @@ export function decideAdd(
   }
   const facts = parseAssignments(input.facts ?? [], "fact");
   if (isRefusal(facts)) return facts;
-  const counters = parseAssignments(input.counters ?? [], "counter", true);
+  const counters = parseCounterAssignments(input.counters ?? [], "counter");
   if (isRefusal(counters)) return counters;
   const secret = parseAssignments(input.secrets ?? [], "secret");
   if (isRefusal(secret)) return secret;
@@ -322,11 +343,11 @@ export function decideAdd(
       : { shownAs: input.shownAs.normalize("NFC") }),
     at,
     exits,
-    facts: facts as Record<string, Scalar>,
-    counters: counters as Record<string, number>,
+    facts,
+    counters,
     conditions: [],
     managed: {},
-    secret: secret as Record<string, Scalar>,
+    secret,
     extra: [],
   };
   let body = "";

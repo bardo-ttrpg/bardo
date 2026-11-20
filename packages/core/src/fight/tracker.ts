@@ -18,7 +18,7 @@ export function nextTurn(f: Fight): Fight | null {
       i = 0;
       round++;
     }
-    if ((f.order[i] as Combatant).left === null)
+    if (f.order[i]?.left === null)
       return { ...f, current: i, round, turns: f.turns + 1 };
   }
   return null;

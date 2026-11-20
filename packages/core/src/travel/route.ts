@@ -10,10 +10,15 @@ export interface Leg {
   readonly minutes: number | null;
 }
 
+/** A leg of a route that was found: every one of them has its time. */
+export interface TimedLeg extends Leg {
+  readonly minutes: number;
+}
+
 export type Route =
   | {
       readonly ok: true;
-      readonly legs: readonly Leg[];
+      readonly legs: readonly TimedLeg[];
       readonly minutes: number;
     }
   | { readonly ok: false; readonly code: "ALREADY_THERE" | "NO_ROUTE" }
@@ -40,7 +45,13 @@ export function planRoute(input: {
 
   type State =
     | { id: string; minutes: number; legs: number; prev: null; via: null }
-    | { id: string; minutes: number; legs: number; prev: State; via: Exit };
+    | {
+        id: string;
+        minutes: number;
+        legs: number;
+        prev: State;
+        via: { readonly minutes: number };
+      };
   const before = (a: State, b: State) =>
     a.minutes !== b.minutes
       ? a.minutes < b.minutes
@@ -90,20 +101,21 @@ export function planRoute(input: {
     }
     if (s.legs >= MAX_TRAVEL_LEGS) continue;
     for (const e of exits(s.id)) {
-      if (e.minutes === null) continue;
+      const minutes = e.minutes;
+      if (minutes === null) continue;
       const seen = settled.get(e.to);
       if (seen !== undefined && seen <= s.legs + 1) continue;
       push({
         id: e.to,
-        minutes: s.minutes + e.minutes,
+        minutes: s.minutes + minutes,
         legs: s.legs + 1,
         prev: s,
-        via: e,
+        via: { minutes },
       });
     }
   }
   if (found) {
-    const legs: Leg[] = [];
+    const legs: TimedLeg[] = [];
     for (let s: State = found; s.prev !== null; s = s.prev)
       legs.unshift({
         from: s.prev.id,

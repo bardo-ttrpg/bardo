@@ -1,6 +1,7 @@
 import { type CampaignConfig, combatChoice } from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { elementAt } from "../guards.ts";
 import { type Tally, tally, tallyText } from "../fight/tally.ts";
 import {
   currentOf,
@@ -206,7 +207,7 @@ export function decideFightStart(
     const here =
       party !== null && ids.some((id) => world.config.party.includes(id))
         ? party
-        : placeOf(ids[0] as string);
+        : placeOf(elementAt(ids, 0));
     const away = ids.filter((id) => here === null || placeOf(id) !== here);
     if (away.length) {
       const show =
@@ -260,7 +261,7 @@ export function decideFightStart(
       });
     }
     ordered = ids
-      .map((id, i) => ({ id, init: totals[i] as number, left: null, i }))
+      .map((id, i) => ({ id, init: elementAt(totals, i), left: null, i }))
       .sort((a, b) => b.init - a.init || a.i - b.i)
       .map(({ id, init }) => ({
         id,
@@ -291,7 +292,7 @@ export function decideFightStart(
       message:
         'bardo.json does not say how fights are resolved ("combat": null). Ask the player, then set "combat" to a rule id or "none".',
     });
-  const first = ordered[0]?.id as string;
+  const first = elementAt(ordered, 0).id;
   return plan({
     command: "fight",
     summary: `${force ? `[forced: ${reason}] ` : ""}Fight started: ${ordered.map((c) => `${nameOf(world, c.id)}${c.init === null || secretInit.has(c.id) ? "" : ` (${c.init})`}`).join(", ")}. Round 1: ${nameOf(world, first)}'s turn`,
@@ -320,13 +321,14 @@ export function decideFightTurn(
   const bad = noteRefusal(input.note);
   if (bad) return bad;
   const next = nextTurn(f);
-  if (!next)
+  const current = next ? currentOf(next) : null;
+  if (!next || !current)
     return refuse(
       "NOT_IN_FIGHT",
       "No one is left in the fight.",
       "End it with bardo fight end, or bring someone in with bardo fight join.",
     );
-  const who = (currentOf(next) as Combatant).id;
+  const who = current.id;
   return plan({
     command: "fight",
     summary: `Round ${next.round}: ${nameOf(world, who)}'s turn${input.note ? ` (${input.note})` : ""}`,

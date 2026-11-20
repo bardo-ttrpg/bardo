@@ -143,7 +143,7 @@ export function historyView(
   });
   const shown = visible.slice(-opts.limit).map(({ e, summary }) => {
     const repeated = e.rolls.find((r) => rerolls.has(r));
-    const rerollOf = repeated ? (rerolls.get(repeated) as string) : null;
+    const rerollOf = repeated ? (rerolls.get(repeated) ?? null) : null;
     if (repeated && rerollOf) flag(repeated, rerollOf, e.seq);
     return {
       seq: e.seq,

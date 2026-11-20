@@ -9,8 +9,8 @@ export const scriptedRng = (values: readonly number[]): Rng => {
   let i = 0;
   return {
     int: (n) => {
-      if (i >= values.length) throw new Error("scriptedRng: out of values");
-      const v = values[i++] as number;
+      const v = values[i++];
+      if (v === undefined) throw new Error("scriptedRng: out of values");
       if (!Number.isInteger(v) || v < 0 || v >= n)
         throw new Error(`scriptedRng: ${v} is not in [0, ${n})`);
       return v;

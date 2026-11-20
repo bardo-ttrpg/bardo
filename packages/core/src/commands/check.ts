@@ -139,7 +139,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
   const texts = new Map<string, string>();
   const text = (e: Entity) => texts.get(e.header.id) ?? "";
   for (const f of input.files) {
-    const folder = f.path.split("/")[0] as string;
+    const [folder = ""] = f.path.split("/");
     const kind = kindForFolder(folder);
     if (!kind) continue;
     try {
@@ -490,7 +490,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
       ".bardo/dice.jsonl",
     );
   const seqs = input.events.lines.map((e) => e.seq);
-  if (seqs.some((s, i) => i > 0 && s <= (seqs[i - 1] as number)))
+  if (seqs.some((s, i) => s <= (seqs[i - 1] ?? Number.NEGATIVE_INFINITY)))
     err("BAD_LOG", "Event numbers are not increasing.", ".bardo/events.jsonl");
   const rollLines = new Map(
     input.dice.lines.flatMap((d) => (d.type === "roll" ? [[d.id, d]] : [])),

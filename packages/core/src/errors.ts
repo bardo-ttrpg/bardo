@@ -234,9 +234,7 @@ export const refuse = (
 });
 
 export const isRefusal = (x: unknown): x is Refusal =>
-  typeof x === "object" &&
-  x !== null &&
-  (x as { _tag?: unknown })._tag === "Refusal";
+  typeof x === "object" && x !== null && "_tag" in x && x._tag === "Refusal";
 
 export const exitCodeFor = (code: ErrorCode) =>
   EXIT_CODES[ERROR_CODES[code][0]];

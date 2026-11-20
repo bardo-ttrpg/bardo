@@ -90,15 +90,17 @@ export function decideCounter(
     );
   const n = Number(m[2]);
   const before = Object.hasOwn(e.header.counters, name)
-    ? (e.header.counters[name] as number)
+    ? (e.header.counters[name] ?? null)
     : null;
-  if (before === null && m[1] !== "=")
+  const sign = m[1];
+  if (before === null && sign !== "=")
     return refuse(
       "UNKNOWN_COUNTER",
       `${e.header.id} has no counter “${name}”.`,
       `Set it first: bardo counter ${e.header.id} ${name} =<value>.`,
     );
-  const after = m[1] === "=" ? n : (before as number) + (m[1] === "+" ? n : -n);
+  const after =
+    sign === "=" || before === null ? n : before + (sign === "+" ? n : -n);
   if (Math.abs(after) > MAX_COUNTER)
     return refuse(
       "USAGE",

@@ -111,12 +111,13 @@ export function validateWrite(
   }
   const entity = /^(characters|npcs|places|things)\/([^/]+)\.md$/.exec(path);
   if (entity) {
+    const [, folder = "", name] = entity;
     try {
       const { header } = parseEntityFile(content);
       if (!header) return bad("it has no bardo: header");
-      if (header.kind !== kindForFolder(entity[1] as string))
+      if (header.kind !== kindForFolder(folder))
         return bad("its kind does not match its folder");
-      if (header.id !== entity[2]) return bad("its id does not match its name");
+      if (header.id !== name) return bad("its id does not match its name");
       return null;
     } catch (e) {
       if (!(e instanceof EntityFileError)) throw e;
