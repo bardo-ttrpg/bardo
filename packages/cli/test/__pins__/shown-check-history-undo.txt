@@ -1,0 +1,171 @@
+$ bardo check
+exit 0
+check: 0 error(s), 1 warning(s). entities 10, claims 0, events 1, rolls 0, voided 0, rerolls 0
+warning ID_REVEALS_NAME: Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as). (places/a nameless crossing.md)
+warning PATHS_HIDDEN: Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player).
+
+$ bardo check --json
+exit 0
+{"ok":true,"command":"check","revision":1,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"}],"counts":{"entities":10,"claims":0,"events":1,"rolls":0,"voided":0,"rerolls":0}},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
+
+$ bardo check --gm
+exit 0
+GM VIEW (spoilers)
+check: 0 error(s), 1 warning(s). entities 10, claims 0, events 1, rolls 0, voided 0, rerolls 0
+warning ID_REVEALS_NAME: Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as). (places/silverbriar.md)
+
+$ bardo check --gm --json
+exit 0
+{"ok":true,"command":"check","revision":1,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/silverbriar.md"}],"counts":{"entities":10,"claims":0,"events":1,"rolls":0,"voided":0,"rerolls":0},"view":"gm"},"warnings":[]}
+
+$ bardo check --fix
+exit 0
+Nothing to repair.
+check: 0 error(s), 1 warning(s). entities 10, claims 0, events 1, rolls 0, voided 0, rerolls 0
+warning ID_REVEALS_NAME: Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as). (places/a nameless crossing.md)
+warning PATHS_HIDDEN: Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player).
+
+$ bardo check --fix --json
+exit 0
+{"ok":true,"command":"check","revision":1,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"}],"counts":{"entities":10,"claims":0,"events":1,"rolls":0,"voided":0,"rerolls":0},"repaired":[],"cleared":[]},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
+
+$ bardo record The bell rings.
+exit 0
+Recorded ev-2 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.
+
+$ bardo counter hooded-pilgrim ward -1
+exit 0
+a hooded pilgrim: ward [hidden] -> [hidden] (a secret counter: its value is not shown; bardo scene --gm --as hooded-pilgrim shows it, never to the player).
+
+$ bardo roll d6+HP --who wren --reason Grit
+exit 0
+r-4: wren rolls 1d6[2] +HP([hidden]) = [hidden] (Grit)
+
+$ bardo learn wren A secret.
+exit 0
+wren learned (observed) [k_67bec70ed147faad81035de0]: A secret.
+
+$ bardo record GM aside. --gm
+exit 0
+Recorded ev-6 (GM only) at The Lantern Inn. Witnesses: none.
+
+$ bardo history
+exit 0
+2 record: The bell rings.
+4 roll: wren rolled 1d6+HP = ? (a secret stat) (Grit)
+
+$ bardo history --json
+exit 0
+{"ok":true,"command":"history","revision":6,"data":{"view":"party","events":[{"seq":2,"id":"ev-2","ts":"<ts>","command":"record","summary":"The bell rings.","undone":false,"rolls":[],"rerollOf":null},{"seq":4,"id":"ev-4","ts":"<ts>","command":"roll","summary":"wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":false,"rolls":["r-4"],"rerollOf":null}],"total":2},"warnings":[]}
+
+$ bardo history --rolls
+exit 0
+r-4 wren 1d6+HP = [hidden] (Grit)
+
+$ bardo history --rolls --json
+exit 0
+{"ok":true,"command":"history","revision":6,"data":{"view":"party","rolls":[{"id":"r-4","seq":4,"ts":"<ts>","expr":"1d6+HP","total":"[hidden]","who":"wren","reason":"Grit","check":null,"voided":false,"rerollOf":null}],"total":1},"warnings":[]}
+
+$ bardo history --as wren
+exit 0
+2 record: The bell rings.
+4 roll: wren rolled 1d6+HP = ? (a secret stat) (Grit)
+5 learn: wren learned: A secret.
+
+$ bardo history --as wren --json
+exit 0
+{"ok":true,"command":"history","revision":6,"data":{"view":"character","events":[{"seq":2,"id":"ev-2","ts":"<ts>","command":"record","summary":"The bell rings.","undone":false,"rolls":[],"rerollOf":null},{"seq":4,"id":"ev-4","ts":"<ts>","command":"roll","summary":"wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":false,"rolls":["r-4"],"rerollOf":null},{"seq":5,"id":"ev-5","ts":"<ts>","command":"learn","summary":"wren learned: A secret.","undone":false,"rolls":[],"rerollOf":null}],"total":3},"warnings":[]}
+
+$ bardo history --gm
+exit 0
+GM VIEW (spoilers)
+1 accept: Accepted 0 hand-edited file(s)
+2 record: The bell rings.
+3 counter: Sister Ide: the secret counter ward changed
+4 roll: wren rolled 1d6+HP = ? (a secret stat) (Grit)
+5 learn: wren learned: A secret.
+6 record: [GM] GM aside.
+
+$ bardo history --gm --json
+exit 0
+{"ok":true,"command":"history","revision":6,"data":{"view":"gm","events":[{"seq":1,"id":"ev-1","ts":"<ts>","command":"accept","summary":"Accepted 0 hand-edited file(s)","undone":false,"rolls":[],"rerollOf":null},{"seq":2,"id":"ev-2","ts":"<ts>","command":"record","summary":"The bell rings.","undone":false,"rolls":[],"rerollOf":null},{"seq":3,"id":"ev-3","ts":"<ts>","command":"counter","summary":"Sister Ide: the secret counter ward changed","undone":false,"rolls":[],"rerollOf":null},{"seq":4,"id":"ev-4","ts":"<ts>","command":"roll","summary":"wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":false,"rolls":["r-4"],"rerollOf":null},{"seq":5,"id":"ev-5","ts":"<ts>","command":"learn","summary":"wren learned: A secret.","undone":false,"rolls":[],"rerollOf":null},{"seq":6,"id":"ev-6","ts":"<ts>","command":"record","summary":"[GM] GM aside.","undone":false,"rolls":[],"rerollOf":null}],"total":6},"warnings":[]}
+
+$ bardo history --gm --as hooded-pilgrim -n 2
+exit 0
+GM VIEW (spoilers)
+2 record: The bell rings.
+3 counter: Sister Ide: the secret counter ward changed
+
+$ bardo history --gm --as hooded-pilgrim -n 2 --json
+exit 0
+{"ok":true,"command":"history","revision":6,"data":{"view":"gm","events":[{"seq":2,"id":"ev-2","ts":"<ts>","command":"record","summary":"The bell rings.","undone":false,"rolls":[],"rerollOf":null},{"seq":3,"id":"ev-3","ts":"<ts>","command":"counter","summary":"Sister Ide: the secret counter ward changed","undone":false,"rolls":[],"rerollOf":null}],"total":2},"warnings":[]}
+
+$ bardo undo
+exit 0
+Undid event 6 (record, hidden from the party). Restored: sessions/<date>.md.
+
+$ bardo undo --json
+exit 0
+{"ok":true,"command":"undo","revision":8,"data":{"undid":5,"command":"learn","summary":null,"files":[{"name":"knowledge of Wren","id":"wren","path":"knowledge/wren.md"}],"voided":[],"seq":8,"hidden":true},"warnings":[]}
+
+$ bardo undo
+exit 0
+Undid event 4 (roll: wren rolled 1d6+HP = ? (a secret stat) (Grit)). Voided: r-4.
+
+$ bardo undo --json
+exit 0
+{"ok":true,"command":"undo","revision":10,"data":{"undid":3,"command":"counter","summary":null,"files":[{"name":"a hooded pilgrim"}],"voided":[],"seq":10,"hidden":true},"warnings":[]}
+
+$ bardo check
+exit 0
+check: 0 error(s), 2 warning(s). entities 10, claims 4, events 10, rolls 1, voided 1, rerolls 0
+warning ID_REVEALS_NAME: Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as). (places/a nameless crossing.md)
+warning HAND_EDIT: This file changed outside Bardo. (npcs/hollis.md)
+warning PATHS_HIDDEN: Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player).
+
+$ bardo check --json
+exit 0
+{"ok":true,"command":"check","revision":10,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"},{"code":"HAND_EDIT","message":"This file changed outside Bardo.","path":"npcs/hollis.md"}],"counts":{"entities":10,"claims":4,"events":10,"rolls":1,"voided":1,"rerolls":0}},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
+
+$ bardo check --accept
+exit 0
+check: 0 error(s), 2 warning(s). entities 10, claims 4, events 10, rolls 1, voided 1, rerolls 0
+warning ID_REVEALS_NAME: Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as). (places/a nameless crossing.md)
+warning HAND_EDIT: This file changed outside Bardo. (npcs/hollis.md)
+Accepted 1 hand-edited file(s).
+warning PATHS_HIDDEN: Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player).
+
+$ bardo undo
+exit 0
+Undid event 2 (record: The bell rings.). Restored: knowledge of Hollis, knowledge of a hooded pilgrim, knowledge of Tamsin, knowledge of Wren, sessions/<date>.md.
+
+$ bardo check --accept --json
+exit 0
+{"ok":true,"command":"check","revision":13,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"}],"counts":{"entities":10,"claims":0,"events":12,"rolls":1,"voided":1,"rerolls":0},"accepted":[]},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
+
+$ bardo add npc Ghost --id spirit --at lantern-inn --shown-as a pale shape
+exit 0
+Added npc spirit (npcs/spirit.md) at lantern-inn, shown as “a pale shape”.
+
+$ bardo undo
+exit 0
+Undid event 14 (add, hidden from the party). Restored: a pale shape.
+
+$ bardo add npc Ghost --id spirit --at lantern-inn --shown-as a pale shape
+exit 0
+Added npc spirit (npcs/spirit.md) at lantern-inn, shown as “a pale shape”.
+
+$ bardo undo --json
+exit 0
+{"ok":true,"command":"undo","revision":17,"data":{"undid":16,"command":"add","summary":null,"files":[{"name":"a pale shape"}],"voided":[],"seq":17,"hidden":true},"warnings":[]}
+
+$ bardo history -n 3
+exit 0
+4 roll: wren rolled 1d6+HP = ? (a secret stat) (Grit) [undone]
+9 undo: Undid event 4: wren rolled 1d6+HP = ? (a secret stat) (Grit)
+12 undo: Undid event 2: The bell rings.
+
+$ bardo history -n 3 --json
+exit 0
+{"ok":true,"command":"history","revision":17,"data":{"view":"party","events":[{"seq":4,"id":"ev-4","ts":"<ts>","command":"roll","summary":"wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":true,"rolls":["r-4"],"rerollOf":null},{"seq":9,"id":"ev-9","ts":"<ts>","command":"undo","summary":"Undid event 4: wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":false,"rolls":[],"rerollOf":null},{"seq":12,"id":"ev-12","ts":"<ts>","command":"undo","summary":"Undid event 2: The bell rings.","undone":false,"rolls":[],"rerollOf":null}],"total":4},"warnings":[]}
+

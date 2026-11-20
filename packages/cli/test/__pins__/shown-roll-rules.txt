@@ -1,0 +1,216 @@
+$ bardo rules
+exit 0
+notice  draft  2d6+WITS  [10+: success, 7-9: clue, -6: nothing]
+struggle  draft  2d6+GRIT  [10+: prevail, 7-9: trade, -6: falter]
+
+$ bardo rules --json
+exit 0
+{"ok":true,"command":"rules","revision":1,"data":{"rules":[{"id":"notice","status":"draft","approval":"draft","changed":false,"roll":"2d6+WITS","bands":["10+: success","7-9: clue","-6: nothing"],"tie":null},{"id":"struggle","status":"draft","approval":"draft","changed":false,"roll":"2d6+GRIT","bands":["10+: prevail","7-9: trade","-6: falter"],"tie":"defender"}],"unreadable":[]},"warnings":[]}
+
+$ bardo rules show notice
+exit 0
+notice (draft): roll 2d6+WITS
+Bands: 10+: success, 7-9: clue, -6: nothing
+
+# Notice
+
+When a character looks for something hidden, roll 2d6 + wits. On 10 or more they find it; on 7 to 9 they find a clue; on 6 or less they find nothing and lose time.
+
+$ bardo rules show notice --json
+exit 0
+{"ok":true,"command":"rules","revision":1,"data":{"view":"party","id":"notice","status":"draft","approval":"draft","changed":false,"roll":"2d6+WITS","bands":["10+: success","7-9: clue","-6: nothing"],"tie":null,"name":null,"text":"# Notice\n\nWhen a character looks for something hidden, roll 2d6 + wits. On 10 or more they find it; on 7 to 9 they find a clue; on 6 or less they find nothing and lose time."},"warnings":[]}
+
+$ bardo rules show notice --gm
+exit 0
+GM VIEW (spoilers)
+notice (draft): roll 2d6+WITS
+Bands: 10+: success, 7-9: clue, -6: nothing
+
+# Notice
+
+When a character looks for something hidden, roll 2d6 + wits. On 10 or more they find it; on 7 to 9 they find a clue; on 6 or less they find nothing and lose time.
+
+$ bardo rules show notice --gm --json
+exit 0
+{"ok":true,"command":"rules","revision":1,"data":{"view":"gm","id":"notice","status":"draft","approval":"draft","changed":false,"roll":"2d6+WITS","bands":["10+: success","7-9: clue","-6: nothing"],"tie":null,"name":null,"text":"# Notice\n\nWhen a character looks for something hidden, roll 2d6 + wits. On 10 or more they find it; on 7 to 9 they find a clue; on 6 or less they find nothing and lose time."},"warnings":[]}
+
+$ bardo rules add climb --roll 2d6+WITS --band 10+:up,-9:down --tie attacker --text Climb it.
+exit 0
+Drafted the check climb: roll 2d6+WITS; 10+: up, -9: down. Show the player this exact rule and ask "use this rule?"; run bardo rules approve climb only after a yes.
+
+$ bardo undo
+exit 0
+Undid event 2 (rules, hidden from the party). Restored: rules/climb.md.
+
+$ bardo rules add climb --roll 2d6+WITS --band 10+:up,-9:down --tie attacker --text Climb it. --json
+exit 0
+{"ok":true,"command":"rules","revision":4,"data":{"id":"climb","status":"draft","roll":"2d6+WITS","bands":["10+: up","-9: down"],"tie":"attacker","path":"rules/climb.md"},"warnings":[]}
+
+$ bardo rules add climb --roll 2d6
+exit 2
+stderr: error RULE_EXISTS: rules/climb.md already exists.
+hint: Show it with bardo rules show, or pick another id.
+
+$ bardo rules add climb --roll 2d6 --json
+exit 2
+{"ok":false,"error":{"code":"RULE_EXISTS","message":"rules/climb.md already exists.","hint":"Show it with bardo rules show, or pick another id."}}
+
+$ bardo rules approve notice
+exit 0
+Approved the check notice: roll 2d6+WITS; 10+: success, 7-9: clue, -6: nothing.
+
+$ bardo undo
+exit 0
+Undid event 5 (rules: The player approved the check notice (2d6+WITS; 10+: success, 7-9: clue, -6: nothing)). Restored: rules/notice.md.
+
+$ bardo rules approve notice --json
+exit 0
+{"ok":true,"command":"rules","revision":7,"data":{"id":"notice","status":"approved","roll":"2d6+WITS","bands":["10+: success","7-9: clue","-6: nothing"],"tie":null,"hash":"e5d86c4623bf85c8e5941b5cef061738c1278c0ed55fc678c1143aad81b41faf","was":"draft"},"warnings":[]}
+
+$ bardo rules approve struggle
+exit 0
+Approved the check struggle: roll 2d6+GRIT; 10+: prevail, 7-9: trade, -6: falter.
+
+$ bardo rules approve struggle
+exit 0
+struggle is already approved as it stands.
+
+$ bardo rules approve struggle --json
+exit 0
+{"ok":true,"command":"rules","revision":8,"data":{"id":"struggle","status":"approved","roll":"2d6+GRIT","bands":["10+: prevail","7-9: trade","-6: falter"],"tie":"defender","hash":"013a14d06d26a2f17524a5e1d4d1dc30b43872a42eec9dd24d8405577a4bd90c","was":"approved"},"warnings":[]}
+
+$ bardo rules list
+exit 0
+climb  draft  2d6+WITS  [10+: up, -9: down]
+notice  approved  2d6+WITS  [10+: success, 7-9: clue, -6: nothing]
+struggle  approved  2d6+GRIT  [10+: prevail, 7-9: trade, -6: falter]
+
+$ bardo rules list --json
+exit 0
+{"ok":true,"command":"rules","revision":8,"data":{"rules":[{"id":"climb","status":"draft","approval":"draft","changed":false,"roll":"2d6+WITS","bands":["10+: up","-9: down"],"tie":"attacker"},{"id":"notice","status":"approved","approval":"approved","changed":false,"roll":"2d6+WITS","bands":["10+: success","7-9: clue","-6: nothing"],"tie":null},{"id":"struggle","status":"approved","approval":"approved","changed":false,"roll":"2d6+GRIT","bands":["10+: prevail","7-9: trade","-6: falter"],"tie":"defender"}],"unreadable":[]},"warnings":[]}
+
+$ bardo roll 2d6+1 --reason Luck
+exit 0
+r-9: GM rolls 2d6[2,1] +1 = 4 (Luck)
+
+$ bardo undo
+exit 0
+Undid event 9 (roll, hidden from the party). Voided: r-9.
+
+$ bardo roll 2d6+1 --reason Luck --json
+exit 0
+{"ok":true,"command":"roll","revision":11,"data":{"id":"r-11","expr":"2d6+1","who":null,"reason":"Luck","check":null,"terms":[{"kind":"dice","sign":1,"notation":"2d6","dice":[1,2],"kept":[0,1],"value":3},{"kind":"number","sign":1,"value":1}],"total":4,"secretStat":false,"band":null},"warnings":[{"code":"REROLL","message":"r-11 repeats r-9 with nothing happening in between. Narrate the first result."}]}
+
+$ bardo roll 2d6+WITS --who wren
+exit 0
+r-12: wren rolls 2d6[2,6] +WITS(2) = 10
+warning ROLL_WITHOUT_REASON: Give every roll a --reason, so history explains it.
+
+$ bardo undo
+exit 0
+Undid event 12 (roll: wren rolled 2d6+WITS = 10). Voided: r-12.
+
+$ bardo roll 2d6+WITS --who wren --json
+exit 0
+{"ok":true,"command":"roll","revision":14,"data":{"id":"r-14","expr":"2d6+WITS","who":"wren","reason":null,"check":null,"terms":[{"kind":"dice","sign":1,"notation":"2d6","dice":[6,6],"kept":[0,1],"value":12},{"kind":"stat","sign":1,"name":"WITS","value":2}],"total":14,"secretStat":false,"band":null},"warnings":[{"code":"ROLL_WITHOUT_REASON","message":"Give every roll a --reason, so history explains it."},{"code":"REROLL","message":"r-14 repeats r-12 with nothing happening in between. Narrate the first result."}]}
+
+$ bardo roll d6+HP --who wren --reason Grit
+exit 0
+r-15: wren rolls 1d6[6] +HP([hidden]) = [hidden] (Grit)
+
+$ bardo undo
+exit 0
+Undid event 15 (roll: wren rolled 1d6+HP = ? (a secret stat) (Grit)). Voided: r-15.
+
+$ bardo roll d6+HP --who wren --reason Grit --json
+exit 0
+{"ok":true,"command":"roll","revision":17,"data":{"id":"r-17","expr":"1d6+HP","who":"wren","reason":"Grit","check":null,"terms":[{"kind":"dice","sign":1,"notation":"1d6","dice":[6],"kept":[0],"value":6},{"kind":"stat","sign":1,"name":"HP","value":"[hidden]"}],"total":"[hidden]","secretStat":true,"band":null},"warnings":[{"code":"REROLL","message":"r-17 repeats r-15 with nothing happening in between. Narrate the first result."}]}
+
+$ bardo roll 4d6kh3
+exit 0
+r-18: GM rolls 4d6kh3[2,6,4,4] = 14
+warning ROLL_WITHOUT_REASON: Give every roll a --reason, so history explains it.
+
+$ bardo undo
+exit 0
+Undid event 18 (roll, hidden from the party). Voided: r-18.
+
+$ bardo roll 4d6kh3 --json
+exit 0
+{"ok":true,"command":"roll","revision":20,"data":{"id":"r-20","expr":"4d6kh3","who":null,"reason":null,"check":null,"terms":[{"kind":"dice","sign":1,"notation":"4d6kh3","dice":[4,4,6,3],"kept":[0,1,2],"value":14}],"total":14,"secretStat":false,"band":null},"warnings":[{"code":"ROLL_WITHOUT_REASON","message":"Give every roll a --reason, so history explains it."},{"code":"REROLL","message":"r-20 repeats r-18 with nothing happening in between. Narrate the first result."}]}
+
+$ bardo roll 6d10>=8 --who tamsin
+exit 0
+r-21: tamsin rolls 6d10>=8[4,6,3,6,1,8]=1 = 1
+warning ROLL_WITHOUT_REASON: Give every roll a --reason, so history explains it.
+
+$ bardo undo
+exit 0
+Undid event 21 (roll: tamsin rolled 6d10>=8 = 1). Voided: r-21.
+
+$ bardo roll 6d10>=8 --who tamsin --json
+exit 0
+{"ok":true,"command":"roll","revision":23,"data":{"id":"r-23","expr":"6d10>=8","who":"tamsin","reason":null,"check":null,"terms":[{"kind":"dice","sign":1,"notation":"6d10>=8","dice":[8,9,1,1,6,8],"kept":[0,1,5],"value":3,"pool":8}],"total":3,"secretStat":false,"band":null},"warnings":[{"code":"ROLL_WITHOUT_REASON","message":"Give every roll a --reason, so history explains it."},{"code":"REROLL","message":"r-23 repeats r-21 with nothing happening in between. Narrate the first result."}]}
+
+$ bardo roll --check notice --who wren
+exit 0
+notice: r-24: wren rolls 2d6[4,3] +WITS(2) = 9 (clue)
+
+$ bardo undo
+exit 0
+Undid event 24 (roll: wren rolled notice (2d6+WITS) = 9: clue). Voided: r-24.
+
+$ bardo roll --check notice --who wren --json
+exit 0
+{"ok":true,"command":"roll","revision":26,"data":{"id":"r-26","expr":"2d6+WITS","who":"wren","reason":null,"check":"notice","terms":[{"kind":"dice","sign":1,"notation":"2d6","dice":[4,1],"kept":[0,1],"value":5},{"kind":"stat","sign":1,"name":"WITS","value":2}],"total":7,"band":"clue","secretStat":false},"warnings":[{"code":"REROLL","message":"r-26 repeats r-24 with nothing happening in between. Narrate the first result."}]}
+
+$ bardo roll --check struggle --who tamsin --vs hooded-pilgrim --reason Shove
+exit 0
+struggle: r-27: tamsin rolls 2d6[5,4] +GRIT(2) = 11 (prevail); r-27-2: hooded-pilgrim rolls 2d6[5,4] +GRIT(1) = 10 (prevail). tamsin wins (Shove)
+
+$ bardo undo
+exit 0
+Undid event 27 (roll: tamsin vs hooded-pilgrim: struggle 11 to 10, tamsin wins (Shove)). Voided: r-27, r-27-2.
+
+$ bardo roll --check struggle --who tamsin --vs hooded-pilgrim --reason Shove --json
+exit 0
+{"ok":true,"command":"roll","revision":29,"data":{"check":"struggle","expr":"2d6+GRIT","who":"tamsin","vs":"hooded-pilgrim","reason":"Shove","attacker":{"id":"r-29","expr":"2d6+GRIT","who":"tamsin","reason":"Shove","check":"struggle","terms":[{"kind":"dice","sign":1,"notation":"2d6","dice":[6,6],"kept":[0,1],"value":12},{"kind":"stat","sign":1,"name":"GRIT","value":2}],"total":14,"band":"prevail","secretStat":false},"defender":{"id":"r-29-2","expr":"2d6+GRIT","who":"hooded-pilgrim","reason":"Shove","check":"struggle","terms":[{"kind":"dice","sign":1,"notation":"2d6","dice":[5,3],"kept":[0,1],"value":8},{"kind":"stat","sign":1,"name":"GRIT","value":1}],"total":9,"band":"trade","secretStat":false},"winner":"attacker"},"warnings":[{"code":"REROLL","message":"r-29 repeats r-27 with nothing happening in between. Narrate the first result."},{"code":"REROLL","message":"r-29-2 repeats r-27-2 with nothing happening in between. Narrate the first result."}]}
+
+$ bardo roll --check struggle --who wren --vs hollis
+exit 0
+struggle: r-30: wren rolls 2d6[6,4] +GRIT(0) = 10 (prevail); r-30-2: hollis rolls 2d6[1,6] +GRIT(1) = 8 (trade). wren wins
+
+$ bardo undo
+exit 0
+Undid event 30 (roll: wren vs hollis: struggle 10 to 8, wren wins). Voided: r-30, r-30-2.
+
+$ bardo roll --check struggle --who wren --vs hollis --json
+exit 0
+{"ok":true,"command":"roll","revision":32,"data":{"check":"struggle","expr":"2d6+GRIT","who":"wren","vs":"hollis","reason":null,"attacker":{"id":"r-32","expr":"2d6+GRIT","who":"wren","reason":null,"check":"struggle","terms":[{"kind":"dice","sign":1,"notation":"2d6","dice":[2,5],"kept":[0,1],"value":7},{"kind":"stat","sign":1,"name":"GRIT","value":0}],"total":7,"band":"trade","secretStat":false},"defender":{"id":"r-32-2","expr":"2d6+GRIT","who":"hollis","reason":null,"check":"struggle","terms":[{"kind":"dice","sign":1,"notation":"2d6","dice":[2,3],"kept":[0,1],"value":5},{"kind":"stat","sign":1,"name":"GRIT","value":1}],"total":6,"band":"falter","secretStat":false},"winner":"attacker"},"warnings":[{"code":"REROLL","message":"r-32 repeats r-30 with nothing happening in between. Narrate the first result."},{"code":"REROLL","message":"r-32-2 repeats r-30-2 with nothing happening in between. Narrate the first result."}]}
+
+$ bardo roll 2d6 --reason Same
+exit 0
+r-33: GM rolls 2d6[2,5] = 7 (Same)
+
+$ bardo roll 2d6 --reason Same
+exit 0
+r-34: GM rolls 2d6[6,4] = 10 (Same)
+warning REROLL: r-34 repeats r-33 with nothing happening in between. Narrate the first result.
+
+$ bardo roll --check climb --who wren
+exit 2
+stderr: error CHECK_NOT_APPROVED: The check “climb” is a draft: the player has not approved it.
+hint: Show the player bardo rules show climb, ask "use this rule?", and run bardo rules approve climb only after a yes.
+
+$ bardo roll --check climb --who wren --json
+exit 2
+{"ok":false,"error":{"code":"CHECK_NOT_APPROVED","message":"The check “climb” is a draft: the player has not approved it.","hint":"Show the player bardo rules show climb, ask \"use this rule?\", and run bardo rules approve climb only after a yes."}}
+
+$ bardo roll
+exit 1
+stderr: error USAGE: Give the dice to roll (bardo roll 2d6+1), or an approved check (bardo roll --check <rule>).
+
+$ bardo roll --json
+exit 1
+{"ok":false,"error":{"code":"USAGE","message":"Give the dice to roll (bardo roll 2d6+1), or an approved check (bardo roll --check <rule>).","hint":null}}
+

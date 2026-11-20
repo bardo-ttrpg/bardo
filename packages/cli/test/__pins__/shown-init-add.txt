@@ -1,0 +1,78 @@
+$ bardo init <campaign> --name Pin Camp
+exit 0
+Created campaign “Pin Camp” in <campaign>.
+Next: bardo add place "<name>", then bardo add character "<name>" --at <place>.
+
+$ bardo init <campaign> --json
+exit 2
+{"ok":false,"error":{"code":"CAMPAIGN_EXISTS","message":"<campaign> already holds bardo.json.","hint":null}}
+
+$ bardo add place The Yard --exit gate:3
+exit 0
+Added place the-yard (places/the-yard.md).
+warning DANGLING_EXIT: The exit to “gate” leads nowhere yet. Add that place too.
+
+$ bardo undo
+exit 0
+Undid event 2 (add, hidden from the party). Restored: The Yard.
+
+$ bardo add place The Yard --exit gate:3 --json
+exit 0
+{"ok":true,"command":"add","revision":4,"data":{"kind":"place","id":"the-yard","name":"The Yard","path":"places/the-yard.md","at":null,"party":[],"secrets":0,"gmText":false,"seq":4},"warnings":[{"code":"DANGLING_EXIT","message":"The exit to “gate” leads nowhere yet. Add that place too."}]}
+
+$ bardo add place The Gate --id gate
+exit 0
+Added place gate (places/gate.md).
+
+$ bardo undo
+exit 0
+Undid event 5 (add, hidden from the party). Restored: The Gate.
+
+$ bardo add place The Gate --id gate --json
+exit 0
+{"ok":true,"command":"add","revision":7,"data":{"kind":"place","id":"gate","name":"The Gate","path":"places/gate.md","at":null,"party":[],"secrets":0,"gmText":false,"seq":7},"warnings":[]}
+
+$ bardo add character Ash --at the-yard --fact wits=2 --counter hp=5
+exit 0
+Added character ash (characters/ash.md) at the-yard.
+
+$ bardo undo
+exit 0
+Undid event 8 (add, hidden from the party). Restored: Ash, bardo.json.
+
+$ bardo add character Ash --at the-yard --fact wits=2 --counter hp=5 --json
+exit 0
+{"ok":true,"command":"add","revision":10,"data":{"kind":"character","id":"ash","name":"Ash","path":"characters/ash.md","at":"the-yard","party":["ash"],"secrets":0,"gmText":false,"seq":10},"warnings":[]}
+
+$ bardo add npc Mara Vell --at the-yard --shown-as a masked guard --secret oath=crown --gm-text She is the heir. --text A guard in a mask.
+exit 0
+Added npc masked-guard (npcs/masked-guard.md) at the-yard, shown as “a masked guard”. Stored 1 secret(s) and GM-only text for the GM.
+
+$ bardo undo
+exit 0
+Undid event 11 (add, hidden from the party). Restored: a masked guard.
+
+$ bardo add npc Mara Vell --at the-yard --shown-as a masked guard --secret oath=crown --gm-text She is the heir. --text A guard in a mask. --json
+exit 0
+{"ok":true,"command":"add","revision":13,"data":{"kind":"npc","id":"masked-guard","shownAs":"a masked guard","path":"npcs/masked-guard.md","at":"the-yard","party":["ash"],"secrets":1,"gmText":true,"seq":13},"warnings":[]}
+
+$ bardo add thing Rope --at ash
+exit 0
+Added thing rope (things/rope.md) at ash.
+
+$ bardo undo
+exit 0
+Undid event 14 (add, hidden from the party). Restored: Rope.
+
+$ bardo add thing Rope --at ash --json
+exit 0
+{"ok":true,"command":"add","revision":16,"data":{"kind":"thing","id":"rope","name":"Rope","path":"things/rope.md","at":"ash","party":["ash"],"secrets":0,"gmText":false,"seq":16},"warnings":[]}
+
+$ bardo add npc Mara Vell
+exit 0
+Added npc mara-vell (npcs/mara-vell.md).
+
+$ bardo add npc Mara Vell --json
+exit 2
+{"ok":false,"error":{"code":"ID_TAKEN","message":"The id “mara-vell” is taken.","hint":"Pass --id <other-id>."}}
+

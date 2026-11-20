@@ -1,0 +1,130 @@
+$ bardo record The bell rings.
+exit 0
+Recorded ev-2 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.
+
+$ bardo undo
+exit 0
+Undid event 2 (record: The bell rings.). Restored: knowledge of Hollis, knowledge of a hooded pilgrim, knowledge of Tamsin, knowledge of Wren, sessions/<date>.md.
+
+$ bardo record The bell rings. --json
+exit 0
+{"ok":true,"command":"record","revision":4,"data":{"event":"ev-4","text":"The bell rings.","gm":false,"place":{"id":"lantern-inn","name":"The Lantern Inn"},"witnesses":[{"id":"hollis","name":"Hollis"},{"name":"a hooded pilgrim"},{"id":"tamsin","name":"Tamsin"},{"id":"wren","name":"Wren"}],"session":"sessions/<date>.md"},"warnings":[]}
+
+$ bardo record The thief hides. --gm
+exit 0
+Recorded ev-5 (GM only) at The Lantern Inn. Witnesses: none.
+
+$ bardo undo
+exit 0
+Undid event 5 (record, hidden from the party). Restored: sessions/<date>.md.
+
+$ bardo record The thief hides. --gm --json
+exit 0
+{"ok":true,"command":"record","revision":7,"data":{"event":"ev-7","gm":true,"place":{"id":"lantern-inn","name":"The Lantern Inn"},"witnesses":[],"session":"sessions/<date>.md"},"warnings":[]}
+
+$ bardo record A whisper. --who hooded-pilgrim,wren
+exit 0
+Recorded ev-8 at The Lantern Inn. Witnesses: a hooded pilgrim, Wren.
+
+$ bardo undo
+exit 0
+Undid event 8 (record: A whisper.). Restored: knowledge of a hooded pilgrim, knowledge of Wren, sessions/<date>.md.
+
+$ bardo record A whisper. --who hooded-pilgrim,wren --json
+exit 0
+{"ok":true,"command":"record","revision":10,"data":{"event":"ev-10","text":"A whisper.","gm":false,"place":{"id":"lantern-inn","name":"The Lantern Inn"},"witnesses":[{"name":"a hooded pilgrim"},{"id":"wren","name":"Wren"}],"session":"sessions/<date>.md"},"warnings":[]}
+
+$ bardo record Water rises. --at silverbriar
+exit 0
+Recorded ev-11 at a nameless crossing. Witnesses: none.
+
+$ bardo undo
+exit 0
+Undid event 11 (record, hidden from the party). Restored: sessions/<date>.md.
+
+$ bardo record Water rises. --at silverbriar --json
+exit 0
+{"ok":true,"command":"record","revision":13,"data":{"event":"ev-13","text":"Water rises.","gm":false,"place":{"name":"a nameless crossing"},"witnesses":[],"session":"sessions/<date>.md"},"warnings":[]}
+
+$ bardo record A cart passes. --at square
+exit 0
+Recorded ev-14 at Millbrook Square. Witnesses: none.
+
+$ bardo undo
+exit 0
+Undid event 14 (record, hidden from the party). Restored: sessions/<date>.md.
+
+$ bardo record A cart passes. --at square --json
+exit 0
+{"ok":true,"command":"record","revision":16,"data":{"event":"ev-16","text":"A cart passes.","gm":false,"place":{"id":"square","name":"Millbrook Square"},"witnesses":[],"session":"sessions/<date>.md"},"warnings":[]}
+
+$ bardo learn wren The bell is cracked.
+exit 0
+wren learned (observed) [k_8740a053e919a51a4468efd2]: The bell is cracked.
+
+$ bardo undo
+exit 0
+Undid event 17 (learn, hidden from the party). Restored: knowledge of Wren.
+
+$ bardo learn wren The bell is cracked. --json
+exit 0
+{"ok":true,"command":"learn","revision":19,"data":{"event":"ev-19","who":"wren","claim":"k_f74df10c5b350d81e325d5e8","mode":"observed","text":"The bell is cracked.","from":null,"name":null},"warnings":[]}
+
+$ bardo learn tamsin Hollis owes money. --from hooded-pilgrim
+exit 0
+tamsin learned (told) [k_77a3a4c109ab471fbe7461e4]: Hollis owes money.
+
+$ bardo undo
+exit 0
+Undid event 20 (learn, hidden from the party). Restored: knowledge of Tamsin.
+
+$ bardo learn tamsin Hollis owes money. --from hooded-pilgrim --json
+exit 0
+{"ok":true,"command":"learn","revision":22,"data":{"event":"ev-22","who":"tamsin","claim":"k_650cb9090753c5622433381e","mode":"told","text":"Hollis owes money.","from":"hooded-pilgrim","name":null},"warnings":[]}
+
+$ bardo learn wren She is Sister Ide. --name hooded-pilgrim
+exit 0
+wren learned (observed) [k_1c4fc3dced6fbbdbe55c1048]: She is Sister Ide.
+
+$ bardo undo
+exit 0
+Undid event 23 (learn, hidden from the party). Restored: knowledge of Wren.
+
+$ bardo learn wren She is Sister Ide. --name hooded-pilgrim --json
+exit 0
+{"ok":true,"command":"learn","revision":25,"data":{"event":"ev-25","who":"wren","claim":"k_8a678e8bcc80ee0bb1be46a0","mode":"observed","text":"She is Sister Ide.","from":null,"name":"hooded-pilgrim"},"warnings":[]}
+
+$ bardo learn wren The bell is cracked.
+exit 0
+Nothing new: they already know this.
+warning ALREADY_KNOWN: wren already holds this (k_f74df10c5b350d81e325d5e8).
+
+$ bardo learn wren The bell is cracked.
+exit 0
+Nothing new: they already know this.
+warning ALREADY_KNOWN: wren already holds this (k_f74df10c5b350d81e325d5e8).
+
+$ bardo learn wren The bell is cracked. --json
+exit 0
+{"ok":true,"command":"learn","revision":25,"data":{"event":null,"who":"wren","claim":"k_f74df10c5b350d81e325d5e8","text":"The bell is cracked."},"warnings":[{"code":"ALREADY_KNOWN","message":"wren already holds this (k_f74df10c5b350d81e325d5e8)."}]}
+
+$ bardo learn wren --forget k_f74df10c5b350d81e325d5e8
+exit 0
+wren forgot k_f74df10c5b350d81e325d5e8.
+
+$ bardo undo
+exit 0
+Undid event 26 (learn, hidden from the party). Restored: knowledge of Wren.
+
+$ bardo learn wren --forget k_f74df10c5b350d81e325d5e8 --json
+exit 0
+{"ok":true,"command":"learn","revision":28,"data":{"event":"ev-28","who":"wren","forgot":"k_f74df10c5b350d81e325d5e8"},"warnings":[]}
+
+$ bardo learn nobody x
+exit 2
+stderr: error UNKNOWN_ENTITY: No character or NPC has the id “nobody”.
+
+$ bardo learn nobody x --json
+exit 2
+{"ok":false,"error":{"code":"UNKNOWN_ENTITY","message":"No character or NPC has the id “nobody”.","hint":null}}
+

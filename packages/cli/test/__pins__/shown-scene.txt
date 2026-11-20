@@ -1,0 +1,127 @@
+$ bardo scene
+exit 0
+Party view (player-safe). Party: Wren [wren] at lantern-inn, Tamsin [tamsin] at lantern-inn
+
+== The Lantern Inn [lantern-inn] ==
+A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.
+Exits: a nameless crossing, Millbrook Square [square] (4 min)
+Here: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.
+Here: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.
+Here: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.
+Here: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.
+
+$ bardo scene --json
+exit 0
+{"ok":true,"command":"scene","revision":1,"data":{"view":"party","viewer":null,"party":[{"id":"wren","name":"Wren","at":"lantern-inn"},{"id":"tamsin","name":"Tamsin","at":"lantern-inn"}],"scenes":[{"place":{"id":"lantern-inn","name":"The Lantern Inn","kind":"place","text":"A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door."},"exits":[{"name":"a nameless crossing","kind":"place","minutes":null},{"id":"square","name":"Millbrook Square","kind":"place","minutes":4}],"present":[{"id":"hollis","name":"Hollis","kind":"npc","text":"The innkeeper: round, red-faced, forever polishing the same cup."},{"name":"a hooded pilgrim","kind":"npc","text":"A pilgrim in a grey hood sits alone by the fire, a staff across her knees."},{"id":"tamsin","name":"Tamsin","kind":"character","text":"A broad-shouldered smith who hums while she works."},{"id":"wren","name":"Wren","kind":"character","text":"A wiry scout with a borrowed cloak and quick eyes."}],"things":[]}]},"warnings":[]}
+
+$ bardo scene --as wren
+exit 0
+Viewing as Wren [wren] (player-safe).
+Sheet: grit=0, role="scout", wits=2, stress=0
+
+== The Lantern Inn [lantern-inn] ==
+A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.
+Exits: a nameless crossing, Millbrook Square [square] (4 min)
+Here: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.
+Here: a hooded pilgrim (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.
+Here: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.
+
+Knows nothing yet.
+
+$ bardo scene --as wren --json
+exit 0
+{"ok":true,"command":"scene","revision":1,"data":{"view":"character","viewer":"wren","party":[{"id":"wren","name":"Wren","at":"lantern-inn"},{"id":"tamsin","name":"Tamsin","at":"lantern-inn"}],"scenes":[{"place":{"id":"lantern-inn","name":"The Lantern Inn","kind":"place","text":"A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door."},"exits":[{"name":"a nameless crossing","kind":"place","minutes":null},{"id":"square","name":"Millbrook Square","kind":"place","minutes":4}],"present":[{"id":"hollis","name":"Hollis","kind":"npc","text":"The innkeeper: round, red-faced, forever polishing the same cup."},{"name":"a hooded pilgrim","kind":"npc","text":"A pilgrim in a grey hood sits alone by the fire, a staff across her knees."},{"id":"tamsin","name":"Tamsin","kind":"character","text":"A broad-shouldered smith who hums while she works."}],"things":[]}],"sheet":{"id":"wren","name":"Wren","facts":{"grit":0,"role":"scout","wits":2},"counters":{"stress":0},"carrying":[]},"knowledge":[]},"warnings":[]}
+
+$ bardo scene --gm
+exit 0
+GM VIEW (spoilers)
+GM view. Party: Wren [wren] at lantern-inn, Tamsin [tamsin] at lantern-inn
+
+== The Lantern Inn [lantern-inn] ==
+A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.
+GM only: The cellar door is barred from the inside. Behind it, wrapped in sacking, lies the bronze clapper of the chapel bell.
+Exits: Silverbriar [silverbriar], Millbrook Square [square] (4 min)
+Here: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.
+  Secret: debt=4321
+Here: Sister Ide [hooded-pilgrim] (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.
+  GM only: She took the bell's clapper so the bell could not ring the alarm. She will not say why unless she trusts the party.
+  Secret: carries="the cellar key", ward=9731
+Here: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.
+Here: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.
+  Secret: hp=73142, password="black-sigil"
+
+$ bardo scene --gm --json
+exit 0
+{"ok":true,"command":"scene","revision":1,"data":{"view":"gm","viewer":null,"party":[{"id":"wren","name":"Wren","at":"lantern-inn"},{"id":"tamsin","name":"Tamsin","at":"lantern-inn"}],"scenes":[{"place":{"id":"lantern-inn","name":"The Lantern Inn","kind":"place","text":"A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.","gmText":"The cellar door is barred from the inside. Behind it, wrapped in sacking, lies the bronze clapper of the chapel bell."},"exits":[{"id":"silverbriar","name":"Silverbriar","kind":"place","minutes":null},{"id":"square","name":"Millbrook Square","kind":"place","minutes":4}],"present":[{"id":"hollis","name":"Hollis","kind":"npc","text":"The innkeeper: round, red-faced, forever polishing the same cup.","secret":{"debt":4321}},{"id":"hooded-pilgrim","name":"Sister Ide","kind":"npc","text":"A pilgrim in a grey hood sits alone by the fire, a staff across her knees.","gmText":"She took the bell's clapper so the bell could not ring the alarm. She will not say why unless she trusts the party.","secret":{"carries":"the cellar key","ward":9731}},{"id":"tamsin","name":"Tamsin","kind":"character","text":"A broad-shouldered smith who hums while she works."},{"id":"wren","name":"Wren","kind":"character","text":"A wiry scout with a borrowed cloak and quick eyes.","secret":{"hp":73142,"password":"black-sigil"}}],"things":[]}]},"warnings":[]}
+
+$ bardo scene --gm --as hooded-pilgrim
+exit 0
+GM VIEW (spoilers)
+Viewing as Sister Ide [hooded-pilgrim] (what they know; GM information).
+Sheet: grit=1, mood="watchful", hp=7, ward="[hidden]"
+
+== The Lantern Inn [lantern-inn] ==
+A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.
+Exits: a nameless crossing, Millbrook Square [square] (4 min)
+Here: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.
+Here: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.
+Here: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.
+
+Knows nothing yet.
+
+$ bardo scene --gm --as hooded-pilgrim --json
+exit 0
+{"ok":true,"command":"scene","revision":1,"data":{"view":"gm","viewer":"hooded-pilgrim","party":[{"id":"wren","name":"Wren","at":"lantern-inn"},{"id":"tamsin","name":"Tamsin","at":"lantern-inn"}],"scenes":[{"place":{"id":"lantern-inn","name":"The Lantern Inn","kind":"place","text":"A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door."},"exits":[{"name":"a nameless crossing","kind":"place","minutes":null},{"id":"square","name":"Millbrook Square","kind":"place","minutes":4}],"present":[{"id":"hollis","name":"Hollis","kind":"npc","text":"The innkeeper: round, red-faced, forever polishing the same cup."},{"id":"tamsin","name":"Tamsin","kind":"character","text":"A broad-shouldered smith who hums while she works."},{"id":"wren","name":"Wren","kind":"character","text":"A wiry scout with a borrowed cloak and quick eyes."}],"things":[]}],"sheet":{"id":"hooded-pilgrim","name":"Sister Ide","facts":{"grit":1,"mood":"watchful"},"counters":{"hp":7,"ward":"[hidden]"},"carrying":[]},"knowledge":[]},"warnings":[]}
+
+$ bardo scene --as hooded-pilgrim
+exit 1
+stderr: error USAGE: --as takes a character in the party. To see what anyone else knows, use --gm --as <id> (GM information: never show it to the player).
+
+$ bardo scene --as hooded-pilgrim --json
+exit 1
+{"ok":false,"error":{"code":"USAGE","message":"--as takes a character in the party. To see what anyone else knows, use --gm --as <id> (GM information: never show it to the player).","hint":null}}
+
+$ bardo learn wren She is Sister Ide. --name hooded-pilgrim
+exit 0
+wren learned (observed) [k_74c93a528e260386f2108b17]: She is Sister Ide.
+
+$ bardo learn wren The pilgrim hides a key.
+exit 0
+wren learned (observed) [k_2b3fae5b4ee3ec4f2fe5ea35]: The pilgrim hides a key.
+
+$ bardo scene --as wren
+exit 0
+Viewing as Wren [wren] (player-safe).
+Sheet: grit=0, role="scout", wits=2, stress=0
+
+== The Lantern Inn [lantern-inn] ==
+A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.
+Exits: a nameless crossing, Millbrook Square [square] (4 min)
+Here: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.
+Here: Sister Ide [hooded-pilgrim] (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.
+Here: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.
+
+Knows:
+- She is Sister Ide. [k_74c93a528e260386f2108b17]
+- The pilgrim hides a key. [k_2b3fae5b4ee3ec4f2fe5ea35]
+
+$ bardo scene --as wren --json
+exit 0
+{"ok":true,"command":"scene","revision":3,"data":{"view":"character","viewer":"wren","party":[{"id":"wren","name":"Wren","at":"lantern-inn"},{"id":"tamsin","name":"Tamsin","at":"lantern-inn"}],"scenes":[{"place":{"id":"lantern-inn","name":"The Lantern Inn","kind":"place","text":"A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door."},"exits":[{"name":"a nameless crossing","kind":"place","minutes":null},{"id":"square","name":"Millbrook Square","kind":"place","minutes":4}],"present":[{"id":"hollis","name":"Hollis","kind":"npc","text":"The innkeeper: round, red-faced, forever polishing the same cup."},{"id":"hooded-pilgrim","name":"Sister Ide","kind":"npc","text":"A pilgrim in a grey hood sits alone by the fire, a staff across her knees."},{"id":"tamsin","name":"Tamsin","kind":"character","text":"A broad-shouldered smith who hums while she works."}],"things":[]}],"sheet":{"id":"wren","name":"Wren","facts":{"grit":0,"role":"scout","wits":2},"counters":{"stress":0},"carrying":[]},"knowledge":[{"id":"k_74c93a528e260386f2108b17","text":"She is Sister Ide.","mode":"observed","distrusted":false},{"id":"k_2b3fae5b4ee3ec4f2fe5ea35","text":"The pilgrim hides a key.","mode":"observed","distrusted":false}]},"warnings":[]}
+
+$ bardo scene
+exit 0
+Party view (player-safe). Party: Wren [wren] at lantern-inn, Tamsin [tamsin] at lantern-inn
+
+== The Lantern Inn [lantern-inn] ==
+A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door.
+Exits: a nameless crossing, Millbrook Square [square] (4 min)
+Here: Hollis [hollis] (npc) — The innkeeper: round, red-faced, forever polishing the same cup.
+Here: Sister Ide [hooded-pilgrim] (npc) — A pilgrim in a grey hood sits alone by the fire, a staff across her knees.
+Here: Tamsin [tamsin] (character) — A broad-shouldered smith who hums while she works.
+Here: Wren [wren] (character) — A wiry scout with a borrowed cloak and quick eyes.
+
+$ bardo scene --json
+exit 0
+{"ok":true,"command":"scene","revision":3,"data":{"view":"party","viewer":null,"party":[{"id":"wren","name":"Wren","at":"lantern-inn"},{"id":"tamsin","name":"Tamsin","at":"lantern-inn"}],"scenes":[{"place":{"id":"lantern-inn","name":"The Lantern Inn","kind":"place","text":"A low, warm common room. Lanterns of every size hang from the beams, and the floorboards creak by the cellar door."},"exits":[{"name":"a nameless crossing","kind":"place","minutes":null},{"id":"square","name":"Millbrook Square","kind":"place","minutes":4}],"present":[{"id":"hollis","name":"Hollis","kind":"npc","text":"The innkeeper: round, red-faced, forever polishing the same cup."},{"id":"hooded-pilgrim","name":"Sister Ide","kind":"npc","text":"A pilgrim in a grey hood sits alone by the fire, a staff across her knees."},{"id":"tamsin","name":"Tamsin","kind":"character","text":"A broad-shouldered smith who hums while she works."},{"id":"wren","name":"Wren","kind":"character","text":"A wiry scout with a borrowed cloak and quick eyes."}],"things":[]}]},"warnings":[]}
+

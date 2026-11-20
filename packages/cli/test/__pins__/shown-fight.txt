@@ -1,0 +1,147 @@
+$ bardo rules approve struggle
+exit 0
+Approved the check struggle: roll 2d6+GRIT; 10+: prevail, 7-9: trade, -6: falter.
+
+$ bardo fight
+exit 2
+stderr: error NO_FIGHT: No fight is running.
+hint: Start one with bardo fight start <ids...>.
+
+$ bardo fight --json
+exit 2
+{"ok":false,"error":{"code":"NO_FIGHT","message":"No fight is running.","hint":"Start one with bardo fight start <ids...>."}}
+
+$ bardo fight start wren hooded-pilgrim hollis --initiative 2d6+HP
+exit 0
+The fight begins. Initiative: Wren [hidden], a hooded pilgrim [hidden], Hollis 14.
+Round 1: Wren's turn.
+Order: Wren ([hidden]), Hollis (14), a hooded pilgrim ([hidden])
+
+$ bardo undo
+exit 0
+Undid event 3 (fight: Fight started: Wren, Hollis (14), a hooded pilgrim (10). Round 1: Wren's turn). Voided: r-3, r-3-2, r-3-3.
+
+$ bardo fight start wren hooded-pilgrim hollis --initiative 2d6+HP --json
+exit 0
+{"ok":true,"command":"fight","revision":5,"data":{"action":"start","round":1,"turns":0,"current":{"id":"wren","name":"Wren"},"order":[{"id":"wren","init":"[hidden]","in":true,"name":"Wren"},{"init":"[hidden]","in":true,"name":"a hooded pilgrim"},{"id":"hollis","init":14,"in":true,"name":"Hollis"}],"rolls":[{"id":"r-5","who":{"id":"wren","name":"Wren"},"expr":"2d6+HP","total":"[hidden]"},{"id":"r-5-2","who":{"name":"a hooded pilgrim"},"expr":"2d6+HP","total":"[hidden]"},{"id":"r-5-3","who":{"id":"hollis","name":"Hollis"},"expr":"2d6+HP","total":14}]},"warnings":[]}
+
+$ bardo fight
+exit 0
+Round 1: Wren's turn.
+Order: Wren ([hidden]), a hooded pilgrim ([hidden]), Hollis (14)
+
+$ bardo fight --json
+exit 0
+{"ok":true,"command":"fight","revision":5,"data":{"action":"status","round":1,"turns":0,"current":{"id":"wren","name":"Wren"},"order":[{"id":"wren","init":"[hidden]","in":true,"name":"Wren"},{"init":"[hidden]","in":true,"name":"a hooded pilgrim"},{"id":"hollis","init":14,"in":true,"name":"Hollis"}]},"warnings":[]}
+
+$ bardo roll --check struggle --who wren --reason Hit
+exit 0
+struggle: r-6: wren rolls 2d6[4,4] +GRIT(0) = 8 (trade) (Hit)
+
+$ bardo roll --check struggle --who hooded-pilgrim
+exit 0
+struggle: r-7: hooded-pilgrim rolls 2d6[4,4] +GRIT(1) = 9 (trade)
+
+$ bardo roll 2d6 --reason Plain
+exit 0
+r-8: GM rolls 2d6[6,3] = 9 (Plain)
+
+$ bardo fight turn --note Steel rings
+exit 0
+Round 1: a hooded pilgrim's turn.
+Order: Wren ([hidden]), a hooded pilgrim ([hidden]), Hollis (14)
+
+$ bardo undo
+exit 0
+Undid event 9 (fight: Round 1: a hooded pilgrim's turn (Steel rings)).
+
+$ bardo fight turn --note Steel rings --json
+exit 0
+{"ok":true,"command":"fight","revision":11,"data":{"action":"turn","round":1,"turns":1,"current":{"name":"a hooded pilgrim"},"order":[{"id":"wren","init":"[hidden]","in":true,"name":"Wren"},{"init":"[hidden]","in":true,"name":"a hooded pilgrim"},{"id":"hollis","init":14,"in":true,"name":"Hollis"}],"note":"Steel rings"},"warnings":[]}
+
+$ bardo fight join tamsin --after wren
+exit 0
+Tamsin joins the fight.
+Round 1: a hooded pilgrim's turn.
+Order: Wren ([hidden]), Tamsin, a hooded pilgrim ([hidden]), Hollis (14)
+
+$ bardo undo
+exit 0
+Undid event 12 (fight: Tamsin joined the fight after Wren).
+
+$ bardo fight join tamsin --after wren --json
+exit 0
+{"ok":true,"command":"fight","revision":14,"data":{"action":"join","round":1,"turns":1,"current":{"name":"a hooded pilgrim"},"order":[{"id":"wren","init":"[hidden]","in":true,"name":"Wren"},{"id":"tamsin","init":null,"in":true,"name":"Tamsin"},{"init":"[hidden]","in":true,"name":"a hooded pilgrim"},{"id":"hollis","init":14,"in":true,"name":"Hollis"}],"who":{"id":"tamsin","name":"Tamsin"}},"warnings":[]}
+
+$ bardo fight leave hollis --reason fled
+exit 0
+Hollis leaves the fight.
+Round 1: a hooded pilgrim's turn.
+Order: Wren ([hidden]), Tamsin, a hooded pilgrim ([hidden]), Hollis (14) [out: fled]
+
+$ bardo undo
+exit 0
+Undid event 15 (fight: Hollis left the fight (fled)).
+
+$ bardo fight leave hollis --reason fled --json
+exit 0
+{"ok":true,"command":"fight","revision":17,"data":{"action":"leave","round":1,"turns":1,"current":{"name":"a hooded pilgrim"},"order":[{"id":"wren","init":"[hidden]","in":true,"name":"Wren"},{"id":"tamsin","init":null,"in":true,"name":"Tamsin"},{"init":"[hidden]","in":true,"name":"a hooded pilgrim"},{"id":"hollis","init":14,"in":false,"reason":"fled","name":"Hollis"}],"who":{"id":"hollis","name":"Hollis"}},"warnings":[]}
+
+$ bardo fight leave hooded-pilgrim
+exit 0
+a hooded pilgrim leaves the fight.
+Round 1: whoever had the turn has left; bardo fight turn passes it on.
+Order: Wren ([hidden]), Tamsin, a hooded pilgrim ([hidden]) [out], Hollis (14) [out: fled]
+
+$ bardo undo
+exit 0
+Undid event 18 (fight: a hooded pilgrim left the fight).
+
+$ bardo fight leave hooded-pilgrim --json
+exit 0
+{"ok":true,"command":"fight","revision":20,"data":{"action":"leave","round":1,"turns":1,"current":null,"order":[{"id":"wren","init":"[hidden]","in":true,"name":"Wren"},{"id":"tamsin","init":null,"in":true,"name":"Tamsin"},{"init":"[hidden]","in":false,"reason":null,"name":"a hooded pilgrim"},{"id":"hollis","init":14,"in":false,"reason":"fled","name":"Hollis"}],"who":{"name":"a hooded pilgrim"}},"warnings":[]}
+
+$ bardo fight
+exit 0
+Round 1: whoever had the turn has left; bardo fight turn passes it on.
+Order: Wren ([hidden]), Tamsin, a hooded pilgrim ([hidden]) [out], Hollis (14) [out: fled]
+
+$ bardo fight --json
+exit 0
+{"ok":true,"command":"fight","revision":20,"data":{"action":"status","round":1,"turns":1,"current":null,"order":[{"id":"wren","init":"[hidden]","in":true,"name":"Wren"},{"id":"tamsin","init":null,"in":true,"name":"Tamsin"},{"init":"[hidden]","in":false,"reason":null,"name":"a hooded pilgrim"},{"id":"hollis","init":14,"in":false,"reason":"fled","name":"Hollis"}]},"warnings":[]}
+
+$ bardo fight end --note A truce
+exit 0
+The fight ends after 1 round(s), 1 turn(s): 2 checks: 2 trade.
+
+$ bardo undo
+exit 0
+Undid event 21 (fight: Fight ended after 1 round(s), 1 turn(s); 2 checks: 2 trade (A truce)).
+
+$ bardo fight end --note A truce --json
+exit 0
+{"ok":true,"command":"fight","revision":23,"data":{"action":"end","round":1,"turns":1,"current":null,"order":[{"id":"wren","init":"[hidden]","in":true,"name":"Wren"},{"id":"tamsin","init":null,"in":true,"name":"Tamsin"},{"init":"[hidden]","in":false,"reason":null,"name":"a hooded pilgrim"},{"id":"hollis","init":14,"in":false,"reason":"fled","name":"Hollis"}],"tallyText":"2 checks: 2 trade","note":"A truce","tally":{"checks":2,"bands":{"trade":2},"plain":0}},"warnings":[]}
+
+$ bardo fight start tamsin hollis --order hollis,tamsin
+exit 0
+The fight begins. Initiative: .
+Round 1: Hollis's turn.
+Order: Hollis, Tamsin
+
+$ bardo undo
+exit 0
+Undid event 24 (fight: Fight started: Hollis, Tamsin. Round 1: Hollis's turn).
+
+$ bardo fight start tamsin hollis --order hollis,tamsin --json
+exit 0
+{"ok":true,"command":"fight","revision":26,"data":{"action":"start","round":1,"turns":0,"current":{"id":"hollis","name":"Hollis"},"order":[{"id":"hollis","init":null,"in":true,"name":"Hollis"},{"id":"tamsin","init":null,"in":true,"name":"Tamsin"}],"rolls":[]},"warnings":[]}
+
+$ bardo fight turn
+exit 0
+Round 1: Tamsin's turn.
+Order: Hollis, Tamsin
+
+$ bardo fight turn --json
+exit 0
+{"ok":true,"command":"fight","revision":28,"data":{"action":"turn","round":2,"turns":2,"current":{"id":"hollis","name":"Hollis"},"order":[{"id":"hollis","init":null,"in":true,"name":"Hollis"},{"id":"tamsin","init":null,"in":true,"name":"Tamsin"}],"note":null},"warnings":[]}
+
