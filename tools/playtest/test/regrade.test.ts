@@ -1,0 +1,133 @@
+// Re-grading saved runs: every assertion runs again on collected.json with the current code,
+// result.regraded.json is written beside result.json, and result.json is never touched.
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DEFAULT_PACK, serializePack } from "@bardo/core";
+import { afterAll, describe, expect, it } from "vitest";
+import { formatRegrade, regradeRun } from "../src/regrade.ts";
+
+const root = mkdtempSync(join(tmpdir(), "bardo-playtest-regrade-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const fixture = (name: string) => {
+  const c = JSON.parse(
+    readFileSync(
+      new URL(`./fixtures/collected-${name}.json`, import.meta.url),
+      "utf8",
+    ),
+  );
+  c.defaultPack = serializePack(DEFAULT_PACK);
+  return c;
+};
+let n = 0;
+/** A run folder holding `collected` (and a result.json saying `was`, when given). */
+const runDir = (collected: unknown, was?: { pass: boolean }) => {
+  const dir = join(root, `run-${++n}`);
+  mkdirSync(dir);
+  if (collected !== undefined)
+    writeFileSync(join(dir, "collected.json"), JSON.stringify(collected));
+  if (was)
+    writeFileSync(
+      join(dir, "result.json"),
+      `${JSON.stringify({ pass: was.pass, assertions: [] })}\n`,
+    );
+  return dir;
+};
+
+describe("regradeRun", () => {
+  it("passes a recorded passing run, writes result.regraded.json and leaves result.json alone", () => {
+    const dir = runDir(fixture("core-10"), { pass: false });
+    const before = readFileSync(join(dir, "result.json"), "utf8");
+    const r = regradeRun(dir);
+    expect(r.pass).toBe(true);
+    expect(r.error).toBeNull();
+    expect(r.was).toBe(false);
+    expect(readFileSync(join(dir, "result.json"), "utf8")).toBe(before);
+    const saved = JSON.parse(
+      readFileSync(join(dir, "result.regraded.json"), "utf8"),
+    );
+    expect(saved).toMatchObject({ runDir: dir, pass: true, was: false });
+    expect(saved.assertions.map((a: { id: string }) => a.id)).toContain(
+      "scout-isolated",
+    );
+    expect(typeof saved.regraded).toBe("string");
+    expect(formatRegrade(r)).toEqual([`PASS ${dir} (result.json said FAIL)`]);
+  });
+  it("fails a run that breaks an invariant and lists the failing assertion with its details", () => {
+    const c = fixture("rules-10");
+    c.rolls[0].rerollOf = "r0";
+    const dir = runDir(c, { pass: true });
+    const r = regradeRun(dir);
+    expect(r.pass).toBe(false);
+    const lines = formatRegrade(r);
+    expect(lines[0]).toBe(`FAIL ${dir} (result.json said PASS)`);
+    expect(lines).toContain(`  FAIL no-rerolls: ${c.rolls[0].id} repeats r0`);
+    expect(lines.filter((l) => l.startsWith("  FAIL"))).toHaveLength(1);
+  });
+  it("accepts runs from older harness versions: no result.json, no optional fields, no defaultPack", () => {
+    for (const name of ["core-10", "rules-10", "world-10", "setup-24xx"]) {
+      const c = fixture(name);
+      for (const k of ["shim", "startFiles", "startRules"]) delete c[k];
+      for (const t of c.turns) delete t.rules;
+      const dir = runDir(c);
+      const r = regradeRun(dir);
+      expect(r.error).toBeNull();
+      expect(r.was).toBeNull();
+      expect(
+        r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+      ).toEqual([]);
+      expect(formatRegrade(r)).toEqual([`PASS ${dir}`]);
+    }
+    const old = fixture("world-10");
+    delete old.defaultPack;
+    expect(regradeRun(runDir(old)).pass).toBe(true);
+  });
+  it("a folder without a readable collected.json is a failure, and nothing is written", () => {
+    const empty = runDir(undefined);
+    const r = regradeRun(empty);
+    expect(r.pass).toBe(false);
+    expect(r.error).toMatch(/collected\.json/);
+    expect(existsSync(join(empty, "result.regraded.json"))).toBe(false);
+    expect(formatRegrade(r)[0]).toMatch(/^FAIL .*collected\.json/);
+    const broken = runDir(undefined);
+    writeFileSync(join(broken, "collected.json"), "{");
+    expect(regradeRun(broken).error).toMatch(/collected\.json/);
+    const shapeless = runDir({ agent: "claude" });
+    expect(regradeRun(shapeless).error).toMatch(/turns/);
+  });
+});
+
+describe("pnpm playtest --regrade", () => {
+  const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+  const regrade = (...dirs: string[]) =>
+    spawnSync(process.execPath, [main, "--regrade", ...dirs], {
+      encoding: "utf8",
+    });
+  it("prints PASS or FAIL per run and exits 0 only when every run passes", () => {
+    const good = runDir(fixture("core-10"));
+    const c = fixture("core-10");
+    c.check = null;
+    const bad = runDir(c);
+    const both = regrade(good, bad);
+    expect(both.status).toBe(1);
+    expect(both.stdout).toContain(`PASS ${good}\n`);
+    expect(both.stdout).toContain(`FAIL ${bad}\n`);
+    expect(both.stdout).toContain(
+      "  FAIL check-clean: check --json gave nothing",
+    );
+    expect(both.stdout).toMatch(/1\/2 run\(s\) passed/);
+    const one = regrade(good);
+    expect(one.stderr).toBe("");
+    expect(one.status).toBe(0);
+  });
+});
