@@ -2,7 +2,7 @@
 // data a command shows. The party view never shows a hidden entity's name or id, nor a value a
 // secret stat or counter gives away; the GM view shows them.
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
 import {
   type CounterOutput,
@@ -11,7 +11,10 @@ import {
 } from "../src/commands/counter.ts";
 import {
   decideFightEnd,
+  decideFightJoin,
+  decideFightLeave,
   decideFightStart,
+  decideFightTurn,
   type FightOutput,
   fightView,
   secretStats,
@@ -19,7 +22,7 @@ import {
 import { moveView, travelView } from "../src/commands/move.ts";
 import type { RollDraft } from "../src/commands/plan.ts";
 import { recordView } from "../src/commands/record.ts";
-import { decideRoll, rollView } from "../src/commands/roll.ts";
+import { decideRoll, rollView, shownRoll } from "../src/commands/roll.ts";
 import {
   firedView,
   scheduledView,
@@ -30,6 +33,7 @@ import { routineView } from "../src/commands/world.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
 import { isRefusal } from "../src/errors.ts";
 import type { EventLine } from "../src/log/events.ts";
+import type { EngineState } from "../src/state.ts";
 import { clockView } from "../src/time/clock.ts";
 import type { Fired } from "../src/time/schedule.ts";
 import { HIDDEN, makeLens } from "../src/views/lens.ts";
@@ -223,6 +227,86 @@ describe("rollView", () => {
       winner: "defender",
     });
   });
+  it("hides a secret defender's stat and total, and leaves a plain attacker shown", () => {
+    const a = draftOf(rolled("2d6+HP", "tamsin"));
+    const d = draftOf(rolled("2d6+HP", "wren", 2));
+    const v = rollView(
+      {
+        check: "struggle",
+        expr: a.expr,
+        who: "tamsin",
+        vs: "wren",
+        reason: null,
+        attacker: a,
+        defender: d,
+        winner: "defender",
+      },
+      party,
+    );
+    if (!("attacker" in v)) throw new Error("single");
+    expect(v.attacker.total).toBe(a.total);
+    expect(v.defender.total).toBe(HIDDEN);
+    expect(v.defender.terms.find((t) => t.kind === "stat")).toMatchObject({
+      value: HIDDEN,
+    });
+  });
+  it("property: each side of an opposed roll hides its own secret stat and total", () => {
+    // wren's HP and the hidden NPC's WARD are secret; tamsin's HP is not.
+    const exprOf: Record<string, string> = {
+      wren: "2d6+HP",
+      tamsin: "2d6+HP",
+      hooded: "2d6+WARD",
+    };
+    const secret = new Set(["wren", "hooded"]);
+    const side = fc.constantFrom("wren", "tamsin", "hooded");
+    fc.assert(
+      fc.property(
+        side,
+        side,
+        fc.integer({ min: 1, max: 2 ** 31 }),
+        (who, vs, seed) => {
+          const a = draftOf(rolled(exprOf[who] ?? "", who, seed));
+          const d = draftOf(rolled(exprOf[vs] ?? "", vs, seed + 1));
+          const v = rollView(
+            {
+              check: "struggle",
+              expr: a.expr,
+              who,
+              vs,
+              reason: null,
+              attacker: a,
+              defender: d,
+              winner: "attacker",
+            },
+            party,
+          );
+          if (!("attacker" in v)) throw new Error("single");
+          for (const [shown, raw, id] of [
+            [v.attacker, a, who],
+            [v.defender, d, vs],
+          ] as const) {
+            const stat = shown.terms.find((t) => t.kind === "stat");
+            if (secret.has(id)) {
+              expect(shown.total).toBe(HIDDEN);
+              expect(stat?.value).toBe(HIDDEN);
+            } else expect(shown.total).toBe(raw.total);
+          }
+          // The rollers' ids are what the agent typed (--who, --vs), echoed as typed.
+          expect(JSON.stringify(v)).not.toMatch(/73142|9731/);
+        },
+      ),
+    );
+  });
+  it("shownRoll hides a secret stat by the roller's secret: alone, without a recorded flag", () => {
+    const { secretStat: _recorded, ...d } = draftOf(rolled("2d6+HP", "wren"));
+    const v = shownRoll(party, d);
+    expect(v.total).toBe(HIDDEN);
+    expect(v.terms.find((t) => t.kind === "stat")).toMatchObject({
+      name: "HP",
+      value: HIDDEN,
+    });
+    expect(shownRoll(gm, d)).toBe(d);
+  });
   it("property: a party view of a roll that adds a secret stat holds neither the stat nor the total", () => {
     fc.assert(
       fc.property(
@@ -242,7 +326,8 @@ describe("rollView", () => {
 });
 
 /** A fight between wren (secret hp), tamsin and the hidden NPC, rolled with +HP. */
-const started = (seed = 1): FightOutput => {
+const started = (seed = 1): FightOutput => startPlan(seed).output;
+const startPlan = (seed: number) => {
   const p = decideFightStart(
     {
       ids: ["wren", "tamsin", "hooded"],
@@ -256,7 +341,28 @@ const started = (seed = 1): FightOutput => {
     lcgRng(seed),
   );
   if (isRefusal(p)) throw new Error(p.message);
-  return p.output;
+  return p;
+};
+
+/** One fight action after the start, decided by core from the engine state it rests on. */
+const FIGHT_STEPS = [
+  "turn",
+  "leave hooded",
+  "join hooded",
+  "leave tamsin",
+  "join tamsin",
+  "leave wren",
+  "join wren",
+  "end",
+] as const;
+const fightStep = (state: EngineState, step: (typeof FIGHT_STEPS)[number]) => {
+  const at = { ...ctx, state };
+  const w = { config, entities };
+  const [verb, id = ""] = step.split(" ");
+  if (verb === "turn") return decideFightTurn({ note: null }, w, at);
+  if (verb === "end") return decideFightEnd({ note: null, rolls: [] }, w, at);
+  if (verb === "leave") return decideFightLeave({ id, reason: "fled" }, w, at);
+  return decideFightJoin({ id, after: null }, w, at);
 };
 
 describe("secretStats", () => {
@@ -343,6 +449,45 @@ describe("fightView", () => {
         expect(JSON.stringify(v)).not.toMatch(/7314\d|973\d/);
       }),
     );
+  });
+  it("property: every action of a fight names people only through the lens and keeps the provenance flag out", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 2 ** 31 }),
+        fc.array(fc.constantFrom(...FIGHT_STEPS), { maxLength: 10 }),
+        (seed, steps) => {
+          const start = startPlan(seed);
+          let state = start.state;
+          const outputs: FightOutput[] = [start.output];
+          for (const s of steps) {
+            if (!state) break;
+            const p = fightStep(state, s);
+            if (isRefusal(p)) continue;
+            outputs.push(p.output);
+            state = p.state;
+          }
+          for (const o of outputs) {
+            const v = fightView(party, entities, o);
+            expect(leaks(v)).toEqual([]);
+            // Shown people are lens names, never a raw id string.
+            expect(v.current === null || typeof v.current === "object").toBe(
+              true,
+            );
+            if ("who" in v) expect(typeof v.who).toBe("object");
+            for (const c of v.order) {
+              expect(Object.keys(c)).not.toContain("secretInit");
+              if (c.name !== "Tamsin" && c.init !== null)
+                expect(c.init).toBe(HIDDEN);
+            }
+            expect(JSON.stringify(v)).not.toMatch(/7314\d|973\d/);
+          }
+        },
+      ),
+    );
+  });
+  it("the start's rolls always name their roller (the type says so)", () => {
+    type StartRoll = Extract<FightOutput, { action: "start" }>["rolls"][number];
+    expectTypeOf<StartRoll["who"]>().toEqualTypeOf<string>();
   });
 });
 

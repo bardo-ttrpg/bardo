@@ -304,6 +304,35 @@ describe("what every command family shows (pinned transcripts)", () => {
     await expect(t.text()).toMatchFileSnapshot(pin("move-travel"));
   });
 
+  it("opposed rolls with a secret stat on either side", async () => {
+    const dir = await planted();
+    // The pilgrim's grit is also under secret:, so its total gives it away.
+    edit(dir, "npcs/hooded-pilgrim.md", "  grit: 1", "  grit: 6161");
+    edit(
+      dir,
+      "npcs/hooded-pilgrim.md",
+      '  carries: "the cellar key"',
+      '  carries: "the cellar key"\n  grit: 6161',
+    );
+    const t = transcript(dir);
+    await t.run("check", "--accept");
+    await t.run("rules", "approve", "struggle");
+    const vs = (who: string, other: string) => [
+      "roll",
+      "--check",
+      "struggle",
+      "--who",
+      who,
+      "--vs",
+      other,
+    ];
+    await t.both(vs("tamsin", "hooded-pilgrim"), true);
+    await t.both(vs("hooded-pilgrim", "tamsin"), true);
+    await t.both(vs("wren", "hooded-pilgrim"), true);
+    await t.both(["roll", "2d6+GRIT", "--who", "hooded-pilgrim"], true);
+    await expect(t.text()).toMatchFileSnapshot(pin("opposed-secret"));
+  });
+
   it("fight", async () => {
     const dir = await planted();
     const t = transcript(dir);
