@@ -378,17 +378,30 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return text;
       });
 
+    /** A folder's Markdown names, after checking the folder does not lead out of the campaign. */
     const listRaw = (folder: string) =>
-      fs.readDirectory(abs(folder)).pipe(
-        Effect.map((names) =>
-          names.filter((n) => n.endsWith(".md") && !n.startsWith(".")).sort(),
-        ),
-        Effect.catchIf(
-          (e) => isTag(e, "NotFound"),
-          (): Effect.Effect<string[]> => Effect.succeed([]),
-        ),
-        Effect.mapError(internal),
-      );
+      Effect.gen(function* () {
+        const real = yield* Effect.try({
+          try: () => resolved(abs(folder)),
+          catch: internal,
+        });
+        if (real !== null && !isUnder(campaignRoot(), real))
+          return yield* bardoError(
+            "BAD_FILE",
+            `${folder}/ leads outside the campaign through a symbolic link.`,
+            "Replace the link with a real folder.",
+          );
+        return yield* fs.readDirectory(abs(folder)).pipe(
+          Effect.map((names) =>
+            names.filter((n) => n.endsWith(".md") && !n.startsWith(".")).sort(),
+          ),
+          Effect.catchIf(
+            (e) => isTag(e, "NotFound"),
+            (): Effect.Effect<string[]> => Effect.succeed([]),
+          ),
+          Effect.mapError(internal),
+        );
+      });
 
     const listMarkdown = (folder: string) =>
       listRaw(folder).pipe(

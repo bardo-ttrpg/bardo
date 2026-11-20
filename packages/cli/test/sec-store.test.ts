@@ -971,3 +971,30 @@ describe("fix round P2-5: the event and dice logs have a hard ceiling", () => {
       expect(existsSync(join(dir, PENDING))).toBe(false);
     }, 60_000);
 });
+
+describe("fix round P3-2: a folder linked out of the campaign is not listed", () => {
+  it("check, scene and record refuse the folder and print no outside file name", async () => {
+    const out = outside();
+    writeFileSync(join(out, "PRIVATE-FILENAME.md"), "x\n");
+    const dir = campaign();
+    rmSync(join(dir, "things"), { recursive: true });
+    symlinkSync(out, join(dir, "things"));
+    for (const args of [
+      ["check"],
+      ["check", "--gm"],
+      ["scene"],
+      ["record", "x"],
+    ]) {
+      const r = await bardoIn(dir, "--json", ...args);
+      expect(r.stdout, args.join(" ")).not.toContain("PRIVATE-FILENAME");
+      expect(r.json, args.join(" ")).toMatchObject({
+        ok: false,
+        error: { code: "BAD_FILE" },
+      });
+    }
+    const gm = await bardoIn(dir, "--json", "check", "--gm");
+    expect(gm.stdout).toContain(
+      "things/ leads outside the campaign through a symbolic link",
+    );
+  });
+});
