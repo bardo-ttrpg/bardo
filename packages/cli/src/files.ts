@@ -2,17 +2,19 @@ import { randomBytes } from "node:crypto";
 import {
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   fsyncSync,
   lstatSync,
   openSync,
   readSync,
   realpathSync,
+  renameSync,
   statSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import {
   CALENDAR_PATH,
   ENTITY_FOLDERS,
@@ -29,6 +31,16 @@ import {
 } from "@bardo/core";
 
 const MB = 1024 * 1024;
+
+// Absent on Windows, which keeps no named pipes among files. Elsewhere it makes opening a
+// pipe return at once, so the type check after opening cannot hang either.
+const NONBLOCK = constants.O_NONBLOCK ?? 0;
+// Absent on Windows. The store opens resolved paths, so a link found at one was planted after
+// resolving: opening it fails instead of following it.
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+
+const errno = (e: unknown) =>
+  typeof e === "object" && e !== null && "code" in e ? e.code : undefined;
 
 /**
  * How many bytes of a campaign file the store reads. `parsed`: the file's parser refuses
@@ -81,50 +93,128 @@ export function removeTemp(tmp: string) {
   }
 }
 
-export const tempName = (abs: string) =>
-  `${abs}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+/** A temp file name for `target` (a file name, not a path): pid and 32 random bits. */
+export const tempName = (target: string) =>
+  `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+
+/** A new file written and synced, ready to be renamed over its target by `finish`. */
+export interface Staged {
+  /** The temp file's path. */
+  readonly tmp: string;
+  /** The path it is renamed to. */
+  readonly target: string;
+  /** The verified folder's descriptor, when both paths go through it; closed by `release`. */
+  readonly dir: number | null;
+}
+
+const writeAll = (fd: number, content: string) => {
+  const bytes = Buffer.from(content, "utf8");
+  for (let at = 0; at < bytes.length; )
+    at += writeSync(fd, bytes, at, bytes.length - at);
+  fsyncSync(fd);
+};
+
+const CREATE_NEW =
+  constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW;
+
+/** Whether paths under /proc/self/fd/<n>/ reach the folder a descriptor holds (Linux). */
+let procFolders: boolean | null = null;
+const hasProcFolders = () => {
+  procFolders ??= process.platform === "linux" && existsSync("/proc/self/fd");
+  return procFolders;
+};
 
 /**
- * Writes `content` to a new temp file next to `abs` and syncs it, for the store to rename over
- * `abs`. The temp file is created exclusively and without following a link at its name; after
- * writing, its resolved path must lie under the resolved campaign folder `root`. When it does
- * not (a folder was swapped for a link after the store's link check), the temp file is removed
- * and the answer is "outside". Node cannot open relative to a folder handle, so a swap between
- * this check and the rename is not closed; the rename then finds no temp file and fails.
+ * Writes `content` to a new temp file in the folder of `abs`, for `finish` to rename over `abs`.
+ * The folder is resolved and must lie under the resolved campaign folder `root`, else "outside".
+ *
+ * On Linux the folder is then opened, its descriptor is checked to be under `root`, and the temp
+ * file is created, written and later renamed through /proc/self/fd/<n>/: every step reaches that
+ * very folder, so swapping a folder on the path for a link at any moment changes nothing.
+ *
+ * Elsewhere Node cannot reach a folder through a descriptor. The temp file is created by its
+ * resolved path, exclusively and without following a link at its name, and checked to still
+ * resolve under `root` to the file just created before any content is written; on a mismatch
+ * it is removed where it can be found and the answer is "outside". Residual: a swap made and
+ * undone around that create can leave an empty temp file outside, and a swap between the check
+ * and the rename makes the rename fail or, if undone in time, land the file by the swapped path.
  */
-export function writeTemp(
+export function stage(
   abs: string,
   content: string,
   root: string,
-  tmp = tempName(abs),
-): string | "outside" {
-  const fd = openSync(
-    tmp,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW,
-  );
-  let ino: number;
-  try {
-    const bytes = Buffer.from(content, "utf8");
-    for (let at = 0; at < bytes.length; )
-      at += writeSync(fd, bytes, at, bytes.length - at);
-    fsyncSync(fd);
-    ino = fstatSync(fd).ino;
-  } catch (e) {
-    closeSync(fd);
-    removeTemp(tmp);
-    throw e;
-  }
-  closeSync(fd);
-  const real = resolved(tmp);
-  if (real !== null && isUnder(root, real) && statSync(real).ino === ino)
-    return tmp;
-  for (const p of [real, tmp])
+  name = tempName(basename(abs)),
+): Staged | "outside" {
+  const folder = resolved(dirname(abs));
+  if (folder === null || !isUnder(root, folder)) return "outside";
+  if (hasProcFolders()) {
+    const dir = openSync(
+      folder,
+      constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | NOFOLLOW,
+    );
     try {
-      if (p !== null && statSync(p).ino === ino) unlinkSync(p);
-    } catch {
-      // already gone
+      const at = `/proc/self/fd/${dir}`;
+      const held = resolved(at);
+      if (held === null || !isUnder(root, held)) {
+        closeSync(dir);
+        return "outside";
+      }
+      const tmp = `${at}/${name}`;
+      const fd = openSync(tmp, CREATE_NEW);
+      try {
+        writeAll(fd, content);
+      } catch (e) {
+        removeTemp(tmp);
+        throw e;
+      } finally {
+        closeSync(fd);
+      }
+      return { tmp, target: `${at}/${basename(abs)}`, dir };
+    } catch (e) {
+      closeSync(dir);
+      throw e;
     }
-  return "outside";
+  }
+  const tmp = join(folder, name);
+  const fd = openSync(tmp, CREATE_NEW);
+  try {
+    const ino = fstatSync(fd).ino;
+    const real = resolved(tmp);
+    if (real === null || !isUnder(root, real) || statSync(real).ino !== ino) {
+      for (const p of [real, tmp])
+        try {
+          if (p !== null && statSync(p).ino === ino) unlinkSync(p);
+        } catch {
+          // gone already
+        }
+      return "outside";
+    }
+    try {
+      writeAll(fd, content);
+    } catch (e) {
+      removeTemp(tmp);
+      throw e;
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return { tmp, target: join(folder, basename(abs)), dir: null };
+}
+
+/** Renames the staged file over its target and syncs the folder where the platform can. */
+export function finish(s: Staged) {
+  renameSync(s.tmp, s.target);
+  if (s.dir !== null)
+    try {
+      fsyncSync(s.dir);
+    } catch {
+      // not every file system syncs a folder; the rename itself is done
+    }
+}
+
+/** Closes the staged file's folder descriptor, if it has one. */
+export function release(s: Staged) {
+  if (s.dir !== null) closeSync(s.dir);
 }
 
 /** Why a log append was refused; nothing was written. */
@@ -162,16 +252,6 @@ export type Bounded =
   | { readonly kind: "file"; readonly bytes: Buffer; readonly over: boolean }
   | { readonly kind: "absent" }
   | { readonly kind: "not-file" };
-
-// Absent on Windows, which keeps no named pipes among files. Elsewhere it makes opening a
-// pipe return at once, so the type check after opening cannot hang either.
-const NONBLOCK = constants.O_NONBLOCK ?? 0;
-// Absent on Windows. The store reads resolved paths, so a link found at one was planted after
-// resolving: opening it fails instead of following it.
-const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
-
-const errno = (e: unknown) =>
-  typeof e === "object" && e !== null && "code" in e ? e.code : undefined;
 
 /** The path with every link resolved, or null when nothing is there (a dangling link included). */
 export function resolved(abs: string): string | null {

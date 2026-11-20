@@ -938,11 +938,9 @@ describe.skipIf(process.platform !== "linux")(
         await new Promise((r) => swapper.once("exit", r));
       }
       expect(readdirSync(out)).toEqual([]);
-      expect(
-        readdirSync(join(dir, "sessions.real")).filter((n) =>
-          n.endsWith(".tmp"),
-        ),
-      ).toEqual([]);
+      expect(readdirSync(join(dir, "sessions.real"))).toEqual([
+        "2026-01-01.md",
+      ]);
     }, 60_000);
   },
 );

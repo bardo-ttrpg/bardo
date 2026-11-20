@@ -60,14 +60,16 @@ import {
   type AppendRefusal,
   appendTo,
   capOf,
+  finish,
   isLink,
   isNonFile,
   isUnder,
   linkCount,
   readBounded,
+  release as releaseStaged,
   removeTemp,
   resolved,
-  writeTemp,
+  stage,
 } from "./files.ts";
 
 const isEntityPath = (rel: string) =>
@@ -658,20 +660,33 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         texts.delete(rel);
         yield* mustContain(rel);
         yield* ensureDir(rel);
-        const tmp = yield* Effect.try({
-          try: () => writeTemp(abs(rel), content, campaignRoot()),
+        const staged = yield* Effect.try({
+          try: () => stage(abs(rel), content, campaignRoot()),
           catch: internal,
         });
-        if (tmp === "outside")
+        if (staged === "outside")
           return yield* bardoError(
             "BAD_FILE",
             `${rel} leads outside the campaign through a symbolic link.`,
             "Replace the link with a real file or folder.",
           );
-        yield* retryBusy(fs.rename(tmp, abs(rel))).pipe(
-          Effect.onError(() => Effect.sync(() => removeTemp(tmp))),
-        );
-        yield* syncDir(rel);
+        yield* Effect.gen(function* () {
+          for (let attempt = 1; ; attempt++) {
+            const r = yield* Effect.result(
+              Effect.try({ try: () => finish(staged), catch: (e) => e }),
+            );
+            if (r._tag === "Success") break;
+            const busy = ["EPERM", "EACCES", "EBUSY"].includes(
+              String(errnoCode(r.failure)),
+            );
+            if (attempt >= 10 || !busy) {
+              removeTemp(staged.tmp);
+              return yield* internal(r.failure);
+            }
+            yield* Effect.sleep(`${attempt * 20} millis`);
+          }
+          if (staged.dir === null) yield* syncDir(rel);
+        }).pipe(Effect.ensuring(Effect.sync(() => releaseStaged(staged))));
       }).pipe(Effect.mapError(internal));
 
     const remove = (rel: string) =>
