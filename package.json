@@ -10,6 +10,8 @@
     "build": "pnpm --filter @bardo/cli run build",
     "typecheck": "pnpm -r run typecheck",
     "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "mutate": "stryker run",
     "format": "biome format --write .",
     "lint": "biome ci .",
     "check": "biome ci . && pnpm typecheck && pnpm build && vitest run",
@@ -20,6 +22,9 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
+    "@vitest/coverage-v8": "5.1.0",
     "fast-check": "4.10.2",
     "typescript": "7.0.2",
     "vitest": "5.1.0"

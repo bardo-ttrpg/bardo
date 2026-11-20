@@ -6,6 +6,8 @@
       "!**/node_modules",
       "!**/dist",
       "!**/coverage",
+      "!**/reports",
+      "!**/.stryker-tmp",
       "!**/private",
       "!pnpm-lock.yaml",
       "!examples/**/*.md",
