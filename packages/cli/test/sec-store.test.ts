@@ -254,3 +254,54 @@ describe("format #5: a file is read only up to its cap", () => {
     }
   }, 120_000);
 });
+
+describe("format #6: a journal's log records are single lines", () => {
+  /** A journal left by `roll d6`, with its event and dice records rewritten by `edit`. */
+  const rolled = (edit: (record: string) => string) => {
+    const dir = campaign();
+    const r = bardoBin(
+      dir,
+      ["roll", "d6", "--reason", "initial", "--json"],
+      FAULT,
+    );
+    expect(r.code).toBe(86);
+    const j = JSON.parse(readFileSync(join(dir, PENDING), "utf8"));
+    j.event = edit(j.event);
+    j.dice = j.dice.map(edit);
+    writeFileSync(join(dir, PENDING), JSON.stringify(j));
+    return dir;
+  };
+  const pretty = (s: string) => JSON.stringify(JSON.parse(s), null, 2);
+
+  it("refuses a hand-edited journal whose records span lines (BAD_JOURNAL), and appends nothing", async () => {
+    for (const edit of [
+      pretty,
+      (s: string) => `${s}\r`,
+      (s: string) => `${s}\n`,
+    ]) {
+      const dir = rolled(edit);
+      const before = snapshot(dir, false);
+      const r = await bardoIn(
+        dir,
+        "--json",
+        "roll",
+        "d6",
+        "--reason",
+        "second",
+      );
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: { code: "BAD_JOURNAL" },
+      });
+      expect(snapshot(dir, false)).toEqual(before);
+    }
+  });
+
+  it("replays the journal Bardo wrote", async () => {
+    const dir = rolled((s) => s);
+    const r = await bardoIn(dir, "--json", "roll", "d6", "--reason", "second");
+    expect(r.json).toMatchObject({ ok: true });
+    const c = await bardoIn(dir, "--json", "check");
+    expect(c.json).toMatchObject({ ok: true });
+  });
+});
