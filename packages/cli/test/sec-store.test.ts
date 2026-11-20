@@ -1,5 +1,11 @@
 // Security review of the campaign store (M5): forged .bardo/ files, links, pipes and limits.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { sha256Hex } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
@@ -269,6 +275,7 @@ describe("format #6: a journal's log records are single lines", () => {
     j.event = edit(j.event);
     j.dice = j.dice.map(edit);
     writeFileSync(join(dir, PENDING), JSON.stringify(j));
+    rmSync(join(dir, ".bardo/lock"));
     return dir;
   };
   const pretty = (s: string) => JSON.stringify(JSON.parse(s), null, 2);

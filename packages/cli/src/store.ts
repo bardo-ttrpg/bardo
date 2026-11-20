@@ -113,6 +113,9 @@ const parseState = (text: string): State | null => {
 
 const PRUNE_PATH = /^\.bardo\/undo\/(\d{1,15})\.json$/;
 
+/** A record a journal appends to a JSONL log must stay one line of it. */
+const oneLine = (record: string) => !/[\r\n]/.test(record);
+
 export function parseJournal(text: string): Journal | null {
   let j: unknown;
   try {
@@ -163,11 +166,11 @@ export function parseJournal(text: string): Journal | null {
     if (n < 1 || n >= seq) return null;
     prune = p;
   }
-  const ev = parseEventLine(event);
+  const ev = oneLine(event) ? parseEventLine(event) : null;
   if (!ev || ev.seq !== seq) return null;
   const dice: string[] = [];
   for (const d of rawDice) {
-    const line = typeof d === "string" ? parseDiceLine(d) : null;
+    const line = typeof d === "string" && oneLine(d) ? parseDiceLine(d) : null;
     if (typeof d !== "string" || !line || line.seq !== seq) return null;
     dice.push(d);
   }
