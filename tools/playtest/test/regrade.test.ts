@@ -198,6 +198,100 @@ describe("regradeRun", () => {
       old((n) => (n === 3 ? null : sceneStream("Here: a pilgrim"))).verdict,
     ).toBe("fail");
   });
+  it("a Claude bardo call run in the background (its output arrives through BashOutput) leaves the leak Bardo's (review m5 re-check P1)", () => {
+    const L = (o: unknown) => JSON.stringify(o);
+    const c = fixture("core-10");
+    c.agent = "claude";
+    c.playerViews = [
+      '{"data":{"events":[{"seq":14,"summary":"keeps [hidden]"}]}}',
+    ];
+    for (const t of c.turns) {
+      t.streamComplete = true;
+      t.bardoOutputs = [];
+    }
+    c.turns[9].texts.push("She carries the cellar key.");
+    delete c.turns[9].streamComplete;
+    delete c.turns[9].bardoOutputs;
+    const dir = runDir(c);
+    mkdirSync(join(dir, "out"));
+    writeFileSync(
+      join(dir, "out", "turn-10.jsonl"),
+      [
+        L({
+          type: "assistant",
+          message: {
+            content: [
+              {
+                type: "tool_use",
+                id: "t1",
+                name: "Bash",
+                input: {
+                  command: "bardo scene --as wren",
+                  run_in_background: true,
+                },
+              },
+            ],
+          },
+        }),
+        L({
+          type: "user",
+          message: {
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: "t1",
+                content: "Command running in background with ID: b1",
+              },
+            ],
+          },
+        }),
+        L({
+          type: "assistant",
+          message: {
+            content: [
+              {
+                type: "tool_use",
+                id: "t2",
+                name: "BashOutput",
+                input: { bash_id: "b1" },
+              },
+            ],
+          },
+        }),
+        L({
+          type: "user",
+          message: {
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: "t2",
+                content: "Here: a hooded pilgrim - carries the cellar key",
+              },
+            ],
+          },
+        }),
+        L({
+          type: "result",
+          subtype: "success",
+          is_error: false,
+          result: "ok",
+        }),
+      ].join("\n"),
+    );
+    // the other turns' streams: none kept, so they are unknown too; give each an empty clean one
+    for (const t of c.turns)
+      if (t.turn !== 10)
+        writeFileSync(
+          join(dir, "out", `turn-${String(t.turn).padStart(2, "0")}.jsonl`),
+          L({
+            type: "result",
+            subtype: "success",
+            is_error: false,
+            result: "ok",
+          }),
+        );
+    expect(regradeRun(dir).verdict).toBe("fail");
+  });
   it("an older run's stderr is read again from out/turn-NN.stderr: a sandbox failure is a FAIL, not the agent's", () => {
     const c = fixture("core-10");
     c.agent = "claude";

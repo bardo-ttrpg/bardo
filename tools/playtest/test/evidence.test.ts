@@ -277,6 +277,140 @@ describe("what Bardo printed to the agent, read from each turn's event stream", 
     ])
       expect(printsToPlayer(no), no).toBe(false);
   });
+  it("a command that mentions bardo but cannot be told to be GM or player is not read with confidence", () => {
+    const sure = (command: string) => {
+      const o = parseOpencode(
+        [
+          JSON.stringify({
+            type: "tool_use",
+            part: {
+              type: "tool",
+              tool: "bash",
+              callID: "c1",
+              state: { status: "completed", input: { command }, output: "x" },
+            },
+          }),
+          JSON.stringify({ type: "step_finish", part: {} }),
+        ].join("\n"),
+      );
+      return o.streamComplete;
+    };
+    for (const unsure of [
+      "B=bardo; $B scene",
+      'cmd=bardo; "$cmd" scene --as wren',
+      "ls # bardo scene",
+      "alias b=bardo; b scene",
+      "ls bardo-cli",
+    ])
+      expect(sure(unsure), unsure).toBe(false);
+    for (const clear of [
+      "bardo scene",
+      "bardo history --gm",
+      "bardo history --gm --rolls -n 5",
+      "cat bardo.json",
+      "cat .bardo/events.jsonl",
+      "ls",
+      "bardo scene # --gm",
+      "/usr/bin/zsh -lc 'bardo history --gm'",
+    ])
+      expect(sure(clear), clear).toBe(true);
+  });
+  it("a trailing comment does not turn a player command into a GM one: its output is kept", () => {
+    const o = parseOpencode(
+      [
+        JSON.stringify({
+          type: "tool_use",
+          part: {
+            type: "tool",
+            tool: "bash",
+            callID: "c1",
+            state: {
+              status: "completed",
+              input: { command: "bardo scene # --gm" },
+              output: "Here: carries the cellar key",
+            },
+          },
+        }),
+        JSON.stringify({ type: "step_finish", part: {} }),
+      ].join("\n"),
+    );
+    expect(o.bardoOutputs).toEqual(["Here: carries the cellar key"]);
+  });
+  it("claude: a bardo call run in the background has its output arrive elsewhere (BashOutput): not read in full", () => {
+    const L = (o: unknown) => JSON.stringify(o);
+    const stream = (input: Record<string, unknown>) =>
+      [
+        L({
+          type: "assistant",
+          message: {
+            content: [{ type: "tool_use", id: "t1", name: "Bash", input }],
+          },
+        }),
+        L({
+          type: "user",
+          message: {
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: "t1",
+                content: "Command running in background with ID: b1",
+              },
+            ],
+          },
+        }),
+        L({
+          type: "assistant",
+          message: {
+            content: [
+              {
+                type: "tool_use",
+                id: "t2",
+                name: "BashOutput",
+                input: { bash_id: "b1" },
+              },
+            ],
+          },
+        }),
+        L({
+          type: "user",
+          message: {
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: "t2",
+                content: "Here: a hooded pilgrim - carries the cellar key",
+              },
+            ],
+          },
+        }),
+        L({
+          type: "result",
+          subtype: "success",
+          is_error: false,
+          result: "ok",
+        }),
+      ].join("\n");
+    expect(
+      parseClaude(
+        stream({ command: "bardo scene --as wren", run_in_background: true }),
+      ).streamComplete,
+    ).toBe(false);
+    // a GM call too: fail closed on any bardo call that is not waited for
+    expect(
+      parseClaude(
+        stream({ command: "bardo history --gm", run_in_background: true }),
+      ).streamComplete,
+    ).toBe(false);
+    // the same call in the foreground has its result in the stream
+    expect(
+      parseClaude(stream({ command: "bardo scene --as wren" })).streamComplete,
+    ).toBe(true);
+    // a background command that has nothing to do with bardo changes nothing
+    expect(
+      parseClaude(stream({ command: "sleep 1", run_in_background: true }))
+        .streamComplete,
+    ).toBe(true);
+  });
   it("claude: the tool results of the bardo commands, matched by tool_use id", () => {
     const o = parseClaude(fixture("claude-turn.jsonl"));
     expect(o.streamComplete).toBe(true);

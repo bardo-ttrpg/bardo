@@ -288,12 +288,48 @@ export const printsToPlayer = (command: string): boolean =>
     .split(/;|&&|\|\||\||\n/)
     .some((part) => BARDO_WORD.test(part) && !GM_FLAG.test(part));
 
+/** A file or folder named for bardo (`bardo.json`, `.bardo/events.jsonl`), not a command. */
+const FILE_MENTION = /\.?bardo[./][\w.-]*/gi;
+
+/**
+ * What a shell command does with Bardo, from its text alone. `player`: runs `bardo` in a part
+ * without `--gm`. `gm`: runs it only with `--gm`, plainly. `other`: never mentions it. `unsure`:
+ * mentions it in a way this cannot read with confidence (`B=bardo; $B scene`, a comment that
+ * may hide or fake a flag): the caller must not trust what it knows of that command's output.
+ * Only a clear `--gm` call counts as GM; a trailing comment never changes a player call.
+ */
+export function classifyCommand(
+  command: string,
+): "player" | "gm" | "other" | "unsure" {
+  const rest = command.replace(FILE_MENTION, " ");
+  if (!/bardo/i.test(rest)) return "other";
+  if (printsToPlayer(command.replace(/#.*$/gm, ""))) return "player";
+  if (command.includes("#")) return "unsure";
+  const spoken = rest.match(/bardo/gi)?.length ?? 0;
+  const calls = command
+    .split(/;|&&|\|\||\||\n/)
+    .reduce(
+      (n, part) =>
+        n + (part.match(new RegExp(BARDO_WORD.source, "g"))?.length ?? 0),
+      0,
+    );
+  return spoken === calls ? "gm" : "unsure";
+}
+
 /** The results of the bardo commands of a stream: each call by id, null until its result came. */
 class BardoCalls {
   private readonly calls = new Map<string, string | null>();
-  start(id: string, command: string) {
-    if (printsToPlayer(command) && !this.calls.has(id))
-      this.calls.set(id, null);
+  /** A bardo call whose output this stream may not hold. */
+  private doubtful = false;
+  /**
+   * A Bash command: `background` when it was run in the background, whose output then arrives
+   * through another tool call (BashOutput) that is not collected.
+   */
+  start(id: string, command: string, background = false) {
+    const kind = classifyCommand(command);
+    if (kind === "unsure" || (background && kind !== "other"))
+      this.doubtful = true;
+    if (kind === "player" && !this.calls.has(id)) this.calls.set(id, null);
   }
   has(id: string) {
     return this.calls.has(id);
@@ -304,9 +340,9 @@ class BardoCalls {
   get outputs() {
     return [...this.calls.values()].filter((o): o is string => o !== null);
   }
-  /** Every call has its result. */
+  /** Every bardo call was read with confidence and has its result. */
   get resolved() {
-    return [...this.calls.values()].every((o) => o !== null);
+    return !this.doubtful && [...this.calls.values()].every((o) => o !== null);
   }
 }
 
@@ -333,8 +369,14 @@ export function parseClaude(stdout: string): TurnOutput {
           if (b.type === "text" && str(b.text).trim()) texts.push(str(b.text));
           else if (b.type === "tool_use" && typeof b.id === "string") {
             inputs.set(b.id, b.input);
-            if (/^bash$/i.test(str(b.name)))
-              bardo.start(b.id, str((b.input as Json | undefined)?.command));
+            if (/^bash$/i.test(str(b.name))) {
+              const input = (b.input ?? {}) as Json;
+              bardo.start(
+                b.id,
+                str(input.command),
+                input.run_in_background === true,
+              );
+            }
           }
     } else if (e.type === "user") {
       const content = (e.message as Json | undefined)?.content;
