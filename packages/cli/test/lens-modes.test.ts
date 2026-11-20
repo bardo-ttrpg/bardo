@@ -30,7 +30,8 @@ const breakEntity = (dir: string) =>
 
 const json = async (dir: string, ...args: string[]) => {
   const r = await bardoIn(dir, ...args, "--json");
-  return { code: r.code, out: r.stdout, json: r.json as Record<string, never> };
+  const json: Record<string, unknown> = r.json ?? {};
+  return { code: r.code, out: r.stdout, json };
 };
 const errorOf = (j: Record<string, unknown>) =>
   (j as { error: { code: string; message: string; hint: string | null } })
