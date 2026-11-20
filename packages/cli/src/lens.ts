@@ -61,19 +61,30 @@ const tolerantSource = (store: Store, spec: ViewSpec) =>
       read._tag === "Success"
         ? read.success
         : { ...defaultConfig(""), party: [] };
+    // A folder or log the store refuses (a link out of the campaign, a log over its ceiling)
+    // is read as empty; check then reports only that refusal to the party (commands/check.ts).
+    const refusedAsEmpty = <A>(e: Effect.Effect<A, BardoError>, empty: A) =>
+      Effect.catchIf(
+        e,
+        (x) => x.code === "BAD_FILE",
+        () => Effect.succeed(empty),
+      );
     const files: { path: string; text: string }[] = [];
     for (const folder of ENTITY_FOLDERS)
-      for (const name of yield* store.listMarkdown(folder)) {
+      for (const name of yield* refusedAsEmpty(
+        store.listMarkdown(folder),
+        [],
+      )) {
         const path = `${folder}/${name}`;
         const text = yield* Effect.orElseSucceed(store.read(path), () => null);
         if (text !== null) files.push({ path, text });
       }
     const { entities, duplicates, recovered } = tolerantEntities(files);
-    const retired = [
-      ...retiredOf((yield* store.logs).events.lines),
-      ...duplicates,
-      ...recovered,
-    ];
+    const logged = yield* refusedAsEmpty(
+      Effect.map(store.logs, (l) => l.events.lines),
+      [],
+    );
+    const retired = [...retiredOf(logged), ...duplicates, ...recovered];
     const claims: Claim[] = [];
     for (const id of lensViewers(spec, config, entities)) {
       const k = yield* Effect.result(store.knowledge(id));

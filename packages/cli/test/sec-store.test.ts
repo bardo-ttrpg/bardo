@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -979,18 +980,19 @@ describe("fix round P3-2: a folder linked out of the campaign is not listed", ()
     const dir = campaign();
     rmSync(join(dir, "things"), { recursive: true });
     symlinkSync(out, join(dir, "things"));
-    for (const args of [
-      ["check"],
-      ["check", "--gm"],
-      ["scene"],
-      ["record", "x"],
-    ]) {
+    for (const args of [["scene"], ["record", "x"]]) {
       const r = await bardoIn(dir, "--json", ...args);
       expect(r.stdout, args.join(" ")).not.toContain("PRIVATE-FILENAME");
       expect(r.json, args.join(" ")).toMatchObject({
         ok: false,
         error: { code: "BAD_FILE" },
       });
+    }
+    // check reports it as an error instead (final round N-P3-3)
+    for (const args of [["check"], ["check", "--gm"]]) {
+      const r = await bardoIn(dir, "--json", ...args);
+      expect(r.stdout, args.join(" ")).not.toContain("PRIVATE-FILENAME");
+      expect(r.code, args.join(" ")).toBe(2);
     }
     const gm = await bardoIn(dir, "--json", "check", "--gm");
     expect(gm.stdout).toContain(
@@ -1062,4 +1064,106 @@ describe("fix round P3-5: a file where a folder should be is named as such, befo
       expect(r.json).toMatchObject({ ok: false, error: { code: "BAD_FILE" } });
       expect(existsSync(join(dir, PENDING))).toBe(false);
     });
+});
+
+describe("final round N-P2-1: a hand-named entity file is BAD_INPUT, not INTERNAL", () => {
+  const renamed = () => {
+    const dir = campaign();
+    renameSync(join(dir, "npcs/hollis.md"), join(dir, "npcs/Hollis.md"));
+    return dir;
+  };
+  for (const args of [
+    ["counter", "hollis", "hp", "-1"],
+    ["condition", "hollis", "add", "prone"],
+    ["move", "hollis", "--to", "square"],
+    [
+      "world",
+      "routine",
+      "hollis",
+      "--home",
+      "lantern-inn",
+      "--slot",
+      "08:00-18:00 square",
+    ],
+  ])
+    it(`${args.slice(0, 2).join(" ")} on npcs/Hollis.md is the old BAD_INPUT and writes nothing`, async () => {
+      const dir = renamed();
+      const c = await bardoIn(dir, "--json", "check");
+      expect(JSON.stringify(c.json)).toContain("ID_MISMATCH");
+      const before = snapshot(dir, false);
+      const r = await bardoIn(dir, "--json", ...args);
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: {
+          code: "BAD_INPUT",
+          message:
+            "npcs/Hollis.md would not read back: its id does not match its name.",
+        },
+      });
+      expect(snapshot(dir, false)).toEqual(before);
+    });
+});
+
+describe("final round N-P3-3: party check reports what makes changing commands refuse", () => {
+  const report = (r: { json: unknown }) => JSON.stringify(r.json);
+
+  it("a .bardo log linked inside the campaign is a check error", async () => {
+    const dir = campaign();
+    mkdirSync(join(dir, ".bardo"));
+    writeFileSync(join(dir, ".bardo/real.jsonl"), "");
+    symlinkSync("real.jsonl", join(dir, ".bardo/events.jsonl"));
+    const c = await bardoIn(dir, "--json", "check");
+    expect(c.code).toBe(2);
+    expect(c.json).toMatchObject({
+      ok: true,
+      data: {
+        errors: [
+          {
+            code: "BAD_FILE",
+            message: expect.stringContaining(
+              ".bardo/events.jsonl is a symbolic link",
+            ),
+          },
+        ],
+      },
+    });
+    const text = await bardoIn(dir, "check");
+    expect(text.stdout).not.toContain("0 error(s)");
+  });
+
+  it("a log over 256 MB is a neutral check error line", async () => {
+    const dir = campaign();
+    mkdirSync(join(dir, ".bardo"));
+    writeFileSync(join(dir, ".bardo/dice.jsonl"), "");
+    truncateSync(join(dir, ".bardo/dice.jsonl"), 257 * 1024 * 1024);
+    const c = await bardoIn(dir, "--json", "check");
+    expect(c.code).toBe(2);
+    expect(report(c)).toContain(".bardo/dice.jsonl is larger than 256 MB.");
+    // without the log the party view lacks its protections: the refusal is all it reports
+    // (an array in toMatchObject must match in length)
+    expect(c.json).toMatchObject({
+      data: {
+        errors: [{ code: "BAD_FILE" }],
+        warnings: [],
+        counts: {},
+      },
+    });
+  });
+
+  it("a folder linked out of the campaign is a check error line with no outside name", async () => {
+    const out = outside();
+    writeFileSync(join(out, "PRIVATE-FILENAME.md"), "x\n");
+    const dir = campaign();
+    rmSync(join(dir, "things"), { recursive: true });
+    symlinkSync(out, join(dir, "things"));
+    const c = await bardoIn(dir, "--json", "check");
+    expect(c.code).toBe(2);
+    expect(report(c)).toContain(
+      "things/ leads outside the campaign through a symbolic link.",
+    );
+    expect(report(c)).not.toContain("PRIVATE-FILENAME");
+    const text = await bardoIn(dir, "check");
+    expect(text.stdout).toContain("error BAD_FILE");
+    expect(text.stdout).not.toContain("PRIVATE-FILENAME");
+  });
 });
