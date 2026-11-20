@@ -111,7 +111,8 @@ export function fireConsequences(
   const ev = eventId(ctx.seq);
   const added = new Map<string, Claim[]>();
   const fired: Fired[] = [];
-  let session = world.session;
+  /** Today's session file with the fired lines added; null while nothing has fired. */
+  let session: string | null = null;
   for (const c of fire) {
     const firedAt = Math.max(c.due, start);
     const { place, witnesses } = witnessesAt(c, firedAt, world);
@@ -134,7 +135,7 @@ export function fireConsequences(
       added.set(holder, [...(added.get(holder) ?? []), claim]);
     }
     session = appendSessionLine(
-      session,
+      session ?? world.session,
       ctx.today,
       `- ${c.text} <!-- ${ev} ${c.id} -->`,
       c.gm,
@@ -157,7 +158,7 @@ export function fireConsequences(
     if (isRefusal(w)) return w;
     changes.push(w);
   }
-  if (fire.length && session !== null)
+  if (session !== null)
     changes.push({ path: sessionPath(ctx.today), content: session });
   return { changes, fired };
 }

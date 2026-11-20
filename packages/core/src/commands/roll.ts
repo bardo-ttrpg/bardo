@@ -1,5 +1,6 @@
 import {
   canonicalExpr,
+  type Expr,
   type ExprResult,
   parseExpr,
   rollExpr,
@@ -219,74 +220,120 @@ export const addsSecretStat = (
 export const rollIdFor = (seq: number, n: number) =>
   n === 0 ? `r-${seq}` : `r-${seq}-${n + 1}`;
 
+/**
+ * What a roll asks for. With a check the dice are optional (they must be the rule's own) and
+ * there may be an opponent; without one the dice are required and there is nobody to oppose.
+ */
+type Asked =
+  | {
+      readonly check: string;
+      readonly given: Expr | null;
+      readonly vs: string | null;
+    }
+  | { readonly check: null; readonly given: Expr; readonly vs: null };
+
+/** The same roll once the rule is loaded: a rule roll has the rule's dice, a plain one has none of the rest. */
+type Rolling =
+  | { readonly rule: Rule; readonly expr: Expr; readonly vs: string | null }
+  | { readonly rule: null; readonly expr: Expr; readonly vs: null };
+
+/** The opposed side, once the rule says who wins a tie and the opponent's stats are read. */
+interface Opposition {
+  readonly vs: string;
+  readonly rule: Rule & { readonly tie: TieRule };
+  readonly stats: Record<string, number>;
+}
+
+function parseGiven(text: string): Expr | Refusal {
+  const r = parseExpr(text);
+  return r.ok ? r.expr : refuse("BAD_DICE", ISSUE_TEXT[r.code] ?? "Bad dice.");
+}
+
+function askedOf(input: RollInput): Asked | Refusal {
+  const vs = input.vs ?? null;
+  if (input.check !== null) {
+    const given = input.expr === null ? null : parseGiven(input.expr);
+    return isRefusal(given) ? given : { check: input.check, given, vs };
+  }
+  if (input.expr === null)
+    return refuse("USAGE", "Give the dice to roll, or --check <rule>.");
+  if (vs !== null)
+    return refuse("USAGE", "--vs needs --check: an opposed roll uses a rule.");
+  const given = parseGiven(input.expr);
+  return isRefusal(given) ? given : { check: null, given, vs: null };
+}
+
 export function decideRoll(
   input: RollInput,
   world: RollWorld,
   ctx: CommitContext,
   rng: Rng,
 ): Plan<RollOutput> | Refusal {
-  const vs = input.vs ?? null;
-  if (input.expr === null && input.check === null)
-    return refuse("USAGE", "Give the dice to roll, or --check <rule>.");
-  if (vs !== null && input.check === null)
-    return refuse("USAGE", "--vs needs --check: an opposed roll uses a rule.");
-  const given = input.expr === null ? null : parseExpr(input.expr);
-  if (given && !given.ok)
-    return refuse("BAD_DICE", ISSUE_TEXT[given.code] ?? "Bad dice.");
+  const asked = askedOf(input);
+  if (isRefusal(asked)) return asked;
   if (input.reason !== null && !validLine(input.reason, 200))
     return refuse(
       "BAD_TEXT",
       "--reason must be one line of up to 200 characters.",
     );
-  let rule: Rule | null = null;
-  if (input.check !== null) {
-    const r = checkRule(input.check, world);
+  let rolling: Rolling;
+  if (asked.check === null)
+    rolling = { rule: null, expr: asked.given, vs: null };
+  else {
+    const r = checkRule(asked.check, world);
     if (isRefusal(r)) return r;
-    rule = r;
-    if (given?.ok && canonicalExpr(given.expr) !== rule.roll)
+    if (asked.given && canonicalExpr(asked.given) !== r.roll)
       return refuse(
         "USAGE",
-        `The check “${rule.id}” rolls ${rule.roll}; leave the dice out (bardo roll --check ${rule.id}).`,
+        `The check “${r.id}” rolls ${r.roll}; leave the dice out (bardo roll --check ${r.id}).`,
       );
+    rolling = { rule: r, expr: r.expr, vs: asked.vs };
   }
-  const expr = rule ? rule.expr : given?.ok ? given.expr : null;
-  if (expr === null)
-    return refuse("USAGE", "Give the dice to roll, or --check <rule>.");
+  const { rule, expr } = rolling;
   if (input.who !== null && !world.roller)
     return refuse(
       "UNKNOWN_ENTITY",
       `No character or NPC has the id “${input.who}”.`,
     );
-  let opposedRule: (Rule & { readonly tie: TieRule }) | null = null;
-  if (vs !== null) {
+  let opposed: {
+    vs: string;
+    rule: Opposition["rule"];
+    opponent: Entity;
+  } | null = null;
+  if (rolling.vs !== null) {
+    const other = rolling.vs;
     if (input.who === null)
       return refuse("USAGE", "--vs needs --who: the side that acts.");
-    if (!world.opponent)
+    const opponent = world.opponent;
+    if (!opponent)
       return refuse(
         "UNKNOWN_ENTITY",
-        `No character or NPC has the id “${vs}”.`,
+        `No character or NPC has the id “${other}”.`,
       );
-    if (vs === input.who)
+    if (other === input.who)
       return refuse("USAGE", "--vs names the other side, not the roller.");
-    if (rule === null)
-      return refuse(
-        "USAGE",
-        "--vs needs --check: an opposed roll uses a rule.",
-      );
-    if (rule.tie === null)
+    if (rolling.rule.tie === null)
       return refuse(
         "NO_TIE_RULE",
-        `The check “${rule.id}” does not say who wins a tie, so it cannot be opposed.`,
+        `The check “${rolling.rule.id}” does not say who wins a tie, so it cannot be opposed.`,
         "Add tie: attacker, defender or stalemate to the rule with the player, then approve it again.",
       );
-    opposedRule = { ...rule, tie: rule.tie };
+    opposed = {
+      vs: other,
+      rule: { ...rolling.rule, tie: rolling.rule.tie },
+      opponent,
+    };
   }
   const names = statNames(expr);
   const stats = statsOf(names, world.roller);
   if (isRefusal(stats)) return stats;
-  const opponentStats =
-    vs === null ? null : statsOf(names, world.opponent ?? null);
-  if (opponentStats && isRefusal(opponentStats)) return opponentStats;
+  let opposition: Opposition | null = null;
+  if (opposed) {
+    const theirs = statsOf(names, opposed.opponent);
+    if (isRefusal(theirs)) return theirs;
+    opposition = { vs: opposed.vs, rule: opposed.rule, stats: theirs };
+  }
+  const vs = opposition === null ? null : opposition.vs;
   const warnings: Warning[] = [];
   if (input.reason === null && input.check === null)
     warnings.push({
@@ -313,24 +360,29 @@ export function decideRoll(
     ),
   });
   const why = input.reason ? ` (${input.reason})` : "";
-  if (rule && opposedRule && vs !== null && opponentStats) {
-    const o = resolveOpposed(rng, opposedRule, stats, opponentStats);
+  if (opposition) {
+    const { rule: opposedRule, vs: other } = opposition;
+    const o = resolveOpposed(rng, opposedRule, stats, opposition.stats);
     const a = draftOf(0, input.who, o.attacker.roll, o.attacker.band);
-    const d = draftOf(1, vs, o.defender.roll, o.defender.band);
+    const d = draftOf(1, other, o.defender.roll, o.defender.band);
     if (!Number.isSafeInteger(a.total) || !Number.isSafeInteger(d.total))
       return refuse("BAD_DICE", "The total is too large to record.");
     const winner =
-      o.winner === "attacker" ? input.who : o.winner === "defender" ? vs : null;
+      o.winner === "attacker"
+        ? input.who
+        : o.winner === "defender"
+          ? other
+          : null;
     return plan({
       command: "roll",
-      summary: `${input.who} vs ${vs}: ${rule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${why}`,
+      summary: `${input.who} vs ${other}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${why}`,
       data: {
         roll: a.id,
         rolls: [a.id, d.id],
         expr: a.expr,
         who: input.who,
-        vs,
-        check: rule.id,
+        vs: other,
+        check: opposedRule.id,
         totals: [a.total, d.total],
         bands: [a.band ?? null, d.band ?? null],
         winner: o.winner,
@@ -338,10 +390,10 @@ export function decideRoll(
       },
       rolls: [a, d],
       output: {
-        check: rule.id,
+        check: opposedRule.id,
         expr: a.expr,
         who: input.who,
-        vs,
+        vs: other,
         reason: input.reason,
         attacker: a,
         defender: d,

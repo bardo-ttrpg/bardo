@@ -11,10 +11,10 @@ import {
   type Entity,
   EntityFileError,
   type EventLine,
-  elementAt,
   engineFields,
   engineHash,
   type FileChange,
+  groupAt,
   isRecord,
   isRefusal,
   isSafePath,
@@ -158,7 +158,7 @@ export function parseJournal(text: string): Journal | null {
     const p = j.prune;
     const m = typeof p === "string" ? PRUNE_PATH.exec(p) : null;
     if (typeof p !== "string" || !m) return null;
-    const n = Number(elementAt(m, 1));
+    const n = Number(groupAt(m, 1));
     if (n < 1 || n >= seq) return null;
     prune = p;
   }
@@ -231,6 +231,7 @@ export interface RepairedLog {
   readonly archive: string;
 }
 
+/** A State that passed `validState` holds its engine fields, so the throw is not a way to fail: it only narrows the type. */
 const engineOf = (s: State): EngineState => {
   const engine = parseEngine(s);
   if (engine === null)
@@ -1033,17 +1034,19 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           ),
           Effect.asVoid,
         );
-      return commitAfter<O, never>(repair, (ctx) => decide(ctx, repaired)).pipe(
-        Effect.flatMap((r) =>
-          "noop" in r
-            ? Effect.fail(
-                bardoError("INTERNAL", "A repair plan came back as unchanged."),
-              )
-            : Effect.succeed({ committed: r, repaired }),
-        ),
+      return commitAfter(repair, (ctx) => decide(ctx, repaired)).pipe(
+        Effect.map((committed) => ({ committed, repaired })),
       );
     };
 
+    function commitAfter<O>(
+      prepare: Prepare,
+      decide: Deciding<Plan<O> | Refusal>,
+    ): Effect.Effect<Committed<O>, BardoError>;
+    function commitAfter<O, N>(
+      prepare: Prepare,
+      decide: Deciding<Plan<O> | Noop<N> | Refusal>,
+    ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError>;
     function commitAfter<O, N>(
       prepare: Prepare,
       decide: Deciding<Plan<O> | Noop<N> | Refusal>,
