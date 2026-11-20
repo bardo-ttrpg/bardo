@@ -1,80 +1,148 @@
-// Review m5-format #3: an entity file whose header does not parse protects nothing the lens can
-// read, and its path may hold the name it should hide. A party lens shows that path as a label.
-// Odd characters are built from char codes, because Biome rewrites an escape for one into the
-// character itself.
+// Review m5-format #3: an entity file whose header does not parse for an unrelated reason must
+// keep hiding what it hides: its path may hold the real name. recoverProtected reads the header
+// forgivingly; the party lens then redacts the name, in a path too.
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
 import { isRefusal } from "../src/errors.ts";
 import { lensFor, tolerantEntities } from "../src/views/viewLens.ts";
+import { recoverProtected } from "../src/views/recover.ts";
 
+// Built from char codes, because Biome rewrites an escape for an invisible character into the
+// character itself.
 const ZWSP = String.fromCharCode(0x200b);
-const NFD_CAFE = `Cafe${String.fromCharCode(0x301)}`;
-const NFC_CAFE = `Caf${String.fromCharCode(0xe9)}`;
 
-const header = (id: string, extra = "") =>
-  `---\nbardo: npc\nid: ${id}\nname: "Sister Ide"\nshown_as: "a hooded pilgrim"\nfacts:\n  grit: 1\n${extra}---\nbody\n`;
+const file = (
+  o: {
+    name?: string;
+    shown?: string | null;
+    extra?: string;
+    secret?: string;
+  } = {},
+) =>
+  [
+    "---",
+    "bardo: npc",
+    "id: hooded-pilgrim",
+    `name: "${o.name ?? "Sister Ide"}"`,
+    ...(o.shown === null
+      ? []
+      : [`shown_as: "${o.shown ?? "a hooded pilgrim"}"`]),
+    "facts:",
+    "  grit: oops",
+    ...(o.secret === undefined ? [] : ["secret:", `  carries: "${o.secret}"`]),
+    o.extra ?? "",
+    "---",
+    "body",
+    "",
+  ]
+    .filter((l, i, all) => !(l === "" && i === all.length - 3))
+    .join("\n");
 
-const lensOver = (unreadable: readonly string[]) => {
+const partyLens = (
+  retired: ReturnType<typeof tolerantEntities>["recovered"],
+) => {
   const lens = lensFor(
     { kind: "party" },
-    {
-      config: defaultConfig("t"),
-      entities: new Map(),
-      claims: [],
-      retired: [],
-      unreadable,
-    },
+    { config: defaultConfig("t"), entities: new Map(), claims: [], retired },
   );
   if (isRefusal(lens)) throw new Error(lens.message);
   return lens;
 };
 
-describe("tolerantEntities names the files that do not parse", () => {
-  it("lists a broken header's path and nothing else", () => {
-    const r = tolerantEntities([
-      { path: "npcs/a.md", text: header("a") },
-      { path: "npcs/Sister Ide.md", text: header("b", "  oops: nope\n") },
-      { path: "npcs/plain.md", text: "no header at all\n" },
-    ]);
-    expect(r.unreadable).toEqual(["npcs/Sister Ide.md"]);
-    expect([...r.entities.keys()]).toEqual(["a"]);
+describe("recoverProtected", () => {
+  it("keeps the names and shown_as of a file whose header fails elsewhere", () => {
+    expect(recoverProtected(file())).toEqual({
+      id: "hooded-pilgrim",
+      names: ["Sister Ide"],
+      shownAs: "a hooded pilgrim",
+      secrets: [],
+    });
+  });
+  it("keeps aliases, also from a broken list, and secret values", () => {
+    const p = recoverProtected(
+      file({
+        extra: 'aliases: ["Ide the Pale", "Old Ide"',
+        secret: "the cellar key",
+      }),
+    );
+    expect(p?.names).toEqual(["Sister Ide", "Ide the Pale", "Old Ide"]);
+    expect(p?.secrets.length).toBe(1);
+  });
+  it("normalizes invisible characters the way output is sanitized", () => {
+    expect(
+      recoverProtected(file({ name: `Sis${ZWSP}ter Ide` }))?.names,
+    ).toEqual(["Sister Ide"]);
+  });
+  it("hides nothing for a file that has no shown_as and no secret", () => {
+    expect(recoverProtected(file({ shown: null }))).toBeNull();
+  });
+  it("reads a header with no closing line, and CRLF endings", () => {
+    const open = file().split("\n---\n")[0] ?? "";
+    expect(recoverProtected(open)?.shownAs).toBe("a hooded pilgrim");
+    expect(recoverProtected(file().replace(/\n/g, "\r\n"))?.shownAs).toBe(
+      "a hooded pilgrim",
+    );
+  });
+  it("is null for text that is not an entity file", () => {
+    expect(recoverProtected("# Notes\n\nname: x\nshown_as: y\n")).toBeNull();
+    expect(recoverProtected("")).toBeNull();
+  });
+  it("answers quickly for a large file of odd lines", () => {
+    const text = `---\n${'name: "'.repeat(20_000)}\n${'  k: "'.repeat(20_000)}`;
+    const start = Date.now();
+    recoverProtected(text);
+    expect(Date.now() - start).toBeLessThan(100);
   });
 });
 
-describe("a party lens shows an unreadable file's path as a label", () => {
-  it("in a path and inside text", () => {
-    const path = "npcs/Sister Ide.md";
-    const lens = lensOver([path]);
-    expect(lens.redact(path, { bookkeeping: true })).toBe(
-      "npcs/an unreadable file.md",
-    );
-    expect(lens.redact(`BAD_FILE (${path})`)).toBe(
-      "BAD_FILE (npcs/an unreadable file.md)",
-    );
-    expect(lens.redact(`x ${path} y ${path}`)).toBe(
-      "x npcs/an unreadable file.md y npcs/an unreadable file.md",
-    );
-  });
-  it("also when the path holds a control character or is not in NFC", () => {
-    const lens = lensOver([
-      `npcs/Sister${ZWSP} Ide.md`,
-      `places/${NFD_CAFE}.md`,
+describe("tolerantEntities returns what a file that does not parse hides", () => {
+  it("only for files that fail to parse", () => {
+    const ok = file().replace("  grit: oops", "  grit: 1");
+    const r = tolerantEntities([
+      { path: "npcs/ok.md", text: ok },
+      { path: "npcs/Sister Ide.md", text: file() },
+      { path: "npcs/plain.md", text: "no header at all\n" },
     ]);
-    for (const text of [
-      `npcs/Sister${ZWSP} Ide.md`,
-      "npcs/Sister Ide.md",
-      `places/${NFD_CAFE}.md`,
-      `places/${NFC_CAFE}.md`,
-    ])
-      expect(lens.redact(text), text).toMatch(/an unreadable file\.md$/);
+    expect([...r.entities.keys()]).toEqual(["hooded-pilgrim"]);
+    expect(r.recovered).toHaveLength(1);
+    expect(r.recovered[0]?.names).toEqual(["Sister Ide"]);
   });
-  it("leaves every other path alone", () => {
-    const lens = lensOver(["npcs/Sister Ide.md"]);
-    expect(lens.redact("npcs/hollis.md", { bookkeeping: true })).toBe(
-      "npcs/hollis.md",
+});
+
+describe("a party view of a campaign with such a file", () => {
+  it("shows the file's path as the party knows it, as it does for a valid header", () => {
+    const { recovered } = tolerantEntities([
+      { path: "npcs/Sister Ide.md", text: file() },
+    ]);
+    const lens = partyLens(recovered);
+    expect(lens.redact("npcs/Sister Ide.md", { bookkeeping: true })).toBe(
+      "npcs/a hooded pilgrim.md",
+    );
+    expect(lens.redact("npcs/hooded-pilgrim.md", { bookkeeping: true })).toBe(
+      "npcs/hooded-pilgrim.md",
     );
   });
-  it("the GM lens shows the real path", () => {
+  it("never shows the name in a path, whatever the name (property)", () => {
+    fc.assert(
+      fc.property(
+        fc.stringMatching(/^[a-z]{4,10}$/),
+        fc.stringMatching(/^[a-z]{4,10}$/),
+        (a, b) => {
+          const name = `Zq${a} Xj${b}`;
+          const { recovered } = tolerantEntities([
+            { path: `npcs/${name}.md`, text: file({ name }) },
+          ]);
+          const lens = partyLens(recovered);
+          const shown = lens.redact(`npcs/${name}.md`, { bookkeeping: true });
+          expect(shown.toLowerCase()).not.toContain(`zq${a}`);
+          expect(shown.toLowerCase()).not.toContain(`xj${b}`);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+  it("the GM view shows the real path", () => {
     const lens = lensFor(
       { kind: "gm" },
       {
@@ -82,7 +150,6 @@ describe("a party lens shows an unreadable file's path as a label", () => {
         entities: new Map(),
         claims: [],
         retired: [],
-        unreadable: ["npcs/Sister Ide.md"],
       },
     );
     if (isRefusal(lens)) throw new Error(lens.message);

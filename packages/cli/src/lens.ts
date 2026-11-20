@@ -68,23 +68,18 @@ const tolerantSource = (store: Store, spec: ViewSpec) =>
         const text = yield* Effect.orElseSucceed(store.read(path), () => null);
         if (text !== null) files.push({ path, text });
       }
-    const { entities, duplicates, unreadable } = tolerantEntities(files);
+    const { entities, duplicates, recovered } = tolerantEntities(files);
     const retired = [
       ...retiredOf((yield* store.logs).events.lines),
       ...duplicates,
+      ...recovered,
     ];
     const claims: Claim[] = [];
     for (const id of lensViewers(spec, config, entities)) {
       const k = yield* Effect.result(store.knowledge(id));
       if (k._tag === "Success") claims.push(...k.success.claims);
     }
-    return {
-      config,
-      entities,
-      claims,
-      retired,
-      unreadable,
-    } satisfies LensSource;
+    return { config, entities, claims, retired } satisfies LensSource;
   });
 
 const built = (spec: ViewSpec, source: LensSource) =>

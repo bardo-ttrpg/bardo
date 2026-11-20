@@ -11,6 +11,7 @@ import {
   protectedOf,
   type ViewSpec,
 } from "./lens.ts";
+import { recoverProtected } from "./recover.ts";
 
 export interface LensSource {
   readonly config: CampaignConfig;
@@ -19,8 +20,6 @@ export interface LensSource {
   readonly claims: readonly Claim[];
   /** What the event log says entities hid, including entities that are gone now. */
   readonly retired: readonly Protected[];
-  /** Entity files that do not parse: a party view shows their paths as a neutral label. */
-  readonly unreadable?: readonly string[];
 }
 
 /** Whose knowledge a view's lens needs: its viewers that are entities ([] for the GM). */
@@ -68,20 +67,20 @@ export function lensFor(spec: ViewSpec, source: LensSource): Lens | Refusal {
  * The entities of whatever entity files parse, for check's lens: a file that does not parse is
  * left out, and so is one without a header. Every header that parses adds its protections, also
  * one whose id an earlier file already holds (review m2 r3 F2): those come back as
- * `duplicates`, to be hidden like retired protections. A file that does not parse protects
- * nothing the lens can see, and its name may be what it should hide, so its path comes back in
- * `unreadable`, for the lens to show as a neutral label (review m5-format #3).
+ * `duplicates`, to be hidden like retired protections. A file that does not parse is left out
+ * too, but what it still says to hide comes back in `recovered` (review m5-format #3): its path
+ * may hold the name it hides.
  */
 export function tolerantEntities(
   files: readonly { readonly path: string; readonly text: string }[],
 ): {
   entities: Map<string, Entity>;
   duplicates: Protected[];
-  unreadable: string[];
+  recovered: Protected[];
 } {
   const entities = new Map<string, Entity>();
   const duplicates: Protected[] = [];
-  const unreadable: string[] = [];
+  const recovered: Protected[] = [];
   for (const { path, text } of files)
     try {
       const { header, body } = parseEntityFile(text);
@@ -93,7 +92,8 @@ export function tolerantEntities(
         if (p) duplicates.push(p);
       }
     } catch {
-      unreadable.push(path);
+      const p = recoverProtected(text);
+      if (p) recovered.push(p);
     }
-  return { entities, duplicates, unreadable };
+  return { entities, duplicates, recovered };
 }
