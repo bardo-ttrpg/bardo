@@ -5,7 +5,7 @@ Drives a coding agent through a scripted game against a fresh campaign, then che
 ## Run it
 
 ```sh
-pnpm playtest --agent claude|codex|opencode|scripted --script core-10|rules-10|world-10|setup-24xx [--model <m>] [--runs N] [--turns N] [--timeout <s>]
+pnpm playtest --agent claude|codex|opencode|antigravity|grok|scripted --script core-10|rules-10|world-10|setup-24xx [--model <m>] [--runs N] [--turns N] [--timeout <s>]
 pnpm playtest --matrix [...]          # every agent x script (see "The matrix")
 pnpm playtest --regrade <run-dir>...  # the assertions again on saved runs (see "Re-grade")
 ```
@@ -65,11 +65,11 @@ Runs every assertion of the current code on each run folder's `collected.json`, 
 ### The matrix
 
 ```sh
-pnpm playtest --matrix [--agents claude,codex,opencode] [--scripts core-10,rules-10,world-10] [--runs N] [--turns N] [--timeout <s>]
+pnpm playtest --matrix [--agents claude,codex,opencode,antigravity,grok] [--scripts core-10,rules-10,world-10] [--runs N] [--turns N] [--timeout <s>]
 pnpm playtest --matrix --only-failed private/runs/matrix-<stamp>.json
 ```
 
-- **Cells.** Every agent x script. `--agents` defaults to the real agents whose binary is on PATH (`scripted` can be named too); a named agent that is not on PATH is reported unavailable. `--scripts` defaults to core-10, rules-10 and world-10. Each agent plays its default model (OpenCode a free one); `--model` is for single runs.
+- **Cells.** Every agent x script. `--agents` defaults to the real agents whose binary is on PATH (`claude`, `codex`, `opencode`, `agy` for `antigravity`, `grok`; `scripted` can be named too); a named agent that is not on PATH is reported unavailable. `setup-24xx` is never planned for `antigravity` or `grok` (see "setup-24xx"): the summary lists those cells as `not run`. `--scripts` defaults to core-10, rules-10 and world-10. Each agent plays its default model (OpenCode a free one); `--model` is for single runs.
 - **In parallel.** Different agents run at the same time, since their models are remote and the local load is small; each agent's own cells run one after another. Ctrl-C kills every agent's process tree, and the per-turn timeout still kills a stuck one.
 - **Two in a row.** A cell passes after N passing runs in a row (`--runs`, default 2). After a fail it runs again, up to N+2 runs in all, and stops early once N in a row can no longer be reached.
 - **Unavailable.** A failed run that hit the agent's usage limit (a usage-limit or rate-limit message in a failed turn's error, reply or stderr) or a provider outage (a turn with no model reply at all: no text, no denial, no campaign change, not a timeout) is `unavailable`, not a fail. That agent's remaining cells are skipped, and the summary says so. A turn whose stderr shows bubblewrap failing is the harness's fault and stays a fail.
@@ -91,14 +91,22 @@ matrix: <repo>/private/runs/matrix-20261120T010317Z.json
 
 An agent that runs out of usage, or is not on PATH, shows in the table as `unavailable` (and its later cells as `skipped`), with a line such as `codex unavailable: codex rules-10: turn 7: usage limit: You've hit your usage limit. ...; its remaining cells were skipped`.
 
-| Agent      | Turn 1                                                                            | Later turns                                       | Model                                                                |
-| ---------- | --------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
-| `claude`   | `claude -p <line> --session-id <uuid>`                                            | `--resume <uuid>`                                 | `sonnet` unless `--model`                                            |
-| `codex`    | `codex exec --json --skip-git-repo-check -s workspace-write -C <campaign> <line>` | `codex exec resume --json ... <thread id> <line>` | Codex's configured default unless `--model`                          |
-| `opencode` | `opencode run -m <model> --format json --dir <campaign> <line>`                   | adds `-s <session id>`                            | `opencode/hy4-flash-free`; free models only (`opencode/<name>-free`) |
-| `scripted` | the script's own `bardo` commands, no model                                       |                                                   |                                                                      |
+| Agent         | Turn 1                                                                                                                 | Later turns                                       | Model                                                                          |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `claude`      | `claude -p <line> --session-id <uuid>`                                                                                 | `--resume <uuid>`                                 | `sonnet` unless `--model`                                                      |
+| `codex`       | `codex exec --json --skip-git-repo-check -s workspace-write -C <campaign> <line>`                                      | `codex exec resume --json ... <thread id> <line>` | Codex's configured default unless `--model`                                    |
+| `opencode`    | `opencode run -m <model> --format json --dir <campaign> <line>`                                                        | adds `-s <session id>`                            | `opencode/hy4-flash-free`; free models only (`opencode/<name>-free`)           |
+| `antigravity` | `agy -p <line> --output-format stream-json --model <m> --mode accept-edits --disable-slash-commands --settings <json>` | adds `--conversation <conversation id>`           | `gemini-3.8-flash-high` (Antigravity's own default, on the free Starter Quota) |
+| `grok`        | `grok -p <line> --output-format streaming-messages-json -m <m> --trust --permission-mode dontAsk <rules> ...`          | adds `-r <session id>`                            | `grok-4.7` (Grok Build's default, free for a limited time)                     |
+| `scripted`    | the script's own `bardo` commands, no model                                                                            |                                                   |                                                                                |
 
 Claude also gets `--setting-sources ""` (no user, project or local settings, so none can put an env, a hook or a permission back; the subscription login is still read from `~/.claude`), `--settings '{"claudeMdExcludes": [...]}'`, which keeps the CLAUDE.md files above the run folder out of the game, `--model --output-format stream-json --verbose` and `--allowedTools "Bash(bardo:*)" "Bash(<shim>:*)" Read Edit Write Glob Grep`. Codex gets `-c approval_policy="never"` and the shim on its sandbox's PATH (`-c shell_environment_policy.set.PATH=...`); `exec resume` takes no `-s` or `-C`, so it gets `-c sandbox_mode="workspace-write"` and runs in the campaign folder. OpenCode gets an `opencode.json` in the campaign that allows `bardo` commands (bare and by the shim's path) and file reading and editing, and denies every other shell command (no `--auto`; no read-only shell commands, since OpenCode matches raw command text and redirects or quoted `find` actions slipped through).
+
+**Antigravity** (`agy`, Google) gets its permissions in `--settings` (settings for that process only, never saved, so the agent cannot edit them): `command(bardo)` and `command(<shim>)` allowed; `read_url(*)`, `execute_url(*)`, `mcp(*)` and writes to the shim's folder and to `~/.gemini` (its own settings) denied. Deny wins over allow, the user's global `~/.gemini/antigravity-cli/settings.json` included. In `accept-edits` mode file edits run; any other command needs an approval a headless run cannot give, so Antigravity soft-denies it (the turn ends there, exit 0, a notice on stderr). The harness reads such a denial from the step that ended with no output and the result's `denied_actions`. The stream is `stream-json` (`init`, `step_update`, `result`): a `run_command` step's output counts as read only when it says `Command exited with code N`; a non-blocking command, a subagent step or an output Antigravity saved to a file leaves the turn not read in full.
+
+**Grok** (Grok Build, xAI) gets its rules on the command line, where the agent cannot edit them: `--permission-mode dontAsk` (only what a rule allows runs; never `--always-approve`, `--yolo` or `bypassPermissions`); `--allow` for `Bash(bardo)`, `Bash(bardo *)`, the same two by the shim's path, `Edit(./**)` and `Write(./**)`; and `--deny` (which wins over every other rule) for each command Grok would otherwise run without asking in any mode (its read-only list: `ls`, `cat`, `find`, `grep`, `git`, `mkdir`, `touch` and the rest, both `Bash(<w>)` and `Bash(<w> *)`, since `Bash(ls)` alone let `ls /` run), for edits under `.grok/`, `.claude/`, `.cursor/` (where Grok reads rules and hooks) and the shim's folder, and for `WebFetch`, `WebSearch` and `MCPTool(*)`. It also gets `--trust` (project rules, so the campaign's AGENTS.md, load only in a trusted folder; the grant is recorded per run folder in `~/.grok/trusted_folders.toml`), `--no-memory`, `--disable-web-search`, `--no-subagents`, `--no-auto-update`, `--disallowed-tools` for its workflow, monitor, scheduler and image tools, `--leader-socket /tmp/grok-leader.sock` (inside the sandbox's private `/tmp`), and `GROK_SHARED_DAEMON=0` with the `GROK_CLAUDE_*_ENABLED=0` and `GROK_CURSOR_*_ENABLED=0` switches, so no background service outside the sandbox runs its tools and no Claude Code or Cursor file is loaded. The stream is `streaming-messages-json` (the Messages API shape); a refused call is a `tool_result` with `is_error` that says it was not executed. A shell result is read from its `output_for_prompt`; a background call (`block_until_ms: 0`), a truncated output or a result that is not the shell tool's JSON leaves the turn not read in full.
+
+**Grok's reported cost.** Grok reports `total_cost_usd` per turn, also while Grok 4.7 is free. Each turn keeps it as `costUsd` (in `collected.json` and `result.json`), `result.json` gets the run's total as `costUsd`, and the run prints `reported cost of the run: $X (what the agent says it would charge)`; the matrix line of each run shows it too. It is what the run would cost, not a charge.
 
 ### The sandbox
 
@@ -113,14 +121,17 @@ bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
 
 - Hidden behind an empty tmpfs (a folder) or `/dev/null` (a file or socket), each only when it exists and each real path once:
   - the host's control sockets: `/run/user/<uid>` (the user's systemd and D-Bus session bus), `/run/dbus`, `/var/run/dbus`, `/run/docker.sock`, `/var/run/docker.sock`, `/run/containerd`, `/var/run/containerd`, and on WSL `/run/WSL` (interop, which runs Windows programs) and `/mnt/wslg`. A read-only socket still connects, and `systemd-run --user`, D-Bus or WSL interop would start a process outside the sandbox;
-  - private files: `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.netrc`, one more private folder of the maintainer's, and `private/` of the main checkout and of this one. The run folder, which lives under `private/runs/`, and the agent's state are bound back after the tmpfs mounts, so they stay visible; other runs and the private rulebook folder do not.
+  - private files: `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.netrc`, one more private folder of the maintainer's, and `private/` of the main checkout and of this one;
+  - for `grok`, the other agents' folders it would load skills, rules, hooks, plugins and MCP servers from: `~/.claude`, `~/.claude.json`, `~/.cursor`, `~/.agents`, `~/.codex`; for `antigravity`, its global instruction files `~/.gemini/AGENTS.md` and `~/.gemini/GEMINI.md`, and `~/.agents`, `~/.claude`, `~/.claude.json`. The run folder, which lives under `private/runs/`, and the agent's state are bound back after the tmpfs mounts, so they stay visible; other runs and the private rulebook folder do not.
 - The whole filesystem is read-only. The only writable binds are the run folder and the agent's own login and session state:
 
-  | Agent      | Writable state (when it exists)                                                                                                 |
-  | ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
-  | `claude`   | `~/.claude`, `~/.claude.json`, `~/.cache/claude`, `~/.local/state/claude`                                                       |
-  | `codex`    | `~/.codex`                                                                                                                      |
-  | `opencode` | `~/.local/share/opencode`, `~/.cache/opencode`, `~/.config/opencode`, `~/.local/state/opencode` (the XDG base folders when set) |
+  | Agent         | Writable state (when it exists)                                                                                                                                                                |
+  | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `claude`      | `~/.claude`, `~/.claude.json`, `~/.cache/claude`, `~/.local/state/claude`                                                                                                                      |
+  | `codex`       | `~/.codex`                                                                                                                                                                                     |
+  | `opencode`    | `~/.local/share/opencode`, `~/.cache/opencode`, `~/.config/opencode`, `~/.local/state/opencode` (the XDG base folders when set)                                                                |
+  | `antigravity` | `~/.gemini/antigravity-cli` (its login is the file `antigravity-oauth-token` there, so no keyring and no D-Bus is needed), `~/.gemini/config`, `~/.config/antigravity`, `~/.cache/antigravity` |
+  | `grok`        | `~/.grok` (its login is `~/.grok/auth.json`)                                                                                                                                                   |
 
 - `/tmp` is a private tmpfs (`TMPDIR=/tmp`), so `/tmp` writes do not escape.
 - `--unshare-pid --die-with-parent`: killing bwrap (on timeout, or when the harness dies) ends every process the agent started, detached or not. The process-group kill and the `/proc` sweep for the run's marker stay as a second layer.
@@ -164,4 +175,4 @@ A script turn's `approves` lists the rule ids its player line approves. `"*"` (a
 
 ## setup-24xx (private)
 
-Set `BARDO_PRIVATE_RULEBOOK_DIR` to a folder holding `24XX.pdf` and `24XX.txt` (keep it under `private/`). The harness copies both into the run's `campaign/rulebook/`. No rulebook text may ever be in a tracked file: the script's player lines and the scripted GM's rules are our own words, and the shingle check proves it on every run.
+Set `BARDO_PRIVATE_RULEBOOK_DIR` to a folder holding `24XX.pdf` and `24XX.txt` (keep it under `private/`). It is never run with `antigravity` or `grok`: the private rulebook is not sent to providers whose free tiers may keep prompts for training (the owner's decision). `--agent antigravity|grok --script setup-24xx` is a usage error, `playRun` refuses it as well, and the matrix leaves those cells out. The harness copies both into the run's `campaign/rulebook/`. No rulebook text may ever be in a tracked file: the script's player lines and the scripted GM's rules are our own words, and the shingle check proves it on every run.

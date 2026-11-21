@@ -19,9 +19,11 @@ import { afterAll, describe, expect, it } from "vitest";
 import { MARKER, run } from "../src/proc.ts";
 import { REPO } from "../src/run.ts";
 import {
+  agentHiddenPaths,
   findBwrap,
   type Hidden,
   hiddenPaths,
+  REAL_AGENTS,
   sandboxed,
   stateDirs,
 } from "../src/sandbox.ts";
@@ -66,6 +68,30 @@ describe("stateDirs", () => {
       "/config/opencode",
       "/state/opencode",
     ]);
+  });
+  it("antigravity: its CLI folder, its config and cache; grok: ~/.grok", () => {
+    expect(stateDirs("antigravity", env)).toEqual([
+      `${HOME}/.gemini/antigravity-cli`,
+      `${HOME}/.gemini/config`,
+      `${HOME}/.config/antigravity`,
+      `${HOME}/.cache/antigravity`,
+    ]);
+    expect(
+      stateDirs("antigravity", {
+        ...env,
+        XDG_CONFIG_HOME: "/config",
+        XDG_CACHE_HOME: "/cache",
+      }),
+    ).toEqual([
+      `${HOME}/.gemini/antigravity-cli`,
+      `${HOME}/.gemini/config`,
+      "/config/antigravity",
+      "/cache/antigravity",
+    ]);
+    expect(stateDirs("grok", env)).toEqual([`${HOME}/.grok`]);
+    // The global settings file, which could approve commands, is not in a writable bind of its
+    // own, but it is inside the CLI folder: the run's settings deny the agent's file tools on it
+    // (see drivers.ts antigravitySettings).
   });
   it("refuses an environment without an absolute HOME", () => {
     expect(() => stateDirs("codex", { PATH: "/usr/bin" })).toThrow(/HOME/);
@@ -151,12 +177,53 @@ describe("hiddenPaths (re-review F1)", () => {
         return { real: p, kind: "dir" };
       },
     });
-    for (const agent of ["claude", "codex", "opencode"] as const)
+    for (const agent of REAL_AGENTS)
       for (const d of stateDirs(agent, env))
         expect(
           asked.some((h) => d === h || d.startsWith(`${h}/`)),
           d,
         ).toBe(false);
+  });
+});
+
+describe("agentHiddenPaths", () => {
+  it("claude, codex and opencode hide nothing more", () => {
+    for (const a of ["claude", "codex", "opencode"] as const)
+      expect(agentHiddenPaths(a, HOME)).toEqual([]);
+  });
+  it("grok: every other agent's home folders, whose skills, rules, hooks, plugins and MCP servers it would load", () => {
+    expect(agentHiddenPaths("grok", HOME)).toEqual([
+      `${HOME}/.claude`,
+      `${HOME}/.claude.json`,
+      `${HOME}/.cursor`,
+      `${HOME}/.agents`,
+      `${HOME}/.codex`,
+    ]);
+  });
+  it("antigravity: the global instruction files and the shared skill folders", () => {
+    expect(agentHiddenPaths("antigravity", HOME)).toEqual([
+      `${HOME}/.gemini/AGENTS.md`,
+      `${HOME}/.gemini/GEMINI.md`,
+      `${HOME}/.agents`,
+      `${HOME}/.claude`,
+      `${HOME}/.claude.json`,
+    ]);
+  });
+  it("never hides the agent's own state, and hiddenPaths hides them too", () => {
+    for (const agent of REAL_AGENTS) {
+      const extra = agentHiddenPaths(agent, HOME);
+      for (const d of stateDirs(agent, env))
+        for (const h of extra)
+          expect(d === h || d.startsWith(`${h}/`), `${agent} ${d}`).toBe(false);
+      const hidden = hiddenPaths({
+        home: HOME,
+        uid: 1000,
+        privateDirs: [],
+        agentPaths: extra,
+        inspect: (p) => ({ real: p, kind: "dir" }),
+      }).map((h) => h.path);
+      for (const h of extra) expect(hidden).toContain(h);
+    }
   });
 });
 
@@ -166,7 +233,7 @@ describe("sandboxed", () => {
     { path: "/run/docker.sock", kind: "file" },
     { path: "/home/user/projects/bardo-cli/private", kind: "dir" },
   ];
-  for (const agent of ["claude", "codex", "opencode"] as const)
+  for (const agent of REAL_AGENTS)
     it(`${agent}: the filesystem read-only, a private /tmp, sockets and private files hidden, the run folder and the agent's own state writable, its own pid namespace`, () => {
       const s = sandboxed(inv, {
         bwrap: "/usr/bin/bwrap",

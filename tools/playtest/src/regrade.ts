@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_PACK, serializePack } from "@bardo/core";
-import type { Agent } from "./args.ts";
+import { type Agent, MATRIX_AGENTS } from "./args.ts";
 import {
   type AssertionResult,
   assertAll,
@@ -75,7 +75,7 @@ function readCollected(dir: string): Collected | string {
   return c as unknown as Collected;
 }
 
-const AGENT_NAMES: readonly unknown[] = ["claude", "codex", "opencode"];
+const AGENT_NAMES: readonly unknown[] = MATRIX_AGENTS;
 
 /**
  * Runs from before each turn's Bardo output, stream state and stderr were collected: they are

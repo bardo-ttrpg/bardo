@@ -9,10 +9,11 @@
 // needs no sandbox.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import type { Agent } from "./args.ts";
+import { type Agent, MATRIX_AGENTS } from "./args.ts";
 import type { Invocation } from "./proc.ts";
 
 export type RealAgent = Exclude<Agent, "scripted">;
+export const REAL_AGENTS: readonly RealAgent[] = MATRIX_AGENTS;
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -44,6 +45,46 @@ export function stateDirs(agent: RealAgent, env: Env): string[] {
         join(xdg("XDG_CACHE_HOME", ".cache"), "opencode"),
         join(xdg("XDG_CONFIG_HOME", ".config"), "opencode"),
         join(xdg("XDG_STATE_HOME", ".local/state"), "opencode"),
+      ];
+    case "antigravity":
+      // The OAuth token is a file here (antigravity-oauth-token), so no keyring (D-Bus) is needed.
+      return [
+        join(home, ".gemini/antigravity-cli"),
+        join(home, ".gemini/config"),
+        join(xdg("XDG_CONFIG_HOME", ".config"), "antigravity"),
+        join(xdg("XDG_CACHE_HOME", ".cache"), "antigravity"),
+      ];
+    case "grok":
+      return [join(home, ".grok")];
+  }
+}
+
+/**
+ * What else the sandbox hides from one agent: files it would load as instructions, skills,
+ * hooks, plugins or MCP servers of its own though another tool wrote them (Grok reads
+ * ~/.claude, ~/.cursor and ~/.agents; Antigravity its global GEMINI.md and AGENTS.md).
+ */
+export function agentHiddenPaths(agent: RealAgent, home: string): string[] {
+  switch (agent) {
+    case "claude":
+    case "codex":
+    case "opencode":
+      return [];
+    case "antigravity":
+      return [
+        join(home, ".gemini/AGENTS.md"),
+        join(home, ".gemini/GEMINI.md"),
+        join(home, ".agents"),
+        join(home, ".claude"),
+        join(home, ".claude.json"),
+      ];
+    case "grok":
+      return [
+        join(home, ".claude"),
+        join(home, ".claude.json"),
+        join(home, ".cursor"),
+        join(home, ".agents"),
+        join(home, ".codex"),
       ];
   }
 }
@@ -96,13 +137,14 @@ export const PRIVATE_HOME = [
 
 /**
  * What the sandbox hides, when it exists: the host's control sockets, private files under
- * HOME, and `privateDirs` (the checkout's private/, which holds the run folder: the run
+ * HOME, the agent's own extra paths (agentHiddenPaths), and `privateDirs` (the checkout's private/, which holds the run folder: the run
  * folder is bound back after). Each real path once (/var/run is often /run).
  */
 export function hiddenPaths(opts: {
   readonly home: string;
   readonly uid: number;
   readonly privateDirs: readonly string[];
+  readonly agentPaths?: readonly string[];
   readonly inspect?: Inspect;
 }): Hidden[] {
   const inspect = opts.inspect ?? inspectHost;
@@ -111,6 +153,7 @@ export function hiddenPaths(opts: {
   for (const p of [
     ...HOST_SOCKETS(opts.uid),
     ...PRIVATE_HOME.map((f) => join(opts.home, f)),
+    ...(opts.agentPaths ?? []),
     ...opts.privateDirs,
   ]) {
     const at = inspect(p);

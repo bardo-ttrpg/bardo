@@ -4,7 +4,14 @@ import { accessSync, constants, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 
-export const AGENTS = ["claude", "codex", "opencode", "scripted"] as const;
+export const AGENTS = [
+  "claude",
+  "codex",
+  "opencode",
+  "antigravity",
+  "grok",
+  "scripted",
+] as const;
 export type Agent = (typeof AGENTS)[number];
 export const SCRIPTS = [
   "core-10",
@@ -15,7 +22,36 @@ export const SCRIPTS = [
 export type ScriptName = (typeof SCRIPTS)[number];
 
 /** The agents with a binary of their own (the matrix's default, when on PATH). */
-export const MATRIX_AGENTS = ["claude", "codex", "opencode"] as const;
+export const MATRIX_AGENTS = [
+  "claude",
+  "codex",
+  "opencode",
+  "antigravity",
+  "grok",
+] as const;
+
+/** Each real agent's binary on PATH. */
+export const BINARIES: Readonly<
+  Record<(typeof MATRIX_AGENTS)[number], string>
+> = {
+  claude: "claude",
+  codex: "codex",
+  opencode: "opencode",
+  antigravity: "agy",
+  grok: "grok",
+};
+
+/** The scripts that send the private rulebook to the agent. */
+export const RULEBOOK_SCRIPTS: readonly ScriptName[] = ["setup-24xx"];
+/**
+ * Agents that never get the private rulebook: their free tiers may keep prompts for training
+ * (the owner's decision).
+ */
+export const NO_RULEBOOK_AGENTS: readonly Agent[] = ["antigravity", "grok"];
+export const rulebookRefused = (agent: Agent, script: ScriptName) =>
+  NO_RULEBOOK_AGENTS.includes(agent) && RULEBOOK_SCRIPTS.includes(script);
+export const rulebookRefusal = (agent: Agent, script: string) =>
+  `${script} is not run with ${agent}: the private rulebook is not sent to providers whose free tiers may keep prompts for training.`;
 /** The matrix's default scripts (setup-24xx needs the private rulebook). */
 export const MATRIX_SCRIPTS: readonly ScriptName[] = [
   "core-10",
@@ -29,6 +65,9 @@ export const DEFAULT_MODELS: Readonly<Record<Agent, string | null>> = {
   codex: null,
   // A free OpenCode Zen model (chosen by the M4 smoke run; see tools/playtest/README.md).
   opencode: "opencode/hy4-flash-free",
+  // Antigravity's own default (Gemini 3.8 Flash, the free Starter Quota), pinned.
+  antigravity: "gemini-3.8-flash-high",
+  grok: "grok-4.7",
   scripted: null,
 };
 
@@ -51,17 +90,19 @@ export type Parsed =
   | { ok: true; options: Options }
   | { ok: false; help?: true; error: string };
 
-export const USAGE = `Usage: pnpm playtest --agent claude|codex|opencode|scripted --script core-10|rules-10|world-10|setup-24xx [--model <m>] [--runs N] [--turns N] [--timeout <seconds>]
+export const USAGE = `Usage: pnpm playtest --agent claude|codex|opencode|antigravity|grok|scripted --script core-10|rules-10|world-10|setup-24xx [--model <m>] [--runs N] [--turns N] [--timeout <seconds>]
        pnpm playtest --matrix [--agents a,b] [--scripts s,t] [--runs N] [--turns N] [--timeout <seconds>] [--only-failed <matrix.json>]
        pnpm playtest --regrade <run-dir>...
 
   --model    claude: sonnet (default), opus, ...; codex: its configured default unless given;
-             opencode: a free model only (default ${DEFAULT_MODELS.opencode}).
+             opencode: a free model only (default ${DEFAULT_MODELS.opencode});
+             antigravity: ${DEFAULT_MODELS.antigravity}; grok: ${DEFAULT_MODELS.grok}.
   --runs     how many fresh runs, one after another (1-20, default 1).
   --turns    play only the first N player lines (a smoke run).
   --timeout  seconds per turn before the agent's process tree is killed (30-3600, default 900).
 
-setup-24xx needs BARDO_PRIVATE_RULEBOOK_DIR (a folder holding 24XX.pdf and 24XX.txt).
+setup-24xx needs BARDO_PRIVATE_RULEBOOK_DIR (a folder holding 24XX.pdf and 24XX.txt), and is
+refused for ${NO_RULEBOOK_AGENTS.join(" and ")} (the matrix skips those cells).
 Runs go to private/runs/<agent>-<script>-<stamp>/.
 
 --matrix   every agent x script cell; different agents at the same time, each agent's cells
@@ -119,6 +160,11 @@ export function parseOptions(argv: readonly string[]): Parsed {
     return {
       ok: false,
       error: `--script must be one of ${SCRIPTS.join("|")}${script ? `, not "${script}"` : ""}.`,
+    };
+  if (rulebookRefused(agent as Agent, script as ScriptName))
+    return {
+      ok: false,
+      error: rulebookRefusal(agent as Agent, script as ScriptName),
     };
   const runs = int("runs", values.runs as string | undefined, 1, 1, 20);
   if (typeof runs === "string") return { ok: false, error: runs };
@@ -308,7 +354,7 @@ export function parseCommand(argv: readonly string[]): ParsedCommand {
     : single;
 }
 
-/** The real agents (MATRIX_AGENTS) whose binary is an executable file in an absolute PATH folder. */
+/** The real agents (MATRIX_AGENTS) whose binary (BINARIES) is an executable file in an absolute PATH folder. */
 export function agentsOnPath(
   env: Readonly<Record<string, string | undefined>>,
 ): Agent[] {
@@ -322,5 +368,7 @@ export function agentsOnPath(
       return false;
     }
   };
-  return MATRIX_AGENTS.filter((a) => dirs.some((d) => executable(join(d, a))));
+  return MATRIX_AGENTS.filter((a) =>
+    dirs.some((d) => executable(join(d, BINARIES[a]))),
+  );
 }

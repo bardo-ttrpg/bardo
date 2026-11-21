@@ -48,6 +48,8 @@ export interface TurnRecord {
   readonly stderr?: string;
   /** The turn timed out while a `bardo` command was still running. */
   readonly bardoBusy?: boolean;
+  /** What the agent said the turn would cost, in US dollars (Grok); absent when it said nothing. */
+  readonly costUsd?: number;
 }
 
 export interface Collected {
