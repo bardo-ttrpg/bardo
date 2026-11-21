@@ -182,3 +182,110 @@ describe("pronounceable", () => {
       expect(pronounceable(n), n).toBe(true);
   });
 });
+
+describe("review m5-names", () => {
+  const run = (
+    p: typeof pack,
+    over: Partial<NameRequest>,
+    used: string[] = [],
+    seed = 1,
+  ) => {
+    const r = suggestNames(p, req(over), new Set(used), rng(seed));
+    if (isRefusal(r)) throw new Error(r.code);
+    return r;
+  };
+  const neutral = NEUTRAL_PACK as typeof pack;
+  it("F1: never offers a given name that any name in use holds, whatever its case or accents", () => {
+    const used = ["Alex Moreno", "Doc Holliday", "INÉS Petrov", "Zoé Ray"];
+    const zoe: People = {
+      name: "Z",
+      given: ["Zoé", "Mira"],
+      family: ["Hale"],
+      forms: { commoner: ["{given} {family}"] },
+    };
+    for (let seed = 1; seed <= 30; seed++) {
+      for (const status of ["civilian", "street"])
+        for (const n of run(
+          neutral,
+          { people: "locals", status, count: 10 },
+          used,
+          seed,
+        ).names)
+          expect(n).not.toMatch(/^(Alex|Doc|Ines)\b/);
+      for (const n of run(
+        { ...pack, peoples: { z: zoe } },
+        { people: "z", count: 2 },
+        used,
+        seed,
+      ).names)
+        expect(n).toBe("Mira Hale");
+    }
+  });
+  it("F6: never repeats a full name or a nickname, in use or in one call", () => {
+    const nick: People = {
+      name: "N",
+      nicknames: ["Crow", "Patches"],
+      forms: { outcast: ["{nickname}"] },
+    };
+    const p = { ...pack, peoples: { n: nick } };
+    expect(run(p, { people: "n", count: 5 }, ["CROW"]).names).toEqual([
+      "Patches",
+    ]);
+    expect(run(p, { people: "n", count: 5 }).names.toSorted()).toEqual([
+      "Crow",
+      "Patches",
+    ]);
+  });
+  it("F3: generated names have no vowel pair where syllables meet, no doubled syllable, and a family unlike the given name", () => {
+    for (const [people, status] of [
+      ["hill", "commoner"],
+      ["hill", "noble"],
+      ["lowland", "commoner"],
+      ["lowland", "noble"],
+    ] as const)
+      for (let seed = 1; seed <= 60; seed++)
+        for (const n of run(
+          DEFAULT_PACK as typeof pack,
+          { people, status, count: 10 },
+          [],
+          seed,
+        ).names) {
+          const words = n.split(" ").filter((w) => /^[A-Z][a-z]+$/.test(w));
+          for (const w of words.filter((x) => {
+            const p = DEFAULT_PACK.peoples?.[people];
+            return ![
+              ...(p?.family ?? []),
+              ...(p?.titles ?? []),
+              ...(p?.trades ?? []),
+              "House",
+              "Clan",
+            ].includes(x);
+          })) {
+            expect(w, n).not.toMatch(/[aiu][aeiou]|[eo][aiu]/);
+            expect(w, n).not.toMatch(/^(.{2,3})\1/i);
+          }
+          const [given, family] = n.split(" ");
+          if (status === "commoner" && family && !n.includes(" the "))
+            expect(given).not.toBe(family);
+        }
+  });
+  it("F4, F5: a parent's name is kept as typed, and an unused --parent or --family warns", () => {
+    expect(run(pack, { parent: "Dur$&" }).names[0]).toMatch(/ Dur\$&son$/);
+    const lowland = run(DEFAULT_PACK as typeof pack, {
+      people: "lowland",
+      status: "outcast",
+      parent: "Durin",
+      family: "Reed",
+    });
+    expect(lowland.warnings.map((w) => w.code)).toEqual([
+      "PARENT_UNUSED",
+      "FAMILY_UNUSED",
+    ]);
+    expect(run(pack, { parent: "Durin" }).warnings).toEqual([]);
+  });
+  it("names a place that starts with The as 'of the …'", () => {
+    for (const n of run(pack, { status: "traveller", place: "The Lantern Inn" })
+      .names)
+      expect(n).toMatch(/ of the Lantern Inn$/);
+  });
+});

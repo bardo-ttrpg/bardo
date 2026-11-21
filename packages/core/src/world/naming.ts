@@ -1,4 +1,4 @@
-import { type Refusal, refuse } from "../errors.ts";
+import { type Refusal, refuse, type Warning } from "../errors.ts";
 import type { Rng } from "../rng.ts";
 import type { WorldPack } from "./pack.ts";
 
@@ -50,6 +50,7 @@ export interface NameSuggestions {
   readonly people: string;
   readonly status: string;
   readonly names: readonly string[];
+  readonly warnings: readonly Warning[];
 }
 
 export const MAX_NAMES = 10;
@@ -103,16 +104,42 @@ const pick = <T>(rng: Rng, items: readonly T[]): T | undefined =>
   items.length === 0 ? undefined : items[rng.int(items.length)];
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function sounded(sound: NameSound, rng: Rng): string {
+const isVowel = (ch: string) => VOWELS.has(ch.toLowerCase());
+
+/**
+ * One name from a sound, or null for a draw that reads badly: a syllable said twice running
+ * ("Gaga"), or two vowels where syllables or the ending meet ("Kuin", "Ranteen"), which takes
+ * a consonant between them when the sound has one (review m5-names F3).
+ */
+function sounded(sound: NameSound, rng: Rng): string | null {
   const [lo, hi] = sound.syllables;
   const count = lo + rng.int(hi - lo + 1);
+  const consonant = sound.codas.filter((c) => c !== "");
+  const join = (a: string, b: string) => {
+    if (
+      a === "" ||
+      b === "" ||
+      !isVowel(a.at(-1) ?? "") ||
+      !isVowel(b[0] ?? "")
+    )
+      return a + b;
+    const c = pick(rng, consonant);
+    return c === undefined ? null : a + c + b;
+  };
   let stem = "";
-  for (let i = 0; i < count; i++)
-    stem +=
-      (pick(rng, sound.onsets) ?? "") +
-      (pick(rng, sound.vowels) ?? "") +
-      (i === count - 1 ? "" : (pick(rng, sound.codas) ?? ""));
-  return capital(stem + (pick(rng, sound.endings) ?? ""));
+  let last = "";
+  for (let i = 0; i < count; i++) {
+    const syllable =
+      (pick(rng, sound.onsets) ?? "") + (pick(rng, sound.vowels) ?? "");
+    if (syllable === last) return null;
+    last = syllable;
+    const joined = join(stem, syllable);
+    if (joined === null) return null;
+    stem = joined + (i === count - 1 ? "" : (pick(rng, sound.codas) ?? ""));
+  }
+  const whole = join(stem, pick(rng, sound.endings) ?? "");
+  if (whole === null || /(.{2,3})\1/i.test(whole)) return null;
+  return capital(whole);
 }
 
 /** A word for one placeholder, or null when this request cannot fill it. */
@@ -126,7 +153,7 @@ function fill(
     if (!people.sound) return null;
     for (let i = 0; i < 20; i++) {
       const n = sounded(people.sound, rng);
-      if (pronounceable(n)) return n;
+      if (n !== null && pronounceable(n)) return n;
     }
     return null;
   };
@@ -135,7 +162,7 @@ function fill(
       return people.given ? (pick(rng, people.given) ?? null) : generated();
     case "family":
       if (req.parent !== null && people.parent)
-        return people.parent.replaceAll("{parent}", req.parent);
+        return people.parent.replaceAll("{parent}", () => req.parent ?? "");
       if (req.family !== null) return req.family;
       return people.family ? (pick(rng, people.family) ?? null) : generated();
     case "title":
@@ -145,18 +172,21 @@ function fill(
     case "nickname":
       return pick(rng, people.nicknames ?? []) ?? null;
     case "place":
-      return req.place;
+      return req.place === null ? null : req.place.replace(/^The /, "the ");
     default:
       return null;
   }
 }
 
 const SLOT = /\{([a-z]+)\}/g;
-const key = (s: string) => s.normalize("NFC").trim().toLowerCase();
+/** How names compare: any case, any accents (Inés is Ines), any Unicode form. */
+const key = (s: string) =>
+  s.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
 
 /**
- * Up to `count` names for one people and status, none of them (nor their given name) already
- * in `used` (the campaign's names and aliases, any case). Fewer when the forms run out.
+ * Up to `count` names for one people and status. None is a name in `used` (the campaign's names
+ * and aliases), and none has a given name or nickname that is a word of one (review m5-names
+ * F1: no second "Alex"). Fewer when the forms run out.
  */
 export function suggestNames(
   pack: WorldPack,
@@ -189,8 +219,21 @@ export function suggestNames(
   const kin = req.family !== null || (req.parent !== null && !!people.parent);
   const family = placed.filter((f) => f.includes("{family}"));
   const usable = kin && family.length > 0 ? family : placed;
+  const warnings: Warning[] = [];
+  if (req.parent !== null && !people.parent)
+    warnings.push({
+      code: "PARENT_UNUSED",
+      message: `${people.name} do not name children after a parent: --parent was not used.`,
+    });
+  if (req.family !== null && family.length === 0)
+    warnings.push({
+      code: "FAMILY_UNUSED",
+      message: `No ${status} name form of ${people.name} holds a family name: --family was not used.`,
+    });
   const out: string[] = [];
-  const taken = new Set([...used].map(key));
+  const taken = new Set(
+    [...used].flatMap((u) => [key(u), ...key(u).split(/[\s-]+/)]),
+  );
   const want = Math.max(1, Math.min(MAX_NAMES, req.count));
   for (let tries = 0; out.length < want && tries < want * 40; tries++) {
     const form = pick(rng, usable);
@@ -201,11 +244,14 @@ export function suggestNames(
       return parts.get(slot) ?? "\u0000";
     });
     if (name.includes("\u0000")) continue;
+    const given = parts.get("given");
+    const fam = parts.get("family");
+    if (given != null && fam != null && key(given) === key(fam)) continue;
     const own = parts.get("given") ?? parts.get("nickname");
     if (taken.has(key(name)) || (own != null && taken.has(key(own)))) continue;
     taken.add(key(name));
     if (own != null) taken.add(key(own));
     out.push(name.replace(/\s+/g, " ").trim());
   }
-  return { people: id, status, names: out };
+  return { people: id, status, names: out, warnings };
 }

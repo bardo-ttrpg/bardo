@@ -65,20 +65,29 @@ export const name = Command.make(
           cryptoRng,
         );
         if (isRefusal(r)) return yield* bardoError(r.code, r.message);
-        const data = { view: "gm", ...r };
+        const data = {
+          view: "gm",
+          people: r.people,
+          status: r.status,
+          names: r.names,
+        };
         return {
           command: "name",
           revision: (yield* store.state).revision,
           data,
-          warnings: r.names.length
-            ? []
-            : [
-                {
-                  code: "NO_NAMES",
-                  message:
-                    "No name fits: every one these forms can make is taken, or each needs --at.",
-                },
-              ],
+          warnings: [
+            ...w.warnings,
+            ...r.warnings,
+            ...(r.names.length
+              ? []
+              : [
+                  {
+                    code: "NO_NAMES",
+                    message:
+                      "No name fits: every one these forms can make is taken, or each needs --at.",
+                  },
+                ]),
+          ],
           text: (d) =>
             `Names (${d.people}, ${d.status}): ${d.names.join(" · ") || "none"}.`,
         } satisfies Shown<typeof data>;

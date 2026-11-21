@@ -1,4 +1,5 @@
 // bardo name: GM-only name suggestions from the world pack's peoples (ADR 0001).
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -70,5 +71,62 @@ describe("bardo name", () => {
     const before = (await bardoIn(dir, "history", "--json")).stdout;
     await names(dir, "--people", "hill", "--status", "noble");
     expect((await bardoIn(dir, "history", "--json")).stdout).toBe(before);
+  });
+});
+
+describe("bardo name (review m5-names)", () => {
+  it("F1, F6: never offers a given name a character in the campaign already has", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, "world", "pack", "use", "neutral")).code).toBe(
+      0,
+    );
+    for (const given of [
+      "Alex",
+      "Jordan",
+      "Robin",
+      "Casey",
+      "Morgan",
+      "Taylor",
+      "Jamie",
+      "Riley",
+      "Avery",
+      "Noor",
+      "Kenji",
+      "Amara",
+      "Mateo",
+      "Inés",
+      "Tomas",
+    ])
+      expect(
+        (
+          await bardoIn(
+            dir,
+            "add",
+            "npc",
+            `${given} Vale`,
+            "--at",
+            "lantern-inn",
+          )
+        ).code,
+      ).toBe(0);
+    for (let i = 0; i < 5; i++)
+      for (const n of (await names(dir, "--status", "civilian")).names)
+        expect(n).toMatch(/^Sam /);
+  });
+
+  it("F2: warns when the world pack does not read, instead of naming from the default quietly", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, "world", "pack", "use", "default")).code).toBe(
+      0,
+    );
+    const path = join(dir, "rules/world/pack.json");
+    const pack = JSON.parse(readFileSync(path, "utf8"));
+    pack.peoples = { x: { name: "X", forms: { c: [] } } };
+    writeFileSync(path, JSON.stringify(pack));
+    const r = await bardoIn(dir, "name", "--gm", "--json");
+    expect(r.json).toMatchObject({
+      ok: true,
+      warnings: [{ code: "BAD_WORLD_FILE" }],
+    });
   });
 });
