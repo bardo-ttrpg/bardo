@@ -369,6 +369,24 @@ describe("unavailableReason", () => {
       ]),
     ).toMatch(/^turn 2: usage limit/);
   });
+  it("Grok's free usage limit (as a real run reported it) makes the agent unavailable", () => {
+    expect(
+      unavailableReason(0, [
+        turn({ revEnd: 11 }),
+        turn({
+          turn: 6,
+          exitCode: 1,
+          error:
+            "error_during_execution: You’ve reached your free Grok Build usage limit for now. Get SuperGrok for much higher limits, o",
+          texts: [],
+          final: "",
+          revEnd: 11,
+        }),
+      ]),
+    ).toMatch(
+      /^turn 6: usage limit: error_during_execution: You’ve reached your free Grok Build usage limit/,
+    );
+  });
   it("Claude's limit message in its result, and a rate limit in stderr", () => {
     expect(
       unavailableReason(0, [
