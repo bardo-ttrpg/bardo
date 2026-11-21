@@ -85,6 +85,8 @@ const GENERIC = new Set(
     "new moon waxing crescent first quarter gibbou full waning last",
     "scarce plentiful brought changing good the",
     "fish salt tool cloth",
+    // the placeholders of name forms (ADR 0001)
+    "given family title trade nickname place",
   ]
     .join(" ")
     .split(" "),
@@ -201,5 +203,70 @@ describe("world packs", () => {
     const s = JSON.parse(serializePack(DEFAULT_PACK));
     s.names.vowels = ["a​"];
     expect(validatePack(s).ok).toBe(false);
+  });
+});
+
+describe("peoples (ADR 0001)", () => {
+  const withPeoples = (peoples: unknown) => ({
+    ...JSON.parse(serializePack(DEFAULT_PACK)),
+    peoples,
+  });
+  const good = {
+    hill: {
+      name: "Hill folk",
+      sound: {
+        onsets: ["b", "dr"],
+        vowels: ["a", "o"],
+        codas: ["", "n"],
+        endings: ["in"],
+        syllables: [1, 2],
+      },
+      titles: ["Thane"],
+      parent: "{parent}son",
+      forms: { commoner: ["{given} {family}"], noble: ["{title} {given}"] },
+    },
+    coast: {
+      name: "Coast folk",
+      given: ["Mira", "Tamsin"],
+      family: ["Reed"],
+      forms: { commoner: ["{given} {family}", "{given} of {place}"] },
+    },
+  };
+  it("accepts peoples, and a pack without them", () => {
+    expect(validatePack(withPeoples(good)).ok).toBe(true);
+    const none = JSON.parse(serializePack(DEFAULT_PACK));
+    delete none.peoples;
+    expect(validatePack(none).ok).toBe(true);
+  });
+  it("refuses a form with an unknown placeholder, a placeholder with nothing to fill it, and a bad shape", () => {
+    const at = (peoples: unknown) => {
+      const r = validatePack(withPeoples(peoples));
+      return r.ok ? [] : r.issues.map((i) => i.at);
+    };
+    expect(
+      at({ hill: { ...good.hill, forms: { commoner: ["{given} {colour}"] } } }),
+    ).toEqual(["peoples.hill.forms.commoner[0]"]);
+    expect(
+      at({ hill: { ...good.hill, forms: { commoner: ["{trade} {given}"] } } }),
+    ).toEqual(["peoples.hill.forms.commoner[0]"]);
+    expect(
+      at({ coast: { name: "Coast folk", forms: { commoner: ["{given}"] } } }),
+    ).toEqual(["peoples.coast.forms.commoner[0]"]);
+    expect(at({ hill: { ...good.hill, forms: {} } })).toEqual([
+      "peoples.hill.forms",
+    ]);
+    expect(at({ "Bad Id": good.hill })).toEqual(["peoples.Bad Id"]);
+    expect(at({ hill: { ...good.hill, parent: "son" } })).toEqual([
+      "peoples.hill.parent",
+    ]);
+    expect(
+      at({
+        hill: {
+          ...good.hill,
+          sound: { ...good.hill.sound, syllables: [3, 1] },
+        },
+      }),
+    ).toEqual(["peoples.hill.sound.syllables"]);
+    expect(at([])).toEqual(["peoples"]);
   });
 });
