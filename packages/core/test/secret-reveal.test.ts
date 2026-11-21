@@ -221,3 +221,53 @@ describe("learn --secret: a character learns one secret value", () => {
     );
   });
 });
+
+describe("learn --secret warns when the value stays hidden (review m5-reveal F2)", () => {
+  const warned = (
+    w: Map<string, Entity>,
+    over: Partial<LearnInput>,
+    retired: Parameters<typeof makeLens>[1]["retired"] = [],
+  ) => {
+    const r = decideLearn(
+      input({ secret: "sister-ide:carries", ...over }),
+      {
+        entities: w,
+        knowledge: empty(over.who ?? "wren"),
+        view: { config, entities: w, retired: retired ?? [] },
+      },
+      ctx(20),
+    );
+    return ok(r).warnings.map((x) => x.code);
+  };
+  it("says nothing when the party now sees it", () => {
+    expect(warned(entities(WREN, TAMSIN, IDE()), {})).toEqual([]);
+  });
+  it("warns when another entity, current or retired, keeps the same value secret", () => {
+    expect(warned(entities(WREN, TAMSIN, IDE(), HOLLIS), {})).toEqual([
+      "SECRET_STILL_HIDDEN",
+    ]);
+    const gone = protectedOf(entity(HOLLIS).header);
+    expect(
+      warned(entities(WREN, TAMSIN, IDE()), {}, gone ? [gone] : []),
+    ).toEqual(["SECRET_STILL_HIDDEN"]);
+  });
+  it("warns for a value Bardo cannot search for", () => {
+    const short = IDE().replace('vow: "the silent order"', "mark: 7");
+    expect(
+      warned(entities(WREN, TAMSIN, short), { secret: "sister-ide:mark" }),
+    ).toEqual(["SECRET_STILL_HIDDEN"]);
+  });
+  it("says nothing for a learner outside the party: no player view changes", () => {
+    const w = entities(WREN, TAMSIN, IDE(), HOLLIS);
+    const r = decideLearn(
+      input({ who: "hollis", secret: "sister-ide:carries" }),
+      {
+        entities: w,
+        knowledge: empty("hollis"),
+        view: { config, entities: w, retired: [] },
+      },
+      ctx(20),
+    );
+    expect(ok(r).warnings).toEqual([]);
+  });
+});

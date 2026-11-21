@@ -1,4 +1,4 @@
-import { decideLearn, type Entity } from "@bardo/core";
+import { decideLearn, type Entity, retiredOf } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type { Success } from "../output.ts";
@@ -60,8 +60,20 @@ export const learn = Command.make(
           forget: opt(input.forget),
           secret: opt(input.secret),
         };
+        const view =
+          li.secret === null
+            ? undefined
+            : {
+                config: yield* store.config,
+                entities: (yield* store.entities).map,
+                retired: retiredOf((yield* store.logs).events.lines),
+              };
         const r = yield* store.commitProbed((ctx) =>
-          decideLearn(li, { entities, knowledge: k }, ctx),
+          decideLearn(
+            li,
+            { entities, knowledge: k, ...(view ? { view } : {}) },
+            ctx,
+          ),
         );
         if ("noop" in r)
           return {

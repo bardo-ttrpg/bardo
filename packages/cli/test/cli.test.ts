@@ -783,6 +783,43 @@ describe("player views", () => {
     expect((await bardoIn(dir, "undo")).code).toBe(0);
     expect(await history()).not.toContain("cellar key");
   });
+
+  it("warn when a learned secret stays hidden because another NPC keeps the same words (review m5-reveal F2)", async () => {
+    const dir = campaign();
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "add",
+          "npc",
+          "Dock Hand",
+          "--at",
+          "lantern-inn",
+          "--secret",
+          "hides=the cellar key",
+        )
+      ).code,
+    ).toBe(0);
+    const learned = await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "The pilgrim carries the cellar key.",
+      "--secret",
+      "hooded-pilgrim:carries",
+      "--json",
+    );
+    expect(learned.json).toMatchObject({
+      ok: true,
+      warnings: [{ code: "SECRET_STILL_HIDDEN" }],
+    });
+    expect(
+      (await bardoIn(dir, "record", "Wren eyes the cellar key.")).code,
+    ).toBe(0);
+    expect(
+      (await bardoIn(dir, "history", "--as", "wren")).stdout,
+    ).not.toContain("cellar key");
+  });
 });
 
 describe("undo", () => {

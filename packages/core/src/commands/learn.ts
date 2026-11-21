@@ -1,4 +1,6 @@
-import { type Refusal, refuse } from "../errors.ts";
+import type { CampaignConfig } from "../campaign/config.ts";
+import type { Scalar } from "../entity/entityFile.ts";
+import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
@@ -12,6 +14,12 @@ import {
   serializeKnowledge,
 } from "../knowledge/knowledge.ts";
 import { toldClaimId } from "../knowledge/telling.ts";
+import {
+  HIDDEN,
+  makeLens,
+  type Protected,
+  secretToken,
+} from "../views/lens.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { type Noop, type Plan, plan, validLine } from "./plan.ts";
 import { knowledgeWrite } from "./record.ts";
@@ -74,6 +82,15 @@ export function decideLearn(
   world: {
     readonly entities: ReadonlyMap<string, Entity>;
     readonly knowledge: Knowledge;
+    /**
+     * The whole campaign as a player view sees it, for --secret: whether the learner's view will
+     * show the value. Without it, learn warns only for a value Bardo cannot search for.
+     */
+    readonly view?: {
+      readonly config: CampaignConfig;
+      readonly entities: ReadonlyMap<string, Entity>;
+      readonly retired: readonly Protected[];
+    };
   },
   ctx: CommitContext,
 ): LearnDecision {
@@ -134,6 +151,7 @@ export function decideLearn(
   let about: Ref = { kind: "event", id: ev };
   let current: string | undefined;
   let valued: string | undefined;
+  let secretValue: Scalar | undefined;
   if (input.secret !== null) {
     if (input.name !== null)
       return refuse("USAGE", "Learn a name or a secret, not both at once.");
@@ -150,6 +168,7 @@ export function decideLearn(
       return refuse("UNKNOWN_SECRET", `“${owner}” has no secret “${key}”.`);
     about = { kind: "fact", id: secretFact(owner, key) };
     valued = nameStamp(String(value));
+    secretValue = value;
   }
   if (input.name !== null) {
     current = world.entities.get(input.name)?.header.name;
@@ -226,6 +245,21 @@ export function decideLearn(
   };
   const write = knowledgeWrite(world.knowledge, [claim]);
   if ("_tag" in write) return write;
+  const warnings: Warning[] =
+    secretValue !== undefined &&
+    stillHidden(
+      secretValue,
+      input.who,
+      [...world.knowledge.claims, claim],
+      world.view,
+    )
+      ? [
+          {
+            code: "SECRET_STILL_HIDDEN",
+            message: `Player views still show this secret as ${HIDDEN}: Bardo cannot search for this value, or another entity keeps the same words secret (now or earlier). Tell it to the player only after they can see it.`,
+          },
+        ]
+      : [];
   return plan({
     command: "learn",
     summary: `${input.who} learned${input.from ? ` from ${input.from}` : ""}: ${input.fact}`,
@@ -237,6 +271,7 @@ export function decideLearn(
       secret: input.secret,
     },
     changes: [write],
+    warnings,
     output: {
       event: ev,
       who: input.who,
@@ -248,4 +283,20 @@ export function decideLearn(
       secret: input.secret,
     },
   });
+}
+
+/** Whether a party learner's view would still hide the secret value it just learned. */
+function stillHidden(
+  value: Scalar,
+  who: string,
+  claims: readonly Claim[],
+  view: Parameters<typeof decideLearn>[1]["view"],
+): boolean {
+  if (view !== undefined && !view.config.party.includes(who)) return false;
+  const token = secretToken(value);
+  if (token === null) return true;
+  if (view === undefined) return false;
+  return makeLens({ kind: "character", id: who }, { ...view, claims })
+    .redact(token)
+    .includes(HIDDEN);
 }
