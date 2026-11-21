@@ -27,9 +27,9 @@ describe("the published package", () => {
       "../src/templates/guide.ts",
     ].map((p) => readFileSync(new URL(p, import.meta.url), "utf8"));
     for (const doc of docs) {
-      const named = [
-        ...doc.matchAll(/(?:pnpm add -g|pnpx) (@?[\w./-]+)/g),
-      ].map((m) => m[1]);
+      const named = [...doc.matchAll(/(?:pnpm add -g|pnpx) (@?[\w./-]+)/g)].map(
+        (m) => m[1],
+      );
       expect(named.length).toBeGreaterThan(0);
       for (const name of named) expect(name).toBe(MANIFEST.name);
     }
