@@ -54,6 +54,7 @@ export * from "./world/festivals.ts";
 export * from "./world/geography.ts";
 export * from "./world/history.ts";
 export * from "./world/joinRegions.ts";
+export * from "./world/naming.ts";
 export * from "./world/pack.ts";
 export * from "./world/packs.ts";
 export * from "./world/reader.ts";

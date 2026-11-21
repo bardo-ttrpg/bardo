@@ -1,6 +1,6 @@
-import { NAME_PLACEHOLDERS, type People } from "./naming.ts";
 import { isMember, isRecord } from "../guards.ts";
 import { hasControl, utf8Length } from "../text.ts";
+import { NAME_PLACEHOLDERS, type People } from "./naming.ts";
 
 export type Climate = "mild" | "hot" | "cold";
 export const CLIMATES: readonly Climate[] = ["mild", "hot", "cold"];
@@ -613,7 +613,7 @@ function validatePeoples(
     each: (v: unknown) => boolean,
     what: string,
     repeats?: boolean,
-  ) => unknown[],
+  ) => readonly unknown[],
 ) {
   if (
     !isObj(raw) ||
