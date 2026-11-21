@@ -1,0 +1,50 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const read = (p: string) =>
+  readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const WORKFLOW = read("../../../.github/workflows/publish.yml");
+const CI = read("../../../.github/workflows/ci.yml");
+
+const pins = (yml: string) =>
+  new Map(
+    [...yml.matchAll(/uses: ([\w./-]+)@(\S+)/g)].map((m) => [m[1], m[2]]),
+  );
+
+describe("the npm publish workflow", () => {
+  it("runs only on a pushed version tag", () => {
+    expect(WORKFLOW).toMatch(/on:\n {2}push:\n {4}tags: \["v\*"\]\n/);
+    expect(WORKFLOW).not.toMatch(/pull_request|workflow_dispatch|branches:/);
+  });
+
+  it("gets an OIDC token for npm trusted publishing and nothing else", () => {
+    expect(WORKFLOW).toMatch(
+      /permissions:\n {2}contents: read\n {2}id-token: write\n/,
+    );
+    expect(WORKFLOW).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN|secrets\./);
+  });
+
+  it("pins every action to a commit SHA, the same ones CI uses", () => {
+    const used = pins(WORKFLOW);
+    expect(used.size).toBeGreaterThan(0);
+    for (const [action, ref] of used) {
+      expect(ref, action).toMatch(/^[0-9a-f]{40}$/);
+      expect(ref, action).toBe(pins(CI).get(action));
+    }
+    expect(WORKFLOW).toMatch(/runs-on: ubuntu-latest/);
+  });
+
+  it("refuses a tag that is not the package's version, checks, then publishes with pnpm", () => {
+    const steps = WORKFLOW.slice(WORKFLOW.indexOf("steps:"));
+    const order = [
+      "pnpm install --frozen-lockfile",
+      'test "$GITHUB_REF_NAME" = "v$(node -p',
+      "pnpm check",
+      "pnpm publish --access public --no-git-checks",
+    ].map((s) => steps.indexOf(s));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(steps).toMatch(/working-directory: packages\/cli/);
+    expect(steps).not.toMatch(/\bnpm (publish|install|ci)\b/);
+  });
+});

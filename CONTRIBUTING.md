@@ -68,3 +68,12 @@ Each milestone is reviewed by a different model than the one that wrote it. The 
 ## Commits and branches
 
 Use a branch per change and small commits that name their files (never `git add -A`). Never force-push, and never rewrite shared history.
+
+## Releasing
+
+`.github/workflows/publish.yml` publishes `@bardo-ttrpg/cli` when a tag `v<version>` is pushed. It refuses a tag that is not the version in `packages/cli/package.json`, runs `pnpm check`, then runs `pnpm publish`. It holds no npm token: npm trusted publishing gives it a short-lived one, and npm adds provenance, which needs the repository to be public.
+
+1. Set the version in `packages/cli/package.json`, move the CHANGELOG's notes under it, and merge to `main`.
+2. Tag that commit `v<version>` and push the tag.
+
+npm can only trust a workflow for a package that already exists, so the very first version is published by hand by a package owner, from a clean checkout of the tagged commit: `pnpm install --frozen-lockfile`, `pnpm check`, then `pnpm publish --access public` in `packages/cli`. Then, on npmjs.com, under the package's Settings, Trusted publishing, GitHub Actions, enter the repository owner and name and the workflow file name `publish.yml`, and allow `npm publish`. npm drops a trusted publisher that has not published within 2 days of being added, so add it shortly before the next release.
