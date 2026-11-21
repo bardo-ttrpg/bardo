@@ -186,3 +186,15 @@ describe("the guide (M3: the world)", () => {
     );
   });
 });
+
+describe("the guide (ADR 0001: names)", () => {
+  // Playtests: the agent named every thug Garrick, Brant or Dunmore, and both PCs Ash and Kit.
+  it("setting up: name a new NPC or character with bardo name --gm, and never show its output", () => {
+    const s = section("Setting up a campaign");
+    expect(s).toMatch(/Before you name a new NPC, or a player character/);
+    expect(s).toMatch(/run `bardo name --gm`/);
+    expect(s).toMatch(/its output is GM-only: never show it to the player/);
+    expect(s).toMatch(/--fact people=<id>/);
+    expect(g).toMatch(/\| `bardo name --gm \[--at <place>\]/);
+  });
+});
