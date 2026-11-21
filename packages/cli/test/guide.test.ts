@@ -196,6 +196,9 @@ describe("the guide (ADR 0001: names)", () => {
     expect(s).toMatch(/its output is GM-only: never show it to the player/);
     expect(s).toMatch(/--fact people=<id>/);
     expect(g).toMatch(/\| `bardo name --gm \[--at <place>\]/);
+  });
+});
+
 describe("the guide (playtest 2026-11-21)", () => {
   // The agent told the player the names it had just given two thugs, in an aside.
   it("hard rules: a name the agent made up itself is hidden too", () => {
