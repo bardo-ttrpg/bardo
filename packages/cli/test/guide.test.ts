@@ -202,3 +202,14 @@ describe("the guide (playtest 2026-11-21)", () => {
     expect(g).toMatch(/--secret <id>:<key>/);
   });
 });
+
+describe("the guide (review m5-reveal)", () => {
+  it("says what SECRET_STILL_HIDDEN means and that a secret counter stays hidden", () => {
+    const s = section("The game loop");
+    expect(s).toMatch(/SECRET_STILL_HIDDEN/);
+    expect(s).toMatch(/another entity keeps the same words secret/);
+    expect(s).toMatch(
+      /A secret counter .* stays `\[hidden\]` in counter and roll output/,
+    );
+  });
+});
