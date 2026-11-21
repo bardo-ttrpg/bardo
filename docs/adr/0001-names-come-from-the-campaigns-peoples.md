@@ -12,3 +12,4 @@ Playtests showed agents naming NPCs from a few habits of their own (Garrick, Bra
 
 - `world seed` keeps its own generator unchanged, so a world already seeded, or seeded again with the same seed, keeps the same names.
 - A suggestion is drawn with Bardo's random source and is not repeatable; it never offers a name the campaign already uses.
+- `bardo name` needs `--gm`, like `scene --gm`: the player can see what commands print, and the candidates for a hidden NPC's name must not reach them.
