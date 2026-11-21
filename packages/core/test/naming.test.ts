@@ -10,6 +10,7 @@ import {
   pronounceable,
   suggestNames,
 } from "../src/world/naming.ts";
+import type { WorldPack } from "../src/world/pack.ts";
 import { DEFAULT_PACK, NEUTRAL_PACK } from "../src/world/packs.ts";
 
 const rng = (seed: number): Rng => {
@@ -185,7 +186,7 @@ describe("pronounceable", () => {
 
 describe("review m5-names", () => {
   const run = (
-    p: typeof pack,
+    p: WorldPack,
     over: Partial<NameRequest>,
     used: string[] = [],
     seed = 1,
@@ -194,7 +195,7 @@ describe("review m5-names", () => {
     if (isRefusal(r)) throw new Error(r.code);
     return r;
   };
-  const neutral = NEUTRAL_PACK as typeof pack;
+  const neutral = NEUTRAL_PACK;
   it("F1: never offers a given name that any name in use holds, whatever its case or accents", () => {
     const used = ["Alex Moreno", "Doc Holliday", "INÉS Petrov", "Zoé Ray"];
     const zoe: People = {
@@ -245,7 +246,7 @@ describe("review m5-names", () => {
     ] as const)
       for (let seed = 1; seed <= 60; seed++)
         for (const n of run(
-          DEFAULT_PACK as typeof pack,
+          DEFAULT_PACK,
           { people, status, count: 10 },
           [],
           seed,
@@ -271,7 +272,7 @@ describe("review m5-names", () => {
   });
   it("F4, F5: a parent's name is kept as typed, and an unused --parent or --family warns", () => {
     expect(run(pack, { parent: "Dur$&" }).names[0]).toMatch(/ Dur\$&son$/);
-    const lowland = run(DEFAULT_PACK as typeof pack, {
+    const lowland = run(DEFAULT_PACK, {
       people: "lowland",
       status: "outcast",
       parent: "Durin",
