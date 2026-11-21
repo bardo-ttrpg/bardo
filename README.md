@@ -76,9 +76,22 @@ The player sees only what the party knows.
 - **GM-only text.** Every character, NPC, place and thing has its own file. Everything in one of those files under a `## GM only` heading stays out of the player's view. Use `--gm-text` when adding one, or write the heading by hand.
 - **Secret facts.** `--secret key=value` hides that fact, and the value is hidden wherever it appears, except very short or common values (such as `true`, `no` or a single character). Bardo refuses a one-character value and warns about the others (`SECRET_NOT_HIDEABLE`), so put those under `## GM only` instead.
 - **Hidden names.** An NPC added with `--shown-as "a hooded pilgrim"` appears under that description until a character learns the real name (`bardo learn wren "…" --name hooded-pilgrim`).
+- **Secrets the party learns.** When an NPC confides a secret, `bardo learn wren "…" --secret hooded-pilgrim:carries` tells Bardo that Wren knows it. From then on Wren's view and the party's view show that value instead of `[hidden]`. If another NPC keeps the same words secret, they stay hidden, and Bardo warns `SECRET_STILL_HIDDEN`.
 - **Per-character knowledge.** `bardo scene --as wren` shows what Wren alone knows.
 
 The plain commands (`scene`, `history`, `world`) are safe to show to the player. The GM views add `--gm` (for example `bardo scene --gm`) and show everything, so the agent keeps those to itself.
+
+## Names that fit the world
+
+`bardo name --gm` suggests names for a new NPC or character, so the agent does not reuse the same few names in every game. They come from the peoples in the campaign's world pack (`rules/world/pack.json`): each people has its own sound and its own name forms by standing. `--people`, `--at <place>`, `--status`, `--family` and `--parent` shape the result. A place's people is its `people` fact.
+
+```
+$ bardo name --gm --people hill --status noble --count 3
+GM VIEW (spoilers)
+Names (hill, noble): Elder Borur of Clan Korum · Thane Dunur of Clan Drora · Thane Dura of Clan Dubaka.
+```
+
+It never offers a name, or a given name, that the campaign already uses. Its output is for the GM, since it suggests names for NPCs whose real name is hidden. The built-in packs (`bardo world pack use default` or `neutral`) come with peoples. Adapt them to your campaign's genre like the rest of the pack. Names follow a people's culture, family and standing, never appearance (see [`docs/adr/0001`](docs/adr/0001-names-come-from-the-campaigns-peoples.md)).
 
 ## Files are the truth
 

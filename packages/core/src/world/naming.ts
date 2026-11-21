@@ -1,5 +1,6 @@
-import { type Refusal, refuse, type Warning } from "../errors.ts";
+import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import type { Rng } from "../rng.ts";
+import { rngFrom } from "./dna.ts";
 import type { WorldPack } from "./pack.ts";
 
 /** How a people's names sound: syllables built from these letter groups (ADR 0001). */
@@ -254,4 +255,35 @@ export function suggestNames(
     out.push(name.replace(/\s+/g, " ").trim());
   }
   return { people: id, status, names: out, warnings };
+}
+
+/**
+ * The `people.status` pairs of a pack's peoples that no request can name, even with a place:
+ * a sound that only makes names too short or unpronounceable, or forms that need a word list
+ * the people lacks. Tried with fixed seeds, so check reports the same pairs every time.
+ */
+export function silentForms(pack: WorldPack): string[] {
+  const out: string[] = [];
+  for (const [id, people] of Object.entries(pack.peoples ?? {}))
+    for (const status of Object.keys(people.forms)) {
+      const names = [1, 2, 3].some((seed) => {
+        const r = rngFrom(seed);
+        const s = suggestNames(
+          pack,
+          {
+            people: id,
+            status,
+            family: null,
+            parent: null,
+            place: "Place",
+            count: 1,
+          },
+          new Set(),
+          { int: (n) => r.int(n) },
+        );
+        return !isRefusal(s) && s.names.length > 0;
+      });
+      if (!names) out.push(`${id}.${status}`);
+    }
+  return out;
 }

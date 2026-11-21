@@ -8,6 +8,7 @@ import {
   type NameRequest,
   type People,
   pronounceable,
+  silentForms,
   suggestNames,
 } from "../src/world/naming.ts";
 import type { WorldPack } from "../src/world/pack.ts";
@@ -288,5 +289,28 @@ describe("review m5-names", () => {
     for (const n of run(pack, { status: "traveller", place: "The Lantern Inn" })
       .names)
       expect(n).toMatch(/ of the Lantern Inn$/);
+  });
+});
+
+describe("silentForms: what check warns about (review m5-names F7)", () => {
+  it("finds a status no request can name, and passes every built-in people", () => {
+    const one: People = {
+      name: "One",
+      sound: {
+        onsets: [""],
+        vowels: ["a"],
+        codas: [""],
+        endings: [""],
+        syllables: [1, 1],
+      },
+      forms: { commoner: ["{given}"], traveller: ["{given} of {place}"] },
+    };
+    expect(silentForms({ ...pack, peoples: { one } })).toEqual([
+      "one.commoner",
+      "one.traveller",
+    ]);
+    expect(silentForms(DEFAULT_PACK)).toEqual([]);
+    expect(silentForms(NEUTRAL_PACK)).toEqual([]);
+    expect(silentForms(pack)).toEqual([]);
   });
 });

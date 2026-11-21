@@ -130,3 +130,26 @@ describe("bardo name (review m5-names)", () => {
     });
   });
 });
+
+describe("bardo check and the peoples (review m5-names F7)", () => {
+  it("warns about a status of a people that bardo name can never name", async () => {
+    const dir = campaign();
+    expect((await bardoIn(dir, "world", "pack", "use", "default")).code).toBe(
+      0,
+    );
+    const clean = await bardoIn(dir, "check", "--json");
+    expect(JSON.stringify(clean.json)).not.toContain("PEOPLE_NAMES_NOTHING");
+    const path = join(dir, "rules/world/pack.json");
+    const pack = JSON.parse(readFileSync(path, "utf8"));
+    pack.peoples.lowland.sound.syllables = [1, 1];
+    pack.peoples.lowland.sound.onsets = [""];
+    pack.peoples.lowland.sound.vowels = ["a"];
+    pack.peoples.lowland.sound.endings = [""];
+    writeFileSync(path, JSON.stringify(pack));
+    const r = await bardoIn(dir, "check", "--json");
+    const codes = JSON.stringify(r.json);
+    expect(codes).toContain("PEOPLE_NAMES_NOTHING");
+    expect(codes).toContain("lowland.commoner");
+    expect(codes).not.toContain("hill.");
+  });
+});
