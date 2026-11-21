@@ -22,6 +22,12 @@ export const learn = Command.make(
       Flag.withDescription("They learn this entity's real name"),
       Flag.optional,
     ),
+    secret: Flag.String("secret").pipe(
+      Flag.withDescription(
+        "They learn the current value of this secret, as <entity>:<key>",
+      ),
+      Flag.optional,
+    ),
     forget: Flag.String("forget").pipe(
       Flag.withDescription("Forget the claim with this id"),
       Flag.optional,
@@ -32,7 +38,13 @@ export const learn = Command.make(
       Effect.gen(function* () {
         const store = yield* open;
         const entities = new Map<string, Entity>();
-        for (const id of [input.who, opt(input.from), opt(input.name)]) {
+        const owner = opt(input.secret)?.split(":")[0] ?? null;
+        for (const id of [
+          input.who,
+          opt(input.from),
+          opt(input.name),
+          owner === "" ? null : owner,
+        ]) {
           if (id === null || entities.has(id)) continue;
           const e = yield* store.entity(id);
           if (e) entities.set(id, e);
@@ -46,6 +58,7 @@ export const learn = Command.make(
           from: opt(input.from),
           name: opt(input.name),
           forget: opt(input.forget),
+          secret: opt(input.secret),
         };
         const r = yield* store.commitProbed((ctx) =>
           decideLearn(li, { entities, knowledge: k }, ctx),

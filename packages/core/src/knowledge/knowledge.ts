@@ -48,6 +48,8 @@ export interface Claim {
   readonly secret: boolean;
   readonly gmOnly?: true;
   readonly named?: string;
+  /** For a claim about a secret (`about` is the fact `entity#key`): the stamp of its value. */
+  readonly valued?: string;
 }
 
 /**
@@ -105,7 +107,10 @@ export function validateClaim(c: Claim): ClaimIssue[] {
   if (
     !REFS.includes(c.about.kind) ||
     !(c.about.kind === "fact" ? factOk : NAME.test(c.about.id)) ||
-    (c.named !== undefined && (c.about.kind !== "name" || !STAMP.test(c.named)))
+    (c.named !== undefined &&
+      (c.about.kind !== "name" || !STAMP.test(c.named))) ||
+    (c.valued !== undefined &&
+      (c.about.kind !== "fact" || !STAMP.test(c.valued)))
   )
     out.add("BAD_ABOUT");
   if (!MODES.includes(c.mode)) out.add("BAD_MODE");
@@ -170,6 +175,7 @@ export function serializeClaimLine(c: Claim): string {
   if (!(c.about.kind === "event" && c.about.id === ev))
     parts.push(`about:${refKey(c.about)}`);
   if (c.named !== undefined) parts.push(`nm:${c.named}`);
+  if (c.valued !== undefined) parts.push(`sv:${c.valued}`);
   if (!(c.source.kind === "event" && c.source.ref === ev))
     parts.push(`src:${c.source.kind}:${c.source.ref}`);
   if (c.sourceRevision !== c.at) parts.push(`rev:${c.sourceRevision}`);
@@ -220,6 +226,7 @@ function parseClaimLine(line: string, holder: string): Claim | null {
   let aware = true;
   let auto = false;
   let named: string | undefined;
+  let valued: string | undefined;
   const seen = new Set<string>();
   for (const tok of tokens.slice(3)) {
     const key = tok.includes(":") ? tok.slice(0, tok.indexOf(":")) : tok;
@@ -239,6 +246,8 @@ function parseClaimLine(line: string, holder: string): Claim | null {
       } else about = { kind: k, id: refId };
     } else if (key === "nm") {
       named = val;
+    } else if (key === "sv") {
+      valued = val;
     } else if (key === "src") {
       const [k, ...rest] = val.split(":");
       if (!isMember(SOURCES, k)) return null;
@@ -269,6 +278,7 @@ function parseClaimLine(line: string, holder: string): Claim | null {
     ...(time === undefined ? {} : { time }),
     secret,
     ...(named === undefined ? {} : { named }),
+    ...(valued === undefined ? {} : { valued }),
   };
   return validateClaim(claim).length === 0 ? claim : null;
 }
@@ -478,5 +488,34 @@ export const knowsName = (
       c.state !== "forgotten" &&
       !c.gmOnly &&
       claimedStamp(c, current) === want,
+  );
+};
+
+/** The fact id of an entity's secret `key`: `entity#key`. */
+export const secretFact = (entity: string, key: string): FactId =>
+  `${entity}#${key}`;
+
+/**
+ * True when `viewer` holds a live claim that it learned the secret `key` of `entity` while it
+ * held exactly `value`. A claim learned for an earlier value stops counting when the value changes.
+ */
+export const knowsSecret = (
+  claims: readonly Claim[],
+  viewer: string,
+  entity: string,
+  key: string,
+  value: string,
+) => {
+  const want = nameStamp(value);
+  const id = secretFact(entity, key);
+  return claims.some(
+    (c) =>
+      c.holder === viewer &&
+      c.about.kind === "fact" &&
+      c.about.id === id &&
+      c.aware &&
+      c.state !== "forgotten" &&
+      !c.gmOnly &&
+      c.valued === want,
   );
 };

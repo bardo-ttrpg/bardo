@@ -8,6 +8,7 @@ import {
   knowledgePath,
   nameStamp,
   type Ref,
+  secretFact,
   serializeKnowledge,
 } from "../knowledge/knowledge.ts";
 import { toldClaimId } from "../knowledge/telling.ts";
@@ -21,6 +22,8 @@ export interface LearnInput {
   readonly from: string | null;
   readonly name: string | null;
   readonly forget: string | null;
+  /** `<entity>:<key>`: they learn the current value of that entity's secret. */
+  readonly secret: string | null;
 }
 
 const isPerson = (e: Entity | undefined) =>
@@ -54,6 +57,7 @@ export type LearnOutput =
       readonly text: string;
       readonly from: string | null;
       readonly name: string | null;
+      readonly secret: string | null;
     };
 /** The claim they already hold, when learn has nothing new. */
 export interface LearnKnown {
@@ -87,8 +91,16 @@ export function decideLearn(
   const ev = eventId(ctx.seq);
 
   if (input.forget !== null) {
-    if (input.fact !== null || input.from !== null || input.name !== null)
-      return refuse("USAGE", "--forget takes no fact, --from or --name.");
+    if (
+      input.fact !== null ||
+      input.from !== null ||
+      input.name !== null ||
+      input.secret !== null
+    )
+      return refuse(
+        "USAGE",
+        "--forget takes no fact, --from, --name or --secret.",
+      );
     const target = world.knowledge.claims.find((c) => c.id === input.forget);
     if (!target || target.state === "forgotten")
       return refuse(
@@ -121,6 +133,24 @@ export function decideLearn(
     );
   let about: Ref = { kind: "event", id: ev };
   let current: string | undefined;
+  let valued: string | undefined;
+  if (input.secret !== null) {
+    if (input.name !== null)
+      return refuse("USAGE", "Learn a name or a secret, not both at once.");
+    const at = input.secret.indexOf(":");
+    const owner = input.secret.slice(0, at);
+    const key = input.secret.slice(at + 1).toLowerCase();
+    if (at < 1 || key === "")
+      return refuse("USAGE", "--secret takes <entity>:<key>.");
+    const secret = world.entities.get(owner)?.header.secret;
+    if (secret === undefined)
+      return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);
+    const value = Object.hasOwn(secret, key) ? secret[key] : undefined;
+    if (value === undefined)
+      return refuse("UNKNOWN_SECRET", `“${owner}” has no secret “${key}”.`);
+    about = { kind: "fact", id: secretFact(owner, key) };
+    valued = nameStamp(String(value));
+  }
   if (input.name !== null) {
     current = world.entities.get(input.name)?.header.name;
     if (current === undefined)
@@ -151,7 +181,11 @@ export function decideLearn(
       (input.name === null ||
         (c.about.kind === "name" &&
           c.about.id === input.name &&
-          claimedStamp(c, current) === named)),
+          claimedStamp(c, current) === named)) &&
+      (valued === undefined ||
+        (c.about.kind === "fact" &&
+          c.about.id === about.id &&
+          c.valued === valued)),
   );
   if (already)
     return {
@@ -188,6 +222,7 @@ export function decideLearn(
     time: ctx.minute,
     secret: false,
     ...(named === undefined ? {} : { named }),
+    ...(valued === undefined ? {} : { valued }),
   };
   const write = knowledgeWrite(world.knowledge, [claim]);
   if ("_tag" in write) return write;
@@ -199,6 +234,7 @@ export function decideLearn(
       claim: claim.id,
       from: input.from,
       name: input.name,
+      secret: input.secret,
     },
     changes: [write],
     output: {
@@ -209,6 +245,7 @@ export function decideLearn(
       text: input.fact,
       from: input.from,
       name: input.name,
+      secret: input.secret,
     },
   });
 }
