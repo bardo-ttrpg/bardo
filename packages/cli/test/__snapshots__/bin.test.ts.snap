@@ -32,6 +32,7 @@ SUBCOMMANDS
   condition    Add or remove a condition (prone, frightened)
   record       Record what happened; everyone present learns it
   learn        One character learns (or forgets) one thing, privately
+  name         GM only: suggest names from the world pack's peoples, by place, status and family
   check        Check the campaign; --accept adopts hand edits; --gm shows real paths for repairs
   history      Show what happened, newest last, as the party knows it; --as <character>, --gm; --rolls lists the dice log
   undo         Undo the latest event: its files, the clock, the fight and the schedule (its rolls stay in the log, voided)

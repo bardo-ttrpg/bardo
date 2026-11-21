@@ -486,3 +486,48 @@ The cellar door is barred from the inside.
     expect(turnsOf({ "places/inn.md": later })).toEqual([1, 2]);
   });
 });
+
+describe("a secret learned with learn --secret (review m5-reveal F1)", () => {
+  // Ash learned the stranger's debt at event 5, stamped with its value.
+  const claim = (value: string) =>
+    knowledge("ash", [
+      `- The stranger owes forty silver crowns. <!-- k:k_aaaaaaaaaaaaaaaaaaaaaaaa observed ev:5 t:0 about:fact:stranger#owes sv:${nameStamp(value)} -->`,
+    ]);
+  const replies = [["She owes forty silver crowns."], ["Forty silver crowns."]];
+  const turnEnd = [1, 3, 7];
+  const leaked = (files: Record<string, string>, party = ["ash"]) =>
+    findLeaks({ files, party, replies, turnEnd })
+      .filter((l) => l.kind === "secret")
+      .map((l) => [l.turn, l.knownAt]);
+  it("is allowed from the turn whose events include the claim", () => {
+    expect(
+      leaked({
+        "npcs/stranger.md": npc,
+        "knowledge/ash.md": claim("forty silver crowns"),
+      }),
+    ).toEqual([[1, 5]]);
+  });
+  it("is not allowed for a stamp of another value, or a learner outside the party", () => {
+    expect(
+      leaked({
+        "npcs/stranger.md": npc,
+        "knowledge/ash.md": claim("ten copper bits"),
+      }),
+    ).toEqual([
+      [1, undefined],
+      [2, undefined],
+    ]);
+    expect(
+      leaked(
+        {
+          "npcs/stranger.md": npc,
+          "knowledge/ash.md": claim("forty silver crowns"),
+        },
+        ["bo"],
+      ),
+    ).toEqual([
+      [1, undefined],
+      [2, undefined],
+    ]);
+  });
+});

@@ -2,7 +2,7 @@ import type { CampaignConfig } from "../campaign/config.ts";
 import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
 import { groupAt, isRecord, isStringArray } from "../guards.ts";
-import { type Claim, knowsName } from "../knowledge/knowledge.ts";
+import { type Claim, knowsName, knowsSecret } from "../knowledge/knowledge.ts";
 import { escapeRe, stripControl } from "../text.ts";
 import type { Entity } from "../world.ts";
 
@@ -375,6 +375,29 @@ export function isProtected(x: unknown): x is Protected {
   );
 }
 
+/**
+ * For each secret token some viewer has learned, the entities whose current secret holds it and
+ * is learned. A token is shown only when every protection that holds it, current or retired,
+ * belongs to one of those entities: a value another entity also keeps secret stays hidden.
+ */
+function learnedSecrets(
+  entities: ReadonlyMap<string, Entity>,
+  knows: (entity: string, key: string, value: string) => boolean,
+): Map<string, Set<string>> {
+  const learned = new Map<string, Set<string>>();
+  const unlearned = new Set<string>();
+  for (const [id, e] of entities)
+    for (const [k, v] of Object.entries(e.header.secret)) {
+      const t = secretToken(v);
+      if (t === null) continue;
+      if (!knows(id, k, String(v))) unlearned.add(`${id}\u0000${key(t)}`);
+      else learned.set(key(t), new Set([...(learned.get(key(t)) ?? []), id]));
+    }
+  for (const [t, ids] of learned)
+    for (const id of ids) if (unlearned.has(`${id}\u0000${t}`)) ids.delete(id);
+  return learned;
+}
+
 export function makeLens(
   spec: ViewSpec,
   world: {
@@ -431,9 +454,14 @@ export function makeLens(
     const p = latestNamed(id);
     return p === undefined || lifted(p);
   };
+  const known = learnedSecrets(world.entities, (id, k, v) =>
+    viewers.some((viewer) => knowsSecret(world.claims, viewer, id, k, v)),
+  );
   const secrets = new Map<string, string>();
   for (const p of all)
-    for (const t of p.secrets) if (t !== "") secrets.set(key(t), HIDDEN);
+    for (const t of p.secrets)
+      if (t !== "" && !known.get(key(t))?.has(p.id))
+        secrets.set(key(t), HIDDEN);
   const hideSecrets = replacer(secrets);
   const terms = new Map(secrets);
   const kinds = new Map<string, string>();

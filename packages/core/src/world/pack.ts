@@ -1,5 +1,6 @@
 import { isMember, isRecord } from "../guards.ts";
 import { hasControl, utf8Length } from "../text.ts";
+import { NAME_PLACEHOLDERS, type People } from "./naming.ts";
 
 export type Climate = "mild" | "hot" | "cold";
 export const CLIMATES: readonly Climate[] = ["mild", "hot", "cold"];
@@ -37,6 +38,8 @@ export interface WorldPack {
       readonly landmark: string;
     };
   };
+  /** The peoples `bardo name` names from (ADR 0001); a pack without them uses `names`. */
+  readonly peoples?: Readonly<Record<string, People>>;
   readonly terrains: Readonly<Record<string, TerrainDef>>;
   readonly regionTerrains: readonly string[];
   readonly subregionTerrains: readonly string[];
@@ -123,6 +126,7 @@ export function validatePack(raw: unknown): PackParse {
     "bardo",
     "name",
     "names",
+    "peoples",
     "terrains",
     "regionTerrains",
     "subregionTerrains",
@@ -222,6 +226,8 @@ export function validatePack(raw: unknown): PackParse {
             "must be a short word (it may start with a space)",
           );
   }
+
+  if (raw.peoples !== undefined) validatePeoples(raw.peoples, bad, list);
 
   const goodNames: string[] = [];
   if (
@@ -590,4 +596,147 @@ export function keepWorldWords(
     pack: v.pack,
     kept: { goods: keptGoods.sort(), terrains: keptTerrains.sort() },
   };
+}
+
+const PEOPLE_ID = /^[a-z][a-z0-9-]{0,31}$/;
+const SLOTS = /\{([^{}]*)\}/g;
+
+/** The `peoples` of a pack (ADR 0001): ids, sounds, word lists and name forms that can be filled. */
+function validatePeoples(
+  raw: unknown,
+  bad: (at: string, message: string) => void,
+  list: (
+    at: string,
+    x: unknown,
+    min: number,
+    max: number,
+    each: (v: unknown) => boolean,
+    what: string,
+    repeats?: boolean,
+  ) => readonly unknown[],
+) {
+  if (
+    !isObj(raw) ||
+    Object.keys(raw).length < 1 ||
+    Object.keys(raw).length > 16
+  )
+    return bad("peoples", "must map 1 to 16 people ids to peoples");
+  for (const [id, p] of Object.entries(raw)) {
+    const at = `peoples.${id}`;
+    if (!PEOPLE_ID.test(id)) {
+      bad(at, "must be an id: lowercase letters, digits and dashes");
+      continue;
+    }
+    if (!isObj(p)) {
+      bad(at, "must be an object");
+      continue;
+    }
+    for (const k of Object.keys(p))
+      if (
+        ![
+          "name",
+          "sound",
+          "given",
+          "family",
+          "titles",
+          "trades",
+          "nicknames",
+          "parent",
+          "forms",
+        ].includes(k)
+      )
+        bad(`${at}.${k}`, "is not a people field");
+    if (!word(p.name, 1, 40)) bad(`${at}.name`, "must be one short line");
+    const sound = p.sound;
+    if (sound !== undefined) {
+      if (!isObj(sound)) bad(`${at}.sound`, "must be an object");
+      else {
+        for (const [k, min] of [
+          ["onsets", 0],
+          ["vowels", 1],
+          ["codas", 0],
+          ["endings", 0],
+        ] as const)
+          list(
+            `${at}.sound.${k}`,
+            sound[k],
+            1,
+            64,
+            (v) => syllable(v, min),
+            "letter groups of up to 8 letters",
+            true,
+          );
+        const y = sound.syllables;
+        if (
+          !Array.isArray(y) ||
+          y.length !== 2 ||
+          !int(y[0], 1, 4) ||
+          !int(y[1], 1, 4) ||
+          y[0] > y[1]
+        )
+          bad(`${at}.sound.syllables`, "must be [fewest, most], each 1 to 4");
+      }
+    }
+    for (const k of ["given", "family", "titles", "trades", "nicknames"])
+      if (p[k] !== undefined)
+        list(
+          `${at}.${k}`,
+          p[k],
+          1,
+          64,
+          (v) => word(v, 1, 30),
+          "words of up to 30 characters",
+        );
+    if (
+      p.parent !== undefined &&
+      !(
+        word(p.parent, 1, 40) &&
+        p.parent.includes("{parent}") &&
+        p.parent.replace("{parent}", "x").match(SLOTS) === null
+      )
+    )
+      bad(`${at}.parent`, "must be a short form holding {parent}");
+    const forms = p.forms;
+    const statuses = isObj(forms) ? Object.keys(forms) : [];
+    if (!isObj(forms) || statuses.length < 1 || statuses.length > 8) {
+      bad(`${at}.forms`, "must map 1 to 8 statuses to their name forms");
+      continue;
+    }
+    const can: Record<string, boolean> = {
+      given: p.sound !== undefined || p.given !== undefined,
+      family: p.sound !== undefined || p.family !== undefined,
+      title: p.titles !== undefined,
+      trade: p.trades !== undefined,
+      nickname: p.nicknames !== undefined,
+      place: true,
+    };
+    for (const status of statuses) {
+      const fs = forms[status];
+      const sat = `${at}.forms.${status}`;
+      if (!PEOPLE_ID.test(status)) bad(sat, "must be a status id");
+      if (!Array.isArray(fs) || fs.length < 1 || fs.length > 8) {
+        bad(sat, "must be a list of 1 to 8 name forms");
+        continue;
+      }
+      fs.forEach((f, i) => {
+        const slots =
+          typeof f === "string" ? [...f.matchAll(SLOTS)].map((m) => m[1]) : [];
+        if (
+          !word(f, 1, 80) ||
+          slots.length === 0 ||
+          !slots.every(
+            (x) =>
+              x !== undefined &&
+              (NAME_PLACEHOLDERS as readonly string[]).includes(x) &&
+              can[x],
+          ) ||
+          /[{}]/.test(typeof f === "string" ? f.replace(SLOTS, "") : "")
+        )
+          bad(
+            `${sat}[${i}]`,
+            `must use only ${NAME_PLACEHOLDERS.map((x) => `{${x}}`).join(", ")}, each with words to fill it`,
+          );
+      });
+    }
+  }
 }

@@ -186,3 +186,42 @@ describe("the guide (M3: the world)", () => {
     );
   });
 });
+
+describe("the guide (ADR 0001: names)", () => {
+  // Playtests: the agent named every thug Garrick, Brant or Dunmore, and both PCs Ash and Kit.
+  it("setting up: name a new NPC or character with bardo name --gm, and never show its output", () => {
+    const s = section("Setting up a campaign");
+    expect(s).toMatch(/Before you name a new NPC, or a player character/);
+    expect(s).toMatch(/run `bardo name --gm`/);
+    expect(s).toMatch(/its output is GM-only: never show it to the player/);
+    expect(s).toMatch(/--fact people=<id>/);
+    expect(g).toMatch(/\| `bardo name --gm \[--at <place>\]/);
+  });
+});
+
+describe("the guide (playtest 2026-11-21)", () => {
+  // The agent told the player the names it had just given two thugs, in an aside.
+  it("hard rules: a name the agent made up itself is hidden too", () => {
+    expect(section("Hard rules")).toMatch(
+      /a name you made up yourself a moment ago: never tell the player what you named an NPC/,
+    );
+  });
+  // An NPC confided a secret and the record of it kept showing [hidden] to the player.
+  it("game loop: a learned secret goes through learn --secret before the player hears it", () => {
+    const s = section("The game loop");
+    expect(s).toMatch(/bardo learn <who> "<sentence>" --secret <entity>:<key>/);
+    expect(s).toMatch(/do not tell it to the player before you run it/);
+    expect(g).toMatch(/--secret <id>:<key>/);
+  });
+});
+
+describe("the guide (review m5-reveal)", () => {
+  it("says what SECRET_STILL_HIDDEN means and that a secret counter stays hidden", () => {
+    const s = section("The game loop");
+    expect(s).toMatch(/SECRET_STILL_HIDDEN/);
+    expect(s).toMatch(/another entity keeps the same words secret/);
+    expect(s).toMatch(
+      /A secret counter .* stays `\[hidden\]` in counter and roll output/,
+    );
+  });
+});
