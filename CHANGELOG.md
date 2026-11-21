@@ -12,6 +12,8 @@ The first release; the package version stays `0.0.0` until it is tagged. Bardo i
 - **Fair dice.** `bardo roll` rolls dice (`2d6+1`, `d20+STR`, keep-highest and keep-lowest, success pools), reads named stats from the roller, and logs every roll with its reason. Re-rolls are flagged.
 - **Rules with the player's approval.** `bardo rules` drafts a named check with outcome bands. A check can be rolled only after the player approves the exact rule, and again if the rule changes.
 - **What each character knows.** `bardo record` and `bardo learn` keep per-character knowledge. `bardo scene --as <character>` shows what one character knows.
+- **Revealing a secret.** `bardo learn <who> "…" --secret <id>:<key>` records that a character learned a secret value. Their view and the party's view then show it; it stays hidden while another entity keeps the same words secret (`SECRET_STILL_HIDDEN`), and is hidden again if the value changes, the claim is forgotten or the learn is undone.
+- **Names.** `bardo name --gm` suggests names from the world pack's peoples, by place, status, family and parent, and never one the campaign already uses. Both built-in packs come with peoples; `bardo check` warns when a people's status can never be named (`PEOPLE_NAMES_NOTHING`).
 - **Secrets.** Text under `## GM only`, `secret:` facts, secret counters and stats, and the real names of NPCs shown under a description stay out of the player's view, in every command and in `--json`. `--gm` views show everything for the GM. Player output goes through one boundary that hides them.
 - **Time.** A clock with an optional calendar, `bardo time advance`, and scheduled consequences that fire when the clock passes them.
 - **Places and travel.** `bardo move` and `bardo travel` move characters along exits and run the clock for each leg.
@@ -25,6 +27,8 @@ The first release; the package version stays `0.0.0` until it is tagged. Bardo i
 - **A playtest harness** (`pnpm playtest`) that plays Claude Code, Codex, OpenCode or a scripted player through a game inside a sandbox and checks the result: no leaked secrets, no invented rolls, approvals respected. It is not published.
 - **Tests.** Unit and property tests, mutation testing (`pnpm mutate`) and coverage (`pnpm coverage`).
 - **Project docs and CI.** README, CONTRIBUTING, SECURITY, this changelog, funding links, and a CI workflow for Linux, macOS and Windows on Node 22 and 24.
+- **Releases from GitHub.** Pushing a `v<version>` tag on `main` publishes `@bardo-ttrpg/cli` through npm trusted publishing, after the full check; no npm token is stored. CONTRIBUTING says how to release.
+- **Design records.** `GLOSSARY.md` and `docs/adr/` hold the project's terms and decisions.
 
 ### Security
 

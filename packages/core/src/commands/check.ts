@@ -40,6 +40,7 @@ import {
   shownAsHoldsOtherName,
 } from "../views/lens.ts";
 import { validateHistory } from "../world/history.ts";
+import { silentForms } from "../world/naming.ts";
 import { goodsLacking, PACK_PATH, packIssueText } from "../world/pack.ts";
 import { readWorld } from "../world/reader.ts";
 import { routineOf } from "../world/routineText.ts";
@@ -388,6 +389,13 @@ export function checkCampaign(input: CheckInput): CheckReport {
       `The world pack does not read: ${packIssueText(badPack.issues)}. Fix it, or run bardo world pack use default.`,
       PACK_PATH,
     );
+  else
+    for (const pair of silentForms(pack))
+      warn(
+        "PEOPLE_NAMES_NOTHING",
+        `bardo name cannot make any name for ${pair} of the world pack: its sound makes only names that are too short or hard to say, or its forms need words the people lacks.`,
+        PACK_PATH,
+      );
   const settlements = new Set<string>();
   const geo = parsed.geography;
   if (geo) {
