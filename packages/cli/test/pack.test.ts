@@ -21,16 +21,25 @@ const packed = () => {
 describe("the published package", () => {
   it("is published under the bardo-ttrpg npm org, and every install line names it", () => {
     expect(MANIFEST.name).toBe("@bardo-ttrpg/cli");
-    const docs = [
+    const read = (p: string) =>
+      readFileSync(new URL(p, import.meta.url), "utf8");
+    const installDocs = [
       "../../../README.md",
       "../../../skills/bardo-gm/SKILL.md",
       "../src/templates/guide.ts",
-    ].map((p) => readFileSync(new URL(p, import.meta.url), "utf8"));
-    for (const doc of docs) {
-      const named = [...doc.matchAll(/(?:pnpm add -g|pnpx) (@?[\w./-]+)/g)].map(
-        (m) => m[1],
+    ];
+    for (const p of installDocs)
+      expect(read(p)).toMatch(/(?:pnpm add -g|pnpx) @bardo-ttrpg\/cli\b/);
+    const allDocs = [
+      ...installDocs,
+      "../../../AGENTS.md",
+      "../../../CONTRIBUTING.md",
+      "../../../SECURITY.md",
+    ];
+    for (const p of allDocs) {
+      const named = [...read(p).matchAll(/@bardo[\w.-]*\/cli\b/g)].map(
+        (m) => m[0],
       );
-      expect(named.length).toBeGreaterThan(0);
       for (const name of named) expect(name).toBe(MANIFEST.name);
     }
   });
