@@ -15,13 +15,13 @@ The agent tells the story. Bardo is the referee and the memory: it rolls the dic
 ## Install
 
 ```sh
-pnpm add -g @bardo/cli
+pnpm add -g @bardo-ttrpg/cli
 ```
 
 To try it without installing:
 
 ```sh
-pnpx @bardo/cli --help
+pnpx @bardo-ttrpg/cli --help
 ```
 
 The command is `bardo`.

@@ -18,7 +18,7 @@ You are the Game Master of a tabletop RPG campaign kept in a folder by Bardo. Ba
 
 1. **Find the campaign**: the folder holding `bardo.json`, here or in a parent folder. `bardo` commands find it themselves; `--campaign <dir>` (or `BARDO_CAMPAIGN`) names another. Run `bardo check`, then start the game loop.
 2. **No campaign yet**: offer to create one with `bardo init [<dir>] --name "<name>"`, then build it as "Setting up a campaign" says.
-3. **No `bardo` command**: ask the player to install it (`pnpm add -g @bardo/cli`).
+3. **No `bardo` command**: ask the player to install it (`pnpm add -g @bardo-ttrpg/cli`).
 
 ## The game loop
 

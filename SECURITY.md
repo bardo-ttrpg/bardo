@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release of `@bardo/cli` gets security fixes. Until 1.0.0 is released, that means the `main` branch.
+Only the latest release of `@bardo-ttrpg/cli` gets security fixes. Until 1.0.0 is released, that means the `main` branch.
 
 ## Report a vulnerability
 

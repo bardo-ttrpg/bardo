@@ -16,7 +16,7 @@ pnpm check
 ## Layout
 
 - `packages/core` (`@bardo/core`, private, bundled into the CLI): pure game logic. It has no filesystem, clock, randomness or CLI access, and Biome enforces this. The CLI passes those in.
-- `packages/cli` (`@bardo/cli`, command `bardo`): the `effect/cli` commands, the campaign store, and text and `--json` output. tsdown bundles everything into `dist/bardo.mjs`.
+- `packages/cli` (`@bardo-ttrpg/cli`, command `bardo`): the `effect/cli` commands, the campaign store, and text and `--json` output. tsdown bundles everything into `dist/bardo.mjs`.
 - `tools/playtest` (`@bardo/playtest`, unpublished): drives Claude Code, Codex, OpenCode or a scripted player through a game and checks the result structurally. Its README says how.
 - `packages/cli/src/templates/guide.ts` is the single source of the campaign guide (`AGENTS.md`) and of `skills/bardo-gm/SKILL.md`. After editing it, run `pnpm gen:skill`.
 

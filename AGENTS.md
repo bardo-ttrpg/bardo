@@ -5,7 +5,7 @@ Bardo is an MIT-licensed, local, file-based CLI that turns coding agents into ta
 ## Layout
 
 - `packages/core` (`@bardo/core`, private, bundled into the CLI): pure game logic. It has no filesystem, clock, randomness or CLI access, and Biome enforces this. Pass those in from the CLI.
-- `packages/cli` (`@bardo/cli`, bin `bardo`): `effect/cli` commands, the campaign store, text and `--json` output. tsdown bundles everything into `dist/bardo.mjs`. `src/templates/guide.ts` is the single source of the campaign guide (AGENTS.md) and of `skills/bardo-gm/SKILL.md`: run `pnpm gen:skill` after editing it.
+- `packages/cli` (`@bardo-ttrpg/cli`, bin `bardo`): `effect/cli` commands, the campaign store, text and `--json` output. tsdown bundles everything into `dist/bardo.mjs`. `src/templates/guide.ts` is the single source of the campaign guide (AGENTS.md) and of `skills/bardo-gm/SKILL.md`: run `pnpm gen:skill` after editing it.
 - `tools/playtest` (`@bardo/playtest`, unpublished): `pnpm playtest` drives Claude Code, Codex, OpenCode or a scripted player through a game and checks the result structurally. Its README says how; real agents never run in `pnpm check`.
 
 ## Rules

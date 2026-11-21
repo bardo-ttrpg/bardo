@@ -19,6 +19,22 @@ const packed = () => {
 };
 
 describe("the published package", () => {
+  it("is published under the bardo-ttrpg npm org, and every install line names it", () => {
+    expect(MANIFEST.name).toBe("@bardo-ttrpg/cli");
+    const docs = [
+      "../../../README.md",
+      "../../../skills/bardo-gm/SKILL.md",
+      "../src/templates/guide.ts",
+    ].map((p) => readFileSync(new URL(p, import.meta.url), "utf8"));
+    for (const doc of docs) {
+      const named = [
+        ...doc.matchAll(/(?:pnpm add -g|pnpx) (@?[\w./-]+)/g),
+      ].map((m) => m[1]);
+      expect(named.length).toBeGreaterThan(0);
+      for (const name of named) expect(name).toBe(MANIFEST.name);
+    }
+  });
+
   it("lists the same support links as the repo's Sponsor button", () => {
     const sponsor = readFileSync(
       new URL("../../../.github/FUNDING.yml", import.meta.url),

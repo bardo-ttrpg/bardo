@@ -7,7 +7,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "pnpm --filter @bardo/cli run build",
+    "build": "pnpm --filter @bardo-ttrpg/cli run build",
     "typecheck": "pnpm -r run typecheck",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
