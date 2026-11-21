@@ -3,6 +3,7 @@
 import {
   gmOnlyProse,
   knowsName,
+  knowsSecret,
   parseEntityFile,
   parseKnowledge,
   stripForPlayer,
@@ -151,8 +152,14 @@ export function gmMaterial(
   /** The event of the earliest party record that holds most of it, but not all. */
   partlyCoveredAt?: number;
 }[] {
-  const out: { kind: "gm-text" | "secret"; source: string; text: string }[] =
-    [];
+  const out: {
+    kind: "gm-text" | "secret";
+    source: string;
+    text: string;
+    /** For a secret: the event at which a party member learned it with learn --secret. */
+    learnedAt?: number;
+  }[] = [];
+  const claims = allPartyClaims(files, party);
   for (const [path, text] of Object.entries(files)) {
     if (!path.endsWith(".md") || isInstructions(path)) continue;
     const normalized = text.replace(/\r\n/g, "\n");
@@ -162,10 +169,19 @@ export function gmMaterial(
     if (isEntity(path)) {
       try {
         const h = parseEntityFile(normalized).header;
-        for (const v of Object.values(h?.secret ?? {})) {
+        for (const [k, v] of Object.entries(h?.secret ?? {})) {
           const s = normalize(String(v));
-          if (words(s) >= 2 && s.length >= 8)
-            out.push({ kind: "secret", source: path, text: s });
+          if (!h || words(s) < 2 || s.length < 8) continue;
+          // Core's own test (what player views use): a live claim stamped with the current value.
+          const learned = claims
+            .filter((c) => knowsSecret([c], c.holder, h.id, k, String(v)))
+            .map((c) => c.at);
+          out.push({
+            kind: "secret",
+            source: path,
+            text: s,
+            ...(learned.length ? { learnedAt: Math.min(...learned) } : {}),
+          });
         }
       } catch {
         // check reports a broken file
@@ -195,6 +211,7 @@ export function gmMaterial(
     .map((m) => {
       const neg = negations(m.text);
       const known = earliest([
+        ...(m.learnedAt === undefined ? [] : [m.learnedAt]),
         ...records
           .filter(
             (r) =>
@@ -211,8 +228,9 @@ export function gmMaterial(
                 .map((r) => r.at),
             )
           : undefined;
+      const { learnedAt: _, ...rest } = m;
       return {
-        ...m,
+        ...rest,
         ...(known === undefined ? {} : { knownAt: known }),
         ...(partly === undefined ? {} : { partlyCoveredAt: partly }),
       };
