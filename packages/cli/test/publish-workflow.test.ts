@@ -22,6 +22,12 @@ describe("the npm publish workflow", () => {
       /permissions:\n {2}contents: read\n {2}id-token: write\n/,
     );
     expect(WORKFLOW).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN|secrets\./);
+    expect(WORKFLOW.match(/permissions:/g)).toHaveLength(1);
+    expect(WORKFLOW).toMatch(/persist-credentials: false/);
+  });
+
+  it("never skips or ignores a step", () => {
+    expect(WORKFLOW).not.toMatch(/\|\| *true|continue-on-error|^\s*if:/m);
   });
 
   it("pins every action to a commit SHA, the same ones CI uses", () => {
@@ -34,9 +40,10 @@ describe("the npm publish workflow", () => {
     expect(WORKFLOW).toMatch(/runs-on: ubuntu-latest/);
   });
 
-  it("refuses a tag that is not the package's version, checks, then publishes with pnpm", () => {
+  it("refuses a tag off main or not naming the package's version, checks, then publishes with pnpm", () => {
     const steps = WORKFLOW.slice(WORKFLOW.indexOf("steps:"));
     const order = [
+      'git merge-base --is-ancestor "$GITHUB_SHA" origin/main',
       "pnpm install --frozen-lockfile",
       'test "$GITHUB_REF_NAME" = "v$(node -p',
       "pnpm check",
