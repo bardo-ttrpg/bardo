@@ -742,6 +742,84 @@ describe("player views", () => {
       ),
     ).not.toContain("Sister Ide");
   });
+
+  it("show a secret once a viewer learns it with --secret, until undo (playtest 2026-11-21)", async () => {
+    const dir = campaign();
+    const told =
+      "The pilgrim showed Tamsin and Wren the cellar key on a cord at her neck.";
+    expect((await bardoIn(dir, "record", told)).code).toBe(0);
+    const history = async (...as: string[]) =>
+      (await bardoIn(dir, "history", ...as)).stdout;
+    expect(await history()).toContain("showed Tamsin and Wren [hidden]");
+    const learned = await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "The pilgrim carries the cellar key.",
+      "--secret",
+      "hooded-pilgrim:carries",
+      "--json",
+    );
+    expect(learned.code).toBe(0);
+    expect(JSON.stringify(learned.json)).not.toContain("Sister Ide");
+    expect(await history()).toContain("showed Tamsin and Wren the cellar key");
+    expect(await history("--as", "wren")).toContain("the cellar key");
+    expect(await history("--as", "tamsin")).not.toContain("cellar key");
+    for (const view of [await history(), await history("--as", "wren")])
+      expect(view).not.toContain("Sister Ide");
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "learn",
+          "wren",
+          "x",
+          "--secret",
+          "hooded-pilgrim:purse",
+          "--json",
+        )
+      ).json,
+    ).toMatchObject({ ok: false, error: { code: "UNKNOWN_SECRET" } });
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
+    expect(await history()).not.toContain("cellar key");
+  });
+
+  it("warn when a learned secret stays hidden because another NPC keeps the same words (review m5-reveal F2)", async () => {
+    const dir = campaign();
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "add",
+          "npc",
+          "Dock Hand",
+          "--at",
+          "lantern-inn",
+          "--secret",
+          "hides=the cellar key",
+        )
+      ).code,
+    ).toBe(0);
+    const learned = await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "The pilgrim carries the cellar key.",
+      "--secret",
+      "hooded-pilgrim:carries",
+      "--json",
+    );
+    expect(learned.json).toMatchObject({
+      ok: true,
+      warnings: [{ code: "SECRET_STILL_HIDDEN" }],
+    });
+    expect(
+      (await bardoIn(dir, "record", "Wren eyes the cellar key.")).code,
+    ).toBe(0);
+    expect(
+      (await bardoIn(dir, "history", "--as", "wren")).stdout,
+    ).not.toContain("cellar key");
+  });
 });
 
 describe("undo", () => {

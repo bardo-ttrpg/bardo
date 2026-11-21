@@ -452,6 +452,7 @@ describe("record and learn", () => {
           from: null,
           name: null,
           forget: null,
+          secret: null,
           ...input,
         },
         { entities: w.entities, knowledge: k },

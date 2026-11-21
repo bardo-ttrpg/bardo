@@ -153,6 +153,7 @@ export const ERROR_CODES = {
   UNKNOWN_CLAIM: ["refusal", "That character holds no claim with this id."],
   UNKNOWN_PEOPLE: ["refusal", "The world pack has no people with this id."],
   UNKNOWN_STATUS: ["refusal", "That people has no name forms for this status."],
+  UNKNOWN_SECRET: ["refusal", "That entity has no secret with this key."],
   TOO_LARGE: ["refusal", "The file would exceed its size or count cap."],
   TOO_MANY_ENTITIES: ["refusal", "A campaign holds at most 2,000 entities."],
   TOO_MANY_CLAIMS: [

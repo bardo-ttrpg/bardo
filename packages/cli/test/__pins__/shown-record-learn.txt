@@ -68,7 +68,7 @@ Undid event 17 (learn, hidden from the party). Restored: knowledge of Wren.
 
 $ bardo learn wren The bell is cracked. --json
 exit 0
-{"ok":true,"command":"learn","revision":19,"data":{"event":"ev-19","who":"wren","claim":"k_f74df10c5b350d81e325d5e8","mode":"observed","text":"The bell is cracked.","from":null,"name":null},"warnings":[]}
+{"ok":true,"command":"learn","revision":19,"data":{"event":"ev-19","who":"wren","claim":"k_f74df10c5b350d81e325d5e8","mode":"observed","text":"The bell is cracked.","from":null,"name":null,"secret":null},"warnings":[]}
 
 $ bardo learn tamsin Hollis owes money. --from hooded-pilgrim
 exit 0
@@ -80,7 +80,7 @@ Undid event 20 (learn, hidden from the party). Restored: knowledge of Tamsin.
 
 $ bardo learn tamsin Hollis owes money. --from hooded-pilgrim --json
 exit 0
-{"ok":true,"command":"learn","revision":22,"data":{"event":"ev-22","who":"tamsin","claim":"k_650cb9090753c5622433381e","mode":"told","text":"Hollis owes money.","from":"hooded-pilgrim","name":null},"warnings":[]}
+{"ok":true,"command":"learn","revision":22,"data":{"event":"ev-22","who":"tamsin","claim":"k_650cb9090753c5622433381e","mode":"told","text":"Hollis owes money.","from":"hooded-pilgrim","name":null,"secret":null},"warnings":[]}
 
 $ bardo learn wren She is Sister Ide. --name hooded-pilgrim
 exit 0
@@ -92,7 +92,7 @@ Undid event 23 (learn, hidden from the party). Restored: knowledge of Wren.
 
 $ bardo learn wren She is Sister Ide. --name hooded-pilgrim --json
 exit 0
-{"ok":true,"command":"learn","revision":25,"data":{"event":"ev-25","who":"wren","claim":"k_8a678e8bcc80ee0bb1be46a0","mode":"observed","text":"She is Sister Ide.","from":null,"name":"hooded-pilgrim"},"warnings":[]}
+{"ok":true,"command":"learn","revision":25,"data":{"event":"ev-25","who":"wren","claim":"k_8a678e8bcc80ee0bb1be46a0","mode":"observed","text":"She is Sister Ide.","from":null,"name":"hooded-pilgrim","secret":null},"warnings":[]}
 
 $ bardo learn wren The bell is cracked.
 exit 0
