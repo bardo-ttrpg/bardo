@@ -234,5 +234,7 @@ describe("the guide (Antigravity playtest 2026-11-21)", () => {
       /To look at campaign files, use your own tools for reading and listing files, not shell commands such as `ls`, `find` or `cat`/,
     );
     expect(s).toMatch(/when a command exists for it\. Run each/);
+    // Grok ran two bardo commands at once and one was refused STALE.
+    expect(s).toMatch(/one at a time, waiting for each to finish/);
   });
 });
