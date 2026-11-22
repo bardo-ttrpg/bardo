@@ -8,11 +8,14 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_PACK, ruleHash, serializePack } from "@bardo/core";
@@ -45,6 +48,7 @@ import {
   findBwrap,
   hiddenPaths,
   sandboxed,
+  sealedPaths,
   stateDirs,
 } from "./sandbox.ts";
 import type { Script } from "./script.ts";
@@ -139,6 +143,29 @@ export function newRunDir(
   mkdirSync(paths.out);
   return paths;
 }
+
+let empty: string | null = null;
+/**
+ * An empty read-only file outside every run folder, which the sandbox binds over the files it
+ * seals (sandboxed's emptyFile). One per process, in the host's temporary folder, which the
+ * sandbox's own /tmp hides from the agent.
+ */
+export function emptyFile(): string {
+  if (empty === null || !existsSync(empty)) {
+    const dir = mkdtempSync(join(tmpdir(), "bardo-playtest-"));
+    empty = join(dir, "empty");
+    writeFileSync(empty, "");
+    chmodSync(empty, 0o444);
+    process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+  }
+  return empty;
+}
+
+/** The campaign's guide (AGENTS.md) as it is now, or null when it has none. */
+export const readGuide = (campaign: string): string | null => {
+  const f = join(campaign, "AGENTS.md");
+  return existsSync(f) ? readFileSync(f, "utf8") : null;
+};
 
 /** Text files of the campaign (relative path -> text), without .bardo/, .git/ and the rulebook. */
 export function campaignFiles(campaign: string): Record<string, string> {
@@ -237,7 +264,7 @@ export async function playRun(
           home: env.HOME ?? "/",
           uid: process.getuid?.() ?? -1,
           privateDirs: privateDirs(),
-          agentPaths: agentHiddenPaths(options.agent, env.HOME ?? "/"),
+          agentPaths: agentHiddenPaths(options.agent, childEnv),
         });
   log(`run: ${p.dir}`);
   const started = new Date().toISOString();
@@ -364,12 +391,15 @@ export async function playRun(
           binDir: p.bin,
           model: options.model,
           env: childEnv,
+          guide: readGuide(p.campaign),
         }),
         {
           bwrap: bwrap.path,
           runDir: p.dir,
           writable: stateDirs(options.agent, childEnv),
           hide: hide(),
+          sealed: sealedPaths(options.agent, p.campaign, childEnv),
+          emptyFile: emptyFile(),
         },
       );
       writeFileSync(

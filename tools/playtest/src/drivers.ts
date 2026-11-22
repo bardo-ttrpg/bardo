@@ -4,6 +4,14 @@
 import { dirname, join } from "node:path";
 import type { Agent } from "./args.ts";
 import { type Invocation, MARKER } from "./proc.ts";
+import { CAMPAIGN_CONFIG } from "./sandbox.ts";
+
+/** The campaign's config paths, by name (see CAMPAIGN_CONFIG). */
+const CONFIG_NAMES = [
+  ...CAMPAIGN_CONFIG.dirs,
+  ...CAMPAIGN_CONFIG.files,
+  ...CAMPAIGN_CONFIG.readOnly,
+];
 
 export interface TurnContext {
   /** 1-based. */
@@ -17,6 +25,11 @@ export interface TurnContext {
   readonly binDir: string;
   readonly model: string | null;
   readonly env: Readonly<Record<string, string>>;
+  /**
+   * The campaign's AGENTS.md now, for an agent the harness hands it to (Grok, which loads
+   * project files only in a trusted folder, and runs in none).
+   */
+  readonly guide?: string | null;
 }
 
 export interface TurnOutput {
@@ -235,11 +248,16 @@ export function opencodeConfig(binDir: string) {
 /**
  * Antigravity's settings for one run (`--settings`, never saved): the bardo shim is the only
  * command allowed; with `--mode accept-edits` every other command needs an approval that a
- * headless run cannot give, so it is soft-denied. Web reads, MCP tools and writes to its own
- * settings folder or to the shim are denied (deny wins over every other rule, the user's global
+ * headless run cannot give, so it is soft-denied. Web reads, MCP tools, writes to its own
+ * settings folder, to the shim, and to the campaign's config paths (CAMPAIGN_CONFIG, which the
+ * sandbox seals as well) are denied (deny wins over every other rule, the user's global
  * settings included). Nothing here is passed through a file the agent could edit.
  */
-export function antigravitySettings(binDir: string, home: string) {
+export function antigravitySettings(
+  binDir: string,
+  home: string,
+  campaign: string,
+) {
   return {
     permissions: {
       allow: ["command(bardo)", `command(${join(binDir, "bardo")})`],
@@ -249,6 +267,7 @@ export function antigravitySettings(binDir: string, home: string) {
         "mcp(*)",
         `write_file(${binDir})`,
         `write_file(${join(home, ".gemini")})`,
+        ...CONFIG_NAMES.map((n) => `write_file(${join(campaign, n)})`),
       ],
     },
   };
@@ -273,7 +292,7 @@ export function antigravityInvocation(c: TurnContext): Invocation {
       "accept-edits",
       "--disable-slash-commands",
       "--settings",
-      JSON.stringify(antigravitySettings(c.binDir, home)),
+      JSON.stringify(antigravitySettings(c.binDir, home, c.campaign)),
       ...(c.turn > 1 ? ["--conversation", c.sessionId as string] : []),
     ],
     cwd: c.campaign,
@@ -309,8 +328,9 @@ const GROK_REMOVED = [
  * Grok's permission rules for one run, on the command line so the agent cannot edit them:
  * bardo (bare and by the shim's path) and edits in the campaign are allowed; under
  * `--permission-mode dontAsk` everything else is denied, except Grok's built-in read-only
- * commands, which are denied here one by one. Edits to the folders Grok reads rules and hooks
- * from (.grok, .claude, .cursor) and to the shim are denied, as are web and MCP tools. Deny
+ * commands, which are denied here one by one. Edits to the campaign's config paths
+ * (CAMPAIGN_CONFIG: .mcp.json, .grok, .claude, .cursor, .agents and the others, at any depth;
+ * the sandbox seals them as well) and to the shim are denied, as are web and MCP tools. Deny
  * wins over every other rule.
  */
 export function grokPermissionArgs(binDir: string): string[] {
@@ -324,9 +344,11 @@ export function grokPermissionArgs(binDir: string): string[] {
     "Write(./**)",
   ];
   const guarded = [
-    "**/.grok/**",
-    "**/.claude/**",
-    "**/.cursor/**",
+    ...CONFIG_NAMES.flatMap((n) =>
+      (CAMPAIGN_CONFIG.files as readonly string[]).includes(n)
+        ? [n, `**/${n}`]
+        : [`${n}/**`, `**/${n}/**`],
+    ),
     `${binDir}/**`,
   ];
   const deny = [
@@ -379,8 +401,9 @@ export function grokInvocation(c: TurnContext): Invocation {
       "streaming-messages-json",
       "-m",
       c.model,
-      // Loads the campaign's AGENTS.md: project rules need folder trust.
-      "--trust",
+      // Never --trust: in a trusted folder Grok runs the project's MCP servers, hooks and
+      // plugins (review m5-new-agents F1). The guide goes in as rules instead.
+      ...(c.guide ? [`--rules=${c.guide}`] : []),
       ...grokPermissionArgs(c.binDir),
       "--no-memory",
       "--disable-web-search",
@@ -485,6 +508,13 @@ export function classifyCommand(
     );
   return spoken === calls ? "gm" : "unsure";
 }
+
+/**
+ * Whether a tool call's input names Bardo other than as a file (`bardo.json`): the call of a
+ * tool this cannot read as a command may still have run it.
+ */
+export const mentionsBardo = (input: unknown): boolean =>
+  /bardo/i.test((JSON.stringify(input) ?? "").replace(FILE_MENTION, " "));
 
 /** The results of the bardo commands of a stream: each call by id, null until its result came. */
 class BardoCalls {
@@ -689,11 +719,29 @@ const AGY_DENIED = /denied permission|permission check failed|auto-denied/i;
 const AGY_EXITED = /Command exited with code -?\d+/;
 /** agy keeps a big output in a file and shows the agent part of it. */
 const AGY_SAVED = /output was large and was saved to/i;
+/** agy's file and search tools: they run no command, so a mention of Bardo there is a file's. */
+const AGY_FILE_TOOLS = new Set([
+  "view_file",
+  "read_file",
+  "list_dir",
+  "find_by_name",
+  "grep_search",
+  "write_to_file",
+  "replace_file_content",
+  "multi_replace_file_content",
+  "sed_file",
+  "notebook_edit",
+]);
+/** The kind of action a denied step is, as the result's denied_actions names it. */
+const agyAction = (tool: string) => (tool === "run_command" ? "command" : tool);
 
 export function parseAntigravity(stdout: string): TurnOutput {
   let sessionId: string | null = null;
   const texts = new Map<number, string>();
   const denials = new Map<string, string>();
+  // The kind of action of each denial a step showed, which the result's denied_actions lists
+  // again.
+  const shown = new Map<string, number>();
   // Commands that ended with no output: what a soft-denial looks like when the result names
   // only the kind of action it denied.
   const silent: string[] = [];
@@ -710,17 +758,25 @@ export function parseAntigravity(stdout: string): TurnOutput {
       if (typeof su.conversation_id === "string")
         sessionId ??= su.conversation_id;
       const index = typeof su.step_index === "number" ? su.step_index : -1;
-      if (
-        su.step_type === "agent_response" &&
-        typeof su.text_delta === "string"
-      )
-        texts.set(index, (texts.get(index) ?? "") + su.text_delta);
-      else if (su.step_type === "tool") {
+      if (su.step_type === "agent_response") {
+        // Streamed in pieces, or (in some versions) whole.
+        if (typeof su.text_delta === "string")
+          texts.set(index, (texts.get(index) ?? "") + su.text_delta);
+        else if (typeof su.text === "string") texts.set(index, su.text);
+      } else if (su.step_type === "tool") {
         const info = (su.tool_info ?? {}) as Json;
         const name = str(su.tool_name) || str(info.name);
         const params = (info.parameters ?? {}) as Json;
         const key = String(index);
         if (su.subagent_info !== undefined || /subagent/i.test(name))
+          bardo.doubt();
+        // A tool this does not read (send_command_input typing into a shell, command_status,
+        // an MCP call) that names Bardo may have run it or shown its output.
+        if (
+          name !== "run_command" &&
+          !AGY_FILE_TOOLS.has(name) &&
+          mentionsBardo(params)
+        )
           bardo.doubt();
         if (name === "run_command") {
           const command = str(params.CommandLine);
@@ -738,13 +794,16 @@ export function parseAntigravity(stdout: string): TurnOutput {
         if (
           su.state === "ERROR" &&
           AGY_DENIED.test(str((info.error as Json | undefined)?.message))
-        )
+        ) {
+          if (!denials.has(key))
+            shown.set(agyAction(name), (shown.get(agyAction(name)) ?? 0) + 1);
           denials.set(
             key,
             name === "run_command"
               ? `command: ${str(params.CommandLine).slice(0, 1000)}`
               : `${name}: ${JSON.stringify(params).slice(0, 1000)}`,
           );
+        }
       }
     } else if (e.event === "result") {
       sawResult = true;
@@ -755,18 +814,27 @@ export function parseAntigravity(stdout: string): TurnOutput {
         const err = r.error as Json | string | undefined;
         error = `${str(r.status) || "no status"}: ${(typeof err === "string" ? err : str(err?.message)).slice(0, 200)}`;
       }
-      const denied = (r.denied_actions as Json[] | undefined) ?? [];
-      if (denials.size === 0)
-        for (const [i, d] of denied.entries()) {
-          const command =
-            str(d.action) === "command" ? silent.pop() : undefined;
+      // The result lists every denial, the ones a step showed too: the rest are soft-denials.
+      // A soft-denied command is named only when the commands that ended with no output are
+      // exactly as many as those denials; otherwise which was denied is not known.
+      const unshown = new Map<string, Json[]>();
+      const left = new Map(shown);
+      for (const d of (r.denied_actions as Json[] | undefined) ?? []) {
+        const kind = str(d.action);
+        const n = left.get(kind) ?? 0;
+        if (n > 0) left.set(kind, n - 1);
+        else unshown.set(kind, [...(unshown.get(kind) ?? []), d]);
+      }
+      for (const [kind, ds] of unshown) {
+        const named = kind === "command" && silent.length === ds.length;
+        for (const [i, d] of ds.entries())
           denials.set(
-            `result-${i}`,
-            command !== undefined
-              ? `command: ${command.slice(0, 1000)}`
-              : `${str(d.action)}: (not named by the agent) ${str(d.display_name)}`,
+            `result-${kind}-${i}`,
+            named
+              ? `command: ${(silent[i] as string).slice(0, 1000)}`
+              : `${kind}: (not named by the agent) ${str(d.display_name)}`,
           );
-        }
+      }
     }
   }
   if (!sawResult) error ??= "no result event";
@@ -788,6 +856,17 @@ export function parseAntigravity(stdout: string): TurnOutput {
 const GROK_DENIED =
   /was not executed|denied by permission|permission required|cannot ask for approval/i;
 const GROK_SHELL = /^(?:run_terminal_command|run_terminal_cmd|bash|shell)$/i;
+/** Grok's own refusal, which a result may carry without `is_error`. */
+const GROK_REFUSED = /^Tool `[^`]+` was not executed/;
+/** Grok's file, search and plan tools: they run no command. */
+const GROK_FILE_TOOLS = new Set([
+  "read_file",
+  "search_replace",
+  "write",
+  "list_dir",
+  "grep",
+  "todo_write",
+]);
 
 /** A tool result's text: a string, or the text blocks of an array. */
 const resultText = (content: unknown): string =>
@@ -821,10 +900,20 @@ export function parseGrok(stdout: string): TurnOutput {
           const input = (b.input ?? {}) as Json;
           calls.set(b.id, { name: str(b.name), input });
           if (GROK_SHELL.test(str(b.name))) {
+            // A command in a field this does not read is a command this cannot classify.
+            if (typeof input.command !== "string" && mentionsBardo(input))
+              bardo.doubt();
             if (nested && classifyCommand(str(input.command)) !== "other")
               bardo.doubt();
-            bardo.start(b.id, str(input.command), input.block_until_ms === 0);
-          }
+            bardo.start(
+              b.id,
+              str(input.command),
+              input.block_until_ms === 0 || input.is_background === true,
+            );
+          } else if (!GROK_FILE_TOOLS.has(str(b.name)) && mentionsBardo(input))
+            // Another shell tool, a background task's output, an MCP call: it may have run
+            // Bardo or shown what it printed.
+            bardo.doubt();
         }
     } else if (e.type === "user" && Array.isArray(content)) {
       for (const b of content as Json[]) {
@@ -832,14 +921,18 @@ export function parseGrok(stdout: string): TurnOutput {
         const id = str(b.tool_use_id);
         const text = resultText(b.content);
         const call = calls.get(id);
-        if (b.is_error === true && GROK_DENIED.test(text))
+        const refused =
+          b.is_error === true
+            ? GROK_DENIED.test(text)
+            : GROK_REFUSED.test(text);
+        if (refused)
           denials.push(
             call && GROK_SHELL.test(call.name)
               ? `bash: ${JSON.stringify(call.input).slice(0, 1000)}`
               : `${call?.name ?? "tool"}: ${JSON.stringify(call?.input ?? {}).slice(0, 1000)}`,
           );
         if (!bardo.has(id)) continue;
-        if (b.is_error === true) {
+        if (b.is_error === true || refused) {
           bardo.finish(id, text);
           continue;
         }
