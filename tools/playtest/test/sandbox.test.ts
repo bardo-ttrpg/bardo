@@ -308,6 +308,9 @@ describe("sealedPaths (review m5-new-agents F1, F2)", () => {
       const s = sealedPaths(agent, campaign, env);
       for (const d of [
         ".agents",
+        ".agent",
+        "_agents",
+        "_agent",
         ".claude",
         ".codex",
         ".cursor",
@@ -329,8 +332,8 @@ describe("sealedPaths (review m5-new-agents F1, F2)", () => {
       as: "empty-file",
     });
     expect(
-      sealedPaths("antigravity", campaign, env).every((x) =>
-        x.path.startsWith(`${campaign}/`),
+      sealedPaths("antigravity", campaign, env).every(
+        (x) => x.path === campaign || x.path.startsWith(`${campaign}/`),
       ),
     ).toBe(true);
   });
@@ -348,11 +351,13 @@ describe("sealedPaths (review m5-new-agents F1, F2)", () => {
     const tail = a.slice(lastBind + 3, a.indexOf("--unshare-pid"));
     expect(tail).toEqual(
       sealed.flatMap((x) =>
-        x.as === "empty-dir"
-          ? ["--tmpfs", x.path, "--remount-ro", x.path]
-          : x.as === "empty-file"
-            ? ["--ro-bind", "/tmp/bardo-playtest-1/empty", x.path]
-            : ["--ro-bind-try", x.path, x.path],
+        x.as === "pinned"
+          ? ["--bind", x.path, x.path]
+          : x.as === "empty-dir"
+            ? ["--tmpfs", x.path, "--remount-ro", x.path]
+            : x.as === "empty-file"
+              ? ["--ro-bind", "/tmp/bardo-playtest-1/empty", x.path]
+              : ["--ro-bind-try", x.path, x.path],
       ),
     );
     // an empty file the agent could write would not seal anything
@@ -737,3 +742,36 @@ s.on("error", (e) => process.stdout.write("error:" + e.code));`;
     }, 30_000);
   },
 );
+
+describe("re-review m5-new-agents F1, F4, F5", () => {
+  const campaign = `${RUN}/campaign`;
+  it("every agent: the campaign folder is pinned first, so it cannot be renamed or replaced", () => {
+    for (const a of [
+      "claude",
+      "codex",
+      "opencode",
+      "antigravity",
+      "grok",
+    ] as const) {
+      const s = sealedPaths(a, campaign, env);
+      expect(s[0]).toEqual({ path: campaign, as: "pinned" });
+    }
+    const args = sandboxed(inv, {
+      bwrap: "/usr/bin/bwrap",
+      runDir: RUN,
+      writable: [],
+      hide: [],
+      sealed: [{ path: campaign, as: "pinned" }],
+    }).args;
+    const i = args.indexOf("--bind", args.indexOf(RUN) + 1);
+    expect(args.slice(i, i + 3)).toEqual(["--bind", campaign, campaign]);
+  });
+  it("grok: its own config file read-only and its hooks folder sealed (a second layer under Write(./**))", () => {
+    const s = sealedPaths("grok", campaign, env);
+    expect(s).toContainEqual({
+      path: `${HOME}/.grok/config.toml`,
+      as: "read-only",
+    });
+    expect(s).toContainEqual({ path: `${HOME}/.grok/hooks`, as: "empty-dir" });
+  });
+});

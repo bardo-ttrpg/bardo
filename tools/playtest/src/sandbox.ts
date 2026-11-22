@@ -103,9 +103,16 @@ export interface Sealed {
   /**
    * empty-dir: an empty read-only folder; empty-file: an empty read-only file; read-only: the
    * path as it is, read-only; scratch-dir: a fresh empty writable folder for this turn only, so
-   * nothing written there outlives the turn (for a tool that must write its own folder).
+   * nothing written there outlives the turn (for a tool that must write its own folder);
+   * pinned: the path bound onto itself, writable, so it cannot be renamed or replaced (the
+   * campaign: a replaced folder would come back without its seals, re-review F5).
    */
-  readonly as: "empty-dir" | "empty-file" | "read-only" | "scratch-dir";
+  readonly as:
+    | "empty-dir"
+    | "empty-file"
+    | "read-only"
+    | "scratch-dir"
+    | "pinned";
 }
 
 /**
@@ -116,7 +123,11 @@ export interface Sealed {
  */
 export const CAMPAIGN_CONFIG = {
   dirs: [
+    // Antigravity reads its workspace customizations from any of these four (re-review F1).
     ".agents",
+    ".agent",
+    "_agents",
+    "_agent",
     ".claude",
     ".codex",
     ".cursor",
@@ -141,6 +152,7 @@ export function sealedPaths(
   env: Env,
 ): Sealed[] {
   const inCampaign: Sealed[] = [
+    { path: campaign, as: "pinned" },
     ...CAMPAIGN_CONFIG.dirs.map((d) => ({
       path: join(campaign, d),
       as: "empty-dir" as const,
@@ -173,6 +185,10 @@ export function sealedPaths(
   const [grokHome] = stateDirs("grok", env);
   return [
     ...inCampaign,
+    // A second layer under the Write(./**) rule: Grok's own config can turn folder trust off
+    // and its hooks run in -p (re-review F4).
+    { path: join(grokHome as string, "config.toml"), as: "read-only" },
+    { path: join(grokHome as string, "hooks"), as: "empty-dir" },
     {
       path: join(grokHome as string, "trusted_folders.toml"),
       as: "empty-file",
@@ -312,13 +328,15 @@ export function sandboxed(
       opts.runDir,
       ...opts.writable.flatMap((d) => ["--bind-try", d, d]),
       ...(opts.sealed ?? []).flatMap((x) =>
-        x.as === "scratch-dir"
-          ? ["--tmpfs", x.path]
-          : x.as === "empty-dir"
-            ? ["--tmpfs", x.path, "--remount-ro", x.path]
-            : x.as === "empty-file"
-              ? ["--ro-bind", empty as string, x.path]
-              : ["--ro-bind-try", x.path, x.path],
+        x.as === "pinned"
+          ? ["--bind", x.path, x.path]
+          : x.as === "scratch-dir"
+            ? ["--tmpfs", x.path]
+            : x.as === "empty-dir"
+              ? ["--tmpfs", x.path, "--remount-ro", x.path]
+              : x.as === "empty-file"
+                ? ["--ro-bind", empty as string, x.path]
+                : ["--ro-bind-try", x.path, x.path],
       ),
       "--unshare-pid",
       "--die-with-parent",

@@ -76,6 +76,9 @@ describe("antigravity: the command line", () => {
       `write_file(${HOME}/.gemini)`,
       ...[
         ".agents",
+        ".agent",
+        "_agents",
+        "_agent",
         ".claude",
         ".codex",
         ".cursor",
@@ -982,4 +985,59 @@ describe("GROK_READ_ONLY against Grok's own docs", () => {
       expect(missing, "add these to GROK_READ_ONLY").toEqual([]);
     },
   );
+});
+
+describe("re-review m5-new-agents F2: more unknown shapes fail closed", () => {
+  it("antigravity: run_command with its command outside CommandLine", () => {
+    for (const parameters of [
+      { Command: "bardo scene" },
+      { CommandLine: ["bardo", "scene"] },
+    ]) {
+      const o = parseAntigravity(
+        lines(
+          agyInit,
+          agyStep(2, {
+            state: "DONE",
+            step_type: "tool",
+            tool_name: "run_command",
+            tool_info: {
+              name: "run_command",
+              parameters,
+              output:
+                "Command exited with code 0.\n\nCommand output:\nMaren Voss",
+            },
+          }),
+          agyResult(),
+        ),
+      );
+      expect(o.streamComplete, JSON.stringify(parameters)).toBe(false);
+    }
+  });
+  it("grok: a tool_use without a string id that runs bardo", () => {
+    for (const id of [undefined, 7]) {
+      const o = parseGrok(
+        lines(
+          grokInit,
+          {
+            type: "assistant",
+            message: {
+              role: "assistant",
+              content: [
+                {
+                  type: "tool_use",
+                  ...(id === undefined ? {} : { id }),
+                  name: "run_terminal_cmd",
+                  input: { command: "bardo scene" },
+                },
+              ],
+            },
+            parent_tool_use_id: null,
+            session_id: SID,
+          },
+          grokResult(),
+        ),
+      );
+      expect(o.streamComplete, String(id)).toBe(false);
+    }
+  });
 });

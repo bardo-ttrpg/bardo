@@ -779,6 +779,9 @@ export function parseAntigravity(stdout: string): TurnOutput {
         )
           bardo.doubt();
         if (name === "run_command") {
+          // A command in a field this does not read is a command this cannot classify.
+          if (typeof params.CommandLine !== "string" && mentionsBardo(params))
+            bardo.doubt();
           const command = str(params.CommandLine);
           bardo.start(key, command, params.Blocking === false);
           if (su.state === "DONE") {
@@ -896,6 +899,10 @@ export function parseGrok(stdout: string): TurnOutput {
       for (const b of content as Json[])
         if (b.type === "text" && str(b.text).trim()) {
           if (!nested) texts.push(str(b.text));
+        } else if (b.type === "tool_use" && typeof b.id !== "string") {
+          // A call this cannot pair with its result: if it names Bardo, its output is unread.
+          if (mentionsBardo(b.input ?? {}) || mentionsBardo(b.name))
+            bardo.doubt();
         } else if (b.type === "tool_use" && typeof b.id === "string") {
           const input = (b.input ?? {}) as Json;
           calls.set(b.id, { name: str(b.name), input });

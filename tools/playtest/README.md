@@ -135,7 +135,13 @@ bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
   | `antigravity` | `~/.gemini/antigravity-cli` (its login is the file `antigravity-oauth-token` there, so no keyring and no D-Bus is needed), `~/.gemini/config`, `~/.config/antigravity`, `~/.cache/antigravity` |
   | `grok`        | `~/.grok` (its login is `~/.grok/auth.json`)                                                                                                                                                   |
 
-- Sealed for `grok` and `antigravity`, after the writable binds so they hold inside the run folder: the campaign's config paths (`.agents/`, `.claude/`, `.cursor/`, `.gemini/`, `.grok/` as empty read-only folders; `.mcp.json`, `.lsp.json`, `.envrc` as an empty read-only file; `.git/` read-only as it is), and for `grok` its trust store `~/.grok/trusted_folders.toml` as an empty file. Neither agent can plant a hook, an MCP server, a plugin or a git config there, nor would one planted before be read (Antigravity has no switch for workspace hooks, and loads `.agents/hooks.json` in a headless run). bwrap leaves the empty mount points in the campaign. The empty file is the harness's own, in the host's temporary folder.
+- Sealed for every agent, after the writable binds so they hold inside the run folder:
+  - the campaign folder itself is bound onto itself, so it cannot be renamed or replaced by one without seals;
+  - the campaign's config paths: `.agents/`, `.agent/`, `_agents/`, `_agent/` (Antigravity reads all four), `.claude/`, `.codex/`, `.cursor/`, `.gemini/`, `.grok/` and `.opencode/` as empty read-only folders; `.mcp.json`, `.lsp.json` and `.envrc` as an empty read-only file; `.git/` read-only as it is;
+  - for `opencode`: `opencode.json` (the harness's permissions) read-only, `opencode.jsonc` and `.opencode.json` empty, and `.opencode/` a fresh writable scratch folder each turn instead (OpenCode writes `.opencode/.gitignore` when it starts; what the agent plants there is gone before the next turn loads plugins);
+  - for `grok`: its trust store `~/.grok/trusted_folders.toml` as an empty file, its `~/.grok/config.toml` read-only and its `~/.grok/hooks/` empty (a second layer under the `Write(./**)` rule).
+
+  No agent can plant a hook, an MCP server, a plugin, a permission or a git config for itself or another tool, nor would one planted before be read (Antigravity has no switch for workspace hooks, and loads them in a headless run). bwrap leaves the empty mount points in the campaign. The empty file is the harness's own, in the host's temporary folder.
 - `/tmp` is a private tmpfs (`TMPDIR=/tmp`), so `/tmp` writes do not escape.
 - `--unshare-pid --die-with-parent`: killing bwrap (on timeout, or when the harness dies) ends every process the agent started, detached or not. The process-group kill and the `/proc` sweep for the run's marker stay as a second layer.
 - The network stays on: the agents need their model APIs.
