@@ -266,14 +266,37 @@ describe("agentHiddenPaths", () => {
 
 describe("sealedPaths (review m5-new-agents F1, F2)", () => {
   const campaign = `${RUN}/campaign`;
-  it("claude, codex and opencode: nothing", () => {
-    for (const a of ["claude", "codex", "opencode"] as const)
-      expect(sealedPaths(a, campaign, env)).toEqual([]);
+  it("opencode: its permission file read-only and its plugin folder sealed (it could approve itself)", () => {
+    const s = sealedPaths("opencode", campaign, env);
+    expect(s).toContainEqual({
+      path: `${campaign}/opencode.json`,
+      as: "read-only",
+    });
+    for (const f of ["opencode.jsonc", ".opencode.json"])
+      expect(s).toContainEqual({ path: `${campaign}/${f}`, as: "empty-file" });
+    expect(s).toContainEqual({
+      path: `${campaign}/.opencode`,
+      as: "empty-dir",
+    });
   });
-  for (const agent of ["antigravity", "grok"] as const)
+  for (const agent of [
+    "claude",
+    "codex",
+    "opencode",
+    "antigravity",
+    "grok",
+  ] as const)
     it(`${agent}: every campaign config path empty and read-only, .git read-only`, () => {
       const s = sealedPaths(agent, campaign, env);
-      for (const d of [".agents", ".claude", ".cursor", ".gemini", ".grok"])
+      for (const d of [
+        ".agents",
+        ".claude",
+        ".codex",
+        ".cursor",
+        ".gemini",
+        ".grok",
+        ".opencode",
+      ])
         expect(s).toContainEqual({ path: `${campaign}/${d}`, as: "empty-dir" });
       for (const f of [".mcp.json", ".lsp.json", ".envrc"])
         expect(s).toContainEqual({

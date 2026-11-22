@@ -77,9 +77,11 @@ describe("antigravity: the command line", () => {
       ...[
         ".agents",
         ".claude",
+        ".codex",
         ".cursor",
         ".gemini",
         ".grok",
+        ".opencode",
         ".envrc",
         ".lsp.json",
         ".mcp.json",

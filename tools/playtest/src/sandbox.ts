@@ -110,23 +110,31 @@ export interface Sealed {
  * have one read.
  */
 export const CAMPAIGN_CONFIG = {
-  dirs: [".agents", ".claude", ".cursor", ".gemini", ".grok"],
+  dirs: [
+    ".agents",
+    ".claude",
+    ".codex",
+    ".cursor",
+    ".gemini",
+    ".grok",
+    ".opencode",
+  ],
   files: [".envrc", ".lsp.json", ".mcp.json"],
   readOnly: [".git"],
 } as const;
 
 /**
- * What the sandbox seals for one agent: the campaign's config paths, and for Grok its folder
- * trust store, read as empty: no folder is trusted, so Grok loads no project MCP server, hook,
- * plugin, rule or skill whatever the owner trusted outside the run.
+ * What the sandbox seals for one agent: the campaign's config paths, for every agent, since any
+ * of them could plant a hook, plugin or server for another tool or its own next turn; for
+ * OpenCode its permission file read-only and its other config names empty (it could approve
+ * itself); for Grok its folder trust store, read as empty: no folder is trusted, so Grok loads
+ * no project MCP server, hook, plugin, rule or skill whatever the owner trusted outside the run.
  */
 export function sealedPaths(
   agent: RealAgent,
   campaign: string,
   env: Env,
 ): Sealed[] {
-  if (agent === "claude" || agent === "codex" || agent === "opencode")
-    return [];
   const inCampaign: Sealed[] = [
     ...CAMPAIGN_CONFIG.dirs.map((d) => ({
       path: join(campaign, d),
@@ -141,7 +149,16 @@ export function sealedPaths(
       as: "read-only" as const,
     })),
   ];
-  if (agent === "antigravity") return inCampaign;
+  if (agent === "opencode")
+    return [
+      ...inCampaign,
+      { path: join(campaign, "opencode.json"), as: "read-only" },
+      ...["opencode.jsonc", ".opencode.json"].map((f) => ({
+        path: join(campaign, f),
+        as: "empty-file" as const,
+      })),
+    ];
+  if (agent !== "grok") return inCampaign;
   const [grokHome] = stateDirs("grok", env);
   return [
     ...inCampaign,
