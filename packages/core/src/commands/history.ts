@@ -40,6 +40,7 @@ export function eventFor(
       if (witnessed(e.data.witnesses)) summary = e.summary;
       break;
     case "init":
+    case "setup":
       summary = e.summary;
       break;
     case "roll":

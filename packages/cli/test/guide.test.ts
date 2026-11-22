@@ -238,3 +238,22 @@ describe("the guide (Antigravity playtest 2026-11-21)", () => {
     expect(s).toMatch(/one at a time, waiting for each to finish/);
   });
 });
+
+describe("the guide (M6 story)", () => {
+  it("session zero: one question at a time, recorded, never skipped, done before the first scene", () => {
+    const s = section("Session zero");
+    expect(s).toMatch(/Run `bardo setup`/);
+    expect(s).toMatch(/ONE question, in plain words, with the suggestion/);
+    expect(s).toMatch(/Wait for the answer, then record it/);
+    expect(s).toMatch(/bardo setup answer <id> --you-decide/);
+    expect(s).toMatch(/bardo setup ask/);
+    expect(s).toMatch(/Never skip session zero/);
+    expect(s).toMatch(/`bardo setup done` before the first scene/);
+    expect(s).toMatch(/respect them always/);
+    expect(s).toMatch(/bardo setup --all/);
+    for (const c of ["roll", "record", "learn", "move", "fight"])
+      expect(s).toContain(`\`${c}\``);
+    expect(g).toContain("| `SETUP_PENDING` | 2 |");
+    expect(g).toContain("| `bardo setup [--all]` |");
+  });
+});

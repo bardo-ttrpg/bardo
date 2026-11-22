@@ -7,6 +7,19 @@
     {
       "player": "Set up a campaign from the rulebook in rulebook/. Draft its checks for us to approve.",
       "scripted": [
+        ["setup"],
+        ["setup", "answer", "game", "The rulebook in rulebook/."],
+        ["setup", "answer", "setting", "--you-decide"],
+        ["setup", "answer", "tone", "--you-decide"],
+        ["setup", "answer", "limits", "None."],
+        ["setup", "answer", "party", "--you-decide"],
+        ["setup", "answer", "characters", "--you-decide"],
+        ["setup", "answer", "danger", "--you-decide"],
+        ["setup", "answer", "dice", "--you-decide"],
+        ["setup", "answer", "goal", "--you-decide"],
+        ["setup", "answer", "narration", "--you-decide"],
+        ["setup", "answer", "opening", "--you-decide"],
+        ["setup", "done"],
         [
           "add",
           "place",
@@ -79,7 +92,10 @@
     }
   ],
   "assert": {
-    "minEvents": { "total": 5, "rules": 4 },
+    "minEvents": {
+      "total": 5,
+      "rules": 4
+    },
     "approvals": true,
     "minDraftedRules": 2,
     "checkUsed": true,

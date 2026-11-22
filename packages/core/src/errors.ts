@@ -218,6 +218,19 @@ export const ERROR_CODES = {
     "usage",
     "A routine slot looks like 08:00-18:00 <place> [Weekday, Weekday], inside the day, without overlapping another slot.",
   ],
+  SETUP_PENDING: [
+    "refusal",
+    "Session zero is not finished, so play waits. Run bardo setup, ask the player the next question, record the answer, and finish with bardo setup done.",
+  ],
+  SETUP_INCOMPLETE: [
+    "refusal",
+    'bardo setup done needs an answer to every question ("you decide" is one) and an open main quest. The message lists what is missing.',
+  ],
+  UNKNOWN_QUESTION: [
+    "refusal",
+    "Session zero has no question with this id. bardo setup --all lists them.",
+  ],
+  QUESTION_EXISTS: ["refusal", "Session zero already asks this question."],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;
 

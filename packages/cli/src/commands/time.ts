@@ -17,7 +17,14 @@ import {
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
-import { anyShown, calendarOf, guarded, opt, type Shown } from "./shared.ts";
+import {
+  anyShown,
+  calendarOf,
+  guarded,
+  opt,
+  type Shown,
+  waitsForSetup,
+} from "./shared.ts";
 import {
   loadWorld,
   placesOf,
@@ -89,6 +96,7 @@ const timeAdvance = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* waitsForSetup(store, "time");
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
@@ -194,6 +202,7 @@ const timeSchedule = Command.make(
                 .join("\n") || "Nothing is scheduled.",
           } satisfies Shown<typeof data>);
         }
+        yield* waitsForSetup(store, "time");
         if (cancel !== null) {
           const r = yield* store.commit((ctx) => decideCancel(cancel, ctx));
           return anyShown({

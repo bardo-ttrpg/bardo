@@ -1,8 +1,11 @@
 import {
   defaultConfig,
   MAX_CAMPAIGN_NAME,
+  newSessionZero,
   type Plan,
+  SESSION_ZERO_PATH,
   serializeConfig,
+  serializeSessionZero,
   validLine,
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
@@ -29,6 +32,7 @@ const FOLDERS = [
   "rules/world",
   "knowledge",
   "sessions",
+  "story",
   ".bardo",
 ];
 
@@ -102,6 +106,10 @@ export const init = Command.make(
               data: { name },
               changes: [
                 { path: "bardo.json", content: serializeConfig(config) },
+                {
+                  path: SESSION_ZERO_PATH,
+                  content: serializeSessionZero(newSessionZero()),
+                },
               ],
               adopt: [],
               rolls: [],
@@ -111,7 +119,13 @@ export const init = Command.make(
               output: {
                 dir,
                 name,
-                files: ["bardo.json", "README.md", "AGENTS.md", "CLAUDE.md"],
+                files: [
+                  "bardo.json",
+                  SESSION_ZERO_PATH,
+                  "README.md",
+                  "AGENTS.md",
+                  "CLAUDE.md",
+                ],
                 folders: FOLDERS,
               },
               warnings,
@@ -119,7 +133,7 @@ export const init = Command.make(
         );
         return committed(
           r,
-          `Created campaign “${name}” in ${dir}.\nNext: bardo add place "<name>", then bardo add character "<name>" --at <place>.`,
+          `Created campaign “${name}” in ${dir}. It starts in session zero: play waits until the player has answered the setup questions.\nNext: bardo setup, then ask the player its question.`,
         );
       }),
     ),

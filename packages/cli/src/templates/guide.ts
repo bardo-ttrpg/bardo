@@ -5,7 +5,21 @@ const hardRules = `## Hard rules
 1. Use \`bardo\` commands for every roll, move and piece of knowledge. Never edit the campaign files to change state when a command exists for it. Run each \`bardo\` command as its own command, one at a time, waiting for each to finish (two at once can be refused \`STALE\`), without shell loops, chains or variables: many setups allow only plain \`bardo\` commands. To look at campaign files, use your own tools for reading and listing files, not shell commands such as \`ls\`, \`find\` or \`cat\`, which such a setup refuses.
 2. Never invent a dice result. A roll exists only when \`bardo roll\` made it; narrate from the total it printed.
 3. Never reveal \`## GM only\` material, \`secret:\` facts, or a name the party has not learned. The player can see what commands print, so plain commands are spoiler-safe: \`bardo scene\` and \`bardo history\` show only what the party knows, \`--as <character>\` what one party character knows. Add \`--gm\` only when you need hidden material to adjudicate (\`--gm --as <npc>\` shows what an NPC knows), and never quote \`--gm\` output to the player. Until the party learns an NPC's name, refer to it only by its \`shown_as\`, including in rule explanations, tables and asides. That holds for a name you made up yourself a moment ago: never tell the player what you named an NPC (not "I named them Rook"), only that it has a hidden name.
-4. Never act, speak or think for the player's characters. Describe the world and what it does; the player decides what their characters do, say and feel.`;
+4. Never act, speak or think for the player's characters. Describe the world and what it does; the player decides what their characters do, say and feel.
+5. Hold session zero before the first scene, and keep to the player's limits from it (lines never appear; veils stay off-screen) in every session.`;
+
+const sessionZero = `## Session zero
+
+A new campaign starts in **setup**: before the first scene you and the player hold a session zero, and Bardo refuses the commands that play (\`roll\`, \`record\`, \`learn\`, \`move\`, \`travel\`, \`time advance\`, \`time schedule\`, \`fight\`) with \`SETUP_PENDING\` until it is done. Building stays open: \`add\`, \`name\`, \`world\`, \`rules\`, \`quest\`, \`counter\`, \`condition\`, \`scene\`, \`history\`, \`check\`, \`setup\` and \`undo\`.
+
+1. Run \`bardo setup\`. It prints the next question, why it matters, a suggested way to ask it and what "you decide" means for it.
+2. Ask the player that ONE question, in plain words, with the suggestion. Never ask two at once, and never answer for the player.
+3. Wait for the answer, then record it in the player's words: \`bardo setup answer <id> "<answer>"\`. When the player leaves it to you, \`bardo setup answer <id> --you-decide\`, then decide as the help says and tell the player what you chose. Run it again to change an answer.
+4. Run \`bardo setup\` again for the next question, until none is left. Add a question of your own with \`bardo setup ask "<question>"\` when the game needs one.
+5. Build the world and the characters from the answers (\`bardo add\`, \`bardo world\`, \`bardo rules add\`), and make the main quest from the length-and-goal answer (see "Quests").
+6. Run \`bardo setup done\` before the first scene. It refuses (\`SETUP_INCOMPLETE\`) and lists what is missing until every question has an answer and a main quest is open. Then open the game with the opening answer.
+
+Never skip session zero or work around it. The answers stay in \`story/session-zero.md\`: at the start of every session run \`bardo setup --all\` and play by them. The limits are the player's lines (never in the story) and veils (only off-screen): \`bardo scene\` shows them at the top; respect them always, in every scene, whatever the rulebook or the dice say. A campaign made before session zero counts as set up; you may still ask its questions and record the answers.`;
 
 const loop = `## The game loop
 
@@ -94,6 +108,10 @@ Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir
 
 | Command | What it does |
 | --- | --- |
+| \`bardo setup [--all]\` | Session zero: the next question to ask, with its help; \`--all\` every question and answer. |
+| \`bardo setup answer <id> "<answer>"\` / \`--you-decide\` | Record the player's answer to one question (again to replace it). |
+| \`bardo setup ask "<question>"\` | Add a setup question of your own. |
+| \`bardo setup done\` | Finish session zero: every question answered and a main quest open. |
 | \`bardo scene [--as <character> \\| --gm [--as <id>]]\` | Where the party is and what is there, as the party knows it. |
 | \`bardo roll <dice> [--who] [--reason]\` | One fair roll, logged with its reason. |
 | \`bardo roll --check <rule> --who <id> [--vs <id>] [--reason]\` | An approved check: its roll, with the roller's stats, and its band. |
@@ -137,9 +155,18 @@ const role =
   "Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.";
 
 const reference = () =>
-  [loop, rules, setup, time, fights, world, style, commands, errorTable()].join(
-    "\n\n",
-  );
+  [
+    sessionZero,
+    loop,
+    rules,
+    setup,
+    time,
+    fights,
+    world,
+    style,
+    commands,
+    errorTable(),
+  ].join("\n\n");
 
 export function agentsGuide(campaignName: string): string {
   return `# Game Master guide: ${campaignName}
@@ -154,8 +181,8 @@ ${reference()}
 
 const firstSteps = `## First steps
 
-1. **Find the campaign**: the folder holding \`bardo.json\`, here or in a parent folder. \`bardo\` commands find it themselves; \`--campaign <dir>\` (or \`BARDO_CAMPAIGN\`) names another. Run \`bardo check\`, then start the game loop.
-2. **No campaign yet**: offer to create one with \`bardo init [<dir>] --name "<name>"\`, then build it as "Setting up a campaign" says.
+1. **Find the campaign**: the folder holding \`bardo.json\`, here or in a parent folder. \`bardo\` commands find it themselves; \`--campaign <dir>\` (or \`BARDO_CAMPAIGN\`) names another. Run \`bardo check\` and \`bardo setup --all\` (finish session zero first if it is not done), then start the game loop.
+2. **No campaign yet**: offer to create one with \`bardo init [<dir>] --name "<name>"\`, hold session zero with the player as "Session zero" says, and build it as "Setting up a campaign" says.
 3. **No \`bardo\` command**: ask the player to install it (\`pnpm add -g @bardo-ttrpg/cli\`).`;
 
 export function skillGuide(): string {
@@ -188,6 +215,7 @@ A tabletop RPG campaign kept by [Bardo](https://github.com/armando-andre/bardo).
 - \`rules/\`: the rules of play, in your own words.
 - \`knowledge/\`: what each character knows.
 - \`sessions/\`: one log per day of play.
+- \`story/\`: the session zero answers (\`session-zero.md\`) and the quests.
 - \`.bardo/\`: Bardo's own history, dice log and undo images. Do not edit it.
 `;
 }

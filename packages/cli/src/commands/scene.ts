@@ -1,8 +1,13 @@
 import {
+  answerOf,
   defaultEngine,
+  isRefusal,
   joinLines,
+  limitsOf,
   parseEngine,
+  readSessionZero,
   type SceneView,
+  SESSION_ZERO_PATH,
   sceneView,
   standingAt,
   type WorldLineView,
@@ -27,11 +32,20 @@ const facts = (o: Record<string, unknown>) =>
     )
     .join(", ");
 
-type SceneShown = SceneView & { readonly world?: readonly WorldLineView[] };
+type SceneShown = SceneView & {
+  readonly world?: readonly WorldLineView[];
+  readonly limits?: string;
+  readonly setup?: "pending";
+};
 function sceneText(v: SceneShown): string {
   const ref = (r: { id?: string; name: string }) =>
     r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name;
   const out: string[] = [];
+  if (v.setup)
+    out.push(
+      "Session zero is not finished: play waits. Run bardo setup and ask the player its next question.",
+    );
+  if (v.limits) out.push(`Limits (lines and veils, always): ${v.limits}`);
   if (v.viewer !== null && v.sheet) {
     out.push(
       `Viewing as ${v.sheet.name} [${v.sheet.id}] (${v.view === "gm" ? "what they know; GM information" : "player-safe"}).`,
@@ -103,11 +117,32 @@ export const scene = Command.make(
           clock,
           lens,
         );
+        const zero = readSessionZero(yield* store.read(SESSION_ZERO_PATH));
+        const limits = isRefusal(zero)
+          ? null
+          : limitsOf(answerOf(zero, "limits"));
+        const shown: SceneShown = {
+          ...(!isRefusal(zero) && zero.status === "setup"
+            ? { setup: "pending" as const }
+            : {}),
+          ...(limits === null ? {} : { limits }),
+          ...v,
+          ...(world.length ? { world } : {}),
+        };
         return {
           command: "scene",
           revision: st.revision,
-          warnings: w.warnings,
-          ...erased<SceneShown>(world.length ? { ...v, world } : v, sceneText),
+          warnings: isRefusal(zero)
+            ? [
+                ...w.warnings,
+                {
+                  code: "BAD_FILE",
+                  message: zero.message,
+                  path: SESSION_ZERO_PATH,
+                },
+              ]
+            : w.warnings,
+          ...erased<SceneShown>(shown, sceneText),
         } satisfies Success;
       }),
       { gm: input.gm },

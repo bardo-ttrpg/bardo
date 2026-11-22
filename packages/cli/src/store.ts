@@ -44,8 +44,10 @@ import {
   protectedOf,
   type Refusal,
   refuseAgentFile,
+  SESSION_ZERO_PATH,
   type Sha256,
   sessionPath,
+  setupGate,
   sha256Hex,
   stateObject,
   stateText,
@@ -1271,6 +1273,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 warnings: decided.warnings ?? [],
               } satisfies Unchanged<N>;
             const plan = decided;
+            const waiting = setupGate(
+              plan.command,
+              yield* readRaw(SESSION_ZERO_PATH),
+            );
+            if (waiting) return yield* fromRefusal(waiting);
             for (const c of plan.changes) {
               // First, so a hand-named entity file (npcs/Hollis.md) is the BAD_INPUT `check`
               // warns about (ID_MISMATCH), not the gate's INTERNAL.

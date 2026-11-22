@@ -2,7 +2,7 @@ import { decideLearn, type Entity, retiredOf } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type { Success } from "../output.ts";
-import { committed, open, opt, run } from "./shared.ts";
+import { committed, open, opt, run, waitsForSetup } from "./shared.ts";
 
 export const learn = Command.make(
   "learn",
@@ -37,6 +37,7 @@ export const learn = Command.make(
     run(
       Effect.gen(function* () {
         const store = yield* open;
+        yield* waitsForSetup(store, "learn");
         const entities = new Map<string, Entity>();
         const owner = opt(input.secret)?.split(":")[0] ?? null;
         for (const id of [

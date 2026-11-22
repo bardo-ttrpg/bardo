@@ -24,6 +24,7 @@ import {
   opt,
   type Shown,
   splitList,
+  waitsForSetup,
 } from "./shared.ts";
 
 const fightLines = (v: FightView) => [
@@ -85,6 +86,7 @@ const fightStart = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar } = yield* calendarOf(store);
@@ -131,6 +133,7 @@ const fightTurn = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
@@ -164,6 +167,7 @@ const fightJoin = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
@@ -195,6 +199,7 @@ const fightLeave = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
@@ -225,6 +230,7 @@ const fightEnd = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
