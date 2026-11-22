@@ -274,10 +274,28 @@ describe("sealedPaths (review m5-new-agents F1, F2)", () => {
     });
     for (const f of ["opencode.jsonc", ".opencode.json"])
       expect(s).toContainEqual({ path: `${campaign}/${f}`, as: "empty-file" });
+    // OpenCode writes .opencode/.gitignore at start: the folder is a fresh scratch folder each
+    // turn, so what the agent plants there is gone before the next turn loads plugins.
     expect(s).toContainEqual({
+      path: `${campaign}/.opencode`,
+      as: "scratch-dir",
+    });
+    expect(s).not.toContainEqual({
       path: `${campaign}/.opencode`,
       as: "empty-dir",
     });
+  });
+  it("sandboxed mounts a scratch folder as a fresh writable tmpfs, not read-only", () => {
+    const a = sandboxed(inv, {
+      bwrap: "/usr/bin/bwrap",
+      runDir: RUN,
+      writable: [],
+      hide: [],
+      sealed: [{ path: `${campaign}/.opencode`, as: "scratch-dir" }],
+    }).args;
+    const i = a.indexOf(`${campaign}/.opencode`);
+    expect(a[i - 1]).toBe("--tmpfs");
+    expect(a[i + 1]).not.toBe("--remount-ro");
   });
   for (const agent of [
     "claude",
@@ -295,7 +313,7 @@ describe("sealedPaths (review m5-new-agents F1, F2)", () => {
         ".cursor",
         ".gemini",
         ".grok",
-        ".opencode",
+        ...(agent === "opencode" ? [] : [".opencode"]),
       ])
         expect(s).toContainEqual({ path: `${campaign}/${d}`, as: "empty-dir" });
       for (const f of [".mcp.json", ".lsp.json", ".envrc"])

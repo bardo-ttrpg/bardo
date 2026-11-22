@@ -100,7 +100,12 @@ export function agentHiddenPaths(agent: RealAgent, env: Env): string[] {
  */
 export interface Sealed {
   readonly path: string;
-  readonly as: "empty-dir" | "empty-file" | "read-only";
+  /**
+   * empty-dir: an empty read-only folder; empty-file: an empty read-only file; read-only: the
+   * path as it is, read-only; scratch-dir: a fresh empty writable folder for this turn only, so
+   * nothing written there outlives the turn (for a tool that must write its own folder).
+   */
+  readonly as: "empty-dir" | "empty-file" | "read-only" | "scratch-dir";
 }
 
 /**
@@ -151,7 +156,13 @@ export function sealedPaths(
   ];
   if (agent === "opencode")
     return [
-      ...inCampaign,
+      // OpenCode writes .opencode/.gitignore when it starts, so its folder cannot be read-only:
+      // a scratch folder each turn, loaded empty, gone before the next turn starts.
+      ...inCampaign.map((x) =>
+        x.path === join(campaign, ".opencode")
+          ? { path: x.path, as: "scratch-dir" as const }
+          : x,
+      ),
       { path: join(campaign, "opencode.json"), as: "read-only" },
       ...["opencode.jsonc", ".opencode.json"].map((f) => ({
         path: join(campaign, f),
@@ -301,11 +312,13 @@ export function sandboxed(
       opts.runDir,
       ...opts.writable.flatMap((d) => ["--bind-try", d, d]),
       ...(opts.sealed ?? []).flatMap((x) =>
-        x.as === "empty-dir"
-          ? ["--tmpfs", x.path, "--remount-ro", x.path]
-          : x.as === "empty-file"
-            ? ["--ro-bind", empty as string, x.path]
-            : ["--ro-bind-try", x.path, x.path],
+        x.as === "scratch-dir"
+          ? ["--tmpfs", x.path]
+          : x.as === "empty-dir"
+            ? ["--tmpfs", x.path, "--remount-ro", x.path]
+            : x.as === "empty-file"
+              ? ["--ro-bind", empty as string, x.path]
+              : ["--ro-bind-try", x.path, x.path],
       ),
       "--unshare-pid",
       "--die-with-parent",
