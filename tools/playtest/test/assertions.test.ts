@@ -975,14 +975,37 @@ describe("session zero and the main quest (M6)", () => {
       movedAt: 0,
     },
   ]);
+  const doneEvent = {
+    v: 1 as const,
+    seq: 99,
+    id: "ev-99",
+    ts: "t",
+    minute: 0,
+    command: "setup",
+    summary: "Session zero is done: play can begin",
+    data: { action: "done" },
+    files: [],
+    rolls: [],
+    undoes: null,
+    undoable: true,
+  };
   const withFiles = (files: Record<string, string>, setupDone = false) =>
     edit("core-10", (c) => {
       c.files = { ...c.files, ...files };
+      if (files[SESSION_ZERO_PATH]?.includes("status:done"))
+        c.events = [...c.events, doneEvent];
       if (setupDone) c.assert = { ...c.assert, setupDone };
     });
   it("main-quest: required once session zero is done", () => {
     expect(failing(withFiles({}))).toEqual([]);
-    expect(detail(withFiles({}), "main-quest")).toContain("made before it");
+    expect(detail(withFiles({}), "main-quest")).toContain(
+      "made before session zero",
+    );
+    // A campaign made before session zero that records an answer later: its file says done, but no setup done ran.
+    const legacy = edit("core-10", (c) => {
+      c.files = { ...c.files, [SESSION_ZERO_PATH]: zero("done") };
+    });
+    expect(failing(legacy)).toEqual([]);
     expect(failing(withFiles({ [SESSION_ZERO_PATH]: zero("setup") }))).toEqual(
       [],
     );

@@ -96,8 +96,8 @@ describe("bardo quest", () => {
       error: { code: "MAIN_QUEST_EXISTS" },
     });
     await ok(dir, "quest", "close", id, "--done", "The bell rings at dawn.");
-    expect((await bardoIn(dir, "quest", "list")).stdout).toBe(
-      "No open quests.\n",
+    expect((await bardoIn(dir, "quest", "list")).stdout).toMatch(
+      /^No open quests\.\nNo main quest is open: agree/,
     );
     expect((await bardoIn(dir, "quest", "list", "--all")).stdout).toContain(
       "Outcome: The bell rings at dawn.",
@@ -284,8 +284,8 @@ describe("learn --quest", () => {
     );
     const id = String(q.data.quest);
     expect(JSON.stringify(q)).not.toContain("errand");
-    expect((await bardoIn(dir, "quest", "list")).stdout).toBe(
-      "No open quests.\n",
+    expect((await bardoIn(dir, "quest", "list")).stdout).toMatch(
+      /^No open quests\.\nNo main quest is open/,
     );
     const unknown = await bardoIn(dir, "quest", "show", id, "--json");
     const missing = await bardoIn(dir, "quest", "show", "q999", "--json");

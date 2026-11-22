@@ -865,12 +865,21 @@ function noBookText(c: Collected) {
   );
 }
 
-/** Where session zero stands at the end: no file (a campaign made before it), setup, done, or unreadable. */
+/**
+ * Where session zero stands at the end: no file (a campaign made before it), setup, done (by a
+ * live `bardo setup done`), legacy (a campaign made before it that recorded answers later, so
+ * its file says done without that event), or unreadable.
+ */
 function sessionZeroOf(c: Collected) {
   const text = c.files[SESSION_ZERO_PATH];
   if (text === undefined) return "none" as const;
   const z = parseSessionZero(text);
-  return z.ok ? z.value.status : ("unreadable" as const);
+  if (!z.ok) return "unreadable" as const;
+  if (z.value.status === "setup") return "setup" as const;
+  const finished = liveEvents(c.events).some(
+    (e) => e.command === "setup" && action(e) === "done",
+  );
+  return finished ? ("done" as const) : ("legacy" as const);
 }
 
 /** Once session zero is done, the story has its purpose: an open main quest (ADR 0003). */
@@ -880,8 +889,8 @@ function mainQuest(c: Collected) {
     return result(
       "main-quest",
       true,
-      zero === "none"
-        ? "no session zero (a campaign made before it): not required"
+      zero === "none" || zero === "legacy"
+        ? "a campaign made before session zero: not required (check suggests one)"
         : `session zero is ${zero}: not required yet`,
     );
   const text = c.files[QUESTS_PATH];

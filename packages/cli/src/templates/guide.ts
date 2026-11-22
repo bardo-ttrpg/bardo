@@ -25,7 +25,7 @@ const quests = `## Quests
 
 Quests give the story its purpose: they answer the player's "what are we doing?". Every quest is an event, so \`bardo undo\` covers them.
 
-- Keep exactly one **main quest** open: the campaign's goal, from the length-and-goal answer of session zero. \`bardo quest add "<title>" --kind main --goal "<goal>" [--stakes "<what is at stake>"] [--giver <id>] [--step "<first step>"]...\`. A second refuses (\`MAIN_QUEST_EXISTS\`) until the first is closed.
+- Keep exactly one **main quest** open: the campaign's goal, from the length-and-goal answer of session zero. \`bardo quest add "<title>" --kind main --goal "<goal>" [--stakes "<what is at stake>"] [--giver <id>] [--step "<first step>"]...\`. A second refuses (\`MAIN_QUEST_EXISTS\`) until the first is closed. When none is open (a campaign made before session zero, or the last one ended), agree the next goal with the player and add it before you go on.
 - Offer **side** quests from the world and the people in it (\`--kind side\`), and **personal** quests from each character's story (\`--kind personal --owner <character>\`); the player chooses which to take up.
 - Every scene should move a quest forward or reveal something about one. Add steps as they become known (\`bardo quest step <id> "<step>"\`) and mark them done as the party gets there (\`bardo quest step <id> --done <n>\`). Tie what the party finds to the quest it serves: \`bardo quest clue <id> <claim-id>\` for a claim a character holds, or \`bardo quest clue <id> "<clue>"\` (\`--gm\` for one only you see).
 - Give threats a deadline: \`bardo quest deadline <id> --in 3d "<what happens>" [--at <place>]\` schedules it on the world clock, and it happens whether or not the party arrives.

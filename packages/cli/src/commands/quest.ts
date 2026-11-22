@@ -371,7 +371,11 @@ const listBody = (input: {
         input,
       );
       const shown = questList(quests, lens, world, { open: !input.all });
-      const data = { view: lens.view, quests: shown };
+      const data = {
+        view: lens.view,
+        quests: shown,
+        noMain: openMainQuest(quests) === null,
+      };
       return {
         command: "quest",
         revision,
@@ -379,11 +383,18 @@ const listBody = (input: {
         ...erased(data, (d) =>
           gmMark(
             d.view,
-            d.quests.length
-              ? d.quests.map(questText).join("\n\n")
-              : input.all
-                ? "No quests yet."
-                : "No open quests.",
+            [
+              d.quests.length
+                ? d.quests.map(questText).join("\n\n")
+                : input.all
+                  ? "No quests yet."
+                  : "No open quests.",
+              ...(d.noMain
+                ? [
+                    'No main quest is open: agree the campaign\'s goal with the player and add it (bardo quest add "<title>" --kind main --goal "<goal>").',
+                  ]
+                : []),
+            ].join("\n"),
           ),
         ),
       } satisfies Success;
