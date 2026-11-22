@@ -225,3 +225,14 @@ describe("the guide (review m5-reveal)", () => {
     );
   });
 });
+
+describe("the guide (Antigravity playtest 2026-11-21)", () => {
+  // Antigravity ended whole turns with no reply when the sandbox refused `ls` and `find`.
+  it("hard rules: look at files with the agent's own file tools, never ls, find or cat", () => {
+    const s = section("Hard rules");
+    expect(s).toMatch(
+      /To look at campaign files, use your own tools for reading and listing files, not shell commands such as `ls`, `find` or `cat`/,
+    );
+    expect(s).toMatch(/when a command exists for it\. Run each/);
+  });
+});
