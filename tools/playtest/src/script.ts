@@ -43,6 +43,8 @@ export interface AssertConfig {
   readonly checkUsed?: boolean;
   /** No 8-word shingle of the private rulebook text is in a tracked file of the repo. */
   readonly shingles?: boolean;
+  /** Session zero was finished (`bardo setup done`). */
+  readonly setupDone?: boolean;
 }
 
 export interface Script {
@@ -72,6 +74,7 @@ const ASSERT_KEYS = new Set([
   "minDraftedRules",
   "checkUsed",
   "shingles",
+  "setupDone",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */

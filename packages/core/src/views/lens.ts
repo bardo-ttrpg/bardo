@@ -653,6 +653,7 @@ export const FIXED_FIELDS: ReadonlySet<string> = new Set([
 const BOOKKEEPING_FIELDS = new Set([
   "ts",
   "id",
+  "quest",
   "event",
   "claim",
   "forgot",
@@ -662,7 +663,7 @@ const BOOKKEEPING_FIELDS = new Set([
   "path",
 ]);
 const BARDO_SHAPE =
-  /^(?:ev-\d+|r-\d+(?:-\d+)?|c\d+|k_[0-9a-f]{24}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z|sessions\/\d{4}-\d{2}-\d{2}\.md)$/;
+  /^(?:ev-\d+|r-\d+(?:-\d+)?|c\d+|q\d+|k_[0-9a-f]{24}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z|sessions\/\d{4}-\d{2}-\d{2}\.md)$/;
 const COUNT_FIELDS = new Set([
   "seq",
   "revision",

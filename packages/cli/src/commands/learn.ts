@@ -2,6 +2,7 @@ import { decideLearn, type Entity, retiredOf } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type { Success } from "../output.ts";
+import { questsOf } from "./quest.ts";
 import { committed, open, opt, run, waitsForSetup } from "./shared.ts";
 
 export const learn = Command.make(
@@ -25,6 +26,12 @@ export const learn = Command.make(
     secret: Flag.String("secret").pipe(
       Flag.withDescription(
         "They learn the current value of this secret, as <entity>:<key>",
+      ),
+      Flag.optional,
+    ),
+    quest: Flag.String("quest").pipe(
+      Flag.withDescription(
+        "They learn of this quest (a secret quest shows in their views from now on)",
       ),
       Flag.optional,
     ),
@@ -60,7 +67,9 @@ export const learn = Command.make(
           name: opt(input.name),
           forget: opt(input.forget),
           secret: opt(input.secret),
+          quest: opt(input.quest),
         };
+        const quests = li.quest === null ? [] : yield* questsOf(store);
         const view =
           li.secret === null
             ? undefined
@@ -72,7 +81,7 @@ export const learn = Command.make(
         const r = yield* store.commitProbed((ctx) =>
           decideLearn(
             li,
-            { entities, knowledge: k, ...(view ? { view } : {}) },
+            { entities, knowledge: k, quests, ...(view ? { view } : {}) },
             ctx,
           ),
         );

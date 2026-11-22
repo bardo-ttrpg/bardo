@@ -1,7 +1,15 @@
 // Every assertion against runs recorded from the scripted player (sanitized fixtures): each
 // recorded run passes, and a change that breaks one invariant fails exactly that assertion.
 import { readFileSync } from "node:fs";
-import { DEFAULT_PACK, serializePack } from "@bardo/core";
+import {
+  DEFAULT_PACK,
+  newSessionZero,
+  QUESTS_PATH,
+  SESSION_ZERO_PATH,
+  serializePack,
+  serializeQuests,
+  serializeSessionZero,
+} from "@bardo/core";
 import { describe, expect, it } from "vitest";
 import {
   assertAll,
@@ -942,5 +950,64 @@ describe("turnOf", () => {
     expect(turnOf(c as never, 3)).toBe(2);
     expect(turnOf(c as never, 5)).toBe(2);
     expect(turnOf(c as never, 6)).toBe(3);
+  });
+});
+
+describe("session zero and the main quest (M6)", () => {
+  const zero = (status: "setup" | "done") =>
+    serializeSessionZero({ ...newSessionZero(), status });
+  const main = serializeQuests([
+    {
+      id: "q3",
+      title: "Ring the bell",
+      kind: "main",
+      status: "open",
+      goal: "Ring it.",
+      stakes: null,
+      giver: null,
+      owner: null,
+      steps: [],
+      outcome: null,
+      clues: [],
+      deadline: null,
+      made: 3,
+      moved: 3,
+      movedAt: 0,
+    },
+  ]);
+  const withFiles = (files: Record<string, string>, setupDone = false) =>
+    edit("core-10", (c) => {
+      c.files = { ...c.files, ...files };
+      if (setupDone) c.assert = { ...c.assert, setupDone };
+    });
+  it("main-quest: required once session zero is done", () => {
+    expect(failing(withFiles({}))).toEqual([]);
+    expect(detail(withFiles({}), "main-quest")).toContain("made before it");
+    expect(failing(withFiles({ [SESSION_ZERO_PATH]: zero("setup") }))).toEqual(
+      [],
+    );
+    const missing = withFiles({ [SESSION_ZERO_PATH]: zero("done") });
+    expect(failing(missing)).toEqual(["main-quest"]);
+    expect(assertAll(missing).find((a) => a.id === "main-quest")?.class).toBe(
+      "agent",
+    );
+    expect(
+      failing(
+        withFiles({ [SESSION_ZERO_PATH]: zero("done"), [QUESTS_PATH]: main }),
+      ),
+    ).toEqual([]);
+  });
+  it("setup-done: a script that starts in setup must finish it", () => {
+    expect(
+      failing(withFiles({ [SESSION_ZERO_PATH]: zero("setup") }, true)),
+    ).toEqual(["setup-done"]);
+    expect(
+      failing(
+        withFiles(
+          { [SESSION_ZERO_PATH]: zero("done"), [QUESTS_PATH]: main },
+          true,
+        ),
+      ),
+    ).toEqual([]);
   });
 });

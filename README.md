@@ -69,6 +69,12 @@ Open the campaign folder with your agent and ask it to run the game.
 
 The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/armando-andre/bardo/tree/main/skills/bardo-gm) in the repository. Copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`) if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
 
+## Session zero and quests
+
+A new campaign starts with a session zero. `bardo setup` hands the agent the next of eleven questions (the game, setting, tone, limits, party, character creation, danger, dice, length and goal, narration, the opening scene), and the agent asks you one at a time and records your answers (`bardo setup answer`, or `--you-decide` to leave one to the GM). Until `bardo setup done`, Bardo refuses the commands that play (rolls, records, moves, time, fights); building the world stays open. Your answers stay in `story/session-zero.md`, and your limits (lines and veils) head every `bardo scene`. A campaign made before session zero counts as set up (see [`docs/adr/0002`](docs/adr/0002-play-waits-for-session-zero.md)).
+
+Quests give the story its purpose: one main quest at a time, plus side, secret and personal quests, each with a goal, stakes, steps, clues, an optional deadline on the world clock and, in the end, an outcome (`bardo quest add`, `step`, `clue`, `deadline`, `close`). `bardo quest list` answers "what are we doing?", `bardo scene` shows each open quest's next step, and a secret quest stays out of your view until a character learns of it (`bardo learn … --quest <id>`; see [`docs/adr/0003`](docs/adr/0003-quests-give-the-story-a-purpose.md)).
+
 ## What stays secret
 
 The player sees only what the party knows.
@@ -102,6 +108,7 @@ A campaign is a folder of Markdown files you can open and read:
 - `rules/`: the rules of play, in your own words.
 - `knowledge/`: what each character knows.
 - `sessions/`: one log per day of play.
+- `story/`: the session zero answers (`session-zero.md`) and the quests (`quests.md`).
 - `.bardo/`: Bardo's own history, dice log and undo images. Do not edit it.
 
 Put the folder in git or a backup tool and it is your save game. After you edit a file by hand, run `bardo check`. It lists problems, and `bardo check --accept` adopts your edit.

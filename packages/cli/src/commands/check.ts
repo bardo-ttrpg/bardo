@@ -3,13 +3,21 @@ import {
   type CheckReport,
   checkCampaign,
   decideAccept,
+  defaultEngine,
   ERROR_CODES,
   isRecord,
+  isRefusal,
   PACK_PATH,
   parseDiceLine,
+  parseEngine,
   parseEventLine,
   parseLog,
+  parseQuests,
   plan,
+  QUESTS_PATH,
+  questIssues,
+  readSessionZero,
+  SESSION_ZERO_PATH,
   sha256Hex,
   TRACKED_FOLDERS,
 } from "@bardo/core";
@@ -18,7 +26,7 @@ import { Command, Flag } from "effect/cli";
 import { type BardoError, bardoError, ReportedError } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
-import { gmMark, open, openUnrecovered, run } from "./shared.ts";
+import { calendarOf, gmMark, open, openUnrecovered, run } from "./shared.ts";
 
 /**
  * check's report: checkCampaign over what can be read, with errors first for what makes every
@@ -79,7 +87,48 @@ const campaignReport = (store: Store, gm: boolean) =>
       dice,
       packText,
     } satisfies CheckInput);
-    return { ...report, errors: [...refused, ...report.errors] };
+    const story = yield* storyWarnings(store, files, gm);
+    return {
+      ...report,
+      errors: [...refused, ...report.errors],
+      warnings: [...report.warnings, ...story],
+    };
+  });
+
+/**
+ * check's warnings about the quests (questIssues), from what can be read; none when the quests,
+ * the config or the entities cannot be read (checkCampaign reports those). The party view leaves
+ * out every warning about a secret quest, so its count gives none away.
+ */
+const storyWarnings = (store: Store, files: CheckInput["files"], gm: boolean) =>
+  Effect.gen(function* () {
+    const text = (path: string) =>
+      files.find((f) => f.path === path)?.text ?? null;
+    const questsText = text(QUESTS_PATH);
+    const parsed = questsText === null ? null : parseQuests(questsText);
+    if (parsed !== null && !parsed.ok) return [];
+    const zero = readSessionZero(text(SESSION_ZERO_PATH));
+    const loaded = yield* Effect.result(
+      Effect.gen(function* () {
+        const config = yield* store.config;
+        const { map } = yield* store.entities;
+        const st = yield* store.state;
+        const { calendar } = yield* calendarOf(store);
+        return { config, map, st, calendar };
+      }),
+    );
+    if (loaded._tag === "Failure") return [];
+    const { config, map, st, calendar } = loaded.success;
+    return questIssues(parsed?.quests ?? [], {
+      setUp: !isRefusal(zero) && zero.status === "done",
+      lastSeq: st.revision,
+      engine: parseEngine(st) ?? defaultEngine,
+      calendar,
+      config,
+      entities: map,
+    })
+      .filter((i) => gm || !i.secret)
+      .map(({ code, message, path }) => ({ code, message, path }));
   });
 
 const reportLines = (

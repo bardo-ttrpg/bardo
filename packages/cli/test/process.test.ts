@@ -295,7 +295,7 @@ describe("lock", () => {
     const check = bardoBin(dir, ["check", "--json"]);
     expect(check.json).toMatchObject({
       ok: true,
-      data: { errors: [], warnings: [] },
+      data: { errors: [], warnings: [{ code: "NO_MAIN_QUEST" }] },
     });
   }, 60_000);
   // Review r3 F1: A takes over a dead process's lock and pauses just before removing it. Its
@@ -377,7 +377,7 @@ describe("lock", () => {
     expect(readdirSync(bardo).filter((n) => n.startsWith("lock"))).toEqual([]);
     expect(bardoBin(dir, ["check", "--json"]).json).toMatchObject({
       ok: true,
-      data: { errors: [], warnings: [] },
+      data: { errors: [], warnings: [{ code: "NO_MAIN_QUEST" }] },
     });
   }, 60_000);
   it("clears a takeover guard whose process is gone, then takes the abandoned lock", () => {

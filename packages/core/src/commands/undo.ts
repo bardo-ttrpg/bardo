@@ -12,6 +12,7 @@ import { isSha256, type Sha256 } from "../hash.ts";
 import type { EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
 import { engineHash, parseEngine } from "../state.ts";
+import { QUESTS_PATH } from "../story/quests.ts";
 import { SESSION_ZERO_PATH } from "../story/sessionZero.ts";
 import { CALENDAR_PATH } from "../time/calendarFile.ts";
 import type { Lens, Shown } from "../views/lens.ts";
@@ -129,7 +130,10 @@ const WORLD_FILES: ReadonlySet<string> = new Set([
   HISTORY_PATH,
   MARKETS_PATH,
 ]);
-const STORY_FILES: ReadonlySet<string> = new Set([SESSION_ZERO_PATH]);
+const STORY_FILES: ReadonlySet<string> = new Set([
+  SESSION_ZERO_PATH,
+  QUESTS_PATH,
+]);
 const BY_ID =
   /^(?:characters|npcs|places|things|knowledge|rules)\/([^/]+)\.md$/;
 const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;

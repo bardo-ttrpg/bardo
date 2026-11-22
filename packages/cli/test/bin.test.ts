@@ -9,9 +9,17 @@ import { SETUP_QUESTIONS } from "@bardo/core";
 import { describe, expect, it } from "vitest";
 import pkg from "../package.json" with { type: "json" };
 
-// Until quests exist, setup done needs only the answers: a harmless command stands in.
-const SMOKE_MAIN_QUEST = ["setup"];
-const SMOKE_MAIN_QUEST_EVENTS = 0;
+// setup done needs a main quest as well as the answers.
+const SMOKE_MAIN_QUEST = [
+  "quest",
+  "add",
+  "Smoke",
+  "--kind",
+  "main",
+  "--goal",
+  "See the bin run.",
+];
+const SMOKE_MAIN_QUEST_EVENTS = 1;
 const bin = fileURLToPath(new URL("../dist/bardo.mjs", import.meta.url));
 const run = (...args: string[]) =>
   spawnSync(process.execPath, [bin, ...args], { encoding: "utf8" });

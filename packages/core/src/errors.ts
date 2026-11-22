@@ -231,6 +231,22 @@ export const ERROR_CODES = {
     "Session zero has no question with this id. bardo setup --all lists them.",
   ],
   QUESTION_EXISTS: ["refusal", "Session zero already asks this question."],
+  UNKNOWN_QUEST: [
+    "refusal",
+    "No quest has this id. bardo quest list shows the quests.",
+  ],
+  MAIN_QUEST_EXISTS: [
+    "refusal",
+    "A main quest is already open; there is one at a time. Close it first, or add this one as a side quest.",
+  ],
+  QUEST_CLOSED: [
+    "refusal",
+    "The quest is closed and stays as it ended. Add a new quest for what comes next.",
+  ],
+  UNKNOWN_STEP: [
+    "refusal",
+    "The quest has no such step, or it is already done. bardo quest show <id> numbers its steps.",
+  ],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;
 

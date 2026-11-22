@@ -29,6 +29,7 @@ import {
 } from "../log/events.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
+import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
 import { escapeRe } from "../text.ts";
 import { CALENDAR_PATH } from "../time/calendarFile.ts";
@@ -389,6 +390,16 @@ export function checkCampaign(input: CheckInput): CheckReport {
         "SETUP_PENDING",
         "Session zero is not finished, so play waits: run bardo setup and ask the player its next question.",
         SESSION_ZERO_PATH,
+      );
+  }
+  const questsText = textOf(QUESTS_PATH);
+  if (questsText !== null) {
+    const q = parseQuests(questsText);
+    if (!q.ok)
+      err(
+        "BAD_FILE",
+        `The quests do not read (${q.issues.join(", ")}).`,
+        QUESTS_PATH,
       );
   }
   const calendarDef = world.calendar;

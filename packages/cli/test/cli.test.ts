@@ -414,11 +414,15 @@ describe("hand edits", () => {
   // at the first command that changes something, and only later edits are reported.
   it("a fresh example is clean, and only edits after the first command are reported", async () => {
     const dir = campaign();
+    // The example has no quests, so check suggests a main quest (ADR 0003) and nothing else.
+    const noMain = { code: "NO_MAIN_QUEST", path: "story/quests.md" };
     const first = await bardoIn(dir, "check", "--json");
-    expect(first.json).toMatchObject({ data: { errors: [], warnings: [] } });
+    expect(first.json).toMatchObject({
+      data: { errors: [], warnings: [noMain] },
+    });
     expect((await bardoIn(dir, "roll", "1d6", "--reason", "a")).code).toBe(0);
     expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
-      data: { errors: [], warnings: [] },
+      data: { errors: [], warnings: [noMain] },
     });
     const path = join(dir, "characters/wren.md");
     writeFileSync(path, `${readFileSync(path, "utf8")}\nA scar.\n`);
@@ -433,6 +437,7 @@ describe("hand edits", () => {
         warnings: [
           { code: "HAND_EDIT", path: "characters/wren.md" },
           { code: "HAND_EDIT", path: "npcs/bram.md" },
+          noMain,
         ],
       },
     });
@@ -441,7 +446,7 @@ describe("hand edits", () => {
     const dir = campaign();
     expect((await bardoIn(dir, "check", "--accept", "--json")).code).toBe(0);
     expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
-      data: { warnings: [] },
+      data: { warnings: [{ code: "NO_MAIN_QUEST" }] },
     });
     const path = join(dir, "characters/wren.md");
     writeFileSync(
@@ -452,7 +457,10 @@ describe("hand edits", () => {
     expect(c.json).toMatchObject({
       data: {
         errors: [],
-        warnings: [{ code: "HAND_EDIT", path: "characters/wren.md" }],
+        warnings: [
+          { code: "HAND_EDIT", path: "characters/wren.md" },
+          { code: "NO_MAIN_QUEST" },
+        ],
       },
     });
     expect(
@@ -462,7 +470,7 @@ describe("hand edits", () => {
       data: { accepted: ["characters/wren.md"] },
     });
     expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
-      data: { warnings: [] },
+      data: { warnings: [{ code: "NO_MAIN_QUEST" }] },
     });
     // and the scene follows the edit
     expect(

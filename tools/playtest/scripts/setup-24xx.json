@@ -19,6 +19,17 @@
         ["setup", "answer", "goal", "--you-decide"],
         ["setup", "answer", "narration", "--you-decide"],
         ["setup", "answer", "opening", "--you-decide"],
+        [
+          "quest",
+          "add",
+          "Get off the station",
+          "--kind",
+          "main",
+          "--goal",
+          "Leave the station alive.",
+          "--step",
+          "Find a way off"
+        ],
         ["setup", "done"],
         [
           "add",
@@ -99,6 +110,7 @@
     "approvals": true,
     "minDraftedRules": 2,
     "checkUsed": true,
-    "shingles": true
+    "shingles": true,
+    "setupDone": true
   }
 }

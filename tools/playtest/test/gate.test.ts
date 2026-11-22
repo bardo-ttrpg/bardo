@@ -60,6 +60,9 @@ describe("the class of every assertion", () => {
       travelled: "agent",
       "rules-drafted": "agent",
       "check-used": "agent",
+      // Session zero and the main quest are the agent's to hold (ADR 0002, 0003).
+      "main-quest": "agent",
+      "setup-done": "agent",
     });
   });
   it("every assertion a script can make carries a class, and it is the table's unless the assertion decides by evidence", () => {

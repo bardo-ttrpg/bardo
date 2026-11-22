@@ -52,6 +52,22 @@ const finish = async (dir: string) => {
     expect(
       (await bardoIn(dir, "setup", "answer", q.id, "--you-decide")).code,
     ).toBe(0);
+  expect(
+    (
+      await bardoIn(
+        dir,
+        "quest",
+        "add",
+        "Open the gate",
+        "--kind",
+        "main",
+        "--goal",
+        "Get through the gate.",
+        "--step",
+        "Find the key",
+      )
+    ).code,
+  ).toBe(0);
   return bardoIn(dir, "setup", "done", "--json");
 };
 

@@ -256,4 +256,31 @@ describe("the guide (M6 story)", () => {
     expect(g).toContain("| `SETUP_PENDING` | 2 |");
     expect(g).toContain("| `bardo setup [--all]` |");
   });
+  it("quests: one main quest, steps, clues, deadlines, outcomes, secret quests kept secret", () => {
+    const s = section("Quests");
+    expect(s).toMatch(/exactly one \*\*main quest\*\* open/);
+    expect(s).toMatch(
+      /Every scene should move a quest forward or reveal something/,
+    );
+    expect(s).toMatch(/Add steps as they become known/);
+    expect(s).toMatch(/bardo quest clue <id>/);
+    expect(s).toMatch(/bardo quest deadline <id> --in/);
+    expect(s).toMatch(
+      /Close every quest with its outcome when it ends, never drop it/,
+    );
+    expect(s).toMatch(/\*\*side\*\* quests/);
+    expect(s).toMatch(/\*\*personal\*\* quests/);
+    expect(s).toMatch(/bardo learn <who> "<sentence>" --quest <id>/);
+    expect(s).toMatch(/Never mention a secret quest to the player/);
+    expect(s).toMatch(/what they are doing, run `bardo quest list`/);
+    expect(s).toMatch(/40 events or 7 in-game days/);
+    for (const code of [
+      "MAIN_QUEST_EXISTS",
+      "UNKNOWN_QUEST",
+      "QUEST_CLOSED",
+      "UNKNOWN_STEP",
+    ])
+      expect(g).toContain(`| \`${code}\` |`);
+    expect(g).toContain("| `bardo quest close <id> --done");
+  });
 });

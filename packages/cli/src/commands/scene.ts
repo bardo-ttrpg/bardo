@@ -5,6 +5,10 @@ import {
   joinLines,
   limitsOf,
   parseEngine,
+  QUESTS_PATH,
+  type QuestView,
+  questLine,
+  questList,
   readSessionZero,
   type SceneView,
   SESSION_ZERO_PATH,
@@ -16,6 +20,7 @@ import { Effect } from "effect";
 import { Command } from "effect/cli";
 import { lensOf, lensSource } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
+import { questsOf } from "./quest.ts";
 import { asFlag, gmFlag, gmMark, open, run, viewSpec } from "./shared.ts";
 import {
   loadWorld,
@@ -36,6 +41,7 @@ type SceneShown = SceneView & {
   readonly world?: readonly WorldLineView[];
   readonly limits?: string;
   readonly setup?: "pending";
+  readonly quests?: readonly QuestView[];
 };
 function sceneText(v: SceneShown): string {
   const ref = (r: { id?: string; name: string }) =>
@@ -84,6 +90,8 @@ function sceneText(v: SceneShown): string {
     if (s.things.length) out.push(`Things: ${s.things.map(ref).join(", ")}`);
   }
   if (v.world?.length) out.push("", ...v.world.map(worldLineText));
+  if (v.quests?.length)
+    out.push("", "Quests:", ...v.quests.map((q) => `- ${questLine(q)}`));
   if (v.knowledge) {
     out.push("", v.knowledge.length ? "Knows:" : "Knows nothing yet.");
     for (const k of v.knowledge)
@@ -117,6 +125,20 @@ export const scene = Command.make(
           clock,
           lens,
         );
+        const quests = yield* Effect.result(questsOf(store));
+        const known =
+          quests._tag === "Success"
+            ? questList(
+                quests.success,
+                lens,
+                {
+                  claims,
+                  engine: parseEngine(st) ?? defaultEngine,
+                  calendar: w.world.calendar,
+                },
+                { open: true },
+              )
+            : [];
         const zero = readSessionZero(yield* store.read(SESSION_ZERO_PATH));
         const limits = isRefusal(zero)
           ? null
@@ -128,20 +150,32 @@ export const scene = Command.make(
           ...(limits === null ? {} : { limits }),
           ...v,
           ...(world.length ? { world } : {}),
+          ...(known.length ? { quests: known } : {}),
         };
         return {
           command: "scene",
           revision: st.revision,
-          warnings: isRefusal(zero)
-            ? [
-                ...w.warnings,
-                {
-                  code: "BAD_FILE",
-                  message: zero.message,
-                  path: SESSION_ZERO_PATH,
-                },
-              ]
-            : w.warnings,
+          warnings: [
+            ...w.warnings,
+            ...(isRefusal(zero)
+              ? [
+                  {
+                    code: "BAD_FILE",
+                    message: zero.message,
+                    path: SESSION_ZERO_PATH,
+                  },
+                ]
+              : []),
+            ...(quests._tag === "Failure"
+              ? [
+                  {
+                    code: "BAD_FILE",
+                    message: quests.failure.message,
+                    path: QUESTS_PATH,
+                  },
+                ]
+              : []),
+          ],
           ...erased<SceneShown>(shown, sceneText),
         } satisfies Success;
       }),

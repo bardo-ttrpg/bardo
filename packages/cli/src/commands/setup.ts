@@ -13,6 +13,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { fromRefusal } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
+import { hasOpenMainQuest } from "./quest.ts";
 import { open, opt, run } from "./shared.ts";
 
 const sessionZero = (store: Store) =>
@@ -168,7 +169,8 @@ const setupDone = Command.make("done", {}, () =>
     Effect.gen(function* () {
       const store = yield* open;
       const sz = yield* sessionZero(store);
-      const r = yield* store.commit(() => decideSetupDone(sz, true));
+      const main = yield* hasOpenMainQuest(store);
+      const r = yield* store.commit(() => decideSetupDone(sz, main));
       return {
         command: "setup",
         revision: r.seq,

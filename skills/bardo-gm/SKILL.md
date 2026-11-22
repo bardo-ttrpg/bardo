@@ -29,10 +29,23 @@ A new campaign starts in **setup**: before the first scene you and the player ho
 2. Ask the player that ONE question, in plain words, with the suggestion. Never ask two at once, and never answer for the player.
 3. Wait for the answer, then record it in the player's words: `bardo setup answer <id> "<answer>"`. When the player leaves it to you, `bardo setup answer <id> --you-decide`, then decide as the help says and tell the player what you chose. Run it again to change an answer.
 4. Run `bardo setup` again for the next question, until none is left. Add a question of your own with `bardo setup ask "<question>"` when the game needs one.
-5. Build the world and the characters from the answers (`bardo add`, `bardo world`, `bardo rules add`), and make the main quest from the length-and-goal answer (see "Quests").
+5. Build the world and the characters from the answers (`bardo add`, `bardo world`, `bardo rules add`), and make the main quest from the length-and-goal answer: `bardo quest add "<title>" --kind main --goal "<goal>"` (see "Quests").
 6. Run `bardo setup done` before the first scene. It refuses (`SETUP_INCOMPLETE`) and lists what is missing until every question has an answer and a main quest is open. Then open the game with the opening answer.
 
 Never skip session zero or work around it. The answers stay in `story/session-zero.md`: at the start of every session run `bardo setup --all` and play by them. The limits are the player's lines (never in the story) and veils (only off-screen): `bardo scene` shows them at the top; respect them always, in every scene, whatever the rulebook or the dice say. A campaign made before session zero counts as set up; you may still ask its questions and record the answers.
+
+## Quests
+
+Quests give the story its purpose: they answer the player's "what are we doing?". Every quest is an event, so `bardo undo` covers them.
+
+- Keep exactly one **main quest** open: the campaign's goal, from the length-and-goal answer of session zero. `bardo quest add "<title>" --kind main --goal "<goal>" [--stakes "<what is at stake>"] [--giver <id>] [--step "<first step>"]...`. A second refuses (`MAIN_QUEST_EXISTS`) until the first is closed.
+- Offer **side** quests from the world and the people in it (`--kind side`), and **personal** quests from each character's story (`--kind personal --owner <character>`); the player chooses which to take up.
+- Every scene should move a quest forward or reveal something about one. Add steps as they become known (`bardo quest step <id> "<step>"`) and mark them done as the party gets there (`bardo quest step <id> --done <n>`). Tie what the party finds to the quest it serves: `bardo quest clue <id> <claim-id>` for a claim a character holds, or `bardo quest clue <id> "<clue>"` (`--gm` for one only you see).
+- Give threats a deadline: `bardo quest deadline <id> --in 3d "<what happens>" [--at <place>]` schedules it on the world clock, and it happens whether or not the party arrives.
+- Close every quest with its outcome when it ends, never drop it: `bardo quest close <id> --done|--failed|--abandoned "<how it ended>"`.
+- **Secret** quests (`--kind secret`: a plot the party has not found yet) stay out of every player view until a character learns of one: `bardo learn <who> "<sentence>" --quest <id>`. Their deadlines are GM-only. Never mention a secret quest to the player before then; `bardo quest list --gm` and `bardo quest show <id> --gm` are for you alone.
+- When the player asks what they are doing, run `bardo quest list` (`--as <character>` for one character) and answer from it. `bardo scene` lists the open quests the party knows with their next step.
+- `bardo check` warns when no main quest is open, when an open quest has no next step, when one has not moved for 40 events or 7 in-game days, and when a deadline is less than a day away or has passed.
 
 ## The game loop
 
@@ -125,6 +138,12 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo setup answer <id> "<answer>"` / `--you-decide` | Record the player's answer to one question (again to replace it). |
 | `bardo setup ask "<question>"` | Add a setup question of your own. |
 | `bardo setup done` | Finish session zero: every question answered and a main quest open. |
+| `bardo quest add "<title>" --kind main\|side\|secret\|personal --goal "<goal>" [--stakes] [--giver <id>] [--owner <character>] [--step "<step>"]...` | A quest: what the story drives toward. |
+| `bardo quest step <id> "<step>"` / `--done <n>` | Add a step; mark step n done. |
+| `bardo quest clue <id> <claim-id\|"text"> [--gm]` | Tie a clue to a quest. |
+| `bardo quest deadline <id> --in <duration> "<what happens>" [--at <place>]` | A deadline on the world clock. |
+| `bardo quest close <id> --done\|--failed\|--abandoned "<outcome>"` | End a quest with its outcome. |
+| `bardo quest list [--as <character> \| --gm] [--all]` / `bardo quest show <id>` | The quests the view knows; one quest with its steps, clues and deadline. |
 | `bardo scene [--as <character> \| --gm [--as <id>]]` | Where the party is and what is there, as the party knows it. |
 | `bardo roll <dice> [--who] [--reason]` | One fair roll, logged with its reason. |
 | `bardo roll --check <rule> --who <id> [--vs <id>] [--reason]` | An approved check: its roll, with the roller's stats, and its band. |
@@ -140,7 +159,7 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo condition <id> add\|remove <name>` | Add or remove a condition. |
 | `bardo record "<text>" [--who a,b] [--gm] [--at <place>]` | Something happened; witnesses learn it. |
 | `bardo name --gm [--at <place>] [--people <id>] [--status <s>] [--family <name>] [--parent <name>] [--count <n>]` | GM only: names for a new NPC or character, from the pack's peoples. |
-| `bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--secret <id>:<key>] [--forget <claimId>]` | One character learns or forgets one thing, a name or a secret. |
+| `bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--secret <id>:<key>] [--quest <id>] [--forget <claimId>]` | One character learns or forgets one thing, a name, a secret or a quest. |
 | `bardo add character\|npc\|place\|thing "<name>" [...]` | A new entity. |
 | `bardo check [--accept\|--fix] [--gm]` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). `--accept` adopts hand edits; `--fix` repairs a torn last log line left by a crash; `--gm` is the GM repair view, with real paths (never show it to the player). |
 | `bardo history [-n <count>] [--rolls] [--as <character> \| --gm [--as <id>]]` | What happened, newest last, as the party knows it; re-rolls are flagged. |
@@ -226,4 +245,8 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `SETUP_INCOMPLETE` | 2 | bardo setup done needs an answer to every question ("you decide" is one) and an open main quest. The message lists what is missing. |
 | `UNKNOWN_QUESTION` | 2 | Session zero has no question with this id. bardo setup --all lists them. |
 | `QUESTION_EXISTS` | 2 | Session zero already asks this question. |
+| `UNKNOWN_QUEST` | 2 | No quest has this id. bardo quest list shows the quests. |
+| `MAIN_QUEST_EXISTS` | 2 | A main quest is already open; there is one at a time. Close it first, or add this one as a side quest. |
+| `QUEST_CLOSED` | 2 | The quest is closed and stays as it ended. Add a new quest for what comes next. |
+| `UNKNOWN_STEP` | 2 | The quest has no such step, or it is already done. bardo quest show <id> numbers its steps. |
 | `INTERNAL` | 5 | Bardo hit an unexpected error. Please report it. |

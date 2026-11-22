@@ -40,7 +40,11 @@ const checkOf = async (dir: string) => {
     errors: Issue[];
     warnings: Issue[];
   };
-  return { errors: d.errors, warnings: d.warnings };
+  // The example has no quests: check suggests a main quest (ADR 0003), which is not what these tests look at.
+  return {
+    errors: d.errors,
+    warnings: d.warnings.filter((w) => w.code !== "NO_MAIN_QUEST"),
+  };
 };
 const read = (dir: string, rel: string) => readFileSync(join(dir, rel), "utf8");
 /** Every file but .bardo/ and the pack itself. */

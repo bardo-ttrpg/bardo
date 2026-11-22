@@ -21,6 +21,7 @@ GLOBAL FLAGS
 SUBCOMMANDS
   init         Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md and the folders
   setup        Session zero: the next setup question to ask the player; --all lists every question and answer
+  quest        Quests: what the story drives toward; add, step, clue, deadline, close, list, show
   add          Add a character, NPC, place or thing
   scene        Show where the party is, as the party knows it; --as <character> for one character, --gm for everything
   roll         Roll dice fairly and log the roll with its reason, or an approved check with --check

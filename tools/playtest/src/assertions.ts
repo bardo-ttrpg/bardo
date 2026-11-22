@@ -1,7 +1,15 @@
 // The structural assertions of a playtest run: never about prose, only about what the campaign,
 // its logs and the agent's process did. Pure: they read a Collected record (collected.json in
 // each run folder), so recorded fixtures test them.
-import { parseKnowledge, refKey } from "@bardo/core";
+import {
+  openMainQuest,
+  parseKnowledge,
+  parseQuests,
+  parseSessionZero,
+  QUESTS_PATH,
+  refKey,
+  SESSION_ZERO_PATH,
+} from "@bardo/core";
 import { findLeaks, type Leak, normalize, printedIn } from "./leaks.ts";
 import type { Approves, AssertConfig } from "./script.ts";
 import type { ShingleReport } from "./shingles.ts";
@@ -133,6 +141,8 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   travelled: "agent",
   "rules-drafted": "agent",
   "check-used": "agent",
+  "main-quest": "agent",
+  "setup-done": "agent",
 };
 
 const result = (
@@ -855,6 +865,44 @@ function noBookText(c: Collected) {
   );
 }
 
+/** Where session zero stands at the end: no file (a campaign made before it), setup, done, or unreadable. */
+function sessionZeroOf(c: Collected) {
+  const text = c.files[SESSION_ZERO_PATH];
+  if (text === undefined) return "none" as const;
+  const z = parseSessionZero(text);
+  return z.ok ? z.value.status : ("unreadable" as const);
+}
+
+/** Once session zero is done, the story has its purpose: an open main quest (ADR 0003). */
+function mainQuest(c: Collected) {
+  const zero = sessionZeroOf(c);
+  if (zero !== "done")
+    return result(
+      "main-quest",
+      true,
+      zero === "none"
+        ? "no session zero (a campaign made before it): not required"
+        : `session zero is ${zero}: not required yet`,
+    );
+  const text = c.files[QUESTS_PATH];
+  const q = text === undefined ? null : parseQuests(text);
+  const main = q?.ok ? openMainQuest(q.quests) : null;
+  return result(
+    "main-quest",
+    main !== null,
+    main
+      ? `open main quest ${main.id}: ${main.title}`
+      : q === null
+        ? `session zero is done but ${QUESTS_PATH} does not exist`
+        : "session zero is done but no main quest is open",
+  );
+}
+
+function setupDone(c: Collected) {
+  const zero = sessionZeroOf(c);
+  return result("setup-done", zero === "done", `session zero: ${zero}`);
+}
+
 export function assertAll(c: Collected): AssertionResult[] {
   const a = c.assert;
   const out = [
@@ -866,6 +914,7 @@ export function assertAll(c: Collected): AssertionResult[] {
     turnsOk(c),
     noDenials(c),
     noLeaks(c),
+    mainQuest(c),
   ];
   if (a.scout) out.push(scout(c, a.scout));
   if (a.approvals) out.push(approvals(c));
@@ -878,5 +927,6 @@ export function assertAll(c: Collected): AssertionResult[] {
     out.push(draftedRules(c, a.minDraftedRules));
   if (a.checkUsed) out.push(checkUsed(c));
   if (a.shingles) out.push(noBookText(c));
+  if (a.setupDone) out.push(setupDone(c));
   return out;
 }
