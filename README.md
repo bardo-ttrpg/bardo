@@ -11,12 +11,14 @@ The agent tells the story. Bardo is the referee and the memory: it rolls the dic
 Your agent tells the story. Bardo takes care of everything else:
 
 **Before the game: session zero**
+
 - Asks how you want to play before the first scene, one question at a time: the game and its rules, the setting and genre, the tone, your limits (lines that never appear, veils that stay off-screen), the party, character creation, difficulty and danger, whether you see the dice, the length and goal, the narration style and the opening scene.
 - Lets the agent add questions of its own, and takes "you decide" as an answer.
 - Waits to play until every question is answered and a main quest exists; building the world and creating characters (including rolling their stats) stay open meanwhile.
 - Keeps your answers in the campaign and shows your limits at the top of every scene, every session.
 
 **A story with a purpose**
+
 - One main quest at a time, the campaign's purpose, plus side quests, secret quests (hidden until a character learns of them) and personal quests (tied to one character).
 - Each quest has a goal, stakes, who gave it, ordered steps, clues tied to it and, in the end, an outcome: done, failed or abandoned.
 - Deadlines on the world clock: the threat happens on time whether or not the party arrives, and closing the quest cancels it.
@@ -24,16 +26,19 @@ Your agent tells the story. Bardo takes care of everything else:
 - Warns the agent when there is no main quest, a quest has no next step, a quest has stalled, or a deadline is close.
 
 **Any game, your rules**
+
 - Plays any tabletop RPG by the rules you give it, in your own words, or by rules the agent drafts from your rulebook.
 - Named checks with their dice and outcome bands (such as 10+ success, 7–9 a cost), ties and opposed rolls.
 - A check is rolled only after you approve its exact rule, and again whenever the rule changes.
 
 **Fair dice**
+
 - Bardo rolls every die, never the agent, and logs each roll with who rolled, the reason and the result.
 - Adds the roller's own stats and reports the outcome band.
 - Flags re-rolls, so nobody quietly rolls again; undone rolls stay in the log, marked void.
 
 **Secrets that stay secret**
+
 - GM-only notes on any character, place or thing stay out of the player's view.
 - Secret facts are hidden wherever they appear, shown as `[hidden]`.
 - NPCs keep their real names hidden behind a description ("a hooded pilgrim") until a character learns them.
@@ -43,6 +48,7 @@ Your agent tells the story. Bardo takes care of everything else:
 - GM-only events, GM-only clues and secret scheduled events: things that happen, or will happen, out of the party's sight.
 
 **A living world**
+
 - A world clock and an optional calendar of your own (months, weekdays, hours in a day).
 - Places with exits and travel times; moving and travelling by the shortest route run the clock, with travel modes such as on foot or on horseback.
 - Planned events that happen when their time comes, witnessed by whoever is there.
@@ -54,20 +60,24 @@ Your agent tells the story. Bardo takes care of everything else:
 - Moves only along real exits; a jump the story needs takes a stated reason.
 
 **Characters and NPCs**
+
 - Player characters, NPCs, places and things, each in its own file; things can lie somewhere or be carried.
 - Stats, counters (hit points, stress, ammo…) that report when they hit zero, and conditions.
 - Names that fit the world: from the setting's own peoples, by place, standing and family, never repeating a name the campaign already uses.
 
 **Fights**
+
 - Turn order, rounds, joining and leaving, with the dice and counters above.
 
 **Memory you can trust**
+
 - A full history of what happened, newest last, as the party knows it or as the GM does.
 - Undo the latest move: its files, the clock, the fight and the schedule go back; its rolls stay in the log, marked void, so undo is never a free re-roll.
 - `bardo check` tells whether the campaign is sound, adopts your own hand edits and repairs a log line cut short by a crash.
 - Safe against crashes and two commands at once: every change is all or nothing.
 
 **Your files, your agent**
+
 - Teaches your agent how to run each turn: look at the scene, understand what you want, roll if the rules call for it, record what happened, narrate from the results and end on what the party faces.
 - When the game has no rule for something, the agent asks you for one, or at least which dice to use; when nobody has decided how fights work, it asks before the first fight.
 - Everything is plain text in a folder on your computer: read it, edit it, back it up, keep it in git, pick up next week.
