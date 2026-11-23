@@ -6,6 +6,22 @@ The agent tells the story. Bardo is the referee and the memory: it rolls the dic
 
 > Status: early development, not released yet.
 
+## What Bardo does
+
+Your agent tells the story. Bardo takes care of basically everything else:
+
+- **Session zero.** Before the first scene, the agent asks how you want to play, one question at a time: the game, the setting, the tone, your limits, the party, the danger, how long and what it's about. Play waits until you've answered.
+- **A story with a purpose.** One main quest at a time, plus side, secret and personal quests, each with its goal, stakes, steps, clues and deadlines. Bardo warns the agent when a quest stalls or has no next step.
+- **Any game.** Bardo plays by the rules you give it, in your own words, or the agent drafts them from your rulebook and you approve them.
+- **Fair dice.** Bardo makes every roll and logs it with its reason. A check rolls only after you approve its rule, and re-rolls are flagged.
+- **Kept secrets.** GM notes, hidden names and secret facts stay out of your view until a character finds them out. Each character knows only what they have seen.
+- **A living world.** A clock that runs as the party travels, places with travel times, planned events that happen on time, and each day's weather, festivals, market prices and news.
+- **NPCs that fit the world.** Names drawn from the setting's own peoples, by place, standing and family, daily routines, and what each of them knows.
+- **Fights.** Initiative, turns, hit points and conditions.
+- **Undo.** Take back the latest move; its dice stay in the log, marked void, so undo is never a free re-roll.
+- **Your files.** Everything is saved as plain text in a folder on your computer: read it, edit it, back it up, and pick up next week.
+- **Free and private.** No account, no API key, and Bardo itself sends nothing anywhere. It works with the agent you already have.
+
 ## What you need
 
 - [Node.js](https://nodejs.org/en/download) 22 or newer
