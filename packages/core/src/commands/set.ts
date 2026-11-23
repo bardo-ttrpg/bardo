@@ -103,7 +103,7 @@ export function decideSet(
     readonly knowledge?: (holder: string) => Knowledge;
     /** The facts `bardo set` changed so far (factHistory), for what they believe; none when absent. */
     readonly facts?: ReadonlyMap<string, readonly Seen[]>;
-    /** The party, whose beliefs the event keeps for its views. */
+    /** The party, whose beliefs the event keeps for its views (no one else has a player view). */
     readonly party?: readonly string[];
   },
   ctx: CommitContext,
@@ -236,7 +236,9 @@ export function decideSet(
     made.push({ key: k, before: open(k), after: v, secret: false });
     facts[k] = v;
   }
-  // what each viewer believed before each open change, kept for the views (believedAt)
+  // what each party member believed before each open change, kept for the player views
+  // (believedAt): only the party or a party character ever views one, never an NPC, so a
+  // crowd of witnesses does not grow the event (review m7-fixes-2 P3-2)
   const changes = made.map(
     (c): FactChange =>
       c.secret
@@ -246,7 +248,7 @@ export function decideSet(
             believed: believedAt(
               h.id,
               c.key,
-              holders,
+              world.party ?? [],
               beliefs,
               ctx.seq,
               c.before,

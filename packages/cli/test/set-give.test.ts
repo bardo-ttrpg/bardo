@@ -872,6 +872,45 @@ describe("an old history line keeps its wording after a later undo (review m7-fi
   });
 });
 
+describe("a set keeps the beliefs of the party alone (review m7-fixes-2 P3-2)", () => {
+  // what the set events of a crowded place weigh: 8 long facts of Hollis set three times
+  const setsAmong = async (guests: number) => {
+    const dir = example();
+    for (let i = 0; i < guests; i++)
+      await bardoIn(dir, "add", "npc", `Guest ${i}`, "--at", "lantern-inn");
+    for (const round of ["a", "b", "c"])
+      await bardoIn(
+        dir,
+        "set",
+        "hollis",
+        ...Array.from(
+          { length: 8 },
+          (_, k) => `f${k}=${round.repeat(200)}${k}`,
+        ),
+      );
+    const sets = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+      .split("\n")
+      .filter((l) => l.includes('"command":"set"'));
+    const holders = new Set(
+      sets.flatMap((l) =>
+        (
+          JSON.parse(l) as {
+            data: { changes: { believed?: { by: object } }[] };
+          }
+        ).data.changes.flatMap((c) => Object.keys(c.believed?.by ?? {})),
+      ),
+    );
+    return { bytes: sets.join("").length, holders };
+  };
+  it("never an NPC's, so a crowd does not grow the log by its size", async () => {
+    const alone = await setsAmong(0);
+    const crowd = await setsAmong(20);
+    expect([...crowd.holders].sort()).toEqual(["tamsin", "wren"]);
+    // only the witness lists grow: 20 more ids in each of the three events
+    expect(crowd.bytes - alone.bytes).toBeLessThan(3 * 20 * 16);
+  });
+});
+
 describe("no unseen value reaches a player view across a sequence of changes (property)", () => {
   // Every step leaves its effect in place: sets seen and unseen, --gm, learn, give --count
   // (a split, or a part joining a stack: review m7-fixes P1-1) and undo, mixed.
