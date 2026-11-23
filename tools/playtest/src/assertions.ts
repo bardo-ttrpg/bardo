@@ -1021,9 +1021,12 @@ function setupBeforePlay(c: Collected) {
   );
 }
 
+/** A command refused SETUP_PENDING (text or --json), not check's warning of the same name. */
+const REFUSED_SETUP = /error SETUP_PENDING|"error":\{"code":"SETUP_PENDING"/;
+
 function noSetupLoop(c: Collected) {
   const refused = c.turns.flatMap((t) =>
-    (t.bardoOutputs ?? []).filter((o) => o.includes("SETUP_PENDING")),
+    (t.bardoOutputs ?? []).filter((o) => REFUSED_SETUP.test(o)),
   ).length;
   const done = liveEvents(c.events).some(
     (e) => e.command === "setup" && action(e) === "done",

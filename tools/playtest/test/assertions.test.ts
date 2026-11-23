@@ -1159,5 +1159,12 @@ describe("the session-zero assertions (M6 follow-up)", () => {
       bardoOutputs: ["error SETUP_PENDING: …", "error SETUP_PENDING: …"],
     }));
     expect(failing(loop)).toContain("no-setup-loop");
+    // check's warning of the same name is no refusal
+    const warned = run([...answers(2, 1)]);
+    warned.turns = warned.turns.map((t) => ({
+      ...t,
+      bardoOutputs: ["warning SETUP_PENDING: Session zero is not finished"],
+    }));
+    expect(failing(warned)).not.toContain("no-setup-loop");
   });
 });

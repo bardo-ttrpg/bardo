@@ -30,7 +30,11 @@ import {
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
-import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
+import {
+  nextQuestion,
+  parseSessionZero,
+  SESSION_ZERO_PATH,
+} from "../story/sessionZero.ts";
 import { escapeRe } from "../text.ts";
 import { CALENDAR_PATH } from "../time/calendarFile.ts";
 import {
@@ -388,7 +392,9 @@ export function checkCampaign(input: CheckInput): CheckReport {
     else if (z.value.status === "setup")
       warn(
         "SETUP_PENDING",
-        "Session zero is not finished, so play waits: run bardo setup and ask the player its next question.",
+        nextQuestion(z.value)
+          ? "Session zero is not finished, so play waits: run bardo setup and ask the player its next question."
+          : "Session zero is not finished, so play waits: every question has an answer, so add the main quest and run bardo setup done.",
         SESSION_ZERO_PATH,
       );
   }
