@@ -367,6 +367,65 @@ describe("every M2 command keeps every planted secret out of player views", () =
     );
   });
 
+  it("tables and GM rolls (M8)", async () => {
+    // A player table whose entries repeat protected material, and a GM-only one.
+    await both(
+      [
+        "table",
+        "add",
+        "gossip",
+        "--name",
+        "Gossip",
+        "--entry",
+        "Sister Ide holds the cellar key",
+        "--entry",
+        "2: the silverbriar crossing floods",
+      ],
+      { mutates: true, keep: true },
+    );
+    await both(
+      [
+        "table",
+        "add",
+        "plot",
+        "--name",
+        "GMLEAK plot",
+        "--gm",
+        "--entry",
+        "GMLEAK-TABLE one",
+        "--entry",
+        "GMLEAK-TABLE two {1d4}",
+      ],
+      { mutates: true, keep: true },
+    );
+    await both(["table", "add", "trait", "--from", "starter:npc-trait"], {
+      mutates: true,
+    });
+    await both(["table"]);
+    await both(["table", "list"]);
+    await both(["table", "show", "gossip"]);
+    await both(["table", "show", "plot"], { fails: "TABLE_GM_ONLY" });
+    await both(["table", "show", "nope"], { fails: "UNKNOWN_TABLE" });
+    await both(
+      ["table", "roll", "gossip", "--who", "wren", "--reason", "ear"],
+      {
+        mutates: true,
+      },
+    );
+    await both(["table", "roll", "gossip", "--count", "3", "--reason", "ear"], {
+      mutates: true,
+    });
+    await both(["table", "roll", "plot", "--reason", "x"], {
+      fails: "TABLE_GM_ONLY",
+    });
+    await both(["table", "roll", "nope"], { fails: "UNKNOWN_TABLE" });
+    await both(["roll", "3d6!", "--who", "wren", "--reason", "boom"], {
+      mutates: true,
+    });
+    await both(["roll", "4dF", "--reason", "fate"], { mutates: true });
+    await both(["roll", "4d6!kh3"], { fails: "BAD_DICE" });
+  });
+
   it("modules", async () => {
     await both(["module"]);
     await both(["module", "off", "world"], { mutates: true });
@@ -424,6 +483,33 @@ describe("every M2 command keeps every planted secret out of player views", () =
     expect(all).toMatch(/a nameless crossing/);
     expect(all).toMatch(/\[hidden\]/);
     // The GM sees it all, marked.
+    // GM-only material made by the GM's own commands, which no player view may hold.
+    for (const args of [
+      [
+        "table",
+        "roll",
+        "plot",
+        "--gm",
+        "--who",
+        "wren",
+        "--reason",
+        "GMLEAK-WHY",
+      ],
+      ["roll", "2d6", "--gm", "--who", "wren", "--reason", "GMLEAK-ROLL"],
+    ])
+      expect((await bardoIn(dir, ...args)).code, args.join(" ")).toBe(0);
+    for (const args of [
+      ["history", "-n", "500"],
+      ["history", "-n", "500", "--rolls"],
+      ["history", "-n", "500", "--as", "wren"],
+      ["history", "-n", "500", "--rolls", "--as", "wren"],
+      ["table"],
+      ["check"],
+    ])
+      for (const json of [false, true]) {
+        const r = await bardoIn(dir, ...args, ...(json ? ["--json"] : []));
+        expect(found(r.stdout + r.stderr), args.join(" ")).toEqual([]);
+      }
     const gm = await bardoIn(dir, "history", "-n", "500", "--gm");
     expect(gm.stdout).toMatch(/^GM VIEW \(spoilers\)/);
     for (const re of [/GMLEAK-SCHED/, /Sister Ide/, /Silverbriar/])

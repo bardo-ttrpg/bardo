@@ -20,6 +20,10 @@ export interface RollDraft {
   readonly secretStat?: boolean;
   /** A GM-only roll: no player view shows it or its total. */
   readonly gm?: true;
+  /** A roll on a table (bardo table roll, the oracle): the table whose entry it chose or filled in. */
+  readonly table?: string;
+  /** For the roll that chose an entry: the entry, every placeholder filled in. */
+  readonly entry?: string;
 }
 
 /** A file a command writes: the text it will hold afterwards. */

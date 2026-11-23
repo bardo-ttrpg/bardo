@@ -46,6 +46,17 @@ const built = async () => {
       "--shown-as",
       "a masked guard",
     ],
+    [
+      "table",
+      "add",
+      "upbringing",
+      "--name",
+      "Upbringing",
+      "--entry",
+      "a farm",
+      "--entry",
+      "a city",
+    ],
   ])
     expect((await bardoIn(dir, ...args)).code, args.join(" ")).toBe(0);
   return dir;
@@ -209,6 +220,12 @@ describe("the strict gate", () => {
     ["time", "advance", "1h"],
     ["time", "schedule", "The bell rings.", "--in", "1h"],
     ["fight", "start", "ash", "--order", "ash"],
+    ["table", "roll", "upbringing", "--reason", "x"],
+    ["table", "roll", "upbringing", "--who", "masked-guard", "--reason", "x"],
+  ];
+  // Refused in setup: a GM-only roll is never character creation.
+  const PLAY_ONLY_IN_PLAY: string[][] = [
+    ["table", "roll", "upbringing", "--who", "ash", "--gm", "--reason", "x"],
   ];
   // Building: each runs while in setup.
   const BUILD: string[][] = [
@@ -229,6 +246,19 @@ describe("the strict gate", () => {
       "--band=-9:miss",
     ],
     ["rules", "list"],
+    ["table", "add", "trait", "--from", "starter:npc-trait"],
+    ["table"],
+    ["table", "list", "--gm"],
+    ["table", "show", "trait"],
+    [
+      "table",
+      "roll",
+      "upbringing",
+      "--who",
+      "ash",
+      "--reason",
+      "Character creation: upbringing",
+    ],
     ["counter", "ash", "hp", "=6"],
     ["condition", "ash", "add", "tired"],
     ["scene"],
@@ -243,7 +273,7 @@ describe("the strict gate", () => {
   it("refuses every play command with SETUP_PENDING, naming the next question", async () => {
     const dir = await built();
     const before = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8");
-    for (const args of PLAY) {
+    for (const args of [...PLAY, ...PLAY_ONLY_IN_PLAY]) {
       const r = await bardoIn(dir, ...args, "--json");
       expect(r.json?.ok, args.join(" ")).toBe(false);
       expect(JSON.stringify(r.json), args.join(" ")).toContain(

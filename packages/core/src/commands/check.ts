@@ -32,6 +32,13 @@ import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
+import {
+  crossTableIssues,
+  parseTableFile,
+  type Table,
+  tableIssueText,
+  tablePath,
+} from "../tables/table.ts";
 import { escapeRe } from "../text.ts";
 import { CALENDAR_PATH } from "../time/calendarFile.ts";
 import {
@@ -55,6 +62,7 @@ import {
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
 import { recordedApprovals } from "./rules.ts";
+import { crossIssueText } from "./table.ts";
 
 export interface Issue {
   readonly code: string;
@@ -72,6 +80,8 @@ export interface CheckInput {
   readonly events: ParsedLog<EventLine>;
   readonly dice: ParsedLog<DiceLine>;
   readonly packText?: string | null;
+  /** The GM's report: a player's leaves GM-only rolls out of its warnings. */
+  readonly gm?: boolean;
 }
 
 export interface CheckReport {
@@ -94,6 +104,7 @@ export const TRACKED_FOLDERS = [
   "rules",
   "rules/world",
   "story",
+  "tables",
 ] as const;
 
 /** Files whose content is game state, so a change Bardo did not make is a hand edit. */
@@ -103,6 +114,7 @@ export const isTrackedPath = (path: string) =>
     path,
   ) ||
   /^rules\/(?:world\/)?[^/]+\.md$/.test(path) ||
+  /^tables\/[^/]+\.md$/.test(path) ||
   /^story\/[^/]+\.md$/.test(path);
 
 const at = (text: string, re: RegExp) => {
@@ -370,6 +382,31 @@ export function checkCampaign(input: CheckInput): CheckReport {
         f.path,
       );
   }
+  const tables = new Map<string, Table>();
+  for (const f of files) {
+    const m = /^tables\/([^/]+)\.md$/.exec(f.path);
+    if (!m) continue;
+    const t = parseTableFile(f.text);
+    if (!t.ok) {
+      err(
+        "BAD_TABLE",
+        `The table does not read: ${tableIssueText(t.issue)}${t.line ? ` (line ${t.line})` : ""}.`,
+        f.path,
+      );
+      continue;
+    }
+    if (t.table.id !== m[1]) {
+      warn(
+        "ID_MISMATCH",
+        `The file name does not match its id${at(f.text, /^id:/)}; bardo table roll reads tables/<id>.md.`,
+        f.path,
+      );
+      continue;
+    }
+    tables.set(t.table.id, t.table);
+  }
+  for (const [id, issue, detail] of crossTableIssues(tables))
+    err("BAD_TABLE", crossIssueText(issue, detail), tablePath(id));
   const textOf = (path: string) =>
     files.find((f) => f.path === path)?.text ?? null;
   const { world, parsed } = readWorld(
@@ -581,6 +618,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
   for (const d of input.dice.lines) {
     if (d.type !== "roll") continue;
     rolls++;
+    if (d.gm === true && input.gm !== true) continue;
     if (d.reason === null && d.check === null && !voided.has(d.id))
       warn(
         "ROLL_WITHOUT_REASON",

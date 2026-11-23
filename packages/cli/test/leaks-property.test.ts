@@ -1,7 +1,7 @@
 // Review m2 r2: a property over random campaigns. NPCs get random names, shown_as values that
 // may hold another NPC's hidden name (chains and cycles), and random secret values, which are
 // also repeated in their public prose, in a recorded event and in a party member's fact. The
-// party output of scene, history, set, give, module, guide and an error must never contain a hidden name, or a secret
+// party output of scene, history, set, give, table, module, guide and an error must never contain a hidden name, or a secret
 // value of at least the minimum length, in text or in --json. In-process runs only.
 //
 // Review m2 r3: a name may also be one of Bardo's own words (End, Party, Turn: F4), the prose
@@ -158,6 +158,36 @@ describe("random campaigns keep every hidden name and secret value out of party 
               "--force",
               "--reason",
               "found",
+            );
+            // M8: a player table whose entry names them, shown and rolled.
+            expect(
+              (
+                await bardoIn(
+                  dir,
+                  "table",
+                  "add",
+                  "rumours",
+                  "--name",
+                  "Rumours",
+                  "--entry",
+                  `${names.join(" whispers to ")} about ${secrets.join(", ") || "rain"}.`,
+                  "--entry",
+                  "2: nothing new.",
+                )
+              ).code,
+            ).toBe(0);
+            await run("table");
+            await run("table", "show", "rumours");
+            await run(
+              "table",
+              "roll",
+              "rumours",
+              "--who",
+              "wren",
+              "--count",
+              "3",
+              "--reason",
+              "ear",
             );
             await run("module");
             await run("guide");

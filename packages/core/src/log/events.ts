@@ -46,6 +46,8 @@ export interface RollLine {
   readonly secretStat?: boolean;
   /** A GM-only roll: no player view shows it or its total. */
   readonly gm?: true;
+  readonly table?: string;
+  readonly entry?: string;
 }
 
 export interface VoidLine {
@@ -155,6 +157,8 @@ export function parseDiceLine(text: string): DiceLine | null {
   if (!(o.secretStat === undefined || typeof o.secretStat === "boolean"))
     return null;
   if (!(o.gm === undefined || o.gm === true)) return null;
+  if (!(o.table === undefined || isStr(o.table))) return null;
+  if (!(o.entry === undefined || isStr(o.entry))) return null;
   return {
     ...o,
     v: LOG_VERSION,
@@ -219,11 +223,21 @@ export function expectedHashes(
 }
 
 const normal = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-/** A GM-only roll repeats only GM-only rolls, so a player's roll is never flagged against one. */
+/** Where a roll stands among its event's rolls: 1 for r-<seq>, n for r-<seq>-<n>. */
+const placeOf = (id: string) => /^r-\d+-(\d+)$/.exec(id)?.[1] ?? "1";
+
+/**
+ * What makes two rolls the same roll: who, the check or table, the reason (or the dice, with
+ * none) and the roll's place in its event, so the rolls of one event never repeat each other. A
+ * GM-only roll repeats only GM-only rolls, so a player's roll is never flagged against one.
+ */
 const rollKey = (
-  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "gm">,
+  r: Pick<
+    RollLine,
+    "id" | "who" | "reason" | "expr" | "check" | "gm" | "table"
+  >,
 ) =>
-  `${r.gm === true ? "gm|" : ""}${r.who ?? ""}|${r.check ?? ""}|${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
+  `${r.gm === true ? "gm|" : ""}${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|${placeOf(r.id)}|`}${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
 
 /** Map from a roll id to the id of the earlier roll it repeats. */
 export function findRerolls(
@@ -263,7 +277,7 @@ export function rerollOf(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
   draft: Pick<RollLine, "who" | "reason" | "expr" | "check" | "seq" | "id"> &
-    Pick<Partial<RollLine>, "gm">,
+    Pick<Partial<RollLine>, "gm" | "table">,
 ): string | null {
   const probe: RollLine = {
     ...draft,

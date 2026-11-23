@@ -55,7 +55,7 @@ const sessionZero = (m: On) => {
   const buildWith = fromModules(m, "buildWith");
   return `## Session zero
 
-A new campaign starts in **setup**: before the first scene you and the player hold a session zero, and Bardo refuses the commands that play (\`roll\` with a stat, a pool, \`--check\` or \`--vs\`, \`record\`, \`learn\`, \`move\`, \`travel\`, \`time advance\`, \`time schedule\`, \`quest deadline\`, \`set\`, \`give\`, ${plays}and \`counter\` changes) with \`SETUP_PENDING\` until it is done. Building stays open: \`add\`, \`name\`, ${builds}\`rules\`, \`quest\`, \`scene\`, \`history\`, \`check\`, \`setup\`, \`module\`, \`guide\` and \`undo\`. So does character creation, when its answer calls for it: plain dice for a player character (\`bardo roll 3d6 --who <character> --reason "Character creation: <stat>"\`), setting its counters (\`bardo counter <character> hp =10\`), its conditions and its facts (\`bardo set <character> class=ranger\`), and giving it its starting things, ones lying at a place or already a party character's (\`bardo give <thing> --to <character>\`; an NPC's thing waits for play, and a new one is made with \`bardo add thing "<name>" --at <character>\`). These are for creation only: never roll a fight, a hit or any other story moment with them, or set a counter to show damage or hand an NPC's thing over; play waits for \`bardo setup done\`.${note} Bardo knows from its own event log and state whether session zero is done: editing, renaming or deleting \`story/session-zero.md\` never finishes it.
+A new campaign starts in **setup**: before the first scene you and the player hold a session zero, and Bardo refuses the commands that play (\`roll\` with a stat, a pool, \`--check\` or \`--vs\`, \`record\`, \`learn\`, \`move\`, \`travel\`, \`time advance\`, \`time schedule\`, \`quest deadline\`, \`set\`, \`give\`, \`table roll\`, ${plays}and \`counter\` changes) with \`SETUP_PENDING\` until it is done. Building stays open: \`add\`, \`name\`, ${builds}\`rules\`, \`table\` (\`add\`, \`show\` and the list), \`quest\`, \`scene\`, \`history\`, \`check\`, \`setup\`, \`module\`, \`guide\` and \`undo\`. So does character creation, when its answer calls for it: plain dice for a player character (\`bardo roll 3d6 --who <character> --reason "Character creation: <stat>"\`) and a table roll for one (\`bardo table roll <id> --who <character> --reason "Character creation: <what>"\`, never \`--gm\`), setting its counters (\`bardo counter <character> hp =10\`), its conditions and its facts (\`bardo set <character> class=ranger\`), and giving it its starting things, ones lying at a place or already a party character's (\`bardo give <thing> --to <character>\`; an NPC's thing waits for play, and a new one is made with \`bardo add thing "<name>" --at <character>\`). These are for creation only: never roll a fight, a hit or any other story moment with them, or set a counter to show damage or hand an NPC's thing over; play waits for \`bardo setup done\`.${note} Bardo knows from its own event log and state whether session zero is done: editing, renaming or deleting \`story/session-zero.md\` never finishes it.
 
 1. Run \`bardo setup\`. It prints the next question, why it matters, a suggested way to ask it and what "you decide" means for it.
 2. Ask the player that ONE question, in plain words, with the suggestion. Never ask two at once, and never answer for the player.
@@ -152,6 +152,13 @@ const facts = `## Facts and things
 - Use \`bardo give <thing> --to <character|npc|place>\` for anything that changes hands or is put down, never \`set\` or an edit of \`at:\`; \`bardo move\` moves people, not things. Giver and receiver must be at the same place (\`NOT_TOGETHER\`) unless \`--force --reason "<why>"\`. Those there learn it.
 - A thing may be a stack: \`bardo add thing "Torch" --quantity 3\` (\`quantity:\` in its file; 1 when absent), and sheets show \`3 × Torch\`. \`--count <n>\` hands over part of one: the part becomes a new thing with a derived id (\`torch-2\`), or joins the one stack just like it the receiver already has: alike in truth, and in what the party and the witnesses believe of its facts, its name and its secrets (two or more such stacks, and it becomes a new thing). A whole stack changes hands as it is.`;
 
+const tables = `## Tables
+
+- When the campaign has a table that fits the moment (an encounter, a rumour, loot, the weather), roll on it instead of inventing: \`bardo table roll <id> --reason "<why>"\`. \`bardo table\` lists the tables, \`bardo table show <id>\` shows one. Narrate the entry it gives. Like any roll, never roll again for a result you like better: undo voids the roll, and \`history\` and \`check\` flag a re-roll. \`--count <n>\` rolls several at once; \`--who <character>\` names who it is rolled for.
+- Write the campaign's own tables from its setting or rulebook, in your own words, never copied text: \`bardo table add <id> --name "<name>" [--dice 2d6] --entry "2-4: <text>" --entry ...\`, or write \`tables/<id>.md\` yourself and run \`bardo check --accept\`. A table file has a header (\`bardo: table\`, \`id\`, \`name\`, and optionally \`dice: 2d6\`, \`d66\` or \`1d100\`, and \`gm: true\`) and one entry per line starting with \`- \`. With \`dice:\` each entry starts with the totals it covers (\`- 2-4: <text>\`, \`- 7: <text>\`), and together they cover every total exactly once; without it, entries are picked by weight (\`- 3: <text>\` is three times as likely as an entry without one). An entry may roll dice (\`{1d4} wolves\`) and another table (\`{table:weather}\`), at most 4 tables deep and never in a loop. \`bardo check\` reports a table that does not read.
+- Bardo ships a few starter tables of its own, genre-neutral: \`starter:inspiration-action\`, \`starter:inspiration-subject\`, \`starter:npc-trait\`, \`starter:complication\` and \`starter:place-detail\`. \`bardo table add <id> --from starter:<name>\` copies one into the campaign; then edit the copy to fit the setting.
+- A table for hidden material (what lies behind the door, a plot twist) is GM-only: \`gm: true\` (\`bardo table add ... --gm\`). It rolls and shows only with \`--gm\`, and no player view shows what it gives; never show that output to the player. A table the player may see never names a GM-only table.`;
+
 const time = `## Time
 
 - Advance the clock when meaningful time passes: \`bardo time advance 2h --reason "<what fills it>"\` (\`30m\`, \`2h\`, \`3d\`, \`1d4h\`). \`bardo time\` shows the time.
@@ -237,6 +244,9 @@ Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir
     `| \`bardo rules add <id> --roll <dice> [--band "10+:hit"]... [--tie] [--natural-top <face>] [--natural-bottom <face>] [--text]\` | Draft a named check. |`,
     `| \`bardo rules approve <id>\` | Approve it, only after the player said yes to the exact rule shown. |`,
     `| \`bardo rules list\` / \`bardo rules show <id> [--gm]\` | The checks and their status; one check as the player may see it. |`,
+    `| \`bardo table [--gm]\` / \`bardo table show <id> [--gm]\` | The campaign's tables; one table's entries. |`,
+    `| \`bardo table add <id> --name "<name>" --entry "<entry>"... [--dice <dice>] [--gm] [--text]\` / \`--from starter:<name>\` | Write a table, or copy a starter table into the campaign. |`,
+    `| \`bardo table roll <id> [--reason] [--who <id>] [--count <n>] [--gm]\` | Roll on a table: every die and the entry it gives are logged. |`,
     `| \`bardo time\` / \`bardo time advance <duration> [--reason]\` | The time; let time pass. |`,
     `| \`bardo time schedule "<text>" --in <duration> [--at <place>] [--gm]\` | Something the world will do; \`--list\`, \`--cancel <id>\`. |`,
     `| \`bardo move <ids...> --to <place> [--force --reason]\` | Move along one exit; the clock runs for the leg. |`,
@@ -293,6 +303,7 @@ const reference = (m: On) =>
     rules,
     setup(m),
     facts,
+    tables,
     time,
     ...moduleSections(m, "calendar", "combat", "world"),
     style,

@@ -131,6 +131,8 @@ export function historyView(
       reason: r.reason === null ? null : lens.redact(r.reason),
       check: r.check,
       ...(r.gm ? { gm: true } : {}),
+      ...(r.table === undefined ? {} : { tableId: r.table }),
+      ...(r.entry === undefined ? {} : { pickText: lens.redact(r.entry) }),
       voided: voided.has(r.id),
       rerollOf: rerolls.get(r.id) ?? null,
     }));

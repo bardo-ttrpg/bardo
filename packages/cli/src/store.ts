@@ -1476,6 +1476,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               ? {}
               : { naturalBand: r.naturalBand }),
             ...(r.gm === undefined ? {} : { gm: r.gm }),
+            ...(r.table === undefined ? {} : { table: r.table }),
+            ...(r.entry === undefined ? {} : { entry: r.entry }),
           })),
           ...plan.voids.map((id) => ({
             v: LOG_VERSION,

@@ -88,7 +88,7 @@ describe("the guide, by modules", () => {
           );
     }
     expect(agentsGuide("X", ["combat"])).toMatch(
-      /`quest deadline`, `set`, `give`, `fight`, and `counter` changes/,
+      /`quest deadline`, `set`, `give`, `table roll`, `fight`, and `counter` changes/,
     );
     expect(agentsGuide("X", ["world"])).toMatch(
       /Building stays open: `add`, `name`, `world`, `rules`/,
@@ -392,7 +392,9 @@ describe("the guide (M7: set and give)", () => {
     expect(s).toMatch(/`--count <n>` hands over part of one/);
     expect(g).toContain("| `bardo set <id> key=value...");
     expect(g).toContain("| `bardo give <thing> --to <id>");
-    expect(g).toMatch(/`quest deadline`, `set`, `give`, and `counter` changes/);
+    expect(g).toMatch(
+      /`quest deadline`, `set`, `give`, `table roll`, and `counter` changes/,
+    );
     expect(g).toMatch(
       /giving it its starting things, ones lying at a place or already a party character's \(`bardo give <thing> --to <character>`; an NPC's thing waits for play, and a new one is made with `bardo add thing "<name>" --at <character>`\)/,
     );

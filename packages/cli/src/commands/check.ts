@@ -91,6 +91,7 @@ const campaignReport = (store: Store, gm: boolean) =>
       events,
       dice,
       packText,
+      gm,
     } satisfies CheckInput);
     const story = yield* storyIssues(store, files, gm);
     return {

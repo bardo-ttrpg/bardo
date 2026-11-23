@@ -396,6 +396,29 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       data.gm !== true && (seen(data.who) || seen(data.vs)) ? e.summary : null,
     story: false,
   }),
+  ...actions<Data>(
+    ["add", "roll"],
+    {
+      command: "table",
+      module: "core",
+      gate: "build",
+      writes: ["table"],
+      parse: any,
+      player: hidden,
+    },
+    {
+      // Rolling on a table plays, except as character creation: for a party character, not GM-only.
+      roll: {
+        gate: "creation",
+        creation: (d, party) => d.gm !== true && mine(party)(d.who),
+        writes: [],
+        // Like a roll: a GM-only one shows to no player view; another to the party when a party character rolled it.
+        player: ({ e, data, seen }) =>
+          data.gm !== true && seen(data.who) ? e.summary : null,
+        story: false,
+      },
+    },
+  ),
   kind({
     command: "undo",
     action: "*",

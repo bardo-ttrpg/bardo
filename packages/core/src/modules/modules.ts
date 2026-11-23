@@ -73,6 +73,9 @@ export const CORE: ModuleSpec = {
     "splitfrom joinedstack stacksize sheetbelief",
     // M8: dice and rules
     "naturalband naturalbands naturaltop naturalbottom rerolledat explodedat",
+    // M8: tables
+    "tableid tablename tabledice entrycount starterfrom tablelist starternames tabletext",
+    "tableentries entrykey entrytext tablepicks pickroll picktotal picktext picknested",
   ),
 };
 
