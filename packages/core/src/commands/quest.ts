@@ -183,7 +183,7 @@ export function decideQuestAdd(
       "Close it first (bardo quest close <id> --done|--failed|--abandoned), or add this one as a side quest.",
     );
   const q: Quest = {
-    id: questId(ctx.seq),
+    id: questId(ctx.seq, new Set(world.quests.map((x) => x.id))),
     title: input.title,
     kind,
     status: "open",
@@ -364,6 +364,10 @@ export function decideQuestDeadline(
   });
 }
 
+/**
+ * Closes a quest with its outcome. Its pending deadline is cancelled in the same event: the
+ * quest is over, so what it was racing against no longer fires (undo restores both).
+ */
 export function decideQuestClose(
   input: {
     readonly id: string;
@@ -371,7 +375,7 @@ export function decideQuestClose(
     readonly outcome: string | null;
   },
   quests: readonly Quest[],
-  _ctx: CommitContext,
+  ctx: CommitContext,
 ): Plan<QuestChangeOutput> | Refusal {
   const status = (["done", "failed", "abandoned"] as const).find(
     (s) => s === input.status,
@@ -390,12 +394,33 @@ export function decideQuestClose(
     );
   if (!validQuestText(input.outcome)) return textRefusal("The outcome");
   const q: Quest = { ...found, status, outcome: input.outcome };
+  const engine = engineOf(ctx);
+  const pending = engine.schedule.pending.find((c) => c.id === found.deadline);
   return plan({
     command: "quest",
-    summary: `Quest ${q.id} ${status}: ${input.outcome}`,
-    data: eventData(q, "close", { status }),
+    summary: `Quest ${q.id} ${status}: ${input.outcome}${pending ? ` (deadline ${pending.id} cancelled)` : ""}`,
+    data: eventData(q, "close", {
+      status,
+      ...(pending ? { cancelled: pending.id } : {}),
+    }),
     changes: [write(replace(quests, q))],
-    output: changed(q, "close", { text: input.outcome }),
+    ...(pending
+      ? {
+          state: {
+            ...engine,
+            schedule: {
+              ...engine.schedule,
+              pending: engine.schedule.pending.filter(
+                (c) => c.id !== pending.id,
+              ),
+            },
+          },
+        }
+      : {}),
+    output: changed(q, "close", {
+      text: input.outcome,
+      ...(pending ? { deadline: pending.id } : {}),
+    }),
   });
 }
 

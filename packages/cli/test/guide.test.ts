@@ -251,7 +251,8 @@ describe("the guide (M6 story)", () => {
     expect(s).toMatch(/`bardo setup done` before the first scene/);
     expect(s).toMatch(/respect them always/);
     expect(s).toMatch(/bardo setup --all/);
-    for (const c of ["roll", "record", "learn", "move", "fight"])
+    expect(s).toMatch(/plain `bardo roll <dice>[^`]*` for rolling stats/);
+    for (const c of ["roll --check", "record", "learn", "move", "fight"])
       expect(s).toContain(`\`${c}\``);
     expect(g).toContain("| `SETUP_PENDING` | 2 |");
     expect(g).toContain("| `bardo setup [--all]` |");

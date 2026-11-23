@@ -194,6 +194,16 @@ describe("the quests file", () => {
 });
 
 describe("quest decisions", () => {
+  it("never reuses an id a hand-written file already holds", () => {
+    const hand = add([], 4, { kind: "side" });
+    expect(add(hand, 4, { kind: "side" }).map((q) => q.id)).toEqual([
+      "q4",
+      "q4-2",
+    ]);
+    expect(
+      parseQuests(serializeQuests(add(hand, 4, { kind: "side" }))).ok,
+    ).toBe(true);
+  });
   it("adds a quest with an id from its event, never from a count", () => {
     const qs = add([], 17, { kind: "side" });
     expect(qs[0]).toMatchObject({
@@ -424,6 +434,68 @@ describe("quest decisions", () => {
     );
     expect(JSON.stringify(p.output)).not.toMatch(/cult|summoning|cellar/);
     expect(JSON.stringify(p.data)).not.toMatch(/cult|summoning|cellar/);
+  });
+});
+
+describe("closing a quest", () => {
+  it("cancels its pending deadline in the same event, and leaves other consequences alone", () => {
+    const qs = add(add([], 2, { kind: "side" }), 3, { kind: "side" });
+    const d1 = ok(
+      decideQuestDeadline(
+        { id: "q2", text: "Doom.", in: "2d", at: null },
+        { quests: qs, entities, calendar: null },
+        ctx(4),
+      ),
+    );
+    const d2 = ok(
+      decideQuestDeadline(
+        { id: "q3", text: "Other doom.", in: "3d", at: null },
+        { quests: questsOf(d1), entities, calendar: null },
+        ctx(5, d1.state),
+      ),
+    );
+    const engine = d2.state as EngineState;
+    const p = ok(
+      decideQuestClose(
+        { id: "q2", status: "done", outcome: "Saved." },
+        questsOf(d2),
+        ctx(6, engine),
+      ),
+    );
+    expect((p.state as EngineState).schedule.pending.map((c) => c.id)).toEqual([
+      "c2",
+    ]);
+    expect(p.data).toMatchObject({ action: "close", cancelled: "c1" });
+    expect(p.output).toMatchObject({ deadline: "c1" });
+    expect(p.summary).toContain("deadline c1 cancelled");
+  });
+  it("changes no state when the deadline already fired, or there was none", () => {
+    const qs = add([], 2, { kind: "side" });
+    expect(
+      ok(
+        decideQuestClose(
+          { id: "q2", status: "failed", outcome: "Lost." },
+          qs,
+          ctx(3),
+        ),
+      ).state,
+    ).toBeUndefined();
+    const d = ok(
+      decideQuestDeadline(
+        { id: "q2", text: "Doom.", in: "1h", at: null },
+        { quests: qs, entities, calendar: null },
+        ctx(4),
+      ),
+    );
+    const fired = ok(
+      decideQuestClose(
+        { id: "q2", status: "failed", outcome: "Too late." },
+        questsOf(d),
+        ctx(5),
+      ),
+    );
+    expect(fired.state).toBeUndefined();
+    expect(fired.data).not.toHaveProperty("cancelled");
   });
 });
 

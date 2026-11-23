@@ -186,8 +186,8 @@ describe("bardo setup", () => {
 describe("the strict gate", () => {
   // Every command that plays, as a player would run it: each refuses with SETUP_PENDING.
   const PLAY: string[][] = [
-    ["roll", "2d6", "--reason", "x"],
-    ["roll", "2d6+WITS", "--who", "ash", "--reason", "x"],
+    ["roll", "--check", "notice", "--who", "ash", "--reason", "x"],
+    ["roll", "--check", "notice", "--who", "ash", "--vs", "masked-guard"],
     ["record", "Something happens."],
     ["record", "A secret.", "--gm"],
     ["learn", "ash", "The yard is quiet."],
@@ -199,6 +199,9 @@ describe("the strict gate", () => {
   ];
   // Building: each runs while in setup.
   const BUILD: string[][] = [
+    // Character creation rolls stats with plain dice (question 6).
+    ["roll", "3d6", "--who", "ash", "--reason", "Character creation: strength"],
+    ["roll", "4d6kh3", "--reason", "Character creation: wits"],
     ["add", "thing", "Rope", "--at", "ash"],
     ["name", "--gm", "--count", "2"],
     ["world", "pack", "use", "neutral"],
@@ -249,7 +252,10 @@ describe("the strict gate", () => {
   it("opens once session zero is done", async () => {
     const dir = await built();
     await finish(dir);
-    for (const args of PLAY) {
+    for (const args of [
+      ["roll", "2d6+WITS", "--who", "ash", "--reason", "x"],
+      ...PLAY.filter((a) => !a.includes("--check")),
+    ]) {
       const r = await bardoIn(dir, ...args, "--json");
       expect(r.json?.ok, `${args.join(" ")}: ${r.stdout}`).toBe(true);
     }
@@ -258,7 +264,7 @@ describe("the strict gate", () => {
     const dir = await built();
     await finish(dir);
     await bardoIn(dir, "undo");
-    const r = await bardoIn(dir, "roll", "2d6", "--reason", "x", "--json");
+    const r = await bardoIn(dir, "record", "Something happens.", "--json");
     expect(r.json).toMatchObject({ error: { code: "SETUP_PENDING" } });
     expect(JSON.stringify(r.json)).toContain("bardo setup done");
   });
@@ -268,7 +274,7 @@ describe("the strict gate", () => {
       join(dir, "story/session-zero.md"),
       "# Session zero\nbroken\n",
     );
-    const r = await bardoIn(dir, "roll", "2d6", "--reason", "x", "--json");
+    const r = await bardoIn(dir, "record", "Something happens.", "--json");
     expect(r.json).toMatchObject({ error: { code: "BAD_FILE" } });
     const c = await bardoIn(dir, "check", "--json");
     expect(c.code).toBe(2);

@@ -265,8 +265,16 @@ export const render = <D>(text: (data: D) => string, data: D) => {
  * so the player hears SETUP_PENDING rather than another error. The commit gate in the store
  * refuses it again, for any command that does not ask here.
  */
-export const waitsForSetup = (store: Store, command: string) =>
+export const waitsForSetup = (
+  store: Store,
+  command: string,
+  data: Readonly<Record<string, unknown>> = {},
+) =>
   Effect.gen(function* () {
-    const waiting = setupGate(command, yield* store.readRaw(SESSION_ZERO_PATH));
+    const waiting = setupGate(
+      command,
+      yield* store.readRaw(SESSION_ZERO_PATH),
+      data,
+    );
     if (waiting) return yield* fromRefusal(waiting);
   });

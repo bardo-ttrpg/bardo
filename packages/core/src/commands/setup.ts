@@ -38,6 +38,18 @@ export const SETUP_COMMANDS: ReadonlySet<string> = new Set([
   "repair",
 ]);
 
+/**
+ * A plain roll (dice, no named check, nobody opposed) may run in setup: character creation
+ * rolls stats with it. A check plays, so it waits.
+ */
+export const isCreationRoll = (
+  command: string,
+  data: Readonly<Record<string, unknown>>,
+) =>
+  command === "roll" &&
+  (data.check === undefined || data.check === null) &&
+  (data.vs === undefined || data.vs === null);
+
 /** The campaign's session zero from its file: none (a campaign made before setup) is set up. */
 export function readSessionZero(text: string | null): SessionZero | Refusal {
   if (text === null) return setUpSessionZero();
@@ -60,8 +72,9 @@ const questionLine = (a: Answer) => `${a.id} (${a.title})`;
 export function setupGate(
   command: string,
   sessionZeroText: string | null,
+  data: Readonly<Record<string, unknown>> = {},
 ): Refusal | null {
-  if (SETUP_COMMANDS.has(command)) return null;
+  if (SETUP_COMMANDS.has(command) || isCreationRoll(command, data)) return null;
   const sz = readSessionZero(sessionZeroText);
   if ("_tag" in sz) return sz;
   if (sz.status === "done") return null;

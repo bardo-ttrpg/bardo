@@ -120,6 +120,8 @@ export const PROTOCOL_WORDS: ReadonlySet<string> = new Set(
     "daysuntil regions files joined routines skipped pack npc home slots pinned window",
     "seed resume routine",
     "goods terrains",
+    "quests quest title goal stakes giver owner steps step n done next outcome clues deadline nomain",
+    "setup recorded answered questions question why ask youdecide limits all own answer state replaced",
   ]
     .join(" ")
     .split(/\s+/)
@@ -663,7 +665,7 @@ const BOOKKEEPING_FIELDS = new Set([
   "path",
 ]);
 const BARDO_SHAPE =
-  /^(?:ev-\d+|r-\d+(?:-\d+)?|c\d+|q\d+|k_[0-9a-f]{24}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z|sessions\/\d{4}-\d{2}-\d{2}\.md)$/;
+  /^(?:ev-\d+|r-\d+(?:-\d+)?|c\d+|q\d+(?:-\d+)?|k_[0-9a-f]{24}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z|sessions\/\d{4}-\d{2}-\d{2}\.md)$/;
 const COUNT_FIELDS = new Set([
   "seq",
   "revision",

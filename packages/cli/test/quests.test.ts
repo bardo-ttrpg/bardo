@@ -1,6 +1,6 @@
 // Quests through the CLI (ADR 0003): every change an event that undo restores, the scene's
 // quest lines, check's warnings, and a secret quest kept out of every player view.
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { SETUP_QUESTIONS } from "@bardo/core";
 import fc from "fast-check";
@@ -11,9 +11,11 @@ const made: string[] = [];
 afterAll(() => {
   for (const d of made) cleanup(d);
 });
+/** The example without its main quest, as a campaign made before quests would be. */
 const example = () => {
   const dir = copyExample();
   made.push(join(dir, ".."));
+  rmSync(join(dir, "story/quests.md"));
   return dir;
 };
 const ok = async (dir: string, ...args: string[]) => {
@@ -192,6 +194,90 @@ describe("bardo quest", () => {
       (await bardoIn(dir, "quest", "show", String(q.data.quest), "--gm"))
         .stdout,
     ).toContain("The miller lies. (GM only)");
+  });
+});
+
+describe("the example campaign", () => {
+  it("ships with its main quest open, so check is clean", async () => {
+    const dir = copyExample();
+    made.push(join(dir, ".."));
+    expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
+      data: { errors: [], warnings: [] },
+    });
+    expect((await bardoIn(dir, "quest", "list")).stdout).toMatch(
+      /^q0 \[main quest, open\] The silent bell\n/,
+    );
+    const added = await ok(
+      dir,
+      "quest",
+      "add",
+      "Wren's debt",
+      "--kind",
+      "personal",
+      "--owner",
+      "wren",
+      "--goal",
+      "Pay the miller.",
+    );
+    expect(added.data.quest).toBe("q1");
+    const second = await bardoIn(
+      dir,
+      "quest",
+      "add",
+      "Other",
+      "--kind",
+      "main",
+      "--goal",
+      "x",
+      "--json",
+    );
+    expect(second.json).toMatchObject({ error: { code: "MAIN_QUEST_EXISTS" } });
+  });
+});
+
+describe("quest close and its deadline", () => {
+  it("cancels the pending deadline; undo restores the quest and the deadline", async () => {
+    const dir = example();
+    const q = await ok(
+      dir,
+      "quest",
+      "add",
+      "Ring",
+      "--kind",
+      "main",
+      "--goal",
+      "Ring it.",
+      "--step",
+      "Go",
+    );
+    const id = String(q.data.quest);
+    await ok(
+      dir,
+      "quest",
+      "deadline",
+      id,
+      "The fair opens without the bell.",
+      "--in",
+      "2d",
+    );
+    const before = quests(dir);
+    const c = await bardoIn(
+      dir,
+      "quest",
+      "close",
+      id,
+      "--done",
+      "The bell rings.",
+    );
+    expect(c.stdout).toContain("Its deadline c1 is cancelled");
+    expect((await bardoIn(dir, "time", "schedule", "--list")).stdout).toBe(
+      "Nothing is scheduled.\n",
+    );
+    await ok(dir, "undo");
+    expect(quests(dir)).toBe(before);
+    expect((await bardoIn(dir, "time", "schedule", "--list")).stdout).toContain(
+      "The fair opens without the bell.",
+    );
   });
 });
 

@@ -1276,6 +1276,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             const waiting = setupGate(
               plan.command,
               yield* readRaw(SESSION_ZERO_PATH),
+              plan.data,
             );
             if (waiting) return yield* fromRefusal(waiting);
             for (const c of plan.changes) {

@@ -332,7 +332,8 @@ describe("the setup gate", () => {
     expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());
     for (const c of BUILD) expect(setupGate(c, inSetup), c).toBeNull();
     for (const c of PLAY) {
-      const r = setupGate(c, inSetup);
+      // A roll plays when it is a check; a plain roll is character creation (below).
+      const r = setupGate(c, inSetup, c === "roll" ? { check: "notice" } : {});
       expect(r?.code, c).toBe("SETUP_PENDING");
       expect(r?.message).toContain(
         "Next question: game (The game and its rules)",
@@ -346,14 +347,29 @@ describe("the setup gate", () => {
     }
   });
   it("fails closed on a file it cannot read, and on a command it does not know", () => {
-    expect(setupGate("roll", "garbage")?.code).toBe("BAD_FILE");
+    expect(setupGate("record", "garbage")?.code).toBe("BAD_FILE");
     expect(setupGate("add", "garbage")).toBeNull();
     expect(setupGate("something-new", inSetup)?.code).toBe("SETUP_PENDING");
+  });
+  it("lets a plain roll through for character creation, never a check or an opposed roll", () => {
+    expect(
+      setupGate("roll", inSetup, { roll: "r-1", check: undefined }),
+    ).toBeNull();
+    expect(setupGate("roll", inSetup, { check: null, vs: null })).toBeNull();
+    expect(setupGate("roll", inSetup, { check: "notice" })?.code).toBe(
+      "SETUP_PENDING",
+    );
+    expect(
+      setupGate("roll", inSetup, { check: "struggle", vs: "pilgrim" })?.code,
+    ).toBe("SETUP_PENDING");
+    expect(setupGate("roll", inSetup, { vs: "pilgrim" })?.code).toBe(
+      "SETUP_PENDING",
+    );
   });
   it("names the next open question, or says to finish", () => {
     const answered = answerAll(newSessionZero());
     expect(
-      setupGate("roll", serializeSessionZero(answered))?.message,
+      setupGate("record", serializeSessionZero(answered))?.message,
     ).toContain("bardo setup done");
   });
 });

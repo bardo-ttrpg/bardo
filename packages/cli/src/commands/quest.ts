@@ -82,7 +82,7 @@ const changedText = (o: QuestChangeOutput) => {
             ? `gained a clue${o.text ? `: ${o.text}` : ""}`
             : o.action === "deadline"
               ? `has deadline ${o.deadline}${o.text ? ` in ${o.text}` : ""}`
-              : `is ${o.status}${o.text ? `: ${o.text}` : ""}`;
+              : `is ${o.status}${o.text ? `: ${o.text}` : ""}${o.deadline ? `${o.text && !/[.!?]$/.test(o.text) ? "." : ""} Its deadline ${o.deadline} is cancelled` : ""}`;
   const sentence = `${head} ${what}`;
   const tail =
     o.kind === "secret"

@@ -50,7 +50,7 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
           cwd: dir,
           encoding: "utf8",
         });
-      const waiting = inDir("roll", "2d6+1", "--reason", "smoke", "--json");
+      const waiting = inDir("record", "Smoke rises.", "--json");
       expect(waiting.status).toBe(2);
       expect(JSON.parse(waiting.stdout).error.code).toBe("SETUP_PENDING");
       for (const q of SETUP_QUESTIONS)
@@ -115,7 +115,9 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
           encoding: "utf8",
         });
       // In session zero, play waits whatever the dice say.
-      expect(inEnv("roll", "2x6").stderr).toContain("error SETUP_PENDING");
+      expect(inEnv("record", "Smoke rises.").stderr).toContain(
+        "error SETUP_PENDING",
+      );
       for (const q of SETUP_QUESTIONS)
         expect(inEnv("setup", "answer", q.id, "--you-decide").status).toBe(0);
       expect(inEnv(...SMOKE_MAIN_QUEST).status).toBe(0);
