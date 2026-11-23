@@ -126,6 +126,15 @@ describe("P1: the gate's state is the event log, not the file", () => {
       );
     }
   });
+  it("a folder where the file goes: the hint never says removing it finishes anything", async () => {
+    const dir = await fresh();
+    rmSync(zeroPath(dir));
+    mkdirSync(zeroPath(dir));
+    const r = await bardoIn(dir, "record", "x", "--json");
+    expect(r.json).toMatchObject({ error: { code: "BAD_FILE" } });
+    expect(JSON.stringify(r.json)).toContain("Neither finishes session zero");
+    expect(JSON.stringify(r.json)).not.toContain("or remove it");
+  });
   it("a campaign made before session zero stays set up, even after it records an answer", async () => {
     const dir = copyExample();
     made.push(join(dir, ".."));

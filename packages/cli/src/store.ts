@@ -84,6 +84,12 @@ const isEntityPath = (rel: string) =>
   );
 
 export const LOCK_WAIT_MS = 5000;
+
+/** The hint for a folder or a pipe where a file goes. Removing session zero's never finishes it. */
+const nonFileHint = (rel: string) =>
+  rel === SESSION_ZERO_PATH
+    ? "Replace it with the real session-zero file; Bardo writes it anew with the next bardo setup answer once it is gone. Neither finishes session zero."
+    : "Replace it with a real file, or remove it.";
 export const LOCK_UNVERIFIABLE_MS = 10 * 60_000;
 
 export interface State {
@@ -356,7 +362,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         throw bardoError(
           "BAD_FILE",
           `${rel} is not a regular file.`,
-          "Replace it with a real file, or remove it.",
+          nonFileHint(rel),
         );
       if (r.over && !cap.parsed)
         throw bardoError(
@@ -660,7 +666,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           return yield* bardoError(
             "BAD_FILE",
             `${rel} is not a regular file.`,
-            "Replace it with a real file, or remove it.",
+            nonFileHint(rel),
           );
       });
 
@@ -779,7 +785,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         : bardoError(
             "BAD_FILE",
             `${rel} is not a regular file.`,
-            "Replace it with a real file, or remove it.",
+            nonFileHint(rel),
           );
 
     const appendNew = (rel: string, wanted: readonly string[]) =>
