@@ -56,3 +56,55 @@ _Avoid_: objective, milestone
 **Outcome**:
 How a quest ended: done, failed or abandoned.
 _Avoid_: result, resolution
+
+## Modules
+
+**Core**:
+The part of Bardo every campaign has: session zero, rules and dice, secrets and knowledge, the log, undo and check, the clock, quests, and characters, NPCs, places and things.
+_Avoid_: base game, kernel
+
+**Module**:
+An optional part of Bardo that a campaign switches on when its game needs it, such as the economy, encounters or combat. Switching a module off hides it and keeps its files.
+_Avoid_: system, plugin, feature, add-on
+
+**Game**:
+The tabletop RPG a campaign plays and its rules, published or homebrew.
+_Avoid_: system (in the sense of a rules system), ruleset
+
+## Play
+
+**Player**:
+A real person at the table. A player plays one or more characters; the agent is never a player.
+_Avoid_: user, PC
+
+**Effect**:
+What an outcome of a check does, as the rule states it: a change to a counter, a condition and how long it lasts, or a cost.
+_Avoid_: consequence, result
+
+**Table**:
+A list of entries the dice pick from, such as encounters, rumours or loot, kept in the campaign.
+_Avoid_: random list, generator
+
+**Oracle**:
+A yes-or-no question put to the dice at chosen odds when nobody at the table knows the answer; it answers yes, no, or either with an "and" or a "but".
+_Avoid_: fate roll, GM emulator
+
+## Economy
+
+**Currency**:
+A kind of money in the world, made of coins of fixed value against each other, used by one or more regions or peoples.
+_Avoid_: money type, denomination (a coin is one denomination of a currency)
+
+**Coin**:
+One unit of a currency with a fixed value in that currency's smallest coin.
+_Avoid_: denomination, piece
+
+**Purse**:
+The money a character or NPC holds, by currency.
+_Avoid_: wallet, gold, wealth
+
+## Simulation
+
+**Tick**:
+One step of the world moving on its own, run by Bardo for each day that passes in the game.
+_Avoid_: turn, update, cycle

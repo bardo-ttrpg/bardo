@@ -63,7 +63,7 @@ A playtest run is `pass`, `agent-fail` or `fail`. Every assertion is either a `b
 
 ## Reviews
 
-Each milestone is reviewed by a different model than the one that wrote it. The reviewer runs every finding and reports the command, the output and the expected output.
+Each milestone is code-reviewed in a fresh session, with no memory of writing it, before it is merged. The reviewer runs every finding and reports the command, the output and the expected output.
 
 ## Commits and branches
 
