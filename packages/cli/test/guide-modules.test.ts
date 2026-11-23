@@ -3,7 +3,12 @@
 // the owner's notes. The repo skill stays the full guide.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { decideModuleSwitch, MODULE_IDS, MODULES } from "@bardo/core";
+import {
+  decideModuleSwitch,
+  LEGACY_MODULE_IDS,
+  MODULE_IDS,
+  MODULES,
+} from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import fc from "fast-check";
@@ -160,7 +165,7 @@ describe("the guide file", () => {
   it("recognises the guide Bardo wrote before modules as its own", () => {
     expect(readGuideFile(BEFORE_MODULES)).toEqual({
       intact: true,
-      modules: MODULE_IDS,
+      modules: LEGACY_MODULE_IDS,
       hasNotes: false,
       notes: "",
     });

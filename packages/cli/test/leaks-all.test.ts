@@ -424,6 +424,17 @@ describe("every M2 command keeps every planted secret out of player views", () =
     });
     await both(["roll", "4dF", "--reason", "fate"], { mutates: true });
     await both(["roll", "4d6!kh3"], { fails: "BAD_DICE" });
+    await both(["oracle", "Is it raining?", "--odds", "even"], {
+      fails: "MODULE_OFF",
+    });
+    await both(["module", "on", "oracle"], { mutates: true, keep: true });
+    await both(
+      ["oracle", "Does Sister Ide hold the cellar key?", "--odds", "likely"],
+      { mutates: true },
+    );
+    await both(["oracle", "Is it raining?", "--odds", "maybe"], {
+      fails: "USAGE",
+    });
   });
 
   it("modules", async () => {
@@ -496,6 +507,7 @@ describe("every M2 command keeps every planted secret out of player views", () =
         "GMLEAK-WHY",
       ],
       ["roll", "2d6", "--gm", "--who", "wren", "--reason", "GMLEAK-ROLL"],
+      ["oracle", "GMLEAK-ASK is she lying?", "--odds", "even", "--gm"],
     ])
       expect((await bardoIn(dir, ...args)).code, args.join(" ")).toBe(0);
     for (const args of [

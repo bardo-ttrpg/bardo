@@ -5,6 +5,7 @@ import {
 } from "../campaign/config.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import {
+  LEGACY_MODULE_IDS,
   MODULE_IDS,
   moduleSpec,
   modulesOn,
@@ -137,24 +138,24 @@ export interface UpgradeOutput {
 export function decideUpgrade(configText: string): Plan<UpgradeOutput> | null {
   const parsed = parseConfig(configText);
   if (!parsed.ok || parsed.config.bardo !== 1) return null;
-  const next = withModules(parsed.config, MODULE_IDS);
+  const next = withModules(parsed.config, LEGACY_MODULE_IDS);
   return plan({
     command: "upgrade",
-    summary: `Upgraded the campaign to format 2; every module stays on (${MODULE_IDS.join(", ")})`,
-    data: { from: 1, to: 2, modules: MODULE_IDS },
+    summary: `Upgraded the campaign to format 2; every module stays on (${LEGACY_MODULE_IDS.join(", ")})`,
+    data: { from: 1, to: 2, modules: LEGACY_MODULE_IDS },
     changes: [{ path: "bardo.json", content: serializeConfig(next) }],
-    output: { from: 1, to: 2, modules: MODULE_IDS },
+    output: { from: 1, to: 2, modules: LEGACY_MODULE_IDS },
   });
 }
 
 /**
  * A bardo.json a command decided from a format-1 file, written after the upgrade in the same
- * commit: the same change at format 2 with every module on, so the command never writes the
- * old format back. Any other text is kept as it is.
+ * commit: the same change at format 2 with every module it had on, so the command never writes
+ * the old format back. Any other text is kept as it is.
  */
 export function upgradedConfigText(text: string): string {
   const parsed = parseConfig(text);
   return parsed.ok && parsed.config.bardo === 1
-    ? serializeConfig(withModules(parsed.config, MODULE_IDS))
+    ? serializeConfig(withModules(parsed.config, LEGACY_MODULE_IDS))
     : text;
 }

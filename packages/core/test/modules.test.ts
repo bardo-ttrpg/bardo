@@ -25,6 +25,7 @@ import { type DiceLine, type EventLine, parseLog } from "../src/log/events.ts";
 import { EVENT_SPECS } from "../src/log/registry.ts";
 import {
   isModuleOn,
+  LEGACY_MODULE_IDS,
   MODULE_IDS,
   moduleOfCommand,
   modulesOn,
@@ -57,8 +58,8 @@ const v1 = (extra: Record<string, unknown> = {}) =>
   JSON.stringify({ bardo: 1, name: "Old", party: [], dice: null, ...extra });
 
 describe("the module registry", () => {
-  it("lists world, calendar and combat, each with a name, a plain good-for sentence and a guide section", () => {
-    expect(MODULE_IDS).toEqual(["world", "calendar", "combat"]);
+  it("lists world, calendar, combat and oracle, each with a name, a plain good-for sentence and a guide section", () => {
+    expect(MODULE_IDS).toEqual(["world", "calendar", "combat", "oracle"]);
     for (const m of MODULES) {
       expect(m.name.length).toBeGreaterThan(2);
       expect(m.goodFor).toMatch(/^[A-Z].{20,}\.$/);
@@ -95,8 +96,9 @@ describe("the module registry", () => {
 });
 
 describe("the campaign format", () => {
-  it("reads format 1 as every module on, format 2 as the modules it names", () => {
-    expect(modulesOn(configOf(v1()))).toEqual(MODULE_IDS);
+  it("reads format 1 as every module it had on (not those added since), format 2 as the modules it names", () => {
+    expect(modulesOn(configOf(v1()))).toEqual(["world", "calendar", "combat"]);
+    expect(modulesOn(configOf(v1()))).toEqual(LEGACY_MODULE_IDS);
     const c2 = configOf(
       JSON.stringify({ bardo: 2, modules: ["combat"], name: "New" }),
     );
@@ -128,7 +130,7 @@ describe("the campaign format", () => {
     const after = configOf(written(up.changes[0]));
     expect(after).toMatchObject({
       bardo: 2,
-      modules: MODULE_IDS,
+      modules: LEGACY_MODULE_IDS,
       combat: "struggle",
       extra: { a: 1 },
     });
@@ -144,7 +146,7 @@ describe("the campaign format", () => {
           const text = v1({ party: [...new Set(party)], dice });
           const out = configOf(upgradedConfigText(text));
           expect(out.bardo).toBe(2);
-          expect(modulesOn(out)).toEqual(MODULE_IDS);
+          expect(modulesOn(out)).toEqual(LEGACY_MODULE_IDS);
           expect(out.party).toEqual([...new Set(party)]);
           const v2 = serializeConfig(out);
           expect(upgradedConfigText(v2)).toBe(v2);

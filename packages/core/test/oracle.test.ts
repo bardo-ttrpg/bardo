@@ -1,0 +1,248 @@
+// The oracle: its odds table, its answers given the dice, the twist and its inspiration words.
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { decideOracle } from "../src/commands/oracle.ts";
+import type { Plan } from "../src/commands/plan.ts";
+import type { TableFiles } from "../src/commands/table.ts";
+import { isRefusal, type Refusal } from "../src/errors.ts";
+import { findRerolls, type RollLine } from "../src/log/events.ts";
+import {
+  ANSWERS,
+  answerBands,
+  answerFor,
+  ODDS,
+  YES_CHANCE,
+} from "../src/oracle/oracle.ts";
+import { scriptedRng } from "../src/rng.ts";
+import { starterTableText } from "../src/tables/starter.ts";
+import { parseTableFile } from "../src/tables/table.ts";
+import type { CommitContext } from "../src/world.ts";
+
+const ctx: CommitContext = {
+  seq: 9,
+  ts: "2026-11-23T10:00:00.000Z",
+  today: "2026-11-23",
+  minute: 0,
+};
+const ok = (r: unknown): Plan => {
+  if (isRefusal(r)) throw new Error(`${r.code}: ${r.message}`);
+  return r as Plan;
+};
+const code = (r: unknown) => (isRefusal(r) ? (r as Refusal).code : "OK");
+const ask = (
+  dice: number[],
+  input: Partial<Parameters<typeof decideOracle>[0]> = {},
+  files: TableFiles = new Map(),
+) =>
+  decideOracle(
+    { question: "Is the bridge guarded?", odds: "likely", gm: false, ...input },
+    { files },
+    ctx,
+    scriptedRng(dice),
+  );
+
+describe("the oracle's odds", () => {
+  it("are pinned: the d100 totals of each answer at each odds", () => {
+    const table = Object.fromEntries(
+      ODDS.map((o) => [
+        o,
+        answerBands(o).map(([a, lo, hi]) => `${a} ${lo}-${hi}`),
+      ]),
+    );
+    expect(table).toEqual({
+      certain: [
+        "yes, and 1-18",
+        "yes 19-72",
+        "yes, but 73-90",
+        "no, but 91-92",
+        "no 93-98",
+        "no, and 99-100",
+      ],
+      likely: [
+        "yes, and 1-14",
+        "yes 15-56",
+        "yes, but 57-70",
+        "no, but 71-76",
+        "no 77-94",
+        "no, and 95-100",
+      ],
+      even: [
+        "yes, and 1-10",
+        "yes 11-40",
+        "yes, but 41-50",
+        "no, but 51-60",
+        "no 61-90",
+        "no, and 91-100",
+      ],
+      unlikely: [
+        "yes, and 1-6",
+        "yes 7-24",
+        "yes, but 25-30",
+        "no, but 31-44",
+        "no 45-86",
+        "no, and 87-100",
+      ],
+      impossible: [
+        "yes, and 1-2",
+        "yes 3-8",
+        "yes, but 9-10",
+        "no, but 11-28",
+        "no 29-82",
+        "no, and 83-100",
+      ],
+    });
+  });
+  it("every d100 total gives exactly one answer, a yes exactly as often as the odds say, and better odds never a worse answer (property)", () => {
+    for (const o of ODDS) {
+      const answers = Array.from({ length: 100 }, (_, i) =>
+        answerFor(i + 1, o),
+      );
+      expect(answers.filter((a) => a.startsWith("yes"))).toHaveLength(
+        YES_CHANCE[o],
+      );
+      for (const a of ANSWERS) expect(answers).toContain(a);
+    }
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 100 }), (n) => {
+        const rank = ODDS.map((o) => ANSWERS.indexOf(answerFor(n, o)));
+        for (let i = 1; i < rank.length; i++)
+          expect(rank[i]).toBeGreaterThanOrEqual(rank[i - 1] ?? 0);
+      }),
+    );
+  });
+});
+
+describe("asking the oracle", () => {
+  it("answers from the d100 and logs both dice with the question as their reason", () => {
+    const p = ok(ask([56, 3]));
+    expect(p.output).toMatchObject({
+      oracleTotal: 57,
+      oracleAnswer: "yes, but",
+      oracleTwist: false,
+      twistWords: null,
+    });
+    expect(p.rolls.map((r) => [r.id, r.expr, r.reason])).toEqual([
+      ["r-9", "1d100", "Is the bridge guarded?"],
+      ["r-9-2", "1d20", "Is the bridge guarded?"],
+    ]);
+    expect(p.changes).toEqual([]);
+    expect(p.summary).toBe(
+      "Asked the oracle (likely): Is the bridge guarded? yes, but (57)",
+    );
+  });
+  it("a twist rolls one word from each inspiration table, copying the starter ones in when the campaign has none", () => {
+    const p = ok(ask([0, 19, 0, 0, 5, 5]));
+    expect(p.output).toMatchObject({
+      oracleAnswer: "yes, and",
+      oracleTwist: true,
+      twistWords: ["abandon", "the weather"],
+      twistCopied: ["inspiration-action", "inspiration-subject"],
+    });
+    expect(p.changes.map((c) => c.path)).toEqual([
+      "tables/inspiration-action.md",
+      "tables/inspiration-subject.md",
+    ]);
+    expect(p.warnings.map((w) => w.code)).toEqual(["TABLE_COPIED"]);
+    expect(p.rolls.map((r) => r.table ?? null)).toEqual([
+      null,
+      null,
+      "inspiration-action",
+      "inspiration-subject",
+    ]);
+  });
+  it("a twist rolls the campaign's own tables when it has them, and copies nothing", () => {
+    const own = (id: string, word: string) => {
+      const text = `---\nbardo: table\nid: ${id}\nname: "${id}"\n---\n\n- 2: ${word}\n`;
+      return [id, { text, parse: parseTableFile(text) }] as const;
+    };
+    const files = new Map([
+      own("inspiration-action", "zqsing"),
+      own("inspiration-subject", "zqmoon"),
+    ]);
+    const p = ok(ask([99, 19, 0, 1], {}, files));
+    expect(p.output).toMatchObject({
+      oracleAnswer: "no, and",
+      twistWords: ["zqsing", "zqmoon"],
+      twistCopied: [],
+    });
+    expect(p.changes).toEqual([]);
+  });
+  it("refuses bad odds, a bad question, and a player-visible question whose twist could show a GM-only table", () => {
+    expect(code(ask([0, 0], { odds: "maybe" }))).toBe("USAGE");
+    expect(code(ask([0, 0], { question: "two\nlines" }))).toBe("BAD_TEXT");
+    const text = (starterTableText("inspiration-action") ?? "").replace(
+      "bardo: table\n",
+      "bardo: table\ngm: true\n",
+    );
+    const files = new Map([
+      ["inspiration-action", { text, parse: parseTableFile(text) }],
+    ]);
+    expect(code(ask([0, 0], {}, files))).toBe("TABLE_GM_ONLY");
+    const gm = ok(ask([0, 19, 0, 0, 0, 0], { gm: true }, files));
+    expect(gm.rolls.every((r) => r.gm === true)).toBe(true);
+    expect(gm.summary).toMatch(/^GM-only: /);
+  });
+  it("is deterministic given the dice (property)", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...ODDS),
+        fc.integer({ min: 0, max: 99 }),
+        fc.integer({ min: 0, max: 19 }),
+        (odds, d100, d20) => {
+          const dice = [d100, d20, 0, 0, 0, 0];
+          const a = ok(ask(dice, { odds }));
+          const b = ok(ask(dice, { odds }));
+          expect(a.output).toEqual(b.output);
+          expect(a.output).toMatchObject({
+            oracleAnswer: answerFor(d100 + 1, odds),
+            oracleTwist: d20 === 19,
+          });
+        },
+      ),
+    );
+  });
+  it("asking the same question again with nothing in between is a re-ask, flagged like a re-roll", () => {
+    const line = (seq: number, reason: string): RollLine => ({
+      v: 1,
+      type: "roll",
+      id: `r-${seq}`,
+      seq,
+      ts: "",
+      minute: 0,
+      expr: "1d100",
+      who: null,
+      reason,
+      check: null,
+      terms: [],
+      total: 1,
+    });
+    const event = (seq: number, command: string) => ({
+      v: 1 as const,
+      seq,
+      id: `ev-${seq}`,
+      ts: "",
+      minute: 0,
+      command,
+      summary: "",
+      data: {},
+      files: [],
+      rolls: [],
+      undoes: null,
+      undoable: true,
+    });
+    const rerolls = findRerolls(
+      [
+        line(1, "Is it locked?"),
+        line(2, "is it  LOCKED?"),
+        line(4, "Is it locked?"),
+      ],
+      [
+        event(1, "oracle"),
+        event(2, "oracle"),
+        event(3, "record"),
+        event(4, "oracle"),
+      ],
+    );
+    expect([...rerolls]).toEqual([["r-2", "r-1"]]);
+  });
+});

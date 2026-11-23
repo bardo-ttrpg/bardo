@@ -19,7 +19,7 @@ const fresh = async () => {
   return dir;
 };
 // The gate tests cover every play command, those of the modules too, so these campaigns have them on.
-const ALL_MODULES = ["world", "calendar", "combat"];
+const ALL_MODULES = ["world", "calendar", "combat", "oracle"];
 const built = async () => {
   const dir = await fresh();
   for (const args of [
@@ -221,6 +221,7 @@ describe("the strict gate", () => {
     ["time", "schedule", "The bell rings.", "--in", "1h"],
     ["fight", "start", "ash", "--order", "ash"],
     ["table", "roll", "upbringing", "--reason", "x"],
+    ["oracle", "Is the gate open?", "--odds", "even"],
     ["table", "roll", "upbringing", "--who", "masked-guard", "--reason", "x"],
   ];
   // Refused in setup: a GM-only roll is never character creation.

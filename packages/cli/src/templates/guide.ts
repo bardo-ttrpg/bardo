@@ -216,6 +216,21 @@ const MODULE_GUIDES: Readonly<Record<string, ModuleGuide>> = {
     ],
     plays: "`fight`, ",
   },
+  oracle: {
+    sections: [
+      `## The oracle
+
+- Ask the oracle when the answer is not yours to decide and nobody at the table knows it: solo play, or a question the player asks that the setting, the rules and the campaign's files leave open (is the guard awake? is there a boat?). When you already know the answer, or the rules have a check for it, do not ask. Put it as a yes-or-no question: \`bardo oracle "<question>" --odds <odds>\`.
+- Pick the odds honestly from the fiction before you ask, never from the answer you want: \`certain\` (a yes 90 times in 100), \`likely\` (70), \`even\` (50), \`unlikely\` (30), \`impossible\` (10, for what only a surprise would make true). Bardo rolls a d100: at or under that chance it is a yes. The lowest fifth of the yes side is **yes, and**, the fifth of it nearest the no side **yes, but**; the fifth of the no side nearest the yes side is **no, but**, and its highest fifth **no, and**.
+- Read **and** as more than was asked, in the same direction (yes, and the bridge is guarded by someone they know; no, and the road beyond is flooded too). Read **but** as a cost or catch the other way (yes, but the guard is asleep at his post; no, but there is a ford upstream). Plain yes and no are just that.
+- A d20 rolled with it adds a twist on a 20 (5 questions in 100): two inspiration words, an action and a subject, rolled from the campaign's \`inspiration-action\` and \`inspiration-subject\` tables. Read them loosely into the answer: something unexpected comes in. A campaign without those tables gets Bardo's starter ones copied into \`tables/\` by the first twist (\`TABLE_COPIED\`); edit them to fit the setting.
+- The answer is logged like a roll, with the question as its reason, and \`bardo undo\` voids it. Never ask the same question again to get a better answer: like a re-roll, a question asked again with nothing happening in between is flagged \`REROLL\` by the oracle, \`history\` and \`check\`. Ask again only once the situation has changed. \`--gm\` asks for the GM alone: no player view shows the question or its answer; never show that output to the player.`,
+    ],
+    rows: [
+      `| \`bardo oracle "<question>" --odds certain\\|likely\\|even\\|unlikely\\|impossible [--gm]\` | Ask a yes-or-no question nobody at the table knows the answer to; logged like a roll. |`,
+    ],
+    plays: "`oracle`, ",
+  },
 };
 
 const commandTable = (m: On) =>
@@ -305,7 +320,7 @@ const reference = (m: On) =>
     facts,
     tables,
     time,
-    ...moduleSections(m, "calendar", "combat", "world"),
+    ...moduleSections(m, "calendar", "combat", "world", "oracle"),
     style,
     commandTable(m),
     errorTable(m),

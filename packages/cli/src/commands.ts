@@ -10,6 +10,7 @@ import { learn } from "./commands/learn.ts";
 import { module } from "./commands/module.ts";
 import { move, travel } from "./commands/move.ts";
 import { name } from "./commands/name.ts";
+import { oracle } from "./commands/oracle.ts";
 import { quest } from "./commands/quest.ts";
 import { record } from "./commands/record.ts";
 import { roll } from "./commands/roll.ts";
@@ -35,6 +36,7 @@ export const command = bardo.pipe(
     roll,
     rules,
     table,
+    oracle,
     time,
     move,
     travel,

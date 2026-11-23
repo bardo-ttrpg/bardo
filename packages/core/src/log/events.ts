@@ -223,21 +223,14 @@ export function expectedHashes(
 }
 
 const normal = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-/** Where a roll stands among its event's rolls: 1 for r-<seq>, n for r-<seq>-<n>. */
-const placeOf = (id: string) => /^r-\d+-(\d+)$/.exec(id)?.[1] ?? "1";
-
 /**
- * What makes two rolls the same roll: who, the check or table, the reason (or the dice, with
- * none) and the roll's place in its event, so the rolls of one event never repeat each other. A
- * GM-only roll repeats only GM-only rolls, so a player's roll is never flagged against one.
+ * What makes two rolls the same roll: who, the check or table, and the reason (or the dice, with
+ * none). A GM-only roll repeats only GM-only rolls, so a player's roll is never flagged against one.
  */
 const rollKey = (
-  r: Pick<
-    RollLine,
-    "id" | "who" | "reason" | "expr" | "check" | "gm" | "table"
-  >,
+  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "gm" | "table">,
 ) =>
-  `${r.gm === true ? "gm|" : ""}${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|${placeOf(r.id)}|`}${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
+  `${r.gm === true ? "gm|" : ""}${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
 
 /** Map from a roll id to the id of the earlier roll it repeats. */
 export function findRerolls(
@@ -266,6 +259,9 @@ export function findRerolls(
     }
     const k = rollKey(r);
     const prev = last.get(k);
+    // The rolls of one event (a table rolled three times, the oracle's two dice) never repeat each
+    // other: a later event's roll repeats the first of them.
+    if (prev?.seq === r.seq) continue;
     if (prev) out.set(r.id, prev.id);
     last.set(k, r);
   }

@@ -421,6 +421,7 @@ describe("the setup gate", () => {
     "fight",
     "counter",
     "condition",
+    "oracle",
   ];
   it("refuses exactly the commands that play while in setup", () => {
     expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());

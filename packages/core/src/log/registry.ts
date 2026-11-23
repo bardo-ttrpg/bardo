@@ -419,6 +419,18 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       },
     },
   ),
+  kind<Data>({
+    command: "oracle",
+    action: "*",
+    module: "oracle",
+    gate: "play",
+    // a twist copies the starter inspiration tables into a campaign that has none
+    writes: ["table"],
+    parse: any,
+    // An answer is the table's: every player view sees it, unless it was asked with --gm.
+    player: ({ e, data }) => (data.gm !== true ? e.summary : null),
+    story: false,
+  }),
   kind({
     command: "undo",
     action: "*",

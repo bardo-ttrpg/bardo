@@ -1,6 +1,6 @@
 import { type Refusal, refuse } from "../errors.ts";
 import { sha256Hex } from "../hash.ts";
-import { MODULE_IDS } from "../modules/enabled.ts";
+import { LEGACY_MODULE_IDS } from "../modules/enabled.ts";
 
 /**
  * A campaign's AGENTS.md as a file format: Bardo's text for the core and the modules that are on,
@@ -70,7 +70,7 @@ export function readGuideFile(raw: string): GuideFile {
     LEGACY_GUIDE_BODIES.has(sha256Hex(text.slice(text.indexOf("\n") + 1)));
   return {
     intact: legacy,
-    modules: legacy ? MODULE_IDS : null,
+    modules: legacy ? LEGACY_MODULE_IDS : null,
     hasNotes,
     notes: at < 0 ? "" : notes,
   };

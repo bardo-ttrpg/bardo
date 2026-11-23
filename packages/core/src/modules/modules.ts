@@ -136,4 +136,19 @@ export const MODULES: readonly ModuleSpec[] = [
       "fight start turn turns round current order left join leave end note tally tallytext",
     ),
   },
+  {
+    id: "oracle",
+    name: "Oracle",
+    goodFor:
+      "Good for solo play, or when nobody at the table knows the answer: a yes-or-no question put to the dice at odds chosen from the fiction (bardo oracle).",
+    commands: ["oracle"],
+    events: ["oracle/*"],
+    views: [],
+    guide: "oracle",
+    errors: [],
+    words: words(
+      "oracle oraclequestion oracleodds oracleroll oracletotal oracleanswer oracletwist",
+      "twistwords twistcopied",
+    ),
+  },
 ];

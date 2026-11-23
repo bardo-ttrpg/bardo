@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LEGACY_MODULE_IDS } from "@bardo/core";
 import { agentsGuide, skillGuide } from "../src/templates/guide.ts";
 
 const write = (rel: string, text: string) => {
@@ -16,4 +17,5 @@ const example = "../../../examples/test-campaign/";
 const { name } = JSON.parse(
   readFileSync(new URL(`${example}bardo.json`, import.meta.url), "utf8"),
 ) as { name: string };
-write(`${example}AGENTS.md`, agentsGuide(name));
+// The example is a format-1 campaign, so its guide covers the modules such a campaign has on.
+write(`${example}AGENTS.md`, agentsGuide(name, LEGACY_MODULE_IDS));
