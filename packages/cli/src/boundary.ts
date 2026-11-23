@@ -101,6 +101,16 @@ const hidesPath = (lens: Lens, value: unknown): boolean => {
 export const UNVIEWABLE =
   "The party view could not be built, so Bardo shows no details. Run bardo check, fix what it reports, then run the command again.";
 
+/**
+ * The hint an error keeps when the party view cannot be built: for an error about this Bardo,
+ * not the campaign's files, UNVIEWABLE's "fix what check reports" would contradict it (review
+ * m7 P3-14). Fixed text only, never the campaign's.
+ */
+const UNVIEWABLE_HINTS: Readonly<Record<string, string>> = {
+  CAMPAIGN_TOO_NEW:
+    "Update Bardo (pnpm add -g @bardo-ttrpg/cli), then run the command again; bardo check names the campaign's format.",
+};
+
 const redactWarnings = (lens: Lens, ws: readonly Warning[]): Warning[] =>
   ws.map((w) => ({
     ...w,
@@ -307,7 +317,14 @@ export const protect = (outcome: Outcome) =>
     );
     const lens = built._tag === "Success" ? built.success.lens : null;
     if (lens === null) {
-      if (!o.ok) return failed(bardoError(o.error.code, undefined, UNVIEWABLE));
+      if (!o.ok)
+        return failed(
+          bardoError(
+            o.error.code,
+            undefined,
+            UNVIEWABLE_HINTS[o.error.code] ?? UNVIEWABLE,
+          ),
+        );
       if (recorded !== null)
         return printed({
           command: o.success.command,

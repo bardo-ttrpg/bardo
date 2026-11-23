@@ -14,6 +14,26 @@ import { MODULES } from "../modules/modules.ts";
 import { type Noop, type Plan, plan } from "./plan.ts";
 
 /**
+ * Combat switched off while a fight runs would leave a live fight no command can reach, which
+ * comes back when combat is on again (review m7 P3-13): end it first.
+ */
+export function refuseMidFight(
+  before: CampaignConfig,
+  after: CampaignConfig,
+  fighting: boolean,
+): Refusal | null {
+  return fighting &&
+    modulesOn(before).includes("combat") &&
+    !modulesOn(after).includes("combat")
+    ? refuse(
+        "FIGHT_ACTIVE",
+        "A fight is running, so combat cannot be switched off: its turn order would stay hidden until combat is on again.",
+        "End it first with bardo fight end, then switch combat off.",
+      )
+    : null;
+}
+
+/**
  * One module as `bardo module` lists it. Its keys are compounds, so no plain word becomes one a
  * secret value cannot be searched for.
  */
@@ -67,6 +87,8 @@ export function decideModuleSwitch(
     readonly force?: boolean;
   },
   config: CampaignConfig,
+  /** Whether a fight is running (the engine state's fight). */
+  fighting = false,
 ): Plan<ModuleSwitchOutput> | Noop<ModuleSwitchOutput> | Refusal {
   if (input.ids.length === 0)
     return refuse("USAGE", "Name at least one module: bardo module on <id>...");
@@ -86,6 +108,8 @@ export function decideModuleSwitch(
     moduleList: moduleLines(next),
   };
   if (changed.length === 0) return { noop: true, output };
+  const midFight = refuseMidFight(config, next, fighting);
+  if (midFight) return midFight;
   const names = changed.map((id) => moduleSpec(id)?.name ?? id).join(", ");
   return plan({
     command: "module",

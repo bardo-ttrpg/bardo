@@ -22,7 +22,12 @@ import {
   validAnswer,
   validQuestion,
 } from "../story/sessionZero.ts";
-import { checkModuleIds, type ModuleLine, moduleLines } from "./module.ts";
+import {
+  checkModuleIds,
+  type ModuleLine,
+  moduleLines,
+  refuseMidFight,
+} from "./module.ts";
 import { type Noop, type Plan, plan } from "./plan.ts";
 
 /**
@@ -260,6 +265,8 @@ export function decideModulesAnswer(
   },
   sz: SessionZero,
   config: CampaignConfig,
+  /** Whether a fight is running (the engine state's fight). */
+  fighting = false,
 ): Plan<ModulesAnswerOutput> | Noop<ModulesAnswerOutput> | Refusal {
   const ids = [...new Set(input.ids.map((s) => s.trim().toLowerCase()))];
   const none = ids.length === 1 && ids[0] === "none";
@@ -290,6 +297,8 @@ export function decideModulesAnswer(
     answers: sz.answers.map((a) => (a.id === q.id ? answer : a)),
   };
   const next = withModules(config, ordered);
+  const midFight = refuseMidFight(config, next, fighting);
+  if (midFight) return midFight;
   const configChanges =
     serializeConfig(next) === serializeConfig(config)
       ? []

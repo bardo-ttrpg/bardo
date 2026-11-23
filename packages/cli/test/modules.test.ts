@@ -213,3 +213,50 @@ describe("session zero's modules question", () => {
     expect(modules(dir)).toEqual([]);
   });
 });
+
+describe("combat off while a fight runs (review m7 P3-13)", () => {
+  it("is refused until the fight ends, by module off and by the modules answer", async () => {
+    const dir = copyExample();
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "fight",
+          "start",
+          "wren",
+          "hollis",
+          "--order",
+          "wren,hollis",
+          "--json",
+        )
+      ).json?.ok,
+    ).toBe(true);
+    const before = snapshot(dir);
+    const off = await bardoIn(dir, "module", "off", "combat", "--json");
+    expect(off.json).toMatchObject({
+      ok: false,
+      error: { code: "FIGHT_ACTIVE" },
+    });
+    const answer = await bardoIn(
+      dir,
+      "setup",
+      "answer",
+      "modules",
+      "world",
+      "--json",
+    );
+    expect(answer.json).toMatchObject({
+      ok: false,
+      error: { code: "FIGHT_ACTIVE" },
+    });
+    expect(snapshot(dir)).toEqual(before);
+    expect(
+      (await bardoIn(dir, "module", "off", "world", "--json")).json?.ok,
+    ).toBe(true);
+    await bardoIn(dir, "fight", "end");
+    expect(
+      (await bardoIn(dir, "module", "off", "combat", "--json")).json?.ok,
+    ).toBe(true);
+    cleanup(join(dir, ".."));
+  });
+});

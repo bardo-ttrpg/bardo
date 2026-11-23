@@ -147,13 +147,17 @@ describe("a campaign made before modules", () => {
       JSON.stringify({ ...config(dir), bardo: 3 }),
     );
     const before = snapshot(dir, false);
-    for (const args of [["scene"], ["record", "x"]]) {
+    for (const args of [["scene"], ["record", "x"], ["history"], ["module"]]) {
       const r = await bardoIn(dir, ...args, "--json");
       expect(r.code, args.join(" ")).toBe(4);
       expect(r.json).toMatchObject({
         ok: false,
         error: { code: "CAMPAIGN_TOO_NEW" },
       });
+      // review m7 P3-14: the hint says to update Bardo too, not to fix the campaign
+      const hint = (r.json?.error as { hint: string }).hint;
+      expect(hint, args.join(" ")).toMatch(/Update Bardo/);
+      expect(hint).not.toMatch(/fix what it reports/);
     }
     // check reports it, as it reports every file it cannot read, and --fix upgrades nothing
     const c = await bardoIn(dir, "check", "--fix", "--json");

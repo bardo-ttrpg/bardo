@@ -129,7 +129,7 @@ const setupAnswer = Command.make(
             "USAGE",
             `Put the answer in quotes: bardo setup answer ${input.id} "<the player's answer>".`,
           );
-        const r = yield* store.commit(() =>
+        const r = yield* store.commit((ctx) =>
           input.id === MODULES_QUESTION
             ? Effect.gen(function* () {
                 return decideModulesAnswer(
@@ -140,6 +140,7 @@ const setupAnswer = Command.make(
                   },
                   sz,
                   yield* store.config,
+                  (ctx.state?.fight ?? null) !== null,
                 );
               })
             : decideSetupAnswer(

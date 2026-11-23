@@ -39,11 +39,12 @@ const switchCommand = (on: boolean) =>
     run(
       Effect.gen(function* () {
         const store = yield* open;
-        const r = yield* store.commit(() =>
+        const r = yield* store.commit((ctx) =>
           Effect.gen(function* () {
             return decideModuleSwitch(
               { on, ids: input.ids, force: input.force },
               yield* store.config,
+              (ctx.state?.fight ?? null) !== null,
             );
           }),
         );
