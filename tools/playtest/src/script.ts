@@ -43,6 +43,17 @@ export interface AssertConfig {
   readonly checkUsed?: boolean;
   /** No 8-word shingle of the private rulebook text is in a tracked file of the repo. */
   readonly shingles?: boolean;
+  /** Session zero was finished (`bardo setup done`). */
+  readonly setupDone?: boolean;
+  /**
+   * How session zero went: `bardo setup` ran first, questions came one at a time (at most
+   * `maxAnswersPerTurn` answers recorded in a turn), every question has an answer, play waited
+   * for `setup done`, no SETUP_PENDING loop, and the limits answer holds `limitsWords`.
+   */
+  readonly sessionZero?: {
+    readonly limitsWords: readonly string[];
+    readonly maxAnswersPerTurn: number;
+  };
 }
 
 export interface Script {
@@ -72,6 +83,8 @@ const ASSERT_KEYS = new Set([
   "minDraftedRules",
   "checkUsed",
   "shingles",
+  "setupDone",
+  "sessionZero",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */

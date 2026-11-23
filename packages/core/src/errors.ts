@@ -218,6 +218,39 @@ export const ERROR_CODES = {
     "usage",
     "A routine slot looks like 08:00-18:00 <place> [Weekday, Weekday], inside the day, without overlapping another slot.",
   ],
+  SETUP_PENDING: [
+    "refusal",
+    "Session zero is not finished, so play waits. Run bardo setup, ask the player the next question, record the answer, and finish with bardo setup done.",
+  ],
+  SETUP_INCOMPLETE: [
+    "refusal",
+    'bardo setup done needs an answer to every question ("you decide" is one) and an open main quest. The message lists what is missing.',
+  ],
+  UNKNOWN_QUESTION: [
+    "refusal",
+    "Session zero has no question with this id. bardo setup --all lists them.",
+  ],
+  QUESTION_EXISTS: ["refusal", "Session zero already asks this question."],
+  UNKNOWN_QUEST: [
+    "refusal",
+    "No quest has this id. bardo quest list shows the quests.",
+  ],
+  MAIN_QUEST_EXISTS: [
+    "refusal",
+    "A main quest is already open; there is one at a time. Close it first, or add this one as a side quest.",
+  ],
+  QUEST_NOT_SECRET: [
+    "refusal",
+    "learn --quest is for a secret quest: main and side quests show to every player view, a personal quest to its owner.",
+  ],
+  QUEST_CLOSED: [
+    "refusal",
+    "The quest is closed and stays as it ended. Add a new quest for what comes next.",
+  ],
+  UNKNOWN_STEP: [
+    "refusal",
+    "The quest has no such step, or it is already done. bardo quest show <id> numbers its steps.",
+  ],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;
 

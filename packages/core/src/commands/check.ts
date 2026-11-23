@@ -29,6 +29,8 @@ import {
 } from "../log/events.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
+import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
+import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
 import { escapeRe } from "../text.ts";
 import { CALENDAR_PATH } from "../time/calendarFile.ts";
 import {
@@ -90,6 +92,7 @@ export const TRACKED_FOLDERS = [
   "sessions",
   "rules",
   "rules/world",
+  "story",
 ] as const;
 
 /** Files whose content is game state, so a change Bardo did not make is a hand edit. */
@@ -98,7 +101,8 @@ export const isTrackedPath = (path: string) =>
   /^(characters|npcs|places|things|knowledge|sessions)\/[^/]+\.md$/.test(
     path,
   ) ||
-  /^rules\/(?:world\/)?[^/]+\.md$/.test(path);
+  /^rules\/(?:world\/)?[^/]+\.md$/.test(path) ||
+  /^story\/[^/]+\.md$/.test(path);
 
 const at = (text: string, re: RegExp) => {
   const i = text
@@ -372,6 +376,26 @@ export function checkCampaign(input: CheckInput): CheckReport {
     },
     config?.world,
   );
+  const zero = textOf(SESSION_ZERO_PATH);
+  if (zero !== null) {
+    const z = parseSessionZero(zero);
+    if (!z.ok)
+      err(
+        "BAD_FILE",
+        `Session zero does not read (${z.issues.join(", ")}).`,
+        SESSION_ZERO_PATH,
+      );
+  }
+  const questsText = textOf(QUESTS_PATH);
+  if (questsText !== null) {
+    const q = parseQuests(questsText);
+    if (!q.ok)
+      err(
+        "BAD_FILE",
+        `The quests do not read (${q.issues.join(", ")}).`,
+        QUESTS_PATH,
+      );
+  }
   const calendarDef = world.calendar;
   if (parsed.calendar && !parsed.calendar.ok)
     err(

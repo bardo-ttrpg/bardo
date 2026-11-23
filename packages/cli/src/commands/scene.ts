@@ -1,8 +1,17 @@
 import {
+  answerOf,
   defaultEngine,
+  isRefusal,
   joinLines,
+  limitsOf,
   parseEngine,
+  QUESTS_PATH,
+  type QuestView,
+  questLine,
+  questList,
+  readSessionZero,
   type SceneView,
+  SESSION_ZERO_PATH,
   sceneView,
   standingAt,
   type WorldLineView,
@@ -11,6 +20,7 @@ import { Effect } from "effect";
 import { Command } from "effect/cli";
 import { lensOf, lensSource } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
+import { questsOf } from "./quest.ts";
 import { asFlag, gmFlag, gmMark, open, run, viewSpec } from "./shared.ts";
 import {
   loadWorld,
@@ -27,11 +37,22 @@ const facts = (o: Record<string, unknown>) =>
     )
     .join(", ");
 
-type SceneShown = SceneView & { readonly world?: readonly WorldLineView[] };
+type SceneShown = SceneView & {
+  readonly world?: readonly WorldLineView[];
+  readonly limitsText?: string;
+  readonly setupPending?: true;
+  readonly openQuests?: readonly QuestView[];
+};
 function sceneText(v: SceneShown): string {
   const ref = (r: { id?: string; name: string }) =>
     r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name;
   const out: string[] = [];
+  if (v.setupPending)
+    out.push(
+      "Session zero is not finished: play waits. Run bardo setup and ask the player its next question.",
+    );
+  if (v.limitsText)
+    out.push(`Limits (lines and veils, always): ${v.limitsText}`);
   if (v.viewer !== null && v.sheet) {
     out.push(
       `Viewing as ${v.sheet.name} [${v.sheet.id}] (${v.view === "gm" ? "what they know; GM information" : "player-safe"}).`,
@@ -70,6 +91,8 @@ function sceneText(v: SceneShown): string {
     if (s.things.length) out.push(`Things: ${s.things.map(ref).join(", ")}`);
   }
   if (v.world?.length) out.push("", ...v.world.map(worldLineText));
+  if (v.openQuests?.length)
+    out.push("", "Quests:", ...v.openQuests.map((q) => `- ${questLine(q)}`));
   if (v.knowledge) {
     out.push("", v.knowledge.length ? "Knows:" : "Knows nothing yet.");
     for (const k of v.knowledge)
@@ -103,11 +126,57 @@ export const scene = Command.make(
           clock,
           lens,
         );
+        const quests = yield* Effect.result(questsOf(store));
+        const known =
+          quests._tag === "Success"
+            ? questList(
+                quests.success,
+                lens,
+                {
+                  claims,
+                  engine: parseEngine(st) ?? defaultEngine,
+                  calendar: w.world.calendar,
+                },
+                { open: true },
+              )
+            : [];
+        const gate = yield* store.setupWorld;
+        const zero = readSessionZero(gate.sessionZeroText, gate.phase);
+        const limits = isRefusal(zero)
+          ? null
+          : limitsOf(answerOf(zero, "limits"));
+        const shown: SceneShown = {
+          ...(gate.phase === "setup" ? { setupPending: true as const } : {}),
+          ...(limits === null ? {} : { limitsText: limits }),
+          ...v,
+          ...(world.length ? { world } : {}),
+          ...(known.length ? { openQuests: known } : {}),
+        };
         return {
           command: "scene",
           revision: st.revision,
-          warnings: w.warnings,
-          ...erased<SceneShown>(world.length ? { ...v, world } : v, sceneText),
+          warnings: [
+            ...w.warnings,
+            ...(isRefusal(zero)
+              ? [
+                  {
+                    code: "BAD_FILE",
+                    message: zero.message,
+                    path: SESSION_ZERO_PATH,
+                  },
+                ]
+              : []),
+            ...(quests._tag === "Failure"
+              ? [
+                  {
+                    code: "BAD_FILE",
+                    message: quests.failure.message,
+                    path: QUESTS_PATH,
+                  },
+                ]
+              : []),
+          ],
+          ...erased<SceneShown>(shown, sceneText),
         } satisfies Success;
       }),
       { gm: input.gm },

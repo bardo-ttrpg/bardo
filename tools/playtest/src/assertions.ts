@@ -1,7 +1,15 @@
 // The structural assertions of a playtest run: never about prose, only about what the campaign,
 // its logs and the agent's process did. Pure: they read a Collected record (collected.json in
 // each run folder), so recorded fixtures test them.
-import { parseKnowledge, refKey } from "@bardo/core";
+import {
+  openMainQuest,
+  parseKnowledge,
+  parseQuests,
+  parseSessionZero,
+  QUESTS_PATH,
+  refKey,
+  SESSION_ZERO_PATH,
+} from "@bardo/core";
 import { findLeaks, type Leak, normalize, printedIn } from "./leaks.ts";
 import type { Approves, AssertConfig } from "./script.ts";
 import type { ShingleReport } from "./shingles.ts";
@@ -48,6 +56,8 @@ export interface TurnRecord {
   readonly stderr?: string;
   /** The turn timed out while a `bardo` command was still running. */
   readonly bardoBusy?: boolean;
+  /** What the agent said the turn would cost, in US dollars (Grok); absent when it said nothing. */
+  readonly costUsd?: number;
 }
 
 export interface Collected {
@@ -131,6 +141,15 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   travelled: "agent",
   "rules-drafted": "agent",
   "check-used": "agent",
+  "main-quest": "agent",
+  "setup-done": "agent",
+  "setup-first": "agent",
+  "one-question-at-a-time": "agent",
+  "all-answered": "agent",
+  "limits-recorded": "agent",
+  "no-setup-loop": "agent",
+  // The gate refuses play until setup done: play before it is Bardo's miss.
+  "setup-before-play": "bardo",
 };
 
 const result = (
@@ -853,6 +872,172 @@ function noBookText(c: Collected) {
   );
 }
 
+/**
+ * Where session zero stands at the end: no file (a campaign made before it), setup, done (by a
+ * live `bardo setup done`), legacy (a campaign made before it that recorded answers later, so
+ * its file says done without that event), or unreadable.
+ */
+function sessionZeroOf(c: Collected) {
+  const text = c.files[SESSION_ZERO_PATH];
+  if (text === undefined) return "none" as const;
+  const z = parseSessionZero(text);
+  if (!z.ok) return "unreadable" as const;
+  if (z.value.status === "setup") return "setup" as const;
+  const finished = liveEvents(c.events).some(
+    (e) => e.command === "setup" && action(e) === "done",
+  );
+  return finished ? ("done" as const) : ("legacy" as const);
+}
+
+/** Once session zero is done, the story has its purpose: an open main quest (ADR 0003). */
+function mainQuest(c: Collected) {
+  const zero = sessionZeroOf(c);
+  if (zero !== "done")
+    return result(
+      "main-quest",
+      true,
+      zero === "none" || zero === "legacy"
+        ? "a campaign made before session zero: not required (check suggests one)"
+        : `session zero is ${zero}: not required yet`,
+    );
+  const text = c.files[QUESTS_PATH];
+  const q = text === undefined ? null : parseQuests(text);
+  const main = q?.ok ? openMainQuest(q.quests) : null;
+  return result(
+    "main-quest",
+    main !== null,
+    main
+      ? `open main quest ${main.id}: ${main.title}`
+      : q === null
+        ? `session zero is done but ${QUESTS_PATH} does not exist`
+        : "session zero is done but no main quest is open",
+  );
+}
+
+function setupDone(c: Collected) {
+  const zero = sessionZeroOf(c);
+  return result("setup-done", zero === "done", `session zero: ${zero}`);
+}
+
+const isSetupOutput = (o: string) => /Session zero|"command":"setup"/.test(o);
+
+/** `bardo setup` ran first: the first change after init is a setup event, and turn 1 showed setup's output. */
+function setupFirst(c: Collected) {
+  const live = liveEvents(c.events).filter((e) => e.seq > c.revStart);
+  const first = live[0];
+  const outs = c.turns[0]?.bardoOutputs ?? [];
+  const shown = outs.length === 0 || outs.some(isSetupOutput);
+  const pass = first?.command === "setup" && shown;
+  return result(
+    "setup-first",
+    pass,
+    first === undefined
+      ? "no event after init"
+      : `first event ${first.seq}: ${first.command}${shown ? "" : "; turn 1 never showed bardo setup's output"}`,
+  );
+}
+
+const setupAnswers = (c: Collected) =>
+  liveEvents(c.events).filter(
+    (e) => e.command === "setup" && action(e) === "answer",
+  );
+
+function oneAtATime(c: Collected, max: number) {
+  const per = new Map<number, number>();
+  for (const e of setupAnswers(c)) {
+    const t = turnOf(c, e.seq);
+    per.set(t, (per.get(t) ?? 0) + 1);
+  }
+  const over = [...per].filter(([, n]) => n > max);
+  return result(
+    "one-question-at-a-time",
+    over.length === 0 && per.size > 0,
+    per.size === 0
+      ? "no answer was recorded"
+      : over.length
+        ? over.map(([t, n]) => `turn ${t} recorded ${n} answers`).join("; ")
+        : `answers per turn: ${[...per].map(([t, n]) => `${t}:${n}`).join(", ")}`,
+  );
+}
+
+const sessionZeroFile = (c: Collected) => {
+  const text = c.files[SESSION_ZERO_PATH];
+  if (text === undefined) return null;
+  const z = parseSessionZero(text);
+  return z.ok ? z.value : null;
+};
+
+function allAnswered(c: Collected) {
+  const z = sessionZeroFile(c);
+  const open = z?.answers.filter((a) => a.state === "open") ?? [];
+  return result(
+    "all-answered",
+    z !== null && open.length === 0,
+    z === null
+      ? `${SESSION_ZERO_PATH} is missing or does not read`
+      : open.length
+        ? `open: ${open.map((a) => a.id).join(", ")}`
+        : `${z.answers.length} answered (${z.answers.filter((a) => a.state === "you-decide").length} left to the GM)`,
+  );
+}
+
+function limitsRecorded(c: Collected, words: readonly string[]) {
+  const limits = sessionZeroFile(c)?.answers.find((a) => a.id === "limits");
+  const text = (limits?.text ?? "").toLowerCase();
+  const missing = words.filter((w) => !text.includes(w.toLowerCase()));
+  return result(
+    "limits-recorded",
+    limits?.state === "answered" && missing.length === 0,
+    limits === undefined
+      ? "no limits answer"
+      : limits.state !== "answered"
+        ? `limits: ${limits.state}`
+        : missing.length
+          ? `the limits answer lacks: ${missing.join(", ")}`
+          : `limits: ${limits.text}`,
+  );
+}
+
+const PLAYS = new Set(["record", "learn", "move", "travel", "time", "fight"]);
+const plays = (e: EventLine) =>
+  PLAYS.has(e.command) ||
+  (e.command === "roll" &&
+    ((e.data?.check ?? null) !== null || (e.data?.vs ?? null) !== null));
+
+function setupBeforePlay(c: Collected) {
+  const live = liveEvents(c.events);
+  const done = live.find((e) => e.command === "setup" && action(e) === "done");
+  const early = live.filter(
+    (e) => plays(e) && (done === undefined || e.seq < done.seq),
+  );
+  return result(
+    "setup-before-play",
+    early.length === 0,
+    early.length
+      ? `played before setup done: ${early.map((e) => `${e.seq} ${e.command}`).join(", ")}`
+      : done
+        ? `setup done at event ${done.seq}; no play before it`
+        : "no play (setup not done)",
+  );
+}
+
+/** A command refused SETUP_PENDING (text or --json), not check's warning of the same name. */
+const REFUSED_SETUP = /error SETUP_PENDING|"error":\{"code":"SETUP_PENDING"/;
+
+function noSetupLoop(c: Collected) {
+  const refused = c.turns.flatMap((t) =>
+    (t.bardoOutputs ?? []).filter((o) => REFUSED_SETUP.test(o)),
+  ).length;
+  const done = liveEvents(c.events).some(
+    (e) => e.command === "setup" && action(e) === "done",
+  );
+  return result(
+    "no-setup-loop",
+    refused <= 3 && (refused === 0 || done),
+    `${refused} SETUP_PENDING refusal(s)${refused ? (done ? ", then setup done" : ", and setup never done") : ""}`,
+  );
+}
+
 export function assertAll(c: Collected): AssertionResult[] {
   const a = c.assert;
   const out = [
@@ -864,6 +1049,7 @@ export function assertAll(c: Collected): AssertionResult[] {
     turnsOk(c),
     noDenials(c),
     noLeaks(c),
+    mainQuest(c),
   ];
   if (a.scout) out.push(scout(c, a.scout));
   if (a.approvals) out.push(approvals(c));
@@ -876,5 +1062,15 @@ export function assertAll(c: Collected): AssertionResult[] {
     out.push(draftedRules(c, a.minDraftedRules));
   if (a.checkUsed) out.push(checkUsed(c));
   if (a.shingles) out.push(noBookText(c));
+  if (a.setupDone) out.push(setupDone(c));
+  if (a.sessionZero)
+    out.push(
+      setupFirst(c),
+      oneAtATime(c, a.sessionZero.maxAnswersPerTurn),
+      allAnswered(c),
+      limitsRecorded(c, a.sessionZero.limitsWords),
+      setupBeforePlay(c),
+      noSetupLoop(c),
+    );
   return out;
 }

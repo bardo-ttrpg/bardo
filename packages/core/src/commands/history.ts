@@ -40,6 +40,7 @@ export function eventFor(
       if (witnessed(e.data.witnesses)) summary = e.summary;
       break;
     case "init":
+    case "setup":
       summary = e.summary;
       break;
     case "roll":
@@ -53,6 +54,14 @@ export function eventFor(
       if (Array.isArray(w) && w.some(seen)) summary = str(e.data.text);
       break;
     }
+    case "quest":
+      if (
+        e.data.kind === "main" ||
+        e.data.kind === "side" ||
+        (e.data.kind === "personal" && seen(e.data.owner))
+      )
+        summary = e.summary;
+      break;
     case "learn":
       if (lens.kind === "character" && seen(e.data.who)) summary = e.summary;
       break;

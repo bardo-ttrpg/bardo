@@ -156,7 +156,8 @@ describe("a seeded world with one file spoiled", () => {
         const dir = await seeded();
         c.spoil(dir);
         const r = await run(dir, "check");
-        const not = (i: Issue) => i.code !== "HAND_EDIT";
+        const not = (i: Issue) =>
+          i.code !== "HAND_EDIT" && i.code !== "NO_MAIN_QUEST";
         expect(r.data.errors.filter(not).map((i) => i.code)).toEqual(c.errors);
         expect(r.data.warnings.filter(not).map((i) => i.code)).toEqual(
           c.warnings,

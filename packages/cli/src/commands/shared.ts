@@ -9,13 +9,14 @@ import {
   type RuleLookup,
   readCalendar,
   rulePath,
+  setupGate,
   type ViewSpec,
   type Warning,
 } from "@bardo/core";
 import { Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 import { emission, type Outcome, type Printed, protect } from "../boundary.ts";
-import { BardoError, bardoError, messageOf } from "../errors.ts";
+import { BardoError, bardoError, fromRefusal, messageOf } from "../errors.ts";
 import { viewLens } from "../lens.ts";
 import { emitFailure, emitSuccess, erased, type Success } from "../output.ts";
 import { readSeams } from "../seams.ts";
@@ -257,3 +258,18 @@ export const render = <D>(text: (data: D) => string, data: D) => {
     throw new Error("test fault: render");
   return text(data);
 };
+
+/**
+ * Refuses a command that plays while session zero is not finished, before it decides anything,
+ * so the player hears SETUP_PENDING rather than another error. The commit gate in the store
+ * refuses it again, for any command that does not ask here.
+ */
+export const waitsForSetup = (
+  store: Store,
+  command: string,
+  data: Readonly<Record<string, unknown>> = {},
+) =>
+  Effect.gen(function* () {
+    const waiting = setupGate(command, yield* store.setupWorld, data);
+    if (waiting) return yield* fromRefusal(waiting);
+  });

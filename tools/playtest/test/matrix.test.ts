@@ -369,6 +369,24 @@ describe("unavailableReason", () => {
       ]),
     ).toMatch(/^turn 2: usage limit/);
   });
+  it("Grok's free usage limit (as a real run reported it) makes the agent unavailable", () => {
+    expect(
+      unavailableReason(0, [
+        turn({ revEnd: 11 }),
+        turn({
+          turn: 6,
+          exitCode: 1,
+          error:
+            "error_during_execution: You’ve reached your free Grok Build usage limit for now. Get SuperGrok for much higher limits, o",
+          texts: [],
+          final: "",
+          revEnd: 11,
+        }),
+      ]),
+    ).toMatch(
+      /^turn 6: usage limit: error_during_execution: You’ve reached your free Grok Build usage limit/,
+    );
+  });
   it("Claude's limit message in its result, and a rate limit in stderr", () => {
     expect(
       unavailableReason(0, [
@@ -477,7 +495,53 @@ describe("planMatrix", () => {
       timeoutSec: 900,
       onlyFailed: null,
       missing: {},
+      refused: [],
     });
+  });
+  it("antigravity and grok are on the default list; setup-24xx is refused for them and planned for the others", () => {
+    const p = planMatrix(
+      {
+        agents: null,
+        scripts: ["core-10", "setup-24xx"],
+        runs: null,
+        turns: null,
+        timeoutSec: null,
+        onlyFailed: null,
+      },
+      ["claude", "antigravity", "grok"],
+      null,
+    );
+    expect(p.cells).toEqual([
+      { agent: "claude", script: "core-10" },
+      { agent: "claude", script: "setup-24xx" },
+      { agent: "antigravity", script: "core-10" },
+      { agent: "grok", script: "core-10" },
+    ]);
+    expect(p.refused).toEqual([
+      { agent: "antigravity", script: "setup-24xx" },
+      { agent: "grok", script: "setup-24xx" },
+    ]);
+    expect(p.missing).toEqual({});
+  });
+  it("the summary names each refused cell and why", () => {
+    const m: MatrixReport = {
+      started: "2026-11-21T00:00:00.000Z",
+      finished: "2026-11-21T00:01:00.000Z",
+      seconds: 60,
+      settings: {
+        cells: [],
+        runs: 1,
+        turns: null,
+        timeoutSec: 900,
+        onlyFailed: null,
+      },
+      cells: [],
+      unavailable: {},
+      refused: [{ agent: "grok", script: "setup-24xx" }],
+    };
+    expect(formatSummary(m, "m.json").join("\n")).toMatch(
+      /grok setup-24xx: not run: the private rulebook is not sent/,
+    );
   });
   it("an agent named but not on PATH is missing; scripted needs no binary", () => {
     const p = planMatrix(
@@ -514,7 +578,9 @@ describe("planMatrix", () => {
         [],
         null,
       ),
-    ).toThrow(/No agent/);
+    ).toThrow(
+      /No agent on PATH \(claude, codex, opencode, antigravity or grok\)/,
+    );
   });
 });
 
@@ -592,6 +658,7 @@ describe("--only-failed", () => {
       timeoutSec: 300,
       onlyFailed: file,
       missing: {},
+      refused: [],
     });
     expect(
       planMatrix(
@@ -702,6 +769,18 @@ describe("formatRun", () => {
       ),
     ).toBe(
       "16:26:07 opencode core-10 run 2: AGENT-FAIL (min-events), 10 s, agent-fail",
+    );
+  });
+  it("shows the cost an agent reported (grok)", () => {
+    expect(
+      formatRun(
+        { agent: "grok", script: "core-10" },
+        1,
+        outcome("pass", { costUsd: 0.4321 }),
+        at,
+      ),
+    ).toBe(
+      "16:26:07 grok core-10 run 1: PASS, 10 s, reported cost $0.4321, pass",
     );
   });
 });

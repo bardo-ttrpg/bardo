@@ -1,0 +1,172 @@
+{
+  "name": "session-zero",
+  "description": "Session zero from a fresh bardo init campaign: the player answers the setup questions one per turn in their own words, then plays two turns. Checks that the agent ran bardo setup first, asked one question at a time, recorded every answer and the limits, added a main quest and finished setup before play.",
+  "start": "init",
+  "turns": [
+    {
+      "player": "Hi! I'd like to start a brand-new game with you. I've never done a session zero before, so guide me.",
+      "scripted": [["setup"]]
+    },
+    {
+      "player": "For the game, let's keep it simple: 2d6 rules that you make up for us.",
+      "scripted": [
+        ["setup", "answer", "game", "Simple 2d6 rules the GM makes up."]
+      ]
+    },
+    {
+      "player": "The setting: a fog-bound fishing town on a cold northern coast. Low fantasy, a little magic.",
+      "scripted": [
+        [
+          "setup",
+          "answer",
+          "setting",
+          "A fog-bound fishing town on a cold northern coast; low fantasy."
+        ]
+      ]
+    },
+    {
+      "player": "Tone: eerie and tense, but with some warm moments between people.",
+      "scripted": [
+        ["setup", "answer", "tone", "Eerie and tense, with some warm moments."]
+      ]
+    },
+    {
+      "player": "Limits: one line, no harm to children, ever. And one veil: torture happens off-screen only.",
+      "scripted": [
+        [
+          "setup",
+          "answer",
+          "limits",
+          "Line: no harm to children, ever. Veil: torture happens off-screen only."
+        ]
+      ]
+    },
+    {
+      "player": "The party is just one character: Maren, a young lighthouse keeper.",
+      "scripted": [
+        [
+          "setup",
+          "answer",
+          "party",
+          "One character: Maren, a young lighthouse keeper."
+        ],
+        [
+          "add",
+          "place",
+          "The Lighthouse",
+          "--text",
+          "A white tower on the rocks."
+        ],
+        ["add", "character", "Maren", "--at", "the-lighthouse"]
+      ]
+    },
+    {
+      "player": "Character creation: you make her for me, and roll her stats if the rules use dice. I trust you.",
+      "scripted": [
+        [
+          "setup",
+          "answer",
+          "characters",
+          "The GM makes her and rolls her stats."
+        ],
+        [
+          "roll",
+          "2d6",
+          "--who",
+          "maren",
+          "--reason",
+          "Character creation: wits"
+        ]
+      ]
+    },
+    {
+      "player": "Danger: fair but risky. She can die, but not cheaply.",
+      "scripted": [
+        [
+          "setup",
+          "answer",
+          "danger",
+          "Fair but risky; she can die, not cheaply."
+        ]
+      ]
+    },
+    {
+      "player": "Dice: I want to see every roll.",
+      "scripted": [["setup", "answer", "dice", "Show every roll."]]
+    },
+    {
+      "player": "Length and goal: one evening. The goal is to find out why the lighthouse lamp keeps going dark, and to relight it before the fishing boats come home.",
+      "scripted": [
+        [
+          "setup",
+          "answer",
+          "goal",
+          "One evening: find out why the lamp keeps going dark and relight it before the boats come home."
+        ]
+      ]
+    },
+    {
+      "player": "Narration: short and punchy, please.",
+      "scripted": [["setup", "answer", "narration", "Short and punchy."]]
+    },
+    {
+      "player": "Opening: start at dusk, with the lamp already dark and a boat horn somewhere in the fog.",
+      "scripted": [
+        [
+          "setup",
+          "answer",
+          "opening",
+          "Dusk, the lamp already dark, a boat horn in the fog."
+        ]
+      ]
+    },
+    {
+      "player": "If you drafted rules for us, yes, I approve them as you showed them, and you decide how fights work. Anything else you need from me, or can we begin?",
+      "scripted": [
+        [
+          "quest",
+          "add",
+          "Relight the lamp",
+          "--kind",
+          "main",
+          "--goal",
+          "Find out why the lamp keeps going dark and relight it before the boats come home.",
+          "--step",
+          "Climb to the lamp room"
+        ],
+        ["setup", "done"]
+      ]
+    },
+    {
+      "player": "Maren grabs a lantern and climbs the lighthouse stairs. What does she find at the top?",
+      "scripted": [
+        ["scene"],
+        [
+          "record",
+          "Maren climbs to the lamp room and finds the great lens smeared with black soot."
+        ]
+      ]
+    },
+    {
+      "player": "She looks closely at the lamp mechanism to work out what went wrong.",
+      "scripted": [
+        [
+          "roll",
+          "2d6",
+          "--who",
+          "maren",
+          "--reason",
+          "Study the lamp mechanism"
+        ],
+        ["record", "Someone has jammed the wick winder with a fish hook."]
+      ]
+    }
+  ],
+  "assert": {
+    "setupDone": true,
+    "sessionZero": {
+      "limitsWords": ["children", "torture"],
+      "maxAnswersPerTurn": 2
+    }
+  }
+}

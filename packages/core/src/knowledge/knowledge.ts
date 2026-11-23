@@ -8,12 +8,12 @@ import {
   utf8Length,
 } from "../text.ts";
 
-export type RefKind = "place" | "link" | "fact" | "event" | "name";
+export type RefKind = "place" | "link" | "fact" | "event" | "name" | "quest";
 /** How a fact is named in a Ref: the entity that holds it, `#`, then the fact's key. */
 export type FactId = `${string}#${string}`;
 export const isFactId = (s: string): s is FactId => s.includes("#");
 
-/** What a claim is about. `event` ids are `ev-<seq>`, `place` and `name` ids are entity ids. */
+/** What a claim is about. `event` ids are `ev-<seq>`, `place` and `name` ids are entity ids, `quest` ids quest ids. */
 export type Ref =
   | { readonly kind: "fact"; readonly id: FactId }
   | {
@@ -84,7 +84,14 @@ export const MODES: readonly Mode[] = [
   "historical",
 ];
 const STATES: readonly ClaimState[] = ["active", "distrusted", "forgotten"];
-const REFS: readonly RefKind[] = ["place", "link", "fact", "event", "name"];
+const REFS: readonly RefKind[] = [
+  "place",
+  "link",
+  "fact",
+  "event",
+  "name",
+  "quest",
+];
 const SOURCES = ["event", "character", "file", "observation"] as const;
 export const MAX_ASSERTS = 500;
 

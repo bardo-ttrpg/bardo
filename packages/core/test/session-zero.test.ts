@@ -1,0 +1,528 @@
+// Session zero (ADR 0002): the questions, the file that keeps the answers, and the gate that
+// keeps play waiting until it is done.
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import type { Noop, Plan } from "../src/commands/plan.ts";
+import { validateWrite } from "../src/commands/plan.ts";
+import {
+  decideSetupAnswer,
+  decideSetupAsk,
+  decideSetupDone,
+  gatePhase,
+  nextMirror,
+  readSessionZero,
+  SETUP_COMMANDS,
+  sessionZeroIssues,
+  setupGate,
+  setupPhase,
+  setupRecordIssues,
+  setupView,
+} from "../src/commands/setup.ts";
+import { isWritablePath } from "../src/commands/undo.ts";
+import { isRefusal, type Refusal } from "../src/errors.ts";
+import type { EventLine } from "../src/log/events.ts";
+import {
+  MAX_ANSWER,
+  newSessionZero,
+  nextQuestion,
+  parseSessionZero,
+  SESSION_ZERO_PATH,
+  SETUP_QUESTIONS,
+  type SessionZero,
+  serializeSessionZero,
+  validAnswer,
+} from "../src/story/sessionZero.ts";
+import { written } from "./helpers.ts";
+
+const ok = <T>(r: Plan<T> | Noop<unknown> | Refusal): Plan<T> => {
+  if (isRefusal(r)) throw new Error(`${r.code}: ${r.message}`);
+  if ("noop" in r) throw new Error("noop");
+  return r;
+};
+const code = (r: unknown) =>
+  isRefusal(r)
+    ? r.code
+    : r !== null && typeof r === "object" && "noop" in r
+      ? "NOOP"
+      : "OK";
+const after = (p: Plan): SessionZero => {
+  const z = parseSessionZero(written(p.changes[0]));
+  if (!z.ok) throw new Error(z.issues.join(","));
+  return z.value;
+};
+const answerAll = (sz: SessionZero) =>
+  sz.answers.reduce(
+    (z, a) =>
+      after(
+        ok(decideSetupAnswer({ id: a.id, answer: null, youDecide: true }, z)),
+      ),
+    sz,
+  );
+
+describe("the setup questions", () => {
+  it("are the eleven of ADR 0002, in its order", () => {
+    expect(SETUP_QUESTIONS.map((q) => q.id)).toEqual([
+      "game",
+      "setting",
+      "tone",
+      "limits",
+      "party",
+      "characters",
+      "danger",
+      "dice",
+      "goal",
+      "narration",
+      "opening",
+    ]);
+    for (const q of SETUP_QUESTIONS) {
+      expect(q.why.length).toBeGreaterThan(10);
+      expect(q.ask.length).toBeGreaterThan(10);
+      expect(q.youDecide.length).toBeGreaterThan(10);
+    }
+  });
+  it("are asked one at a time, in order", () => {
+    let sz = newSessionZero();
+    for (const q of SETUP_QUESTIONS) {
+      expect(nextQuestion(sz)?.id).toBe(q.id);
+      expect(setupView(sz, false).nextQuestion?.askAs).toBe(q.ask);
+      sz = after(
+        ok(
+          decideSetupAnswer(
+            { id: q.id, answer: `Answer to ${q.id}`, youDecide: false },
+            sz,
+          ),
+        ),
+      );
+    }
+    expect(nextQuestion(sz)).toBeNull();
+  });
+});
+
+describe("the session zero file", () => {
+  it("is a path commands may write, and reads back", () => {
+    expect(isWritablePath(SESSION_ZERO_PATH)).toBe(true);
+    const text = serializeSessionZero(newSessionZero());
+    expect(validateWrite(SESSION_ZERO_PATH, text)).toBeNull();
+    expect(validateWrite(SESSION_ZERO_PATH, "# nothing\n")?.code).toBe(
+      "BAD_INPUT",
+    );
+    expect(text).toContain(
+      "## Limits: lines and veils\n<!-- q:limits open -->",
+    );
+  });
+  it("round-trips any answers (property)", () => {
+    const answer = fc
+      .array(
+        fc.oneof(
+          fc.string({ minLength: 1, maxLength: 40 }),
+          fc.constantFrom(
+            "Lines: spiders.",
+            "Veils: torture",
+            "None.",
+            "  - a list item",
+          ),
+        ),
+        { minLength: 1, maxLength: 5 },
+      )
+      .map((ls) => ls.join("\n"));
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.tuple(fc.nat({ max: 10 }), fc.option(answer, { nil: null })),
+          {
+            maxLength: 12,
+          },
+        ),
+        fc.boolean(),
+        (steps, done) => {
+          let sz: SessionZero = {
+            ...newSessionZero(),
+            status: done ? "done" : "setup",
+          };
+          for (const [i, a] of steps) {
+            const id = SETUP_QUESTIONS[i]?.id ?? "game";
+            const r = decideSetupAnswer(
+              { id, answer: a, youDecide: a === null },
+              sz,
+            );
+            if (isRefusal(r)) {
+              expect(
+                a === null || !validAnswer(a.trim()) || a.length > MAX_ANSWER,
+              ).toBe(true);
+              continue;
+            }
+            if ("noop" in r) continue;
+            sz = after(r);
+          }
+          const text = serializeSessionZero(sz);
+          const back = parseSessionZero(text);
+          expect(back.ok).toBe(true);
+          if (back.ok) expect(back.value).toEqual(sz);
+        },
+      ),
+    );
+  });
+  it("keeps the player's words, and marks what they left to the GM", () => {
+    let sz = newSessionZero();
+    sz = after(
+      ok(
+        decideSetupAnswer(
+          {
+            id: "limits",
+            answer: "Lines: no spiders.\nVeils: torture stays off-screen.",
+            youDecide: false,
+          },
+          sz,
+        ),
+      ),
+    );
+    sz = after(
+      ok(decideSetupAnswer({ id: "tone", answer: null, youDecide: true }, sz)),
+    );
+    const text = serializeSessionZero(sz);
+    expect(text).toContain(
+      "## Limits: lines and veils\n<!-- q:limits answered -->\nLines: no spiders.\nVeils: torture stays off-screen.\n",
+    );
+    expect(text).toContain(
+      "## Tone\n<!-- q:tone you-decide -->\n_The player left this to the GM._\n",
+    );
+    expect(setupView(sz, false).limitsText).toBe(
+      "Lines: no spiders.\nVeils: torture stays off-screen.",
+    );
+  });
+  it("refuses a file it cannot read, and a campaign without one is set up", () => {
+    expect(readSessionZero(null, "legacy")).toMatchObject({ status: "done" });
+    expect(code(readSessionZero("garbage", "setup"))).toBe("BAD_FILE");
+    const text = serializeSessionZero(newSessionZero());
+    for (const broken of [
+      text.replace("<!-- q:tone open -->", "<!-- q:tone maybe -->"),
+      text.replace("## Tone\n<!-- q:tone open -->\n", ""),
+      text.replace(
+        "<!-- q:tone open -->",
+        "<!-- q:tone open -->\n### a heading",
+      ),
+      text.replace(
+        "<!-- q:tone open -->",
+        "<!-- q:tone open -->\nan answer on an open question",
+      ),
+      `${text}\n## Again\n<!-- q:tone open -->\n`,
+      text.replace("status:setup", "status:later"),
+    ])
+      expect(parseSessionZero(broken).ok, broken).toBe(false);
+  });
+});
+
+describe("answers", () => {
+  it("re-answering replaces; the same answer again changes nothing", () => {
+    let sz = newSessionZero();
+    sz = after(
+      ok(
+        decideSetupAnswer(
+          { id: "dice", answer: "Show all", youDecide: false },
+          sz,
+        ),
+      ),
+    );
+    const p = ok(
+      decideSetupAnswer(
+        { id: "dice", answer: "Roll secret ones", youDecide: false },
+        sz,
+      ),
+    );
+    expect(p.data).toMatchObject({
+      action: "answer",
+      question: "dice",
+      replaced: true,
+    });
+    expect(after(p).answers.find((a) => a.id === "dice")?.text).toBe(
+      "Roll secret ones",
+    );
+    expect(
+      code(
+        decideSetupAnswer(
+          { id: "dice", answer: "Show all", youDecide: false },
+          sz,
+        ),
+      ),
+    ).toBe("NOOP");
+  });
+  it("refuses an unknown question, bad text, and an answer with --you-decide", () => {
+    const sz = newSessionZero();
+    expect(
+      code(
+        decideSetupAnswer({ id: "nope", answer: "x", youDecide: false }, sz),
+      ),
+    ).toBe("UNKNOWN_QUESTION");
+    for (const bad of [
+      "<!-- x -->",
+      "# heading",
+      "a\n## heading",
+      "x".repeat(MAX_ANSWER + 1),
+      "a\u0007b",
+    ])
+      expect(
+        code(
+          decideSetupAnswer({ id: "game", answer: bad, youDecide: false }, sz),
+        ),
+        bad,
+      ).toBe("BAD_TEXT");
+    expect(
+      code(decideSetupAnswer({ id: "game", answer: "x", youDecide: true }, sz)),
+    ).toBe("USAGE");
+    expect(
+      code(
+        decideSetupAnswer({ id: "game", answer: null, youDecide: false }, sz),
+      ),
+    ).toBe("USAGE");
+  });
+  it("the GM may add questions, asked after Bardo's", () => {
+    let sz = newSessionZero();
+    const p = ok(decideSetupAsk("Any favourite books?", sz));
+    expect(p.output).toMatchObject({ questionId: "ask-1" });
+    sz = after(p);
+    sz = after(ok(decideSetupAsk("Music while we play?", sz)));
+    expect(sz.answers.map((a) => a.id).slice(-2)).toEqual(["ask-1", "ask-2"]);
+    expect(code(decideSetupAsk("any favourite books?", sz))).toBe(
+      "QUESTION_EXISTS",
+    );
+    expect(code(decideSetupAsk("# no", sz))).toBe("BAD_TEXT");
+    sz = SETUP_QUESTIONS.reduce(
+      (z, q) =>
+        after(
+          ok(decideSetupAnswer({ id: q.id, answer: null, youDecide: true }, z)),
+        ),
+      sz,
+    );
+    expect(nextQuestion(sz)?.id).toBe("ask-1");
+  });
+});
+
+describe("setup done", () => {
+  it("needs every question answered and a main quest, and lists what is missing", () => {
+    const sz = newSessionZero();
+    const r = decideSetupDone(sz, false);
+    expect(code(r)).toBe("SETUP_INCOMPLETE");
+    if (isRefusal(r)) {
+      for (const q of SETUP_QUESTIONS) expect(r.message).toContain(q.id);
+      expect(r.message).toContain("main quest");
+    }
+    const answered = answerAll(sz);
+    const noQuest = decideSetupDone(answered, false);
+    expect(code(noQuest)).toBe("SETUP_INCOMPLETE");
+    if (isRefusal(noQuest)) expect(noQuest.message).not.toContain("game (");
+    const p = ok(decideSetupDone(answered, true));
+    expect(after(p).status).toBe("done");
+    expect(code(decideSetupDone(after(p), true))).toBe("NOOP");
+  });
+});
+
+const event = (
+  seq: number,
+  command: string,
+  data: Record<string, unknown> = {},
+  undoes: number | null = null,
+): EventLine => ({
+  v: 1,
+  seq,
+  id: `ev-${seq}`,
+  ts: "t",
+  minute: 0,
+  command,
+  summary: command,
+  data,
+  files: [],
+  rolls: [],
+  undoes,
+  undoable: undoes === null,
+});
+
+describe("the setup phase comes from the log, never from the file alone", () => {
+  const inSetup = serializeSessionZero(newSessionZero());
+  const saysDone = serializeSessionZero({
+    ...newSessionZero(),
+    status: "done",
+  });
+  const started = [event(1, "init", { name: "C", setup: true })];
+  const done = [...started, event(2, "setup", { action: "done" })];
+  it("a campaign whose init started setup is in setup until a setup done stands", () => {
+    expect(setupPhase(started, inSetup)).toBe("setup");
+    expect(setupPhase(done, inSetup)).toBe("done");
+    expect(setupPhase([...done, event(3, "undo", {}, 2)], inSetup)).toBe(
+      "setup",
+    );
+  });
+  it("a deleted, renamed or hand-edited file does not open it", () => {
+    expect(setupPhase(started, null)).toBe("setup");
+    expect(setupPhase(started, saysDone)).toBe("setup");
+    expect(setupPhase(started, "garbage")).toBe("setup");
+  });
+  it("a campaign made before session zero is legacy, whatever its file says later", () => {
+    expect(setupPhase([event(1, "init", { name: "C" })], null)).toBe("legacy");
+    expect(setupPhase([], null)).toBe("legacy");
+    expect(setupPhase([], saysDone)).toBe("legacy");
+    expect(setupPhase([event(1, "roll", {})], saysDone)).toBe("legacy");
+  });
+  it("a log without init whose file says setup is in setup (a planted file opens nothing)", () => {
+    expect(setupPhase([], inSetup)).toBe("setup");
+  });
+  it("the file's status follows the phase", () => {
+    expect(readSessionZero(saysDone, "setup")).toMatchObject({
+      status: "setup",
+    });
+    expect(readSessionZero(inSetup, "done")).toMatchObject({ status: "done" });
+    expect(readSessionZero(null, "setup")).toMatchObject({ status: "setup" });
+    const hint = readSessionZero("garbage", "setup");
+    expect(isRefusal(hint) && hint.hint).toMatch(
+      /Removing it does not finish session zero/,
+    );
+    expect(isRefusal(hint) && hint.hint).not.toMatch(/\bremove it\b/i);
+  });
+  it("check reports a missing file and an edited status as errors", () => {
+    expect(
+      sessionZeroIssues("setup", null, false).errors.map((e) => e.code),
+    ).toEqual(["SESSION_ZERO_MISSING"]);
+    expect(
+      sessionZeroIssues("setup", saysDone, false).errors.map((e) => e.code),
+    ).toEqual(["SESSION_ZERO_MISMATCH"]);
+    expect(sessionZeroIssues("setup", inSetup, false)).toMatchObject({
+      errors: [],
+      warnings: [{ code: "SETUP_PENDING" }],
+    });
+    expect(sessionZeroIssues("legacy", null, false)).toEqual({
+      errors: [],
+      warnings: [],
+    });
+    expect(sessionZeroIssues("done", saysDone, true)).toEqual({
+      errors: [],
+      warnings: [],
+    });
+  });
+});
+
+describe("the setup gate", () => {
+  const inSetup = serializeSessionZero(newSessionZero());
+  const world = (sessionZeroText: string | null = inSetup) =>
+    ({ phase: "setup", sessionZeroText, party: ["ash"] }) as const;
+  // Every command name an event carries. Building waits for nothing; playing waits for session zero.
+  const BUILD = [
+    "init",
+    "setup",
+    "quest",
+    "add",
+    "rules",
+    "world",
+    "undo",
+    "accept",
+    "repair",
+  ];
+  const PLAY = [
+    "roll",
+    "record",
+    "learn",
+    "move",
+    "travel",
+    "time",
+    "fight",
+    "counter",
+    "condition",
+  ];
+  it("refuses exactly the commands that play while in setup", () => {
+    expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());
+    for (const c of BUILD) expect(setupGate(c, world()), c).toBeNull();
+    for (const c of PLAY) {
+      const r = setupGate(c, world(), c === "roll" ? { check: "notice" } : {});
+      expect(r?.code, c).toBe("SETUP_PENDING");
+      expect(r?.message).toContain(
+        "Next question: game (The game and its rules)",
+      );
+    }
+  });
+  it("lets everything run once done, and in a campaign made before session zero", () => {
+    for (const c of [...BUILD, ...PLAY]) {
+      expect(setupGate(c, { ...world(), phase: "done" })).toBeNull();
+      expect(setupGate(c, { ...world(null), phase: "legacy" })).toBeNull();
+    }
+  });
+  it("a quest deadline waits like time schedule", () => {
+    expect(setupGate("quest", world(), { action: "deadline" })?.code).toBe(
+      "SETUP_PENDING",
+    );
+    expect(setupGate("quest", world(), { action: "add" })).toBeNull();
+  });
+  it("character creation: raw dice by nobody or a party character; =n counters and conditions on one", () => {
+    const ok = [
+      ["roll", { expr: "3d6" }],
+      ["roll", { expr: "4d6kh3", who: "ash" }],
+      ["roll", { expr: "2d6+1", who: null, check: null, vs: null }],
+      ["counter", { id: "ash", set: true }],
+      ["condition", { id: "ash" }],
+    ] as const;
+    for (const [c, d] of ok)
+      expect(setupGate(c, world(), d), JSON.stringify(d)).toBeNull();
+    const no = [
+      ["roll", { expr: "2d6+WITS", who: "ash" }],
+      ["roll", { expr: "6d10>=8", who: "ash" }],
+      ["roll", { expr: "2d6", who: "goblin" }],
+      ["roll", { expr: "2d6", who: "ash", check: "notice" }],
+      ["roll", { expr: "2d6", vs: "goblin" }],
+      ["roll", {}],
+      ["counter", { id: "ash" }],
+      ["counter", { id: "goblin", set: true }],
+      ["condition", { id: "goblin" }],
+    ] as const;
+    for (const [c, d] of no)
+      expect(setupGate(c, world(), d)?.code, JSON.stringify(d)).toBe(
+        "SETUP_PENDING",
+      );
+  });
+  it("fails closed on a file it cannot read (also for character creation), and on a command it does not know", () => {
+    expect(setupGate("record", world("garbage"))?.code).toBe("BAD_FILE");
+    expect(setupGate("roll", world("garbage"), { expr: "3d6" })?.code).toBe(
+      "BAD_FILE",
+    );
+    expect(setupGate("add", world("garbage"))).toBeNull();
+    expect(setupGate("something-new", world())?.code).toBe("SETUP_PENDING");
+    expect(setupGate("record", world(null))?.message).toContain("is missing");
+  });
+  it("names the next open question, or says to finish", () => {
+    const answered = answerAll(newSessionZero());
+    expect(
+      setupGate("record", world(serializeSessionZero(answered)))?.message,
+    ).toContain("bardo setup done");
+  });
+});
+
+describe("the phase mirrored in state.json (re-review P2-R1)", () => {
+  const done = event(2, "setup", { action: "done" });
+  it("moves only on init, setup done and the undo of a setup done", () => {
+    expect(
+      nextMirror(null, "legacy", event(1, "init", { setup: true }), []),
+    ).toBe("setup");
+    expect(nextMirror(null, "legacy", event(1, "init", {}), [])).toBe("legacy");
+    expect(nextMirror("setup", "setup", done, [])).toBe("done");
+    expect(nextMirror("done", "done", event(3, "undo", {}, 2), [done])).toBe(
+      "setup",
+    );
+    expect(nextMirror("setup", "legacy", event(4, "add", {}), [])).toBe(
+      "setup",
+    );
+    expect(nextMirror(null, "setup", event(4, "add", {}), [])).toBe("setup");
+  });
+  it("the gate stays in setup on any disagreement", () => {
+    expect(gatePhase("legacy", "setup")).toBe("setup");
+    expect(gatePhase("done", "setup")).toBe("setup");
+    expect(gatePhase("legacy", "done")).toBe("setup");
+    expect(gatePhase("done", "done")).toBe("done");
+    expect(gatePhase("legacy", null)).toBe("legacy");
+  });
+  it("check reports a disagreement and a state ahead of the log", () => {
+    expect(
+      setupRecordIssues("legacy", "setup", 4, 4).map((i) => i.code),
+    ).toEqual(["SETUP_STATE_MISMATCH"]);
+    expect(
+      setupRecordIssues("setup", "setup", 4, 1).map((i) => i.code),
+    ).toEqual(["LOG_BEHIND_STATE"]);
+    expect(setupRecordIssues("done", "done", 4, 4)).toEqual([]);
+    expect(setupRecordIssues("legacy", null, 4, 4)).toEqual([]);
+  });
+});

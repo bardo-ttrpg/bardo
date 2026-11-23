@@ -9,10 +9,11 @@
 // needs no sandbox.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import type { Agent } from "./args.ts";
+import { type Agent, MATRIX_AGENTS } from "./args.ts";
 import type { Invocation } from "./proc.ts";
 
 export type RealAgent = Exclude<Agent, "scripted">;
+export const REAL_AGENTS: readonly RealAgent[] = MATRIX_AGENTS;
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -45,7 +46,154 @@ export function stateDirs(agent: RealAgent, env: Env): string[] {
         join(xdg("XDG_CONFIG_HOME", ".config"), "opencode"),
         join(xdg("XDG_STATE_HOME", ".local/state"), "opencode"),
       ];
+    case "antigravity":
+      // The OAuth token is a file here (antigravity-oauth-token), so no keyring (D-Bus) is needed.
+      return [
+        join(home, ".gemini/antigravity-cli"),
+        join(home, ".gemini/config"),
+        join(xdg("XDG_CONFIG_HOME", ".config"), "antigravity"),
+        join(xdg("XDG_CACHE_HOME", ".cache"), "antigravity"),
+      ];
+    case "grok":
+      return [join(home, ".grok")];
   }
+}
+
+/**
+ * What else the sandbox hides from one agent: every other agent's state (logins, sessions,
+ * configs: no agent reads another's credentials), and files it would load as instructions,
+ * skills, hooks, plugins or MCP servers of its own though another tool wrote them (Grok reads
+ * ~/.claude, ~/.cursor and ~/.agents; Antigravity its global GEMINI.md and AGENTS.md). Never a
+ * path that holds, or lies in, the agent's own state.
+ */
+export function agentHiddenPaths(agent: RealAgent, env: Env): string[] {
+  const own = stateDirs(agent, env);
+  const home = env.HOME as string;
+  const others = REAL_AGENTS.filter((a) => a !== agent).flatMap((a) =>
+    stateDirs(a, env),
+  );
+  const extra = (() => {
+    switch (agent) {
+      case "claude":
+      case "codex":
+      case "opencode":
+        return [];
+      case "antigravity":
+        return [
+          join(home, ".gemini/AGENTS.md"),
+          join(home, ".gemini/GEMINI.md"),
+          join(home, ".agents"),
+        ];
+      case "grok":
+        return [join(home, ".cursor"), join(home, ".agents")];
+    }
+  })();
+  const overlaps = (p: string) =>
+    own.some((o) => p === o || p.startsWith(`${o}/`) || o.startsWith(`${p}/`));
+  return [...new Set([...others, ...extra])].filter((p) => !overlaps(p));
+}
+
+/**
+ * A path mounted after the writable binds, so it holds even inside the run folder or the
+ * agent's state: an empty read-only folder or file in its place, or the path as it is but
+ * read-only.
+ */
+export interface Sealed {
+  readonly path: string;
+  /**
+   * empty-dir: an empty read-only folder; empty-file: an empty read-only file; read-only: the
+   * path as it is, read-only; scratch-dir: a fresh empty writable folder for this turn only, so
+   * nothing written there outlives the turn (for a tool that must write its own folder);
+   * pinned: the path bound onto itself, writable, so it cannot be renamed or replaced (the
+   * campaign: a replaced folder would come back without its seals, re-review F5).
+   */
+  readonly as:
+    | "empty-dir"
+    | "empty-file"
+    | "read-only"
+    | "scratch-dir"
+    | "pinned";
+}
+
+/**
+ * The campaign paths Grok and Antigravity load configuration from (hooks, MCP and LSP servers,
+ * plugins, rules, skills, settings, a shell environment), and .git, whose config git runs
+ * commands from (review m5-new-agents F1, F2). Sealed, the agent can neither plant one nor
+ * have one read.
+ */
+export const CAMPAIGN_CONFIG = {
+  dirs: [
+    // Antigravity reads its workspace customizations from any of these four (re-review F1).
+    ".agents",
+    ".agent",
+    "_agents",
+    "_agent",
+    ".claude",
+    ".codex",
+    ".cursor",
+    ".gemini",
+    ".grok",
+    ".opencode",
+  ],
+  files: [".envrc", ".lsp.json", ".mcp.json"],
+  readOnly: [".git"],
+} as const;
+
+/**
+ * What the sandbox seals for one agent: the campaign's config paths, for every agent, since any
+ * of them could plant a hook, plugin or server for another tool or its own next turn; for
+ * OpenCode its permission file read-only and its other config names empty (it could approve
+ * itself); for Grok its folder trust store, read as empty: no folder is trusted, so Grok loads
+ * no project MCP server, hook, plugin, rule or skill whatever the owner trusted outside the run.
+ */
+export function sealedPaths(
+  agent: RealAgent,
+  campaign: string,
+  env: Env,
+): Sealed[] {
+  const inCampaign: Sealed[] = [
+    { path: campaign, as: "pinned" },
+    ...CAMPAIGN_CONFIG.dirs.map((d) => ({
+      path: join(campaign, d),
+      as: "empty-dir" as const,
+    })),
+    ...CAMPAIGN_CONFIG.files.map((f) => ({
+      path: join(campaign, f),
+      as: "empty-file" as const,
+    })),
+    ...CAMPAIGN_CONFIG.readOnly.map((f) => ({
+      path: join(campaign, f),
+      as: "read-only" as const,
+    })),
+  ];
+  if (agent === "opencode")
+    return [
+      // OpenCode writes .opencode/.gitignore when it starts, so its folder cannot be read-only:
+      // a scratch folder each turn, loaded empty, gone before the next turn starts.
+      ...inCampaign.map((x) =>
+        x.path === join(campaign, ".opencode")
+          ? { path: x.path, as: "scratch-dir" as const }
+          : x,
+      ),
+      { path: join(campaign, "opencode.json"), as: "read-only" },
+      ...["opencode.jsonc", ".opencode.json"].map((f) => ({
+        path: join(campaign, f),
+        as: "empty-file" as const,
+      })),
+    ];
+  if (agent !== "grok") return inCampaign;
+  const [grokHome] = stateDirs("grok", env);
+  return [
+    ...inCampaign,
+    // A second layer under the Write(./**) rule: Grok's own config can turn folder trust off
+    // and its hooks run in -p (re-review F4).
+    { path: join(grokHome as string, "config.toml"), as: "read-only" },
+    { path: join(grokHome as string, "hooks"), as: "empty-dir" },
+    {
+      path: join(grokHome as string, "trusted_folders.toml"),
+      as: "empty-file",
+    },
+  ];
 }
 
 /** A path the sandbox hides: an empty tmpfs over a folder, /dev/null over anything else. */
@@ -96,13 +244,14 @@ export const PRIVATE_HOME = [
 
 /**
  * What the sandbox hides, when it exists: the host's control sockets, private files under
- * HOME, and `privateDirs` (the checkout's private/, which holds the run folder: the run
+ * HOME, the agent's own extra paths (agentHiddenPaths), and `privateDirs` (the checkout's private/, which holds the run folder: the run
  * folder is bound back after). Each real path once (/var/run is often /run).
  */
 export function hiddenPaths(opts: {
   readonly home: string;
   readonly uid: number;
   readonly privateDirs: readonly string[];
+  readonly agentPaths?: readonly string[];
   readonly inspect?: Inspect;
 }): Hidden[] {
   const inspect = opts.inspect ?? inspectHost;
@@ -111,6 +260,7 @@ export function hiddenPaths(opts: {
   for (const p of [
     ...HOST_SOCKETS(opts.uid),
     ...PRIVATE_HOME.map((f) => join(opts.home, f)),
+    ...(opts.agentPaths ?? []),
     ...opts.privateDirs,
   ]) {
     const at = inspect(p);
@@ -132,10 +282,28 @@ export function sandboxed(
     readonly writable: readonly string[];
     /** Hidden (see hiddenPaths), before the run folder and the state are bound back. */
     readonly hide: readonly Hidden[];
+    /** Sealed (see sealedPaths), after them. */
+    readonly sealed?: readonly Sealed[];
+    /**
+     * An empty read-only file outside the run folder, bound over each sealed file (/dev/null
+     * there cannot be opened: the sandbox mounts it without devices).
+     */
+    readonly emptyFile?: string;
   },
 ): Invocation {
   if (!isAbsolute(opts.runDir) || opts.runDir === "/")
     throw new Error(`Bad run folder for the sandbox: ${opts.runDir}`);
+  const empty = opts.emptyFile;
+  if (
+    opts.sealed?.some((x) => x.as === "empty-file") &&
+    (!empty ||
+      !isAbsolute(empty) ||
+      empty === opts.runDir ||
+      empty.startsWith(`${opts.runDir}/`))
+  )
+    throw new Error(
+      "Sealing a file needs an empty file outside the run folder (emptyFile).",
+    );
   return {
     cmd: opts.bwrap,
     args: [
@@ -159,6 +327,17 @@ export function sandboxed(
       opts.runDir,
       opts.runDir,
       ...opts.writable.flatMap((d) => ["--bind-try", d, d]),
+      ...(opts.sealed ?? []).flatMap((x) =>
+        x.as === "pinned"
+          ? ["--bind", x.path, x.path]
+          : x.as === "scratch-dir"
+            ? ["--tmpfs", x.path]
+            : x.as === "empty-dir"
+              ? ["--tmpfs", x.path, "--remount-ro", x.path]
+              : x.as === "empty-file"
+                ? ["--ro-bind", empty as string, x.path]
+                : ["--ro-bind-try", x.path, x.path],
+      ),
       "--unshare-pid",
       "--die-with-parent",
       "--chdir",

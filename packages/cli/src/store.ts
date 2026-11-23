@@ -13,6 +13,8 @@ import {
   engineFields,
   engineHash,
   type FileChange,
+  type GateWorld,
+  gatePhase,
   groupAt,
   isAgentFilePath,
   isRecord,
@@ -30,7 +32,9 @@ import {
   logRepair,
   MAX_ENTITIES,
   MAX_SEQ,
+  mirroredPhase,
   type Noop,
+  nextMirror,
   type Plan,
   type Protected,
   parseConfig,
@@ -44,8 +48,12 @@ import {
   protectedOf,
   type Refusal,
   refuseAgentFile,
+  SESSION_ZERO_PATH,
+  SETUP_STATE_KEY,
   type Sha256,
   sessionPath,
+  setupGate,
+  setupPhase,
   sha256Hex,
   stateObject,
   stateText,
@@ -80,6 +88,12 @@ const isEntityPath = (rel: string) =>
   );
 
 export const LOCK_WAIT_MS = 5000;
+
+/** The hint for a folder or a pipe where a file goes. Removing session zero's never finishes it. */
+const nonFileHint = (rel: string) =>
+  rel === SESSION_ZERO_PATH
+    ? "Replace it with the real session-zero file; Bardo writes it anew with the next bardo setup answer once it is gone. Neither finishes session zero."
+    : "Replace it with a real file, or remove it.";
 export const LOCK_UNVERIFIABLE_MS = 10 * 60_000;
 
 export interface State {
@@ -352,7 +366,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         throw bardoError(
           "BAD_FILE",
           `${rel} is not a regular file.`,
-          "Replace it with a real file, or remove it.",
+          nonFileHint(rel),
         );
       if (r.over && !cap.parsed)
         throw bardoError(
@@ -555,6 +569,31 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       };
     });
 
+    /**
+     * What the setup gate decides from: the phase from the event log (never from the file alone),
+     * the session-zero text and the party.
+     */
+    const setupWorld = Effect.gen(function* () {
+      const sessionZeroText = yield* readRaw(SESSION_ZERO_PATH);
+      const events = parseLog(
+        (yield* readRaw(EVENTS)) ?? "",
+        parseEventLine,
+      ).lines;
+      const cfg = yield* Effect.result(config);
+      const st = yield* Effect.result(state);
+      const logPhase = setupPhase(events, sessionZeroText);
+      const mirror = st._tag === "Success" ? mirroredPhase(st.success) : null;
+      return {
+        phase: gatePhase(logPhase, mirror),
+        logPhase,
+        mirror,
+        events,
+        revision: st._tag === "Success" ? st.success.revision : 0,
+        sessionZeroText,
+        party: cfg._tag === "Success" ? cfg.success.party : [],
+      } satisfies GateWorld & Record<string, unknown>;
+    });
+
     const state = Effect.gen(function* () {
       const text = yield* readRaw(STATE);
       if (text === null) {
@@ -638,7 +677,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           return yield* bardoError(
             "BAD_FILE",
             `${rel} is not a regular file.`,
-            "Replace it with a real file, or remove it.",
+            nonFileHint(rel),
           );
       });
 
@@ -757,7 +796,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         : bardoError(
             "BAD_FILE",
             `${rel} is not a regular file.`,
-            "Replace it with a real file, or remove it.",
+            nonFileHint(rel),
           );
 
     const appendNew = (rel: string, wanted: readonly string[]) =>
@@ -1271,6 +1310,25 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 warnings: decided.warnings ?? [],
               } satisfies Unchanged<N>;
             const plan = decided;
+            const gate = yield* setupWorld;
+            const waiting = setupGate(plan.command, gate, plan.data);
+            if (waiting) return yield* fromRefusal(waiting);
+            const mirror = nextMirror(
+              gate.mirror,
+              gate.logPhase,
+              {
+                command: plan.command,
+                data: plan.data,
+                undoes: plan.undoes,
+              },
+              gate.events,
+            );
+            // A campaign made before session zero keeps no mirror: it has no gate to guard.
+            const { [SETUP_STATE_KEY]: _old, ...rest } = st;
+            const mirrored: State =
+              mirror === "legacy"
+                ? { ...rest, bardo: 1, revision: st.revision, clock: st.clock }
+                : { ...st, [SETUP_STATE_KEY]: mirror };
             for (const c of plan.changes) {
               // First, so a hand-named entity file (npcs/Hollis.md) is the BAD_INPUT `check`
               // warns about (ID_MISMATCH), not the gate's INTERNAL.
@@ -1406,8 +1464,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               event: JSON.stringify(event),
               dice: dice.map((l) => JSON.stringify(l)),
               state: plan.state
-                ? stateObject(seq, plan.state, st)
-                : { ...st, revision: seq },
+                ? stateObject(seq, plan.state, mirrored)
+                : { ...mirrored, revision: seq },
             };
             yield* own(token);
             yield* writeAtomic(JOURNAL, JSON.stringify(journal));
@@ -1503,6 +1561,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       knowledge,
       logs,
       state,
+      setupWorld,
       undoBlob,
       recover,
       journalIssue,

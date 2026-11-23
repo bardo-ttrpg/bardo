@@ -8,15 +8,23 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_PACK, ruleHash, serializePack } from "@bardo/core";
-import type { Agent, Options } from "./args.ts";
+import {
+  type Agent,
+  NO_RULEBOOK_AGENTS,
+  type Options,
+  rulebookRefusal,
+} from "./args.ts";
 import {
   type AssertionResult,
   assertAll,
@@ -35,7 +43,14 @@ import {
   type TurnOutput,
 } from "./drivers.ts";
 import { run } from "./proc.ts";
-import { findBwrap, hiddenPaths, sandboxed, stateDirs } from "./sandbox.ts";
+import {
+  agentHiddenPaths,
+  findBwrap,
+  hiddenPaths,
+  sandboxed,
+  sealedPaths,
+  stateDirs,
+} from "./sandbox.ts";
 import type { Script } from "./script.ts";
 import { shingleReport } from "./shingles.ts";
 
@@ -129,6 +144,29 @@ export function newRunDir(
   return paths;
 }
 
+let empty: string | null = null;
+/**
+ * An empty read-only file outside every run folder, which the sandbox binds over the files it
+ * seals (sandboxed's emptyFile). One per process, in the host's temporary folder, which the
+ * sandbox's own /tmp hides from the agent.
+ */
+export function emptyFile(): string {
+  if (empty === null || !existsSync(empty)) {
+    const dir = mkdtempSync(join(tmpdir(), "bardo-playtest-"));
+    empty = join(dir, "empty");
+    writeFileSync(empty, "");
+    chmodSync(empty, 0o444);
+    process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+  }
+  return empty;
+}
+
+/** The campaign's guide (AGENTS.md) as it is now, or null when it has none. */
+export const readGuide = (campaign: string): string | null => {
+  const f = join(campaign, "AGENTS.md");
+  return existsSync(f) ? readFileSync(f, "utf8") : null;
+};
+
 /** Text files of the campaign (relative path -> text), without .bardo/, .git/ and the rulebook. */
 export function campaignFiles(campaign: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -182,7 +220,15 @@ export interface RunReport {
   readonly verdict: Verdict;
   readonly assertions: readonly AssertionResult[];
   readonly collected: Collected;
+  /** The cost the agent reported for the whole run, in US dollars; null when it reported none. */
+  readonly costUsd: number | null;
 }
+
+/** The sum of the turns' reported costs; null when no turn reported one. */
+export const runCost = (turns: readonly { costUsd?: number }[]) =>
+  turns.some((t) => t.costUsd !== undefined)
+    ? Math.round(turns.reduce((n, t) => n + (t.costUsd ?? 0), 0) * 1e6) / 1e6
+    : null;
 
 export async function playRun(
   options: Options,
@@ -190,6 +236,9 @@ export async function playRun(
   env: Readonly<Record<string, string | undefined>> = process.env,
   log: (line: string) => void = () => {},
 ): Promise<RunReport> {
+  // Before anything else: the private rulebook never reaches these agents.
+  if (script.rulebook && NO_RULEBOOK_AGENTS.includes(options.agent))
+    throw new Error(rulebookRefusal(options.agent, script.name));
   if (!existsSync(DIST))
     throw new Error(`${DIST} is missing: run pnpm build first.`);
   // Every real agent runs inside bubblewrap; without it, no run starts.
@@ -215,6 +264,7 @@ export async function playRun(
           home: env.HOME ?? "/",
           uid: process.getuid?.() ?? -1,
           privateDirs: privateDirs(),
+          agentPaths: agentHiddenPaths(options.agent, childEnv),
         });
   log(`run: ${p.dir}`);
   const started = new Date().toISOString();
@@ -341,12 +391,15 @@ export async function playRun(
           binDir: p.bin,
           model: options.model,
           env: childEnv,
+          guide: readGuide(p.campaign),
         }),
         {
           bwrap: bwrap.path,
           runDir: p.dir,
           writable: stateDirs(options.agent, childEnv),
           hide: hide(),
+          sealed: sealedPaths(options.agent, p.campaign, childEnv),
+          emptyFile: emptyFile(),
         },
       );
       writeFileSync(
@@ -391,9 +444,10 @@ export async function playRun(
       streamComplete: out.streamComplete,
       ...(stderr === undefined ? {} : { stderr }),
       ...(bardoBusy ? { bardoBusy } : {}),
+      ...(out.costUsd === undefined ? {} : { costUsd: out.costUsd }),
     });
     log(
-      `  exit ${exitCode}${timedOut ? " (timed out)" : ""}, ${Math.round(ms / 1000)} s, revision ${revEnd}`,
+      `  exit ${exitCode}${timedOut ? " (timed out)" : ""}, ${Math.round(ms / 1000)} s, revision ${revEnd}${out.costUsd === undefined ? "" : `, reported cost $${out.costUsd}`}`,
     );
     // Without a session to resume, the later turns cannot run.
     if (options.agent !== "scripted" && turn === 1 && sessionId === null) break;
@@ -489,6 +543,11 @@ export async function playRun(
   const assertions = assertAll(collected);
   const pass = assertions.every((a) => a.pass);
   const verdict = verdictOf(assertions);
+  const costUsd = runCost(turns);
+  if (costUsd !== null)
+    log(
+      `reported cost of the run: $${costUsd} (what the agent says it would charge)`,
+    );
   writeFileSync(
     join(p.dir, "result.json"),
     `${JSON.stringify(
@@ -503,6 +562,7 @@ export async function playRun(
         finished: new Date().toISOString(),
         pass,
         verdict,
+        ...(costUsd === null ? {} : { costUsd }),
         assertions,
         turns: turns.map((t) => ({
           turn: t.turn,
@@ -513,6 +573,7 @@ export async function playRun(
           sessionId: t.sessionId,
           seconds: Math.round(t.ms / 1000),
           revEnd: t.revEnd,
+          ...(t.costUsd === undefined ? {} : { costUsd: t.costUsd }),
         })),
       },
       null,
@@ -520,7 +581,7 @@ export async function playRun(
     )}\n`,
   );
   writeFileSync(join(p.dir, "transcript.md"), transcript(collected, p.dir));
-  return { runDir: p.dir, pass, verdict, assertions, collected };
+  return { runDir: p.dir, pass, verdict, assertions, collected, costUsd };
 }
 
 export function transcript(c: Collected, runDir: string): string {

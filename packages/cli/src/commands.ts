@@ -8,10 +8,12 @@ import { init } from "./commands/init.ts";
 import { learn } from "./commands/learn.ts";
 import { move, travel } from "./commands/move.ts";
 import { name } from "./commands/name.ts";
+import { quest } from "./commands/quest.ts";
 import { record } from "./commands/record.ts";
 import { roll } from "./commands/roll.ts";
 import { rules } from "./commands/rules.ts";
 import { scene } from "./commands/scene.ts";
+import { setup } from "./commands/setup.ts";
 import { bardo } from "./commands/shared.ts";
 import { time } from "./commands/time.ts";
 import { undo } from "./commands/undo.ts";
@@ -20,6 +22,8 @@ import { world } from "./commands/world.ts";
 export const command = bardo.pipe(
   Command.withSubcommands([
     init,
+    setup,
+    quest,
     add,
     scene,
     roll,

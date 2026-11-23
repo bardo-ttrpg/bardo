@@ -14,6 +14,7 @@ import {
   serializeKnowledge,
 } from "../knowledge/knowledge.ts";
 import { toldClaimId } from "../knowledge/telling.ts";
+import type { Quest } from "../story/quests.ts";
 import {
   HIDDEN,
   makeLens,
@@ -32,6 +33,8 @@ export interface LearnInput {
   readonly forget: string | null;
   /** `<entity>:<key>`: they learn the current value of that entity's secret. */
   readonly secret: string | null;
+  /** A quest they learn of: a secret quest shows in their views from now on. */
+  readonly quest?: string | null;
 }
 
 const isPerson = (e: Entity | undefined) =>
@@ -66,6 +69,7 @@ export type LearnOutput =
       readonly from: string | null;
       readonly name: string | null;
       readonly secret: string | null;
+      readonly quest?: string;
     };
 /** The claim they already hold, when learn has nothing new. */
 export interface LearnKnown {
@@ -82,6 +86,8 @@ export function decideLearn(
   world: {
     readonly entities: ReadonlyMap<string, Entity>;
     readonly knowledge: Knowledge;
+    /** The campaign's quests, for --quest. */
+    readonly quests?: readonly Quest[];
     /**
      * The whole campaign as a player view sees it, for --secret: whether the learner's view will
      * show the value. Without it, learn warns only for a value Bardo cannot search for.
@@ -112,7 +118,8 @@ export function decideLearn(
       input.fact !== null ||
       input.from !== null ||
       input.name !== null ||
-      input.secret !== null
+      input.secret !== null ||
+      (input.quest ?? null) !== null
     )
       return refuse(
         "USAGE",
@@ -170,6 +177,28 @@ export function decideLearn(
     valued = nameStamp(String(value));
     secretValue = value;
   }
+  const quest = input.quest ?? null;
+  if (quest !== null) {
+    if (input.name !== null || input.secret !== null)
+      return refuse(
+        "USAGE",
+        "Learn of a quest, a name or a secret, one at a time.",
+      );
+    const q = (world.quests ?? []).find((x) => x.id === quest);
+    if (!q) return refuse("UNKNOWN_QUEST", `No quest has the id “${quest}”.`);
+    if (q.kind !== "secret")
+      return refuse(
+        "QUEST_NOT_SECRET",
+        `Quest ${q.id} is a ${q.kind} quest: ${q.kind === "personal" ? "it shows to its owner alone" : "every player view shows it already"}, so learning of it changes nothing.`,
+        "Use --quest for a secret quest; for anything else, learn the fact itself.",
+      );
+    if (holder.header.kind !== "character")
+      return refuse(
+        "NOT_A_CHARACTER",
+        `“${input.who}” is an NPC: only a player character learns of a quest, since a secret quest shows in the player views of those who learned of it.`,
+      );
+    about = { kind: "quest", id: quest };
+  }
   if (input.name !== null) {
     current = world.entities.get(input.name)?.header.name;
     if (current === undefined)
@@ -204,7 +233,8 @@ export function decideLearn(
       (valued === undefined ||
         (c.about.kind === "fact" &&
           c.about.id === about.id &&
-          c.valued === valued)),
+          c.valued === valued)) &&
+      (quest === null || (c.about.kind === "quest" && c.about.id === quest)),
   );
   if (already)
     return {
@@ -269,6 +299,7 @@ export function decideLearn(
       from: input.from,
       name: input.name,
       secret: input.secret,
+      ...(quest === null ? {} : { quest }),
     },
     changes: [write],
     warnings,
@@ -281,6 +312,7 @@ export function decideLearn(
       from: input.from,
       name: input.name,
       secret: input.secret,
+      ...(quest === null ? {} : { quest }),
     },
   });
 }

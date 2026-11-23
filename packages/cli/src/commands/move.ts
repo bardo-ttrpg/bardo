@@ -8,7 +8,14 @@ import {
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { calendarOf, guarded, opt, type Shown, splitList } from "./shared.ts";
+import {
+  calendarOf,
+  guarded,
+  opt,
+  type Shown,
+  splitList,
+  waitsForSetup,
+} from "./shared.ts";
 import { firedLines } from "./time.ts";
 
 const moversArg = Argument.String("ids").pipe(
@@ -39,6 +46,7 @@ export const move = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* waitsForSetup(store, "move");
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
@@ -96,6 +104,7 @@ export const travel = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* waitsForSetup(store, "travel");
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);

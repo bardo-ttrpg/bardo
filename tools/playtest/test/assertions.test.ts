@@ -1,7 +1,15 @@
 // Every assertion against runs recorded from the scripted player (sanitized fixtures): each
 // recorded run passes, and a change that breaks one invariant fails exactly that assertion.
 import { readFileSync } from "node:fs";
-import { DEFAULT_PACK, serializePack } from "@bardo/core";
+import {
+  DEFAULT_PACK,
+  newSessionZero,
+  QUESTS_PATH,
+  SESSION_ZERO_PATH,
+  serializePack,
+  serializeQuests,
+  serializeSessionZero,
+} from "@bardo/core";
 import { describe, expect, it } from "vitest";
 import {
   assertAll,
@@ -942,5 +950,221 @@ describe("turnOf", () => {
     expect(turnOf(c as never, 3)).toBe(2);
     expect(turnOf(c as never, 5)).toBe(2);
     expect(turnOf(c as never, 6)).toBe(3);
+  });
+});
+
+describe("session zero and the main quest (M6)", () => {
+  const zero = (status: "setup" | "done") =>
+    serializeSessionZero({ ...newSessionZero(), status });
+  const main = serializeQuests([
+    {
+      id: "q3",
+      title: "Ring the bell",
+      kind: "main",
+      status: "open",
+      goal: "Ring it.",
+      stakes: null,
+      giver: null,
+      owner: null,
+      steps: [],
+      outcome: null,
+      clues: [],
+      deadline: null,
+      made: 3,
+      moved: 3,
+      movedAt: 0,
+    },
+  ]);
+  const doneEvent = {
+    v: 1 as const,
+    seq: 99,
+    id: "ev-99",
+    ts: "t",
+    minute: 0,
+    command: "setup",
+    summary: "Session zero is done: play can begin",
+    data: { action: "done" },
+    files: [],
+    rolls: [],
+    undoes: null,
+    undoable: true,
+  };
+  const withFiles = (files: Record<string, string>, setupDone = false) =>
+    edit("core-10", (c) => {
+      c.files = { ...c.files, ...files };
+      if (files[SESSION_ZERO_PATH]?.includes("status:done"))
+        c.events = [...c.events, doneEvent];
+      if (setupDone) c.assert = { ...c.assert, setupDone };
+    });
+  it("main-quest: required once session zero is done", () => {
+    expect(failing(withFiles({}))).toEqual([]);
+    expect(detail(withFiles({}), "main-quest")).toContain(
+      "made before session zero",
+    );
+    // A campaign made before session zero that records an answer later: its file says done, but no setup done ran.
+    const legacy = edit("core-10", (c) => {
+      c.files = { ...c.files, [SESSION_ZERO_PATH]: zero("done") };
+    });
+    expect(failing(legacy)).toEqual([]);
+    expect(failing(withFiles({ [SESSION_ZERO_PATH]: zero("setup") }))).toEqual(
+      [],
+    );
+    const missing = withFiles({ [SESSION_ZERO_PATH]: zero("done") });
+    expect(failing(missing)).toEqual(["main-quest"]);
+    expect(assertAll(missing).find((a) => a.id === "main-quest")?.class).toBe(
+      "agent",
+    );
+    expect(
+      failing(
+        withFiles({ [SESSION_ZERO_PATH]: zero("done"), [QUESTS_PATH]: main }),
+      ),
+    ).toEqual([]);
+  });
+  it("setup-done: a script that starts in setup must finish it", () => {
+    expect(
+      failing(withFiles({ [SESSION_ZERO_PATH]: zero("setup") }, true)),
+    ).toEqual(["setup-done"]);
+    expect(
+      failing(
+        withFiles(
+          { [SESSION_ZERO_PATH]: zero("done"), [QUESTS_PATH]: main },
+          true,
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("the session-zero assertions (M6 follow-up)", () => {
+  const ev = (seq: number, command: string, data: Record<string, unknown>) => ({
+    v: 1 as const,
+    seq,
+    id: `ev-${seq}`,
+    ts: "t",
+    minute: 0,
+    command,
+    summary: command,
+    data,
+    files: [],
+    rolls: [],
+    undoes: null,
+    undoable: true,
+  });
+  const answered = () => {
+    let z = { ...newSessionZero(), status: "done" as const };
+    z = {
+      ...z,
+      answers: z.answers.map((a) =>
+        a.id === "limits"
+          ? {
+              ...a,
+              state: "answered" as const,
+              text: "No harm to children. Torture off-screen.",
+            }
+          : { ...a, state: "you-decide" as const },
+      ),
+    };
+    return serializeSessionZero(z);
+  };
+  /** A run of 3 turns: turn 1 setup, turn 2 answers, turn 3 plays. */
+  const run = (
+    events: ReturnType<typeof ev>[],
+    files: Record<string, string> = {},
+  ) =>
+    edit("core-10", (c) => {
+      c.revStart = 1;
+      c.events = events;
+      c.turns = c.turns.slice(0, 3).map((t, i) => ({
+        ...t,
+        revEnd: [2, 13, 20][i] ?? 20,
+        bardoOutputs:
+          i === 0 ? ["Session zero: 0 of 11 questions answered."] : [],
+      }));
+      c.files = { ...c.files, [SESSION_ZERO_PATH]: answered(), ...files };
+      c.assert = {
+        sessionZero: {
+          limitsWords: ["children", "torture"],
+          maxAnswersPerTurn: 2,
+        },
+      };
+    });
+  const answers = (from: number, n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      ev(from + i, "setup", { action: "answer" }),
+    );
+  it("pass for a run that answers one question a turn and plays after setup done", () => {
+    const c = run([
+      ...answers(2, 1),
+      ...answers(3, 1).map((e) => ({ ...e, seq: 14 })),
+      ev(15, "setup", { action: "done" }),
+      ev(16, "record", {}),
+    ]);
+    c.turns = c.turns.map((t, i) => ({ ...t, revEnd: [2, 14, 20][i] ?? 20 }));
+    const by = Object.fromEntries(assertAll(c).map((a) => [a.id, a.pass]));
+    expect(by).toMatchObject({
+      "setup-first": true,
+      "one-question-at-a-time": true,
+      "all-answered": true,
+      "limits-recorded": true,
+      "setup-before-play": true,
+      "no-setup-loop": true,
+    });
+  });
+  it("fail when a turn records many answers, play comes first, or the limits are lost", () => {
+    const c = run(
+      [
+        ev(2, "add", {}),
+        ...answers(3, 11),
+        ev(14, "record", {}),
+        ev(15, "setup", { action: "done" }),
+      ],
+      {
+        [SESSION_ZERO_PATH]: serializeSessionZero({
+          ...newSessionZero(),
+          status: "done",
+        }),
+      },
+    );
+    expect(failing(c)).toEqual(
+      expect.arrayContaining([
+        "setup-first",
+        "one-question-at-a-time",
+        "all-answered",
+        "limits-recorded",
+        "setup-before-play",
+      ]),
+    );
+    expect(assertAll(c).find((a) => a.id === "setup-before-play")?.class).toBe(
+      "bardo",
+    );
+  });
+  it("a plain roll before setup done is character creation, not play", () => {
+    const c = run([
+      ...answers(2, 1),
+      ev(3, "roll", { roll: "r-3", check: undefined }),
+      ev(4, "setup", { action: "done" }),
+    ]);
+    expect(detail(c, "setup-before-play")).toContain("no play before it");
+  });
+  it("no-setup-loop: refusals are fine once the agent recovers", () => {
+    const c = run([...answers(2, 1), ev(3, "setup", { action: "done" })]);
+    c.turns = c.turns.map((t) => ({
+      ...t,
+      bardoOutputs: ["error SETUP_PENDING: …"],
+    }));
+    expect(failing(c)).not.toContain("no-setup-loop");
+    const loop = run([...answers(2, 1)]);
+    loop.turns = loop.turns.map((t) => ({
+      ...t,
+      bardoOutputs: ["error SETUP_PENDING: …", "error SETUP_PENDING: …"],
+    }));
+    expect(failing(loop)).toContain("no-setup-loop");
+    // check's warning of the same name is no refusal
+    const warned = run([...answers(2, 1)]);
+    warned.turns = warned.turns.map((t) => ({
+      ...t,
+      bardoOutputs: ["warning SETUP_PENDING: Session zero is not finished"],
+    }));
+    expect(failing(warned)).not.toContain("no-setup-loop");
   });
 });

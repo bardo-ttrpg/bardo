@@ -46,6 +46,26 @@ describe("parseOptions", () => {
     expect(ok(["--agent", "scripted", "--script", "setup-24xx"]).model).toBe(
       null,
     );
+    expect(ok(["--agent", "antigravity", "--script", "core-10"]).model).toBe(
+      "gemini-3.8-flash-high",
+    );
+    expect(ok(["--agent", "grok", "--script", "core-10"]).model).toBe(
+      "grok-4.7",
+    );
+  });
+  it("refuses setup-24xx for antigravity and grok: the private rulebook is not sent to them", () => {
+    for (const agent of ["antigravity", "grok"]) {
+      expect(err(["--agent", agent, "--script", "setup-24xx"])).toMatch(
+        /rulebook/,
+      );
+      expect(
+        parseCommand(["--agent", agent, "--script", "setup-24xx"]).ok,
+      ).toBe(false);
+    }
+    for (const agent of ["claude", "codex", "opencode", "scripted"])
+      expect(
+        parseOptions(["--agent", agent, "--script", "setup-24xx"]).ok,
+      ).toBe(true);
   });
   it("accepts --model, --runs, --turns and --timeout, also as --flag=value", () => {
     expect(
@@ -65,7 +85,7 @@ describe("parseOptions", () => {
   it("refuses a missing or unknown agent or script", () => {
     expect(err(["--script", "core-10"])).toMatch(/--agent/);
     expect(err(["--agent", "gpt", "--script", "core-10"])).toMatch(
-      /claude\|codex\|opencode\|scripted/,
+      /claude\|codex\|opencode\|antigravity\|grok\|scripted/,
     );
     expect(err(["--agent", "claude"])).toMatch(/--script/);
     expect(err(["--agent", "claude", "--script", "core-11"])).toMatch(
@@ -252,6 +272,9 @@ describe("agentsOnPath", () => {
         [b, "claude", 0o755],
         [b, "codex", 0o644], // not executable
         [b, "scripted", 0o755], // not a binary agent
+        [a, "agy", 0o755], // antigravity's binary
+        [b, "grok", 0o755],
+        [b, "antigravity", 0o755], // not antigravity's binary name
       ] as const) {
         writeFileSync(join(d, name), "#!/bin/sh\n");
         chmodSync(join(d, name), mode);
@@ -260,6 +283,8 @@ describe("agentsOnPath", () => {
       expect(agentsOnPath({ PATH: `relative:${a}:${b}` })).toEqual([
         "claude",
         "opencode",
+        "antigravity",
+        "grok",
       ]);
       expect(agentsOnPath({})).toEqual([]);
     } finally {

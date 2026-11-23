@@ -10,6 +10,8 @@ import type { Sha256 } from "../hash.ts";
 import { parseKnowledge } from "../knowledge/knowledge.ts";
 import { parseRuleFile } from "../rules/rule.ts";
 import { defaultEngine, type EngineState } from "../state.ts";
+import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
+import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
 import { COMMENT_MARK, LINE_CONTROL, PROSE_CONTROL } from "../text.ts";
 import { PACK_PATH, packIssueText, parsePack } from "../world/pack.ts";
 import {
@@ -158,6 +160,21 @@ export function validateWrite(
     return worldFile.issues.includes("TOO_LARGE")
       ? refuse("TOO_LARGE", `${path} would be larger than 1 MB.`)
       : bad(worldFile.issues.join(", "));
+  if (path === SESSION_ZERO_PATH) {
+    const z = parseSessionZero(content);
+    return z.ok
+      ? null
+      : z.issues.includes("TOO_LARGE")
+        ? refuse("TOO_LARGE", `${path} would be larger than 64 KB.`)
+        : bad(z.issues.join(", "));
+  }
+  if (path === QUESTS_PATH) {
+    const q = parseQuests(content);
+    if (q.ok) return null;
+    return q.issues.includes("TOO_LARGE")
+      ? refuse("TOO_LARGE", `${path} would be larger than 256 KB.`)
+      : bad(q.issues.join(", "));
+  }
   const rule = /^rules\/([^/]+)\.md$/.exec(path);
   if (rule) {
     const r = parseRuleFile(content);

@@ -3,13 +3,22 @@ import {
   type CheckReport,
   checkCampaign,
   decideAccept,
+  defaultEngine,
   ERROR_CODES,
   isRecord,
+  openMainQuest,
   PACK_PATH,
   parseDiceLine,
+  parseEngine,
   parseEventLine,
   parseLog,
+  parseQuests,
   plan,
+  QUESTS_PATH,
+  questIssues,
+  SESSION_ZERO_PATH,
+  sessionZeroIssues,
+  setupRecordIssues,
   sha256Hex,
   TRACKED_FOLDERS,
 } from "@bardo/core";
@@ -18,7 +27,7 @@ import { Command, Flag } from "effect/cli";
 import { type BardoError, bardoError, ReportedError } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
-import { gmMark, open, openUnrecovered, run } from "./shared.ts";
+import { calendarOf, gmMark, open, openUnrecovered, run } from "./shared.ts";
 
 /**
  * check's report: checkCampaign over what can be read, with errors first for what makes every
@@ -79,7 +88,73 @@ const campaignReport = (store: Store, gm: boolean) =>
       dice,
       packText,
     } satisfies CheckInput);
-    return { ...report, errors: [...refused, ...report.errors] };
+    const story = yield* storyIssues(store, files, gm);
+    return {
+      ...report,
+      errors: [...refused, ...report.errors, ...story.errors],
+      warnings: [...report.warnings, ...story.warnings],
+    };
+  });
+
+/**
+ * check's story issues, from what can be read: session zero (sessionZeroIssues: its phase comes
+ * from the log) and the quests (questIssues; none when the quests, the config or the entities
+ * cannot be read, which checkCampaign reports). The party view leaves out every issue about a
+ * secret quest, so its count gives none away.
+ */
+const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
+  Effect.gen(function* () {
+    const text = (path: string) =>
+      files.find((f) => f.path === path)?.text ?? null;
+    const questsText = text(QUESTS_PATH);
+    const parsed = questsText === null ? null : parseQuests(questsText);
+    const quests = parsed?.ok ? parsed.quests : [];
+    const gate = yield* Effect.result(store.setupWorld);
+    const phase = gate._tag === "Success" ? gate.success.phase : "legacy";
+    const records =
+      gate._tag === "Success"
+        ? setupRecordIssues(
+            gate.success.logPhase,
+            gate.success.mirror,
+            gate.success.revision,
+            Math.max(0, ...gate.success.events.map((e) => e.seq)),
+          )
+        : [];
+    const zero = sessionZeroIssues(
+      phase,
+      text(SESSION_ZERO_PATH),
+      openMainQuest(quests) !== null,
+    );
+    const none = {
+      errors: [...records, ...zero.errors],
+      warnings: zero.warnings,
+    };
+    if (parsed !== null && !parsed.ok) return none;
+    const loaded = yield* Effect.result(
+      Effect.gen(function* () {
+        const config = yield* store.config;
+        const { map } = yield* store.entities;
+        const st = yield* store.state;
+        const { calendar } = yield* calendarOf(store);
+        return { config, map, st, calendar };
+      }),
+    );
+    if (loaded._tag === "Failure") return none;
+    const { config, map, st, calendar } = loaded.success;
+    const issues = questIssues(quests, {
+      setUp: phase !== "setup",
+      lastSeq: st.revision,
+      engine: parseEngine(st) ?? defaultEngine,
+      calendar,
+      config,
+      entities: map,
+    })
+      .filter((i) => gm || !i.secret)
+      .map(({ code, message, path }) => ({ code, message, path }));
+    return {
+      errors: [...records, ...zero.errors],
+      warnings: [...zero.warnings, ...issues],
+    };
   });
 
 const reportLines = (

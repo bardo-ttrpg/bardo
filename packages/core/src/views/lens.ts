@@ -120,6 +120,11 @@ export const PROTOCOL_WORDS: ReadonlySet<string> = new Set(
     "daysuntil regions files joined routines skipped pack npc home slots pinned window",
     "seed resume routine",
     "goods terrains",
+    // Bardo's story output keys are compounds, so no plain word becomes unhideable for them.
+    "questid questlist openquests questtitle questgoal queststakes givenby ownedby queststeps",
+    "stepno isdone nextstep questoutcome questclues questdeadline nomainquest",
+    "onrecord mainquest answeredcount questioncount nextquestion questionid questiontext whyask",
+    "askas ifyoudecide limitstext everyquestion answerstate answertext gmown setuppending",
   ]
     .join(" ")
     .split(/\s+/)
@@ -653,6 +658,7 @@ export const FIXED_FIELDS: ReadonlySet<string> = new Set([
 const BOOKKEEPING_FIELDS = new Set([
   "ts",
   "id",
+  "questId",
   "event",
   "claim",
   "forgot",
@@ -662,7 +668,7 @@ const BOOKKEEPING_FIELDS = new Set([
   "path",
 ]);
 const BARDO_SHAPE =
-  /^(?:ev-\d+|r-\d+(?:-\d+)?|c\d+|k_[0-9a-f]{24}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z|sessions\/\d{4}-\d{2}-\d{2}\.md)$/;
+  /^(?:ev-\d+|r-\d+(?:-\d+)?|c\d+|q\d+(?:-\d+)?|k_[0-9a-f]{24}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z|sessions\/\d{4}-\d{2}-\d{2}\.md)$/;
 const COUNT_FIELDS = new Set([
   "seq",
   "revision",

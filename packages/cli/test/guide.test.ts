@@ -225,3 +225,75 @@ describe("the guide (review m5-reveal)", () => {
     );
   });
 });
+
+describe("the guide (Antigravity playtest 2026-11-21)", () => {
+  // Antigravity ended whole turns with no reply when the sandbox refused `ls` and `find`.
+  it("hard rules: look at files with the agent's own file tools, never ls, find or cat", () => {
+    const s = section("Hard rules");
+    expect(s).toMatch(
+      /To look at campaign files, use your own tools for reading and listing files, not shell commands such as `ls`, `find` or `cat`/,
+    );
+    expect(s).toMatch(/when a command exists for it\. Run each/);
+    // Grok ran two bardo commands at once and one was refused STALE.
+    expect(s).toMatch(/one at a time, waiting for each to finish/);
+  });
+});
+
+describe("the guide (M6 story)", () => {
+  it("session zero: one question at a time, recorded, never skipped, done before the first scene", () => {
+    const s = section("Session zero");
+    expect(s).toMatch(/Run `bardo setup`/);
+    expect(s).toMatch(/ONE question, in plain words, with the suggestion/);
+    expect(s).toMatch(/Wait for the answer, then record it/);
+    expect(s).toMatch(/bardo setup answer <id> --you-decide/);
+    expect(s).toMatch(/bardo setup ask/);
+    expect(s).toMatch(/Never skip session zero/);
+    expect(s).toMatch(/`bardo setup done` before the first scene/);
+    expect(s).toMatch(/respect them always/);
+    expect(s).toMatch(/bardo setup --all/);
+    expect(s).toMatch(
+      /plain dice for a player character \(`bardo roll 3d6 --who <character>/,
+    );
+    expect(s).toMatch(
+      /editing, renaming or deleting `story\/session-zero.md` never finishes it/,
+    );
+    for (const c of [
+      "--check",
+      "record",
+      "learn",
+      "move",
+      "fight",
+      "quest deadline",
+    ])
+      expect(s).toContain(`\`${c}\``);
+    expect(g).toContain("| `SETUP_PENDING` | 2 |");
+    expect(g).toContain("| `bardo setup [--all]` |");
+  });
+  it("quests: one main quest, steps, clues, deadlines, outcomes, secret quests kept secret", () => {
+    const s = section("Quests");
+    expect(s).toMatch(/exactly one \*\*main quest\*\* open/);
+    expect(s).toMatch(
+      /Every scene should move a quest forward or reveal something/,
+    );
+    expect(s).toMatch(/Add steps as they become known/);
+    expect(s).toMatch(/bardo quest clue <id>/);
+    expect(s).toMatch(/bardo quest deadline <id> --in/);
+    expect(s).toMatch(
+      /Close every quest with its outcome when it ends, never drop it/,
+    );
+    expect(s).toMatch(/\*\*side\*\* quests/);
+    expect(s).toMatch(/\*\*personal\*\* quests/);
+    expect(s).toMatch(/bardo learn <who> "<sentence>" --quest <id>/);
+    expect(s).toMatch(/Never mention a secret quest to the player/);
+    expect(s).toMatch(/what they are doing, run `bardo quest list`/);
+    expect(s).toMatch(/40 events or 7 in-game days/);
+    for (const code of [
+      "MAIN_QUEST_EXISTS",
+      "UNKNOWN_QUEST",
+      "QUEST_CLOSED",
+      "UNKNOWN_STEP",
+    ])
+      expect(g).toContain(`| \`${code}\` |`);
+    expect(g).toContain("| `bardo quest close <id> --done");
+  });
+});

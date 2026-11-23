@@ -70,8 +70,12 @@ describe("init", () => {
       "rules/world",
       "knowledge",
       "sessions",
+      "story",
     ])
       expect(existsSync(join(dir, f)), f).toBe(true);
+    expect(readFileSync(join(dir, "story/session-zero.md"), "utf8")).toMatch(
+      /^# Session zero\n<!-- bardo:session-zero v1 status:setup -->/,
+    );
     const again = await bardoIn(dir, "init", dir, "--json");
     expect(again.code).toBe(2);
     expect(again.json).toMatchObject({
@@ -81,7 +85,10 @@ describe("init", () => {
     const check = await bardoIn(dir, "check", "--json");
     expect(check.json).toMatchObject({
       ok: true,
-      data: { errors: [], warnings: [] },
+      data: {
+        errors: [],
+        warnings: [{ code: "SETUP_PENDING", path: "story/session-zero.md" }],
+      },
     });
   });
   it("keeps the example campaign's guide in sync with the template", () => {
@@ -112,14 +119,14 @@ describe("init", () => {
     const g = agentsGuide("X");
     const rules = g.slice(
       g.indexOf("## Hard rules"),
-      g.indexOf("## The game loop"),
+      g.indexOf("## Session zero"),
     );
     expect(rules).toMatch(/plain commands are spoiler-safe/);
     expect(rules).toMatch(
       /`--gm` only when you need hidden material to adjudicate/,
     );
     expect(rules).toMatch(/never quote `--gm` output to the player/);
-    expect(rules.split("\n").filter((l) => /^\d\./.test(l))).toHaveLength(4);
+    expect(rules.split("\n").filter((l) => /^\d\./.test(l))).toHaveLength(5);
   });
   // Review r3 F5: the guide explains where ids come from and keeps a chosen one neutral.
   it("tells the GM that shown-as ids come from the shown-as text", () => {

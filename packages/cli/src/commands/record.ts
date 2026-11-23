@@ -10,6 +10,7 @@ import {
   opt,
   run,
   splitList,
+  waitsForSetup,
 } from "./shared.ts";
 
 export const record = Command.make(
@@ -35,6 +36,7 @@ export const record = Command.make(
     run(
       Effect.gen(function* () {
         const store = yield* open;
+        yield* waitsForSetup(store, "record");
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const who = input.who.length ? splitList(input.who) : null;

@@ -130,6 +130,7 @@ export function decideCounter(
       after,
       reason: input.reason,
       witnesses: isPerson(e) ? [e.header.id] : [],
+      ...(sign === "=" ? { set: true } : {}),
     },
     changes: [{ path: e.path, content: serializeEntityFile(header, e.body) }],
     output: {

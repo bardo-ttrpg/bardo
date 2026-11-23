@@ -5,9 +5,21 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SETUP_QUESTIONS } from "@bardo/core";
 import { describe, expect, it } from "vitest";
 import pkg from "../package.json" with { type: "json" };
 
+// setup done needs a main quest as well as the answers.
+const SMOKE_MAIN_QUEST = [
+  "quest",
+  "add",
+  "Smoke",
+  "--kind",
+  "main",
+  "--goal",
+  "See the bin run.",
+];
+const SMOKE_MAIN_QUEST_EVENTS = 1;
 const bin = fileURLToPath(new URL("../dist/bardo.mjs", import.meta.url));
 const run = (...args: string[]) =>
   spawnSync(process.execPath, [bin, ...args], { encoding: "utf8" });
@@ -33,6 +45,18 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
         encoding: "utf8",
       });
       expect(init.status, init.stderr).toBe(0);
+      const inDir = (...args: string[]) =>
+        spawnSync(process.execPath, [bin, ...args], {
+          cwd: dir,
+          encoding: "utf8",
+        });
+      const waiting = inDir("record", "Smoke rises.", "--json");
+      expect(waiting.status).toBe(2);
+      expect(JSON.parse(waiting.stdout).error.code).toBe("SETUP_PENDING");
+      for (const q of SETUP_QUESTIONS)
+        expect(inDir("setup", "answer", q.id, "--you-decide").status).toBe(0);
+      expect(inDir(...SMOKE_MAIN_QUEST).status).toBe(0);
+      expect(inDir("setup", "done").status).toBe(0);
       const roll = spawnSync(
         process.execPath,
         [bin, "roll", "2d6+1", "--reason", "smoke", "--json"],
@@ -46,7 +70,7 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
       expect(out).toMatchObject({
         ok: true,
         command: "roll",
-        revision: 2,
+        revision: SETUP_QUESTIONS.length + 3 + SMOKE_MAIN_QUEST_EVENTS,
         data: { expr: "2d6+1" },
       });
       expect(out.data.total).toBeGreaterThanOrEqual(3);
@@ -84,11 +108,21 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
         ok: false,
         error: { code: "USAGE" },
       });
-      const text = spawnSync(process.execPath, [bin, "roll", "2x6"], {
-        cwd: tmpdir(),
-        env,
-        encoding: "utf8",
-      });
+      const inEnv = (...args: string[]) =>
+        spawnSync(process.execPath, [bin, ...args], {
+          cwd: tmpdir(),
+          env,
+          encoding: "utf8",
+        });
+      // In session zero, play waits whatever the dice say.
+      expect(inEnv("record", "Smoke rises.").stderr).toContain(
+        "error SETUP_PENDING",
+      );
+      for (const q of SETUP_QUESTIONS)
+        expect(inEnv("setup", "answer", q.id, "--you-decide").status).toBe(0);
+      expect(inEnv(...SMOKE_MAIN_QUEST).status).toBe(0);
+      expect(inEnv("setup", "done").status).toBe(0);
+      const text = inEnv("roll", "2x6");
       expect(text.status).toBe(1);
       expect(text.stderr).toContain("error BAD_DICE");
       const help = spawnSync(process.execPath, [bin, "roll", "--help"], {

@@ -1,7 +1,7 @@
 $ bardo init <campaign> --name Pin Camp
 exit 0
-Created campaign “Pin Camp” in <campaign>.
-Next: bardo add place "<name>", then bardo add character "<name>" --at <place>.
+Created campaign “Pin Camp” in <campaign>. It starts in session zero: play waits until the player has answered the setup questions.
+Next: bardo setup, then ask the player its question.
 
 $ bardo init <campaign> --json
 exit 2

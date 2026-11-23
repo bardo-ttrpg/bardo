@@ -2,7 +2,8 @@ import { decideLearn, type Entity, retiredOf } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type { Success } from "../output.ts";
-import { committed, open, opt, run } from "./shared.ts";
+import { questsOf } from "./quest.ts";
+import { committed, open, opt, run, waitsForSetup } from "./shared.ts";
 
 export const learn = Command.make(
   "learn",
@@ -28,6 +29,12 @@ export const learn = Command.make(
       ),
       Flag.optional,
     ),
+    quest: Flag.String("quest").pipe(
+      Flag.withDescription(
+        "They learn of this quest (a secret quest shows in their views from now on)",
+      ),
+      Flag.optional,
+    ),
     forget: Flag.String("forget").pipe(
       Flag.withDescription("Forget the claim with this id"),
       Flag.optional,
@@ -37,6 +44,7 @@ export const learn = Command.make(
     run(
       Effect.gen(function* () {
         const store = yield* open;
+        yield* waitsForSetup(store, "learn");
         const entities = new Map<string, Entity>();
         const owner = opt(input.secret)?.split(":")[0] ?? null;
         for (const id of [
@@ -59,7 +67,9 @@ export const learn = Command.make(
           name: opt(input.name),
           forget: opt(input.forget),
           secret: opt(input.secret),
+          quest: opt(input.quest),
         };
+        const quests = li.quest === null ? [] : yield* questsOf(store);
         const view =
           li.secret === null
             ? undefined
@@ -71,7 +81,7 @@ export const learn = Command.make(
         const r = yield* store.commitProbed((ctx) =>
           decideLearn(
             li,
-            { entities, knowledge: k, ...(view ? { view } : {}) },
+            { entities, knowledge: k, quests, ...(view ? { view } : {}) },
             ctx,
           ),
         );

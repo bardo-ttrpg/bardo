@@ -12,6 +12,8 @@ import { isSha256, type Sha256 } from "../hash.ts";
 import type { EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
 import { engineHash, parseEngine } from "../state.ts";
+import { QUESTS_PATH } from "../story/quests.ts";
+import { SESSION_ZERO_PATH } from "../story/sessionZero.ts";
 import { CALENDAR_PATH } from "../time/calendarFile.ts";
 import type { Lens, Shown } from "../views/lens.ts";
 import { PACK_PATH } from "../world/pack.ts";
@@ -128,6 +130,10 @@ const WORLD_FILES: ReadonlySet<string> = new Set([
   HISTORY_PATH,
   MARKETS_PATH,
 ]);
+const STORY_FILES: ReadonlySet<string> = new Set([
+  SESSION_ZERO_PATH,
+  QUESTS_PATH,
+]);
 const BY_ID =
   /^(?:characters|npcs|places|things|knowledge|rules)\/([^/]+)\.md$/;
 const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;
@@ -135,7 +141,7 @@ const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;
 /**
  * A path a command, a journal replay or an undo may write: exactly a file name Bardo itself
  * writes. bardo.json; an entity, knowledge or rule file named by a valid id; a session log named
- * by its date; the fixed world files. Never .bardo/, the guides `init` writes once, or any other
+ * by its date; the fixed world and story files. Never .bardo/, the guides `init` writes once, or any other
  * name, in a tracked folder or not, that an agent or editor loads (`sessions/CLAUDE.md`,
  * `.claude/settings.json`, `.mcp.json`), nor a file an agent loads as instructions in any case and
  * any folder (`npcs/Agents.md`), which a case-insensitive file system aliases to one.
@@ -146,7 +152,12 @@ export const isWritablePath = (path: string): boolean =>
 /** A file name Bardo manages, read or written: an old campaign's npcs/claude.md is one. */
 const isManagedPath = (path: string): boolean => {
   if (!isSafePath(path)) return false;
-  if (path === "bardo.json" || WORLD_FILES.has(path) || SESSION.test(path))
+  if (
+    path === "bardo.json" ||
+    WORLD_FILES.has(path) ||
+    STORY_FILES.has(path) ||
+    SESSION.test(path)
+  )
     return true;
   const id = BY_ID.exec(path)?.[1];
   return id !== undefined && isValidId(id);
