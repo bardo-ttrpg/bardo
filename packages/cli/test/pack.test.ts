@@ -62,17 +62,33 @@ describe("the published package", () => {
     ]);
   }, 60_000);
 
+  it("links only to the repo's home, github.com/bardo-ttrpg/bardo", () => {
+    const files = [
+      "../package.json",
+      "../src/templates/guide.ts",
+      "../../../README.md",
+      "../../../CHANGELOG.md",
+      "../../../CONTRIBUTING.md",
+      "../../../SECURITY.md",
+    ];
+    for (const p of files) {
+      const text = readFileSync(new URL(p, import.meta.url), "utf8");
+      for (const m of text.matchAll(/github\.com\/([\w.-]+)\/bardo\b/g))
+        expect(m[1], p).toBe("bardo-ttrpg");
+    }
+  });
+
   it("names its repository (npm provenance needs it), home page, bug tracker and keywords", () => {
     expect(MANIFEST.repository).toEqual({
       type: "git",
-      url: "git+https://github.com/armando-andre/bardo.git",
+      url: "git+https://github.com/bardo-ttrpg/bardo.git",
       directory: "packages/cli",
     });
     expect(MANIFEST.homepage).toBe(
-      "https://github.com/armando-andre/bardo#readme",
+      "https://github.com/bardo-ttrpg/bardo#readme",
     );
     expect(MANIFEST.bugs).toEqual({
-      url: "https://github.com/armando-andre/bardo/issues",
+      url: "https://github.com/bardo-ttrpg/bardo/issues",
     });
     expect(MANIFEST.publishConfig).toEqual({ access: "public" });
     expect(Array.isArray(MANIFEST.keywords)).toBe(true);

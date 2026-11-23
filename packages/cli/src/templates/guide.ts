@@ -228,7 +228,7 @@ export const claudeGuide = "@AGENTS.md\n";
 export function readme(campaignName: string): string {
   return `# ${campaignName}
 
-A tabletop RPG campaign kept by [Bardo](https://github.com/armando-andre/bardo). Open this folder with a coding agent (Claude Code, Codex, OpenCode) and ask it to run the game; it reads AGENTS.md.
+A tabletop RPG campaign kept by [Bardo](https://github.com/bardo-ttrpg/bardo). Open this folder with a coding agent (Claude Code, Codex, OpenCode) and ask it to run the game; it reads AGENTS.md.
 
 - \`bardo.json\`: the campaign's name, party and house style.
 - \`characters/\`, \`npcs/\`, \`places/\`, \`things/\`: one Markdown file per entity. Text under \`## GM only\` is for the GM alone.

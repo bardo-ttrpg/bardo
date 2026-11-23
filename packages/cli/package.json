@@ -5,12 +5,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/armando-andre/bardo.git",
+    "url": "git+https://github.com/bardo-ttrpg/bardo.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://github.com/armando-andre/bardo#readme",
+  "homepage": "https://github.com/bardo-ttrpg/bardo#readme",
   "bugs": {
-    "url": "https://github.com/armando-andre/bardo/issues"
+    "url": "https://github.com/bardo-ttrpg/bardo/issues"
   },
   "funding": [
     {

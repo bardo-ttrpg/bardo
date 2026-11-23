@@ -75,7 +75,7 @@ Open the campaign folder with your agent and ask it to run the game.
 
 `AGENTS.md` is the Game Master guide Bardo wrote into your campaign. It tells the agent to use `bardo` for every roll, move and fact, and never to reveal secrets. The agent needs permission to run `bardo` commands.
 
-The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/armando-andre/bardo/tree/main/skills/bardo-gm) in the repository. Copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`) if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
+The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/bardo-ttrpg/bardo/tree/main/skills/bardo-gm) in the repository. Copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`) if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
 
 ## Session zero and quests
 
@@ -131,7 +131,7 @@ This undoes the latest event: its files, the clock, the fight and the schedule. 
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](https://github.com/armando-andre/bardo/blob/main/CONTRIBUTING.md) to work on Bardo, and [SECURITY.md](https://github.com/armando-andre/bardo/blob/main/SECURITY.md) to report a vulnerability. Changes are listed in [CHANGELOG.md](https://github.com/armando-andre/bardo/blob/main/CHANGELOG.md).
+See [CONTRIBUTING.md](https://github.com/bardo-ttrpg/bardo/blob/main/CONTRIBUTING.md) to work on Bardo, and [SECURITY.md](https://github.com/bardo-ttrpg/bardo/blob/main/SECURITY.md) to report a vulnerability. Changes are listed in [CHANGELOG.md](https://github.com/bardo-ttrpg/bardo/blob/main/CHANGELOG.md).
 
 ## Licence
 
