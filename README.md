@@ -40,6 +40,7 @@ Your agent tells the story. Bardo takes care of everything else:
 - Each character knows only what they saw or were told: witnesses learn what happens where they are, a character can learn from another, and forget.
 - Player views, a single character's view and the GM's full view; the player only ever sees what the party knows.
 - Warns when a secret slips into normal text.
+- GM-only events, GM-only clues and secret scheduled events: things that happen, or will happen, out of the party's sight.
 
 **A living world**
 - A world clock and an optional calendar of your own (months, weekdays, hours in a day).
@@ -49,6 +50,8 @@ Your agent tells the story. Bardo takes care of everything else:
 - NPCs with daily routines, so they are where they should be at any hour.
 - A world pack of names, terrains, goods, weather, festivals, eras and calendar words, adapted to any genre; built-in packs to start from.
 - An optional generated world: regions, settlements, routes, sites and history by era, filling only what you haven't written.
+- A GM's full world report: every region, settlement, route and market, the history by era, a weather forecast and where every NPC is right now.
+- Moves only along real exits; a jump the story needs takes a stated reason.
 
 **Characters and NPCs**
 - Player characters, NPCs, places and things, each in its own file; things can lie somewhere or be carried.
@@ -65,10 +68,14 @@ Your agent tells the story. Bardo takes care of everything else:
 - Safe against crashes and two commands at once: every change is all or nothing.
 
 **Your files, your agent**
+- Teaches your agent how to run each turn: look at the scene, understand what you want, roll if the rules call for it, record what happened, narrate from the results and end on what the party faces.
+- When the game has no rule for something, the agent asks you for one, or at least which dice to use; when nobody has decided how fights work, it asks before the first fight.
 - Everything is plain text in a folder on your computer: read it, edit it, back it up, keep it in git, pick up next week.
 - Writes the Game Master guide into every campaign (`AGENTS.md`, the file most coding agents read, and `CLAUDE.md` pointing to it), and ships the same guide as an agent skill, `bardo-gm`.
 - Works with any coding agent that can run commands; tested with Claude Code, Codex, OpenCode and Antigravity.
 - Every command can answer in JSON for tools and scripts.
+- Finds the campaign from any folder inside it, with clear errors that say how to fix the problem, built-in help and shell completion.
+- Comes with an example campaign, The Millbrook Bell, to try it out.
 - No account, no API key, no AI of its own, and Bardo itself sends nothing anywhere. Free and open source (MIT).
 
 ## What you need
