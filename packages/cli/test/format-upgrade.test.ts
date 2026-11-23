@@ -5,9 +5,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
+  bardoBin,
   bardoIn,
   cleanup,
   copyShippedExample,
+  hasBin,
   lines,
   snapshot,
 } from "./helpers.ts";
@@ -168,3 +170,54 @@ describe("a campaign made before modules", () => {
     expect(snapshot(dir, false)).toEqual(before);
   });
 });
+
+describe.skipIf(!hasBin())(
+  "a command stopped while it upgrades the campaign (review m7 P3-9)",
+  () => {
+    const FAULT = (step: string) => ({
+      BARDO_TESTING: "1",
+      BARDO_TEST_FAULT: `upgrade-${step}`,
+    });
+    for (const step of [
+      "journal",
+      "undo",
+      "files",
+      "state",
+      "events",
+      "dice",
+      "clear",
+    ])
+      it(`after the upgrade's "${step}" step, the next command finishes it once and then runs`, async () => {
+        const dir = shipped();
+        const stopped = bardoBin(
+          dir,
+          ["time", "advance", "10m", "--reason", "x"],
+          FAULT(step),
+        );
+        expect(stopped.code).toBe(86);
+        // the command's own event never started
+        expect(commands(dir).filter((c) => c === "time")).toEqual([]);
+        const again = await bardoIn(
+          dir,
+          "time",
+          "advance",
+          "10m",
+          "--reason",
+          "x",
+          "--json",
+        );
+        expect(again.json?.ok).toBe(true);
+        expect(commands(dir)).toEqual(["upgrade", "time"]);
+        expect(config(dir)).toMatchObject({
+          bardo: 2,
+          modules: ["world", "calendar", "combat"],
+        });
+        const c = await bardoIn(dir, "check", "--json");
+        expect(c.json).toMatchObject({ data: { errors: [] } });
+        // and undo takes both back, byte for byte
+        await bardoIn(dir, "undo");
+        await bardoIn(dir, "undo");
+        expect(config(dir).bardo).toBe(1);
+      });
+  },
+);

@@ -1015,9 +1015,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         body,
         (token) => release(token),
       );
-    let quiet = false;
+    // While the upgrade of a format-1 campaign commits, its steps are named upgrade-<step>, so a
+    // test can stop it there without stopping the command's own commit at <step>.
+    let upgrading = false;
     const step = (name: string) =>
-      quiet ? Effect.void : fault(name).pipe(Effect.orDie);
+      fault(upgrading ? `upgrade-${name}` : name).pipe(Effect.orDie);
 
     const preflight = (j: Journal) =>
       Effect.gen(function* () {
@@ -1616,7 +1618,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     /**
      * Upgrades a format-1 campaign to format 2 as its own event, before the first command that
      * changes it (never before an undo, which may take the upgrade back). False when there is
-     * nothing to upgrade. The test seams do not stop it: they stop the command's own commit.
+     * nothing to upgrade. The test seams stop it as upgrade-<step>, not <step>, which stops the
+     * command's own commit.
      */
     const upgradeFirst = (
       st: State,
@@ -1629,11 +1632,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const up = text === null ? null : decideUpgrade(text);
         if (up === null || text === null) return false;
         if (!reads.has("bardo.json")) reads.set("bardo.json", sha256Hex(text));
-        quiet = true;
+        upgrading = true;
         const done = yield* writePlan(up, st, seq, ctx, token, false).pipe(
           Effect.ensuring(
             Effect.sync(() => {
-              quiet = false;
+              upgrading = false;
             }),
           ),
         );
