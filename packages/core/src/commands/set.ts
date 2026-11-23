@@ -350,12 +350,16 @@ export function factHistory(
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
     const spec = eventSpecOf(e);
     if (!spec || e.undoes !== null || undone.has(e.seq)) continue;
-    // a part split off a stack starts with the stack's history: what anyone saw of it
+    // a part split off a stack starts with the stack's history alone: what anyone saw of it,
+    // never what an earlier thing of the same id had (review m7-fixes-2 P3-6)
     const made = spec.derives?.(e.data) ?? null;
-    if (made)
+    if (made) {
+      for (const k of [...out.keys()])
+        if (k.startsWith(`${made.to}#`)) out.delete(k);
       for (const [k, list] of [...out])
         if (k.startsWith(`${made.from}#`))
           out.set(`${made.to}#${k.slice(made.from.length + 1)}`, [...list]);
+    }
     const facts = spec.facts;
     if (!facts) continue;
     const id = e.data.id;

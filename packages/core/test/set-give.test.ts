@@ -342,6 +342,28 @@ describe("a part split off a stack keeps the stack's fact history (review m7-fix
       ]).has("rope-x#color"),
     ).toBe(false);
   });
+  it("a part id used again starts from its stack's history alone, never its earlier life's (review m7-fixes-2 P3-6)", () => {
+    const h = factHistory([
+      setEvent(2, "rope", [{ key: "color", before: null, after: "red" }], []),
+      giveEvent(3, "rope", "rope-2"),
+      setEvent(
+        4,
+        "rope-2",
+        [{ key: "knot", before: null, after: "tight" }],
+        ["ana"],
+      ),
+      setEvent(
+        5,
+        "rope-2",
+        [{ key: "color", before: "red", after: "blue" }],
+        ["ana"],
+      ),
+      // rope-2 is gone (merged away, or deleted), and a new split takes its id
+      giveEvent(6, "rope", "rope-2"),
+    ]);
+    expect(h.has("rope-2#knot")).toBe(false);
+    expect(h.get("rope-2#color")).toEqual(h.get("rope#color"));
+  });
 });
 
 describe("the protection a split's part leaves behind (review m7-fixes P2-1)", () => {
