@@ -293,8 +293,12 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     action: "*",
     module: "core",
     gate: "creation",
-    // Character creation: a starting thing given to a party character, not by force.
-    creation: (d, party) => mine(party)(d.to) && d.forced !== true,
+    // Character creation: a starting thing given to a party character, not by force. A starting
+    // thing lies at a place or nowhere, or is a party character's already; never an NPC's.
+    creation: (d, party) =>
+      mine(party)(d.to) &&
+      d.forced !== true &&
+      (d.from === null || d.fromKind === "place" || mine(party)(d.from)),
     writes: ["things"],
     parse: any,
     player: ifWitnessed,

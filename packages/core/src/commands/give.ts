@@ -70,6 +70,23 @@ export function splitId(
 }
 
 /**
+ * What the setup gate reads of a give (registry: give's creation test): who receives it, whether
+ * it is forced, who or what holds the thing now and that holder's kind. The CLI asks the gate with
+ * the same data before it decides.
+ */
+export function giveGateData(
+  thing: string,
+  to: string,
+  forced: boolean,
+  entities: ReadonlyMap<string, Entity>,
+) {
+  const from = entities.get(thing)?.header.at ?? null;
+  const fromKind =
+    from === null ? null : (entities.get(from)?.header.kind ?? null);
+  return { from, fromKind, to, forced };
+}
+
+/**
  * `bardo give`: a thing changes hands, or is put down at a place. Giver and receiver must be at
  * the same place, unless --force with a reason. With --count, part of a stack changes hands: the
  * part becomes a new thing (splitId), or joins the one identical stack the receiver already has
@@ -207,11 +224,9 @@ export function decideGive(
     data: {
       thing: t.header.id,
       id,
-      from,
-      to: input.to,
+      ...giveGateData(t.header.id, input.to, input.force, world.entities),
       count,
       merged,
-      forced: input.force,
       reason: input.reason,
       witnesses,
     },

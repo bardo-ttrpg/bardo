@@ -226,6 +226,14 @@ describe("session zero", () => {
     expect(await codeOf(dir, "set", "mara", "mood=sly")).toBe("SETUP_PENDING");
     expect(await codeOf(dir, "set", "yard", "lit=true")).toBe("SETUP_PENDING");
     expect(await codeOf(dir, "give", "rope", "--to", "ash")).toBe("OK");
+    // an NPC's thing is not a starting thing (review m7 P2-1)
+    expect(await codeOf(dir, "give", "bell", "--to", "ash")).toBe(
+      "SETUP_PENDING",
+    );
+    expect(await codeOf(dir, "add", "character", "Bo", "--at", "yard")).toBe(
+      "OK",
+    );
+    expect(await codeOf(dir, "give", "rope", "--to", "bo")).toBe("OK");
     expect(await codeOf(dir, "give", "bell", "--to", "yard")).toBe(
       "SETUP_PENDING",
     );

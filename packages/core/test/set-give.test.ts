@@ -449,12 +449,27 @@ describe("session zero: set and give play, except as character creation", () => 
     )?.code ?? "OK";
   it("allows exactly set on a party character and give of a starting thing to one", () => {
     expect(gate("set", { id: "wren" })).toBe("OK");
-    expect(gate("give", { to: "wren", forced: false })).toBe("OK");
+    const give = (from: string | null, fromKind: string | null) =>
+      gate("give", { to: "wren", forced: false, from, fromKind });
+    // a starting thing: lying at a place, nowhere, or already a party character's
+    expect(give("inn", "place")).toBe("OK");
+    expect(give(null, null)).toBe("OK");
+    expect(give("wren", "character")).toBe("OK");
+    // never an NPC's thing (review m7 P2-1), another character's or one inside a thing
+    expect(give("hollis", "npc")).toBe("SETUP_PENDING");
+    expect(give("vos", "character")).toBe("SETUP_PENDING");
+    expect(give("chest", "thing")).toBe("SETUP_PENDING");
+    expect(gate("give", { to: "wren", forced: false })).toBe("SETUP_PENDING");
+    expect(gate("give", { to: "wren", forced: false, from: "hollis" })).toBe(
+      "SETUP_PENDING",
+    );
     expect(gate("set", { id: "hollis" })).toBe("SETUP_PENDING");
     expect(gate("set", { id: "inn" })).toBe("SETUP_PENDING");
     expect(gate("set", {})).toBe("SETUP_PENDING");
     expect(gate("give", { to: "hollis" })).toBe("SETUP_PENDING");
     expect(gate("give", { to: "inn" })).toBe("SETUP_PENDING");
-    expect(gate("give", { to: "wren", forced: true })).toBe("SETUP_PENDING");
+    expect(
+      gate("give", { to: "wren", forced: true, from: null, fromKind: null }),
+    ).toBe("SETUP_PENDING");
   });
 });

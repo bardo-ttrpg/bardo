@@ -252,7 +252,7 @@ describe("the guide (M7: set and give)", () => {
     expect(g).toContain("| `bardo give <thing> --to <id>");
     expect(g).toMatch(/`quest deadline`, `set`, `give`, and `counter` changes/);
     expect(g).toMatch(
-      /giving it its starting things \(`bardo give <thing> --to <character>`\)/,
+      /giving it its starting things, ones lying at a place or already a party character's \(`bardo give <thing> --to <character>`; an NPC's thing waits for play\)/,
     );
   });
 });

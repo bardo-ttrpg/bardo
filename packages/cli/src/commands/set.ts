@@ -5,6 +5,7 @@ import {
   decideGive,
   decideSet,
   type GiveView,
+  giveGateData,
   giveView,
   type SetView,
   setView,
@@ -169,10 +170,11 @@ export const give = Command.make(
             "USAGE",
             "--count takes a whole number from 1.",
           );
-        yield* waitsForSetup(store, "give", {
-          to: input.to,
-          forced: input.force,
-        });
+        yield* waitsForSetup(
+          store,
+          "give",
+          giveGateData(input.thing, input.to, input.force, map),
+        );
         const r = yield* store.commit((ctx) =>
           decideGive(
             {
