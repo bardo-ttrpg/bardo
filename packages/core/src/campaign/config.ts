@@ -1,5 +1,5 @@
 import { isRecord, isStringArray } from "../guards.ts";
-import { COMMENT_MARK, hasControl } from "../text.ts";
+import { COMMENT_MARK, LINE_CONTROL } from "../text.ts";
 import { isValidId } from "./path.ts";
 
 /**
@@ -15,16 +15,17 @@ export const MAX_CONFIG_MODULES = 64;
 export const MAX_CAMPAIGN_NAME = 200;
 
 /**
- * A campaign name Bardo accepts, in `init --name` and in bardo.json alike: one line of plain text
- * with no blank at either end, no control or invisible character (a line break, a zero-width
- * space, a bidi control) and no HTML comment mark, up to MAX_CAMPAIGN_NAME characters. It is
- * rendered into AGENTS.md, which an agent loads as instructions (review m7 P1-2).
+ * A campaign name Bardo accepts, in `init --name` and in bardo.json alike: one line with no blank
+ * at either end, no control character, no line or paragraph separator and no HTML comment mark,
+ * up to MAX_CAMPAIGN_NAME characters. It is the rule `init` has always had, so every campaign an
+ * earlier Bardo made opens (review m7-fixes P1-2): an emoji's joiner or a bidi mark is a
+ * character of the name. The guide's title renders it as plain text (markdownText).
  */
 export const validCampaignName = (s: string) =>
   s.length > 0 &&
   s.length <= MAX_CAMPAIGN_NAME &&
   s === s.trim() &&
-  !hasControl(s) &&
+  !LINE_CONTROL.test(s) &&
   !COMMENT_MARK.test(s);
 export const WORLD_SEED = /^[0-9a-f]{8,64}$/;
 
@@ -152,7 +153,7 @@ export function parseConfig(text: string): ConfigParse {
   if (typeof o.name !== "string" || !validCampaignName(o.name))
     return {
       ok: false,
-      message: `bardo.json needs a "name": one line of up to ${MAX_CAMPAIGN_NAME} characters, with no control or invisible characters.`,
+      message: `bardo.json needs a "name": one line of up to ${MAX_CAMPAIGN_NAME} characters, with no control characters.`,
     };
   const party = o.party ?? [];
   if (

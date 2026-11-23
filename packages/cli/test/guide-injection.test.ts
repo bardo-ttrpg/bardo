@@ -4,7 +4,7 @@
 // Markdown structure.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseConfig } from "@bardo/core";
+import { parseConfig, stripControl } from "@bardo/core";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { agentsGuide, readGuideFile } from "../src/templates/guide.ts";
@@ -13,6 +13,7 @@ import {
   bardoIn,
   cleanup,
   copyExample,
+  copyShippedExample,
   hasBin,
   tempDir,
 } from "./helpers.ts";
@@ -32,17 +33,38 @@ const INJECTED =
 const configWith = (name: string) =>
   JSON.stringify({ bardo: 2, name, party: [], modules: [] });
 
+// Names main's init wrote (its validLine rule: no control character, no line or paragraph
+// separator, no comment mark): invisible format characters included (review m7-fixes P1-2).
+const ZWJ = "\u200d";
+const MAIN_NAMES = [
+  `\u{1f9d9}${ZWJ}\u2642\ufe0f Wizards`,
+  "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+  "Soft\u00adhyphen",
+  "\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} Scots",
+  "\u200f\u05e9\u05dc\u05d5\u05dd\u200e Hebrew",
+  "Zero\u200bwidth",
+  "Bidi\u202eoverride",
+] as const;
+// How the guide's title shows them: joiners kept (an emoji, a Persian word), every other
+// invisible character dropped (tags could smuggle text to an agent, bidi controls reorder it).
+const TITLES = [
+  `\u{1f9d9}${ZWJ}\u2642\ufe0f Wizards`,
+  "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+  "Softhyphen",
+  "\u{1f3f4} Scots",
+  "\u05e9\u05dc\u05d5\u05dd Hebrew",
+  "Zerowidth",
+  "Bidioverride",
+];
+
 describe("the campaign name in bardo.json", () => {
-  const ZWSP = String.fromCharCode(0x200b);
-  const RLO = String.fromCharCode(0x202e);
-  it("is refused unless it is one line of plain text, as init --name has it", () => {
+  it("is refused unless it is one line, as main's init --name had it", () => {
     for (const bad of [
       INJECTED,
       "Two\nlines",
       "Carriage\rreturn",
       `Line${String.fromCharCode(0x2028)}separator`,
-      `Zero${ZWSP}width`,
-      `Bidi${RLO}override`,
+      `Para${String.fromCharCode(0x2029)}separator`,
       "Tab\there",
       " Padded",
       "<!-- comment -->",
@@ -53,17 +75,61 @@ describe("the campaign name in bardo.json", () => {
       "Bells of Millbrook",
       "Ça & Co. (2nd ed.)",
       "x".repeat(200),
+      ...MAIN_NAMES,
     ])
       expect(parseConfig(configWith(good)).ok, good).toBe(true);
   });
 
-  it("init refuses the same names", async () => {
-    for (const bad of [`Zero${ZWSP}width`, `Bidi${RLO}override`]) {
+  it("init takes the names main's init took", async () => {
+    for (const name of MAIN_NAMES) {
+      const root = tempDir();
+      made.push(root);
+      const dir = join(root, "camp");
+      const r = await bardoIn(dir, "init", dir, "--name", name, "--json");
+      expect(r.json?.ok, name).toBe(true);
+      expect(
+        JSON.parse(readFileSync(join(dir, "bardo.json"), "utf8")).name,
+      ).toBe(name);
+    }
+    for (const bad of ["Two\nlines", "<!-- x -->"]) {
       const root = tempDir();
       made.push(root);
       const dir = join(root, "camp");
       const r = await bardoIn(dir, "init", dir, "--name", bad, "--json");
       expect(r.json).toMatchObject({ ok: false, error: { code: "BAD_TEXT" } });
+    }
+  });
+
+  it("a campaign main made with such a name opens, upgrades and renders its guide", async () => {
+    const legacy = readFileSync(
+      new URL("./fixtures/agents-before-modules.md", import.meta.url),
+      "utf8",
+    );
+    for (const [i, name] of MAIN_NAMES.entries()) {
+      const dir = copyShippedExample();
+      made.push(join(dir, ".."));
+      const file = join(dir, "bardo.json");
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      writeFileSync(file, `${JSON.stringify({ ...config, name }, null, 2)}\n`);
+      writeFileSync(
+        join(dir, "AGENTS.md"),
+        legacy.replace(/^.*\n/, `# Game Master guide: ${name}\n`),
+      );
+      expect((await bardoIn(dir, "scene")).code, name).toBe(0);
+      const check = await bardoIn(dir, "check", "--json");
+      expect(JSON.stringify(check.json), name).not.toContain("BAD_CAMPAIGN");
+      const title = `# Game Master guide: ${TITLES[i]}`;
+      // the terminal output drops every invisible character, the joiners too
+      expect((await bardoIn(dir, "guide")).stdout.split("\n")[0], name).toBe(
+        stripControl(title),
+      );
+      const off = await bardoIn(dir, "module", "off", "combat", "--json");
+      expect(off.json?.ok, name).toBe(true);
+      const after = JSON.parse(readFileSync(file, "utf8"));
+      expect(after).toMatchObject({ bardo: 2, name });
+      const guide = readFileSync(join(dir, "AGENTS.md"), "utf8");
+      expect(guide.split("\n")[0], name).toBe(title);
+      expect(readGuideFile(guide).intact, name).toBe(true);
     }
   });
 

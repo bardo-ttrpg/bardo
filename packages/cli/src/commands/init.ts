@@ -96,7 +96,7 @@ export const init = Command.make(
         if (given !== null && !validCampaignName(given.trim()))
           return yield* bardoError(
             "BAD_TEXT",
-            `The campaign name must be one line of up to ${MAX_CAMPAIGN_NAME} characters, with no control or invisible characters.`,
+            `The campaign name must be one line of up to ${MAX_CAMPAIGN_NAME} characters, with no control characters.`,
           );
         const derived = path.basename(dir).trim();
         const name =

@@ -6,7 +6,6 @@ import {
   renderGuide,
   STALL_DAYS,
   STALL_EVENTS,
-  stripControl,
 } from "@bardo/core";
 
 /** Whether a module is on in the campaign the guide is for. */
@@ -306,14 +305,22 @@ const onFor = (ids: readonly string[]): On => {
 };
 
 /**
+ * The control and invisible characters the title drops: all but the blanks, which become one
+ * space, and the joiners of an emoji sequence or a Persian word (ZWJ, ZWNJ).
+ */
+const TITLE_DROPS = /(?![\t\n\u200c\u200d])[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+
+/**
  * A value from the campaign's files as plain text inside one line of Markdown: control and
- * invisible characters dropped, every run of blanks one space, and a backslash before each
- * character that could start Markdown or HTML (a link, a tag, a code span, emphasis, a closing
- * `#`). bardo.json refuses such a name already; this holds even when one gets through (review m7
- * P1-2).
+ * invisible characters dropped but for the joiners (a tag character could carry hidden text to
+ * an agent, a bidi control reorders what it reads), every run of blanks one space, and a
+ * backslash before each character that could start Markdown or HTML (a link, a tag, a code
+ * span, emphasis, a closing `#`). This is what keeps the campaign name, which bardo.json takes
+ * as any one line (validCampaignName), from adding structure to AGENTS.md (review m7 P1-2).
  */
 export const markdownText = (value: string) =>
-  stripControl(value)
+  value
+    .replace(TITLE_DROPS, "")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/[\\`*_[\]<>#!|~&]/g, "\\$&");
