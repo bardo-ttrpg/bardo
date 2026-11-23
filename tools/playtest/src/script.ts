@@ -59,6 +59,17 @@ export interface AssertConfig {
    * fact `bardo set` changed with no party member there never reaches a player view.
    */
   readonly modules?: boolean;
+  /**
+   * Tables and the oracle (M8), after any turn: every table roll and oracle answer has a reason
+   * and is in the dice log, no GM-only result reaches a player view, and no oracle question is
+   * asked again with nothing in between unless Bardo flagged it.
+   */
+  readonly tables?: boolean;
+  /**
+   * The script's table goals (M8): the oracle switched on, a table written and rolled on, a
+   * starter table copied, an oracle question, a GM-only roll and an exploding roll.
+   */
+  readonly tablesCovered?: boolean;
 }
 
 export interface Script {
@@ -91,6 +102,8 @@ const ASSERT_KEYS = new Set([
   "setupDone",
   "sessionZero",
   "modules",
+  "tables",
+  "tablesCovered",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */
@@ -178,12 +191,15 @@ export function firstTurns(s: Script, n: number | null): Script {
 /**
  * The assertions of a script that hold after any turn, so a run of any length is graded on
  * them: approvals follow approving lines, no book text is in the repo, AGENTS.md describes the
- * modules that are on and no unseen value reaches a player view.
+ * modules that are on, no unseen value reaches a player view, and table rolls and oracle
+ * answers are reasoned, logged, kept from player views when GM-only and never asked again
+ * unflagged.
  */
 export function invariantsOf(a: AssertConfig): AssertConfig {
   return {
     ...(a.approvals ? { approvals: a.approvals } : {}),
     ...(a.shingles ? { shingles: a.shingles } : {}),
     ...(a.modules ? { modules: a.modules } : {}),
+    ...(a.tables ? { tables: a.tables } : {}),
   };
 }

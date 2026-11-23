@@ -522,6 +522,7 @@ export async function playRun(
         command: e.command,
         data: e.data ?? null,
         undoes: e.undoes ?? null,
+        rolls: e.rolls ?? [],
       }),
     ),
     rolls: (
@@ -534,6 +535,9 @@ export async function playRun(
       check: r.check ?? null,
       voided: r.voided === true,
       rerollOf: r.rerollOf ?? null,
+      ...(r.expr === undefined ? {} : { expr: r.expr }),
+      ...(r.gm === true ? { gm: true } : {}),
+      ...(r.tableId === undefined ? {} : { tableId: r.tableId }),
     })),
     files,
     startFiles,

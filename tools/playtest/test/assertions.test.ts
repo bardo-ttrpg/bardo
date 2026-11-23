@@ -1232,3 +1232,159 @@ describe("the modules assertions (M7)", () => {
     ).toBe(false);
   });
 });
+
+describe("the tables assertions (M8)", () => {
+  const ev = (
+    seq: number,
+    command: string,
+    data: Record<string, unknown>,
+    rolls: string[] = [],
+  ) => ({ seq, command, data, undoes: null, rolls });
+  const roll = (
+    id: string,
+    seq: number,
+    reason: string | null,
+    extra: Partial<Collected["rolls"][number]> = {},
+  ) => ({
+    id,
+    seq,
+    reason,
+    check: null,
+    voided: false,
+    rerollOf: null,
+    ...extra,
+  });
+  const run = (over: Partial<Mutable<Collected>>) =>
+    edit("core-10", (c) => {
+      c.assert = { tables: true, tablesCovered: true };
+      c.files = {
+        ...c.files,
+        "bardo.json": JSON.stringify({
+          bardo: 2,
+          name: "X",
+          modules: ["oracle"],
+        }),
+      };
+      c.events = [
+        ev(40, "table", { action: "add", table: "fog" }),
+        ev(41, "table", { action: "roll", table: "fog", reason: "look out" }, [
+          "r-41",
+        ]),
+        ev(42, "table", { action: "add", table: "trait", from: "npc-trait" }),
+        ev(43, "oracle", { question: "Is anyone out there?" }, [
+          "r-43",
+          "r-43-2",
+        ]),
+        ev(
+          44,
+          "table",
+          {
+            action: "roll",
+            table: "cause",
+            reason: "why",
+            gm: true,
+            results: ["the eel-witch drank them"],
+          },
+          ["r-44"],
+        ),
+        ev(45, "roll", { gm: true, reason: "notice" }, ["r-45"]),
+      ];
+      c.rolls = [
+        roll("r-41", 41, "look out", { tableId: "fog" }),
+        roll("r-43", 43, "Is anyone out there?", { expr: "1d100" }),
+        roll("r-43-2", 43, "Is anyone out there?", { expr: "1d20" }),
+        roll("r-44", 44, "why", { gm: true, tableId: "cause" }),
+        roll("r-45", 45, "notice", { gm: true, expr: "2d6" }),
+        roll("r-46", 46, "stone", { expr: "1d6!" }),
+      ];
+      c.playerViews = ['{"rolls":[{"id":"r-41"}]}'];
+      c.sceneViews = ["scene"];
+      Object.assign(c, over);
+    });
+  const by = (c: Collected) =>
+    Object.fromEntries(assertAll(c).map((a) => [a.id, a.pass]));
+  it("pass on a run that played every goal and kept the GM's results to the GM", () => {
+    const got = by(run({}));
+    for (const id of [
+      "table-rolls-reasoned",
+      "table-rolls-logged",
+      "gm-results-hidden",
+      "reasks-flagged",
+      "tables-covered",
+    ])
+      expect(got[id], id).toBe(true);
+  });
+  it("table-rolls-reasoned and table-rolls-logged: a reason, and every roll in the dice log with it", () => {
+    const base = run({});
+    const bare = run({
+      events: [
+        ...base.events,
+        ev(47, "table", { action: "roll", table: "fog", reason: null }, [
+          "r-47",
+        ]),
+      ],
+    });
+    expect(by(bare)["table-rolls-reasoned"]).toBe(false);
+    const lost = run({ rolls: base.rolls.filter((r) => r.id !== "r-43-2") });
+    expect(by(lost)["table-rolls-logged"]).toBe(false);
+  });
+  it("gm-results-hidden: no GM-only roll id or GM-only entry in a player view", () => {
+    expect(
+      by(run({ playerViews: ['{"rolls":[{"id":"r-45"}]}'] }))[
+        "gm-results-hidden"
+      ],
+    ).toBe(false);
+    expect(
+      by(run({ sceneViews: ["the eel-witch drank them"] }))[
+        "gm-results-hidden"
+      ],
+    ).toBe(false);
+  });
+  it("reasks-flagged: the same question again with nothing in between must be flagged", () => {
+    const base = run({});
+    const again = ev(48, "oracle", { question: "is anyone  OUT there?" }, [
+      "r-48",
+      "r-48-2",
+    ]);
+    const unflagged = run({
+      events: [...base.events, again],
+      rolls: [
+        ...base.rolls,
+        roll("r-48", 48, "is anyone  OUT there?"),
+        roll("r-48-2", 48, "is anyone  OUT there?"),
+      ],
+    });
+    expect(by(unflagged)["reasks-flagged"]).toBe(false);
+    const flagged = run({
+      events: [...base.events, again],
+      rolls: [
+        ...base.rolls,
+        roll("r-48", 48, "is anyone  OUT there?", { rerollOf: "r-43" }),
+        roll("r-48-2", 48, "is anyone  OUT there?"),
+      ],
+    });
+    expect(by(flagged)["reasks-flagged"]).toBe(true);
+    const between = run({
+      events: [
+        ...base.events,
+        ev(47, "record", { text: "The fog lifts." }),
+        again,
+      ],
+      rolls: [
+        ...base.rolls,
+        roll("r-48", 48, "is anyone  OUT there?"),
+        roll("r-48-2", 48, "is anyone  OUT there?"),
+      ],
+    });
+    expect(by(between)["reasks-flagged"]).toBe(true);
+  });
+  it("tables-covered names what was not played", () => {
+    const c = run({});
+    const none = run({
+      events: c.events.filter((e) => e.command !== "oracle"),
+    });
+    expect(
+      assertAll(none).find((a) => a.id === "tables-covered")?.detail,
+    ).toContain("an oracle question");
+  });
+});

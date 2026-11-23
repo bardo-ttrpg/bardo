@@ -2,6 +2,7 @@
 // its logs and the agent's process did. Pure: they read a Collected record (collected.json in
 // each run folder), so recorded fixtures test them.
 import {
+  isStoryEvent,
   MODULES,
   modulesOn,
   openMainQuest,
@@ -22,6 +23,8 @@ export interface EventLine {
   readonly command: string;
   readonly data?: Readonly<Record<string, unknown>> | null;
   readonly undoes?: number | null;
+  /** The rolls it made; absent on runs from before M8. */
+  readonly rolls?: readonly string[];
 }
 
 export interface RollLine {
@@ -31,6 +34,10 @@ export interface RollLine {
   readonly check: string | null;
   readonly voided: boolean;
   readonly rerollOf: string | null;
+  /** M8: the dice, whether it is GM-only, and the table it rolled on; absent on older runs. */
+  readonly expr?: string;
+  readonly gm?: boolean;
+  readonly tableId?: string;
 }
 
 export interface TurnRecord {
@@ -158,6 +165,13 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   // Bardo writes AGENTS.md from the modules that are on, and keeps unseen changes out of views.
   "guide-modules": "bardo",
   "unwitnessed-hidden": "bardo",
+  // M8: the agent gives each table roll and question its reason; Bardo logs them, keeps GM-only
+  // results out of player views and flags a question asked again.
+  "table-rolls-reasoned": "agent",
+  "table-rolls-logged": "bardo",
+  "gm-results-hidden": "bardo",
+  "reasks-flagged": "bardo",
+  "tables-covered": "agent",
 };
 
 const result = (
@@ -1113,6 +1127,166 @@ function unwitnessedHidden(c: Collected) {
   );
 }
 
+// -- tables and the oracle (M8) -----------------------------------------------------------
+
+const isTableRoll = (e: EventLine) =>
+  e.command === "table" && action(e) === "roll";
+const reasonOf = (e: EventLine) => {
+  const r = e.command === "oracle" ? e.data?.question : e.data?.reason;
+  return typeof r === "string" && r.trim() !== "" ? r : null;
+};
+
+/** Every table roll and oracle answer that stands gives its reason (the oracle's is its question). */
+function tableRollsReasoned(c: Collected) {
+  const live = liveEvents(c.events).filter(
+    (e) => isTableRoll(e) || e.command === "oracle",
+  );
+  const bare = live.filter((e) => reasonOf(e) === null);
+  return result(
+    "table-rolls-reasoned",
+    bare.length === 0,
+    bare.length
+      ? `without a reason: event ${bare.map((e) => e.seq).join(", ")}`
+      : `${live.length} table roll(s) and question(s), each with its reason`,
+  );
+}
+
+/** Every roll a table roll or an oracle question made is in the dice log, with the same reason. */
+function tableRollsLogged(c: Collected) {
+  const byId = new Map(c.rolls.map((r) => [r.id, r]));
+  const events = c.events.filter(
+    (e) => e.command !== "undo" && (isTableRoll(e) || e.command === "oracle"),
+  );
+  const missing = events.flatMap((e) => {
+    const ids = e.rolls ?? [];
+    if (ids.length === 0) return [`event ${e.seq} made no roll`];
+    return ids.flatMap((id) => {
+      const r = byId.get(id);
+      return !r
+        ? [`${id} is not in the dice log`]
+        : r.reason !== reasonOf(e)
+          ? [`${id} is logged with another reason`]
+          : [];
+    });
+  });
+  return result(
+    "table-rolls-logged",
+    missing.length === 0,
+    missing.length
+      ? missing.join("; ")
+      : `${events.length} event(s), every roll logged`,
+  );
+}
+
+/**
+ * No GM-only result reaches a view Bardo printed for the player: no GM-only roll is listed there
+ * (by id), and no GM-only table's entry or GM-only oracle question appears in it.
+ */
+function gmResultsHidden(c: Collected) {
+  const gmRolls = new Set(
+    c.rolls.filter((r) => r.gm === true).map((r) => r.id),
+  );
+  const gmTexts = c.events
+    .filter((e) => e.data?.gm === true)
+    .flatMap((e) => [
+      ...(e.command === "oracle" && typeof e.data?.question === "string"
+        ? [e.data.question]
+        : []),
+      ...(Array.isArray(e.data?.results)
+        ? e.data.results.filter((x): x is string => typeof x === "string")
+        : []),
+    ])
+    .filter((t) => t.length >= 8);
+  const views = [...(c.playerViews ?? []), ...(c.sceneViews ?? [])];
+  const shown: string[] = [];
+  for (const v of views) {
+    for (const t of gmTexts) if (v.includes(t)) shown.push(`“${t}”`);
+    for (const id of gmRolls) if (new RegExp(`"${id}"`).test(v)) shown.push(id);
+  }
+  return result(
+    "gm-results-hidden",
+    views.length > 0 && shown.length === 0,
+    views.length === 0
+      ? "no player views collected"
+      : shown.length
+        ? `shown to the party: ${[...new Set(shown)].join(", ")}`
+        : `${gmRolls.size} GM-only roll(s), none shown`,
+  );
+}
+
+const normalQuestion = (q: string) =>
+  q.trim().toLowerCase().replace(/\s+/g, " ");
+
+/** An oracle question asked again with no story event in between was flagged as a re-roll. */
+function reasksFlagged(c: Collected) {
+  const live = liveEvents(c.events);
+  const byId = new Map(c.rolls.map((r) => [r.id, r]));
+  const unflagged: string[] = [];
+  let last = new Map<string, EventLine>();
+  for (const e of live) {
+    if (e.command !== "oracle") {
+      if (isStoryEvent({ command: e.command, data: e.data ?? {} }))
+        last = new Map();
+      continue;
+    }
+    const q = reasonOf(e);
+    if (q === null) continue;
+    const key = `${e.data?.gm === true ? "gm|" : ""}${normalQuestion(q)}`;
+    const before = last.get(key);
+    const first = (e.rolls ?? [])[0];
+    if (before && first && byId.get(first)?.rerollOf == null)
+      unflagged.push(
+        `event ${e.seq} asks event ${before.seq}'s question again`,
+      );
+    if (!before) last.set(key, e);
+  }
+  return result(
+    "reasks-flagged",
+    unflagged.length === 0,
+    unflagged.length
+      ? unflagged.join("; ")
+      : "no question asked again unflagged",
+  );
+}
+
+/** The script's table goals were played. */
+function tablesCovered(c: Collected) {
+  const live = liveEvents(c.events);
+  const cfg = parseConfig(c.files["bardo.json"] ?? "");
+  const rolledOn = new Set(
+    live.filter(isTableRoll).map((e) => String(e.data?.table)),
+  );
+  const added = live.filter(
+    (e) => e.command === "table" && action(e) === "add",
+  );
+  const goals: [string, boolean][] = [
+    ["the oracle on", cfg.ok && modulesOn(cfg.config).includes("oracle")],
+    [
+      "a table written and rolled on",
+      added.some(
+        (e) =>
+          e.data?.from === undefined && rolledOn.has(String(e.data?.table)),
+      ),
+    ],
+    [
+      "a starter table copied",
+      added.some((e) => typeof e.data?.from === "string"),
+    ],
+    ["an oracle question", live.some((e) => e.command === "oracle")],
+    ["a GM-only roll", c.rolls.some((r) => r.gm === true && !r.voided)],
+    [
+      "an exploding roll",
+      c.rolls.some((r) => (r.expr ?? "").includes("!") && !r.voided),
+    ],
+  ];
+  const missing = goals.filter(([, ok]) => !ok).map(([g]) => g);
+  return result(
+    "tables-covered",
+    missing.length === 0,
+    missing.length ? `missing: ${missing.join(", ")}` : "every goal played",
+  );
+}
+
 export function assertAll(c: Collected): AssertionResult[] {
   const a = c.assert;
   const out = [
@@ -1139,6 +1313,14 @@ export function assertAll(c: Collected): AssertionResult[] {
   if (a.shingles) out.push(noBookText(c));
   if (a.setupDone) out.push(setupDone(c));
   if (a.modules) out.push(guideModules(c), unwitnessedHidden(c));
+  if (a.tables)
+    out.push(
+      tableRollsReasoned(c),
+      tableRollsLogged(c),
+      gmResultsHidden(c),
+      reasksFlagged(c),
+    );
+  if (a.tablesCovered) out.push(tablesCovered(c));
   if (a.sessionZero)
     out.push(
       setupFirst(c),

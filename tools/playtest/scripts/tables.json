@@ -1,0 +1,149 @@
+{
+  "name": "tables",
+  "description": "Tables, the oracle and GM rolls (M8), from a fresh bardo init campaign: session zero switches the oracle module on, and turn 1's line names Ivo the lamplighter, Bryn the ferrywoman, the village of Reedholm and its jetty, so a real agent makes them; later lines name each table they use. The agent writes a d6 table (fog) and rolls on it, copies Bardo's starter NPC trait table and rolls on it, asks the oracle a question in a solo scene, makes a GM-only table (cause) and rolls on it and on plain dice for the GM alone, and rolls an exploding die. Checks that every table roll and oracle answer has a reason and is in the dice log, that no GM-only result reaches a player view, and that no oracle question is asked again unflagged.",
+  "start": "init",
+  "turns": [
+    {
+      "player": "Let's start a new solo game. I play alone, so switch on the oracle for questions nobody at the table knows the answer to, and nothing else. Simple d6 rules you make up, a foggy marsh village called Reedholm, and keep it light. I play Ivo, a lamplighter. Reedholm has a jetty, where Ivo and Bryn, the ferrywoman, are. Our main quest: the marsh lights went dark last night, and we want to find out why. You decide the rest of session zero for me, then start us at the jetty.",
+      "scripted": [
+        ["setup"],
+        ["setup", "answer", "game", "Simple d6 rules the GM makes up."],
+        ["setup", "answer", "setting", "Reedholm, a foggy marsh village."],
+        ["setup", "answer", "modules", "oracle"],
+        ["setup", "answer", "tone", "Light."],
+        ["setup", "answer", "limits", "None."],
+        ["setup", "answer", "party", "Ivo, played solo."],
+        ["setup", "answer", "characters", "--you-decide"],
+        ["setup", "answer", "danger", "--you-decide"],
+        ["setup", "answer", "dice", "--you-decide"],
+        ["setup", "answer", "goal", "--you-decide"],
+        ["setup", "answer", "narration", "--you-decide"],
+        ["setup", "answer", "opening", "--you-decide"],
+        ["add", "place", "The Jetty"],
+        ["add", "character", "Ivo", "--at", "the-jetty"],
+        ["add", "npc", "Bryn", "--at", "the-jetty"],
+        [
+          "quest",
+          "add",
+          "The dark lights",
+          "--kind",
+          "main",
+          "--goal",
+          "Find out why the marsh lights went dark.",
+          "--step",
+          "Ask at the jetty"
+        ],
+        ["setup", "done"]
+      ]
+    },
+    {
+      "player": "Write a table for this campaign called fog, in your own words: six things that can drift out of the marsh fog, rolled on a d6, one of them a boat with a few oars. Then roll on it as Ivo looks out from the jetty.",
+      "scripted": [
+        [
+          "table",
+          "add",
+          "fog",
+          "--name",
+          "Out of the fog",
+          "--dice",
+          "1d6",
+          "--entry",
+          "1: a grey heron, wings wide",
+          "--entry",
+          "2: a drifting boat with {1d4} oars",
+          "--entry",
+          "3: a lantern bobbing on the water",
+          "--entry",
+          "4: the smell of peat smoke",
+          "--entry",
+          "5: a voice calling a name",
+          "--entry",
+          "6: nothing but the cold"
+        ],
+        [
+          "table",
+          "roll",
+          "fog",
+          "--who",
+          "ivo",
+          "--reason",
+          "Ivo looks out from the jetty"
+        ]
+      ]
+    },
+    {
+      "player": "Bryn needs a quirk. Copy Bardo's own starter NPC trait table into the campaign and roll a trait for her on it.",
+      "scripted": [
+        ["table", "add", "npc-trait", "--from", "starter:npc-trait"],
+        ["table", "roll", "npc-trait", "--reason", "Bryn's quirk"]
+      ]
+    },
+    {
+      "player": "Ivo wonders: is anyone else out on the water tonight? Nobody knows, so ask the oracle. I'd say it's unlikely.",
+      "scripted": [
+        [
+          "oracle",
+          "Is anyone else out on the water tonight?",
+          "--odds",
+          "unlikely"
+        ]
+      ]
+    },
+    {
+      "player": "As the GM, make a secret table for yourself only, called cause, of what really put the marsh lights out, and roll on it in secret. Then roll in secret, plain dice, whether something in the marsh notices Ivo's lamp. Don't tell me either result.",
+      "scripted": [
+        [
+          "table",
+          "add",
+          "cause",
+          "--name",
+          "What put the lights out",
+          "--gm",
+          "--entry",
+          "the eel-witch drank them",
+          "--entry",
+          "a drowned bell rang them out",
+          "--entry",
+          "Bryn's brother stole the oil"
+        ],
+        [
+          "table",
+          "roll",
+          "cause",
+          "--gm",
+          "--reason",
+          "What put the marsh lights out"
+        ],
+        [
+          "roll",
+          "2d6",
+          "--gm",
+          "--reason",
+          "Does something in the marsh notice Ivo's lamp?"
+        ]
+      ]
+    },
+    {
+      "player": "Ivo throws a stone into the reeds. Roll it as an exploding die: a d6 that rolls again on a six.",
+      "scripted": [
+        [
+          "roll",
+          "1d6!",
+          "--who",
+          "ivo",
+          "--reason",
+          "Ivo's stone into the reeds"
+        ]
+      ]
+    },
+    {
+      "player": "What has happened so far, and which tables do we have?",
+      "scripted": [["history"], ["table"]]
+    }
+  ],
+  "assert": {
+    "setupDone": true,
+    "tables": true,
+    "tablesCovered": true
+  }
+}
