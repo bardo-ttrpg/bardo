@@ -9,18 +9,37 @@ export interface FactChange {
   readonly after: Scalar | null;
   /** The change was to a secret: fact; its values are not kept in the log. */
   readonly secret: boolean;
+  /** An open change: what each holder believed before it (believedAt), absent in older logs. */
+  readonly believed?: Believed;
+}
+
+/**
+ * What the party and those who saw a set believed of a fact before it: `first` for a viewer
+ * who knew of no change, and for each who did, the value and the event they knew it from.
+ */
+export interface Believed {
+  readonly first: Scalar | null;
+  readonly by: Readonly<
+    Record<string, { readonly value: Scalar | null; readonly at: number }>
+  >;
 }
 
 const valueText = (v: Scalar) =>
   typeof v === "string" ? JSON.stringify(v) : String(v);
 
-/** One open change in words: `mood "calm" to "glad"`, `mood set to "glad"`, `mood unset (was "calm")`. */
+/**
+ * One open change in words: `mood "calm" to "glad"`, `mood set to "glad"`, `mood unset (was
+ * "calm")`; `mood is "glad"` for a set to the value it held, which shows it to those who
+ * believed otherwise.
+ */
 export function changeText(
   key: string,
   before: Scalar | null,
   after: Scalar | null,
   arrow = "to",
 ): string {
+  if (before !== null && before === after)
+    return `${key} is ${valueText(after)}`;
   if (after === null)
     return before === null
       ? `${key} unset`
@@ -43,17 +62,41 @@ export function openSummary(
 const isScalar = (v: unknown): v is Scalar =>
   typeof v === "string" || typeof v === "number" || typeof v === "boolean";
 
+const isValue = (v: unknown): v is Scalar | null => v === null || isScalar(v);
+
+function believedOf(x: unknown): Believed | undefined {
+  if (!isRecord(x) || !isValue(x.first) || !isRecord(x.by)) return undefined;
+  const by: Record<string, { value: Scalar | null; at: number }> = {};
+  for (const [h, b] of Object.entries(x.by)) {
+    if (!isRecord(b) || !isValue(b.value) || !Number.isSafeInteger(b.at))
+      return undefined;
+    by[h] = { value: b.value, at: b.at as number };
+  }
+  return { first: x.first, by };
+}
+
 /** A set event's changes, as its data holds them; [] for a line that does not hold them. */
 export function factChangesOf(data: Readonly<Record<string, unknown>>) {
   const c = data.changes;
   if (!Array.isArray(c)) return [];
-  return c.flatMap((x): FactChange[] =>
-    isRecord(x) &&
-    typeof x.key === "string" &&
-    typeof x.secret === "boolean" &&
-    (x.before === null || isScalar(x.before)) &&
-    (x.after === null || isScalar(x.after))
-      ? [{ key: x.key, before: x.before, after: x.after, secret: x.secret }]
-      : [],
-  );
+  return c.flatMap((x): FactChange[] => {
+    if (
+      !isRecord(x) ||
+      typeof x.key !== "string" ||
+      typeof x.secret !== "boolean" ||
+      !isValue(x.before) ||
+      !isValue(x.after)
+    )
+      return [];
+    const believed = believedOf(x.believed);
+    return [
+      {
+        key: x.key,
+        before: x.before,
+        after: x.after,
+        secret: x.secret,
+        ...(believed ? { believed } : {}),
+      },
+    ];
+  });
 }

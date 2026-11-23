@@ -440,6 +440,47 @@ describe("a later witnessed change shows the value its viewers believed, never t
     expect(gm).toContain(token);
   });
 
+  it("on a part split off a stack, after a --gm set of the stack (review m7-fixes P1-1)", async () => {
+    const dir = example();
+    await bardoIn(
+      dir,
+      "add",
+      "thing",
+      "Rope",
+      "--at",
+      "wren",
+      "--quantity",
+      "4",
+    );
+    await bardoIn(dir, "set", "rope", "color=red");
+    await bardoIn(dir, "set", "rope", `color=${token}`, "--gm");
+    const g = await bardoIn(
+      dir,
+      "give",
+      "rope",
+      "--to",
+      "tamsin",
+      "--count",
+      "1",
+    );
+    expect(g.stdout).toMatch(/as rope-2/);
+    const r = await bardoIn(dir, "set", "rope-2", "color=white");
+    expect(r.stdout).toMatch(/color "red" -> "white"/);
+    const outs = [r.stdout + r.stderr];
+    for (const v of [
+      ["history"],
+      ["history", "--json"],
+      ["history", "--as", "tamsin", "--json"],
+      ["scene", "--as", "tamsin", "--json"],
+    ])
+      outs.push((await bardoIn(dir, ...v)).stdout);
+    expect(outs[1]).toMatch(/Rope: color "red" to "white"/);
+    const u = await bardoIn(dir, "undo");
+    outs.push(u.stdout + u.stderr);
+    expect(u.stdout).toMatch(/color "red" to "white"/);
+    expect(outs.filter((o) => o.includes(token))).toEqual([]);
+  });
+
   it("after a change made where no party member was", async () => {
     const dir = example();
     const fiat = ["--force", "--reason", "test"];
@@ -458,36 +499,138 @@ describe("a later witnessed change shows the value its viewers believed, never t
   });
 });
 
+describe("a witnessed set never shows that a hidden change happened (review m7-fixes P3-A)", () => {
+  const token = "zqplotting";
+  const partyHistory = async (dir: string) =>
+    (await bardoIn(dir, "history", "-n", "500")).stdout;
+  it("a set back to what the party believes reads as one that changes nothing", async () => {
+    const dir = example();
+    await bardoIn(dir, "set", "hollis", "mood=calm");
+    const noop = await bardoIn(dir, "set", "hollis", "mood=calm");
+    const before = await partyHistory(dir);
+    await bardoIn(dir, "set", "hollis", `mood=${token}`, "--gm");
+    const r = await bardoIn(dir, "set", "hollis", "mood=calm");
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(noop.stdout);
+    expect(r.stdout).toBe(
+      "Unchanged as far as the party knows: Hollis holds that.\n",
+    );
+    const json = await bardoIn(dir, "set", "hollis", "mood=calm", "--json");
+    expect(json.json?.data).toMatchObject({ partySaw: true, factChanges: [] });
+    expect(await partyHistory(dir)).toBe(before);
+    expect((await bardoIn(dir, "history", "--gm")).stdout).toMatch(
+      new RegExp(`mood "${token}" to "calm"`),
+    );
+  });
+
+  it("unsetting a fact the party never knew of shows nothing; unsetting one they believe, after a hidden unset, shows it", async () => {
+    const dir = example();
+    const fiat = ["--force", "--reason", "test"];
+    await bardoIn(dir, "set", "old-mill", `state=${token}`);
+    await bardoIn(dir, "move", "wren", "tamsin", "--to", "old-mill", ...fiat);
+    const before = await partyHistory(dir);
+    const r = await bardoIn(dir, "set", "old-mill", "--unset", "state");
+    expect(r.code).toBe(0);
+    expect(r.stdout).not.toMatch(/unset|state/);
+    expect(await partyHistory(dir)).toBe(before);
+
+    await bardoIn(dir, "set", "old-mill", "mood=calm");
+    await bardoIn(dir, "set", "old-mill", "--unset", "mood", "--gm");
+    const u = await bardoIn(dir, "set", "old-mill", "--unset", "mood");
+    expect(u.code).toBe(0);
+    expect(u.stdout).toMatch(/mood unset \(was "calm"\)/);
+    expect(await partyHistory(dir)).toMatch(
+      /Old Mill: mood unset \(was "calm"\)/,
+    );
+    // known nowhere, and not in the file: the GM's typo is still an error
+    expect(await codeOf(dir, "set", "old-mill", "--unset", "nothing")).toBe(
+      "USAGE",
+    );
+  });
+
+  it("a set to the value a --gm set made shows it to the witnesses, from what they believed", async () => {
+    const dir = example();
+    await bardoIn(dir, "set", "hollis", "mood=calm");
+    await bardoIn(dir, "set", "hollis", `mood=${token}`, "--gm");
+    const r = await bardoIn(dir, "set", "hollis", `mood=${token}`);
+    expect(r.stdout).toMatch(new RegExp(`mood "calm" -> "${token}"`));
+    expect(await partyHistory(dir)).toMatch(
+      new RegExp(`Hollis: mood "calm" to "${token}"`),
+    );
+    expect((await bardoIn(dir, "history", "--gm")).stdout).toMatch(
+      new RegExp(`Hollis: mood is "${token}"`),
+    );
+    const next = await bardoIn(dir, "set", "hollis", "mood=glad");
+    expect(next.stdout).toMatch(new RegExp(`mood "${token}" -> "glad"`));
+  });
+});
+
+describe("an old history line keeps its wording after a later undo (review m7-fixes P3-D)", () => {
+  it("each set shows as its viewers saw it at the time", async () => {
+    const dir = example();
+    await bardoIn(dir, "set", "hollis", "mood=calm");
+    await bardoIn(dir, "set", "hollis", "mood=zqplotting", "--gm");
+    await bardoIn(dir, "set", "hollis", "mood=happy");
+    await bardoIn(dir, "set", "hollis", "mood=sad");
+    const line = /Hollis: mood "happy" to "sad"/;
+    expect((await bardoIn(dir, "history")).stdout).toMatch(line);
+    const u1 = await bardoIn(dir, "undo");
+    expect(u1.stdout).toMatch(/mood "happy" to "sad"/);
+    await bardoIn(dir, "undo");
+    const h = (await bardoIn(dir, "history", "-n", "500")).stdout;
+    expect(h).toMatch(/Hollis: mood "happy" to "sad" \[undone\]/);
+    expect(h).toMatch(/Undid event \d+: Hollis: mood "happy" to "sad"/);
+    expect(h).not.toMatch(/"calm" to "sad"/);
+    expect(
+      (await bardoIn(dir, "history", "-n", "500", "--as", "wren")).stdout,
+    ).toMatch(/Hollis: mood "happy" to "sad"/);
+  });
+});
+
 describe("no unseen value reaches a player view across a sequence of changes (property)", () => {
-  // Every step leaves its effect in place: sets seen and unseen, --gm, learn and undo, mixed.
+  // Every step leaves its effect in place: sets seen and unseen, --gm, learn, give --count
+  // (a split, or a part joining a stack: review m7-fixes P1-1) and undo, mixed.
   type Step =
     | { readonly op: "set"; readonly target: string; readonly gm: boolean }
     | { readonly op: "learn"; readonly who: string; readonly target: string }
+    | { readonly op: "give"; readonly stack: string; readonly to: string }
     | { readonly op: "undo" };
   const party = ["wren", "tamsin"] as const;
-  // The party is at the Lantern Inn; nobody is at the mill, where the brass key lies.
+  // The party is at the Lantern Inn, with Wren's six ropes (and the parts split off them);
+  // nobody is at the mill, where the brass key lies.
+  const stacks = ["rope", "rope-2", "rope-3"];
   const seenAt: Readonly<Record<string, boolean>> = {
     wren: true,
     hollis: true,
     "old-mill": false,
     "brass-key": false,
+    ...Object.fromEntries(stacks.map((s) => [s, true])),
   };
-  const step: fc.Arbitrary<Step> = fc.oneof(
-    {
-      arbitrary: fc.record({
-        op: fc.constant("set" as const),
-        target: fc.constantFrom(...Object.keys(seenAt)),
-        gm: fc.boolean(),
+  const stepOver = (targets: readonly string[]): fc.Arbitrary<Step> =>
+    fc.oneof(
+      {
+        arbitrary: fc.record({
+          op: fc.constant("set" as const),
+          target: fc.constantFrom(...targets),
+          gm: fc.boolean(),
+        }),
+        weight: 4,
+      },
+      fc.record({
+        op: fc.constant("learn" as const),
+        who: fc.constantFrom(...party),
+        target: fc.constantFrom(...targets),
       }),
-      weight: 4,
-    },
-    fc.record({
-      op: fc.constant("learn" as const),
-      who: fc.constantFrom(...party),
-      target: fc.constantFrom(...Object.keys(seenAt)),
-    }),
-    fc.constant({ op: "undo" as const }),
-  );
+      {
+        arbitrary: fc.record({
+          op: fc.constant("give" as const),
+          stack: fc.constantFrom(...stacks),
+          to: fc.constantFrom("tamsin", "hollis", "wren"),
+        }),
+        weight: 2,
+      },
+      fc.constant({ op: "undo" as const }),
+    );
   const views = (who: string | null) =>
     who === null
       ? [["scene"], ["history", "-n", "500"]]
@@ -495,14 +638,28 @@ describe("no unseen value reaches a player view across a sequence of changes (pr
           ["scene", "--as", who],
           ["history", "-n", "500", "--as", who],
         ];
-  it("checks every player and character view after every step", async () => {
-    await fc.assert(
+  const sequence = (
+    steps: fc.Arbitrary<Step[]>,
+    numRuns: number,
+    examples: Step[][] = [],
+  ) =>
+    fc.assert(
       fc.asyncProperty(
-        fc.array(step, { minLength: 3, maxLength: 7 }),
+        steps,
         fc.stringMatching(/^[a-z]{5}$/),
         fc.boolean(),
         async (steps, word, json) => {
           const dir = example();
+          await bardoIn(
+            dir,
+            "add",
+            "thing",
+            "Rope",
+            "--at",
+            "wren",
+            "--quantity",
+            "6",
+          );
           // what each party member knows of the values we set; a token known to nobody is unseen
           const known = new Map<string, Set<string>>(
             party.map((p) => [p, new Set<string>()]),
@@ -555,6 +712,32 @@ describe("no unseen value reaches a player view across a sequence of changes (pr
                 made.push({ target: "", prior: undefined });
                 if (v !== undefined) known.get(s.who)?.add(v);
               }
+            } else if (s.op === "give") {
+              const r = await bardoIn(
+                dir,
+                "give",
+                s.stack,
+                "--to",
+                s.to,
+                "--count",
+                "1",
+                "--json",
+              );
+              out = r.stdout + r.stderr;
+              const d = r.json?.data as
+                | {
+                    thing: { id: string };
+                    splitFrom: unknown;
+                    joinedStack: boolean;
+                  }
+                | undefined;
+              if (r.json?.ok && d) {
+                const part =
+                  d.splitFrom !== null && !d.joinedStack ? d.thing.id : "";
+                const v = value.get(s.stack);
+                if (part !== "" && v !== undefined) value.set(part, v);
+                made.push({ target: part, prior: undefined });
+              }
             } else if (made.length > 0) {
               const r = await bardoIn(dir, "undo", ...flag);
               out = r.stdout + r.stderr;
@@ -580,7 +763,29 @@ describe("no unseen value reaches a player view across a sequence of changes (pr
           expect(leaks).toEqual([]);
         },
       ),
-      { numRuns: 10 },
+      { numRuns, examples: examples.map((e) => [e, "abcde", false]) },
+    );
+  it("checks every player and character view after every step", async () => {
+    await sequence(
+      fc.array(stepOver(Object.keys(seenAt)), { minLength: 3, maxLength: 7 }),
+      10,
+    );
+  }, 600_000);
+  it("and on the stacks alone, where parts are split off, join stacks and are undone", async () => {
+    await sequence(
+      fc.array(stepOver(stacks), { minLength: 4, maxLength: 9 }),
+      12,
+      // review m7-fixes P1-1, too rare to count on finding at random
+      [
+        [
+          { op: "set", target: "rope", gm: true },
+          { op: "give", stack: "rope", to: "tamsin" },
+          { op: "set", target: "rope-2", gm: false },
+          { op: "undo" },
+          { op: "undo" },
+          { op: "set", target: "rope", gm: false },
+        ],
+      ],
     );
   }, 600_000);
 });

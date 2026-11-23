@@ -74,6 +74,18 @@ export interface EventSpec<D = Data> {
   readonly facts?: (data: Data) => readonly FactChange[];
   /** It takes its witnesses to places (`data.to`, `data.from`, `data.legs`): what the party has visited. */
   readonly visits?: true;
+  /**
+   * The entity it made out of an existing one (a part split off a stack), which starts with
+   * everything known of its source: the fact history the belief rule reads, and a protection
+   * that lifts as the source's does (retiredOf). Null when this event made none.
+   */
+  readonly derives?: (data: Data) => DerivedEntity | null;
+}
+
+/** An entity made out of another: `to` starts as a copy of `from`. */
+export interface DerivedEntity {
+  readonly from: string;
+  readonly to: string;
 }
 
 const str = (x: unknown) => (typeof x === "string" ? x : null);
@@ -299,17 +311,17 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     parse: any,
     facts: factChangesOf,
     // The open changes only, and only to those who saw them; a secret change shows to nobody.
-    // Each from the value the view believed, never one it did not see (a --gm or unseen change).
+    // Each from the value the view believed, never one it did not see (a --gm or unseen change);
+    // a change to what the view believed already is none to it (review m7-fixes P3-A).
     player: ({ data, witnessed, before }) =>
       witnessed(data.witnesses) &&
       typeof data.name === "string" &&
       typeof data.id === "string"
         ? openSummary(
             data.name,
-            factChangesOf(data).map((c) => ({
-              ...c,
-              before: before(data.id as string, c),
-            })),
+            factChangesOf(data)
+              .map((c) => ({ ...c, before: before(data.id as string, c) }))
+              .filter((c) => c.secret || c.before !== c.after),
           )
         : null,
   }),
@@ -328,6 +340,14 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     writes: ["things", "knowledge"],
     parse: any,
     player: ifWitnessed,
+    // a part split off a stack, unless it joined a stack already there
+    derives: (d) => {
+      const from = str(d.thing);
+      const to = str(d.id);
+      return from !== null && to !== null && from !== to && d.merged !== true
+        ? { from, to }
+        : null;
+    },
   }),
   kind<RecordData>({
     command: "record",

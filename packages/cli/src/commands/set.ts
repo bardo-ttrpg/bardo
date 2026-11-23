@@ -4,6 +4,7 @@ import {
   changeText,
   decideGive,
   decideSet,
+  factHistory,
   type GiveView,
   giveGateData,
   giveView,
@@ -85,27 +86,46 @@ export const set = Command.make(
           reason: opt(input.reason),
         };
         yield* waitsForSetup(store, "set", { id: input.id });
-        const r = yield* store.commitWitnessed(({ ctx, knowledge }) =>
-          decideSet(
-            setInput,
-            { entity, entities: map, calendar, knowledge },
-            ctx,
-          ),
+        const { party } = yield* store.config;
+        const r = yield* store.commitWitnessed(
+          ({ ctx, knowledge, events }) =>
+            decideSet(
+              setInput,
+              {
+                entity,
+                entities: map,
+                calendar,
+                knowledge,
+                facts: factHistory(events),
+                party,
+              },
+              ctx,
+            ),
+          { events: true },
         );
         const o = "noop" in r ? r.output : r.plan.output;
         const { events } = yield* store.logs;
         const claims: Claim[] = [];
         for (const id of lens.viewers)
           claims.push(...(yield* store.knowledge(id)).claims);
+        // A set the party saw that changes nothing they believe reads as one that changes
+        // nothing at all: it must not show that the truth was otherwise (review m7-fixes P3-A).
+        const unseenChange = (d: SetView) =>
+          !("noop" in r) &&
+          d.partySaw &&
+          d.factChanges.length === 0 &&
+          o.factChanges.some((c) => !c.secret);
         return {
           command: "set",
           revision: r.seq,
           data: setView(o, lens, beliefsOf(events.lines, claims), r.seq),
           warnings: "noop" in r ? r.warnings : r.plan.warnings,
           text: (d) =>
-            "noop" in r
-              ? `Unchanged: ${d.name} already holds that.`
-              : setText(d),
+            ("noop" in r || unseenChange(d)) && d.partySaw
+              ? `Unchanged as far as the party knows: ${d.name} holds that.`
+              : "noop" in r
+                ? `Unchanged: ${d.name} already holds that.`
+                : setText(d),
         } satisfies Shown<SetView>;
       }),
     ),

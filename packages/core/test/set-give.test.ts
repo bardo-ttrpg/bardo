@@ -7,11 +7,14 @@ import { decideAdd } from "../src/commands/add.ts";
 import { decideGive } from "../src/commands/give.ts";
 import type { Noop, Plan } from "../src/commands/plan.ts";
 import {
+  believedAt,
   believedBefore,
   believedFacts,
   changeText,
   decideSet,
+  factChangesOf,
   factHistory,
+  keptBefore,
   type SetInput,
 } from "../src/commands/set.ts";
 import { setupGate } from "../src/commands/setup.ts";
@@ -275,6 +278,185 @@ describe("the belief rule for changed facts", () => {
   });
 });
 
+const giveEvent = (
+  seq: number,
+  thing: string,
+  id: string,
+  merged = false,
+): EventLine => ({
+  ...setEvent(seq, id, [], []),
+  command: "give",
+  data: { thing, id, merged, count: 1, witnesses: [] },
+});
+
+describe("a part split off a stack keeps the stack's fact history (review m7-fixes P1-1)", () => {
+  const events = [
+    setEvent(
+      2,
+      "rope",
+      [{ key: "color", before: null, after: "red" }],
+      ["ana"],
+    ),
+    setEvent(3, "rope", [{ key: "color", before: "red", after: "black" }], []),
+    giveEvent(4, "rope", "rope-2"),
+    setEvent(
+      5,
+      "rope",
+      [{ key: "color", before: "black", after: "blue" }],
+      ["ana"],
+    ),
+  ];
+  const change = {
+    key: "color",
+    before: "black",
+    after: "white",
+    secret: false,
+  };
+  it("so its before is what the viewers believed of the stack, never the hidden truth", () => {
+    const beliefs = { facts: factHistory(events), claims: [] };
+    expect(believedBefore(beliefs, ["ana"], "rope-2", change, 6)).toBe("red");
+    expect(believedBefore(beliefs, ["pell"], "rope-2", change, 6)).toBeNull();
+    // a later change to the stack is not the part's
+    expect(
+      factHistory(events)
+        .get("rope-2#color")
+        ?.map((s) => s.seq),
+    ).toEqual([2, 3]);
+  });
+  it("not when the split was undone, nor for a part that joined a stack", () => {
+    const undone = [
+      ...events.slice(0, 3),
+      {
+        ...setEvent(5, "", [], []),
+        command: "undo",
+        undoes: 4,
+        undoable: false,
+      },
+    ];
+    expect(factHistory(undone).has("rope-2#color")).toBe(false);
+    expect(
+      factHistory([
+        ...events.slice(0, 2),
+        giveEvent(4, "rope", "rope-x", true),
+      ]).has("rope-x#color"),
+    ).toBe(false);
+  });
+});
+
+describe("a set keeps what its viewers believed before it (review m7-fixes P3-D)", () => {
+  const events = [
+    setEvent(
+      2,
+      "dara",
+      [{ key: "mood", before: null, after: "calm" }],
+      ["pell"],
+    ),
+    setEvent(3, "dara", [{ key: "mood", before: "calm", after: "sly" }], []),
+    setEvent(
+      4,
+      "dara",
+      [{ key: "mood", before: "sly", after: "glad" }],
+      ["ana"],
+    ),
+  ];
+  const beliefs = { facts: factHistory(events), claims: [] };
+  const kept = believedAt(
+    "dara",
+    "mood",
+    ["pell", "ana", "bo"],
+    beliefs,
+    5,
+    "glad",
+  );
+  it("each holder's value and the event they know it from; first for one who knows of none", () => {
+    expect(kept).toEqual({
+      first: null,
+      by: { ana: { value: "glad", at: 4 }, pell: { value: "calm", at: 2 } },
+    });
+    expect(keptBefore(kept, ["pell"])).toBe("calm");
+    expect(keptBefore(kept, ["pell", "ana"])).toBe("glad");
+    expect(keptBefore(kept, ["bo"])).toBeNull();
+  });
+  it("the event's data keeps it, and a damaged copy is dropped", () => {
+    const data = {
+      changes: [
+        {
+          key: "mood",
+          before: "glad",
+          after: "sad",
+          secret: false,
+          believed: kept,
+        },
+      ],
+    };
+    expect(factChangesOf(data)[0]?.believed).toEqual(kept);
+    const bad = {
+      changes: [
+        { ...data.changes[0], believed: { first: null, by: { x: 1 } } },
+      ],
+    };
+    expect(factChangesOf(bad)[0]).toEqual({
+      key: "mood",
+      before: "glad",
+      after: "sad",
+      secret: false,
+    });
+  });
+});
+
+describe("decideSet: a set those there see teaches them the truth (review m7-fixes P3-A)", () => {
+  const history = factHistory([
+    setEvent(
+      2,
+      "hollis",
+      [{ key: "mood", before: null, after: "calm" }],
+      ["wren"],
+    ),
+    setEvent(3, "hollis", [{ key: "mood", before: "calm", after: "sly" }], []),
+  ]);
+  const hollis = (facts: Record<string, Scalar>) => {
+    const h = world().get("hollis") as Entity;
+    return { ...h, header: { ...h.header, facts } };
+  };
+  const run = (facts: Record<string, Scalar>, input: Partial<SetInput>) =>
+    decideSet(
+      {
+        id: "hollis",
+        assign: [],
+        secret: false,
+        unset: [],
+        reveal: [],
+        gm: false,
+        reason: null,
+        ...input,
+      },
+      {
+        entity: hollis(facts),
+        entities: world(),
+        facts: history,
+        party: ["wren", "ash"],
+      },
+      { seq: 4, ts: "", today: "", minute: 0 },
+    );
+  it("a set to the value it holds is a change for them; with --gm it changes nothing", () => {
+    const r = run({ mood: "sly" }, { assign: ["mood=sly"] });
+    expect(isRefusal(r) || "noop" in r).toBe(false);
+    expect((r as Plan<unknown>).summary).toBe('Hollis: mood is "sly"');
+    expect(
+      "noop" in
+        (run({ mood: "sly" }, { assign: ["mood=sly"], gm: true }) as object),
+    ).toBe(true);
+  });
+  it("an unset of a fact it lacks, which they believe, is too; one nobody knows of is refused", () => {
+    const r = run({}, { unset: ["mood"] });
+    expect(isRefusal(r) || "noop" in r).toBe(false);
+    expect("noop" in (run({}, { unset: ["mood"], gm: true }) as object)).toBe(
+      true,
+    );
+    expect(isRefusal(run({}, { unset: ["other"] }))).toBe(true);
+  });
+});
+
 describe("the before a player view shows: what its viewers believed (review m7 P1-1)", () => {
   const change = (before: Scalar | null, after: Scalar | null) => ({
     key: "mood",
@@ -326,6 +508,8 @@ describe("the before a player view shows: what its viewers believed (review m7 P
     expect(changeText("mood", null, "calm")).toBe('mood set to "calm"');
     expect(changeText("mood", "calm", null)).toBe('mood unset (was "calm")');
     expect(changeText("mood", null, null)).toBe("mood unset");
+    // a set to the value the fact held, which shows it to those who believed otherwise
+    expect(changeText("mood", "calm", "calm")).toBe('mood is "calm"');
     expect(changeText("hp", 3, 4, "->")).toBe("hp 3 -> 4");
   });
 });

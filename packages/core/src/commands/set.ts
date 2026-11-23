@@ -17,7 +17,11 @@ import {
 } from "../knowledge/knowledge.ts";
 import { witnessesOf } from "../knowledge/witnesses.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
-import { type FactChange, openSummary } from "../log/factChanges.ts";
+import {
+  type Believed,
+  type FactChange,
+  openSummary,
+} from "../log/factChanges.ts";
 import { eventSpecOf } from "../log/registry.ts";
 import { utf8Length } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
@@ -35,6 +39,7 @@ import {
 import { knowledgeWrite } from "./record.ts";
 
 export {
+  type Believed,
   changeText,
   type FactChange,
   factChangesOf,
@@ -94,8 +99,12 @@ export function decideSet(
     readonly entity: Entity | null;
     readonly entities: ReadonlyMap<string, Entity>;
     readonly calendar?: CalendarDef | null;
-    /** The witnesses' knowledge, for a reveal they learn. */
+    /** Each holder's knowledge: what the party and the witnesses believe, and a reveal they learn. */
     readonly knowledge?: (holder: string) => Knowledge;
+    /** The facts `bardo set` changed so far (factHistory), for what they believe; none when absent. */
+    readonly facts?: ReadonlyMap<string, readonly Seen[]>;
+    /** The party, whose beliefs the event keeps for its views. */
+    readonly party?: readonly string[];
   },
   ctx: CommitContext,
 ): Plan<SetOutput> | Noop<SetOutput> | Refusal {
@@ -157,62 +166,95 @@ export function decideSet(
   for (const k of reveal)
     if (!has(h.secret, k))
       return refuse("UNKNOWN_SECRET", `“${h.id}” has no secret “${k}”.`);
+  const standing = standingAt(
+    world.entities,
+    world.calendar ?? null,
+    ctx.minute,
+  );
+  // Who would see an open change: whoever is at the entity's place, and a person themself.
+  const place = placeOfEntity(e, standing);
+  const seen = input.gm
+    ? { holders: [] }
+    : witnessesOf(standing, { place, gm: false, who: null });
+  // nobody is anywhere (an entity in no place) sees nothing, rather than refusing
+  const present = "_tag" in seen ? [] : [...seen.holders];
+  if (
+    !input.gm &&
+    (h.kind === "character" || h.kind === "npc") &&
+    !present.includes(h.id)
+  )
+    present.push(h.id);
+  present.sort();
+  const holders = [...new Set([...(world.party ?? []), ...present])];
+  const beliefs: Beliefs = {
+    facts: world.facts ?? new Map(),
+    claims: holders.flatMap((x) => world.knowledge?.(x).claims ?? []),
+  };
+  const believes = (who: string, k: string, truth: Scalar | null) =>
+    beliefOf(h.id, k, [who], beliefs, ctx.seq, truth).value;
+  // Someone who would see it believes otherwise than the truth `v`: setting the fact to the value
+  // it already holds, or unsetting one it lacks, shows them the truth (review m7-fixes P3-A).
+  const teaches = (k: string, v: Scalar | null) =>
+    present.some((w) => believes(w, k, v) !== v);
   for (const k of unset)
-    if (!has(h.facts, k) && !has(h.secret, k))
+    if (
+      !has(h.facts, k) &&
+      !has(h.secret, k) &&
+      holders.every((x) => believes(x, k, null) === null)
+    )
       return refuse("USAGE", `“${h.id}” has no fact “${k}” to unset.`);
 
   const facts: Record<string, Scalar> = { ...h.facts };
   const secret: Record<string, Scalar> = { ...h.secret };
-  const changes: FactChange[] = [];
+  const made: FactChange[] = [];
   const open = (k: string) => (has(facts, k) ? (facts[k] ?? null) : null);
   for (const [k, v] of Object.entries(assigned)) {
     if (input.secret) {
       if (secret[k] === v) continue;
       secret[k] = v;
-      changes.push({ key: k, before: null, after: null, secret: true });
+      made.push({ key: k, before: null, after: null, secret: true });
     } else {
-      if (has(facts, k) && facts[k] === v) continue;
-      changes.push({ key: k, before: open(k), after: v, secret: false });
+      if (has(facts, k) && facts[k] === v && !teaches(k, v)) continue;
+      made.push({ key: k, before: open(k), after: v, secret: false });
       facts[k] = v;
     }
   }
   for (const k of unset) {
     if (has(secret, k)) {
       delete secret[k];
-      changes.push({ key: k, before: null, after: null, secret: true });
+      made.push({ key: k, before: null, after: null, secret: true });
     }
     if (has(facts, k)) {
-      changes.push({ key: k, before: open(k), after: null, secret: false });
+      made.push({ key: k, before: open(k), after: null, secret: false });
       delete facts[k];
-    }
+    } else if (!has(h.secret, k) && teaches(k, null))
+      made.push({ key: k, before: null, after: null, secret: false });
   }
   for (const k of reveal) {
     const v = secret[k] as Scalar;
     delete secret[k];
-    changes.push({ key: k, before: open(k), after: v, secret: false });
+    made.push({ key: k, before: open(k), after: v, secret: false });
     facts[k] = v;
   }
-  const standing = standingAt(
-    world.entities,
-    world.calendar ?? null,
-    ctx.minute,
+  // what each viewer believed before each open change, kept for the views (believedAt)
+  const changes = made.map(
+    (c): FactChange =>
+      c.secret
+        ? c
+        : {
+            ...c,
+            believed: believedAt(
+              h.id,
+              c.key,
+              holders,
+              beliefs,
+              ctx.seq,
+              c.before,
+            ),
+          },
   );
   const openChange = changes.some((c) => !c.secret);
-  const place = placeOfEntity(e, standing);
-  const seen =
-    input.gm || !openChange
-      ? { holders: [] }
-      : witnessesOf(standing, { place, gm: false, who: null });
-  // nobody is anywhere (an entity in no place) sees nothing, rather than refusing
-  const witnesses = "_tag" in seen ? [] : [...seen.holders];
-  if (
-    !input.gm &&
-    openChange &&
-    (h.kind === "character" || h.kind === "npc") &&
-    !witnesses.includes(h.id)
-  )
-    witnesses.push(h.id);
-  witnesses.sort();
+  const witnesses = openChange ? present : [];
   const output: SetOutput = {
     id: h.id,
     factChanges: changes,
@@ -220,7 +262,10 @@ export function decideSet(
     gm: input.gm,
     reason: input.reason,
   };
-  if (changes.length === 0) return { noop: true, output, warnings };
+  // Nothing changes: those there see the fact as it is (it reads as a set they saw that
+  // changes nothing they believe).
+  if (changes.length === 0)
+    return { noop: true, output: { ...output, witnesses: present }, warnings };
   const header: EntityHeader = { ...h, facts, secret };
   const content = serializeEntityFile(header, e.body);
   if (utf8Length(content) > MAX_ENTITY_FILE_BYTES)
@@ -283,7 +328,8 @@ export interface Seen {
 
 /**
  * Every open fact an event changed (EventSpec.facts: `bardo set`), per entity and key, in the order of the log (undone
- * events left out): what each change wrote and who saw it.
+ * events left out): what each change wrote and who saw it. An entity made out of another
+ * (EventSpec.derives: a part split off a stack) starts with its source's history.
  */
 export function factHistory(
   events: readonly EventLine[],
@@ -291,8 +337,16 @@ export function factHistory(
   const undone = undoneSeqs(events);
   const out = new Map<string, Seen[]>();
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
-    const facts = eventSpecOf(e)?.facts;
-    if (!facts || e.undoes !== null || undone.has(e.seq)) continue;
+    const spec = eventSpecOf(e);
+    if (!spec || e.undoes !== null || undone.has(e.seq)) continue;
+    // a part split off a stack starts with the stack's history: what anyone saw of it
+    const made = spec.derives?.(e.data) ?? null;
+    if (made)
+      for (const [k, list] of [...out])
+        if (k.startsWith(`${made.from}#`))
+          out.set(`${made.to}#${k.slice(made.from.length + 1)}`, [...list]);
+    const facts = spec.facts;
+    if (!facts) continue;
     const id = e.data.id;
     if (typeof id !== "string") continue;
     const w = e.data.witnesses;
@@ -316,20 +370,27 @@ export interface Beliefs {
   readonly claims: readonly Claim[];
 }
 
+/** What some viewers believe of one fact: its value, and the event they know it from (-1: none). */
+export interface Belief {
+  readonly value: Scalar | null;
+  readonly at: number;
+}
+
 /**
  * The value of one fact as `viewers` believed it just before event `upTo`: the value of the
  * latest earlier change any viewer saw, or was told of with `learn --secret <id>:<key>` (a claim
  * stamped with the value it learned); when none of them knows of a change, the value from before
- * the first change, else `fallback` (the value when no earlier change is in the log).
+ * the first change, else `fallback` (the value when no earlier change is in the log). The
+ * viewers together believe what the one of them who knows of the latest change believes.
  */
-function believedValue(
+function beliefOf(
   entityId: string,
   key: string,
   viewers: readonly string[],
   beliefs: Beliefs,
   upTo: number,
   fallback: Scalar | null,
-): Scalar | null {
+): Belief {
   const prior = (beliefs.facts.get(`${entityId}#${key}`) ?? []).filter(
     (s) => s.seq < upTo,
   );
@@ -363,7 +424,54 @@ function believedValue(
         value = v;
       }
     }
-  return value;
+  return { value, at: best };
+}
+
+const believedValue = (
+  entityId: string,
+  key: string,
+  viewers: readonly string[],
+  beliefs: Beliefs,
+  upTo: number,
+  fallback: Scalar | null,
+): Scalar | null =>
+  beliefOf(entityId, key, viewers, beliefs, upTo, fallback).value;
+
+/**
+ * What each holder believed of a fact just before a set changed it, kept in the set's event so
+ * that a player view shows the change as its viewers saw it then, whatever is undone or learned
+ * later (review m7-fixes P3-D): `first` for a viewer who knew of no change, else theirs.
+ */
+export function believedAt(
+  entityId: string,
+  key: string,
+  holders: readonly string[],
+  beliefs: Beliefs,
+  seq: number,
+  fallback: Scalar | null,
+): Believed {
+  const by: Record<string, Belief> = {};
+  for (const h of [...new Set(holders)].sort()) {
+    const b = beliefOf(entityId, key, [h], beliefs, seq, fallback);
+    if (b.at >= 0) by[h] = b;
+  }
+  return {
+    first: beliefOf(entityId, key, [], beliefs, seq, fallback).value,
+    by,
+  };
+}
+
+/** The before `viewers` saw, from what the event kept (believedAt): the holder's who knew of the latest change. */
+export function keptBefore(
+  b: Believed,
+  viewers: readonly string[],
+): Scalar | null {
+  let best: Belief | null = null;
+  for (const v of viewers) {
+    const mine = Object.hasOwn(b.by, v) ? b.by[v] : undefined;
+    if (mine && (best === null || mine.at > best.at)) best = mine;
+  }
+  return best === null ? b.first : best.value;
 }
 
 /**
@@ -401,7 +509,8 @@ export function believedFacts(
  * The value `viewers` believed a fact held just before set event `seq` changed it: what a
  * player view shows as its "before", never the file's truth, which may be a change they did not
  * see (a `--gm` set, or one made where none of them was). The change's own `before` stands only
- * when no earlier change of the fact is in the log: it is the value as first made.
+ * when no earlier change of the fact is in the log: it is the value as first made. A set
+ * that kept what its viewers believed (FactChange.believed) is read from that.
  */
 export const believedBefore = (
   beliefs: Beliefs,
@@ -410,7 +519,9 @@ export const believedBefore = (
   c: FactChange,
   seq: number,
 ): Scalar | null =>
-  believedValue(entityId, c.key, viewers, beliefs, seq, c.before);
+  c.believed
+    ? keptBefore(c.believed, viewers)
+    : believedValue(entityId, c.key, viewers, beliefs, seq, c.before);
 
 /** The beliefs of the events `events` and the claims `claims` (see Beliefs). */
 export const beliefsOf = (
@@ -441,15 +552,20 @@ export function setView(
       : saw
         ? o.factChanges.filter((c) => !c.secret)
         : []
-    ).map((c) => ({
-      factKey: c.key,
-      factBefore:
-        lens.kind === "gm" || c.secret
-          ? c.before
-          : believedBefore(beliefs, lens.viewers, o.id, c, seq),
-      factAfter: c.after,
-      secret: c.secret,
-    })),
+    )
+      .map((c) => ({
+        factKey: c.key,
+        factBefore:
+          lens.kind === "gm" || c.secret
+            ? c.before
+            : believedBefore(beliefs, lens.viewers, o.id, c, seq),
+        factAfter: c.after,
+        secret: c.secret,
+      }))
+      // a change to what the view believed already is none to it (review m7-fixes P3-A)
+      .filter(
+        (c) => lens.kind === "gm" || c.secret || c.factBefore !== c.factAfter,
+      ),
     witnesses: o.witnesses.map((w) => lens.display(w)),
     gm: o.gm,
   };

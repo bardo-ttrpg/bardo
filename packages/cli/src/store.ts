@@ -321,6 +321,8 @@ export interface Witnessed {
   readonly ctx: CommitContext;
   readonly session: string | null;
   readonly knowledge: (holder: string) => Knowledge;
+  /** The event log, read under the lock; [] unless the commit asked for it (`{ events: true }`). */
+  readonly events: readonly EventLine[];
 }
 
 export interface Committed<Output = unknown> {
@@ -1776,22 +1778,27 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     function commitWitnessed<O>(
       decide: (witnessed: Witnessed) => Plan<O> | Refusal,
+      opts?: { readonly events?: boolean },
     ): Effect.Effect<Committed<O>, BardoError>;
     function commitWitnessed<O, N>(
       decide: (witnessed: Witnessed) => Plan<O> | Noop<N> | Refusal,
+      opts?: { readonly events?: boolean },
     ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError>;
     function commitWitnessed<O, N>(
       decide: (witnessed: Witnessed) => Plan<O> | Noop<N> | Refusal,
+      opts: { readonly events?: boolean } = {},
     ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError> {
       return commit((ctx) =>
         Effect.gen(function* () {
           const session = yield* read(sessionPath(ctx.today));
+          const events = opts.events ? (yield* logs).events.lines : [];
           const loaded = new Map<string, Knowledge>();
           for (let round = 0; round < WITNESS_ROUNDS; round++) {
             const missing = new Set<string>();
             const decided = decide({
               ctx,
               session,
+              events,
               knowledge: (holder) => {
                 const k = loaded.get(holder);
                 if (k) return k;
