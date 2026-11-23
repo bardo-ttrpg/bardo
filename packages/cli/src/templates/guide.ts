@@ -5,6 +5,7 @@ import {
   MODULES,
   STALL_DAYS,
   STALL_EVENTS,
+  stripControl,
   sha256Hex,
 } from "@bardo/core";
 
@@ -320,9 +321,22 @@ const NOTES_HINT =
 const MARKER =
   /^<!-- bardo:guide v1 modules:([a-z0-9,-]+) sha256:([0-9a-f]{64}) -->$/;
 
+/**
+ * A value from the campaign's files as plain text inside one line of Markdown: control and
+ * invisible characters dropped, every run of blanks one space, and a backslash before each
+ * character that could start Markdown or HTML (a link, a tag, a code span, emphasis, a closing
+ * `#`). bardo.json refuses such a name already; this holds even when one gets through (review m7
+ * P1-2).
+ */
+export const markdownText = (value: string) =>
+  stripControl(value)
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\\`*_[\]<>#!|~&]/g, "\\$&");
+
 /** The guide Bardo writes for a campaign, before its marker line and the owner's notes. */
 const guideBody = (campaignName: string, on: readonly string[]) =>
-  `# Game Master guide: ${campaignName}
+  `# Game Master guide: ${markdownText(campaignName)}
 
 You are the Game Master of this tabletop RPG campaign. ${role}
 

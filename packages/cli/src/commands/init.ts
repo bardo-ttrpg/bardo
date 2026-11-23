@@ -8,7 +8,7 @@ import {
   SESSION_ZERO_PATH,
   serializeConfig,
   serializeSessionZero,
-  validLine,
+  validCampaignName,
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -93,15 +93,14 @@ export const init = Command.make(
               "Run bardo init in an empty folder, or move that story/ folder out of the way first.",
             );
         const given = opt(input.name);
-        if (given !== null && !validLine(given.trim(), MAX_CAMPAIGN_NAME))
+        if (given !== null && !validCampaignName(given.trim()))
           return yield* bardoError(
             "BAD_TEXT",
-            `The campaign name must be one line of up to ${MAX_CAMPAIGN_NAME} characters.`,
+            `The campaign name must be one line of up to ${MAX_CAMPAIGN_NAME} characters, with no control or invisible characters.`,
           );
         const derived = path.basename(dir).trim();
         const name =
-          given?.trim() ||
-          (validLine(derived, MAX_CAMPAIGN_NAME) ? derived : "Campaign");
+          given?.trim() || (validCampaignName(derived) ? derived : "Campaign");
         for (const f of FOLDERS)
           yield* fs
             .makeDirectory(path.join(dir, ...f.split("/")), { recursive: true })
