@@ -405,6 +405,22 @@ describe("AGENTS.md as the owner may leave it (review m7 P3-5 to P3-8)", () => {
       expect(JSON.stringify(after.json)).not.toContain("GUIDE_STALE");
     },
   );
+  it.skipIf(!hasBin())(
+    "the next command finishes a stopped module switch and writes its guide",
+    async () => {
+      const dir = await fresh();
+      const stopped = bardoBin(dir, ["module", "on", "combat"], {
+        BARDO_TESTING: "1",
+        BARDO_TEST_FAULT: "journal",
+      });
+      expect(stopped.code).toBe(86);
+      expect(guideOf(dir)).toBe(agentsGuide("Core", []));
+      expect(
+        (await bardoIn(dir, "add", "place", "Yard", "--json")).json?.ok,
+      ).toBe(true);
+      expect(guideOf(dir)).toBe(agentsGuide("Core", ["combat"]));
+    },
+  );
   it("the guide is written only while the command still holds the lock", async () => {
     const dir = await fresh();
     const before = guideOf(dir);

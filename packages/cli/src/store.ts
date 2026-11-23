@@ -1148,6 +1148,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     });
 
+    /**
+     * A journal a stopped command left, rolled forward; the command stopped before it wrote
+     * AGENTS.md again, so a journal that writes bardo.json syncs the guide too (review m7 P3-7).
+     */
+    const recoverJournal = (j: Journal, token: string) =>
+      Effect.gen(function* () {
+        yield* rollForward(j, token);
+        if (j.writes.some((w) => w.path === "bardo.json"))
+          yield* syncGuide({ always: false, force: false, seq: j.seq, token });
+      });
+
     const recover = Effect.gen(function* () {
       if ((yield* readRaw(JOURNAL)) === null) return false;
       return yield* withLock((token) =>
@@ -1155,7 +1166,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           const j = yield* pendingJournal;
           if (!j) return false;
           yield* ownFilesSound;
-          yield* rollForward(j, token);
+          yield* recoverJournal(j, token);
           return true;
         }),
       );
@@ -1663,7 +1674,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           Effect.gen(function* () {
             yield* ownFilesSound;
             const leftover = yield* pendingJournal;
-            if (leftover) yield* rollForward(leftover, token);
+            if (leftover) yield* recoverJournal(leftover, token);
             for (const [rel, hash] of reads) {
               const text = yield* readRaw(rel);
               if ((text === null ? null : sha256Hex(text)) !== hash)
