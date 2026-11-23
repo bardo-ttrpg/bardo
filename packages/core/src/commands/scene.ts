@@ -210,6 +210,23 @@ export function sceneView(
     .filter((e) => e.header.kind === "thing" && e.header.at === id)
     .sort(byId)
     .map(ref);
+  const believed = believedFacts(me, [id], world.facts ?? new Map(), claims);
+  // The GM view's sheet is the truth; where the character believes otherwise, it says so
+  // (review m7 P3-2). null: they do not know the fact at all.
+  const belief =
+    lens.view === "gm"
+      ? Object.fromEntries(
+          [
+            ...new Set([
+              ...Object.keys(me.header.facts),
+              ...Object.keys(believed),
+            ]),
+          ]
+            .filter((k) => believed[k] !== me.header.facts[k])
+            .sort()
+            .map((k) => [k, believed[k] ?? null]),
+        )
+      : {};
   return redactStrings(lens, {
     view: lens.view,
     viewer: id,
@@ -218,13 +235,10 @@ export function sceneView(
     sheet: {
       id,
       name: me.header.name,
-      facts: sheetValues(
-        lens.view === "gm"
-          ? me.header.facts
-          : believedFacts(me, [id], world.facts ?? new Map(), claims),
-      ),
+      facts: sheetValues(lens.view === "gm" ? me.header.facts : believed),
       counters: sheetValues(me.header.counters),
       carrying,
+      ...(Object.keys(belief).length ? { sheetBelief: belief } : {}),
     },
     knowledge: visibleClaims(claims, { kind: "player", id })
       .map(({ claim }) => ({

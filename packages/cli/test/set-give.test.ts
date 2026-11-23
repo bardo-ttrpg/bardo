@@ -69,6 +69,18 @@ describe("bardo set", () => {
       }
     ).data.sheet.facts;
     expect(gm.role).toBe("spy");
+    // review m7 P3-2: the GM view says its sheet is the truth, and what the character believes
+    const gmText = (await bardoIn(dir, "scene", "--gm", "--as", "wren")).stdout;
+    expect(gmText).toMatch(
+      /GM information: the true sheet, and what they know/,
+    );
+    expect(gmText).toMatch(/They believe: role="scout"/);
+    expect(
+      (
+        (await bardoIn(dir, "scene", "--gm", "--as", "wren", "--json"))
+          .json as unknown as { data: { sheet: { sheetBelief: unknown } } }
+      ).data.sheet.sheetBelief,
+    ).toEqual({ role: "scout" });
     expect(
       await codeOf(
         dir,

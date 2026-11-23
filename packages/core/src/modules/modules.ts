@@ -70,7 +70,7 @@ export const CORE: ModuleSpec = {
     "entities rerolls",
     // set and give
     "partysaw factchanges factkey factbefore factafter givenfrom givento givecount stacknow",
-    "splitfrom joinedstack quantity",
+    "splitfrom joinedstack quantity sheetbelief",
   ),
 };
 

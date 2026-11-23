@@ -66,7 +66,7 @@ exit 0
 $ bardo scene --gm --as hooded-pilgrim
 exit 0
 GM VIEW (spoilers)
-Viewing as Sister Ide [hooded-pilgrim] (what they know; GM information).
+Viewing as Sister Ide [hooded-pilgrim] (GM information: the true sheet, and what they know).
 Sheet: grit=1, mood="watchful", hp=7, ward="[hidden]"
 
 == The Lantern Inn [lantern-inn] ==
