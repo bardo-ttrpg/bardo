@@ -1,0 +1,248 @@
+import { isValidId } from "../campaign/path.ts";
+import {
+  type EntityHeader,
+  MAX_ENTITIES,
+  MAX_QUANTITY,
+  quantityOf,
+  serializeEntityFile,
+} from "../entity/entityFile.ts";
+import { type Refusal, refuse } from "../errors.ts";
+import { witnessesOf } from "../knowledge/witnesses.ts";
+import type { CalendarDef } from "../time/calendar.ts";
+import type { Lens } from "../views/lens.ts";
+import { standingAt } from "../world/whereabouts.ts";
+import type { CommitContext, Entity } from "../world.ts";
+import { type FileWrite, type Plan, plan, validLine } from "./plan.ts";
+import { placeOfEntity } from "./set.ts";
+
+export interface GiveInput {
+  readonly thing: string;
+  readonly to: string;
+  /** How many of a stack change hands; null for the whole thing. */
+  readonly count: number | null;
+  readonly force: boolean;
+  readonly reason: string | null;
+}
+
+export interface GiveOutput {
+  /** The thing that changed hands: the given one, or the stack split off it, or the stack it joined. */
+  readonly id: string;
+  readonly from: string | null;
+  readonly to: string;
+  /** How many changed hands. */
+  readonly quantity: number;
+  /** How many the receiver's stack holds now, when the part joined one. */
+  readonly stackNow: number | null;
+  /** The stack the thing came from, when part of one changed hands. */
+  readonly splitFrom: string | null;
+  /** True when the part joined a stack already at the receiver. */
+  readonly merged: boolean;
+  readonly forced: boolean;
+  readonly witnesses: readonly string[];
+}
+
+const isPerson = (e: Entity | undefined) =>
+  e !== undefined && (e.header.kind === "character" || e.header.kind === "npc");
+
+/** Two things that are the same but for their id, holder and count: a split may join such a stack. */
+const sameStack = (a: Entity, b: Entity) => {
+  const strip = (h: EntityHeader) =>
+    JSON.stringify({ ...h, id: "", at: null, quantity: undefined });
+  return strip(a.header) === strip(b.header) && a.body === b.body;
+};
+
+/** The id a split stack gets: the thing's own id and the next free number. */
+export function splitId(
+  id: string,
+  entities: ReadonlyMap<string, Entity>,
+  paths: ReadonlySet<string>,
+): string | null {
+  for (let n = 2; n < 10_000; n++) {
+    const next = `${id.slice(0, 56).replace(/-+$/, "")}-${n}`;
+    if (
+      isValidId(next) &&
+      !entities.has(next) &&
+      !paths.has(`things/${next}.md`)
+    )
+      return next;
+  }
+  return null;
+}
+
+/**
+ * `bardo give`: a thing changes hands, or is put down at a place. Giver and receiver must be at
+ * the same place, unless --force with a reason. With --count, part of a stack changes hands: the
+ * part becomes a new thing (splitId), or joins the one identical stack the receiver already has
+ * (none, or more than one, makes a new thing). Those at the place learn it (witnesses).
+ */
+export function decideGive(
+  input: GiveInput,
+  world: {
+    readonly entities: ReadonlyMap<string, Entity>;
+    readonly paths: ReadonlySet<string>;
+    readonly calendar?: CalendarDef | null;
+  },
+  ctx: CommitContext,
+): Plan<GiveOutput> | Refusal {
+  const standing = standingAt(
+    world.entities,
+    world.calendar ?? null,
+    ctx.minute,
+  );
+  const t = standing.get(input.thing);
+  if (!t)
+    return refuse("UNKNOWN_ENTITY", `Nothing has the id “${input.thing}”.`);
+  if (t.header.kind !== "thing")
+    return refuse(
+      "USAGE",
+      `“${input.thing}” is not a thing: bardo give hands over things. Move people with bardo move.`,
+    );
+  const to = standing.get(input.to);
+  if (!to) return refuse("UNKNOWN_ENTITY", `Nothing has the id “${input.to}”.`);
+  if (!isPerson(to) && to.header.kind !== "place")
+    return refuse(
+      "BAD_LOCATION",
+      "A thing goes to a character, an NPC or a place.",
+    );
+  if (input.reason !== null && !validLine(input.reason, 200))
+    return refuse(
+      "BAD_TEXT",
+      "--reason must be one line of up to 200 characters.",
+    );
+  if (input.force && input.reason === null)
+    return refuse("REASON_REQUIRED", "--force needs --reason.");
+  const have = quantityOf(t.header);
+  const count = input.count ?? have;
+  if (!Number.isSafeInteger(count) || count < 1 || count > have)
+    return refuse(
+      "USAGE",
+      `--count takes 1 to ${have}: ${t.header.id} is ${have === 1 ? "a single thing" : `a stack of ${have}`}.`,
+    );
+  if (t.header.at === to.header.id)
+    return refuse("ALREADY_THERE", `${t.header.id} is already there.`);
+  const from = t.header.at;
+  const giverPlace = placeOfEntity(t, standing);
+  const receiverPlace = placeOfEntity(to, standing);
+  if (!input.force && (giverPlace === null || giverPlace !== receiverPlace))
+    return refuse(
+      "NOT_TOGETHER",
+      "The thing and its receiver are not at the same place.",
+      'Move them together first, or use --force --reason "<why>" for story fiat.',
+    );
+  const seen = new Set<string>();
+  for (const place of new Set([giverPlace, receiverPlace]))
+    if (place !== null) {
+      const w = witnessesOf(standing, { place, gm: false, who: null });
+      if (!("_tag" in w)) for (const id of w.holders) seen.add(id);
+    }
+  for (const id of [from, input.to])
+    if (id !== null && isPerson(standing.get(id))) seen.add(id);
+  const witnesses = [...seen].sort();
+  const changes: FileWrite[] = [];
+  let id = t.header.id;
+  let merged = false;
+  let stackNow: number | null = null;
+  if (count === have) {
+    changes.push({
+      path: t.path,
+      content: serializeEntityFile({ ...t.header, at: input.to }, t.body),
+    });
+  } else {
+    changes.push({
+      path: t.path,
+      content: serializeEntityFile(
+        { ...t.header, quantity: have - count },
+        t.body,
+      ),
+    });
+    const stacks = [...world.entities.values()].filter(
+      (x) =>
+        x.header.kind === "thing" &&
+        x.header.at === input.to &&
+        x.header.id !== t.header.id &&
+        sameStack(x, t),
+    );
+    const [only] = stacks;
+    if (only && stacks.length === 1) {
+      merged = true;
+      id = only.header.id;
+      stackNow = quantityOf(only.header) + count;
+      if (stackNow > MAX_QUANTITY)
+        return refuse("USAGE", "A stack holds at most 1,000,000.");
+      changes.push({
+        path: only.path,
+        content: serializeEntityFile(
+          { ...only.header, quantity: stackNow },
+          only.body,
+        ),
+      });
+    } else {
+      if (world.entities.size >= MAX_ENTITIES)
+        return refuse("TOO_MANY_ENTITIES");
+      const next = splitId(t.header.id, world.entities, world.paths);
+      if (next === null)
+        return refuse(
+          "ID_TAKEN",
+          `No free id is left for a part of ${t.header.id}.`,
+        );
+      id = next;
+      changes.push({
+        path: `things/${next}.md`,
+        content: serializeEntityFile(
+          { ...t.header, id: next, at: input.to, quantity: count },
+          t.body,
+        ),
+      });
+    }
+  }
+  const what =
+    count === have && have === 1
+      ? t.header.name
+      : `${count} × ${t.header.name}`;
+  const why = input.reason ? ` (${input.reason})` : "";
+  const toName = to.header.name;
+  return plan({
+    command: "give",
+    summary: `${what} went to ${toName}${input.force ? " [forced]" : ""}${why}`,
+    data: {
+      thing: t.header.id,
+      id,
+      from,
+      to: input.to,
+      count,
+      merged,
+      forced: input.force,
+      reason: input.reason,
+      witnesses,
+    },
+    changes,
+    output: {
+      id,
+      from,
+      to: input.to,
+      quantity: count,
+      stackNow,
+      splitFrom: count === have ? null : t.header.id,
+      merged,
+      forced: input.force,
+      witnesses,
+    },
+  });
+}
+
+/** A give as the view may see it: every entity named as the view knows it. */
+export function giveView(o: GiveOutput, lens: Lens) {
+  const name = (id: string | null) => (id === null ? null : lens.display(id));
+  return {
+    thing: lens.display(o.id),
+    givenFrom: name(o.from),
+    givenTo: lens.display(o.to),
+    giveCount: o.quantity,
+    stackNow: o.stackNow,
+    splitFrom: name(o.splitFrom),
+    joinedStack: o.merged,
+    forced: o.forced,
+    witnesses: o.witnesses.map((w) => lens.display(w)),
+  };
+}
+export type GiveView = ReturnType<typeof giveView>;

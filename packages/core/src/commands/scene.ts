@@ -1,5 +1,5 @@
 import type { CampaignConfig } from "../campaign/config.ts";
-import type { Scalar } from "../entity/entityFile.ts";
+import { quantityOf, type Scalar } from "../entity/entityFile.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import { visibleClaims } from "../knowledge/knowledge.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
@@ -12,11 +12,14 @@ import {
   type ViewSpec,
 } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
+import { believedFacts, type factHistory } from "./set.ts";
 
 export interface SceneRef {
   readonly id?: string;
   readonly name: string;
   readonly kind: string;
+  /** A stack of things: how many (absent for one). */
+  readonly quantity?: number;
 }
 
 export interface PlaceScene {
@@ -76,13 +79,15 @@ const byId = (a: Entity, b: Entity) => (a.header.id < b.header.id ? -1 : 1);
 
 const refOf =
   (lens: Lens) =>
-  (e: Entity): SceneRef =>
-    lens.knows(e.header.id)
+  (e: Entity): SceneRef => ({
+    ...(lens.knows(e.header.id)
       ? { id: e.header.id, name: e.header.name, kind: e.header.kind }
       : {
           name: e.header.shownAs ?? e.header.name,
           kind: e.header.kind,
-        };
+        }),
+    ...(quantityOf(e.header) > 1 ? { quantity: quantityOf(e.header) } : {}),
+  });
 
 function placeScene(
   placeId: string | null,
@@ -140,6 +145,8 @@ export function sceneView(
     readonly config: CampaignConfig;
     readonly entities: ReadonlyMap<string, Entity>;
     readonly claims: readonly Claim[];
+    /** The facts `bardo set` changed, for the belief rule (factHistory); none when absent. */
+    readonly facts?: ReturnType<typeof factHistory>;
   },
   lens: Lens,
 ): SceneView {
@@ -211,7 +218,11 @@ export function sceneView(
     sheet: {
       id,
       name: me.header.name,
-      facts: sheetValues(me.header.facts),
+      facts: sheetValues(
+        lens.view === "gm"
+          ? me.header.facts
+          : believedFacts(me, [id], world.facts ?? new Map(), claims),
+      ),
       counters: sheetValues(me.header.counters),
       carrying,
     },

@@ -68,6 +68,9 @@ export const CORE: ModuleSpec = {
     "upgraded core combat moduleson guidetext guideforced guidekept",
     // check's counts, printed since check --fix ran in the leak test.
     "entities rerolls",
+    // set and give
+    "partysaw factchanges factkey factbefore factafter givenfrom givento givecount stacknow",
+    "splitfrom joinedstack quantity",
   ),
 };
 

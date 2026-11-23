@@ -15,6 +15,7 @@ import { record } from "./commands/record.ts";
 import { roll } from "./commands/roll.ts";
 import { rules } from "./commands/rules.ts";
 import { scene } from "./commands/scene.ts";
+import { give, set } from "./commands/set.ts";
 import { setup } from "./commands/setup.ts";
 import { bardo } from "./commands/shared.ts";
 import { time } from "./commands/time.ts";
@@ -38,6 +39,8 @@ export const command = bardo.pipe(
     fight,
     counter,
     condition,
+    set,
+    give,
     record,
     learn,
     name,

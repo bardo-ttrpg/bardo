@@ -1695,10 +1695,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return yield* commit(decide);
       });
 
-    const commitWitnessed = <O>(
+    function commitWitnessed<O>(
       decide: (witnessed: Witnessed) => Plan<O> | Refusal,
-    ): Effect.Effect<Committed<O>, BardoError> =>
-      commit((ctx) =>
+    ): Effect.Effect<Committed<O>, BardoError>;
+    function commitWitnessed<O, N>(
+      decide: (witnessed: Witnessed) => Plan<O> | Noop<N> | Refusal,
+    ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError>;
+    function commitWitnessed<O, N>(
+      decide: (witnessed: Witnessed) => Plan<O> | Noop<N> | Refusal,
+    ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError> {
+      return commit((ctx) =>
         Effect.gen(function* () {
           const session = yield* read(sessionPath(ctx.today));
           const loaded = new Map<string, Knowledge>();
@@ -1728,6 +1734,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           );
         }),
       );
+    }
 
     /** `check --fix`: upgrades a format-1 campaign as its own event; Unchanged when it is not one. */
     const upgrade = Effect.suspend(() =>

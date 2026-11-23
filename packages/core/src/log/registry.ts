@@ -1,3 +1,4 @@
+import { factChangesOf, openSummary } from "../commands/set.ts";
 import { isRecord } from "../guards.ts";
 import type { Lens } from "../views/lens.ts";
 import type { EventLine } from "./events.ts";
@@ -250,7 +251,35 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     module: "core",
     gate: "creation",
     creation: (d, party) => mine(party)(d.id),
-    writes: ENTITIES,
+    // a reveal teaches its witnesses, in their knowledge files
+    writes: [...ENTITIES, "knowledge"],
+    parse: any,
+    player: ifWitnessed,
+  }),
+  kind<Data>({
+    command: "set",
+    action: "*",
+    module: "core",
+    gate: "creation",
+    // Character creation: facts of a party character.
+    creation: (d, party) => mine(party)(d.id),
+    // a reveal teaches its witnesses, in their knowledge files
+    writes: [...ENTITIES, "knowledge"],
+    parse: any,
+    // The open changes only, and only to those who saw them; a secret change shows to nobody.
+    player: ({ data, witnessed }) =>
+      witnessed(data.witnesses) && typeof data.name === "string"
+        ? openSummary(data.name, factChangesOf(data))
+        : null,
+  }),
+  kind<Data>({
+    command: "give",
+    action: "*",
+    module: "core",
+    gate: "creation",
+    // Character creation: a starting thing given to a party character, not by force.
+    creation: (d, party) => mine(party)(d.to) && d.forced !== true,
+    writes: ["things"],
     parse: any,
     player: ifWitnessed,
   }),

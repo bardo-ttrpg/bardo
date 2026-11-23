@@ -73,7 +73,7 @@ describe("the guide, by modules", () => {
           );
     }
     expect(agentsGuide("X", ["combat"])).toMatch(
-      /`quest deadline`, `fight`, and `counter` changes/,
+      /`quest deadline`, `set`, `give`, `fight`, and `counter` changes/,
     );
     expect(agentsGuide("X", ["world"])).toMatch(
       /Building stays open: `add`, `name`, `world`, `rules`/,
@@ -229,5 +229,30 @@ describe("AGENTS.md follows the modules", () => {
     const before = guideOf(dir);
     await bardoIn(dir, "module", "on", "world");
     expect(guideOf(dir)).toBe(before);
+  });
+});
+
+describe("the guide (M7: set and give)", () => {
+  const g = agentsGuide("X", []);
+  const at = g.indexOf("## Facts and things");
+  const s = g.slice(at, g.indexOf("\n## ", at + 3));
+  it("says when to use set, record and learn, and give for anything that changes hands", () => {
+    expect(at).toBeGreaterThan(-1);
+    expect(s).toMatch(
+      /`bardo record` is for what happened, `bardo learn` for what one character comes to know, and `bardo set <id> key=value\.\.\.`/,
+    );
+    expect(s).toMatch(/`--gm` lets nobody see it/);
+    expect(s).toMatch(/a character's sheet shows the value it last saw/);
+    expect(s).toMatch(
+      /`bardo give <thing> --to <character\|npc\|place>` for anything that changes hands/,
+    );
+    expect(s).toMatch(/`NOT_TOGETHER`/);
+    expect(s).toMatch(/`--count <n>` hands over part of one/);
+    expect(g).toContain("| `bardo set <id> key=value...");
+    expect(g).toContain("| `bardo give <thing> --to <id>");
+    expect(g).toMatch(/`quest deadline`, `set`, `give`, and `counter` changes/);
+    expect(g).toMatch(
+      /giving it its starting things \(`bardo give <thing> --to <character>`\)/,
+    );
   });
 });

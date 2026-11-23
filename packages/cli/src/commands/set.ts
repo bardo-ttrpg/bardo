@@ -1,0 +1,199 @@
+import {
+  decideGive,
+  decideSet,
+  type GiveView,
+  giveView,
+  type SetView,
+  setView,
+} from "@bardo/core";
+import { Effect } from "effect";
+import { Argument, Command, Flag } from "effect/cli";
+import { bardoError } from "../errors.ts";
+import {
+  calendarOf,
+  guarded,
+  many,
+  opt,
+  type Shown,
+  waitsForSetup,
+} from "./shared.ts";
+
+const valueText = (v: string | number | boolean | null) =>
+  v === null ? "unset" : typeof v === "string" ? JSON.stringify(v) : String(v);
+
+const setText = (d: SetView) => {
+  const open = d.factChanges.filter((c) => !c.secret);
+  const secret = d.factChanges.length - open.length;
+  const changes = open.map(
+    (c) =>
+      `${c.factKey} ${valueText(c.factBefore)} -> ${valueText(c.factAfter)}`,
+  );
+  const seen = d.witnesses.map((w) => w.name).join(", ");
+  return [
+    d.factChanges.length === 0 && !d.partySaw
+      ? `Set ${d.name}: no party member saw it, so the party view does not show it (bardo scene --gm --as <id> shows it, never to the player).`
+      : `Set ${d.name}: ${[...changes, ...(secret ? [`${secret} secret fact${secret > 1 ? "s" : ""}`] : [])].join(", ") || "nothing the party sees"}.`,
+    d.gm
+      ? "Nobody saw it (--gm): every view keeps what it knew."
+      : seen
+        ? `Seen by: ${seen}.`
+        : "Nobody was there to see it.",
+  ].join("\n");
+};
+
+export const set = Command.make(
+  "set",
+  {
+    id: Argument.String("id").pipe(
+      Argument.withDescription("The character, NPC, place or thing"),
+    ),
+    assign: Argument.String("key=value").pipe(
+      Argument.withDescription("Facts to set or change"),
+      Argument.atLeast(0),
+    ),
+    secret: Flag.Boolean("secret").pipe(
+      Flag.withDescription("The key=value facts are secret: facts"),
+      Flag.withDefault(false),
+    ),
+    unset: many("unset", "Remove a fact (open or secret)"),
+    reveal: many("reveal", "Move a secret fact into the open"),
+    gm: Flag.Boolean("gm").pipe(
+      Flag.withDescription(
+        "Nobody sees the change: every view keeps what it knew",
+      ),
+      Flag.withDefault(false),
+    ),
+    reason: Flag.String("reason").pipe(
+      Flag.withDescription("Why it changes"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    guarded(false, (view) =>
+      Effect.gen(function* () {
+        const { store, lens } = yield* view;
+        const entity = yield* store.entity(input.id);
+        const { map } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
+        const setInput = {
+          id: input.id,
+          assign: input.assign,
+          secret: input.secret,
+          unset: input.unset,
+          reveal: input.reveal,
+          gm: input.gm,
+          reason: opt(input.reason),
+        };
+        yield* waitsForSetup(store, "set", { id: input.id });
+        const r = yield* store.commitWitnessed(({ ctx, knowledge }) =>
+          decideSet(
+            setInput,
+            { entity, entities: map, calendar, knowledge },
+            ctx,
+          ),
+        );
+        const o = "noop" in r ? r.output : r.plan.output;
+        return {
+          command: "set",
+          revision: r.seq,
+          data: setView(o, lens),
+          warnings: "noop" in r ? r.warnings : r.plan.warnings,
+          text: (d) =>
+            "noop" in r
+              ? `Unchanged: ${d.name} already holds that.`
+              : setText(d),
+        } satisfies Shown<SetView>;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Set, change, unset or reveal facts of an entity; whoever is there sees the open changes",
+  ),
+);
+
+const giveText = (d: GiveView) => {
+  const named = (r: { id?: string; name: string }) =>
+    r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name;
+  const what = d.splitFrom
+    ? `${d.giveCount} of ${named(d.splitFrom)}`
+    : named(d.thing);
+  const how = !d.splitFrom
+    ? ""
+    : d.joinedStack
+      ? `, joining ${named(d.thing)} (${d.stackNow} now)`
+      : `, as ${named(d.thing)}`;
+  return [
+    `${what} went to ${d.givenTo.name}${how}${d.forced ? " [forced]" : ""}.`,
+    d.witnesses.length
+      ? `Seen by: ${d.witnesses.map((w) => w.name).join(", ")}.`
+      : "Nobody was there to see it.",
+  ].join("\n");
+};
+
+export const give = Command.make(
+  "give",
+  {
+    thing: Argument.String("thing").pipe(
+      Argument.withDescription("The thing that changes hands"),
+    ),
+    to: Flag.String("to").pipe(
+      Flag.withDescription("Who receives it, or the place it is put down at"),
+    ),
+    count: Flag.Int("count").pipe(
+      Flag.withDescription("How many of a stack (default: all of it)"),
+      Flag.optional,
+    ),
+    force: Flag.Boolean("force").pipe(
+      Flag.withDescription(
+        "Story fiat: giver and receiver need not be together",
+      ),
+      Flag.withDefault(false),
+    ),
+    reason: Flag.String("reason").pipe(
+      Flag.withDescription("Why (needed with --force)"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    guarded(false, (view) =>
+      Effect.gen(function* () {
+        const { store, lens } = yield* view;
+        const { map, paths } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
+        const count = opt(input.count);
+        if (count !== null && count < 1)
+          return yield* bardoError(
+            "USAGE",
+            "--count takes a whole number from 1.",
+          );
+        yield* waitsForSetup(store, "give", {
+          to: input.to,
+          forced: input.force,
+        });
+        const r = yield* store.commit((ctx) =>
+          decideGive(
+            {
+              thing: input.thing,
+              to: input.to,
+              count,
+              force: input.force,
+              reason: opt(input.reason),
+            },
+            { entities: map, paths, calendar },
+            ctx,
+          ),
+        );
+        return {
+          command: "give",
+          revision: r.seq,
+          data: giveView(r.plan.output, lens),
+          warnings: r.plan.warnings,
+          text: giveText,
+        } satisfies Shown<GiveView>;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Hand a thing over, or put it down at a place; --count splits a stack; witnesses learn it",
+  ),
+);

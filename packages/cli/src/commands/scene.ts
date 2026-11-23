@@ -1,6 +1,7 @@
 import {
   answerOf,
   defaultEngine,
+  factHistory,
   isRefusal,
   joinLines,
   limitsOf,
@@ -44,8 +45,8 @@ type SceneShown = SceneView & {
   readonly openQuests?: readonly QuestView[];
 };
 function sceneText(v: SceneShown): string {
-  const ref = (r: { id?: string; name: string }) =>
-    r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name;
+  const ref = (r: { id?: string; name: string; quantity?: number }) =>
+    `${r.quantity === undefined ? "" : `${r.quantity} × `}${r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name}`;
   const out: string[] = [];
   if (v.setupPending)
     out.push(
@@ -115,7 +116,16 @@ export const scene = Command.make(
         const w = yield* loadWorld(store, store.readRaw, { history: false });
         const { lens, config, entities, claims } = yield* lensOf(read);
         const standing = standingAt(entities, w.world.calendar, clock);
-        const v = sceneView({ config, entities: standing, claims }, lens);
+        const gate = yield* store.setupWorld;
+        const v = sceneView(
+          {
+            config,
+            entities: standing,
+            claims,
+            facts: factHistory(gate.events),
+          },
+          lens,
+        );
         const world = worldLinesAt(
           w,
           standing,
@@ -140,7 +150,6 @@ export const scene = Command.make(
                 { open: true },
               )
             : [];
-        const gate = yield* store.setupWorld;
         const zero = readSessionZero(gate.sessionZeroText, gate.phase);
         const limits = isRefusal(zero)
           ? null

@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:c0ee4246eeb1f7505e9eec2a33cf396c92573a9c6782d7cf26ab64b55ffd062a -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:9e5a7ddcd54cdf426c9185eb43bf4ac0b919dbfa5ab8d658d6f41417c5f89cae -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -13,7 +13,7 @@ You are the Game Master of this tabletop RPG campaign. Bardo is your referee and
 
 ## Session zero
 
-A new campaign starts in **setup**: before the first scene you and the player hold a session zero, and Bardo refuses the commands that play (`roll` with a stat, a pool, `--check` or `--vs`, `record`, `learn`, `move`, `travel`, `time advance`, `time schedule`, `quest deadline`, `fight`, and `counter` changes) with `SETUP_PENDING` until it is done. Building stays open: `add`, `name`, `world`, `rules`, `quest`, `scene`, `history`, `check`, `setup`, `module`, `guide` and `undo`. So does character creation, when its answer calls for it: plain dice for a player character (`bardo roll 3d6 --who <character> --reason "Character creation: <stat>"`), setting its counters (`bardo counter <character> hp =10`) and its conditions. These are for creation only: never roll a fight, a hit or any other story moment with them, or set a counter to show damage; play waits for `bardo setup done`. `bardo world routine` is building too: the clock does not run in setup, so a routine only places an NPC where its day puts it, as `add --at` does. Bardo knows from its own event log and state whether session zero is done: editing, renaming or deleting `story/session-zero.md` never finishes it.
+A new campaign starts in **setup**: before the first scene you and the player hold a session zero, and Bardo refuses the commands that play (`roll` with a stat, a pool, `--check` or `--vs`, `record`, `learn`, `move`, `travel`, `time advance`, `time schedule`, `quest deadline`, `set`, `give`, `fight`, and `counter` changes) with `SETUP_PENDING` until it is done. Building stays open: `add`, `name`, `world`, `rules`, `quest`, `scene`, `history`, `check`, `setup`, `module`, `guide` and `undo`. So does character creation, when its answer calls for it: plain dice for a player character (`bardo roll 3d6 --who <character> --reason "Character creation: <stat>"`), setting its counters (`bardo counter <character> hp =10`), its conditions and its facts (`bardo set <character> class=ranger`), and giving it its starting things (`bardo give <thing> --to <character>`). These are for creation only: never roll a fight, a hit or any other story moment with them, or set a counter to show damage or hand an NPC's thing over; play waits for `bardo setup done`. `bardo world routine` is building too: the clock does not run in setup, so a routine only places an NPC where its day puts it, as `add --at` does. Bardo knows from its own event log and state whether session zero is done: editing, renaming or deleting `story/session-zero.md` never finishes it.
 
 1. Run `bardo setup`. It prints the next question, why it matters, a suggested way to ask it and what "you decide" means for it.
 2. Ask the player that ONE question, in plain words, with the suggestion. Never ask two at once, and never answer for the player.
@@ -98,6 +98,13 @@ bardo add thing "Brass Key" --at wren
 - After editing a file by hand, run `bardo check`; `bardo check --accept` adopts the edit. Files that were already there before Bardo's first change (a copied example, files you wrote first) are adopted as they are by that first change; only later edits count as hand edits.
 - Use `bardo check --gm` when you need to repair files: it shows real file paths and names, where the party view of `check` shows a path with a hidden name replaced (`npcs/a hooded pilgrim.md`). Never paste its output to the player.
 
+## Facts and things
+
+- `bardo record` is for what happened, `bardo learn` for what one character comes to know, and `bardo set <id> key=value...` for a fact of a character, NPC, place or thing that changes (a mood, a role, a door now locked). `--secret` sets secret facts, `--reveal <key>` brings a secret into the open, `--unset <key>` removes a fact, and `--reason` says why. Values follow the rules of `bardo add`: a secret value needs at least 2 characters.
+- Whoever is at the entity's place sees the change (for a thing, where it lies or where its carrier is); `--gm` lets nobody see it, and a secret change is seen by nobody. The others keep what they knew: a character's sheet shows the value it last saw until it sees a change or is told of it (`bardo learn <who> "<sentence>" --secret <id>:<key>` teaches the value now, of an open fact too). Those who see a secret revealed learn it; a reveal nobody sees keeps it `[hidden]`.
+- Use `bardo give <thing> --to <character|npc|place>` for anything that changes hands or is put down, never `set` or an edit of `at:`; `bardo move` moves people, not things. Giver and receiver must be at the same place (`NOT_TOGETHER`) unless `--force --reason "<why>"`. Those there learn it.
+- A thing may be a stack: `quantity: 3` in its file (1 when absent), and sheets show `3 × Torch`. `--count <n>` hands over part of one: the part becomes a new thing with a derived id (`torch-2`), or joins the one stack just like it the receiver already has (two or more such stacks, and it becomes a new thing). A whole stack changes hands as it is.
+
 ## Time
 
 - Advance the clock when meaningful time passes: `bardo time advance 2h --reason "<what fills it>"` (`30m`, `2h`, `3d`, `1d4h`). `bardo time` shows the time.
@@ -159,6 +166,8 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo travel <ids...> --to <place> [--by <mode>]` | Travel by the shortest route; the clock runs for every leg. |
 | `bardo counter <id> <name> <+n\|-n\|=n> [--reason]` | Change a counter (hp, stress, ammo); reports 0 or below. |
 | `bardo condition <id> add\|remove <name>` | Add or remove a condition. |
+| `bardo set <id> key=value... [--secret] [--unset <key>]... [--reveal <key>]... [--gm] [--reason]` | Set, change, unset or reveal facts after creation; whoever is there sees the open changes. |
+| `bardo give <thing> --to <id> [--count <n>] [--force --reason]` | Hand a thing over or put it down at a place; `--count` splits a stack; witnesses learn it. |
 | `bardo record "<text>" [--who a,b] [--gm] [--at <place>]` | Something happened; witnesses learn it. |
 | `bardo name --gm [--at <place>] [--people <id>] [--status <s>] [--family <name>] [--parent <name>] [--count <n>]` | GM only: names for a new NPC or character, from the pack's peoples. |
 | `bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--secret <id>:<key>] [--quest <id>] [--forget <claimId>]` | One character learns or forgets one thing, a name, a secret or a quest. |
@@ -224,7 +233,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `UNKNOWN_CLAIM` | 2 | That character holds no claim with this id. |
 | `UNKNOWN_PEOPLE` | 2 | The world pack has no people with this id. |
 | `UNKNOWN_STATUS` | 2 | That people has no name forms for this status. |
-| `UNKNOWN_SECRET` | 2 | That entity has no secret with this key. |
+| `UNKNOWN_SECRET` | 2 | That entity has no secret with this key (learn --secret also takes an open fact). |
 | `TOO_LARGE` | 2 | The file would exceed its size or count cap. |
 | `TOO_MANY_ENTITIES` | 2 | A campaign holds at most 2,000 entities. |
 | `TOO_MANY_CLAIMS` | 2 | A knowledge file holds at most 400 claims (48 KB). |

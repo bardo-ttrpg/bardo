@@ -1,0 +1,384 @@
+// bardo set and bardo give (M7): changing facts after creation, the belief rule for changed facts,
+// handing things over and splitting stacks, and what session zero lets them do.
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { decideGive } from "../src/commands/give.ts";
+import type { Noop, Plan } from "../src/commands/plan.ts";
+import {
+  believedFacts,
+  decideSet,
+  factHistory,
+  type SetInput,
+} from "../src/commands/set.ts";
+import { setupGate } from "../src/commands/setup.ts";
+import {
+  parseEntityFile,
+  type Scalar,
+  serializeEntityFile,
+} from "../src/entity/entityFile.ts";
+import { isRefusal, type Refusal } from "../src/errors.ts";
+import { nameStamp } from "../src/knowledge/knowledge.ts";
+import type { EventLine } from "../src/log/events.ts";
+import {
+  newSessionZero,
+  serializeSessionZero,
+} from "../src/story/sessionZero.ts";
+import type { Entity } from "../src/world.ts";
+import { written } from "./helpers.ts";
+
+const entity = (text: string, path: string): Entity => {
+  const { header, body } = parseEntityFile(text);
+  if (!header) throw new Error(path);
+  return { path, header, body };
+};
+const world = () =>
+  new Map(
+    [
+      entity('---\nbardo: place\nid: inn\nname: "Inn"\n---\n', "places/inn.md"),
+      entity(
+        '---\nbardo: place\nid: road\nname: "Road"\n---\n',
+        "places/road.md",
+      ),
+      entity(
+        '---\nbardo: character\nid: wren\nname: "Wren"\nat: inn\nfacts:\n  mood: "calm"\n---\n',
+        "characters/wren.md",
+      ),
+      entity(
+        '---\nbardo: character\nid: ash\nname: "Ash"\nat: road\n---\n',
+        "characters/ash.md",
+      ),
+      entity(
+        '---\nbardo: npc\nid: hollis\nname: "Hollis"\nat: inn\nsecret:\n  debt: "forty crowns"\n---\n',
+        "npcs/hollis.md",
+      ),
+      entity(
+        '---\nbardo: thing\nid: torch\nname: "Torch"\nat: wren\nquantity: 5\n---\n',
+        "things/torch.md",
+      ),
+    ].map((e) => [e.header.id, e] as const),
+  );
+const ctx = (seq = 2) => ({ seq, ts: "", today: "2026-01-01", minute: 0 });
+const ok = <T>(r: Plan<T> | Noop<unknown> | Refusal): Plan<T> => {
+  if (isRefusal(r)) throw new Error(`${r.code}: ${r.message}`);
+  if ("noop" in r) throw new Error("noop");
+  return r;
+};
+const code = (r: unknown) =>
+  isRefusal(r)
+    ? r.code
+    : r !== null && typeof r === "object" && "noop" in r
+      ? "NOOP"
+      : "OK";
+const setIn = (over: Partial<SetInput>): SetInput => ({
+  id: "wren",
+  assign: [],
+  secret: false,
+  unset: [],
+  reveal: [],
+  gm: false,
+  reason: null,
+  ...over,
+});
+const set = (over: Partial<SetInput>, w = world()) =>
+  decideSet(
+    setIn(over),
+    { entity: w.get(over.id ?? "wren") ?? null, entities: w },
+    ctx(),
+  );
+const header = (p: Plan<unknown>, i = 0) => {
+  const h = parseEntityFile(written(p.changes[i])).header;
+  if (!h) throw new Error("no header");
+  return h;
+};
+
+describe("bardo set", () => {
+  it("sets, changes, unsets and reveals facts; whoever is at the place sees the open ones", () => {
+    const p = ok(set({ assign: ["mood=tired", "hp=3"], unset: [] }));
+    expect(header(p).facts).toEqual({ mood: "tired", hp: 3 });
+    expect(p.data).toMatchObject({
+      witnesses: ["hollis", "wren"],
+      changes: [
+        { key: "mood", before: "calm", after: "tired", secret: false },
+        { key: "hp", before: null, after: 3, secret: false },
+      ],
+    });
+    const r = ok(set({ id: "hollis", reveal: ["debt"] }));
+    expect(header(r)).toMatchObject({
+      facts: { debt: "forty crowns" },
+      secret: {},
+    });
+    const u = ok(set({ unset: ["mood"] }));
+    expect(header(u).facts).toEqual({});
+  });
+  it("--gm and a secret change teach nobody, and keep secret values out of the log", () => {
+    expect(ok(set({ assign: ["mood=x1"], gm: true })).data.witnesses).toEqual(
+      [],
+    );
+    const s = ok(
+      set({ id: "hollis", assign: ["debt=ninety crowns"], secret: true }),
+    );
+    expect(header(s).secret).toEqual({ debt: "ninety crowns" });
+    expect(s.data.witnesses).toEqual([]);
+    expect(JSON.stringify(s.data)).not.toContain("ninety");
+    expect(s.summary).not.toContain("ninety");
+  });
+  it("validates as add does", () => {
+    expect(code(set({}))).toBe("USAGE");
+    expect(code(set({ id: "nobody", assign: ["a=1"] }))).toBe("UNKNOWN_ENTITY");
+    expect(code(set({ assign: ["Bad Key=1"] }))).toBe("USAGE");
+    expect(code(set({ assign: ["location=x"] }))).toBe("USAGE");
+    expect(code(set({ assign: ["mood=a", "mood=b"] }))).toBe("USAGE");
+    expect(code(set({ assign: ["mood=a"], unset: ["mood"] }))).toBe("USAGE");
+    expect(code(set({ id: "hollis", assign: ["debt=x"], secret: true }))).toBe(
+      "BAD_INPUT",
+    );
+    expect(code(set({ id: "hollis", assign: ["debt=ten"] }))).toBe("USAGE");
+    expect(code(set({ reveal: ["mood"] }))).toBe("UNKNOWN_SECRET");
+    expect(code(set({ unset: ["nothing"] }))).toBe("USAGE");
+    expect(code(set({ assign: ["mood=calm"] }))).toBe("NOOP");
+    expect(
+      set({ id: "hollis", assign: ["seal=true"], secret: true }),
+    ).toMatchObject({
+      warnings: [{ code: "SECRET_NOT_HIDEABLE" }],
+    });
+  });
+});
+
+const setEvent = (
+  seq: number,
+  id: string,
+  changes: { key: string; before: Scalar | null; after: Scalar | null }[],
+  witnesses: string[],
+): EventLine => ({
+  v: 1,
+  seq,
+  id: `ev-${seq}`,
+  ts: "",
+  minute: 0,
+  command: "set",
+  summary: "",
+  data: {
+    id,
+    name: id,
+    changes: changes.map((c) => ({ ...c, secret: false })),
+    witnesses,
+  },
+  files: [],
+  rolls: [],
+  undoes: null,
+  undoable: true,
+});
+
+describe("the belief rule for changed facts", () => {
+  const wren = () => world().get("wren") as Entity;
+  it("a viewer keeps the value it last saw; the GM view is the truth", () => {
+    const e = {
+      ...wren(),
+      header: { ...wren().header, facts: { mood: "furious", new: 1 } },
+    };
+    const h = factHistory([
+      setEvent(
+        2,
+        "wren",
+        [{ key: "mood", before: "calm", after: "tired" }],
+        ["wren"],
+      ),
+      setEvent(
+        3,
+        "wren",
+        [{ key: "mood", before: "tired", after: "furious" }],
+        [],
+      ),
+      setEvent(4, "wren", [{ key: "new", before: null, after: 1 }], ["ash"]),
+    ]);
+    expect(believedFacts(e, ["wren"], h)).toEqual({ mood: "tired" });
+    expect(believedFacts(e, ["ash"], h)).toEqual({ mood: "calm", new: 1 });
+    // the party view: the newest value any member knows
+    expect(believedFacts(e, ["wren", "ash"], h)).toEqual({
+      mood: "tired",
+      new: 1,
+    });
+    expect(believedFacts(e, ["tamsin"], h)).toEqual({ mood: "calm" });
+  });
+  it("being told (learn --secret <id>:<key>) teaches the value of that moment", () => {
+    const e = {
+      ...wren(),
+      header: { ...wren().header, facts: { mood: "furious" } },
+    };
+    const h = factHistory([
+      setEvent(
+        3,
+        "wren",
+        [{ key: "mood", before: "calm", after: "furious" }],
+        [],
+      ),
+    ]);
+    const claim = {
+      id: "k1",
+      holder: "ash",
+      about: { kind: "fact" as const, id: "wren#mood" as const },
+      mode: "told" as const,
+      aware: true,
+      state: "active" as const,
+      source: { kind: "event" as const, ref: "ev-4" },
+      sourceRevision: 4,
+      at: 4,
+      secret: false,
+      valued: nameStamp("furious"),
+    };
+    expect(believedFacts(e, ["ash"], h, [claim])).toEqual({ mood: "furious" });
+    expect(
+      believedFacts(e, ["ash"], h, [{ ...claim, valued: nameStamp("x") }]),
+    ).toEqual({
+      mood: "calm",
+    });
+  });
+  it("an undone change is forgotten (property: unwitnessed changes never reach a viewer)", () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.tuple(fc.string({ minLength: 1, maxLength: 6 }), fc.boolean()),
+          {
+            minLength: 1,
+            maxLength: 6,
+          },
+        ),
+        (steps) => {
+          let before: Scalar | null = "calm";
+          const events = steps.map(([v, seen], i) => {
+            const ev = setEvent(
+              i + 2,
+              "wren",
+              [{ key: "mood", before, after: `v-${v}` }],
+              seen ? ["wren"] : [],
+            );
+            before = `v-${v}`;
+            return ev;
+          });
+          const e = {
+            ...wren(),
+            header: { ...wren().header, facts: { mood: before as Scalar } },
+          };
+          const got = believedFacts(e, ["wren"], factHistory(events)).mood;
+          const lastSeen = steps
+            .map((s, i) => (s[1] ? `v-${steps[i]?.[0]}` : null))
+            .filter(Boolean)
+            .at(-1);
+          expect(got).toBe(lastSeen ?? "calm");
+        },
+      ),
+    );
+  });
+});
+
+describe("bardo give", () => {
+  const give = (over: Record<string, unknown>, w = world()) =>
+    decideGive(
+      {
+        thing: "torch",
+        to: "hollis",
+        count: null,
+        force: false,
+        reason: null,
+        ...over,
+      },
+      { entities: w, paths: new Set([...w.values()].map((e) => e.path)) },
+      ctx(),
+    );
+  it("hands a whole thing over at the same place; witnesses learn it", () => {
+    const p = ok(give({}));
+    expect(header(p)).toMatchObject({ id: "torch", at: "hollis", quantity: 5 });
+    expect(p.data).toMatchObject({
+      from: "wren",
+      to: "hollis",
+      witnesses: ["hollis", "wren"],
+    });
+  });
+  it("--count splits a stack into a new thing with a derived id, or joins the one identical stack there", () => {
+    const p = ok(give({ count: 2 }));
+    expect(header(p, 0)).toMatchObject({
+      id: "torch",
+      quantity: 3,
+      at: "wren",
+    });
+    expect(p.changes[1]?.path).toBe("things/torch-2.md");
+    expect(header(p, 1)).toMatchObject({
+      id: "torch-2",
+      quantity: 2,
+      at: "hollis",
+    });
+    const w = world();
+    const t = w.get("torch") as Entity;
+    const theirs = {
+      ...t,
+      path: "things/torch-9.md",
+      header: { ...t.header, id: "torch-9", at: "hollis", quantity: 1 },
+    };
+    w.set("torch-9", theirs);
+    const m = ok(give({ count: 2 }, w));
+    expect(m.output).toMatchObject({
+      id: "torch-9",
+
+      merged: true,
+      stackNow: 3,
+    });
+    expect(header(m, 1)).toMatchObject({ id: "torch-9", quantity: 3 });
+    // two identical stacks there: ambiguous, so a new thing
+    w.set("torch-8", {
+      ...theirs,
+      path: "things/torch-8.md",
+      header: { ...theirs.header, id: "torch-8" },
+    });
+    expect(ok(give({ count: 2 }, w)).output).toMatchObject({
+      id: "torch-2",
+      merged: false,
+    });
+  });
+  it("refuses what is not together, unless forced with a reason; never a person; a bad count", () => {
+    expect(code(give({ to: "ash" }))).toBe("NOT_TOGETHER");
+    expect(code(give({ to: "ash", force: true }))).toBe("REASON_REQUIRED");
+    expect(code(give({ to: "ash", force: true, reason: "thrown" }))).toBe("OK");
+    expect(code(give({ thing: "hollis" }))).toBe("USAGE");
+    expect(code(give({ count: 6 }))).toBe("USAGE");
+    expect(code(give({ count: 0 }))).toBe("USAGE");
+    expect(code(give({ to: "wren" }))).toBe("ALREADY_THERE");
+    expect(code(give({ to: "nobody" }))).toBe("UNKNOWN_ENTITY");
+    expect(code(give({ to: "inn" }))).toBe("OK");
+  });
+  it("a quantity round-trips in the thing's file and is only for things", () => {
+    const t = world().get("torch") as Entity;
+    expect(serializeEntityFile(t.header, t.body)).toContain("quantity: 5");
+    expect(
+      serializeEntityFile({ ...t.header, quantity: 1 }, t.body),
+    ).not.toContain("quantity");
+    expect(() =>
+      parseEntityFile("---\nbardo: npc\nid: x\nquantity: 2\n---\n"),
+    ).toThrow();
+    expect(() =>
+      parseEntityFile("---\nbardo: thing\nid: x\nquantity: 0\n---\n"),
+    ).toThrow();
+  });
+});
+
+describe("session zero: set and give play, except as character creation", () => {
+  const gate = (command: string, data: Record<string, unknown>) =>
+    setupGate(
+      command,
+      {
+        phase: "setup",
+        sessionZeroText: serializeSessionZero(newSessionZero()),
+        party: ["wren"],
+      },
+      data,
+    )?.code ?? "OK";
+  it("allows exactly set on a party character and give of a starting thing to one", () => {
+    expect(gate("set", { id: "wren" })).toBe("OK");
+    expect(gate("give", { to: "wren", forced: false })).toBe("OK");
+    expect(gate("set", { id: "hollis" })).toBe("SETUP_PENDING");
+    expect(gate("set", { id: "inn" })).toBe("SETUP_PENDING");
+    expect(gate("set", {})).toBe("SETUP_PENDING");
+    expect(gate("give", { to: "hollis" })).toBe("SETUP_PENDING");
+    expect(gate("give", { to: "inn" })).toBe("SETUP_PENDING");
+    expect(gate("give", { to: "wren", forced: true })).toBe("SETUP_PENDING");
+  });
+});

@@ -370,13 +370,21 @@ function learnedSecrets(
 ): Map<string, Set<string>> {
   const learned = new Map<string, Set<string>>();
   const unlearned = new Set<string>();
-  for (const [id, e] of entities)
+  for (const [id, e] of entities) {
     for (const [k, v] of Object.entries(e.header.secret)) {
       const t = secretToken(v);
       if (t === null) continue;
       if (!knows(id, k, String(v))) unlearned.add(`${id}\u0000${key(t)}`);
       else learned.set(key(t), new Set([...(learned.get(key(t)) ?? []), id]));
     }
+    // A secret revealed with bardo set --reveal is an open fact now; its old protection is
+    // lifted only for a viewer who learned that value (who saw the reveal, or was told).
+    for (const [k, v] of Object.entries(e.header.facts)) {
+      const t = secretToken(v);
+      if (t !== null && knows(id, k, String(v)))
+        learned.set(key(t), new Set([...(learned.get(key(t)) ?? []), id]));
+    }
+  }
   for (const [t, ids] of learned)
     for (const id of ids) if (unlearned.has(`${id}\u0000${t}`)) ids.delete(id);
   return learned;
