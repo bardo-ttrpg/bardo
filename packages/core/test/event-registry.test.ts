@@ -120,3 +120,36 @@ describe("the event registry", () => {
     }
   });
 });
+
+describe("what consumers ask the registry instead of an event's command (review m7 P3-10)", () => {
+  const having = (has: (k: (typeof EVENT_SPECS)[number]) => boolean) =>
+    [
+      ...new Set(
+        EVENT_SPECS.filter(has).map(
+          (k) => `${k.command}/${k.action === "*" ? "*" : k.action}`,
+        ),
+      ),
+    ].sort();
+  it("names the events that write AGENTS.md or switch modules", () => {
+    expect(having((k) => k.guide === "write")).toEqual([
+      "guide/*",
+      "guide/write",
+    ]);
+    expect(having((k) => k.guide === "switch")).toEqual([
+      "module/*",
+      "module/off",
+      "module/on",
+      "setup/answer",
+    ]);
+  });
+  it("names the events a format-1 campaign is not upgraded before", () => {
+    expect(having((k) => k.upgradesFirst === false)).toEqual([
+      "undo/*",
+      "upgrade/*",
+    ]);
+  });
+  it("names the events that change facts and the ones that take people places", () => {
+    expect(having((k) => k.facts !== undefined)).toEqual(["set/*"]);
+    expect(having((k) => k.visits === true)).toEqual(["move/*", "travel/*"]);
+  });
+});

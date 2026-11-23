@@ -1,12 +1,8 @@
-import {
-  type FactChange,
-  factChangesOf,
-  openSummary,
-} from "../commands/set.ts";
 import type { Scalar } from "../entity/entityFile.ts";
 import { isRecord } from "../guards.ts";
 import type { Lens } from "../views/lens.ts";
 import type { EventLine } from "./events.ts";
+import { type FactChange, factChangesOf, openSummary } from "./factChanges.ts";
 
 /**
  * How an event kind stands while session zero is not finished:
@@ -71,6 +67,13 @@ export interface EventSpec<D = Data> {
   readonly guide?: "write" | "switch";
   /** False for an event a format-1 campaign is not upgraded before (undo, the upgrade itself). Default true. */
   readonly upgradesFirst?: false;
+  /**
+   * The open facts it changed on the entity `data.id`, which `data.witnesses` saw: what the
+   * belief rule for changed facts reads (factHistory).
+   */
+  readonly facts?: (data: Data) => readonly FactChange[];
+  /** It takes its witnesses to places (`data.to`, `data.from`, `data.legs`): what the party has visited. */
+  readonly visits?: true;
 }
 
 const str = (x: unknown) => (typeof x === "string" ? x : null);
@@ -240,6 +243,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       writes: PASSING,
       parse: any,
       player: ifWitnessed,
+      visits: true,
     }),
   ),
   ...actions(
@@ -293,6 +297,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     // a reveal teaches its witnesses, in their knowledge files
     writes: [...ENTITIES, "knowledge"],
     parse: any,
+    facts: factChangesOf,
     // The open changes only, and only to those who saw them; a secret change shows to nobody.
     // Each from the value the view believed, never one it did not see (a --gm or unseen change).
     player: ({ data, witnessed, before }) =>

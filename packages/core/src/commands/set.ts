@@ -7,7 +7,6 @@ import {
   validKey,
 } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { isRecord } from "../guards.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
@@ -18,6 +17,8 @@ import {
 } from "../knowledge/knowledge.ts";
 import { witnessesOf } from "../knowledge/witnesses.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
+import { type FactChange, openSummary } from "../log/factChanges.ts";
+import { eventSpecOf } from "../log/registry.ts";
 import { utf8Length } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { type Lens, MIN_REDACTED, secretFit } from "../views/lens.ts";
@@ -33,6 +34,13 @@ import {
 } from "./plan.ts";
 import { knowledgeWrite } from "./record.ts";
 
+export {
+  changeText,
+  type FactChange,
+  factChangesOf,
+  openSummary,
+} from "../log/factChanges.ts";
+
 export interface SetInput {
   readonly id: string;
   /** key=value assignments. */
@@ -44,16 +52,6 @@ export interface SetInput {
   /** Teaches nobody: the change is the GM's alone. */
   readonly gm: boolean;
   readonly reason: string | null;
-}
-
-/** One fact a set changed, as its event keeps it: an open value, or only that a secret changed. */
-export interface FactChange {
-  readonly key: string;
-  /** The open value before and after; null when there was none (absent, or secret). */
-  readonly before: Scalar | null;
-  readonly after: Scalar | null;
-  /** The change was to a secret: fact; its values are not kept in the log. */
-  readonly secret: boolean;
 }
 
 export interface SetOutput {
@@ -275,53 +273,6 @@ export function decideSet(
   });
 }
 
-const valueText = (v: Scalar) =>
-  typeof v === "string" ? JSON.stringify(v) : String(v);
-
-/** One open change in words: `mood "calm" to "glad"`, `mood set to "glad"`, `mood unset (was "calm")`. */
-export function changeText(
-  key: string,
-  before: Scalar | null,
-  after: Scalar | null,
-  arrow = "to",
-): string {
-  if (after === null)
-    return before === null
-      ? `${key} unset`
-      : `${key} unset (was ${valueText(before)})`;
-  return before === null
-    ? `${key} set to ${valueText(after)}`
-    : `${key} ${valueText(before)} ${arrow} ${valueText(after)}`;
-}
-
-/** The open changes of a set, as a sentence; null when it changed only secrets. */
-export function openSummary(
-  name: string,
-  changes: readonly FactChange[],
-): string | null {
-  const open = changes.filter((c) => !c.secret);
-  if (open.length === 0) return null;
-  return `${name}: ${open.map((c) => changeText(c.key, c.before, c.after)).join(", ")}`;
-}
-
-const isScalar = (v: unknown): v is Scalar =>
-  typeof v === "string" || typeof v === "number" || typeof v === "boolean";
-
-/** A set event's changes, as its data holds them; [] for a line that does not hold them. */
-export function factChangesOf(data: Readonly<Record<string, unknown>>) {
-  const c = data.changes;
-  if (!Array.isArray(c)) return [];
-  return c.flatMap((x): FactChange[] =>
-    isRecord(x) &&
-    typeof x.key === "string" &&
-    typeof x.secret === "boolean" &&
-    (x.before === null || isScalar(x.before)) &&
-    (x.after === null || isScalar(x.after))
-      ? [{ key: x.key, before: x.before, after: x.after, secret: x.secret }]
-      : [],
-  );
-}
-
 /** One open value of a fact a set event wrote, and who saw it. */
 export interface Seen {
   readonly seq: number;
@@ -331,7 +282,7 @@ export interface Seen {
 }
 
 /**
- * Every open fact `bardo set` changed, per entity and key, in the order of the log (undone
+ * Every open fact an event changed (EventSpec.facts: `bardo set`), per entity and key, in the order of the log (undone
  * events left out): what each change wrote and who saw it.
  */
 export function factHistory(
@@ -340,14 +291,15 @@ export function factHistory(
   const undone = undoneSeqs(events);
   const out = new Map<string, Seen[]>();
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
-    if (e.command !== "set" || e.undoes !== null || undone.has(e.seq)) continue;
+    const facts = eventSpecOf(e)?.facts;
+    if (!facts || e.undoes !== null || undone.has(e.seq)) continue;
     const id = e.data.id;
     if (typeof id !== "string") continue;
     const w = e.data.witnesses;
     const witnesses = Array.isArray(w)
       ? w.filter((x): x is string => typeof x === "string")
       : [];
-    for (const c of factChangesOf(e.data)) {
+    for (const c of facts(e.data)) {
       if (c.secret) continue;
       const k = `${id}#${c.key}`;
       const list = out.get(k) ?? [];
