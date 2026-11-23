@@ -2,7 +2,11 @@
 // and what a roll's total gives away (m5 no-comments).
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
-import { eventFor, historyView } from "../src/commands/history.ts";
+import {
+  eventContext,
+  eventFor,
+  historyView,
+} from "../src/commands/history.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
 import type { DiceLine, EventLine } from "../src/log/events.ts";
 import { HIDDEN, makeLens, type ViewSpec } from "../src/views/lens.ts";
@@ -53,7 +57,7 @@ const ev = (
 });
 const party = lens({ kind: "party" });
 const seen = (e: EventLine, l = party, all: EventLine[] = [e]) =>
-  eventFor(l, e, new Map(all.map((x) => [x.seq, x])));
+  eventFor(l, e, eventContext(all, []));
 
 describe("a player view of history, by kind of event", () => {
   it("init is always shown", () => {

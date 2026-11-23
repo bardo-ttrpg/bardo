@@ -1,4 +1,5 @@
 import type { Warning } from "../errors.ts";
+import type { Claim } from "../knowledge/knowledge.ts";
 import {
   type DiceLine,
   type EventLine,
@@ -9,14 +10,31 @@ import {
 } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
 import { HIDDEN, type Lens } from "../views/lens.ts";
+import { type Beliefs, beliefsOf, believedBefore } from "./set.ts";
+
+/** The log a view reads one event against: every event by number, and the view's beliefs. */
+export interface EventContext {
+  readonly bySeq: ReadonlyMap<number, EventLine>;
+  readonly beliefs: Beliefs;
+}
+
+/** The context of `events`, for a view whose viewers hold `claims`. */
+export const eventContext = (
+  events: readonly EventLine[],
+  claims: readonly Claim[],
+): EventContext => ({
+  bySeq: new Map(events.map((e) => [e.seq, e])),
+  beliefs: beliefsOf(events, claims),
+});
 
 /** Whether `lens` may see event `e`, and the summary it sees. Null: hidden. */
 export function eventFor(
   lens: Lens,
   e: EventLine,
-  bySeq: ReadonlyMap<number, EventLine>,
+  context: EventContext,
   depth = 0,
 ): string | null {
+  const { bySeq } = context;
   const fired = firedOf(e);
   if (lens.kind === "gm")
     return [
@@ -40,9 +58,11 @@ export function eventFor(
           shown: (seq) => {
             const target = seq === null ? undefined : bySeq.get(seq);
             return target && depth < 8
-              ? eventFor(lens, target, bySeq, depth + 1)
+              ? eventFor(lens, target, context, depth + 1)
               : null;
           },
+          before: (id, c) =>
+            believedBefore(context.beliefs, lens.viewers, id, c, e.seq),
         });
   const shownFired = fired
     .filter((f) => !f.gm && witnessed(f.witnesses))
@@ -71,13 +91,15 @@ export function historyView(
     readonly limit: number;
     readonly rolls: boolean;
     readonly lens: Lens;
+    /** The viewers' knowledge claims, for what they believed of a changed fact (none when absent). */
+    readonly claims?: readonly Claim[];
   },
 ) {
   const { lens } = opts;
   const undone = undoneSeqs(events);
   const voided = voidedRolls(dice);
   const rerolls = findRerolls(dice, events);
-  const bySeq = new Map(events.map((e) => [e.seq, e]));
+  const context = eventContext(events, opts.claims ?? []);
   const warnings: Warning[] = [];
   const flag = (roll: string, of: string, seq: number) =>
     warnings.push({
@@ -118,7 +140,7 @@ export function historyView(
     };
   }
   const visible = events.flatMap((e) => {
-    const summary = eventFor(lens, e, bySeq);
+    const summary = eventFor(lens, e, context);
     return summary === null ? [] : [{ e, summary }];
   });
   const shown = visible.slice(-opts.limit).map(({ e, summary }) => {

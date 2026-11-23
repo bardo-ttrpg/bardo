@@ -5,12 +5,13 @@ import { ENTITY_FOLDERS, parseEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
+import type { Claim } from "../knowledge/knowledge.ts";
 import type { EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import type { Lens, Shown } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { eventFor } from "./history.ts";
+import { eventContext, eventFor } from "./history.ts";
 import {
   engineOf,
   type FileWrite,
@@ -32,6 +33,8 @@ export interface UndoOutput {
 export interface UndoViewing {
   readonly lens: Lens;
   readonly entities: ReadonlyMap<string, Entity>;
+  /** The viewers' knowledge claims, for what they believed of a changed fact (none when absent). */
+  readonly claims?: readonly Claim[];
 }
 
 /**
@@ -78,9 +81,11 @@ export function undoView(
   events: readonly EventLine[],
   prior: ReadonlyMap<string, string | null>,
 ) {
-  const bySeq = new Map(events.map((e) => [e.seq, e]));
-  const target = bySeq.get(o.undid);
-  const shown = view && target ? eventFor(view.lens, target, bySeq) : null;
+  const target = events.find((e) => e.seq === o.undid);
+  const shown =
+    view && target
+      ? eventFor(view.lens, target, eventContext(events, view.claims ?? []))
+      : null;
   return {
     ...o,
     files: o.files.map((path) =>

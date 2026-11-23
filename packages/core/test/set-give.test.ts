@@ -7,7 +7,9 @@ import { decideAdd } from "../src/commands/add.ts";
 import { decideGive } from "../src/commands/give.ts";
 import type { Noop, Plan } from "../src/commands/plan.ts";
 import {
+  believedBefore,
   believedFacts,
+  changeText,
   decideSet,
   factHistory,
   type SetInput,
@@ -270,6 +272,61 @@ describe("the belief rule for changed facts", () => {
         },
       ),
     );
+  });
+});
+
+describe("the before a player view shows: what its viewers believed (review m7 P1-1)", () => {
+  const change = (before: Scalar | null, after: Scalar | null) => ({
+    key: "mood",
+    before,
+    after,
+    secret: false,
+  });
+  const events = [
+    setEvent(
+      2,
+      "dara",
+      [{ key: "mood", before: null, after: "calm" }],
+      ["pell"],
+    ),
+    setEvent(
+      3,
+      "dara",
+      [{ key: "mood", before: "calm", after: "plotting" }],
+      [],
+    ),
+    setEvent(
+      4,
+      "dara",
+      [{ key: "mood", before: "plotting", after: "happy" }],
+      ["pell"],
+    ),
+  ];
+  const beliefs = { facts: factHistory(events), claims: [] };
+  it("is the last value they saw, never one changed where none of them was", () => {
+    expect(
+      believedBefore(beliefs, ["pell"], "dara", change("plotting", "happy"), 4),
+    ).toBe("calm");
+    expect(
+      believedBefore(beliefs, ["pell"], "dara", change("calm", "plotting"), 3),
+    ).toBe("calm");
+    // nobody in the view saw any change: the value as first made, here none
+    expect(
+      believedBefore(beliefs, ["ana"], "dara", change("plotting", "happy"), 4),
+    ).toBeNull();
+    // with no earlier change in the log, the change's own before stands
+    expect(
+      believedBefore(beliefs, ["pell"], "dara", change(null, "calm"), 2),
+    ).toBeNull();
+    expect(believedBefore(beliefs, ["pell"], "vos", change("x", "y"), 9)).toBe(
+      "x",
+    );
+  });
+  it("words a new fact as set, a removed one as unset", () => {
+    expect(changeText("mood", null, "calm")).toBe('mood set to "calm"');
+    expect(changeText("mood", "calm", null)).toBe('mood unset (was "calm")');
+    expect(changeText("mood", null, null)).toBe("mood unset");
+    expect(changeText("hp", 3, 4, "->")).toBe("hp 3 -> 4");
   });
 });
 

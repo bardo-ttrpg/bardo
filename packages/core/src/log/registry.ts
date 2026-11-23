@@ -1,4 +1,9 @@
-import { factChangesOf, openSummary } from "../commands/set.ts";
+import {
+  type FactChange,
+  factChangesOf,
+  openSummary,
+} from "../commands/set.ts";
+import type { Scalar } from "../entity/entityFile.ts";
 import { isRecord } from "../guards.ts";
 import type { Lens } from "../views/lens.ts";
 import type { EventLine } from "./events.ts";
@@ -24,6 +29,8 @@ export interface PlayerSummary<D> {
   readonly witnessed: (ids: unknown) => boolean;
   /** How the view shows another event (for undo, which shows the event it undid). */
   readonly shown: (seq: number | null) => string | null;
+  /** The value the view believed a fact of `id` held before this event changed it (believedBefore). */
+  readonly before: (id: string, c: FactChange) => Scalar | null;
 }
 
 /**
@@ -267,9 +274,18 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     writes: [...ENTITIES, "knowledge"],
     parse: any,
     // The open changes only, and only to those who saw them; a secret change shows to nobody.
-    player: ({ data, witnessed }) =>
-      witnessed(data.witnesses) && typeof data.name === "string"
-        ? openSummary(data.name, factChangesOf(data))
+    // Each from the value the view believed, never one it did not see (a --gm or unseen change).
+    player: ({ data, witnessed, before }) =>
+      witnessed(data.witnesses) &&
+      typeof data.name === "string" &&
+      typeof data.id === "string"
+        ? openSummary(
+            data.name,
+            factChangesOf(data).map((c) => ({
+              ...c,
+              before: before(data.id as string, c),
+            })),
+          )
         : null,
   }),
   kind<Data>({

@@ -275,8 +275,24 @@ export function decideSet(
   });
 }
 
-const valueText = (v: Scalar | null) =>
-  v === null ? "unset" : typeof v === "string" ? JSON.stringify(v) : String(v);
+const valueText = (v: Scalar) =>
+  typeof v === "string" ? JSON.stringify(v) : String(v);
+
+/** One open change in words: `mood "calm" to "glad"`, `mood set to "glad"`, `mood unset (was "calm")`. */
+export function changeText(
+  key: string,
+  before: Scalar | null,
+  after: Scalar | null,
+  arrow = "to",
+): string {
+  if (after === null)
+    return before === null
+      ? `${key} unset`
+      : `${key} unset (was ${valueText(before)})`;
+  return before === null
+    ? `${key} set to ${valueText(after)}`
+    : `${key} ${valueText(before)} ${arrow} ${valueText(after)}`;
+}
 
 /** The open changes of a set, as a sentence; null when it changed only secrets. */
 export function openSummary(
@@ -285,7 +301,7 @@ export function openSummary(
 ): string | null {
   const open = changes.filter((c) => !c.secret);
   if (open.length === 0) return null;
-  return `${name}: ${open.map((c) => `${c.key} ${valueText(c.before)} to ${valueText(c.after)}`).join(", ")}`;
+  return `${name}: ${open.map((c) => changeText(c.key, c.before, c.after)).join(", ")}`;
 }
 
 const isScalar = (v: unknown): v is Scalar =>
@@ -307,7 +323,7 @@ export function factChangesOf(data: Readonly<Record<string, unknown>>) {
 }
 
 /** One open value of a fact a set event wrote, and who saw it. */
-interface Seen {
+export interface Seen {
   readonly seq: number;
   readonly before: Scalar | null;
   readonly after: Scalar | null;
@@ -342,12 +358,67 @@ export function factHistory(
   return out;
 }
 
+/** What a player view's beliefs are decided from: the facts `bardo set` changed and the viewers' claims. */
+export interface Beliefs {
+  readonly facts: ReadonlyMap<string, readonly Seen[]>;
+  readonly claims: readonly Claim[];
+}
+
 /**
- * The open facts of an entity as `viewers` believe them (the belief rule for changed facts):
- * for a fact `bardo set` changed, the value of the latest change any viewer saw, or was told
- * of with `learn --secret <id>:<key>` (a claim stamped with the value it learned); when none of
- * them knows of a change, the value from before the first one, absent if there was none. A fact
- * no set changed is as it is. The GM view is the truth.
+ * The value of one fact as `viewers` believed it just before event `upTo`: the value of the
+ * latest earlier change any viewer saw, or was told of with `learn --secret <id>:<key>` (a claim
+ * stamped with the value it learned); when none of them knows of a change, the value from before
+ * the first change, else `fallback` (the value when no earlier change is in the log).
+ */
+function believedValue(
+  entityId: string,
+  key: string,
+  viewers: readonly string[],
+  beliefs: Beliefs,
+  upTo: number,
+  fallback: Scalar | null,
+): Scalar | null {
+  const prior = (beliefs.facts.get(`${entityId}#${key}`) ?? []).filter(
+    (s) => s.seq < upTo,
+  );
+  const first = prior[0]?.before ?? (prior.length ? null : fallback);
+  const valueAt = (seq: number): Scalar | null => {
+    const last = prior.filter((s) => s.seq <= seq).at(-1);
+    return last ? last.after : first;
+  };
+  let best = -1;
+  let value = first;
+  for (const s of prior)
+    if (s.seq > best && s.witnesses.some((w) => viewers.includes(w))) {
+      best = s.seq;
+      value = s.after;
+    }
+  const id = secretFact(entityId, key);
+  for (const c of beliefs.claims)
+    if (
+      viewers.includes(c.holder) &&
+      c.about.kind === "fact" &&
+      c.about.id === id &&
+      c.state !== "forgotten" &&
+      !c.gmOnly &&
+      c.valued !== undefined &&
+      c.at > best &&
+      c.at < upTo
+    ) {
+      const v = valueAt(c.at);
+      if (v !== null && nameStamp(String(v)) === c.valued) {
+        best = c.at;
+        value = v;
+      }
+    }
+  return value;
+}
+
+/**
+ * The open facts of an entity as `viewers` believe them (the belief rule for changed facts): for
+ * a fact `bardo set` changed, the value of the latest change any viewer saw or was told of (see
+ * believedValue); when none of them knows of a change, the value from before the first one,
+ * absent if there was none. A fact no set changed is as it is. The GM view is the truth.
  */
 export function believedFacts(
   e: Entity,
@@ -360,42 +431,52 @@ export function believedFacts(
   for (const [k, seen] of history) {
     if (!k.startsWith(prefix) || seen.length === 0) continue;
     const key = k.slice(prefix.length);
-    const valueAt = (seq: number): Scalar | null => {
-      const last = seen.filter((s) => s.seq <= seq).at(-1);
-      return last ? last.after : (seen[0]?.before ?? null);
-    };
-    let best = -1;
-    let value: Scalar | null = seen[0]?.before ?? null;
-    for (const s of seen)
-      if (s.seq > best && s.witnesses.some((w) => viewers.includes(w))) {
-        best = s.seq;
-        value = s.after;
-      }
-    const id = secretFact(e.header.id, key);
-    for (const c of claims)
-      if (
-        viewers.includes(c.holder) &&
-        c.about.kind === "fact" &&
-        c.about.id === id &&
-        c.state !== "forgotten" &&
-        !c.gmOnly &&
-        c.valued !== undefined &&
-        c.at > best
-      ) {
-        const v = valueAt(c.at);
-        if (v !== null && nameStamp(String(v)) === c.valued) {
-          best = c.at;
-          value = v;
-        }
-      }
+    const value = believedValue(
+      e.header.id,
+      key,
+      viewers,
+      { facts: history, claims },
+      Number.POSITIVE_INFINITY,
+      null,
+    );
     if (value === null) delete out[key];
     else out[key] = value;
   }
   return out;
 }
 
-/** A set as the view may see it: the entity named as the view knows it, its open changes only when someone in the view saw them. */
-export function setView(o: SetOutput, lens: Lens) {
+/**
+ * The value `viewers` believed a fact held just before set event `seq` changed it: what a
+ * player view shows as its "before", never the file's truth, which may be a change they did not
+ * see (a `--gm` set, or one made where none of them was). The change's own `before` stands only
+ * when no earlier change of the fact is in the log: it is the value as first made.
+ */
+export const believedBefore = (
+  beliefs: Beliefs,
+  viewers: readonly string[],
+  entityId: string,
+  c: FactChange,
+  seq: number,
+): Scalar | null =>
+  believedValue(entityId, c.key, viewers, beliefs, seq, c.before);
+
+/** The beliefs of the events `events` and the claims `claims` (see Beliefs). */
+export const beliefsOf = (
+  events: readonly EventLine[],
+  claims: readonly Claim[],
+): Beliefs => ({ facts: factHistory(events), claims });
+
+/**
+ * A set as the view may see it: the entity named as the view knows it, its open changes only
+ * when someone in the view saw them, each from the value the view believed before it (set event
+ * `seq`, read with `beliefs`), never from a value the view did not see.
+ */
+export function setView(
+  o: SetOutput,
+  lens: Lens,
+  beliefs: Beliefs,
+  seq: number,
+) {
   const who = lens.display(o.id);
   const saw =
     lens.kind === "gm" || o.witnesses.some((w) => lens.viewers.includes(w));
@@ -410,7 +491,10 @@ export function setView(o: SetOutput, lens: Lens) {
         : []
     ).map((c) => ({
       factKey: c.key,
-      factBefore: c.before,
+      factBefore:
+        lens.kind === "gm" || c.secret
+          ? c.before
+          : believedBefore(beliefs, lens.viewers, o.id, c, seq),
       factAfter: c.after,
       secret: c.secret,
     })),

@@ -51,7 +51,7 @@ describe("bardo set", () => {
     });
     expect((await sheet(dir, "wren")).mood).toBe("tired");
     expect((await bardoIn(dir, "history", "--as", "tamsin")).stdout).toMatch(
-      /Wren: mood unset to "tired"/,
+      /Wren: mood set to "tired"/,
     );
     await bardoIn(dir, "undo");
     expect((await sheet(dir, "wren")).mood).toBeUndefined();
@@ -306,4 +306,187 @@ describe("a change no party member saw never shows its new value (property)", ()
       { numRuns: 12 },
     );
   }, 240_000);
+});
+
+describe("a later witnessed change shows the value its viewers believed, never the file's truth", () => {
+  const token = "zqplotting";
+  it("after a --gm set, in the set's output, history (text, --json, --as) and its undo", async () => {
+    const dir = example();
+    await bardoIn(dir, "set", "hollis", "mood=calm");
+    await bardoIn(dir, "set", "hollis", `mood=${token}`, "--gm");
+    const outs: string[] = [];
+    for (const json of [false, true]) {
+      const r = await bardoIn(
+        dir,
+        "set",
+        "hollis",
+        json ? "mood=happy" : "mood=glad",
+        ...(json ? ["--json"] : []),
+      );
+      outs.push(r.stdout + r.stderr);
+    }
+    expect(outs[0]).toMatch(/mood "calm" -> "glad"/);
+    for (const v of [
+      ["history"],
+      ["history", "--json"],
+      ["history", "--as", "wren"],
+      ["history", "--as", "tamsin", "--json"],
+    ]) {
+      const o = await bardoIn(dir, ...v);
+      outs.push(o.stdout + o.stderr);
+    }
+    expect(outs[2]).toMatch(/Hollis: mood "calm" to "glad"/);
+    expect(outs[2]).toMatch(/Hollis: mood "glad" to "happy"/);
+    await bardoIn(dir, "undo");
+    const u = await bardoIn(dir, "undo");
+    outs.push(u.stdout + u.stderr);
+    expect(u.stdout).toMatch(/mood "calm" to "glad"/);
+    expect(outs.filter((o) => o.includes(token))).toEqual([]);
+    const gm = (await bardoIn(dir, "history", "--gm")).stdout;
+    expect(gm).toContain(token);
+  });
+
+  it("after a change made where no party member was", async () => {
+    const dir = example();
+    const fiat = ["--force", "--reason", "test"];
+    await bardoIn(dir, "set", "old-mill", "state=quiet");
+    await bardoIn(dir, "move", "wren", "--to", "old-mill", ...fiat);
+    await bardoIn(dir, "set", "old-mill", "state=dusty");
+    await bardoIn(dir, "move", "wren", "--to", "lantern-inn", ...fiat);
+    await bardoIn(dir, "set", "old-mill", `state=${token}`);
+    await bardoIn(dir, "move", "wren", "--to", "old-mill", ...fiat);
+    const r = await bardoIn(dir, "set", "old-mill", "state=burning");
+    expect(r.stdout).toMatch(/state "dusty" -> "burning"/);
+    const outs = [r.stdout];
+    for (const v of [["history"], ["history", "--as", "wren", "--json"]])
+      outs.push((await bardoIn(dir, ...v)).stdout);
+    expect(outs.filter((o) => o.includes(token))).toEqual([]);
+  });
+});
+
+describe("no unseen value reaches a player view across a sequence of changes (property)", () => {
+  // Every step leaves its effect in place: sets seen and unseen, --gm, learn and undo, mixed.
+  type Step =
+    | { readonly op: "set"; readonly target: string; readonly gm: boolean }
+    | { readonly op: "learn"; readonly who: string; readonly target: string }
+    | { readonly op: "undo" };
+  const party = ["wren", "tamsin"] as const;
+  // The party is at the Lantern Inn; nobody is at the mill, where the brass key lies.
+  const seenAt: Readonly<Record<string, boolean>> = {
+    wren: true,
+    hollis: true,
+    "old-mill": false,
+    "brass-key": false,
+  };
+  const step: fc.Arbitrary<Step> = fc.oneof(
+    {
+      arbitrary: fc.record({
+        op: fc.constant("set" as const),
+        target: fc.constantFrom(...Object.keys(seenAt)),
+        gm: fc.boolean(),
+      }),
+      weight: 4,
+    },
+    fc.record({
+      op: fc.constant("learn" as const),
+      who: fc.constantFrom(...party),
+      target: fc.constantFrom(...Object.keys(seenAt)),
+    }),
+    fc.constant({ op: "undo" as const }),
+  );
+  const views = (who: string | null) =>
+    who === null
+      ? [["scene"], ["history", "-n", "500"]]
+      : [
+          ["scene", "--as", who],
+          ["history", "-n", "500", "--as", who],
+        ];
+  it("checks every player and character view after every step", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(step, { minLength: 3, maxLength: 7 }),
+        fc.stringMatching(/^[a-z]{5}$/),
+        fc.boolean(),
+        async (steps, word, json) => {
+          const dir = example();
+          // what each party member knows of the values we set; a token known to nobody is unseen
+          const known = new Map<string, Set<string>>(
+            party.map((p) => [p, new Set<string>()]),
+          );
+          const value = new Map<string, string>();
+          // the events we made, newest last, with what they set (to restore `value` on undo)
+          const made: { target: string; prior: string | undefined }[] = [];
+          const tokens: string[] = [];
+          const leaks: string[] = [];
+          const unseenBy = (who: readonly string[]) =>
+            tokens.filter((t) => who.every((p) => !known.get(p)?.has(t)));
+          const check = (out: string, who: readonly string[], what: string) => {
+            for (const t of unseenBy(who))
+              if (out.includes(t)) leaks.push(`${what}: ${t}`);
+          };
+          for (const [i, s] of steps.entries()) {
+            const flag = json ? ["--json"] : [];
+            let out = "";
+            if (s.op === "set") {
+              const t = `zq${word}${"abcdefgh"[i]}`;
+              tokens.push(t);
+              const r = await bardoIn(
+                dir,
+                "set",
+                s.target,
+                `mood=${t}`,
+                ...(s.gm ? ["--gm"] : []),
+                ...flag,
+              );
+              out = r.stdout + r.stderr;
+              if (r.code === 0) {
+                made.push({ target: s.target, prior: value.get(s.target) });
+                value.set(s.target, t);
+                if (!s.gm && seenAt[s.target])
+                  for (const p of party) known.get(p)?.add(t);
+              }
+            } else if (s.op === "learn") {
+              const r = await bardoIn(
+                dir,
+                "learn",
+                s.who,
+                "They hear how it stands.",
+                "--secret",
+                `${s.target}:mood`,
+                ...flag,
+              );
+              out = r.stdout + r.stderr;
+              const v = value.get(s.target);
+              if (r.code === 0) {
+                made.push({ target: "", prior: undefined });
+                if (v !== undefined) known.get(s.who)?.add(v);
+              }
+            } else if (made.length > 0) {
+              const r = await bardoIn(dir, "undo", ...flag);
+              out = r.stdout + r.stderr;
+              const last = made.pop();
+              if (last && last.target !== "")
+                if (last.prior === undefined) value.delete(last.target);
+                else value.set(last.target, last.prior);
+            }
+            check(out, party, `step ${i} ${s.op}`);
+            for (const v of views(null))
+              for (const j of [false, true]) {
+                const o = await bardoIn(dir, ...v, ...(j ? ["--json"] : []));
+                check(o.stdout + o.stderr, party, `${v.join(" ")} after ${i}`);
+              }
+            for (const p of party)
+              for (const v of views(p))
+                for (const j of [false, true]) {
+                  const o = await bardoIn(dir, ...v, ...(j ? ["--json"] : []));
+                  check(o.stdout + o.stderr, [p], `${v.join(" ")} after ${i}`);
+                }
+          }
+          cleanup(join(dir, ".."));
+          expect(leaks).toEqual([]);
+        },
+      ),
+      { numRuns: 10 },
+    );
+  }, 600_000);
 });

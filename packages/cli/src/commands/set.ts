@@ -1,4 +1,7 @@
 import {
+  beliefsOf,
+  type Claim,
+  changeText,
   decideGive,
   decideSet,
   type GiveView,
@@ -18,15 +21,11 @@ import {
   waitsForSetup,
 } from "./shared.ts";
 
-const valueText = (v: string | number | boolean | null) =>
-  v === null ? "unset" : typeof v === "string" ? JSON.stringify(v) : String(v);
-
 const setText = (d: SetView) => {
   const open = d.factChanges.filter((c) => !c.secret);
   const secret = d.factChanges.length - open.length;
-  const changes = open.map(
-    (c) =>
-      `${c.factKey} ${valueText(c.factBefore)} -> ${valueText(c.factAfter)}`,
+  const changes = open.map((c) =>
+    changeText(c.factKey, c.factBefore, c.factAfter, "->"),
   );
   const seen = d.witnesses.map((w) => w.name).join(", ");
   return [
@@ -93,10 +92,14 @@ export const set = Command.make(
           ),
         );
         const o = "noop" in r ? r.output : r.plan.output;
+        const { events } = yield* store.logs;
+        const claims: Claim[] = [];
+        for (const id of lens.viewers)
+          claims.push(...(yield* store.knowledge(id)).claims);
         return {
           command: "set",
           revision: r.seq,
-          data: setView(o, lens),
+          data: setView(o, lens, beliefsOf(events.lines, claims), r.seq),
           warnings: "noop" in r ? r.warnings : r.plan.warnings,
           text: (d) =>
             "noop" in r

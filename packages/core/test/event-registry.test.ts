@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
 import { FILE_KINDS } from "../src/campaign/fileKinds.ts";
-import { eventFor } from "../src/commands/history.ts";
+import { eventContext, eventFor } from "../src/commands/history.ts";
 import { parseEventLine } from "../src/log/events.ts";
 import { EVENT_SPECS, eventSpecOf, specWrites } from "../src/log/registry.ts";
 import { makeLens, PROTOCOL_WORDS } from "../src/views/lens.ts";
@@ -112,11 +112,11 @@ describe("the event registry", () => {
         claims: [],
       };
       expect(
-        eventFor(makeLens({ kind: "party" }, world), e, new Map()),
+        eventFor(makeLens({ kind: "party" }, world), e, eventContext([], [])),
       ).toBeNull();
-      expect(eventFor(makeLens({ kind: "gm" }, world), e, new Map())).toBe(
-        "Something old",
-      );
+      expect(
+        eventFor(makeLens({ kind: "gm" }, world), e, eventContext([], [])),
+      ).toBe("Something old");
     }
   });
 });

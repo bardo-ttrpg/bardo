@@ -122,7 +122,7 @@ export function decideCounter(
     command: "counter",
     summary: secret
       ? `${e.header.name}: the secret counter ${name} changed${why}`
-      : `${e.header.name}: ${name} ${before ?? "unset"} to ${after}${why}`,
+      : `${e.header.name}: ${name} ${before === null ? "set" : before} to ${after}${why}`,
     data: {
       id: e.header.id,
       name,
