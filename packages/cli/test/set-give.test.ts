@@ -272,97 +272,123 @@ describe("bardo give", () => {
     );
   });
 
-  it("undoing a split gives back the views of before it: the stack's learned name and secrets (review m7-fixes P2-1)", async () => {
-    const dir = example();
-    await bardoIn(
-      dir,
-      "add",
-      "thing",
-      "Crown of Vos",
-      "--shown-as",
-      "Dull Circlet",
-      "--at",
-      "wren",
-      "--quantity",
-      "3",
-      "--secret",
-      "power=zqdominion",
-    );
-    await bardoIn(
-      dir,
-      "learn",
-      "wren",
-      "It is the Crown.",
-      "--name",
-      "dull-circlet",
-    );
-    await bardoIn(
-      dir,
-      "learn",
-      "wren",
-      "It rules.",
-      "--secret",
-      "dull-circlet:power",
-    );
-    await bardoIn(
-      dir,
-      "record",
-      "Wren feels the Crown of Vos hum: zqdominion.",
-    );
-    const views = [
-      ["scene", "--as", "wren"],
-      ["scene", "--as", "tamsin"],
-      ["scene"],
-      ["history", "-n", "500", "--as", "wren"],
-      ["history", "-n", "500"],
-    ];
-    const look = async () => {
-      const out: string[] = [];
-      for (const v of views)
-        for (const j of [false, true])
-          out.push(
-            (await bardoIn(dir, ...v, ...(j ? ["--json"] : []))).stdout.replace(
-              /"revision":\d+,/,
-              "",
-            ),
-          );
-      return out;
-    };
-    const before = await look();
-    expect(before[0]).toMatch(/3 × Crown of Vos/);
-    expect(before[6]).toMatch(/Crown of Vos hum: zqdominion/);
-    await bardoIn(
-      dir,
-      "give",
-      "dull-circlet",
-      "--to",
-      "tamsin",
-      "--count",
-      "1",
-    );
-    await bardoIn(dir, "undo");
-    const after = await look();
-    for (const [i, v] of before.entries()) {
-      const now = after[i] ?? "";
-      if (views[Math.floor(i / 2)]?.[0] === "scene") expect(now).toBe(v);
-      // history gains the undone give and the undo; every earlier line reads as it did
-      else if (i % 2 === 1) {
-        type H = { data: { events: { seq: number; summary: string }[] } };
-        const was = (JSON.parse(v) as H).data.events;
-        const is = new Map(
-          (JSON.parse(now) as H).data.events.map((e) => [e.seq, e.summary]),
+  it.each([
+    ["a split", [["dull-circlet", "tamsin", "1"]]],
+    [
+      "a split of a split (review m7-fixes-2 P2-1)",
+      [
+        ["dull-circlet", "tamsin", "3"],
+        ["dull-circlet-2", "hollis", "2"],
+      ],
+    ],
+    [
+      "a split of a split of a split",
+      [
+        ["dull-circlet", "tamsin", "3"],
+        ["dull-circlet-2", "hollis", "2"],
+        ["dull-circlet-2-2", "lantern-inn", "1"],
+      ],
+    ],
+  ])(
+    "undoing %s gives back the views of before it: the stack's learned name and secrets (review m7-fixes P2-1)",
+    async (_, gives) => {
+      const dir = example();
+      await bardoIn(
+        dir,
+        "add",
+        "thing",
+        "Crown of Vos",
+        "--shown-as",
+        "Dull Circlet",
+        "--at",
+        "wren",
+        "--quantity",
+        "4",
+        "--secret",
+        "power=zqdominion",
+      );
+      await bardoIn(
+        dir,
+        "learn",
+        "wren",
+        "It is the Crown.",
+        "--name",
+        "dull-circlet",
+      );
+      await bardoIn(
+        dir,
+        "learn",
+        "wren",
+        "It rules.",
+        "--secret",
+        "dull-circlet:power",
+      );
+      await bardoIn(
+        dir,
+        "record",
+        "Wren feels the Crown of Vos hum: zqdominion.",
+      );
+      const views = [
+        ["scene", "--as", "wren"],
+        ["scene", "--as", "tamsin"],
+        ["scene"],
+        ["history", "-n", "500", "--as", "wren"],
+        ["history", "-n", "500"],
+      ];
+      const look = async () => {
+        const out: string[] = [];
+        for (const v of views)
+          for (const j of [false, true])
+            out.push(
+              (
+                await bardoIn(dir, ...v, ...(j ? ["--json"] : []))
+              ).stdout.replace(/"revision":\d+,/, ""),
+            );
+        return out;
+      };
+      const before = await look();
+      expect(before[0]).toMatch(/4 × Crown of Vos/);
+      expect(before[6]).toMatch(/Crown of Vos hum: zqdominion/);
+      for (const [id, to, count] of gives) {
+        const r = await bardoIn(
+          dir,
+          "give",
+          id,
+          "--to",
+          to,
+          "--count",
+          count,
+          "--force",
+          "--reason",
+          "test",
+          "--json",
         );
-        expect(was.length).toBeGreaterThan(0);
-        for (const e of was) expect(is.get(e.seq)).toBe(e.summary);
-      } else {
-        const lines = v.split("\n").filter((l) => /^\s*\d+ /.test(l));
-        expect(lines.length).toBeGreaterThan(0);
-        for (const line of lines) expect(now).toContain(line);
+        expect(r.json?.ok).toBe(true);
       }
-    }
-    expect(after[0]).toMatch(/3 × Crown of Vos/);
-    expect(after[6]).toMatch(/Crown of Vos hum: zqdominion/);
-  });
+      for (const _ of gives) await bardoIn(dir, "undo");
+      const after = await look();
+      for (const [i, v] of before.entries()) {
+        const now = after[i] ?? "";
+        if (views[Math.floor(i / 2)]?.[0] === "scene") expect(now).toBe(v);
+        // history gains the undone give and the undo; every earlier line reads as it did
+        else if (i % 2 === 1) {
+          type H = { data: { events: { seq: number; summary: string }[] } };
+          const was = (JSON.parse(v) as H).data.events;
+          const is = new Map(
+            (JSON.parse(now) as H).data.events.map((e) => [e.seq, e.summary]),
+          );
+          expect(was.length).toBeGreaterThan(0);
+          for (const e of was) expect(is.get(e.seq)).toBe(e.summary);
+        } else {
+          const lines = v.split("\n").filter((l) => /^\s*\d+ /.test(l));
+          expect(lines.length).toBeGreaterThan(0);
+          for (const line of lines) expect(now).toContain(line);
+        }
+      }
+      expect(after[0]).toMatch(/4 × Crown of Vos/);
+      expect(after[6]).toMatch(/Crown of Vos hum: zqdominion/);
+    },
+  );
 
   it("refuses a giver and receiver apart unless forced, and move still refuses things", async () => {
     const dir = example();
@@ -916,7 +942,8 @@ describe("stacks across give, split, merge and undo (property, review m7 P3-11)"
         header && header.name === "Torch"
           ? [{ id: header.id, at: header.at, quantity: header.quantity ?? 1 }]
           : [],
-      );
+      )
+      .sort((a, b) => a.id.localeCompare(b.id));
   // what the party and each character see, which an undo gives back as it was (review m7-fixes P2-1)
   const views = async (dir: string) => {
     const out: string[] = [];
@@ -954,6 +981,8 @@ describe("stacks across give, split, merge and undo (property, review m7 P3-11)"
             "wren",
             "--quantity",
             String(total),
+            "--secret",
+            "flame=zqember",
           );
           await bardoIn(
             dir,
@@ -963,6 +992,15 @@ describe("stacks across give, split, merge and undo (property, review m7 P3-11)"
             "--name",
             "stick",
           );
+          await bardoIn(
+            dir,
+            "learn",
+            "wren",
+            "It burns.",
+            "--secret",
+            "stick:flame",
+          );
+          await bardoIn(dir, "record", "Wren lights the Torch: zqember.");
           const start = snapshot(dir);
           const snaps: ReturnType<typeof snapshot>[] = [];
           const seen: string[][] = [];
@@ -1011,7 +1049,33 @@ describe("stacks across give, split, merge and undo (property, review m7 P3-11)"
           cleanup(join(dir, ".."));
         },
       ),
-      { numRuns: 15 },
+      {
+        numRuns: 15,
+        // splits of parts, each undone in turn (review m7-fixes-2 P2-1); torches sort by id
+        examples: [
+          [
+            4,
+            [
+              { op: "give", pick: 0, to: "tamsin", part: 0.75 },
+              { op: "give", pick: 1, to: "hollis", part: 0.5 },
+              { op: "undo" },
+              { op: "undo" },
+            ],
+          ],
+          [
+            6,
+            [
+              { op: "give", pick: 0, to: "tamsin", part: 0.8 },
+              { op: "give", pick: 1, to: "hollis", part: 0.6 },
+              { op: "give", pick: 2, to: "lantern-inn", part: 0.3 },
+              { op: "give", pick: 0, to: "wren", part: 0.5 },
+              { op: "undo" },
+              { op: "undo" },
+              { op: "undo" },
+            ],
+          ],
+        ],
+      },
     );
   }, 300_000);
 });

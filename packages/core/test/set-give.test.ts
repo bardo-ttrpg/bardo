@@ -375,6 +375,53 @@ describe("the protection a split's part leaves behind (review m7-fixes P2-1)", (
     ]);
     expect(retiredOf([split]).map((p) => p.of ?? null)).toEqual([null, null]);
   });
+  it("a part of a part lifts as the root stack's does, however deep, once every split is undone (review m7-fixes-2 P2-1)", () => {
+    const deeper = (seq: number, from: string, to: string) =>
+      withProtect(giveEvent(seq, from, to), [from, to]);
+    const undoOf = (seq: number, undoes: number, id: string) =>
+      withProtect(
+        {
+          ...setEvent(seq, "", [], []),
+          command: "undo",
+          undoes,
+          undoable: false,
+        },
+        [id],
+      );
+    const events = [
+      split,
+      deeper(5, "crown-2", "crown-2-2"),
+      deeper(6, "crown-2-2", "crown-2-2-2"),
+      undoOf(7, 6, "crown-2-2-2"),
+      undoOf(8, 5, "crown-2-2"),
+      undoOf(9, 4, "crown-2"),
+    ];
+    const ofs = retiredOf(events).map((p) => `${p.id}:${p.of ?? "-"}`);
+    expect(ofs).toEqual([
+      "crown:-",
+      "crown-2:crown",
+      "crown-2:crown",
+      "crown-2-2:crown",
+      "crown-2-2:crown",
+      "crown-2-2-2:crown",
+      "crown-2-2-2:crown",
+      "crown-2-2:crown",
+      "crown-2:crown",
+    ]);
+    // the outer split kept: the inner part lifts as the part it came from, which still stands
+    const kept = retiredOf([
+      split,
+      deeper(5, "crown-2", "crown-2-2"),
+      undoOf(6, 5, "crown-2-2"),
+    ]).map((p) => `${p.id}:${p.of ?? "-"}`);
+    expect(kept).toEqual([
+      "crown:-",
+      "crown-2:-",
+      "crown-2:-",
+      "crown-2-2:crown-2",
+      "crown-2-2:crown-2",
+    ]);
+  });
 });
 
 describe("a set keeps what its viewers believed before it (review m7-fixes P3-D)", () => {

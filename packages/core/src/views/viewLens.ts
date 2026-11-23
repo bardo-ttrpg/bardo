@@ -42,7 +42,8 @@ export function lensViewers(
  * What the event log says entities hid. The protection of a part split off a stack whose split
  * was undone (EventSpec.derives) never stood apart from its stack: from the split to its undo
  * it lifts as the stack's does (`of`), so the undo gives back the views of before the split,
- * the stack's learned name and secrets too (review m7-fixes P2-1).
+ * the stack's learned name and secrets too (review m7-fixes P2-1). For a part of such a part,
+ * `of` is the root stack, however deep (review m7-fixes-2 P2-1).
  */
 export function retiredOf(events: readonly EventLine[]): Protected[] {
   const undoneBy = new Map(
@@ -53,12 +54,21 @@ export function retiredOf(events: readonly EventLine[]): Protected[] {
     const end = undoneBy.get(e.seq);
     return made && end !== undefined ? [{ ...made, start: e.seq, end }] : [];
   });
+  const within = (id: string, from: number, to: number) =>
+    windows.find((x) => x.to === id && x.start <= from && to <= x.end);
+  // a part split off a part whose own split was undone too lifts as the root stack's does
+  const root = (w: (typeof windows)[number]) => {
+    let at = w;
+    for (let up = within(at.from, at.start, at.end); up; ) {
+      at = up;
+      up = within(at.from, at.start, at.end);
+    }
+    return at.from;
+  };
   return events.flatMap((e) =>
     (e.protect ?? []).map((p) => {
-      const w = windows.find(
-        (x) => x.to === p.id && x.start <= e.seq && e.seq <= x.end,
-      );
-      return w ? { ...p, of: w.from } : p;
+      const w = within(p.id, e.seq, e.seq);
+      return w ? { ...p, of: root(w) } : p;
     }),
   );
 }
