@@ -157,7 +157,7 @@ describe("a campaign made before modules", () => {
         error: { code: "CAMPAIGN_TOO_NEW" },
       });
       // review m7 P3-14: the hint says to update Bardo too, not to fix the campaign
-      const hint = (r.json?.error as { hint: string }).hint;
+      const hint = (r.json?.error as { hint: string } | undefined)?.hint;
       expect(hint, args.join(" ")).toMatch(/Update Bardo/);
       expect(hint).not.toMatch(/fix what it reports/);
     }

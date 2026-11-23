@@ -225,7 +225,7 @@ describe("bardo give", () => {
       "curse=whispering madness",
       "--json",
     );
-    const id = (add.json?.data as { id: string }).id;
+    const id = (add.json?.data as { id: string } | undefined)?.id ?? "";
     await bardoIn(
       dir,
       "learn",
@@ -254,7 +254,8 @@ describe("bardo give", () => {
       "1",
       "--json",
     );
-    const part = (r.json?.data as { thing: { id: string } }).thing.id;
+    const part =
+      (r.json?.data as { thing: { id: string } } | undefined)?.thing.id ?? "";
     expect(part).not.toBe(id);
     expect(r.stdout + JSON.stringify(r.json)).not.toMatch(/a dull circlet/);
     const h = (await bardoIn(dir, "history", "-n", "1")).stdout;

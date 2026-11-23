@@ -379,9 +379,9 @@ describe("AGENTS.md as the owner may leave it (review m7 P3-5 to P3-8)", () => {
       command: "module",
       warnings: [{ code: "GUIDE_NOT_WRITTEN", path: "AGENTS.md" }],
     });
-    expect((r.json?.warnings as { message: string }[])[0]?.message).toMatch(
-      /is saved/,
-    );
+    expect(
+      (r.json?.warnings as { message: string }[] | undefined)?.[0]?.message,
+    ).toMatch(/is saved/);
     expect(
       JSON.parse(readFileSync(join(dir, "bardo.json"), "utf8")).modules,
     ).toEqual(["combat"]);
