@@ -68,6 +68,18 @@ export const init = Command.make(
             "CAMPAIGN_EXISTS",
             `${dir} already holds bardo.json.`,
           );
+        for (const f of FOLDERS) {
+          const at = path.join(dir, ...f.split("/"));
+          const info = yield* fs
+            .stat(at)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (info !== null && info.type !== "Directory")
+            return yield* bardoError(
+              "BAD_FILE",
+              `${at} is a file where bardo init makes the ${f}/ folder. Nothing was created.`,
+              "Run bardo init in an empty folder, or move that file out of the way first.",
+            );
+        }
         for (const planted of [SESSION_ZERO_PATH, QUESTS_PATH])
           if (
             yield* fs

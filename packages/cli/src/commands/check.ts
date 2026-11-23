@@ -18,6 +18,7 @@ import {
   questIssues,
   SESSION_ZERO_PATH,
   sessionZeroIssues,
+  setupRecordIssues,
   sha256Hex,
   TRACKED_FOLDERS,
 } from "@bardo/core";
@@ -110,12 +111,24 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     const quests = parsed?.ok ? parsed.quests : [];
     const gate = yield* Effect.result(store.setupWorld);
     const phase = gate._tag === "Success" ? gate.success.phase : "legacy";
+    const records =
+      gate._tag === "Success"
+        ? setupRecordIssues(
+            gate.success.logPhase,
+            gate.success.mirror,
+            gate.success.revision,
+            Math.max(0, ...gate.success.events.map((e) => e.seq)),
+          )
+        : [];
     const zero = sessionZeroIssues(
       phase,
       text(SESSION_ZERO_PATH),
       openMainQuest(quests) !== null,
     );
-    const none = { errors: zero.errors, warnings: zero.warnings };
+    const none = {
+      errors: [...records, ...zero.errors],
+      warnings: zero.warnings,
+    };
     if (parsed !== null && !parsed.ok) return none;
     const loaded = yield* Effect.result(
       Effect.gen(function* () {
@@ -138,7 +151,10 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     })
       .filter((i) => gm || !i.secret)
       .map(({ code, message, path }) => ({ code, message, path }));
-    return { errors: zero.errors, warnings: [...zero.warnings, ...issues] };
+    return {
+      errors: [...records, ...zero.errors],
+      warnings: [...zero.warnings, ...issues],
+    };
   });
 
 const reportLines = (

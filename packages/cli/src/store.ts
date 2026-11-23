@@ -14,6 +14,7 @@ import {
   engineHash,
   type FileChange,
   type GateWorld,
+  gatePhase,
   groupAt,
   isAgentFilePath,
   isRecord,
@@ -31,7 +32,9 @@ import {
   logRepair,
   MAX_ENTITIES,
   MAX_SEQ,
+  mirroredPhase,
   type Noop,
+  nextMirror,
   type Plan,
   type Protected,
   parseConfig,
@@ -46,6 +49,7 @@ import {
   type Refusal,
   refuseAgentFile,
   SESSION_ZERO_PATH,
+  SETUP_STATE_KEY,
   type Sha256,
   sessionPath,
   setupGate,
@@ -576,11 +580,18 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         parseEventLine,
       ).lines;
       const cfg = yield* Effect.result(config);
+      const st = yield* Effect.result(state);
+      const logPhase = setupPhase(events, sessionZeroText);
+      const mirror = st._tag === "Success" ? mirroredPhase(st.success) : null;
       return {
-        phase: setupPhase(events, sessionZeroText),
+        phase: gatePhase(logPhase, mirror),
+        logPhase,
+        mirror,
+        events,
+        revision: st._tag === "Success" ? st.success.revision : 0,
         sessionZeroText,
         party: cfg._tag === "Success" ? cfg.success.party : [],
-      } satisfies GateWorld;
+      } satisfies GateWorld & Record<string, unknown>;
     });
 
     const state = Effect.gen(function* () {
@@ -1299,12 +1310,25 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 warnings: decided.warnings ?? [],
               } satisfies Unchanged<N>;
             const plan = decided;
-            const waiting = setupGate(
-              plan.command,
-              yield* setupWorld,
-              plan.data,
-            );
+            const gate = yield* setupWorld;
+            const waiting = setupGate(plan.command, gate, plan.data);
             if (waiting) return yield* fromRefusal(waiting);
+            const mirror = nextMirror(
+              gate.mirror,
+              gate.logPhase,
+              {
+                command: plan.command,
+                data: plan.data,
+                undoes: plan.undoes,
+              },
+              gate.events,
+            );
+            // A campaign made before session zero keeps no mirror: it has no gate to guard.
+            const { [SETUP_STATE_KEY]: _old, ...rest } = st;
+            const mirrored: State =
+              mirror === "legacy"
+                ? { ...rest, bardo: 1, revision: st.revision, clock: st.clock }
+                : { ...st, [SETUP_STATE_KEY]: mirror };
             for (const c of plan.changes) {
               // First, so a hand-named entity file (npcs/Hollis.md) is the BAD_INPUT `check`
               // warns about (ID_MISMATCH), not the gate's INTERNAL.
@@ -1440,8 +1464,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               event: JSON.stringify(event),
               dice: dice.map((l) => JSON.stringify(l)),
               state: plan.state
-                ? stateObject(seq, plan.state, st)
-                : { ...st, revision: seq },
+                ? stateObject(seq, plan.state, mirrored)
+                : { ...mirrored, revision: seq },
             };
             yield* own(token);
             yield* writeAtomic(JOURNAL, JSON.stringify(journal));

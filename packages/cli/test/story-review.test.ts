@@ -472,3 +472,91 @@ describe("P3: story output keys add no plain word to the protocol words", () => 
     );
   });
 });
+
+describe("re-review P2-R1: the phase is mirrored in .bardo/state.json", () => {
+  const log = (dir: string) => join(dir, ".bardo/events.jsonl");
+  const stateOf = (dir: string) =>
+    JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8")) as Record<
+      string,
+      unknown
+    >;
+  it("the mirror follows init, setup done and its undo; a campaign made before session zero keeps none", async () => {
+    const dir = await fresh();
+    expect(stateOf(dir).setup).toBe("setup");
+    await answerAll(dir);
+    await mainQuest(dir);
+    await bardoIn(dir, "setup", "done");
+    expect(stateOf(dir).setup).toBe("done");
+    await bardoIn(dir, "undo");
+    expect(stateOf(dir).setup).toBe("setup");
+    const old = copyExample();
+    made.push(join(old, ".."));
+    await bardoIn(old, "roll", "2d6", "--reason", "x");
+    expect(stateOf(old)).not.toHaveProperty("setup");
+  });
+  it("flipping the init line's setup flag keeps play waiting, and check reports it", async () => {
+    const dir = await fresh();
+    writeFileSync(
+      log(dir),
+      readFileSync(log(dir), "utf8").replace('"setup":true', '"setup":false'),
+    );
+    expect(await code(dir, "record", "x")).toBe("SETUP_PENDING");
+    // a building command does not let the edited log move the mirror
+    expect(await code(dir, "add", "place", "Barn")).toBe("OK");
+    expect(await code(dir, "record", "x")).toBe("SETUP_PENDING");
+    const c = await bardoIn(dir, "check", "--json");
+    expect(c.code).toBe(2);
+    expect(JSON.stringify(c.json)).toContain('"code":"SETUP_STATE_MISMATCH"');
+  });
+  it("truncating the log and removing the file keeps play waiting, and check reports the missing events", async () => {
+    const dir = await fresh();
+    writeFileSync(log(dir), "");
+    rmSync(zeroPath(dir));
+    expect(await code(dir, "record", "x")).toBe("SETUP_PENDING");
+    const c = await bardoIn(dir, "check", "--json");
+    expect(c.code).toBe(2);
+    expect(JSON.stringify(c.json)).toContain('"code":"LOG_BEHIND_STATE"');
+    expect(JSON.stringify(c.json)).toContain('"code":"SETUP_STATE_MISMATCH"');
+  });
+  it("dropping the init line and marking the file done keeps play waiting", async () => {
+    const dir = await fresh();
+    writeFileSync(
+      log(dir),
+      readFileSync(log(dir), "utf8").split("\n").slice(1).join("\n"),
+    );
+    const p = zeroPath(dir);
+    writeFileSync(
+      p,
+      readFileSync(p, "utf8").replace("status:setup", "status:done"),
+    );
+    expect(await code(dir, "record", "x")).toBe("SETUP_PENDING");
+  });
+});
+
+describe("re-review P3-R2: world routine in setup is building", () => {
+  it("defines an NPC's routine while play waits, and moves no clock", async () => {
+    const dir = await fresh();
+    await bardoIn(dir, "add", "place", "Barn", "--exit", "mill:5");
+    expect(await code(dir, "world", "routine", "gob", "--home", "barn")).toBe(
+      "OK",
+    );
+    expect(await code(dir, "time", "advance", "1h")).toBe("SETUP_PENDING");
+    expect(await code(dir, "move", "gob", "--to", "mill")).toBe(
+      "SETUP_PENDING",
+    );
+  });
+});
+
+describe("re-review P3-R3: bardo init where a folder it makes is a file", () => {
+  it("refuses cleanly and creates nothing", async () => {
+    const root = tempDir();
+    made.push(root);
+    const dir = join(root, "z2");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "story"), "x\n");
+    const r = await bardoIn(dir, "init", dir, "--json");
+    expect(r.json).toMatchObject({ ok: false, error: { code: "BAD_FILE" } });
+    expect(JSON.stringify(r.json)).toContain("Nothing was created");
+    expect(Object.keys(snapshot(dir))).toEqual(["story"]);
+  });
+});

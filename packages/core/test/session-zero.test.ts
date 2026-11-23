@@ -8,11 +8,14 @@ import {
   decideSetupAnswer,
   decideSetupAsk,
   decideSetupDone,
+  gatePhase,
+  nextMirror,
   readSessionZero,
   SETUP_COMMANDS,
   sessionZeroIssues,
   setupGate,
   setupPhase,
+  setupRecordIssues,
   setupView,
 } from "../src/commands/setup.ts";
 import { isWritablePath } from "../src/commands/undo.ts";
@@ -486,5 +489,40 @@ describe("the setup gate", () => {
     expect(
       setupGate("record", world(serializeSessionZero(answered)))?.message,
     ).toContain("bardo setup done");
+  });
+});
+
+describe("the phase mirrored in state.json (re-review P2-R1)", () => {
+  const done = event(2, "setup", { action: "done" });
+  it("moves only on init, setup done and the undo of a setup done", () => {
+    expect(
+      nextMirror(null, "legacy", event(1, "init", { setup: true }), []),
+    ).toBe("setup");
+    expect(nextMirror(null, "legacy", event(1, "init", {}), [])).toBe("legacy");
+    expect(nextMirror("setup", "setup", done, [])).toBe("done");
+    expect(nextMirror("done", "done", event(3, "undo", {}, 2), [done])).toBe(
+      "setup",
+    );
+    expect(nextMirror("setup", "legacy", event(4, "add", {}), [])).toBe(
+      "setup",
+    );
+    expect(nextMirror(null, "setup", event(4, "add", {}), [])).toBe("setup");
+  });
+  it("the gate stays in setup on any disagreement", () => {
+    expect(gatePhase("legacy", "setup")).toBe("setup");
+    expect(gatePhase("done", "setup")).toBe("setup");
+    expect(gatePhase("legacy", "done")).toBe("setup");
+    expect(gatePhase("done", "done")).toBe("done");
+    expect(gatePhase("legacy", null)).toBe("legacy");
+  });
+  it("check reports a disagreement and a state ahead of the log", () => {
+    expect(
+      setupRecordIssues("legacy", "setup", 4, 4).map((i) => i.code),
+    ).toEqual(["SETUP_STATE_MISMATCH"]);
+    expect(
+      setupRecordIssues("setup", "setup", 4, 1).map((i) => i.code),
+    ).toEqual(["LOG_BEHIND_STATE"]);
+    expect(setupRecordIssues("done", "done", 4, 4)).toEqual([]);
+    expect(setupRecordIssues("legacy", null, 4, 4)).toEqual([]);
   });
 });

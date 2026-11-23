@@ -129,6 +129,7 @@ const questionLine = (a: Answer) => `${a.id} (${a.title})`;
 
 /** What the gate knows of the campaign: its phase, its session-zero text and its party. */
 export interface GateWorld {
+  /** The phase the gate uses (gatePhase: the log's, or setup when the state's mirror disagrees). */
   readonly phase: SetupPhase;
   readonly sessionZeroText: string | null;
   readonly party: readonly string[];
@@ -450,4 +451,71 @@ export function sessionZeroIssues(
     });
   }
   return { errors, warnings };
+}
+
+/** The key of `.bardo/state.json` that mirrors the setup phase the log gives. */
+export const SETUP_STATE_KEY = "setup";
+
+/** The phase state.json mirrors, or null when it holds none (a state written before the mirror). */
+export function mirroredPhase(
+  state: Readonly<Record<string, unknown>>,
+): SetupPhase | null {
+  const v = state[SETUP_STATE_KEY];
+  return v === "legacy" || v === "setup" || v === "done" ? v : null;
+}
+
+/**
+ * The phase after one more event, carried from the state's mirror rather than re-read from the
+ * log, so an edit to the log never moves the mirror: init starts setup (or not), a setup done
+ * ends it, an undo of a setup done starts it again, and anything else keeps the phase.
+ */
+export function nextMirror(
+  mirror: SetupPhase | null,
+  logPhase: SetupPhase,
+  event: {
+    readonly command: string;
+    readonly data: Readonly<Record<string, unknown>>;
+    readonly undoes: number | null;
+  },
+  events: readonly EventLine[],
+): SetupPhase {
+  const base = mirror ?? logPhase;
+  if (event.command === "init")
+    return event.data.setup === true ? "setup" : "legacy";
+  if (event.command === "setup" && event.data.action === "done") return "done";
+  if (event.command === "undo" && event.undoes !== null) {
+    const target = events.find((e) => e.seq === event.undoes);
+    if (target?.command === "setup" && target.data.action === "done")
+      return "setup";
+  }
+  return base;
+}
+
+/** The phase the gate uses: the log's, unless the state's mirror disagrees, which keeps setup (fail closed). */
+export const gatePhase = (
+  logPhase: SetupPhase,
+  mirror: SetupPhase | null,
+): SetupPhase => (mirror === null || mirror === logPhase ? logPhase : "setup");
+
+/** check's errors when Bardo's own records disagree: the mirror against the log, the state ahead of the log. */
+export function setupRecordIssues(
+  logPhase: SetupPhase,
+  mirror: SetupPhase | null,
+  revision: number,
+  lastSeq: number,
+): { code: string; message: string; path: string }[] {
+  const out: { code: string; message: string; path: string }[] = [];
+  if (mirror !== null && mirror !== logPhase)
+    out.push({
+      code: "SETUP_STATE_MISMATCH",
+      message: `.bardo/state.json says session zero is ${mirror}, but the event log says ${logPhase}: one of them was edited by hand. Play waits until they agree; restore the event log from a backup.`,
+      path: ".bardo/state.json",
+    });
+  if (revision > lastSeq)
+    out.push({
+      code: "LOG_BEHIND_STATE",
+      message: `.bardo/state.json is at event ${revision}, but the event log ends at ${lastSeq}: events are missing from .bardo/events.jsonl. Restore it from a backup.`,
+      path: ".bardo/events.jsonl",
+    });
+  return out;
 }
