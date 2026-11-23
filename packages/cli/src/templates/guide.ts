@@ -305,25 +305,60 @@ const onFor = (ids: readonly string[]): On => {
 };
 
 /**
- * The control and invisible characters the title drops: all but the blanks, which become one
- * space, and the joiners of an emoji sequence or a Persian word (ZWJ, ZWNJ).
+ * What the title drops: control, format and default-ignorable characters (variation selectors,
+ * tags and fillers among them, which can carry hidden text to an agent), line and paragraph
+ * separators and the blank Braille pattern. Blanks become one space.
  */
-const TITLE_DROPS = /(?![\t\n\u200c\u200d])[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+const INVISIBLE =
+  /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\u2800]/u;
+/** The scripts whose words need a joiner (ZWJ, ZWNJ) between two of their letters: Persian, Hindi. */
+const JOINING =
+  /[\p{scx=Arabic}\p{scx=Syriac}\p{scx=Nko}\p{scx=Mongolian}\p{scx=Devanagari}\p{scx=Bengali}\p{scx=Gurmukhi}\p{scx=Gujarati}\p{scx=Oriya}\p{scx=Tamil}\p{scx=Telugu}\p{scx=Kannada}\p{scx=Malayalam}\p{scx=Sinhala}]/u;
+const PICTOGRAPHIC = /\p{Extended_Pictographic}/u;
+const EMOJI_END = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\ufe0f)$/u;
 
 /**
- * A value from the campaign's files as plain text inside one line of Markdown: control and
- * invisible characters dropped but for the joiners (a tag character could carry hidden text to
- * an agent, a bidi control reorders what it reads), every run of blanks one space, and a
- * backslash before each character that could start Markdown or HTML (a link, a tag, a code
- * span, emphasis, a closing `#`). This is what keeps the campaign name, which bardo.json takes
- * as any one line (validCampaignName), from adding structure to AGENTS.md (review m7 P1-2).
+ * `value` with nothing invisible left but what its visible text needs: a joiner (ZWJ, ZWNJ)
+ * alone between two letters of a joining script, a ZWJ between the parts of an emoji, and the
+ * emoji presentation selector (VS16) right after an emoji. In a name of Latin letters nothing
+ * invisible is left at all.
+ */
+const visibleText = (value: string) => {
+  const cs = [...value];
+  let out = "";
+  let last = "";
+  for (const [i, c] of cs.entries()) {
+    const next = cs[i + 1] ?? "";
+    const kept =
+      !INVISIBLE.test(c) ||
+      (c === "\ufe0f" && PICTOGRAPHIC.test(last)) ||
+      ((c === "\u200c" || c === "\u200d") &&
+        JOINING.test(last) &&
+        JOINING.test(next)) ||
+      (c === "\u200d" && EMOJI_END.test(last) && PICTOGRAPHIC.test(next));
+    if (!kept) continue;
+    out += c;
+    last = c;
+  }
+  return out;
+};
+
+/**
+ * A value from the campaign's files as plain text inside one line of Markdown (visibleText:
+ * a tag or variation selector could carry hidden text to an agent, a bidi control reorders what
+ * it reads), every run of blanks one space, a backslash before each character that could start
+ * Markdown or HTML (a link, a tag, a code span, emphasis, a closing `#`), and before the `:` of
+ * `://` and the `.` of `www.`, so a renderer does not make a bare web address a link. This is
+ * what keeps the campaign name, which bardo.json takes as any one line (validCampaignName),
+ * from adding structure to AGENTS.md (review m7 P1-2, m7-fixes-2 P3-4).
  */
 export const markdownText = (value: string) =>
-  value
-    .replace(TITLE_DROPS, "")
+  visibleText(value)
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/[\\`*_[\]<>#!|~&]/g, "\\$&");
+    .replace(/[\\`*_[\]<>#!|~&]/g, "\\$&")
+    .replace(/:(?=\/\/)/g, "\\:")
+    .replace(/(?<![\p{L}\p{N}])(www)\./giu, "$1\\.");
 
 /** The guide Bardo writes for a campaign, before its marker line and the owner's notes. */
 export const guideBody = (campaignName: string, on: readonly string[]) =>
@@ -375,7 +410,7 @@ ${reference(onFor(MODULE_IDS))}
 export const claudeGuide = "@AGENTS.md\n";
 
 export function readme(campaignName: string): string {
-  return `# ${campaignName}
+  return `# ${markdownText(campaignName)}
 
 A tabletop RPG campaign kept by [Bardo](https://github.com/bardo-ttrpg/bardo). Open this folder with a coding agent (Claude Code, Codex, OpenCode) and ask it to run the game; it reads AGENTS.md.
 
