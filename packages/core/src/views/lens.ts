@@ -306,6 +306,11 @@ export interface Protected {
   readonly names: readonly string[];
   readonly shownAs?: string;
   readonly secrets: readonly string[];
+  /**
+   * The entity this one never stood apart from (an undone split's part, retiredOf): its
+   * protection lifts as that one's does. Never kept in the log.
+   */
+  readonly of?: string;
 }
 
 const normalName = (s: string) => stripControl(s).normalize("NFC");
@@ -339,6 +344,7 @@ export function normalProtected(p: Protected): Protected | null {
   if (shownAs === undefined && secrets.length === 0) return null;
   return {
     id: p.id,
+    ...(p.of === undefined ? {} : { of: p.of }),
     names:
       shownAs === undefined
         ? []
@@ -436,7 +442,10 @@ export function makeLens(
   const lifted = (p: Protected) => {
     if (p.shownAs === undefined) return true;
     const name = p.names[0];
-    return name !== undefined && learned(p.id, name);
+    return (
+      name !== undefined &&
+      (learned(p.id, name) || (p.of !== undefined && learned(p.of, name)))
+    );
   };
   const latestNamed = (id: string) =>
     all.findLast((p) => p.id === id && p.shownAs !== undefined);
@@ -450,10 +459,13 @@ export function makeLens(
     viewers.some((viewer) => knowsSecret(world.claims, viewer, id, k, v)),
   );
   const secrets = new Map<string, string>();
+  const learnedOf = (t: string, p: Protected) => {
+    const ids = known.get(key(t));
+    return ids?.has(p.id) || (p.of !== undefined && ids?.has(p.of)) === true;
+  };
   for (const p of all)
     for (const t of p.secrets)
-      if (t !== "" && !known.get(key(t))?.has(p.id))
-        secrets.set(key(t), HIDDEN);
+      if (t !== "" && !learnedOf(t, p)) secrets.set(key(t), HIDDEN);
   const hideSecrets = replacer(secrets);
   const terms = new Map(secrets);
   const kinds = new Map<string, string>();

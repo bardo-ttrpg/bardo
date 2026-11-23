@@ -272,6 +272,98 @@ describe("bardo give", () => {
     );
   });
 
+  it("undoing a split gives back the views of before it: the stack's learned name and secrets (review m7-fixes P2-1)", async () => {
+    const dir = example();
+    await bardoIn(
+      dir,
+      "add",
+      "thing",
+      "Crown of Vos",
+      "--shown-as",
+      "Dull Circlet",
+      "--at",
+      "wren",
+      "--quantity",
+      "3",
+      "--secret",
+      "power=zqdominion",
+    );
+    await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "It is the Crown.",
+      "--name",
+      "dull-circlet",
+    );
+    await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "It rules.",
+      "--secret",
+      "dull-circlet:power",
+    );
+    await bardoIn(
+      dir,
+      "record",
+      "Wren feels the Crown of Vos hum: zqdominion.",
+    );
+    const views = [
+      ["scene", "--as", "wren"],
+      ["scene", "--as", "tamsin"],
+      ["scene"],
+      ["history", "-n", "500", "--as", "wren"],
+      ["history", "-n", "500"],
+    ];
+    const look = async () => {
+      const out: string[] = [];
+      for (const v of views)
+        for (const j of [false, true])
+          out.push(
+            (await bardoIn(dir, ...v, ...(j ? ["--json"] : []))).stdout.replace(
+              /"revision":\d+,/,
+              "",
+            ),
+          );
+      return out;
+    };
+    const before = await look();
+    expect(before[0]).toMatch(/3 × Crown of Vos/);
+    expect(before[6]).toMatch(/Crown of Vos hum: zqdominion/);
+    await bardoIn(
+      dir,
+      "give",
+      "dull-circlet",
+      "--to",
+      "tamsin",
+      "--count",
+      "1",
+    );
+    await bardoIn(dir, "undo");
+    const after = await look();
+    for (const [i, v] of before.entries()) {
+      const now = after[i] ?? "";
+      if (views[Math.floor(i / 2)]?.[0] === "scene") expect(now).toBe(v);
+      // history gains the undone give and the undo; every earlier line reads as it did
+      else if (i % 2 === 1) {
+        type H = { data: { events: { seq: number; summary: string }[] } };
+        const was = (JSON.parse(v) as H).data.events;
+        const is = new Map(
+          (JSON.parse(now) as H).data.events.map((e) => [e.seq, e.summary]),
+        );
+        expect(was.length).toBeGreaterThan(0);
+        for (const e of was) expect(is.get(e.seq)).toBe(e.summary);
+      } else {
+        const lines = v.split("\n").filter((l) => /^\s*\d+ /.test(l));
+        expect(lines.length).toBeGreaterThan(0);
+        for (const line of lines) expect(now).toContain(line);
+      }
+    }
+    expect(after[0]).toMatch(/3 × Crown of Vos/);
+    expect(after[6]).toMatch(/Crown of Vos hum: zqdominion/);
+  });
+
   it("refuses a giver and receiver apart unless forced, and move still refuses things", async () => {
     const dir = example();
     expect(await codeOf(dir, "give", "brass-key", "--to", "wren")).toBe(
@@ -820,36 +912,68 @@ describe("stacks across give, split, merge and undo (property, review m7 P3-11)"
           ? [{ id: header.id, at: header.at, quantity: header.quantity ?? 1 }]
           : [],
       );
-  it("conserves the total, never reuses an id, and undo restores every file byte for byte", async () => {
+  // what the party and each character see, which an undo gives back as it was (review m7-fixes P2-1)
+  const views = async (dir: string) => {
+    const out: string[] = [];
+    for (const v of [
+      ["scene"],
+      ["scene", "--as", "wren"],
+      ["scene", "--as", "tamsin"],
+    ])
+      out.push(
+        (await bardoIn(dir, ...v, "--json")).stdout.replace(
+          /"revision":\d+,/,
+          "",
+        ),
+      );
+    return out;
+  };
+  it("conserves the total, never reuses an id, and undo restores every file and view", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.integer({ min: 2, max: 9 }),
         fc.array(step, { minLength: 2, maxLength: 7 }),
         async (total, steps) => {
           const dir = example();
+          // a shown-as stack whose true name Wren knows, and Tamsin does not
           await bardoIn(
             dir,
             "add",
             "thing",
             "Torch",
+            "--shown-as",
+            "a plain stick",
+            "--id",
+            "stick",
             "--at",
             "wren",
             "--quantity",
             String(total),
           );
+          await bardoIn(
+            dir,
+            "learn",
+            "wren",
+            "It is a torch.",
+            "--name",
+            "stick",
+          );
           const start = snapshot(dir);
           const snaps: ReturnType<typeof snapshot>[] = [];
+          const seen: string[][] = [];
           for (const s of steps) {
             if (s.op === "undo") {
               if (snaps.length === 0) continue;
               await bardoIn(dir, "undo");
               expect(snapshot(dir)).toEqual(snaps.pop());
+              expect(await views(dir)).toEqual(seen.pop());
             } else {
               const all = torches(dir);
               const t = all[s.pick % all.length];
               if (!t) throw new Error("no torch");
               const count = Math.max(1, Math.ceil(s.part * t.quantity));
               const before = snapshot(dir);
+              const looked = await views(dir);
               const r = await bardoIn(
                 dir,
                 "give",
@@ -863,8 +987,10 @@ describe("stacks across give, split, merge and undo (property, review m7 P3-11)"
                 "test",
                 "--json",
               );
-              if (r.json?.ok) snaps.push(before);
-              else expect(snapshot(dir)).toEqual(before);
+              if (r.json?.ok) {
+                snaps.push(before);
+                seen.push(looked);
+              } else expect(snapshot(dir)).toEqual(before);
             }
             const now = torches(dir);
             expect(now.reduce((n, t) => n + t.quantity, 0)).toBe(total);
@@ -874,6 +1000,7 @@ describe("stacks across give, split, merge and undo (property, review m7 P3-11)"
           while (snaps.length) {
             await bardoIn(dir, "undo");
             expect(snapshot(dir)).toEqual(snaps.pop());
+            expect(await views(dir)).toEqual(seen.pop());
           }
           expect(snapshot(dir)).toEqual(start);
           cleanup(join(dir, ".."));

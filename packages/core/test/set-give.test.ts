@@ -26,6 +26,7 @@ import {
 import { isRefusal, type Refusal } from "../src/errors.ts";
 import { nameStamp } from "../src/knowledge/knowledge.ts";
 import type { EventLine } from "../src/log/events.ts";
+import { retiredOf } from "../src/views/viewLens.ts";
 import {
   newSessionZero,
   serializeSessionZero,
@@ -340,6 +341,39 @@ describe("a part split off a stack keeps the stack's fact history (review m7-fix
         giveEvent(4, "rope", "rope-x", true),
       ]).has("rope-x#color"),
     ).toBe(false);
+  });
+});
+
+describe("the protection a split's part leaves behind (review m7-fixes P2-1)", () => {
+  const prot = (id: string) => ({
+    id,
+    names: ["Crown of Vos"],
+    shownAs: "Dull Circlet",
+    secrets: [],
+  });
+  const withProtect = (e: EventLine, ids: string[]): EventLine => ({
+    ...e,
+    protect: ids.map(prot),
+  });
+  const split = withProtect(giveEvent(4, "crown", "crown-2"), [
+    "crown",
+    "crown-2",
+  ]);
+  const undo = withProtect(
+    { ...setEvent(5, "", [], []), command: "undo", undoes: 4, undoable: false },
+    ["crown-2"],
+  );
+  it("lifts as its stack's does once the split is undone, and only between the split and its undo", () => {
+    const later = withProtect({ ...setEvent(6, "", [], []), command: "add" }, [
+      "crown-2",
+    ]);
+    expect(retiredOf([split, undo, later]).map((p) => p.of ?? null)).toEqual([
+      null,
+      "crown",
+      "crown",
+      null,
+    ]);
+    expect(retiredOf([split]).map((p) => p.of ?? null)).toEqual([null, null]);
   });
 });
 
