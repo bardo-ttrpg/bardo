@@ -268,7 +268,7 @@ export const ERROR_CODES = {
   ],
   GUIDE_EDITED: [
     "refusal",
-    "AGENTS.md has hand edits outside its ## Your notes section, so Bardo will not write it again. Move your own text under ## Your notes, or pass --force: Bardo keeps a copy of the old file in .bardo/guide-before-force.md.",
+    "AGENTS.md has hand edits outside its ## Your notes section, so Bardo will not write it again or switch modules it would no longer describe. Move your own text under ## Your notes, or pass --force: Bardo writes the guide again and keeps a copy of the old file in .bardo/guide-before-force-<event>.md.",
   ],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;

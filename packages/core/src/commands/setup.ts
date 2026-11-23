@@ -252,7 +252,12 @@ export interface ModulesAnswerOutput extends SetupAnswerOutput {
  * still names the modules: the agent picks them and tells the player.
  */
 export function decideModulesAnswer(
-  input: { readonly ids: readonly string[]; readonly youDecide: boolean },
+  input: {
+    readonly ids: readonly string[];
+    readonly youDecide: boolean;
+    /** Write AGENTS.md again over hand edits, keeping a copy (EventSpec.guide "switch"). */
+    readonly force?: boolean;
+  },
   sz: SessionZero,
   config: CampaignConfig,
 ): Plan<ModulesAnswerOutput> | Noop<ModulesAnswerOutput> | Refusal {
@@ -315,6 +320,7 @@ export function decideModulesAnswer(
       state: answer.state,
       replaced: q.state !== "open",
       modules: ordered,
+      ...(input.force ? { force: true } : {}),
     },
     changes: [
       { path: SESSION_ZERO_PATH, content: serializeSessionZero(after) },

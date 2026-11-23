@@ -16,7 +16,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { bardoError, fromRefusal } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
-import { moduleLinesText } from "./module.ts";
+import { guideForce, moduleLinesText } from "./module.ts";
 import { hasOpenMainQuest } from "./quest.ts";
 import { open, run } from "./shared.ts";
 
@@ -116,6 +116,7 @@ const setupAnswer = Command.make(
       Flag.withDescription("The player left this question to the GM"),
       Flag.withDefault(false),
     ),
+    force: guideForce,
   },
   (input) =>
     run(
@@ -135,6 +136,7 @@ const setupAnswer = Command.make(
                   {
                     ids: input.answer.flatMap((a) => a.split(/[\s,]+/)),
                     youDecide: input.youDecide,
+                    force: input.force,
                   },
                   sz,
                   yield* store.config,

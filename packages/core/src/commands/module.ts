@@ -60,7 +60,12 @@ export interface ModuleSwitchOutput {
  * files stay as they are either way, so switching one on again restores everything.
  */
 export function decideModuleSwitch(
-  input: { readonly on: boolean; readonly ids: readonly string[] },
+  input: {
+    readonly on: boolean;
+    readonly ids: readonly string[];
+    /** Write AGENTS.md again over hand edits, keeping a copy (EventSpec.guide "switch"). */
+    readonly force?: boolean;
+  },
   config: CampaignConfig,
 ): Plan<ModuleSwitchOutput> | Noop<ModuleSwitchOutput> | Refusal {
   if (input.ids.length === 0)
@@ -85,7 +90,11 @@ export function decideModuleSwitch(
   return plan({
     command: "module",
     summary: `Switched ${input.on ? "on" : "off"}: ${names}`,
-    data: { action: input.on ? "on" : "off", modules: changed },
+    data: {
+      action: input.on ? "on" : "off",
+      modules: changed,
+      ...(input.force ? { force: true } : {}),
+    },
     changes: [{ path: "bardo.json", content: serializeConfig(next) }],
     output,
   });

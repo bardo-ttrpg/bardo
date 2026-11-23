@@ -3,10 +3,10 @@ import {
   EXIT_CODES,
   MODULE_IDS,
   MODULES,
+  renderGuide,
   STALL_DAYS,
   STALL_EVENTS,
   stripControl,
-  sha256Hex,
 } from "@bardo/core";
 
 /** Whether a module is on in the campaign the guide is for. */
@@ -74,7 +74,7 @@ Every campaign has the core: session zero, rules and dice, secrets and knowledge
 
 - \`bardo module\` lists the modules, which are on, and what each is good for. \`bardo module on <id>...\` switches modules on when the story comes to need one; \`bardo module off <id>...\` switches them off. Both are events, so \`bardo undo\` covers them. Switch one on only when the game needs it, and tell the player.
 - A module that is off keeps its files: switching it on again brings back everything. Its commands refuse with \`MODULE_OFF\`, whose hint says how to switch it on.
-- Put your own notes for the GM under \`## Your notes\` at the end of \`AGENTS.md\`: Bardo keeps them when it writes the guide again. \`bardo guide\` prints the guide for this campaign and \`bardo guide --write\` writes it again; when the file has other hand edits, Bardo leaves it as it is and warns \`GUIDE_EDITED\`, and \`bardo guide --write --force\` replaces it, keeping a copy of the old file in \`.bardo/guide-before-force.md\`.`;
+- Put your own notes for the GM under \`## Your notes\` at the end of \`AGENTS.md\`: Bardo keeps them when it writes the guide again. \`bardo guide\` prints the guide for this campaign and \`bardo guide --write\` writes it again. When the file has other hand edits, \`module on|off\`, \`setup answer modules\` and \`guide --write\` refuse with \`GUIDE_EDITED\` (anything else that changes \`bardo.json\` leaves the guide as it is and warns \`GUIDE_EDITED\`); ask the player whether to move their text under \`## Your notes\`, or add \`--force\`, which writes the guide again and keeps a copy of the old file in \`.bardo/guide-before-force-<event>.md\`. \`GUIDE_NOT_WRITTEN\` means the command is saved but \`AGENTS.md\` could not be written; \`bardo check\` warns \`GUIDE_STALE\` while the guide is behind the modules, and \`bardo check --fix\` writes it again.`;
 
 const quests = `## Quests
 
@@ -249,9 +249,9 @@ Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir
     `| \`bardo name --gm [--at <place>] [--people <id>] [--status <s>] [--family <name>] [--parent <name>] [--count <n>]\` | GM only: names for a new NPC or character, from the pack's peoples. |`,
     `| \`bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--secret <id>:<key>] [--quest <id>] [--forget <claimId>]\` | One character learns or forgets one thing, a name, a secret or a quest. |`,
     `| \`bardo add character\\|npc\\|place\\|thing "<name>" [...]\` | A new entity. |`,
-    `| \`bardo check [--accept\\|--fix] [--gm]\` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). \`--accept\` adopts hand edits; \`--fix\` repairs a torn last log line left by a crash; \`--gm\` is the GM repair view, with real paths (never show it to the player). |`,
+    `| \`bardo check [--accept\\|--fix] [--gm]\` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). \`--accept\` adopts hand edits; \`--fix\` repairs a torn last log line left by a crash and writes \`AGENTS.md\` again when it is behind the modules; \`--gm\` is the GM repair view, with real paths (never show it to the player). |`,
     `| \`bardo history [-n <count>] [--rolls] [--as <character> \\| --gm [--as <id>]]\` | What happened, newest last, as the party knows it; re-rolls are flagged. |`,
-    `| \`bardo undo\` | Restores the files, the clock, the fight and the schedule before the latest event; its rolls stay in the log, voided. |`,
+    `| \`bardo undo\` | Restores the files, the clock${m("combat") ? ", the fight" : ""} and the schedule before the latest event; its rolls stay in the log, voided. |`,
     ...MODULE_IDS.filter(m).flatMap((id) => MODULE_GUIDES[id]?.rows ?? []),
   ].join("\n");
 
@@ -305,22 +305,6 @@ const onFor = (ids: readonly string[]): On => {
   return (id) => set.has(id);
 };
 
-/** The legacy guide this Bardo recognises as its own: the body after the title of the last guide before modules. */
-const LEGACY_GUIDE_BODIES: ReadonlySet<string> = new Set([
-  "b763ab36ee77bbe58d289a8fd9c60421823a9f354ac613941fe6018a89344d44",
-]);
-
-/** The campaign's guide, and where `guide --write --force` keeps the hand-edited file it replaces. */
-export const GUIDE_PATH = "AGENTS.md";
-export const GUIDE_BACKUP_PATH = ".bardo/guide-before-force.md";
-
-/** The section at the end of a campaign's AGENTS.md that is the owner's: Bardo carries it over. */
-export const NOTES_HEADING = "## Your notes";
-const NOTES_HINT =
-  "<!-- Your own notes for the GM go below this line. Bardo keeps them when it writes this guide again. -->";
-const MARKER =
-  /^<!-- bardo:guide v1 modules:([a-z0-9,-]+) sha256:([0-9a-f]{64}) -->$/;
-
 /**
  * A value from the campaign's files as plain text inside one line of Markdown: control and
  * invisible characters dropped, every run of blanks one space, and a backslash before each
@@ -335,7 +319,7 @@ export const markdownText = (value: string) =>
     .replace(/[\\`*_[\]<>#!|~&]/g, "\\$&");
 
 /** The guide Bardo writes for a campaign, before its marker line and the owner's notes. */
-const guideBody = (campaignName: string, on: readonly string[]) =>
+export const guideBody = (campaignName: string, on: readonly string[]) =>
   `# Game Master guide: ${markdownText(campaignName)}
 
 You are the Game Master of this tabletop RPG campaign. ${role}
@@ -349,57 +333,13 @@ ${reference(onFor(on))}
  * A campaign's AGENTS.md: the core and the modules that are on (every module by default), a
  * marker line that names them and the hash of what Bardo wrote, and the owner's notes section.
  */
-export function agentsGuide(
+export const agentsGuide = (
   campaignName: string,
   on: readonly string[] = MODULE_IDS,
   notes = "",
-): string {
-  const body = guideBody(campaignName, on);
-  const nl = body.indexOf("\n");
-  const marker = `<!-- bardo:guide v1 modules:${on.length ? on.join(",") : "none"} sha256:${sha256Hex(body)} -->`;
-  const own = notes.trim();
-  return `${body.slice(0, nl)}\n${marker}${body.slice(nl)}\n${NOTES_HEADING}\n\n${NOTES_HINT}\n${own ? `\n${own}\n` : ""}`;
-}
+): string => renderGuide(guideBody(campaignName, on), on, notes);
 
-/**
- * What Bardo reads in an AGENTS.md before it writes it again: whether everything outside the
- * owner's notes is still exactly what Bardo wrote (`intact`), the modules it was written for
- * (null when Bardo cannot tell), and the owner's notes, which are carried over.
- */
-export interface GuideFile {
-  readonly intact: boolean;
-  readonly modules: readonly string[] | null;
-  readonly notes: string;
-}
-
-export function readGuideFile(text: string): GuideFile {
-  const lines = text.split("\n");
-  const at = lines.indexOf(NOTES_HEADING);
-  const generated = at < 0 ? lines : lines.slice(0, at);
-  const after = at < 0 ? [] : lines.slice(at + 1);
-  const notes = after
-    .filter(
-      (l, i) =>
-        !(l === NOTES_HINT && after.slice(0, i).every((x) => x.trim() === "")),
-    )
-    .join("\n")
-    .trim();
-  const m = MARKER.exec(generated[1] ?? "");
-  if (m) {
-    const body = [generated[0], ...generated.slice(2)].join("\n");
-    const modules = m[1] === "none" ? [] : (m[1] ?? "").split(",");
-    // what Bardo wrote ends with a blank line before the notes heading
-    return { intact: sha256Hex(body) === m[2], modules, notes };
-  }
-  const legacy =
-    at < 0 &&
-    LEGACY_GUIDE_BODIES.has(sha256Hex(text.slice(text.indexOf("\n") + 1)));
-  return {
-    intact: legacy,
-    modules: legacy ? MODULE_IDS : null,
-    notes: at < 0 ? "" : notes,
-  };
-}
+export { GUIDE_PATH, NOTES_HEADING, readGuideFile } from "@bardo/core";
 
 const firstSteps = `## First steps
 

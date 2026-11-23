@@ -5,6 +5,7 @@ import {
   checkUndoBlob,
   contentOf,
   type DiceLine,
+  decideGuide,
   decideUpgrade,
   ENTITY_FOLDERS,
   type EngineState,
@@ -17,8 +18,11 @@ import {
   type FileChange,
   fileKindOf,
   type GateWorld,
+  GUIDE_PATH,
   gatePhase,
   groupAt,
+  guideBackupPath,
+  guideEdited,
   isAgentFilePath,
   isModuleOn,
   isRecord,
@@ -40,6 +44,7 @@ import {
   mirroredPhase,
   moduleOffRefusal,
   modulesOn,
+  NOTES_HEADING,
   type Noop,
   nextMirror,
   type Plan,
@@ -89,13 +94,7 @@ import {
   resolved,
   stage,
 } from "./files.ts";
-import {
-  agentsGuide,
-  GUIDE_BACKUP_PATH,
-  GUIDE_PATH,
-  NOTES_HEADING,
-  readGuideFile,
-} from "./templates/guide.ts";
+import { guideBody } from "./templates/guide.ts";
 
 const isEntityPath = (rel: string) =>
   rel.endsWith(".md") &&
@@ -1501,50 +1500,112 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
      * which it leaves as it is and warns about (GUIDE_EDITED). `bardo guide --write` asks for
      * it (`always`), with --force replacing a hand-edited file after keeping a copy.
      */
+    /** What Bardo would do with AGENTS.md for the campaign `configText` describes (core's decideGuide). */
+    const guidePlan = (
+      configText: string | null,
+      opts: { readonly force: boolean; readonly always: boolean },
+    ) =>
+      Effect.gen(function* () {
+        const c = parseConfig(configText ?? "");
+        if (!c.ok) return null;
+        const on = modulesOn(c.config);
+        const text = yield* readRaw(GUIDE_PATH);
+        return {
+          on,
+          text,
+          plan: decideGuide({
+            text,
+            on,
+            body: guideBody(c.config.name, on),
+            ...opts,
+          }),
+        };
+      });
+
+    /**
+     * A command that switches modules (EventSpec.guide "switch") refuses, before it writes
+     * anything, while AGENTS.md has hand edits that would leave the guide out of step; --force
+     * writes the guide over them after the event, keeping a copy.
+     */
+    const guideBlocks = (p: Plan<unknown>) =>
+      Effect.gen(function* () {
+        if (eventSpecOf(p)?.guide !== "switch" || p.data.force === true)
+          return null;
+        const w = p.changes.find((c) => c.path === "bardo.json");
+        if (w === undefined) return null;
+        // a guide Bardo cannot read blocks nothing: writing it after the event warns instead
+        const g = yield* guidePlan(contentOf(w), {
+          force: false,
+          always: false,
+        }).pipe(Effect.orElseSucceed(() => null));
+        return g?.plan.kind === "edited"
+          ? guideEdited(
+              `switch modules and leave it describing ${g.on.length ? "other modules" : "modules that are off"}`,
+            )
+          : null;
+      });
+
+    /**
+     * Writes AGENTS.md again after event `seq`, under the same lock and only while it is held. It
+     * is never one of an event's files, so a forged journal or undo image cannot write it. The
+     * event is committed by then, so a guide Bardo cannot read or write is a warning that says so.
+     */
     const syncGuide = (opts: {
       readonly always: boolean;
       readonly force: boolean;
+      readonly seq: number;
+      readonly token: string;
     }) =>
       Effect.gen(function* () {
-        const c = parseConfig((yield* readRaw("bardo.json")) ?? "");
-        if (!c.ok) return null;
-        const want = modulesOn(c.config);
-        const text = yield* readRaw(GUIDE_PATH);
-        const g = text === null ? null : readGuideFile(text);
-        if (
-          g?.modules &&
-          !opts.always &&
-          g.modules.length === want.length &&
-          g.modules.every((id, i) => id === want[i])
-        )
-          return null;
-        if (g && !g.intact && !opts.force)
-          return {
-            code: "GUIDE_EDITED",
-            message: `${GUIDE_PATH} has hand edits outside ${NOTES_HEADING}, so Bardo left it as it is, and it may not describe the modules that are on now (${want.length ? want.join(", ") : "the core only"}).`,
-            path: GUIDE_PATH,
-          } satisfies Warning;
-        const next = agentsGuide(c.config.name, want, g?.notes ?? "");
-        if (next === text) return null;
-        if (text !== null && g && !g.intact)
-          yield* writeAtomic(GUIDE_BACKUP_PATH, text);
-        yield* writeAtomic(GUIDE_PATH, next);
-        return null;
+        const r = yield* Effect.result(
+          Effect.gen(function* () {
+            const g = yield* guidePlan(yield* readRaw("bardo.json"), opts);
+            if (g === null || g.plan.kind === "same") return null;
+            if (g.plan.kind === "edited")
+              return {
+                code: "GUIDE_EDITED",
+                message: `${GUIDE_PATH} has hand edits outside ${NOTES_HEADING}, so Bardo left it as it is, and it may not describe the modules that are on now (${g.on.length ? g.on.join(", ") : "the core only"}). Move your text under ${NOTES_HEADING} and run bardo guide --write, or bardo guide --write --force.`,
+                path: GUIDE_PATH,
+              } satisfies Warning;
+            if (g.plan.backup && g.text !== null) {
+              yield* own(opts.token);
+              yield* writeAtomic(guideBackupPath(opts.seq), g.text);
+            }
+            yield* own(opts.token);
+            yield* writeAtomic(GUIDE_PATH, g.plan.text);
+            return "written" as const;
+          }),
+        );
+        return r._tag === "Success"
+          ? r.success
+          : ({
+              code: "GUIDE_NOT_WRITTEN",
+              message: `Event ${opts.seq} is saved, but Bardo could not write ${GUIDE_PATH} again (${r.failure.code}: ${r.failure.message}), so it may not describe the modules that are on. Fix the file, then run bardo check --fix or bardo guide --write.`,
+              path: GUIDE_PATH,
+            } satisfies Warning);
       });
 
-    const afterCommit = <O>(done: Committed<O>) =>
+    const afterCommit = <O>(done: Committed<O>, token: string) =>
       Effect.gen(function* () {
         const { plan } = done;
+        const spec = eventSpecOf(plan);
         const guided =
-          plan.command === "guide"
+          spec?.guide === "write"
             ? yield* syncGuide({
                 always: true,
                 force: plan.data.forced === true,
+                seq: done.seq,
+                token,
               })
             : plan.changes.some((c) => c.path === "bardo.json")
-              ? yield* syncGuide({ always: false, force: false })
+              ? yield* syncGuide({
+                  always: false,
+                  force: spec?.guide === "switch" && plan.data.force === true,
+                  seq: done.seq,
+                  token,
+                })
               : null;
-        return guided === null
+        return guided === null || guided === "written"
           ? done
           : {
               ...done,
@@ -1628,13 +1689,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 output: decided.output,
                 warnings: decided.warnings ?? [],
               } satisfies Unchanged<N>;
+            const blocked = yield* guideBlocks(decided);
+            if (blocked) return yield* fromRefusal(blocked);
             const upgraded =
-              decided.command !== "undo" && decided.command !== "upgrade"
+              eventSpecOf(decided)?.upgradesFirst !== false
                 ? yield* upgradeFirst(st, seq, ctx, token)
                 : false;
             if (!upgraded)
               return yield* afterCommit(
                 yield* writePlan(decided, st, seq, ctx, token, false),
+                token,
               );
             // The upgrade took this number: decide again at the next one, from the upgraded files.
             const st2 = yield* state;
@@ -1651,6 +1715,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               } satisfies Unchanged<N>;
             return yield* afterCommit(
               yield* writePlan(again, st2, seq + 1, ctx2, token, true),
+              token,
             );
           }),
         );
@@ -1737,6 +1802,25 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     }
 
     /** `check --fix`: upgrades a format-1 campaign as its own event; Unchanged when it is not one. */
+    /**
+     * `check --fix`: AGENTS.md written again when it was left behind the modules that are on (a
+     * command stopped between its event and the guide, GUIDE_STALE). Hand edits leave it as it
+     * is, with the warning. "written" when it wrote the file.
+     */
+    const repairGuide = Effect.suspend(() =>
+      withLock((token) =>
+        Effect.gen(function* () {
+          const st = yield* state;
+          return yield* syncGuide({
+            always: false,
+            force: false,
+            seq: st.revision,
+            token,
+          });
+        }),
+      ),
+    );
+
     const upgrade = Effect.suspend(() =>
       commit((_ctx) =>
         readRaw("bardo.json").pipe(
@@ -1765,6 +1849,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       setupWorld,
       undoBlob,
       recover,
+      repairGuide,
       journalIssue,
       ownFileProblems,
       logDamage,

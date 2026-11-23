@@ -65,7 +65,7 @@ export const CORE: ModuleSpec = {
     "askas ifyoudecide limitstext everyquestion answerstate answertext gmown setuppending",
     // `bardo module` and the modules question; the module ids are its values.
     "modulelist moduleid modulename goodfor ison switchedon switchedoff modulechoices",
-    "upgraded core combat moduleson guidetext guideforced guidekept",
+    "upgraded core combat moduleson guidetext guideforced guidekept noteskept guidewritten",
     // check's counts, printed since check --fix ran in the leak test.
     "entities rerolls",
     // set and give
@@ -80,7 +80,7 @@ export const MODULES: readonly ModuleSpec[] = [
     id: "world",
     name: "World",
     goodFor:
-      "A generated, living backdrop: seeded regions and settlements, the world pack's words, weather, festivals, prices and news, and NPC daily routines.",
+      "A generated, living backdrop: seeded regions and settlements, the world pack's words, weather, festivals, prices and news, and daily routines made for NPCs (a routine an NPC has keeps moving it with the module off).",
     commands: ["world", "world seed", "world pack", "world routine"],
     events: ["world/*"],
     views: ["scene: the world line", "time: the world line", "world"],
@@ -91,7 +91,6 @@ export const MODULES: readonly ModuleSpec[] = [
       "NO_WORLD",
       "PACK_IN_USE",
       "NO_ROUTINE",
-      "BAD_ROUTINE",
     ],
     words: words(
       "world weather festival prices good price travelpercent date season moon nextfestival",

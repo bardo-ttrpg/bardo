@@ -4,7 +4,7 @@ import {
   moduleListView,
 } from "@bardo/core";
 import { Effect } from "effect";
-import { Argument, Command } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 import { erased, type Success } from "../output.ts";
 import { open, run } from "./shared.ts";
 
@@ -26,15 +26,23 @@ const ids = Argument.String("ids").pipe(
   Argument.atLeast(1),
 );
 
+/** For a command that switches modules: write AGENTS.md again over hand edits, keeping a copy. */
+export const guideForce = Flag.Boolean("force").pipe(
+  Flag.withDescription(
+    "Write AGENTS.md again even with hand edits outside ## Your notes (a copy of the old file is kept)",
+  ),
+  Flag.withDefault(false),
+);
+
 const switchCommand = (on: boolean) =>
-  Command.make(on ? "on" : "off", { ids }, (input) =>
+  Command.make(on ? "on" : "off", { ids, force: guideForce }, (input) =>
     run(
       Effect.gen(function* () {
         const store = yield* open;
         const r = yield* store.commit(() =>
           Effect.gen(function* () {
             return decideModuleSwitch(
-              { on, ids: input.ids },
+              { on, ids: input.ids, force: input.force },
               yield* store.config,
             );
           }),

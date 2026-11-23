@@ -58,6 +58,19 @@ export interface EventSpec<D = Data> {
    * upgrade): a roll repeated across it still counts as a re-roll. Default true.
    */
   readonly story?: false;
+  /**
+   * How it stands to AGENTS.md, which the store writes again after an event that writes
+   * bardo.json (it is never one of an event's files):
+   * - `write`: `bardo guide --write`, which writes it whatever modules it names (`data.forced`
+   *   over hand edits);
+   * - `switch`: it switches modules on or off, so it refuses while AGENTS.md has hand edits that
+   *   would leave the guide out of step, unless `data.force` (then the guide is written over
+   *   them, keeping a copy);
+   * - absent: the guide follows bardo.json, and hand edits leave it as it is with a warning.
+   */
+  readonly guide?: "write" | "switch";
+  /** False for an event a format-1 campaign is not upgraded before (undo, the upgrade itself). Default true. */
+  readonly upgradesFirst?: false;
 }
 
 const str = (x: unknown) => (typeof x === "string" ? x : null);
@@ -127,6 +140,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     parse: any,
     player: hidden,
     story: false,
+    upgradesFirst: false,
   }),
   // bardo guide --write: AGENTS.md is written after it, outside the event's files, so undo has nothing of it to take back.
   ...actions(["write"], {
@@ -137,6 +151,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     parse: any,
     player: hidden,
     story: false,
+    guide: "write",
   }),
   ...actions(["on", "off"], {
     command: "module",
@@ -146,16 +161,21 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     parse: any,
     player: summary,
     story: false,
+    guide: "switch",
   }),
-  ...actions(["answer", "ask", "done"], {
-    command: "setup",
-    module: "core",
-    gate: "build",
-    // The modules answer switches the modules it names on in the same event.
-    writes: ["session-zero", "config"],
-    parse: any,
-    player: summary,
-  }),
+  ...actions(
+    ["answer", "ask", "done"],
+    {
+      command: "setup",
+      module: "core",
+      gate: "build",
+      // The modules answer switches the modules it names on in the same event.
+      writes: ["session-zero", "config"],
+      parse: any,
+      player: summary,
+    },
+    { answer: { guide: "switch" } },
+  ),
   ...actions<QuestData>(
     ["add", "step", "done-step", "clue", "deadline", "close"],
     {
@@ -353,6 +373,8 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       return s === null ? null : `Undid event ${e.undoes}: ${s}`;
     },
     story: false,
+    // undo may take the upgrade itself back
+    upgradesFirst: false,
   }),
   ...["accept", "repair"].map((command) =>
     kind({

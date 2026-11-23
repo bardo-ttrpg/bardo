@@ -226,12 +226,14 @@ const fixLogs = (gm: boolean) =>
     const up = yield* store.upgrade;
     const upgraded = !("noop" in up);
     if (!("noop" in up)) revision = up.seq;
+    const guide = yield* store.repairGuide;
     const cleared = yield* store.clearGuards;
     const report = yield* campaignReport(store, gm);
     type Fixed = Pick<typeof report, "errors" | "warnings" | "counts"> & {
       repaired: typeof repaired;
       cleared: typeof cleared;
       upgraded: boolean;
+      guideWritten: boolean;
     };
     const lines = (d: Fixed) => [
       ...(d.repaired.length
@@ -239,10 +241,17 @@ const fixLogs = (gm: boolean) =>
             (x) =>
               `Repaired line ${x.line} of ${x.path}; the damaged bytes are in ${x.archive}.`,
           )
-        : ["Nothing to repair."]),
+        : d.upgraded || d.guideWritten || d.cleared.length
+          ? []
+          : ["Nothing to repair."]),
       ...(d.upgraded
         ? [
             "Upgraded the campaign to format 2: every module it had stays on (bardo module lists them).",
+          ]
+        : []),
+      ...(d.guideWritten
+        ? [
+            "Wrote AGENTS.md again for the modules that are on, keeping your notes.",
           ]
         : []),
       ...(d.cleared.length
@@ -259,11 +268,12 @@ const fixLogs = (gm: boolean) =>
       repaired,
       cleared,
       upgraded,
+      guideWritten: guide === "written",
     };
     return {
       command: "check",
       revision,
-      warnings: [],
+      warnings: guide === null || guide === "written" ? [] : [guide],
       ...erased(data, (d) => lines(d).join("\n")),
       ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
     } satisfies Success;
@@ -278,7 +288,7 @@ export const check = Command.make(
     ),
     fix: Flag.Boolean("fix").pipe(
       Flag.withDescription(
-        "Repair a torn last line of the event or dice log (the bytes are kept in .bardo/damaged/)",
+        "Repair a torn last line of the event or dice log (the bytes are kept in .bardo/damaged/), upgrade an old campaign, and write AGENTS.md again when it is behind the modules",
       ),
       Flag.withDefault(false),
     ),

@@ -1,14 +1,17 @@
-import { modulesOn, plan, refuse } from "@bardo/core";
+import {
+  decideGuide,
+  GUIDE_PATH,
+  guideBackupPath,
+  guideEdited,
+  modulesOn,
+  NOTES_HEADING,
+  plan,
+} from "@bardo/core";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
-import {
-  agentsGuide,
-  GUIDE_BACKUP_PATH,
-  GUIDE_PATH,
-  readGuideFile,
-} from "../templates/guide.ts";
+import { agentsGuide, guideBody, readGuideFile } from "../templates/guide.ts";
 import { open, run } from "./shared.ts";
 
 /** What `bardo guide` shows: the modules it covers and the guide itself. Compound keys only. */
@@ -22,6 +25,8 @@ interface GuideWritten {
   readonly modulesOn: readonly string[];
   readonly guideForced: boolean;
   readonly guideKept: string | null;
+  /** Whether there were notes under ## Your notes to carry over. */
+  readonly notesKept: boolean;
 }
 
 const show = () =>
@@ -49,36 +54,37 @@ const write = (force: boolean) =>
   run(
     Effect.gen(function* () {
       const store = yield* open;
-      const r = yield* store.commit(() =>
+      const r = yield* store.commit((ctx) =>
         Effect.gen(function* () {
           const config = yield* store.config;
           const on = modulesOn(config);
           const text = yield* store.readRaw(GUIDE_PATH);
-          const g = text === null ? null : readGuideFile(text);
-          const next = agentsGuide(config.name, on, g?.notes ?? "");
+          const g = decideGuide({
+            text,
+            on,
+            body: guideBody(config.name, on),
+            force,
+            always: true,
+          });
           const output: GuideWritten = {
             modulesOn: on,
             guideForced: false,
             guideKept: null,
+            notesKept: text !== null && readGuideFile(text).notes !== "",
           };
-          if (next === text) return { noop: true as const, output };
-          const edited = g !== null && !g.intact;
-          if (edited && !force)
-            return refuse(
-              "GUIDE_EDITED",
-              `${GUIDE_PATH} has hand edits outside its ## Your notes section, so Bardo will not write it again.`,
-              `Move your own text under ## Your notes at the end of ${GUIDE_PATH} and run bardo guide --write again, or run bardo guide --write --force, which keeps a copy of the old file in ${GUIDE_BACKUP_PATH}.`,
-            );
+          if (g.kind === "same") return { noop: true as const, output };
+          if (g.kind === "edited") return guideEdited("write it again");
           return plan({
             command: "guide",
             summary: `Wrote ${GUIDE_PATH} again for ${on.length ? on.join(", ") : "the core only"}`,
-            data: { action: "write", modules: on, forced: edited },
+            data: { action: "write", modules: on, forced: g.backup },
             // Written by the store after the event, never from the journal or an undo image.
             undoable: false,
             output: {
               ...output,
-              guideForced: edited,
-              guideKept: edited ? GUIDE_BACKUP_PATH : null,
+              guideForced: g.backup,
+              guideKept: g.backup ? guideBackupPath(ctx.seq) : null,
+              notesKept: g.notesKept,
             },
           });
         }),
@@ -87,7 +93,7 @@ const write = (force: boolean) =>
       const text = (d: GuideWritten) =>
         "noop" in r
           ? `Unchanged: ${GUIDE_PATH} already is the guide for ${d.modulesOn.length ? d.modulesOn.join(", ") : "the core only"}.`
-          : `Wrote ${GUIDE_PATH} for ${d.modulesOn.length ? `the core and ${d.modulesOn.join(", ")}` : "the core only"}; your notes under ## Your notes are kept.${d.guideKept ? ` The hand-edited file is kept in ${d.guideKept}.` : ""}`;
+          : `Wrote ${GUIDE_PATH} for ${d.modulesOn.length ? `the core and ${d.modulesOn.join(", ")}` : "the core only"}; ${d.notesKept ? `your notes under ${NOTES_HEADING} are kept` : `there were no notes under ${NOTES_HEADING} to carry over`}.${d.guideKept ? ` The hand-edited file is kept in ${d.guideKept}.` : ""}`;
       return {
         command: "guide",
         revision: r.seq,

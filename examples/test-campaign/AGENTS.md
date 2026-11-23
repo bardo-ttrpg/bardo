@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:c072a63b7985adaf33db073e9dbad24a269bd3c1b81cb2f0f238c4058d6a42d3 -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:e7adfaac24a3fe25f389519132b2b9c114d2d10cec1a4988f211b35d125da579 -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -30,7 +30,7 @@ Every campaign has the core: session zero, rules and dice, secrets and knowledge
 
 - `bardo module` lists the modules, which are on, and what each is good for. `bardo module on <id>...` switches modules on when the story comes to need one; `bardo module off <id>...` switches them off. Both are events, so `bardo undo` covers them. Switch one on only when the game needs it, and tell the player.
 - A module that is off keeps its files: switching it on again brings back everything. Its commands refuse with `MODULE_OFF`, whose hint says how to switch it on.
-- Put your own notes for the GM under `## Your notes` at the end of `AGENTS.md`: Bardo keeps them when it writes the guide again. `bardo guide` prints the guide for this campaign and `bardo guide --write` writes it again; when the file has other hand edits, Bardo leaves it as it is and warns `GUIDE_EDITED`, and `bardo guide --write --force` replaces it, keeping a copy of the old file in `.bardo/guide-before-force.md`.
+- Put your own notes for the GM under `## Your notes` at the end of `AGENTS.md`: Bardo keeps them when it writes the guide again. `bardo guide` prints the guide for this campaign and `bardo guide --write` writes it again. When the file has other hand edits, `module on|off`, `setup answer modules` and `guide --write` refuse with `GUIDE_EDITED` (anything else that changes `bardo.json` leaves the guide as it is and warns `GUIDE_EDITED`); ask the player whether to move their text under `## Your notes`, or add `--force`, which writes the guide again and keeps a copy of the old file in `.bardo/guide-before-force-<event>.md`. `GUIDE_NOT_WRITTEN` means the command is saved but `AGENTS.md` could not be written; `bardo check` warns `GUIDE_STALE` while the guide is behind the modules, and `bardo check --fix` writes it again.
 
 ## Quests
 
@@ -172,7 +172,7 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo name --gm [--at <place>] [--people <id>] [--status <s>] [--family <name>] [--parent <name>] [--count <n>]` | GM only: names for a new NPC or character, from the pack's peoples. |
 | `bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--secret <id>:<key>] [--quest <id>] [--forget <claimId>]` | One character learns or forgets one thing, a name, a secret or a quest. |
 | `bardo add character\|npc\|place\|thing "<name>" [...]` | A new entity. |
-| `bardo check [--accept\|--fix] [--gm]` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). `--accept` adopts hand edits; `--fix` repairs a torn last log line left by a crash; `--gm` is the GM repair view, with real paths (never show it to the player). |
+| `bardo check [--accept\|--fix] [--gm]` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). `--accept` adopts hand edits; `--fix` repairs a torn last log line left by a crash and writes `AGENTS.md` again when it is behind the modules; `--gm` is the GM repair view, with real paths (never show it to the player). |
 | `bardo history [-n <count>] [--rolls] [--as <character> \| --gm [--as <id>]]` | What happened, newest last, as the party knows it; re-rolls are flagged. |
 | `bardo undo` | Restores the files, the clock, the fight and the schedule before the latest event; its rolls stay in the log, voided. |
 | `bardo world [--gm]` | The world here and now, as the party knows it; `--gm` the full report (never show it to the player). |
@@ -265,7 +265,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `CAMPAIGN_TOO_NEW` | 4 | The campaign was made or upgraded by a newer Bardo, whose format this one does not read. Update Bardo (pnpm add -g @bardo-ttrpg/cli). |
 | `UNKNOWN_MODULE` | 2 | No module has this id. bardo module lists the modules and what each is good for. |
 | `MODULE_OFF` | 2 | The command belongs to a module that is off in this campaign. Switch it on with bardo module on <id> if the game needs it. |
-| `GUIDE_EDITED` | 2 | AGENTS.md has hand edits outside its ## Your notes section, so Bardo will not write it again. Move your own text under ## Your notes, or pass --force: Bardo keeps a copy of the old file in .bardo/guide-before-force.md. |
+| `GUIDE_EDITED` | 2 | AGENTS.md has hand edits outside its ## Your notes section, so Bardo will not write it again or switch modules it would no longer describe. Move your own text under ## Your notes, or pass --force: Bardo writes the guide again and keeps a copy of the old file in .bardo/guide-before-force-<event>.md. |
 | `INTERNAL` | 5 | Bardo hit an unexpected error. Please report it. |
 
 ## Your notes

@@ -1,11 +1,14 @@
 // The adaptive guide (ADR 0004): a campaign's AGENTS.md covers the core and the modules that are
 // on, is written again in the same command as module on|off and the modules answer, and keeps
 // the owner's notes. The repo skill stays the full guide.
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MODULE_IDS, MODULES } from "@bardo/core";
+import { decideModuleSwitch, MODULE_IDS, MODULES } from "@bardo/core";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Effect } from "effect";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
+import { openStore } from "../src/store.ts";
 import {
   agentsGuide,
   NOTES_HEADING,
@@ -13,10 +16,13 @@ import {
   skillGuide,
 } from "../src/templates/guide.ts";
 import {
+  bardoBin,
   bardoIn,
   cleanup,
   copyExample,
   copyShippedExample,
+  hasBin,
+  snapshot,
   tempDir,
 } from "./helpers.ts";
 
@@ -60,6 +66,15 @@ describe("the guide, by modules", () => {
       for (const code of m.errors) expect(g).not.toContain(`| \`${code}\` |`);
     expect(g).toContain("## Modules");
     expect(g).toContain("| `MODULE_OFF` |");
+    // review m7 P3-4: the undo row names no fight, and BAD_ROUTINE, which core's check
+    // reports for any NPC file, stays in the table
+    expect(g).toContain(
+      "| `bardo undo` | Restores the files, the clock and the schedule",
+    );
+    expect(agentsGuide("Core", ["combat"])).toContain(
+      "the clock, the fight and the schedule",
+    );
+    expect(g).toContain("| `BAD_ROUTINE` |");
   });
   it("each module's commands, sections and errors appear exactly when it is on", () => {
     for (const id of MODULE_IDS) {
@@ -102,7 +117,16 @@ describe("the guide file", () => {
     fc.assert(
       fc.property(fc.subarray([...MODULE_IDS]), notes, (on, own) => {
         const g = readGuideFile(agentsGuide("Camp", on, own));
-        expect(g).toEqual({ intact: true, modules: on, notes: own });
+        expect(g).toEqual({
+          intact: true,
+          modules: on,
+          hasNotes: true,
+          notes: own,
+        });
+        // the same file with Windows line endings (review m7 P3-5)
+        expect(
+          readGuideFile(agentsGuide("Camp", on, own).replace(/\n/g, "\r\n")),
+        ).toEqual(g);
       }),
       { numRuns: 40 },
     );
@@ -117,18 +141,27 @@ describe("the guide file", () => {
       notes: "Mine.\nMore of mine.",
     });
     expect(
-      readGuideFile(text.replace(NOTES_HEADING, "## My notes")).intact,
+      readGuideFile(text.replace(`\n${NOTES_HEADING}\n`, "\n## My notes\n"))
+        .intact,
     ).toBe(false);
     expect(readGuideFile("# My own guide\n\nDo this.\n")).toEqual({
       intact: false,
       modules: null,
+      hasNotes: false,
       notes: "",
     });
+    // the heading as an editor may leave it still holds the notes
+    expect(
+      readGuideFile(
+        text.replace(`\n${NOTES_HEADING}\n`, "\n##  your Notes \n"),
+      ),
+    ).toMatchObject({ intact: true, notes: "Mine." });
   });
   it("recognises the guide Bardo wrote before modules as its own", () => {
     expect(readGuideFile(BEFORE_MODULES)).toEqual({
       intact: true,
       modules: MODULE_IDS,
+      hasNotes: false,
       notes: "",
     });
     expect(
@@ -160,14 +193,49 @@ describe("AGENTS.md follows the modules", () => {
       agentsGuide("Core", ["calendar"], "The player hates spiders."),
     );
   });
-  it("a hand edit elsewhere is left as it is, with a warning; check says the guide is stale", async () => {
+  it("module on|off and the modules answer refuse while AGENTS.md has hand edits, unless --force (review m7 P2-2)", async () => {
     const dir = await fresh();
+    const edited = `${guideOf(dir).replace("## Hard rules", "## Hard rules (mine)")}\nThe player hates spiders.\n`;
+    writeFileSync(join(dir, "AGENTS.md"), edited);
+    const before = snapshot(dir);
+    for (const args of [
+      ["module", "on", "combat"],
+      ["module", "on", "world"],
+      ["setup", "answer", "modules", "calendar"],
+    ]) {
+      const r = await bardoIn(dir, ...args, "--json");
+      expect(r.json, args.join(" ")).toMatchObject({
+        ok: false,
+        error: { code: "GUIDE_EDITED" },
+      });
+    }
+    expect(snapshot(dir)).toEqual(before);
+    const forced = await bardoIn(
+      dir,
+      "module",
+      "on",
+      "combat",
+      "--force",
+      "--json",
+    );
+    expect(forced.json).toMatchObject({ ok: true, warnings: [] });
+    const seq = forced.json?.revision as number;
+    expect(guideOf(dir)).toBe(
+      agentsGuide("Core", ["combat"], "The player hates spiders."),
+    );
+    expect(
+      readFileSync(join(dir, `.bardo/guide-before-force-${seq}.md`), "utf8"),
+    ).toBe(edited);
+  });
+  it("anything else that changes bardo.json leaves a hand-edited guide with a warning; check says it is stale", async () => {
+    const dir = await fresh();
+    await bardoIn(dir, "module", "on", "combat");
     const edited = guideOf(dir).replace(
       "## Hard rules",
       "## Hard rules (mine)",
     );
     writeFileSync(join(dir, "AGENTS.md"), edited);
-    const r = await bardoIn(dir, "module", "on", "combat", "--json");
+    const r = await bardoIn(dir, "undo", "--json");
     expect(r.json).toMatchObject({
       ok: true,
       warnings: [{ code: "GUIDE_EDITED", path: "AGENTS.md" }],
@@ -175,6 +243,12 @@ describe("AGENTS.md follows the modules", () => {
     expect(guideOf(dir)).toBe(edited);
     const c = await bardoIn(dir, "check", "--json");
     expect(JSON.stringify(c.json)).toContain("GUIDE_STALE");
+    const fix = await bardoIn(dir, "check", "--fix", "--json");
+    expect(fix.json).toMatchObject({
+      data: { guideWritten: false },
+      warnings: [{ code: "GUIDE_EDITED" }],
+    });
+    expect(guideOf(dir)).toBe(edited);
   });
   it("bardo guide prints it; --write refuses a hand edit unless --force, which keeps a copy", async () => {
     const dir = await fresh();
@@ -196,15 +270,32 @@ describe("AGENTS.md follows the modules", () => {
     });
     expect(guideOf(dir)).toBe(edited);
     const forced = await bardoIn(dir, "guide", "--write", "--force", "--json");
+    const seq = forced.json?.revision as number;
     expect(forced.json).toMatchObject({
       ok: true,
       command: "guide",
-      data: { guideForced: true, guideKept: ".bardo/guide-before-force.md" },
+      data: {
+        guideForced: true,
+        guideKept: `.bardo/guide-before-force-${seq}.md`,
+        notesKept: true,
+      },
     });
     expect(guideOf(dir)).toBe(agentsGuide("Core", ["world"], "Notes."));
     expect(
-      readFileSync(join(dir, ".bardo/guide-before-force.md"), "utf8"),
+      readFileSync(join(dir, `.bardo/guide-before-force-${seq}.md`), "utf8"),
     ).toBe(edited);
+    // a second forced write keeps its own copy: the first one stays
+    const again = guideOf(dir).replace("## Quests", "## Quests?");
+    writeFileSync(join(dir, "AGENTS.md"), again);
+    const second = await bardoIn(dir, "guide", "--write", "--force", "--json");
+    const seq2 = second.json?.revision as number;
+    expect(seq2).toBeGreaterThan(seq);
+    expect(
+      readFileSync(join(dir, `.bardo/guide-before-force-${seq}.md`), "utf8"),
+    ).toBe(edited);
+    expect(
+      readFileSync(join(dir, `.bardo/guide-before-force-${seq2}.md`), "utf8"),
+    ).toBe(again);
     expect(
       (await bardoIn(dir, "guide", "--force", "--json")).json,
     ).toMatchObject({
@@ -254,5 +345,85 @@ describe("the guide (M7: set and give)", () => {
     expect(g).toMatch(
       /giving it its starting things, ones lying at a place or already a party character's \(`bardo give <thing> --to <character>`; an NPC's thing waits for play\)/,
     );
+  });
+});
+
+describe("AGENTS.md as the owner may leave it (review m7 P3-5 to P3-8)", () => {
+  it("Windows line endings are the same file: the notes are kept and nothing is refused", async () => {
+    const dir = await fresh();
+    writeFileSync(
+      join(dir, "AGENTS.md"),
+      `${guideOf(dir)}\nKeep the tone light.\n`.replace(/\n/g, "\r\n"),
+    );
+    const r = await bardoIn(dir, "module", "on", "world", "--json");
+    expect(r.json).toMatchObject({ ok: true, warnings: [] });
+    expect(guideOf(dir)).toBe(
+      agentsGuide("Core", ["world"], "Keep the tone light."),
+    );
+  });
+  it("--force says when there were no notes to keep, and keeps the old file", async () => {
+    const dir = await fresh();
+    const edited = `${guideOf(dir).replace(`\n${NOTES_HEADING}\n`, "\n## My notes\n")}Mine.\n`;
+    writeFileSync(join(dir, "AGENTS.md"), edited);
+    const r = await bardoIn(dir, "guide", "--write", "--force");
+    expect(r.stdout).toMatch(/there were no notes under ## Your notes/);
+    expect(r.stdout).toMatch(/The hand-edited file is kept in \.bardo\//);
+  });
+  it("a guide Bardo cannot write after the event is a warning that the event is saved", async () => {
+    const dir = await fresh();
+    rmSync(join(dir, "AGENTS.md"));
+    mkdirSync(join(dir, "AGENTS.md"));
+    const r = await bardoIn(dir, "module", "on", "combat", "--json");
+    expect(r.json).toMatchObject({
+      ok: true,
+      command: "module",
+      warnings: [{ code: "GUIDE_NOT_WRITTEN", path: "AGENTS.md" }],
+    });
+    expect((r.json?.warnings as { message: string }[])[0]?.message).toMatch(
+      /is saved/,
+    );
+    expect(
+      JSON.parse(readFileSync(join(dir, "bardo.json"), "utf8")).modules,
+    ).toEqual(["combat"]);
+  });
+  it.skipIf(!hasBin())(
+    "check --fix writes a guide a stopped command left behind (GUIDE_STALE)",
+    async () => {
+      const dir = await fresh();
+      const stopped = bardoBin(dir, ["module", "on", "combat"], {
+        BARDO_TESTING: "1",
+        BARDO_TEST_FAULT: "clear",
+      });
+      expect(stopped.code).toBe(86);
+      expect(guideOf(dir)).toBe(agentsGuide("Core", []));
+      const c = await bardoIn(dir, "check", "--json");
+      expect(JSON.stringify(c.json)).toContain("GUIDE_STALE");
+      const fix = await bardoIn(dir, "check", "--fix", "--json");
+      expect(fix.json).toMatchObject({ data: { guideWritten: true } });
+      expect(guideOf(dir)).toBe(agentsGuide("Core", ["combat"]));
+      const after = await bardoIn(dir, "check", "--json");
+      expect(JSON.stringify(after.json)).not.toContain("GUIDE_STALE");
+    },
+  );
+  it("the guide is written only while the command still holds the lock", async () => {
+    const dir = await fresh();
+    const before = guideOf(dir);
+    const stealAtClear = (step: string) =>
+      step === "clear"
+        ? Effect.sync(() => rmSync(join(dir, ".bardo/lock")))
+        : Effect.void;
+    const r = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* openStore(dir, { fault: stealAtClear });
+        const config = yield* store.config;
+        return yield* store.commit(() =>
+          decideModuleSwitch({ on: true, ids: ["combat"] }, config),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+    );
+    expect("noop" in r ? [] : r.plan.warnings).toMatchObject([
+      { code: "GUIDE_NOT_WRITTEN" },
+    ]);
+    expect(guideOf(dir)).toBe(before);
   });
 });
