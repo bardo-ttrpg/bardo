@@ -44,13 +44,16 @@ describe("the published package", () => {
     }
   });
 
-  it("lists the same support links as the repo's Sponsor button", () => {
+  it("lists the same support page as the repo's Sponsor button: Buy Me a Coffee", () => {
     const sponsor = readFileSync(
       new URL("../../../.github/FUNDING.yml", import.meta.url),
       "utf8",
-    ).match(/https:\/\/[^"\s]+/g);
-    const funding = MANIFEST.funding as { url: string }[];
-    expect(funding.map((f) => f.url)).toEqual(sponsor);
+    ).match(/^buy_me_a_coffee:\s*(\S+)\s*$/m)?.[1];
+    expect(sponsor).toBe("bardo_ttrpg");
+    expect(MANIFEST.funding).toEqual({
+      type: "buymeacoffee",
+      url: `https://buymeacoffee.com/${sponsor}`,
+    });
   });
 
   it("holds package.json, the bundled bin, the licence and the README, and nothing else", () => {
