@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:9e5a7ddcd54cdf426c9185eb43bf4ac0b919dbfa5ab8d658d6f41417c5f89cae -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:49a03721604de873ed1c3b81604417145d6df6aae507963b75378c25fb1cc6ab -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -103,7 +103,7 @@ bardo add thing "Brass Key" --at wren
 - `bardo record` is for what happened, `bardo learn` for what one character comes to know, and `bardo set <id> key=value...` for a fact of a character, NPC, place or thing that changes (a mood, a role, a door now locked). `--secret` sets secret facts, `--reveal <key>` brings a secret into the open, `--unset <key>` removes a fact, and `--reason` says why. Values follow the rules of `bardo add`: a secret value needs at least 2 characters.
 - Whoever is at the entity's place sees the change (for a thing, where it lies or where its carrier is); `--gm` lets nobody see it, and a secret change is seen by nobody. The others keep what they knew: a character's sheet shows the value it last saw until it sees a change or is told of it (`bardo learn <who> "<sentence>" --secret <id>:<key>` teaches the value now, of an open fact too). Those who see a secret revealed learn it; a reveal nobody sees keeps it `[hidden]`.
 - Use `bardo give <thing> --to <character|npc|place>` for anything that changes hands or is put down, never `set` or an edit of `at:`; `bardo move` moves people, not things. Giver and receiver must be at the same place (`NOT_TOGETHER`) unless `--force --reason "<why>"`. Those there learn it.
-- A thing may be a stack: `quantity: 3` in its file (1 when absent), and sheets show `3 × Torch`. `--count <n>` hands over part of one: the part becomes a new thing with a derived id (`torch-2`), or joins the one stack just like it the receiver already has (two or more such stacks, and it becomes a new thing). A whole stack changes hands as it is.
+- A thing may be a stack: `bardo add thing "Torch" --quantity 3` (`quantity:` in its file; 1 when absent), and sheets show `3 × Torch`. `--count <n>` hands over part of one: the part becomes a new thing with a derived id (`torch-2`), or joins the one stack just like it the receiver already has (two or more such stacks, and it becomes a new thing). A whole stack changes hands as it is.
 
 ## Time
 

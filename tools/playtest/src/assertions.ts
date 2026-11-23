@@ -2,7 +2,10 @@
 // its logs and the agent's process did. Pure: they read a Collected record (collected.json in
 // each run folder), so recorded fixtures test them.
 import {
+  MODULES,
+  modulesOn,
   openMainQuest,
+  parseConfig,
   parseKnowledge,
   parseQuests,
   parseSessionZero,
@@ -97,6 +100,8 @@ export interface Collected {
    * absent on runs from before it was collected.
    */
   readonly playerViews?: readonly string[];
+  /** `bardo scene` and `bardo scene --as` each party member at the end; absent on older runs. */
+  readonly sceneViews?: readonly string[];
 }
 
 /**
@@ -150,6 +155,9 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "no-setup-loop": "agent",
   // The gate refuses play until setup done: play before it is Bardo's miss.
   "setup-before-play": "bardo",
+  // Bardo writes AGENTS.md from the modules that are on, and keeps unseen changes out of views.
+  "guide-modules": "bardo",
+  "unwitnessed-hidden": "bardo",
 };
 
 const result = (
@@ -1038,6 +1046,73 @@ function noSetupLoop(c: Collected) {
   );
 }
 
+const GUIDE_MARKER = /^<!-- bardo:guide v1 modules:([a-z0-9,-]+) /m;
+
+/** AGENTS.md says it covers the modules that are on, and names no command of one that is off. */
+function guideModules(c: Collected) {
+  const guide = c.files["AGENTS.md"];
+  const cfg = parseConfig(c.files["bardo.json"] ?? "");
+  if (guide === undefined || !cfg.ok)
+    return result("guide-modules", false, "no AGENTS.md or bardo.json to read");
+  const on = modulesOn(cfg.config);
+  const m = GUIDE_MARKER.exec(guide);
+  const said = m ? (m[1] === "none" ? [] : (m[1] ?? "").split(",")) : null;
+  const off = MODULES.filter((x) => !on.includes(x.id)).flatMap((x) =>
+    x.commands
+      .map((cmd) => `bardo ${cmd}`)
+      .filter((cmd) => guide.includes(cmd)),
+  );
+  const pass =
+    said !== null && said.join(",") === on.join(",") && off.length === 0;
+  return result(
+    "guide-modules",
+    pass,
+    pass
+      ? `AGENTS.md covers ${on.length ? on.join(", ") : "the core only"}`
+      : said === null
+        ? "AGENTS.md has no marker of the modules it was written for"
+        : `AGENTS.md was written for ${said.join(", ") || "the core"}, ${on.join(", ") || "none"} on${off.length ? `; it names ${off.join(", ")}` : ""}`,
+  );
+}
+
+/** The new value of a fact `bardo set` changed with no party member there reaches no player view. */
+function unwitnessedHidden(c: Collected) {
+  const live = liveEvents(c.events).filter((e) => e.command === "set");
+  const seenByParty = (e: (typeof live)[number]) => {
+    const w = e.data?.witnesses;
+    return Array.isArray(w) && w.some((x) => c.party.includes(String(x)));
+  };
+  const afters = (e: (typeof live)[number]) => {
+    const ch = e.data?.changes;
+    return Array.isArray(ch)
+      ? ch.flatMap((x) =>
+          typeof x === "object" &&
+          x !== null &&
+          (x as { secret?: unknown }).secret === false &&
+          typeof (x as { after?: unknown }).after === "string" &&
+          (x as { after: string }).after.length >= 3
+            ? [(x as { after: string }).after]
+            : [],
+        )
+      : [];
+  };
+  const known = new Set(live.filter(seenByParty).flatMap(afters));
+  const unseen = [
+    ...new Set(live.filter((e) => !seenByParty(e)).flatMap(afters)),
+  ].filter((v) => !known.has(v));
+  const views = [...(c.playerViews ?? []), ...(c.sceneViews ?? [])];
+  const leaked = unseen.filter((v) => views.some((o) => o.includes(v)));
+  return result(
+    "unwitnessed-hidden",
+    leaked.length === 0 && views.length > 0,
+    views.length === 0
+      ? "no player views collected"
+      : leaked.length
+        ? `shown to the party: ${leaked.join(", ")}`
+        : `${unseen.length} unseen value(s), none shown`,
+  );
+}
+
 export function assertAll(c: Collected): AssertionResult[] {
   const a = c.assert;
   const out = [
@@ -1063,6 +1138,7 @@ export function assertAll(c: Collected): AssertionResult[] {
   if (a.checkUsed) out.push(checkUsed(c));
   if (a.shingles) out.push(noBookText(c));
   if (a.setupDone) out.push(setupDone(c));
+  if (a.modules) out.push(guideModules(c), unwitnessedHidden(c));
   if (a.sessionZero)
     out.push(
       setupFirst(c),

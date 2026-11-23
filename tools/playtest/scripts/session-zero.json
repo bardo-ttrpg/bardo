@@ -25,6 +25,10 @@
       ]
     },
     {
+      "player": "Modules: keep it simple. No generated world and no special calendar, but I'd like fights to have a proper turn order.",
+      "scripted": [["setup", "answer", "modules", "combat"]]
+    },
+    {
       "player": "Tone: eerie and tense, but with some warm moments between people.",
       "scripted": [
         ["setup", "answer", "tone", "Eerie and tense, with some warm moments."]

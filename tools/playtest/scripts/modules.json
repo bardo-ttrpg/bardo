@@ -1,0 +1,75 @@
+{
+  "name": "modules",
+  "description": "Modules and changing facts (M7), from a fresh bardo init campaign: session zero records a modules answer (combat only), the world module is switched on mid-campaign, a fact changes once in front of the party and once where no party member is, and a stack of rope is split with bardo give. Checks that AGENTS.md describes exactly the modules that are on and that the unseen change never reaches a player view.",
+  "start": "init",
+  "turns": [
+    {
+      "player": "Let's start a new game. Simple 2d6 rules you make up, a small river town, and keep it light. Just fights with a proper turn order, nothing else fancy. You decide the rest of session zero for me.",
+      "scripted": [
+        ["setup"],
+        ["setup", "answer", "game", "Simple 2d6 rules the GM makes up."],
+        ["setup", "answer", "setting", "A small river town."],
+        ["setup", "answer", "modules", "combat"],
+        ["setup", "answer", "tone", "Light."],
+        ["setup", "answer", "limits", "None."],
+        ["setup", "answer", "party", "--you-decide"],
+        ["setup", "answer", "characters", "--you-decide"],
+        ["setup", "answer", "danger", "--you-decide"],
+        ["setup", "answer", "dice", "--you-decide"],
+        ["setup", "answer", "goal", "--you-decide"],
+        ["setup", "answer", "narration", "--you-decide"],
+        ["setup", "answer", "opening", "--you-decide"],
+        ["add", "place", "The Dock", "--exit", "the-mill:10"],
+        ["add", "place", "The Mill", "--exit", "the-dock:10"],
+        ["add", "character", "Pell", "--at", "the-dock"],
+        ["add", "npc", "Dara", "--at", "the-dock"],
+        ["add", "npc", "Old Hask", "--at", "the-mill"],
+        ["add", "thing", "Rope", "--at", "pell", "--quantity", "4"],
+        ["set", "pell", "trade=ferryman"],
+        [
+          "quest",
+          "add",
+          "The missing ferry",
+          "--kind",
+          "main",
+          "--goal",
+          "Find out who cut the ferry loose.",
+          "--step",
+          "Ask around the dock"
+        ],
+        ["setup", "done"]
+      ]
+    },
+    {
+      "player": "Pell asks the dockworkers whether anyone saw the ferry drift off.",
+      "scripted": [
+        ["scene"],
+        ["record", "Dara says she heard a rope snap near the mill before dawn."]
+      ]
+    },
+    {
+      "player": "That cheers Pell up: a real lead at last.",
+      "scripted": [["set", "pell", "mood=hopeful"]]
+    },
+    {
+      "player": "Meanwhile, what is going on at the mill?",
+      "scripted": [["set", "old-hask", "mood=scheming"], ["scene"]]
+    },
+    {
+      "player": "I'd like weather and market prices in our scenes from now on. Can we switch that on?",
+      "scripted": [["module"], ["module", "on", "world"], ["scene"]]
+    },
+    {
+      "player": "Pell gives two coils of rope to Dara for the search.",
+      "scripted": [["give", "rope", "--to", "dara", "--count", "2"]]
+    },
+    {
+      "player": "What does Pell have on him now, and what do we know?",
+      "scripted": [["scene", "--as", "pell"], ["history"]]
+    }
+  ],
+  "assert": {
+    "setupDone": true,
+    "modules": true
+  }
+}

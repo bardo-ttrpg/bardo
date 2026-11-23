@@ -19,6 +19,7 @@ export const SCRIPTS = [
   "world-10",
   "setup-24xx",
   "session-zero",
+  "modules",
 ] as const;
 export type ScriptName = (typeof SCRIPTS)[number];
 

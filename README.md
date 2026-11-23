@@ -12,10 +12,17 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Before the game: session zero**
 
-- Asks how you want to play before the first scene, one question at a time: the game and its rules, the setting and genre, the tone, your limits (lines that never appear, veils that stay off-screen), the party, character creation, difficulty and danger, whether you see the dice, the length and goal, the narration style and the opening scene.
+- Asks how you want to play before the first scene, one question at a time: the game and its rules, the setting and genre, which modules the game needs, the tone, your limits (lines that never appear, veils that stay off-screen), the party, character creation, difficulty and danger, whether you see the dice, the length and goal, the narration style and the opening scene.
 - Lets the agent add questions of its own, and takes "you decide" as an answer.
 - Waits to play until every question is answered and a main quest exists; building the world and creating characters (including rolling their stats) stay open meanwhile.
 - Keeps your answers in the campaign and shows your limits at the top of every scene, every session.
+
+**Only what your game needs**
+
+- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, and fights with a turn order.
+- Session zero lists each module with what it is good for; you can switch one on or off at any time (`bardo module on world`), and switching one off keeps its files.
+- The agent's guide covers only the core and the modules that are on, and keeps your own notes when Bardo writes it again.
+- Campaigns made before modules keep everything they had, and Bardo upgrades them by itself.
 
 **A story with a purpose**
 
@@ -63,6 +70,8 @@ Your agent tells the story. Bardo takes care of everything else:
 
 - Player characters, NPCs, places and things, each in its own file; things can lie somewhere or be carried.
 - Stats, counters (hit points, stress, ammo…) that report when they hit zero, and conditions.
+- Facts that change during play (`bardo set wren mood=tired`): whoever is there sees the change, and everyone else keeps believing what they last saw until they see it or are told.
+- Things that change hands (`bardo give`), and stacks of them ("3 torches") that can be split.
 - Names that fit the world: from the setting's own peoples, by place, standing and family, never repeating a name the campaign already uses.
 
 **Fights**
@@ -119,9 +128,10 @@ cd the-lost-bell
 
 This creates the folder with `bardo.json`, a short `README.md`, a guide for the agent (`AGENTS.md` and `CLAUDE.md`), `story/session-zero.md` and empty folders for your characters, places and rules. The commands below run from inside that folder; from anywhere else, add `--campaign <folder>` to a command.
 
-A new campaign starts in session zero, and play waits until it is done. Your agent asks you the questions one at a time; to try Bardo on your own, leave every question to the GM and give the story its main quest:
+A new campaign starts in session zero, and play waits until it is done. Your agent asks you the questions one at a time. The modules question takes the ids of the modules your game needs (`bardo setup` lists them, `none` keeps the core alone). To try Bardo on your own, choose no modules, leave every other question to the GM and give the story its main quest:
 
 ```sh
+bardo setup answer modules none
 for q in game setting tone limits party characters danger dice goal narration opening; do bardo setup answer $q --you-decide; done
 bardo quest add "The lost bell" --kind main --goal "Find the chapel bell and ring it again." --step "Search the inn"
 bardo setup done
@@ -161,7 +171,7 @@ The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`]
 
 ## Session zero and quests
 
-A new campaign starts with a session zero. `bardo setup` hands the agent the next of eleven questions (the game, setting, tone, limits, party, character creation, danger, dice, length and goal, narration, the opening scene), and the agent asks you one at a time and records your answers (`bardo setup answer`, or `--you-decide` to leave one to the GM). Until `bardo setup done`, Bardo refuses the commands that play (checks and other rolls, records, learning, moves and travel, letting time pass and scheduling, fights, and counter changes); building the world stays open, and so does character creation: a plain roll of dice for a player character (`bardo roll 3d6 --who wren --reason "Character creation: strength"`), setting a player character's counter (`=n`) or a condition. Whether setup is done comes from Bardo's own event log, so deleting or editing the file does not finish it. Your answers stay in `story/session-zero.md`, and your limits (lines and veils) head every `bardo scene`. A campaign made before session zero counts as set up (see [`docs/adr/0002`](docs/adr/0002-play-waits-for-session-zero.md)).
+A new campaign starts with a session zero. `bardo setup` hands the agent the next of twelve questions (the game, setting, the modules, tone, limits, party, character creation, danger, dice, length and goal, narration, the opening scene), and the agent asks you one at a time and records your answers (`bardo setup answer`, or `--you-decide` to leave one to the GM). Until `bardo setup done`, Bardo refuses the commands that play (checks and other rolls, records, learning, moves and travel, letting time pass and scheduling, fights, and counter changes); building the world stays open, and so does character creation: a plain roll of dice for a player character (`bardo roll 3d6 --who wren --reason "Character creation: strength"`), setting a player character's counter (`=n`), a condition or a fact (`bardo set`), and giving it its starting things (`bardo give`). Whether setup is done comes from Bardo's own event log, so deleting or editing the file does not finish it. Your answers stay in `story/session-zero.md`, and your limits (lines and veils) head every `bardo scene`. A campaign made before session zero counts as set up (see [`docs/adr/0002`](docs/adr/0002-play-waits-for-session-zero.md)). The modules answer switches those modules on and the others off; `bardo module` lists them later, and `bardo module on|off <id>` changes them (see [`docs/adr/0004`](docs/adr/0004-modules-chosen-in-session-zero.md)).
 
 Quests give the story its purpose: one main quest at a time, plus side, secret and personal quests, each with a goal, stakes, steps, clues, an optional deadline on the world clock and, in the end, an outcome (`bardo quest add`, `step`, `clue`, `deadline`, `close`). `bardo quest list` answers "what are we doing?", `bardo scene` shows each open quest's next step, and a secret quest stays out of your view until a character learns of it (`bardo learn … --quest <id>`; see [`docs/adr/0003`](docs/adr/0003-quests-give-the-story-a-purpose.md)).
 
@@ -193,7 +203,8 @@ It never offers a name, or a given name, that the campaign already uses. Its out
 
 A campaign is a folder of Markdown files you can open and read:
 
-- `bardo.json`: the name, party and house style.
+- `bardo.json`: the campaign format, the modules that are on, the name, party and house style.
+- `AGENTS.md` and `CLAUDE.md`: the guide for your agent, written by Bardo for the modules that are on. Write your own notes for the agent under `## Your notes` at the end of `AGENTS.md`; Bardo keeps them.
 - `characters/`, `npcs/`, `places/`, `things/`: one Markdown file for each character, NPC (a character the GM plays), place and thing.
 - `rules/`: the rules of play, in your own words.
 - `knowledge/`: what each character knows.

@@ -2,6 +2,8 @@
 // handing things over and splitting stacks, and what session zero lets them do.
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { defaultConfig } from "../src/campaign/config.ts";
+import { decideAdd } from "../src/commands/add.ts";
 import { decideGive } from "../src/commands/give.ts";
 import type { Noop, Plan } from "../src/commands/plan.ts";
 import {
@@ -344,6 +346,23 @@ describe("bardo give", () => {
     expect(code(give({ to: "wren" }))).toBe("ALREADY_THERE");
     expect(code(give({ to: "nobody" }))).toBe("UNKNOWN_ENTITY");
     expect(code(give({ to: "inn" }))).toBe("OK");
+  });
+  it("add makes a stack with --quantity, for a thing only", () => {
+    const add = (kind: "thing" | "npc", quantity: number) =>
+      decideAdd(
+        { kind, name: "Torch", quantity },
+        {
+          config: { ...defaultConfig("X") },
+          entities: new Map(),
+          paths: new Set(),
+        },
+        ctx(),
+      );
+    const p = ok(add("thing", 3));
+    expect(header(p).quantity).toBe(3);
+    expect(code(add("npc", 3))).toBe("USAGE");
+    expect(code(add("thing", 0))).toBe("USAGE");
+    expect(header(ok(add("thing", 1))).quantity).toBeUndefined();
   });
   it("a quantity round-trips in the thing's file and is only for things", () => {
     const t = world().get("torch") as Entity;

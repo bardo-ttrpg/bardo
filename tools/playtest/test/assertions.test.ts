@@ -1168,3 +1168,67 @@ describe("the session-zero assertions (M6 follow-up)", () => {
     expect(failing(warned)).not.toContain("no-setup-loop");
   });
 });
+
+describe("the modules assertions (M7)", () => {
+  const marker = (mods: string) =>
+    `# Game Master guide: X\n<!-- bardo:guide v1 modules:${mods} sha256:${"0".repeat(64)} -->\n\nUse bardo scene.\n`;
+  const setEv = (seq: number, after: string, witnesses: string[]) => ({
+    seq,
+    command: "set",
+    data: {
+      id: "hask",
+      changes: [{ key: "mood", before: null, after, secret: false }],
+      witnesses,
+    },
+    undoes: null,
+  });
+  const run = (over: Partial<Mutable<Collected>>) =>
+    edit("core-10", (c) => {
+      c.assert = { modules: true };
+      c.files = {
+        ...c.files,
+        "bardo.json": JSON.stringify({
+          bardo: 2,
+          name: "X",
+          modules: ["combat"],
+        }),
+        "AGENTS.md": `${marker("combat")}Run bardo fight.\n`,
+      };
+      c.playerViews = ["history"];
+      c.sceneViews = ["scene"];
+      Object.assign(c, over);
+    });
+  const by = (c: Collected) =>
+    Object.fromEntries(assertAll(c).map((a) => [a.id, a.pass]));
+  it("guide-modules: the marker names the modules that are on, and no command of one that is off", () => {
+    expect(by(run({}))["guide-modules"]).toBe(true);
+    const wrong = run({});
+    wrong.files = { ...wrong.files, "AGENTS.md": marker("world,combat") };
+    expect(by(wrong)["guide-modules"]).toBe(false);
+    const names = run({});
+    names.files = {
+      ...names.files,
+      "AGENTS.md": `${marker("combat")}Then bardo world seed.\n`,
+    };
+    expect(by(names)["guide-modules"]).toBe(false);
+    const none = run({});
+    none.files = { ...none.files, "AGENTS.md": "# My own guide\n" };
+    expect(by(none)["guide-modules"]).toBe(false);
+  });
+  it("unwitnessed-hidden: a value set with no party member there reaches no player view", () => {
+    const party = load("core-10").party;
+    const events = [
+      setEv(30, "scheming", []),
+      setEv(31, "hopeful", [party[0] ?? "x"]),
+    ];
+    expect(
+      by(run({ events, sceneViews: ["hopeful"] }))["unwitnessed-hidden"],
+    ).toBe(true);
+    expect(
+      by(run({ events, sceneViews: ["he is scheming"] }))["unwitnessed-hidden"],
+    ).toBe(false);
+    expect(
+      by(run({ events, playerViews: ["scheming"] }))["unwitnessed-hidden"],
+    ).toBe(false);
+  });
+});

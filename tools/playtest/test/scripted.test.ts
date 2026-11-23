@@ -117,6 +117,30 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     ).toContain("status:done");
   }, 120_000);
 
+  it("modules: a modules answer, a module on mid-campaign, set seen and unseen, give with a split", async () => {
+    const r = await playRun(options("modules"), loadScript("modules"), env);
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const ids = r.assertions.map((a) => a.id);
+    expect(ids).toContain("guide-modules");
+    expect(ids).toContain("unwitnessed-hidden");
+    const bardoJson = JSON.parse(
+      readFileSync(join(r.runDir, "campaign/bardo.json"), "utf8"),
+    );
+    expect(bardoJson).toMatchObject({ bardo: 2, modules: ["world", "combat"] });
+    const guide = readFileSync(join(r.runDir, "campaign/AGENTS.md"), "utf8");
+    expect(guide).toContain("## Fights");
+    expect(guide).toContain("## The world");
+    expect(guide).not.toContain("## Calendar");
+    expect(existsSync(join(r.runDir, "campaign/things/rope-2.md"))).toBe(true);
+    const collected = JSON.parse(
+      readFileSync(join(r.runDir, "collected.json"), "utf8"),
+    );
+    expect(collected.sceneViews.join("\n")).not.toContain("scheming");
+    expect(collected.sceneViews.join("\n")).toContain("hopeful");
+  }, 120_000);
+
   it("a real agent refuses to start without bubblewrap, before making a run folder", async () => {
     await expect(
       playRun(

@@ -54,6 +54,11 @@ export interface AssertConfig {
     readonly limitsWords: readonly string[];
     readonly maxAnswersPerTurn: number;
   };
+  /**
+   * Modules (M7): AGENTS.md describes exactly the modules that are on, and the new value of a
+   * fact `bardo set` changed with no party member there never reaches a player view.
+   */
+  readonly modules?: boolean;
 }
 
 export interface Script {
@@ -85,6 +90,7 @@ const ASSERT_KEYS = new Set([
   "shingles",
   "setupDone",
   "sessionZero",
+  "modules",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */
