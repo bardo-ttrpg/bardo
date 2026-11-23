@@ -51,7 +51,8 @@ describe("init", () => {
       warnings: [],
     });
     expect(JSON.parse(readFileSync(join(dir, "bardo.json"), "utf8"))).toEqual({
-      bardo: 1,
+      bardo: 2,
+      modules: [],
       name: "Ash Road",
       party: [],
       dice: null,

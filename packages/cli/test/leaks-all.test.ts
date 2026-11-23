@@ -344,6 +344,19 @@ describe("every M2 command keeps every planted secret out of player views", () =
     });
   });
 
+  it("modules", async () => {
+    await both(["module"]);
+    await both(["module", "off", "world"], { mutates: true });
+    await both(["module", "on", "world"]); // already on: a no-op
+    await both(["module", "on", "nope"], { fails: "UNKNOWN_MODULE" });
+    await both(["module", "off", "combat"], { mutates: true, keep: true });
+    await both(["fight"], { fails: "MODULE_OFF" });
+    await both(["fight", "start", "wren"], { fails: "MODULE_OFF" });
+    await both(["module", "on", "combat"], { mutates: true, keep: true });
+    await both(["setup"]);
+    await both(["check", "--fix"]);
+  });
+
   it("history, scene and check afterwards", async () => {
     for (const args of [
       ["history", "-n", "500"],

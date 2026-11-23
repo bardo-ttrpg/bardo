@@ -45,6 +45,11 @@ export interface EventSpec<D = Data> {
   readonly parse: (data: Data) => D | null;
   /** The summary a player view sees, before redaction; null when the view does not see it. */
   readonly player: (s: PlayerSummary<D>) => string | null;
+  /**
+   * False for bookkeeping that is not something happening in the story (a roll, an undo, an
+   * upgrade): a roll repeated across it still counts as a re-roll. Default true.
+   */
+  readonly story?: false;
 }
 
 const str = (x: unknown) => (typeof x === "string" ? x : null);
@@ -102,12 +107,34 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     writes: ["config", "session-zero"],
     parse: any,
     player: summary,
+    story: false,
+  }),
+  // A format-1 campaign's upgrade to format 2, before the first command that changes it.
+  kind({
+    command: "upgrade",
+    action: "*",
+    module: "core",
+    gate: "build",
+    writes: ["config"],
+    parse: any,
+    player: hidden,
+    story: false,
+  }),
+  ...actions(["on", "off"], {
+    command: "module",
+    module: "core",
+    gate: "build",
+    writes: ["config"],
+    parse: any,
+    player: summary,
+    story: false,
   }),
   ...actions(["answer", "ask", "done"], {
     command: "setup",
     module: "core",
     gate: "build",
-    writes: ["session-zero"],
+    // The modules answer switches the modules it names on in the same event.
+    writes: ["session-zero", "config"],
     parse: any,
     player: summary,
   }),
@@ -152,7 +179,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
   ),
   ...actions(["seed", "pack", "routine", "resume"], {
     command: "world",
-    module: "core",
+    module: "world",
     gate: "build",
     writes: [
       ...ENTITIES,
@@ -191,7 +218,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
   ),
   ...actions(["start", "turn", "join", "leave", "end"], {
     command: "fight",
-    module: "core",
+    module: "combat",
     gate: "play",
     writes: [],
     parse: any,
@@ -253,6 +280,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     parse: (d) => ({ who: d.who, vs: d.vs, check: d.check, expr: d.expr }),
     player: ({ e, data, seen }) =>
       seen(data.who) || seen(data.vs) ? e.summary : null,
+    story: false,
   }),
   kind({
     command: "undo",
@@ -265,6 +293,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       const s = shown(e.undoes);
       return s === null ? null : `Undid event ${e.undoes}: ${s}`;
     },
+    story: false,
   }),
   ...["accept", "repair"].map((command) =>
     kind({
@@ -275,6 +304,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       writes: "*",
       parse: any,
       player: hidden,
+      story: false,
     }),
   ),
 ];
@@ -299,3 +329,9 @@ export function eventSpecOf(e: {
 /** Whether an event of this kind may write a file of this file kind. */
 export const specWrites = (k: EventSpec, fileKind: string | null) =>
   k.writes === "*" || (fileKind !== null && k.writes.includes(fileKind));
+
+/** Whether an event is something happening in the story, between which a repeated roll is new. */
+export const isStoryEvent = (e: {
+  readonly command: string;
+  readonly data: Data;
+}) => eventSpecOf(e)?.story !== false;

@@ -251,6 +251,18 @@ export const ERROR_CODES = {
     "refusal",
     "The quest has no such step, or it is already done. bardo quest show <id> numbers its steps.",
   ],
+  CAMPAIGN_TOO_NEW: [
+    "campaign",
+    "The campaign was made or upgraded by a newer Bardo, whose format this one does not read. Update Bardo (pnpm add -g @bardo-ttrpg/cli).",
+  ],
+  UNKNOWN_MODULE: [
+    "refusal",
+    "No module has this id. bardo module lists the modules and what each is good for.",
+  ],
+  MODULE_OFF: [
+    "refusal",
+    "The command belongs to a module that is off in this campaign. Switch it on with bardo module on <id> if the game needs it.",
+  ],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;
 

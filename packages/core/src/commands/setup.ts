@@ -1,6 +1,8 @@
+import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { EVENT_SPECS, eventSpecOf } from "../log/registry.ts";
+import { MODULE_IDS, withModules } from "../modules/enabled.ts";
 import {
   type Answer,
   answerOf,
@@ -20,6 +22,7 @@ import {
   validAnswer,
   validQuestion,
 } from "../story/sessionZero.ts";
+import { checkModuleIds, type ModuleLine, moduleLines } from "./module.ts";
 import { type Noop, type Plan, plan } from "./plan.ts";
 
 /**
@@ -180,6 +183,11 @@ export function decideSetupAnswer(
       "USAGE",
       "Give the player's answer in quotes, or --you-decide when they left it to the GM, not both.",
     );
+  if (input.id === MODULES_QUESTION)
+    return refuse(
+      "USAGE",
+      `The modules answer names modules: bardo setup answer ${MODULES_QUESTION} <ids...|none>.`,
+    );
   const q = answerOf(sz, input.id);
   if (q === null)
     return refuse(
@@ -226,6 +234,91 @@ export function decideSetupAnswer(
     },
     changes: [
       { path: SESSION_ZERO_PATH, content: serializeSessionZero(after) },
+    ],
+    output,
+  });
+}
+
+/** The question whose answer switches modules on and off. */
+export const MODULES_QUESTION = "modules";
+
+export interface ModulesAnswerOutput extends SetupAnswerOutput {
+  readonly moduleList: readonly ModuleLine[];
+}
+
+/**
+ * `bardo setup answer modules <ids...|none>`: records the answer and, in the same event, switches
+ * those modules on and every other one off. With --you-decide the answer is the GM's choice, and
+ * still names the modules: the agent picks them and tells the player.
+ */
+export function decideModulesAnswer(
+  input: { readonly ids: readonly string[]; readonly youDecide: boolean },
+  sz: SessionZero,
+  config: CampaignConfig,
+): Plan<ModulesAnswerOutput> | Noop<ModulesAnswerOutput> | Refusal {
+  const ids = [...new Set(input.ids.map((s) => s.trim().toLowerCase()))];
+  const none = ids.length === 1 && ids[0] === "none";
+  if (ids.length === 0 || (ids.includes("none") && !none))
+    return refuse(
+      "USAGE",
+      `Name the modules the game needs (${MODULE_IDS.join(", ")}), or none for the core alone${input.youDecide ? "; with --you-decide you still name the ones you chose" : ""}.`,
+      "bardo setup lists each module with what it is good for.",
+    );
+  const chosen = none ? [] : ids;
+  const bad = checkModuleIds(chosen);
+  if (bad) return bad;
+  const q = answerOf(sz, MODULES_QUESTION);
+  if (q === null)
+    return refuse(
+      "UNKNOWN_QUESTION",
+      `Session zero has no question “${MODULES_QUESTION}”.`,
+    );
+  const ordered = MODULE_IDS.filter((id) => chosen.includes(id));
+  const text = ordered.length ? ordered.join(", ") : "none";
+  const answer: Answer = {
+    ...q,
+    state: input.youDecide ? "you-decide" : "answered",
+    text,
+  };
+  const after: SessionZero = {
+    ...sz,
+    answers: sz.answers.map((a) => (a.id === q.id ? answer : a)),
+  };
+  const next = withModules(config, ordered);
+  const configChanges =
+    serializeConfig(next) === serializeConfig(config)
+      ? []
+      : [{ path: "bardo.json", content: serializeConfig(next) }];
+  const output: ModulesAnswerOutput = {
+    questionId: q.id,
+    questionText: q.title,
+    answerState: answer.state,
+    answerText: text,
+    nextQuestion: nextOf(after),
+    status: sz.status,
+    moduleList: moduleLines(next),
+  };
+  if (
+    q.state === answer.state &&
+    q.text === answer.text &&
+    configChanges.length === 0
+  )
+    return { noop: true, output };
+  return plan({
+    command: "setup",
+    summary: input.youDecide
+      ? `Session zero: the player left “${q.title}” to the GM, who chose: ${text}`
+      : `Session zero: ${q.title}: ${text}`,
+    data: {
+      action: "answer",
+      question: q.id,
+      state: answer.state,
+      replaced: q.state !== "open",
+      modules: ordered,
+    },
+    changes: [
+      { path: SESSION_ZERO_PATH, content: serializeSessionZero(after) },
+      ...configChanges,
     ],
     output,
   });
@@ -332,6 +425,7 @@ export function setupView(
   all: boolean,
   recorded = true,
   mainQuest = false,
+  modules: readonly ModuleLine[] = [],
 ) {
   const next = nextQuestion(sz);
   const help = next ? builtInQuestion(next.id) : undefined;
@@ -354,6 +448,7 @@ export function setupView(
                 ifYouDecide:
                   "The GM decides and tells the player what they chose.",
               }),
+          ...(next.id === MODULES_QUESTION ? { moduleChoices: modules } : {}),
         }
       : null,
     limitsText: limitsOf(limits),

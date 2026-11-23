@@ -195,11 +195,15 @@ const fixLogs = (gm: boolean) =>
       repaired = r.repaired;
       revision = r.committed.seq;
     }
+    const up = yield* store.upgrade;
+    const upgraded = !("noop" in up);
+    if (!("noop" in up)) revision = up.seq;
     const cleared = yield* store.clearGuards;
     const report = yield* campaignReport(store, gm);
     type Fixed = Pick<typeof report, "errors" | "warnings" | "counts"> & {
       repaired: typeof repaired;
       cleared: typeof cleared;
+      upgraded: boolean;
     };
     const lines = (d: Fixed) => [
       ...(d.repaired.length
@@ -208,6 +212,11 @@ const fixLogs = (gm: boolean) =>
               `Repaired line ${x.line} of ${x.path}; the damaged bytes are in ${x.archive}.`,
           )
         : ["Nothing to repair."]),
+      ...(d.upgraded
+        ? [
+            "Upgraded the campaign to format 2: every module it had stays on (bardo module lists them).",
+          ]
+        : []),
       ...(d.cleared.length
         ? [
             `Removed ${d.cleared.length} leftover lock guard(s) whose command is gone.`,
@@ -221,6 +230,7 @@ const fixLogs = (gm: boolean) =>
       counts: report.counts,
       repaired,
       cleared,
+      upgraded,
     };
     return {
       command: "check",

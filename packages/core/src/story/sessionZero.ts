@@ -21,7 +21,13 @@ export interface SetupQuestion {
   readonly youDecide: string;
 }
 
-/** The setup questions of ADR 0002, in the order session zero asks them. */
+/**
+ * Questions added after session zero first shipped: a file written before one was added lacks
+ * it, and reads with it open rather than as damaged.
+ */
+const LATER_QUESTIONS: ReadonlySet<string> = new Set(["modules"]);
+
+/** The setup questions of ADR 0002 and 0004, in the order session zero asks them. */
 export const SETUP_QUESTIONS: readonly SetupQuestion[] = [
   {
     id: "game",
@@ -37,6 +43,14 @@ export const SETUP_QUESTIONS: readonly SetupQuestion[] = [
     why: "The world, its era and its genre shape every place, person and name.",
     ask: "Where and when does the story take place, and what kind of story is it: fantasy, science fiction, horror, mystery, something else?",
     youDecide: "The GM invents a setting and describes it before play begins.",
+  },
+  {
+    id: "modules",
+    title: "Modules",
+    why: "Bardo has a core every game gets and optional modules (bardo setup lists each with what it is good for). The game needs the ones that fit it, and no more.",
+    ask: "Bardo can also run a generated world, a calendar of the setting's own, or fights with a turn order. From the game we chose, I suggest these: (your suggestion). Shall I switch those on?",
+    youDecide:
+      "The GM picks the modules the game and its rulebook need, switches them on and tells the player which.",
   },
   {
     id: "tone",
@@ -116,7 +130,10 @@ const OWN_ID = /^ask-([1-9]\d{0,3})$/;
 
 export type AnswerState = "open" | "answered" | "you-decide";
 
-/** One question and the player's answer to it. `text` is the answer, for `answered` only. */
+/**
+ * One question and the player's answer to it. `text` is the answer for `answered`, and for
+ * `you-decide` what the GM chose when Bardo keeps that (the modules), else null.
+ */
 export interface Answer {
   readonly id: string;
   readonly title: string;
@@ -205,7 +222,8 @@ export function serializeSessionZero(sz: SessionZero): string {
       `<!-- q:${a.id} ${a.state}${a.own ? " own" : ""} -->`,
     );
     if (a.state === "answered" && a.text !== null) out.push(a.text);
-    if (a.state === "you-decide") out.push(YOU_DECIDE_LINE);
+    if (a.state === "you-decide")
+      out.push(YOU_DECIDE_LINE, ...(a.text === null ? [] : ["", a.text]));
   }
   out.push("");
   return out.join("\n");
@@ -239,10 +257,16 @@ export function parseSessionZero(text: string): SessionZeroParse {
     if (current.state === "answered" && !validAnswer(prose))
       issues.add("BAD_ANSWER");
     if (current.state === "open" && prose !== "") issues.add("BAD_ANSWER");
+    const chosen =
+      current.state === "you-decide" &&
+      prose.startsWith(`${YOU_DECIDE_LINE}\n\n`)
+        ? prose.slice(YOU_DECIDE_LINE.length + 2)
+        : null;
     if (
       current.state === "you-decide" &&
       prose !== "" &&
-      prose !== YOU_DECIDE_LINE
+      prose !== YOU_DECIDE_LINE &&
+      (chosen === null || !validAnswer(chosen))
     )
       issues.add("BAD_ANSWER");
     if (answers.some((a) => a.id === current?.id))
@@ -251,7 +275,7 @@ export function parseSessionZero(text: string): SessionZeroParse {
       id: current.id,
       title: builtIn?.title ?? title,
       state: current.state,
-      text: current.state === "answered" ? prose : null,
+      text: current.state === "answered" ? prose : chosen,
       own: current.own,
     });
   };
@@ -296,7 +320,17 @@ export function parseSessionZero(text: string): SessionZeroParse {
   close();
   if (status === null) issues.add("BAD_HEADER");
   for (const q of SETUP_QUESTIONS)
-    if (!answers.some((a) => a.id === q.id)) issues.add("MISSING_QUESTION");
+    if (!answers.some((a) => a.id === q.id)) {
+      if (!LATER_QUESTIONS.has(q.id)) issues.add("MISSING_QUESTION");
+      else
+        answers.push({
+          id: q.id,
+          title: q.title,
+          state: "open",
+          text: null,
+          own: false,
+        });
+    }
   if (answers.filter((a) => a.own).length > MAX_OWN_QUESTIONS)
     issues.add("TOO_MANY_QUESTIONS");
   return issues.size > 0 || status === null

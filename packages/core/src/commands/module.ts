@@ -1,0 +1,127 @@
+import {
+  type CampaignConfig,
+  parseConfig,
+  serializeConfig,
+} from "../campaign/config.ts";
+import { type Refusal, refuse } from "../errors.ts";
+import {
+  MODULE_IDS,
+  moduleSpec,
+  modulesOn,
+  withModules,
+} from "../modules/enabled.ts";
+import { MODULES } from "../modules/modules.ts";
+import { type Noop, type Plan, plan } from "./plan.ts";
+
+/**
+ * One module as `bardo module` lists it. Its keys are compounds, so no plain word becomes one a
+ * secret value cannot be searched for.
+ */
+export interface ModuleLine {
+  readonly moduleId: string;
+  readonly moduleName: string;
+  readonly goodFor: string;
+  readonly isOn: boolean;
+}
+
+export const moduleLines = (config: CampaignConfig): readonly ModuleLine[] => {
+  const on = new Set(modulesOn(config));
+  return MODULES.map((m) => ({
+    moduleId: m.id,
+    moduleName: m.name,
+    goodFor: m.goodFor,
+    isOn: on.has(m.id),
+  }));
+};
+
+export const moduleListView = (config: CampaignConfig) => ({
+  moduleList: moduleLines(config),
+});
+
+/** The ids a command names, checked: every one a module this Bardo knows. */
+export function checkModuleIds(ids: readonly string[]): Refusal | null {
+  const unknown = ids.filter((id) => moduleSpec(id) === null);
+  if (unknown.length === 0) return null;
+  return refuse(
+    "UNKNOWN_MODULE",
+    `No module ${unknown.map((id) => `“${id}”`).join(", ")}. The modules are ${MODULE_IDS.join(", ")}${unknown.includes("core") ? "; the core is always on" : ""}.`,
+    "bardo module lists them with what each is good for.",
+  );
+}
+
+export interface ModuleSwitchOutput {
+  readonly switchedOn: readonly string[];
+  readonly switchedOff: readonly string[];
+  readonly moduleList: readonly ModuleLine[];
+}
+
+/**
+ * `bardo module on|off <id>...`: bardo.json at format 2 with those modules on or off. Their
+ * files stay as they are either way, so switching one on again restores everything.
+ */
+export function decideModuleSwitch(
+  input: { readonly on: boolean; readonly ids: readonly string[] },
+  config: CampaignConfig,
+): Plan<ModuleSwitchOutput> | Noop<ModuleSwitchOutput> | Refusal {
+  if (input.ids.length === 0)
+    return refuse("USAGE", "Name at least one module: bardo module on <id>...");
+  const bad = checkModuleIds(input.ids);
+  if (bad) return bad;
+  const before = new Set(modulesOn(config));
+  const changed = MODULE_IDS.filter(
+    (id) => input.ids.includes(id) && before.has(id) !== input.on,
+  );
+  const after = input.on
+    ? [...before, ...changed]
+    : [...before].filter((id) => !changed.includes(id));
+  const next = withModules(config, after);
+  const output: ModuleSwitchOutput = {
+    switchedOn: input.on ? changed : [],
+    switchedOff: input.on ? [] : changed,
+    moduleList: moduleLines(next),
+  };
+  if (changed.length === 0) return { noop: true, output };
+  const names = changed.map((id) => moduleSpec(id)?.name ?? id).join(", ");
+  return plan({
+    command: "module",
+    summary: `Switched ${input.on ? "on" : "off"}: ${names}`,
+    data: { action: input.on ? "on" : "off", modules: changed },
+    changes: [{ path: "bardo.json", content: serializeConfig(next) }],
+    output,
+  });
+}
+
+export interface UpgradeOutput {
+  readonly from: number;
+  readonly to: number;
+  readonly modules: readonly string[];
+}
+
+/**
+ * The upgrade of a format-1 campaign: bardo.json at format 2, naming every module it had (a
+ * campaign made before modules keeps everything). Null when the campaign is not format 1.
+ */
+export function decideUpgrade(configText: string): Plan<UpgradeOutput> | null {
+  const parsed = parseConfig(configText);
+  if (!parsed.ok || parsed.config.bardo !== 1) return null;
+  const next = withModules(parsed.config, MODULE_IDS);
+  return plan({
+    command: "upgrade",
+    summary: `Upgraded the campaign to format 2; every module stays on (${MODULE_IDS.join(", ")})`,
+    data: { from: 1, to: 2, modules: MODULE_IDS },
+    changes: [{ path: "bardo.json", content: serializeConfig(next) }],
+    output: { from: 1, to: 2, modules: MODULE_IDS },
+  });
+}
+
+/**
+ * A bardo.json a command decided from a format-1 file, written after the upgrade in the same
+ * commit: the same change at format 2 with every module on, so the command never writes the
+ * old format back. Any other text is kept as it is.
+ */
+export function upgradedConfigText(text: string): string {
+  const parsed = parseConfig(text);
+  return parsed.ok && parsed.config.bardo === 1
+    ? serializeConfig(withModules(parsed.config, MODULE_IDS))
+    : text;
+}

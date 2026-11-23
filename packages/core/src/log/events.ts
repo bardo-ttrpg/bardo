@@ -2,6 +2,7 @@ import type { RolledTerm } from "../dice/expr.ts";
 import { isArrayOf, isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
 import { isProtected, type Protected } from "../views/lens.ts";
+import { isStoryEvent } from "./registry.ts";
 
 export const LOG_VERSION: 1 = 1;
 
@@ -213,7 +214,6 @@ export function expectedHashes(
   return out;
 }
 
-const NOT_STORY = new Set(["roll", "undo", "accept", "init", "repair"]);
 const normal = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 const rollKey = (r: Pick<RollLine, "who" | "reason" | "expr" | "check">) =>
   `${r.who ?? ""}|${r.check ?? ""}|${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
@@ -225,7 +225,7 @@ export function findRerolls(
 ): Map<string, string> {
   const undone = undoneSeqs(events);
   const story = events
-    .filter((e) => !NOT_STORY.has(e.command) && !undone.has(e.seq))
+    .filter((e) => isStoryEvent(e) && !undone.has(e.seq))
     .map((e) => e.seq);
   const rolls = dice
     .filter((d): d is RollLine => d.type === "roll")

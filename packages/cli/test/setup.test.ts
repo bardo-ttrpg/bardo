@@ -18,9 +18,12 @@ const fresh = async () => {
   expect((await bardoIn(dir, "init", dir, "--name", "Zero")).code).toBe(0);
   return dir;
 };
+// The gate tests cover every play command, those of the modules too, so these campaigns have them on.
+const ALL_MODULES = ["world", "calendar", "combat"];
 const built = async () => {
   const dir = await fresh();
   for (const args of [
+    ["module", "on", ...ALL_MODULES],
     ["add", "place", "The Yard", "--exit", "the-gate:3"],
     ["add", "place", "The Gate", "--exit", "the-yard:3"],
     [
@@ -50,7 +53,16 @@ const built = async () => {
 const finish = async (dir: string) => {
   for (const q of SETUP_QUESTIONS)
     expect(
-      (await bardoIn(dir, "setup", "answer", q.id, "--you-decide")).code,
+      (
+        await bardoIn(
+          dir,
+          "setup",
+          "answer",
+          q.id,
+          ...(q.id === "modules" ? ALL_MODULES : []),
+          "--you-decide",
+        )
+      ).code,
     ).toBe(0);
   expect(
     (
@@ -76,7 +88,7 @@ describe("bardo setup", () => {
     const dir = await fresh();
     const r = await bardoIn(dir, "setup");
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("0 of 11 questions answered");
+    expect(r.stdout).toContain("0 of 12 questions answered");
     expect(r.stdout).toContain("Next question: game (The game and its rules)");
     expect(r.stdout).toContain(SETUP_QUESTIONS[0]?.ask);
     expect(r.stdout).toContain('If the player says "you decide"');
@@ -95,7 +107,7 @@ describe("bardo setup", () => {
       data: {
         status: "setup",
         answeredCount: 1,
-        questionCount: 11,
+        questionCount: 12,
         nextQuestion: { questionId: "setting" },
       },
     });

@@ -52,20 +52,62 @@ export const CORE: ModuleSpec = {
     "stalemate vs checks plain issue",
     "time clock calendar day text due in pending cancel cancelled fired gmfired witnesses",
     "duration advance schedule movers mover to legs leg arrive forced factor by from move",
-    "travel fight action start turn turns round current order init left join leave end",
-    "note tally tallytext who before after delta atorbelowzero minute op",
+    "travel action init",
+    "who before after delta atorbelowzero minute op",
     "approval hash was secretstat",
-    "world weather festival prices good price travelpercent date season moon nextfestival",
-    "daysuntil regions files joined routines skipped pack npc home slots pinned window",
-    "seed resume routine",
-    "goods terrains",
     // Bardo's story output keys are compounds, so no plain word becomes unhideable for them.
     "questid questlist openquests questtitle questgoal queststakes givenby ownedby queststeps",
     "stepno isdone nextstep questoutcome questclues questdeadline nomainquest",
     "onrecord mainquest answeredcount questioncount nextquestion questionid questiontext whyask",
     "askas ifyoudecide limitstext everyquestion answerstate answertext gmown setuppending",
+    // `bardo module` and the modules question; the module ids are its values.
+    "modulelist moduleid modulename goodfor ison switchedon switchedoff modulechoices",
+    "upgraded core combat",
+    // check's counts, printed since check --fix ran in the leak test.
+    "entities rerolls",
   ),
 };
 
-/** The modules a campaign may switch on. */
-export const MODULES: readonly ModuleSpec[] = [];
+/** The modules a campaign may switch on, in the order Bardo lists them. */
+export const MODULES: readonly ModuleSpec[] = [
+  {
+    id: "world",
+    name: "World",
+    goodFor:
+      "A generated, living backdrop: seeded regions and settlements, the world pack's words, weather, festivals, prices and news, and NPC daily routines.",
+    commands: ["world", "world seed", "world pack", "world routine"],
+    events: ["world/*"],
+    views: ["scene: the world line", "time: the world line", "world"],
+    guide: "world",
+    words: words(
+      "world weather festival prices good price travelpercent date season moon nextfestival",
+      "daysuntil regions files joined routines skipped pack npc home slots pinned window",
+      "seed resume routine",
+      "goods terrains",
+    ),
+  },
+  {
+    id: "calendar",
+    name: "Calendar",
+    goodFor:
+      "A calendar of the setting's own (months, weekdays, hours in a day) from rules/world/calendar.md, so the clock shows dates.",
+    commands: [],
+    events: [],
+    views: ["the clock: dates instead of Day N, HH:MM"],
+    guide: "calendar",
+    words: [],
+  },
+  {
+    id: "combat",
+    name: "Combat",
+    goodFor:
+      "Fights with a turn order and rounds (bardo fight), resolved by the combat rule bardo.json names.",
+    commands: ["fight"],
+    events: ["fight/*"],
+    views: ["check: the combat rule's warnings"],
+    guide: "combat",
+    words: words(
+      "fight start turn turns round current order left join leave end note tally tallytext",
+    ),
+  },
+];

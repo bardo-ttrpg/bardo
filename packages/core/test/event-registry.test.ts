@@ -12,9 +12,15 @@ import { makeLens, PROTOCOL_WORDS } from "../src/views/lens.ts";
 const PINNED_WORDS =
   "a accepted action advance after aliases an and answeredcount answerstate answertext approval approved archive arrive as askas at atorbelowzero attacker band bands be before by calendar cancel cancelled carrying changed character characters check checks claim claims cleared clock code command condition conditions counter counters counts current data date day daysuntil defender delta dice dir distrusted draft due duration end error errors event events everyquestion exit exits expr fact factor facts false festival fight files fired folders for forced forgot from givenby gm gmfired gmown gmtext good goods hash heard hidden hint holder home id if ifyoudecide in init is isdone issue it join joined kept kind knowledge learned leave left leg legs limitstext line mainquest message minute minutes mode moon move mover movers name names nextfestival nextquestion nextstep no nomainquest none not notation note nothing npc npcs null of ok on onrecord op openquests or order ownedby pack party path pending pinned place places plain pool present price prices questclues questdeadline questgoal questid questioncount questionid questiontext questlist questoutcome queststakes queststeps questtitle reason regions repaired report reroll rerollof resume revision roll rolls round routine routines rule rules scene scenes schedule season secret secrets secretstat seed seen seq setuppending sheet shown_as shownas sign skipped slots someone somewhere stalemate start stat status stepno summary tally tallytext terms terrains text the thing things tie time to told total travel travelpercent true ts turn turns undefined undid undone unreadable unset value view viewer voided vs warning warnings was weather who whyask window winner with witnesses world yes";
 
+// The words the modules milestone (M7) added, every one a compound key or a module id.
+const M7_WORDS =
+  "combat core entities goodfor ison modulechoices moduleid modulelist modulename rerolls switchedoff switchedon upgraded";
+
 describe("protocol words", () => {
-  it("are the pinned set", () => {
-    expect([...PROTOCOL_WORDS].sort()).toEqual(PINNED_WORDS.split(" "));
+  it("are the pinned set and the words added since, none dropped", () => {
+    expect([...PROTOCOL_WORDS].sort()).toEqual(
+      [...PINNED_WORDS.split(" "), ...M7_WORDS.split(" ")].sort(),
+    );
   });
 });
 

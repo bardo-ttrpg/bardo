@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -33,10 +34,29 @@ export const tempDir = (prefix = "bardo-test-") =>
 export const cleanup = (dir: string) =>
   rmSync(dir, { recursive: true, force: true });
 
-/** A fresh copy of the example campaign. */
-export const copyExample = () => {
+/**
+ * A fresh copy of the example campaign as it ships: campaign format 1, made before modules, so
+ * the first command that changes it upgrades it to format 2 as its own event.
+ */
+export const copyShippedExample = () => {
   const dir = join(tempDir(), "campaign");
   cpSync(EXAMPLE, dir, { recursive: true });
+  return dir;
+};
+
+/**
+ * A fresh copy of the example campaign at format 2 with every module on: what the shipped one
+ * reads as, without the upgrade event, so a test's event numbers are its own commands'. The
+ * upgrade itself is tested on copyShippedExample (format-upgrade.test.ts).
+ */
+export const copyExample = () => {
+  const dir = copyShippedExample();
+  const file = join(dir, "bardo.json");
+  const config = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(
+    file,
+    `${JSON.stringify({ ...config, bardo: 2, modules: ["world", "calendar", "combat"] }, null, 2)}\n`,
+  );
   return dir;
 };
 
@@ -165,3 +185,7 @@ export const lines = (file: string) =>
         .filter((l) => l.trim() !== "")
         .map((l) => JSON.parse(l))
     : [];
+
+/** What `bardo setup answer <id>` needs after the id: the modules question names its modules (here all of them). */
+export const answerIds = (id: string): readonly string[] =>
+  id === "modules" ? ["world", "calendar", "combat"] : [];

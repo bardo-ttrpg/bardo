@@ -27,7 +27,7 @@ warning PATHS_HIDDEN: Some file paths are shown as the party knows them, with a 
 
 $ bardo check --fix --json
 exit 0
-{"ok":true,"command":"check","revision":1,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"}],"counts":{"entities":10,"claims":0,"events":1,"rolls":0,"voided":0,"rerolls":0},"repaired":[],"cleared":[]},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
+{"ok":true,"command":"check","revision":1,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"}],"counts":{"entities":10,"claims":0,"events":1,"rolls":0,"voided":0,"rerolls":0},"repaired":[],"cleared":[],"upgraded":false},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
 
 $ bardo record The bell rings.
 exit 0

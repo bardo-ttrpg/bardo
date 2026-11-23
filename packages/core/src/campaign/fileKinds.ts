@@ -191,6 +191,7 @@ export const FILE_KINDS: readonly FileKind[] = [
     CALENDAR_PATH,
     { bytes: MAX_CALENDAR_FILE_BYTES, parsed: true },
     undefined,
+    "calendar",
   ),
   exact(
     "pack",
@@ -200,24 +201,31 @@ export const FILE_KINDS: readonly FileKind[] = [
       const k = parsePack(t);
       return k.ok ? null : bad(p, packIssueText(k.issues));
     },
+    "world",
   ),
   exact(
     "geography",
     GEOGRAPHY_PATH,
     { bytes: MAX_WORLD_FILE_BYTES, parsed: true },
     worldFile(parseGeography),
+
+    "world",
   ),
   exact(
     "history",
     HISTORY_PATH,
     { bytes: MAX_WORLD_FILE_BYTES, parsed: true },
     worldFile(parseHistory),
+
+    "world",
   ),
   exact(
     "markets",
     MARKETS_PATH,
     { bytes: MAX_WORLD_FILE_BYTES, parsed: true },
     worldFile((t) => parseMarkets(t)),
+
+    "world",
   ),
   exact("session-zero", SESSION_ZERO_PATH, DEFAULT_CAP, (p, t) => {
     const z = parseSessionZero(t);

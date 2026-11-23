@@ -2,13 +2,16 @@
 // keeps play waiting until it is done.
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { defaultConfig } from "../src/campaign/config.ts";
 import type { Noop, Plan } from "../src/commands/plan.ts";
 import { validateWrite } from "../src/commands/plan.ts";
 import {
+  decideModulesAnswer,
   decideSetupAnswer,
   decideSetupAsk,
   decideSetupDone,
   gatePhase,
+  MODULES_QUESTION,
   nextMirror,
   readSessionZero,
   SETUP_COMMANDS,
@@ -34,6 +37,21 @@ import {
 } from "../src/story/sessionZero.ts";
 import { written } from "./helpers.ts";
 
+/**
+ * One answer as the CLI records it: the modules question names module ids (here none, the
+ * core alone) and switches them in the same event; every other question takes the player's words.
+ */
+const answerQ = (
+  input: { id: string; answer: string | null; youDecide: boolean },
+  sz: SessionZero,
+) =>
+  input.id === MODULES_QUESTION
+    ? decideModulesAnswer(
+        { ids: ["none"], youDecide: input.youDecide },
+        sz,
+        defaultConfig("X"),
+      )
+    : decideSetupAnswer(input, sz);
 const ok = <T>(r: Plan<T> | Noop<unknown> | Refusal): Plan<T> => {
   if (isRefusal(r)) throw new Error(`${r.code}: ${r.message}`);
   if ("noop" in r) throw new Error("noop");
@@ -53,17 +71,16 @@ const after = (p: Plan): SessionZero => {
 const answerAll = (sz: SessionZero) =>
   sz.answers.reduce(
     (z, a) =>
-      after(
-        ok(decideSetupAnswer({ id: a.id, answer: null, youDecide: true }, z)),
-      ),
+      after(ok(answerQ({ id: a.id, answer: null, youDecide: true }, z))),
     sz,
   );
 
 describe("the setup questions", () => {
-  it("are the eleven of ADR 0002, in its order", () => {
+  it("are the eleven of ADR 0002 and the modules of ADR 0004, in order", () => {
     expect(SETUP_QUESTIONS.map((q) => q.id)).toEqual([
       "game",
       "setting",
+      "modules",
       "tone",
       "limits",
       "party",
@@ -87,7 +104,7 @@ describe("the setup questions", () => {
       expect(setupView(sz, false).nextQuestion?.askAs).toBe(q.ask);
       sz = after(
         ok(
-          decideSetupAnswer(
+          answerQ(
             { id: q.id, answer: `Answer to ${q.id}`, youDecide: false },
             sz,
           ),
@@ -141,10 +158,7 @@ describe("the session zero file", () => {
           };
           for (const [i, a] of steps) {
             const id = SETUP_QUESTIONS[i]?.id ?? "game";
-            const r = decideSetupAnswer(
-              { id, answer: a, youDecide: a === null },
-              sz,
-            );
+            const r = answerQ({ id, answer: a, youDecide: a === null }, sz);
             if (isRefusal(r)) {
               expect(
                 a === null || !validAnswer(a.trim()) || a.length > MAX_ANSWER,
@@ -166,7 +180,7 @@ describe("the session zero file", () => {
     let sz = newSessionZero();
     sz = after(
       ok(
-        decideSetupAnswer(
+        answerQ(
           {
             id: "limits",
             answer: "Lines: no spiders.\nVeils: torture stays off-screen.",
@@ -176,9 +190,7 @@ describe("the session zero file", () => {
         ),
       ),
     );
-    sz = after(
-      ok(decideSetupAnswer({ id: "tone", answer: null, youDecide: true }, sz)),
-    );
+    sz = after(ok(answerQ({ id: "tone", answer: null, youDecide: true }, sz)));
     const text = serializeSessionZero(sz);
     expect(text).toContain(
       "## Limits: lines and veils\n<!-- q:limits answered -->\nLines: no spiders.\nVeils: torture stays off-screen.\n",
@@ -216,18 +228,10 @@ describe("answers", () => {
   it("re-answering replaces; the same answer again changes nothing", () => {
     let sz = newSessionZero();
     sz = after(
-      ok(
-        decideSetupAnswer(
-          { id: "dice", answer: "Show all", youDecide: false },
-          sz,
-        ),
-      ),
+      ok(answerQ({ id: "dice", answer: "Show all", youDecide: false }, sz)),
     );
     const p = ok(
-      decideSetupAnswer(
-        { id: "dice", answer: "Roll secret ones", youDecide: false },
-        sz,
-      ),
+      answerQ({ id: "dice", answer: "Roll secret ones", youDecide: false }, sz),
     );
     expect(p.data).toMatchObject({
       action: "answer",
@@ -238,20 +242,13 @@ describe("answers", () => {
       "Roll secret ones",
     );
     expect(
-      code(
-        decideSetupAnswer(
-          { id: "dice", answer: "Show all", youDecide: false },
-          sz,
-        ),
-      ),
+      code(answerQ({ id: "dice", answer: "Show all", youDecide: false }, sz)),
     ).toBe("NOOP");
   });
   it("refuses an unknown question, bad text, and an answer with --you-decide", () => {
     const sz = newSessionZero();
     expect(
-      code(
-        decideSetupAnswer({ id: "nope", answer: "x", youDecide: false }, sz),
-      ),
+      code(answerQ({ id: "nope", answer: "x", youDecide: false }, sz)),
     ).toBe("UNKNOWN_QUESTION");
     for (const bad of [
       "<!-- x -->",
@@ -261,18 +258,14 @@ describe("answers", () => {
       "a\u0007b",
     ])
       expect(
-        code(
-          decideSetupAnswer({ id: "game", answer: bad, youDecide: false }, sz),
-        ),
+        code(answerQ({ id: "game", answer: bad, youDecide: false }, sz)),
         bad,
       ).toBe("BAD_TEXT");
     expect(
-      code(decideSetupAnswer({ id: "game", answer: "x", youDecide: true }, sz)),
+      code(answerQ({ id: "game", answer: "x", youDecide: true }, sz)),
     ).toBe("USAGE");
     expect(
-      code(
-        decideSetupAnswer({ id: "game", answer: null, youDecide: false }, sz),
-      ),
+      code(answerQ({ id: "game", answer: null, youDecide: false }, sz)),
     ).toBe("USAGE");
   });
   it("the GM may add questions, asked after Bardo's", () => {
@@ -288,9 +281,7 @@ describe("answers", () => {
     expect(code(decideSetupAsk("# no", sz))).toBe("BAD_TEXT");
     sz = SETUP_QUESTIONS.reduce(
       (z, q) =>
-        after(
-          ok(decideSetupAnswer({ id: q.id, answer: null, youDecide: true }, z)),
-        ),
+        after(ok(answerQ({ id: q.id, answer: null, youDecide: true }, z))),
       sz,
     );
     expect(nextQuestion(sz)?.id).toBe("ask-1");
@@ -414,6 +405,8 @@ describe("the setup gate", () => {
     "undo",
     "accept",
     "repair",
+    "upgrade",
+    "module",
   ];
   const PLAY = [
     "roll",

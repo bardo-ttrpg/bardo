@@ -239,4 +239,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `QUEST_NOT_SECRET` | 2 | learn --quest is for a secret quest: main and side quests show to every player view, a personal quest to its owner. |
 | `QUEST_CLOSED` | 2 | The quest is closed and stays as it ended. Add a new quest for what comes next. |
 | `UNKNOWN_STEP` | 2 | The quest has no such step, or it is already done. bardo quest show <id> numbers its steps. |
+| `CAMPAIGN_TOO_NEW` | 4 | The campaign was made or upgraded by a newer Bardo, whose format this one does not read. Update Bardo (pnpm add -g @bardo-ttrpg/cli). |
+| `UNKNOWN_MODULE` | 2 | No module has this id. bardo module lists the modules and what each is good for. |
+| `MODULE_OFF` | 2 | The command belongs to a module that is off in this campaign. Switch it on with bardo module on <id> if the game needs it. |
 | `INTERNAL` | 5 | Bardo hit an unexpected error. Please report it. |

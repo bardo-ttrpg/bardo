@@ -27,6 +27,7 @@ import {
   type ParsedLog,
   voidedRolls,
 } from "../log/events.ts";
+import { isModuleOn, unknownModules } from "../modules/enabled.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
@@ -141,7 +142,12 @@ export function checkCampaign(input: CheckInput): CheckReport {
   else {
     const c = parseConfig(input.configText);
     if (c.ok) config = c.config;
-    else err("BAD_CAMPAIGN", c.message, "bardo.json");
+    else
+      err(
+        c.newer ? "CAMPAIGN_TOO_NEW" : "BAD_CAMPAIGN",
+        c.message,
+        "bardo.json",
+      );
   }
 
   const { files } = input;
@@ -514,7 +520,18 @@ export function checkCampaign(input: CheckInput): CheckReport {
         e.path,
       );
   }
-  const combat = config ? combatChoice(config) : { kind: "unset" as const };
+  // A module that is off keeps its files, which are checked above, but not its gameplay.
+  const combat =
+    config && isModuleOn(config, "combat")
+      ? combatChoice(config)
+      : { kind: "unset" as const };
+  if (config)
+    for (const id of unknownModules(config))
+      warn(
+        "UNKNOWN_MODULE",
+        `bardo.json names the module “${id}”, which this Bardo does not know (a newer Bardo's, or a typo); it stays off.`,
+        "bardo.json",
+      );
   if (combat.kind === "rule" && !ruleIds.has(combat.rule))
     warn(
       "UNKNOWN_RULE",

@@ -1,8 +1,11 @@
 import {
+  decideModulesAnswer,
   decideSetupAnswer,
   decideSetupAsk,
   decideSetupDone,
   isRefusal,
+  MODULES_QUESTION,
+  moduleLines,
   readSessionZero,
   SESSION_ZERO_PATH,
   type SetupView,
@@ -10,11 +13,12 @@ import {
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { fromRefusal } from "../errors.ts";
+import { bardoError, fromRefusal } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
+import { moduleLinesText } from "./module.ts";
 import { hasOpenMainQuest } from "./quest.ts";
-import { open, opt, run } from "./shared.ts";
+import { open, run } from "./shared.ts";
 
 /** Session zero as the commands see it: its status from the log, its answers from the file (read for the stale check). */
 const sessionZero = (store: Store) =>
@@ -56,7 +60,15 @@ export function setupText(v: SetupView): string {
       ...(n.whyAsk ? [`Why: ${n.whyAsk}`] : []),
       `Ask it in your own words, for example: "${n.askAs}"`,
       `If the player says "you decide": ${n.ifYouDecide}`,
-      `Record it: bardo setup answer ${n.questionId} "<the player's answer>" (or --you-decide).`,
+      ...("moduleChoices" in n && n.moduleChoices
+        ? [
+            "The modules (the core is always on):",
+            ...moduleLinesText(n.moduleChoices),
+            `Record it: bardo setup answer ${n.questionId} <ids...> (or none), with --you-decide when the player left it to you. It switches those modules on and the others off.`,
+          ]
+        : [
+            `Record it: bardo setup answer ${n.questionId} "<the player's answer>" (or --you-decide).`,
+          ]),
     );
   } else if (v.status === "setup") out.push("", finishLine(v.mainQuest));
   for (const a of v.everyQuestion ?? []) {
@@ -75,11 +87,15 @@ const setupShow = (all: boolean) =>
       const store = yield* open;
       const { sz, phase } = yield* sessionZero(store);
       const main = yield* hasOpenMainQuest(store);
+      const modules = moduleLines(yield* store.config);
       return {
         command: "setup",
         revision: (yield* store.state).revision,
         warnings: [],
-        ...erased(setupView(sz, all, phase !== "legacy", main), setupText),
+        ...erased(
+          setupView(sz, all, phase !== "legacy", main, modules),
+          setupText,
+        ),
       } satisfies Success;
     }),
   );
@@ -91,8 +107,10 @@ const setupAnswer = Command.make(
       Argument.withDescription("The question's id, as bardo setup shows it"),
     ),
     answer: Argument.String("answer").pipe(
-      Argument.withDescription("The player's answer, in their words"),
-      Argument.optional,
+      Argument.withDescription(
+        "The player's answer, in their words, in quotes (for modules: the module ids, or none)",
+      ),
+      Argument.atLeast(0),
     ),
     youDecide: Flag.Boolean("you-decide").pipe(
       Flag.withDescription("The player left this question to the GM"),
@@ -105,22 +123,38 @@ const setupAnswer = Command.make(
         const store = yield* open;
         const { sz } = yield* sessionZero(store);
         const main = yield* hasOpenMainQuest(store);
+        if (input.id !== MODULES_QUESTION && input.answer.length > 1)
+          return yield* bardoError(
+            "USAGE",
+            `Put the answer in quotes: bardo setup answer ${input.id} "<the player's answer>".`,
+          );
         const r = yield* store.commit(() =>
-          decideSetupAnswer(
-            {
-              id: input.id,
-              answer: opt(input.answer),
-              youDecide: input.youDecide,
-            },
-            sz,
-          ),
+          input.id === MODULES_QUESTION
+            ? Effect.gen(function* () {
+                return decideModulesAnswer(
+                  {
+                    ids: input.answer.flatMap((a) => a.split(/[\s,]+/)),
+                    youDecide: input.youDecide,
+                  },
+                  sz,
+                  yield* store.config,
+                );
+              })
+            : decideSetupAnswer(
+                {
+                  id: input.id,
+                  answer: input.answer[0] ?? null,
+                  youDecide: input.youDecide,
+                },
+                sz,
+              ),
         );
         const o = "noop" in r ? r.output : r.plan.output;
         const text = (d: typeof o) =>
           [
             "noop" in r
               ? `Unchanged: ${d.questionId} already holds this answer.`
-              : `Recorded ${d.questionId} (${d.questionText}): ${d.answerState === "you-decide" ? "left to the GM" : d.answerText}`,
+              : `Recorded ${d.questionId} (${d.questionText}): ${d.answerState === "you-decide" ? `left to the GM${d.answerText === null ? "" : `, who chose: ${d.answerText}`}` : d.answerText}`,
             d.nextQuestion
               ? `Next question: ${d.nextQuestion.questionId} (${d.nextQuestion.questionText}). Run bardo setup for its help.`
               : d.status === "setup"

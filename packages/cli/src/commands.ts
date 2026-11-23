@@ -6,6 +6,7 @@ import { fight } from "./commands/fight.ts";
 import { history } from "./commands/history.ts";
 import { init } from "./commands/init.ts";
 import { learn } from "./commands/learn.ts";
+import { module } from "./commands/module.ts";
 import { move, travel } from "./commands/move.ts";
 import { name } from "./commands/name.ts";
 import { quest } from "./commands/quest.ts";
@@ -23,6 +24,7 @@ export const command = bardo.pipe(
   Command.withSubcommands([
     init,
     setup,
+    module,
     quest,
     add,
     scene,

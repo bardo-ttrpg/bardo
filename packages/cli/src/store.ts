@@ -5,6 +5,7 @@ import {
   checkUndoBlob,
   contentOf,
   type DiceLine,
+  decideUpgrade,
   ENTITY_FOLDERS,
   type EngineState,
   type Entity,
@@ -19,8 +20,10 @@ import {
   gatePhase,
   groupAt,
   isAgentFilePath,
+  isModuleOn,
   isRecord,
   isRefusal,
+  isRemoval,
   isSafePath,
   isSeq,
   isSha256,
@@ -35,6 +38,7 @@ import {
   MAX_ENTITIES,
   MAX_SEQ,
   mirroredPhase,
+  moduleOffRefusal,
   type Noop,
   nextMirror,
   type Plan,
@@ -64,6 +68,7 @@ import {
   UNDO_KEEP,
   type UndoBlob,
   undoBlobPath,
+  upgradedConfigText,
   validateWrite,
   type Warning,
 } from "@bardo/core";
@@ -435,11 +440,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       if (text === null) return yield* bardoError("NO_CAMPAIGN");
       const c = parseConfig(text);
       if (!c.ok)
-        return yield* bardoError(
-          "BAD_CAMPAIGN",
-          c.message,
-          "Fix bardo.json by hand.",
-        );
+        return yield* c.newer
+          ? bardoError(
+              "CAMPAIGN_TOO_NEW",
+              c.message,
+              "Update Bardo (pnpm add -g @bardo-ttrpg/cli), then run the command again.",
+            )
+          : bardoError("BAD_CAMPAIGN", c.message, "Fix bardo.json by hand.");
       return c.config;
     });
 
@@ -1001,7 +1008,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         body,
         (token) => release(token),
       );
-    const step = (name: string) => fault(name).pipe(Effect.orDie);
+    let quiet = false;
+    const step = (name: string) =>
+      quiet ? Effect.void : fault(name).pipe(Effect.orDie);
 
     const preflight = (j: Journal) =>
       Effect.gen(function* () {
@@ -1265,6 +1274,246 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     };
 
+    /**
+     * Writes one decided plan as event `seq`, under the lock: the gates (registry, module, setup),
+     * the read-back and path checks, the journal, then the roll forward. `upgraded`: bardo.json
+     * was upgraded to format 2 earlier in this commit, so a bardo.json this plan decided from the
+     * old file is written at format 2.
+     */
+    const writePlan = <O>(
+      decided: Plan<O>,
+      st: State,
+      seq: number,
+      ctx: EngineContext,
+      token: string,
+      upgraded: boolean,
+    ): Effect.Effect<Committed<O>, BardoError> =>
+      Effect.gen(function* () {
+        const plan: Plan<O> = upgraded
+          ? {
+              ...decided,
+              changes: decided.changes.map((c) =>
+                c.path === "bardo.json" && !isRemoval(c)
+                  ? { ...c, content: upgradedConfigText(c.content) }
+                  : c,
+              ),
+            }
+          : decided;
+        const spec = eventSpecOf(plan);
+        if (spec === null)
+          return yield* bardoError(
+            "INTERNAL",
+            `No event kind ${plan.command} is registered.`,
+          );
+        if (spec.module !== "core") {
+          const text = yield* readRaw("bardo.json");
+          const c = text === null ? null : parseConfig(text);
+          if (!c?.ok)
+            return yield* bardoError(
+              "BAD_CAMPAIGN",
+              "bardo.json cannot be read.",
+              "Fix bardo.json by hand.",
+            );
+          if (!isModuleOn(c.config, spec.module))
+            return yield* fromRefusal(moduleOffRefusal(spec.module));
+        }
+        const gate = yield* setupWorld;
+        const waiting = setupGate(plan.command, gate, plan.data);
+        if (waiting) return yield* fromRefusal(waiting);
+        const mirror = nextMirror(
+          gate.mirror,
+          gate.logPhase,
+          {
+            command: plan.command,
+            data: plan.data,
+            undoes: plan.undoes,
+          },
+          gate.events,
+        );
+        // A campaign made before session zero keeps no mirror: it has no gate to guard.
+        const { [SETUP_STATE_KEY]: _old, ...rest } = st;
+        const mirrored: State =
+          mirror === "legacy"
+            ? { ...rest, bardo: 1, revision: st.revision, clock: st.clock }
+            : { ...st, [SETUP_STATE_KEY]: mirror };
+        for (const c of plan.changes) {
+          // First, so a hand-named entity file (npcs/Hollis.md) is the BAD_INPUT `check`
+          // warns about (ID_MISMATCH), not the gate's INTERNAL.
+          if (isAgentFilePath(c.path))
+            return yield* fromRefusal(refuseAgentFile(c.path));
+          const unreadable = validateWrite(c.path, contentOf(c));
+          if (unreadable) return yield* fromRefusal(unreadable);
+          if (!isWritablePath(c.path))
+            return yield* bardoError("INTERNAL", `Unsafe path ${c.path}.`);
+          if (!specWrites(spec, fileKindOf(c.path)?.id ?? null))
+            return yield* bardoError(
+              "INTERNAL",
+              `A ${plan.command} event may not write ${c.path}.`,
+            );
+          yield* mustContain(c.path);
+          yield* mustBeFileOrAbsent(c.path);
+        }
+        for (const rel of [
+          ...(plan.undoable ? [undoBlobPath(seq)] : []),
+          ...(seq > UNDO_KEEP ? [undoBlobPath(seq - UNDO_KEEP)] : []),
+        ]) {
+          yield* mustContain(rel);
+          yield* mustBeFileOrAbsent(rel);
+        }
+        const files: FileChange[] = [];
+        const images: UndoBlob["files"][number][] = [];
+        const writes: JournalWrite[] = [];
+        for (const c of plan.changes) {
+          const before = yield* readRaw(c.path);
+          const beforeHash = before === null ? null : sha256Hex(before);
+          const expected = reads.get(c.path) ?? null;
+          if (beforeHash !== expected) return yield* stale(c.path);
+          const written = contentOf(c);
+          const afterHash = written === null ? null : sha256Hex(written);
+          files.push({
+            path: c.path,
+            before: beforeHash,
+            after: afterHash,
+          });
+          images.push({ path: c.path, before, after: afterHash });
+          writes.push({
+            path: c.path,
+            content: written,
+            before: beforeHash,
+          });
+        }
+        const protect = new Map<string, Protected>();
+        const note = (rel: string, text: string | null) => {
+          if (text === null || !isEntityPath(rel)) return;
+          const p = protectionOf(text);
+          if (p) protect.set(JSON.stringify(p), p);
+        };
+        for (const [i, c] of plan.changes.entries()) {
+          note(c.path, images[i]?.before ?? null);
+          note(c.path, contentOf(c));
+        }
+        for (const a of plan.adopt) {
+          files.push({ path: a.path, before: a.hash, after: a.hash });
+          note(a.path, yield* readRaw(a.path));
+        }
+        if (((yield* readRaw(EVENTS)) ?? "").trim() === "") {
+          const named = new Set(files.map((f) => f.path));
+          const found = ["bardo.json"];
+          for (const folder of TRACKED_FOLDERS)
+            for (const name of yield* listRaw(folder))
+              found.push(`${folder}/${name}`);
+          for (const rel of found) {
+            if (named.has(rel) || !isTrackedPath(rel)) continue;
+            const text = yield* readRaw(rel);
+            if (text === null) continue;
+            const h = sha256Hex(text);
+            files.push({ path: rel, before: h, after: h });
+            note(rel, text);
+          }
+        }
+        const event: EventLine = {
+          v: LOG_VERSION,
+          seq,
+          id: `ev-${seq}`,
+          ts: ctx.ts,
+          minute: ctx.minute,
+          command: plan.command,
+          summary: plan.summary,
+          data: plan.data,
+          files,
+          rolls: plan.rolls.map((r) => r.id),
+          undoes: plan.undoes,
+          undoable: plan.undoable,
+          ...(protect.size ? { protect: [...protect.values()] } : {}),
+        };
+        const dice: DiceLine[] = [
+          ...plan.rolls.map((r) => ({
+            v: LOG_VERSION,
+            type: "roll" as const,
+            id: r.id,
+            seq,
+            ts: ctx.ts,
+            minute: ctx.minute,
+            expr: r.expr,
+            who: r.who,
+            reason: r.reason,
+            check: r.check,
+            terms: r.terms,
+            total: r.total,
+            ...(r.band === undefined ? {} : { band: r.band }),
+            ...(r.secretStat === undefined ? {} : { secretStat: r.secretStat }),
+          })),
+          ...plan.voids.map((id) => ({
+            v: LOG_VERSION,
+            type: "void" as const,
+            id,
+            seq,
+            ts: ctx.ts,
+          })),
+        ];
+        const journal: Journal = {
+          v: 2,
+          seq,
+          writes,
+          undo: plan.undoable
+            ? {
+                v: 1,
+                seq,
+                files: images,
+                ...(plan.state
+                  ? {
+                      state: {
+                        before: engineFields(ctx.state),
+                        after: engineHash(plan.state),
+                      },
+                    }
+                  : {}),
+              }
+            : null,
+          prune: seq > UNDO_KEEP ? undoBlobPath(seq - UNDO_KEEP) : null,
+          event: JSON.stringify(event),
+          dice: dice.map((l) => JSON.stringify(l)),
+          state: plan.state
+            ? stateObject(seq, plan.state, mirrored)
+            : { ...mirrored, revision: seq },
+        };
+        yield* own(token);
+        yield* writeAtomic(JOURNAL, JSON.stringify(journal));
+        yield* step("journal");
+        yield* rollForward(journal, token);
+        options.onCommit?.({ seq, command: plan.command });
+        return { plan, seq, event } satisfies Committed<O>;
+      });
+
+    /**
+     * Upgrades a format-1 campaign to format 2 as its own event, before the first command that
+     * changes it (never before an undo, which may take the upgrade back). False when there is
+     * nothing to upgrade. The test seams do not stop it: they stop the command's own commit.
+     */
+    const upgradeFirst = (
+      st: State,
+      seq: number,
+      ctx: EngineContext,
+      token: string,
+    ) =>
+      Effect.gen(function* () {
+        const text = yield* readRaw("bardo.json");
+        const up = text === null ? null : decideUpgrade(text);
+        if (up === null || text === null) return false;
+        if (!reads.has("bardo.json")) reads.set("bardo.json", sha256Hex(text));
+        quiet = true;
+        const done = yield* writePlan(up, st, seq, ctx, token, false).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              quiet = false;
+            }),
+          ),
+        );
+        const after = done.event.files.find((f) => f.path === "bardo.json");
+        reads.set("bardo.json", after?.after ?? null);
+        return true;
+      });
+
     function commitAfter<O>(
       prepare: Prepare,
       decide: Deciding<Plan<O> | Refusal>,
@@ -1312,181 +1561,26 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 output: decided.output,
                 warnings: decided.warnings ?? [],
               } satisfies Unchanged<N>;
-            const plan = decided;
-            const spec = eventSpecOf(plan);
-            if (spec === null)
-              return yield* bardoError(
-                "INTERNAL",
-                `No event kind ${plan.command} is registered.`,
-              );
-            const gate = yield* setupWorld;
-            const waiting = setupGate(plan.command, gate, plan.data);
-            if (waiting) return yield* fromRefusal(waiting);
-            const mirror = nextMirror(
-              gate.mirror,
-              gate.logPhase,
-              {
-                command: plan.command,
-                data: plan.data,
-                undoes: plan.undoes,
-              },
-              gate.events,
-            );
-            // A campaign made before session zero keeps no mirror: it has no gate to guard.
-            const { [SETUP_STATE_KEY]: _old, ...rest } = st;
-            const mirrored: State =
-              mirror === "legacy"
-                ? { ...rest, bardo: 1, revision: st.revision, clock: st.clock }
-                : { ...st, [SETUP_STATE_KEY]: mirror };
-            for (const c of plan.changes) {
-              // First, so a hand-named entity file (npcs/Hollis.md) is the BAD_INPUT `check`
-              // warns about (ID_MISMATCH), not the gate's INTERNAL.
-              if (isAgentFilePath(c.path))
-                return yield* fromRefusal(refuseAgentFile(c.path));
-              const unreadable = validateWrite(c.path, contentOf(c));
-              if (unreadable) return yield* fromRefusal(unreadable);
-              if (!isWritablePath(c.path))
-                return yield* bardoError("INTERNAL", `Unsafe path ${c.path}.`);
-              if (!specWrites(spec, fileKindOf(c.path)?.id ?? null))
-                return yield* bardoError(
-                  "INTERNAL",
-                  `A ${plan.command} event may not write ${c.path}.`,
-                );
-              yield* mustContain(c.path);
-              yield* mustBeFileOrAbsent(c.path);
-            }
-            for (const rel of [
-              ...(plan.undoable ? [undoBlobPath(seq)] : []),
-              ...(seq > UNDO_KEEP ? [undoBlobPath(seq - UNDO_KEEP)] : []),
-            ]) {
-              yield* mustContain(rel);
-              yield* mustBeFileOrAbsent(rel);
-            }
-            const files: FileChange[] = [];
-            const images: UndoBlob["files"][number][] = [];
-            const writes: JournalWrite[] = [];
-            for (const c of plan.changes) {
-              const before = yield* readRaw(c.path);
-              const beforeHash = before === null ? null : sha256Hex(before);
-              const expected = reads.get(c.path) ?? null;
-              if (beforeHash !== expected) return yield* stale(c.path);
-              const written = contentOf(c);
-              const afterHash = written === null ? null : sha256Hex(written);
-              files.push({
-                path: c.path,
-                before: beforeHash,
-                after: afterHash,
-              });
-              images.push({ path: c.path, before, after: afterHash });
-              writes.push({
-                path: c.path,
-                content: written,
-                before: beforeHash,
-              });
-            }
-            const protect = new Map<string, Protected>();
-            const note = (rel: string, text: string | null) => {
-              if (text === null || !isEntityPath(rel)) return;
-              const p = protectionOf(text);
-              if (p) protect.set(JSON.stringify(p), p);
-            };
-            for (const [i, c] of plan.changes.entries()) {
-              note(c.path, images[i]?.before ?? null);
-              note(c.path, contentOf(c));
-            }
-            for (const a of plan.adopt) {
-              files.push({ path: a.path, before: a.hash, after: a.hash });
-              note(a.path, yield* readRaw(a.path));
-            }
-            if (((yield* readRaw(EVENTS)) ?? "").trim() === "") {
-              const named = new Set(files.map((f) => f.path));
-              const found = ["bardo.json"];
-              for (const folder of TRACKED_FOLDERS)
-                for (const name of yield* listRaw(folder))
-                  found.push(`${folder}/${name}`);
-              for (const rel of found) {
-                if (named.has(rel) || !isTrackedPath(rel)) continue;
-                const text = yield* readRaw(rel);
-                if (text === null) continue;
-                const h = sha256Hex(text);
-                files.push({ path: rel, before: h, after: h });
-                note(rel, text);
-              }
-            }
-            const event: EventLine = {
-              v: LOG_VERSION,
-              seq,
-              id: `ev-${seq}`,
-              ts: ctx.ts,
-              minute: ctx.minute,
-              command: plan.command,
-              summary: plan.summary,
-              data: plan.data,
-              files,
-              rolls: plan.rolls.map((r) => r.id),
-              undoes: plan.undoes,
-              undoable: plan.undoable,
-              ...(protect.size ? { protect: [...protect.values()] } : {}),
-            };
-            const dice: DiceLine[] = [
-              ...plan.rolls.map((r) => ({
-                v: LOG_VERSION,
-                type: "roll" as const,
-                id: r.id,
-                seq,
-                ts: ctx.ts,
-                minute: ctx.minute,
-                expr: r.expr,
-                who: r.who,
-                reason: r.reason,
-                check: r.check,
-                terms: r.terms,
-                total: r.total,
-                ...(r.band === undefined ? {} : { band: r.band }),
-                ...(r.secretStat === undefined
-                  ? {}
-                  : { secretStat: r.secretStat }),
-              })),
-              ...plan.voids.map((id) => ({
-                v: LOG_VERSION,
-                type: "void" as const,
-                id,
-                seq,
-                ts: ctx.ts,
-              })),
-            ];
-            const journal: Journal = {
-              v: 2,
-              seq,
-              writes,
-              undo: plan.undoable
-                ? {
-                    v: 1,
-                    seq,
-                    files: images,
-                    ...(plan.state
-                      ? {
-                          state: {
-                            before: engineFields(ctx.state),
-                            after: engineHash(plan.state),
-                          },
-                        }
-                      : {}),
-                  }
-                : null,
-              prune: seq > UNDO_KEEP ? undoBlobPath(seq - UNDO_KEEP) : null,
-              event: JSON.stringify(event),
-              dice: dice.map((l) => JSON.stringify(l)),
-              state: plan.state
-                ? stateObject(seq, plan.state, mirrored)
-                : { ...mirrored, revision: seq },
-            };
-            yield* own(token);
-            yield* writeAtomic(JOURNAL, JSON.stringify(journal));
-            yield* step("journal");
-            yield* rollForward(journal, token);
-            options.onCommit?.({ seq, command: plan.command });
-            return { plan, seq, event } satisfies Committed<O>;
+            const upgraded =
+              decided.command !== "undo" && decided.command !== "upgrade"
+                ? yield* upgradeFirst(st, seq, ctx, token)
+                : false;
+            if (!upgraded)
+              return yield* writePlan(decided, st, seq, ctx, token, false);
+            // The upgrade took this number: decide again at the next one, from the upgraded files.
+            const st2 = yield* state;
+            const ctx2 = contextAt(st2, seq + 1);
+            const d2 = decide(ctx2);
+            const again = Effect.isEffect(d2) ? yield* d2 : d2;
+            if (isRefusal(again)) return yield* fromRefusal(again);
+            if ("noop" in again)
+              return {
+                noop: true as const,
+                seq: st2.revision,
+                output: again.output,
+                warnings: again.warnings ?? [],
+              } satisfies Unchanged<N>;
+            return yield* writePlan(again, st2, seq + 1, ctx2, token, true);
           }),
         );
       });
@@ -1564,6 +1658,21 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         }),
       );
 
+    /** `check --fix`: upgrades a format-1 campaign as its own event; Unchanged when it is not one. */
+    const upgrade = Effect.suspend(() =>
+      commit((_ctx) =>
+        readRaw("bardo.json").pipe(
+          Effect.map(
+            (text) =>
+              (text === null ? null : decideUpgrade(text)) ?? {
+                noop: true as const,
+                output: null,
+              },
+          ),
+        ),
+      ),
+    );
+
     return {
       root,
       read,
@@ -1587,6 +1696,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       commitRepairing,
       commitProbed,
       commitWitnessed,
+      upgrade,
       writeAtomic,
     };
   });
