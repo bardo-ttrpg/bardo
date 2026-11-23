@@ -12,7 +12,9 @@ import {
   type EventLine,
   engineFields,
   engineHash,
+  eventSpecOf,
   type FileChange,
+  fileKindOf,
   type GateWorld,
   gatePhase,
   groupAt,
@@ -55,6 +57,7 @@ import {
   setupGate,
   setupPhase,
   sha256Hex,
+  specWrites,
   stateObject,
   stateText,
   TRACKED_FOLDERS,
@@ -1310,6 +1313,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 warnings: decided.warnings ?? [],
               } satisfies Unchanged<N>;
             const plan = decided;
+            const spec = eventSpecOf(plan);
+            if (spec === null)
+              return yield* bardoError(
+                "INTERNAL",
+                `No event kind ${plan.command} is registered.`,
+              );
             const gate = yield* setupWorld;
             const waiting = setupGate(plan.command, gate, plan.data);
             if (waiting) return yield* fromRefusal(waiting);
@@ -1338,6 +1347,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               if (unreadable) return yield* fromRefusal(unreadable);
               if (!isWritablePath(c.path))
                 return yield* bardoError("INTERNAL", `Unsafe path ${c.path}.`);
+              if (!specWrites(spec, fileKindOf(c.path)?.id ?? null))
+                return yield* bardoError(
+                  "INTERNAL",
+                  `A ${plan.command} event may not write ${c.path}.`,
+                );
               yield* mustContain(c.path);
               yield* mustBeFileOrAbsent(c.path);
             }

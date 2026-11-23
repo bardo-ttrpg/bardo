@@ -1,0 +1,116 @@
+// The event registry: one place where each event kind says what it is, what it may write, who
+// sees it and whether it waits for session zero.
+import { describe, expect, it } from "vitest";
+import { defaultConfig } from "../src/campaign/config.ts";
+import { FILE_KINDS } from "../src/campaign/fileKinds.ts";
+import { eventFor } from "../src/commands/history.ts";
+import { parseEventLine } from "../src/log/events.ts";
+import { EVENT_SPECS, eventSpecOf, specWrites } from "../src/log/registry.ts";
+import { makeLens, PROTOCOL_WORDS } from "../src/views/lens.ts";
+
+// The words as they stood before the registry: moving them must not add or drop one.
+const PINNED_WORDS =
+  "a accepted action advance after aliases an and answeredcount answerstate answertext approval approved archive arrive as askas at atorbelowzero attacker band bands be before by calendar cancel cancelled carrying changed character characters check checks claim claims cleared clock code command condition conditions counter counters counts current data date day daysuntil defender delta dice dir distrusted draft due duration end error errors event events everyquestion exit exits expr fact factor facts false festival fight files fired folders for forced forgot from givenby gm gmfired gmown gmtext good goods hash heard hidden hint holder home id if ifyoudecide in init is isdone issue it join joined kept kind knowledge learned leave left leg legs limitstext line mainquest message minute minutes mode moon move mover movers name names nextfestival nextquestion nextstep no nomainquest none not notation note nothing npc npcs null of ok on onrecord op openquests or order ownedby pack party path pending pinned place places plain pool present price prices questclues questdeadline questgoal questid questioncount questionid questiontext questlist questoutcome queststakes queststeps questtitle reason regions repaired report reroll rerollof resume revision roll rolls round routine routines rule rules scene scenes schedule season secret secrets secretstat seed seen seq setuppending sheet shown_as shownas sign skipped slots someone somewhere stalemate start stat status stepno summary tally tallytext terms terrains text the thing things tie time to told total travel travelpercent true ts turn turns undefined undid undone unreadable unset value view viewer voided vs warning warnings was weather who whyask window winner with witnesses world yes";
+
+describe("protocol words", () => {
+  it("are the pinned set", () => {
+    expect([...PROTOCOL_WORDS].sort()).toEqual(PINNED_WORDS.split(" "));
+  });
+});
+
+describe("the event registry", () => {
+  const COMMANDS = [
+    "init",
+    "setup",
+    "quest",
+    "add",
+    "rules",
+    "world",
+    "move",
+    "travel",
+    "time",
+    "fight",
+    "counter",
+    "condition",
+    "record",
+    "learn",
+    "roll",
+    "undo",
+    "accept",
+    "repair",
+  ];
+  it("knows every command an event names, once per action, each writing only known file kinds", () => {
+    const keys = EVENT_SPECS.map((k) => `${k.command}/${k.action}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const c of COMMANDS)
+      expect(eventSpecOf({ command: c, data: {} }), c).not.toBeNull();
+    const files = new Set(FILE_KINDS.map((f) => f.id));
+    for (const k of EVENT_SPECS)
+      if (k.writes !== "*")
+        for (const w of k.writes)
+          expect(files.has(w), `${k.command}: ${w}`).toBe(true);
+  });
+  it("finds an action's own kind, else its command's, else none", () => {
+    expect(
+      eventSpecOf({ command: "quest", data: { action: "deadline" } })?.gate,
+    ).toBe("play");
+    expect(
+      eventSpecOf({ command: "quest", data: { action: "add" } })?.gate,
+    ).toBe("build");
+    expect(
+      eventSpecOf({ command: "quest", data: { action: "renamed-later" } })
+        ?.action,
+    ).toBe("*");
+    expect(eventSpecOf({ command: "quest", data: { action: 3 } })?.action).toBe(
+      "*",
+    );
+    expect(eventSpecOf({ command: "dance", data: {} })).toBeNull();
+  });
+  it("a write is allowed only to the file kinds the event names", () => {
+    const record = eventSpecOf({ command: "record", data: {} });
+    if (!record) throw new Error("record");
+    expect(specWrites(record, "knowledge")).toBe(true);
+    expect(specWrites(record, "npcs")).toBe(false);
+    expect(specWrites(record, null)).toBe(false);
+    const undo = eventSpecOf({ command: "undo", data: {} });
+    if (!undo) throw new Error("undo");
+    expect(specWrites(undo, "npcs")).toBe(true);
+  });
+  it("an unknown or damaged line still reads: the GM sees its summary, a player view nothing", () => {
+    const line = (command: string, data: Record<string, unknown>) =>
+      parseEventLine(
+        JSON.stringify({
+          v: 1,
+          seq: 1,
+          id: "ev-1",
+          ts: "2026-01-01T00:00:00.000Z",
+          minute: 0,
+          command,
+          summary: "Something old",
+          data,
+          files: [],
+          rolls: [],
+          undoes: null,
+          undoable: true,
+        }),
+      );
+    for (const e of [
+      line("dance", {}),
+      line("record", { text: 3, witnesses: ["wren"] }),
+      line("move", { witnesses: "wren" }),
+    ]) {
+      if (!e) throw new Error("parse");
+      const world = {
+        config: { ...defaultConfig("X"), party: ["wren"] },
+        entities: new Map(),
+        claims: [],
+      };
+      expect(
+        eventFor(makeLens({ kind: "party" }, world), e, new Map()),
+      ).toBeNull();
+      expect(eventFor(makeLens({ kind: "gm" }, world), e, new Map())).toBe(
+        "Something old",
+      );
+    }
+  });
+});

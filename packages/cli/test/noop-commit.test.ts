@@ -37,7 +37,7 @@ describe("commit with a noop decision", () => {
     const dir = campaign();
     const store = await run(openStore(dir));
     const first = await run(
-      store.commit(() => plan({ command: "x", summary: "s", output: 1 })),
+      store.commit(() => plan({ command: "record", summary: "s", output: 1 })),
     );
     const before = snapshot(dir, false);
     const r = await run(store.commit(nothing));
@@ -56,11 +56,11 @@ describe("commit with a noop decision", () => {
     const dir = campaign();
     const store = await run(openStore(dir));
     const first = await run(
-      store.commit(() => plan({ command: "x", summary: "s", output: 1 })),
+      store.commit(() => plan({ command: "record", summary: "s", output: 1 })),
     );
     await run(store.commit(nothing));
     const next = await run(
-      store.commit(() => plan({ command: "x", summary: "s", output: 1 })),
+      store.commit(() => plan({ command: "record", summary: "s", output: 1 })),
     );
     expect("noop" in next).toBe(false);
     expect(next.seq).toBe(first.seq + 1);
@@ -86,7 +86,7 @@ describe("commit with a noop decision", () => {
 });
 
 describe("commitProbed: refusals and noops are answered before the lock", () => {
-  const real = (): Plan => plan({ command: "x", summary: "s", output: 1 });
+  const real = (): Plan => plan({ command: "record", summary: "s", output: 1 });
 
   it("answers a noop with the real revision, without the lock or a .bardo folder", async () => {
     const dir = campaign();

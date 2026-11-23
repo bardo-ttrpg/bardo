@@ -7,9 +7,8 @@ import {
   undoneSeqs,
   voidedRolls,
 } from "../log/events.ts";
+import { eventSpecOf } from "../log/registry.ts";
 import { HIDDEN, type Lens } from "../views/lens.ts";
-
-const str = (x: unknown) => (typeof x === "string" ? x : null);
 
 /** Whether `lens` may see event `e`, and the summary it sees. Null: hidden. */
 export function eventFor(
@@ -27,52 +26,24 @@ export function eventFor(
   const seen = (id: unknown) =>
     typeof id === "string" && lens.viewers.includes(id);
   const witnessed = (w: unknown) => Array.isArray(w) && w.some(seen);
-  let summary: string | null = null;
-  switch (e.command) {
-    case "time":
-      if (e.data.action === "advance") summary = e.summary;
-      break;
-    case "move":
-    case "travel":
-    case "counter":
-    case "condition":
-    case "fight":
-      if (witnessed(e.data.witnesses)) summary = e.summary;
-      break;
-    case "init":
-    case "setup":
-      summary = e.summary;
-      break;
-    case "roll":
-      if (seen(e.data.who) || seen(e.data.vs)) summary = e.summary;
-      break;
-    case "rules":
-      if (e.data.action === "approve") summary = e.summary;
-      break;
-    case "record": {
-      const w = e.data.witnesses;
-      if (Array.isArray(w) && w.some(seen)) summary = str(e.data.text);
-      break;
-    }
-    case "quest":
-      if (
-        e.data.kind === "main" ||
-        e.data.kind === "side" ||
-        (e.data.kind === "personal" && seen(e.data.owner))
-      )
-        summary = e.summary;
-      break;
-    case "learn":
-      if (lens.kind === "character" && seen(e.data.who)) summary = e.summary;
-      break;
-    case "undo": {
-      const target = e.undoes === null ? undefined : bySeq.get(e.undoes);
-      const shown =
-        target && depth < 8 ? eventFor(lens, target, bySeq, depth + 1) : null;
-      if (shown !== null) summary = `Undid event ${e.undoes}: ${shown}`;
-      break;
-    }
-  }
+  const kind = eventSpecOf(e);
+  const data = kind?.parse(e.data) ?? null;
+  const summary =
+    kind === null || data === null
+      ? null
+      : kind.player({
+          e,
+          data,
+          lens,
+          seen,
+          witnessed,
+          shown: (seq) => {
+            const target = seq === null ? undefined : bySeq.get(seq);
+            return target && depth < 8
+              ? eventFor(lens, target, bySeq, depth + 1)
+              : null;
+          },
+        });
   const shownFired = fired
     .filter((f) => !f.gm && witnessed(f.witnesses))
     .map((f) => `${f.id}: ${f.text}`);

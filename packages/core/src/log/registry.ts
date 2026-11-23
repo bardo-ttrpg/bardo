@@ -1,0 +1,301 @@
+import { isRecord } from "../guards.ts";
+import type { Lens } from "../views/lens.ts";
+import type { EventLine } from "./events.ts";
+
+/**
+ * How an event kind stands while session zero is not finished:
+ * - `build`: it builds the world, its rules and its story, or keeps the files sound, and runs;
+ * - `creation`: it plays, except as character creation (its `creation` test says when);
+ * - `play`: it plays, and waits for session zero.
+ */
+export type GateClass = "play" | "build" | "creation";
+
+type Data = Readonly<Record<string, unknown>>;
+
+/** What a player view's summary of one event is decided from. */
+export interface PlayerSummary<D> {
+  readonly e: EventLine;
+  readonly data: D;
+  readonly lens: Lens;
+  /** Whether the view is (or includes) this character. */
+  readonly seen: (id: unknown) => boolean;
+  /** Whether any of these characters is in the view. */
+  readonly witnessed: (ids: unknown) => boolean;
+  /** How the view shows another event (for undo, which shows the event it undid). */
+  readonly shown: (seq: number | null) => string | null;
+}
+
+/**
+ * One kind of event: a command and, for a command with several, its action. It says what its
+ * data holds, which module owns it, which files it may write, whether it waits for session
+ * zero and what a player view's history shows of it. A module adds its events here and its
+ * files to FILE_KINDS; nothing else switches on an event's command.
+ */
+export interface EventSpec<D = Data> {
+  readonly command: string;
+  /** The `action` its data names, or "*" for any action of the command not listed on its own. */
+  readonly action: string;
+  readonly module: string;
+  readonly gate: GateClass;
+  /** For `creation`: whether this event is character creation for this party. */
+  readonly creation?: (data: D, party: readonly string[]) => boolean;
+  /** The file kinds (FILE_KINDS ids) it may write, or "*" for any file Bardo manages. */
+  readonly writes: readonly string[] | "*";
+  /** Its data, typed; null when a line's data is not of this kind (a hand-edited or damaged line). */
+  readonly parse: (data: Data) => D | null;
+  /** The summary a player view sees, before redaction; null when the view does not see it. */
+  readonly player: (s: PlayerSummary<D>) => string | null;
+}
+
+const str = (x: unknown) => (typeof x === "string" ? x : null);
+const any = (d: Data): Data => d;
+
+const ENTITIES = ["characters", "npcs", "places", "things"] as const;
+/** What the clock passing writes: arrivals, witnesses' knowledge, the session log, a fired deadline's quest. */
+const PASSING = [...ENTITIES, "knowledge", "session-log", "quests"] as const;
+
+const kind = <D = Data>(k: EventSpec<D>): EventSpec =>
+  k as unknown as EventSpec;
+
+/** One kind per action, plus "*" for an action this version does not know, all alike. */
+const actions = <D = Data>(
+  actionList: readonly string[],
+  k: Omit<EventSpec<D>, "action">,
+  per: Readonly<Record<string, Partial<EventSpec<D>>>> = {},
+): EventSpec[] =>
+  [...actionList, "*"].map((action) =>
+    kind<D>({ ...k, action, ...(per[action] ?? {}) }),
+  );
+
+const hidden = () => null;
+const summary = ({ e }: PlayerSummary<unknown>) => e.summary;
+const ifWitnessed = ({ e, data, witnessed }: PlayerSummary<Data>) =>
+  witnessed(data.witnesses) ? e.summary : null;
+
+/** Dice and numbers only: what rolling a stat needs (no named stat, no success pool, no check). */
+const RAW_DICE =
+  /^\s*(?:\d{0,3}d\d{1,4}(?:k[hl]\d{1,3})?|\d{1,4})(?:\s*[+-]\s*(?:\d{0,3}d\d{1,4}(?:k[hl]\d{1,3})?|\d{1,4}))*\s*$/i;
+const mine = (party: readonly string[]) => (id: unknown) =>
+  typeof id === "string" && party.includes(id);
+
+interface RollData {
+  readonly who: unknown;
+  readonly vs: unknown;
+  readonly check: unknown;
+  readonly expr: unknown;
+}
+interface RecordData {
+  readonly text: string | null;
+  readonly witnesses: unknown;
+}
+interface QuestData {
+  readonly kind: unknown;
+  readonly owner: unknown;
+}
+
+export const EVENT_SPECS: readonly EventSpec[] = [
+  kind({
+    command: "init",
+    action: "*",
+    module: "core",
+    gate: "build",
+    writes: ["config", "session-zero"],
+    parse: any,
+    player: summary,
+  }),
+  ...actions(["answer", "ask", "done"], {
+    command: "setup",
+    module: "core",
+    gate: "build",
+    writes: ["session-zero"],
+    parse: any,
+    player: summary,
+  }),
+  ...actions<QuestData>(
+    ["add", "step", "done-step", "clue", "deadline", "close"],
+    {
+      command: "quest",
+      module: "core",
+      gate: "build",
+      writes: ["quests"],
+      parse: (d) => ({ kind: d.kind, owner: d.owner }),
+      player: ({ e, data, seen }) =>
+        data.kind === "main" ||
+        data.kind === "side" ||
+        (data.kind === "personal" && seen(data.owner))
+          ? e.summary
+          : null,
+    },
+    // A deadline schedules what the world will do, like time schedule, so it waits.
+    { deadline: { gate: "play" } },
+  ),
+  kind({
+    command: "add",
+    action: "*",
+    module: "core",
+    gate: "build",
+    writes: [...ENTITIES, "config", "knowledge"],
+    parse: any,
+    player: hidden,
+  }),
+  ...actions(
+    ["add", "approve"],
+    {
+      command: "rules",
+      module: "core",
+      gate: "build",
+      writes: ["rule"],
+      parse: any,
+      player: hidden,
+    },
+    { approve: { player: summary } },
+  ),
+  ...actions(["seed", "pack", "routine", "resume"], {
+    command: "world",
+    module: "core",
+    gate: "build",
+    writes: [
+      ...ENTITIES,
+      "config",
+      "calendar",
+      "pack",
+      "geography",
+      "history",
+      "markets",
+    ],
+    parse: any,
+    player: hidden,
+  }),
+  ...["move", "travel"].map((command) =>
+    kind({
+      command,
+      action: "*",
+      module: "core",
+      gate: "play",
+      writes: PASSING,
+      parse: any,
+      player: ifWitnessed,
+    }),
+  ),
+  ...actions(
+    ["advance", "schedule", "cancel"],
+    {
+      command: "time",
+      module: "core",
+      gate: "play",
+      writes: PASSING,
+      parse: any,
+      player: hidden,
+    },
+    { advance: { player: summary } },
+  ),
+  ...actions(["start", "turn", "join", "leave", "end"], {
+    command: "fight",
+    module: "core",
+    gate: "play",
+    writes: [],
+    parse: any,
+    player: ifWitnessed,
+  }),
+  kind<Data>({
+    command: "counter",
+    action: "*",
+    module: "core",
+    gate: "creation",
+    creation: (d, party) => d.set === true && mine(party)(d.id),
+    writes: ENTITIES,
+    parse: any,
+    player: ifWitnessed,
+  }),
+  kind<Data>({
+    command: "condition",
+    action: "*",
+    module: "core",
+    gate: "creation",
+    creation: (d, party) => mine(party)(d.id),
+    writes: ENTITIES,
+    parse: any,
+    player: ifWitnessed,
+  }),
+  kind<RecordData>({
+    command: "record",
+    action: "*",
+    module: "core",
+    gate: "play",
+    writes: ["knowledge", "session-log"],
+    parse: (d) => ({ text: str(d.text), witnesses: d.witnesses }),
+    player: ({ data, witnessed }) =>
+      witnessed(data.witnesses) ? data.text : null,
+  }),
+  kind({
+    command: "learn",
+    action: "*",
+    module: "core",
+    gate: "play",
+    writes: ["knowledge"],
+    parse: any,
+    player: ({ e, data, lens, seen }) =>
+      lens.kind === "character" && seen(data.who) ? e.summary : null,
+  }),
+  kind<RollData>({
+    command: "roll",
+    action: "*",
+    module: "core",
+    gate: "creation",
+    // A plain roll of raw dice, by nobody or a party character, with no check and nobody opposed.
+    creation: (d, party) =>
+      (d.check === undefined || d.check === null) &&
+      (d.vs === undefined || d.vs === null) &&
+      typeof d.expr === "string" &&
+      RAW_DICE.test(d.expr) &&
+      (d.who === undefined || d.who === null || mine(party)(d.who)),
+    writes: ["session-log"],
+    parse: (d) => ({ who: d.who, vs: d.vs, check: d.check, expr: d.expr }),
+    player: ({ e, data, seen }) =>
+      seen(data.who) || seen(data.vs) ? e.summary : null,
+  }),
+  kind({
+    command: "undo",
+    action: "*",
+    module: "core",
+    gate: "build",
+    writes: "*",
+    parse: any,
+    player: ({ e, shown }) => {
+      const s = shown(e.undoes);
+      return s === null ? null : `Undid event ${e.undoes}: ${s}`;
+    },
+  }),
+  ...["accept", "repair"].map((command) =>
+    kind({
+      command,
+      action: "*",
+      module: "core",
+      gate: "build",
+      writes: "*",
+      parse: any,
+      player: hidden,
+    }),
+  ),
+];
+
+const BY_KEY = new Map(EVENT_SPECS.map((k) => [`${k.command}/${k.action}`, k]));
+
+/** The kind of an event: its command and action, else its command's "*"; null for a command Bardo does not know. */
+export function eventSpecOf(e: {
+  readonly command: string;
+  readonly data: Data;
+}): EventSpec | null {
+  const action = isRecord(e.data) ? e.data.action : undefined;
+  return (
+    (typeof action === "string"
+      ? BY_KEY.get(`${e.command}/${action}`)
+      : undefined) ??
+    BY_KEY.get(`${e.command}/*`) ??
+    null
+  );
+}
+
+/** Whether an event of this kind may write a file of this file kind. */
+export const specWrites = (k: EventSpec, fileKind: string | null) =>
+  k.writes === "*" || (fileKind !== null && k.writes.includes(fileKind));

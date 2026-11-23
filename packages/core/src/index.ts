@@ -1,4 +1,5 @@
 export * from "./campaign/config.ts";
+export * from "./campaign/fileKinds.ts";
 export * from "./campaign/path.ts";
 export * from "./commands/add.ts";
 export * from "./commands/check.ts";
@@ -33,6 +34,8 @@ export * from "./knowledge/telling.ts";
 export * from "./knowledge/witnesses.ts";
 export * from "./lineText.ts";
 export * from "./log/events.ts";
+export * from "./log/registry.ts";
+export * from "./modules/modules.ts";
 export * from "./rng.ts";
 export * from "./rules/bands.ts";
 export * from "./rules/resolve.ts";

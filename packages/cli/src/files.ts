@@ -14,20 +14,7 @@ import {
   writeSync,
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import {
-  CALENDAR_PATH,
-  ENTITY_FOLDERS,
-  GEOGRAPHY_PATH,
-  HISTORY_PATH,
-  MARKETS_PATH,
-  MAX_CALENDAR_FILE_BYTES,
-  MAX_ENTITY_FILE_BYTES,
-  MAX_KNOWLEDGE_FILE_BYTES,
-  MAX_PACK_FILE_BYTES,
-  MAX_RULE_FILE_BYTES,
-  MAX_WORLD_FILE_BYTES,
-  PACK_PATH,
-} from "@bardo/core";
+import { type Cap, DEFAULT_CAP, fileKindOf } from "@bardo/core";
 
 const MB = 1024 * 1024;
 
@@ -41,29 +28,7 @@ const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const errno = (e: unknown) =>
   typeof e === "object" && e !== null && "code" in e ? e.code : undefined;
 
-/**
- * How many bytes of a campaign file the store reads. `parsed`: the file's parser refuses
- * anything over `bytes` as too large before it looks at the text, so a file over the cap is
- * read as its first `bytes + 1` bytes and refused by its parser exactly as the whole file
- * would be. Otherwise a file over the cap is refused by the store without reading it.
- */
-export interface Cap {
-  readonly bytes: number;
-  readonly parsed: boolean;
-}
-
-const WORLD_FILES: ReadonlyMap<string, number> = new Map([
-  [CALENDAR_PATH, MAX_CALENDAR_FILE_BYTES],
-  [PACK_PATH, MAX_PACK_FILE_BYTES],
-  [GEOGRAPHY_PATH, MAX_WORLD_FILE_BYTES],
-  [HISTORY_PATH, MAX_WORLD_FILE_BYTES],
-  [MARKETS_PATH, MAX_WORLD_FILE_BYTES],
-]);
-
-const inFolder = (rel: string, folder: string) =>
-  rel.startsWith(`${folder}/`) &&
-  rel.endsWith(".md") &&
-  !rel.slice(folder.length + 1).includes("/");
+export type { Cap } from "@bardo/core";
 
 /** The largest journal or undo image a command writes: 2,000 entity files of 64 KB, twice. */
 export const MAX_JOURNAL_BYTES = 256 * MB;
@@ -74,21 +39,12 @@ export const MAX_JOURNAL_BYTES = 256 * MB;
 export const MAX_LOG_BYTES = 256 * MB;
 
 export function capOf(rel: string): Cap {
-  const world = WORLD_FILES.get(rel);
-  if (world !== undefined) return { bytes: world, parsed: true };
-  if (ENTITY_FOLDERS.some((f) => inFolder(rel, f)))
-    return { bytes: MAX_ENTITY_FILE_BYTES, parsed: true };
-  if (inFolder(rel, "knowledge"))
-    return { bytes: MAX_KNOWLEDGE_FILE_BYTES, parsed: true };
-  if (inFolder(rel, "rules"))
-    return { bytes: MAX_RULE_FILE_BYTES, parsed: true };
   if (rel === ".bardo/events.jsonl" || rel === ".bardo/dice.jsonl")
     return { bytes: MAX_LOG_BYTES, parsed: false };
   if (rel === ".bardo/pending.json" || rel.startsWith(".bardo/undo/"))
     return { bytes: MAX_JOURNAL_BYTES, parsed: false };
-  if (rel === "bardo.json" || rel.startsWith(".bardo/"))
-    return { bytes: 4 * MB, parsed: false };
-  return { bytes: 16 * MB, parsed: false };
+  if (rel.startsWith(".bardo/")) return { bytes: 4 * MB, parsed: false };
+  return fileKindOf(rel)?.cap ?? DEFAULT_CAP;
 }
 
 /** Removes a temp file of ours that a failed write left; best effort, as the write already failed. */

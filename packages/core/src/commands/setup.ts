@@ -1,5 +1,6 @@
 import { type Refusal, refuse } from "../errors.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
+import { EVENT_SPECS, eventSpecOf } from "../log/registry.ts";
 import {
   type Answer,
   answerOf,
@@ -22,21 +23,14 @@ import {
 import { type Noop, type Plan, plan } from "./plan.ts";
 
 /**
- * The commands (as an event names them) that may run while a campaign is in setup: building the
- * world, its rules and its story, and keeping the files sound. Every other command plays, and waits
- * for session zero, except character creation (isCreation). A new command plays until it is named here.
+ * The commands (as an event names them) that may run while a campaign is in setup: those with a
+ * kind of class `build` in the event registry (building the world, its rules and its story, and
+ * keeping the files sound). Every other command plays and waits for session zero, except
+ * character creation (isCreation). A command plays until the registry says otherwise.
  */
-export const SETUP_COMMANDS: ReadonlySet<string> = new Set([
-  "init",
-  "setup",
-  "quest",
-  "add",
-  "rules",
-  "world",
-  "undo",
-  "accept",
-  "repair",
-]);
+export const SETUP_COMMANDS: ReadonlySet<string> = new Set(
+  EVENT_SPECS.filter((k) => k.gate === "build").map((k) => k.command),
+);
 
 /**
  * Where a campaign stands, from the event log, never from a file the agent can edit:
@@ -97,32 +91,24 @@ export function readSessionZero(
   );
 }
 
-/** Dice and numbers only: what rolling a stat needs (no named stat, no success pool, no check). */
-const RAW_DICE =
-  /^\s*(?:\d{0,3}d\d{1,4}(?:k[hl]\d{1,3})?|\d{1,4})(?:\s*[+-]\s*(?:\d{0,3}d\d{1,4}(?:k[hl]\d{1,3})?|\d{1,4}))*\s*$/i;
-
 /**
- * Character creation in setup: a plain roll of raw dice, by nobody or a party character, with no
- * check and nobody opposed; a counter set (=n) or a condition on a party character. Anything else
- * a building command could do to an NPC or by dice plays, and waits.
+ * Character creation in setup: an event whose kind is of class `creation` and whose own test
+ * passes (a plain roll of raw dice by nobody or a party character; a counter set or a condition
+ * on a party character). Anything else a building command could do to an NPC or by dice plays,
+ * and waits.
  */
 export function isCreation(
   command: string,
   data: Readonly<Record<string, unknown>>,
   party: readonly string[],
 ): boolean {
-  const mine = (id: unknown) => typeof id === "string" && party.includes(id);
-  if (command === "roll")
-    return (
-      (data.check === undefined || data.check === null) &&
-      (data.vs === undefined || data.vs === null) &&
-      typeof data.expr === "string" &&
-      RAW_DICE.test(data.expr) &&
-      (data.who === undefined || data.who === null || mine(data.who))
-    );
-  if (command === "counter") return data.set === true && mine(data.id);
-  if (command === "condition") return mine(data.id);
-  return false;
+  const kind = eventSpecOf({ command, data });
+  const parsed = kind?.parse(data) ?? null;
+  return (
+    kind?.gate === "creation" &&
+    parsed !== null &&
+    kind.creation?.(parsed, party) === true
+  );
 }
 
 const questionLine = (a: Answer) => `${a.id} (${a.title})`;
@@ -148,11 +134,7 @@ export function setupGate(
   data: Readonly<Record<string, unknown>> = {},
 ): Refusal | null {
   if (world.phase !== "setup") return null;
-  if (
-    SETUP_COMMANDS.has(command) &&
-    !(command === "quest" && data.action === "deadline")
-  )
-    return null;
+  if (eventSpecOf({ command, data })?.gate === "build") return null;
   const sz = readSessionZero(world.sessionZeroText, "setup");
   if ("_tag" in sz) return sz;
   if (isCreation(command, data, world.party)) return null;
