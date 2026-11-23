@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { SETUP_QUESTIONS } from "@bardo/core";
 import { describe, expect, it } from "vitest";
 import pkg from "../package.json" with { type: "json" };
+import { answerIds } from "./helpers.ts";
 
 // setup done needs a main quest as well as the answers.
 const SMOKE_MAIN_QUEST = [
@@ -54,7 +55,10 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
       expect(waiting.status).toBe(2);
       expect(JSON.parse(waiting.stdout).error.code).toBe("SETUP_PENDING");
       for (const q of SETUP_QUESTIONS)
-        expect(inDir("setup", "answer", q.id, "--you-decide").status).toBe(0);
+        expect(
+          inDir("setup", "answer", q.id, ...answerIds(q.id), "--you-decide")
+            .status,
+        ).toBe(0);
       expect(inDir(...SMOKE_MAIN_QUEST).status).toBe(0);
       expect(inDir("setup", "done").status).toBe(0);
       const roll = spawnSync(
@@ -119,7 +123,10 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
         "error SETUP_PENDING",
       );
       for (const q of SETUP_QUESTIONS)
-        expect(inEnv("setup", "answer", q.id, "--you-decide").status).toBe(0);
+        expect(
+          inEnv("setup", "answer", q.id, ...answerIds(q.id), "--you-decide")
+            .status,
+        ).toBe(0);
       expect(inEnv(...SMOKE_MAIN_QUEST).status).toBe(0);
       expect(inEnv("setup", "done").status).toBe(0);
       const text = inEnv("roll", "2x6");

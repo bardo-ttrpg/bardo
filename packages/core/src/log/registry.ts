@@ -120,6 +120,16 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     player: hidden,
     story: false,
   }),
+  // bardo guide --write: AGENTS.md is written after it, outside the event's files, so undo has nothing of it to take back.
+  ...actions(["write"], {
+    command: "guide",
+    module: "core",
+    gate: "build",
+    writes: [],
+    parse: any,
+    player: hidden,
+    story: false,
+  }),
   ...actions(["on", "off"], {
     command: "module",
     module: "core",

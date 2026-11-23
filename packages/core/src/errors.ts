@@ -263,6 +263,10 @@ export const ERROR_CODES = {
     "refusal",
     "The command belongs to a module that is off in this campaign. Switch it on with bardo module on <id> if the game needs it.",
   ],
+  GUIDE_EDITED: [
+    "refusal",
+    "AGENTS.md has hand edits outside its ## Your notes section, so Bardo will not write it again. Move your own text under ## Your notes, or pass --force: Bardo keeps a copy of the old file in .bardo/guide-before-force.md.",
+  ],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;
 

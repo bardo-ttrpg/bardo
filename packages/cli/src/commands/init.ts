@@ -1,6 +1,7 @@
 import {
   defaultConfig,
   MAX_CAMPAIGN_NAME,
+  modulesOn,
   newSessionZero,
   type Plan,
   QUESTS_PATH,
@@ -107,10 +108,11 @@ export const init = Command.make(
             .pipe(Effect.mapError((e) => bardoError("INTERNAL", String(e))));
         const store = yield* openStore(dir, storeOptions());
         emission.opened(store);
+        const config = defaultConfig(name);
         const warnings: { code: string; message: string; path?: string }[] = [];
         for (const [file, text] of [
           ["README.md", readme(name)],
-          ["AGENTS.md", agentsGuide(name)],
+          ["AGENTS.md", agentsGuide(name, modulesOn(config))],
           ["CLAUDE.md", claudeGuide],
         ] as const) {
           if ((yield* store.readRaw(file)) !== null)
@@ -121,7 +123,6 @@ export const init = Command.make(
             });
           else yield* store.writeAtomic(file, text);
         }
-        const config = defaultConfig(name);
         const r = yield* store.commit(
           () =>
             ({

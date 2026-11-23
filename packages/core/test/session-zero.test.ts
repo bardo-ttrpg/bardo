@@ -407,6 +407,7 @@ describe("the setup gate", () => {
     "repair",
     "upgrade",
     "module",
+    "guide",
   ];
   const PLAY = [
     "roll",

@@ -14,7 +14,7 @@ const PINNED_WORDS =
 
 // The words the modules milestone (M7) added, every one a compound key or a module id.
 const M7_WORDS =
-  "combat core entities goodfor ison modulechoices moduleid modulelist modulename rerolls switchedoff switchedon upgraded";
+  "combat core entities goodfor guideforced guidekept guidetext ison modulechoices moduleid modulelist modulename moduleson rerolls switchedoff switchedon upgraded";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {

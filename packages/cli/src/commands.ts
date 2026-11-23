@@ -3,6 +3,7 @@ import { add } from "./commands/add.ts";
 import { check } from "./commands/check.ts";
 import { condition, counter } from "./commands/counter.ts";
 import { fight } from "./commands/fight.ts";
+import { guide } from "./commands/guide.ts";
 import { history } from "./commands/history.ts";
 import { init } from "./commands/init.ts";
 import { learn } from "./commands/learn.ts";
@@ -25,6 +26,7 @@ export const command = bardo.pipe(
     init,
     setup,
     module,
+    guide,
     quest,
     add,
     scene,

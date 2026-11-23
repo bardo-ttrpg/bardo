@@ -6,8 +6,10 @@ import {
   defaultEngine,
   ERROR_CODES,
   isRecord,
+  modulesOn,
   openMainQuest,
   PACK_PATH,
+  parseConfig,
   parseDiceLine,
   parseEngine,
   parseEventLine,
@@ -27,6 +29,7 @@ import { Command, Flag } from "effect/cli";
 import { type BardoError, bardoError, ReportedError } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
+import { GUIDE_PATH, readGuideFile } from "../templates/guide.ts";
 import { calendarOf, gmMark, open, openUnrecovered, run } from "./shared.ts";
 
 /**
@@ -92,8 +95,33 @@ const campaignReport = (store: Store, gm: boolean) =>
     return {
       ...report,
       errors: [...refused, ...report.errors, ...story.errors],
-      warnings: [...report.warnings, ...story.warnings],
+      warnings: [
+        ...report.warnings,
+        ...story.warnings,
+        ...(yield* guideIssues(store, configText)),
+      ],
     };
+  });
+
+/**
+ * A guide Bardo wrote for other modules than the ones on now (a command stopped before it wrote
+ * AGENTS.md again, or it was left because of hand edits): GUIDE_STALE.
+ */
+const guideIssues = (store: Store, configText: string | null) =>
+  Effect.gen(function* () {
+    const c = configText === null ? null : parseConfig(configText);
+    const text = yield* store.readRaw(GUIDE_PATH);
+    if (!c?.ok || text === null) return [];
+    const was = readGuideFile(text).modules;
+    const now = modulesOn(c.config);
+    if (was === null || was.join(",") === now.join(",")) return [];
+    return [
+      {
+        code: "GUIDE_STALE",
+        message: `${GUIDE_PATH} was written for ${was.length ? was.join(", ") : "the core only"}, but ${now.length ? now.join(", ") : "no module"} ${now.length === 1 ? "is" : "are"} on now: run bardo guide --write.`,
+        path: GUIDE_PATH,
+      },
+    ];
   });
 
 /**

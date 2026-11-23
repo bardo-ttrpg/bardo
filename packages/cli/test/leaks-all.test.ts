@@ -355,6 +355,8 @@ describe("every M2 command keeps every planted secret out of player views", () =
     await both(["module", "on", "combat"], { mutates: true, keep: true });
     await both(["setup"]);
     await both(["check", "--fix"]);
+    await both(["guide"]);
+    await both(["guide", "--write"]);
   });
 
   it("history, scene and check afterwards", async () => {

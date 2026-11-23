@@ -1,4 +1,35 @@
-import { ERROR_CODES, EXIT_CODES, STALL_DAYS, STALL_EVENTS } from "@bardo/core";
+import {
+  ERROR_CODES,
+  EXIT_CODES,
+  MODULE_IDS,
+  MODULES,
+  STALL_DAYS,
+  STALL_EVENTS,
+  sha256Hex,
+} from "@bardo/core";
+
+/** Whether a module is on in the campaign the guide is for. */
+type On = (id: string) => boolean;
+
+/**
+ * One module's part of the guide: its own sections, its rows of the command table, and the
+ * words it adds to the core's sections. Its error rows come from the module registry
+ * (ModuleSpec.errors). A module that is off leaves all of it out.
+ */
+interface ModuleGuide {
+  readonly sections: readonly string[];
+  readonly rows: readonly string[];
+  /** Commands that play, named in session zero's list of what waits. */
+  readonly plays?: string;
+  /** Commands that build, named in session zero's list of what stays open. */
+  readonly builds?: string;
+  /** A sentence for session zero. */
+  readonly setupNote?: string;
+  /** Commands named in session zero's step that builds the world from the answers. */
+  readonly buildWith?: string;
+  /** A sentence for "Setting up a campaign". */
+  readonly setupSentence?: string;
+}
 
 const hardRules = `## Hard rules
 
@@ -8,18 +39,41 @@ const hardRules = `## Hard rules
 4. Never act, speak or think for the player's characters. Describe the world and what it does; the player decides what their characters do, say and feel.
 5. Hold session zero before the first scene, and keep to the player's limits from it (lines never appear; veils stay off-screen) in every session.`;
 
-const sessionZero = `## Session zero
+/** The words each module that is on adds to a core section. */
+const fromModules = (
+  m: On,
+  part: "plays" | "builds" | "setupNote" | "setupSentence" | "buildWith",
+) =>
+  MODULE_IDS.filter(m)
+    .map((id) => MODULE_GUIDES[id]?.[part] ?? "")
+    .join("");
 
-A new campaign starts in **setup**: before the first scene you and the player hold a session zero, and Bardo refuses the commands that play (\`roll\` with a stat, a pool, \`--check\` or \`--vs\`, \`record\`, \`learn\`, \`move\`, \`travel\`, \`time advance\`, \`time schedule\`, \`quest deadline\`, \`fight\`, and \`counter\` changes) with \`SETUP_PENDING\` until it is done. Building stays open: \`add\`, \`name\`, \`world\`, \`rules\`, \`quest\`, \`scene\`, \`history\`, \`check\`, \`setup\` and \`undo\`. So does character creation, when its answer calls for it: plain dice for a player character (\`bardo roll 3d6 --who <character> --reason "Character creation: <stat>"\`), setting its counters (\`bardo counter <character> hp =10\`) and its conditions. These are for creation only: never roll a fight, a hit or any other story moment with them, or set a counter to show damage; play waits for \`bardo setup done\`. \`bardo world routine\` is building too: the clock does not run in setup, so a routine only places an NPC where its day puts it, as \`add --at\` does. Bardo knows from its own event log and state whether session zero is done: editing, renaming or deleting \`story/session-zero.md\` never finishes it.
+const sessionZero = (m: On) => {
+  const plays = fromModules(m, "plays");
+  const builds = fromModules(m, "builds");
+  const note = fromModules(m, "setupNote");
+  const buildWith = fromModules(m, "buildWith");
+  return `## Session zero
+
+A new campaign starts in **setup**: before the first scene you and the player hold a session zero, and Bardo refuses the commands that play (\`roll\` with a stat, a pool, \`--check\` or \`--vs\`, \`record\`, \`learn\`, \`move\`, \`travel\`, \`time advance\`, \`time schedule\`, \`quest deadline\`, ${plays}and \`counter\` changes) with \`SETUP_PENDING\` until it is done. Building stays open: \`add\`, \`name\`, ${builds}\`rules\`, \`quest\`, \`scene\`, \`history\`, \`check\`, \`setup\`, \`module\`, \`guide\` and \`undo\`. So does character creation, when its answer calls for it: plain dice for a player character (\`bardo roll 3d6 --who <character> --reason "Character creation: <stat>"\`), setting its counters (\`bardo counter <character> hp =10\`) and its conditions. These are for creation only: never roll a fight, a hit or any other story moment with them, or set a counter to show damage; play waits for \`bardo setup done\`.${note} Bardo knows from its own event log and state whether session zero is done: editing, renaming or deleting \`story/session-zero.md\` never finishes it.
 
 1. Run \`bardo setup\`. It prints the next question, why it matters, a suggested way to ask it and what "you decide" means for it.
 2. Ask the player that ONE question, in plain words, with the suggestion. Never ask two at once, and never answer for the player.
-3. Wait for the answer, then record it in the player's words: \`bardo setup answer <id> "<answer>"\`. When the player leaves it to you, \`bardo setup answer <id> --you-decide\`, then decide as the help says and tell the player what you chose. Run it again to change an answer.
+3. Wait for the answer, then record it in the player's words: \`bardo setup answer <id> "<answer>"\`. When the player leaves it to you, \`bardo setup answer <id> --you-decide\`, then decide as the help says and tell the player what you chose. Run it again to change an answer. The modules question takes module ids instead of words: \`bardo setup\` lists each module with what it is good for; suggest the ones the game and its rulebook need, and record the player's choice with \`bardo setup answer modules <ids...>\` (\`none\` for the core alone, \`--you-decide\` with the ids you chose when the player leaves it to you). It switches those modules on and the others off.
 4. Run \`bardo setup\` again for the next question, until none is left. Add a question of your own with \`bardo setup ask "<question>"\` when the game needs one.
-5. Build the world and the characters from the answers (\`bardo add\`, \`bardo world\`, \`bardo rules add\`), and make the main quest from the length-and-goal answer: \`bardo quest add "<title>" --kind main --goal "<goal>"\` (see "Quests").
+5. Build the world and the characters from the answers (\`bardo add\`, ${buildWith}\`bardo rules add\`), and make the main quest from the length-and-goal answer: \`bardo quest add "<title>" --kind main --goal "<goal>"\` (see "Quests").
 6. Run \`bardo setup done\` before the first scene. It refuses (\`SETUP_INCOMPLETE\`) and lists what is missing until every question has an answer and a main quest is open. Then open the game with the opening answer.
 
 Never skip session zero or work around it. The answers stay in \`story/session-zero.md\`: at the start of every session run \`bardo setup --all\` and play by them. The limits are the player's lines (never in the story) and veils (only off-screen): \`bardo scene\` shows them at the top; respect them always, in every scene, whatever the rulebook or the dice say. A campaign made before session zero counts as set up; you may still ask its questions and record the answers.`;
+};
+
+const modules = `## Modules
+
+Every campaign has the core: session zero, rules and dice, secrets and knowledge, the log, undo and check, the clock, quests, and characters, NPCs, places and things. Modules add what only some games need, and session zero chooses them (its modules question). A campaign's guide, its \`AGENTS.md\`, covers the core and the modules that are on, and Bardo writes it again when they change.
+
+- \`bardo module\` lists the modules, which are on, and what each is good for. \`bardo module on <id>...\` switches modules on when the story comes to need one; \`bardo module off <id>...\` switches them off. Both are events, so \`bardo undo\` covers them. Switch one on only when the game needs it, and tell the player.
+- A module that is off keeps its files: switching it on again brings back everything. Its commands refuse with \`MODULE_OFF\`, whose hint says how to switch it on.
+- Put your own notes for the GM under \`## Your notes\` at the end of \`AGENTS.md\`: Bardo keeps them when it writes the guide again. \`bardo guide\` prints the guide for this campaign and \`bardo guide --write\` writes it again; when the file has other hand edits, Bardo leaves it as it is and warns \`GUIDE_EDITED\`, and \`bardo guide --write --force\` replaces it, keeping a copy of the old file in \`.bardo/guide-before-force.md\`.`;
 
 const quests = `## Quests
 
@@ -50,6 +104,7 @@ const rules = `## Rules and dice
 - Any game system works. If \`bardo.json\` sets \`dice\` (for example \`"dice": "2d6"\`), or the player has already said which dice to use, roll plain rolls with them without asking, each with a \`--reason\`. Ask only when no dice are set at all, and before adopting a new named check.
 - \`bardo roll\` accepts dice terms, numbers and named stats: \`2d6+1\`, \`d20+STR\`, \`4d6kh3\` (keep the highest 3), \`2d20kl1\` (keep the lowest), \`6d10>=8\` (count the dice showing 8 or more). A named stat (\`+STR\`) is read from the roller's facts or counters, so pass \`--who\`.
 - A named check is a rule file, \`rules/<id>.md\`, with its roll and outcome bands. \`bardo roll --check <id> --who <character>\` rolls it with that character's stats and reports the band. Bardo refuses a draft (\`CHECK_NOT_APPROVED\`) and a rule that changed after the player approved it (\`CHECK_CHANGED\`). \`--vs <id>\` makes it an opposed check when the rule says who wins a tie.
+- A counter or fact whose key is also under \`secret:\` (an NPC's hidden hp) is the GM's: player views show its value, and the total of any roll that adds it, as \`[hidden]\`, and whether it reached 0 as \`null\`; history keeps such a total hidden even after the key stops being secret. \`bardo scene --gm --as <id>\` and \`bardo history --gm --rolls\` show them; never show those to the player.
 
 ## Drafting checks
 
@@ -63,13 +118,11 @@ Bands go highest first: \`10+\` (10 or more), \`7-9\`, \`-6\` (6 or less), \`7\`
 
 ## No rules
 
-When the campaign has no rules for something, ask the player for rules, or at least for the dice they want. Until then, use plain \`bardo roll\` with the \`dice\` in \`bardo.json\`.
+When the campaign has no rules for something, ask the player for rules, or at least for the dice they want. Until then, use plain \`bardo roll\` with the \`dice\` in \`bardo.json\`.`;
 
-## No combat rules
-
-\`bardo.json\` \`"combat"\` names the rule fights use, \`"none"\` when the system has no combat rules, or \`null\` when nobody has decided. When it is \`null\` and a fight begins, ask the player how they want to resolve fights before you start one.`;
-
-const setup = `## Setting up a campaign
+const setup = (m: On) => {
+  const packNote = fromModules(m, "setupSentence");
+  return `## Setting up a campaign
 
 When the player gives you a setting or a rulebook, read it yourself and build the campaign with \`bardo add\`:
 
@@ -82,14 +135,14 @@ bardo add thing "Brass Key" --at wren
 \`\`\`
 
 - Characters are the player's party; NPCs are everyone else. Things can lie at a place or be carried.
-- Before you name a new NPC, or a player character the player asks you to name, run \`bardo name --gm\` with what you know of them: \`--at <place>\`, \`--people <id>\`, \`--status <status>\`, \`--family <name>\` or \`--parent <name>\`. Pick one of its names, then \`bardo add\` it. It never offers a name the campaign already uses, and its output is GM-only: never show it to the player. A place's people is its \`people\` fact (\`--fact people=<id>\`). The peoples, their sounds and their name forms are in \`rules/world/pack.json\`; adapt them to the campaign's genre with the rest of the pack.
+- Before you name a new NPC, or a player character the player asks you to name, run \`bardo name --gm\` with what you know of them: \`--at <place>\`, \`--people <id>\`, \`--status <status>\`, \`--family <name>\` or \`--parent <name>\`. Pick one of its names, then \`bardo add\` it. It never offers a name the campaign already uses, and its output is GM-only: never show it to the player. A place's people is its \`people\` fact (\`--fact people=<id>\`).${packNote}
 - Exits are one-way: add them on both places. \`--exit place:minutes\` records how long the leg takes. An exit may name a place you add later; only a place may take that id (\`EXIT_TARGET\`).
 - Put secrets in \`--gm-text\` or \`--secret key=value\`, never in \`--text\`. \`bardo check\` warns when a secret appears in normal prose. Make each secret value at least 2 characters: player views hide a value wherever it appears, but cannot hide a single letter or digit, so \`bardo add\` refuses one and \`bardo check\` reports it as the error \`SECRET_TOO_SHORT\`; use a longer value or put it under \`## GM only\`. Without \`--id\`, an entity with \`--shown-as\` gets its id from the shown-as text (\`hooded-pilgrim\`), never from the hidden name; if you choose an \`--id\` for it, keep it neutral (\`bardo add\` refuses one that gives the name away with \`ID_REVEALS_NAME\`, and \`bardo check\` warns about such a file). A shown-as must not hold the name it hides (\`Thug\` shown as \`a scarred thug\` hides nothing), nor the hidden name of anyone else: \`bardo add\` refuses it and \`bardo check\` reports the error \`SHOWN_AS_REVEALS_NAME\`. Player views cannot search for a secret value that is \`true\`, \`false\`, a word Bardo's own output uses (such as \`order\` or \`name\`) or only punctuation: they hide the secret field itself, but not that value elsewhere, and \`bardo add\` and \`bardo check\` warn \`SECRET_NOT_HIDEABLE\`.
 - Never copy rulebook text into the campaign. Write the rules in your own words.
 - Give every exit its minutes (\`--exit place:minutes\`): \`move\` and \`travel\` run the clock by them, and \`travel\` refuses a leg without a time. Travel modes go in \`bardo.json\`: \`"travel": {"modes": {"foot": 1, "horse": 0.5}}\` multiplies the minutes.
-- A calendar is optional: \`rules/world/calendar.md\` (hours per day, start date, months, weekdays; see the example campaign). Without one, time shows as \`Day N, HH:MM\`.
 - After editing a file by hand, run \`bardo check\`; \`bardo check --accept\` adopts the edit. Files that were already there before Bardo's first change (a copied example, files you wrote first) are adopted as they are by that first change; only later edits count as hand edits.
 - Use \`bardo check --gm\` when you need to repair files: it shows real file paths and names, where the party view of \`check\` shows a path with a hidden name replaced (\`npcs/a hooded pilgrim.md\`). Never paste its output to the player.`;
+};
 
 const time = `## Time
 
@@ -97,70 +150,115 @@ const time = `## Time
 - Schedule what the world will act on: \`bardo time schedule "<what happens>" --in 2h --at <place>\`. When the clock passes that time, it fires: whoever is at the place then witnesses it, and learns it. \`--gm\` makes it GM-only. \`bardo time schedule --list\` (\`--gm\` for all) and \`--cancel <id>\` manage them. At most 20 can be pending, and at most 3 fire per advance (the rest fire on the next).
 - Move characters with \`bardo move <ids...> --to <place>\` (one exit) or \`bardo travel <ids...> --to <place> [--by <mode>]\` (the shortest route). Never edit \`at:\` by hand. \`move --force --reason "<why>"\` is for story fiat (a teleport); it is flagged in history.`;
 
-const fights = `## Fights
+const style = `## House style
 
-- \`bardo fight start <ids...> --initiative <dice>\` (or \`--order a,b,c\`), then \`bardo fight turn\` after each combatant acts, \`bardo fight join <id>\` and \`bardo fight leave <id> --reason "<why>"\` for arrivals, the defeated and the fled, and \`bardo fight end\`. \`bardo fight\` shows whose turn it is.
-- Resolve each exchange with the approved combat rule (\`bardo roll --check <rule>\`), then apply the result with \`bardo counter <id> hp -3 --reason "<rule>"\` and \`bardo condition <id> add prone\`. Apply damage only as the approved rules say: Bardo tracks the numbers and never decides what a hit does.
-- A counter or fact whose key is also under \`secret:\` (an NPC's hidden hp) is the GM's: player views show its value, and the total of any roll that adds it, as \`[hidden]\`, and whether it reached 0 as \`null\`; history keeps such a total hidden even after the key stops being secret. \`bardo scene --gm --as <id>\` and \`bardo history --gm --rolls\` show them; never show those to the player.`;
+Narrate in the second person and the present tense. Be concrete and concise. These defaults give way to the \`style\` settings in \`bardo.json\` (\`tone\`, \`narration\`) when they are set.`;
 
-const world = `## The world
+const MODULE_GUIDES: Readonly<Record<string, ModuleGuide>> = {
+  world: {
+    sections: [
+      `## The world
 
 - Run \`bardo world seed\` only when the player wants a generated world; a campaign without one works as it is. It fills blanks only: settlements and sites become places (\`places/<id>.md\`, with exits and their minutes), and the world map, its history and its markets go to \`rules/world/\`. Of the files already there it changes only these, and only by adding to them: this world's own places (the ones \`rules/world/geography.md\` lists) gain exits when the world grows, each \`--join\` target gains the road's exit, \`--routines\` adds a routine to each NPC that has none, \`bardo.json\` gains the seed, and the world files in \`rules/world/\` gain the new records. Any other file at a path or id it would generate is a conflict: it refuses (\`WORLD_CONFLICT\`), lists the paths and changes nothing. \`bardo undo\` removes exactly what it made. \`--regions <n>\` sets how many regions (at most 200 files per run), \`--join <place>\` links a place you made to the generated world by road, and \`--routines\` gives every NPC without one a daily routine.
 - The world's words are in \`rules/world/pack.json\`: names, terrains, goods and prices, weather, festivals, eras, the moon and the calendar's names. \`bardo world pack use default\` or \`neutral\` copies a built-in pack; adapt it to the campaign's genre (any setting, from sci-fi to modern) before seeding by editing the JSON directly with your file-editing tool (never with a script), and run \`bardo check\` after editing it. Set the pack before \`bardo world seed\`: the generated files keep the words they were made with. A pack chosen after the seed keeps the goods and terrains the world already uses, but the world cannot grow under other names (\`PACK_IN_USE\`); to re-word a seeded world, \`bardo undo\` the seed, set the pack, and seed again.
 - An NPC with a routine is where its routine says at the current time: \`bardo world routine <npc> --home <place> --slot "08:00-18:00 <place>" --slot "18:00-22:00 <place> Moonday, Restday"\`. In a slot it is at the slot's place. Outside every slot it is at its routine's \`home\`, or at its \`at:\` when that home is no place; \`pinned: true\` wins over both and keeps it at its \`at:\`. Scenes, witnesses and \`fight start\` follow it (\`fight start\` refuses \`NOT_HERE\` for a combatant who is elsewhere; \`--force --reason\` overrides). \`bardo move\` of such an NPC pins it (\`pinned: true\`) where it went; \`bardo world routine <npc> --resume\` sends it back to its day.
 - \`bardo scene\` and \`bardo time\` add a world line for the party's place: today's weather, a festival, the market's prices, and who is there by routine. \`bardo world\` shows what is local to the party: the date, the weather, festival and prices here, and news from places the party has been. Use them as material for narration; Bardo computes them and never stores them.
-- \`bardo world --gm\` is the full report (regions, settlements, routes, history by era, every market, a forecast and where every NPC is). Use it to prepare; never show it to the player.`;
+- \`bardo world --gm\` is the full report (regions, settlements, routes, history by era, every market, a forecast and where every NPC is). Use it to prepare; never show it to the player.`,
+    ],
+    rows: [
+      `| \`bardo world [--gm]\` | The world here and now, as the party knows it; \`--gm\` the full report (never show it to the player). |`,
+      `| \`bardo world seed [--regions <n>] [--seed <hex>] [--join <place>]... [--routines]\` | Fill the world's blanks from its seed, only when the player wants a generated world. |`,
+      `| \`bardo world pack use default\\|neutral\` | Copy a built-in world pack into \`rules/world/pack.json\`. |`,
+      `| \`bardo world routine <npc> --home <place> --slot "<from>-<to> <place> [weekdays]"...\` / \`--resume\` | Give an NPC a daily routine; let a pinned NPC keep to it again. |`,
+    ],
+    builds: "`world`, ",
+    buildWith: "`bardo world`, ",
+    setupNote:
+      " `bardo world routine` is building too: the clock does not run in setup, so a routine only places an NPC where its day puts it, as `add --at` does.",
+    setupSentence:
+      " The peoples, their sounds and their name forms are in `rules/world/pack.json`; adapt them to the campaign's genre with the rest of the pack.",
+  },
+  calendar: {
+    sections: [
+      `## Calendar
 
-const style = `## House style
+- The calendar is \`rules/world/calendar.md\` (hours per day, start date, months, weekdays; see the example campaign). The clock, scenes and schedules show dates from it. Without the file, time shows as \`Day N, HH:MM\`.`,
+    ],
+    rows: [],
+  },
+  combat: {
+    sections: [
+      `## No combat rules
 
-Narrate in the second person and the present tense. Be concrete and concise. These defaults give way to the \`style\` settings in \`bardo.json\` (\`tone\`, \`narration\`) when they are set.`;
+\`bardo.json\` \`"combat"\` names the rule fights use, \`"none"\` when the system has no combat rules, or \`null\` when nobody has decided. When it is \`null\` and a fight begins, ask the player how they want to resolve fights before you start one.`,
+      `## Fights
 
-const commands = `## Commands
+- \`bardo fight start <ids...> --initiative <dice>\` (or \`--order a,b,c\`), then \`bardo fight turn\` after each combatant acts, \`bardo fight join <id>\` and \`bardo fight leave <id> --reason "<why>"\` for arrivals, the defeated and the fled, and \`bardo fight end\`. \`bardo fight\` shows whose turn it is.
+- Resolve each exchange with the approved combat rule (\`bardo roll --check <rule>\`), then apply the result with \`bardo counter <id> hp -3 --reason "<rule>"\` and \`bardo condition <id> add prone\`. Apply damage only as the approved rules say: Bardo tracks the numbers and never decides what a hit does.`,
+    ],
+    rows: [
+      `| \`bardo fight start\\|turn\\|join\\|leave\\|end\` / \`bardo fight\` | Track a fight's turn order and rounds. |`,
+    ],
+    plays: "`fight`, ",
+  },
+};
+
+const commandTable = (m: On) =>
+  [
+    `## Commands
 
 Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir>\` (or the \`BARDO_CAMPAIGN\` environment variable).
 
 | Command | What it does |
-| --- | --- |
-| \`bardo setup [--all]\` | Session zero: the next question to ask, with its help; \`--all\` every question and answer. |
-| \`bardo setup answer <id> "<answer>"\` / \`--you-decide\` | Record the player's answer to one question (again to replace it). |
-| \`bardo setup ask "<question>"\` | Add a setup question of your own. |
-| \`bardo setup done\` | Finish session zero: every question answered and a main quest open. |
-| \`bardo quest add "<title>" --kind main\\|side\\|secret\\|personal --goal "<goal>" [--stakes] [--giver <id>] [--owner <character>] [--step "<step>"]...\` | A quest: what the story drives toward. |
-| \`bardo quest step <id> "<step>"\` / \`--done <n>\` | Add a step; mark step n done. |
-| \`bardo quest clue <id> <claim-id\\|"text"> [--gm]\` | Tie a clue to a quest. |
-| \`bardo quest deadline <id> --in <duration> "<what happens>" [--at <place>]\` | A deadline on the world clock. |
-| \`bardo quest close <id> --done\\|--failed\\|--abandoned "<outcome>"\` | End a quest with its outcome. |
-| \`bardo quest list [--as <character> \\| --gm] [--all]\` / \`bardo quest show <id>\` | The quests the view knows; one quest with its steps, clues and deadline. |
-| \`bardo scene [--as <character> \\| --gm [--as <id>]]\` | Where the party is and what is there, as the party knows it. |
-| \`bardo roll <dice> [--who] [--reason]\` | One fair roll, logged with its reason. |
-| \`bardo roll --check <rule> --who <id> [--vs <id>] [--reason]\` | An approved check: its roll, with the roller's stats, and its band. |
-| \`bardo rules add <id> --roll <dice> [--band "10+:hit"]... [--tie] [--text]\` | Draft a named check. |
-| \`bardo rules approve <id>\` | Approve it, only after the player said yes to the exact rule shown. |
-| \`bardo rules list\` / \`bardo rules show <id> [--gm]\` | The checks and their status; one check as the player may see it. |
-| \`bardo time\` / \`bardo time advance <duration> [--reason]\` | The time; let time pass. |
-| \`bardo time schedule "<text>" --in <duration> [--at <place>] [--gm]\` | Something the world will do; \`--list\`, \`--cancel <id>\`. |
-| \`bardo move <ids...> --to <place> [--force --reason]\` | Move along one exit; the clock runs for the leg. |
-| \`bardo travel <ids...> --to <place> [--by <mode>]\` | Travel by the shortest route; the clock runs for every leg. |
-| \`bardo fight start\\|turn\\|join\\|leave\\|end\` / \`bardo fight\` | Track a fight's turn order and rounds. |
-| \`bardo counter <id> <name> <+n\\|-n\\|=n> [--reason]\` | Change a counter (hp, stress, ammo); reports 0 or below. |
-| \`bardo condition <id> add\\|remove <name>\` | Add or remove a condition. |
-| \`bardo record "<text>" [--who a,b] [--gm] [--at <place>]\` | Something happened; witnesses learn it. |
-| \`bardo name --gm [--at <place>] [--people <id>] [--status <s>] [--family <name>] [--parent <name>] [--count <n>]\` | GM only: names for a new NPC or character, from the pack's peoples. |
-| \`bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--secret <id>:<key>] [--quest <id>] [--forget <claimId>]\` | One character learns or forgets one thing, a name, a secret or a quest. |
-| \`bardo add character\\|npc\\|place\\|thing "<name>" [...]\` | A new entity. |
-| \`bardo check [--accept\\|--fix] [--gm]\` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). \`--accept\` adopts hand edits; \`--fix\` repairs a torn last log line left by a crash; \`--gm\` is the GM repair view, with real paths (never show it to the player). |
-| \`bardo history [-n <count>] [--rolls] [--as <character> \\| --gm [--as <id>]]\` | What happened, newest last, as the party knows it; re-rolls are flagged. |
-| \`bardo undo\` | Restores the files, the clock, the fight and the schedule before the latest event; its rolls stay in the log, voided. |
-| \`bardo world [--gm]\` | The world here and now, as the party knows it; \`--gm\` the full report (never show it to the player). |
-| \`bardo world seed [--regions <n>] [--seed <hex>] [--join <place>]... [--routines]\` | Fill the world's blanks from its seed, only when the player wants a generated world. |
-| \`bardo world pack use default\\|neutral\` | Copy a built-in world pack into \`rules/world/pack.json\`. |
-| \`bardo world routine <npc> --home <place> --slot "<from>-<to> <place> [weekdays]"...\` / \`--resume\` | Give an NPC a daily routine; let a pinned NPC keep to it again. |`;
+| --- | --- |`,
+    `| \`bardo setup [--all]\` | Session zero: the next question to ask, with its help; \`--all\` every question and answer. |`,
+    `| \`bardo setup answer <id> "<answer>"\` / \`--you-decide\` | Record the player's answer to one question (again to replace it). |`,
+    `| \`bardo setup ask "<question>"\` | Add a setup question of your own. |`,
+    `| \`bardo setup done\` | Finish session zero: every question answered and a main quest open. |`,
+    `| \`bardo module\` / \`bardo module on|off <id>...\` | The modules, which are on and what each is good for; switch them on or off. |`,
+    `| \`bardo guide [--write [--force]]\` | This campaign's guide; \`--write\` writes AGENTS.md again from the modules that are on. |`,
+    `| \`bardo quest add "<title>" --kind main\\|side\\|secret\\|personal --goal "<goal>" [--stakes] [--giver <id>] [--owner <character>] [--step "<step>"]...\` | A quest: what the story drives toward. |`,
+    `| \`bardo quest step <id> "<step>"\` / \`--done <n>\` | Add a step; mark step n done. |`,
+    `| \`bardo quest clue <id> <claim-id\\|"text"> [--gm]\` | Tie a clue to a quest. |`,
+    `| \`bardo quest deadline <id> --in <duration> "<what happens>" [--at <place>]\` | A deadline on the world clock. |`,
+    `| \`bardo quest close <id> --done\\|--failed\\|--abandoned "<outcome>"\` | End a quest with its outcome. |`,
+    `| \`bardo quest list [--as <character> \\| --gm] [--all]\` / \`bardo quest show <id>\` | The quests the view knows; one quest with its steps, clues and deadline. |`,
+    `| \`bardo scene [--as <character> \\| --gm [--as <id>]]\` | Where the party is and what is there, as the party knows it. |`,
+    `| \`bardo roll <dice> [--who] [--reason]\` | One fair roll, logged with its reason. |`,
+    `| \`bardo roll --check <rule> --who <id> [--vs <id>] [--reason]\` | An approved check: its roll, with the roller's stats, and its band. |`,
+    `| \`bardo rules add <id> --roll <dice> [--band "10+:hit"]... [--tie] [--text]\` | Draft a named check. |`,
+    `| \`bardo rules approve <id>\` | Approve it, only after the player said yes to the exact rule shown. |`,
+    `| \`bardo rules list\` / \`bardo rules show <id> [--gm]\` | The checks and their status; one check as the player may see it. |`,
+    `| \`bardo time\` / \`bardo time advance <duration> [--reason]\` | The time; let time pass. |`,
+    `| \`bardo time schedule "<text>" --in <duration> [--at <place>] [--gm]\` | Something the world will do; \`--list\`, \`--cancel <id>\`. |`,
+    `| \`bardo move <ids...> --to <place> [--force --reason]\` | Move along one exit; the clock runs for the leg. |`,
+    `| \`bardo travel <ids...> --to <place> [--by <mode>]\` | Travel by the shortest route; the clock runs for every leg. |`,
+    `| \`bardo counter <id> <name> <+n\\|-n\\|=n> [--reason]\` | Change a counter (hp, stress, ammo); reports 0 or below. |`,
+    `| \`bardo condition <id> add\\|remove <name>\` | Add or remove a condition. |`,
+    `| \`bardo record "<text>" [--who a,b] [--gm] [--at <place>]\` | Something happened; witnesses learn it. |`,
+    `| \`bardo name --gm [--at <place>] [--people <id>] [--status <s>] [--family <name>] [--parent <name>] [--count <n>]\` | GM only: names for a new NPC or character, from the pack's peoples. |`,
+    `| \`bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--secret <id>:<key>] [--quest <id>] [--forget <claimId>]\` | One character learns or forgets one thing, a name, a secret or a quest. |`,
+    `| \`bardo add character\\|npc\\|place\\|thing "<name>" [...]\` | A new entity. |`,
+    `| \`bardo check [--accept\\|--fix] [--gm]\` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). \`--accept\` adopts hand edits; \`--fix\` repairs a torn last log line left by a crash; \`--gm\` is the GM repair view, with real paths (never show it to the player). |`,
+    `| \`bardo history [-n <count>] [--rolls] [--as <character> \\| --gm [--as <id>]]\` | What happened, newest last, as the party knows it; re-rolls are flagged. |`,
+    `| \`bardo undo\` | Restores the files, the clock, the fight and the schedule before the latest event; its rolls stay in the log, voided. |`,
+    ...MODULE_IDS.filter(m).flatMap((id) => MODULE_GUIDES[id]?.rows ?? []),
+  ].join("\n");
 
-const errorTable = () => {
-  const rows = Object.entries(ERROR_CODES).map(
-    ([code, [kind, text]]) =>
-      `| \`${code}\` | ${EXIT_CODES[kind]} | ${text.replace(/\|/g, "\\|")} |`,
-  );
+const moduleOfError = new Map(
+  MODULES.flatMap((mod) => mod.errors.map((code) => [code, mod.id] as const)),
+);
+
+const errorTable = (m: On) => {
+  const rows = Object.entries(ERROR_CODES)
+    .filter(([code]) => {
+      const owner = moduleOfError.get(code);
+      return owner === undefined || m(owner);
+    })
+    .map(
+      ([code, [kind, text]]) =>
+        `| \`${code}\` | ${EXIT_CODES[kind]} | ${text.replace(/\|/g, "\\|")} |`,
+    );
   return `## Errors
 
 With \`--json\`, a success is \`{"ok":true,"command","revision","data","warnings"}\` and a failure is \`{"ok":false,"error":{"code","message","hint"}}\`. A success with the warning \`OUTPUT_FAILED\` was recorded (its revision is the event) but its output could not be shown: do not run the command again; \`bardo history\` shows what happened. Exit codes: 0 ok, 1 usage, 2 refusal, 3 conflict (run the command again), 4 invalid campaign (fix the file, then \`bardo check\`), 5 internal.
@@ -173,30 +271,110 @@ ${rows.join("\n")}`;
 const role =
   "Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.";
 
-const reference = () =>
+const moduleSections = (m: On, ...ids: readonly string[]) =>
+  ids.filter(m).flatMap((id) => MODULE_GUIDES[id]?.sections ?? []);
+
+const reference = (m: On) =>
   [
-    sessionZero,
+    sessionZero(m),
+    modules,
     quests,
     loop,
     rules,
-    setup,
+    setup(m),
     time,
-    fights,
-    world,
+    ...moduleSections(m, "calendar", "combat", "world"),
     style,
-    commands,
-    errorTable(),
+    commandTable(m),
+    errorTable(m),
   ].join("\n\n");
 
-export function agentsGuide(campaignName: string): string {
-  return `# Game Master guide: ${campaignName}
+const onFor = (ids: readonly string[]): On => {
+  const set = new Set(ids);
+  return (id) => set.has(id);
+};
+
+/** The legacy guide this Bardo recognises as its own: the body after the title of the last guide before modules. */
+const LEGACY_GUIDE_BODIES: ReadonlySet<string> = new Set([
+  "b763ab36ee77bbe58d289a8fd9c60421823a9f354ac613941fe6018a89344d44",
+]);
+
+/** The campaign's guide, and where `guide --write --force` keeps the hand-edited file it replaces. */
+export const GUIDE_PATH = "AGENTS.md";
+export const GUIDE_BACKUP_PATH = ".bardo/guide-before-force.md";
+
+/** The section at the end of a campaign's AGENTS.md that is the owner's: Bardo carries it over. */
+export const NOTES_HEADING = "## Your notes";
+const NOTES_HINT =
+  "<!-- Your own notes for the GM go below this line. Bardo keeps them when it writes this guide again. -->";
+const MARKER =
+  /^<!-- bardo:guide v1 modules:([a-z0-9,-]+) sha256:([0-9a-f]{64}) -->$/;
+
+/** The guide Bardo writes for a campaign, before its marker line and the owner's notes. */
+const guideBody = (campaignName: string, on: readonly string[]) =>
+  `# Game Master guide: ${campaignName}
 
 You are the Game Master of this tabletop RPG campaign. ${role}
 
 ${hardRules}
 
-${reference()}
+${reference(onFor(on))}
 `;
+
+/**
+ * A campaign's AGENTS.md: the core and the modules that are on (every module by default), a
+ * marker line that names them and the hash of what Bardo wrote, and the owner's notes section.
+ */
+export function agentsGuide(
+  campaignName: string,
+  on: readonly string[] = MODULE_IDS,
+  notes = "",
+): string {
+  const body = guideBody(campaignName, on);
+  const nl = body.indexOf("\n");
+  const marker = `<!-- bardo:guide v1 modules:${on.length ? on.join(",") : "none"} sha256:${sha256Hex(body)} -->`;
+  const own = notes.trim();
+  return `${body.slice(0, nl)}\n${marker}${body.slice(nl)}\n${NOTES_HEADING}\n\n${NOTES_HINT}\n${own ? `\n${own}\n` : ""}`;
+}
+
+/**
+ * What Bardo reads in an AGENTS.md before it writes it again: whether everything outside the
+ * owner's notes is still exactly what Bardo wrote (`intact`), the modules it was written for
+ * (null when Bardo cannot tell), and the owner's notes, which are carried over.
+ */
+export interface GuideFile {
+  readonly intact: boolean;
+  readonly modules: readonly string[] | null;
+  readonly notes: string;
+}
+
+export function readGuideFile(text: string): GuideFile {
+  const lines = text.split("\n");
+  const at = lines.indexOf(NOTES_HEADING);
+  const generated = at < 0 ? lines : lines.slice(0, at);
+  const after = at < 0 ? [] : lines.slice(at + 1);
+  const notes = after
+    .filter(
+      (l, i) =>
+        !(l === NOTES_HINT && after.slice(0, i).every((x) => x.trim() === "")),
+    )
+    .join("\n")
+    .trim();
+  const m = MARKER.exec(generated[1] ?? "");
+  if (m) {
+    const body = [generated[0], ...generated.slice(2)].join("\n");
+    const modules = m[1] === "none" ? [] : (m[1] ?? "").split(",");
+    // what Bardo wrote ends with a blank line before the notes heading
+    return { intact: sha256Hex(body) === m[2], modules, notes };
+  }
+  const legacy =
+    at < 0 &&
+    LEGACY_GUIDE_BODIES.has(sha256Hex(text.slice(text.indexOf("\n") + 1)));
+  return {
+    intact: legacy,
+    modules: legacy ? MODULE_IDS : null,
+    notes: at < 0 ? "" : notes,
+  };
 }
 
 const firstSteps = `## First steps
@@ -219,7 +397,7 @@ ${hardRules}
 
 ${firstSteps}
 
-${reference()}
+${reference(onFor(MODULE_IDS))}
 `;
 }
 

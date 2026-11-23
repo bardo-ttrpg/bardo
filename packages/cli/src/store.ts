@@ -39,6 +39,7 @@ import {
   MAX_SEQ,
   mirroredPhase,
   moduleOffRefusal,
+  modulesOn,
   type Noop,
   nextMirror,
   type Plan,
@@ -88,6 +89,13 @@ import {
   resolved,
   stage,
 } from "./files.ts";
+import {
+  agentsGuide,
+  GUIDE_BACKUP_PATH,
+  GUIDE_PATH,
+  NOTES_HEADING,
+  readGuideFile,
+} from "./templates/guide.ts";
 
 const isEntityPath = (rel: string) =>
   rel.endsWith(".md") &&
@@ -1486,6 +1494,65 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       });
 
     /**
+     * AGENTS.md follows the modules that are on. It is not one of an event's files (Bardo never
+     * writes an agent's instructions from a journal or an undo image): after an event that wrote
+     * bardo.json, under the same lock, Bardo writes it again from the core and the modules that
+     * are on, carrying the owner's ## Your notes over, unless it was edited by hand elsewhere,
+     * which it leaves as it is and warns about (GUIDE_EDITED). `bardo guide --write` asks for
+     * it (`always`), with --force replacing a hand-edited file after keeping a copy.
+     */
+    const syncGuide = (opts: {
+      readonly always: boolean;
+      readonly force: boolean;
+    }) =>
+      Effect.gen(function* () {
+        const c = parseConfig((yield* readRaw("bardo.json")) ?? "");
+        if (!c.ok) return null;
+        const want = modulesOn(c.config);
+        const text = yield* readRaw(GUIDE_PATH);
+        const g = text === null ? null : readGuideFile(text);
+        if (
+          g?.modules &&
+          !opts.always &&
+          g.modules.length === want.length &&
+          g.modules.every((id, i) => id === want[i])
+        )
+          return null;
+        if (g && !g.intact && !opts.force)
+          return {
+            code: "GUIDE_EDITED",
+            message: `${GUIDE_PATH} has hand edits outside ${NOTES_HEADING}, so Bardo left it as it is, and it may not describe the modules that are on now (${want.length ? want.join(", ") : "the core only"}).`,
+            path: GUIDE_PATH,
+          } satisfies Warning;
+        const next = agentsGuide(c.config.name, want, g?.notes ?? "");
+        if (next === text) return null;
+        if (text !== null && g && !g.intact)
+          yield* writeAtomic(GUIDE_BACKUP_PATH, text);
+        yield* writeAtomic(GUIDE_PATH, next);
+        return null;
+      });
+
+    const afterCommit = <O>(done: Committed<O>) =>
+      Effect.gen(function* () {
+        const { plan } = done;
+        const guided =
+          plan.command === "guide"
+            ? yield* syncGuide({
+                always: true,
+                force: plan.data.forced === true,
+              })
+            : plan.changes.some((c) => c.path === "bardo.json")
+              ? yield* syncGuide({ always: false, force: false })
+              : null;
+        return guided === null
+          ? done
+          : {
+              ...done,
+              plan: { ...plan, warnings: [...plan.warnings, guided] },
+            };
+      });
+
+    /**
      * Upgrades a format-1 campaign to format 2 as its own event, before the first command that
      * changes it (never before an undo, which may take the upgrade back). False when there is
      * nothing to upgrade. The test seams do not stop it: they stop the command's own commit.
@@ -1566,7 +1633,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 ? yield* upgradeFirst(st, seq, ctx, token)
                 : false;
             if (!upgraded)
-              return yield* writePlan(decided, st, seq, ctx, token, false);
+              return yield* afterCommit(
+                yield* writePlan(decided, st, seq, ctx, token, false),
+              );
             // The upgrade took this number: decide again at the next one, from the upgraded files.
             const st2 = yield* state;
             const ctx2 = contextAt(st2, seq + 1);
@@ -1580,7 +1649,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 output: again.output,
                 warnings: again.warnings ?? [],
               } satisfies Unchanged<N>;
-            return yield* writePlan(again, st2, seq + 1, ctx2, token, true);
+            return yield* afterCommit(
+              yield* writePlan(again, st2, seq + 1, ctx2, token, true),
+            );
           }),
         );
       });

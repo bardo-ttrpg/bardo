@@ -17,6 +17,8 @@ export interface ModuleSpec {
   readonly views: readonly string[];
   /** The id of its section of the campaign guide. */
   readonly guide: string;
+  /** The error codes only its commands give: the guide's error table lists them while it is on. */
+  readonly errors: readonly string[];
   /**
    * The words its output is made of (JSON keys and fixed values): a secret value that is one of
    * them cannot be searched for (PROTOCOL_WORDS). Always counted, on or off.
@@ -40,6 +42,7 @@ export const CORE: ModuleSpec = {
   events: [],
   views: [],
   guide: "core",
+  errors: [],
   words: words(
     "view gm party character characters npc npcs place places thing things kind viewer",
     "id name names aliases shown_as shownas text gmtext secret secrets facts fact counters",
@@ -62,7 +65,7 @@ export const CORE: ModuleSpec = {
     "askas ifyoudecide limitstext everyquestion answerstate answertext gmown setuppending",
     // `bardo module` and the modules question; the module ids are its values.
     "modulelist moduleid modulename goodfor ison switchedon switchedoff modulechoices",
-    "upgraded core combat",
+    "upgraded core combat moduleson guidetext guideforced guidekept",
     // check's counts, printed since check --fix ran in the leak test.
     "entities rerolls",
   ),
@@ -79,6 +82,14 @@ export const MODULES: readonly ModuleSpec[] = [
     events: ["world/*"],
     views: ["scene: the world line", "time: the world line", "world"],
     guide: "world",
+    errors: [
+      "WORLD_CONFLICT",
+      "TOO_MANY_FILES",
+      "NO_WORLD",
+      "PACK_IN_USE",
+      "NO_ROUTINE",
+      "BAD_ROUTINE",
+    ],
     words: words(
       "world weather festival prices good price travelpercent date season moon nextfestival",
       "daysuntil regions files joined routines skipped pack npc home slots pinned window",
@@ -95,6 +106,7 @@ export const MODULES: readonly ModuleSpec[] = [
     events: [],
     views: ["the clock: dates instead of Day N, HH:MM"],
     guide: "calendar",
+    errors: [],
     words: [],
   },
   {
@@ -106,6 +118,13 @@ export const MODULES: readonly ModuleSpec[] = [
     events: ["fight/*"],
     views: ["check: the combat rule's warnings"],
     guide: "combat",
+    errors: [
+      "FIGHT_ACTIVE",
+      "NO_FIGHT",
+      "NOT_IN_FIGHT",
+      "ALREADY_IN_FIGHT",
+      "NOT_HERE",
+    ],
     words: words(
       "fight start turn turns round current order left join leave end note tally tallytext",
     ),
