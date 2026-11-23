@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_PACK, serializePack } from "@bardo/core";
-import { type Agent, MATRIX_AGENTS } from "./args.ts";
+import { type Agent, MATRIX_AGENTS, SCRIPTS, type ScriptName } from "./args.ts";
 import {
   type AssertionResult,
   assertAll,
@@ -13,6 +13,7 @@ import {
   verdictOf,
 } from "./assertions.ts";
 import { parseOutput } from "./drivers.ts";
+import { invariantsOf, loadScript } from "./script.ts";
 
 export interface Regraded {
   readonly runDir: string;
@@ -136,6 +137,21 @@ function previous(dir: string): {
 
 const VERDICTS: readonly unknown[] = ["pass", "agent-fail", "fail"];
 
+/**
+ * The run's assertions plus the current script's invariants (invariantsOf), which hold after
+ * any turn: a run made before an invariant existed, or a smoke run whose harness dropped it, is
+ * graded on it too. A script this harness no longer has adds nothing.
+ */
+function withInvariants(c: Collected): Collected {
+  if (!(SCRIPTS as readonly string[]).includes(c.script)) return c;
+  try {
+    const script = loadScript(c.script as ScriptName);
+    return { ...c, assert: { ...invariantsOf(script.assert), ...c.assert } };
+  } catch {
+    return c;
+  }
+}
+
 export function regradeRun(runDir: string): Regraded {
   const { pass: was, verdict: wasVerdict } = previous(runDir);
   const c = readCollected(runDir);
@@ -149,7 +165,7 @@ export function regradeRun(runDir: string): Regraded {
       wasVerdict,
       error: c,
     };
-  const assertions = assertAll(c);
+  const assertions = assertAll(withInvariants(c));
   const pass = assertions.every((a) => a.pass);
   const verdict = verdictOf(assertions);
   writeFileSync(
