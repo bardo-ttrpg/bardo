@@ -239,6 +239,10 @@ export const ERROR_CODES = {
     "refusal",
     "A main quest is already open; there is one at a time. Close it first, or add this one as a side quest.",
   ],
+  QUEST_NOT_SECRET: [
+    "refusal",
+    "learn --quest is for a secret quest: main and side quests show to every player view, a personal quest to its owner.",
+  ],
   QUEST_CLOSED: [
     "refusal",
     "The quest is closed and stays as it ended. Add a new quest for what comes next.",

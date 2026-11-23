@@ -10,11 +10,14 @@ import {
   decideSetupDone,
   readSessionZero,
   SETUP_COMMANDS,
+  sessionZeroIssues,
   setupGate,
+  setupPhase,
   setupView,
 } from "../src/commands/setup.ts";
 import { isWritablePath } from "../src/commands/undo.ts";
 import { isRefusal, type Refusal } from "../src/errors.ts";
+import type { EventLine } from "../src/log/events.ts";
 import {
   MAX_ANSWER,
   newSessionZero,
@@ -78,7 +81,7 @@ describe("the setup questions", () => {
     let sz = newSessionZero();
     for (const q of SETUP_QUESTIONS) {
       expect(nextQuestion(sz)?.id).toBe(q.id);
-      expect(setupView(sz, false).next?.ask).toBe(q.ask);
+      expect(setupView(sz, false).nextQuestion?.askAs).toBe(q.ask);
       sz = after(
         ok(
           decideSetupAnswer(
@@ -180,13 +183,13 @@ describe("the session zero file", () => {
     expect(text).toContain(
       "## Tone\n<!-- q:tone you-decide -->\n_The player left this to the GM._\n",
     );
-    expect(setupView(sz, false).limits).toBe(
+    expect(setupView(sz, false).limitsText).toBe(
       "Lines: no spiders.\nVeils: torture stays off-screen.",
     );
   });
   it("refuses a file it cannot read, and a campaign without one is set up", () => {
-    expect(readSessionZero(null)).toMatchObject({ status: "done" });
-    expect(code(readSessionZero("garbage"))).toBe("BAD_FILE");
+    expect(readSessionZero(null, "legacy")).toMatchObject({ status: "done" });
+    expect(code(readSessionZero("garbage", "setup"))).toBe("BAD_FILE");
     const text = serializeSessionZero(newSessionZero());
     for (const broken of [
       text.replace("<!-- q:tone open -->", "<!-- q:tone maybe -->"),
@@ -272,7 +275,7 @@ describe("answers", () => {
   it("the GM may add questions, asked after Bardo's", () => {
     let sz = newSessionZero();
     const p = ok(decideSetupAsk("Any favourite books?", sz));
-    expect(p.output).toMatchObject({ question: "ask-1" });
+    expect(p.output).toMatchObject({ questionId: "ask-1" });
     sz = after(p);
     sz = after(ok(decideSetupAsk("Music while we play?", sz)));
     expect(sz.answers.map((a) => a.id).slice(-2)).toEqual(["ask-1", "ask-2"]);
@@ -310,9 +313,93 @@ describe("setup done", () => {
   });
 });
 
+const event = (
+  seq: number,
+  command: string,
+  data: Record<string, unknown> = {},
+  undoes: number | null = null,
+): EventLine => ({
+  v: 1,
+  seq,
+  id: `ev-${seq}`,
+  ts: "t",
+  minute: 0,
+  command,
+  summary: command,
+  data,
+  files: [],
+  rolls: [],
+  undoes,
+  undoable: undoes === null,
+});
+
+describe("the setup phase comes from the log, never from the file alone", () => {
+  const inSetup = serializeSessionZero(newSessionZero());
+  const saysDone = serializeSessionZero({
+    ...newSessionZero(),
+    status: "done",
+  });
+  const started = [event(1, "init", { name: "C", setup: true })];
+  const done = [...started, event(2, "setup", { action: "done" })];
+  it("a campaign whose init started setup is in setup until a setup done stands", () => {
+    expect(setupPhase(started, inSetup)).toBe("setup");
+    expect(setupPhase(done, inSetup)).toBe("done");
+    expect(setupPhase([...done, event(3, "undo", {}, 2)], inSetup)).toBe(
+      "setup",
+    );
+  });
+  it("a deleted, renamed or hand-edited file does not open it", () => {
+    expect(setupPhase(started, null)).toBe("setup");
+    expect(setupPhase(started, saysDone)).toBe("setup");
+    expect(setupPhase(started, "garbage")).toBe("setup");
+  });
+  it("a campaign made before session zero is legacy, whatever its file says later", () => {
+    expect(setupPhase([event(1, "init", { name: "C" })], null)).toBe("legacy");
+    expect(setupPhase([], null)).toBe("legacy");
+    expect(setupPhase([], saysDone)).toBe("legacy");
+    expect(setupPhase([event(1, "roll", {})], saysDone)).toBe("legacy");
+  });
+  it("a log without init whose file says setup is in setup (a planted file opens nothing)", () => {
+    expect(setupPhase([], inSetup)).toBe("setup");
+  });
+  it("the file's status follows the phase", () => {
+    expect(readSessionZero(saysDone, "setup")).toMatchObject({
+      status: "setup",
+    });
+    expect(readSessionZero(inSetup, "done")).toMatchObject({ status: "done" });
+    expect(readSessionZero(null, "setup")).toMatchObject({ status: "setup" });
+    const hint = readSessionZero("garbage", "setup");
+    expect(isRefusal(hint) && hint.hint).toMatch(
+      /Removing it does not finish session zero/,
+    );
+    expect(isRefusal(hint) && hint.hint).not.toMatch(/\bremove it\b/i);
+  });
+  it("check reports a missing file and an edited status as errors", () => {
+    expect(
+      sessionZeroIssues("setup", null, false).errors.map((e) => e.code),
+    ).toEqual(["SESSION_ZERO_MISSING"]);
+    expect(
+      sessionZeroIssues("setup", saysDone, false).errors.map((e) => e.code),
+    ).toEqual(["SESSION_ZERO_MISMATCH"]);
+    expect(sessionZeroIssues("setup", inSetup, false)).toMatchObject({
+      errors: [],
+      warnings: [{ code: "SETUP_PENDING" }],
+    });
+    expect(sessionZeroIssues("legacy", null, false)).toEqual({
+      errors: [],
+      warnings: [],
+    });
+    expect(sessionZeroIssues("done", saysDone, true)).toEqual({
+      errors: [],
+      warnings: [],
+    });
+  });
+});
+
 describe("the setup gate", () => {
   const inSetup = serializeSessionZero(newSessionZero());
-  const done = serializeSessionZero({ ...newSessionZero(), status: "done" });
+  const world = (sessionZeroText: string | null = inSetup) =>
+    ({ phase: "setup", sessionZeroText, party: ["ash"] }) as const;
   // Every command name an event carries. Building waits for nothing; playing waits for session zero.
   const BUILD = [
     "init",
@@ -321,55 +408,83 @@ describe("the setup gate", () => {
     "add",
     "rules",
     "world",
-    "counter",
-    "condition",
     "undo",
     "accept",
     "repair",
   ];
-  const PLAY = ["roll", "record", "learn", "move", "travel", "time", "fight"];
+  const PLAY = [
+    "roll",
+    "record",
+    "learn",
+    "move",
+    "travel",
+    "time",
+    "fight",
+    "counter",
+    "condition",
+  ];
   it("refuses exactly the commands that play while in setup", () => {
     expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());
-    for (const c of BUILD) expect(setupGate(c, inSetup), c).toBeNull();
+    for (const c of BUILD) expect(setupGate(c, world()), c).toBeNull();
     for (const c of PLAY) {
-      // A roll plays when it is a check; a plain roll is character creation (below).
-      const r = setupGate(c, inSetup, c === "roll" ? { check: "notice" } : {});
+      const r = setupGate(c, world(), c === "roll" ? { check: "notice" } : {});
       expect(r?.code, c).toBe("SETUP_PENDING");
       expect(r?.message).toContain(
         "Next question: game (The game and its rules)",
       );
     }
   });
-  it("lets everything run once done, and in a campaign without the file", () => {
+  it("lets everything run once done, and in a campaign made before session zero", () => {
     for (const c of [...BUILD, ...PLAY]) {
-      expect(setupGate(c, done)).toBeNull();
-      expect(setupGate(c, null)).toBeNull();
+      expect(setupGate(c, { ...world(), phase: "done" })).toBeNull();
+      expect(setupGate(c, { ...world(null), phase: "legacy" })).toBeNull();
     }
   });
-  it("fails closed on a file it cannot read, and on a command it does not know", () => {
-    expect(setupGate("record", "garbage")?.code).toBe("BAD_FILE");
-    expect(setupGate("add", "garbage")).toBeNull();
-    expect(setupGate("something-new", inSetup)?.code).toBe("SETUP_PENDING");
+  it("a quest deadline waits like time schedule", () => {
+    expect(setupGate("quest", world(), { action: "deadline" })?.code).toBe(
+      "SETUP_PENDING",
+    );
+    expect(setupGate("quest", world(), { action: "add" })).toBeNull();
   });
-  it("lets a plain roll through for character creation, never a check or an opposed roll", () => {
-    expect(
-      setupGate("roll", inSetup, { roll: "r-1", check: undefined }),
-    ).toBeNull();
-    expect(setupGate("roll", inSetup, { check: null, vs: null })).toBeNull();
-    expect(setupGate("roll", inSetup, { check: "notice" })?.code).toBe(
-      "SETUP_PENDING",
+  it("character creation: raw dice by nobody or a party character; =n counters and conditions on one", () => {
+    const ok = [
+      ["roll", { expr: "3d6" }],
+      ["roll", { expr: "4d6kh3", who: "ash" }],
+      ["roll", { expr: "2d6+1", who: null, check: null, vs: null }],
+      ["counter", { id: "ash", set: true }],
+      ["condition", { id: "ash" }],
+    ] as const;
+    for (const [c, d] of ok)
+      expect(setupGate(c, world(), d), JSON.stringify(d)).toBeNull();
+    const no = [
+      ["roll", { expr: "2d6+WITS", who: "ash" }],
+      ["roll", { expr: "6d10>=8", who: "ash" }],
+      ["roll", { expr: "2d6", who: "goblin" }],
+      ["roll", { expr: "2d6", who: "ash", check: "notice" }],
+      ["roll", { expr: "2d6", vs: "goblin" }],
+      ["roll", {}],
+      ["counter", { id: "ash" }],
+      ["counter", { id: "goblin", set: true }],
+      ["condition", { id: "goblin" }],
+    ] as const;
+    for (const [c, d] of no)
+      expect(setupGate(c, world(), d)?.code, JSON.stringify(d)).toBe(
+        "SETUP_PENDING",
+      );
+  });
+  it("fails closed on a file it cannot read (also for character creation), and on a command it does not know", () => {
+    expect(setupGate("record", world("garbage"))?.code).toBe("BAD_FILE");
+    expect(setupGate("roll", world("garbage"), { expr: "3d6" })?.code).toBe(
+      "BAD_FILE",
     );
-    expect(
-      setupGate("roll", inSetup, { check: "struggle", vs: "pilgrim" })?.code,
-    ).toBe("SETUP_PENDING");
-    expect(setupGate("roll", inSetup, { vs: "pilgrim" })?.code).toBe(
-      "SETUP_PENDING",
-    );
+    expect(setupGate("add", world("garbage"))).toBeNull();
+    expect(setupGate("something-new", world())?.code).toBe("SETUP_PENDING");
+    expect(setupGate("record", world(null))?.message).toContain("is missing");
   });
   it("names the next open question, or says to finish", () => {
     const answered = answerAll(newSessionZero());
     expect(
-      setupGate("record", serializeSessionZero(answered))?.message,
+      setupGate("record", world(serializeSessionZero(answered)))?.message,
     ).toContain("bardo setup done");
   });
 });

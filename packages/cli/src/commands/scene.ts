@@ -39,19 +39,20 @@ const facts = (o: Record<string, unknown>) =>
 
 type SceneShown = SceneView & {
   readonly world?: readonly WorldLineView[];
-  readonly limits?: string;
-  readonly setup?: "pending";
-  readonly quests?: readonly QuestView[];
+  readonly limitsText?: string;
+  readonly setupPending?: true;
+  readonly openQuests?: readonly QuestView[];
 };
 function sceneText(v: SceneShown): string {
   const ref = (r: { id?: string; name: string }) =>
     r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name;
   const out: string[] = [];
-  if (v.setup)
+  if (v.setupPending)
     out.push(
       "Session zero is not finished: play waits. Run bardo setup and ask the player its next question.",
     );
-  if (v.limits) out.push(`Limits (lines and veils, always): ${v.limits}`);
+  if (v.limitsText)
+    out.push(`Limits (lines and veils, always): ${v.limitsText}`);
   if (v.viewer !== null && v.sheet) {
     out.push(
       `Viewing as ${v.sheet.name} [${v.sheet.id}] (${v.view === "gm" ? "what they know; GM information" : "player-safe"}).`,
@@ -90,8 +91,8 @@ function sceneText(v: SceneShown): string {
     if (s.things.length) out.push(`Things: ${s.things.map(ref).join(", ")}`);
   }
   if (v.world?.length) out.push("", ...v.world.map(worldLineText));
-  if (v.quests?.length)
-    out.push("", "Quests:", ...v.quests.map((q) => `- ${questLine(q)}`));
+  if (v.openQuests?.length)
+    out.push("", "Quests:", ...v.openQuests.map((q) => `- ${questLine(q)}`));
   if (v.knowledge) {
     out.push("", v.knowledge.length ? "Knows:" : "Knows nothing yet.");
     for (const k of v.knowledge)
@@ -139,18 +140,17 @@ export const scene = Command.make(
                 { open: true },
               )
             : [];
-        const zero = readSessionZero(yield* store.read(SESSION_ZERO_PATH));
+        const gate = yield* store.setupWorld;
+        const zero = readSessionZero(gate.sessionZeroText, gate.phase);
         const limits = isRefusal(zero)
           ? null
           : limitsOf(answerOf(zero, "limits"));
         const shown: SceneShown = {
-          ...(!isRefusal(zero) && zero.status === "setup"
-            ? { setup: "pending" as const }
-            : {}),
-          ...(limits === null ? {} : { limits }),
+          ...(gate.phase === "setup" ? { setupPending: true as const } : {}),
+          ...(limits === null ? {} : { limitsText: limits }),
           ...v,
           ...(world.length ? { world } : {}),
-          ...(known.length ? { quests: known } : {}),
+          ...(known.length ? { openQuests: known } : {}),
         };
         return {
           command: "scene",

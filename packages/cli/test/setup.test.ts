@@ -94,9 +94,9 @@ describe("bardo setup", () => {
       command: "setup",
       data: {
         status: "setup",
-        answered: 1,
-        questions: 11,
-        next: { id: "setting" },
+        answeredCount: 1,
+        questionCount: 11,
+        nextQuestion: { questionId: "setting" },
       },
     });
   });
@@ -114,9 +114,10 @@ describe("bardo setup", () => {
       "## Any favourite books? [ask-1, your own] open",
     );
     const j = await bardoIn(dir, "setup", "--all", "--json");
-    const all = (j.json as unknown as { data: { all: { id: string }[] } }).data
-      .all;
-    expect(all.map((a) => a.id)).toEqual([
+    const all = (
+      j.json as unknown as { data: { everyQuestion: { questionId: string }[] } }
+    ).data.everyQuestion;
+    expect(all.map((a) => a.questionId)).toEqual([
       ...SETUP_QUESTIONS.map((q) => q.id),
       "ask-1",
     ]);
@@ -145,7 +146,7 @@ describe("bardo setup", () => {
     );
     expect(replaced.json).toMatchObject({
       ok: true,
-      data: { answer: "None." },
+      data: { answerText: "None." },
     });
     await bardoIn(dir, "undo");
     expect(readFileSync(file, "utf8")).toContain(
@@ -329,7 +330,10 @@ describe("the answers in every session", () => {
       expect(r.stdout).toContain("Session zero is not finished");
       const j = await bardoIn(dir, "scene", ...view, "--json");
       expect(j.json).toMatchObject({
-        data: { limits: "Lines: spiders. Veils: torture.", setup: "pending" },
+        data: {
+          limitsText: "Lines: spiders. Veils: torture.",
+          setupPending: true,
+        },
       });
     }
   });

@@ -13,6 +13,7 @@ import {
   engineFields,
   engineHash,
   type FileChange,
+  type GateWorld,
   groupAt,
   isAgentFilePath,
   isRecord,
@@ -48,6 +49,7 @@ import {
   type Sha256,
   sessionPath,
   setupGate,
+  setupPhase,
   sha256Hex,
   stateObject,
   stateText,
@@ -555,6 +557,24 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         events: parseLog(e, parseEventLine),
         dice: parseLog(d, parseDiceLine),
       };
+    });
+
+    /**
+     * What the setup gate decides from: the phase from the event log (never from the file alone),
+     * the session-zero text and the party.
+     */
+    const setupWorld = Effect.gen(function* () {
+      const sessionZeroText = yield* readRaw(SESSION_ZERO_PATH);
+      const events = parseLog(
+        (yield* readRaw(EVENTS)) ?? "",
+        parseEventLine,
+      ).lines;
+      const cfg = yield* Effect.result(config);
+      return {
+        phase: setupPhase(events, sessionZeroText),
+        sessionZeroText,
+        party: cfg._tag === "Success" ? cfg.success.party : [],
+      } satisfies GateWorld;
     });
 
     const state = Effect.gen(function* () {
@@ -1275,7 +1295,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             const plan = decided;
             const waiting = setupGate(
               plan.command,
-              yield* readRaw(SESSION_ZERO_PATH),
+              yield* setupWorld,
               plan.data,
             );
             if (waiting) return yield* fromRefusal(waiting);
@@ -1511,6 +1531,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       knowledge,
       logs,
       state,
+      setupWorld,
       undoBlob,
       recover,
       journalIssue,

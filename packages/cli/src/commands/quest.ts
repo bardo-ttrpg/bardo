@@ -69,27 +69,27 @@ const partyClaims = (store: Store) =>
 const changedText = (o: QuestChangeOutput) => {
   const head =
     o.kind === "secret"
-      ? `Secret quest ${o.quest}`
-      : `Quest ${o.quest}${o.title ? ` (${o.title})` : ""}`;
+      ? `Secret quest ${o.questId}`
+      : `Quest ${o.questId}${o.questTitle ? ` (${o.questTitle})` : ""}`;
   const what =
     o.action === "add"
       ? "added"
       : o.action === "step"
-        ? `gained step ${o.step}${o.text ? `: ${o.text}` : ""}`
+        ? `gained step ${o.stepNo}${o.text ? `: ${o.text}` : ""}`
         : o.action === "done-step"
-          ? `step ${o.step} done${o.text ? `: ${o.text}` : ""}`
+          ? `step ${o.stepNo} done${o.text ? `: ${o.text}` : ""}`
           : o.action === "clue"
             ? `gained a clue${o.text ? `: ${o.text}` : ""}`
             : o.action === "deadline"
-              ? `has deadline ${o.deadline}${o.text ? ` in ${o.text}` : ""}`
-              : `is ${o.status}${o.text ? `: ${o.text}` : ""}${o.deadline ? `${o.text && !/[.!?]$/.test(o.text) ? "." : ""} Its deadline ${o.deadline} is cancelled` : ""}`;
+              ? `has deadline ${o.questDeadline}${o.text ? ` in ${o.text}` : ""}`
+              : `is ${o.status}${o.text ? `: ${o.text}` : ""}${o.questDeadline ? `${o.text && !/[.!?]$/.test(o.text) ? "." : ""} Its deadline ${o.questDeadline} is cancelled` : ""}`;
   const sentence = `${head} ${what}`;
   const tail =
     o.kind === "secret"
-      ? ` GM only: bardo quest show ${o.quest} --gm; never show it to the player.`
+      ? ` GM only: bardo quest show ${o.questId} --gm; never show it to the player.`
       : o.status === "open"
-        ? o.next
-          ? ` Next: ${o.next}`
+        ? o.nextStep
+          ? ` Next: ${o.nextStep}`
           : " It has no next step yet."
         : "";
   return `${sentence}${/[.!?]$/.test(sentence) ? "" : "."}${tail}`;
@@ -339,22 +339,20 @@ const kindLabel = (v: QuestView) =>
 
 export const questText = (v: QuestView) => {
   const out = [
-    `${v.id} [${kindLabel(v)}, ${v.status}] ${v.title}`,
-    `  Goal: ${v.goal}`,
+    `${v.id} [${kindLabel(v)}, ${v.status}] ${v.questTitle}`,
+    `  Goal: ${v.questGoal}`,
   ];
-  if (v.stakes) out.push(`  Stakes: ${v.stakes}`);
-  if (v.giver) out.push(`  Given by: ${v.giver.name}`);
-  if (v.owner) out.push(`  Belongs to: ${v.owner.name}`);
-  for (const s of v.steps)
-    out.push(`  ${s.n}. [${s.done ? "x" : " "}] ${s.text}`);
+  if (v.questStakes) out.push(`  Stakes: ${v.questStakes}`);
+  if (v.givenBy) out.push(`  Given by: ${v.givenBy.name}`);
+  if (v.ownedBy) out.push(`  Belongs to: ${v.ownedBy.name}`);
+  for (const s of v.questSteps)
+    out.push(`  ${s.stepNo}. [${s.isDone ? "x" : " "}] ${s.text}`);
   if (v.status === "open")
-    out.push(v.next ? `  Next: ${v.next}` : "  No next step yet.");
-  for (const c of v.clues) out.push(`  Clue: ${c}`);
-  if (v.deadline)
-    out.push(
-      `  Deadline ${v.deadline.id} in ${v.deadline.in} (${v.deadline.due.text}): ${v.deadline.text}`,
-    );
-  if (v.outcome) out.push(`  Outcome: ${v.outcome}`);
+    out.push(v.nextStep ? `  Next: ${v.nextStep}` : "  No next step yet.");
+  for (const c of v.questClues) out.push(`  Clue: ${c}`);
+  const d = v.questDeadline;
+  if (d) out.push(`  Deadline ${d.id} in ${d.in} (${d.due.text}): ${d.text}`);
+  if (v.questOutcome) out.push(`  Outcome: ${v.questOutcome}`);
   return out.join("\n");
 };
 
@@ -373,8 +371,8 @@ const listBody = (input: {
       const shown = questList(quests, lens, world, { open: !input.all });
       const data = {
         view: lens.view,
-        quests: shown,
-        noMain: openMainQuest(quests) === null,
+        questList: shown,
+        noMainQuest: openMainQuest(quests) === null,
       };
       return {
         command: "quest",
@@ -384,12 +382,12 @@ const listBody = (input: {
           gmMark(
             d.view,
             [
-              d.quests.length
-                ? d.quests.map(questText).join("\n\n")
+              d.questList.length
+                ? d.questList.map(questText).join("\n\n")
                 : input.all
                   ? "No quests yet."
                   : "No open quests.",
-              ...(d.noMain
+              ...(d.noMainQuest
                 ? [
                     'No main quest is open: agree the campaign\'s goal with the player and add it (bardo quest add "<title>" --kind main --goal "<goal>").',
                   ]

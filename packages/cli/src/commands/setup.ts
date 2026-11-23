@@ -16,11 +16,14 @@ import type { Store } from "../store.ts";
 import { hasOpenMainQuest } from "./quest.ts";
 import { open, opt, run } from "./shared.ts";
 
+/** Session zero as the commands see it: its status from the log, its answers from the file (read for the stale check). */
 const sessionZero = (store: Store) =>
   Effect.gen(function* () {
-    const sz = readSessionZero(yield* store.read(SESSION_ZERO_PATH));
+    yield* store.read(SESSION_ZERO_PATH);
+    const { phase, sessionZeroText } = yield* store.setupWorld;
+    const sz = readSessionZero(sessionZeroText, phase);
     if (isRefusal(sz)) return yield* fromRefusal(sz);
-    return sz;
+    return { sz, phase };
   });
 
 const stateLabel = {
@@ -29,37 +32,39 @@ const stateLabel = {
   "you-decide": "you decide",
 };
 
+const finishLine = (main: boolean) =>
+  main
+    ? "Every question has an answer and the main quest is open: run bardo setup done."
+    : 'Every question has an answer. Make the main quest from the length-and-goal answer (bardo quest add "<title>" --kind main --goal "<goal>"), then run bardo setup done.';
+
 export function setupText(v: SetupView): string {
   const out: string[] = [];
   out.push(
-    !v.recorded
+    !v.onRecord
       ? "This campaign was made before session zero, so it counts as set up. You may still ask the player these questions and record the answers."
       : v.status === "done"
-        ? `Session zero is done (${v.answered} of ${v.questions} questions answered).`
-        : `Session zero: ${v.answered} of ${v.questions} questions answered. Play waits until it is done.`,
+        ? `Session zero is done (${v.answeredCount} of ${v.questionCount} questions answered).`
+        : `Session zero: ${v.answeredCount} of ${v.questionCount} questions answered. Play waits until it is done.`,
   );
-  if (v.limits !== null)
-    out.push(`Limits (lines and veils, always): ${v.limits}`);
-  if (v.next) {
+  if (v.limitsText !== null)
+    out.push(`Limits (lines and veils, always): ${v.limitsText}`);
+  const n = v.nextQuestion;
+  if (n) {
     out.push(
       "",
-      `Next question: ${v.next.id} (${v.next.title})`,
-      ...(v.next.why ? [`Why: ${v.next.why}`] : []),
-      `Ask it in your own words, for example: "${v.next.ask}"`,
-      `If the player says "you decide": ${v.next.youDecide}`,
-      `Record it: bardo setup answer ${v.next.id} "<the player's answer>" (or --you-decide).`,
+      `Next question: ${n.questionId} (${n.questionText})`,
+      ...(n.whyAsk ? [`Why: ${n.whyAsk}`] : []),
+      `Ask it in your own words, for example: "${n.askAs}"`,
+      `If the player says "you decide": ${n.ifYouDecide}`,
+      `Record it: bardo setup answer ${n.questionId} "<the player's answer>" (or --you-decide).`,
     );
-  } else if (v.status === "setup")
+  } else if (v.status === "setup") out.push("", finishLine(v.mainQuest));
+  for (const a of v.everyQuestion ?? []) {
     out.push(
       "",
-      "Every question has an answer. Make the main quest from the length-and-goal answer, then run bardo setup done.",
+      `## ${a.questionText} [${a.questionId}${a.gmOwn ? ", your own" : ""}] ${stateLabel[a.answerState]}`,
     );
-  for (const a of v.all ?? []) {
-    out.push(
-      "",
-      `## ${a.title} [${a.id}${a.own ? ", your own" : ""}] ${stateLabel[a.state]}`,
-    );
-    if (a.answer !== null) out.push(a.answer);
+    if (a.answerText !== null) out.push(a.answerText);
   }
   return out.join("\n");
 }
@@ -68,13 +73,13 @@ const setupShow = (all: boolean) =>
   run(
     Effect.gen(function* () {
       const store = yield* open;
-      const text = yield* store.read(SESSION_ZERO_PATH);
-      const sz = yield* sessionZero(store);
+      const { sz, phase } = yield* sessionZero(store);
+      const main = yield* hasOpenMainQuest(store);
       return {
         command: "setup",
         revision: (yield* store.state).revision,
         warnings: [],
-        ...erased(setupView(sz, all, text !== null), setupText),
+        ...erased(setupView(sz, all, phase !== "legacy", main), setupText),
       } satisfies Success;
     }),
   );
@@ -98,7 +103,8 @@ const setupAnswer = Command.make(
     run(
       Effect.gen(function* () {
         const store = yield* open;
-        const sz = yield* sessionZero(store);
+        const { sz } = yield* sessionZero(store);
+        const main = yield* hasOpenMainQuest(store);
         const r = yield* store.commit(() =>
           decideSetupAnswer(
             {
@@ -113,12 +119,12 @@ const setupAnswer = Command.make(
         const text = (d: typeof o) =>
           [
             "noop" in r
-              ? `Unchanged: ${d.question} already holds this answer.`
-              : `Recorded ${d.question} (${d.title}): ${d.state === "you-decide" ? "left to the GM" : d.answer}`,
-            d.next
-              ? `Next question: ${d.next.id} (${d.next.title}). Run bardo setup for its help.`
+              ? `Unchanged: ${d.questionId} already holds this answer.`
+              : `Recorded ${d.questionId} (${d.questionText}): ${d.answerState === "you-decide" ? "left to the GM" : d.answerText}`,
+            d.nextQuestion
+              ? `Next question: ${d.nextQuestion.questionId} (${d.nextQuestion.questionText}). Run bardo setup for its help.`
               : d.status === "setup"
-                ? "Every question has an answer. Make the main quest, then run bardo setup done."
+                ? finishLine(main)
                 : "",
           ]
             .filter(Boolean)
@@ -148,7 +154,7 @@ const setupAsk = Command.make(
     run(
       Effect.gen(function* () {
         const store = yield* open;
-        const sz = yield* sessionZero(store);
+        const { sz } = yield* sessionZero(store);
         const r = yield* store.commit(() => decideSetupAsk(input.question, sz));
         return {
           command: "setup",
@@ -157,7 +163,7 @@ const setupAsk = Command.make(
           ...erased(
             r.plan.output,
             (d) =>
-              `Added question ${d.question}: ${d.title}\nAsk the player, then bardo setup answer ${d.question} "<answer>".`,
+              `Added question ${d.questionId}: ${d.questionText}\nAsk the player, then bardo setup answer ${d.questionId} "<answer>".`,
           ),
         } satisfies Success;
       }),
@@ -168,7 +174,7 @@ const setupDone = Command.make("done", {}, () =>
   run(
     Effect.gen(function* () {
       const store = yield* open;
-      const sz = yield* sessionZero(store);
+      const { sz } = yield* sessionZero(store);
       const main = yield* hasOpenMainQuest(store);
       const r = yield* store.commit(() => decideSetupDone(sz, main));
       return {

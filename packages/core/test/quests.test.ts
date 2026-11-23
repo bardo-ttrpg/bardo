@@ -278,7 +278,7 @@ describe("quest decisions", () => {
     const p = ok(
       decideQuestStep({ id: "q2", text: null, done: 1 }, qs, ctx(9)),
     );
-    expect(p.output).toMatchObject({ step: 1, next: "Two" });
+    expect(p.output).toMatchObject({ stepNo: 1, nextStep: "Two" });
     qs = questsOf(p);
     expect(qs[0]?.steps).toEqual([
       { text: "One", done: true },
@@ -466,7 +466,7 @@ describe("closing a quest", () => {
       "c2",
     ]);
     expect(p.data).toMatchObject({ action: "close", cancelled: "c1" });
-    expect(p.output).toMatchObject({ deadline: "c1" });
+    expect(p.output).toMatchObject({ questDeadline: "c1" });
     expect(p.summary).toContain("deadline c1 cancelled");
   });
   it("changes no state when the deadline already fired, or there was none", () => {
@@ -554,10 +554,10 @@ describe("who sees a quest", () => {
   });
   it("shows a giver by the name the view knows", () => {
     const g = add([], 2, { kind: "side", giver: "pilgrim" });
-    expect(questList(g, lens({ kind: "party" }), world())[0]?.giver).toEqual({
+    expect(questList(g, lens({ kind: "party" }), world())[0]?.givenBy).toEqual({
       name: "a hooded pilgrim",
     });
-    expect(questList(g, lens({ kind: "gm" }), world())[0]?.giver).toEqual({
+    expect(questList(g, lens({ kind: "gm" }), world())[0]?.givenBy).toEqual({
       id: "pilgrim",
       name: "Sister Ide",
     });

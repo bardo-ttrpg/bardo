@@ -120,8 +120,11 @@ export const PROTOCOL_WORDS: ReadonlySet<string> = new Set(
     "daysuntil regions files joined routines skipped pack npc home slots pinned window",
     "seed resume routine",
     "goods terrains",
-    "quests quest title goal stakes giver owner steps step n done next outcome clues deadline nomain",
-    "setup recorded answered questions question why ask youdecide limits all own answer state replaced",
+    // Bardo's story output keys are compounds, so no plain word becomes unhideable for them.
+    "questid questlist openquests questtitle questgoal queststakes givenby ownedby queststeps",
+    "stepno isdone nextstep questoutcome questclues questdeadline nomainquest",
+    "onrecord mainquest answeredcount questioncount nextquestion questionid questiontext whyask",
+    "askas ifyoudecide limitstext everyquestion answerstate answertext gmown setuppending",
   ]
     .join(" ")
     .split(/\s+/)
@@ -655,7 +658,7 @@ export const FIXED_FIELDS: ReadonlySet<string> = new Set([
 const BOOKKEEPING_FIELDS = new Set([
   "ts",
   "id",
-  "quest",
+  "questId",
   "event",
   "claim",
   "forgot",

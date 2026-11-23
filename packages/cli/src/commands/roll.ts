@@ -72,7 +72,12 @@ export const roll = Command.make(
             "Give the dice to roll (bardo roll 2d6+1), or an approved check (bardo roll --check <rule>).",
           );
         const { store, lens } = yield* view;
-        yield* waitsForSetup(store, "roll", { check, vs });
+        yield* waitsForSetup(store, "roll", {
+          check,
+          vs,
+          who,
+          expr: opt(input.expr),
+        });
         const person = (id: string | null) =>
           Effect.gen(function* () {
             const e = id === null ? null : yield* store.entity(id);

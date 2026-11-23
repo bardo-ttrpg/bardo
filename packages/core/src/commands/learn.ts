@@ -184,8 +184,19 @@ export function decideLearn(
         "USAGE",
         "Learn of a quest, a name or a secret, one at a time.",
       );
-    if (!(world.quests ?? []).some((q) => q.id === quest))
-      return refuse("UNKNOWN_QUEST", `No quest has the id “${quest}”.`);
+    const q = (world.quests ?? []).find((x) => x.id === quest);
+    if (!q) return refuse("UNKNOWN_QUEST", `No quest has the id “${quest}”.`);
+    if (q.kind !== "secret")
+      return refuse(
+        "QUEST_NOT_SECRET",
+        `Quest ${q.id} is a ${q.kind} quest: ${q.kind === "personal" ? "it shows to its owner alone" : "every player view shows it already"}, so learning of it changes nothing.`,
+        "Use --quest for a secret quest; for anything else, learn the fact itself.",
+      );
+    if (holder.header.kind !== "character")
+      return refuse(
+        "NOT_A_CHARACTER",
+        `“${input.who}” is an NPC: only a player character learns of a quest, since a secret quest shows in the player views of those who learned of it.`,
+      );
     about = { kind: "quest", id: quest };
   }
   if (input.name !== null) {

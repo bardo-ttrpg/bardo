@@ -3,6 +3,7 @@ import {
   MAX_CAMPAIGN_NAME,
   newSessionZero,
   type Plan,
+  QUESTS_PATH,
   SESSION_ZERO_PATH,
   serializeConfig,
   serializeSessionZero,
@@ -67,6 +68,17 @@ export const init = Command.make(
             "CAMPAIGN_EXISTS",
             `${dir} already holds bardo.json.`,
           );
+        for (const planted of [SESSION_ZERO_PATH, QUESTS_PATH])
+          if (
+            yield* fs
+              .exists(path.join(dir, ...planted.split("/")))
+              .pipe(Effect.orElseSucceed(() => false))
+          )
+            return yield* bardoError(
+              "CAMPAIGN_EXISTS",
+              `${dir} already holds ${planted}, from another campaign. Nothing was created.`,
+              "Run bardo init in an empty folder, or move that story/ folder out of the way first.",
+            );
         const given = opt(input.name);
         if (given !== null && !validLine(given.trim(), MAX_CAMPAIGN_NAME))
           return yield* bardoError(
@@ -103,7 +115,7 @@ export const init = Command.make(
             ({
               command: "init",
               summary: `Created campaign ${name}`,
-              data: { name },
+              data: { name, setup: true },
               changes: [
                 { path: "bardo.json", content: serializeConfig(config) },
                 {

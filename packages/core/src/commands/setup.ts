@@ -1,4 +1,5 @@
 import { type Refusal, refuse } from "../errors.ts";
+import { type EventLine, undoneSeqs } from "../log/events.ts";
 import {
   type Answer,
   answerOf,
@@ -6,6 +7,7 @@ import {
   MAX_ANSWER,
   MAX_OWN_QUESTIONS,
   MAX_QUESTION,
+  newSessionZero,
   nextOwnId,
   nextQuestion,
   normalAnswer,
@@ -22,7 +24,7 @@ import { type Noop, type Plan, plan } from "./plan.ts";
 /**
  * The commands (as an event names them) that may run while a campaign is in setup: building the
  * world, its rules and its story, and keeping the files sound. Every other command plays, and waits
- * for session zero. A new command plays until it is named here.
+ * for session zero, except character creation (isCreation). A new command plays until it is named here.
  */
 export const SETUP_COMMANDS: ReadonlySet<string> = new Set([
   "init",
@@ -31,73 +33,155 @@ export const SETUP_COMMANDS: ReadonlySet<string> = new Set([
   "add",
   "rules",
   "world",
-  "counter",
-  "condition",
   "undo",
   "accept",
   "repair",
 ]);
 
 /**
- * A plain roll (dice, no named check, nobody opposed) may run in setup: character creation
- * rolls stats with it. A check plays, so it waits.
+ * Where a campaign stands, from the event log, never from a file the agent can edit:
+ * - `legacy`: made before session zero (its init event did not start setup), so it is set up;
+ * - `setup`: its init event started setup and no `setup done` stands (none, or it was undone);
+ * - `done`: a `setup done` stands.
+ * A log without an init event (the example, never committed to) whose session-zero file says
+ * `status:setup` is in setup too, so a planted file cannot be read as set up either.
  */
-export const isCreationRoll = (
-  command: string,
-  data: Readonly<Record<string, unknown>>,
-) =>
-  command === "roll" &&
-  (data.check === undefined || data.check === null) &&
-  (data.vs === undefined || data.vs === null);
+export type SetupPhase = "legacy" | "setup" | "done";
 
-/** The campaign's session zero from its file: none (a campaign made before setup) is set up. */
-export function readSessionZero(text: string | null): SessionZero | Refusal {
-  if (text === null) return setUpSessionZero();
+export function setupPhase(
+  events: readonly EventLine[],
+  sessionZeroText: string | null,
+): SetupPhase {
+  const init = events.find((e) => e.command === "init");
+  const started =
+    init !== undefined
+      ? init.data.setup === true
+      : sessionZeroText !== null &&
+        (() => {
+          const p = parseSessionZero(sessionZeroText);
+          return p.ok && p.value.status === "setup";
+        })();
+  if (!started) return "legacy";
+  const undone = undoneSeqs(events);
+  const done = events.some(
+    (e) =>
+      e.command === "setup" &&
+      e.data.action === "done" &&
+      e.undoes === null &&
+      !undone.has(e.seq),
+  );
+  return done ? "done" : "setup";
+}
+
+/** The session-zero hint: the file is the readable copy of the answers; never remove it. */
+const SESSION_ZERO_HINT =
+  "Fix story/session-zero.md by hand so it reads again (bardo setup --all lists the questions), then run bardo check. Removing it does not finish session zero.";
+
+/**
+ * The campaign's session zero: its answers from the file, its status from the log. A campaign
+ * still in setup whose file is missing starts its answers again; one that cannot be read is BAD_FILE.
+ */
+export function readSessionZero(
+  text: string | null,
+  phase: SetupPhase,
+): SessionZero | Refusal {
+  const status = phase === "setup" ? "setup" : "done";
+  if (text === null)
+    return phase === "setup" ? newSessionZero() : setUpSessionZero();
   const p = parseSessionZero(text);
-  if (p.ok) return p.value;
+  if (p.ok) return { ...p.value, status };
   return refuse(
     "BAD_FILE",
     `${SESSION_ZERO_PATH} cannot be read (${p.issues.join(", ")}).`,
-    "Fix it by hand, then run bardo check.",
+    SESSION_ZERO_HINT,
   );
+}
+
+/** Dice and numbers only: what rolling a stat needs (no named stat, no success pool, no check). */
+const RAW_DICE =
+  /^\s*(?:\d{0,3}d\d{1,4}(?:k[hl]\d{1,3})?|\d{1,4})(?:\s*[+-]\s*(?:\d{0,3}d\d{1,4}(?:k[hl]\d{1,3})?|\d{1,4}))*\s*$/i;
+
+/**
+ * Character creation in setup: a plain roll of raw dice, by nobody or a party character, with no
+ * check and nobody opposed; a counter set (=n) or a condition on a party character. Anything else
+ * a building command could do to an NPC or by dice plays, and waits.
+ */
+export function isCreation(
+  command: string,
+  data: Readonly<Record<string, unknown>>,
+  party: readonly string[],
+): boolean {
+  const mine = (id: unknown) => typeof id === "string" && party.includes(id);
+  if (command === "roll")
+    return (
+      (data.check === undefined || data.check === null) &&
+      (data.vs === undefined || data.vs === null) &&
+      typeof data.expr === "string" &&
+      RAW_DICE.test(data.expr) &&
+      (data.who === undefined || data.who === null || mine(data.who))
+    );
+  if (command === "counter") return data.set === true && mine(data.id);
+  if (command === "condition") return mine(data.id);
+  return false;
 }
 
 const questionLine = (a: Answer) => `${a.id} (${a.title})`;
 
+/** What the gate knows of the campaign: its phase, its session-zero text and its party. */
+export interface GateWorld {
+  readonly phase: SetupPhase;
+  readonly sessionZeroText: string | null;
+  readonly party: readonly string[];
+}
+
 /**
  * Whether a command may run now: null when it may; SETUP_PENDING, naming the next question,
- * when the campaign is in setup and the command plays. A session-zero file Bardo cannot read
- * keeps play waiting too.
+ * when the campaign is in setup and the command plays. The phase comes from the log, so a
+ * deleted, renamed or edited file keeps play waiting. Character creation (isCreation) runs in
+ * setup while the file can be read; a quest deadline waits like time schedule, since both
+ * schedule what the world will do.
  */
 export function setupGate(
   command: string,
-  sessionZeroText: string | null,
+  world: GateWorld,
   data: Readonly<Record<string, unknown>> = {},
 ): Refusal | null {
-  if (SETUP_COMMANDS.has(command) || isCreationRoll(command, data)) return null;
-  const sz = readSessionZero(sessionZeroText);
+  if (world.phase !== "setup") return null;
+  if (
+    SETUP_COMMANDS.has(command) &&
+    !(command === "quest" && data.action === "deadline")
+  )
+    return null;
+  const sz = readSessionZero(world.sessionZeroText, "setup");
   if ("_tag" in sz) return sz;
-  if (sz.status === "done") return null;
+  if (isCreation(command, data, world.party)) return null;
   const next = nextQuestion(sz);
+  const missing =
+    world.sessionZeroText === null
+      ? ` ${SESSION_ZERO_PATH} is missing, so its answers start again.`
+      : "";
   return refuse(
     "SETUP_PENDING",
-    `Session zero is not finished, so play waits. ${next ? `Next question: ${questionLine(next)}.` : "Every question is answered: finish it with bardo setup done."}`,
+    `Session zero is not finished, so play waits.${missing} ${next ? `Next question: ${questionLine(next)}.` : "Every question is answered: finish it with bardo setup done."}`,
     "Run bardo setup, ask the player that one question, record the answer with bardo setup answer, and finish with bardo setup done.",
   );
 }
 
 export interface SetupAnswerOutput {
-  readonly question: string;
-  readonly title: string;
-  readonly state: Answer["state"];
-  readonly answer: string | null;
-  readonly next: { readonly id: string; readonly title: string } | null;
+  readonly questionId: string;
+  readonly questionText: string;
+  readonly answerState: Answer["state"];
+  readonly answerText: string | null;
+  readonly nextQuestion: {
+    readonly questionId: string;
+    readonly questionText: string;
+  } | null;
   readonly status: SessionZero["status"];
 }
 
 const nextOf = (sz: SessionZero) => {
   const n = nextQuestion(sz);
-  return n ? { id: n.id, title: n.title } : null;
+  return n ? { questionId: n.id, questionText: n.title } : null;
 };
 
 export function decideSetupAnswer(
@@ -136,11 +220,11 @@ export function decideSetupAnswer(
     answers: sz.answers.map((a) => (a.id === q.id ? answer : a)),
   };
   const output: SetupAnswerOutput = {
-    question: q.id,
-    title: q.title,
-    state: answer.state,
-    answer: text,
-    next: nextOf(after),
+    questionId: q.id,
+    questionText: q.title,
+    answerState: answer.state,
+    answerText: text,
+    nextQuestion: nextOf(after),
     status: sz.status,
   };
   if (q.state === answer.state && q.text === answer.text)
@@ -165,8 +249,8 @@ export function decideSetupAnswer(
 }
 
 export interface SetupAskOutput {
-  readonly question: string;
-  readonly title: string;
+  readonly questionId: string;
+  readonly questionText: string;
   readonly status: SessionZero["status"];
 }
 
@@ -206,13 +290,13 @@ export function decideSetupAsk(
     changes: [
       { path: SESSION_ZERO_PATH, content: serializeSessionZero(after) },
     ],
-    output: { question: id, title, status: after.status },
+    output: { questionId: id, questionText: title, status: after.status },
   });
 }
 
 export interface SetupDoneOutput {
   readonly status: "done";
-  readonly answered: number;
+  readonly answeredCount: number;
 }
 
 /**
@@ -225,7 +309,7 @@ export function decideSetupDone(
 ): Plan<SetupDoneOutput> | Noop<SetupDoneOutput> | Refusal {
   const output: SetupDoneOutput = {
     status: "done",
-    answered: sz.answers.length,
+    answeredCount: sz.answers.length,
   };
   if (sz.status === "done") return { noop: true, output };
   const open = sz.answers.filter((a) => a.state === "open");
@@ -256,38 +340,48 @@ export function decideSetupDone(
 }
 
 /** What `bardo setup` shows: where session zero stands and the next question with its help. */
-export function setupView(sz: SessionZero, all: boolean, recorded = true) {
+/**
+ * What `bardo setup` shows: where session zero stands and the next question with its help. Its
+ * keys are compounds (questionText, ifYouDecide), so none is a word a secret value may hold.
+ */
+export function setupView(
+  sz: SessionZero,
+  all: boolean,
+  recorded = true,
+  mainQuest = false,
+) {
   const next = nextQuestion(sz);
   const help = next ? builtInQuestion(next.id) : undefined;
   const limits = answerOf(sz, "limits");
   return {
     status: sz.status,
-    recorded,
-    answered: sz.answers.filter((a) => a.state !== "open").length,
-    questions: sz.answers.length,
-    next: next
+    onRecord: recorded,
+    mainQuest,
+    answeredCount: sz.answers.filter((a) => a.state !== "open").length,
+    questionCount: sz.answers.length,
+    nextQuestion: next
       ? {
-          id: next.id,
-          title: next.title,
+          questionId: next.id,
+          questionText: next.title,
           ...(help
-            ? { why: help.why, ask: help.ask, youDecide: help.youDecide }
+            ? { whyAsk: help.why, askAs: help.ask, ifYouDecide: help.youDecide }
             : {
-                why: null,
-                ask: next.title,
-                youDecide:
+                whyAsk: null,
+                askAs: next.title,
+                ifYouDecide:
                   "The GM decides and tells the player what they chose.",
               }),
         }
       : null,
-    limits: limitsOf(limits),
+    limitsText: limitsOf(limits),
     ...(all
       ? {
-          all: sz.answers.map((a) => ({
-            id: a.id,
-            title: a.title,
-            state: a.state,
-            answer: a.text,
-            own: a.own,
+          everyQuestion: sz.answers.map((a) => ({
+            questionId: a.id,
+            questionText: a.title,
+            answerState: a.state,
+            answerText: a.text,
+            gmOwn: a.own,
           })),
         }
       : {}),
@@ -303,4 +397,57 @@ export function limitsOf(a: Answer | null): string | null {
     return `Left to the GM: ${q?.youDecide ?? ""}`.trim();
   }
   return a.text;
+}
+
+/**
+ * What check says about session zero, from the phase the log gives and the file: a pending
+ * setup (warning); a file missing while setup is pending, or one whose status the log does not
+ * bear out (errors: someone edited it, and editing it never finishes session zero).
+ */
+export function sessionZeroIssues(
+  phase: SetupPhase,
+  text: string | null,
+  hasMainQuest: boolean,
+): {
+  readonly errors: readonly { code: string; message: string; path: string }[];
+  readonly warnings: readonly { code: string; message: string; path: string }[];
+} {
+  const path = SESSION_ZERO_PATH;
+  if (phase === "legacy") return { errors: [], warnings: [] };
+  const parsed = text === null ? null : parseSessionZero(text);
+  const errors: { code: string; message: string; path: string }[] = [];
+  const warnings: { code: string; message: string; path: string }[] = [];
+  if (phase === "setup" && text === null)
+    errors.push({
+      code: "SESSION_ZERO_MISSING",
+      message:
+        "Session zero is not finished, but its file is gone: play stays waiting. Answer the questions again with bardo setup answer, which writes the file anew.",
+      path,
+    });
+  if (
+    parsed?.ok &&
+    parsed.value.status !== (phase === "setup" ? "setup" : "done")
+  )
+    errors.push({
+      code: "SESSION_ZERO_MISMATCH",
+      message:
+        phase === "setup"
+          ? "The file says session zero is done, but no bardo setup done stands in the log: play stays waiting until bardo setup done."
+          : "The file says session zero is in setup, but bardo setup done stands in the log.",
+      path,
+    });
+  if (phase === "setup" && (parsed === null || parsed.ok)) {
+    const sz = readSessionZero(text, phase);
+    const next = "_tag" in sz ? null : nextQuestion(sz);
+    warnings.push({
+      code: "SETUP_PENDING",
+      message: next
+        ? "Session zero is not finished, so play waits: run bardo setup and ask the player its next question."
+        : hasMainQuest
+          ? "Session zero is not finished, so play waits: every question has an answer and a main quest is open, so run bardo setup done."
+          : "Session zero is not finished, so play waits: every question has an answer, so add the main quest and run bardo setup done.",
+      path,
+    });
+  }
+  return { errors, warnings };
 }

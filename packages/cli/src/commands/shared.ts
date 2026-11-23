@@ -9,7 +9,6 @@ import {
   type RuleLookup,
   readCalendar,
   rulePath,
-  SESSION_ZERO_PATH,
   setupGate,
   type ViewSpec,
   type Warning,
@@ -271,10 +270,6 @@ export const waitsForSetup = (
   data: Readonly<Record<string, unknown>> = {},
 ) =>
   Effect.gen(function* () {
-    const waiting = setupGate(
-      command,
-      yield* store.readRaw(SESSION_ZERO_PATH),
-      data,
-    );
+    const waiting = setupGate(command, yield* store.setupWorld, data);
     if (waiting) return yield* fromRefusal(waiting);
   });

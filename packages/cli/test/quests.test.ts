@@ -48,12 +48,12 @@ describe("bardo quest", () => {
       "--step",
       "Ask Hollis",
     );
-    const id = String(a.data.quest);
+    const id = String(a.data.questId);
     expect(id).toBe(`q${a.revision}`);
     expect(a.data).toMatchObject({
       kind: "main",
-      title: "Ring the bell again",
-      next: "Ask Hollis",
+      questTitle: "Ring the bell again",
+      nextStep: "Ask Hollis",
     });
     await ok(dir, "quest", "step", id, "Search the old mill");
     await ok(dir, "quest", "step", id, "--done", "1");
@@ -174,24 +174,30 @@ describe("bardo quest", () => {
       "wren",
       "Fresh footprints lead to the well.",
     );
-    await ok(dir, "quest", "clue", String(q.data.quest), String(l.data.claim));
+    await ok(
+      dir,
+      "quest",
+      "clue",
+      String(q.data.questId),
+      String(l.data.claim),
+    );
     expect(quests(dir)).toContain(`Clue claim: ${l.data.claim}`);
     expect(
-      (await bardoIn(dir, "quest", "show", String(q.data.quest))).stdout,
+      (await bardoIn(dir, "quest", "show", String(q.data.questId))).stdout,
     ).toContain("Clue: Fresh footprints lead to the well.");
     await ok(
       dir,
       "quest",
       "clue",
-      String(q.data.quest),
+      String(q.data.questId),
       "The miller lies.",
       "--gm",
     );
     expect(
-      (await bardoIn(dir, "quest", "show", String(q.data.quest))).stdout,
+      (await bardoIn(dir, "quest", "show", String(q.data.questId))).stdout,
     ).not.toContain("miller");
     expect(
-      (await bardoIn(dir, "quest", "show", String(q.data.quest), "--gm"))
+      (await bardoIn(dir, "quest", "show", String(q.data.questId), "--gm"))
         .stdout,
     ).toContain("The miller lies. (GM only)");
   });
@@ -219,7 +225,7 @@ describe("the example campaign", () => {
       "--goal",
       "Pay the miller.",
     );
-    expect(added.data.quest).toBe("q1");
+    expect(added.data.questId).toBe("q1");
     const second = await bardoIn(
       dir,
       "quest",
@@ -250,7 +256,7 @@ describe("quest close and its deadline", () => {
       "--step",
       "Go",
     );
-    const id = String(q.data.quest);
+    const id = String(q.data.questId);
     await ok(
       dir,
       "quest",
@@ -368,7 +374,7 @@ describe("learn --quest", () => {
       "--step",
       "Watch her",
     );
-    const id = String(q.data.quest);
+    const id = String(q.data.questId);
     expect(JSON.stringify(q)).not.toContain("errand");
     expect((await bardoIn(dir, "quest", "list")).stdout).toMatch(
       /^No open quests\.\nNo main quest is open/,
@@ -456,7 +462,7 @@ describe("a secret quest never leaks into a player view (property)", () => {
               "--step",
               step,
             );
-            const id = String(r.data.quest);
+            const id = String(r.data.questId);
             if (d.step) await ok(dir, "quest", "step", id, "--done", "1");
             if (d.deadline)
               await ok(dir, "quest", "deadline", id, doom, "--in", "2h");

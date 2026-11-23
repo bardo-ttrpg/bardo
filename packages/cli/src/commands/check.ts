@@ -6,7 +6,7 @@ import {
   defaultEngine,
   ERROR_CODES,
   isRecord,
-  isRefusal,
+  openMainQuest,
   PACK_PATH,
   parseDiceLine,
   parseEngine,
@@ -16,8 +16,8 @@ import {
   plan,
   QUESTS_PATH,
   questIssues,
-  readSessionZero,
   SESSION_ZERO_PATH,
+  sessionZeroIssues,
   sha256Hex,
   TRACKED_FOLDERS,
 } from "@bardo/core";
@@ -87,27 +87,36 @@ const campaignReport = (store: Store, gm: boolean) =>
       dice,
       packText,
     } satisfies CheckInput);
-    const story = yield* storyWarnings(store, files, gm);
+    const story = yield* storyIssues(store, files, gm);
     return {
       ...report,
-      errors: [...refused, ...report.errors],
-      warnings: [...report.warnings, ...story],
+      errors: [...refused, ...report.errors, ...story.errors],
+      warnings: [...report.warnings, ...story.warnings],
     };
   });
 
 /**
- * check's warnings about the quests (questIssues), from what can be read; none when the quests,
- * the config or the entities cannot be read (checkCampaign reports those). The party view leaves
- * out every warning about a secret quest, so its count gives none away.
+ * check's story issues, from what can be read: session zero (sessionZeroIssues: its phase comes
+ * from the log) and the quests (questIssues; none when the quests, the config or the entities
+ * cannot be read, which checkCampaign reports). The party view leaves out every issue about a
+ * secret quest, so its count gives none away.
  */
-const storyWarnings = (store: Store, files: CheckInput["files"], gm: boolean) =>
+const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
   Effect.gen(function* () {
     const text = (path: string) =>
       files.find((f) => f.path === path)?.text ?? null;
     const questsText = text(QUESTS_PATH);
     const parsed = questsText === null ? null : parseQuests(questsText);
-    if (parsed !== null && !parsed.ok) return [];
-    const zero = readSessionZero(text(SESSION_ZERO_PATH));
+    const quests = parsed?.ok ? parsed.quests : [];
+    const gate = yield* Effect.result(store.setupWorld);
+    const phase = gate._tag === "Success" ? gate.success.phase : "legacy";
+    const zero = sessionZeroIssues(
+      phase,
+      text(SESSION_ZERO_PATH),
+      openMainQuest(quests) !== null,
+    );
+    const none = { errors: zero.errors, warnings: zero.warnings };
+    if (parsed !== null && !parsed.ok) return none;
     const loaded = yield* Effect.result(
       Effect.gen(function* () {
         const config = yield* store.config;
@@ -117,10 +126,10 @@ const storyWarnings = (store: Store, files: CheckInput["files"], gm: boolean) =>
         return { config, map, st, calendar };
       }),
     );
-    if (loaded._tag === "Failure") return [];
+    if (loaded._tag === "Failure") return none;
     const { config, map, st, calendar } = loaded.success;
-    return questIssues(parsed?.quests ?? [], {
-      setUp: !isRefusal(zero) && zero.status === "done",
+    const issues = questIssues(quests, {
+      setUp: phase !== "setup",
       lastSeq: st.revision,
       engine: parseEngine(st) ?? defaultEngine,
       calendar,
@@ -129,6 +138,7 @@ const storyWarnings = (store: Store, files: CheckInput["files"], gm: boolean) =>
     })
       .filter((i) => gm || !i.secret)
       .map(({ code, message, path }) => ({ code, message, path }));
+    return { errors: zero.errors, warnings: [...zero.warnings, ...issues] };
   });
 
 const reportLines = (

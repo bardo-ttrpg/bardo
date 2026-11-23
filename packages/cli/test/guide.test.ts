@@ -251,8 +251,20 @@ describe("the guide (M6 story)", () => {
     expect(s).toMatch(/`bardo setup done` before the first scene/);
     expect(s).toMatch(/respect them always/);
     expect(s).toMatch(/bardo setup --all/);
-    expect(s).toMatch(/plain `bardo roll <dice>[^`]*` for rolling stats/);
-    for (const c of ["roll --check", "record", "learn", "move", "fight"])
+    expect(s).toMatch(
+      /plain dice for a player character \(`bardo roll 3d6 --who <character>/,
+    );
+    expect(s).toMatch(
+      /editing, renaming or deleting `story\/session-zero.md` never finishes it/,
+    );
+    for (const c of [
+      "--check",
+      "record",
+      "learn",
+      "move",
+      "fight",
+      "quest deadline",
+    ])
       expect(s).toContain(`\`${c}\``);
     expect(g).toContain("| `SETUP_PENDING` | 2 |");
     expect(g).toContain("| `bardo setup [--all]` |");

@@ -5,6 +5,7 @@ import {
   type EngineState,
   MAX_CLOCK_MINUTES,
 } from "../state.ts";
+import { QUESTS_PATH, type Quest, serializeQuests } from "../story/quests.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration, parseDuration } from "../time/duration.ts";
@@ -214,9 +215,14 @@ export function decideSchedule(
   });
 }
 
+/**
+ * Cancels a pending consequence. When it is a quest's deadline, the quest lets go of it in the
+ * same event (so check does not call it passed), and undo restores both.
+ */
 export function decideCancel(
   id: string,
   ctx: CommitContext,
+  quests: readonly Quest[] = [],
 ): Plan<CancelOutput> | Refusal {
   const engine = engineOf(ctx);
   const c = engine.schedule.pending.find((p) => p.id === id);
@@ -226,10 +232,23 @@ export function decideCancel(
       `No pending consequence has the id “${id}”.`,
       "List them with bardo time schedule --list --gm.",
     );
+  const held = quests.some((q) => q.deadline === id);
   return plan({
     command: "time",
     summary: `Cancelled ${c.id}${c.gm ? " (GM only)" : ""}: ${c.text}`,
     data: { action: "cancel", id: c.id, gm: c.gm },
+    changes: held
+      ? [
+          {
+            path: QUESTS_PATH,
+            content: serializeQuests(
+              quests.map((q) =>
+                q.deadline === id ? { ...q, deadline: null } : q,
+              ),
+            ),
+          },
+        ]
+      : [],
     state: {
       ...engine,
       schedule: {

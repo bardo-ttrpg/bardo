@@ -43,38 +43,40 @@ const eventData = (
 
 /** What a changing quest command answers: for a secret quest, only its id and what changed. */
 export interface QuestChangeOutput {
-  readonly quest: string;
+  readonly questId: string;
   readonly kind: QuestKind;
   readonly action: string;
   readonly status: QuestStatus;
-  readonly title?: string;
+  readonly questTitle?: string;
   readonly text?: string;
-  readonly step?: number;
-  readonly next?: string | null;
-  readonly deadline?: string;
+  readonly stepNo?: number;
+  readonly nextStep?: string | null;
+  readonly questDeadline?: string;
 }
 
 const changed = (
   q: Quest,
   action: string,
-  more: Omit<QuestChangeOutput, "quest" | "kind" | "action" | "status"> = {},
+  more: Omit<QuestChangeOutput, "questId" | "kind" | "action" | "status"> = {},
 ): QuestChangeOutput =>
   q.kind === "secret"
     ? {
-        quest: q.id,
+        questId: q.id,
         kind: q.kind,
         action,
         status: q.status,
-        ...(more.step === undefined ? {} : { step: more.step }),
-        ...(more.deadline === undefined ? {} : { deadline: more.deadline }),
+        ...(more.stepNo === undefined ? {} : { stepNo: more.stepNo }),
+        ...(more.questDeadline === undefined
+          ? {}
+          : { questDeadline: more.questDeadline }),
       }
     : {
-        quest: q.id,
+        questId: q.id,
         kind: q.kind,
         action,
         status: q.status,
-        title: q.title,
-        next: nextStep(q)?.text ?? null,
+        questTitle: q.title,
+        nextStep: nextStep(q)?.text ?? null,
         ...more,
       };
 
@@ -267,7 +269,7 @@ export function decideQuestStep(
     data: eventData(q, input.text !== null ? "step" : "done-step", { step: n }),
     changes: [write(replace(quests, q))],
     output: changed(q, input.text !== null ? "step" : "done-step", {
-      step: n,
+      stepNo: n,
       text,
     }),
   });
@@ -356,7 +358,7 @@ export function decideQuestDeadline(
     changes: [write(replace(world.quests, q))],
     ...(scheduled.state ? { state: scheduled.state } : {}),
     output: changed(q, "deadline", {
-      deadline: id,
+      questDeadline: id,
       ...(q.kind === "secret"
         ? {}
         : { text: `${scheduled.output.in}: ${input.text}` }),
@@ -393,9 +395,14 @@ export function decideQuestClose(
       'Say how it ended: bardo quest close <id> --done "<outcome>".',
     );
   if (!validQuestText(input.outcome)) return textRefusal("The outcome");
-  const q: Quest = { ...found, status, outcome: input.outcome };
   const engine = engineOf(ctx);
   const pending = engine.schedule.pending.find((c) => c.id === found.deadline);
+  const q: Quest = {
+    ...found,
+    status,
+    outcome: input.outcome,
+    ...(pending ? { deadline: null } : {}),
+  };
   return plan({
     command: "quest",
     summary: `Quest ${q.id} ${status}: ${input.outcome}${pending ? ` (deadline ${pending.id} cancelled)` : ""}`,
@@ -419,7 +426,7 @@ export function decideQuestClose(
       : {}),
     output: changed(q, "close", {
       text: input.outcome,
-      ...(pending ? { deadline: pending.id } : {}),
+      ...(pending ? { questDeadline: pending.id } : {}),
     }),
   });
 }
@@ -453,24 +460,28 @@ export const learnedQuest = (
       !c.gmOnly,
   );
 
+/**
+ * One quest as a view sees it. Its keys are compounds (questGoal, nextStep), not plain words,
+ * so none of them is a word a secret value may hold (PROTOCOL_WORDS).
+ */
 export interface QuestView {
   readonly id: string;
-  readonly title: string;
+  readonly questTitle: string;
   readonly kind: QuestKind;
   readonly status: QuestStatus;
-  readonly goal: string;
-  readonly stakes: string | null;
-  readonly giver: Shown | null;
-  readonly owner: Shown | null;
-  readonly steps: readonly {
-    readonly n: number;
+  readonly questGoal: string;
+  readonly questStakes: string | null;
+  readonly givenBy: Shown | null;
+  readonly ownedBy: Shown | null;
+  readonly questSteps: readonly {
+    readonly stepNo: number;
     readonly text: string;
-    readonly done: boolean;
+    readonly isDone: boolean;
   }[];
-  readonly next: string | null;
-  readonly outcome: string | null;
-  readonly clues: readonly string[];
-  readonly deadline: {
+  readonly nextStep: string | null;
+  readonly questOutcome: string | null;
+  readonly questClues: readonly string[];
+  readonly questDeadline: {
     readonly id: string;
     readonly due: ClockView;
     readonly in: string;
@@ -523,18 +534,22 @@ export function questView(
       : null;
   const view: QuestView = {
     id: q.id,
-    title: q.title,
+    questTitle: q.title,
     kind: q.kind,
     status: q.status,
-    goal: q.goal,
-    stakes: q.stakes,
-    giver: q.giver === null ? null : lens.display(q.giver),
-    owner: q.owner === null ? null : lens.display(q.owner),
-    steps: q.steps.map((s, i) => ({ n: i + 1, text: s.text, done: s.done })),
-    next: nextStep(q)?.text ?? null,
-    outcome: q.outcome,
-    clues,
-    deadline,
+    questGoal: q.goal,
+    questStakes: q.stakes,
+    givenBy: q.giver === null ? null : lens.display(q.giver),
+    ownedBy: q.owner === null ? null : lens.display(q.owner),
+    questSteps: q.steps.map((s, i) => ({
+      stepNo: i + 1,
+      text: s.text,
+      isDone: s.done,
+    })),
+    nextStep: nextStep(q)?.text ?? null,
+    questOutcome: q.outcome,
+    questClues: clues,
+    questDeadline: deadline,
   };
   return redactStrings(lens, view);
 }
@@ -559,7 +574,7 @@ export function questList(
 
 /** The quest line a scene shows: one line, with the next step. */
 export const questLine = (v: QuestView) =>
-  `${v.kind === "main" ? "Main quest" : `${v.kind[0]?.toUpperCase()}${v.kind.slice(1)} quest`} ${v.id}: ${v.title}${v.next ? ` (next: ${v.next})` : " (no next step)"}${v.deadline ? ` [deadline in ${v.deadline.in}]` : ""}`;
+  `${v.kind === "main" ? "Main quest" : `${v.kind[0]?.toUpperCase()}${v.kind.slice(1)} quest`} ${v.id}: ${v.questTitle}${v.nextStep ? ` (next: ${v.nextStep})` : " (no next step)"}${v.questDeadline ? ` [deadline in ${v.questDeadline.in}]` : ""}`;
 
 /** Events or in-game days without progress after which check calls an open quest stalled. */
 export const STALL_EVENTS = 40;

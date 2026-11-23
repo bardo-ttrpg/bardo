@@ -17,6 +17,7 @@ import {
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
+import { questsOf } from "./quest.ts";
 import {
   anyShown,
   calendarOf,
@@ -204,7 +205,10 @@ const timeSchedule = Command.make(
         }
         yield* waitsForSetup(store, "time");
         if (cancel !== null) {
-          const r = yield* store.commit((ctx) => decideCancel(cancel, ctx));
+          const quests = yield* questsOf(store);
+          const r = yield* store.commit((ctx) =>
+            decideCancel(cancel, ctx, quests),
+          );
           return anyShown({
             command: r.plan.command,
             revision: r.seq,
