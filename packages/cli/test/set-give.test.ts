@@ -188,6 +188,15 @@ describe("bardo give", () => {
     expect((await bardoIn(dir, "scene", "--as", "tamsin")).stdout).toMatch(
       /Carrying: 2 × Torch \[torch-2\]/,
     );
+    // a compound key, so no plain word becomes one a secret cannot hide (review m7 P3-17)
+    expect(
+      (
+        (await bardoIn(dir, "scene", "--as", "tamsin", "--json"))
+          .json as unknown as {
+          data: { sheet: { carrying: { stackSize?: number }[] } };
+        }
+      ).data.sheet.carrying[0]?.stackSize,
+    ).toBe(2);
     expect((await bardoIn(dir, "scene", "--as", "wren")).stdout).toMatch(
       /Carrying: 1 × Torch|Carrying: Torch/,
     );

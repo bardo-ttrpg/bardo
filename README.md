@@ -71,7 +71,7 @@ Your agent tells the story. Bardo takes care of everything else:
 - Player characters, NPCs, places and things, each in its own file; things can lie somewhere or be carried.
 - Stats, counters (hit points, stress, ammo…) that report when they hit zero, and conditions.
 - Facts that change during play (`bardo set wren mood=tired`): whoever is there sees the change, and everyone else keeps believing what they last saw until they see it or are told.
-- Things that change hands (`bardo give`), and stacks of them ("3 torches") that can be split.
+- Things that change hands (`bardo give`), and stacks of them (shown as "3 × Torch") that can be split.
 - Names that fit the world: from the setting's own peoples, by place, standing and family, never repeating a name the campaign already uses.
 
 **Fights**

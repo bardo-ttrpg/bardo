@@ -45,8 +45,8 @@ type SceneShown = SceneView & {
   readonly openQuests?: readonly QuestView[];
 };
 function sceneText(v: SceneShown): string {
-  const ref = (r: { id?: string; name: string; quantity?: number }) =>
-    `${r.quantity === undefined ? "" : `${r.quantity} × `}${r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name}`;
+  const ref = (r: { id?: string; name: string; stackSize?: number }) =>
+    `${r.stackSize === undefined ? "" : `${r.stackSize} × `}${r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name}`;
   const out: string[] = [];
   if (v.setupPending)
     out.push(

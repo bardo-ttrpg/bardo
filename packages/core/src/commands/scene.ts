@@ -19,7 +19,7 @@ export interface SceneRef {
   readonly name: string;
   readonly kind: string;
   /** A stack of things: how many (absent for one). */
-  readonly quantity?: number;
+  readonly stackSize?: number;
 }
 
 export interface PlaceScene {
@@ -86,7 +86,7 @@ const refOf =
           name: e.header.shownAs ?? e.header.name,
           kind: e.header.kind,
         }),
-    ...(quantityOf(e.header) > 1 ? { quantity: quantityOf(e.header) } : {}),
+    ...(quantityOf(e.header) > 1 ? { stackSize: quantityOf(e.header) } : {}),
   });
 
 function placeScene(
