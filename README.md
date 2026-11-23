@@ -1,6 +1,6 @@
 # Bardo
 
-Bardo turns a coding agent (Claude Code, Codex or OpenCode) into a tabletop RPG Game Master.
+Bardo turns a coding agent (Claude Code, Codex, OpenCode, etc.) into a tabletop RPG Game Master.
 
 The agent tells the story. Bardo is the referee and the memory: it rolls the dice fairly, keeps the rules you agreed, remembers what each character knows, hides what the GM keeps secret, runs the clock and lets you undo. Bardo calls no AI of its own, so it needs no API key and no account. Everything lives in plain files in a folder on your computer.
 
