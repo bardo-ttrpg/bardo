@@ -26,11 +26,11 @@ import {
 import { isRefusal, type Refusal } from "../src/errors.ts";
 import { nameStamp } from "../src/knowledge/knowledge.ts";
 import type { EventLine } from "../src/log/events.ts";
-import { retiredOf } from "../src/views/viewLens.ts";
 import {
   newSessionZero,
   serializeSessionZero,
 } from "../src/story/sessionZero.ts";
+import { retiredOf } from "../src/views/viewLens.ts";
 import type { Entity } from "../src/world.ts";
 import { written } from "./helpers.ts";
 
