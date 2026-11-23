@@ -289,7 +289,7 @@ describe("bardo give", () => {
         ["dull-circlet-2-2", "lantern-inn", "1"],
       ],
     ],
-  ])(
+  ] satisfies [string, [string, string, string][]][])(
     "undoing %s gives back the views of before it: the stack's learned name and secrets (review m7-fixes P2-1)",
     async (_, gives) => {
       const dir = example();
@@ -413,6 +413,168 @@ describe("bardo give", () => {
     const ev = lines(join(dir, ".bardo/events.jsonl")).at(-1);
     expect(ev).toMatchObject({ command: "give", data: { forced: true } });
   });
+});
+
+describe("a part joins a stack only when its viewers believe them alike (review m7-fixes-2 P3-1)", () => {
+  const give = async (dir: string, id: string) => {
+    const r = await bardoIn(
+      dir,
+      "give",
+      id,
+      "--to",
+      "tamsin",
+      "--count",
+      "1",
+      "--json",
+    );
+    expect(r.json?.ok).toBe(true);
+    return (r.json as unknown as { data: { joinedStack: boolean } }).data
+      .joinedStack;
+  };
+  it("not when the party believes a fact of the two differs, though the truths match", async () => {
+    const dir = example();
+    await bardoIn(
+      dir,
+      "add",
+      "thing",
+      "Rope",
+      "--at",
+      "wren",
+      "--quantity",
+      "4",
+    );
+    await bardoIn(dir, "set", "rope", "color=red");
+    expect(await give(dir, "rope")).toBe(false);
+    await bardoIn(dir, "set", "rope-2", "color=zqblue");
+    await bardoIn(dir, "set", "rope", "color=zqblue", "--gm");
+    expect(await give(dir, "rope")).toBe(false);
+    // once they believe the two alike, they join
+    await bardoIn(dir, "set", "rope", "color=zqblue");
+    await bardoIn(dir, "give", "rope-3", "--to", "wren");
+    expect(await give(dir, "rope")).toBe(true);
+  });
+  it("not when a viewer knows the true name of only one", async () => {
+    const dir = example();
+    await bardoIn(
+      dir,
+      "add",
+      "thing",
+      "Torch",
+      "--shown-as",
+      "a plain stick",
+      "--id",
+      "stick",
+      "--at",
+      "wren",
+      "--quantity",
+      "4",
+    );
+    expect(await give(dir, "stick")).toBe(false);
+    await bardoIn(dir, "learn", "wren", "A torch.", "--name", "stick-2");
+    expect(await give(dir, "stick")).toBe(false);
+    await bardoIn(dir, "give", "stick-3", "--to", "wren");
+    await bardoIn(dir, "learn", "wren", "A torch.", "--name", "stick");
+    expect(await give(dir, "stick")).toBe(true);
+  });
+  it("not when a viewer knows the secret of only one", async () => {
+    const dir = example();
+    await bardoIn(
+      dir,
+      "add",
+      "thing",
+      "Crown",
+      "--at",
+      "wren",
+      "--quantity",
+      "4",
+      "--secret",
+      "power=zqdominion",
+    );
+    expect(await give(dir, "crown")).toBe(false);
+    await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "It rules.",
+      "--secret",
+      "crown-2:power",
+    );
+    expect(await give(dir, "crown")).toBe(false);
+    await bardoIn(dir, "give", "crown-3", "--to", "wren");
+    await bardoIn(dir, "learn", "wren", "It rules.", "--secret", "crown:power");
+    expect(await give(dir, "crown")).toBe(true);
+  });
+  it("whether it joins tells the party nothing they do not believe already (property)", async () => {
+    type Step = {
+      readonly stack: "rope" | "rope-2";
+      readonly color: string;
+      readonly gm: boolean;
+    };
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            stack: fc.constantFrom("rope" as const, "rope-2" as const),
+            color: fc.constantFrom("red", "zqblue"),
+            gm: fc.boolean(),
+          }),
+          { maxLength: 5 },
+        ),
+        async (steps: Step[]) => {
+          const dir = example();
+          await bardoIn(
+            dir,
+            "add",
+            "thing",
+            "Rope",
+            "--at",
+            "wren",
+            "--quantity",
+            "4",
+          );
+          expect(await give(dir, "rope")).toBe(false);
+          // what is true of each stack, and what the party (there for every open set) believes
+          const truth: Record<string, string | null> = {
+            rope: null,
+            "rope-2": null,
+          };
+          const belief: Record<string, string | null> = {
+            rope: null,
+            "rope-2": null,
+          };
+          for (const s of steps) {
+            await bardoIn(
+              dir,
+              "set",
+              s.stack,
+              `color=${s.color}`,
+              ...(s.gm ? ["--gm"] : []),
+            );
+            truth[s.stack] = s.color;
+            if (!s.gm) belief[s.stack] = s.color;
+          }
+          const joined = await give(dir, "rope");
+          // a join shows only that the truths match: never when the party believes them unlike,
+          // whatever the truth, so no hidden value follows from it
+          if (belief.rope !== belief["rope-2"]) expect(joined).toBe(false);
+          else expect(joined).toBe(truth.rope === truth["rope-2"]);
+          cleanup(join(dir, ".."));
+        },
+      ),
+      {
+        numRuns: 25,
+        examples: [
+          [
+            [
+              { stack: "rope", color: "red", gm: false },
+              { stack: "rope-2", color: "zqblue", gm: false },
+              { stack: "rope", color: "zqblue", gm: true },
+            ],
+          ],
+        ],
+      },
+    );
+  }, 300_000);
 });
 
 describe("session zero", () => {

@@ -195,18 +195,28 @@ export const give = Command.make(
           "give",
           giveGateData(input.thing, input.to, input.force, map),
         );
-        const r = yield* store.commitWitnessed(({ ctx, knowledge }) =>
-          decideGive(
-            {
-              thing: input.thing,
-              to: input.to,
-              count,
-              force: input.force,
-              reason: opt(input.reason),
-            },
-            { entities: map, paths, calendar, knowledge },
-            ctx,
-          ),
+        const { party } = yield* store.config;
+        const r = yield* store.commitWitnessed(
+          ({ ctx, knowledge, events }) =>
+            decideGive(
+              {
+                thing: input.thing,
+                to: input.to,
+                count,
+                force: input.force,
+                reason: opt(input.reason),
+              },
+              {
+                entities: map,
+                paths,
+                calendar,
+                knowledge,
+                facts: factHistory(events),
+                party,
+              },
+              ctx,
+            ),
+          { events: true },
         );
         return {
           command: "give",

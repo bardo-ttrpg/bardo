@@ -11,6 +11,8 @@ import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
   eventId,
+  knowsName,
+  knowsSecret,
   type Ref,
   secretFact,
 } from "../knowledge/knowledge.ts";
@@ -21,7 +23,7 @@ import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { type FileWrite, type Plan, plan, validLine } from "./plan.ts";
 import { knowledgeWrite } from "./record.ts";
-import { placeOfEntity } from "./set.ts";
+import { believedFacts, placeOfEntity, type Seen } from "./set.ts";
 
 export interface GiveInput {
   readonly thing: string;
@@ -58,6 +60,39 @@ const sameStack = (a: Entity, b: Entity) => {
     JSON.stringify({ ...h, id: "", at: null, quantity: undefined });
   return strip(a.header) === strip(b.header) && a.body === b.body;
 };
+
+/**
+ * Whether `viewers` take two stacks for alike: each believes the same open facts of both, and
+ * knows the true name and each secret of both or of neither. A part joins a stack only when its
+ * viewers take them for alike, so a join never tells them a fact, name or secret they did not
+ * believe already (review m7-fixes-2 P3-1).
+ */
+const believedAlike = (
+  a: Entity,
+  b: Entity,
+  viewers: readonly string[],
+  facts: ReadonlyMap<string, readonly Seen[]>,
+  claims: readonly Claim[],
+) =>
+  viewers.every((v) => {
+    const sheet = (e: Entity) =>
+      JSON.stringify(
+        Object.entries(believedFacts(e, [v], facts, claims)).sort(([x], [y]) =>
+          x < y ? -1 : x > y ? 1 : 0,
+        ),
+      );
+    const named = (e: Entity) =>
+      knowsName(claims, v, e.header.id, e.header.name, e.header.name);
+    const secrets = (e: Entity) =>
+      Object.entries(e.header.secret).map(([k, x]) =>
+        knowsSecret(claims, v, e.header.id, k, String(x)),
+      );
+    return (
+      sheet(a) === sheet(b) &&
+      (a.header.shownAs === undefined || named(a) === named(b)) &&
+      JSON.stringify(secrets(a)) === JSON.stringify(secrets(b))
+    );
+  });
 
 /** The id a split stack gets: the thing's own id and the next free number. */
 export function splitId(
@@ -144,7 +179,8 @@ function carriedClaims(
  * `bardo give`: a thing changes hands, or is put down at a place. Giver and receiver must be at
  * the same place, unless --force with a reason. With --count, part of a stack changes hands: the
  * part becomes a new thing (splitId), or joins the one identical stack the receiver already has
- * (none, or more than one, makes a new thing). Those at the place learn it (witnesses).
+ * that the party and the witnesses take for alike (believedAlike; none, or more than one, makes a
+ * new thing). Those at the place learn it (witnesses).
  */
 export function decideGive(
   input: GiveInput,
@@ -154,6 +190,10 @@ export function decideGive(
     readonly calendar?: CalendarDef | null;
     /** Each holder's knowledge, for what a part split off keeps (carriedClaims). */
     readonly knowledge?: (holder: string) => Knowledge;
+    /** The facts `bardo set` changed so far (factHistory), for what the viewers believe of a stack. */
+    readonly facts?: ReadonlyMap<string, readonly Seen[]>;
+    /** The party, who see a join as the witnesses do. */
+    readonly party?: readonly string[];
   },
   ctx: CommitContext,
 ): Plan<GiveOutput> | Refusal {
@@ -228,12 +268,15 @@ export function decideGive(
         t.body,
       ),
     });
+    const viewers = [...new Set([...(world.party ?? []), ...witnesses])];
+    const claims = viewers.flatMap((v) => world.knowledge?.(v).claims ?? []);
     const stacks = [...world.entities.values()].filter(
       (x) =>
         x.header.kind === "thing" &&
         x.header.at === input.to &&
         x.header.id !== t.header.id &&
-        sameStack(x, t),
+        sameStack(x, t) &&
+        believedAlike(x, t, viewers, world.facts ?? new Map(), claims),
     );
     const [only] = stacks;
     if (only && stacks.length === 1) {
