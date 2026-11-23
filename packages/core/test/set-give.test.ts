@@ -499,7 +499,11 @@ describe("decideSet: a set those there see teaches them the truth (review m7-fix
     const h = world().get("hollis") as Entity;
     return { ...h, header: { ...h.header, facts } };
   };
-  const run = (facts: Record<string, Scalar>, input: Partial<SetInput>) =>
+  const run = (
+    facts: Record<string, Scalar>,
+    input: Partial<SetInput>,
+    party = ["wren", "ash"],
+  ) =>
     decideSet(
       {
         id: "hollis",
@@ -515,7 +519,7 @@ describe("decideSet: a set those there see teaches them the truth (review m7-fix
         entity: hollis(facts),
         entities: world(),
         facts: history,
-        party: ["wren", "ash"],
+        party,
       },
       { seq: 4, ts: "", today: "", minute: 0 },
     );
@@ -528,13 +532,18 @@ describe("decideSet: a set those there see teaches them the truth (review m7-fix
         (run({ mood: "sly" }, { assign: ["mood=sly"], gm: true }) as object),
     ).toBe(true);
   });
-  it("an unset of a fact it lacks, which they believe, is too; one nobody knows of is refused", () => {
+  it("an unset of a fact it lacks, which they believe, is too; one nobody knows of changes nothing where the party is, and is refused elsewhere", () => {
     const r = run({}, { unset: ["mood"] });
     expect(isRefusal(r) || "noop" in r).toBe(false);
     expect("noop" in (run({}, { unset: ["mood"], gm: true }) as object)).toBe(
       true,
     );
-    expect(isRefusal(run({}, { unset: ["other"] }))).toBe(true);
+    // a fact the party does not know of reads as one nobody ever had (review m7-fixes-2 P3-3)
+    const unknown = run({}, { unset: ["other"] });
+    const truthOnly = run({ other: "zq" }, { unset: ["other"] }, ["ash"]);
+    expect("noop" in (unknown as object)).toBe(true);
+    expect(isRefusal(truthOnly)).toBe(false);
+    expect(isRefusal(run({}, { unset: ["other"] }, ["ash"]))).toBe(true);
   });
 });
 

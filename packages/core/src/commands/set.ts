@@ -62,7 +62,10 @@ export interface SetInput {
 export interface SetOutput {
   readonly id: string;
   readonly factChanges: readonly FactChange[];
+  /** Who learns the open changes: those there, when there is one. */
   readonly witnesses: readonly string[];
+  /** Who was there to see the set (none with --gm), whatever it changed. */
+  readonly present: readonly string[];
   readonly gm: boolean;
   readonly reason: string | null;
 }
@@ -196,8 +199,13 @@ export function decideSet(
   // it already holds, or unsetting one it lacks, shows them the truth (review m7-fixes P3-A).
   const teaches = (k: string, v: Scalar | null) =>
     present.some((w) => believes(w, k, v) !== v);
+  // Where a party member would see it, an unset of a fact none of them knows of is never
+  // refused: the reply must not tell a fact only the truth has from one nobody ever had
+  // (review m7-fixes-2 P3-3). Elsewhere, a fact known nowhere is the GM's typo.
+  const partyThere = present.some((x) => (world.party ?? []).includes(x));
   for (const k of unset)
     if (
+      !partyThere &&
       !has(h.facts, k) &&
       !has(h.secret, k) &&
       holders.every((x) => believes(x, k, null) === null)
@@ -261,6 +269,7 @@ export function decideSet(
     id: h.id,
     factChanges: changes,
     witnesses,
+    present,
     gm: input.gm,
     reason: input.reason,
   };
@@ -543,8 +552,10 @@ export function setView(
   seq: number,
 ) {
   const who = lens.display(o.id);
+  // the view saw it when one of its viewers was there, whatever it changed: a secret change,
+  // or none, reads like a change they saw nothing of (review m7-fixes-2 P3-3)
   const saw =
-    lens.kind === "gm" || o.witnesses.some((w) => lens.viewers.includes(w));
+    lens.kind === "gm" || o.present.some((w) => lens.viewers.includes(w));
   return {
     id: who.id,
     name: who.name,
@@ -568,7 +579,7 @@ export function setView(
       .filter(
         (c) => lens.kind === "gm" || c.secret || c.factBefore !== c.factAfter,
       ),
-    witnesses: o.witnesses.map((w) => lens.display(w)),
+    witnesses: o.present.map((w) => lens.display(w)),
     gm: o.gm,
   };
 }

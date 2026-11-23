@@ -42,6 +42,15 @@ const setText = (d: SetView) => {
   ].join("\n");
 };
 
+/**
+ * A set the party was there for that shows them no change: one that changes nothing, a change
+ * only the truth or a secret had, an unset of a fact none of them knows. All read alike, so the
+ * reply never shows that the truth was otherwise (review m7-fixes P3-A, m7-fixes-2 P3-3); it
+ * points the GM to where a change of the truth shows (review m7-fixes-2 P3-5).
+ */
+const unchangedForParty = (name: string) =>
+  `Unchanged as far as the party knows: nothing they see of ${name} changed. It may still have changed the truth: bardo history --gm shows it (never to the player).`;
+
 export const set = Command.make(
   "set",
   {
@@ -108,21 +117,14 @@ export const set = Command.make(
         const claims: Claim[] = [];
         for (const id of lens.viewers)
           claims.push(...(yield* store.knowledge(id)).claims);
-        // A set the party saw that changes nothing they believe reads as one that changes
-        // nothing at all: it must not show that the truth was otherwise (review m7-fixes P3-A).
-        const unseenChange = (d: SetView) =>
-          !("noop" in r) &&
-          d.partySaw &&
-          d.factChanges.length === 0 &&
-          o.factChanges.some((c) => !c.secret);
         return {
           command: "set",
           revision: r.seq,
           data: setView(o, lens, beliefsOf(events.lines, claims), r.seq),
           warnings: "noop" in r ? r.warnings : r.plan.warnings,
           text: (d) =>
-            ("noop" in r || unseenChange(d)) && d.partySaw
-              ? `Unchanged as far as the party knows: ${d.name} holds that.`
+            d.partySaw && d.factChanges.length === 0
+              ? unchangedForParty(d.name)
               : "noop" in r
                 ? `Unchanged: ${d.name} already holds that.`
                 : setText(d),

@@ -798,7 +798,7 @@ describe("a witnessed set never shows that a hidden change happened (review m7-f
     expect(r.code).toBe(0);
     expect(r.stdout).toBe(noop.stdout);
     expect(r.stdout).toBe(
-      "Unchanged as far as the party knows: Hollis holds that.\n",
+      "Unchanged as far as the party knows: nothing they see of Hollis changed. It may still have changed the truth: bardo history --gm shows it (never to the player).\n",
     );
     const json = await bardoIn(dir, "set", "hollis", "mood=calm", "--json");
     expect(json.json?.data).toMatchObject({ partySaw: true, factChanges: [] });
@@ -827,9 +827,50 @@ describe("a witnessed set never shows that a hidden change happened (review m7-f
     expect(await partyHistory(dir)).toMatch(
       /Old Mill: mood unset \(was "calm"\)/,
     );
-    // known nowhere, and not in the file: the GM's typo is still an error
+  });
+
+  it("a seen unset of a fact the party does not know reads exactly as one of a fact that does not exist (review m7-fixes-2 P3-3)", async () => {
+    const dir = example();
+    const fiat = ["--force", "--reason", "test"];
+    await bardoIn(dir, "set", "old-mill", `state=${token}`);
+    await bardoIn(dir, "set", "old-mill", "--secret", `ward=${token}x`);
+    await bardoIn(dir, "set", "old-mill", "mood=calm");
+    await bardoIn(dir, "set", "old-mill", "--unset", "mood", "--gm");
+    // made where no party member was, the GM's typo is still an error there
     expect(await codeOf(dir, "set", "old-mill", "--unset", "nothing")).toBe(
       "USAGE",
+    );
+    await bardoIn(dir, "move", "wren", "tamsin", "--to", "old-mill", ...fiat);
+    const reply = async (key: string) => {
+      const text = await bardoIn(dir, "set", "old-mill", "--unset", key);
+      const json = await bardoIn(
+        dir,
+        "set",
+        "old-mill",
+        "--unset",
+        key,
+        "--json",
+      );
+      return [
+        text.code,
+        text.stdout,
+        json.stdout.replace(/"revision":\d+,/, ""),
+      ];
+    };
+    const nothing = await reply("nothing");
+    expect(nothing[0]).toBe(0);
+    expect(nothing[1]).toBe(
+      "Unchanged as far as the party knows: nothing they see of The Old Mill changed. It may still have changed the truth: bardo history --gm shows it (never to the player).\n",
+    );
+    const before = await partyHistory(dir);
+    // a fact only the truth has, a secret they never learned, one a --gm unset took away
+    for (const key of ["state", "ward", "mood"])
+      expect(await reply(key)).toEqual(nothing);
+    expect(await partyHistory(dir)).toBe(before);
+    const gm = (await bardoIn(dir, "history", "--gm", "-n", "500")).stdout;
+    expect(gm).toMatch(/Old Mill: state unset/);
+    expect(readFileSync(join(dir, "places/old-mill.md"), "utf8")).not.toMatch(
+      /state:|ward:/,
     );
   });
 
