@@ -669,10 +669,12 @@ describe("session zero: set and give play, except as character creation", () => 
     expect(gate("set", { id: "wren" })).toBe("OK");
     const give = (from: string | null, fromKind: string | null) =>
       gate("give", { to: "wren", forced: false, from, fromKind });
-    // a starting thing: lying at a place, nowhere, or already a party character's
+    // a starting thing: lying at a place, or already a party character's
     expect(give("inn", "place")).toBe("OK");
-    expect(give(null, null)).toBe("OK");
     expect(give("wren", "character")).toBe("OK");
+    // a thing lying nowhere cannot be given without --force, which setup refuses: add it
+    // --at the character instead (review m7-fixes P3-E)
+    expect(give(null, null)).toBe("SETUP_PENDING");
     // never an NPC's thing (review m7 P2-1), another character's or one inside a thing
     expect(give("hollis", "npc")).toBe("SETUP_PENDING");
     expect(give("vos", "character")).toBe("SETUP_PENDING");

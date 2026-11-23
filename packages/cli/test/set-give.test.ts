@@ -400,10 +400,15 @@ describe("session zero", () => {
     await bardoIn(dir, "add", "npc", "Mara", "--at", "yard");
     await bardoIn(dir, "add", "thing", "Rope", "--at", "yard");
     await bardoIn(dir, "add", "thing", "Bell", "--at", "mara");
+    await bardoIn(dir, "add", "thing", "Ring");
     expect(await codeOf(dir, "set", "ash", "class=ranger")).toBe("OK");
     expect(await codeOf(dir, "set", "mara", "mood=sly")).toBe("SETUP_PENDING");
     expect(await codeOf(dir, "set", "yard", "lit=true")).toBe("SETUP_PENDING");
     expect(await codeOf(dir, "give", "rope", "--to", "ash")).toBe("OK");
+    // lying nowhere: not a starting thing to give (review m7-fixes P3-E); add it --at ash
+    expect(await codeOf(dir, "give", "ring", "--to", "ash")).toBe(
+      "SETUP_PENDING",
+    );
     // an NPC's thing is not a starting thing (review m7 P2-1)
     expect(await codeOf(dir, "give", "bell", "--to", "ash")).toBe(
       "SETUP_PENDING",

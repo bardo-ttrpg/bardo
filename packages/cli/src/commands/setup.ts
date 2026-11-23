@@ -16,7 +16,12 @@ import { Argument, Command, Flag } from "effect/cli";
 import { bardoError, fromRefusal } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
-import { guideForce, moduleLinesText } from "./module.ts";
+import {
+  guideForce,
+  guideKeptBy,
+  guideKeptLine,
+  moduleLinesText,
+} from "./module.ts";
 import { hasOpenMainQuest } from "./quest.ts";
 import { open, run } from "./shared.ts";
 
@@ -152,12 +157,16 @@ const setupAnswer = Command.make(
                 sz,
               ),
         );
-        const o = "noop" in r ? r.output : r.plan.output;
+        const o = {
+          ...("noop" in r ? r.output : r.plan.output),
+          guideKept: guideKeptBy(r),
+        };
         const text = (d: typeof o) =>
           [
             "noop" in r
               ? `Unchanged: ${d.questionId} already holds this answer.`
               : `Recorded ${d.questionId} (${d.questionText}): ${d.answerState === "you-decide" ? `left to the GM${d.answerText === null ? "" : `, who chose: ${d.answerText}`}` : d.answerText}`,
+            ...guideKeptLine(d.guideKept),
             d.nextQuestion
               ? `Next question: ${d.nextQuestion.questionId} (${d.nextQuestion.questionText}). Run bardo setup for its help.`
               : d.status === "setup"

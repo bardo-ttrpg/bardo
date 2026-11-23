@@ -329,6 +329,14 @@ export interface Committed<Output = unknown> {
   readonly plan: Plan<Output>;
   readonly seq: number;
   readonly event: EventLine;
+  /** AGENTS.md as the store wrote it again after the event; absent when it did not. */
+  readonly guide?: GuideWritten;
+}
+
+/** AGENTS.md written again: where the hand-edited file it replaced is kept, and whether there were notes. */
+export interface GuideWritten {
+  readonly kept: string | null;
+  readonly notesKept: boolean;
 }
 
 export interface Unchanged<Output = unknown> {
@@ -1570,10 +1578,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       readonly force: boolean;
       readonly seq: number;
       readonly token: string;
-    }) =>
+    }): Effect.Effect<Warning | GuideWritten | null> =>
       Effect.gen(function* () {
         const r = yield* Effect.result(
-          Effect.gen(function* () {
+          Effect.gen(function* (): Effect.fn.Return<
+            Warning | GuideWritten | null,
+            BardoError
+          > {
             const g = yield* guidePlan(yield* readRaw("bardo.json"), opts);
             if (g === null || g.plan.kind === "same") return null;
             if (g.plan.kind === "edited")
@@ -1582,13 +1593,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 message: `${GUIDE_PATH} has hand edits outside ${NOTES_HEADING}, so Bardo left it as it is, and it may not describe the modules that are on now (${g.on.length ? g.on.join(", ") : "the core only"}). Move your text under ${NOTES_HEADING} and run bardo guide --write, or bardo guide --write --force.`,
                 path: GUIDE_PATH,
               } satisfies Warning;
-            if (g.plan.backup && g.text !== null) {
+            const kept =
+              g.plan.backup && g.text !== null
+                ? guideBackupPath(opts.seq)
+                : null;
+            if (kept !== null && g.text !== null) {
               yield* own(opts.token);
-              yield* writeAtomic(guideBackupPath(opts.seq), g.text);
+              yield* writeAtomic(kept, g.text);
             }
             yield* own(opts.token);
             yield* writeAtomic(GUIDE_PATH, g.plan.text);
-            return "written" as const;
+            return { kept, notesKept: g.plan.notesKept } satisfies GuideWritten;
           }),
         );
         return r._tag === "Success"
@@ -1620,12 +1635,14 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                   token,
                 })
               : null;
-        return guided === null || guided === "written"
+        return guided === null
           ? done
-          : {
-              ...done,
-              plan: { ...plan, warnings: [...plan.warnings, guided] },
-            };
+          : "kept" in guided
+            ? { ...done, guide: guided }
+            : {
+                ...done,
+                plan: { ...plan, warnings: [...plan.warnings, guided] },
+              };
       });
 
     /**

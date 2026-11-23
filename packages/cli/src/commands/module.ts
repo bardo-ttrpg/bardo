@@ -6,6 +6,7 @@ import {
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { erased, type Success } from "../output.ts";
+import type { Committed, Unchanged } from "../store.ts";
 import { open, run } from "./shared.ts";
 
 export const moduleLinesText = (lines: readonly ModuleLine[]) =>
@@ -34,6 +35,13 @@ export const guideForce = Flag.Boolean("force").pipe(
   Flag.withDefault(false),
 );
 
+/** Where a forced switch kept the hand-edited AGENTS.md it replaced (Committed.guide); null when it replaced none. */
+export const guideKeptBy = (r: Committed<unknown> | Unchanged<unknown>) =>
+  "noop" in r ? null : (r.guide?.kept ?? null);
+
+export const guideKeptLine = (kept: string | null) =>
+  kept === null ? [] : [`The hand-edited AGENTS.md is kept in ${kept}.`];
+
 const switchCommand = (on: boolean) =>
   Command.make(on ? "on" : "off", { ids, force: guideForce }, (input) =>
     run(
@@ -48,7 +56,10 @@ const switchCommand = (on: boolean) =>
             );
           }),
         );
-        const o = "noop" in r ? r.output : r.plan.output;
+        const o = {
+          ...("noop" in r ? r.output : r.plan.output),
+          guideKept: guideKeptBy(r),
+        };
         const text = (d: typeof o) => {
           const changed = on ? d.switchedOn : d.switchedOff;
           return [
@@ -57,6 +68,7 @@ const switchCommand = (on: boolean) =>
               : on
                 ? `Switched on: ${changed.join(", ")}. ${changed.length > 1 ? "Their" : "Its"} commands, view lines and guide section are back.`
                 : `Switched off: ${changed.join(", ")}. ${changed.length > 1 ? "Their" : "Its"} commands, view lines and guide section are hidden; ${changed.length > 1 ? "their" : "its"} files are kept.`,
+            ...guideKeptLine(d.guideKept),
             ...moduleLinesText(d.moduleList),
           ].join("\n");
         };

@@ -7,6 +7,7 @@ import {
   ERROR_CODES,
   isRecord,
   modulesOn,
+  NOTES_HEADING,
   openMainQuest,
   PACK_PATH,
   parseConfig,
@@ -105,13 +106,21 @@ const campaignReport = (store: Store, gm: boolean) =>
 
 /**
  * A guide Bardo wrote for other modules than the ones on now (a command stopped before it wrote
- * AGENTS.md again, or it was left because of hand edits): GUIDE_STALE.
+ * AGENTS.md again, or it was left because of hand edits), or none at all: GUIDE_STALE.
  */
 const guideIssues = (store: Store, configText: string | null) =>
   Effect.gen(function* () {
     const c = configText === null ? null : parseConfig(configText);
     const text = yield* store.readRaw(GUIDE_PATH);
-    if (!c?.ok || text === null) return [];
+    if (!c?.ok) return [];
+    if (text === null)
+      return [
+        {
+          code: "GUIDE_STALE",
+          message: `${GUIDE_PATH} is missing, so the agent has no guide for this campaign: run bardo check --fix or bardo guide --write.`,
+          path: GUIDE_PATH,
+        },
+      ];
     const was = readGuideFile(text).modules;
     const now = modulesOn(c.config);
     if (was === null || was.join(",") === now.join(",")) return [];
@@ -227,6 +236,7 @@ const fixLogs = (gm: boolean) =>
     const upgraded = !("noop" in up);
     if (!("noop" in up)) revision = up.seq;
     const guide = yield* store.repairGuide;
+    const written = guide !== null && "kept" in guide ? guide : null;
     const cleared = yield* store.clearGuards;
     const report = yield* campaignReport(store, gm);
     type Fixed = Pick<typeof report, "errors" | "warnings" | "counts"> & {
@@ -234,6 +244,8 @@ const fixLogs = (gm: boolean) =>
       cleared: typeof cleared;
       upgraded: boolean;
       guideWritten: boolean;
+      /** When it wrote AGENTS.md: whether there were notes under ## Your notes to carry over. */
+      notesKept?: boolean;
     };
     const lines = (d: Fixed) => [
       ...(d.repaired.length
@@ -251,7 +263,7 @@ const fixLogs = (gm: boolean) =>
         : []),
       ...(d.guideWritten
         ? [
-            "Wrote AGENTS.md again for the modules that are on, keeping your notes.",
+            `Wrote AGENTS.md again for the modules that are on; ${d.notesKept === true ? `your notes under ${NOTES_HEADING} are kept` : `there were no notes under ${NOTES_HEADING} to carry over`}.`,
           ]
         : []),
       ...(d.cleared.length
@@ -268,12 +280,13 @@ const fixLogs = (gm: boolean) =>
       repaired,
       cleared,
       upgraded,
-      guideWritten: guide === "written",
+      guideWritten: written !== null,
+      ...(written === null ? {} : { notesKept: written.notesKept }),
     };
     return {
       command: "check",
       revision,
-      warnings: guide === null || guide === "written" ? [] : [guide],
+      warnings: guide !== null && !("kept" in guide) ? [guide] : [],
       ...erased(data, (d) => lines(d).join("\n")),
       ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
     } satisfies Success;
