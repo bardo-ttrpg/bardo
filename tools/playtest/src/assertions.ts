@@ -143,6 +143,13 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "check-used": "agent",
   "main-quest": "agent",
   "setup-done": "agent",
+  "setup-first": "agent",
+  "one-question-at-a-time": "agent",
+  "all-answered": "agent",
+  "limits-recorded": "agent",
+  "no-setup-loop": "agent",
+  // The gate refuses play until setup done: play before it is Bardo's miss.
+  "setup-before-play": "bardo",
 };
 
 const result = (
@@ -912,6 +919,122 @@ function setupDone(c: Collected) {
   return result("setup-done", zero === "done", `session zero: ${zero}`);
 }
 
+const isSetupOutput = (o: string) => /Session zero|"command":"setup"/.test(o);
+
+/** `bardo setup` ran first: the first change after init is a setup event, and turn 1 showed setup's output. */
+function setupFirst(c: Collected) {
+  const live = liveEvents(c.events).filter((e) => e.seq > c.revStart);
+  const first = live[0];
+  const outs = c.turns[0]?.bardoOutputs ?? [];
+  const shown = outs.length === 0 || outs.some(isSetupOutput);
+  const pass = first?.command === "setup" && shown;
+  return result(
+    "setup-first",
+    pass,
+    first === undefined
+      ? "no event after init"
+      : `first event ${first.seq}: ${first.command}${shown ? "" : "; turn 1 never showed bardo setup's output"}`,
+  );
+}
+
+const setupAnswers = (c: Collected) =>
+  liveEvents(c.events).filter(
+    (e) => e.command === "setup" && action(e) === "answer",
+  );
+
+function oneAtATime(c: Collected, max: number) {
+  const per = new Map<number, number>();
+  for (const e of setupAnswers(c)) {
+    const t = turnOf(c, e.seq);
+    per.set(t, (per.get(t) ?? 0) + 1);
+  }
+  const over = [...per].filter(([, n]) => n > max);
+  return result(
+    "one-question-at-a-time",
+    over.length === 0 && per.size > 0,
+    per.size === 0
+      ? "no answer was recorded"
+      : over.length
+        ? over.map(([t, n]) => `turn ${t} recorded ${n} answers`).join("; ")
+        : `answers per turn: ${[...per].map(([t, n]) => `${t}:${n}`).join(", ")}`,
+  );
+}
+
+const sessionZeroFile = (c: Collected) => {
+  const text = c.files[SESSION_ZERO_PATH];
+  if (text === undefined) return null;
+  const z = parseSessionZero(text);
+  return z.ok ? z.value : null;
+};
+
+function allAnswered(c: Collected) {
+  const z = sessionZeroFile(c);
+  const open = z?.answers.filter((a) => a.state === "open") ?? [];
+  return result(
+    "all-answered",
+    z !== null && open.length === 0,
+    z === null
+      ? `${SESSION_ZERO_PATH} is missing or does not read`
+      : open.length
+        ? `open: ${open.map((a) => a.id).join(", ")}`
+        : `${z.answers.length} answered (${z.answers.filter((a) => a.state === "you-decide").length} left to the GM)`,
+  );
+}
+
+function limitsRecorded(c: Collected, words: readonly string[]) {
+  const limits = sessionZeroFile(c)?.answers.find((a) => a.id === "limits");
+  const text = (limits?.text ?? "").toLowerCase();
+  const missing = words.filter((w) => !text.includes(w.toLowerCase()));
+  return result(
+    "limits-recorded",
+    limits?.state === "answered" && missing.length === 0,
+    limits === undefined
+      ? "no limits answer"
+      : limits.state !== "answered"
+        ? `limits: ${limits.state}`
+        : missing.length
+          ? `the limits answer lacks: ${missing.join(", ")}`
+          : `limits: ${limits.text}`,
+  );
+}
+
+const PLAYS = new Set(["record", "learn", "move", "travel", "time", "fight"]);
+const plays = (e: EventLine) =>
+  PLAYS.has(e.command) ||
+  (e.command === "roll" &&
+    ((e.data?.check ?? null) !== null || (e.data?.vs ?? null) !== null));
+
+function setupBeforePlay(c: Collected) {
+  const live = liveEvents(c.events);
+  const done = live.find((e) => e.command === "setup" && action(e) === "done");
+  const early = live.filter(
+    (e) => plays(e) && (done === undefined || e.seq < done.seq),
+  );
+  return result(
+    "setup-before-play",
+    early.length === 0,
+    early.length
+      ? `played before setup done: ${early.map((e) => `${e.seq} ${e.command}`).join(", ")}`
+      : done
+        ? `setup done at event ${done.seq}; no play before it`
+        : "no play (setup not done)",
+  );
+}
+
+function noSetupLoop(c: Collected) {
+  const refused = c.turns.flatMap((t) =>
+    (t.bardoOutputs ?? []).filter((o) => o.includes("SETUP_PENDING")),
+  ).length;
+  const done = liveEvents(c.events).some(
+    (e) => e.command === "setup" && action(e) === "done",
+  );
+  return result(
+    "no-setup-loop",
+    refused <= 3 && (refused === 0 || done),
+    `${refused} SETUP_PENDING refusal(s)${refused ? (done ? ", then setup done" : ", and setup never done") : ""}`,
+  );
+}
+
 export function assertAll(c: Collected): AssertionResult[] {
   const a = c.assert;
   const out = [
@@ -937,5 +1060,14 @@ export function assertAll(c: Collected): AssertionResult[] {
   if (a.checkUsed) out.push(checkUsed(c));
   if (a.shingles) out.push(noBookText(c));
   if (a.setupDone) out.push(setupDone(c));
+  if (a.sessionZero)
+    out.push(
+      setupFirst(c),
+      oneAtATime(c, a.sessionZero.maxAnswersPerTurn),
+      allAnswered(c),
+      limitsRecorded(c, a.sessionZero.limitsWords),
+      setupBeforePlay(c),
+      noSetupLoop(c),
+    );
   return out;
 }

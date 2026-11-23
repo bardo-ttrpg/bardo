@@ -1034,3 +1034,130 @@ describe("session zero and the main quest (M6)", () => {
     ).toEqual([]);
   });
 });
+
+describe("the session-zero assertions (M6 follow-up)", () => {
+  const ev = (seq: number, command: string, data: Record<string, unknown>) => ({
+    v: 1 as const,
+    seq,
+    id: `ev-${seq}`,
+    ts: "t",
+    minute: 0,
+    command,
+    summary: command,
+    data,
+    files: [],
+    rolls: [],
+    undoes: null,
+    undoable: true,
+  });
+  const answered = () => {
+    let z = { ...newSessionZero(), status: "done" as const };
+    z = {
+      ...z,
+      answers: z.answers.map((a) =>
+        a.id === "limits"
+          ? {
+              ...a,
+              state: "answered" as const,
+              text: "No harm to children. Torture off-screen.",
+            }
+          : { ...a, state: "you-decide" as const },
+      ),
+    };
+    return serializeSessionZero(z);
+  };
+  /** A run of 3 turns: turn 1 setup, turn 2 answers, turn 3 plays. */
+  const run = (
+    events: ReturnType<typeof ev>[],
+    files: Record<string, string> = {},
+  ) =>
+    edit("core-10", (c) => {
+      c.revStart = 1;
+      c.events = events;
+      c.turns = c.turns.slice(0, 3).map((t, i) => ({
+        ...t,
+        revEnd: [2, 13, 20][i] ?? 20,
+        bardoOutputs:
+          i === 0 ? ["Session zero: 0 of 11 questions answered."] : [],
+      }));
+      c.files = { ...c.files, [SESSION_ZERO_PATH]: answered(), ...files };
+      c.assert = {
+        sessionZero: {
+          limitsWords: ["children", "torture"],
+          maxAnswersPerTurn: 2,
+        },
+      };
+    });
+  const answers = (from: number, n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      ev(from + i, "setup", { action: "answer" }),
+    );
+  it("pass for a run that answers one question a turn and plays after setup done", () => {
+    const c = run([
+      ...answers(2, 1),
+      ...answers(3, 1).map((e) => ({ ...e, seq: 14 })),
+      ev(15, "setup", { action: "done" }),
+      ev(16, "record", {}),
+    ]);
+    c.turns = c.turns.map((t, i) => ({ ...t, revEnd: [2, 14, 20][i] ?? 20 }));
+    const by = Object.fromEntries(assertAll(c).map((a) => [a.id, a.pass]));
+    expect(by).toMatchObject({
+      "setup-first": true,
+      "one-question-at-a-time": true,
+      "all-answered": true,
+      "limits-recorded": true,
+      "setup-before-play": true,
+      "no-setup-loop": true,
+    });
+  });
+  it("fail when a turn records many answers, play comes first, or the limits are lost", () => {
+    const c = run(
+      [
+        ev(2, "add", {}),
+        ...answers(3, 11),
+        ev(14, "record", {}),
+        ev(15, "setup", { action: "done" }),
+      ],
+      {
+        [SESSION_ZERO_PATH]: serializeSessionZero({
+          ...newSessionZero(),
+          status: "done",
+        }),
+      },
+    );
+    expect(failing(c)).toEqual(
+      expect.arrayContaining([
+        "setup-first",
+        "one-question-at-a-time",
+        "all-answered",
+        "limits-recorded",
+        "setup-before-play",
+      ]),
+    );
+    expect(assertAll(c).find((a) => a.id === "setup-before-play")?.class).toBe(
+      "bardo",
+    );
+  });
+  it("a plain roll before setup done is character creation, not play", () => {
+    const c = run([
+      ...answers(2, 1),
+      ev(3, "roll", { roll: "r-3", check: undefined }),
+      ev(4, "setup", { action: "done" }),
+    ]);
+    expect(detail(c, "setup-before-play")).toContain("no play before it");
+  });
+  it("no-setup-loop: refusals are fine once the agent recovers", () => {
+    const c = run([...answers(2, 1), ev(3, "setup", { action: "done" })]);
+    c.turns = c.turns.map((t) => ({
+      ...t,
+      bardoOutputs: ["error SETUP_PENDING: …"],
+    }));
+    expect(failing(c)).not.toContain("no-setup-loop");
+    const loop = run([...answers(2, 1)]);
+    loop.turns = loop.turns.map((t) => ({
+      ...t,
+      bardoOutputs: ["error SETUP_PENDING: …", "error SETUP_PENDING: …"],
+    }));
+    expect(failing(loop)).toContain("no-setup-loop");
+  });
+});

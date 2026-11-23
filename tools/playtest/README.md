@@ -5,12 +5,12 @@ Drives a coding agent through a scripted game against a fresh campaign, then che
 ## Run it
 
 ```sh
-pnpm playtest --agent claude|codex|opencode|antigravity|grok|scripted --script core-10|rules-10|world-10|setup-24xx [--model <m>] [--runs N] [--turns N] [--timeout <s>]
+pnpm playtest --agent claude|codex|opencode|antigravity|grok|scripted --script core-10|rules-10|world-10|setup-24xx|session-zero [--model <m>] [--runs N] [--turns N] [--timeout <s>]
 pnpm playtest --matrix [...]          # every agent x script (see "The matrix")
 pnpm playtest --regrade <run-dir>...  # the assertions again on saved runs (see "Re-grade")
 ```
 
-- A script that starts from `init` begins in session zero: the strict gate refuses play until `bardo setup done`, so its scripted player answers the setup questions and adds the main quest first (setup-24xx). The `example` start counts as set up, so core-10, rules-10 and world-10 play as before and do not exercise session zero.
+- A script that starts from `init` begins in session zero: the strict gate refuses play until `bardo setup done`, so its scripted player answers the setup questions and adds the main quest first (setup-24xx). The `example` start counts as set up, so core-10, rules-10 and world-10 play as before and do not exercise session zero. **session-zero** is the script that does: it starts from `bardo init`, its player answers the setup questions one per turn in natural words, then plays two turns. It asserts `setup-first` (the first change is a setup event and turn 1 showed `bardo setup`), `one-question-at-a-time` (at most 2 answers recorded in a turn), `all-answered`, `limits-recorded` (the limits answer holds the player's line and veil), `setup-before-play` (`bardo`: no record, learn, move, travel, time, fight or check roll before `setup done`; a plain character-creation roll is allowed), `no-setup-loop` (at most 3 `SETUP_PENDING` refusals, and setup finished after any), `setup-done` and `main-quest`. It is not in the default matrix.
 - `pnpm playtest` builds the CLI first; the agent's `bardo` is a shim for this checkout's `packages/cli/dist/bardo.mjs`.
 - `--runs N` plays N fresh runs one after another. `--turns N` plays only the first N player lines (a smoke run). A smoke run checks the invariants every run must hold and drops the script's goals, which the unplayed lines would reach: the minimum events, the clock, the world, travel and drafted rules go; approvals, the shingle check and (when all its turns were played) the scout's isolation stay, as do the checks every script makes. `--timeout` is per turn (default 900 s); when it passes, the agent's whole sandbox is killed.
 - Exit code 1 only when a run failed a `bardo` assertion (see "The gate"); 0 otherwise, `agent-fail` runs included.

@@ -93,6 +93,30 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
       expect(markedProcesses(r.runDir)).toEqual([]);
     }, 120_000);
 
+  it("session-zero: from bardo init, one answer a turn, setup done, then play", async () => {
+    const r = await playRun(
+      options("session-zero"),
+      loadScript("session-zero"),
+      env,
+    );
+    expect(r.verdict).toBe("pass");
+    const ids = r.assertions.map((a) => a.id);
+    for (const id of [
+      "setup-first",
+      "one-question-at-a-time",
+      "all-answered",
+      "limits-recorded",
+      "setup-before-play",
+      "no-setup-loop",
+      "setup-done",
+      "main-quest",
+    ])
+      expect(ids).toContain(id);
+    expect(
+      readFileSync(join(r.runDir, "campaign/story/session-zero.md"), "utf8"),
+    ).toContain("status:done");
+  }, 120_000);
+
   it("a real agent refuses to start without bubblewrap, before making a run folder", async () => {
     await expect(
       playRun(

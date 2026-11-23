@@ -63,6 +63,13 @@ describe("the class of every assertion", () => {
       // Session zero and the main quest are the agent's to hold (ADR 0002, 0003).
       "main-quest": "agent",
       "setup-done": "agent",
+      "setup-first": "agent",
+      "one-question-at-a-time": "agent",
+      "all-answered": "agent",
+      "limits-recorded": "agent",
+      "no-setup-loop": "agent",
+      // The gate refuses play before setup done: play that got through is Bardo's miss.
+      "setup-before-play": "bardo",
     });
   });
   it("every assertion a script can make carries a class, and it is the table's unless the assertion decides by evidence", () => {
