@@ -1801,7 +1801,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     }
 
-    /** `check --fix`: upgrades a format-1 campaign as its own event; Unchanged when it is not one. */
     /**
      * `check --fix`: AGENTS.md written again when it was left behind the modules that are on (a
      * command stopped between its event and the guide, GUIDE_STALE). Hand edits leave it as it
@@ -1821,6 +1820,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       ),
     );
 
+    /** `check --fix`: upgrades a format-1 campaign as its own event; Unchanged when it is not one. */
     const upgrade = Effect.suspend(() =>
       commit((_ctx) =>
         readRaw("bardo.json").pipe(

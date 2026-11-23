@@ -1,7 +1,8 @@
 // bardo set and bardo give end to end: who sees a change, the belief rule in the views, stacks,
 // undo, session zero, and the secrecy property for a change nobody in the party saw.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseEntityFile } from "@bardo/core";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -184,6 +185,69 @@ describe("bardo give", () => {
     await bardoIn(dir, "undo");
     expect(snapshot(dir)).toEqual(before);
     expect(existsSync(join(dir, "things/torch-2.md"))).toBe(false);
+  });
+
+  it("a part split off keeps what anyone knew of the stack: its name and its secrets (review m7 P3-12)", async () => {
+    const dir = example();
+    const add = await bardoIn(
+      dir,
+      "add",
+      "thing",
+      "Crown of Vos",
+      "--shown-as",
+      "a dull circlet",
+      "--at",
+      "wren",
+      "--quantity",
+      "3",
+      "--secret",
+      "curse=whispering madness",
+      "--json",
+    );
+    const id = (add.json?.data as { id: string }).id;
+    await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "It is the Crown of Vos.",
+      "--name",
+      id,
+    );
+    await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "It whispers.",
+      "--secret",
+      `${id}:curse`,
+    );
+    const before = (await bardoIn(dir, "scene", "--as", "wren")).stdout;
+    expect(before).toMatch(/Crown of Vos/);
+    const r = await bardoIn(
+      dir,
+      "give",
+      id,
+      "--to",
+      "tamsin",
+      "--count",
+      "1",
+      "--json",
+    );
+    const part = (r.json?.data as { thing: { id: string } }).thing.id;
+    expect(part).not.toBe(id);
+    expect(r.stdout + JSON.stringify(r.json)).not.toMatch(/a dull circlet/);
+    const h = (await bardoIn(dir, "history", "-n", "1")).stdout;
+    expect(h).toMatch(/1 × Crown of Vos went to Tamsin/);
+    // Tamsin was never told: her own view still shows what she sees
+    expect((await bardoIn(dir, "scene", "--as", "tamsin")).stdout).toMatch(
+      /Carrying: a dull circlet/,
+    );
+    const k = readFileSync(join(dir, "knowledge/wren.md"), "utf8");
+    expect(k).toContain(`${part}#curse`);
+    await bardoIn(dir, "undo");
+    expect(readFileSync(join(dir, "knowledge/wren.md"), "utf8")).not.toContain(
+      part,
+    );
   });
 
   it("refuses a giver and receiver apart unless forced, and move still refuses things", async () => {
@@ -497,4 +561,98 @@ describe("no unseen value reaches a player view across a sequence of changes (pr
       { numRuns: 10 },
     );
   }, 600_000);
+});
+
+describe("stacks across give, split, merge and undo (property, review m7 P3-11)", () => {
+  const holders = ["wren", "tamsin", "hollis", "lantern-inn"] as const;
+  type Step =
+    | {
+        readonly op: "give";
+        readonly pick: number;
+        readonly to: (typeof holders)[number];
+        readonly part: number;
+      }
+    | { readonly op: "undo" };
+  const step: fc.Arbitrary<Step> = fc.oneof(
+    {
+      arbitrary: fc.record({
+        op: fc.constant("give" as const),
+        pick: fc.nat(),
+        to: fc.constantFrom(...holders),
+        part: fc.double({ min: 0, max: 1, noNaN: true }),
+      }),
+      weight: 3,
+    },
+    fc.constant({ op: "undo" as const }),
+  );
+  const torches = (dir: string) =>
+    readdirSync(join(dir, "things"))
+      .map((f) => parseEntityFile(readFileSync(join(dir, "things", f), "utf8")))
+      .flatMap(({ header }) =>
+        header && header.name === "Torch"
+          ? [{ id: header.id, at: header.at, quantity: header.quantity ?? 1 }]
+          : [],
+      );
+  it("conserves the total, never reuses an id, and undo restores every file byte for byte", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 2, max: 9 }),
+        fc.array(step, { minLength: 2, maxLength: 7 }),
+        async (total, steps) => {
+          const dir = example();
+          await bardoIn(
+            dir,
+            "add",
+            "thing",
+            "Torch",
+            "--at",
+            "wren",
+            "--quantity",
+            String(total),
+          );
+          const start = snapshot(dir);
+          const snaps: ReturnType<typeof snapshot>[] = [];
+          for (const s of steps) {
+            if (s.op === "undo") {
+              if (snaps.length === 0) continue;
+              await bardoIn(dir, "undo");
+              expect(snapshot(dir)).toEqual(snaps.pop());
+            } else {
+              const all = torches(dir);
+              const t = all[s.pick % all.length];
+              if (!t) throw new Error("no torch");
+              const count = Math.max(1, Math.ceil(s.part * t.quantity));
+              const before = snapshot(dir);
+              const r = await bardoIn(
+                dir,
+                "give",
+                t.id,
+                "--to",
+                s.to,
+                "--count",
+                String(count),
+                "--force",
+                "--reason",
+                "test",
+                "--json",
+              );
+              if (r.json?.ok) snaps.push(before);
+              else expect(snapshot(dir)).toEqual(before);
+            }
+            const now = torches(dir);
+            expect(now.reduce((n, t) => n + t.quantity, 0)).toBe(total);
+            expect(new Set(now.map((t) => t.id)).size).toBe(now.length);
+            expect(now.every((t) => t.quantity >= 1)).toBe(true);
+          }
+          while (snaps.length) {
+            await bardoIn(dir, "undo");
+            expect(snapshot(dir)).toEqual(snaps.pop());
+          }
+          expect(snapshot(dir)).toEqual(start);
+          cleanup(join(dir, ".."));
+        },
+      ),
+      { numRuns: 15 },
+    );
+  }, 300_000);
 });

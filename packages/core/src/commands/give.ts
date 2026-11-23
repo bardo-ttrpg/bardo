@@ -6,13 +6,21 @@ import {
   quantityOf,
   serializeEntityFile,
 } from "../entity/entityFile.ts";
-import { type Refusal, refuse } from "../errors.ts";
+import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { claimId } from "../knowledge/claimsFromEvents.ts";
+import {
+  type Claim,
+  eventId,
+  type Ref,
+  secretFact,
+} from "../knowledge/knowledge.ts";
 import { witnessesOf } from "../knowledge/witnesses.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import type { Lens } from "../views/lens.ts";
 import { standingAt } from "../world/whereabouts.ts";
-import type { CommitContext, Entity } from "../world.ts";
+import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { type FileWrite, type Plan, plan, validLine } from "./plan.ts";
+import { knowledgeWrite } from "./record.ts";
 import { placeOfEntity } from "./set.ts";
 
 export interface GiveInput {
@@ -87,6 +95,52 @@ export function giveGateData(
 }
 
 /**
+ * What anyone knew of a stack, carried over to a part split off as a new thing: each holder's
+ * claims about the stack's name and its facts, about the part (review m7 P3-12). Otherwise the
+ * part shows its shown_as again, and a secret learned of the stack is hidden on it.
+ */
+function carriedClaims(
+  knowledge: (holder: string) => Knowledge,
+  entities: ReadonlyMap<string, Entity>,
+  from: string,
+  part: string,
+  seq: number,
+): FileWrite[] | Refusal {
+  const out: FileWrite[] = [];
+  const ev = eventId(seq);
+  for (const e of entities.values()) {
+    if (e.header.kind !== "character" && e.header.kind !== "npc") continue;
+    const k = knowledge(e.header.id);
+    const copies = k.claims.flatMap((c): Claim[] => {
+      const about: Ref | null =
+        c.about.kind === "name" && c.about.id === from
+          ? { kind: "name", id: part }
+          : c.about.kind === "fact" && c.about.id.startsWith(`${from}#`)
+            ? {
+                kind: "fact",
+                id: secretFact(part, c.about.id.slice(from.length + 1)),
+              }
+            : null;
+      return about === null
+        ? []
+        : [
+            {
+              ...c,
+              id: claimId(`${ev}:${c.id}`, k.holder, about),
+              about,
+              sourceRevision: seq,
+            },
+          ];
+    });
+    if (copies.length === 0) continue;
+    const w = knowledgeWrite(k, copies);
+    if (isRefusal(w)) return w;
+    out.push(w);
+  }
+  return out;
+}
+
+/**
  * `bardo give`: a thing changes hands, or is put down at a place. Giver and receiver must be at
  * the same place, unless --force with a reason. With --count, part of a stack changes hands: the
  * part becomes a new thing (splitId), or joins the one identical stack the receiver already has
@@ -98,6 +152,8 @@ export function decideGive(
     readonly entities: ReadonlyMap<string, Entity>;
     readonly paths: ReadonlySet<string>;
     readonly calendar?: CalendarDef | null;
+    /** Each holder's knowledge, for what a part split off keeps (carriedClaims). */
+    readonly knowledge?: (holder: string) => Knowledge;
   },
   ctx: CommitContext,
 ): Plan<GiveOutput> | Refusal {
@@ -210,6 +266,17 @@ export function decideGive(
           t.body,
         ),
       });
+      if (world.knowledge) {
+        const kept = carriedClaims(
+          world.knowledge,
+          world.entities,
+          t.header.id,
+          next,
+          ctx.seq,
+        );
+        if (isRefusal(kept)) return kept;
+        changes.push(...kept);
+      }
     }
   }
   const what =

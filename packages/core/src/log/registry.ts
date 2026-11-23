@@ -324,7 +324,8 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       mine(party)(d.to) &&
       d.forced !== true &&
       (d.from === null || d.fromKind === "place" || mine(party)(d.from)),
-    writes: ["things"],
+    // a part split off keeps what its holders knew of the stack
+    writes: ["things", "knowledge"],
     parse: any,
     player: ifWitnessed,
   }),
