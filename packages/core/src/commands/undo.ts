@@ -1,29 +1,17 @@
-import {
-  AGENT_FILE_STEMS_TEXT,
-  isAgentFileName,
-  isSafePath,
-  isValidId,
-} from "../campaign/path.ts";
+import { isManagedPath } from "../campaign/fileKinds.ts";
+import { AGENT_FILE_STEMS_TEXT, isAgentFileName } from "../campaign/path.ts";
 
 import { ENTITY_FOLDERS, parseEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
+import type { Claim } from "../knowledge/knowledge.ts";
 import type { EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
 import { engineHash, parseEngine } from "../state.ts";
-import { QUESTS_PATH } from "../story/quests.ts";
-import { SESSION_ZERO_PATH } from "../story/sessionZero.ts";
-import { CALENDAR_PATH } from "../time/calendarFile.ts";
 import type { Lens, Shown } from "../views/lens.ts";
-import { PACK_PATH } from "../world/pack.ts";
-import {
-  GEOGRAPHY_PATH,
-  HISTORY_PATH,
-  MARKETS_PATH,
-} from "../world/worldFiles.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { eventFor } from "./history.ts";
+import { eventContext, eventFor } from "./history.ts";
 import {
   engineOf,
   type FileWrite,
@@ -45,6 +33,8 @@ export interface UndoOutput {
 export interface UndoViewing {
   readonly lens: Lens;
   readonly entities: ReadonlyMap<string, Entity>;
+  /** The viewers' knowledge claims, for what they believed of a changed fact (none when absent). */
+  readonly claims?: readonly Claim[];
 }
 
 /**
@@ -91,9 +81,11 @@ export function undoView(
   events: readonly EventLine[],
   prior: ReadonlyMap<string, string | null>,
 ) {
-  const bySeq = new Map(events.map((e) => [e.seq, e]));
-  const target = bySeq.get(o.undid);
-  const shown = view && target ? eventFor(view.lens, target, bySeq) : null;
+  const target = events.find((e) => e.seq === o.undid);
+  const shown =
+    view && target
+      ? eventFor(view.lens, target, eventContext(events, view.claims ?? []))
+      : null;
   return {
     ...o,
     files: o.files.map((path) =>
@@ -123,21 +115,6 @@ export interface UndoBlob {
 export const UNDO_KEEP = 200;
 export const undoBlobPath = (seq: number) => `.bardo/undo/${seq}.json`;
 
-const WORLD_FILES: ReadonlySet<string> = new Set([
-  PACK_PATH,
-  CALENDAR_PATH,
-  GEOGRAPHY_PATH,
-  HISTORY_PATH,
-  MARKETS_PATH,
-]);
-const STORY_FILES: ReadonlySet<string> = new Set([
-  SESSION_ZERO_PATH,
-  QUESTS_PATH,
-]);
-const BY_ID =
-  /^(?:characters|npcs|places|things|knowledge|rules)\/([^/]+)\.md$/;
-const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;
-
 /**
  * A path a command, a journal replay or an undo may write: exactly a file name Bardo itself
  * writes. bardo.json; an entity, knowledge or rule file named by a valid id; a session log named
@@ -148,20 +125,6 @@ const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;
  */
 export const isWritablePath = (path: string): boolean =>
   isManagedPath(path) && !isAgentFilePath(path);
-
-/** A file name Bardo manages, read or written: an old campaign's npcs/claude.md is one. */
-const isManagedPath = (path: string): boolean => {
-  if (!isSafePath(path)) return false;
-  if (
-    path === "bardo.json" ||
-    WORLD_FILES.has(path) ||
-    STORY_FILES.has(path) ||
-    SESSION.test(path)
-  )
-    return true;
-  const id = BY_ID.exec(path)?.[1];
-  return id !== undefined && isValidId(id);
-};
 
 /** The last segment of the path names a file an agent loads as instructions. */
 export const isAgentFilePath = (path: string): boolean =>

@@ -16,6 +16,7 @@
       "!.claude/agents",
       "!.claude/THIRD_PARTY.md",
       "!packages/cli/test/golden/*.json",
+      "!packages/cli/test/fixtures/*.md",
       "!tools/playtest/test/fixtures"
     ]
   },

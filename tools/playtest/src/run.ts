@@ -473,6 +473,21 @@ export async function playRun(
     "-n",
     "1000",
   ]);
+  // What the party and each party member see at the end, for the modules assertions.
+  const sceneViews: string[] = [];
+  const cfgText = existsSync(join(p.campaign, "bardo.json"))
+    ? readFileSync(join(p.campaign, "bardo.json"), "utf8")
+    : "{}";
+  let members: string[] = [];
+  try {
+    const cfg = JSON.parse(cfgText);
+    if (Array.isArray(cfg.party))
+      members = cfg.party.filter((x: unknown) => typeof x === "string");
+  } catch {
+    // check reports it
+  }
+  for (const args of [["scene"], ...members.map((m) => ["scene", "--as", m])])
+    sceneViews.push((await bardo(args)).stdout);
   const clockEnd = clockOf(await bardo(["time"]));
   writeFileSync(
     join(p.dir, "final-messages.json"),
@@ -526,6 +541,7 @@ export async function playRun(
     party,
     shim,
     playerViews,
+    sceneViews,
     defaultPack: serializePack(DEFAULT_PACK),
     shingles:
       script.assert.shingles && rulebookDir

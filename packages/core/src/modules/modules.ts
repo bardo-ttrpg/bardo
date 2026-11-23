@@ -1,0 +1,134 @@
+/**
+ * The core and the modules a campaign may switch on (ADR 0004). Data only: what each one is, what
+ * it is good for, the commands and event kinds it owns, the views it adds to, its guide section
+ * and the words its output is made of. The event registry (log/registry.ts) and the file
+ * registry (campaign/fileKinds.ts) name a module by its id.
+ */
+export interface ModuleSpec {
+  readonly id: string;
+  readonly name: string;
+  /** One plain sentence: what a game gets from switching it on. */
+  readonly goodFor: string;
+  /** The CLI commands it owns, as typed after `bardo` (a group, or a group and a subcommand). */
+  readonly commands: readonly string[];
+  /** The event kinds it owns, as `command/action` (`*` for every action). */
+  readonly events: readonly string[];
+  /** What it adds to views other commands print. */
+  readonly views: readonly string[];
+  /** The id of its section of the campaign guide. */
+  readonly guide: string;
+  /** The error codes only its commands give: the guide's error table lists them while it is on. */
+  readonly errors: readonly string[];
+  /**
+   * The words its output is made of (JSON keys and fixed values): a secret value that is one of
+   * them cannot be searched for (PROTOCOL_WORDS). Always counted, on or off.
+   */
+  readonly words: readonly string[];
+}
+
+const words = (...lines: readonly string[]) =>
+  lines
+    .join(" ")
+    .split(/\s+/)
+    .filter((w) => w !== "");
+
+/** The part every campaign has. */
+export const CORE: ModuleSpec = {
+  id: "core",
+  name: "Core",
+  goodFor:
+    "Every campaign: session zero, rules and dice, secrets and knowledge, the log, undo and check, the clock, quests, and characters, NPCs, places and things.",
+  commands: [],
+  events: [],
+  views: [],
+  guide: "core",
+  errors: [],
+  words: words(
+    "view gm party character characters npc npcs place places thing things kind viewer",
+    "id name names aliases shown_as shownas text gmtext secret secrets facts fact counters",
+    "counter conditions condition sheet scenes scene present exits exit carrying minutes at",
+    "knowledge claim claims mode distrusted told heard seen learned forgot holder",
+    "events event rolls roll seq ts expr who reason check voided rerollof reroll summary",
+    "undone undid total terms dice value sign notation pool stat band bands files folders",
+    "dir repaired cleared accepted counts line archive kept",
+    "rules rule draft approved status changed tie unreadable roll attacker defender winner",
+    "stalemate vs checks plain issue",
+    "time clock calendar day text due in pending cancel cancelled fired gmfired witnesses",
+    "duration advance schedule movers mover to legs leg arrive forced factor by from move",
+    "travel action init",
+    "who before after delta atorbelowzero minute op",
+    "approval hash was secretstat",
+    // Bardo's story output keys are compounds, so no plain word becomes unhideable for them.
+    "questid questlist openquests questtitle questgoal queststakes givenby ownedby queststeps",
+    "stepno isdone nextstep questoutcome questclues questdeadline nomainquest",
+    "onrecord mainquest answeredcount questioncount nextquestion questionid questiontext whyask",
+    "askas ifyoudecide limitstext everyquestion answerstate answertext gmown setuppending",
+    // `bardo module` and the modules question; the module ids are its values.
+    "modulelist moduleid modulename goodfor ison switchedon switchedoff modulechoices",
+    "upgraded core combat moduleson guidetext guideforced guidekept noteskept guidewritten",
+    // check's counts, printed since check --fix ran in the leak test.
+    "entities rerolls",
+    // set and give
+    "partysaw factchanges factkey factbefore factafter givenfrom givento givecount stacknow",
+    "splitfrom joinedstack stacksize sheetbelief",
+  ),
+};
+
+/** The modules a campaign may switch on, in the order Bardo lists them. */
+export const MODULES: readonly ModuleSpec[] = [
+  {
+    id: "world",
+    name: "World",
+    goodFor:
+      "A generated, living backdrop: seeded regions and settlements, the world pack's words, weather, festivals, prices and news, and daily routines made for NPCs (a routine an NPC has keeps moving it with the module off).",
+    commands: ["world", "world seed", "world pack", "world routine"],
+    events: ["world/*"],
+    views: ["scene: the world line", "time: the world line", "world"],
+    guide: "world",
+    errors: [
+      "WORLD_CONFLICT",
+      "TOO_MANY_FILES",
+      "NO_WORLD",
+      "PACK_IN_USE",
+      "NO_ROUTINE",
+    ],
+    words: words(
+      "world weather festival prices good price travelpercent date season moon nextfestival",
+      "daysuntil regions files joined routines skipped pack npc home slots pinned window",
+      "seed resume routine",
+      "goods terrains",
+    ),
+  },
+  {
+    id: "calendar",
+    name: "Calendar",
+    goodFor:
+      "A calendar of the setting's own (months, weekdays, hours in a day) from rules/world/calendar.md, so the clock shows dates.",
+    commands: [],
+    events: [],
+    views: ["the clock: dates instead of Day N, HH:MM"],
+    guide: "calendar",
+    errors: [],
+    words: [],
+  },
+  {
+    id: "combat",
+    name: "Combat",
+    goodFor:
+      "Fights with a turn order and rounds (bardo fight), resolved by the combat rule bardo.json names.",
+    commands: ["fight"],
+    events: ["fight/*"],
+    views: ["check: the combat rule's warnings"],
+    guide: "combat",
+    errors: [
+      "FIGHT_ACTIVE",
+      "NO_FIGHT",
+      "NOT_IN_FIGHT",
+      "ALREADY_IN_FIGHT",
+      "NOT_HERE",
+    ],
+    words: words(
+      "fight start turn turns round current order left join leave end note tally tallytext",
+    ),
+  },
+];

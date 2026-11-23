@@ -1,6 +1,7 @@
 import {
   answerOf,
   defaultEngine,
+  factHistory,
   isRefusal,
   joinLines,
   limitsOf,
@@ -44,8 +45,8 @@ type SceneShown = SceneView & {
   readonly openQuests?: readonly QuestView[];
 };
 function sceneText(v: SceneShown): string {
-  const ref = (r: { id?: string; name: string }) =>
-    r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name;
+  const ref = (r: { id?: string; name: string; stackSize?: number }) =>
+    `${r.stackSize === undefined ? "" : `${r.stackSize} × `}${r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name}`;
   const out: string[] = [];
   if (v.setupPending)
     out.push(
@@ -55,10 +56,17 @@ function sceneText(v: SceneShown): string {
     out.push(`Limits (lines and veils, always): ${v.limitsText}`);
   if (v.viewer !== null && v.sheet) {
     out.push(
-      `Viewing as ${v.sheet.name} [${v.sheet.id}] (${v.view === "gm" ? "what they know; GM information" : "player-safe"}).`,
+      `Viewing as ${v.sheet.name} [${v.sheet.id}] (${v.view === "gm" ? "GM information: the true sheet, and what they know" : "player-safe"}).`,
     );
     const f = facts({ ...v.sheet.facts, ...v.sheet.counters });
     if (f) out.push(`Sheet: ${f}`);
+    const belief = "sheetBelief" in v.sheet ? v.sheet.sheetBelief : undefined;
+    if (belief)
+      out.push(
+        `They believe: ${Object.entries(belief)
+          .map(([k, b]) => (b === null ? `${k} unknown` : facts({ [k]: b })))
+          .join(", ")}`,
+      );
     if (v.sheet.carrying.length)
       out.push(`Carrying: ${v.sheet.carrying.map(ref).join(", ")}`);
   } else
@@ -115,7 +123,16 @@ export const scene = Command.make(
         const w = yield* loadWorld(store, store.readRaw, { history: false });
         const { lens, config, entities, claims } = yield* lensOf(read);
         const standing = standingAt(entities, w.world.calendar, clock);
-        const v = sceneView({ config, entities: standing, claims }, lens);
+        const gate = yield* store.setupWorld;
+        const v = sceneView(
+          {
+            config,
+            entities: standing,
+            claims,
+            facts: factHistory(gate.events),
+          },
+          lens,
+        );
         const world = worldLinesAt(
           w,
           standing,
@@ -140,7 +157,6 @@ export const scene = Command.make(
                 { open: true },
               )
             : [];
-        const gate = yield* store.setupWorld;
         const zero = readSessionZero(gate.sessionZeroText, gate.phase);
         const limits = isRefusal(zero)
           ? null

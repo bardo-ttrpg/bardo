@@ -63,6 +63,18 @@ describe("regradeRun", () => {
     expect(typeof saved.regraded).toBe("string");
     expect(formatRegrade(r)).toEqual([`PASS ${dir} (result.json said FAIL)`]);
   });
+  it("a run of a script whose invariants it was not graded with gets them: a smoke run of modules is graded on the modules assertions (review m7)", () => {
+    const c = { ...fixture("core-10"), script: "modules", assert: {} };
+    const r = regradeRun(runDir(c));
+    expect(r.assertions.map((a) => a.id)).toEqual(
+      expect.arrayContaining(["guide-modules", "unwitnessed-hidden"]),
+    );
+    // a goal of unplayed lines is not added
+    expect(r.assertions.map((a) => a.id)).not.toContain("setup-done");
+    // a script this harness does not know adds nothing
+    const old = regradeRun(runDir({ ...c, script: "gone-10" }));
+    expect(old.assertions.map((a) => a.id)).not.toContain("guide-modules");
+  });
   it("fails a run that breaks an invariant and lists the failing assertion with its details", () => {
     const c = fixture("rules-10");
     c.rolls[0].rerollOf = "r0";

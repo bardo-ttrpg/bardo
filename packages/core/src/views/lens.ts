@@ -3,6 +3,7 @@ import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
 import { groupAt, isRecord, isStringArray } from "../guards.ts";
 import { type Claim, knowsName, knowsSecret } from "../knowledge/knowledge.ts";
+import { CORE, MODULES } from "../modules/modules.ts";
 import { escapeRe, stripControl } from "../text.ts";
 import type { Entity } from "../world.ts";
 
@@ -94,37 +95,15 @@ export const MIN_REDACTED = 2;
  * them cannot be searched for without breaking the output or asserting something false (review
  * m2 r2 R6, R7), so it is not searched for at all: check reports SECRET_NOT_HIDEABLE, and the
  * player views hide the field by its key (a secret: field is never shown; a fact or counter
- * under the same key is a secret stat). leaks-all.test.ts checks that every JSON key Bardo
- * prints is listed here.
+ * under the same key is a secret stat). The core and each module list the words of their own
+ * output (ModuleSpec.words); leaks-all.test.ts checks that every JSON key Bardo prints is here.
  */
 export const PROTOCOL_WORDS: ReadonlySet<string> = new Set(
   [
     "true false null undefined yes no none nothing hidden someone somewhere unset",
     "a an the and or of to in on at by for is it as be if not no with from",
     "ok command revision data warnings warning error errors code message hint path report",
-    "view gm party character characters npc npcs place places thing things kind viewer",
-    "id name names aliases shown_as shownas text gmtext secret secrets facts fact counters",
-    "counter conditions condition sheet scenes scene present exits exit carrying minutes at",
-    "knowledge claim claims mode distrusted told heard seen learned forgot holder",
-    "events event rolls roll seq ts expr who reason check voided rerollof reroll summary",
-    "undone undid total terms dice value sign notation pool stat band bands files folders",
-    "dir repaired cleared accepted counts line archive kept",
-    "rules rule draft approved status changed tie unreadable roll attacker defender winner",
-    "stalemate vs checks plain issue",
-    "time clock calendar day text due in pending cancel cancelled fired gmfired witnesses",
-    "duration advance schedule movers mover to legs leg arrive forced factor by from move",
-    "travel fight action start turn turns round current order init left join leave end",
-    "note tally tallytext who before after delta atorbelowzero minute op",
-    "approval hash was secretstat",
-    "world weather festival prices good price travelpercent date season moon nextfestival",
-    "daysuntil regions files joined routines skipped pack npc home slots pinned window",
-    "seed resume routine",
-    "goods terrains",
-    // Bardo's story output keys are compounds, so no plain word becomes unhideable for them.
-    "questid questlist openquests questtitle questgoal queststakes givenby ownedby queststeps",
-    "stepno isdone nextstep questoutcome questclues questdeadline nomainquest",
-    "onrecord mainquest answeredcount questioncount nextquestion questionid questiontext whyask",
-    "askas ifyoudecide limitstext everyquestion answerstate answertext gmown setuppending",
+    ...[CORE, ...MODULES].flatMap((m) => m.words),
   ]
     .join(" ")
     .split(/\s+/)
@@ -327,6 +306,11 @@ export interface Protected {
   readonly names: readonly string[];
   readonly shownAs?: string;
   readonly secrets: readonly string[];
+  /**
+   * The entity this one never stood apart from (an undone split's part, retiredOf): its
+   * protection lifts as that one's does. Never kept in the log.
+   */
+  readonly of?: string;
 }
 
 const normalName = (s: string) => stripControl(s).normalize("NFC");
@@ -360,6 +344,7 @@ export function normalProtected(p: Protected): Protected | null {
   if (shownAs === undefined && secrets.length === 0) return null;
   return {
     id: p.id,
+    ...(p.of === undefined ? {} : { of: p.of }),
     names:
       shownAs === undefined
         ? []
@@ -391,13 +376,21 @@ function learnedSecrets(
 ): Map<string, Set<string>> {
   const learned = new Map<string, Set<string>>();
   const unlearned = new Set<string>();
-  for (const [id, e] of entities)
+  for (const [id, e] of entities) {
     for (const [k, v] of Object.entries(e.header.secret)) {
       const t = secretToken(v);
       if (t === null) continue;
       if (!knows(id, k, String(v))) unlearned.add(`${id}\u0000${key(t)}`);
       else learned.set(key(t), new Set([...(learned.get(key(t)) ?? []), id]));
     }
+    // A secret revealed with bardo set --reveal is an open fact now; its old protection is
+    // lifted only for a viewer who learned that value (who saw the reveal, or was told).
+    for (const [k, v] of Object.entries(e.header.facts)) {
+      const t = secretToken(v);
+      if (t !== null && knows(id, k, String(v)))
+        learned.set(key(t), new Set([...(learned.get(key(t)) ?? []), id]));
+    }
+  }
   for (const [t, ids] of learned)
     for (const id of ids) if (unlearned.has(`${id}\u0000${t}`)) ids.delete(id);
   return learned;
@@ -449,7 +442,10 @@ export function makeLens(
   const lifted = (p: Protected) => {
     if (p.shownAs === undefined) return true;
     const name = p.names[0];
-    return name !== undefined && learned(p.id, name);
+    return (
+      name !== undefined &&
+      (learned(p.id, name) || (p.of !== undefined && learned(p.of, name)))
+    );
   };
   const latestNamed = (id: string) =>
     all.findLast((p) => p.id === id && p.shownAs !== undefined);
@@ -463,10 +459,13 @@ export function makeLens(
     viewers.some((viewer) => knowsSecret(world.claims, viewer, id, k, v)),
   );
   const secrets = new Map<string, string>();
+  const learnedOf = (t: string, p: Protected) => {
+    const ids = known.get(key(t));
+    return ids?.has(p.id) || (p.of !== undefined && ids?.has(p.of)) === true;
+  };
   for (const p of all)
     for (const t of p.secrets)
-      if (t !== "" && !known.get(key(t))?.has(p.id))
-        secrets.set(key(t), HIDDEN);
+      if (t !== "" && !learnedOf(t, p)) secrets.set(key(t), HIDDEN);
   const hideSecrets = replacer(secrets);
   const terms = new Map(secrets);
   const kinds = new Map<string, string>();

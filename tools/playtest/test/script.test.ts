@@ -48,6 +48,11 @@ describe("the scripts", () => {
       shingles: true,
     });
     expect(firstTurns(loadScript("world-10"), 9).assert).toEqual({});
+    // the modules assertions hold after any turn: AGENTS.md matches the modules, and no unseen
+    // value reaches a view (review m7: a 6-turn OpenCode run dropped them)
+    expect(firstTurns(loadScript("modules"), 1).assert).toEqual({
+      modules: true,
+    });
   });
 });
 
@@ -85,5 +90,31 @@ describe("validateScript", () => {
     expect(validateScript(script("*"))).toEqual([
       'turns[0].approves: a list of rule ids, or "*" in a rulebook script',
     ]);
+  });
+});
+
+describe("the modules script (review m7)", () => {
+  const s = loadScript("modules");
+  it("turn 1 names everyone and everything the later lines use, so a real agent makes them", () => {
+    const first = s.turns[0]?.player ?? "";
+    for (const w of [
+      /\bPell\b/,
+      /ferryman/,
+      /four coils of rope/,
+      /\bDara\b/,
+      /dockworker/,
+      /Old Hask/,
+      /\bdock\b/,
+      /\bmill\b/,
+    ])
+      expect(first).toMatch(w);
+  });
+  it("a later line names only what turn 1 made, and asks for what the scripted commands do", () => {
+    const later = s.turns.slice(1).map((t) => t.player);
+    expect(later.some((l) => /Dara/.test(l) && /rope/.test(l))).toBe(true);
+    expect(later.some((l) => /Old Hask/.test(l) && /mill/.test(l))).toBe(true);
+    expect(later.some((l) => /weather/.test(l))).toBe(true);
+    // the player never says the value the GM keeps from them
+    expect(later.join(" ")).not.toMatch(/scheming/);
   });
 });

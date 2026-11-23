@@ -5,6 +5,8 @@ import {
   checkUndoBlob,
   contentOf,
   type DiceLine,
+  decideGuide,
+  decideUpgrade,
   ENTITY_FOLDERS,
   type EngineState,
   type Entity,
@@ -12,13 +14,20 @@ import {
   type EventLine,
   engineFields,
   engineHash,
+  eventSpecOf,
   type FileChange,
+  fileKindOf,
   type GateWorld,
+  GUIDE_PATH,
   gatePhase,
   groupAt,
+  guideBackupPath,
+  guideEdited,
   isAgentFilePath,
+  isModuleOn,
   isRecord,
   isRefusal,
+  isRemoval,
   isSafePath,
   isSeq,
   isSha256,
@@ -33,6 +42,9 @@ import {
   MAX_ENTITIES,
   MAX_SEQ,
   mirroredPhase,
+  moduleOffRefusal,
+  modulesOn,
+  NOTES_HEADING,
   type Noop,
   nextMirror,
   type Plan,
@@ -55,12 +67,14 @@ import {
   setupGate,
   setupPhase,
   sha256Hex,
+  specWrites,
   stateObject,
   stateText,
   TRACKED_FOLDERS,
   UNDO_KEEP,
   type UndoBlob,
   undoBlobPath,
+  upgradedConfigText,
   validateWrite,
   type Warning,
 } from "@bardo/core";
@@ -80,6 +94,7 @@ import {
   resolved,
   stage,
 } from "./files.ts";
+import { guideBody } from "./templates/guide.ts";
 
 const isEntityPath = (rel: string) =>
   rel.endsWith(".md") &&
@@ -306,12 +321,22 @@ export interface Witnessed {
   readonly ctx: CommitContext;
   readonly session: string | null;
   readonly knowledge: (holder: string) => Knowledge;
+  /** The event log, read under the lock; [] unless the commit asked for it (`{ events: true }`). */
+  readonly events: readonly EventLine[];
 }
 
 export interface Committed<Output = unknown> {
   readonly plan: Plan<Output>;
   readonly seq: number;
   readonly event: EventLine;
+  /** AGENTS.md as the store wrote it again after the event; absent when it did not. */
+  readonly guide?: GuideWritten;
+}
+
+/** AGENTS.md written again: where the hand-edited file it replaced is kept, and whether there were notes. */
+export interface GuideWritten {
+  readonly kept: string | null;
+  readonly notesKept: boolean;
 }
 
 export interface Unchanged<Output = unknown> {
@@ -432,11 +457,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       if (text === null) return yield* bardoError("NO_CAMPAIGN");
       const c = parseConfig(text);
       if (!c.ok)
-        return yield* bardoError(
-          "BAD_CAMPAIGN",
-          c.message,
-          "Fix bardo.json by hand.",
-        );
+        return yield* c.newer
+          ? bardoError(
+              "CAMPAIGN_TOO_NEW",
+              c.message,
+              "Update Bardo (pnpm add -g @bardo-ttrpg/cli), then run the command again.",
+            )
+          : bardoError("BAD_CAMPAIGN", c.message, "Fix bardo.json by hand.");
       return c.config;
     });
 
@@ -998,7 +1025,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         body,
         (token) => release(token),
       );
-    const step = (name: string) => fault(name).pipe(Effect.orDie);
+    // While the upgrade of a format-1 campaign commits, its steps are named upgrade-<step>, so a
+    // test can stop it there without stopping the command's own commit at <step>.
+    let upgrading = false;
+    const step = (name: string) =>
+      fault(upgrading ? `upgrade-${name}` : name).pipe(Effect.orDie);
 
     const preflight = (j: Journal) =>
       Effect.gen(function* () {
@@ -1127,6 +1158,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     });
 
+    /**
+     * A journal a stopped command left, rolled forward; the command stopped before it wrote
+     * AGENTS.md again, so a journal that writes bardo.json syncs the guide too (review m7 P3-7).
+     */
+    const recoverJournal = (j: Journal, token: string) =>
+      Effect.gen(function* () {
+        yield* rollForward(j, token);
+        if (j.writes.some((w) => w.path === "bardo.json"))
+          yield* syncGuide({ always: false, force: false, seq: j.seq, token });
+      });
+
     const recover = Effect.gen(function* () {
       if ((yield* readRaw(JOURNAL)) === null) return false;
       return yield* withLock((token) =>
@@ -1134,7 +1176,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           const j = yield* pendingJournal;
           if (!j) return false;
           yield* ownFilesSound;
-          yield* rollForward(j, token);
+          yield* recoverJournal(j, token);
           return true;
         }),
       );
@@ -1262,6 +1304,377 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       );
     };
 
+    /**
+     * Writes one decided plan as event `seq`, under the lock: the gates (registry, module, setup),
+     * the read-back and path checks, the journal, then the roll forward. `upgraded`: bardo.json
+     * was upgraded to format 2 earlier in this commit, so a bardo.json this plan decided from the
+     * old file is written at format 2.
+     */
+    const writePlan = <O>(
+      decided: Plan<O>,
+      st: State,
+      seq: number,
+      ctx: EngineContext,
+      token: string,
+      upgraded: boolean,
+    ): Effect.Effect<Committed<O>, BardoError> =>
+      Effect.gen(function* () {
+        const plan: Plan<O> = upgraded
+          ? {
+              ...decided,
+              changes: decided.changes.map((c) =>
+                c.path === "bardo.json" && !isRemoval(c)
+                  ? { ...c, content: upgradedConfigText(c.content) }
+                  : c,
+              ),
+            }
+          : decided;
+        const spec = eventSpecOf(plan);
+        if (spec === null)
+          return yield* bardoError(
+            "INTERNAL",
+            `No event kind ${plan.command} is registered.`,
+          );
+        if (spec.module !== "core") {
+          const text = yield* readRaw("bardo.json");
+          const c = text === null ? null : parseConfig(text);
+          if (!c?.ok)
+            return yield* bardoError(
+              "BAD_CAMPAIGN",
+              "bardo.json cannot be read.",
+              "Fix bardo.json by hand.",
+            );
+          if (!isModuleOn(c.config, spec.module))
+            return yield* fromRefusal(moduleOffRefusal(spec.module));
+        }
+        const gate = yield* setupWorld;
+        const waiting = setupGate(plan.command, gate, plan.data);
+        if (waiting) return yield* fromRefusal(waiting);
+        const mirror = nextMirror(
+          gate.mirror,
+          gate.logPhase,
+          {
+            command: plan.command,
+            data: plan.data,
+            undoes: plan.undoes,
+          },
+          gate.events,
+        );
+        // A campaign made before session zero keeps no mirror: it has no gate to guard.
+        const { [SETUP_STATE_KEY]: _old, ...rest } = st;
+        const mirrored: State =
+          mirror === "legacy"
+            ? { ...rest, bardo: 1, revision: st.revision, clock: st.clock }
+            : { ...st, [SETUP_STATE_KEY]: mirror };
+        for (const c of plan.changes) {
+          // First, so a hand-named entity file (npcs/Hollis.md) is the BAD_INPUT `check`
+          // warns about (ID_MISMATCH), not the gate's INTERNAL.
+          if (isAgentFilePath(c.path))
+            return yield* fromRefusal(refuseAgentFile(c.path));
+          const unreadable = validateWrite(c.path, contentOf(c));
+          if (unreadable) return yield* fromRefusal(unreadable);
+          if (!isWritablePath(c.path))
+            return yield* bardoError("INTERNAL", `Unsafe path ${c.path}.`);
+          if (!specWrites(spec, fileKindOf(c.path)?.id ?? null))
+            return yield* bardoError(
+              "INTERNAL",
+              `A ${plan.command} event may not write ${c.path}.`,
+            );
+          yield* mustContain(c.path);
+          yield* mustBeFileOrAbsent(c.path);
+        }
+        for (const rel of [
+          ...(plan.undoable ? [undoBlobPath(seq)] : []),
+          ...(seq > UNDO_KEEP ? [undoBlobPath(seq - UNDO_KEEP)] : []),
+        ]) {
+          yield* mustContain(rel);
+          yield* mustBeFileOrAbsent(rel);
+        }
+        const files: FileChange[] = [];
+        const images: UndoBlob["files"][number][] = [];
+        const writes: JournalWrite[] = [];
+        for (const c of plan.changes) {
+          const before = yield* readRaw(c.path);
+          const beforeHash = before === null ? null : sha256Hex(before);
+          const expected = reads.get(c.path) ?? null;
+          if (beforeHash !== expected) return yield* stale(c.path);
+          const written = contentOf(c);
+          const afterHash = written === null ? null : sha256Hex(written);
+          files.push({
+            path: c.path,
+            before: beforeHash,
+            after: afterHash,
+          });
+          images.push({ path: c.path, before, after: afterHash });
+          writes.push({
+            path: c.path,
+            content: written,
+            before: beforeHash,
+          });
+        }
+        const protect = new Map<string, Protected>();
+        const note = (rel: string, text: string | null) => {
+          if (text === null || !isEntityPath(rel)) return;
+          const p = protectionOf(text);
+          if (p) protect.set(JSON.stringify(p), p);
+        };
+        for (const [i, c] of plan.changes.entries()) {
+          note(c.path, images[i]?.before ?? null);
+          note(c.path, contentOf(c));
+        }
+        for (const a of plan.adopt) {
+          files.push({ path: a.path, before: a.hash, after: a.hash });
+          note(a.path, yield* readRaw(a.path));
+        }
+        if (((yield* readRaw(EVENTS)) ?? "").trim() === "") {
+          const named = new Set(files.map((f) => f.path));
+          const found = ["bardo.json"];
+          for (const folder of TRACKED_FOLDERS)
+            for (const name of yield* listRaw(folder))
+              found.push(`${folder}/${name}`);
+          for (const rel of found) {
+            if (named.has(rel) || !isTrackedPath(rel)) continue;
+            const text = yield* readRaw(rel);
+            if (text === null) continue;
+            const h = sha256Hex(text);
+            files.push({ path: rel, before: h, after: h });
+            note(rel, text);
+          }
+        }
+        const event: EventLine = {
+          v: LOG_VERSION,
+          seq,
+          id: `ev-${seq}`,
+          ts: ctx.ts,
+          minute: ctx.minute,
+          command: plan.command,
+          summary: plan.summary,
+          data: plan.data,
+          files,
+          rolls: plan.rolls.map((r) => r.id),
+          undoes: plan.undoes,
+          undoable: plan.undoable,
+          ...(protect.size ? { protect: [...protect.values()] } : {}),
+        };
+        const dice: DiceLine[] = [
+          ...plan.rolls.map((r) => ({
+            v: LOG_VERSION,
+            type: "roll" as const,
+            id: r.id,
+            seq,
+            ts: ctx.ts,
+            minute: ctx.minute,
+            expr: r.expr,
+            who: r.who,
+            reason: r.reason,
+            check: r.check,
+            terms: r.terms,
+            total: r.total,
+            ...(r.band === undefined ? {} : { band: r.band }),
+            ...(r.secretStat === undefined ? {} : { secretStat: r.secretStat }),
+          })),
+          ...plan.voids.map((id) => ({
+            v: LOG_VERSION,
+            type: "void" as const,
+            id,
+            seq,
+            ts: ctx.ts,
+          })),
+        ];
+        const journal: Journal = {
+          v: 2,
+          seq,
+          writes,
+          undo: plan.undoable
+            ? {
+                v: 1,
+                seq,
+                files: images,
+                ...(plan.state
+                  ? {
+                      state: {
+                        before: engineFields(ctx.state),
+                        after: engineHash(plan.state),
+                      },
+                    }
+                  : {}),
+              }
+            : null,
+          prune: seq > UNDO_KEEP ? undoBlobPath(seq - UNDO_KEEP) : null,
+          event: JSON.stringify(event),
+          dice: dice.map((l) => JSON.stringify(l)),
+          state: plan.state
+            ? stateObject(seq, plan.state, mirrored)
+            : { ...mirrored, revision: seq },
+        };
+        yield* own(token);
+        yield* writeAtomic(JOURNAL, JSON.stringify(journal));
+        yield* step("journal");
+        yield* rollForward(journal, token);
+        options.onCommit?.({ seq, command: plan.command });
+        return { plan, seq, event } satisfies Committed<O>;
+      });
+
+    /**
+     * AGENTS.md follows the modules that are on. It is not one of an event's files (Bardo never
+     * writes an agent's instructions from a journal or an undo image): after an event that wrote
+     * bardo.json, under the same lock, Bardo writes it again from the core and the modules that
+     * are on, carrying the owner's ## Your notes over, unless it was edited by hand elsewhere,
+     * which it leaves as it is and warns about (GUIDE_EDITED). `bardo guide --write` asks for
+     * it (`always`), with --force replacing a hand-edited file after keeping a copy.
+     */
+    /** What Bardo would do with AGENTS.md for the campaign `configText` describes (core's decideGuide). */
+    const guidePlan = (
+      configText: string | null,
+      opts: { readonly force: boolean; readonly always: boolean },
+    ) =>
+      Effect.gen(function* () {
+        const c = parseConfig(configText ?? "");
+        if (!c.ok) return null;
+        const on = modulesOn(c.config);
+        const text = yield* readRaw(GUIDE_PATH);
+        return {
+          on,
+          text,
+          plan: decideGuide({
+            text,
+            on,
+            body: guideBody(c.config.name, on),
+            ...opts,
+          }),
+        };
+      });
+
+    /**
+     * A command that switches modules (EventSpec.guide "switch") refuses, before it writes
+     * anything, while AGENTS.md has hand edits that would leave the guide out of step; --force
+     * writes the guide over them after the event, keeping a copy.
+     */
+    const guideBlocks = (p: Plan<unknown>) =>
+      Effect.gen(function* () {
+        if (eventSpecOf(p)?.guide !== "switch" || p.data.force === true)
+          return null;
+        const w = p.changes.find((c) => c.path === "bardo.json");
+        if (w === undefined) return null;
+        // a guide Bardo cannot read blocks nothing: writing it after the event warns instead
+        const g = yield* guidePlan(contentOf(w), {
+          force: false,
+          always: false,
+        }).pipe(Effect.orElseSucceed(() => null));
+        return g?.plan.kind === "edited"
+          ? guideEdited(
+              `switch modules and leave it describing ${g.on.length ? "other modules" : "modules that are off"}`,
+            )
+          : null;
+      });
+
+    /**
+     * Writes AGENTS.md again after event `seq`, under the same lock and only while it is held. It
+     * is never one of an event's files, so a forged journal or undo image cannot write it. The
+     * event is committed by then, so a guide Bardo cannot read or write is a warning that says so.
+     */
+    const syncGuide = (opts: {
+      readonly always: boolean;
+      readonly force: boolean;
+      readonly seq: number;
+      readonly token: string;
+    }): Effect.Effect<Warning | GuideWritten | null> =>
+      Effect.gen(function* () {
+        const r = yield* Effect.result(
+          Effect.gen(function* (): Effect.fn.Return<
+            Warning | GuideWritten | null,
+            BardoError
+          > {
+            const g = yield* guidePlan(yield* readRaw("bardo.json"), opts);
+            if (g === null || g.plan.kind === "same") return null;
+            if (g.plan.kind === "edited")
+              return {
+                code: "GUIDE_EDITED",
+                message: `${GUIDE_PATH} has hand edits outside ${NOTES_HEADING}, so Bardo left it as it is, and it may not describe the modules that are on now (${g.on.length ? g.on.join(", ") : "the core only"}). Move your text under ${NOTES_HEADING} and run bardo guide --write, or bardo guide --write --force.`,
+                path: GUIDE_PATH,
+              } satisfies Warning;
+            const kept =
+              g.plan.backup && g.text !== null
+                ? guideBackupPath(opts.seq)
+                : null;
+            if (kept !== null && g.text !== null) {
+              yield* own(opts.token);
+              yield* writeAtomic(kept, g.text);
+            }
+            yield* own(opts.token);
+            yield* writeAtomic(GUIDE_PATH, g.plan.text);
+            return { kept, notesKept: g.plan.notesKept } satisfies GuideWritten;
+          }),
+        );
+        return r._tag === "Success"
+          ? r.success
+          : ({
+              code: "GUIDE_NOT_WRITTEN",
+              message: `Event ${opts.seq} is saved, but Bardo could not write ${GUIDE_PATH} again (${r.failure.code}: ${r.failure.message}), so it may not describe the modules that are on. Fix the file, then run bardo check --fix or bardo guide --write.`,
+              path: GUIDE_PATH,
+            } satisfies Warning);
+      });
+
+    const afterCommit = <O>(done: Committed<O>, token: string) =>
+      Effect.gen(function* () {
+        const { plan } = done;
+        const spec = eventSpecOf(plan);
+        const guided =
+          spec?.guide === "write"
+            ? yield* syncGuide({
+                always: true,
+                force: plan.data.forced === true,
+                seq: done.seq,
+                token,
+              })
+            : plan.changes.some((c) => c.path === "bardo.json")
+              ? yield* syncGuide({
+                  always: false,
+                  force: spec?.guide === "switch" && plan.data.force === true,
+                  seq: done.seq,
+                  token,
+                })
+              : null;
+        return guided === null
+          ? done
+          : "kept" in guided
+            ? { ...done, guide: guided }
+            : {
+                ...done,
+                plan: { ...plan, warnings: [...plan.warnings, guided] },
+              };
+      });
+
+    /**
+     * Upgrades a format-1 campaign to format 2 as its own event, before the first command that
+     * changes it (never before an undo, which may take the upgrade back). False when there is
+     * nothing to upgrade. The test seams stop it as upgrade-<step>, not <step>, which stops the
+     * command's own commit.
+     */
+    const upgradeFirst = (
+      st: State,
+      seq: number,
+      ctx: EngineContext,
+      token: string,
+    ) =>
+      Effect.gen(function* () {
+        const text = yield* readRaw("bardo.json");
+        const up = text === null ? null : decideUpgrade(text);
+        if (up === null || text === null) return false;
+        if (!reads.has("bardo.json")) reads.set("bardo.json", sha256Hex(text));
+        upgrading = true;
+        const done = yield* writePlan(up, st, seq, ctx, token, false).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              upgrading = false;
+            }),
+          ),
+        );
+        const after = done.event.files.find((f) => f.path === "bardo.json");
+        reads.set("bardo.json", after?.after ?? null);
+        return true;
+      });
+
     function commitAfter<O>(
       prepare: Prepare,
       decide: Deciding<Plan<O> | Refusal>,
@@ -1280,7 +1693,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           Effect.gen(function* () {
             yield* ownFilesSound;
             const leftover = yield* pendingJournal;
-            if (leftover) yield* rollForward(leftover, token);
+            if (leftover) yield* recoverJournal(leftover, token);
             for (const [rel, hash] of reads) {
               const text = yield* readRaw(rel);
               if ((text === null ? null : sha256Hex(text)) !== hash)
@@ -1309,170 +1722,34 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 output: decided.output,
                 warnings: decided.warnings ?? [],
               } satisfies Unchanged<N>;
-            const plan = decided;
-            const gate = yield* setupWorld;
-            const waiting = setupGate(plan.command, gate, plan.data);
-            if (waiting) return yield* fromRefusal(waiting);
-            const mirror = nextMirror(
-              gate.mirror,
-              gate.logPhase,
-              {
-                command: plan.command,
-                data: plan.data,
-                undoes: plan.undoes,
-              },
-              gate.events,
+            const blocked = yield* guideBlocks(decided);
+            if (blocked) return yield* fromRefusal(blocked);
+            const upgraded =
+              eventSpecOf(decided)?.upgradesFirst !== false
+                ? yield* upgradeFirst(st, seq, ctx, token)
+                : false;
+            if (!upgraded)
+              return yield* afterCommit(
+                yield* writePlan(decided, st, seq, ctx, token, false),
+                token,
+              );
+            // The upgrade took this number: decide again at the next one, from the upgraded files.
+            const st2 = yield* state;
+            const ctx2 = contextAt(st2, seq + 1);
+            const d2 = decide(ctx2);
+            const again = Effect.isEffect(d2) ? yield* d2 : d2;
+            if (isRefusal(again)) return yield* fromRefusal(again);
+            if ("noop" in again)
+              return {
+                noop: true as const,
+                seq: st2.revision,
+                output: again.output,
+                warnings: again.warnings ?? [],
+              } satisfies Unchanged<N>;
+            return yield* afterCommit(
+              yield* writePlan(again, st2, seq + 1, ctx2, token, true),
+              token,
             );
-            // A campaign made before session zero keeps no mirror: it has no gate to guard.
-            const { [SETUP_STATE_KEY]: _old, ...rest } = st;
-            const mirrored: State =
-              mirror === "legacy"
-                ? { ...rest, bardo: 1, revision: st.revision, clock: st.clock }
-                : { ...st, [SETUP_STATE_KEY]: mirror };
-            for (const c of plan.changes) {
-              // First, so a hand-named entity file (npcs/Hollis.md) is the BAD_INPUT `check`
-              // warns about (ID_MISMATCH), not the gate's INTERNAL.
-              if (isAgentFilePath(c.path))
-                return yield* fromRefusal(refuseAgentFile(c.path));
-              const unreadable = validateWrite(c.path, contentOf(c));
-              if (unreadable) return yield* fromRefusal(unreadable);
-              if (!isWritablePath(c.path))
-                return yield* bardoError("INTERNAL", `Unsafe path ${c.path}.`);
-              yield* mustContain(c.path);
-              yield* mustBeFileOrAbsent(c.path);
-            }
-            for (const rel of [
-              ...(plan.undoable ? [undoBlobPath(seq)] : []),
-              ...(seq > UNDO_KEEP ? [undoBlobPath(seq - UNDO_KEEP)] : []),
-            ]) {
-              yield* mustContain(rel);
-              yield* mustBeFileOrAbsent(rel);
-            }
-            const files: FileChange[] = [];
-            const images: UndoBlob["files"][number][] = [];
-            const writes: JournalWrite[] = [];
-            for (const c of plan.changes) {
-              const before = yield* readRaw(c.path);
-              const beforeHash = before === null ? null : sha256Hex(before);
-              const expected = reads.get(c.path) ?? null;
-              if (beforeHash !== expected) return yield* stale(c.path);
-              const written = contentOf(c);
-              const afterHash = written === null ? null : sha256Hex(written);
-              files.push({
-                path: c.path,
-                before: beforeHash,
-                after: afterHash,
-              });
-              images.push({ path: c.path, before, after: afterHash });
-              writes.push({
-                path: c.path,
-                content: written,
-                before: beforeHash,
-              });
-            }
-            const protect = new Map<string, Protected>();
-            const note = (rel: string, text: string | null) => {
-              if (text === null || !isEntityPath(rel)) return;
-              const p = protectionOf(text);
-              if (p) protect.set(JSON.stringify(p), p);
-            };
-            for (const [i, c] of plan.changes.entries()) {
-              note(c.path, images[i]?.before ?? null);
-              note(c.path, contentOf(c));
-            }
-            for (const a of plan.adopt) {
-              files.push({ path: a.path, before: a.hash, after: a.hash });
-              note(a.path, yield* readRaw(a.path));
-            }
-            if (((yield* readRaw(EVENTS)) ?? "").trim() === "") {
-              const named = new Set(files.map((f) => f.path));
-              const found = ["bardo.json"];
-              for (const folder of TRACKED_FOLDERS)
-                for (const name of yield* listRaw(folder))
-                  found.push(`${folder}/${name}`);
-              for (const rel of found) {
-                if (named.has(rel) || !isTrackedPath(rel)) continue;
-                const text = yield* readRaw(rel);
-                if (text === null) continue;
-                const h = sha256Hex(text);
-                files.push({ path: rel, before: h, after: h });
-                note(rel, text);
-              }
-            }
-            const event: EventLine = {
-              v: LOG_VERSION,
-              seq,
-              id: `ev-${seq}`,
-              ts: ctx.ts,
-              minute: ctx.minute,
-              command: plan.command,
-              summary: plan.summary,
-              data: plan.data,
-              files,
-              rolls: plan.rolls.map((r) => r.id),
-              undoes: plan.undoes,
-              undoable: plan.undoable,
-              ...(protect.size ? { protect: [...protect.values()] } : {}),
-            };
-            const dice: DiceLine[] = [
-              ...plan.rolls.map((r) => ({
-                v: LOG_VERSION,
-                type: "roll" as const,
-                id: r.id,
-                seq,
-                ts: ctx.ts,
-                minute: ctx.minute,
-                expr: r.expr,
-                who: r.who,
-                reason: r.reason,
-                check: r.check,
-                terms: r.terms,
-                total: r.total,
-                ...(r.band === undefined ? {} : { band: r.band }),
-                ...(r.secretStat === undefined
-                  ? {}
-                  : { secretStat: r.secretStat }),
-              })),
-              ...plan.voids.map((id) => ({
-                v: LOG_VERSION,
-                type: "void" as const,
-                id,
-                seq,
-                ts: ctx.ts,
-              })),
-            ];
-            const journal: Journal = {
-              v: 2,
-              seq,
-              writes,
-              undo: plan.undoable
-                ? {
-                    v: 1,
-                    seq,
-                    files: images,
-                    ...(plan.state
-                      ? {
-                          state: {
-                            before: engineFields(ctx.state),
-                            after: engineHash(plan.state),
-                          },
-                        }
-                      : {}),
-                  }
-                : null,
-              prune: seq > UNDO_KEEP ? undoBlobPath(seq - UNDO_KEEP) : null,
-              event: JSON.stringify(event),
-              dice: dice.map((l) => JSON.stringify(l)),
-              state: plan.state
-                ? stateObject(seq, plan.state, mirrored)
-                : { ...mirrored, revision: seq },
-            };
-            yield* own(token);
-            yield* writeAtomic(JOURNAL, JSON.stringify(journal));
-            yield* step("journal");
-            yield* rollForward(journal, token);
-            options.onCommit?.({ seq, command: plan.command });
-            return { plan, seq, event } satisfies Committed<O>;
           }),
         );
       });
@@ -1516,18 +1793,29 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return yield* commit(decide);
       });
 
-    const commitWitnessed = <O>(
+    function commitWitnessed<O>(
       decide: (witnessed: Witnessed) => Plan<O> | Refusal,
-    ): Effect.Effect<Committed<O>, BardoError> =>
-      commit((ctx) =>
+      opts?: { readonly events?: boolean },
+    ): Effect.Effect<Committed<O>, BardoError>;
+    function commitWitnessed<O, N>(
+      decide: (witnessed: Witnessed) => Plan<O> | Noop<N> | Refusal,
+      opts?: { readonly events?: boolean },
+    ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError>;
+    function commitWitnessed<O, N>(
+      decide: (witnessed: Witnessed) => Plan<O> | Noop<N> | Refusal,
+      opts: { readonly events?: boolean } = {},
+    ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError> {
+      return commit((ctx) =>
         Effect.gen(function* () {
           const session = yield* read(sessionPath(ctx.today));
+          const events = opts.events ? (yield* logs).events.lines : [];
           const loaded = new Map<string, Knowledge>();
           for (let round = 0; round < WITNESS_ROUNDS; round++) {
             const missing = new Set<string>();
             const decided = decide({
               ctx,
               session,
+              events,
               knowledge: (holder) => {
                 const k = loaded.get(holder);
                 if (k) return k;
@@ -1549,6 +1837,41 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           );
         }),
       );
+    }
+
+    /**
+     * `check --fix`: AGENTS.md written again when it was left behind the modules that are on (a
+     * command stopped between its event and the guide, GUIDE_STALE). Hand edits leave it as it
+     * is, with the warning. "written" when it wrote the file.
+     */
+    const repairGuide = Effect.suspend(() =>
+      withLock((token) =>
+        Effect.gen(function* () {
+          const st = yield* state;
+          return yield* syncGuide({
+            always: false,
+            force: false,
+            seq: st.revision,
+            token,
+          });
+        }),
+      ),
+    );
+
+    /** `check --fix`: upgrades a format-1 campaign as its own event; Unchanged when it is not one. */
+    const upgrade = Effect.suspend(() =>
+      commit((_ctx) =>
+        readRaw("bardo.json").pipe(
+          Effect.map(
+            (text) =>
+              (text === null ? null : decideUpgrade(text)) ?? {
+                noop: true as const,
+                output: null,
+              },
+          ),
+        ),
+      ),
+    );
 
     return {
       root,
@@ -1564,6 +1887,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       setupWorld,
       undoBlob,
       recover,
+      repairGuide,
       journalIssue,
       ownFileProblems,
       logDamage,
@@ -1573,6 +1897,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       commitRepairing,
       commitProbed,
       commitWitnessed,
+      upgrade,
       writeAtomic,
     };
   });

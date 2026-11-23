@@ -153,7 +153,10 @@ export const ERROR_CODES = {
   UNKNOWN_CLAIM: ["refusal", "That character holds no claim with this id."],
   UNKNOWN_PEOPLE: ["refusal", "The world pack has no people with this id."],
   UNKNOWN_STATUS: ["refusal", "That people has no name forms for this status."],
-  UNKNOWN_SECRET: ["refusal", "That entity has no secret with this key."],
+  UNKNOWN_SECRET: [
+    "refusal",
+    "That entity has no secret with this key (learn --secret also takes an open fact).",
+  ],
   TOO_LARGE: ["refusal", "The file would exceed its size or count cap."],
   TOO_MANY_ENTITIES: ["refusal", "A campaign holds at most 2,000 entities."],
   TOO_MANY_CLAIMS: [
@@ -250,6 +253,22 @@ export const ERROR_CODES = {
   UNKNOWN_STEP: [
     "refusal",
     "The quest has no such step, or it is already done. bardo quest show <id> numbers its steps.",
+  ],
+  CAMPAIGN_TOO_NEW: [
+    "campaign",
+    "The campaign was made or upgraded by a newer Bardo, whose format this one does not read. Update Bardo (pnpm add -g @bardo-ttrpg/cli).",
+  ],
+  UNKNOWN_MODULE: [
+    "refusal",
+    "No module has this id. bardo module lists the modules and what each is good for.",
+  ],
+  MODULE_OFF: [
+    "refusal",
+    "The command belongs to a module that is off in this campaign. Switch it on with bardo module on <id> if the game needs it.",
+  ],
+  GUIDE_EDITED: [
+    "refusal",
+    "AGENTS.md has hand edits outside its ## Your notes section, so Bardo will not write it again or switch modules it would no longer describe. Move your own text under ## Your notes, or pass --force: Bardo writes the guide again and keeps a copy of the old file in .bardo/guide-before-force-<event>.md.",
   ],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;

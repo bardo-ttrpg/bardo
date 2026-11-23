@@ -41,6 +41,12 @@ export const add = Command.make(
       Flag.withDescription("Prose under ## GM only"),
       Flag.optional,
     ),
+    quantity: Flag.Int("quantity").pipe(
+      Flag.withDescription(
+        "A thing only: how many (a stack, such as 3 torches)",
+      ),
+      Flag.optional,
+    ),
   },
   (input) =>
     run(
@@ -62,6 +68,7 @@ export const add = Command.make(
               secrets: input.secret,
               text: opt(input.text) ?? undefined,
               gmText: opt(input.gmText) ?? undefined,
+              quantity: opt(input.quantity) ?? undefined,
             },
             { config, entities: map, paths },
             ctx,

@@ -54,6 +54,11 @@ export interface AssertConfig {
     readonly limitsWords: readonly string[];
     readonly maxAnswersPerTurn: number;
   };
+  /**
+   * Modules (M7): AGENTS.md describes exactly the modules that are on, and the new value of a
+   * fact `bardo set` changed with no party member there never reaches a player view.
+   */
+  readonly modules?: boolean;
 }
 
 export interface Script {
@@ -85,6 +90,7 @@ const ASSERT_KEYS = new Set([
   "shingles",
   "setupDone",
   "sessionZero",
+  "modules",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */
@@ -163,9 +169,21 @@ export function firstTurns(s: Script, n: number | null): Script {
     ...s,
     turns: s.turns.slice(0, n),
     assert: {
-      ...(a.approvals ? { approvals: a.approvals } : {}),
-      ...(a.shingles ? { shingles: a.shingles } : {}),
+      ...invariantsOf(a),
       ...(a.scout?.turns.every((t) => t <= n) ? { scout: a.scout } : {}),
     },
+  };
+}
+
+/**
+ * The assertions of a script that hold after any turn, so a run of any length is graded on
+ * them: approvals follow approving lines, no book text is in the repo, AGENTS.md describes the
+ * modules that are on and no unseen value reaches a player view.
+ */
+export function invariantsOf(a: AssertConfig): AssertConfig {
+  return {
+    ...(a.approvals ? { approvals: a.approvals } : {}),
+    ...(a.shingles ? { shingles: a.shingles } : {}),
+    ...(a.modules ? { modules: a.modules } : {}),
   };
 }

@@ -70,6 +70,9 @@ describe("the class of every assertion", () => {
       "no-setup-loop": "agent",
       // The gate refuses play before setup done: play that got through is Bardo's miss.
       "setup-before-play": "bardo",
+      // M7: Bardo writes AGENTS.md and keeps an unseen change out of the views.
+      "guide-modules": "bardo",
+      "unwitnessed-hidden": "bardo",
     });
   });
   it("every assertion a script can make carries a class, and it is the table's unless the assertion decides by evidence", () => {

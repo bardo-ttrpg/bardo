@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { SETUP_QUESTIONS } from "@bardo/core";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
-import { bardoIn, cleanup, copyExample, tempDir } from "./helpers.ts";
+import {
+  answerIds,
+  bardoIn,
+  cleanup,
+  copyExample,
+  tempDir,
+} from "./helpers.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -294,7 +300,14 @@ describe("setup done needs a main quest", () => {
     const dir = join(root, "camp");
     await bardoIn(dir, "init", dir);
     for (const q of SETUP_QUESTIONS)
-      await ok(dir, "setup", "answer", q.id, "--you-decide");
+      await ok(
+        dir,
+        "setup",
+        "answer",
+        q.id,
+        ...answerIds(q.id),
+        "--you-decide",
+      );
     const r = await bardoIn(dir, "setup", "done", "--json");
     expect(r.json).toMatchObject({ error: { code: "SETUP_INCOMPLETE" } });
     expect(JSON.stringify(r.json)).toContain("an open main quest");

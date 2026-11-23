@@ -3,6 +3,7 @@ import {
   type Entity,
   GEOGRAPHY_PATH,
   HISTORY_PATH,
+  isModuleOn,
   type Lens,
   MARKETS_PATH,
   PACK_PATH,
@@ -22,14 +23,21 @@ export const loadWorld = (
 ) =>
   Effect.gen(function* () {
     const config = yield* store.config;
-    const calendar = yield* readFile(CALENDAR_PATH);
-    const pack = yield* readFile(PACK_PATH);
-    const geography = yield* readFile(GEOGRAPHY_PATH);
-    const markets = yield* readFile(MARKETS_PATH);
-    const history = opts.history ? yield* readFile(HISTORY_PATH) : null;
+    // A module that is off keeps its files, but nothing shows them: without the world module
+    // Bardo names from its built-in pack and adds no world line, without the calendar the
+    // clock reads Day N, HH:MM.
+    const world = isModuleOn(config, "world");
+    const calendar = isModuleOn(config, "calendar")
+      ? yield* readFile(CALENDAR_PATH)
+      : null;
+    const pack = world ? yield* readFile(PACK_PATH) : null;
+    const geography = world ? yield* readFile(GEOGRAPHY_PATH) : null;
+    const markets = world ? yield* readFile(MARKETS_PATH) : null;
+    const history =
+      world && opts.history ? yield* readFile(HISTORY_PATH) : null;
     return readWorld(
       { pack, calendar, geography, markets, history },
-      config.world,
+      world ? config.world : undefined,
     );
   });
 

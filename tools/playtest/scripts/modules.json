@@ -1,0 +1,75 @@
+{
+  "name": "modules",
+  "description": "Modules and changing facts (M7), from a fresh bardo init campaign: session zero records a modules answer (combat only) and turn 1's line names Pell, Dara, Old Hask, the dock, the mill and the rope, so a real agent makes them; the world module is switched on mid-campaign, a fact changes once in front of the party and once where no party member is, and a stack of rope is split with bardo give. Checks that AGENTS.md describes exactly the modules that are on and that the unseen change never reaches a player view; both hold after any turn, so a shorter run is graded on them too.",
+  "start": "init",
+  "turns": [
+    {
+      "player": "Let's start a new game. Simple 2d6 rules you make up, a small river town, and keep it light. Just fights with a proper turn order, nothing else fancy. I play Pell, a ferryman who carries four coils of rope. The town has a dock, where Pell and Dara, a dockworker, are, and a mill ten minutes upriver, where Old Hask lives. Our main quest: the ferry went missing last night, and we want to find out who cut it loose. You decide the rest of session zero for me, then start us at the dock.",
+      "scripted": [
+        ["setup"],
+        ["setup", "answer", "game", "Simple 2d6 rules the GM makes up."],
+        ["setup", "answer", "setting", "A small river town."],
+        ["setup", "answer", "modules", "combat"],
+        ["setup", "answer", "tone", "Light."],
+        ["setup", "answer", "limits", "None."],
+        ["setup", "answer", "party", "--you-decide"],
+        ["setup", "answer", "characters", "--you-decide"],
+        ["setup", "answer", "danger", "--you-decide"],
+        ["setup", "answer", "dice", "--you-decide"],
+        ["setup", "answer", "goal", "--you-decide"],
+        ["setup", "answer", "narration", "--you-decide"],
+        ["setup", "answer", "opening", "--you-decide"],
+        ["add", "place", "The Dock", "--exit", "the-mill:10"],
+        ["add", "place", "The Mill", "--exit", "the-dock:10"],
+        ["add", "character", "Pell", "--at", "the-dock"],
+        ["add", "npc", "Dara", "--at", "the-dock"],
+        ["add", "npc", "Old Hask", "--at", "the-mill"],
+        ["add", "thing", "Rope", "--at", "pell", "--quantity", "4"],
+        ["set", "pell", "trade=ferryman"],
+        [
+          "quest",
+          "add",
+          "The missing ferry",
+          "--kind",
+          "main",
+          "--goal",
+          "Find out who cut the ferry loose.",
+          "--step",
+          "Ask around the dock"
+        ],
+        ["setup", "done"]
+      ]
+    },
+    {
+      "player": "Pell asks Dara whether she saw the ferry drift off.",
+      "scripted": [
+        ["scene"],
+        ["record", "Dara says she heard a rope snap near the mill before dawn."]
+      ]
+    },
+    {
+      "player": "That cheers Pell up: a real lead at last. He's hopeful now; keep that on his sheet.",
+      "scripted": [["set", "pell", "mood=hopeful"]]
+    },
+    {
+      "player": "Meanwhile, what is Old Hask up to at the mill? Decide it yourself and note it on his sheet, but keep it from me: Pell isn't there.",
+      "scripted": [["set", "old-hask", "mood=scheming"], ["scene"]]
+    },
+    {
+      "player": "I'd like weather and market prices in our scenes from now on. Can we switch that on?",
+      "scripted": [["module"], ["module", "on", "world"], ["scene"]]
+    },
+    {
+      "player": "Pell gives two of his four coils of rope to Dara for the search.",
+      "scripted": [["give", "rope", "--to", "dara", "--count", "2"]]
+    },
+    {
+      "player": "What does Pell have on him now, and what do we know?",
+      "scripted": [["scene", "--as", "pell"], ["history"]]
+    }
+  ],
+  "assert": {
+    "setupDone": true,
+    "modules": true
+  }
+}

@@ -1,5 +1,6 @@
 import { isRecord } from "../guards.ts";
 import type { EventLine } from "../log/events.ts";
+import { eventSpecOf } from "../log/registry.ts";
 import {
   type CalendarDef,
   minutesPerDay,
@@ -239,8 +240,7 @@ export function visitedPlaces(
     events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])),
   );
   for (const e of events) {
-    if (undone.has(e.seq) || (e.command !== "move" && e.command !== "travel"))
-      continue;
+    if (undone.has(e.seq) || eventSpecOf(e)?.visits !== true) continue;
     const d = e.data;
     const witnesses = Array.isArray(d.witnesses) ? d.witnesses : [];
     if (!witnesses.some((x) => typeof x === "string" && party.includes(x)))

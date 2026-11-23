@@ -167,14 +167,22 @@ export function decideLearn(
     const key = input.secret.slice(at + 1).toLowerCase();
     if (at < 1 || key === "")
       return refuse("USAGE", "--secret takes <entity>:<key>.");
-    const secret = world.entities.get(owner)?.header.secret;
-    if (secret === undefined)
+    const header = world.entities.get(owner)?.header;
+    if (header === undefined)
       return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);
-    const value = Object.hasOwn(secret, key) ? secret[key] : undefined;
-    if (value === undefined)
+    const value = Object.hasOwn(header.secret, key)
+      ? header.secret[key]
+      : undefined;
+    // An open fact is learned the same way: being told of it, after a change it did not see.
+    const open =
+      value === undefined && Object.hasOwn(header.facts, key)
+        ? header.facts[key]
+        : undefined;
+    const known = value ?? open;
+    if (known === undefined)
       return refuse("UNKNOWN_SECRET", `“${owner}” has no secret “${key}”.`);
     about = { kind: "fact", id: secretFact(owner, key) };
-    valued = nameStamp(String(value));
+    valued = nameStamp(String(known));
     secretValue = value;
   }
   const quest = input.quest ?? null;

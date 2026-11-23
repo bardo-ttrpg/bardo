@@ -51,7 +51,8 @@ describe("init", () => {
       warnings: [],
     });
     expect(JSON.parse(readFileSync(join(dir, "bardo.json"), "utf8"))).toEqual({
-      bardo: 1,
+      bardo: 2,
+      modules: [],
       name: "Ash Road",
       party: [],
       dice: null,
@@ -59,7 +60,7 @@ describe("init", () => {
       style: { tone: null, narration: null },
     });
     expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe(
-      agentsGuide("Ash Road"),
+      agentsGuide("Ash Road", []),
     );
     expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
     for (const f of [

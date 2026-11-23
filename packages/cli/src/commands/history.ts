@@ -28,13 +28,13 @@ export const history = Command.make(
         const { events, dice } = yield* store.logs;
         const st = yield* store.state;
         const limit = Math.max(1, Math.min(input.limit, 1000));
-        const { lens } = yield* viewLens(store, spec, "fail-closed", {
+        const { lens, claims } = yield* viewLens(store, spec, "fail-closed", {
           gm: "config",
         });
         const { data: v, warnings: flagged } = historyView(
           events.lines,
           dice.lines,
-          { limit, rolls: input.rolls, lens },
+          { limit, rolls: input.rolls, lens, claims },
         );
         type HistoryData = typeof v;
         const bodyOf = (v: HistoryData) =>

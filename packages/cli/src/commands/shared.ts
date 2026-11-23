@@ -1,8 +1,10 @@
 import { randomInt } from "node:crypto";
 import {
   CALENDAR_PATH,
+  isModuleOn,
   isValidId,
   type Lens,
+  moduleOffRefusal,
   type Plan,
   parseRuleFile,
   type Rng,
@@ -157,8 +159,21 @@ export const lookupRule = (store: Store, id: string) =>
       : ({ text, parse: parseRuleFile(text) } satisfies RuleLookup);
   });
 
+/** The campaign's calendar: its file when the calendar module is on, else Day N, HH:MM. */
 export const calendarOf = (store: Store) =>
-  store.read(CALENDAR_PATH).pipe(Effect.map(readCalendar));
+  Effect.gen(function* () {
+    const config = yield* store.config;
+    return readCalendar(
+      isModuleOn(config, "calendar") ? yield* store.read(CALENDAR_PATH) : null,
+    );
+  });
+
+/** Refuses (MODULE_OFF) a command of a module that is off in this campaign. */
+export const requireModule = (store: Store, id: string) =>
+  Effect.gen(function* () {
+    if (!isModuleOn(yield* store.config, id))
+      return yield* fromRefusal(moduleOffRefusal(id));
+  });
 
 export const asFlag = Flag.String("as").pipe(
   Flag.withDescription(

@@ -1,0 +1,259 @@
+import {
+  EntityFileError,
+  kindForFolder,
+  MAX_ENTITY_FILE_BYTES,
+  parseEntityFile,
+} from "../entity/entityFile.ts";
+import { type Refusal, refuse } from "../errors.ts";
+import {
+  MAX_KNOWLEDGE_FILE_BYTES,
+  parseKnowledge,
+} from "../knowledge/knowledge.ts";
+import { MAX_RULE_FILE_BYTES, parseRuleFile } from "../rules/rule.ts";
+import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
+import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
+import {
+  CALENDAR_PATH,
+  MAX_CALENDAR_FILE_BYTES,
+} from "../time/calendarFile.ts";
+import {
+  MAX_PACK_FILE_BYTES,
+  PACK_PATH,
+  packIssueText,
+  parsePack,
+} from "../world/pack.ts";
+import {
+  GEOGRAPHY_PATH,
+  HISTORY_PATH,
+  MARKETS_PATH,
+  MAX_WORLD_FILE_BYTES,
+  parseGeography,
+  parseHistory,
+  parseMarkets,
+} from "../world/worldFiles.ts";
+import { parseConfig } from "./config.ts";
+import { isSafePath, isValidId } from "./path.ts";
+
+const MB = 1024 * 1024;
+
+/**
+ * How many bytes of a campaign file the store reads. `parsed`: the file's parser refuses
+ * anything over `bytes` as too large before it looks at the text, so a file over the cap is
+ * read as its first `bytes + 1` bytes and refused by its parser exactly as the whole file
+ * would be. Otherwise a file over the cap is refused by the store without reading it.
+ */
+export interface Cap {
+  readonly bytes: number;
+  readonly parsed: boolean;
+}
+
+/** A file Bardo reads with no cap of its own: the store's ceiling for any other file. */
+export const DEFAULT_CAP: Cap = { bytes: 16 * MB, parsed: false };
+
+/**
+ * One kind of campaign file: where it lives, the cap it is read with, whether Bardo may write
+ * a given path of it, and how a write is checked to read back. Every file a command, a journal
+ * replay or an undo writes is of one of these kinds; a module adds its own files here.
+ */
+export interface FileKind {
+  readonly id: string;
+  /** The module whose files these are ("core" for the files every campaign has). */
+  readonly module: string;
+  /** Whether a path is of this kind, as reads see it (any name in its folder). */
+  readonly holds: (path: string) => boolean;
+  /** Whether Bardo may write this path of the kind: its name is one Bardo itself gives. */
+  readonly writable: (path: string) => boolean;
+  readonly cap: Cap;
+  /** Null when Bardo can read `content` back at `path` with the parser every later command uses. */
+  readonly validate?: (path: string, content: string) => Refusal | null;
+}
+
+const bad = (path: string, why: string) =>
+  refuse("BAD_INPUT", `${path} would not read back: ${why}.`);
+
+const exact = (
+  id: string,
+  path: string,
+  cap: Cap,
+  validate?: FileKind["validate"],
+  module = "core",
+): FileKind => ({
+  id,
+  module,
+  holds: (p) => p === path,
+  writable: (p) => p === path,
+  cap,
+  ...(validate ? { validate } : {}),
+});
+
+/** A Markdown file directly in `folder`; writable when its name is a valid id. */
+const inFolder = (folder: string) => (p: string) =>
+  p.startsWith(`${folder}/`) &&
+  p.endsWith(".md") &&
+  !p.slice(folder.length + 1).includes("/");
+const idIn = (folder: string) => (p: string) =>
+  inFolder(folder)(p) && isValidId(p.slice(folder.length + 1, -".md".length));
+
+const validateEntity = (path: string, content: string): Refusal | null => {
+  const [folder = "", file = ""] = path.split("/");
+  const name = file.slice(0, -".md".length);
+  try {
+    const { header } = parseEntityFile(content);
+    if (!header) return bad(path, "it has no bardo: header");
+    if (header.kind !== kindForFolder(folder))
+      return bad(path, "its kind does not match its folder");
+    if (header.id !== name) return bad(path, "its id does not match its name");
+    return null;
+  } catch (e) {
+    if (!(e instanceof EntityFileError)) throw e;
+    if (e.code === "TOO_LARGE")
+      return refuse("TOO_LARGE", `${path} would be larger than 64 KB.`);
+    return bad(path, `[${e.code}]${e.line ? ` (line ${e.line})` : ""}`);
+  }
+};
+
+const entityKind = (folder: string): FileKind => ({
+  id: folder,
+  module: "core",
+  holds: inFolder(folder),
+  writable: idIn(folder),
+  cap: { bytes: MAX_ENTITY_FILE_BYTES, parsed: true },
+  validate: validateEntity,
+});
+
+const worldFile =
+  (
+    parse: (
+      text: string,
+    ) =>
+      | { readonly ok: true }
+      | { readonly ok: false; readonly issues: readonly string[] },
+  ) =>
+  (path: string, content: string): Refusal | null => {
+    const w = parse(content);
+    if (w.ok) return null;
+    return w.issues.includes("TOO_LARGE")
+      ? refuse("TOO_LARGE", `${path} would be larger than 1 MB.`)
+      : bad(path, w.issues.join(", "));
+  };
+
+const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;
+
+/** The files of the core and of today's modules, in the order a path is matched. */
+export const FILE_KINDS: readonly FileKind[] = [
+  exact("config", "bardo.json", { bytes: 4 * MB, parsed: false }, (p, t) => {
+    const c = parseConfig(t);
+    return c.ok ? null : bad(p, c.message.replace(/\.$/, ""));
+  }),
+  entityKind("characters"),
+  entityKind("npcs"),
+  entityKind("places"),
+  entityKind("things"),
+  {
+    id: "knowledge",
+    module: "core",
+    holds: inFolder("knowledge"),
+    writable: idIn("knowledge"),
+    cap: { bytes: MAX_KNOWLEDGE_FILE_BYTES, parsed: true },
+    validate: (path, content) => {
+      const k = parseKnowledge(content);
+      if (!k.ok)
+        return k.issues.some(
+          (i) => i === "TOO_LARGE" || i === "TOO_MANY_CLAIMS",
+        )
+          ? refuse("TOO_MANY_CLAIMS", `${path} would pass its cap.`)
+          : bad(path, k.issues.join(", "));
+      return k.holder === path.slice("knowledge/".length, -".md".length)
+        ? null
+        : bad(path, "its holder does not match");
+    },
+  },
+  {
+    id: "rule",
+    module: "core",
+    holds: inFolder("rules"),
+    writable: idIn("rules"),
+    cap: { bytes: MAX_RULE_FILE_BYTES, parsed: true },
+    validate: (path, content) => {
+      const r = parseRuleFile(content);
+      if (!r.ok)
+        return r.issue === "TOO_LARGE"
+          ? refuse("TOO_LARGE", `${path} would be larger than 64 KB.`)
+          : bad(path, `[${r.issue}]`);
+      if (!r.rule) return bad(path, "it has no bardo: rule header");
+      return r.rule.id === path.slice("rules/".length, -".md".length)
+        ? null
+        : bad(path, "its id does not match its name");
+    },
+  },
+  exact(
+    "calendar",
+    CALENDAR_PATH,
+    { bytes: MAX_CALENDAR_FILE_BYTES, parsed: true },
+    undefined,
+    "calendar",
+  ),
+  exact(
+    "pack",
+    PACK_PATH,
+    { bytes: MAX_PACK_FILE_BYTES, parsed: true },
+    (p, t) => {
+      const k = parsePack(t);
+      return k.ok ? null : bad(p, packIssueText(k.issues));
+    },
+    "world",
+  ),
+  exact(
+    "geography",
+    GEOGRAPHY_PATH,
+    { bytes: MAX_WORLD_FILE_BYTES, parsed: true },
+    worldFile(parseGeography),
+
+    "world",
+  ),
+  exact(
+    "history",
+    HISTORY_PATH,
+    { bytes: MAX_WORLD_FILE_BYTES, parsed: true },
+    worldFile(parseHistory),
+
+    "world",
+  ),
+  exact(
+    "markets",
+    MARKETS_PATH,
+    { bytes: MAX_WORLD_FILE_BYTES, parsed: true },
+    worldFile((t) => parseMarkets(t)),
+
+    "world",
+  ),
+  exact("session-zero", SESSION_ZERO_PATH, DEFAULT_CAP, (p, t) => {
+    const z = parseSessionZero(t);
+    if (z.ok) return null;
+    return z.issues.includes("TOO_LARGE")
+      ? refuse("TOO_LARGE", `${p} would be larger than 64 KB.`)
+      : bad(p, z.issues.join(", "));
+  }),
+  exact("quests", QUESTS_PATH, DEFAULT_CAP, (p, t) => {
+    const q = parseQuests(t);
+    if (q.ok) return null;
+    return q.issues.includes("TOO_LARGE")
+      ? refuse("TOO_LARGE", `${p} would be larger than 256 KB.`)
+      : bad(p, q.issues.join(", "));
+  }),
+  {
+    id: "session-log",
+    module: "core",
+    holds: (p) => SESSION.test(p),
+    writable: (p) => SESSION.test(p),
+    cap: DEFAULT_CAP,
+  },
+];
+
+/** The kind a campaign path is of, as reads see it; null for a file Bardo does not manage. */
+export const fileKindOf = (path: string): FileKind | null =>
+  FILE_KINDS.find((k) => k.holds(path)) ?? null;
+
+/** A file name Bardo manages, read or written: an old campaign's npcs/claude.md is one. */
+export const isManagedPath = (path: string): boolean =>
+  isSafePath(path) && FILE_KINDS.some((k) => k.writable(path));

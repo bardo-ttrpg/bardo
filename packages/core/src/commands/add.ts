@@ -15,6 +15,7 @@ import {
   MAX_ENTITIES,
   MAX_ENTITY_FILE_BYTES,
   MAX_EXITS,
+  MAX_QUANTITY,
   type Scalar,
   serializeEntityFile,
   validKey,
@@ -44,6 +45,8 @@ export interface AddInput {
   readonly secrets?: readonly string[];
   readonly text?: string | undefined;
   readonly gmText?: string | undefined;
+  /** A thing only: how many there are, when more than one. */
+  readonly quantity?: number | undefined;
 }
 
 export interface AddWorld {
@@ -343,6 +346,19 @@ export function decideAdd(
       message:
         "A secret value is true, false, a word Bardo's own output uses or only punctuation: player views hide the secret field, but cannot hide that value where it appears elsewhere.",
     });
+  if (input.quantity !== undefined) {
+    if (input.kind !== "thing")
+      return refuse("USAGE", "Only a thing has a --quantity.");
+    if (
+      !Number.isSafeInteger(input.quantity) ||
+      input.quantity < 1 ||
+      input.quantity > MAX_QUANTITY
+    )
+      return refuse(
+        "USAGE",
+        `--quantity takes a whole number from 1 to ${MAX_QUANTITY}.`,
+      );
+  }
   for (const t of [input.text, input.gmText])
     if (t !== undefined && !validProse(t))
       return refuse(
@@ -358,6 +374,9 @@ export function decideAdd(
       ? {}
       : { shownAs: input.shownAs.normalize("NFC") }),
     at,
+    ...(input.quantity !== undefined && input.quantity > 1
+      ? { quantity: input.quantity }
+      : {}),
     exits,
     facts,
     counters,

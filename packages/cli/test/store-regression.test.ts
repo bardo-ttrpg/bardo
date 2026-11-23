@@ -411,7 +411,7 @@ describe("journal recovery (review items 3 and 8)", () => {
     await crashAfterJournal(
       dir,
       plan({
-        command: "record",
+        command: "move",
         summary: "x",
         changes: [
           { path: "npcs/hollis.md", content: hollis("Bardo's version\n") },
@@ -499,7 +499,7 @@ describe("journal recovery (review items 3 and 8)", () => {
     await crashAfterJournal(
       dir,
       plan({
-        command: "record",
+        command: "move",
         summary: "x",
         changes: [
           { path: "npcs/hollis.md", content: hollis("new hollis\n") },

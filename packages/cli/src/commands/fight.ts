@@ -22,6 +22,7 @@ import {
   cryptoRng,
   guarded,
   opt,
+  requireModule,
   type Shown,
   splitList,
   waitsForSetup,
@@ -86,6 +87,7 @@ const fightStart = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* requireModule(store, "combat");
         yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
@@ -133,6 +135,7 @@ const fightTurn = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* requireModule(store, "combat");
         yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
@@ -167,6 +170,7 @@ const fightJoin = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* requireModule(store, "combat");
         yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
@@ -199,6 +203,7 @@ const fightLeave = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* requireModule(store, "combat");
         yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
@@ -230,6 +235,7 @@ const fightEnd = Command.make(
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
+        yield* requireModule(store, "combat");
         yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
@@ -277,6 +283,7 @@ export const fight = Command.make("fight", {}, () =>
   guarded(false, (view) =>
     Effect.gen(function* () {
       const { store, lens } = yield* view;
+      yield* requireModule(store, "combat");
       const st = yield* store.state;
       const engine = parseEngine(st) ?? defaultEngine;
       if (!engine.fight)

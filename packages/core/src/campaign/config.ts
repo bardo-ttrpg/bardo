@@ -1,12 +1,38 @@
 import { isRecord, isStringArray } from "../guards.ts";
+import { COMMENT_MARK, LINE_CONTROL } from "../text.ts";
 import { isValidId } from "./path.ts";
 
-export const CAMPAIGN_FORMAT = 1;
+/**
+ * The campaign format this Bardo writes. Format 1 (before modules) has no `modules` and reads as
+ * if every module were on; the first command that changes the campaign upgrades it (upgrade.ts).
+ */
+export const CAMPAIGN_FORMAT = 2;
+/** The oldest format this Bardo reads. */
+export const OLDEST_FORMAT = 1;
+export type CampaignFormat = 1 | 2;
+/** How many modules bardo.json may name. */
+export const MAX_CONFIG_MODULES = 64;
 export const MAX_CAMPAIGN_NAME = 200;
+
+/**
+ * A campaign name Bardo accepts, in `init --name` and in bardo.json alike: one line with no blank
+ * at either end, no control character, no line or paragraph separator and no HTML comment mark,
+ * up to MAX_CAMPAIGN_NAME characters. It is the rule `init` has always had, so every campaign an
+ * earlier Bardo made opens (review m7-fixes P1-2): an emoji's joiner or a bidi mark is a
+ * character of the name. The guide's title renders it as plain text (markdownText).
+ */
+export const validCampaignName = (s: string) =>
+  s.length > 0 &&
+  s.length <= MAX_CAMPAIGN_NAME &&
+  s === s.trim() &&
+  !LINE_CONTROL.test(s) &&
+  !COMMENT_MARK.test(s);
 export const WORLD_SEED = /^[0-9a-f]{8,64}$/;
 
 export interface CampaignConfig {
-  readonly bardo: 1;
+  readonly bardo: CampaignFormat;
+  /** Format 2: the ids of the modules that are on. Absent in format 1, where every module is. */
+  readonly modules?: readonly string[];
   readonly name: string;
   readonly party: readonly string[];
   readonly dice: string | null;
@@ -24,8 +50,10 @@ export interface CampaignConfig {
   readonly [key: string]: unknown;
 }
 
+/** A new campaign: core only. */
 export const defaultConfig = (name: string): CampaignConfig => ({
-  bardo: 1,
+  bardo: CAMPAIGN_FORMAT,
+  modules: [],
   name,
   party: [],
   dice: null,
@@ -35,7 +63,7 @@ export const defaultConfig = (name: string): CampaignConfig => ({
 
 export type ConfigParse =
   | { ok: true; config: CampaignConfig }
-  | { ok: false; message: string };
+  | { ok: false; message: string; newer?: true };
 
 const nullableString = (v: unknown): v is string | null =>
   v === null || typeof v === "string";
@@ -89,19 +117,43 @@ export function parseConfig(text: string): ConfigParse {
       message: `bardo.json nests data deeper than ${MAX_CONFIG_DEPTH} levels.`,
     };
   const o = raw;
-  if (o.bardo !== CAMPAIGN_FORMAT)
+  if (
+    typeof o.bardo === "number" &&
+    Number.isSafeInteger(o.bardo) &&
+    o.bardo > CAMPAIGN_FORMAT
+  )
+    return {
+      ok: false,
+      newer: true,
+      message: `bardo.json is campaign format ${o.bardo}, from a newer Bardo; this one reads formats ${OLDEST_FORMAT} to ${CAMPAIGN_FORMAT}.`,
+    };
+  if (o.bardo !== 1 && o.bardo !== 2)
     return {
       ok: false,
       message: `bardo.json needs "bardo": ${CAMPAIGN_FORMAT}.`,
     };
+  const format: CampaignFormat = o.bardo;
+  if (format === 1 && o.modules !== undefined)
+    return {
+      ok: false,
+      message: `"modules" needs "bardo": ${CAMPAIGN_FORMAT}.`,
+    };
+  const modules = o.modules;
   if (
-    typeof o.name !== "string" ||
-    o.name.trim() === "" ||
-    o.name.length > MAX_CAMPAIGN_NAME
+    format === 2 &&
+    (!isStringArray(modules) ||
+      modules.length > MAX_CONFIG_MODULES ||
+      modules.some((m) => !/^[a-z][a-z0-9-]{0,31}$/.test(m)) ||
+      new Set(modules).size !== modules.length)
   )
     return {
       ok: false,
-      message: `bardo.json needs a "name" of up to ${MAX_CAMPAIGN_NAME} characters.`,
+      message: `"modules" must be a list of distinct module ids (at most ${MAX_CONFIG_MODULES}).`,
+    };
+  if (typeof o.name !== "string" || !validCampaignName(o.name))
+    return {
+      ok: false,
+      message: `bardo.json needs a "name": one line of up to ${MAX_CAMPAIGN_NAME} characters, with no control characters.`,
     };
   const party = o.party ?? [];
   if (
@@ -180,7 +232,8 @@ export function parseConfig(text: string): ConfigParse {
     ok: true,
     config: {
       ...o,
-      bardo: 1,
+      bardo: format,
+      ...(isStringArray(modules) ? { modules } : {}),
       name: o.name,
       party,
       dice,

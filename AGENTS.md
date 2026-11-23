@@ -13,9 +13,9 @@ Bardo is an MIT-licensed, local, file-based CLI that turns coding agents into ta
 - Use pnpm and pnpx only, never npm or npx. Pin dependencies exactly. New versions must be at least three days old (`minimumReleaseAge`).
 - `pnpm check` must pass before any merge: Biome, types, build, tests.
 - Every change comes with tests, and property tests (fast-check) where an invariant matters.
-- Test seams in the shipped bin work only when `BARDO_TESTING=1` is also set: `BARDO_TEST_FAULT=<step>` exits the process after that commit step (`lock`, `journal`, `undo`, `files`, `state`, `events`, `dice`, `clear`), `BARDO_TEST_FAULT=render` makes a command's text output fail after its commit, and `BARDO_LOCK_WAIT_MS=<ms>` shortens the 5 s lock wait. They are for the process tests only and are not mentioned in the campaign guide.
+- Test seams in the shipped bin work only when `BARDO_TESTING=1` is also set: `BARDO_TEST_FAULT=<step>` exits the process after that commit step (`lock`, `journal`, `undo`, `files`, `state`, `events`, `dice`, `clear`; `upgrade-<step>` for the same step of a format-1 campaign's upgrade), `BARDO_TEST_FAULT=render` makes a command's text output fail after its commit, and `BARDO_LOCK_WAIT_MS=<ms>` shortens the 5 s lock wait. They are for the process tests only and are not mentioned in the campaign guide.
 - Keep commands thin: load, decide in core, commit.
-- Each milestone is reviewed by a different model than the one that wrote it.
+- Each milestone is code-reviewed in a fresh session, with no memory of writing it, before it is merged.
 - Never commit rulebook text, private test material (`private/`) or secrets.
 - Comments that only restate the code go. A comment that guards an invariant (secrecy, undo, locking, rulebook text) is turned into a test before it is deleted, never just deleted.
 

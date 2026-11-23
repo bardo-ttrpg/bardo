@@ -29,7 +29,7 @@ interface Out {
   readonly count: number;
 }
 const decided = (count: number) =>
-  plan({ command: "x", summary: "s", output: { id: "a", count } });
+  plan({ command: "record", summary: "s", output: { id: "a", count } });
 
 describe("the output type through the commit paths", () => {
   it("commit gives the plan's output, from a plain or an Effect decision", async () => {

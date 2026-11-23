@@ -344,6 +344,44 @@ describe("every M2 command keeps every planted secret out of player views", () =
     });
   });
 
+  it("set and give", async () => {
+    await both(["set", "hooded-pilgrim", "mood=wary"], { mutates: true });
+    await both(["set", "hooded-pilgrim", "carries=the iron key", "--secret"], {
+      mutates: true,
+    });
+    // A reveal nobody sees keeps the value hidden (one the party sees, they learn).
+    await both(["set", "hooded-pilgrim", "--reveal", "ward", "--gm"], {
+      mutates: true,
+    });
+    await both(["set", "wren", "password=x", "--secret"], {
+      fails: "BAD_INPUT",
+    });
+    await both(["set", "silverbriar", "lit=true", "--gm"], { mutates: true });
+    await both(["set", "nobody-at-all", "x=1"], { fails: "UNKNOWN_ENTITY" });
+    await both(["give", "brass-key", "--to", "hooded-pilgrim"], {
+      fails: "NOT_TOGETHER",
+    });
+    await both(
+      ["give", "brass-key", "--to", "silverbriar", "--force", "--reason", "x"],
+      { mutates: true },
+    );
+  });
+
+  it("modules", async () => {
+    await both(["module"]);
+    await both(["module", "off", "world"], { mutates: true });
+    await both(["module", "on", "world"]); // already on: a no-op
+    await both(["module", "on", "nope"], { fails: "UNKNOWN_MODULE" });
+    await both(["module", "off", "combat"], { mutates: true, keep: true });
+    await both(["fight"], { fails: "MODULE_OFF" });
+    await both(["fight", "start", "wren"], { fails: "MODULE_OFF" });
+    await both(["module", "on", "combat"], { mutates: true, keep: true });
+    await both(["setup"]);
+    await both(["check", "--fix"]);
+    await both(["guide"]);
+    await both(["guide", "--write"]);
+  });
+
   it("history, scene and check afterwards", async () => {
     for (const args of [
       ["history", "-n", "500"],

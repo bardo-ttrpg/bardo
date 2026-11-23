@@ -2,7 +2,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
-import { eventFor } from "../src/commands/history.ts";
+import { eventContext, eventFor } from "../src/commands/history.ts";
 import type { Noop, Plan } from "../src/commands/plan.ts";
 import { validateWrite } from "../src/commands/plan.ts";
 import {
@@ -687,9 +687,7 @@ describe("a secret quest never reaches a player view before someone learns of it
           const viewers = l.viewers;
           const shown = JSON.stringify([
             questList(quests, l, world(claims, engine)),
-            events.map((e) =>
-              eventFor(l, e, new Map(events.map((x) => [x.seq, x]))),
-            ),
+            events.map((e) => eventFor(l, e, eventContext(events, []))),
             questIssues(quests, {
               setUp: true,
               lastSeq: seq,

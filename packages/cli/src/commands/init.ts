@@ -1,13 +1,14 @@
 import {
   defaultConfig,
   MAX_CAMPAIGN_NAME,
+  modulesOn,
   newSessionZero,
   type Plan,
   QUESTS_PATH,
   SESSION_ZERO_PATH,
   serializeConfig,
   serializeSessionZero,
-  validLine,
+  validCampaignName,
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -92,25 +93,25 @@ export const init = Command.make(
               "Run bardo init in an empty folder, or move that story/ folder out of the way first.",
             );
         const given = opt(input.name);
-        if (given !== null && !validLine(given.trim(), MAX_CAMPAIGN_NAME))
+        if (given !== null && !validCampaignName(given.trim()))
           return yield* bardoError(
             "BAD_TEXT",
-            `The campaign name must be one line of up to ${MAX_CAMPAIGN_NAME} characters.`,
+            `The campaign name must be one line of up to ${MAX_CAMPAIGN_NAME} characters, with no control characters.`,
           );
         const derived = path.basename(dir).trim();
         const name =
-          given?.trim() ||
-          (validLine(derived, MAX_CAMPAIGN_NAME) ? derived : "Campaign");
+          given?.trim() || (validCampaignName(derived) ? derived : "Campaign");
         for (const f of FOLDERS)
           yield* fs
             .makeDirectory(path.join(dir, ...f.split("/")), { recursive: true })
             .pipe(Effect.mapError((e) => bardoError("INTERNAL", String(e))));
         const store = yield* openStore(dir, storeOptions());
         emission.opened(store);
+        const config = defaultConfig(name);
         const warnings: { code: string; message: string; path?: string }[] = [];
         for (const [file, text] of [
           ["README.md", readme(name)],
-          ["AGENTS.md", agentsGuide(name)],
+          ["AGENTS.md", agentsGuide(name, modulesOn(config))],
           ["CLAUDE.md", claudeGuide],
         ] as const) {
           if ((yield* store.readRaw(file)) !== null)
@@ -121,7 +122,6 @@ export const init = Command.make(
             });
           else yield* store.writeAtomic(file, text);
         }
-        const config = defaultConfig(name);
         const r = yield* store.commit(
           () =>
             ({

@@ -21,6 +21,8 @@ GLOBAL FLAGS
 SUBCOMMANDS
   init         Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md and the folders
   setup        Session zero: the next setup question to ask the player; --all lists every question and answer
+  module       The modules: which are on, and what each is good for; on|off <id>... switches them
+  guide        This campaign's guide (AGENTS.md) for the core and the modules that are on; --write writes it again
   quest        Quests: what the story drives toward; add, step, clue, deadline, close, list, show
   add          Add a character, NPC, place or thing
   scene        Show where the party is, as the party knows it; --as <character> for one character, --gm for everything
@@ -32,6 +34,8 @@ SUBCOMMANDS
   fight        Track a fight: start, turn, join, leave, end; alone it shows the fight
   counter      Change a counter (hp, stress, ammo): +n, -n or =n; reports when it reaches 0 or below
   condition    Add or remove a condition (prone, frightened)
+  set          Set, change, unset or reveal facts of an entity; whoever is there sees the open changes
+  give         Hand a thing over, or put it down at a place; --count splits a stack; witnesses learn it
   record       Record what happened; everyone present learns it
   learn        One character learns (or forgets) one thing, privately
   name         GM only: suggest names from the world pack's peoples, by place, status and family

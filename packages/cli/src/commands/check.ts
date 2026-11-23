@@ -6,8 +6,11 @@ import {
   defaultEngine,
   ERROR_CODES,
   isRecord,
+  modulesOn,
+  NOTES_HEADING,
   openMainQuest,
   PACK_PATH,
+  parseConfig,
   parseDiceLine,
   parseEngine,
   parseEventLine,
@@ -27,6 +30,7 @@ import { Command, Flag } from "effect/cli";
 import { type BardoError, bardoError, ReportedError } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
+import { GUIDE_PATH, readGuideFile } from "../templates/guide.ts";
 import { calendarOf, gmMark, open, openUnrecovered, run } from "./shared.ts";
 
 /**
@@ -92,8 +96,41 @@ const campaignReport = (store: Store, gm: boolean) =>
     return {
       ...report,
       errors: [...refused, ...report.errors, ...story.errors],
-      warnings: [...report.warnings, ...story.warnings],
+      warnings: [
+        ...report.warnings,
+        ...story.warnings,
+        ...(yield* guideIssues(store, configText)),
+      ],
     };
+  });
+
+/**
+ * A guide Bardo wrote for other modules than the ones on now (a command stopped before it wrote
+ * AGENTS.md again, or it was left because of hand edits), or none at all: GUIDE_STALE.
+ */
+const guideIssues = (store: Store, configText: string | null) =>
+  Effect.gen(function* () {
+    const c = configText === null ? null : parseConfig(configText);
+    const text = yield* store.readRaw(GUIDE_PATH);
+    if (!c?.ok) return [];
+    if (text === null)
+      return [
+        {
+          code: "GUIDE_STALE",
+          message: `${GUIDE_PATH} is missing, so the agent has no guide for this campaign: run bardo check --fix or bardo guide --write.`,
+          path: GUIDE_PATH,
+        },
+      ];
+    const was = readGuideFile(text).modules;
+    const now = modulesOn(c.config);
+    if (was === null || was.join(",") === now.join(",")) return [];
+    return [
+      {
+        code: "GUIDE_STALE",
+        message: `${GUIDE_PATH} was written for ${was.length ? was.join(", ") : "the core only"}, but ${now.length ? now.join(", ") : "no module"} ${now.length === 1 ? "is" : "are"} on now: run bardo guide --write.`,
+        path: GUIDE_PATH,
+      },
+    ];
   });
 
 /**
@@ -195,11 +232,20 @@ const fixLogs = (gm: boolean) =>
       repaired = r.repaired;
       revision = r.committed.seq;
     }
+    const up = yield* store.upgrade;
+    const upgraded = !("noop" in up);
+    if (!("noop" in up)) revision = up.seq;
+    const guide = yield* store.repairGuide;
+    const written = guide !== null && "kept" in guide ? guide : null;
     const cleared = yield* store.clearGuards;
     const report = yield* campaignReport(store, gm);
     type Fixed = Pick<typeof report, "errors" | "warnings" | "counts"> & {
       repaired: typeof repaired;
       cleared: typeof cleared;
+      upgraded: boolean;
+      guideWritten: boolean;
+      /** When it wrote AGENTS.md: whether there were notes under ## Your notes to carry over. */
+      notesKept?: boolean;
     };
     const lines = (d: Fixed) => [
       ...(d.repaired.length
@@ -207,7 +253,19 @@ const fixLogs = (gm: boolean) =>
             (x) =>
               `Repaired line ${x.line} of ${x.path}; the damaged bytes are in ${x.archive}.`,
           )
-        : ["Nothing to repair."]),
+        : d.upgraded || d.guideWritten || d.cleared.length
+          ? []
+          : ["Nothing to repair."]),
+      ...(d.upgraded
+        ? [
+            "Upgraded the campaign to format 2: every module it had stays on (bardo module lists them).",
+          ]
+        : []),
+      ...(d.guideWritten
+        ? [
+            `Wrote AGENTS.md again for the modules that are on; ${d.notesKept === true ? `your notes under ${NOTES_HEADING} are kept` : `there were no notes under ${NOTES_HEADING} to carry over`}.`,
+          ]
+        : []),
       ...(d.cleared.length
         ? [
             `Removed ${d.cleared.length} leftover lock guard(s) whose command is gone.`,
@@ -221,11 +279,14 @@ const fixLogs = (gm: boolean) =>
       counts: report.counts,
       repaired,
       cleared,
+      upgraded,
+      guideWritten: written !== null,
+      ...(written === null ? {} : { notesKept: written.notesKept }),
     };
     return {
       command: "check",
       revision,
-      warnings: [],
+      warnings: guide !== null && !("kept" in guide) ? [guide] : [],
       ...erased(data, (d) => lines(d).join("\n")),
       ...(report.errors.length > 0 ? { exitCode: 2 } : {}),
     } satisfies Success;
@@ -240,7 +301,7 @@ export const check = Command.make(
     ),
     fix: Flag.Boolean("fix").pipe(
       Flag.withDescription(
-        "Repair a torn last line of the event or dice log (the bytes are kept in .bardo/damaged/)",
+        "Repair a torn last line of the event or dice log (the bytes are kept in .bardo/damaged/), upgrade an old campaign, and write AGENTS.md again when it is behind the modules",
       ),
       Flag.withDefault(false),
     ),

@@ -29,6 +29,8 @@ export type EntityHeader = {
   aliases?: string[];
   at: string | null;
   pinned?: true;
+  /** A thing's count, when it is more than one (a stack: "3 torches"). */
+  quantity?: number;
   exits: Exit[];
   routine?: RoutineText;
   facts: Record<string, Scalar>;
@@ -62,6 +64,11 @@ export const MAX_ENTITY_FILE_BYTES = 64 * 1024;
 export const MAX_ENTITIES = 2000;
 export const MAX_EXITS = 64;
 export const MAX_CONDITIONS = 32;
+/** The largest stack a thing can be. */
+export const MAX_QUANTITY = 1_000_000;
+/** How many of a thing there are: 1 unless it is a stack. */
+export const quantityOf = (h: Pick<EntityHeader, "quantity">) =>
+  h.quantity ?? 1;
 export const CONDITION = /^[a-z][a-z0-9_-]{0,39}$/;
 const MAX_MINUTES = 100_000;
 
@@ -358,6 +365,20 @@ export function parseEntityFile(text: string): {
         block = "routine";
         header.routine = { home: "", slots: [] };
         break;
+      case "quantity": {
+        const n = Number(value);
+        if (!/^\d{1,7}$/.test(value) || n < 1 || n > MAX_QUANTITY)
+          fail(
+            "BAD_VALUE",
+            `quantity: is a whole number from 1 to ${MAX_QUANTITY}.`,
+            line,
+          );
+        if (header.quantity !== undefined)
+          fail("DUPLICATE_KEY", "quantity: appears twice.", line);
+        if (n > 1) header.quantity = n;
+        else header.quantity = 1;
+        break;
+      }
       case "pinned":
         if (value !== "true")
           fail("BAD_VALUE", "pinned: is true or left out.", line);
@@ -405,6 +426,9 @@ export function parseEntityFile(text: string): {
     fail("BAD_ROUTINE", "Only NPCs have a routine or pinned:.");
   if (header.kind !== "place" && header.exits.length > 0)
     fail("BAD_EXITS", "Only places have exits.");
+  if (header.quantity !== undefined && header.kind !== "thing")
+    fail("BAD_VALUE", "Only things have a quantity:.");
+  if (header.quantity === 1) delete header.quantity;
   if (header.kind === "place" && header.at !== null)
     fail("BAD_REFERENCE", "A place has no at: line.");
   return { header, body };
@@ -428,6 +452,8 @@ export function serializeEntityFile(
   ];
   if (header.at !== null) lines.push(`at: ${header.at}`);
   if (header.pinned) lines.push("pinned: true");
+  if (header.quantity !== undefined && header.quantity > 1)
+    lines.push(`quantity: ${header.quantity}`);
   if (header.exits.length) {
     lines.push("exits:");
     for (const e of header.exits)

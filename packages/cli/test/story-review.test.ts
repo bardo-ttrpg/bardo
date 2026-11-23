@@ -15,6 +15,7 @@ import { PROTOCOL_WORDS, parseQuests, SETUP_QUESTIONS } from "@bardo/core";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import {
+  answerIds,
   bardoBin,
   bardoIn,
   cleanup,
@@ -51,7 +52,16 @@ const events = (dir: string) =>
 const zeroPath = (dir: string) => join(dir, "story/session-zero.md");
 const answerAll = async (dir: string) => {
   for (const q of SETUP_QUESTIONS)
-    expect(await code(dir, "setup", "answer", q.id, "--you-decide")).toBe("OK");
+    expect(
+      await code(
+        dir,
+        "setup",
+        "answer",
+        q.id,
+        ...answerIds(q.id),
+        "--you-decide",
+      ),
+    ).toBe("OK");
 };
 const mainQuest = (dir: string) =>
   code(
@@ -80,7 +90,7 @@ describe("P1: the gate's state is the event log, not the file", () => {
     expect(c.code).toBe(2);
     expect(JSON.stringify(c.json)).toContain('"code":"SESSION_ZERO_MISSING"');
     expect(JSON.stringify(c.json)).not.toMatch(/remove it/i);
-    expect((await bardoIn(dir, "setup")).stdout).toContain("0 of 11");
+    expect((await bardoIn(dir, "setup")).stdout).toContain("0 of 12");
     // check --accept adopts the deletion, and the gate still holds
     await bardoIn(dir, "check", "--accept");
     expect(await code(dir, "record", "Ash walks in")).toBe("SETUP_PENDING");
@@ -274,7 +284,14 @@ describe("P3: quests and setup", () => {
     const dir = await fresh();
     await mainQuest(dir);
     for (const q of SETUP_QUESTIONS.slice(0, -1))
-      await bardoIn(dir, "setup", "answer", q.id, "--you-decide");
+      await bardoIn(
+        dir,
+        "setup",
+        "answer",
+        q.id,
+        ...answerIds(q.id),
+        "--you-decide",
+      );
     const last = await bardoIn(
       dir,
       "setup",
@@ -536,6 +553,7 @@ describe("re-review P2-R1: the phase is mirrored in .bardo/state.json", () => {
 describe("re-review P3-R2: world routine in setup is building", () => {
   it("defines an NPC's routine while play waits, and moves no clock", async () => {
     const dir = await fresh();
+    await bardoIn(dir, "module", "on", "world");
     await bardoIn(dir, "add", "place", "Barn", "--exit", "mill:5");
     expect(await code(dir, "world", "routine", "gob", "--home", "barn")).toBe(
       "OK",

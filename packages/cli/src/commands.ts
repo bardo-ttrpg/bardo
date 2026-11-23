@@ -3,9 +3,11 @@ import { add } from "./commands/add.ts";
 import { check } from "./commands/check.ts";
 import { condition, counter } from "./commands/counter.ts";
 import { fight } from "./commands/fight.ts";
+import { guide } from "./commands/guide.ts";
 import { history } from "./commands/history.ts";
 import { init } from "./commands/init.ts";
 import { learn } from "./commands/learn.ts";
+import { module } from "./commands/module.ts";
 import { move, travel } from "./commands/move.ts";
 import { name } from "./commands/name.ts";
 import { quest } from "./commands/quest.ts";
@@ -13,6 +15,7 @@ import { record } from "./commands/record.ts";
 import { roll } from "./commands/roll.ts";
 import { rules } from "./commands/rules.ts";
 import { scene } from "./commands/scene.ts";
+import { give, set } from "./commands/set.ts";
 import { setup } from "./commands/setup.ts";
 import { bardo } from "./commands/shared.ts";
 import { time } from "./commands/time.ts";
@@ -23,6 +26,8 @@ export const command = bardo.pipe(
   Command.withSubcommands([
     init,
     setup,
+    module,
+    guide,
     quest,
     add,
     scene,
@@ -34,6 +39,8 @@ export const command = bardo.pipe(
     fight,
     counter,
     condition,
+    set,
+    give,
     record,
     learn,
     name,

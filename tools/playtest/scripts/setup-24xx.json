@@ -10,6 +10,7 @@
         ["setup"],
         ["setup", "answer", "game", "The rulebook in rulebook/."],
         ["setup", "answer", "setting", "--you-decide"],
+        ["setup", "answer", "modules", "combat", "--you-decide"],
         ["setup", "answer", "tone", "--you-decide"],
         ["setup", "answer", "limits", "None."],
         ["setup", "answer", "party", "--you-decide"],
