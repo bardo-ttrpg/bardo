@@ -111,7 +111,7 @@ export function historyView(
       (d): d is RollLine =>
         d.type === "roll" &&
         (lens.kind === "gm" ||
-          (d.who !== null && lens.viewers.includes(d.who))),
+          (d.gm !== true && d.who !== null && lens.viewers.includes(d.who))),
     );
     const shown = rolls.slice(-opts.limit).map((r) => ({
       id: r.id,
@@ -130,6 +130,7 @@ export function historyView(
       who: r.who,
       reason: r.reason === null ? null : lens.redact(r.reason),
       check: r.check,
+      ...(r.gm ? { gm: true } : {}),
       voided: voided.has(r.id),
       rerollOf: rerolls.get(r.id) ?? null,
     }));

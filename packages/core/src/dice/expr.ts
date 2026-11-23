@@ -3,7 +3,9 @@ import {
   canonical as canonicalDice,
   type DiceSpec,
   type DieIndex,
+  faceRange,
   MAX_DICE,
+  MAX_EXPLOSIONS,
   MAX_MODIFIER,
   MAX_SIDES,
   roll as rollDice,
@@ -36,13 +38,16 @@ export type ExprIssue =
   | "KEEP_RANGE"
   | "TARGET_RANGE"
   | "MODIFIER_RANGE"
+  | "REROLL_RANGE"
+  | "BAD_COMBINATION"
   | "NO_DICE";
 
 export type ParseExpr =
   | { ok: true; expr: Expr }
   | { ok: false; code: ExprIssue };
 
-const DICE = /^(\d{0,3})d(\d{1,4})(?:k([hl])(\d{1,3})|>=(\d{1,4}))?$/;
+const DICE =
+  /^(\d{0,3})d(\d{1,4}|F)(!)?(?:r(\d{1,4}))?(?:k([hl])(\d{1,3})|>=(\d{1,4}))?$/;
 const NUMBER = /^\d{1,4}$/;
 const STAT = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 
@@ -68,20 +73,38 @@ export function parseExpr(input: unknown): ParseExpr {
     const d = DICE.exec(body);
     if (d) {
       const count = d[1] === "" ? 1 : Number(d[1]);
-      const sides = Number(d[2]);
+      const fudge = d[2] === "F";
+      const sides = fudge ? 3 : Number(d[2]);
+      const explode = d[3] === "!";
       if (count < 1 || count > MAX_DICE)
         return { ok: false, code: "COUNT_RANGE" };
       if (sides < 2 || sides > MAX_SIDES)
         return { ok: false, code: "SIDES_RANGE" };
+      if (
+        fudge &&
+        (explode ||
+          d[4] !== undefined ||
+          d[5] !== undefined ||
+          d[7] !== undefined)
+      )
+        return { ok: false, code: "BAD_COMBINATION" };
+      if (explode && d[5] !== undefined)
+        return { ok: false, code: "BAD_COMBINATION" };
+      let reroll: number | undefined;
+      if (d[4] !== undefined) {
+        reroll = Number(d[4]);
+        if (reroll < 1 || reroll >= sides)
+          return { ok: false, code: "REROLL_RANGE" };
+      }
       let keep: DiceSpec["keep"] = null;
-      if (d[3] !== undefined) {
-        const n = Number(d[4]);
+      if (d[5] !== undefined) {
+        const n = Number(d[6]);
         if (n < 1 || n > count) return { ok: false, code: "KEEP_RANGE" };
-        keep = { mode: d[3] === "h" ? "high" : "low", n };
+        keep = { mode: d[5] === "h" ? "high" : "low", n };
       }
       let pool: number | undefined;
-      if (d[5] !== undefined) {
-        pool = Number(d[5]);
+      if (d[7] !== undefined) {
+        pool = Number(d[7]);
         if (pool < 1 || pool > sides)
           return { ok: false, code: "TARGET_RANGE" };
       }
@@ -90,7 +113,15 @@ export function parseExpr(input: unknown): ParseExpr {
       terms.push({
         sign,
         kind: "dice",
-        spec: { count, sides, keep, modifier: 0 },
+        spec: {
+          count,
+          sides,
+          keep,
+          modifier: 0,
+          ...(explode ? { explode: true } : {}),
+          ...(reroll === undefined ? {} : { reroll }),
+          ...(fudge ? { fudge: true } : {}),
+        },
         ...(pool === undefined ? {} : { pool }),
       });
     } else if (NUMBER.test(body)) {
@@ -135,6 +166,10 @@ export type RolledTerm =
       readonly kept: readonly DieIndex[];
       readonly value: number;
       readonly pool?: number;
+      /** The faces a reroll replaced (positions in `dice`), for a term that rerolls. */
+      readonly rerolledAt?: readonly DieIndex[];
+      /** The extra dice exploding faces added (positions in `dice`), for a term that explodes. */
+      readonly explodedAt?: readonly DieIndex[];
     }
   | { readonly kind: "number"; readonly sign: 1 | -1; readonly value: number }
   | {
@@ -159,10 +194,14 @@ export function rollExpr(
   const terms: RolledTerm[] = e.terms.map((t) => {
     if (t.kind === "dice") {
       const r = rollDice(rng, t.spec);
+      const marks = {
+        ...(r.rerolledAt === undefined ? {} : { rerolledAt: r.rerolledAt }),
+        ...(r.explodedAt === undefined ? {} : { explodedAt: r.explodedAt }),
+      };
       if (t.pool !== undefined) {
         const target = t.pool;
-        const hits: DieIndex[] = r.dice.flatMap((d, i) =>
-          d >= target ? [i] : [],
+        const hits: DieIndex[] = r.kept.filter(
+          (i) => (r.dice[i] ?? 0) >= target,
         );
         return {
           kind: "dice",
@@ -172,6 +211,7 @@ export function rollExpr(
           kept: hits,
           value: hits.length,
           pool: target,
+          ...marks,
         };
       }
       return {
@@ -181,6 +221,7 @@ export function rollExpr(
         dice: r.dice,
         kept: r.kept,
         value: r.total,
+        ...marks,
       };
     }
     if (t.kind === "number")
@@ -208,12 +249,8 @@ export function exprRange(e: Expr): { min: number; max: number } | null {
     if (t.kind === "number") lo = hi = t.value;
     else if (t.pool !== undefined) {
       lo = 0;
-      hi = t.spec.count;
-    } else {
-      const n = t.spec.keep ? t.spec.keep.n : t.spec.count;
-      lo = n;
-      hi = n * t.spec.sides;
-    }
+      hi = t.spec.count * (t.spec.explode ? MAX_EXPLOSIONS + 1 : 1);
+    } else ({ min: lo, max: hi } = faceRange(t.spec));
     if (t.sign === 1) {
       min += lo;
       max += hi;

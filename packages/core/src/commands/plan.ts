@@ -15,7 +15,11 @@ export interface RollDraft {
   readonly terms: readonly RolledTerm[];
   readonly total: number;
   readonly band?: string | null;
+  /** A natural face of the rule set the band (a natural 20), not the total. */
+  readonly naturalBand?: "top" | "bottom";
   readonly secretStat?: boolean;
+  /** A GM-only roll: no player view shows it or its total. */
+  readonly gm?: true;
 }
 
 /** A file a command writes: the text it will hold afterwards. */

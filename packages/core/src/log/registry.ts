@@ -124,6 +124,7 @@ interface RollData {
   readonly vs: unknown;
   readonly check: unknown;
   readonly expr: unknown;
+  readonly gm: unknown;
 }
 interface RecordData {
   readonly text: string | null;
@@ -383,9 +384,16 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       RAW_DICE.test(d.expr) &&
       (d.who === undefined || d.who === null || mine(party)(d.who)),
     writes: ["session-log"],
-    parse: (d) => ({ who: d.who, vs: d.vs, check: d.check, expr: d.expr }),
+    parse: (d) => ({
+      who: d.who,
+      vs: d.vs,
+      check: d.check,
+      expr: d.expr,
+      gm: d.gm,
+    }),
+    // A GM-only roll (--gm) shows to no player view, whoever rolled it.
     player: ({ e, data, seen }) =>
-      seen(data.who) || seen(data.vs) ? e.summary : null,
+      data.gm !== true && (seen(data.who) || seen(data.vs)) ? e.summary : null,
     story: false,
   }),
   kind({

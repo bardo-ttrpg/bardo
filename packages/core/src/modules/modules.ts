@@ -71,6 +71,8 @@ export const CORE: ModuleSpec = {
     // set and give
     "partysaw factchanges factkey factbefore factafter givenfrom givento givecount stacknow",
     "splitfrom joinedstack stacksize sheetbelief",
+    // M8: dice and rules
+    "naturalband naturalbands naturaltop naturalbottom rerolledat explodedat",
   ),
 };
 

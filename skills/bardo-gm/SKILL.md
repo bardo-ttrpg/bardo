@@ -69,8 +69,9 @@ Repeat for every turn:
 ## Rules and dice
 
 - Any game system works. If `bardo.json` sets `dice` (for example `"dice": "2d6"`), or the player has already said which dice to use, roll plain rolls with them without asking, each with a `--reason`. Ask only when no dice are set at all, and before adopting a new named check.
-- `bardo roll` accepts dice terms, numbers and named stats: `2d6+1`, `d20+STR`, `4d6kh3` (keep the highest 3), `2d20kl1` (keep the lowest), `6d10>=8` (count the dice showing 8 or more). A named stat (`+STR`) is read from the roller's facts or counters, so pass `--who`.
-- A named check is a rule file, `rules/<id>.md`, with its roll and outcome bands. `bardo roll --check <id> --who <character>` rolls it with that character's stats and reports the band. Bardo refuses a draft (`CHECK_NOT_APPROVED`) and a rule that changed after the player approved it (`CHECK_CHANGED`). `--vs <id>` makes it an opposed check when the rule says who wins a tie.
+- `bardo roll` accepts dice terms, numbers and named stats: `2d6+1`, `d20+STR`, `4d6kh3` (keep the highest 3), `2d20kl1` (keep the lowest), `6d10>=8` (count the dice showing 8 or more), `3d6!` (exploding: a die showing its highest face rolls one more, at most 10 more per die; `5d10!>=8` counts them in a pool), `4dF` (Fudge dice: each shows -1, 0 or +1) and `2d6r1` (reroll once each die showing 1 or less; the new face stands; `4d6r1kh3` keeps after rerolling). Exploding dice cannot keep, and Fudge dice take no other modifier. The output shows every face: `~1` is a face a reroll replaced, `6!` a face that exploded. A named stat (`+STR`) is read from the roller's facts or counters, so pass `--who`.
+- `bardo roll ... --gm` is a GM-only roll, for what the characters must not know was rolled (a hidden ambush, an NPC's secret check). It is logged and voided by undo like any roll, but no player view shows it or its total: its own output is the GM view, so never show it to the player; `bardo history --gm` lists it.
+- A named check is a rule file, `rules/<id>.md`, with its roll and outcome bands. `bardo roll --check <id> --who <character>` rolls it with that character's stats and reports the band. Bardo refuses a draft (`CHECK_NOT_APPROVED`) and a rule that changed after the player approved it (`CHECK_CHANGED`). `--vs <id>` makes it an opposed check when the rule says who wins a tie. A rule may name natural faces of its one die (`natural_top: 20`, `natural_bottom: 1`): when the die shows that face, the check lands in the top or bottom band whatever the total. In an opposed check the better band wins, then the higher total, then the tie rule.
 - A counter or fact whose key is also under `secret:` (an NPC's hidden hp) is the GM's: player views show its value, and the total of any roll that adds it, as `[hidden]`, and whether it reached 0 as `null`; history keeps such a total hidden even after the key stops being secret. `bardo scene --gm --as <id>` and `bardo history --gm --rolls` show them; never show those to the player.
 
 ## Drafting checks
@@ -81,7 +82,7 @@ Draft a check from the rulebook or from the player's own words, in your own word
 bardo rules add notice --roll 2d6+WITS --band "10+:success,7-9:partial" --band=-6:miss --text "Roll when a character looks for something hidden."
 ```
 
-Bands go highest first: `10+` (10 or more), `7-9`, `-6` (6 or less), `7` (exactly 7). A band starting with `-` needs `--band=-6:miss`. Then show the player the exact rule (`bardo rules show <id>`: the roll and the bands) and ask "Use this rule?". Run `bardo rules approve <id>` only after the player says yes to that exact rule. Never approve on the player's behalf. If the rule changes later, show it again and approve it again only after a new yes. `bardo rules list` shows each rule's status.
+Add `--natural-top 20` or `--natural-bottom 1` when the game says a natural face always succeeds or fails. Bands go highest first: `10+` (10 or more), `7-9`, `-6` (6 or less), `7` (exactly 7). A band starting with `-` needs `--band=-6:miss`. Then show the player the exact rule (`bardo rules show <id>`: the roll and the bands) and ask "Use this rule?". Run `bardo rules approve <id>` only after the player says yes to that exact rule. Never approve on the player's behalf. If the rule changes later, show it again and approve it again only after a new yes. `bardo rules list` shows each rule's status.
 
 ## No rules
 
@@ -165,9 +166,9 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo quest close <id> --done\|--failed\|--abandoned "<outcome>"` | End a quest with its outcome. |
 | `bardo quest list [--as <character> \| --gm] [--all]` / `bardo quest show <id>` | The quests the view knows; one quest with its steps, clues and deadline. |
 | `bardo scene [--as <character> \| --gm [--as <id>]]` | Where the party is and what is there, as the party knows it. |
-| `bardo roll <dice> [--who] [--reason]` | One fair roll, logged with its reason. |
+| `bardo roll <dice> [--who] [--reason] [--gm]` | One fair roll, logged with its reason; `--gm` keeps it from every player view. |
 | `bardo roll --check <rule> --who <id> [--vs <id>] [--reason]` | An approved check: its roll, with the roller's stats, and its band. |
-| `bardo rules add <id> --roll <dice> [--band "10+:hit"]... [--tie] [--text]` | Draft a named check. |
+| `bardo rules add <id> --roll <dice> [--band "10+:hit"]... [--tie] [--natural-top <face>] [--natural-bottom <face>] [--text]` | Draft a named check. |
 | `bardo rules approve <id>` | Approve it, only after the player said yes to the exact rule shown. |
 | `bardo rules list` / `bardo rules show <id> [--gm]` | The checks and their status; one check as the player may see it. |
 | `bardo time` / `bardo time advance <duration> [--reason]` | The time; let time pass. |

@@ -1,4 +1,5 @@
 import { isNewId } from "../campaign/path.ts";
+import type { Naturals } from "../dice/dice.ts";
 import { canonicalExpr, parseExpr } from "../dice/expr.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { isMember } from "../guards.ts";
@@ -7,6 +8,7 @@ import { type Band, bandIssues, bandText, parseBand } from "../rules/bands.ts";
 import {
   type Approval,
   approveRuleText,
+  naturalIssue,
   parseRuleFile,
   type Rule,
   ruleApproval,
@@ -21,6 +23,12 @@ import { type Noop, type Plan, plan, validProse } from "./plan.ts";
 import type { RuleLookup } from "./roll.ts";
 
 export const rulePath = (id: string) => `rules/${id}.md`;
+
+/** A rule's natural faces as its outputs show them: only the ones it names. */
+const naturalsOut = (n: Naturals) => ({
+  ...(n.top === null ? {} : { naturalTop: n.top }),
+  ...(n.bottom === null ? {} : { naturalBottom: n.bottom }),
+});
 const RULE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
 
 /** "<rule>:<hash>" for every approval recorded by `bardo rules approve` and not undone. */
@@ -47,6 +55,10 @@ export interface RulesAddInput {
   readonly bands: readonly string[];
   readonly tie: string | null;
   readonly text: string | null;
+  /** The die face that lifts the check to its top band (a natural 20), if any. */
+  readonly naturalTop?: number | null;
+  /** The die face that drops the check to its bottom band (a natural 1), if any. */
+  readonly naturalBottom?: number | null;
 }
 
 /** A drafted check: its roll and bands as the player will be shown them. */
@@ -56,6 +68,8 @@ export interface RulesAddOutput {
   readonly roll: string;
   readonly bands: readonly string[];
   readonly tie: string | null;
+  readonly naturalTop?: number;
+  readonly naturalBottom?: number;
   readonly path: string;
 }
 /** An approved check, and what its approval was before. */
@@ -65,6 +79,8 @@ export interface RulesApproveOutput {
   readonly roll: string;
   readonly bands: readonly string[];
   readonly tie: TieRule | null;
+  readonly naturalTop?: number;
+  readonly naturalBottom?: number;
   readonly hash: string;
   readonly was: Approval;
 }
@@ -109,6 +125,16 @@ export function decideRulesAdd(
   }
   if (input.tie !== null && !isMember(TIE_RULES, input.tie))
     return refuse("USAGE", "--tie is attacker, defender or stalemate.");
+  const naturals = {
+    top: input.naturalTop ?? null,
+    bottom: input.naturalBottom ?? null,
+  };
+  const naturalWhy = naturalIssue(parsed.expr, bands, naturals);
+  if (naturalWhy !== null)
+    return refuse(
+      "USAGE",
+      `--natural-top and --natural-bottom name a face of the roll's one die that lifts the check to its top band or drops it to its bottom band; this one ${naturalWhy}.`,
+    );
   if (input.text !== null && !validProse(input.text))
     return refuse(
       "BAD_TEXT",
@@ -117,7 +143,7 @@ export function decideRulesAdd(
   const roll = canonicalExpr(parsed.expr);
   const body = `\n# ${input.id}\n${input.text === null ? "" : `\n${input.text.trim()}\n`}`;
   const content = serializeRule(
-    { id: input.id, roll, tie: input.tie, bands },
+    { id: input.id, roll, tie: input.tie, bands, naturals },
     body,
   );
   return plan({
@@ -131,6 +157,7 @@ export function decideRulesAdd(
       roll,
       bands: bands.map(bandText),
       tie: input.tie,
+      ...naturalsOut(naturals),
       path: rulePath(input.id),
     },
   });
@@ -156,6 +183,7 @@ export function decideRulesApprove(
     roll: rule.roll,
     bands: rule.bands.map(bandText),
     tie: rule.tie,
+    ...naturalsOut(rule.naturals),
     hash,
     was: before,
   };
@@ -205,6 +233,10 @@ export interface RuleSummary {
   readonly roll: string;
   readonly bands: readonly string[];
   readonly tie: TieRule | null;
+  /** Only when the rule names one: the face that lifts it to its top band. */
+  readonly naturalTop?: number;
+  /** Only when the rule names one: the face that drops it to its bottom band. */
+  readonly naturalBottom?: number;
 }
 
 const summary = (
@@ -221,6 +253,7 @@ const summary = (
     roll: rule.roll,
     bands: rule.bands.map(bandText),
     tie: rule.tie,
+    ...naturalsOut(rule.naturals),
   };
 };
 

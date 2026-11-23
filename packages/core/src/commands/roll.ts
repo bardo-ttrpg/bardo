@@ -92,6 +92,8 @@ export interface RollInput {
   readonly reason: string | null;
   readonly check: string | null;
   readonly vs?: string | null;
+  /** A GM-only roll (bardo roll --gm): no player view shows it or its total. */
+  readonly gm?: boolean;
 }
 
 /** rules/<check>.md as the CLI read it: its text and parse, or null when there is none. */
@@ -110,7 +112,7 @@ export interface RollWorld {
 const ISSUE_TEXT: Record<string, string> = {
   TOO_LONG: "The expression is longer than 64 characters.",
   BAD_NOTATION:
-    "The expression is not understood. Use terms like 2d6, d20, 4d6kh3, 6d10>=8, +2 or +STR.",
+    "The expression is not understood. Use terms like 2d6, d20, 4d6kh3, 6d10>=8, 3d6!, 4dF, 2d6r1, +2 or +STR.",
   TOO_MANY_TERMS: "At most 8 terms.",
   COUNT_RANGE: "Between 1 and 50 dice per term, and 100 in all.",
   SIDES_RANGE: "A die has between 2 and 1,000 sides.",
@@ -118,6 +120,10 @@ const ISSUE_TEXT: Record<string, string> = {
   TARGET_RANGE: "A pool's target is between 1 and the number of sides.",
   MODIFIER_RANGE: "A number term is at most 1,000.",
   NO_DICE: "The expression rolls no dice.",
+  REROLL_RANGE:
+    "A reroll threshold (2d6r1) is between 1 and one less than the number of sides.",
+  BAD_COMBINATION:
+    "Exploding dice (!) cannot keep (kh, kl), and Fudge dice (dF) take no !, r, k or >=.",
 };
 
 const CHECK_ID = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -345,6 +351,7 @@ export function decideRoll(
     who: string | null,
     r: ExprResult,
     band: string | null,
+    natural: "top" | "bottom" | null = null,
   ): RollDraft => ({
     id: rollIdFor(ctx.seq, n),
     expr: canonicalExpr(expr),
@@ -354,17 +361,31 @@ export function decideRoll(
     terms: r.terms,
     total: r.total,
     ...(rule?.bands.length ? { band } : {}),
+    ...(natural === null ? {} : { naturalBand: natural }),
     secretStat: addsSecretStat(
       names,
       who === vs && vs !== null ? (world.opponent ?? null) : world.roller,
     ),
+    ...(input.gm ? { gm: true } : {}),
   });
   const why = input.reason ? ` (${input.reason})` : "";
   if (opposition) {
     const { rule: opposedRule, vs: other } = opposition;
     const o = resolveOpposed(rng, opposedRule, stats, opposition.stats);
-    const a = draftOf(0, input.who, o.attacker.roll, o.attacker.band);
-    const d = draftOf(1, other, o.defender.roll, o.defender.band);
+    const a = draftOf(
+      0,
+      input.who,
+      o.attacker.roll,
+      o.attacker.band,
+      o.attacker.natural,
+    );
+    const d = draftOf(
+      1,
+      other,
+      o.defender.roll,
+      o.defender.band,
+      o.defender.natural,
+    );
     if (!Number.isSafeInteger(a.total) || !Number.isSafeInteger(d.total))
       return refuse("BAD_DICE", "The total is too large to record.");
     const winner =
@@ -375,7 +396,7 @@ export function decideRoll(
           : null;
     return plan({
       command: "roll",
-      summary: `${input.who} vs ${other}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${why}`,
+      summary: `${input.gm ? "GM-only: " : ""}${input.who} vs ${other}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${why}`,
       data: {
         roll: a.id,
         rolls: [a.id, d.id],
@@ -385,8 +406,12 @@ export function decideRoll(
         check: opposedRule.id,
         totals: [a.total, d.total],
         bands: [a.band ?? null, d.band ?? null],
+        ...(a.naturalBand || d.naturalBand
+          ? { naturalBands: [a.naturalBand ?? null, d.naturalBand ?? null] }
+          : {}),
         winner: o.winner,
         reason: input.reason,
+        ...(input.gm ? { gm: true } : {}),
       },
       rolls: [a, d],
       output: {
@@ -404,14 +429,14 @@ export function decideRoll(
   }
   const result = rule
     ? resolveCheck(rng, rule, stats)
-    : { roll: rollExpr(rng, expr, stats), band: null };
+    : { roll: rollExpr(rng, expr, stats), band: null, natural: null };
   if (!Number.isSafeInteger(result.roll.total))
     return refuse("BAD_DICE", "The total is too large to record.");
-  const draft = draftOf(0, input.who, result.roll, result.band);
+  const draft = draftOf(0, input.who, result.roll, result.band, result.natural);
   const band = draft.band ?? null;
   return plan({
     command: "roll",
-    summary: `${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}` : ""}${why}`,
+    summary: `${input.gm ? "GM-only: " : ""}${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}${draft.naturalBand && rule ? ` (a natural ${rule.naturals[draft.naturalBand]})` : ""}` : ""}${why}`,
     data: {
       roll: draft.id,
       expr: draft.expr,
@@ -419,6 +444,8 @@ export function decideRoll(
       who: input.who,
       reason: input.reason,
       ...(rule ? { check: rule.id, band } : {}),
+      ...(draft.naturalBand ? { naturalBand: draft.naturalBand } : {}),
+      ...(input.gm ? { gm: true } : {}),
     },
     rolls: [draft],
     output: { ...draft, band },

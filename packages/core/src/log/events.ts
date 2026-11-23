@@ -42,7 +42,10 @@ export interface RollLine {
   readonly terms: readonly RolledTerm[];
   readonly total: number;
   readonly band?: string | null;
+  readonly naturalBand?: "top" | "bottom";
   readonly secretStat?: boolean;
+  /** A GM-only roll: no player view shows it or its total. */
+  readonly gm?: true;
 }
 
 export interface VoidLine {
@@ -151,6 +154,7 @@ export function parseDiceLine(text: string): DiceLine | null {
   if (!(o.band === undefined || o.band === null || isStr(o.band))) return null;
   if (!(o.secretStat === undefined || typeof o.secretStat === "boolean"))
     return null;
+  if (!(o.gm === undefined || o.gm === true)) return null;
   return {
     ...o,
     v: LOG_VERSION,
@@ -215,8 +219,11 @@ export function expectedHashes(
 }
 
 const normal = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-const rollKey = (r: Pick<RollLine, "who" | "reason" | "expr" | "check">) =>
-  `${r.who ?? ""}|${r.check ?? ""}|${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
+/** A GM-only roll repeats only GM-only rolls, so a player's roll is never flagged against one. */
+const rollKey = (
+  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "gm">,
+) =>
+  `${r.gm === true ? "gm|" : ""}${r.who ?? ""}|${r.check ?? ""}|${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
 
 /** Map from a roll id to the id of the earlier roll it repeats. */
 export function findRerolls(
@@ -255,7 +262,8 @@ export function findRerolls(
 export function rerollOf(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
-  draft: Pick<RollLine, "who" | "reason" | "expr" | "check" | "seq" | "id">,
+  draft: Pick<RollLine, "who" | "reason" | "expr" | "check" | "seq" | "id"> &
+    Pick<Partial<RollLine>, "gm">,
 ): string | null {
   const probe: RollLine = {
     ...draft,

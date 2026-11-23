@@ -26,6 +26,9 @@ import {
 const recordedNow = (store: Store) =>
   Effect.map(store.logs, (l) => recordedApprovals(l.events.lines));
 
+const naturalsText = (o: { naturalTop?: number; naturalBottom?: number }) =>
+  `${o.naturalTop === undefined ? "" : `; a natural ${o.naturalTop} gives the top band`}${o.naturalBottom === undefined ? "" : `; a natural ${o.naturalBottom} gives the bottom band`}`;
+
 const ruleId = Argument.String("id").pipe(
   Argument.withDescription("The check's id (rules/<id>.md)"),
 );
@@ -80,6 +83,18 @@ const rulesAdd = Command.make(
       Flag.withDescription("The rule in your own words, for the player"),
       Flag.optional,
     ),
+    naturalTop: Flag.Int("natural-top").pipe(
+      Flag.withDescription(
+        "A face of the roll's die that lifts the check to its top band, whatever the total (20 on a d20)",
+      ),
+      Flag.optional,
+    ),
+    naturalBottom: Flag.Int("natural-bottom").pipe(
+      Flag.withDescription(
+        "A face of the roll's die that drops the check to its bottom band, whatever the total (1 on a d20)",
+      ),
+      Flag.optional,
+    ),
   },
   (input) =>
     guarded(false, (view) =>
@@ -96,6 +111,8 @@ const rulesAdd = Command.make(
               bands: input.band,
               tie: opt(input.tie),
               text: opt(input.text),
+              naturalTop: opt(input.naturalTop),
+              naturalBottom: opt(input.naturalBottom),
             },
             { exists },
             ctx,
@@ -107,7 +124,7 @@ const rulesAdd = Command.make(
           data: r.plan.output,
           warnings: r.plan.warnings,
           text: (o) =>
-            `Drafted the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}. Show the player this exact rule and ask "use this rule?"; run bardo rules approve ${input.id} only after a yes.`,
+            `Drafted the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}${naturalsText(o)}. Show the player this exact rule and ask "use this rule?"; run bardo rules approve ${input.id} only after a yes.`,
         } satisfies Shown<RulesAddOutput>;
       }),
     ),
@@ -142,7 +159,7 @@ const rulesApprove = Command.make("approve", { id: ruleId }, (input) =>
         data: r.plan.output,
         warnings: r.plan.warnings,
         text: (o) =>
-          `Approved the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}.`,
+          `Approved the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}${naturalsText(o)}.`,
       } satisfies Shown<RulesApproveOutput>;
     }),
   ),
@@ -179,6 +196,12 @@ const rulesShow = Command.make("show", { id: ruleId, gm: gmFlag }, (input) =>
           [
             `${d.id} (${d.changed ? "CHANGED since approval: approve again after the player says yes" : d.status}): roll ${d.roll}`,
             ...(d.bands.length ? [`Bands: ${d.bands.join(", ")}`] : []),
+            ...(d.naturalTop === undefined
+              ? []
+              : [`A natural ${d.naturalTop} gives the top band.`]),
+            ...(d.naturalBottom === undefined
+              ? []
+              : [`A natural ${d.naturalBottom} gives the bottom band.`]),
             ...(d.tie ? [`Tie (opposed): ${d.tie} wins`] : []),
             ...(d.text ? ["", d.text] : []),
             ...(d.gmText ? ["", `GM only: ${d.gmText}`] : []),

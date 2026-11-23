@@ -1,3 +1,4 @@
+import { naturalOf } from "../dice/dice.ts";
 import { type ExprResult, rollExpr } from "../dice/expr.ts";
 import type { Rng } from "../rng.ts";
 import { type Band, bandIndexFor } from "./bands.ts";
@@ -6,7 +7,22 @@ import type { Rule, TieRule } from "./rule.ts";
 export interface CheckResult {
   readonly roll: ExprResult;
   readonly band: string | null;
+  /** The index of its band (0 is the top), or -1 for a rule without bands. */
+  readonly rank: number;
+  /** Whether a natural face of the rule set the band, not the total. */
+  readonly natural: "top" | "bottom" | null;
 }
+
+/** The faces that count of the roll's one die term (what a natural face is read from). */
+const keptOfDie = (roll: ExprResult): number[] => {
+  const dice = roll.terms.flatMap((t) => (t.kind === "dice" ? [t] : []));
+  const [term] = dice;
+  if (dice.length !== 1 || term === undefined) return [];
+  return term.kept.flatMap((i) => {
+    const f = term.dice[i];
+    return f === undefined ? [] : [f];
+  });
+};
 
 export function resolveCheck(
   rng: Rng,
@@ -14,7 +30,16 @@ export function resolveCheck(
   stats: Readonly<Record<string, number>>,
 ): CheckResult {
   const roll = rollExpr(rng, rule.expr, stats);
-  return { roll, band: bandOf(rule.bands, roll.total) };
+  if (rule.bands.length === 0)
+    return { roll, band: null, rank: -1, natural: null };
+  const natural = naturalOf(keptOfDie(roll), rule.naturals);
+  const rank =
+    natural === "top"
+      ? 0
+      : natural === "bottom"
+        ? rule.bands.length - 1
+        : bandIndexFor(rule.bands, roll.total);
+  return { roll, band: rule.bands[rank]?.label ?? null, rank, natural };
 }
 
 export const bandOf = (bands: readonly Band[], total: number) => {
@@ -31,8 +56,9 @@ export interface OpposedResult {
 }
 
 /**
- * Both sides roll the rule's roll with their own stats, in two independent rolls; the higher
- * total wins and the rule's stated tie rule settles a tie (it is never defaulted).
+ * Both sides roll the rule's roll with their own stats, in two independent rolls. The side in
+ * the better band wins (only a natural face can put the lower total there); in the same band
+ * the higher total wins, and the rule's stated tie rule settles a tie (it is never defaulted).
  */
 export function resolveOpposed(
   rng: Rng,
@@ -42,11 +68,12 @@ export function resolveOpposed(
 ): OpposedResult {
   const attacker = resolveCheck(rng, rule, attackerStats);
   const defender = resolveCheck(rng, rule, defenderStats);
-  const a = attacker.roll.total;
-  const d = defender.roll.total;
+  const byBand = defender.rank - attacker.rank;
+  const byTotal = attacker.roll.total - defender.roll.total;
+  const by = byBand !== 0 ? byBand : byTotal;
   return {
     attacker,
     defender,
-    winner: a > d ? "attacker" : d > a ? "defender" : rule.tie,
+    winner: by > 0 ? "attacker" : by < 0 ? "defender" : rule.tie,
   };
 }
