@@ -354,3 +354,36 @@ describe("check and threads", () => {
     );
   });
 });
+
+describe("GM-only story material and re-rolls (found by the noninterference property)", () => {
+  it("a --gm thread between two identical rolls leaves the second a re-roll in the party's views", async () => {
+    const dir = example();
+    await ok(dir, "roll", "2d6", "--who", "wren", "--reason", "climb");
+    await ok(dir, "thread", "add", "The abbot watches.", "--gm");
+    const r = await bardoIn(
+      dir,
+      "roll",
+      "2d6",
+      "--who",
+      "wren",
+      "--reason",
+      "climb",
+    );
+    expect(r.stdout).toContain("REROLL");
+    expect(await text(dir, "history")).toContain("[REROLL of");
+  });
+  it("a no-op names no event", async () => {
+    const dir = example();
+    const c = await ok(dir, "clue", "add", "A coin.");
+    await ok(dir, "clue", "found", String(c.data.clueId), "--by", "wren");
+    const again = await ok(
+      dir,
+      "clue",
+      "found",
+      String(c.data.clueId),
+      "--by",
+      "wren",
+    );
+    expect(again.data.event).toBeNull();
+  });
+});

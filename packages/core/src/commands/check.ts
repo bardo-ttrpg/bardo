@@ -33,6 +33,7 @@ import { isModuleOn, unknownModules } from "../modules/enabled.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
+import { parsePlaySession, playSessionPath } from "../story/sessions.ts";
 import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
 import {
   cluePath,
@@ -131,6 +132,7 @@ export const TRACKED_FOLDERS = [
   "story",
   "story/threads",
   "story/clues",
+  "story/sessions",
   "tables",
 ] as const;
 
@@ -142,7 +144,7 @@ export const isTrackedPath = (path: string) =>
   ) ||
   /^rules\/(?:world\/)?[^/]+\.md$/.test(path) ||
   /^tables\/[^/]+\.md$/.test(path) ||
-  /^story\/(?:threads\/|clues\/)?[^/]+\.md$/.test(path);
+  /^story\/(?:threads\/|clues\/|sessions\/)?[^/]+\.md$/.test(path);
 
 const at = (text: string, re: RegExp) => {
   const i = text
@@ -517,6 +519,22 @@ export function checkCampaign(input: CheckInput): CheckReport {
       warn(
         "ID_MISMATCH",
         "The file name does not match its id; Bardo reads it by its file name.",
+        f.path,
+      );
+  }
+  for (const f of files) {
+    if (!/^story\/sessions\/[^/]+\.md$/.test(f.path)) continue;
+    const p = parsePlaySession(f.text);
+    if (!p.ok)
+      err(
+        "BAD_FILE",
+        `The play session does not read (${p.issues.join(", ")}).`,
+        f.path,
+      );
+    else if (playSessionPath(p.value.no) !== f.path)
+      warn(
+        "ID_MISMATCH",
+        "The file name does not match its session number; Bardo reads it by its file name.",
         f.path,
       );
   }

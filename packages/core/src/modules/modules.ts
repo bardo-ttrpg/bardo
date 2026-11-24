@@ -88,6 +88,10 @@ export const CORE: ModuleSpec = {
     "thread threads clue clues open closed found entity storytext gmonly finder partyfound",
     "threadid threadtext threadstatus threadabout threadquest threadoutcome threadclues threadlist",
     "clueid cluetext pointsto clueat foundby cluelist",
+    // M10: telling, doubting and misconceptions
+    "teller listener overheard partyheard toldtext toldclaims doubted misconceptions truth",
+    // M10: play sessions and recaps
+    "session sessions sessionno sessiontitle recap gmrecapkept sinceevent draftevents draftrolls visited met storychanges cluesfound unseenevents running gmrecap",
   ),
 };
 

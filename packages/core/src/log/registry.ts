@@ -579,6 +579,36 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     // --condition: the learner is told whether its holder has it
     held: learnEventChanges,
   }),
+  // Play sessions: every player view sees one start and end, and the recap, which is theirs.
+  ...actions<Data>(["start", "end"], {
+    command: "session",
+    module: "core",
+    gate: "play",
+    writes: ["play-sessions"],
+    parse: any,
+    player: summary,
+    story: false,
+  }),
+  // A teller passes on what they believe: the listener and everyone there who can hear learn it.
+  kind<Data>({
+    command: "tell",
+    action: "*",
+    module: "core",
+    gate: "play",
+    writes: ["knowledge"],
+    parse: any,
+    player: ifWitnessed,
+  }),
+  // The holder doubts a claim, or all a teller told them: their own views show it.
+  kind<Data>({
+    command: "distrust",
+    action: "*",
+    module: "core",
+    gate: "play",
+    writes: ["knowledge"],
+    parse: any,
+    player: ({ e, data, seen }) => (seen(data.holder) ? e.summary : null),
+  }),
   kind<RollData>({
     command: "roll",
     action: "*",

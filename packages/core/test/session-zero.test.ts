@@ -427,6 +427,10 @@ describe("the setup gate", () => {
     "counter",
     "condition",
     "oracle",
+    // M10: telling, doubting and play sessions
+    "tell",
+    "distrust",
+    "session",
   ];
   it("refuses exactly the commands that play while in setup", () => {
     expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());

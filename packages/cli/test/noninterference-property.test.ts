@@ -129,6 +129,22 @@ const step = fc.oneof(
     kind: fc.constant("thread" as const),
     action: fc.constantFrom("add", "close", "reopen"),
   }),
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("tell" as const),
+      teller: fc.constantFrom("mira", "wren"),
+      listener: fc.constantFrom("wren", "tamsin", "hollis"),
+    }),
+  },
+  fc.record({
+    kind: fc.constant("session" as const),
+    action: fc.constantFrom("start", "end", "end-bare"),
+  }),
+  fc.record({
+    kind: fc.constant("distrust" as const),
+    holder: fc.constantFrom("wren", "tamsin"),
+  }),
   fc.record({
     kind: fc.constant("found" as const),
     clue: fc.constantFrom("open", "gm"),
@@ -147,6 +163,8 @@ const gmCondition = fc.record({
 const gmStory = fc.constantFrom(
   { kind: "thread" as const },
   { kind: "clue" as const },
+  // the truth of what Mira believes and tells: Vask's loyalty
+  { kind: "truth" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -218,6 +236,21 @@ const argsOf = (s: Step): string[] => {
         : s.action === "close"
           ? ["thread", "close", ids.thread, "--outcome", "Hollis paid it."]
           : ["thread", "reopen", ids.thread];
+    case "tell":
+      return ["tell", s.teller, s.listener, "--about", "vask"];
+    case "distrust":
+      return ["distrust", s.holder, "mira"];
+    case "session":
+      return s.action === "start"
+        ? ["session", "start", "--title", "At the inn"]
+        : s.action === "end"
+          ? [
+              "session",
+              "end",
+              "--recap",
+              "Wren and Tamsin talked with Hollis about his debts.",
+            ]
+          : ["session", "end"];
     case "found":
       return [
         "clue",
@@ -243,6 +276,8 @@ const VIEWS = [
   ["clue"],
   ["clue", "--as", "tamsin"],
   ["quest", "list"],
+  ["session"],
+  ["session", "draft"],
 ];
 
 interface Ev {
@@ -291,6 +326,7 @@ class Run {
       .replace(/^(\d+) /gm, (_, n) => `${name(n)} `)
       .replace(/\b(th|cl)(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
       .replace(/\bk_[0-9a-f]+/g, "k_#")
+      .replace(/\btold\.[a-z0-9_-]+\.[0-9a-f]{16}\b/g, "told.#")
       .replace(
         /"events":\d+,"rolls":\d+,"voided":\d+/g,
         '"events":#,"rolls":#,"voided":#',
@@ -415,36 +451,38 @@ const ids = { thread: "", clue: "", gmClue: "" };
 const GM_WORDS = "smugglers tunnel beneath chapel";
 
 const gmArgs = (g: GmChange) =>
-  g.kind === "thread"
-    ? [
-        "thread",
-        "add",
-        `The ${GM_WORDS} will flood.`,
-        "--gm",
-        "--about",
-        "hollis",
-      ]
-    : g.kind === "clue"
+  g.kind === "truth"
+    ? ["set", "vask", "loyalty=traitor", "--gm"]
+    : g.kind === "thread"
       ? [
-          "clue",
+          "thread",
           "add",
-          `Wet sand from the ${GM_WORDS}.`,
+          `The ${GM_WORDS} will flood.`,
           "--gm",
-          "--points-to",
-          ids.thread,
-          "--at",
-          "old-mill",
+          "--about",
+          "hollis",
         ]
-      : [
-          "roll",
-          "--gm",
-          "--check",
-          gmRule(g.op, g.condition),
-          "--who",
-          g.who,
-          "--reason",
-          "hidden",
-        ];
+      : g.kind === "clue"
+        ? [
+            "clue",
+            "add",
+            `Wet sand from the ${GM_WORDS}.`,
+            "--gm",
+            "--points-to",
+            ids.thread,
+            "--at",
+            "old-mill",
+          ]
+        : [
+            "roll",
+            "--gm",
+            "--check",
+            gmRule(g.op, g.condition),
+            "--who",
+            g.who,
+            "--reason",
+            "hidden",
+          ];
 
 const property = (mixed: boolean) =>
   fc.asyncProperty(
@@ -593,6 +631,31 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain(JAB),
       after(cond("hollis", "remove", "dazed"), gm("hollis", "loses", "dazed")),
       plain(JAB),
+    ],
+  ],
+  // M10: a falsehood Mira tells reads as a truth would, passed on and doubted
+  [
+    [
+      after({ kind: "travel", to: "old-mill" }, { kind: "truth" }),
+      plain({ kind: "tell", teller: "mira", listener: "wren" }),
+      plain({ kind: "tell", teller: "wren", listener: "tamsin" }),
+      plain({ kind: "distrust", holder: "tamsin" }),
+      plain(UNDO),
+      plain({ kind: "distrust", holder: "wren" }),
+    ],
+  ],
+  // M10: a play session's start, draft and recap read alike beside --gm material
+  [
+    [
+      plain({ kind: "session", action: "start" }),
+      after(
+        { kind: "check", rule: "jab", target: "hollis" },
+        { kind: "thread" },
+      ),
+      after({ kind: "session", action: "end-bare" }, { kind: "clue" }),
+      after({ kind: "session", action: "end" }, { kind: "truth" }),
+      plain(UNDO),
+      plain({ kind: "session", action: "end" }),
     ],
   ],
   // M10: a found clue and a thread's close and reopen read alike beside --gm story material

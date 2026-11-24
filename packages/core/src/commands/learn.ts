@@ -38,6 +38,11 @@ export interface LearnInput {
   readonly quest?: string | null;
   /** `<holder>:<condition>`: they learn whether the holder has that condition now. */
   readonly condition?: string | null;
+  /**
+   * `<entity>:<key>=<value>`: they come to believe the fact holds that value, true or not. Only
+   * the GM's misconceptions read the value; the claim is the sentence.
+   */
+  readonly believes?: string | null;
 }
 
 const isPerson = (e: Entity | undefined) =>
@@ -126,11 +131,12 @@ export function decideLearn(
       input.name !== null ||
       input.secret !== null ||
       (input.quest ?? null) !== null ||
-      (input.condition ?? null) !== null
+      (input.condition ?? null) !== null ||
+      (input.believes ?? null) !== null
     )
       return refuse(
         "USAGE",
-        "--forget takes no fact, --from, --name, --secret, --quest or --condition.",
+        "--forget takes no fact, --from, --name, --secret, --quest, --condition or --believes.",
       );
     const target = world.knowledge.claims.find((c) => c.id === input.forget);
     if (!target || target.state === "forgotten")
@@ -191,6 +197,33 @@ export function decideLearn(
     about = { kind: "fact", id: secretFact(owner, key) };
     valued = nameStamp(String(known));
     secretValue = value;
+  }
+  let believed: string | undefined;
+  const believes = input.believes ?? null;
+  if (believes !== null) {
+    if (
+      input.name !== null ||
+      input.secret !== null ||
+      (input.quest ?? null) !== null ||
+      (input.condition ?? null) !== null
+    )
+      return refuse(
+        "USAGE",
+        "--believes takes no --name, --secret, --quest or --condition.",
+      );
+    const m = /^([^:=]+):([^=]+)=(.+)$/.exec(believes);
+    const owner = m?.[1]?.trim() ?? "";
+    const key = m?.[2]?.trim().toLowerCase() ?? "";
+    const value = m?.[3]?.trim() ?? "";
+    if (!m || owner === "" || key === "" || value === "")
+      return refuse(
+        "USAGE",
+        "--believes takes <entity>:<key>=<value>, such as vask:loyalty=loyal.",
+      );
+    if (!world.entities.has(owner))
+      return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);
+    about = { kind: "fact", id: secretFact(owner, key) };
+    believed = nameStamp(value);
   }
   const condText = input.condition ?? null;
   let told: { holder: string; name: string; held: boolean } | null = null;
@@ -281,6 +314,10 @@ export function decideLearn(
         (c.about.kind === "fact" &&
           c.about.id === about.id &&
           c.valued === valued)) &&
+      (believed === undefined ||
+        (c.about.kind === "fact" &&
+          c.about.id === about.id &&
+          c.believed === believed)) &&
       (quest === null || (c.about.kind === "quest" && c.about.id === quest)),
   );
   // a condition told again is news when they believe otherwise of it now
@@ -325,6 +362,7 @@ export function decideLearn(
     secret: false,
     ...(named === undefined ? {} : { named }),
     ...(valued === undefined ? {} : { valued }),
+    ...(believed === undefined ? {} : { believed }),
   };
   const write = already ? null : knowledgeWrite(world.knowledge, [claim]);
   if (write !== null && "_tag" in write) return write;

@@ -11,6 +11,12 @@ import {
 } from "../knowledge/knowledge.ts";
 import { MAX_RULE_FILE_BYTES, parseRuleFile } from "../rules/rule.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
+import {
+  MAX_PLAY_SESSION_BYTES,
+  PLAY_SESSIONS_DIR,
+  parsePlaySession,
+  playSessionPath,
+} from "../story/sessions.ts";
 import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
 import {
   CLUES_DIR,
@@ -310,6 +316,27 @@ export const FILE_KINDS: readonly FileKind[] = [
     const r = parseClue(t);
     return r.ok ? { ok: true, id: r.value.id } : r;
   }),
+  {
+    id: "play-sessions",
+    module: "core",
+    holds: inFolder(PLAY_SESSIONS_DIR),
+    writable: (p) =>
+      inFolder(PLAY_SESSIONS_DIR)(p) &&
+      /^s[1-9]\d{0,8}$/.test(
+        p.slice(PLAY_SESSIONS_DIR.length + 1, -".md".length),
+      ),
+    cap: { bytes: MAX_PLAY_SESSION_BYTES, parsed: true },
+    validate: (path, content) => {
+      const r = parsePlaySession(content);
+      if (!r.ok)
+        return r.issues.includes("TOO_LARGE")
+          ? refuse("TOO_LARGE", `${path} would be larger than 32 KB.`)
+          : bad(path, r.issues.join(", "));
+      return path === playSessionPath(r.value.no)
+        ? null
+        : bad(path, "its number does not match its name");
+    },
+  },
   {
     id: "session-log",
     module: "core",

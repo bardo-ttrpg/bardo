@@ -70,7 +70,7 @@ export interface StoryChangeOutput {
   readonly finder?: string;
   readonly partyFound?: boolean;
   readonly claim?: string;
-  readonly event: string;
+  readonly event: string | null;
 }
 
 export interface ThreadAddInput {
@@ -333,7 +333,7 @@ export function decideClueFound(
   if (c.found.some((f) => f.who === input.by))
     return {
       noop: true,
-      output: shown({ action: "found", clueId: c.id, event: ev }),
+      output: shown({ action: "found", clueId: c.id, event: null }),
       warnings: [
         {
           code: "ALREADY_FOUND",

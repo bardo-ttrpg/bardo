@@ -377,6 +377,8 @@ function partingEvents(
         }
       continue;
     }
+    // a GM-only event (--gm) parts nothing a party view sees: it did not happen in their world
+    if (!view.gm && e.data.gm === true) continue;
     const of = new Set<number>();
     if (spec?.handChange === true)
       for (const c of held)

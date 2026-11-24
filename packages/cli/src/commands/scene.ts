@@ -133,6 +133,13 @@ function sceneText(v: SceneShown): string {
     for (const k of v.knowledge)
       out.push(`- ${k.text}${k.distrusted ? " (doubted)" : ""} [${k.id}]`);
   }
+  if (v.misconceptions?.length) {
+    out.push("", "Misconceptions (GM only: the truth says otherwise):");
+    for (const m of v.misconceptions)
+      out.push(
+        `- ${m.text} [${m.claim}] (the truth: ${m.fact} = ${typeof m.truth === "string" ? JSON.stringify(m.truth) : String(m.truth)})`,
+      );
+  }
   return gmMark(v.view, out.join("\n"));
 }
 

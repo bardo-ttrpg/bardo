@@ -25,7 +25,7 @@ const M9_WORDS =
 
 // The words M10 (threads, clues, telling, play sessions, the brief and search) added.
 const M10_WORDS =
-  "thread threads clue clues open closed found entity storytext gmonly finder partyfound threadid threadtext threadstatus threadabout threadquest threadoutcome threadclues threadlist clueid cluetext pointsto clueat foundby cluelist";
+  "thread threads clue clues open closed found entity storytext gmonly finder partyfound threadid threadtext threadstatus threadabout threadquest threadoutcome threadclues threadlist clueid cluetext pointsto clueat foundby cluelist teller listener overheard partyheard toldtext toldclaims doubted misconceptions truth session sessions sessionno sessiontitle recap gmrecapkept sinceevent draftevents draftrolls visited met storychanges cluesfound unseenevents running gmrecap";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {

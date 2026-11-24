@@ -22,6 +22,7 @@ import {
 } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 import { believedFacts, type factHistory } from "./set.ts";
+import { type Misconception, misconceptionsOf } from "./tell.ts";
 
 /** What a scene needs to say how long a timed condition has left. */
 export interface SceneTiming {
@@ -158,6 +159,8 @@ export interface SceneView {
     readonly mode: string;
     readonly distrusted: boolean;
   }[];
+  /** The GM view's alone: the claims they hold that the truth says otherwise. */
+  readonly misconceptions?: readonly Misconception[];
 }
 
 const strip = (text: string) => stripGmOnly(text).trim();
@@ -363,5 +366,15 @@ export function sceneView(
         distrusted: claim.state === "distrusted",
       }))
       .filter((k) => k.text !== ""),
+    ...(lens.view === "gm"
+      ? {
+          misconceptions: misconceptionsOf(
+            id,
+            claims,
+            entities,
+            world.facts ?? new Map(),
+          ),
+        }
+      : {}),
   });
 }

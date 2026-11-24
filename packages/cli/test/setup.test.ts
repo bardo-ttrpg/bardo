@@ -244,6 +244,10 @@ describe("the strict gate", () => {
     ["thread", "close", "th1", "--outcome", "x"],
     ["thread", "reopen", "th1"],
     ["clue", "found", "cl1", "--by", "ash"],
+    ["tell", "ash", "masked-guard", "--about", "ash"],
+    ["distrust", "ash", "masked-guard"],
+    ["session", "start"],
+    ["session", "end", "--recap", "x"],
   ];
   // Building: each runs while in setup.
   const BUILD: string[][] = [
@@ -309,6 +313,8 @@ describe("the strict gate", () => {
     ["thread", "list", "--gm", "--all"],
     ["clue", "add", "Mud on the guard's boots."],
     ["clue", "--gm"],
+    ["session"],
+    ["session", "draft"],
     ["undo"],
   ];
   it("refuses every play command with SETUP_PENDING, naming the next question", async () => {
