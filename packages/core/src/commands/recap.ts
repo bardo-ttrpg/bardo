@@ -199,6 +199,8 @@ export function recapSources(
     readonly quests: readonly Quest[];
     readonly entities: ReadonlyMap<string, Entity>;
     readonly known: ReadonlySet<string>;
+    /** The known ones the party knows by name alone (knownSets): an exit no viewer has been to. */
+    readonly nameOnly?: ReadonlySet<string>;
     readonly events: readonly EventLine[];
     readonly context: EventContext;
     /** The party's claims. */
@@ -246,9 +248,9 @@ export function recapSources(
       terms.push(h.name, ...(h.aliases ?? []));
       continue;
     }
-    party.push(stripGmOnly(e.body));
     if (lens.knows(h.id)) party.push(h.name, ...(h.aliases ?? []));
     if (h.shownAs) party.push(h.shownAs);
+    if (!world.nameOnly?.has(h.id)) party.push(stripGmOnly(e.body));
   }
   for (const c of world.schedule) (c.gm ? prose : party).push(c.text);
   const undone = undoneSeqs(world.events);

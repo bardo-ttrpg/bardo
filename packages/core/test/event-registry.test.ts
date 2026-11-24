@@ -194,6 +194,29 @@ describe("M10 fixes: reserved words", () => {
     ];
     expect(fixed.filter((w) => !PROTOCOL_WORDS.has(w))).toEqual([]);
   });
+  it("reserve every word of the session summaries party history prints (review m10-fixes P3-1)", async () => {
+    const { sessionSummary } = await import("../src/commands/playSession.ts");
+    for (const s of [
+      sessionSummary("start", 3, "Xqz"),
+      sessionSummary("start", 3, null),
+      sessionSummary("end", 3, "Xqz"),
+    ]) {
+      const words = (s.toLowerCase().match(/[a-z]+/g) ?? []).filter(
+        (w) => w !== "xqz",
+      );
+      expect(
+        words.filter((w) => !PROTOCOL_WORDS.has(w)),
+        s,
+      ).toEqual([]);
+    }
+  });
+  it("NEWLY_RESERVED holds no word main already reserved (review m10-fixes P3-2)", async () => {
+    const { NEWLY_RESERVED } = await import("../src/modules/modules.ts");
+    const main = new Set(
+      [PINNED_WORDS, M7_WORDS, M8_WORDS, M9_WORDS].flatMap((w) => w.split(" ")),
+    );
+    expect(NEWLY_RESERVED.filter((w) => main.has(w))).toEqual([]);
+  });
   it("reserve no key only GM views print, and no plain word as a key", () => {
     for (const w of [
       "truth",

@@ -1588,7 +1588,7 @@ function recapsPlayerSafe(c: Collected) {
   }
   // what the party saw, without the recaps themselves (history shows each one)
   const party = [...(c.playerViews ?? []), ...(c.sceneViews ?? [])].map((v) =>
-    v.replace(/Recap: (?:[^"\\]|\\.)*/g, ""),
+    v.replace(/(?:Recap: |Session \d+ end: )(?:[^"\\]|\\.)*/g, ""),
   );
   const check = recapChecker({ terms, prose, party }, null);
   const bad = playSessions(c).flatMap((s) => {

@@ -408,3 +408,102 @@ describe("P2-1: the recap check judges a word by its source", () => {
     expect(await refusedRecap(dir, "They walked past the crypt.")).toBeNull();
   });
 });
+
+describe("P3-1: session summaries print only reserved words", () => {
+  it("a secret begins, ends or recap stays hidden where it was, and the summaries never show [hidden]", async () => {
+    const dir = example();
+    for (const [n, value] of ["begins", "ends", "recap"].entries())
+      await ok(
+        dir,
+        "add",
+        "npc",
+        `Person ${n}`,
+        "--at",
+        "lantern-inn",
+        "--text",
+        "A face in the crowd.",
+        "--secret",
+        `word=${value}`,
+      );
+    const check = await ok(dir, "check");
+    expect(JSON.stringify(check)).not.toMatch(
+      /SECRET_NOT_HIDEABLE|SECRET_NOW_UNHIDEABLE/,
+    );
+    await ok(dir, "session", "start", "--title", "Night");
+    await ok(dir, "session", "end", "--recap", "They talked.");
+    const h = await text(dir, "history", "-n", "5");
+    expect(h).toContain("Session 1 start: Night");
+    expect(h).toContain("Session 1 end: They talked.");
+    expect(h).not.toContain("[hidden]");
+  });
+});
+
+describe("P3-2: SECRET_NOW_UNHIDEABLE only for words main could hide", () => {
+  it("a secret side, which main could not hide either, is SECRET_NOT_HIDEABLE", async () => {
+    const dir = example();
+    for (const [id, value] of [
+      ["p-side", "side"],
+      ["p-thread", "thread"],
+    ] as const)
+      await ok(
+        dir,
+        "add",
+        "npc",
+        id,
+        "--id",
+        id,
+        "--at",
+        "square",
+        "--text",
+        "x",
+        "--secret",
+        `s=${value}`,
+      );
+    const w = (
+      (await ok(dir, "check")).data.warnings as {
+        code: string;
+        path?: string;
+      }[]
+    ).filter((x) => x.code.startsWith("SECRET_"));
+    expect(w.find((x) => x.path?.includes("p-side"))?.code).toBe(
+      "SECRET_NOT_HIDEABLE",
+    );
+    expect(w.find((x) => x.path?.includes("p-thread"))?.code).toBe(
+      "SECRET_NOW_UNHIDEABLE",
+    );
+  });
+});
+
+describe("P3-3: party search knows what scene and world know", () => {
+  const hits = async (dir: string, words: string) =>
+    (
+      (await ok(dir, "search", words)).data.searchHits as {
+        kind: string;
+        hitTitle: string;
+        hitSnippet: string;
+      }[]
+    ).filter((h) => h.kind === "entity");
+
+  it("keeps the place the party left, as world's visited places do", async () => {
+    const dir = example();
+    await ok(dir, "move", "wren", "tamsin", "--to", "square");
+    await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
+    expect((await hits(dir, "lanterns beams")).map((h) => h.hitTitle)).toEqual([
+      "The Lantern Inn",
+    ]);
+  });
+
+  it("shows a neighbouring place by name alone until a viewer has been there", async () => {
+    const dir = example();
+    // from the inn, the square is an exit: its name, never its description
+    expect(await hits(dir, "muddy well")).toEqual([]);
+    const byName = await hits(dir, "millbrook square");
+    expect(byName.map((h) => h.hitTitle)).toEqual(["Millbrook Square"]);
+    expect(byName[0]?.hitSnippet ?? "").not.toMatch(/muddy|well/);
+    await ok(dir, "move", "wren", "tamsin", "--to", "square");
+    await ok(dir, "move", "wren", "tamsin", "--to", "lantern-inn");
+    expect((await hits(dir, "muddy well")).map((h) => h.hitTitle)).toEqual([
+      "Millbrook Square",
+    ]);
+  });
+});

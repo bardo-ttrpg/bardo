@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:028e22fae36562c0117da685a1adbfb903c93441ab9640593ba8052b755e88fd -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:fa95af321d9db560d0ba219b921514948bd4850d4c377ae2d1f578a7b2345576 -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -54,7 +54,7 @@ Quests give the story its purpose: they answer the player's "what are we doing?"
 ## Memory: the brief and search
 
 - A long campaign will not fit in your context. Do not read the campaign's files to remember it: ask Bardo. `bardo brief` is a short brief of about 400 words (`--long` about 1,500): the limits first, then now (the time, where the party is, the party with its counters and conditions as they believe them, the people there), the fight, the last recap, the open quests with their next step and near deadlines, the open threads, what happened since the session began, and the modules that are on. `--gm` adds what the party does not know: the people's profiles, notes and what they know, their misconceptions, GM-only threads, unfound clues here, the GM-only consequences that fired since the session began and what is scheduled next. `--for <character>` is one character's view. The player view of the brief is safe to show; the `--gm` one never is.
-- **Search before reading files**: `bardo search <words> [--kind entity|history|knowledge|quest|thread|clue|table|rule|session] [--limit <n>]` finds what the party may see (`--gm` everything), each result with its id, its kind, a snippet and why it matched. Every word must start a word of the text. `brief` and `search` take `--for <character>` for one character's view, as `scene`, `thread`, `clue` and `quest list` take `--as <character>`. Read a file only when search and the views do not answer.
+- **Search before reading files**: `bardo search <words> [--kind entity|history|knowledge|quest|thread|clue|table|rule|session] [--limit <n>]` finds what the party may see, as `scene` shows it (a place next door that no one in the party has been to, by its name alone; `--gm` everything), each result with its id, its kind, a snippet and why it matched. Every word must start a word of the text. `brief` and `search` take `--for <character>` for one character's view, as `scene`, `thread`, `clue` and `quest list` take `--as <character>`. Read a file only when search and the views do not answer.
 
 ## Play sessions
 
@@ -349,7 +349,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `SESSION_ACTIVE` | 2 | A play session is running already. End it with bardo session end --recap "…" first. |
 | `NO_SESSION` | 2 | No play session is running. Start one with bardo session start. |
 | `RECAP_REQUIRED` | 1 | A play session ends with a recap in your own words: bardo session end --recap "…" (or --recap-file). bardo session draft prints what happened, to summarise. |
-| `RECAP_LEAK` | 2 | The recap (or a session's title) is player-facing, and it gives away what only the GM knows: a secret, a name the party has not learned, a GM fact value, or a rare word or copied run of the GM's prose. The refusal names them and is for the GM alone, never the player: rewrite them, or keep them in --gm-recap. |
+| `RECAP_LEAK` | 2 | The recap (or a session's title) is player-facing, and it gives away what only the GM knows: a secret, a name the party has not learned or of someone or somewhere it has not met, a GM fact value, or a run of words copied from the GM's prose. The refusal names them and is for the GM alone, never the player: rewrite them, or keep them in --gm-recap. |
 | `INTERNAL` | 5 | Bardo hit an unexpected error. Please report it. |
 
 ## Your notes

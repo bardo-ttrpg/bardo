@@ -28,9 +28,21 @@ const ids = (x: unknown): string[] =>
       ? x.filter((v): v is string => typeof v === "string")
       : [];
 
-/** The entities an event names in its data (who, where, what), its travel legs' places included. */
-export const namedIn = (e: EventLine): string[] => [
+/**
+ * The entities an event names in its data (who, where, what), its travel legs' places included.
+ * A move's `from` maps each mover to where they left: the places `viewers` left (as world's
+ * visited places read it), none without them.
+ */
+export const namedIn = (
+  e: EventLine,
+  viewers: readonly string[] = [],
+): string[] => [
   ...NAMING_KEYS.flatMap((k) => ids(e.data[k])),
+  ...(typeof e.data.from === "object" && e.data.from !== null
+    ? Object.entries(e.data.from).flatMap(([who, at]) =>
+        viewers.includes(who) ? ids(at) : [],
+      )
+    : []),
   ...(Array.isArray(e.data.legs)
     ? e.data.legs.flatMap((l) =>
         typeof l === "object" && l !== null && "to" in l ? ids(l.to) : [],
@@ -41,37 +53,59 @@ export const namedIn = (e: EventLine): string[] => [
 /**
  * The entities a player view knows of, by the rule scene and the sheets follow: the viewers
  * themselves and what they carry; where they stand now, the exits from there, and the people and
- * things there; whatever an event the view sees names (who, where, what); what a claim one of
- * them holds is about (a place, a name, a fact's owner); and `also` (the people a thread or quest
- * the view sees names). Built from what the view sees alone, so no hidden event, GM claim or
- * unmet entity adds to it. The GM view knows every entity.
+ * things there; whatever an event the view sees names (who, where, what, the places a viewer
+ * left); what a claim one of them holds is about (a place, a name, a fact's owner); and `also`
+ * (the people a thread or quest the view sees names). Built from what the view sees alone, so no
+ * hidden event, GM claim or unmet entity adds to it. The GM view knows every entity.
  */
 export function knownEntities(
-  world: {
-    /** The entities as they stand now (routines placed: standingAt). */
-    readonly entities: ReadonlyMap<string, Entity>;
-    readonly events: readonly EventLine[];
-    readonly context: EventContext;
-    /** The view's viewers' claims. */
-    readonly claims: readonly Claim[];
-    readonly also?: readonly string[];
-  },
+  world: KnownWorld,
   lens: Lens,
 ): ReadonlySet<string> {
+  return knownness(world, lens).known;
+}
+
+/**
+ * knownEntities, and `nameOnly`: the ones a player view knows by name alone, an exit from where a
+ * viewer stands that no viewer has been to, nor knows otherwise. Scene shows its name and nothing
+ * else, and so does a party search (review m10-fixes P3-3). Every one is also in `known`.
+ */
+export const knownSets = (
+  world: KnownWorld,
+  lens: Lens,
+): {
+  readonly known: ReadonlySet<string>;
+  readonly nameOnly: ReadonlySet<string>;
+} => knownness(world, lens);
+
+export interface KnownWorld {
+  /** The entities as they stand now (routines placed: standingAt). */
+  readonly entities: ReadonlyMap<string, Entity>;
+  readonly events: readonly EventLine[];
+  readonly context: EventContext;
+  /** The view's viewers' claims. */
+  readonly claims: readonly Claim[];
+  readonly also?: readonly string[];
+}
+
+function knownness(world: KnownWorld, lens: Lens) {
   const { entities } = world;
-  if (lens.kind === "gm") return new Set(entities.keys());
+  if (lens.kind === "gm")
+    return { known: new Set(entities.keys()), nameOnly: new Set<string>() };
   const known = new Set<string>();
   const add = (id: string) => {
     if (entities.has(id)) known.add(id);
   };
   const here = new Set<string>();
+  const exits = new Set<string>();
   for (const v of lens.viewers) {
     add(v);
     const at = entities.get(v)?.header.at ?? null;
     if (at === null) continue;
     here.add(at);
     add(at);
-    for (const x of entities.get(at)?.header.exits ?? []) add(x.to);
+    for (const x of entities.get(at)?.header.exits ?? [])
+      if (entities.has(x.to)) exits.add(x.to);
   }
   for (const e of entities.values()) {
     const at = e.header.at;
@@ -82,7 +116,7 @@ export function knownEntities(
   for (const e of world.events) {
     if (e.undoes !== null || undone.has(e.seq)) continue;
     if (eventFor(lens, e, world.context) === null) continue;
-    for (const id of namedIn(e)) add(id);
+    for (const id of namedIn(e, lens.viewers)) add(id);
   }
   for (const c of world.claims) {
     if (
@@ -97,5 +131,7 @@ export function knownEntities(
       add(c.about.id);
   }
   for (const id of world.also ?? []) add(id);
-  return known;
+  const nameOnly = new Set([...exits].filter((id) => !known.has(id)));
+  for (const id of nameOnly) known.add(id);
+  return { known, nameOnly };
 }

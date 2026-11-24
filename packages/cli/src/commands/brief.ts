@@ -24,7 +24,7 @@ import {
   heldHistory,
   isModuleOn,
   isRefusal,
-  knownEntities,
+  knownSets,
   LONG_BRIEF_WORDS,
   lastRecapped,
   limitsOf,
@@ -448,7 +448,7 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
     );
     const threads = threadList(lens, story, { all: true });
     // a player view searches only the entities it knows of, as scene and the sheets show them
-    const known = knownEntities(
+    const { known, nameOnly } = knownSets(
       {
         entities: standingAt(v.entities, v.calendar, v.engine.clock),
         events: v.events,
@@ -468,10 +468,13 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
         kind: "entity",
         ...(shown.id === undefined ? {} : { id: shown.id }),
         title: shown.name,
-        text: [
-          gm ? e.body : stripGmOnly(e.body),
-          ...(gm ? [kv(e.header.facts), kv(e.header.secret)] : []),
-        ].join(" "),
+        // a neighbour no viewer has been to: its name, as scene shows it, and nothing more
+        text: nameOnly.has(e.header.id)
+          ? ""
+          : [
+              gm ? e.body : stripGmOnly(e.body),
+              ...(gm ? [kv(e.header.facts), kv(e.header.secret)] : []),
+            ].join(" "),
       });
     }
     for (const e of v.events) {

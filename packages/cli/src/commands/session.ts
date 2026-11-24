@@ -6,7 +6,7 @@ import {
   defaultEngine,
   eventContext,
   factHistory,
-  knownEntities,
+  knownSets,
   type Lens,
   PLAY_SESSIONS_DIR,
   type PlaySession,
@@ -77,7 +77,7 @@ export const leakCheck = (store: Store) =>
     const engine = parseEngine(yield* store.state) ?? defaultEngine;
     const party = claims as readonly Claim[];
     const context = eventContext(events.lines, party);
-    const known = knownEntities(
+    const { known, nameOnly } = knownSets(
       {
         entities: standingAt(entities, calendar, engine.clock),
         events: events.lines,
@@ -93,6 +93,7 @@ export const leakCheck = (store: Store) =>
         quests: yield* questsOf(store),
         entities,
         known,
+        nameOnly,
         events: events.lines,
         context,
         claims: party,

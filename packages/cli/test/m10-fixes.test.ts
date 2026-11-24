@@ -279,10 +279,15 @@ describe("P2-4: a party search covers only what the party knows", () => {
     expect(inn.data.searchHits).toEqual([
       expect.objectContaining({ id: "lantern-inn" }),
     ]);
-    const square = await ok(dir, "search", "muddy", "--kind", "entity");
+    // an exit no viewer has been to is known by its name alone, as scene shows it (review
+    // m10-fixes P3-3)
+    const square = await ok(dir, "search", "square", "--kind", "entity");
     expect(square.data.searchHits).toEqual([
       expect.objectContaining({ id: "square" }),
     ]);
+    expect(
+      (await ok(dir, "search", "muddy", "--kind", "entity")).data.searchHits,
+    ).toEqual([]);
     // the old mill is two steps away: unmet until the party goes there
     expect(
       (await ok(dir, "search", "crooked", "--kind", "entity")).data.searchHits,

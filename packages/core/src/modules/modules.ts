@@ -50,7 +50,6 @@ export const NEWLY_RESERVED: readonly string[] = [
   "history",
   "table",
   "main",
-  "side",
   "personal",
   "failed",
   "abandoned",

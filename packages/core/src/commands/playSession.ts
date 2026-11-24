@@ -48,6 +48,17 @@ const leakRefusal = (what: string, leak: RecapLeak) =>
     "Rewrite those parts in words the party has seen (bardo session draft holds only what they saw), or keep them for --gm-recap. The check is a safety net, not a guarantee: read the recap as the player would.",
   );
 
+/**
+ * A play session's start or end as the log keeps it, and party history prints it: made only of
+ * reserved words besides its title or recap, so a secret value that is a plain word (begins,
+ * recap) stays hidden, and no [hidden] lands in the line (review m10-fixes P3-1).
+ */
+export const sessionSummary = (
+  edge: "start" | "end",
+  no: number,
+  text: string | null,
+) => `Session ${no} ${edge}${text ? `: ${text}` : ""}`;
+
 export function decideSessionStart(
   input: { readonly title: string | null },
   sessions: readonly PlaySession[],
@@ -87,7 +98,7 @@ export function decideSessionStart(
   };
   return plan({
     command: "session",
-    summary: `Session ${no} begins${input.title ? `: ${input.title}` : ""}`,
+    summary: sessionSummary("start", no, input.title),
     data: { action: "start", session: no },
     changes: [{ path: playSessionPath(no), content: serializePlaySession(s) }],
     output: {
@@ -137,7 +148,7 @@ export function decideSessionEnd(
   const oneLine = s.recap?.replace(/\s+/g, " ") ?? "";
   return plan({
     command: "session",
-    summary: `Session ${s.no} ends. Recap: ${oneLine}`,
+    summary: sessionSummary("end", s.no, oneLine),
     data: { action: "end", session: s.no, gmRecap: s.gmRecap !== null },
     changes: [
       { path: playSessionPath(s.no), content: serializePlaySession(s) },

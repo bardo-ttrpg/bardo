@@ -59,7 +59,7 @@ describe("bardo session", () => {
     expect(file).toContain("## Recap\n\nWren and Tamsin searched the belfry");
     expect(file).toContain("## GM only\n\nThe pilgrim watched them");
     expect(await text(dir, "history")).toContain(
-      "Session 1 ends. Recap: Wren and Tamsin searched the belfry and found it empty.",
+      "Session 1 end: Wren and Tamsin searched the belfry and found it empty.",
     );
     expect(await text(dir, "session")).not.toContain("pilgrim watched");
     expect(await text(dir, "session", "--gm")).toContain(

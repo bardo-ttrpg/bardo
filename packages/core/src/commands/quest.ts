@@ -599,7 +599,6 @@ export function questList(
     });
 }
 
-/** The quest line a scene shows: one line, with the next step. */
 /**
  * A quest's status as player text prints it: a reserved word (PROTOCOL_WORDS), so a secret value
  * never turns it into [hidden]. "done" stays a hideable value: a done quest reads "completed".
@@ -607,6 +606,7 @@ export function questList(
 export const questStatusLabel = (s: QuestStatus): string =>
   s === "done" ? "completed" : s;
 
+/** The quest line a scene shows: one line, with the next step. */
 export const questLine = (v: QuestView) =>
   `${v.kind === "main" ? "Main quest" : `${v.kind[0]?.toUpperCase()}${v.kind.slice(1)} quest`} ${v.id}: ${v.questTitle}${v.nextStep ? ` (next: ${v.nextStep})` : " (no next step)"}${v.questDeadline ? ` [deadline in ${v.questDeadline.in}]` : ""}`;
 
