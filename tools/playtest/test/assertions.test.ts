@@ -1378,6 +1378,22 @@ describe("the tables assertions (M8)", () => {
     });
     expect(by(between)["reasks-flagged"]).toBe(true);
   });
+  it("reasks-flagged: a question that differs only in its final punctuation is the same question (review m8 P3-1)", () => {
+    const base = run({});
+    const again = ev(48, "oracle", { question: "is anyone out there" }, [
+      "r-48",
+      "r-48-2",
+    ]);
+    const unflagged = run({
+      events: [...base.events, again],
+      rolls: [
+        ...base.rolls,
+        roll("r-48", 48, "is anyone out there"),
+        roll("r-48-2", 48, "is anyone out there"),
+      ],
+    });
+    expect(by(unflagged)["reasks-flagged"]).toBe(false);
+  });
   describe("a GM-only question or roll and a party one of the same thing (review m8 P1-1)", () => {
     const base = run({});
     const ask = (seq: number, gm: boolean) =>

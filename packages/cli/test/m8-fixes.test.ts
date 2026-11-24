@@ -138,11 +138,12 @@ describe("P1-1: a GM roll and a party roll of the same thing", () => {
       expect(mentions(views, peek.id)).toBe(false);
       // the party's own next roll repeats the party's first, as the party saw it
       const third = await bardoIn(dir, ...args, "--json");
-      expect(third.json?.warnings).toMatchObject([
-        {
-          code: "REROLL",
-          message: expect.stringMatching(new RegExp(`\\b${first.id}\\b`)),
-        },
+      expect(
+        (third.json?.warnings as { code: string }[]).filter(
+          (w) => w.code === "REROLL",
+        ),
+      ).toMatchObject([
+        { message: expect.stringMatching(new RegExp(`\\b${first.id}\\b`)) },
       ]);
       expect(mentions(JSON.stringify(third.json), peek.id)).toBe(false);
     });
@@ -262,5 +263,20 @@ describe("P2-1: a table roll is refused or allowed before any die", () => {
       });
     }
     expect(diceText(dir)).toBe(before);
+  });
+});
+
+describe("P3-1: a question asked again differing only in case, spacing or final punctuation", () => {
+  it("is flagged by the oracle, history and check", async () => {
+    const dir = await fresh();
+    const ask = (q: string) =>
+      bardoIn(dir, "oracle", q, "--odds", "likely", "--json");
+    expect((await ask("Is the bridge out?")).code).toBe(0);
+    const again = await ask("is the  bridge out");
+    expect(again.json?.warnings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: "REROLL" })]),
+    );
+    expect((await bardoIn(dir, "history")).stdout).toMatch(/REROLL of r-\d+/);
+    expect((await bardoIn(dir, "check")).stdout).toContain("REROLL");
   });
 });

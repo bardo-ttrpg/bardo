@@ -222,7 +222,20 @@ export function expectedHashes(
   return out;
 }
 
-const normal = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+/**
+ * A reason (an oracle question) as re-roll detection compares it: its case, the whitespace around
+ * it, runs of whitespace inside it and the punctuation that ends it do not count, so "Is the
+ * bridge out?" and "is the  bridge out" are the same question.
+ */
+export const reasonKey = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[\p{P}\s]+$/u, "")
+    .trim()
+    .replace(/\s+/g, " ");
+
+export const sameReason = (a: string, b: string) =>
+  reasonKey(a) === reasonKey(b);
 /**
  * What makes two rolls the same roll: who, the check or table, and the reason (or the dice, with
  * none). Whether a roll is GM-only is no part of it: peeking with --gm, then rolling for the party,
@@ -231,7 +244,7 @@ const normal = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 const rollKey = (
   r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table">,
 ) =>
-  `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
+  `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${reasonKey(r.reason)}`}`;
 
 /**
  * Map from a roll id to the id of the earlier roll it repeats, as a view sees the log. The GM sees

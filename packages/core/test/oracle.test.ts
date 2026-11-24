@@ -5,7 +5,12 @@ import { decideOracle } from "../src/commands/oracle.ts";
 import type { Plan } from "../src/commands/plan.ts";
 import type { TableFiles } from "../src/commands/table.ts";
 import { isRefusal, type Refusal } from "../src/errors.ts";
-import { findRerolls, type RollLine } from "../src/log/events.ts";
+import {
+  findRerolls,
+  type RollLine,
+  reasonKey,
+  sameReason,
+} from "../src/log/events.ts";
 import {
   ANSWERS,
   answerBands,
@@ -275,5 +280,46 @@ describe("asking the oracle", () => {
       { gm: true },
     );
     expect([...rerolls]).toEqual([["r-2", "r-1"]]);
+  });
+});
+
+describe("a question asked again is the same question whatever its case, spacing or final punctuation (review m8 P3-1)", () => {
+  it("compares the question normalized", () => {
+    for (const again of [
+      "is the bridge out",
+      "  IS the   bridge\tout?!  ",
+      "Is the bridge out ?",
+      "is the bridge out...",
+      "Is the bridge out?»",
+    ])
+      expect(sameReason("Is the bridge out?", again), again).toBe(true);
+    for (const other of [
+      "Is the bridge out, really?",
+      "Is the bridge gone?",
+      "Is the bridge-out?",
+      "¿Is the bridge out?",
+    ])
+      expect(sameReason("Is the bridge out?", other), other).toBe(false);
+  });
+  it("case, surrounding and inner whitespace and trailing punctuation never change the key (property)", () => {
+    const word = fc.stringMatching(/^[A-Za-z][a-z]{0,7}$/);
+    fc.assert(
+      fc.property(
+        fc.array(word, { minLength: 1, maxLength: 6 }),
+        fc.array(fc.constantFrom(" ", "  ", "\t"), {
+          minLength: 6,
+          maxLength: 6,
+        }),
+        fc.stringMatching(/^[ ?!.…,;:"')»]{0,4}$/),
+        fc.boolean(),
+        (words, gaps, tail, upper) => {
+          const plain = `${words.join(" ")}?`;
+          const varied = `${gaps[0]}${words
+            .map((w) => (upper ? w.toUpperCase() : w.toLowerCase()))
+            .reduce((s, w, i) => `${s}${i ? gaps[i] : ""}${w}`, "")}${tail}`;
+          expect(reasonKey(varied)).toBe(reasonKey(plain));
+        },
+      ),
+    );
   });
 });
