@@ -398,3 +398,67 @@ describe("P3-3: a party --cancel of a GM-only id refuses as an unknown id does",
     await ok(dir, "time", "schedule", "--cancel", "c1", "--gm");
   });
 });
+
+describe("P3-2: the learner's views show the time learn --condition told them", () => {
+  const wrenLine = async (dir: string, ...view: string[]) =>
+    (await text(dir, "scene", ...view))
+      .split("\n")
+      .find((l) => l.startsWith("Here: Wren [wren]")) ?? "";
+  it("a --gm daze told to Tamsin shows its time left to her and the party, as a daze they saw does", async () => {
+    const dir = await dazing();
+    await daze(dir, "wren", "--gm");
+    await ok(dir, "learn", "tamsin", "felt dizzy", "--condition", "wren:dazed");
+    expect(await wrenLine(dir, "--as", "tamsin")).toContain("dazed (10m left)");
+    expect(await wrenLine(dir)).toContain("dazed (10m left)");
+    // Wren was told nothing, and saw nothing of a --gm change
+    expect(await wrenLine(dir, "--as", "wren")).not.toContain("dazed");
+    await ok(dir, "time", "advance", "4m");
+    expect(await wrenLine(dir, "--as", "tamsin")).toContain("dazed (6m left)");
+    const j = await ok(dir, "scene", "--as", "tamsin");
+    expect(JSON.stringify(j.data)).toContain(
+      '"timeLeft":[{"condition":"dazed","left":"6m"}]',
+    );
+    // as a daze seen shows it
+    await daze(dir, "tamsin");
+    expect(
+      (await text(dir, "scene", "--as", "wren"))
+        .split("\n")
+        .find((l) => l.startsWith("Here: Tamsin [tamsin]")),
+    ).toContain("dazed (10m left)");
+  });
+  it("a public daze told to one who was away shows its time left when they meet, which a meeting alone does not", async () => {
+    const run = async (told: boolean) => {
+      const dir = await dazing();
+      await ok(dir, "move", "tamsin", "--to", "square");
+      await daze(dir, "wren");
+      if (told)
+        await ok(
+          dir,
+          "learn",
+          "tamsin",
+          "heard of it",
+          "--condition",
+          "wren:dazed",
+        );
+      await ok(dir, "move", "wren", "--to", "square");
+      return wrenLine(dir, "--as", "tamsin");
+    };
+    expect(await run(true)).toContain("[dazed (6m left)]");
+    expect(await run(false)).toContain("[dazed]");
+  });
+});
+
+describe("the guide says what this round changed", () => {
+  it("names the told limits, the time left the learner sees, and --cancel --gm", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "how long it has left, which their views then show.",
+    );
+    expect(guide).toContain(
+      "At most 32 characters can hold one told time, and at most 64 told times are kept at once: past that, learn refuses and changes nothing (`TOO_LARGE`).",
+    );
+    expect(guide).toContain(
+      "cancelling a GM-only one takes `--cancel <id> --gm` (its reply is the GM view), and without `--gm` it is refused as an unknown id is (`UNKNOWN_CONSEQUENCE`).",
+    );
+  });
+});

@@ -3,7 +3,7 @@ import { quantityOf, type Scalar } from "../entity/entityFile.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import { visibleClaims } from "../knowledge/knowledge.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
-import type { EngineState } from "../state.ts";
+import type { EngineState, Timer } from "../state.ts";
 import { shownTimer } from "../time/masks.ts";
 import { timeLeft, timerOf } from "../time/timers.ts";
 import {
@@ -54,9 +54,45 @@ export interface Held {
 }
 
 /**
+ * The soonest end learn --condition told one of `viewers` of a condition (state.ts Told): their
+ * belief ends then, so their views show the time it has left, as one they saw does.
+ */
+const toldTimer = (
+  engine: EngineState,
+  holder: string,
+  condition: string,
+  viewers: readonly string[],
+): Timer | null => {
+  const told = (engine.told ?? []).filter(
+    (t) =>
+      t.holder === holder &&
+      t.condition === condition &&
+      t.learners.some((l) => viewers.includes(l)),
+  );
+  const rounds = told.flatMap((t) => (t.round === undefined ? [] : [t.round]));
+  if (rounds.length) return { holder, condition, round: Math.min(...rounds) };
+  const minutes = told.flatMap((t) =>
+    t.minute === undefined ? [] : [t.minute],
+  );
+  return minutes.length
+    ? { holder, condition, minute: Math.min(...minutes) }
+    : null;
+};
+
+/** The sooner of two ends of one kind; the first when they are of two kinds. */
+const sooner = (a: Timer | null, b: Timer | null): Timer | null => {
+  if (a === null || b === null) return a ?? b;
+  if (a.minute !== undefined && b.minute !== undefined)
+    return a.minute <= b.minute ? a : b;
+  if (a.round !== undefined && b.round !== undefined)
+    return a.round <= b.round ? a : b;
+  return a;
+};
+
+/**
  * Someone's conditions as the view may see them: the GM's are the file's; a player view's are
- * those it believes they have (believedConditions), with the time left only where its news of
- * the condition is the latest.
+ * those it believes they have (believedConditions), with the time left where its news of the
+ * condition is the latest, or where learn --condition told one of its viewers the time.
  */
 const heldOf = (
   e: Entity,
@@ -99,11 +135,24 @@ const heldOf = (
   if (!conditions.length) return sees;
   const left = timing
     ? conditions.flatMap((c) => {
-        if (belief && !belief.current.has(c)) return [];
-        // a player view's time left is the party's world's (time/masks.ts)
+        const told = belief
+          ? toldTimer(timing.engine, e.header.id, c, lens.viewers)
+          : null;
+        if (belief && !belief.current.has(c) && told === null) return [];
+        // a player view's time left is the party's world's (time/masks.ts), or the time told
         const t = timeLeft(
           belief
-            ? shownTimer(timing.engine, e.header.conditions, e.header.id, c)
+            ? sooner(
+                belief.current.has(c)
+                  ? shownTimer(
+                      timing.engine,
+                      e.header.conditions,
+                      e.header.id,
+                      c,
+                    )
+                  : null,
+                told,
+              )
             : timerOf(timing.engine.timers, e.header.id, c),
           timing.engine.clock,
           timing.engine.fight,

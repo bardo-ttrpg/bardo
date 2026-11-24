@@ -485,7 +485,7 @@ describe("the guide says learn --condition carries the time left", () => {
   it("names the told time's end as one that ends the learner's belief", async () => {
     const guide = await text(example(), "guide");
     expect(guide).toContain(
-      "which teaches whether the holder has it now, and, when it ends by itself, how long it has left.",
+      "which teaches whether the holder has it now, and, when it ends by itself, how long it has left, which their views then show.",
     );
     expect(guide).toContain(
       "or the end of the time they were told, which they see come whatever a later `--gm` change does to it.",
