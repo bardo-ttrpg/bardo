@@ -60,6 +60,7 @@ import {
   parseUndoBlob,
   protectedOf,
   type Refusal,
+  readableEngine,
   refuseAgentFile,
   SESSION_ZERO_PATH,
   SETUP_STATE_KEY,
@@ -1333,6 +1334,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           : decided;
         // a learner who witnesses a change of what learn --condition told them leaves its told time
         const plan = settleTold(upgradedPlan, ctx.state);
+        if (plan.state && !readableEngine(plan.state))
+          return yield* bardoError(
+            "BAD_INPUT",
+            "The command would write a .bardo/state.json that Bardo could not read back. Nothing was changed.",
+          );
         const spec = eventSpecOf(plan);
         if (spec === null)
           return yield* bardoError(

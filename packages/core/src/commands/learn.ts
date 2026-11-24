@@ -15,7 +15,12 @@ import {
   serializeKnowledge,
 } from "../knowledge/knowledge.ts";
 import { toldClaimId } from "../knowledge/telling.ts";
-import { type EngineState, MAX_TOLD, type Told } from "../state.ts";
+import {
+  type EngineState,
+  MAX_TOLD,
+  MAX_TOLD_LEARNERS,
+  type Told,
+} from "../state.ts";
 import type { Quest } from "../story/quests.ts";
 import { timerOf } from "../time/timers.ts";
 import {
@@ -370,6 +375,8 @@ export function decideLearn(
   };
   const write = already ? null : knowledgeWrite(world.knowledge, [claim]);
   if (write !== null && "_tag" in write) return write;
+  const engine = told === null ? null : toldState(ctx, told, input.who);
+  if (engine !== null && "_tag" in engine) return engine;
   const warnings: Warning[] =
     secretValue !== undefined &&
     stillHidden(
@@ -405,7 +412,7 @@ export function decideLearn(
       ...(told === null ? {} : { condition: told }),
     },
     changes: write === null ? [] : [write],
-    ...(told === null ? {} : toldState(ctx, told, input.who)),
+    ...(engine ?? {}),
     warnings,
     output: {
       event: ev,
@@ -425,7 +432,7 @@ export function decideLearn(
 /**
  * The engine after learn --condition: the learner leaves any time they were told of it before,
  * and is told the time it has left when the truth's has one (state.ts Told). Nothing when that
- * changes nothing.
+ * changes nothing; a refusal when the told times are full, so none is ever dropped.
  */
 function toldState(
   ctx: CommitContext,
@@ -435,7 +442,7 @@ function toldState(
     readonly held: boolean;
   },
   who: string,
-): { state?: EngineState } {
+): { state?: EngineState } | Refusal {
   const engine = engineOf(ctx);
   const same = (t: Told) =>
     t.holder === told.holder && t.condition === told.name;
@@ -458,6 +465,24 @@ function toldState(
     )
     .filter((t) => t.learners.length > 0);
   const at = left.findIndex((t) => same(t) && sameEnd(t));
+  const full = (what: string) =>
+    refuse(
+      "TOO_LARGE",
+      `${what} Nothing was changed.`,
+      `Tell them without --condition (bardo learn ${who} "<sentence>"), or once a told time has run out.`,
+    );
+  if (
+    end !== null &&
+    at >= 0 &&
+    (left[at]?.learners.length ?? 0) >= MAX_TOLD_LEARNERS
+  )
+    return full(
+      `At most ${MAX_TOLD_LEARNERS} characters can hold the time learn --condition told them of one condition (${told.holder}:${told.name}).`,
+    );
+  if (end !== null && at < 0 && left.length >= MAX_TOLD)
+    return full(
+      `At most ${MAX_TOLD} times told by learn --condition are kept at once.`,
+    );
   const next: Told[] =
     end === null
       ? left
@@ -474,7 +499,6 @@ function toldState(
               ...end,
             },
           ];
-  if (next.length > MAX_TOLD) return {};
   return JSON.stringify(next) === JSON.stringify(before)
     ? {}
     : { state: { ...engine, told: next } };

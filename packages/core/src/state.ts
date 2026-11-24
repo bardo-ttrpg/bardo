@@ -95,7 +95,10 @@ export type Told = {
   | { readonly round: number; readonly minute?: undefined }
 );
 
+/** At most this many told times are kept at once; learn --condition refuses one more (TOO_LARGE). */
 export const MAX_TOLD = 64;
+/** At most this many learners share one told time; learn --condition refuses one more (TOO_LARGE). */
+export const MAX_TOLD_LEARNERS = 32;
 
 export interface EngineState {
   readonly clock: number;
@@ -163,7 +166,7 @@ function parseTold(x: unknown): Told | null {
     !CONDITION_NAME.test(x.condition) ||
     !Array.isArray(x.learners) ||
     x.learners.length === 0 ||
-    x.learners.length > 16 ||
+    x.learners.length > MAX_TOLD_LEARNERS ||
     !x.learners.every((l) => typeof l === "string" && isValidId(l))
   )
     return null;
@@ -369,6 +372,18 @@ export function engineFields(e: EngineState): EngineFields {
     ...(e.masks?.length ? { masks: e.masks } : {}),
     ...(e.told?.length ? { told: e.told } : {}),
   };
+}
+
+/**
+ * Whether state.json would read back as this engine, unchanged: the store writes no state that
+ * fails it, so no command can leave a campaign that every later command refuses (review
+ * m10-fixes-3 P1-1).
+ */
+export function readableEngine(e: EngineState): boolean {
+  const fields = engineFields(e);
+  const text = JSON.stringify(fields);
+  const back = parseEngine(JSON.parse(text));
+  return back !== null && JSON.stringify(engineFields(back)) === text;
 }
 
 /** A hash of the engine state, as undo images record it. */
