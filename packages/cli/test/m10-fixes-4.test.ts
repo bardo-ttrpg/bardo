@@ -198,3 +198,102 @@ describe("P2-1: the recap check is the previous round's: a pair of everyday word
     expect(e?.message).toContain("“raid the north road”");
   });
 });
+
+describe("P2-2: a secret quest's events part no roll in a party view", () => {
+  const norm = (s: string) =>
+    s
+      .replace(/"revision":\d+/g, '"revision":#')
+      .replace(/"ts":"[^"]*"/g, '"ts":"#"')
+      .replace(/\bev-\d+/g, "ev-#")
+      .replace(/\bevent \d+/g, "event #");
+  const ROLL = ["roll", "1d6", "--who", "wren", "--reason", "search"];
+  /** A campaign with a secret quest q1, and what each GM-only quest command between two rolls is. */
+  const secretQuest = async () => {
+    const dir = example();
+    await ok(
+      dir,
+      "quest",
+      "add",
+      "Flood the tunnel",
+      "--kind",
+      "secret",
+      "--goal",
+      "Hollis floods it.",
+    );
+    return dir;
+  };
+  const BETWEEN: Record<string, string[][]> = {
+    add: [
+      [
+        "quest",
+        "add",
+        "Bury the bell",
+        "--kind",
+        "secret",
+        "--goal",
+        "Hollis buries it.",
+      ],
+    ],
+    step: [["quest", "step", "q1", "Open the sluice"]],
+    clue: [["quest", "clue", "q1", "Wet stones by the sluice."]],
+    deadline: [["quest", "deadline", "q1", "--in", "2d", "It floods."]],
+    close: [["quest", "close", "q1", "--done", "The tunnel floods."]],
+  };
+  for (const [name, between] of Object.entries(BETWEEN))
+    it(`quest ${name} of a secret quest between two identical rolls: the second is a re-roll, as with nothing between`, async () => {
+      const run = async (gm: boolean) => {
+        const dir = await secretQuest();
+        await ok(dir, ...ROLL);
+        if (gm) for (const args of between) await ok(dir, ...args);
+        const r = await ok(dir, ...ROLL);
+        // the dice and the numbers events and rolls take are not what is compared
+        const plainer = (s: string) =>
+          norm(s)
+            .replace(/^\d+ /gm, "# ")
+            .replace(/\br-\d+/g, "r-#")
+            .replace(/= \d+/g, "= #");
+        return {
+          codes: r.warnings.map((w) => w.code),
+          history: plainer(await text(dir, "history", "-n", "2")),
+          rolls: plainer(await text(dir, "history", "--rolls", "-n", "2")),
+        };
+      };
+      const plain = await run(false);
+      const hidden = await run(true);
+      expect(plain.codes).toContain("REROLL");
+      expect(hidden).toEqual(plain);
+    });
+
+  it("the guide counts a secret quest's commands among the GM-only events undo names nothing of", async () => {
+    expect(await text(example(), "guide")).toContain(
+      "of a GM-only event (any `--gm` command, and any `quest` command on a secret quest) names no command",
+    );
+  });
+
+  it("undo of a secret quest's event reads as undo of any GM-only event", async () => {
+    const undoAfter = async (args: string[]) => {
+      const dir = example();
+      await ok(dir, ...args);
+      return [
+        norm(await text(dir, "undo")),
+        norm((await bardoIn(dir, "history", "-n", "3")).stdout),
+      ];
+    };
+    const quest = await undoAfter([
+      "quest",
+      "add",
+      "Flood the tunnel",
+      "--kind",
+      "secret",
+      "--goal",
+      "Hollis floods it.",
+    ]);
+    const thread = await undoAfter([
+      "thread",
+      "add",
+      "Hollis floods the tunnel.",
+      "--gm",
+    ]);
+    expect(quest).toEqual(thread);
+  });
+});

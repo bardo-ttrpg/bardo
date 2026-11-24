@@ -1,6 +1,7 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
+import { isGmOnlyEvent } from "../log/registry.ts";
 import type { EngineState } from "../state.ts";
 import {
   type Clue,
@@ -611,19 +612,18 @@ export const questLine = (v: QuestView) =>
   `${v.kind === "main" ? "Main quest" : `${v.kind[0]?.toUpperCase()}${v.kind.slice(1)} quest`} ${v.id}: ${v.questTitle}${v.nextStep ? ` (next: ${v.nextStep})` : " (no next step)"}${v.questDeadline ? ` [deadline in ${v.questDeadline.in}]` : ""}`;
 
 /**
- * How many events came after event `seq`: a GM-only one (`--gm`), and an undo of one, are left
- * out, so no view's count tells that one happened (review m9-fixes-2, noninterference).
+ * How many events came after event `seq`: a GM-only one (isGmOnlyEvent), and an undo of one, are
+ * left out, so no view's count tells that one happened (review m9-fixes-2, noninterference).
  */
 export function gmFreeSince(
   events: readonly {
     readonly seq: number;
+    readonly command: string;
     readonly undoes: number | null;
     readonly data: Readonly<Record<string, unknown>>;
   }[],
 ): (seq: number) => number {
-  const gm = new Set(
-    events.filter((e) => e.data.gm === true).map((e) => e.seq),
-  );
+  const gm = new Set(events.filter(isGmOnlyEvent).map((e) => e.seq));
   const counted = events.filter(
     (e) => !gm.has(e.seq) && !(e.undoes !== null && gm.has(e.undoes)),
   );

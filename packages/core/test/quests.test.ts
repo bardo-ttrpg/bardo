@@ -745,20 +745,25 @@ describe("check's quest warnings", () => {
     expect(codes(add([], 2, { kind: "main", steps: ["Go"] }))).toEqual([]);
   });
   it("counts no GM-only event, nor an undo of one, toward a stall", () => {
-    const ev = (seq: number, data = {}, undoes: number | null = null) => ({
-      seq,
-      undoes,
-      data,
-    });
+    const ev = (
+      seq: number,
+      data = {},
+      undoes: number | null = null,
+      command = "record",
+    ) => ({ seq, command, undoes, data });
     const since = gmFreeSince([
       ev(1),
       ev(2, { gm: true }),
       ev(3),
       ev(4, {}, 2),
       ev(5, {}, 3),
+      // a secret quest's events are the GM's too (review m10-fixes-3 P2-2), a secret counter's not
+      ev(6, { action: "add", secret: true }, null, "quest"),
+      ev(7, { secret: true }, null, "counter"),
+      ev(8, {}, 6, "undo"),
     ]);
-    expect(since(0)).toBe(3);
-    expect(since(1)).toBe(2);
+    expect(since(0)).toBe(4);
+    expect(since(1)).toBe(3);
   });
   it(`no progress for ${STALL_EVENTS} events or ${STALL_DAYS} in-game days`, () => {
     const qs = add([], 2, { kind: "main", steps: ["Go"] });

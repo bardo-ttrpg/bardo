@@ -3,7 +3,7 @@ import { isArrayOf, isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
 import { isProtected, type Protected } from "../views/lens.ts";
 import type { HeldChange } from "./heldChanges.ts";
-import { eventSpecOf, isStoryEvent } from "./registry.ts";
+import { eventSpecOf, isGmOnlyEvent, isStoryEvent } from "./registry.ts";
 
 export const LOG_VERSION: 1 = 1;
 
@@ -366,7 +366,7 @@ function partingEvents(
           : [{ ...c, ...(c.seen ?? {}) }],
     );
     if (!isStoryEvent(e)) {
-      if (view.gm || e.data.gm !== true)
+      if (view.gm || !isGmOnlyEvent(e))
         for (const c of held) {
           const k = keyOf(c);
           const was = before.get(k) ?? new Map<string, Set<number>>();
@@ -377,8 +377,9 @@ function partingEvents(
         }
       continue;
     }
-    // a GM-only event (--gm) parts nothing a party view sees: it did not happen in their world
-    if (!view.gm && e.data.gm === true) continue;
+    // a GM-only event (--gm, a secret quest's) parts nothing a party view sees: it did not
+    // happen in their world
+    if (!view.gm && isGmOnlyEvent(e)) continue;
     const of = new Set<number>();
     if (spec?.handChange === true)
       for (const c of held)

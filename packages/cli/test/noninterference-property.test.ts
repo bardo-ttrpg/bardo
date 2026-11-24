@@ -877,6 +877,17 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after({ kind: "schedule", delay: "20m" }, { kind: "soon", delay: "1m" }),
     ],
   ],
+  // M10 fixes 4 (P2-2, seed 550158290): a secret quest added between two identical checks parts
+  // nothing in a party view, so the second is a re-roll in both runs
+  [
+    [
+      plain({ kind: "check", rule: "cure", target: "hollis" }),
+      after(
+        { kind: "check", rule: "cure", target: "hollis" },
+        { kind: "quest" },
+      ),
+    ],
+  ],
 ];
 
 describe("no player view tells what a --gm change did (noninterference)", () => {

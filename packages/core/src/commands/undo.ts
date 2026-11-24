@@ -12,6 +12,7 @@ import { isSha256, type Sha256 } from "../hash.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import type { EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
+import { isGmOnlyEvent } from "../log/registry.ts";
 import { stripGmOnly } from "../secrets.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import { GM_TABLE } from "../tables/table.ts";
@@ -99,7 +100,8 @@ export function undoView(
     view && target
       ? eventFor(view.lens, target, eventContext(events, view.claims ?? []))
       : null;
-  const gmOnly = shown === null && target?.data.gm === true;
+  const gmOnly =
+    shown === null && target !== undefined && isGmOnlyEvent(target);
   const gmEnds =
     view && view.lens.kind !== "gm" && target ? gmEndsOf(target) : () => false;
   const { before, ...rest } = o;
@@ -387,7 +389,7 @@ export function decideUndo(
   if (blob.state && engineHash(engine) !== blob.state.after)
     changed.push(".bardo/state.json");
   if (changed.length)
-    return target.data.gm === true
+    return isGmOnlyEvent(target)
       ? refuse(
           "UNDO_CONFLICT",
           `A file that event ${target.seq}, a GM-only event, wrote has changed since.`,
