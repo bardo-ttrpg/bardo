@@ -1408,6 +1408,14 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       seenStep(UNDO),
     ],
   ],
+  // found at 40 runs (seed -1402082673): two identical NPC checks far off are a re-roll only
+  // the GM's check may name; the party's never saw either roll
+  [
+    [
+      seenStep(cond("tamsin", "add", "cursed"), "far-check", "far-check"),
+      unseen("scar-travel"),
+    ],
+  ],
 ];
 
 describe("no player view tells what no party member perceived (unseen-detail noninterference)", () => {

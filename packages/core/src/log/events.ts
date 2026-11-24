@@ -300,11 +300,22 @@ export function rerollsOf(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
   view: RerollView,
+  /** A roll not yet in the log (rerollOf's probe), judged whatever the view shows. */
+  probe: string | null = null,
 ): Map<string, Reroll> {
   const { parting: story, putBack } = partingEvents(events, view);
+  // a player view weighs a roll by no one (the GM's open dice, as ever) and the rolls of the events
+  // it shows: an NPC's roll it never saw is none of its own (review m10-fixes-6, unseen detail)
+  const shown = view.gm
+    ? null
+    : new Set(events.filter((e) => view.shows(e)).map((e) => e.seq));
   const rolls = dice
     .filter(
-      (d): d is RollLine => d.type === "roll" && (view.gm || d.gm !== true),
+      (d): d is RollLine =>
+        d.type === "roll" &&
+        (view.gm ||
+          (d.gm !== true &&
+            (d.who === null || d.id === probe || shown?.has(d.seq) === true))),
     )
     .sort((a, b) => a.seq - b.seq);
   const out = new Map<string, Reroll>();
@@ -432,6 +443,7 @@ export function rerollOf(
       [...dice, probe],
       events,
       draft.gm === true ? { gm: true } : { gm: false, shows },
+      draft.id,
     ).get(draft.id) ?? null
   );
 }

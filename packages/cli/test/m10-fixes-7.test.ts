@@ -479,6 +479,70 @@ describe("The fight view leaves out why someone outside the party left", () => {
   });
 });
 
+describe("A re-roll no party member saw is no part of a player view", () => {
+  it("the same check rolled twice far off is flagged in the GM's check alone", async () => {
+    const dir = example();
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Vask",
+      "--at",
+      "old-mill",
+      "--counter",
+      "pow=20",
+    );
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Mira",
+      "--at",
+      "old-mill",
+      "--counter",
+      "hp=9",
+    );
+    await bardoIn(dir, "setup", "done");
+    await ok(
+      dir,
+      "rules",
+      "add",
+      "shove",
+      "--roll",
+      "1d6",
+      "--band",
+      "4+:hit",
+      "--band=-3:miss",
+    );
+    await ok(dir, "rules", "approve", "shove");
+    const far = [
+      "roll",
+      "--check",
+      "shove",
+      "--who",
+      "vask",
+      "--target",
+      "mira",
+      "--reason",
+      "far",
+    ];
+    await ok(dir, ...far);
+    await ok(dir, ...far);
+    const codes = async (...view: string[]) =>
+      (
+        (await ok(dir, "check", ...view)).data.warnings as { code: string }[]
+      ).map((w) => w.code);
+    expect(await codes()).not.toContain("REROLL");
+    expect(await text(dir, "check")).toContain("rerolls 0");
+    expect(await codes("--gm")).toContain("REROLL");
+  });
+  it("the guide says where such a re-roll is flagged", async () => {
+    expect(await text(example(), "guide")).toContain(
+      "A roll the party's views do not show (an NPC's plain roll, a check where none of them is) is flagged only by `bardo check --gm`.",
+    );
+  });
+});
+
 describe("P3-2: a log written before this branch makes no re-roll main did not flag", () => {
   /** The events as main wrote them: a counter names those present only with a defeat, a move no one watching. */
   const asMainWrote = (dir: string) => {
