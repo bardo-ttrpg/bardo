@@ -13,9 +13,9 @@ import {
 import { eventSpecOf } from "../log/registry.ts";
 import {
   believedCounter,
-  conditionBelief,
   type HeldHistory,
   heldHistory,
+  knewBefore,
 } from "../views/held.ts";
 import { HIDDEN, type Lens } from "../views/lens.ts";
 import { type Beliefs, beliefsOf, believedBefore } from "./set.ts";
@@ -73,15 +73,7 @@ export function eventFor(
           },
           before: (id, c) =>
             believedBefore(context.beliefs, lens.viewers, id, c, e.seq),
-          knew: (holder, condition) =>
-            conditionBelief(
-              context.held,
-              holder,
-              condition,
-              lens.viewers,
-              false,
-              e.seq,
-            ).held,
+          knew: knewBefore(context.held, lens.viewers, e.seq),
           counterBefore: (holder, counter, truth) =>
             believedCounter(context.held, holder, counter, truth, e.seq),
         });

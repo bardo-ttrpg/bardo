@@ -1,5 +1,6 @@
 // The findings of the review of the fourth M10 fix round, each pinned: a player view judges
-// "something happened" only by the events it shows (re-rolls and undo).
+// "something happened" only by the events it shows (re-rolls and undo), a told time counts in a
+// view only while it is that view's latest news.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -157,6 +158,145 @@ describe("P2-1: undo of an event the party's view does not show reads as undo of
     );
     expect(guide).toContain(
       "Only an event a player view shows parts two rolls in that view",
+    );
+  });
+});
+
+/** The example with a check that always dazes its target, and one that dazes for 30 minutes. */
+const dazing = async () => {
+  const dir = example();
+  await ok(dir, "set", "hollis", "pow=20");
+  for (const [id, span] of [
+    ["daze", "10m"],
+    ["daze2", "30m"],
+  ] as const) {
+    await ok(
+      dir,
+      "rules",
+      "add",
+      id,
+      "--roll",
+      "1d6+POW",
+      "--band",
+      "21+:hit",
+      "--band=-20:miss",
+      "--effect",
+      `hit: target gains dazed for ${span}`,
+    );
+    await ok(dir, "rules", "approve", id);
+  }
+  return dir;
+};
+const gmDaze = (dir: string, rule = "daze") =>
+  ok(
+    dir,
+    "roll",
+    "--gm",
+    "--check",
+    rule,
+    "--who",
+    "hollis",
+    "--target",
+    "hollis",
+    "--reason",
+    "trap",
+  );
+const hollis = async (dir: string, ...view: string[]) =>
+  (await text(dir, "scene", ...view))
+    .split("\n")
+    .find((l) => l.includes("Hollis [hollis]")) ?? "";
+const hollisJson = async (dir: string, ...view: string[]) => {
+  const j = await ok(dir, "scene", ...view);
+  const scenes = j.data.scenes as {
+    present: { id?: string; conditions?: string[]; timeLeft?: unknown }[];
+  }[];
+  const h = scenes.flatMap((s) => s.present).find((p) => p.id === "hollis");
+  return { conditions: h?.conditions, timeLeft: h?.timeLeft };
+};
+
+describe("P2-2: a told time counts in a view only while it is that view's latest news", () => {
+  it("told to Tamsin, then shown to Wren with --for: the party has Wren's 30m, and no early end", async () => {
+    const dir = await dazing();
+    await ok(dir, "move", "tamsin", "--to", "square");
+    await gmDaze(dir);
+    await ok(
+      dir,
+      "learn",
+      "tamsin",
+      "Word reaches her that Hollis reels.",
+      "--condition",
+      "hollis:dazed",
+    );
+    await ok(dir, "condition", "hollis", "add", "dazed", "--for", "30m");
+    for (const view of [[], ["--as", "wren"]]) {
+      expect(await hollis(dir, ...view), view.join(" ")).toContain(
+        "[dazed (30m left)]",
+      );
+      expect(await hollisJson(dir, ...view)).toEqual({
+        conditions: ["dazed"],
+        timeLeft: [{ condition: "dazed", left: "30m" }],
+      });
+    }
+    const t = await text(dir, "time", "advance", "15m");
+    expect(t).not.toContain("Hollis is no longer dazed");
+    expect(await text(dir, "history", "-n", "1")).not.toContain(
+      "Hollis is no longer dazed",
+    );
+    for (const view of [[], ["--as", "wren"]])
+      expect(await hollis(dir, ...view), view.join(" ")).toContain(
+        "[dazed (15m left)]",
+      );
+    // Tamsin alone still had only what she was told: it ran out for her
+    expect(await text(dir, "history", "-n", "1", "--as", "tamsin")).toContain(
+      "Hollis is no longer dazed",
+    );
+    await ok(dir, "undo");
+    const j = await ok(dir, "time", "advance", "15m");
+    expect(JSON.stringify(j.data.ended ?? [])).not.toContain("hollis");
+  });
+  it("told to Tamsin, then a later, longer time told to Wren: the party has Wren's, and ends with it", async () => {
+    const dir = await dazing();
+    await gmDaze(dir);
+    await ok(
+      dir,
+      "learn",
+      "tamsin",
+      "Hollis looks unsteady.",
+      "--condition",
+      "hollis:dazed",
+    );
+    await ok(dir, "time", "advance", "5m");
+    await gmDaze(dir, "daze2");
+    await ok(
+      dir,
+      "learn",
+      "wren",
+      "Hollis looks worse now.",
+      "--condition",
+      "hollis:dazed",
+    );
+    expect(await hollis(dir)).toContain("[dazed (30m left)]");
+    expect(await hollis(dir, "--as", "wren")).toContain("[dazed (30m left)]");
+    expect(await hollis(dir, "--as", "tamsin")).toContain("[dazed (5m left)]");
+    const t = await text(dir, "time", "advance", "7m");
+    expect(t).not.toContain("Hollis is no longer dazed");
+    expect(await hollis(dir)).toContain("[dazed (23m left)]");
+    expect(await hollisJson(dir)).toEqual({
+      conditions: ["dazed"],
+      timeLeft: [{ condition: "dazed", left: "23m" }],
+    });
+    expect(await hollis(dir, "--as", "wren")).toContain("[dazed (23m left)]");
+    expect(await hollis(dir, "--as", "tamsin")).not.toContain("dazed");
+    const end = await text(dir, "time", "advance", "30m");
+    expect(end.match(/Hollis is no longer dazed/g)).toHaveLength(1);
+    expect(await hollis(dir)).not.toContain("dazed");
+  });
+});
+
+describe("P2-2: the guide says how the party's view combines told times", () => {
+  it("names the newest news any of them has", async () => {
+    expect(await text(example(), "guide")).toContain(
+      "A view of several characters (the party's) takes the newest news any of them has: a time told to one counts there, and its end comes there, only while nothing newer reached another",
     );
   });
 });

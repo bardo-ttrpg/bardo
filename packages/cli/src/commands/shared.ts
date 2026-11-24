@@ -3,12 +3,12 @@ import {
   believedCounter,
   CALENDAR_PATH,
   type Claim,
-  conditionBelief,
   type EventLine,
   eventContext,
   heldHistory,
   isModuleOn,
   isValidId,
+  knewBefore,
   type Lens,
   moduleOffRefusal,
   type Plan,
@@ -307,8 +307,7 @@ export const beliefsBefore = (store: Store, lens: Lens, seq: number) =>
     const held = heldHistory(events.lines);
     return {
       held,
-      knew: (holder: string, condition: string) =>
-        conditionBelief(held, holder, condition, lens.viewers, false, seq).held,
+      knew: knewBefore(held, lens.viewers, seq),
       counterBefore: (holder: string, counter: string, truth: number | null) =>
         believedCounter(held, holder, counter, truth, seq),
     };

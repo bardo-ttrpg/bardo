@@ -38,8 +38,16 @@ export interface PlayerSummary<D> {
   readonly shown: (seq: number | null) => string | null;
   /** The value the view believed a fact of `id` held before this event changed it (believedBefore). */
   readonly before: (id: string, c: FactChange) => Scalar | null;
-  /** Whether the view believed `holder` had `condition` just before this event (views/held.ts). */
-  readonly knew: (holder: string, condition: string) => boolean;
+  /**
+   * Whether the view believed `holder` had `condition` just before this event (views/held.ts
+   * knewBefore); of the end of a told time (`toldTo`, its learners), also that the time was its
+   * latest news of it.
+   */
+  readonly knew: (
+    holder: string,
+    condition: string,
+    toldTo?: readonly string[],
+  ) => boolean;
   /** What the player views believed a party character's counter held before this event; `truth` when they knew of no --gm change. */
   readonly counterBefore: (
     holder: string,
@@ -151,7 +159,7 @@ const nameIn = (s: PlayerSummary<unknown>) => (id: string) =>
  */
 const withEnded = (s: PlayerSummary<Data>): string =>
   typeof s.data.shown === "string"
-    ? `${s.data.shown}${endedWords(s.data.ended, (h, c, w) => s.knew(h, c) && s.witnessed(w), nameIn(s))}`
+    ? `${s.data.shown}${endedWords(s.data.ended, (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w), nameIn(s))}`
     : s.e.summary;
 const witnessedEnded = (s: PlayerSummary<Data>) =>
   s.witnessed(s.data.witnesses) ? withEnded(s) : null;
@@ -248,7 +256,7 @@ function fightEnd(s: PlayerSummary<Data>): string | null {
     s.lens.viewers,
     nameIn(s),
   );
-  return `${text}${endedWords(d.ended, (h, c, w) => s.knew(h, c) && s.witnessed(w), nameIn(s))}`;
+  return `${text}${endedWords(d.ended, (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w), nameIn(s))}`;
 }
 
 const isIds = (x: unknown) =>

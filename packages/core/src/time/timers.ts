@@ -331,19 +331,28 @@ export const endedData = (ended: readonly EndedSeen[]) =>
 
 /**
  * The conditions that ended, as a view names their holders: for a player view, only those it
- * knew of (`knew`, just before the event) and saw end, one of its viewers there.
+ * knew of (`knew`, just before the event) and saw end, one of its viewers there; of a told
+ * time's end, only one that was its latest news.
  */
 export const endedView = (
   ended: readonly (Ended & { readonly witnesses?: readonly string[] })[],
   lens: Lens,
-  knew: (holder: string, condition: string) => boolean = () => true,
+  knew: (
+    holder: string,
+    condition: string,
+    toldTo?: readonly string[],
+  ) => boolean = () => true,
 ) =>
   ended
     .filter((e) =>
       lens.kind === "gm"
         ? !e.shown && !e.told
         : !e.gm &&
-          knew(e.holder, e.condition) &&
+          knew(
+            e.holder,
+            e.condition,
+            e.told ? (e.witnesses ?? []) : undefined,
+          ) &&
           (e.witnesses ?? []).some((w) => lens.viewers.includes(w)),
     )
     // a told end and the truth's own, each seen by one of the viewers, are one end to the view

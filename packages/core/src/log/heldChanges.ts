@@ -35,6 +35,11 @@ export type HeldChange =
       readonly observed?: true;
       /** Told by learn --condition: the witness keeps it across meetings until the party's world changes it. */
       readonly told?: true;
+      /**
+       * The end of a time learn --condition told (its witnesses are its learners): news to a view
+       * only while that told time is the view's latest news of it (views/held.ts conditionBelief).
+       */
+      readonly toldEnd?: true;
     }
   | {
       /** Whether the holder is in the running fight: a check's defeat takes them out, fight join brings them in. */
@@ -181,6 +186,7 @@ export function endedChanges(d: Data): HeldChange[] {
           after: false,
           witnesses: ids(x.witnesses),
           observed: true as const,
+          toldEnd: true as const,
         },
       ];
     // an end in the party's world alone leaves the truth as it was

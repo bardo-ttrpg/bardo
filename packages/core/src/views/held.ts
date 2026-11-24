@@ -173,7 +173,18 @@ export interface ConditionBelief {
   readonly held: boolean;
   /** Their latest news of it is the latest change: what they know of how long it lasts is true. */
   readonly current: boolean;
+  /**
+   * The viewers whose told time (learn --condition) is the view's latest news of it: that time,
+   * and its end, count in the view; no other told time does (review m10-fixes-4 P2-2).
+   */
+  readonly told: readonly string[];
 }
+
+const toldTo = (
+  c: ConditionChange | undefined,
+  viewers: readonly string[],
+): readonly string[] =>
+  c?.told === true ? c.witnesses.filter((w) => viewers.includes(w)) : [];
 
 /**
  * Whether `viewers` believe `holder` has `condition` just before event `upTo`: as the latest
@@ -182,7 +193,9 @@ export interface ConditionBelief {
  * or as the party's world has it (`truthHeld`) when no event ever did (a condition from before
  * Bardo logged who saw it, which only the holder's own history showed); anyone else knows
  * nothing of it. Their news is current only when they witnessed the latest change itself: an
- * observation tells whether the holder has it, never how long it lasts.
+ * observation tells whether the holder has it, never how long it lasts. The end of a told time
+ * is news to them only while that time is their latest news: in a view of several viewers, one's
+ * later news outlasts another's older told time.
  */
 export function conditionBelief(
   history: HeldHistory,
@@ -200,6 +213,11 @@ export function conditionBelief(
     if (c.observed !== true) lastChange = i;
     if (c.seq >= upTo) continue;
     if (!c.witnesses.some((w) => viewers.includes(w))) continue;
+    if (
+      c.toldEnd === true &&
+      !toldTo(all[best], viewers).some((w) => c.witnesses.includes(w))
+    )
+      continue;
     best = i;
     if (c.observed !== true) bestChange = i;
   }
@@ -208,14 +226,29 @@ export function conditionBelief(
     return {
       held: seen.after,
       current: bestChange >= 0 && bestChange === lastChange,
+      told: toldTo(seen, viewers),
     };
-  if (!viewers.includes(holder)) return { held: false, current: false };
+  if (!viewers.includes(holder))
+    return { held: false, current: false, told: [] };
   // what someone else saw or was told is no change of it
   const first = all.find((c) => c.observed !== true);
   return first
-    ? { held: first.before, current: false }
-    : { held: truthHeld, current: true };
+    ? { held: first.before, current: false, told: [] }
+    : { held: truthHeld, current: true, told: [] };
 }
+
+/**
+ * Whether `viewers` knew of a condition just before event `upTo` (conditionBelief); of the end
+ * of a told time (`toldTo`, its learners), also that the time was their latest news of it.
+ */
+export const knewBefore =
+  (history: HeldHistory, viewers: readonly string[], upTo: number) =>
+  (holder: string, condition: string, toldTo?: readonly string[]) => {
+    const b = conditionBelief(history, holder, condition, viewers, false, upTo);
+    return (
+      b.held && (toldTo === undefined || b.told.some((w) => toldTo.includes(w)))
+    );
+  };
 
 /**
  * The conditions `viewers` believe an entity has (conditionBelief), by name, and those whose
@@ -228,7 +261,12 @@ export function believedConditions(
   viewers: readonly string[],
   history: HeldHistory,
   masks: readonly Mask[] | undefined,
-): { readonly conditions: string[]; readonly current: ReadonlySet<string> } {
+): {
+  readonly conditions: string[];
+  readonly current: ReadonlySet<string>;
+  /** Of each condition, the viewers whose told time is the latest news of it (ConditionBelief). */
+  readonly told: ReadonlyMap<string, readonly string[]>;
+} {
   const prefix = keyOf(e.header.id, "");
   const shown = shownConditions(e.header.id, e.header.conditions, masks);
   const names = [
@@ -241,6 +279,7 @@ export function believedConditions(
   ].sort();
   const conditions: string[] = [];
   const current = new Set<string>();
+  const told = new Map<string, readonly string[]>();
   for (const c of names) {
     const b = conditionBelief(
       history,
@@ -252,8 +291,9 @@ export function believedConditions(
     if (!b.held) continue;
     conditions.push(c);
     if (b.current) current.add(c);
+    if (b.told.length) told.set(c, b.told);
   }
-  return { conditions, current };
+  return { conditions, current, told };
 }
 
 /**

@@ -117,11 +117,17 @@ export function effectWords(fx: unknown, words: HeldWords): string[] {
 
 /**
  * "; Gob is no longer bleeding" for the conditions that ended in an event and that the view
- * saw end: it knew of the condition, and one of its viewers was there when it ended.
+ * saw end: it knew of the condition, and one of its viewers was there when it ended. `sees`
+ * gets a told time's learners (`told`) for the end of one.
  */
 export function endedWords(
   ended: unknown,
-  sees: (holder: string, condition: string, witnesses: unknown) => boolean,
+  sees: (
+    holder: string,
+    condition: string,
+    witnesses: unknown,
+    told: readonly string[] | undefined,
+  ) => boolean,
   name: (id: string) => string,
 ): string {
   const seen = new Set<string>();
@@ -131,7 +137,16 @@ export function endedWords(
         !isRecord(x) ||
         typeof x.holder !== "string" ||
         typeof x.condition !== "string" ||
-        !sees(x.holder, x.condition, x.witnesses)
+        !sees(
+          x.holder,
+          x.condition,
+          x.witnesses,
+          x.told === true
+            ? (Array.isArray(x.witnesses) ? x.witnesses : []).filter(
+                (w): w is string => typeof w === "string",
+              )
+            : undefined,
+        )
       )
         return [];
       // a told end and the truth's own, each seen by one of the viewers, are one end to the view
