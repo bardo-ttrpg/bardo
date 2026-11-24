@@ -34,6 +34,8 @@ import {
   type Sides,
 } from "./effects.ts";
 import { type Plan, plan, type RollDraft, validLine } from "./plan.ts";
+import { leakRefusal } from "./playSession.ts";
+import type { RecapLeak } from "./recap.ts";
 import { addsSecretStat, rollIdFor, statsOf } from "./stats.ts";
 
 export { addsSecretStat, MAX_STAT, rollIdFor, statsOf } from "./stats.ts";
@@ -63,6 +65,7 @@ export interface OpposedRollOutput {
   readonly who: string | null;
   readonly vs: string;
   readonly reason: string | null;
+  readonly label?: string;
   readonly attacker: RollDraft;
   readonly defender: RollDraft;
   readonly winner: Winner;
@@ -225,8 +228,10 @@ export interface RollInput {
   readonly vs?: string | null;
   /** A GM-only roll (bardo roll --gm): no player view shows it or its total. */
   readonly gm?: boolean;
-  /** Who the check's `target` effects land on (--target). */
+  /** Whom the roll is about (--target): a check's `target` effects land on them. */
   readonly target?: string | null;
+  /** A short public label (--label): every view that shows the roll shows it, and it keys the roll. */
+  readonly label?: string | null;
   /** A situational modifier (--mod, such as "+2") and why (--mod-reason). */
   readonly mod?: string | null;
   readonly modReason?: string | null;
@@ -251,7 +256,12 @@ export interface RollWorld {
   };
   readonly rule: (check: string) => RuleLookup;
   readonly recorded: ReadonlySet<string>;
+  /** What a public text gives away that only the GM knows (recapChecker), for --label. */
+  readonly leaks?: (text: string) => RecapLeak | null;
 }
+
+/** The longest public label a roll takes. */
+export const MAX_LABEL = 60;
 
 const ISSUE_TEXT: Record<string, string> = {
   TOO_LONG: "The expression is longer than 64 characters.",
@@ -426,11 +436,17 @@ export function decideRoll(
       "--reason must be one line of up to 200 characters.",
     );
   const targetId = input.target ?? null;
-  if (targetId !== null && asked.check === null)
-    return refuse(
-      "USAGE",
-      "--target needs --check: a rule's effects land on it.",
-    );
+  const label = input.label ?? null;
+  if (label !== null) {
+    if (label.trim() === "" || !validLine(label, MAX_LABEL))
+      return refuse(
+        "BAD_TEXT",
+        `--label must be one line of up to ${MAX_LABEL} characters.`,
+      );
+    // the label is the party's to read: the recap's leak check guards it (review m10-fixes-8 P3-1)
+    const leak = world.leaks?.(label) ?? null;
+    if (leak) return leakRefusal("The --label", leak);
+  }
   let rolling: Rolling;
   if (asked.check === null)
     rolling = { rule: null, expr: asked.given, vs: null };
@@ -580,8 +596,13 @@ export function decideRoll(
     ),
     ...(input.gm ? { gm: true } : {}),
     ...(withMod ? modData : {}),
+    ...(label === null ? {} : { label }),
   });
   const why = input.reason ? ` (${input.reason})` : "";
+  const labelled = label === null ? "" : ` — ${label}`;
+  // the dice a check's effects roll belong to it: a separate check's are separate too
+  const ofThis = (rolls: readonly RollDraft[]): RollDraft[] =>
+    label === null ? [...rolls] : rolls.map((r) => ({ ...r, label }));
   const nameOf = (id: string) =>
     effectWorld?.entities.get(id)?.header.name ?? id;
   // Who saw the roll (a check, or someone's plain roll): its sides, and whoever perceived them
@@ -716,7 +737,7 @@ export function decideRoll(
         : o.winner === "defender"
           ? (o.defender.band ?? null)
           : null;
-    const head = `${input.gm ? "GM-only: " : ""}${input.who} vs ${other}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${modText(modifier.mod, modifier.reason)}`;
+    const head = `${input.gm ? "GM-only: " : ""}${input.who} vs ${other}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${modText(modifier.mod, modifier.reason)}${labelled}`;
     const fx = effectsParts(applyFor(band, sides, 2), band, sides, head);
     return plan({
       command: "roll",
@@ -742,7 +763,7 @@ export function decideRoll(
         ...seenData,
         ...(fx?.data ?? {}),
       },
-      rolls: [a, d, ...(fx?.plan.rolls ?? [])],
+      rolls: [a, d, ...ofThis(fx?.plan.rolls ?? [])],
       ...(fx ? { changes: fx.plan.changes, state: fx.plan.state } : {}),
       output: {
         check: opposedRule.id,
@@ -750,6 +771,7 @@ export function decideRoll(
         who: input.who,
         vs: other,
         reason: input.reason,
+        ...(label === null ? {} : { label }),
         attacker: a,
         defender: d,
         winner: o.winner,
@@ -772,7 +794,7 @@ export function decideRoll(
     true,
   );
   const band = draft.band ?? null;
-  const head = `${input.gm ? "GM-only: " : ""}${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}${draft.naturalBand && rule ? ` (a natural ${rule.naturals[draft.naturalBand]})` : ""}` : ""}${modText(modifier.mod, modifier.reason)}`;
+  const head = `${input.gm ? "GM-only: " : ""}${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}${draft.naturalBand && rule ? ` (a natural ${rule.naturals[draft.naturalBand]})` : ""}` : ""}${modText(modifier.mod, modifier.reason)}${labelled}`;
   const fx = effectsParts(
     applyFor(band, rollerWins, 1),
     band,
@@ -798,7 +820,7 @@ export function decideRoll(
       ...seenData,
       ...(fx?.data ?? {}),
     },
-    rolls: [draft, ...(fx?.plan.rolls ?? [])],
+    rolls: [draft, ...ofThis(fx?.plan.rolls ?? [])],
     ...(fx ? { changes: fx.plan.changes, state: fx.plan.state } : {}),
     output: { ...draft, band, ...(fx ? { effects: fx.output } : {}) },
     warnings: [...warnings, ...(fx?.plan.warnings ?? [])],

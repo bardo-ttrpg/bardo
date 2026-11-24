@@ -1492,6 +1492,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             ...(r.effect === undefined ? {} : { effect: r.effect }),
             ...(r.mod === undefined ? {} : { mod: r.mod }),
             ...(r.modReason === undefined ? {} : { modReason: r.modReason }),
+            ...(r.label === undefined ? {} : { label: r.label }),
           })),
           ...plan.voids.map((id) => ({
             v: LOG_VERSION,

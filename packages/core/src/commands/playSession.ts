@@ -34,7 +34,7 @@ export interface SessionOutput {
 }
 
 /** The refusal of a player-facing text that gives away what only the GM knows (recapChecker). */
-const leakRefusal = (what: string, leak: RecapLeak) => {
+export const leakRefusal = (what: string, leak: RecapLeak) => {
   const quoted = (ws: readonly string[]) => ws.map((w) => `“${w}”`);
   const gm = [
     ...quoted(leak.words),

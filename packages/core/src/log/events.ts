@@ -52,6 +52,8 @@ export interface RollLine {
   readonly effect?: string;
   readonly mod?: number;
   readonly modReason?: string;
+  /** A public label (roll --label): shown wherever the roll is, and part of what makes it a separate roll. */
+  readonly label?: string;
 }
 
 export interface VoidLine {
@@ -166,6 +168,7 @@ export function parseDiceLine(text: string): DiceLine | null {
   if (!(o.effect === undefined || isStr(o.effect))) return null;
   if (!(o.mod === undefined || isInt(o.mod))) return null;
   if (!(o.modReason === undefined || isStr(o.modReason))) return null;
+  if (!(o.label === undefined || isStr(o.label))) return null;
   return {
     ...o,
     v: LOG_VERSION,
@@ -243,15 +246,19 @@ export const reasonKey = (s: string) =>
 
 export const sameReason = (a: string, b: string) =>
   reasonKey(a) === reasonKey(b);
+/** A roll's public label as a key part: every view that shows the roll shows it. */
+const labelKey = (r: Pick<RollLine, "label">) =>
+  r.label === undefined ? "" : `|label:${reasonKey(r.label)}`;
+
 /**
- * What makes two rolls the same roll: who, the check or table, and the reason (or the dice, with
- * none). Whether a roll is GM-only is no part of it: peeking with --gm, then rolling for the party,
- * is a re-roll.
+ * What makes two rolls the same roll: who, the check or table, the reason (or the dice, with
+ * none) and the label. Whether a roll is GM-only is no part of it: peeking with --gm, then rolling
+ * for the party, is a re-roll.
  */
 const rollKey = (
-  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table">,
+  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table" | "label">,
 ) =>
-  `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${reasonKey(r.reason)}`}`;
+  `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${reasonKey(r.reason)}`}${labelKey(r)}`;
 
 /** The people an event of rolls is about: who rolled, against whom, at whom. */
 export interface RollSides {
@@ -262,12 +269,12 @@ export interface RollSides {
 
 /**
  * The key of a roll as a player view sees it: with `party`, a roll by someone whose event is about
- * no party character keys on who, the check or table, the dice and the sides, never on the GM's
- * reason, which that view does not show (review m10-fixes-7 P2-1). Rolls by no one, and those
- * about a party character, key as the GM's view keys them.
+ * no party character keys on who, the check or table, the dice, the sides and the public label,
+ * never on the GM's reason, which that view does not show (review m10-fixes-7 P2-1). Rolls by no
+ * one, and those about a party character, key as the GM's view keys them.
  */
 const shownKey = (
-  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table">,
+  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table" | "label">,
   sides: RollSides,
   party: readonly string[] | undefined,
 ) => {
@@ -276,7 +283,7 @@ const shownKey = (
   if (about.some((id) => typeof id === "string" && party.includes(id)))
     return rollKey(r);
   const side = (x: unknown) => (typeof x === "string" ? x : "");
-  return `${r.who}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}expr:${r.expr}|sides:${side(sides.who)},${side(sides.vs)},${side(sides.target)}`;
+  return `${r.who}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}expr:${r.expr}|sides:${side(sides.who)},${side(sides.vs)},${side(sides.target)}${labelKey(r)}`;
 };
 
 /**
@@ -471,7 +478,7 @@ export function rerollOf(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
   draft: Pick<RollLine, "who" | "reason" | "expr" | "check" | "seq" | "id"> &
-    Pick<Partial<RollLine>, "gm" | "table">,
+    Pick<Partial<RollLine>, "gm" | "table" | "label">,
   shows: (e: EventLine) => boolean,
   /** The party, and the sides the new roll's event will record: what a player view keys it on. */
   party?: { readonly party: readonly string[]; readonly sides: RollSides },

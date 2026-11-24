@@ -427,3 +427,169 @@ describe("P2-2: a player view counts a fight's rounds and turns from its first s
     );
   });
 });
+
+describe("P3-1: a separate roll can say so where the party sees it", () => {
+  const pilgrim = async () => {
+    const dir = example();
+    await bardoIn(dir, "setup", "done");
+    return dir;
+  };
+  const attack = (...extra: string[]) => [
+    "roll",
+    "1d6",
+    "--who",
+    "hooded-pilgrim",
+    ...extra,
+  ];
+  it("the review's two attacks, each with --target: no re-roll, and each party view shows the reason", async () => {
+    // p3-twoattacks.sh
+    const dir = await pilgrim();
+    await ok(dir, ...attack("--target", "wren", "--reason", "claws at Wren"));
+    const second = await ok(
+      dir,
+      ...attack("--target", "tamsin", "--reason", "bites Tamsin"),
+    );
+    expect(second.warnings.map((w) => w.code)).not.toContain("REROLL");
+    expect(await text(dir, "history", "-n", "2")).not.toContain("REROLL");
+    expect(await text(dir, "check")).toMatch(/rerolls 0/);
+    expect(await text(dir, "history", "-n", "2", "--as", "wren")).toContain(
+      "(claws at Wren)",
+    );
+  });
+  it("--label marks a separate roll in every view, and is part of what makes it one", async () => {
+    const dir = await pilgrim();
+    await ok(dir, ...attack("--label", "first claw", "--reason", "x"));
+    const second = await ok(
+      dir,
+      ...attack("--label", "second claw", "--reason", "x"),
+    );
+    expect(second.warnings.map((w) => w.code)).not.toContain("REROLL");
+    for (const view of [[], ["--as", "wren"], ["--as", "tamsin"]])
+      expect(await text(dir, "history", "-n", "2", ...view)).toMatch(
+        /hooded-pilgrim rolled 1d6 = \d+ — first claw\n.*rolled 1d6 = \d+ — second claw\n/,
+      );
+    expect(await text(dir, "check")).toMatch(/rerolls 0/);
+    expect(await text(dir, "check", "--gm")).toMatch(/rerolls 0/);
+    // the same label again, with nothing in between, is the same roll
+    const third = await ok(
+      dir,
+      ...attack("--label", "Second  claw.", "--reason", "y"),
+    );
+    expect(third.warnings.map((w) => w.code)).toContain("REROLL");
+  });
+  it("a check between NPCs after damage by hand: a --label parts the second exchange, a new reason does not", async () => {
+    // p3-newreason.sh
+    const dir = example();
+    await ok(dir, "rules", "approve", "struggle");
+    await bardoIn(dir, "setup", "done");
+    const check = (...extra: string[]) => [
+      "roll",
+      "--check",
+      "struggle",
+      "--who",
+      "hollis",
+      "--target",
+      "hooded-pilgrim",
+      ...extra,
+    ];
+    await ok(dir, ...check("--reason", "first exchange"));
+    await ok(dir, "counter", "hooded-pilgrim", "hp", "-2", "--reason", "x");
+    const reworded = await ok(dir, ...check("--reason", "a new reason"));
+    expect(reworded.warnings.map((w) => w.code)).toContain("REROLL");
+    await ok(dir, "undo");
+    const labelled = await ok(
+      dir,
+      ...check("--reason", "a new reason", "--label", "second exchange"),
+    );
+    expect(labelled.warnings.map((w) => w.code)).not.toContain("REROLL");
+    expect(await text(dir, "history", "-n", "1")).toContain(
+      "— second exchange",
+    );
+  });
+  it("the reply to a re-roll the party keys without the reason says how to mark a separate roll", async () => {
+    const dir = await pilgrim();
+    await ok(dir, ...attack("--reason", "claws at Wren"));
+    const r = await ok(dir, ...attack("--reason", "bites Tamsin"));
+    const w = r.warnings.find((x) => x.code === "REROLL")?.message ?? "";
+    expect(w).toContain("--target <whom it is about>");
+    expect(w).toContain('--label "<what it is>"');
+    expect(w).toContain("bardo record what the first did");
+    expect(w).not.toContain("Narrate the first result");
+  });
+  it("a label goes through the recap's leak check, and must be one short line", async () => {
+    const dir = await pilgrim();
+    const leak = await refused(
+      dir,
+      ...attack("--label", "Sister Ide strikes", "--reason", "x"),
+    );
+    expect(leak.error.code).toBe("RECAP_LEAK");
+    expect(leak.error.message).toContain("The --label is player-facing");
+    const long = await refused(
+      dir,
+      ...attack("--label", "a".repeat(61), "--reason", "x"),
+    );
+    expect(long.error.code).toBe("BAD_TEXT");
+    expect(await text(dir, "history", "--gm")).not.toContain("Sister Ide");
+  });
+  it("the guide says how, and its hand-damage advice works between NPCs", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "When it is a separate roll (a second attack, on someone else), say so where the party sees it",
+    );
+    expect(guide).toContain(
+      "A new `--reason` is not enough for a check between NPCs: the party never sees your reason.",
+    );
+    expect(guide).toContain(
+      '`bardo roll <dice> [--who] [--target <id>] [--label "<text>"] [--reason] [--gm]`',
+    );
+  });
+});
+
+describe("P3-2: an NPC's table roll in front of the party is theirs to see and weigh", () => {
+  const tables = async () => {
+    const dir = example();
+    await ok(
+      dir,
+      "table",
+      "add",
+      "complication",
+      "--from",
+      "starter:complication",
+    );
+    await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+    await bardoIn(dir, "setup", "done");
+    return dir;
+  };
+  const roll = (who: string, reason: string) => [
+    "table",
+    "roll",
+    "complication",
+    "--who",
+    who,
+    "--reason",
+    reason,
+  ];
+  it("in front of the party: the repeat warns in the reply and the party's check, and history shows no reason", async () => {
+    // p3-tablewho.sh
+    const dir = await tables();
+    await ok(dir, ...roll("hollis", "hollis hides the key"));
+    const second = await ok(
+      dir,
+      ...roll("hollis", "hollis lies about the cult"),
+    );
+    expect(second.warnings.map((w) => w.code)).toContain("REROLL");
+    expect(await text(dir, "check")).toMatch(/rerolls 1/);
+    const h = await text(dir, "history", "-n", "2");
+    expect(h).toMatch(/table: hollis rolled on Complication/);
+    expect(h).not.toMatch(/hides the key|lies about/);
+  });
+  it("far off: only check --gm flags it, and no player view shows it", async () => {
+    const dir = await tables();
+    await ok(dir, ...roll("orla", "orla's plan"));
+    const second = await ok(dir, ...roll("orla", "orla's plan"));
+    expect(second.warnings.map((w) => w.code)).not.toContain("REROLL");
+    expect(await text(dir, "check")).toMatch(/rerolls 0/);
+    expect(await text(dir, "check", "--gm")).toMatch(/rerolls 1/);
+    expect(await text(dir, "history")).not.toContain("Complication");
+  });
+});

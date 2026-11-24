@@ -29,6 +29,8 @@ export interface RollDraft {
   /** A situational modifier added to the check's total, and why. */
   readonly mod?: number;
   readonly modReason?: string;
+  /** The roll's public label (roll --label): every view that shows the roll shows it, and it keys the roll. */
+  readonly label?: string;
 }
 
 /** A file a command writes: the text it will hold afterwards. */

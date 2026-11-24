@@ -855,9 +855,12 @@ export const EVENT_SPECS: readonly EventSpec[] = [
         gate: "creation",
         creation: (d, party) => d.gm !== true && mine(party)(d.who),
         writes: [],
-        // Like a roll: a GM-only one shows to no player view; another to the party when a party character rolled it.
-        player: ({ e, data, seen }) =>
-          data.gm !== true && seen(data.who) ? e.summary : null,
+        // Like a roll: a GM-only one shows to no player view; another to those who saw it (`seen`:
+        // its roller and who perceived them), without the GM's reason when it is about no party character.
+        player: (s) =>
+          s.data.gm !== true && (s.seen(s.data.who) || s.witnessed(s.data.seen))
+            ? gmReasonOut(s, s.e.summary, s.data.who)
+            : null,
         story: false,
       },
     },

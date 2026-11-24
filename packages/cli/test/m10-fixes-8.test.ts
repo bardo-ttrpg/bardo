@@ -431,7 +431,7 @@ describe("P2-2: an NPC's plain roll written before who saw it was recorded", () 
 describe("P3-1: the guide says hand damage to an NPC parts nothing for the party", () => {
   it("in the combat section, with what to do instead", async () => {
     expect(await text(example(), "guide")).toContain(
-      "Damage applied by hand to an NPC (`bardo counter`) is invisible to the party, so the same check made again reads as a re-roll to them: prefer a rule's effects, or give the next check a new `--reason`.",
+      'Damage applied by hand to an NPC (`bardo counter`) is invisible to the party, so the same check made again reads as a re-roll to them: prefer a rule\'s effects, or `bardo record` what the hit did before the next check, or give the next check a `--label` the party sees (`--label "second exchange"`). A new `--reason` is not enough for a check between NPCs: the party never sees your reason.',
     );
   });
 });

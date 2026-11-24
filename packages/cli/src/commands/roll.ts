@@ -21,6 +21,7 @@ import {
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
+import { leakCheck } from "./session.ts";
 import {
   beliefsBefore,
   calendarOf,
@@ -115,7 +116,13 @@ export const roll = Command.make(
     ),
     target: Flag.String("target").pipe(
       Flag.withDescription(
-        "Who the check's target effects land on (with --vs, the opponent unless this says otherwise)",
+        "Whom the roll is about; a check's target effects land on them (with --vs, the opponent unless this says otherwise)",
+      ),
+      Flag.optional,
+    ),
+    label: Flag.String("label").pipe(
+      Flag.withDescription(
+        'A short public label the party sees with the roll, such as "second attack": it marks a separate roll',
       ),
       Flag.optional,
     ),
@@ -172,6 +179,8 @@ export const roll = Command.make(
         const { map } = yield* store.entities;
         const { calendar } = yield* calendarOf(store);
         const before = yield* store.logs;
+        const label = opt(input.label);
+        const leaks = label === null ? undefined : yield* leakCheck(store);
         const r = yield* store.commit((ctx) =>
           Effect.gen(function* () {
             const rule =
@@ -186,6 +195,7 @@ export const roll = Command.make(
                 vs,
                 gm: input.gm,
                 target: targetId,
+                label,
                 mod: opt(input.mod),
                 modReason: opt(input.modReason),
                 force: input.force,
@@ -196,6 +206,7 @@ export const roll = Command.make(
                 target,
                 rule: () => rule,
                 recorded: recordedApprovals(events.lines),
+                ...(leaks ? { leaks } : {}),
                 effects: {
                   engine: engineOf(ctx),
                   combatOn: isModuleOn(config, "combat"),
@@ -231,10 +242,13 @@ export const roll = Command.make(
           if (of)
             warnings.push({
               code: "REROLL",
-              message: `${draft.id} repeats ${of.of} ${rerollBetween(of)}${of.unreasoned ? ", as the party sees them: your --reason on a roll about no party character is no part of what they see" : ""}. Narrate the first result.`,
+              message: of.unreasoned
+                ? `${draft.id} repeats ${of.of} ${rerollBetween(of)}, as the party sees them: your --reason on a roll about no party character is no part of what they see. If these are two separate actions, say so where the party sees it: give the roll --target <whom it is about> or a --label "<what it is>", or bardo record what the first did before you roll again.`
+                : `${draft.id} repeats ${of.of} ${rerollBetween(of)}. Narrate the first result.`,
             });
         }
-        const why = (d: ShownRoll) => (d.reason ? ` (${d.reason})` : "");
+        const why = (d: ShownRoll) =>
+          `${d.reason ? ` (${d.reason})` : ""}${label === null ? "" : ` — ${label}`}`;
         const { counterBefore, knew } = yield* beliefsBefore(
           store,
           lens,
