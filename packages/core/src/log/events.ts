@@ -253,14 +253,41 @@ const rollKey = (
 ) =>
   `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${reasonKey(r.reason)}`}`;
 
+/** The people an event of rolls is about: who rolled, against whom, at whom. */
+export interface RollSides {
+  readonly who: unknown;
+  readonly vs?: unknown;
+  readonly target?: unknown;
+}
+
+/**
+ * The key of a roll as a player view sees it: with `party`, a roll by someone whose event is about
+ * no party character keys on who, the check or table, the dice and the sides, never on the GM's
+ * reason, which that view does not show (review m10-fixes-7 P2-1). Rolls by no one, and those
+ * about a party character, key as the GM's view keys them.
+ */
+const shownKey = (
+  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table">,
+  sides: RollSides,
+  party: readonly string[] | undefined,
+) => {
+  if (party === undefined || r.who === null) return rollKey(r);
+  const about = [sides.who, sides.vs, sides.target];
+  if (about.some((id) => typeof id === "string" && party.includes(id)))
+    return rollKey(r);
+  const side = (x: unknown) => (typeof x === "string" ? x : "");
+  return `${r.who}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}expr:${r.expr}|sides:${side(sides.who)},${side(sides.vs)},${side(sides.target)}`;
+};
+
 /**
  * A roll that repeats an earlier one: which, and what came in between: nothing, or only changes
  * by hand putting back what a check did (`reverted`: what the first roll did, or what another
- * check did).
+ * check did). `unreasoned`: the view keyed them without the GM's reason, which it does not show.
  */
 export interface Reroll {
   readonly of: string;
   readonly reverted: "first" | "another" | false;
+  readonly unreasoned?: true;
 }
 
 /** How a REROLL message says what came between the two rolls, truly whichever check was put back. */
@@ -278,7 +305,12 @@ export const rerollBetween = (r: Reroll) =>
  */
 export type RerollView =
   | { readonly gm: true }
-  | { readonly gm: false; readonly shows: (e: EventLine) => boolean };
+  | {
+      readonly gm: false;
+      readonly shows: (e: EventLine) => boolean;
+      /** The party, whose views never show the GM's reason on a roll about no party character. */
+      readonly party?: readonly string[];
+    };
 
 /**
  * Map from a roll id to the id of the earlier roll it repeats, as a view sees the log. The GM sees
@@ -302,6 +334,8 @@ export function rerollsOf(
   view: RerollView,
   /** A roll not yet in the log (rerollOf's probe), judged whatever the view shows. */
   probe: string | null = null,
+  /** The probe's sides, as its event will record them. */
+  probeSides: RollSides | null = null,
 ): Map<string, Reroll> {
   const { parting: story, putBack } = partingEvents(events, view);
   // a player view weighs a roll by no one (the GM's open dice, as ever) and the rolls of the events
@@ -320,6 +354,7 @@ export function rerollsOf(
     .sort((a, b) => a.seq - b.seq);
   const out = new Map<string, Reroll>();
   const last = new Map<string, RollLine>();
+  const bySeq = new Map(events.map((e) => [e.seq, e]));
   let s = 0;
   const sorted = [...story].sort((a, b) => a - b);
   for (const r of rolls) {
@@ -331,8 +366,17 @@ export function rerollsOf(
       last.clear();
       s++;
     }
-    const k = rollKey(r);
+    const sides =
+      r.id === probe && probeSides !== null
+        ? probeSides
+        : ((bySeq.get(r.seq)?.data as RollSides | undefined) ?? { who: r.who });
+    const k = view.gm ? rollKey(r) : shownKey(r, sides, view.party);
     const prev = last.get(k);
+    // the view left out a reason the GM gave one of them
+    const unreasoned =
+      prev !== undefined &&
+      k !== rollKey(r) &&
+      (r.reason !== null || prev.reason !== null);
     // The rolls of one event (a table rolled three times, the oracle's two dice) never repeat each
     // other: a later event's roll repeats the first of them.
     if (prev?.seq === r.seq) continue;
@@ -345,6 +389,7 @@ export function rerollsOf(
           : between.length
             ? "another"
             : false,
+        ...(unreasoned ? { unreasoned: true as const } : {}),
       });
     }
     last.set(k, r);
@@ -428,6 +473,8 @@ export function rerollOf(
   draft: Pick<RollLine, "who" | "reason" | "expr" | "check" | "seq" | "id"> &
     Pick<Partial<RollLine>, "gm" | "table">,
   shows: (e: EventLine) => boolean,
+  /** The party, and the sides the new roll's event will record: what a player view keys it on. */
+  party?: { readonly party: readonly string[]; readonly sides: RollSides },
 ): Reroll | null {
   const probe: RollLine = {
     ...draft,
@@ -442,8 +489,15 @@ export function rerollOf(
     rerollsOf(
       [...dice, probe],
       events,
-      draft.gm === true ? { gm: true } : { gm: false, shows },
+      draft.gm === true
+        ? { gm: true }
+        : {
+            gm: false,
+            shows,
+            ...(party ? { party: party.party } : {}),
+          },
       draft.id,
+      party?.sides ?? null,
     ).get(draft.id) ?? null
   );
 }

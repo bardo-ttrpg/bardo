@@ -1,15 +1,30 @@
 // The findings of the review of the seventh M10 fix round, each pinned. One rule says who perceives
 // what (core world/perception.ts), and every path asks it: a meeting, a far fight, a re-roll's key,
 // an NPC's roll in front of the party, a modifier's reason and time an unseen journey spent.
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+
+// fixed dice, started anew with each campaign, so that twins roll alike
+const dice = vi.hoisted(() => ({ n: 1 }));
+vi.mock("node:crypto", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:crypto")>();
+  return {
+    ...real,
+    randomInt: (max: number) => {
+      dice.n = (dice.n * 48271) % 2147483647;
+      return dice.n % max;
+    },
+  };
+});
 
 const made: string[] = [];
 afterAll(() => {
   for (const d of made) cleanup(d);
 });
 const example = () => {
+  dice.n = 7;
   const dir = copyExample();
   made.push(join(dir, ".."));
   return dir;
@@ -245,5 +260,170 @@ describe("P1-2: a fight no party member is in or stands at reads as no fight", (
       "A fight none of the party is in or stands at is no fight in their views",
     );
     expect(guide).toMatch(/`FIGHT_ACTIVE`[^\n]*never show/);
+  });
+});
+
+/** Whether a reply, or check's report, warns REROLL. */
+const warned = (o: {
+  data: Record<string, unknown>;
+  warnings: { code: string }[];
+}) =>
+  [
+    ...o.warnings,
+    ...((o.data.warnings as { code: string }[] | undefined) ?? []),
+  ].some((w) => w.code === "REROLL");
+
+describe("P2-1: a player view keys a re-roll only on what it shows of the rolls", () => {
+  // the review's p2-reasonkey.sh: Hollis and the pilgrim struggle twice in front of the party; the
+  // GM's notes match in twin A and differ in twin B, and no player view shows either note
+  const twin = async (second: string) => {
+    const dir = example();
+    await bardoIn(dir, "rules", "approve", "struggle");
+    await bardoIn(dir, "setup", "done");
+    await ok(
+      dir,
+      "roll",
+      "--check",
+      "struggle",
+      "--who",
+      "hollis",
+      "--vs",
+      "hooded-pilgrim",
+      "--reason",
+      "old grudge",
+    );
+    await ok(
+      dir,
+      "roll",
+      "--check",
+      "struggle",
+      "--who",
+      "hollis",
+      "--vs",
+      "hooded-pilgrim",
+      "--reason",
+      second,
+    );
+    return dir;
+  };
+  it("the review's twins read alike in every player view, the REROLL mark and check's count included", async () => {
+    const a = await twin("old grudge");
+    const b = await twin("a fresh insult");
+    await expectAlike(a, b);
+  });
+  it("both are a re-roll to the party, whatever the notes; check --gm keeps the GM's full key", async () => {
+    const a = await twin("old grudge");
+    const b = await twin("a fresh insult");
+    for (const dir of [a, b]) expect(warned(await ok(dir, "check"))).toBe(true);
+    expect(warned(await ok(a, "check", "--gm"))).toBe(true);
+    expect(warned(await ok(b, "check", "--gm"))).toBe(false);
+  });
+  it("the reason still keys a roll whose event is about a party character, which the party sees", async () => {
+    const dir = example();
+    await bardoIn(dir, "rules", "approve", "struggle");
+    await bardoIn(dir, "setup", "done");
+    await ok(
+      dir,
+      "roll",
+      "--check",
+      "struggle",
+      "--who",
+      "wren",
+      "--vs",
+      "hollis",
+      "--reason",
+      "shove past",
+    );
+    const second = await ok(
+      dir,
+      "roll",
+      "--check",
+      "struggle",
+      "--who",
+      "wren",
+      "--vs",
+      "hollis",
+      "--reason",
+      "trip him",
+    );
+    expect(warned(second)).toBe(false);
+    expect(warned(await ok(dir, "check"))).toBe(false);
+  });
+});
+
+describe("P2-2: an NPC's plain roll in front of the party is theirs to see, and its repeat is flagged", () => {
+  // the review's p2-npcplainroll.sh: the pilgrim, with the party, rolls the same attack twice
+  const twice = async (at: string | null) => {
+    const dir = example();
+    if (at)
+      await ok(
+        dir,
+        "add",
+        "npc",
+        "Orla",
+        "--id",
+        "orla",
+        "--at",
+        at,
+        "--counter",
+        "GRIT=1",
+      );
+    await bardoIn(dir, "setup", "done");
+    const who = at ? "orla" : "hooded-pilgrim";
+    await ok(dir, "roll", "2d6+GRIT", "--who", who, "--reason", "stab Wren");
+    const second = await ok(
+      dir,
+      "roll",
+      "2d6+GRIT",
+      "--who",
+      who,
+      "--reason",
+      "stab Wren",
+    );
+    return { dir, second };
+  };
+  it("the second reply warns REROLL, and so does the party's check; history shows both rolls, not the reason", async () => {
+    const { dir, second } = await twice(null);
+    expect(warned(second)).toBe(true);
+    expect(warned(await ok(dir, "check"))).toBe(true);
+    const h = await text(dir, "history");
+    expect(h.match(/hooded-pilgrim rolled 2d6\+GRIT/g)?.length).toBe(2);
+    expect(h).not.toContain("stab");
+  });
+  it("far from the party, it stays unseen and unweighed: only check --gm flags it", async () => {
+    const { dir, second } = await twice("old-mill");
+    expect(warned(second)).toBe(false);
+    expect(warned(await ok(dir, "check"))).toBe(false);
+    expect(warned(await ok(dir, "check", "--gm"))).toBe(true);
+    expect(await text(dir, "history")).toBe("No events yet.\n");
+  });
+});
+
+describe("P2-2: an NPC's plain roll written before who saw it was recorded", () => {
+  it("keeps last round's reading: unseen and unweighed in the party's views", async () => {
+    const dir = example();
+    for (let i = 0; i < 2; i++)
+      await ok(
+        dir,
+        "roll",
+        "2d6+GRIT",
+        "--who",
+        "hooded-pilgrim",
+        "--reason",
+        "stab Wren",
+      );
+    const file = join(dir, ".bardo/events.jsonl");
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8").replace(/,"seen":\[[^\]]*\]/g, ""),
+    );
+    expect(await text(dir, "check")).toContain("rerolls 0");
+    expect(await text(dir, "history")).not.toContain("hooded-pilgrim rolled");
+    expect(warned(await ok(dir, "check", "--gm"))).toBe(true);
+  });
+  it("the guide says a roll in front of the party is keyed on what they see", async () => {
+    expect(await text(example(), "guide")).toContain(
+      "their views key it on who rolled, the check or the dice and the sides, never on your `--reason`",
+    );
   });
 });

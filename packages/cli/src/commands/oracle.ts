@@ -68,6 +68,7 @@ export const oracle = Command.make(
               seq: r.seq,
             },
             shows,
+            { party: (yield* store.config).party, sides: { who: first.who } },
           );
         if (of)
           warnings.push({

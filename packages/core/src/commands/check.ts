@@ -114,6 +114,8 @@ export interface CheckInput {
    * two rolls in it. Without it, none does.
    */
   readonly shows?: (e: EventLine) => boolean;
+  /** The party, whose views key a roll about no party character without the GM's reason. */
+  readonly party?: readonly string[];
 }
 
 export interface CheckReport {
@@ -746,7 +748,11 @@ export function checkCampaign(input: CheckInput): CheckReport {
     input.events.lines,
     input.gm === true
       ? { gm: true }
-      : { gm: false, shows: input.shows ?? (() => false) },
+      : {
+          gm: false,
+          shows: input.shows ?? (() => false),
+          ...(input.party ? { party: input.party } : {}),
+        },
   );
   // The party's counts, like its warnings, leave GM-only rolls out: they never learn one happened.
   let rolls = 0;

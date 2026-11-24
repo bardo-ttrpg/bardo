@@ -226,11 +226,12 @@ export const roll = Command.make(
               seq: r.seq,
             },
             shows,
+            { party: config.party, sides: { who, vs, target: targetId } },
           );
           if (of)
             warnings.push({
               code: "REROLL",
-              message: `${draft.id} repeats ${of.of} ${rerollBetween(of)}. Narrate the first result.`,
+              message: `${draft.id} repeats ${of.of} ${rerollBetween(of)}${of.unreasoned ? ", as the party sees them: your --reason on a roll about no party character is no part of what they see" : ""}. Narrate the first result.`,
             });
         }
         const why = (d: ShownRoll) => (d.reason ? ` (${d.reason})` : "");

@@ -538,7 +538,7 @@ describe("A re-roll no party member saw is no part of a player view", () => {
   });
   it("the guide says where such a re-roll is flagged", async () => {
     expect(await text(example(), "guide")).toContain(
-      "A roll the party's views do not show (an NPC's plain roll, a check where none of them is) is flagged only by `bardo check --gm`.",
+      "A roll the party's views do not show (one made where none of them is) is flagged only by `bardo check --gm`.",
     );
   });
 });

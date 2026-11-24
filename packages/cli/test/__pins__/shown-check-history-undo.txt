@@ -95,12 +95,12 @@ exit 0
 $ bardo history --gm --as hooded-pilgrim -n 2
 exit 0
 GM VIEW (spoilers)
-2 record: The bell rings.
 3 counter: Sister Ide: the secret counter ward changed
+4 roll: wren rolled 1d6+HP = ? (a secret stat) (Grit)
 
 $ bardo history --gm --as hooded-pilgrim -n 2 --json
 exit 0
-{"ok":true,"command":"history","revision":6,"data":{"view":"gm","events":[{"seq":2,"id":"ev-2","ts":"<ts>","command":"record","summary":"The bell rings.","undone":false,"rolls":[],"rerollOf":null},{"seq":3,"id":"ev-3","ts":"<ts>","command":"counter","summary":"Sister Ide: the secret counter ward changed","undone":false,"rolls":[],"rerollOf":null}],"total":2},"warnings":[]}
+{"ok":true,"command":"history","revision":6,"data":{"view":"gm","events":[{"seq":3,"id":"ev-3","ts":"<ts>","command":"counter","summary":"Sister Ide: the secret counter ward changed","undone":false,"rolls":[],"rerollOf":null},{"seq":4,"id":"ev-4","ts":"<ts>","command":"roll","summary":"wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":false,"rolls":["r-4"],"rerollOf":null}],"total":3},"warnings":[]}
 
 $ bardo undo
 exit 0

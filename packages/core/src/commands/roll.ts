@@ -584,9 +584,12 @@ export function decideRoll(
   const why = input.reason ? ` (${input.reason})` : "";
   const nameOf = (id: string) =>
     effectWorld?.entities.get(id)?.header.name ?? id;
-  // Who saw the check: its sides, and whoever was where they were; nobody saw a --gm one.
+  // Who saw the roll (a check, or someone's plain roll): its sides, and whoever perceived them
+  // (world/perception.ts); nobody saw a --gm one. A roll by no one is the GM's open dice.
+  const recordsSeen =
+    (rule !== null || world.roller !== null) && effectWorld !== undefined;
   const seen =
-    rule === null || !effectWorld || input.gm
+    !recordsSeen || !effectWorld || input.gm
       ? []
       : [
           ...new Set(
@@ -603,7 +606,7 @@ export function decideRoll(
             ),
           ),
         ].sort();
-  const seenData = rule !== null && effectWorld ? { seen } : {};
+  const seenData = recordsSeen ? { seen } : {};
   const applyFor = (
     band: string | null,
     sides: Sides,

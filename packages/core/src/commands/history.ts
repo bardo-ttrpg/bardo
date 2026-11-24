@@ -91,7 +91,11 @@ export function eventFor(
 export const rerollView = (lens: Lens, context: EventContext): RerollView =>
   lens.kind === "gm"
     ? { gm: true }
-    : { gm: false, shows: (e) => eventFor(lens, e, context) !== null };
+    : {
+        gm: false,
+        shows: (e) => eventFor(lens, e, context) !== null,
+        party: lens.party,
+      };
 
 function firedOf(e: EventLine) {
   const f = e.data.fired;
