@@ -445,6 +445,20 @@ export function worstRolls(
   return walk(id, 1);
 }
 
+/** How a party view names a GM-only table, in place of its id or its path. */
+export const GM_TABLE = "a GM-only table";
+
+/**
+ * Whether a table file is GM-only: its header says gm: true. Read from the header lines alone
+ * when the file does not read, so a broken GM-only table is still kept from the party.
+ */
+export function isGmTableText(text: string): boolean {
+  const p = parseTableFile(text);
+  if (p.ok) return p.table.gm;
+  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
+  return /^gm:\s*true\s*$/m.test(head);
+}
+
 /** A table file in the format parseTableFile reads. */
 export function serializeTable(t: {
   readonly id: string;

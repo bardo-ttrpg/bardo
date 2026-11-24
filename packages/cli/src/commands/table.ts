@@ -161,8 +161,9 @@ const tableAdd = Command.make(
       Flag.optional,
     ),
   },
+  // A GM-only table's output is the GM view, which names it; a party view never would.
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const { store } = yield* view;
         const r = yield* store.commit((ctx) =>
@@ -192,7 +193,7 @@ const tableAdd = Command.make(
           data: r.plan.output,
           warnings: r.plan.warnings,
           text: (o) =>
-            `Added the ${o.gm ? "GM-only table" : "table"} ${o.tableId}${o.tableName === null ? "" : `: ${o.tableName}`} (${o.tableDice}, ${o.entryCount} entries)${o.starterFrom ? `, copied from the starter ${o.starterFrom}` : ""}. Edit tables/${o.tableId}.md to fit the campaign, then run bardo check --accept.`,
+            `Added the ${o.gm ? "GM-only table" : "table"} ${o.tableId}: ${o.tableName} (${o.tableDice}, ${o.entryCount} entries)${o.starterFrom ? `, copied from the starter ${o.starterFrom}` : ""}. Edit tables/${o.tableId}.md to fit the campaign, then run bardo check --accept.`,
         } satisfies Shown<TableAddOutput>;
       }),
     ),

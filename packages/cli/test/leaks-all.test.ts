@@ -383,21 +383,22 @@ describe("every M2 command keeps every planted secret out of player views", () =
       ],
       { mutates: true, keep: true },
     );
-    await both(
-      [
-        "table",
-        "add",
-        "plot",
-        "--name",
-        "GMLEAK plot",
-        "--gm",
-        "--entry",
-        "GMLEAK-TABLE one",
-        "--entry",
-        "GMLEAK-TABLE two {1d4}",
-      ],
-      { mutates: true, keep: true },
+    // A GM-only table's own output is the GM view (review m8 P3-3), so it is no player view.
+    const plot = await bardoIn(
+      dir,
+      "table",
+      "add",
+      "plot",
+      "--name",
+      "GMLEAK plot",
+      "--gm",
+      "--entry",
+      "GMLEAK-TABLE one",
+      "--entry",
+      "GMLEAK-TABLE two {1d4}",
     );
+    expect(plot.code, plot.stdout).toBe(0);
+    expect(plot.stdout).toMatch(/^GM VIEW \(spoilers\)/);
     await both(["table", "add", "trait", "--from", "starter:npc-trait"], {
       mutates: true,
     });

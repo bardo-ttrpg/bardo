@@ -34,6 +34,8 @@ import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
 import {
   crossTableIssues,
+  GM_TABLE,
+  isGmTableText,
   parseTableFile,
   type Table,
   tableIssueText,
@@ -98,6 +100,8 @@ export interface CheckReport {
     readonly path: string;
     readonly hash: Sha256 | null;
   }[];
+  /** The paths of the GM-only tables, which a party view names only as GM_TABLE. */
+  readonly gmTablePaths: readonly string[];
 }
 
 export const TRACKED_FOLDERS = [
@@ -388,6 +392,22 @@ export function checkCampaign(input: CheckInput): CheckReport {
         f.path,
       );
   }
+  // A GM-only table: its file says so, or the log made it with --gm (a file since deleted or broken).
+  const gmTablePaths = new Set([
+    ...files.flatMap((f) =>
+      /^tables\/[^/]+\.md$/.test(f.path) && isGmTableText(f.text)
+        ? [f.path]
+        : [],
+    ),
+    ...input.events.lines.flatMap((e) =>
+      e.command === "table" &&
+      e.data.action === "add" &&
+      e.data.gm === true &&
+      typeof e.data.table === "string"
+        ? [tablePath(e.data.table)]
+        : [],
+    ),
+  ]);
   const tables = new Map<string, Table>();
   for (const f of files) {
     const m = /^tables\/([^/]+)\.md$/.exec(f.path);
@@ -421,12 +441,19 @@ export function checkCampaign(input: CheckInput): CheckReport {
         );
   const tableIssues = crossTableIssues(tables);
   for (const [id, issue, detail] of tableIssues)
-    err("BAD_TABLE", crossIssueText(issue, detail), tablePath(id));
+    err(
+      "BAD_TABLE",
+      crossIssueText(issue, detail, input.gm === true),
+      tablePath(id),
+    );
   for (const t of tables.values()) {
     if (tableIssues.some(([id]) => id === t.id)) continue;
     const limit = tableCountLimit(t, tables);
     if (limit < MAX_TABLE_COUNT) {
-      const w = countLimitedWarning(t.id, limit);
+      const w = countLimitedWarning(
+        input.gm !== true && t.gm ? null : t.id,
+        limit,
+      );
       warn(w.code, w.message, tablePath(t.id));
     }
   }
@@ -686,9 +713,19 @@ export function checkCampaign(input: CheckInput): CheckReport {
       warn("HAND_EDIT", "This file was deleted outside Bardo.", path);
     }
 
+  // The party view names a GM-only table's file only as GM_TABLE; check --gm gives the path.
+  const shown = (i: Issue): Issue =>
+    input.gm !== true && i.path !== undefined && gmTablePaths.has(i.path)
+      ? {
+          ...i,
+          message: `${i.message} (bardo check --gm names the file.)`,
+          path: GM_TABLE,
+        }
+      : i;
   return {
-    errors,
-    warnings,
+    errors: errors.map(shown),
+    warnings: warnings.map(shown),
+    gmTablePaths: [...gmTablePaths],
     counts: {
       entities: entities.size,
       claims,

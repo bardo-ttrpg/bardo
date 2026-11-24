@@ -5,6 +5,7 @@ import {
   decideAccept,
   defaultEngine,
   ERROR_CODES,
+  GM_TABLE,
   isRecord,
   modulesOn,
   NOTES_HEADING,
@@ -75,7 +76,13 @@ const campaignReport = (store: Store, gm: boolean) =>
       note(logs.failure);
     }
     if (refused.length && !gm)
-      return { errors: refused, warnings: [], counts: {}, handEdits: [] };
+      return {
+        errors: refused,
+        warnings: [],
+        counts: {},
+        handEdits: [],
+        gmTablePaths: [],
+      };
     for (const e of yield* store.ownFileProblems) note(e);
     const { events, dice } =
       logs._tag === "Success"
@@ -375,7 +382,14 @@ export const check = Command.make(
           revision: r.seq,
           warnings: [],
           ...erased(
-            { ...data, accepted: report.handEdits.map((h) => h.path) },
+            {
+              ...data,
+              accepted: report.handEdits.map((h) =>
+                !input.gm && report.gmTablePaths.includes(h.path)
+                  ? GM_TABLE
+                  : h.path,
+              ),
+            },
             (d) =>
               `${reportLines(d).join("\n")}\nAccepted ${d.accepted.length} hand-edited file(s).`,
           ),

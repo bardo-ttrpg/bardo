@@ -449,3 +449,117 @@ describe("P3-2: party views do not show that GM activity happened", () => {
     }
   });
 });
+
+describe("P3-3: party outputs never name a GM-only table by its id", () => {
+  const ID = "zqcause";
+  const gmTable = async (dir: string) => {
+    const r = await bardoIn(
+      dir,
+      "table",
+      "add",
+      ID,
+      "--gm",
+      "--name",
+      "Why",
+      "--entry",
+      "the mayor",
+      "--entry",
+      "the miller",
+    );
+    expect(r.code, r.stdout).toBe(0);
+    return r;
+  };
+  it("table add --gm answers in the GM view, which names it", async () => {
+    const dir = await fresh();
+    const r = await gmTable(dir);
+    expect(r.stdout).toMatch(/^GM VIEW/);
+    expect(r.stdout).toContain(ID);
+    expect(r.stdout).toContain("Why");
+  });
+  it("refusals without --gm say a GM-only table; with --gm they name it", async () => {
+    const dir = await fresh();
+    await gmTable(dir);
+    const party: string[] = [];
+    for (const args of [
+      ["table", "roll", ID, "--reason", "why"],
+      ["table", "show", ID],
+      [
+        "table",
+        "add",
+        "open",
+        "--name",
+        "Open",
+        "--entry",
+        `{table:${ID}}`,
+        "--entry",
+        "x",
+      ],
+      ["table", "add", ID, "--name", "Again", "--entry", "a", "--entry", "b"],
+    ])
+      for (const json of [[], ["--json"]]) {
+        const r = await bardoIn(dir, ...args, ...json);
+        expect(r.code, r.stdout).not.toBe(0);
+        party.push(r.stdout + r.stderr);
+      }
+    for (const out of party) {
+      expect(out).not.toContain(ID);
+      expect(out).toContain("GM-only table");
+    }
+    writeFileSync(
+      join(dir, `tables/${ID}.md`),
+      `---\nbardo: table\nid: ${ID}\nname: "Why"\ngm: true\n---\n\n- {table:nope}\n- the miller\n`,
+    );
+    const gm = await bardoIn(dir, "table", "roll", ID, "--gm", "--json");
+    expect(gm.json).toMatchObject({
+      ok: false,
+      error: { code: "UNKNOWN_TABLE" },
+    });
+    expect(gm.stdout).toContain(ID);
+  });
+  it("party check names no GM-only table, hand-edited, broken, deleted or named by a player table; check --gm does", async () => {
+    const dir = await fresh();
+    await gmTable(dir);
+    const second = "zqplot";
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "table",
+          "add",
+          second,
+          "--gm",
+          "--name",
+          "Plot",
+          "--entry",
+          "a",
+          "--entry",
+          "b",
+        )
+      ).code,
+    ).toBe(0);
+    writeFileSync(
+      join(dir, `tables/${ID}.md`),
+      `---\nbardo: table\nid: ${ID}\nname: "Why"\ngm: true\n---\n\n- {table:nope}\n- the miller\n`,
+    );
+    rmSync(join(dir, `tables/${second}.md`));
+    writeFileSync(
+      join(dir, "tables/open.md"),
+      `---\nbardo: table\nid: open\nname: "Open"\n---\n\n- {table:${ID}}\n- x\n`,
+    );
+    writeFileSync(
+      join(dir, "tables/zqbroken.md"),
+      `---\nbardo: table\nid: zqbroken\nname: "Broken"\ngm: true\ndice: 1d6\n---\n\n- 1-2: a\n`,
+    );
+    const outs = [
+      (await bardoIn(dir, "check")).stdout,
+      (await bardoIn(dir, "check", "--json")).stdout,
+      (await bardoIn(dir, "table")).stdout,
+      (await bardoIn(dir, "table", "--json")).stdout,
+    ];
+    for (const out of outs)
+      for (const id of [ID, second, "zqbroken"]) expect(out).not.toContain(id);
+    expect(outs[0]).toContain("a GM-only table");
+    const gm = (await bardoIn(dir, "check", "--gm")).stdout;
+    for (const id of [ID, second, "zqbroken"]) expect(gm).toContain(id);
+  });
+});

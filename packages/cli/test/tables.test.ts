@@ -139,7 +139,11 @@ describe("tables through the CLI", () => {
       '---\nbardo: table\nid: secret\nname: "Secret"\ngm: true\n---\n\n- a\n- b\n',
     );
     const c2 = await bardoIn(dir, "check", "--json");
-    expect(JSON.stringify(c2.json)).toContain("GM-only table secret");
+    expect(JSON.stringify(c2.json)).toContain("It names a GM-only table");
+    expect(JSON.stringify(c2.json)).not.toContain("table secret");
+    expect((await bardoIn(dir, "check", "--gm")).stdout).toContain(
+      "GM-only table secret",
+    );
     writeFileSync(
       join(dir, "tables/weather.md"),
       '---\nbardo: table\nid: weather\nname: "Weather"\ndice: 2d6\n---\n\n- 2-6: rain\n- 7-12: sun\n',

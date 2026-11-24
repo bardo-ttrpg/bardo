@@ -10,6 +10,8 @@ import {
   crossTableIssues,
   diceNotation,
   entryKey,
+  GM_TABLE,
+  isGmTableText,
   isTableId,
   MAX_TABLE_DEPTH,
   MAX_TABLE_ROLLS,
@@ -43,8 +45,12 @@ export const readTables = (files: TableFiles): Map<string, Table> =>
     ),
   );
 
-/** The table `id`, or why it cannot be rolled or shown. */
-export function tableOf(id: string, files: TableFiles): Table | Refusal {
+/** The table `id`, or why it cannot be rolled or shown; a party view's refusal never names a GM-only one. */
+export function tableOf(
+  id: string,
+  files: TableFiles,
+  gm: boolean,
+): Table | Refusal {
   if (!isTableId(id))
     return refuse("UNKNOWN_TABLE", `“${id}” is not a table id.`);
   const f = files.get(id);
@@ -54,18 +60,19 @@ export function tableOf(id: string, files: TableFiles): Table | Refusal {
       `No table file tables/${id}.md.`,
       "List the tables with bardo table, write one with bardo table add, or copy a starter table (bardo table add <id> --from starter:<name>).",
     );
+  const named = !gm && isGmTableText(f.text) ? GM_TABLE : `tables/${id}.md`;
+  const fix =
+    gm || named !== GM_TABLE
+      ? "Fix the file by hand, then run bardo check --accept."
+      : "Fix the file by hand (bardo check --gm names it), then run bardo check --accept.";
   if (!f.parse.ok)
     return refuse(
       "BAD_FILE",
-      `tables/${id}.md does not read: ${tableIssueText(f.parse.issue)}${f.parse.line ? ` (line ${f.parse.line})` : ""}.`,
-      "Fix the file by hand, then run bardo check --accept.",
+      `${named} does not read: ${tableIssueText(f.parse.issue)}${f.parse.line ? ` (line ${f.parse.line})` : ""}.`,
+      fix,
     );
   if (f.parse.table.id !== id)
-    return refuse(
-      "BAD_FILE",
-      `tables/${id}.md names a different id.`,
-      "Fix the file by hand, then run bardo check --accept.",
-    );
+    return refuse("BAD_FILE", `${named} names a different id.`, fix);
   return f.parse.table;
 }
 
@@ -101,8 +108,8 @@ export interface TableAddInput {
 
 export interface TableAddOutput {
   readonly tableId: string;
-  /** Null for a GM-only table, whose name its output keeps to the GM's file. */
-  readonly tableName: string | null;
+  /** A GM-only table's output is the GM view, so it names the table too. */
+  readonly tableName: string;
   readonly tableDice: string;
   readonly gm: boolean;
   readonly entryCount: number;
@@ -116,12 +123,20 @@ export function decideTableAdd(
   _ctx: CommitContext,
 ): Plan<TableAddOutput> | Refusal {
   if (!isTableId(input.id)) return refuse("BAD_ID");
-  if (world.exists)
-    return refuse(
-      "TABLE_EXISTS",
-      `tables/${input.id}.md already exists.`,
-      "Show it with bardo table show, edit the file and run bardo check --accept, or pick another id.",
-    );
+  if (world.exists) {
+    const theirs = world.files.get(input.id);
+    return !input.gm && theirs && isGmTableText(theirs.text)
+      ? refuse(
+          "TABLE_EXISTS",
+          `That id belongs to ${GM_TABLE}.`,
+          "Pick another id, or add --gm to work on it as the GM.",
+        )
+      : refuse(
+          "TABLE_EXISTS",
+          `tables/${input.id}.md already exists.`,
+          "Show it with bardo table show, edit the file and run bardo check --accept, or pick another id.",
+        );
+  }
   let content: string;
   let starter: string | null = null;
   if (input.from !== null) {
@@ -186,7 +201,7 @@ export function decideTableAdd(
   if (own)
     return refuse(
       "BAD_TABLE",
-      crossIssueText(own[1], own[2]),
+      crossIssueText(own[1], own[2], input.gm),
       "Fix the entries and run the command again.",
     );
   // A table another one names can push that one past a cap it kept before.
@@ -196,7 +211,7 @@ export function decideTableAdd(
   if (caused)
     return refuse(
       "BAD_TABLE",
-      `With it, ${caused[0]} could make up to ${caused[2]} rolls in one roll; at most ${MAX_TABLE_ROLLS}.`,
+      `With it, ${!input.gm && tables.get(caused[0])?.gm ? GM_TABLE : caused[0]} could make up to ${caused[2]} rolls in one roll; at most ${MAX_TABLE_ROLLS}.`,
       "Fix the entries and run the command again.",
     );
   const limit = tableCountLimit(t, tables);
@@ -213,7 +228,7 @@ export function decideTableAdd(
     changes: [{ path: tablePath(t.id), content }],
     output: {
       tableId: t.id,
-      tableName: t.gm ? null : t.name,
+      tableName: t.name,
       tableDice: diceNotation(t),
       gm: t.gm,
       entryCount: t.entries.length,
@@ -240,12 +255,12 @@ const serializeTableInput = (input: TableAddInput) =>
     "",
   ].join("\n");
 
-/** What a cross-table issue means. */
-export const crossIssueText = (issue: string, detail: string) =>
+/** What a cross-table issue means; only the GM's view (`gm`) names the GM-only table a player table names. */
+export const crossIssueText = (issue: string, detail: string, gm: boolean) =>
   issue === "UNKNOWN_TABLE"
     ? `It names {table:${detail}}, which is not a table that reads.`
     : issue === "GM_TABLE_REF"
-      ? `It names the GM-only table ${detail}, so a player-visible roll would show a GM-only entry. Make this table GM-only too (gm: true), or name another table.`
+      ? `It names ${gm ? `the GM-only table ${detail}` : GM_TABLE}, so a player-visible roll would show a GM-only entry. Make this table GM-only too (gm: true), or name another table.`
       : issue === "TABLE_CYCLE"
         ? "Its tables name each other in a loop, so a roll would never end."
         : issue === "TABLE_TOO_MANY_ROLLS"
@@ -289,10 +304,16 @@ export const pickView = (p: TablePick): PickView => ({
 
 export const MAX_TABLE_COUNT = 20;
 
-/** TABLE_COUNT_LIMITED: one roll on the table can make so many rolls that --count must stay low. */
-export const countLimitedWarning = (id: string, limit: number): Warning => ({
+/**
+ * TABLE_COUNT_LIMITED: one roll on the table can make so many rolls that --count must stay low.
+ * `id` null: a GM-only table in a party view, which never names it.
+ */
+export const countLimitedWarning = (
+  id: string | null,
+  limit: number,
+): Warning => ({
   code: "TABLE_COUNT_LIMITED",
-  message: `One roll on ${id} can make many rolls (its inline dice and the tables it names), so bardo table roll ${id} takes --count ${limit} at most: an event makes at most ${MAX_TABLE_ROLLS} rolls.`,
+  message: `One roll on ${id ?? "it"} can make many rolls (its inline dice and the tables it names), so bardo table roll ${id ?? "<id>"} takes --count ${limit} at most: an event makes at most ${MAX_TABLE_ROLLS} rolls.`,
 });
 
 /** The largest --count table `t` can be rolled with: fewer than MAX_TABLE_COUNT when its rolls are many. */
@@ -314,7 +335,7 @@ export function decideTableRoll(
   ctx: CommitContext,
   rng: Rng,
 ): Plan<TableRollOutput> | Refusal {
-  const t = tableOf(input.id, world.files);
+  const t = tableOf(input.id, world.files, input.gm);
   if (isRefusal(t)) return t;
   if (
     !Number.isInteger(input.count) ||
@@ -332,14 +353,14 @@ export function decideTableRoll(
     if (t.gm)
       return refuse(
         "TABLE_GM_ONLY",
-        `The table ${t.id} is GM-only: no player view may show what it gives.`,
-        `Roll it with bardo table roll ${t.id} --gm, and never show that output to the player.`,
+        `That is ${GM_TABLE}: no player view may show what it gives.`,
+        "Roll it with --gm, and never show that output to the player.",
       );
     const hidden = reachable(t, tables).find((x) => x.gm);
     if (hidden)
       return refuse(
         "TABLE_GM_ONLY",
-        `The table ${t.id} names the GM-only table ${hidden.id}, so a player-visible roll could show a GM-only entry.`,
+        `The table ${t.id} names ${GM_TABLE}, so a player-visible roll could show a GM-only entry.`,
         `Roll it with --gm, or make ${t.id} name another table.`,
       );
   }
@@ -442,7 +463,11 @@ export function tableList(
   return {
     tableList: tables.map(summaryOf),
     unreadable: [...files.entries()]
-      .filter(([id, f]) => !f.parse.ok || f.parse.table.id !== id)
+      .filter(
+        ([id, f]) =>
+          (!f.parse.ok || f.parse.table.id !== id) &&
+          (gm || !isGmTableText(f.text)),
+      )
       .map(([id]) => tablePath(id)),
     starterNames: STARTER_NAMES,
   };
@@ -462,13 +487,13 @@ export function tableShow(
   files: TableFiles,
   gm: boolean,
 ): TableShow | Refusal {
-  const t = tableOf(id, files);
+  const t = tableOf(id, files, gm);
   if (isRefusal(t)) return t;
   if (t.gm && !gm)
     return refuse(
       "TABLE_GM_ONLY",
-      `The table ${t.id} is GM-only.`,
-      `bardo table show ${t.id} --gm shows it; never show that to the player.`,
+      `That is ${GM_TABLE}.`,
+      "Add --gm to show it, and never show that output to the player.",
     );
   return {
     ...summaryOf(t),

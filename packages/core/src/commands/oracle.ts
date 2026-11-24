@@ -91,7 +91,7 @@ export function decideOracle(
   const twistTables: Table[] = [];
   for (const id of TWIST_TABLES) {
     if (!world.files.has(id)) return missingTwistTable(id);
-    const t = tableOf(id, world.files);
+    const t = tableOf(id, world.files, input.gm);
     if (isRefusal(t)) return t;
     if (!input.gm && [t, ...reachable(t, tables)].some((x) => x.gm))
       return refuse(
