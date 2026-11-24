@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { check, keptFaces, parseDice, roll } from "../src/dice/dice.ts";
+import { keptFaces, naturalOf, parseDice, roll } from "../src/dice/dice.ts";
 import type { Rng } from "../src/rng.ts";
 
 const rngOf = (values: number[]): Rng => {
@@ -38,9 +38,11 @@ describe("keptFaces", () => {
     );
   });
 
-  it("check reads the kept faces for a critical", () => {
+  it("a natural face is read from the kept faces", () => {
     const s = spec("2d6kh1");
-    expect(check(roll(rngOf([5, 0]), s), s, 1).degree).toBe("critical_success");
-    expect(check(roll(rngOf([0, 0]), s), s, 9).degree).toBe("critical_failure");
+    const n = { top: 6, bottom: 1 };
+    expect(naturalOf(keptFaces(roll(rngOf([5, 0]), s)), n)).toBe("top");
+    expect(naturalOf(keptFaces(roll(rngOf([0, 0]), s)), n)).toBe("bottom");
+    expect(naturalOf(keptFaces(roll(rngOf([0, 3]), s)), n)).toBeNull();
   });
 });

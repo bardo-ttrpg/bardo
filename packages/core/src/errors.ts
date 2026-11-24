@@ -111,6 +111,19 @@ export const ERROR_CODES = {
     "An opposed check (--vs) needs its rule to say who wins a tie (tie: attacker, defender or stalemate).",
   ],
   RULE_EXISTS: ["refusal", "A rule with this id already exists."],
+  TABLE_EXISTS: ["refusal", "A table with this id already exists."],
+  UNKNOWN_TABLE: [
+    "refusal",
+    "No table file tables/<id>.md, or a {table:<id>} an entry names, reads.",
+  ],
+  BAD_TABLE: [
+    "usage",
+    "The table would not read, or a roll on it could fail: its ranges must cover the dice exactly, its weights be positive, the tables it names exist, without a loop, at most 4 deep, and one event make at most 200 rolls, with --count or an oracle twist.",
+  ],
+  TABLE_GM_ONLY: [
+    "refusal",
+    "The table is GM-only, or names one: roll or show it with --gm, and never show that output to the player.",
+  ],
   BAD_DURATION: [
     "usage",
     "A duration looks like 30m, 2h, 3d or 1d4h, and is at most 100 days.",

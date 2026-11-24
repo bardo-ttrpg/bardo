@@ -9,6 +9,7 @@ import type { Claim } from "../knowledge/knowledge.ts";
 import type { EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
 import { engineHash, parseEngine } from "../state.ts";
+import { GM_TABLE } from "../tables/table.ts";
 import type { Lens, Shown } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { eventContext, eventFor } from "./history.ts";
@@ -73,7 +74,9 @@ export function restoredFile(
 /**
  * What undo shows: the undone event's summary only as the view would show that event (hidden
  * when it does not show it at all), and the restored files named through restoredFile: a path
- * holds an id, and an id can give a hidden name away (review r3 F5).
+ * holds an id, and an id can give a hidden name away (review r3 F5). Of a GM-only event (`--gm`)
+ * a view that does not show it learns no command, file or roll: which command, which files and
+ * how many rolls would tell what it was (a question, a twist, a GM-only table, a count).
  */
 export function undoView(
   o: UndoOutput,
@@ -86,11 +89,16 @@ export function undoView(
     view && target
       ? eventFor(view.lens, target, eventContext(events, view.claims ?? []))
       : null;
+  const gmOnly = shown === null && target?.data.gm === true;
   return {
     ...o,
-    files: o.files.map((path) =>
-      restoredFile(path, view, prior.get(path) ?? null),
-    ),
+    command: gmOnly ? null : o.command,
+    files: gmOnly
+      ? []
+      : o.files.map((path) =>
+          restoredFile(path, view, prior.get(path) ?? null),
+        ),
+    voided: gmOnly ? [] : o.voided,
     summary: shown,
     hidden: shown === null,
   };
@@ -201,6 +209,8 @@ export function decideUndo(
     readonly events: readonly EventLine[];
     readonly blob: (seq: number) => UndoBlob | null;
     readonly currentHash: (path: string) => string | null;
+    /** The GM-only tables' paths, which the refusal never names: undo answers in the party view. */
+    readonly gmTablePaths?: ReadonlySet<string>;
   },
   ctx: CommitContext,
 ): Plan<UndoOutput> | Refusal {
@@ -223,11 +233,21 @@ export function decideUndo(
   if (blob.state && engineHash(engine) !== blob.state.after)
     changed.push(".bardo/state.json");
   if (changed.length)
-    return refuse(
-      "UNDO_CONFLICT",
-      `Changed since event ${target.seq}: ${changed.join(", ")}.`,
-      "Run bardo check, then fix the file by hand or accept it.",
-    );
+    return target.data.gm === true
+      ? refuse(
+          "UNDO_CONFLICT",
+          `A file that event ${target.seq}, a GM-only event, wrote has changed since.`,
+          "Run bardo check --gm, which names it, then fix the file by hand or accept it.",
+        )
+      : refuse(
+          "UNDO_CONFLICT",
+          `Changed since event ${target.seq}: ${[
+            ...new Set(
+              changed.map((p) => (world.gmTablePaths?.has(p) ? GM_TABLE : p)),
+            ),
+          ].join(", ")}.`,
+          "Run bardo check, then fix the file by hand or accept it.",
+        );
   return plan({
     command: "undo",
     summary: `Undid event ${target.seq}: ${target.summary}`,

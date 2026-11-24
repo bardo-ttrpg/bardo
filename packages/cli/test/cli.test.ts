@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { plan } from "@bardo/core";
+import { LEGACY_MODULE_IDS, plan } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import fc from "fast-check";
@@ -94,7 +94,7 @@ describe("init", () => {
   });
   it("keeps the example campaign's guide in sync with the template", () => {
     expect(readFileSync(join(EXAMPLE, "AGENTS.md"), "utf8")).toBe(
-      agentsGuide("The Millbrook Bell"),
+      agentsGuide("The Millbrook Bell", LEGACY_MODULE_IDS),
     );
     expect(readFileSync(join(EXAMPLE, "CLAUDE.md"), "utf8")).toBe(claudeGuide);
   });

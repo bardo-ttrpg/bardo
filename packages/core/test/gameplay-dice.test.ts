@@ -3,12 +3,13 @@
 import { describe, expect, it } from "vitest";
 import {
   canonical,
-  check,
   type DiceSpec,
+  keptFaces,
   MAX_DICE,
   MAX_MODIFIER,
   MAX_NOTATION_CHARS,
   MAX_SIDES,
+  naturalOf,
   parseDice,
   range,
   roll,
@@ -176,33 +177,22 @@ describe("rolling", () => {
   });
 });
 
-describe("checks", () => {
-  it("compares the total with the difficulty and flags natural extremes", () => {
+describe("natural faces", () => {
+  it("name a kept face of a rule's top or bottom band", () => {
     const s = spec("d20");
-    expect(check(roll(scriptedRng([19]), s), s, 12)).toEqual({
-      success: true,
-      degree: "critical_success",
-    });
-    expect(check(roll(scriptedRng([0]), s), s, 12)).toEqual({
-      success: false,
-      degree: "critical_failure",
-    });
-    expect(check(roll(scriptedRng([11]), s), s, 12)).toEqual({
-      success: true,
-      degree: "success",
-    });
-    expect(check(roll(scriptedRng([10]), s), s, 12)).toEqual({
-      success: false,
-      degree: "failure",
-    });
+    const n = { top: 20, bottom: 1 };
+    expect(naturalOf(keptFaces(roll(scriptedRng([19]), s)), n)).toBe("top");
+    expect(naturalOf(keptFaces(roll(scriptedRng([0]), s)), n)).toBe("bottom");
+    expect(naturalOf(keptFaces(roll(scriptedRng([11]), s)), n)).toBeNull();
+    expect(naturalOf([], n)).toBeNull();
+    expect(naturalOf([20], { top: null, bottom: 1 })).toBeNull();
     const rng = lcgRng(3);
     for (let i = 0; i < 400; i++) {
       const r = roll(rng, s);
-      const c = check(r, s, 12);
-      expect(c.success).toBe(r.total >= 12);
-      if (r.total === 20) expect(c.degree).toBe("critical_success");
-      else if (r.total === 1) expect(c.degree).toBe("critical_failure");
-      else expect(c.degree).toBe(c.success ? "success" : "failure");
+      const got = naturalOf(keptFaces(r), n);
+      expect(got).toBe(
+        r.total === 20 ? "top" : r.total === 1 ? "bottom" : null,
+      );
     }
   });
 });

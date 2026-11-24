@@ -21,9 +21,11 @@ import {
   guideKeptBy,
   guideKeptLine,
   moduleLinesText,
+  tablesCopiedLine,
 } from "./module.ts";
 import { hasOpenMainQuest } from "./quest.ts";
 import { open, run } from "./shared.ts";
+import { tableFiles } from "./table.ts";
 
 /** Session zero as the commands see it: its status from the log, its answers from the file (read for the stale check). */
 const sessionZero = (store: Store) =>
@@ -145,7 +147,10 @@ const setupAnswer = Command.make(
                   },
                   sz,
                   yield* store.config,
-                  (ctx.state?.fight ?? null) !== null,
+                  {
+                    fighting: (ctx.state?.fight ?? null) !== null,
+                    tables: yield* tableFiles(store),
+                  },
                 );
               })
             : decideSetupAnswer(
@@ -166,6 +171,9 @@ const setupAnswer = Command.make(
             "noop" in r
               ? `Unchanged: ${d.questionId} already holds this answer.`
               : `Recorded ${d.questionId} (${d.questionText}): ${d.answerState === "you-decide" ? `left to the GM${d.answerText === null ? "" : `, who chose: ${d.answerText}`}` : d.answerText}`,
+            ...("tablesCopied" in d && Array.isArray(d.tablesCopied)
+              ? tablesCopiedLine(d.tablesCopied)
+              : []),
             ...guideKeptLine(d.guideKept),
             d.nextQuestion
               ? `Next question: ${d.nextQuestion.questionId} (${d.nextQuestion.questionText}). Run bardo setup for its help.`

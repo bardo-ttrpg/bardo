@@ -19,10 +19,10 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Only what your game needs**
 
-- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, and fights with a turn order.
+- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, fights with a turn order, and an oracle for solo play.
 - Session zero lists each module with what it is good for; you can switch one on or off at any time (`bardo module on world`), and switching one off keeps its files.
 - The agent's guide covers only the core and the modules that are on, and keeps your own notes when Bardo writes it again.
-- Campaigns made before modules keep everything they had, and Bardo upgrades them by itself.
+- Campaigns made before modules keep everything they had, and Bardo upgrades them by itself. A module added later starts off.
 
 **A story with a purpose**
 
@@ -40,9 +40,19 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Fair dice**
 
-- Bardo rolls every die, never the agent, and logs each roll with who rolled, the reason and the result.
-- Adds the roller's own stats and reports the outcome band.
+- Bardo rolls every die, never the agent, and logs each roll with who rolled, the reason and every face.
+- Sums, keeps the highest or lowest, counts successes, explodes on the highest face, rolls Fudge dice and rerolls low faces once.
+- Adds the roller's own stats and reports the outcome band; a rule may say a natural face (a 20 on the d20) always gives its top band, or its bottom one.
+- GM rolls: dice the GM rolls in secret, which no player view shows.
 - Flags re-rolls, so nobody quietly rolls again; undone rolls stay in the log, marked void.
+
+**Tables and the oracle**
+
+- Random tables kept in the campaign: encounters, rumours, loot, the weather. The agent writes them from your setting or rulebook in its own words, and Bardo checks that they cover their dice and rolls on them: by range, by weight, or on a d66.
+- An entry can roll dice of its own and another table ("{1d4} wolves from {table:pack}"); every die is logged.
+- A few starter tables of Bardo's own to copy and adapt: inspiration words, an NPC trait, a complication, a place detail.
+- GM-only tables for what the party must not see yet.
+- An oracle for solo play, or when nobody at the table knows the answer: ask a yes-or-no question at the odds the story suggests, and get yes, no, or either with an "and" or a "but", now and then with a twist. Asking the same question again is flagged like a re-roll.
 
 **Secrets that stay secret**
 
@@ -207,6 +217,7 @@ A campaign is a folder of Markdown files you can open and read:
 - `AGENTS.md` and `CLAUDE.md`: the guide for your agent, written by Bardo for the modules that are on. Write your own notes for the agent under `## Your notes` at the end of `AGENTS.md`; Bardo keeps them.
 - `characters/`, `npcs/`, `places/`, `things/`: one Markdown file for each character, NPC (a character the GM plays), place and thing.
 - `rules/`: the rules of play, in your own words.
+- `tables/`: the campaign's random tables, one Markdown file each.
 - `knowledge/`: what each character knows.
 - `sessions/`: one log per day of play.
 - `story/`: the session zero answers (`session-zero.md`) and the quests (`quests.md`).

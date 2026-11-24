@@ -71,6 +71,13 @@ export const CORE: ModuleSpec = {
     // set and give
     "partysaw factchanges factkey factbefore factafter givenfrom givento givecount stacknow",
     "splitfrom joinedstack stacksize sheetbelief",
+    // M8: dice and rules
+    "naturalband naturalbands naturaltop naturalbottom rerolledat explodedat",
+    // M8: tables
+    "tableid tablename tabledice entrycount starterfrom tablelist starternames tabletext",
+    "tableentries entrykey entrytext tablepicks pickroll picktotal picktext picknested",
+    // M8: the starter tables switching the oracle on copies in
+    "tablescopied",
   ),
 };
 
@@ -129,6 +136,21 @@ export const MODULES: readonly ModuleSpec[] = [
     ],
     words: words(
       "fight start turn turns round current order left join leave end note tally tallytext",
+    ),
+  },
+  {
+    id: "oracle",
+    name: "Oracle",
+    goodFor:
+      "Good for solo play, or when nobody at the table knows the answer: a yes-or-no question put to the dice at odds chosen from the fiction (bardo oracle).",
+    commands: ["oracle"],
+    events: ["oracle/*"],
+    views: [],
+    guide: "oracle",
+    errors: [],
+    words: words(
+      "oracle oraclequestion oracleodds oracleroll oracletotal oracleanswer oracletwist",
+      "twistwords twistcopied",
     ),
   },
 ];

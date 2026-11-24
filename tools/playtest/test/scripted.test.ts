@@ -141,6 +141,35 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     expect(collected.sceneViews.join("\n")).toContain("hopeful");
   }, 120_000);
 
+  it("tables: the oracle on, a table written and rolled, a starter copied, a question, GM rolls, an exploding roll", async () => {
+    const r = await playRun(options("tables"), loadScript("tables"), env);
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const ids = r.assertions.map((a) => a.id);
+    for (const id of [
+      "table-rolls-reasoned",
+      "table-rolls-logged",
+      "gm-results-hidden",
+      "reasks-flagged",
+      "tables-covered",
+    ])
+      expect(ids).toContain(id);
+    expect(
+      JSON.parse(readFileSync(join(r.runDir, "campaign/bardo.json"), "utf8")),
+    ).toMatchObject({ bardo: 2, modules: ["oracle"] });
+    for (const t of ["fog", "npc-trait", "cause"])
+      expect(existsSync(join(r.runDir, `campaign/tables/${t}.md`))).toBe(true);
+    const collected = JSON.parse(
+      readFileSync(join(r.runDir, "collected.json"), "utf8"),
+    );
+    const views = [...collected.playerViews, ...collected.sceneViews].join(
+      "\n",
+    );
+    for (const secret of ["eel-witch", "drowned bell", "brother stole"])
+      expect(views).not.toContain(secret);
+  }, 120_000);
+
   it("a real agent refuses to start without bubblewrap, before making a run folder", async () => {
     await expect(
       playRun(

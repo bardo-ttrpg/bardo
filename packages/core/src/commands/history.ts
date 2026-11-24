@@ -98,7 +98,7 @@ export function historyView(
   const { lens } = opts;
   const undone = undoneSeqs(events);
   const voided = voidedRolls(dice);
-  const rerolls = findRerolls(dice, events);
+  const rerolls = findRerolls(dice, events, { gm: lens.kind === "gm" });
   const context = eventContext(events, opts.claims ?? []);
   const warnings: Warning[] = [];
   const flag = (roll: string, of: string, seq: number) =>
@@ -111,7 +111,7 @@ export function historyView(
       (d): d is RollLine =>
         d.type === "roll" &&
         (lens.kind === "gm" ||
-          (d.who !== null && lens.viewers.includes(d.who))),
+          (d.gm !== true && d.who !== null && lens.viewers.includes(d.who))),
     );
     const shown = rolls.slice(-opts.limit).map((r) => ({
       id: r.id,
@@ -130,6 +130,9 @@ export function historyView(
       who: r.who,
       reason: r.reason === null ? null : lens.redact(r.reason),
       check: r.check,
+      ...(r.gm ? { gm: true } : {}),
+      ...(r.table === undefined ? {} : { tableId: r.table }),
+      ...(r.entry === undefined ? {} : { pickText: lens.redact(r.entry) }),
       voided: voided.has(r.id),
       rerollOf: rerolls.get(r.id) ?? null,
     }));

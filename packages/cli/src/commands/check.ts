@@ -5,6 +5,8 @@ import {
   decideAccept,
   defaultEngine,
   ERROR_CODES,
+  GM_TABLE,
+  isCurrentGuide,
   isRecord,
   modulesOn,
   NOTES_HEADING,
@@ -30,7 +32,7 @@ import { Command, Flag } from "effect/cli";
 import { type BardoError, bardoError, ReportedError } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
-import { GUIDE_PATH, readGuideFile } from "../templates/guide.ts";
+import { GUIDE_PATH, guideBody, readGuideFile } from "../templates/guide.ts";
 import { calendarOf, gmMark, open, openUnrecovered, run } from "./shared.ts";
 
 /**
@@ -75,7 +77,13 @@ const campaignReport = (store: Store, gm: boolean) =>
       note(logs.failure);
     }
     if (refused.length && !gm)
-      return { errors: refused, warnings: [], counts: {}, handEdits: [] };
+      return {
+        errors: refused,
+        warnings: [],
+        counts: {},
+        handEdits: [],
+        gmTablePaths: [],
+      };
     for (const e of yield* store.ownFileProblems) note(e);
     const { events, dice } =
       logs._tag === "Success"
@@ -91,6 +99,7 @@ const campaignReport = (store: Store, gm: boolean) =>
       events,
       dice,
       packText,
+      gm,
     } satisfies CheckInput);
     const story = yield* storyIssues(store, files, gm);
     return {
@@ -121,13 +130,26 @@ const guideIssues = (store: Store, configText: string | null) =>
           path: GUIDE_PATH,
         },
       ];
-    const was = readGuideFile(text).modules;
+    const g = readGuideFile(text);
+    const was = g.modules;
     const now = modulesOn(c.config);
-    if (was === null || was.join(",") === now.join(",")) return [];
+    if (was === null) return [];
+    const same = was.join(",") === now.join(",");
+    if (same && isCurrentGuide(g, now, guideBody(c.config.name, now)))
+      return [];
+    const why = same
+      ? "was written by an older Bardo (or for another campaign name), so it lacks what this Bardo's guide says"
+      : `was written for ${was.length ? was.join(", ") : "the core only"}, but ${now.length ? now.join(", ") : "no module"} ${now.length === 1 ? "is" : "are"} on now`;
+    // check --fix and guide --write leave a hand-edited guide as it is, so only --force fixes it
+    const fix = g.intact
+      ? same
+        ? `: run bardo check --fix or bardo guide --write, which keep ${NOTES_HEADING}`
+        : ": run bardo guide --write"
+      : `, and it has hand edits outside ${NOTES_HEADING}, so Bardo leaves it as it is: move them under ${NOTES_HEADING} and run bardo guide --write, or run bardo guide --write --force, which keeps ${NOTES_HEADING} and saves a copy of the old file in .bardo/`;
     return [
       {
         code: "GUIDE_STALE",
-        message: `${GUIDE_PATH} was written for ${was.length ? was.join(", ") : "the core only"}, but ${now.length ? now.join(", ") : "no module"} ${now.length === 1 ? "is" : "are"} on now: run bardo guide --write.`,
+        message: `${GUIDE_PATH} ${why}${fix}.`,
         path: GUIDE_PATH,
       },
     ];
@@ -301,7 +323,7 @@ export const check = Command.make(
     ),
     fix: Flag.Boolean("fix").pipe(
       Flag.withDescription(
-        "Repair a torn last line of the event or dice log (the bytes are kept in .bardo/damaged/), upgrade an old campaign, and write AGENTS.md again when it is behind the modules",
+        "Repair a torn last line of the event or dice log (the bytes are kept in .bardo/damaged/), upgrade an old campaign, and write AGENTS.md again when it is behind the modules or an older Bardo wrote it",
       ),
       Flag.withDefault(false),
     ),
@@ -374,7 +396,14 @@ export const check = Command.make(
           revision: r.seq,
           warnings: [],
           ...erased(
-            { ...data, accepted: report.handEdits.map((h) => h.path) },
+            {
+              ...data,
+              accepted: report.handEdits.map((h) =>
+                !input.gm && report.gmTablePaths.includes(h.path)
+                  ? GM_TABLE
+                  : h.path,
+              ),
+            },
             (d) =>
               `${reportLines(d).join("\n")}\nAccepted ${d.accepted.length} hand-edited file(s).`,
           ),

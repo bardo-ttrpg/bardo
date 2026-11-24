@@ -3,7 +3,14 @@
 // the owner's notes. The repo skill stays the full guide.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { decideModuleSwitch, MODULE_IDS, MODULES } from "@bardo/core";
+import {
+  decideModuleSwitch,
+  guideGap,
+  LEGACY_MODULE_IDS,
+  MODULE_IDS,
+  MODULES,
+  sha256Hex,
+} from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import fc from "fast-check";
@@ -11,6 +18,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { openStore } from "../src/store.ts";
 import {
   agentsGuide,
+  guideBody,
   NOTES_HEADING,
   readGuideFile,
   skillGuide,
@@ -88,7 +96,7 @@ describe("the guide, by modules", () => {
           );
     }
     expect(agentsGuide("X", ["combat"])).toMatch(
-      /`quest deadline`, `set`, `give`, `fight`, and `counter` changes/,
+      /`quest deadline`, `set`, `give`, `table roll`, `fight`, and `counter` changes/,
     );
     expect(agentsGuide("X", ["world"])).toMatch(
       /Building stays open: `add`, `name`, `world`, `rules`/,
@@ -120,6 +128,7 @@ describe("the guide file", () => {
         expect(g).toEqual({
           intact: true,
           modules: on,
+          written: sha256Hex(guideBody("Camp", on)),
           hasNotes: true,
           notes: own,
         });
@@ -147,6 +156,7 @@ describe("the guide file", () => {
     expect(readGuideFile("# My own guide\n\nDo this.\n")).toEqual({
       intact: false,
       modules: null,
+      written: null,
       hasNotes: false,
       notes: "",
     });
@@ -160,13 +170,36 @@ describe("the guide file", () => {
   it("recognises the guide Bardo wrote before modules as its own", () => {
     expect(readGuideFile(BEFORE_MODULES)).toEqual({
       intact: true,
-      modules: MODULE_IDS,
+      modules: LEGACY_MODULE_IDS,
+      written: null,
       hasNotes: false,
       notes: "",
     });
     expect(
       readGuideFile(BEFORE_MODULES.replace("## Hard rules", "## Rules")).intact,
     ).toBe(false);
+  });
+  it("says what a hand-edited guide lacks only as far as its marker tells (review m8 fixes P3-C)", () => {
+    const on = ["world", "calendar", "combat"];
+    const body = guideBody("Camp", on);
+    const edit = (t: string) => t.replace("## Hard rules", "## Hard Rules");
+    const m7 = readFileSync(
+      new URL("./fixtures/agents-m7.md", import.meta.url),
+      "utf8",
+    );
+    const m7On = readGuideFile(m7).modules ?? [];
+    const older = guideGap(edit(m7), m7On, guideBody("Test", m7On));
+    expect(older).toContain("an older Bardo wrote it");
+    expect(older).not.toContain("may not");
+    expect(guideGap(edit(agentsGuide("Camp", on)), on, body)).toBe(
+      "the rest is this Bardo's guide for the modules that are on",
+    );
+    expect(guideGap(edit(agentsGuide("Camp", ["world"])), on, body)).toBe(
+      "it was written for world, but world, calendar, combat are on now",
+    );
+    expect(guideGap("# My own guide\n", on, body)).toContain(
+      "Bardo cannot tell",
+    );
   });
 });
 
@@ -392,7 +425,9 @@ describe("the guide (M7: set and give)", () => {
     expect(s).toMatch(/`--count <n>` hands over part of one/);
     expect(g).toContain("| `bardo set <id> key=value...");
     expect(g).toContain("| `bardo give <thing> --to <id>");
-    expect(g).toMatch(/`quest deadline`, `set`, `give`, and `counter` changes/);
+    expect(g).toMatch(
+      /`quest deadline`, `set`, `give`, `table roll`, and `counter` changes/,
+    );
     expect(g).toMatch(
       /giving it its starting things, ones lying at a place or already a party character's \(`bardo give <thing> --to <character>`; an NPC's thing waits for play, and a new one is made with `bardo add thing "<name>" --at <character>`\)/,
     );
@@ -484,7 +519,10 @@ describe("AGENTS.md as the owner may leave it (review m7 P3-5 to P3-8)", () => {
         const store = yield* openStore(dir, { fault: stealAtClear });
         const config = yield* store.config;
         return yield* store.commit(() =>
-          decideModuleSwitch({ on: true, ids: ["combat"] }, config),
+          decideModuleSwitch({ on: true, ids: ["combat"] }, config, {
+            fighting: false,
+            tables: new Map(),
+          }),
         );
       }).pipe(Effect.provide(NodeServices.layer)),
     );

@@ -64,7 +64,7 @@ Cancelled c4.
 
 $ bardo undo
 exit 0
-Undid event 9 (time, hidden from the party).
+Undid event 9 (a GM-only event, hidden from the party).
 
 $ bardo time schedule --cancel c4 --json
 exit 0

@@ -42,7 +42,12 @@ export interface RollLine {
   readonly terms: readonly RolledTerm[];
   readonly total: number;
   readonly band?: string | null;
+  readonly naturalBand?: "top" | "bottom";
   readonly secretStat?: boolean;
+  /** A GM-only roll: no player view shows it or its total. */
+  readonly gm?: true;
+  readonly table?: string;
+  readonly entry?: string;
 }
 
 export interface VoidLine {
@@ -151,6 +156,9 @@ export function parseDiceLine(text: string): DiceLine | null {
   if (!(o.band === undefined || o.band === null || isStr(o.band))) return null;
   if (!(o.secretStat === undefined || typeof o.secretStat === "boolean"))
     return null;
+  if (!(o.gm === undefined || o.gm === true)) return null;
+  if (!(o.table === undefined || isStr(o.table))) return null;
+  if (!(o.entry === undefined || isStr(o.entry))) return null;
   return {
     ...o,
     v: LOG_VERSION,
@@ -214,21 +222,48 @@ export function expectedHashes(
   return out;
 }
 
-const normal = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-const rollKey = (r: Pick<RollLine, "who" | "reason" | "expr" | "check">) =>
-  `${r.who ?? ""}|${r.check ?? ""}|${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
+/**
+ * A reason (an oracle question) as re-roll detection compares it: its case, the whitespace around
+ * it, runs of whitespace inside it and the punctuation that ends it do not count, so "Is the
+ * bridge out?" and "is the  bridge out" are the same question.
+ */
+export const reasonKey = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[\p{P}\s]+$/u, "")
+    .trim()
+    .replace(/\s+/g, " ");
 
-/** Map from a roll id to the id of the earlier roll it repeats. */
+export const sameReason = (a: string, b: string) =>
+  reasonKey(a) === reasonKey(b);
+/**
+ * What makes two rolls the same roll: who, the check or table, and the reason (or the dice, with
+ * none). Whether a roll is GM-only is no part of it: peeking with --gm, then rolling for the party,
+ * is a re-roll.
+ */
+const rollKey = (
+  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table">,
+) =>
+  `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${reasonKey(r.reason)}`}`;
+
+/**
+ * Map from a roll id to the id of the earlier roll it repeats, as a view sees the log. The GM sees
+ * every pair. The party's view leaves GM-only rolls out entirely, so it never learns that one
+ * happened: to the party, a roll after a GM-only one is a first roll.
+ */
 export function findRerolls(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
+  view: { readonly gm: boolean },
 ): Map<string, string> {
   const undone = undoneSeqs(events);
   const story = events
     .filter((e) => isStoryEvent(e) && !undone.has(e.seq))
     .map((e) => e.seq);
   const rolls = dice
-    .filter((d): d is RollLine => d.type === "roll")
+    .filter(
+      (d): d is RollLine => d.type === "roll" && (view.gm || d.gm !== true),
+    )
     .sort((a, b) => a.seq - b.seq);
   const out = new Map<string, string>();
   const last = new Map<string, RollLine>();
@@ -245,17 +280,21 @@ export function findRerolls(
     }
     const k = rollKey(r);
     const prev = last.get(k);
+    // The rolls of one event (a table rolled three times, the oracle's two dice) never repeat each
+    // other: a later event's roll repeats the first of them.
+    if (prev?.seq === r.seq) continue;
     if (prev) out.set(r.id, prev.id);
     last.set(k, r);
   }
   return out;
 }
 
-/** Would a new roll repeat one already in the log? */
+/** Would a new roll repeat one already in the log, as its own output (the GM's for a GM-only roll) sees it? */
 export function rerollOf(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
-  draft: Pick<RollLine, "who" | "reason" | "expr" | "check" | "seq" | "id">,
+  draft: Pick<RollLine, "who" | "reason" | "expr" | "check" | "seq" | "id"> &
+    Pick<Partial<RollLine>, "gm" | "table">,
 ): string | null {
   const probe: RollLine = {
     ...draft,
@@ -266,7 +305,11 @@ export function rerollOf(
     terms: [],
     total: 0,
   };
-  return findRerolls([...dice, probe], events).get(draft.id) ?? null;
+  return (
+    findRerolls([...dice, probe], events, { gm: draft.gm === true }).get(
+      draft.id,
+    ) ?? null
+  );
 }
 
 export const voidedRolls = (dice: readonly DiceLine[]) =>

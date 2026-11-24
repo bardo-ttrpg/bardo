@@ -16,7 +16,7 @@ Recorded ev-5 (GM only) at The Lantern Inn. Witnesses: none.
 
 $ bardo undo
 exit 0
-Undid event 5 (record, hidden from the party). Restored: sessions/<date>.md.
+Undid event 5 (a GM-only event, hidden from the party).
 
 $ bardo record The thief hides. --gm --json
 exit 0

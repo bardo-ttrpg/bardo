@@ -20,22 +20,33 @@ import {
   waitsForSetup,
 } from "./shared.ts";
 
+/** A die's faces: a face a reroll replaced shows as ~1, a face that explodedAt as 6!. */
+const facesText = (t: Extract<ShownTerm, { kind: "dice" }>) => {
+  const rerolledAt = new Set(t.rerolledAt ?? []);
+  const extra = new Set(t.explodedAt ?? []);
+  return t.dice
+    .map(
+      (f, i) =>
+        `${rerolledAt.has(i) ? "~" : ""}${f}${extra.has(i + 1) ? "!" : ""}`,
+    )
+    .join(",");
+};
 const termText = (t: ShownTerm) => {
   const sign = t.sign < 0 ? "-" : "+";
   if (t.kind === "dice")
-    return `${sign}${t.notation}[${t.dice.join(",")}]${t.pool === undefined ? "" : `=${t.value}`}`;
+    return `${sign}${t.notation}[${facesText(t)}]${t.pool === undefined ? "" : `=${t.value}`}`;
   if (t.kind === "stat") return `${sign}${t.name}(${t.value})`;
   return `${sign}${t.value}`;
 };
 const rollLine = (d: ShownRoll, who: string) =>
-  `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")} = ${d.total}${d.band ? ` (${d.band})` : ""}`;
+  `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")} = ${d.total}${d.band ? ` (${d.band}${d.naturalBand ? `, natural ${d.naturalBand} face` : ""})` : ""}`;
 
 export const roll = Command.make(
   "roll",
   {
     expr: Argument.String("dice").pipe(
       Argument.withDescription(
-        "Dice to roll: 2d6+1, d20+STR, 4d6kh3, 6d10>=8 (leave out with --check)",
+        "Dice to roll: 2d6+1, d20+STR, 4d6kh3, 6d10>=8, 3d6!, 4dF, 2d6r1 (leave out with --check)",
       ),
       Argument.optional,
     ),
@@ -59,9 +70,15 @@ export const roll = Command.make(
       ),
       Flag.optional,
     ),
+    gm: Flag.Boolean("gm").pipe(
+      Flag.withDescription(
+        "A GM-only roll: no player view shows it or its total (history --gm does)",
+      ),
+      Flag.withDefault(false),
+    ),
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const who = opt(input.who);
         const check = opt(input.check);
@@ -103,6 +120,7 @@ export const roll = Command.make(
                 reason: opt(input.reason),
                 check,
                 vs,
+                gm: input.gm,
               },
               {
                 roller,

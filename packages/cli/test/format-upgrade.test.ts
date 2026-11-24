@@ -30,15 +30,21 @@ const commands = (dir: string) =>
   lines(join(dir, ".bardo/events.jsonl")).map((e) => e.command);
 
 describe("a campaign made before modules", () => {
-  it("is format 1 as it ships, and reads with every module on", async () => {
+  it("is format 1 as it ships, and reads with every module it had on (none added since)", async () => {
     const dir = shipped();
     expect(config(dir).bardo).toBe(1);
     const m = await bardoIn(dir, "module", "--json");
-    expect(
-      (
-        m.json as unknown as { data: { moduleList: { isOn: boolean }[] } }
-      ).data.moduleList.every((x) => x.isOn),
-    ).toBe(true);
+    const list = (
+      m.json as unknown as {
+        data: { moduleList: { moduleId: string; isOn: boolean }[] };
+      }
+    ).data.moduleList;
+    expect(list.filter((x) => x.isOn).map((x) => x.moduleId)).toEqual([
+      "world",
+      "calendar",
+      "combat",
+    ]);
+    expect(list.find((x) => x.moduleId === "oracle")?.isOn).toBe(false);
     expect((await bardoIn(dir, "time")).stdout).toMatch(/Sowing, year 412/);
   });
 

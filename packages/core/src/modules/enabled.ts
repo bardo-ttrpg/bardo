@@ -4,15 +4,26 @@ import { MODULES, type ModuleSpec } from "./modules.ts";
 
 export const MODULE_IDS: readonly string[] = MODULES.map((m) => m.id);
 
+/**
+ * The modules a format-1 campaign (made before modules) has on: every module there was when
+ * modules came (M7). A module added since starts off there too, as in any campaign.
+ */
+export const LEGACY_MODULE_IDS: readonly string[] = [
+  "world",
+  "calendar",
+  "combat",
+];
+
 export const moduleSpec = (id: string): ModuleSpec | null =>
   MODULES.find((m) => m.id === id) ?? null;
 
 /**
- * The modules that are on: a format-1 campaign (made before modules) has every module this
- * Bardo knows; a format-2 one has the ones bardo.json names that this Bardo knows, in Bardo's order.
+ * The modules that are on: a format-1 campaign (made before modules) has the legacy modules; a
+ * format-2 one has the ones bardo.json names that this Bardo knows, in Bardo's order.
  */
 export function modulesOn(config: CampaignConfig): readonly string[] {
-  if (config.bardo === 1 || config.modules === undefined) return MODULE_IDS;
+  if (config.bardo === 1 || config.modules === undefined)
+    return LEGACY_MODULE_IDS;
   const named = new Set(config.modules);
   return MODULE_IDS.filter((id) => named.has(id));
 }

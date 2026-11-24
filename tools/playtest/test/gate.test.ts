@@ -73,6 +73,13 @@ describe("the class of every assertion", () => {
       // M7: Bardo writes AGENTS.md and keeps an unseen change out of the views.
       "guide-modules": "bardo",
       "unwitnessed-hidden": "bardo",
+      // M8: the agent gives the reasons and plays the goals; Bardo logs the rolls, keeps GM-only
+      // results out of player views and flags a question asked again.
+      "table-rolls-reasoned": "agent",
+      "table-rolls-logged": "bardo",
+      "gm-results-hidden": "bardo",
+      "reasks-flagged": "bardo",
+      "tables-covered": "agent",
     });
   });
   it("every assertion a script can make carries a class, and it is the table's unless the assertion decides by evidence", () => {

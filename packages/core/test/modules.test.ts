@@ -21,10 +21,14 @@ import {
   setupView,
 } from "../src/commands/setup.ts";
 import { isRefusal, type Refusal } from "../src/errors.ts";
+
+const NO_FIGHT = { fighting: false, tables: new Map() } as const;
+
 import { type DiceLine, type EventLine, parseLog } from "../src/log/events.ts";
 import { EVENT_SPECS } from "../src/log/registry.ts";
 import {
   isModuleOn,
+  LEGACY_MODULE_IDS,
   MODULE_IDS,
   moduleOfCommand,
   modulesOn,
@@ -33,8 +37,10 @@ import { MODULES } from "../src/modules/modules.ts";
 import {
   newSessionZero,
   parseSessionZero,
+  SESSION_ZERO_PATH,
   serializeSessionZero,
 } from "../src/story/sessionZero.ts";
+import { parseTableFile } from "../src/tables/table.ts";
 import { written } from "./helpers.ts";
 
 const ok = <T>(r: Plan<T> | Noop<unknown> | Refusal): Plan<T> => {
@@ -57,8 +63,8 @@ const v1 = (extra: Record<string, unknown> = {}) =>
   JSON.stringify({ bardo: 1, name: "Old", party: [], dice: null, ...extra });
 
 describe("the module registry", () => {
-  it("lists world, calendar and combat, each with a name, a plain good-for sentence and a guide section", () => {
-    expect(MODULE_IDS).toEqual(["world", "calendar", "combat"]);
+  it("lists world, calendar, combat and oracle, each with a name, a plain good-for sentence and a guide section", () => {
+    expect(MODULE_IDS).toEqual(["world", "calendar", "combat", "oracle"]);
     for (const m of MODULES) {
       expect(m.name.length).toBeGreaterThan(2);
       expect(m.goodFor).toMatch(/^[A-Z].{20,}\.$/);
@@ -95,8 +101,9 @@ describe("the module registry", () => {
 });
 
 describe("the campaign format", () => {
-  it("reads format 1 as every module on, format 2 as the modules it names", () => {
-    expect(modulesOn(configOf(v1()))).toEqual(MODULE_IDS);
+  it("reads format 1 as every module it had on (not those added since), format 2 as the modules it names", () => {
+    expect(modulesOn(configOf(v1()))).toEqual(["world", "calendar", "combat"]);
+    expect(modulesOn(configOf(v1()))).toEqual(LEGACY_MODULE_IDS);
     const c2 = configOf(
       JSON.stringify({ bardo: 2, modules: ["combat"], name: "New" }),
     );
@@ -128,7 +135,7 @@ describe("the campaign format", () => {
     const after = configOf(written(up.changes[0]));
     expect(after).toMatchObject({
       bardo: 2,
-      modules: MODULE_IDS,
+      modules: LEGACY_MODULE_IDS,
       combat: "struggle",
       extra: { a: 1 },
     });
@@ -144,7 +151,7 @@ describe("the campaign format", () => {
           const text = v1({ party: [...new Set(party)], dice });
           const out = configOf(upgradedConfigText(text));
           expect(out.bardo).toBe(2);
-          expect(modulesOn(out)).toEqual(MODULE_IDS);
+          expect(modulesOn(out)).toEqual(LEGACY_MODULE_IDS);
           expect(out.party).toEqual([...new Set(party)]);
           const v2 = serializeConfig(out);
           expect(upgradedConfigText(v2)).toBe(v2);
@@ -158,19 +165,29 @@ describe("bardo module on|off", () => {
   const core = defaultConfig("X");
   it("switches modules on and off, at format 2, and is a noop when nothing changes", () => {
     const on = ok(
-      decideModuleSwitch({ on: true, ids: ["combat", "world"] }, core),
+      decideModuleSwitch(
+        { on: true, ids: ["combat", "world"] },
+        core,
+        NO_FIGHT,
+      ),
     );
     expect(on.command).toBe("module");
     expect(on.data).toEqual({ action: "on", modules: ["world", "combat"] });
     const c = configOf(written(on.changes[0]));
     expect(c.modules).toEqual(["world", "combat"]);
-    expect(codeOf(decideModuleSwitch({ on: true, ids: ["world"] }, c))).toBe(
-      "NOOP",
+    expect(
+      codeOf(decideModuleSwitch({ on: true, ids: ["world"] }, c, NO_FIGHT)),
+    ).toBe("NOOP");
+    const off = ok(
+      decideModuleSwitch({ on: false, ids: ["world"] }, c, NO_FIGHT),
     );
-    const off = ok(decideModuleSwitch({ on: false, ids: ["world"] }, c));
     expect(configOf(written(off.changes[0])).modules).toEqual(["combat"]);
     const old = ok(
-      decideModuleSwitch({ on: false, ids: ["calendar"] }, configOf(v1())),
+      decideModuleSwitch(
+        { on: false, ids: ["calendar"] },
+        configOf(v1()),
+        NO_FIGHT,
+      ),
     );
     expect(configOf(written(old.changes[0]))).toMatchObject({
       bardo: 2,
@@ -179,20 +196,88 @@ describe("bardo module on|off", () => {
   });
   it("refuses an unknown module, the core and an empty list", () => {
     expect(
-      codeOf(decideModuleSwitch({ on: true, ids: ["economy"] }, core)),
+      codeOf(
+        decideModuleSwitch({ on: true, ids: ["economy"] }, core, NO_FIGHT),
+      ),
     ).toBe("UNKNOWN_MODULE");
-    expect(codeOf(decideModuleSwitch({ on: false, ids: ["core"] }, core))).toBe(
-      "UNKNOWN_MODULE",
+    expect(
+      codeOf(decideModuleSwitch({ on: false, ids: ["core"] }, core, NO_FIGHT)),
+    ).toBe("UNKNOWN_MODULE");
+    expect(
+      codeOf(decideModuleSwitch({ on: true, ids: [] }, core, NO_FIGHT)),
+    ).toBe("USAGE");
+  });
+  it("switching the oracle on copies the starter inspiration tables it lacks, in that event (review m8 P3-2)", () => {
+    const paths = (p: Plan) => p.changes.map((c) => c.path);
+    const on = ok(
+      decideModuleSwitch({ on: true, ids: ["oracle"] }, core, NO_FIGHT),
     );
-    expect(codeOf(decideModuleSwitch({ on: true, ids: [] }, core))).toBe(
-      "USAGE",
+    expect(paths(on)).toEqual([
+      "bardo.json",
+      "tables/inspiration-action.md",
+      "tables/inspiration-subject.md",
+    ]);
+    expect(on.output).toMatchObject({
+      tablesCopied: ["inspiration-action", "inspiration-subject"],
+    });
+    const own = new Map([
+      ["inspiration-action", { text: "mine", parse: parseTableFile("mine") }],
+    ]);
+    const kept = ok(
+      decideModuleSwitch({ on: true, ids: ["oracle"] }, core, {
+        fighting: false,
+        tables: own,
+      }),
     );
+    expect(paths(kept)).toEqual([
+      "bardo.json",
+      "tables/inspiration-subject.md",
+    ]);
+    const withOracle = configOf(written(on.changes[0]));
+    expect(
+      paths(
+        ok(
+          decideModuleSwitch(
+            { on: false, ids: ["oracle"] },
+            withOracle,
+            NO_FIGHT,
+          ),
+        ),
+      ),
+    ).toEqual(["bardo.json"]);
+    expect(
+      paths(
+        ok(
+          decideModuleSwitch(
+            { on: true, ids: ["world"] },
+            withOracle,
+            NO_FIGHT,
+          ),
+        ),
+      ),
+    ).toEqual(["bardo.json"]);
+    const answered = ok(
+      decideModulesAnswer(
+        { ids: ["oracle"], youDecide: false },
+        newSessionZero(),
+        core,
+        NO_FIGHT,
+      ),
+    );
+    expect(paths(answered)).toEqual([
+      SESSION_ZERO_PATH,
+      "bardo.json",
+      "tables/inspiration-action.md",
+      "tables/inspiration-subject.md",
+    ]);
   });
   it("keeps an id it does not know, which a newer Bardo may have written", () => {
     const c = configOf(
       JSON.stringify({ bardo: 2, name: "x", modules: ["economy"] }),
     );
-    const on = ok(decideModuleSwitch({ on: true, ids: ["world"] }, c));
+    const on = ok(
+      decideModuleSwitch({ on: true, ids: ["world"] }, c, NO_FIGHT),
+    );
     expect(configOf(written(on.changes[0])).modules).toEqual([
       "world",
       "economy",
@@ -230,10 +315,12 @@ describe("the modules question of session zero", () => {
   });
   it("records the answer and switches those modules on and the others off, in one event", () => {
     const p = ok(
-      decideModulesAnswer({ ids: ["combat", "world"], youDecide: false }, sz, {
-        ...core,
-        modules: ["calendar"],
-      }),
+      decideModulesAnswer(
+        { ids: ["combat", "world"], youDecide: false },
+        sz,
+        { ...core, modules: ["calendar"] },
+        NO_FIGHT,
+      ),
     );
     expect(p.changes.map((c) => c.path)).toEqual([
       "story/session-zero.md",
@@ -254,22 +341,34 @@ describe("the modules question of session zero", () => {
   });
   it("--you-decide marks it the GM's choice and still names the modules; none is the core alone", () => {
     const p = ok(
-      decideModulesAnswer({ ids: ["calendar"], youDecide: true }, sz, core),
+      decideModulesAnswer(
+        { ids: ["calendar"], youDecide: true },
+        sz,
+        core,
+        NO_FIGHT,
+      ),
     );
     const z = parseSessionZero(written(p.changes[0]));
     expect(
       z.ok && z.value.answers.find((a) => a.id === "modules"),
     ).toMatchObject({ state: "you-decide", text: "calendar" });
     const none = ok(
-      decideModulesAnswer({ ids: ["none"], youDecide: false }, sz, {
-        ...core,
-        modules: ["world"],
-      }),
+      decideModulesAnswer(
+        { ids: ["none"], youDecide: false },
+        sz,
+        { ...core, modules: ["world"] },
+        NO_FIGHT,
+      ),
     );
     expect(configOf(written(none.changes[1])).modules).toEqual([]);
     expect(
       codeOf(
-        decideModulesAnswer({ ids: ["none"], youDecide: false }, sz, core),
+        decideModulesAnswer(
+          { ids: ["none"], youDecide: false },
+          sz,
+          core,
+          NO_FIGHT,
+        ),
       ),
     ).toBe("OK");
   });
@@ -280,7 +379,9 @@ describe("the modules question of session zero", () => {
       [["economy"], "UNKNOWN_MODULE"],
     ] as const)
       expect(
-        codeOf(decideModulesAnswer({ ids, youDecide: true }, sz, core)),
+        codeOf(
+          decideModulesAnswer({ ids, youDecide: true }, sz, core, NO_FIGHT),
+        ),
         ids.join(","),
       ).toBe(code);
     expect(

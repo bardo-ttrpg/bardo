@@ -13,6 +13,11 @@ import { MAX_RULE_FILE_BYTES, parseRuleFile } from "../rules/rule.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
 import {
+  MAX_TABLE_FILE_BYTES,
+  parseTableFile,
+  tableIssueText,
+} from "../tables/table.ts";
+import {
   CALENDAR_PATH,
   MAX_CALENDAR_FILE_BYTES,
 } from "../time/calendarFile.ts";
@@ -182,6 +187,23 @@ export const FILE_KINDS: readonly FileKind[] = [
           : bad(path, `[${r.issue}]`);
       if (!r.rule) return bad(path, "it has no bardo: rule header");
       return r.rule.id === path.slice("rules/".length, -".md".length)
+        ? null
+        : bad(path, "its id does not match its name");
+    },
+  },
+  {
+    id: "table",
+    module: "core",
+    holds: inFolder("tables"),
+    writable: idIn("tables"),
+    cap: { bytes: MAX_TABLE_FILE_BYTES, parsed: true },
+    validate: (path, content) => {
+      const t = parseTableFile(content);
+      if (!t.ok)
+        return t.issue === "TOO_LARGE"
+          ? refuse("TOO_LARGE", `${path} would be larger than 64 KB.`)
+          : bad(path, tableIssueText(t.issue));
+      return t.table.id === path.slice("tables/".length, -".md".length)
         ? null
         : bad(path, "its id does not match its name");
     },

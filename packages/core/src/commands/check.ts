@@ -17,6 +17,7 @@ import {
   parseEntityFile,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
+import { isMember } from "../guards.ts";
 import type { Sha256 } from "../hash.ts";
 import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
 import {
@@ -32,6 +33,16 @@ import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
+import {
+  crossTableIssues,
+  GM_TABLE,
+  isGmTableText,
+  MAX_TABLE_ROLLS,
+  parseTableFile,
+  type Table,
+  tableIssueText,
+  tablePath,
+} from "../tables/table.ts";
 import { escapeRe } from "../text.ts";
 import { CALENDAR_PATH } from "../time/calendarFile.ts";
 import {
@@ -53,8 +64,20 @@ import {
   MARKETS_PATH,
 } from "../world/worldFiles.ts";
 import type { CommitContext, Entity } from "../world.ts";
+import {
+  questionWorstRolls,
+  TWIST_TABLES,
+  twistTooManyRolls,
+} from "./oracle.ts";
 import { type Plan, plan } from "./plan.ts";
 import { recordedApprovals } from "./rules.ts";
+import {
+  countLimitedWarning,
+  crossIssueText,
+  gmLoggedTables,
+  MAX_TABLE_COUNT,
+  tableCountLimit,
+} from "./table.ts";
 
 export interface Issue {
   readonly code: string;
@@ -72,6 +95,8 @@ export interface CheckInput {
   readonly events: ParsedLog<EventLine>;
   readonly dice: ParsedLog<DiceLine>;
   readonly packText?: string | null;
+  /** The GM's report: a player's leaves GM-only rolls out of its warnings. */
+  readonly gm?: boolean;
 }
 
 export interface CheckReport {
@@ -82,6 +107,8 @@ export interface CheckReport {
     readonly path: string;
     readonly hash: Sha256 | null;
   }[];
+  /** The paths of the GM-only tables, which a party view names only as GM_TABLE. */
+  readonly gmTablePaths: readonly string[];
 }
 
 export const TRACKED_FOLDERS = [
@@ -94,6 +121,7 @@ export const TRACKED_FOLDERS = [
   "rules",
   "rules/world",
   "story",
+  "tables",
 ] as const;
 
 /** Files whose content is game state, so a change Bardo did not make is a hand edit. */
@@ -103,6 +131,7 @@ export const isTrackedPath = (path: string) =>
     path,
   ) ||
   /^rules\/(?:world\/)?[^/]+\.md$/.test(path) ||
+  /^tables\/[^/]+\.md$/.test(path) ||
   /^story\/[^/]+\.md$/.test(path);
 
 const at = (text: string, re: RegExp) => {
@@ -370,6 +399,78 @@ export function checkCampaign(input: CheckInput): CheckReport {
         f.path,
       );
   }
+  // A GM-only table: its file says so, or the log made it with --gm (a file since deleted or broken).
+  const gmTablePaths = new Set([
+    ...files.flatMap((f) =>
+      /^tables\/[^/]+\.md$/.test(f.path) && isGmTableText(f.text)
+        ? [f.path]
+        : [],
+    ),
+    ...[...gmLoggedTables(input.events.lines)].map(tablePath),
+  ]);
+  const tables = new Map<string, Table>();
+  for (const f of files) {
+    const m = /^tables\/([^/]+)\.md$/.exec(f.path);
+    if (!m) continue;
+    const t = parseTableFile(f.text);
+    if (!t.ok) {
+      err(
+        "BAD_TABLE",
+        `The table does not read: ${tableIssueText(t.issue)}${t.line ? ` (line ${t.line})` : ""}.`,
+        f.path,
+      );
+      continue;
+    }
+    if (t.table.id !== m[1]) {
+      warn(
+        "ID_MISMATCH",
+        `The file name does not match its id${at(f.text, /^id:/)}; bardo table roll reads tables/<id>.md.`,
+        f.path,
+      );
+      continue;
+    }
+    tables.set(t.table.id, t.table);
+  }
+  if (config && isModuleOn(config, "oracle"))
+    for (const id of TWIST_TABLES)
+      if (!files.some((f) => f.path === tablePath(id)))
+        warn(
+          "ORACLE_TABLE_MISSING",
+          `The oracle is on, but its twist table tables/${id}.md is missing, so bardo oracle refuses. Copy the starter one back: bardo table add ${id} --from starter:${id}.`,
+          tablePath(id),
+        );
+  const tableIssues = crossTableIssues(tables);
+  for (const [id, issue, detail] of tableIssues)
+    err(
+      "BAD_TABLE",
+      crossIssueText(
+        issue,
+        detail,
+        input.gm === true,
+        gmTablePaths.has(tablePath(id)) || gmTablePaths.has(tablePath(detail)),
+      ),
+      tablePath(id),
+    );
+  if (
+    config &&
+    isModuleOn(config, "oracle") &&
+    !tableIssues.some(([id]) => isMember(TWIST_TABLES, id))
+  ) {
+    const most = questionWorstRolls(tables);
+    if (most !== null && most > MAX_TABLE_ROLLS)
+      err("BAD_TABLE", twistTooManyRolls(most).message);
+  }
+  for (const t of tables.values()) {
+    if (tableIssues.some(([id]) => id === t.id)) continue;
+    const limit = tableCountLimit(t, tables);
+    if (limit < MAX_TABLE_COUNT) {
+      const w = countLimitedWarning(
+        input.gm !== true && t.gm ? null : t.id,
+        limit,
+      );
+      warn(w.code, w.message, tablePath(t.id));
+    }
+  }
   const textOf = (path: string) =>
     files.find((f) => f.path === path)?.text ?? null;
   const { world, parsed } = readWorld(
@@ -576,11 +677,17 @@ export function checkCampaign(input: CheckInput): CheckReport {
         ".bardo/dice.jsonl",
       );
   const voided = voidedRolls(input.dice.lines);
-  const rerolls = findRerolls(input.dice.lines, input.events.lines);
+  const rerolls = findRerolls(input.dice.lines, input.events.lines, {
+    gm: input.gm === true,
+  });
+  // The party's counts, like its warnings, leave GM-only rolls out: they never learn one happened.
   let rolls = 0;
+  let voidedSeen = 0;
   for (const d of input.dice.lines) {
     if (d.type !== "roll") continue;
+    if (d.gm === true && input.gm !== true) continue;
     rolls++;
+    if (voided.has(d.id)) voidedSeen++;
     if (d.reason === null && d.check === null && !voided.has(d.id))
       warn(
         "ROLL_WITHOUT_REASON",
@@ -620,15 +727,25 @@ export function checkCampaign(input: CheckInput): CheckReport {
       warn("HAND_EDIT", "This file was deleted outside Bardo.", path);
     }
 
+  // The party view names a GM-only table's file only as GM_TABLE; check --gm gives the path.
+  const shown = (i: Issue): Issue =>
+    input.gm !== true && i.path !== undefined && gmTablePaths.has(i.path)
+      ? {
+          ...i,
+          message: `${i.message} (bardo check --gm names the file.)`,
+          path: GM_TABLE,
+        }
+      : i;
   return {
-    errors,
-    warnings,
+    errors: errors.map(shown),
+    warnings: warnings.map(shown),
+    gmTablePaths: [...gmTablePaths],
     counts: {
       entities: entities.size,
       claims,
       events: input.events.lines.length,
       rolls,
-      voided: voided.size,
+      voided: voidedSeen,
       rerolls: rerolls.size,
     },
     handEdits,

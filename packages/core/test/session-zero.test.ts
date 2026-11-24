@@ -50,6 +50,7 @@ const answerQ = (
         { ids: ["none"], youDecide: input.youDecide },
         sz,
         defaultConfig("X"),
+        { fighting: false, tables: new Map() },
       )
     : decideSetupAnswer(input, sz);
 const ok = <T>(r: Plan<T> | Noop<unknown> | Refusal): Plan<T> => {
@@ -408,6 +409,8 @@ describe("the setup gate", () => {
     "upgrade",
     "module",
     "guide",
+    // table add builds; table roll plays, except as character creation (below)
+    "table",
   ];
   const PLAY = [
     "roll",
@@ -419,6 +422,7 @@ describe("the setup gate", () => {
     "fight",
     "counter",
     "condition",
+    "oracle",
   ];
   it("refuses exactly the commands that play while in setup", () => {
     expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());
@@ -436,6 +440,21 @@ describe("the setup gate", () => {
       expect(setupGate(c, { ...world(), phase: "done" })).toBeNull();
       expect(setupGate(c, { ...world(null), phase: "legacy" })).toBeNull();
     }
+  });
+  it("tables: add builds; a roll is character creation only for a party character, never GM-only", () => {
+    expect(setupGate("table", world(), { action: "add" })).toBeNull();
+    expect(
+      setupGate("table", world(), { action: "roll", who: "ash" }),
+    ).toBeNull();
+    for (const d of [
+      { action: "roll" },
+      { action: "roll", who: null },
+      { action: "roll", who: "goblin" },
+      { action: "roll", who: "ash", gm: true },
+    ])
+      expect(setupGate("table", world(), d)?.code, JSON.stringify(d)).toBe(
+        "SETUP_PENDING",
+      );
   });
   it("a quest deadline waits like time schedule", () => {
     expect(setupGate("quest", world(), { action: "deadline" })?.code).toBe(

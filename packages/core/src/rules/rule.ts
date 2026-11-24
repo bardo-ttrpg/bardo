@@ -1,3 +1,4 @@
+import type { Naturals } from "../dice/dice.ts";
 import { canonicalExpr, type Expr, parseExpr } from "../dice/expr.ts";
 import { groupAt, isMember } from "../guards.ts";
 import { sha256Hex } from "../hash.ts";
@@ -21,8 +22,43 @@ export interface Rule {
   readonly expr: Expr;
   readonly tie: TieRule | null;
   readonly bands: readonly Band[];
+  /** The faces of its one die term that lift it to its top band and drop it to its bottom band. */
+  readonly naturals: Naturals;
   readonly approvedHash: string | null;
   readonly body: string;
+}
+
+export const NO_NATURALS: Naturals = { top: null, bottom: null };
+
+/**
+ * Why a rule's natural faces do not fit its roll, or null when they do (or it names none). A
+ * natural face needs bands to lift to, one die term that adds its faces (not a pool, not Fudge
+ * dice, not exploding dice), and a face that die has; the top and bottom faces differ.
+ */
+export function naturalIssue(
+  expr: Expr,
+  bands: readonly Band[],
+  n: Naturals,
+): string | null {
+  if (n.top === null && n.bottom === null) return null;
+  if (bands.length === 0) return "needs bands to lift to";
+  const dice = expr.terms.flatMap((t) => (t.kind === "dice" ? [t] : []));
+  const [term] = dice;
+  if (dice.length !== 1 || term === undefined)
+    return "needs a roll with exactly one die term";
+  if (
+    term.sign !== 1 ||
+    term.pool !== undefined ||
+    term.spec.fudge ||
+    term.spec.explode
+  )
+    return "needs a die term that adds its faces (not a pool, Fudge or exploding dice)";
+  for (const f of [n.top, n.bottom])
+    if (f !== null && (f < 1 || f > term.spec.sides))
+      return `is not a face of a d${term.spec.sides}`;
+  if (n.top !== null && n.top === n.bottom)
+    return "names the same face for the top and the bottom";
+  return null;
 }
 
 export type RuleParse =
@@ -83,6 +119,10 @@ export function parseRuleFile(text: string): RuleParse {
   let roll: string | null = null;
   let tie: TieRule | null = null;
   let approvedHash: string | null = null;
+  const naturals = {
+    top: null as number | null,
+    bottom: null as number | null,
+  };
   const bands: Band[] = [];
   let inBands = false;
   for (const [i, raw] of head.entries()) {
@@ -143,6 +183,11 @@ export function parseRuleFile(text: string): RuleParse {
         if (!HASH.test(value)) return fail("BAD_HASH");
         approvedHash = value;
         break;
+      case "natural_top":
+      case "natural_bottom":
+        if (!/^\d{1,4}$/.test(value)) return fail("BAD_NATURAL");
+        naturals[key === "natural_top" ? "top" : "bottom"] = Number(value);
+        break;
       default:
         return fail("UNKNOWN_KEY");
     }
@@ -155,6 +200,8 @@ export function parseRuleFile(text: string): RuleParse {
     const issue = bandIssues(bands, parsed.expr);
     if (issue) return { ok: false, issue };
   }
+  if (naturalIssue(parsed.expr, bands, naturals) !== null)
+    return { ok: false, issue: "BAD_NATURAL" };
   return {
     ok: true,
     rule: {
@@ -165,6 +212,7 @@ export function parseRuleFile(text: string): RuleParse {
       expr: parsed.expr,
       tie,
       bands,
+      naturals,
       approvedHash,
       body: h.lines.slice(h.end + 1).join("\n"),
     },
@@ -173,15 +221,20 @@ export function parseRuleFile(text: string): RuleParse {
 
 /** A new draft rule file. */
 export function serializeRule(
-  r: Pick<Rule, "id" | "roll" | "tie" | "bands">,
+  r: Pick<Rule, "id" | "roll" | "tie" | "bands"> & {
+    readonly naturals?: Naturals;
+  },
   body: string,
 ): string {
+  const n = r.naturals ?? NO_NATURALS;
   return [
     "---",
     "bardo: rule",
     `id: ${r.id}`,
     "status: draft",
     `roll: ${r.roll}`,
+    ...(n.top === null ? [] : [`natural_top: ${n.top}`]),
+    ...(n.bottom === null ? [] : [`natural_bottom: ${n.bottom}`]),
     ...(r.tie ? [`tie: ${r.tie}`] : []),
     ...(r.bands.length
       ? ["bands:", ...r.bands.map((b) => `  - ${bandText(b)}`)]

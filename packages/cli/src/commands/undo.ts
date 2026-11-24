@@ -1,5 +1,7 @@
 import {
   decideUndo,
+  gmLoggedTables,
+  isGmTableText,
   sha256Hex,
   type UndoView,
   undoTarget,
@@ -12,7 +14,7 @@ import { erased, type Success } from "../output.ts";
 import { open, run } from "./shared.ts";
 
 const undoText = (d: UndoView) =>
-  `Undid event ${d.undid} (${d.command}${d.summary === null ? ", hidden from the party" : `: ${d.summary}`}).${d.files.length ? ` Restored: ${d.files.map((f) => f.name).join(", ")}.` : ""}${d.voided.length ? ` Voided: ${d.voided.join(", ")}.` : ""}`;
+  `Undid event ${d.undid} (${d.command === null ? "a GM-only event, hidden from the party" : `${d.command}${d.summary === null ? ", hidden from the party" : `: ${d.summary}`}`}).${d.files.length ? ` Restored: ${d.files.map((f) => f.name).join(", ")}.` : ""}${d.voided.length ? ` Voided: ${d.voided.join(", ")}.` : ""}`;
 
 export const undo = Command.make("undo", {}, () =>
   run(
@@ -30,11 +32,22 @@ export const undo = Command.make("undo", {}, () =>
             prior.set(f.path, text);
             hashes.set(f.path, text === null ? null : sha256Hex(text));
           }
+          const logged = gmLoggedTables(events.lines);
+          const gmTablePaths = new Set(
+            [...prior].flatMap(([path, text]) => {
+              const id = /^tables\/([^/]+)\.md$/.exec(path)?.[1];
+              return id !== undefined &&
+                (logged.has(id) || (text !== null && isGmTableText(text)))
+                ? [path]
+                : [];
+            }),
+          );
           return decideUndo(
             {
               events: events.lines,
               blob: () => blob,
               currentHash: (p) => hashes.get(p) ?? null,
+              gmTablePaths,
             },
             ctx,
           );

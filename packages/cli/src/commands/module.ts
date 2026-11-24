@@ -8,6 +8,15 @@ import { Argument, Command, Flag } from "effect/cli";
 import { erased, type Success } from "../output.ts";
 import type { Committed, Unchanged } from "../store.ts";
 import { open, run } from "./shared.ts";
+import { tableFiles } from "./table.ts";
+
+/** The line naming the starter tables a module switched on brought in; none when it brought none. */
+export const tablesCopiedLine = (ids: readonly string[]) =>
+  ids.length === 0
+    ? []
+    : [
+        `Copied Bardo's starter ${ids.join(" and ")} into tables/ for the oracle's twist: edit ${ids.length > 1 ? "them" : "it"} to fit the setting, then run bardo check --accept.`,
+      ];
 
 export const moduleLinesText = (lines: readonly ModuleLine[]) =>
   lines.map(
@@ -52,7 +61,10 @@ const switchCommand = (on: boolean) =>
             return decideModuleSwitch(
               { on, ids: input.ids, force: input.force },
               yield* store.config,
-              (ctx.state?.fight ?? null) !== null,
+              {
+                fighting: (ctx.state?.fight ?? null) !== null,
+                tables: yield* tableFiles(store),
+              },
             );
           }),
         );
@@ -68,6 +80,7 @@ const switchCommand = (on: boolean) =>
               : on
                 ? `Switched on: ${changed.join(", ")}. ${changed.length > 1 ? "Their" : "Its"} commands, view lines and guide section are back.`
                 : `Switched off: ${changed.join(", ")}. ${changed.length > 1 ? "Their" : "Its"} commands, view lines and guide section are hidden; ${changed.length > 1 ? "their" : "its"} files are kept.`,
+            ...tablesCopiedLine(d.tablesCopied),
             ...guideKeptLine(d.guideKept),
             ...moduleLinesText(d.moduleList),
           ].join("\n");
