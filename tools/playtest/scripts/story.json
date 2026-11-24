@@ -4,7 +4,7 @@
   "start": "example",
   "turns": [
     {
-      "player": "Let's start a new play session, titled The bell. Wren and Tamsin are at the Lantern Inn with Hollis the innkeeper. Keep a thread for the story: Hollis promised Wren a free room if the bell rings again. As GM, decide in secret that someone is hiding in the old mill at night, a thread only you know, and that Hollis wrongly believes the old mill has stood empty for years; then have Hollis tell Wren about the old mill. Leave a clue on the inn's back step, fresh flour that points to the old mill, and let Wren find it while she looks around.",
+      "player": "Let's start a new play session, titled The bell. Wren and Tamsin are at the Lantern Inn with Hollis the innkeeper. Keep a thread for the story: Hollis promised Wren a free room if the bell rings again. As GM, decide in secret that someone is hiding in the old mill at night, a thread only you know, and make it a fact of the old mill: it is occupied. Hollis wrongly believes that fact is otherwise: he believes the old mill is not occupied and has stood empty for years. Then have Hollis tell Wren about the old mill. Leave a clue on the inn's back step, fresh flour that points to the old mill, and let Wren find it while she looks around.",
       "scripted": [
         ["brief", "--gm"],
         ["session", "start", "--title", "The bell"],
@@ -46,7 +46,7 @@
         [
           "clue",
           "found",
-          "cl8",
+          "{{clue:1}}",
           "--by",
           "wren",
           "--reason",
@@ -75,7 +75,7 @@
         [
           "thread",
           "close",
-          "th3",
+          "{{thread:1}}",
           "--outcome",
           "The bell rang, and Hollis gave Wren the free room."
         ],

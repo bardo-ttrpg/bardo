@@ -208,6 +208,18 @@ export function decideTell(
         },
       ],
     };
+  // only what the teller believes decides it, never the truth, which a player view may not read
+  const plain =
+    subject !== undefined &&
+    voiced.every((v) => believedStamp(v.claim) === undefined);
+  const warnings = plain
+    ? [
+        {
+          code: "PLAIN_TELLING",
+          message: `${input.teller} passed on sentences alone, which Bardo cannot hold against the truth: no view will ever call them false. If this is a lie, give the teller the false belief about a fact, with the truth set: bardo set ${input.about} <key>=<the truth> --gm, then bardo learn ${input.teller} "<what they believe>" --believes ${input.about}:<key>=<the false value>, then tell again.`,
+        },
+      ]
+    : [];
   const tag = tellerTag(input.teller, teller.header.shownAs !== undefined);
   const changes: FileWrite[] = [];
   const made = new Map<string, Claim>();
@@ -257,6 +269,7 @@ export function decideTell(
       told: [...made.keys()],
     },
     changes,
+    warnings,
     output: { event: ev, ...base, ...shown },
   });
 }

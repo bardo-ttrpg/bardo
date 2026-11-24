@@ -239,6 +239,34 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
       ],
     ).toBe(false);
     expect(by({ ...c, gmSceneViews: [] })["falsehood-hidden"]).toBe(false);
+    const cls = (x: typeof c) =>
+      assertAll(x).find((a) => a.id === "falsehood-hidden");
+    expect(cls({ ...c, gmSceneViews: [] })).toMatchObject({ class: "bardo" });
+    // the OpenCode run (review m10): a --believes on a fact the entity lacks, so no truth to
+    // compare and no misconception: the agent's failure, not Bardo's
+    const untrue = {
+      ...c.files,
+      "places/old-mill.md": (c.files["places/old-mill.md"] ?? "").replace(
+        /\nfacts:\n {2}state: [^\n]*/,
+        "",
+      ),
+    };
+    expect(untrue["places/old-mill.md"]).not.toContain("state:");
+    expect(cls({ ...c, files: untrue })).toMatchObject({
+      pass: false,
+      class: "agent",
+    });
+    // a plain sentence, with no --believes (in Wren's and Tamsin's, who overheard): the agent's too
+    const plain = Object.fromEntries(
+      Object.entries(c.files).map(([p, t]) => [
+        p,
+        p.startsWith("knowledge/") ? t.replace(/ bv:[0-9a-f]+/g, "") : t,
+      ]),
+    );
+    expect(cls({ ...c, files: plain })).toMatchObject({
+      pass: false,
+      class: "agent",
+    });
     expect(
       by({
         ...c,

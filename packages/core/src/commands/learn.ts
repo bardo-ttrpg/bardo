@@ -199,6 +199,8 @@ export function decideLearn(
     secretValue = value;
   }
   let believed: string | undefined;
+  /** A belief about a fact the entity does not have: there is no truth to hold it against. */
+  let untrue: { owner: string; key: string } | null = null;
   const believes = input.believes ?? null;
   if (believes !== null) {
     if (
@@ -224,6 +226,9 @@ export function decideLearn(
       return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);
     about = { kind: "fact", id: secretFact(owner, key) };
     believed = nameStamp(value);
+    const h = world.entities.get(owner)?.header;
+    if (h && !Object.hasOwn(h.facts, key) && !Object.hasOwn(h.secret, key))
+      untrue = { owner, key };
   }
   const condText = input.condition ?? null;
   let told: { holder: string; name: string; held: boolean } | null = null;
@@ -381,6 +386,12 @@ export function decideLearn(
           },
         ]
       : [];
+  // learn is the GM's command: what it says of the truth's facts is for the GM
+  if (untrue)
+    warnings.push({
+      code: "BELIEF_WITHOUT_TRUTH",
+      message: `${untrue.owner} has no fact “${untrue.key}”, so there is no truth to hold this belief against: no view will list it as a misconception. For a lie, set the truth too: bardo set ${untrue.owner} ${untrue.key}=<the truth> --gm.`,
+    });
   return plan({
     command: "learn",
     summary: `${input.who} learned${input.from ? ` from ${input.from}` : ""}: ${input.fact}`,

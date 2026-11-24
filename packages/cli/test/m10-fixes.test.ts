@@ -381,3 +381,62 @@ describe("P2-3: the recap leak check", () => {
     expect(guide).toMatch(/RECAP_LEAK[^\n]*never show[^\n]*player/);
   });
 });
+
+describe("the OpenCode run: a lie Bardo can see", () => {
+  it("the guide's example, end to end, lists the misconception for the GM alone", async () => {
+    const dir = example();
+    const guide = readFileSync(join(dir, "AGENTS.md"), "utf8");
+    const steps = [
+      ["set", "old-mill", "occupied=yes", "--gm"],
+      [
+        "learn",
+        "hollis",
+        "The old mill has stood empty for years.",
+        "--believes",
+        "old-mill:occupied=no",
+      ],
+      ["tell", "hollis", "wren", "--about", "old-mill"],
+    ];
+    for (const s of steps) {
+      expect(guide).toContain(
+        `bardo ${s.map((a) => (a.includes(" ") ? `"${a}"` : a)).join(" ")}`,
+      );
+      const r = await ok(dir, ...s);
+      expect(
+        r.warnings.map((w) => w.code),
+        s.join(" "),
+      ).toEqual([]);
+    }
+    const gm = await ok(dir, "scene", "--gm", "--as", "wren");
+    expect(gm.data.misconceptions).toEqual([
+      expect.objectContaining({ fact: "old-mill#occupied", truth: "yes" }),
+    ]);
+    const party = await text(dir, "scene", "--as", "wren");
+    expect(party).toContain("The old mill has stood empty for years.");
+    expect(party).not.toMatch(/misconception|truth/i);
+  });
+
+  it("warns when a telling or a belief gives Bardo nothing to hold against the truth", async () => {
+    const dir = example();
+    // the OpenCode run: a belief about a fact the old mill does not have
+    const l = await ok(
+      dir,
+      "learn",
+      "hollis",
+      "The old mill has stood empty for years.",
+      "--believes",
+      "old-mill:state=empty",
+    );
+    expect(l.warnings.map((w) => w.code)).toEqual(["BELIEF_WITHOUT_TRUTH"]);
+    expect(l.warnings[0]?.message).toContain(
+      "bardo set old-mill state=<the truth> --gm",
+    );
+    // a plain sentence told: the GM is shown how to make it a lie Bardo can see
+    await ok(dir, "learn", "hollis", "Hollis sleeps above the bar");
+    const t = await ok(dir, "tell", "hollis", "wren", "--about", "hollis");
+    expect(t.warnings.map((w) => w.code)).toEqual(["PLAIN_TELLING"]);
+    expect(t.warnings[0]?.message).toContain(
+      "--believes hollis:<key>=<the false value>",
+    );
+  });
+});

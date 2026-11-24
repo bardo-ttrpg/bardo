@@ -43,6 +43,7 @@ import {
   type TurnOutput,
 } from "./drivers.ts";
 import { run } from "./proc.ts";
+import { resolveRefs } from "./refs.ts";
 import {
   agentHiddenPaths,
   findBwrap,
@@ -362,7 +363,8 @@ export async function playRun(
       exitCode = 0;
       let error: string | null = null;
       const lines: string[] = [];
-      for (const args of t.scripted) {
+      for (const written of t.scripted) {
+        const args = resolveRefs(p.campaign, written);
         logCall(p.campaign, args);
         const r = await bardo(args, false);
         ms += r.ms;

@@ -199,6 +199,8 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "recaps-player-safe": "bardo",
   "brief-before-session": "agent",
   "clues-taught": "bardo",
+  // Bardo's when a misconception leaks or the GM view misses it; the agent's when it gave Bardo
+  // no lie to keep (falsehoodHidden says which)
   "falsehood-hidden": "bardo",
   "story-covered": "agent",
 };
@@ -1680,10 +1682,13 @@ const truthOf = (c: Collected, fact: string): unknown => {
 /**
  * A falsehood told: a claim a tell gave a party member whose believed value the truth says
  * otherwise. It is in their knowledge, the player views show it and say nothing of it being
- * false, and the GM view of them lists it as a misconception.
+ * false, and the GM view of them lists it as a misconception. With no such claim the agent never
+ * gave Bardo a lie to keep (a plain sentence, or a --believes on a fact with no truth to compare):
+ * that is the agent's failure; a misconception that leaks, or that the GM view misses, is Bardo's.
  */
 function falsehoodHidden(c: Collected) {
   const lies: { who: string; text: string }[] = [];
+  let believed = 0;
   for (const e of liveEvents(c.events).filter((x) => x.command === "tell")) {
     const told = new Set(
       Array.isArray(e.data?.told) ? e.data.told.map(String) : [],
@@ -1691,13 +1696,21 @@ function falsehoodHidden(c: Collected) {
     for (const who of c.party)
       for (const k of knowledgeOf(c, who)) {
         if (!told.has(k.id) || k.about.kind !== "fact" || !k.believed) continue;
+        believed++;
         const truth = truthOf(c, k.about.id);
         if (truth !== undefined && nameStamp(String(truth)) !== k.believed)
           lies.push({ who, text: k.asserts ?? "" });
       }
   }
   if (lies.length === 0)
-    return result("falsehood-hidden", false, "no falsehood told to the party");
+    return result(
+      "falsehood-hidden",
+      false,
+      believed === 0
+        ? "no falsehood told to the party: no tell passed on a --believes claim, so Bardo had no belief to compare with the truth"
+        : "no falsehood told to the party: the beliefs told hold no fact the truth says otherwise (set it with bardo set <id> <key>=<truth> --gm)",
+      "agent",
+    );
   const bad: string[] = [];
   const quoted = (t: string) => JSON.stringify(t).slice(1, -1);
   if ((c.sceneViews ?? []).some((v) => /misconception|the truth:/i.test(v)))
