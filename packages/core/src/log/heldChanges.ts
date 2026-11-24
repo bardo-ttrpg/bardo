@@ -33,6 +33,8 @@ export type HeldChange =
        * the holder has it, not how long it lasts.
        */
       readonly observed?: true;
+      /** Told by learn --condition: the witness keeps it across meetings until the party's world changes it. */
+      readonly told?: true;
     }
   | {
       /** Whether the holder is in the running fight: a check's defeat takes them out, fight join brings them in. */
@@ -210,6 +212,7 @@ export function learnEventChanges(d: Data): HeldChange[] {
       after: c.held,
       witnesses: [who],
       observed: true,
+      told: true,
     },
   ];
 }

@@ -97,6 +97,96 @@ describe("a defeat over a timed defeated (P3-1)", () => {
   });
 });
 
+describe("a learned condition survives meetings until the party's world changes it (P3-3)", () => {
+  const taught = async () => {
+    const dir = fresh();
+    await rule(dir, "curse", "hit: target gains cursed");
+    await ok(dir, ...roll("curse", "wren", "hollis", true));
+    await ok(
+      dir,
+      "learn",
+      "wren",
+      "Hollis has a black mark on his hand",
+      "--condition",
+      "hollis:cursed",
+    );
+    expect(await hereLine(dir, "Hollis", "--as", "wren")).toContain("[cursed]");
+    return dir;
+  };
+  it("a round trip keeps what Wren was told", async () => {
+    const dir = await taught();
+    await ok(dir, "travel", "wren", "--to", "square");
+    await ok(dir, "travel", "wren", "--to", "lantern-inn");
+    expect(await hereLine(dir, "Hollis", "--as", "wren")).toContain("[cursed]");
+    // the rest of the party was told nothing
+    expect(await hereLine(dir, "Hollis", "--as", "tamsin")).not.toContain(
+      "cursed",
+    );
+  });
+  it("a change she did not see, then a meeting, shows her the change", async () => {
+    const dir = await taught();
+    await ok(dir, "travel", "wren", "--to", "square");
+    await ok(dir, "condition", "hollis", "remove", "cursed");
+    await ok(dir, "travel", "wren", "--to", "lantern-inn");
+    expect(await hereLine(dir, "Hollis", "--as", "wren")).not.toContain(
+      "cursed",
+    );
+  });
+  it("a change she sees replaces what she was told", async () => {
+    const dir = await taught();
+    await ok(dir, "condition", "hollis", "remove", "cursed");
+    expect(await hereLine(dir, "Hollis", "--as", "wren")).not.toContain(
+      "cursed",
+    );
+  });
+  it("a --gm change after the learn shows in no player view, round trip and all", async () => {
+    const norm = (t: string) =>
+      t
+        .replace(/"revision":\d+/g, '"revision":#')
+        .replace(/"(seq|undid)":\d+/g, '"$1":#')
+        .replace(/\b(ev|r)-\d+(-\d+)?/g, "$1-#")
+        .replace(/\bevent \d+/g, "event #")
+        .replace(/^\d+ /gm, "# ")
+        .replace(/"ts":"[^"]*"/g, '"ts":"#"')
+        .replace(/\bk_[0-9a-f]+/g, "k_#");
+    const views = async (dir: string) => {
+      const out: string[] = [];
+      for (const args of [
+        ["scene"],
+        ["scene", "--as", "wren"],
+        ["scene", "--as", "tamsin"],
+        ["history", "-n", "100", "--as", "wren"],
+      ])
+        for (const json of [[], ["--json"]])
+          out.push((await ok(dir, ...args, ...json)).stdout);
+      return norm(out.join("\n"));
+    };
+    const [a, b] = [fresh(), fresh()];
+    for (const dir of [a, b]) {
+      await rule(dir, "heal", "hit: target loses cursed");
+      await ok(dir, "condition", "hollis", "add", "cursed");
+      await ok(dir, "travel", "wren", "--to", "square");
+      await ok(dir, "travel", "wren", "--to", "lantern-inn");
+      await ok(
+        dir,
+        "learn",
+        "wren",
+        "A black mark",
+        "--condition",
+        "hollis:cursed",
+      );
+    }
+    await ok(b, ...roll("heal", "tamsin", "hollis", true));
+    for (const dir of [a, b]) {
+      await ok(dir, "travel", "wren", "tamsin", "--to", "square");
+      await ok(dir, "travel", "wren", "tamsin", "--to", "lantern-inn");
+    }
+    expect(await views(b)).toBe(await views(a));
+    expect(await hereLine(b, "Hollis", "--as", "wren")).toContain("[cursed]");
+    expect(read(b, "npcs/hollis.md")).not.toContain("cursed");
+  });
+});
+
 describe("a check's untimed gains and a hand add treat a timer alike (P3-4)", () => {
   it("both keep the time a condition has left, in the truth and the party's views", async () => {
     const dir = fresh();

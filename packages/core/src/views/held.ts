@@ -19,7 +19,8 @@ type ConditionChange = Extract<HeldChange, { kind: "condition" }> & {
  * a --gm one is left out, and one a --gm change left otherwise in the truth is read as the
  * party's world had it. What meetings let the party see (EventSpec.meets) comes after the
  * event's own changes, as an observation of each condition the holder had then in that world,
- * or that the log knew them to have had.
+ * or that the log knew them to have had; but not for a witness who still holds what learn
+ * --condition told them of it (toldStill).
  */
 export interface HeldHistory {
   readonly counters: ReadonlyMap<string, readonly CounterChange[]>;
@@ -59,6 +60,21 @@ export const NO_HELD: HeldHistory = {
   conditions: new Map(),
 };
 
+/**
+ * Whether `viewer`'s latest news of a condition is what learn --condition told them, and the
+ * party's world has not changed it since: a meeting then leaves them that news. In a campaign
+ * without --gm changes the meeting would show them the same, and the changes this reads are the
+ * party's world's, so no --gm change decides it (review m9-fixes-3 P3-3).
+ */
+const toldStill = (list: readonly ConditionChange[], viewer: string) => {
+  const i = list.findLastIndex((c) => c.witnesses.includes(viewer));
+  return (
+    i >= 0 &&
+    list[i]?.told === true &&
+    list.slice(i + 1).every((c) => c.observed === true)
+  );
+};
+
 export function heldHistory(events: readonly EventLine[]): HeldHistory {
   const undone = undoneSeqs(events);
   const counters = new Map<string, CounterChange[]>();
@@ -91,13 +107,15 @@ export function heldHistory(events: readonly EventLine[]): HeldHistory {
         const k = keyOf(m.holder, key);
         const has = m.conditions.includes(key);
         const list = conditions.get(k) ?? [];
+        const witnesses = m.witnesses.filter((w) => !toldStill(list, w));
+        if (!witnesses.length) continue;
         list.push({
           kind: "condition",
           holder: m.holder,
           key,
           before: has,
           after: has,
-          witnesses: m.witnesses,
+          witnesses,
           observed: true,
           seq: e.seq,
         });
