@@ -15,8 +15,10 @@
 // changes put in after the event it takes back, so both runs undo the same step.
 //
 // M10 adds --gm story material to the second run (GM threads and clues, a --gm record, a secret
-// quest, a far-off GM schedule, a place and an NPC the party never meets, and the truth behind
-// what Mira believes and tells) and a GM recap to its session ends, and compares the threads,
+// quest, GM schedules, far off and due within a minute or twenty, so that they fire during time,
+// travel, moves and fight rounds, a place and an NPC the party never meets, and the truth behind
+// what Mira believes and tells, and the truth of Hollis's debt, about which the party learns a
+// belief) and a GM recap to its session ends, and compares the threads,
 // clues, quests, sessions, the brief and searches whose words match all of it. One output depends
 // on GM content by design: the recap leak check refuses a recap that gives the GM's words away,
 // so a recap that copied them would be kept in one run and refused in the other. The test's recap
@@ -52,7 +54,12 @@ const someone = fc.oneof(
   fc.constantFrom("tamsin" as const, "vask" as const, "mira" as const),
 );
 /** How many --gm changes the second runs made, and after how many steps their truths differed. */
-const tally = { hidden: 0, diverged: 0, story: 0 };
+const tally = { hidden: 0, diverged: 0, story: 0, fired: 0 };
+/** How many GM-only consequences fired in a run. */
+const gmFires = (dir: string) =>
+  (lines(join(dir, ".bardo/events.jsonl")) as { data?: { fired?: unknown } }[])
+    .flatMap((e) => (Array.isArray(e.data?.fired) ? e.data.fired : []))
+    .filter((f) => (f as { gm?: unknown }).gm === true).length;
 /** The conditions every person has in the truth, as their files say. */
 const truths = (dir: string) =>
   PEOPLE.map(
@@ -102,6 +109,11 @@ const step = fc.oneof(
     kind: fc.constant("learn" as const),
     who: fc.constantFrom("wren", "tamsin"),
     holder: fc.constantFrom("hollis", "wren", "mira"),
+  }),
+  // a belief about a fact the second run's --gm set may give a truth (review m10-fixes P2-2)
+  fc.record({
+    kind: fc.constant("believe" as const),
+    who: fc.constantFrom("wren", "tamsin"),
   }),
   fc.record({
     kind: fc.constant("set" as const),
@@ -173,10 +185,16 @@ const gmStory = fc.constantFrom(
   { kind: "clue" as const },
   // the truth of what Mira believes and tells: Vask's loyalty
   { kind: "truth" as const },
+  // the truth behind what the believe step teaches: Hollis's debt
+  { kind: "debt" as const },
   { kind: "record" as const },
   { kind: "quest" as const },
   // due long after any play the test makes: it never fires, it only waits
   { kind: "schedule" as const },
+  // due within the next round, move or leg, or within a long wait: it fires in play (review
+  // m10-fixes P1-1)
+  { kind: "soon" as const, delay: "1m" as const },
+  { kind: "soon" as const, delay: "20m" as const },
   // a place and an NPC there the party never meets (review m10 P2-4)
   { kind: "crypt" as const },
   { kind: "vesper" as const },
@@ -236,6 +254,14 @@ const argsOf = (s: Step, second = false): string[] => {
         `told of ${s.holder}`,
         "--condition",
         `${s.holder}:prone`,
+      ];
+    case "believe":
+      return [
+        "learn",
+        s.who,
+        "Hollis owes nobody.",
+        "--believes",
+        "hollis:debt=none",
       ];
     case "set":
       return ["set", s.holder, `mood=${s.value}`];
@@ -499,6 +525,7 @@ const GM_WORDS = "smugglers tunnel beneath chapel";
 
 const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   truth: ["set", "vask", "loyalty=traitor", "--gm"],
+  debt: ["set", "hollis", "debt=forty", "--gm"],
   record: ["record", `Hollis bricks up the ${GM_WORDS}.`, "--gm"],
   quest: [
     "quest",
@@ -567,6 +594,15 @@ const gmArgs = (g: GmChange): string[] => {
       "--at",
       "old-mill",
     ];
+  if (g.kind === "soon")
+    return [
+      "time",
+      "schedule",
+      `The ${GM_WORDS} caves in.`,
+      "--in",
+      g.delay,
+      "--gm",
+    ];
   return GM_ARGS[g.kind] ?? [];
 };
 
@@ -619,6 +655,7 @@ const property = (mixed: boolean) =>
           // the comparison is worth something only where the truths differ
           if (truths(a.dir) !== truths(b.dir)) tally.diverged++;
         }
+        tally.fired += gmFires(b.dir);
       } finally {
         cleanup(join(a.dir, ".."));
         cleanup(join(b.dir, ".."));
@@ -783,12 +820,37 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain({ kind: "session", action: "start" }),
     ],
   ],
+  // M10 fixes 2 (P2-2): a belief reads alike, its truth set by --gm or not there at all
+  [
+    [
+      after({ kind: "believe", who: "wren" }, { kind: "debt" }),
+      plain({ kind: "believe", who: "tamsin" }),
+      plain(UNDO),
+      plain({ kind: "tell", teller: "wren", listener: "tamsin" }),
+    ],
+  ],
+  // M10 fixes 2 (P1-1): a GM-only consequence fires during time, travel, a move and a new round
+  [
+    [
+      after(TIME, { kind: "soon", delay: "1m" }),
+      after({ kind: "travel", to: "square" }, { kind: "soon", delay: "1m" }),
+      after(
+        { kind: "move", who: "tamsin", to: "lantern-inn" },
+        { kind: "soon", delay: "1m" },
+      ),
+      plain({ kind: "fight", action: "start" }),
+      plain({ kind: "fight", action: "turn" }),
+      after({ kind: "fight", action: "turn" }, { kind: "soon", delay: "1m" }),
+      after({ kind: "time", span: "40m" }, { kind: "soon", delay: "20m" }),
+      plain(UNDO),
+    ],
+  ],
 ];
 
 describe("no player view tells what a --gm change did (noninterference)", () => {
   const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
   it("--gm checks that only add and remove conditions (property)", async () => {
-    tally.hidden = tally.diverged = tally.story = 0;
+    tally.hidden = tally.diverged = tally.story = tally.fired = 0;
     // fast-check counts the examples among numRuns: every pinned play runs, then `runs` random ones
     await fc.assert(property(false), {
       numRuns: runs + EXAMPLES.length,
@@ -797,6 +859,7 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
     expect(tally.hidden).toBeGreaterThan(0);
     expect(tally.story).toBeGreaterThan(0);
     expect(tally.diverged).toBeGreaterThan(0);
+    expect(tally.fired).toBeGreaterThanOrEqual(5);
   }, 900_000);
   it("--gm checks that also change a counter only the GM sees (property)", async () => {
     tally.hidden = tally.diverged = tally.story = 0;

@@ -1,4 +1,5 @@
 import {
+  beliefWithoutTruthWarnings,
   type CheckInput,
   type CheckReport,
   CLUES_DIR,
@@ -39,6 +40,7 @@ import {
   THREADS_DIR,
   TRACKED_FOLDERS,
   storyIssues as threadIssues,
+  type Warning,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
@@ -298,9 +300,20 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     })
       .filter((i) => gm || !i.secret)
       .map(({ code, message, path }) => ({ code, message, path }));
+    // the GM's alone: whether an entity has a fact is the truth's
+    const beliefs: Warning[] = [];
+    if (gm)
+      for (const e of map.values()) {
+        if (e.header.kind !== "character" && e.header.kind !== "npc") continue;
+        const k = yield* Effect.result(store.knowledge(e.header.id));
+        if (k._tag === "Success")
+          beliefs.push(
+            ...beliefWithoutTruthWarnings(e.header.id, k.success.claims, map),
+          );
+      }
     return {
       errors: [...records, ...zero.errors],
-      warnings: [...zero.warnings, ...issues, ...story],
+      warnings: [...zero.warnings, ...issues, ...story, ...beliefs],
     };
   });
 

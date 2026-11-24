@@ -1,6 +1,6 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import type { Scalar } from "../entity/entityFile.ts";
-import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import {
   believedStamp,
   type Claim,
@@ -376,6 +376,49 @@ export function decideDistrust(
     output,
   });
 }
+
+/**
+ * The claims about facts that `holder` holds whose entity has no such fact, now or as a secret:
+ * there is no truth to hold them against, so no view can ever list them as misconceptions. For
+ * the GM view alone, as misconceptionsOf is: whether the fact exists is the truth's.
+ */
+export function beliefsWithoutTruth(
+  holder: string,
+  claims: readonly Claim[],
+  entities: ReadonlyMap<string, Entity>,
+): { claim: string; text: string; fact: string }[] {
+  const latest = new Map<string, Claim>();
+  for (const c of claims)
+    if (
+      c.holder === holder &&
+      c.about.kind === "fact" &&
+      believedStamp(c) !== undefined &&
+      c.state !== "forgotten" &&
+      (latest.get(c.about.id)?.at ?? -1) <= c.at
+    )
+      latest.set(c.about.id, c);
+  return [...latest.values()].flatMap((c) => {
+    const [id = "", key = ""] = c.about.id.split("#");
+    const h = entities.get(id)?.header;
+    return h && !Object.hasOwn(h.facts, key) && !Object.hasOwn(h.secret, key)
+      ? [{ claim: c.id, text: c.asserts ?? "", fact: c.about.id }]
+      : [];
+  });
+}
+
+/** check --gm's warning for each belief `holder` holds that has no truth to hold it against. */
+export const beliefWithoutTruthWarnings = (
+  holder: string,
+  claims: readonly Claim[],
+  entities: ReadonlyMap<string, Entity>,
+): Warning[] =>
+  beliefsWithoutTruth(holder, claims, entities).map((b) => {
+    const [owner = "", key = ""] = b.fact.split("#");
+    return {
+      code: "BELIEF_WITHOUT_TRUTH",
+      message: `${entities.get(holder)?.header.name ?? holder} believes “${b.text}” [${b.claim}], but ${owner} has no fact “${key}”: there is no truth to hold it against, so no view lists it as a misconception. For a lie, set the truth: bardo set ${owner} ${key}=<the truth> --gm.`,
+    };
+  });
 
 /** One claim its holder holds that the truth says otherwise: the GM view's alone. */
 export interface Misconception {

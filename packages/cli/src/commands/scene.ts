@@ -140,6 +140,14 @@ function sceneText(v: SceneShown): string {
         `- ${m.text} [${m.claim}] (the truth: ${m.fact} = ${typeof m.truth === "string" ? JSON.stringify(m.truth) : String(m.truth)})`,
       );
   }
+  if (v.withoutTruth?.length) {
+    out.push(
+      "",
+      "Beliefs with no truth to hold them against (GM only: set the fact with --gm, or no view can call them false):",
+    );
+    for (const b of v.withoutTruth)
+      out.push(`- ${b.text} [${b.claim}] (${b.fact} has no value)`);
+  }
   return gmMark(v.view, out.join("\n"));
 }
 

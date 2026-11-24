@@ -37,7 +37,7 @@ import {
   splitList,
   waitsForSetup,
 } from "./shared.ts";
-import { endedLines, firedLines } from "./time.ts";
+import { clockGmFlag, endedLines, firedLines } from "./time.ts";
 
 export const fightLines = (v: FightView) => {
   const sides = [...new Set(v.order.flatMap((c) => (c.side ? [c.side] : [])))];
@@ -170,9 +170,10 @@ const fightTurn = Command.make(
       Flag.withDescription("What happened on the turn that ends"),
       Flag.optional,
     ),
+    gm: clockGmFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -191,8 +192,8 @@ const fightTurn = Command.make(
           ...(v.minutes
             ? [`${v.minutes} minute(s) pass on the clock with the new round.`]
             : []),
-          ...(v.fired
-            ? firedLines({ fired: v.fired, gmFired: v.gmFired ?? 0 })
+          ...("fired" in v && v.fired?.length
+            ? firedLines({ fired: v.fired })
             : []),
           ...endedLines(v),
         ]);

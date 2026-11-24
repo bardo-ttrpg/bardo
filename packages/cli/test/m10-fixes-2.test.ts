@@ -1,0 +1,228 @@
+// The second M10 fix review's findings, each pinned: a GM-only consequence that fires leaves no
+// trace in the party's own replies, and the GM sees it with --gm and in brief --gm.
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) cleanup(d);
+});
+const example = () => {
+  const dir = copyExample();
+  made.push(join(dir, ".."));
+  return dir;
+};
+const ok = async (dir: string, ...args: string[]) => {
+  const r = await bardoIn(dir, ...args, "--json");
+  expect(r.json?.ok, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(true);
+  return r.json as unknown as {
+    revision: number;
+    data: Record<string, unknown>;
+    warnings: { code: string; message: string }[];
+  };
+};
+const text = async (dir: string, ...args: string[]) => {
+  const r = await bardoIn(dir, ...args);
+  expect(r.code, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
+  return r.stdout + r.stderr;
+};
+const norm = (s: string) =>
+  s
+    .replace(/"revision":\d+/g, '"revision":#')
+    .replace(/"ts":"[^"]*"/g, '"ts":"#"')
+    .replace(/\bev-\d+/g, "ev-#");
+
+describe("P1-1: a GM-only consequence that fires", () => {
+  // each clock-moving step, the party's way and the GM's way
+  const STEPS: { name: string; args: string[] }[] = [
+    { name: "time advance", args: ["time", "advance", "2h"] },
+    { name: "move", args: ["move", "tamsin", "--to", "square"] },
+    { name: "travel", args: ["travel", "wren", "tamsin", "--to", "old-mill"] },
+    { name: "fight turn", args: ["fight", "turn"] },
+  ];
+  const twin = async (gm: boolean, step: string[], json: boolean) => {
+    const dir = example();
+    await ok(dir, "fight", "settings", "--round", "10m");
+    await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
+    await ok(dir, "fight", "turn");
+    if (gm)
+      await ok(
+        dir,
+        "time",
+        "schedule",
+        "Smugglers raid the inn cellar",
+        "--in",
+        "1m",
+        "--gm",
+      );
+    if (step[0] !== "fight") await ok(dir, "fight", "end");
+    const r = await bardoIn(dir, ...step, ...(json ? ["--json"] : []));
+    expect(r.code, `${step.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
+    return { dir, out: norm(r.stdout + r.stderr) };
+  };
+
+  for (const { name, args } of STEPS)
+    it(`leaves ${name}'s party reply, text and --json, as it would be without it`, async () => {
+      for (const json of [false, true]) {
+        const a = await twin(false, args, json);
+        const b = await twin(true, args, json);
+        expect(b.out, `${name}${json ? " --json" : ""}`).toBe(a.out);
+        expect(b.out).not.toMatch(/gmFired|GM-only consequence|Smugglers/);
+        // the GM's form of the same reply lists it
+        if (!json) {
+          const gm = await twin(true, [...args, "--gm"], false);
+          expect(gm.out, name).toMatch(
+            /Fired c1 \[GM only\]( at [^:]+)?: Smugglers raid the inn cellar/,
+          );
+          const brief = await text(gm.dir, "brief", "--gm", "--long");
+          expect(brief).toContain(
+            "Fired (GM only) c1: Smugglers raid the inn cellar",
+          );
+        }
+      }
+    });
+
+  it("undo of a step in which one fired reads as it would without it (found by the property)", async () => {
+    const undo = async (gm: boolean, json: boolean) => {
+      const dir = example();
+      if (gm)
+        await ok(
+          dir,
+          "time",
+          "schedule",
+          "Smugglers raid",
+          "--in",
+          "20m",
+          "--gm",
+        );
+      await ok(dir, "time", "advance", "40m");
+      const r = await bardoIn(dir, "undo", ...(json ? ["--json"] : []));
+      expect(r.code).toBe(0);
+      return norm(r.stdout + r.stderr)
+        .replace(/"(undid|seq)":\d+/g, '"$1":#')
+        .replace(/event \d+/g, "event #");
+    };
+    for (const json of [false, true])
+      expect(await undo(true, json)).toBe(await undo(false, json));
+    // a public one that fired is named as before
+    const dir = example();
+    await ok(dir, "time", "schedule", "A bell rings", "--in", "20m");
+    await ok(dir, "time", "advance", "40m");
+    expect(await text(dir, "undo")).toMatch(/Restored: .*sessions\//);
+  });
+
+  it("brief --gm lists the GM-only consequences that fired this session, and the party brief none", async () => {
+    const dir = example();
+    await ok(dir, "session", "start");
+    await ok(dir, "time", "schedule", "The ferry sinks", "--in", "1h", "--gm");
+    await ok(dir, "time", "schedule", "A bell rings", "--in", "2h");
+    await ok(dir, "time", "advance", "3h");
+    const gm = await text(dir, "brief", "--gm");
+    expect(gm).toContain("Fired (GM only) c1: The ferry sinks");
+    expect(gm).not.toContain("Fired (GM only) c2");
+    const party = await text(dir, "brief");
+    expect(party).not.toContain("ferry");
+    expect(party).not.toContain("GM only");
+  });
+
+  it("a GM-only schedule's reply tells the GM where its firing will show", async () => {
+    const dir = example();
+    const r = await text(
+      dir,
+      "time",
+      "schedule",
+      "The ferry sinks",
+      "--in",
+      "1h",
+      "--gm",
+    );
+    expect(r).toContain("--gm");
+    expect(r).toContain("bardo brief --gm");
+  });
+
+  it("a public schedule's and a cancel's pending count leave GM-only ones out", async () => {
+    const counts = async (gm: boolean) => {
+      const dir = example();
+      if (gm)
+        await ok(
+          dir,
+          "time",
+          "schedule",
+          "The ferry sinks",
+          "--in",
+          "5h",
+          "--gm",
+        );
+      const s = await ok(dir, "time", "schedule", "A bell rings", "--in", "2h");
+      const id = String(s.data.id);
+      const c = await ok(dir, "time", "schedule", "--cancel", id);
+      return [s.data.pending, c.data.pending];
+    };
+    expect(await counts(true)).toEqual(await counts(false));
+  });
+});
+
+describe("P2-2: a belief with no truth to hold against", () => {
+  const learnDebt = async (truth: boolean, json: boolean) => {
+    const dir = example();
+    if (truth) await ok(dir, "set", "hollis", "debt=forty", "--gm");
+    const r = await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "Hollis owes nobody",
+      "--believes",
+      "hollis:debt=none",
+      ...(json ? ["--json"] : []),
+    );
+    expect(r.code).toBe(0);
+    return {
+      dir,
+      out: norm(r.stdout + r.stderr).replace(/\bk_[0-9a-f]+/g, "k_#"),
+    };
+  };
+
+  it("learn's reply reads alike whatever the truth holds, and always carries the same tip", async () => {
+    for (const json of [false, true]) {
+      const a = await learnDebt(false, json);
+      const b = await learnDebt(true, json);
+      expect(b.out, json ? "--json" : "text").toBe(a.out);
+      expect(a.out).toContain("BELIEF_TIP");
+      expect(a.out).toContain("bardo set hollis debt=<the truth> --gm");
+      expect(a.out).not.toMatch(
+        /warning BELIEF_WITHOUT_TRUTH|"code":"BELIEF_WITHOUT_TRUTH"/,
+      );
+    }
+  });
+
+  it("check --gm and scene --gm --as name the belief that has no truth, and no player view does", async () => {
+    const without = (await learnDebt(false, false)).dir;
+    const withTruth = (await learnDebt(true, false)).dir;
+    const gmCheck = await ok(without, "check", "--gm");
+    const w = gmCheck.warnings.length
+      ? gmCheck.warnings
+      : ((gmCheck.data as { warnings?: { code: string; message: string }[] })
+          .warnings ?? []);
+    expect(w.map((x) => x.code)).toContain("BELIEF_WITHOUT_TRUTH");
+    expect(w.find((x) => x.code === "BELIEF_WITHOUT_TRUTH")?.message).toContain(
+      "Wren",
+    );
+    const gmTruth = await ok(withTruth, "check", "--gm");
+    expect(JSON.stringify(gmTruth)).not.toContain("BELIEF_WITHOUT_TRUTH");
+    expect(await text(without, "check")).not.toContain("BELIEF_WITHOUT_TRUTH");
+    const scene = await text(without, "scene", "--gm", "--as", "wren");
+    expect(scene).toMatch(/no truth to hold them against/);
+    expect(scene).toContain("Hollis owes nobody");
+    expect(await text(withTruth, "scene", "--gm", "--as", "wren")).not.toMatch(
+      /no truth to hold them against/,
+    );
+    expect(await text(withTruth, "scene", "--gm", "--as", "wren")).toContain(
+      "Misconceptions",
+    );
+    for (const d of [without, withTruth])
+      expect(await text(d, "scene", "--as", "wren")).not.toMatch(
+        /truth|misconception/i,
+      );
+  });
+});

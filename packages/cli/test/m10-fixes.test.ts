@@ -403,10 +403,11 @@ describe("the OpenCode run: a lie Bardo can see", () => {
         `bardo ${s.map((a) => (a.includes(" ") ? `"${a}"` : a)).join(" ")}`,
       );
       const r = await ok(dir, ...s);
+      // learn --believes always carries the same tip (review m10-fixes P2-2)
       expect(
         r.warnings.map((w) => w.code),
         s.join(" "),
-      ).toEqual([]);
+      ).toEqual(s[0] === "learn" ? ["BELIEF_TIP"] : []);
     }
     const gm = await ok(dir, "scene", "--gm", "--as", "wren");
     expect(gm.data.misconceptions).toEqual([
@@ -428,10 +429,15 @@ describe("the OpenCode run: a lie Bardo can see", () => {
       "--believes",
       "old-mill:state=empty",
     );
-    expect(l.warnings.map((w) => w.code)).toEqual(["BELIEF_WITHOUT_TRUTH"]);
+    // learn's own reply gives the same tip whatever the truth holds (review m10-fixes P2-2);
+    // check --gm names the belief that has no truth
+    expect(l.warnings.map((w) => w.code)).toEqual(["BELIEF_TIP"]);
     expect(l.warnings[0]?.message).toContain(
       "bardo set old-mill state=<the truth> --gm",
     );
+    expect(
+      JSON.stringify((await ok(dir, "check", "--gm")).data.warnings),
+    ).toContain("old-mill has no fact “state”");
     // a plain sentence told: the GM is shown how to make it a lie Bardo can see
     await ok(dir, "learn", "hollis", "Hollis sleeps above the bar");
     const t = await ok(dir, "tell", "hollis", "wren", "--about", "hollis");

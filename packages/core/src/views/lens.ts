@@ -681,7 +681,6 @@ const COUNT_FIELDS = new Set([
   "undid",
   "line",
   "pending",
-  "gmFired",
   "started",
   "startedAt",
   "window",

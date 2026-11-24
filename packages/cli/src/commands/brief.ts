@@ -17,6 +17,7 @@ import {
   fightStatus,
   fightView,
   formatDuration,
+  gmFiredOf,
   gmOnlyProse,
   HIDDEN,
   hasWord,
@@ -260,6 +261,12 @@ export const brief = Command.make(
           ),
           priority: 5,
         });
+        // what happened since the last session began, newest first
+        const since = running?.start ?? v.sessions.at(-1)?.start ?? 0;
+        const undone = undoneSeqs(v.events);
+        const sinceStart = v.events.filter(
+          (e) => e.seq >= since && e.undoes === null && !undone.has(e.seq),
+        );
         if (gm) {
           // the people here: their profile, what they know that matters, what they believe wrongly
           const facts = factHistory(v.gate.events);
@@ -345,6 +352,13 @@ export const brief = Command.make(
                   (c) =>
                     `Unfound clue ${c.id} at ${name(c.at ?? "")}: ${c.text}`,
                 ),
+              // the GM-only consequences that fired: no player reply mentions them
+              ...sinceStart.flatMap((e) =>
+                gmFiredOf(e.data).map(
+                  (f) =>
+                    `Fired (GM only) ${f.id}: ${f.text} (ev-${e.seq}${f.place ? `, at ${name(f.place)}` : ""})`,
+                ),
+              ),
               ...[...engine.schedule.pending]
                 .sort((a, b) => a.due - b.due)
                 .slice(0, 5)
@@ -356,16 +370,10 @@ export const brief = Command.make(
             priority: 7,
           });
         }
-        // what happened since the last session began, newest first
-        const since = running?.start ?? v.sessions.at(-1)?.start ?? 0;
-        const undone = undoneSeqs(v.events);
         const context = eventContext(v.events, v.claims);
         sections.push({
           title: "Since the session began",
-          lines: v.events
-            .filter(
-              (e) => e.seq >= since && e.undoes === null && !undone.has(e.seq),
-            )
+          lines: sinceStart
             .flatMap((e) => {
               const s = eventFor(lens, e, context);
               return s === null ? [] : [`ev-${e.seq} ${e.command}: ${s}`];

@@ -1,5 +1,6 @@
 import {
-  type CancelOutput,
+  type CancelView,
+  cancelView,
   clockView,
   decideCancel,
   decideSchedule,
@@ -35,17 +36,22 @@ import {
   worldLineText,
 } from "./worldLines.ts";
 
-export const firedLines = (f: FiredView) => [
-  ...f.fired.map(
+export const firedLines = (f: FiredView) =>
+  f.fired.map(
     (x) =>
-      `Fired ${x.id}${x.place ? ` at ${x.place.name}` : ""}: ${x.text} Witnesses: ${x.witnesses.map((w) => w.name).join(", ") || "none"}.`,
+      `Fired ${x.id}${"gm" in x && x.gm ? " [GM only]" : ""}${x.place ? ` at ${x.place.name}` : ""}: ${x.text} Witnesses: ${x.witnesses.map((w) => w.name).join(", ") || "none"}.`,
+  );
+
+/**
+ * The --gm flag of a command that moves the clock: its reply in the GM view, which also lists
+ * the GM-only consequences that fired. The party's reply never mentions them.
+ */
+export const clockGmFlag = Flag.Boolean("gm").pipe(
+  Flag.withDescription(
+    "GM view of the reply: it also lists the GM-only consequences that fired (never show it to the player)",
   ),
-  ...(f.gmFired
-    ? [
-        `${f.gmFired} GM-only consequence(s) also fired; bardo history --gm shows them (never to the player).`,
-      ]
-    : []),
-];
+  Flag.withDefault(false),
+);
 
 /** One line per condition whose time ran out in the event. */
 export const endedLines = (d: { readonly ended?: EndedView }) =>
@@ -100,9 +106,10 @@ const timeAdvance = Command.make(
       Flag.withDescription("What fills the time"),
       Flag.optional,
     ),
+    gm: clockGmFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* waitsForSetup(store, "time");
@@ -136,6 +143,9 @@ const timeAdvance = Command.make(
     "Let time pass; consequences scheduled on the way fire",
   ),
 );
+
+const GM_SCHEDULED =
+  "\nWhen it fires, the party's replies stay silent about it: add --gm to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).";
 
 const timeSchedule = Command.make(
   "schedule",
@@ -222,10 +232,10 @@ const timeSchedule = Command.make(
           return anyShown({
             command: r.plan.command,
             revision: r.seq,
-            data: r.plan.output,
+            data: cancelView(r.plan.output, lens),
             warnings: [...r.plan.warnings, ...warnings],
             text: () => `Cancelled ${cancel}.`,
-          } satisfies Shown<CancelOutput>);
+          } satisfies Shown<CancelView>);
         }
         if (text === null || when === null)
           return yield* bardoError("INTERNAL", "Checked above.");
@@ -243,7 +253,7 @@ const timeSchedule = Command.make(
           data: scheduledView(r.plan.output, lens),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
-            `Scheduled ${d.id}${d.gm ? " (GM only)" : ""} in ${d.in} (${d.due.text})${d.at ? ` at ${d.at.name}` : ""}.`,
+            `Scheduled ${d.id}${d.gm ? " (GM only)" : ""} in ${d.in} (${d.due.text})${d.at ? ` at ${d.at.name}` : ""}.${d.gm ? GM_SCHEDULED : ""}`,
         } satisfies Shown<ScheduledView>);
       }),
     ),

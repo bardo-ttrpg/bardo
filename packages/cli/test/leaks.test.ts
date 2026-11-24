@@ -240,8 +240,10 @@ describe("M2 leak tests", () => {
     const all = outputs.map((o) => o.out).join("\n");
     expect(all).toMatch(/a dark cellar/);
     expect(all).toMatch(/a hooded pilgrim/);
-    expect(all).toMatch(/1 GM-only consequence/);
+    // a GM-only consequence fired, and no party reply says so (review m10-fixes P1-1)
+    expect(all).not.toMatch(/GM-only consequence|gmFired/);
     const gm = await bardoIn(dir, "history", "-n", "200", "--gm");
+    expect(gm.stdout).toMatch(/\[GM\]: GMLEAK-SCHED/);
     expect(gm.stdout).toMatch(/^GM VIEW \(spoilers\)/);
     for (const re of [/GMLEAK-SCHED/, /Gmleakplace/, /Sister Ide/])
       expect(gm.stdout).toMatch(re);

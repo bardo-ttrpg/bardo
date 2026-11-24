@@ -12,6 +12,7 @@ import { isSha256, type Sha256 } from "../hash.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import type { EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
+import { stripGmOnly } from "../secrets.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import { GM_TABLE } from "../tables/table.ts";
 import type { Lens, Shown } from "../views/lens.ts";
@@ -113,6 +114,19 @@ export function undoView(
             (path) =>
               !gmEnds(path, prior.get(path) ?? null, before?.[path] ?? null),
           )
+          .filter(
+            (path) =>
+              !view ||
+              view.lens.kind === "gm" ||
+              !prior.has(path) ||
+              before === undefined ||
+              !Object.hasOwn(before, path) ||
+              !gmJournalOnly(
+                path,
+                prior.get(path) ?? null,
+                before[path] ?? null,
+              ),
+          )
           .map((path) =>
             // a thread's or clue's path holds its id: of an event the view did not see, it would
             // tell that one exists
@@ -126,6 +140,28 @@ export function undoView(
   };
 }
 export type UndoView = ReturnType<typeof undoView>;
+
+/**
+ * Whether undo changes a session journal (sessions/<date>.md) only in its GM-only part: a GM-only
+ * consequence that fired, which writes there and nowhere a player view reads. Undo of the same
+ * event without it restores no journal, so a player view must not hear of it either (review
+ * m10-fixes-2, noninterference).
+ */
+function gmJournalOnly(
+  path: string,
+  now: string | null,
+  restored: string | null,
+) {
+  if (!/^sessions\/\d{4}-\d{2}-\d{2}\.md$/.test(path)) return false;
+  const shown = (text: string | null) =>
+    text === null
+      ? ""
+      : stripGmOnly(text)
+          .split("\n")
+          .filter((l) => l.startsWith("- "))
+          .join("\n");
+  return shown(now) === shown(restored);
+}
 
 /**
  * Whether undo restores an entity file only from GM-only ends (time/masks.ts) of an event that

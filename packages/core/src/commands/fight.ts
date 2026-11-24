@@ -65,7 +65,7 @@ import {
 } from "./plan.ts";
 import { partyPlace } from "./record.ts";
 import { addsSecretStat, rollIdFor, statsOf } from "./stats.ts";
-import { firedData, firedView } from "./time.ts";
+import { type FiredView, firedData, firedView } from "./time.ts";
 
 export interface FightWorld {
   readonly config: CampaignConfig;
@@ -241,7 +241,7 @@ export function fightView(
     ...("minutes" in o && o.minutes !== undefined
       ? { minutes: o.minutes }
       : {}),
-    ...("fired" in o && o.fired?.length ? firedView(lens, o.fired) : {}),
+    ...shownFired(o, lens),
     ...shownEnded(o, lens, knew),
     ...damageField(o, lens),
     ...("checks" in o
@@ -253,6 +253,13 @@ export function fightView(
   };
 }
 export type FightView = ReturnType<typeof fightView>;
+
+/** What fired with a new round, only when the view saw something fire. */
+const shownFired = (o: FightOutput, lens: Lens): Partial<FiredView> => {
+  if (!("fired" in o) || !o.fired?.length) return {};
+  const v = firedView(lens, o.fired);
+  return v.fired.length ? v : {};
+};
 
 /** The tally of the checks of a fight that the view saw (sawCheck). */
 const viewTally = (checks: readonly FightCheck[], lens: Lens) =>

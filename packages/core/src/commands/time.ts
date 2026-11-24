@@ -1,5 +1,6 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { isRecord } from "../guards.ts";
 import {
   type Consequence,
   type EngineState,
@@ -42,25 +43,35 @@ export interface ScheduleOutput {
   readonly at: string | null;
   readonly gm: boolean;
   readonly text?: string;
+  /** How many are pending: in all, and those not GM-only, the only ones a player view counts. */
   readonly pending: number;
+  readonly openPending: number;
 }
 export interface CancelOutput {
   readonly cancelled: string;
   readonly gm: boolean;
   readonly pending: number;
+  readonly openPending: number;
 }
 
-/** What fired, as the view may see it: GM-only ones left out (only counted), names as known. */
+/**
+ * What fired, as the view may see it, names as known. A player view gets only the ones it may
+ * see, and nothing that counts or marks the GM-only ones: it reads as if they never existed. The
+ * GM view gets every one, the GM-only ones marked.
+ */
 export function firedView(lens: Lens, fired: readonly Fired[]) {
-  const shown = fired
-    .filter((f) => !f.gm)
-    .map((f) => ({
-      id: f.id,
-      text: f.text,
-      place: f.place === null ? null : lens.display(f.place),
-      witnesses: f.witnesses.map((w) => lens.display(w)),
-    }));
-  return { fired: shown, gmFired: fired.length - shown.length };
+  const gm = lens.kind === "gm";
+  return {
+    fired: fired
+      .filter((f) => gm || !f.gm)
+      .map((f) => ({
+        id: f.id,
+        text: f.text,
+        place: f.place === null ? null : lens.display(f.place),
+        witnesses: f.witnesses.map((w) => lens.display(w)),
+        ...(gm && f.gm ? { gm: true } : {}),
+      })),
+  };
 }
 export type FiredView = ReturnType<typeof firedView>;
 
@@ -83,11 +94,29 @@ export const timeAdvanceView = (
 };
 export type TimeAdvanceView = ReturnType<typeof timeAdvanceView>;
 
+/** A count of what is pending as the view may see it: a player view never counts GM-only ones. */
+const pendingSeen = (
+  o: { readonly pending: number; readonly openPending: number },
+  lens: Lens,
+) => (lens.kind === "gm" ? o.pending : o.openPending);
+
 /** A scheduled consequence as the view may see it: its place named as the view knows it. */
-export const scheduledView = (o: ScheduleOutput, lens: Lens) => ({
-  ...o,
-  at: o.at === null ? null : lens.display(o.at),
+export const scheduledView = (o: ScheduleOutput, lens: Lens) => {
+  const { openPending: _, ...rest } = o;
+  return {
+    ...rest,
+    at: o.at === null ? null : lens.display(o.at),
+    pending: pendingSeen(o, lens),
+  };
+};
+
+/** A cancel as the view may see it. */
+export const cancelView = (o: CancelOutput, lens: Lens) => ({
+  cancelled: o.cancelled,
+  gm: o.gm,
+  pending: pendingSeen(o, lens),
 });
+export type CancelView = ReturnType<typeof cancelView>;
 export type ScheduledView = ReturnType<typeof scheduledView>;
 
 export interface TimeWorld {
@@ -114,6 +143,29 @@ export const firedData = (fired: readonly Fired[]) =>
     place: f.place,
     witnesses: f.witnesses,
   }));
+
+/** The GM-only consequences an event's data says fired in it (time, move, travel, a fight round). */
+export const gmFiredOf = (
+  data: unknown,
+): { id: string; text: string; place: string | null }[] => {
+  const fired = isRecord(data) ? data.fired : undefined;
+  return Array.isArray(fired)
+    ? fired.flatMap((f) =>
+        isRecord(f) &&
+        f.gm === true &&
+        typeof f.id === "string" &&
+        typeof f.text === "string"
+          ? [
+              {
+                id: f.id,
+                text: f.text,
+                place: typeof f.place === "string" ? f.place : null,
+              },
+            ]
+          : [],
+      )
+    : [];
+};
 
 export function decideTimeAdvance(
   input: { readonly duration: string; readonly reason: string | null },
@@ -263,6 +315,8 @@ export function decideSchedule(
       gm: c.gm,
       ...(c.gm ? {} : { text: c.text }),
       pending: engine.schedule.pending.length + 1,
+      openPending:
+        engine.schedule.pending.filter((p) => !p.gm).length + (c.gm ? 0 : 1),
     },
   });
 }
@@ -312,6 +366,8 @@ export function decideCancel(
       cancelled: c.id,
       gm: c.gm,
       pending: engine.schedule.pending.length - 1,
+      openPending:
+        engine.schedule.pending.filter((p) => !p.gm).length - (c.gm ? 0 : 1),
     },
   });
 }

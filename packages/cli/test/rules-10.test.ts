@@ -200,7 +200,7 @@ describe("rules-10", () => {
     expect(trip.data.fired).toEqual([
       expect.objectContaining({ text: "The mill wheel groans to a halt." }),
     ]);
-    expect(trip.data.gmFired).toBe(1);
+    expect(trip.data).not.toHaveProperty("gmFired");
     expect(JSON.stringify(trip)).not.toContain(GM_MARK);
     for (const view of [
       ["history", "-n", "50"],
