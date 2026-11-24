@@ -325,6 +325,22 @@ describe("rolling a check with effects", () => {
     expect(line).toMatchObject({ mod: 2, modReason: "high ground" });
     const t = await ok(dir, "history");
     expect(t.stdout).toContain("(+2 high ground)");
+    // the same check again with another modifier, nothing in between: still a re-roll
+    const again = await ok(
+      dir,
+      "roll",
+      "--check",
+      "strike",
+      "--who",
+      "wren",
+      "--target",
+      "hollis",
+      "--mod=-1",
+      "--mod-reason",
+      "bad footing",
+      "--json",
+    );
+    expect(JSON.stringify(again.json?.warnings)).toContain("REROLL");
   });
   it("a --gm check applies its effects and shows none of it to the party", async () => {
     const dir = await withStrike();
