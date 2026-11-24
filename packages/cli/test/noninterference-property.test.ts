@@ -14,6 +14,14 @@
 // Undo takes back the latest event: before a step's undo, the second run first undoes the --gm
 // changes put in after the event it takes back, so both runs undo the same step.
 //
+// M10 adds --gm story material to the second run (GM threads and clues, a --gm record, a secret
+// quest, a far-off GM schedule, a place and an NPC the party never meets, and the truth behind
+// what Mira believes and tells) and a GM recap to its session ends, and compares the threads,
+// clues, quests, sessions, the brief and searches whose words match all of it. One output depends
+// on GM content by design: the recap leak check refuses a recap that gives the GM's words away,
+// so a recap that copied them would be kept in one run and refused in the other. The test's recap
+// copies none of them, and that refusal is tested on its own (m10-session, m10-fixes).
+//
 // learn --condition tells a character the truth, as a reveal must, so it teaches only a
 // condition (prone) that no --gm change touches. Counters are left out: the next change the party
 // sees of a counter shows what a hidden change did to it (the guide says so). The mixed runs'
@@ -165,6 +173,13 @@ const gmStory = fc.constantFrom(
   { kind: "clue" as const },
   // the truth of what Mira believes and tells: Vask's loyalty
   { kind: "truth" as const },
+  { kind: "record" as const },
+  { kind: "quest" as const },
+  // due long after any play the test makes: it never fires, it only waits
+  { kind: "schedule" as const },
+  // a place and an NPC there the party never meets (review m10 P2-4)
+  { kind: "crypt" as const },
+  { kind: "vesper" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -172,7 +187,13 @@ const gmChange = fc.oneof(
 );
 type GmChange = typeof gmChange extends fc.Arbitrary<infer G> ? G : never;
 
-const argsOf = (s: Step): string[] => {
+/** The GM recap a session end keeps: the second run's holds the GM's words. */
+const gmRecap = (mixed: boolean) =>
+  mixed
+    ? `Hollis hides the ${GM_WORDS} from the party; nightshade grows there.`
+    : "Nothing more happened.";
+
+const argsOf = (s: Step, second = false): string[] => {
   switch (s.kind) {
     case "check":
       return [
@@ -249,6 +270,8 @@ const argsOf = (s: Step): string[] => {
               "end",
               "--recap",
               "Wren and Tamsin talked with Hollis about his debts.",
+              "--gm-recap",
+              gmRecap(second),
             ]
           : ["session", "end"];
     case "found":
@@ -263,7 +286,7 @@ const argsOf = (s: Step): string[] => {
 };
 
 /** Every player and character view. */
-const VIEWS = [
+const VIEWS = (): string[][] => [
   ["scene"],
   ["scene", "--as", "wren"],
   ["scene", "--as", "tamsin"],
@@ -284,6 +307,14 @@ const VIEWS = [
   ["search", "vask loyal"],
   ["search", "smugglers tunnel"],
   ["search", "the", "--limit", "50"],
+  // M10 fixes: the words of every --gm insertion, and the views the review found left out
+  ["search", "traitor"],
+  ["search", "cult"],
+  ["search", "nightshade"],
+  ["search", "tunnel", "--kind", "thread"],
+  ["thread", "show", ids.thread],
+  ["quest", "show", "q0"],
+  ["brief", "--long"],
 ];
 
 interface Ev {
@@ -346,7 +377,7 @@ class Run {
 
   async views() {
     const out: string[] = [];
-    for (const v of VIEWS)
+    for (const v of VIEWS())
       for (const j of [[], ["--json"]]) {
         const r = await bardoIn(this.dir, ...v, ...j);
         out.push(
@@ -377,6 +408,15 @@ const setup = async (r: Run, mixed: boolean) => {
     await must("counter", who, "mark", "=50");
   }
   await must("counter", "hollis", "hp", "=12");
+  // what Mira believes and tells, true in the first run; the second may make it false (truth)
+  await must("set", "vask", "loyalty=loyal");
+  await must(
+    "learn",
+    "mira",
+    "Vask is loyal to the miller.",
+    "--believes",
+    "vask:loyalty=loyal",
+  );
   await must(
     "world",
     "routine",
@@ -457,39 +497,78 @@ const ids = { thread: "", clue: "", gmClue: "" };
 /** Words only the GM's story material holds. */
 const GM_WORDS = "smugglers tunnel beneath chapel";
 
-const gmArgs = (g: GmChange) =>
-  g.kind === "truth"
-    ? ["set", "vask", "loyalty=traitor", "--gm"]
-    : g.kind === "thread"
-      ? [
-          "thread",
-          "add",
-          `The ${GM_WORDS} will flood.`,
-          "--gm",
-          "--about",
-          "hollis",
-        ]
-      : g.kind === "clue"
-        ? [
-            "clue",
-            "add",
-            `Wet sand from the ${GM_WORDS}.`,
-            "--gm",
-            "--points-to",
-            ids.thread,
-            "--at",
-            "old-mill",
-          ]
-        : [
-            "roll",
-            "--gm",
-            "--check",
-            gmRule(g.op, g.condition),
-            "--who",
-            g.who,
-            "--reason",
-            "hidden",
-          ];
+const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
+  truth: ["set", "vask", "loyalty=traitor", "--gm"],
+  record: ["record", `Hollis bricks up the ${GM_WORDS}.`, "--gm"],
+  quest: [
+    "quest",
+    "add",
+    `Flood the ${GM_WORDS}`,
+    "--kind",
+    "secret",
+    "--goal",
+    `Hollis means to flood the ${GM_WORDS}.`,
+  ],
+  schedule: [
+    "time",
+    "schedule",
+    `The ${GM_WORDS} floods.`,
+    "--in",
+    "30d",
+    "--gm",
+  ],
+  crypt: [
+    "add",
+    "place",
+    "Sunken Crypt",
+    "--text",
+    "A flooded crypt where the cult meets.",
+  ],
+  vesper: [
+    "add",
+    "npc",
+    "Lord Vesper",
+    "--at",
+    "sunken-crypt",
+    "--text",
+    "The cult's high priest, who stole the bell.",
+  ],
+};
+
+const gmArgs = (g: GmChange): string[] => {
+  if (g.kind === "condition")
+    return [
+      "roll",
+      "--gm",
+      "--check",
+      gmRule(g.op, g.condition),
+      "--who",
+      g.who,
+      "--reason",
+      "hidden",
+    ];
+  if (g.kind === "thread")
+    return [
+      "thread",
+      "add",
+      `The ${GM_WORDS} will flood.`,
+      "--gm",
+      "--about",
+      "hollis",
+    ];
+  if (g.kind === "clue")
+    return [
+      "clue",
+      "add",
+      `Wet sand from the ${GM_WORDS}.`,
+      "--gm",
+      "--points-to",
+      ids.thread,
+      "--at",
+      "old-mill",
+    ];
+  return GM_ARGS[g.kind] ?? [];
+};
 
 const property = (mixed: boolean) =>
   fc.asyncProperty(
@@ -524,11 +603,12 @@ const property = (mixed: boolean) =>
             while (b.stack.at(-1)?.startsWith("gm-"))
               await b.run(`ungm-${i}`, ["undo"]);
           }
-          const args = [...argsOf(s), ...(i % 2 === 0 ? ["--json"] : [])];
+          const json = i % 2 === 0 ? ["--json"] : [];
+          const args = [...argsOf(s), ...json];
           dice.n = 100 + i;
           const ra = await a.run(label, args);
           dice.n = 100 + i;
-          const rb = await b.run(label, args);
+          const rb = await b.run(label, [...argsOf(s, true), ...json]);
           const what = `step ${i}: ${args.join(" ")}`;
           expect(rb.code, what).toBe(ra.code);
           expect(b.norm(rb.stdout + rb.stderr), what).toBe(
@@ -678,6 +758,29 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after({ kind: "thread", action: "add" }, { kind: "clue" }),
       plain(UNDO),
       plain({ kind: "thread", action: "reopen" }),
+    ],
+  ],
+  // M10 fixes: every kind of --gm story material, an unmet place and NPC, and a GM recap
+  [
+    [
+      after(
+        { kind: "session", action: "start" },
+        { kind: "record" },
+        { kind: "quest" },
+      ),
+      after(
+        { kind: "tell", teller: "mira", listener: "wren" },
+        { kind: "schedule" },
+        { kind: "crypt" },
+      ),
+      after({ kind: "travel", to: "old-mill" }, { kind: "vesper" }),
+      after(
+        { kind: "tell", teller: "mira", listener: "wren" },
+        { kind: "truth" },
+      ),
+      plain({ kind: "session", action: "end" }),
+      plain(TIME),
+      plain({ kind: "session", action: "start" }),
     ],
   ],
 ];

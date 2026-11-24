@@ -630,6 +630,18 @@ export function gmFreeSince(
   return (seq) => counted.filter((e) => e.seq > seq).length;
 }
 
+/**
+ * How many events came after event `seq` that a view `sees`: a player view's count of what it saw,
+ * so no hidden event (a secret quest's, an add, a --gm one, an undo of one) moves it (review m10).
+ */
+export function seenSince<E extends { readonly seq: number }>(
+  events: readonly E[],
+  sees: (e: E) => boolean,
+): (seq: number) => number {
+  const counted = events.filter(sees);
+  return (seq) => counted.filter((e) => e.seq > seq).length;
+}
+
 /** Events or in-game days without progress after which check calls an open quest stalled. */
 export const STALL_EVENTS = 40;
 export const STALL_DAYS = 7;

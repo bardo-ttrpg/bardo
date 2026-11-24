@@ -1,12 +1,12 @@
 $ bardo check
 exit 0
-check: 0 error(s), 1 warning(s). entities 10, claims 0, events 1, rolls 0, voided 0, rerolls 0
+check: 0 error(s), 1 warning(s). entities 7, claims 0, events 1, rolls 0, voided 0, rerolls 0
 warning ID_REVEALS_NAME: Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as). (places/a nameless crossing.md)
 warning PATHS_HIDDEN: Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player).
 
 $ bardo check --json
 exit 0
-{"ok":true,"command":"check","revision":1,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"}],"counts":{"entities":10,"claims":0,"events":1,"rolls":0,"voided":0,"rerolls":0}},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
+{"ok":true,"command":"check","revision":1,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"}],"counts":{"entities":7,"claims":0,"events":1,"rolls":0,"voided":0,"rerolls":0}},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
 
 $ bardo check --gm
 exit 0
@@ -21,13 +21,13 @@ exit 0
 $ bardo check --fix
 exit 0
 Nothing to repair.
-check: 0 error(s), 1 warning(s). entities 10, claims 0, events 1, rolls 0, voided 0, rerolls 0
+check: 0 error(s), 1 warning(s). entities 7, claims 0, events 1, rolls 0, voided 0, rerolls 0
 warning ID_REVEALS_NAME: Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as). (places/a nameless crossing.md)
 warning PATHS_HIDDEN: Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player).
 
 $ bardo check --fix --json
 exit 0
-{"ok":true,"command":"check","revision":1,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"}],"counts":{"entities":10,"claims":0,"events":1,"rolls":0,"voided":0,"rerolls":0},"repaired":[],"cleared":[],"upgraded":false,"guideWritten":false},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
+{"ok":true,"command":"check","revision":1,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"}],"counts":{"entities":7,"claims":0,"events":1,"rolls":0,"voided":0,"rerolls":0},"repaired":[],"cleared":[],"upgraded":false,"guideWritten":false},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
 
 $ bardo record The bell rings.
 exit 0
@@ -119,18 +119,18 @@ exit 0
 
 $ bardo check
 exit 0
-check: 0 error(s), 2 warning(s). entities 10, claims 4, events 10, rolls 1, voided 1, rerolls 0
+check: 0 error(s), 2 warning(s). entities 7, claims 2, events 10, rolls 1, voided 1, rerolls 0
 warning ID_REVEALS_NAME: Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as). (places/a nameless crossing.md)
 warning HAND_EDIT: This file changed outside Bardo. (npcs/hollis.md)
 warning PATHS_HIDDEN: Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player).
 
 $ bardo check --json
 exit 0
-{"ok":true,"command":"check","revision":10,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"},{"code":"HAND_EDIT","message":"This file changed outside Bardo.","path":"npcs/hollis.md"}],"counts":{"entities":10,"claims":4,"events":10,"rolls":1,"voided":1,"rerolls":0}},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
+{"ok":true,"command":"check","revision":10,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"},{"code":"HAND_EDIT","message":"This file changed outside Bardo.","path":"npcs/hollis.md"}],"counts":{"entities":7,"claims":2,"events":10,"rolls":1,"voided":1,"rerolls":0}},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
 
 $ bardo check --accept
 exit 0
-check: 0 error(s), 2 warning(s). entities 10, claims 4, events 10, rolls 1, voided 1, rerolls 0
+check: 0 error(s), 2 warning(s). entities 7, claims 2, events 10, rolls 1, voided 1, rerolls 0
 warning ID_REVEALS_NAME: Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as). (places/a nameless crossing.md)
 warning HAND_EDIT: This file changed outside Bardo. (npcs/hollis.md)
 Accepted 1 hand-edited file(s).
@@ -142,7 +142,7 @@ Undid event 2 (record: The bell rings.). Restored: knowledge of Hollis, knowledg
 
 $ bardo check --accept --json
 exit 0
-{"ok":true,"command":"check","revision":13,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"}],"counts":{"entities":10,"claims":0,"events":12,"rolls":1,"voided":1,"rerolls":0},"accepted":[]},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
+{"ok":true,"command":"check","revision":13,"data":{"errors":[],"warnings":[{"code":"ID_REVEALS_NAME","message":"Its id holds a word of the name hidden behind shown_as. Player views hide that id, but prefer a neutral one (bardo add makes it from shown_as).","path":"places/a nameless crossing.md"}],"counts":{"entities":7,"claims":0,"events":12,"rolls":1,"voided":1,"rerolls":0},"accepted":[]},"warnings":[{"code":"PATHS_HIDDEN","message":"Some file paths are shown as the party knows them, with a hidden name replaced; to repair files, run bardo check --gm to see real file paths (GM information: never show it to the player)."}]}
 
 $ bardo add npc Ghost --id spirit --at lantern-inn --shown-as a pale shape
 exit 0

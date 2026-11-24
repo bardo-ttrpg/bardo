@@ -537,3 +537,43 @@ describe("the review's P3s", () => {
     expect(b).toMatch(/Hollis[^\n]*Knows: Wren owes the miller money\./);
   });
 });
+
+describe("what the extended noninterference test found", () => {
+  const partyCheck = async (dir: string) => {
+    const c = await ok(dir, "check");
+    return {
+      counts: c.data.counts as Record<string, number>,
+      stall: (c.data.warnings as { code: string; message: string }[])
+        .filter((w) => w.code === "QUEST_STALLED")
+        .map((w) => w.message),
+    };
+  };
+  it("a hidden add or secret quest moves neither the party check's counts nor its stall counts", async () => {
+    const [a, b] = [example(), example()];
+    for (const dir of [a, b])
+      for (let n = 0; n < 41; n++)
+        await ok(dir, "record", `The rain falls (${n}).`);
+    await ok(
+      b,
+      "quest",
+      "add",
+      "Flood the crypt",
+      "--kind",
+      "secret",
+      "--goal",
+      "Hollis means to flood it.",
+    );
+    await ok(b, "add", "place", "Sunken Crypt", "--text", "A flooded crypt.");
+    await ok(b, "learn", "hollis", "The crypt floods at night.");
+    const [ca, cb] = [await partyCheck(a), await partyCheck(b)];
+    expect(cb.stall).toEqual(ca.stall);
+    expect(ca.stall).toHaveLength(1);
+    const { events: _ea, ...restA } = ca.counts;
+    const { events: _eb, ...restB } = cb.counts;
+    expect(restB).toEqual(restA);
+    // the GM's check counts everything
+    const gm = await ok(b, "check", "--gm");
+    expect((gm.data.counts as Record<string, number>).entities).toBe(10);
+    expect(restA.entities).toBe(6);
+  });
+});

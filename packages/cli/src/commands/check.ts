@@ -2,14 +2,18 @@ import {
   type CheckInput,
   type CheckReport,
   CLUES_DIR,
+  type Claim,
   checkCampaign,
   decideAccept,
   defaultEngine,
   ERROR_CODES,
+  eventContext,
+  eventFor,
   GM_TABLE,
   gmFreeSince,
   isCurrentGuide,
   isRecord,
+  knownEntities,
   modulesOn,
   NOTES_HEADING,
   openMainQuest,
@@ -27,9 +31,11 @@ import {
   questIssues,
   SESSION_ZERO_PATH,
   type StoryParse,
+  seenSince,
   sessionZeroIssues,
   setupRecordIssues,
   sha256Hex,
+  standingAt,
   THREADS_DIR,
   TRACKED_FOLDERS,
   storyIssues as threadIssues,
@@ -37,6 +43,7 @@ import {
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 import { type BardoError, bardoError, ReportedError } from "../errors.ts";
+import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
 import { GUIDE_PATH, guideBody, readGuideFile } from "../templates/guide.ts";
@@ -111,6 +118,7 @@ const campaignReport = (store: Store, gm: boolean) =>
     const story = yield* storyIssues(store, files, gm);
     return {
       ...report,
+      counts: gm ? report.counts : yield* partyCounts(store, report.counts),
       errors: [...refused, ...report.errors, ...story.errors],
       warnings: [
         ...report.warnings,
@@ -118,6 +126,44 @@ const campaignReport = (store: Store, gm: boolean) =>
         ...(yield* guideIssues(store, configText)),
       ],
     };
+  });
+
+/**
+ * The counts a player view of check prints: the entities the party knows of and the claims its
+ * members hold, never how many there are in all, which a hidden add or an NPC's knowledge would
+ * move (review m10, noninterference). Without a party lens neither count is shown.
+ */
+const partyCounts = (store: Store, counts: CheckReport["counts"]) => {
+  const { entities: _all, claims: _held, ...rest } = counts;
+  // check reports a campaign that does not read: then neither count is shown
+  return Effect.result(knownCounts(store)).pipe(
+    Effect.map((r) =>
+      r._tag === "Success" && r.success ? { ...r.success, ...rest } : rest,
+    ),
+  );
+};
+
+const knownCounts = (store: Store) =>
+  Effect.gen(function* () {
+    const party = yield* viewLens(store, { kind: "party" }, "optional");
+    const logs = yield* Effect.result(store.logs);
+    if (party === null || logs._tag === "Failure") return null;
+    const { clock } = parseEngine(yield* store.state) ?? defaultEngine;
+    const { calendar } = yield* calendarOf(store);
+    const claims = (party.claims as readonly Claim[]).filter(
+      (c) => party.lens.viewers.includes(c.holder) && !c.gmOnly,
+    );
+    const events = logs.success.events.lines;
+    const known = knownEntities(
+      {
+        entities: standingAt(party.entities, calendar, clock),
+        events,
+        context: eventContext(events, claims),
+        claims,
+      },
+      party.lens,
+    );
+    return { entities: known.size, claims: claims.length };
   });
 
 /**
@@ -208,9 +254,23 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     );
     if (loaded._tag === "Failure") return none;
     const { config, map, st, calendar, events } = loaded.success;
+    // a player view counts only the events it sees: a hidden one must not move a stall count
+    const party = gm
+      ? null
+      : yield* viewLens(store, { kind: "party" }, "optional");
+    const context = party
+      ? eventContext(events.lines, party.claims as readonly Claim[])
+      : null;
+    const eventsSince =
+      party && context
+        ? seenSince(
+            events.lines,
+            (e) => eventFor(party.lens, e, context) !== null,
+          )
+        : gmFreeSince(events.lines);
     const issues = questIssues(quests, {
       setUp: phase !== "setup",
-      eventsSince: gmFreeSince(events.lines),
+      eventsSince,
       engine: parseEngine(st) ?? defaultEngine,
       calendar,
       config,
@@ -232,7 +292,7 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
       clues: parsedFiles(CLUES_DIR, parseClue),
       quests,
       entities: map,
-      eventsSince: gmFreeSince(events.lines),
+      eventsSince,
       engine: parseEngine(st) ?? defaultEngine,
       calendar,
     })

@@ -117,3 +117,56 @@ describe("search", () => {
     );
   });
 });
+
+describe("composeBrief (property, review m10 P3-12)", () => {
+  const line = fc
+    .array(fc.stringMatching(/^[a-z]{1,8}$/), { maxLength: 12 })
+    .map((ws) => ws.join(" "));
+  const sections = fc.array(
+    fc.record({
+      lines: fc.array(line, { maxLength: 8 }),
+      priority: fc.integer({ min: 0, max: 9 }),
+    }),
+    { maxLength: 8 },
+  );
+  it("keeps the cap, cuts no line, keeps the limits whole and first, and each section's first lines first", () => {
+    fc.assert(
+      fc.property(sections, fc.integer({ min: 1, max: 120 }), (raw, cap) => {
+        const input = raw.map((s, i) => ({ ...s, title: `s${i}` }));
+        const b = composeBrief("party", input, cap);
+        const byTitle = new Map(input.map((s) => [s.title, s]));
+        const limits = input
+          .filter((s) => s.priority === 0)
+          .flatMap((s) => s.lines);
+        const limitWords = limits.reduce((n, l) => n + wordCount(l), 0);
+        let words = 0;
+        let kept = 0;
+        let last = -1;
+        for (const out of b.briefSections) {
+          const s = byTitle.get(out.briefSection);
+          if (!s) throw new Error("a section the input did not hold");
+          // the limits first, then by priority
+          expect(s.priority).toBeGreaterThanOrEqual(last);
+          last = s.priority;
+          // whole lines, in order, the first ones: nothing cut mid-line
+          expect(out.briefLines).toEqual(
+            s.lines.slice(0, out.briefLines.length),
+          );
+          if (s.priority === 0) expect(out.briefLines).toEqual(s.lines);
+          words += out.briefLines.reduce((n, l) => n + wordCount(l), 0);
+          kept += out.briefLines.length;
+        }
+        expect(b.briefWords).toBe(words);
+        expect(words).toBeLessThanOrEqual(Math.max(cap, limitWords));
+        const total = input.reduce((n, s) => n + s.lines.length, 0);
+        expect(b.omittedLines).toBe(total - kept);
+        // every limit line is there
+        for (const l of limits)
+          expect(b.briefSections.some((s) => s.briefLines.includes(l))).toBe(
+            true,
+          );
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
