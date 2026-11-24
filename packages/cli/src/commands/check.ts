@@ -149,10 +149,13 @@ const STATE_CHECK_EVENTS = 25;
 /**
  * STATE_EDITED when .bardo/state.json changed outside Bardo, as the undo images of the latest
  * STATE_CHECK_EVENTS events show it (stateEditedAt): what makes undo refuse, and what
- * INTERNAL_STATE's hint sends the agent here to find (review m10-fixes-5 P3-2).
+ * INTERNAL_STATE's hint sends the agent here to find (review m10-fixes-5 P3-2). None while a
+ * stopped command's journal waits (PENDING_RECOVERY), whose state the next command rewrites.
  */
 const stateIssues = (store: Store, events: readonly EventLine[]) =>
   Effect.gen(function* () {
+    // a stopped command's journal is not yet in the log: its state is Bardo's, not a hand edit
+    if ((yield* store.journalIssue) !== null) return [];
     const st = yield* Effect.result(store.state);
     const engine = st._tag === "Success" ? parseEngine(st.success) : null;
     if (engine === null || events.length === 0) return [];

@@ -301,7 +301,6 @@ export const refuseAgentFile = (path: string): Refusal =>
     "Rename the file and its id by hand (for example to claude-2, and fix every at: and exit that names it), then run bardo check.",
   );
 
-/** Parses an undo image, refusing (null) any path a command may not write. */
 /**
  * Where .bardo/state.json changed outside Bardo, as far as the undo images still kept can tell
  * (each records the state its event started from and the one it left; an undo leaves the state
@@ -344,6 +343,7 @@ export function stateEditedAt(
     : null;
 }
 
+/** Parses an undo image, refusing (null) any path a command may not write. */
 export function parseUndoBlob(text: string): UndoBlob | null {
   try {
     return checkUndoBlob(JSON.parse(text));

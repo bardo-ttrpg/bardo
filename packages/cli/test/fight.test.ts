@@ -114,10 +114,8 @@ describe("fight", () => {
       /fight: Fight ended after \d round\(s\), 3 turn\(s\); no checks/,
     ])
       expect(h.stdout).toMatch(re);
-    // an NPC's counters are the GM's: the party, there, sees by how much one changed, as the
-    // reply showed it, never its value (review m10-fixes-5 P2-1)
-    expect(h.stdout).toMatch(/counter: Hollis: hp -3 \(struggle: falter\)/);
-    expect(h.stdout).not.toMatch(/hp 6 to 3/);
+    // an NPC's counters are the GM's bookkeeping: only the GM view lists them
+    expect(h.stdout).not.toMatch(/counter: Hollis/);
     expect((await bardoIn(dir, "history", "--gm")).stdout).toMatch(
       /counter: Hollis: hp 6 to 3 \(struggle: falter\)/,
     );
