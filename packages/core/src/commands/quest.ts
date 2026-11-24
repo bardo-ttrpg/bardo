@@ -576,6 +576,26 @@ export function questList(
 export const questLine = (v: QuestView) =>
   `${v.kind === "main" ? "Main quest" : `${v.kind[0]?.toUpperCase()}${v.kind.slice(1)} quest`} ${v.id}: ${v.questTitle}${v.nextStep ? ` (next: ${v.nextStep})` : " (no next step)"}${v.questDeadline ? ` [deadline in ${v.questDeadline.in}]` : ""}`;
 
+/**
+ * How many events came after event `seq`: a GM-only one (`--gm`), and an undo of one, are left
+ * out, so no view's count tells that one happened (review m9-fixes-2, noninterference).
+ */
+export function gmFreeSince(
+  events: readonly {
+    readonly seq: number;
+    readonly undoes: number | null;
+    readonly data: Readonly<Record<string, unknown>>;
+  }[],
+): (seq: number) => number {
+  const gm = new Set(
+    events.filter((e) => e.data.gm === true).map((e) => e.seq),
+  );
+  const counted = events.filter(
+    (e) => !gm.has(e.seq) && !(e.undoes !== null && gm.has(e.undoes)),
+  );
+  return (seq) => counted.filter((e) => e.seq > seq).length;
+}
+
 /** Events or in-game days without progress after which check calls an open quest stalled. */
 export const STALL_EVENTS = 40;
 export const STALL_DAYS = 7;
@@ -597,7 +617,8 @@ export function questIssues(
   quests: readonly Quest[],
   world: {
     readonly setUp: boolean;
-    readonly lastSeq: number;
+    /** How many events came after event `seq`, GM-only ones left out (gmFreeSince). */
+    readonly eventsSince: (seq: number) => number;
     readonly engine: EngineState;
     readonly calendar: CalendarDef | null;
     readonly config: CampaignConfig;
@@ -649,7 +670,7 @@ export function questIssues(
         "QUEST_NO_NEXT_STEP",
         `Quest ${q.id} is open but has no step left to take: add the next step (bardo quest step ${q.id} "<step>") or close it with its outcome.`,
       );
-    const events = world.lastSeq - q.moved;
+    const events = world.eventsSince(q.moved);
     const days = Math.floor((world.engine.clock - q.movedAt) / day);
     if (events >= STALL_EVENTS || days >= STALL_DAYS)
       issue(
