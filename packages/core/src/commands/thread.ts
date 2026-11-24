@@ -65,7 +65,8 @@ export interface StoryChangeOutput {
   readonly threadStatus?: Thread["status"];
   /** The thread's or the clue's text, the outcome for a close: absent when only the GM may see it. */
   readonly storyText?: string;
-  readonly gmOnly: boolean;
+  /** Whether only the GM may see it; absent for clue found, which reads alike either way. */
+  readonly gmOnly?: boolean;
   /** For clue found: who found it, and whether a party member did (else the text is the GM's). */
   readonly finder?: string;
   readonly partyFound?: boolean;
@@ -323,9 +324,9 @@ export function decideClueFound(
     return textRefusal("The reason");
   const party = world.party.includes(input.by);
   const ev = eventId(ctx.seq);
+  // no gmOnly: what it answers reads alike whether its link is the GM's or not
   const shown = (o: Omit<StoryChangeOutput, "gmOnly">): StoryChangeOutput => ({
     ...o,
-    gmOnly: c.gm,
     finder: input.by,
     partyFound: party,
     ...(party ? { storyText: c.text } : {}),
@@ -389,7 +390,7 @@ export function decideClueFound(
     });
   return plan({
     command: "clue",
-    summary: `${input.by} found clue ${c.id}: ${c.text}${input.reason ? ` (${input.reason})` : ""}`,
+    summary: `${by.header.name} found clue ${c.id}: ${c.text}${input.reason ? ` (${input.reason})` : ""}`,
     data: {
       action: "found",
       clue: c.id,
@@ -431,7 +432,8 @@ export interface ThreadView {
 export interface ClueView {
   readonly clueId: string;
   readonly clueText: string;
-  readonly gmOnly: boolean;
+  /** The GM view's alone: a player view never learns whether a clue's link is the GM's. */
+  readonly gmOnly?: boolean;
   readonly pointsTo: TargetView | null;
   /** Where it lies: the GM's alone. */
   readonly clueAt: Shown | null;
@@ -511,7 +513,8 @@ export function clueView(
   const view: ClueView = {
     clueId: c.id,
     clueText: c.text,
-    gmOnly: c.gm,
+    // whether its link is the GM's is the GM's to know
+    ...(gm ? { gmOnly: c.gm } : {}),
     pointsTo: targetView(c, lens, world),
     clueAt: gm && c.at ? lens.display(c.at) : null,
     foundBy: c.found
@@ -656,15 +659,13 @@ export function storyIssues(world: {
             ? !world.quests.some((q) => q.id === p.id)
             : !has(p.id);
       if (missing)
-        issue(
-          `StoryClue ${c.id} points to ${targetText(p)}, which does not exist.`,
-        );
+        issue(`Clue ${c.id} points to ${targetText(p)}, which does not exist.`);
     }
     if (c.at !== null && !has(c.at))
-      issue(`StoryClue ${c.id} lies at ${c.at}, which does not exist.`);
+      issue(`Clue ${c.id} lies at ${c.at}, which does not exist.`);
     for (const f of c.found)
       if (!has(f.who))
-        issue(`StoryClue ${c.id} was found by ${f.who}, who does not exist.`);
+        issue(`Clue ${c.id} was found by ${f.who}, who does not exist.`);
   }
   return out;
 }

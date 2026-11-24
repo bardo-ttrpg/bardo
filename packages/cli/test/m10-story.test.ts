@@ -187,7 +187,7 @@ describe("bardo clue", () => {
       "Clue: Grey wool caught on the belfry ladder.",
     );
     expect(await text(dir, "history", "--as", "wren")).toContain(
-      `wren found clue ${id}: Grey wool caught on the belfry ladder. (searching)`,
+      `Wren found clue ${id}: Grey wool caught on the belfry ladder. (searching)`,
     );
     const before = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8");
     const again = await bardoIn(

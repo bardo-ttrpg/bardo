@@ -187,7 +187,9 @@ export function decideTell(
     input.topics,
     words,
   );
-  const partyHeard = hearers.some((h) => world.config.party.includes(h));
+  const partyHeard = [input.teller, ...hearers].some((h) =>
+    world.config.party.includes(h),
+  );
   const ev = eventId(ctx.seq);
   const base = {
     teller: input.teller,
@@ -245,7 +247,7 @@ export function decideTell(
     };
   return plan({
     command: "tell",
-    summary: `${input.teller} told ${input.listener}${input.reason ? ` (${input.reason})` : ""}: ${sentences.join(" ")}`,
+    summary: `${teller.header.name} told ${listener.header.name}${input.reason ? ` (${input.reason})` : ""}: ${sentences.join(" ")}`,
     data: {
       teller: input.teller,
       listener: input.listener,

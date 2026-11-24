@@ -163,7 +163,7 @@ describe("bardo session draft", () => {
     expect(party).not.toContain("secret");
     expect(party).toContain("Places visited:\n- Millbrook Square");
     expect(party).toContain("Quests and threads:\n- New thread");
-    expect(party).toContain("Clues found:\n- tamsin found clue");
+    expect(party).toContain("Clues found:\n- Tamsin found clue");
     const gm = await text(dir, "session", "draft", "--gm");
     expect(gm).toContain("Unseen by the party (GM only: never in the recap):");
     expect(gm).toContain("The pilgrim slips a note under the door.");

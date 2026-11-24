@@ -597,7 +597,9 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     gate: "play",
     writes: ["knowledge"],
     parse: any,
-    player: ifWitnessed,
+    // the teller hears their own telling
+    player: ({ e, data, seen, witnessed }) =>
+      seen(data.teller) || witnessed(data.witnesses) ? e.summary : null,
   }),
   // The holder doubts a claim, or all a teller told them: their own views show it.
   kind<Data>({

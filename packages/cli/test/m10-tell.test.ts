@@ -63,7 +63,7 @@ describe("bardo tell", () => {
       "- The miller still owes Hollis ten crowns. [told.hollis.",
     );
     expect(await text(dir, "history", "-n", "5")).toContain(
-      "tell: hollis told wren: The miller still owes Hollis ten crowns.",
+      "tell: Hollis told Wren: The miller still owes Hollis ten crowns.",
     );
     // telling it again teaches nobody anything new, and records nothing
     const before = events(dir);
