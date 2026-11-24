@@ -1,8 +1,11 @@
 import {
   decideUndo,
+  defaultEngine,
   gmLoggedTables,
   isGmTableText,
+  parseEngine,
   sha256Hex,
+  standingAt,
   type UndoView,
   undoTarget,
   undoView,
@@ -11,7 +14,7 @@ import { Effect } from "effect";
 import { Command } from "effect/cli";
 import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
-import { open, run } from "./shared.ts";
+import { calendarOf, open, run } from "./shared.ts";
 
 const undoText = (d: UndoView) =>
   `Undid event ${d.undid} (${d.command === null ? "a GM-only event, hidden from the party" : `${d.command}${d.summary === null ? ", hidden from the party" : `: ${d.summary}`}`}).${d.files.length ? ` Restored: ${d.files.map((f) => f.name).join(", ")}.` : ""}${d.voided.length ? ` Voided: ${d.voided.join(", ")}.` : ""}`;
@@ -54,7 +57,14 @@ export const undo = Command.make("undo", {}, () =>
         }),
       );
       const { events } = yield* store.logs;
-      const view = yield* viewLens(store, { kind: "party" }, "optional");
+      const lensed = yield* viewLens(store, { kind: "party" }, "optional");
+      // who is near a restored file is decided as people stand now, routines included
+      const { clock } = parseEngine(yield* store.state) ?? defaultEngine;
+      const { calendar } = yield* calendarOf(store);
+      const view = lensed && {
+        ...lensed,
+        entities: standingAt(lensed.entities, calendar, clock),
+      };
       const data = undoView(r.plan.output, view, events.lines, prior);
       return {
         command: r.plan.command,
