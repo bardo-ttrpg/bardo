@@ -5,25 +5,21 @@ import {
   decideSessionStart,
   defaultEngine,
   eventContext,
-  eventFor,
-  gmOnlyProse,
-  gmOnlyWords,
-  HIDDEN,
+  factHistory,
+  knownEntities,
   type Lens,
-  lensViewers,
   PLAY_SESSIONS_DIR,
   type PlaySession,
   parseEngine,
   parsePlaySession,
-  questVisible,
-  recapLeaks,
+  recapChecker,
+  recapSources,
   refuse,
   runningSession,
   type SessionDraft,
   type SessionOutput,
   sessionDraft,
-  stripGmOnly,
-  undoneSeqs,
+  standingAt,
 } from "@bardo/core";
 import { Effect, type Option } from "effect";
 import { Command, Flag } from "effect/cli";
@@ -32,7 +28,15 @@ import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
 import { questsOf } from "./quest.ts";
-import { gmFlag, gmMark, open, opt, run, waitsForSetup } from "./shared.ts";
+import {
+  calendarOf,
+  gmFlag,
+  gmMark,
+  open,
+  opt,
+  run,
+  waitsForSetup,
+} from "./shared.ts";
 import { cluesOf, threadsOf } from "./storyFiles.ts";
 
 /** The campaign's play sessions, by number. */
@@ -58,71 +62,47 @@ export const sessionsOf = (store: Store) =>
   });
 
 /**
- * What the recap leak check reads: the texts only the GM knows (GM-only threads, clues no party
- * member found, secret quests the party does not see, GM-only notes, secret values and names the
- * party view hides, GM-only scheduled events and records) and the texts the party may see.
+ * The recap leak check (core recapChecker): the GM's texts, what the party may see, and the party
+ * lens, all from the files and the log.
  */
 export const leakCheck = (store: Store) =>
   Effect.gen(function* () {
-    const { lens, claims } = yield* viewLens(
+    const { lens, claims, entities } = yield* viewLens(
       store,
       { kind: "party" },
       "fail-closed",
     );
-    const config = yield* store.config;
-    const { map } = yield* store.entities;
     const { events } = yield* store.logs;
-    const threads = yield* threadsOf(store);
-    const clues = yield* cluesOf(store);
-    const quests = yield* questsOf(store);
+    const { calendar } = yield* calendarOf(store);
     const engine = parseEngine(yield* store.state) ?? defaultEngine;
-    const party = lensViewers({ kind: "party" }, config, map);
-    const gm: string[] = [];
-    const seen: string[] = [];
-    for (const t of threads)
-      (t.gm ? gm : seen).push(t.text, ...(t.outcome ? [t.outcome] : []));
-    for (const c of clues)
-      (c.found.some((f) => party.includes(f.who)) ? seen : gm).push(c.text);
-    for (const q of quests) {
-      const texts = [
-        q.title,
-        q.goal,
-        ...(q.stakes ? [q.stakes] : []),
-        ...(q.outcome ? [q.outcome] : []),
-        ...q.steps.map((s) => s.text),
-      ];
-      (questVisible(q, lens, claims as readonly Claim[]) ? seen : gm).push(
-        ...texts,
-      );
-      for (const c of q.clues) if (c.kind === "text" && c.gm) gm.push(c.text);
-    }
-    for (const e of map.values()) {
-      gm.push(gmOnlyProse(e.body));
-      seen.push(stripGmOnly(e.body));
-      for (const v of Object.values(e.header.secret))
-        if (
-          lens.redactValue(v) === HIDDEN ||
-          lens.redact(String(v)).includes(HIDDEN)
-        )
-          gm.push(String(v));
-      if (!lens.knows(e.header.id))
-        gm.push(e.header.name, ...(e.header.aliases ?? []));
-      else seen.push(e.header.name);
-      if (e.header.shownAs) seen.push(e.header.shownAs);
-    }
-    for (const c of engine.schedule.pending) (c.gm ? gm : seen).push(c.text);
-    const undone = undoneSeqs(events.lines);
-    const context = eventContext(events.lines, claims as readonly Claim[]);
-    for (const e of events.lines) {
-      if (undone.has(e.seq)) continue;
-      const shown = eventFor(lens, e, context);
-      if (shown !== null) seen.push(shown);
-      else if (e.data.gm === true && typeof e.data.text === "string")
-        gm.push(e.data.text);
-    }
-    for (const c of claims) if (c.asserts) seen.push(c.asserts);
-    const words = gmOnlyWords(gm, seen);
-    return (text: string) => recapLeaks(text, lens, words);
+    const party = claims as readonly Claim[];
+    const context = eventContext(events.lines, party);
+    const known = knownEntities(
+      {
+        entities: standingAt(entities, calendar, engine.clock),
+        events: events.lines,
+        context,
+        claims: party,
+      },
+      lens,
+    );
+    const sources = recapSources(
+      {
+        threads: yield* threadsOf(store),
+        clues: yield* cluesOf(store),
+        quests: yield* questsOf(store),
+        entities,
+        known,
+        events: events.lines,
+        context,
+        claims: party,
+        facts: factHistory(events.lines),
+        schedule: engine.schedule.pending,
+        sessions: yield* sessionsOf(store),
+      },
+      lens,
+    );
+    return recapChecker(sources, lens);
   });
 
 const sessionText = (o: SessionOutput) =>
@@ -144,11 +124,13 @@ const sessionStart = Command.make(
         const store = yield* open;
         yield* waitsForSetup(store, "session", { action: "start" });
         const sessions = yield* sessionsOf(store);
+        const leaks = yield* leakCheck(store);
         const r = yield* store.commit((ctx) =>
           decideSessionStart(
             { title: opt(input.title)?.trim() ?? null },
             sessions,
             ctx,
+            leaks,
           ),
         );
         return {

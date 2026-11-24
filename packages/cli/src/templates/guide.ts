@@ -5,6 +5,7 @@ import {
   MAX_TIMERS,
   MODULE_IDS,
   MODULES,
+  RARE_LETTERS,
   renderGuide,
   STALL_DAYS,
   STALL_EVENTS,
@@ -107,7 +108,7 @@ const sessions = `## Play sessions
 
 - Play happens in numbered **sessions**. Start each one with \`bardo brief --gm\` (read it silently: it is your memory of the campaign, never the player's), then \`bardo session start [--title "<title>"]\`. A session starts only once session zero is done; session zero is not a play session, so the first play session is session 1.
 - End each one with \`bardo session draft\`, which prints what happened this session as the party saw it (the events, the rolls and their outcomes, the places visited, the people met, quest and thread changes, the clues found; \`--gm\` adds what they did not see). Write a recap from it in your own words, then \`bardo session end --recap "<recap>"\` (or \`--recap-file <file>\` for a long one). \`session end\` refuses without a recap (\`RECAP_REQUIRED\`).
-- The recap is the player's: \`bardo history\`, \`bardo session\` and the brief show it. Bardo refuses one holding words only you know (\`RECAP_LEAK\`: a GM-only thread, a clue nobody in the party found, a secret quest, a \`## GM only\` note, a secret, or a name the party has not learned, also spelled with look-alike letters). Keep those for \`--gm-recap "<text>"\`, which only \`bardo session --gm\` and \`bardo brief --gm\` show.
+- The recap is the player's: \`bardo history\`, \`bardo session\` and the brief show it. Bardo checks it, and a session's \`--title\`, before keeping it (\`RECAP_LEAK\`). A secret, a name the party has not learned (also spelled with look-alike letters) and a value only you know of a fact (a \`--gm\` set, the truth behind a lie someone told) count wherever they appear. Your own prose (GM-only threads and \`## GM only\` notes, clues nobody in the party found, secret quests, earlier GM recaps, \`--gm\` records and schedules) counts only through its rare words, of ${RARE_LETTERS} letters or more, and through any run of three words you copy from it. A word or run the party has seen anywhere never counts, nor does a common word. The refusal names what counted, so you can rewrite: it is for you alone, never show it to the player. The check is a safety net, not a guarantee: a paraphrase passes it, so write the recap from \`bardo session draft\` (without \`--gm\`), as the party saw it, and keep the rest for \`--gm-recap "<text>"\`, which only \`bardo session --gm\` and \`bardo brief --gm\` show.
 - The files \`sessions/<date>.md\` stay as they are: they keep every \`record\` of one real day at the table. A play session is the story's chapter, kept in \`story/sessions/s<n>.md\`; it may cross midnight, and a day may hold two.`;
 
 const telling = `## What people tell

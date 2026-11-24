@@ -91,7 +91,7 @@ describe("bardo session", () => {
     expect(await text(dir, "session")).toContain("They rested.");
   });
 
-  it("refuses a recap with words only the GM knows, also in look-alike letters, and keeps them in the GM recap", async () => {
+  it("refuses a recap that copies the GM's words, also in look-alike letters, naming them; keeps them in the GM recap", async () => {
     const dir = example();
     await ok(
       dir,
@@ -102,11 +102,10 @@ describe("bardo session", () => {
     );
     await ok(dir, "session", "start");
     const leaks = [
-      "The party never suspected the abbot.",
-      "They walked past the crypt.",
+      "The party knew the abbot hoards the clapper.",
       "Sister Ide smiled at them.",
       "They never learned of the cellar key.",
-      "The аbbot smiled.",
+      "The аbbot hоards the clapper.",
     ];
     for (const recap of leaks)
       expect(await code(dir, "session", "end", "--recap", recap), recap).toBe(
@@ -119,13 +118,15 @@ describe("bardo session", () => {
       "--recap",
       leaks[0] ?? "",
     );
-    expect(refused.stdout + refused.stderr).not.toContain("abbot");
+    // the refusal is the GM's: it names what counted, so the agent can rewrite
+    expect(refused.stdout + refused.stderr).toContain("“abbot hoards the”");
+    // one ordinary word the GM's prose also holds is no leak (review m10 P2-3)
     await ok(
       dir,
       "session",
       "end",
       "--recap",
-      "A hooded pilgrim watched the party at the inn.",
+      "A hooded pilgrim watched the party walk past the crypt.",
       "--gm-recap",
       "The abbot watched from his crypt.",
     );

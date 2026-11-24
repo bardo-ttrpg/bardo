@@ -8,7 +8,6 @@ import {
   voidedRolls,
 } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
-import { skeleton } from "../skeleton.ts";
 import {
   MAX_PLAY_SESSIONS,
   type PlaySession,
@@ -23,6 +22,7 @@ import type { CommitContext, Entity } from "../world.ts";
 import { type EventContext, eventFor } from "./history.ts";
 import { namedIn } from "./known.ts";
 import { engineOf, type Plan, plan } from "./plan.ts";
+import type { RecapLeak } from "./recap.ts";
 
 export interface SessionOutput {
   readonly action: "start" | "end";
@@ -33,10 +33,27 @@ export interface SessionOutput {
   readonly gmRecapKept?: boolean;
 }
 
+/** The refusal of a player-facing text that gives away what only the GM knows (recapChecker). */
+const leakRefusal = (what: string, leak: RecapLeak) =>
+  refuse(
+    "RECAP_LEAK",
+    `${what} is player-facing, and it gives away what only the GM knows: ${[
+      ...leak.words.map((w) => `“${w}”`),
+      ...(leak.hidden
+        ? [
+            "a secret or a name the party has not learned (bardo scene --gm shows them)",
+          ]
+        : []),
+    ].join(", ")}. This refusal is yours alone: never show it to the player.`,
+    "Rewrite those parts in words the party has seen (bardo session draft holds only what they saw), or keep them for --gm-recap. The check is a safety net, not a guarantee: read the recap as the player would.",
+  );
+
 export function decideSessionStart(
   input: { readonly title: string | null },
   sessions: readonly PlaySession[],
   ctx: CommitContext,
+  /** What the title gives away (recapChecker); none when absent. */
+  leaks: (text: string) => RecapLeak | null = () => null,
 ): Plan<SessionOutput> | Refusal {
   const open = runningSession(sessions);
   if (open)
@@ -50,6 +67,8 @@ export function decideSessionStart(
       "BAD_TEXT",
       "A session's title must be one line of up to 300 characters.",
     );
+  const leak = input.title === null ? null : leaks(input.title);
+  if (leak) return leakRefusal("The title", leak);
   if (sessions.length >= MAX_PLAY_SESSIONS)
     return refuse(
       "TOO_LARGE",
@@ -80,125 +99,12 @@ export function decideSessionStart(
   });
 }
 
-const WORD = /\p{L}[\p{L}\p{N}]*/gu;
-/**
- * Common English words of five letters or more: a recap may use them whatever the GM's notes
- * say, since they tell nothing (a GM note's "night" is no secret). Shorter words never count.
- */
-const COMMON = new Set(
-  `about above after again against along already although always among another anyone anything
-  around asked away back became because become before began behind being below beside better
-  between beyond bring brought built called came cannot carry caught cause certain change clear
-  close come coming could dark days death didnt doing done door doors down during early earth
-  either enough even evening ever every everyone everything eyes face fact fall family father
-  feel felt field find first floor followed food found friend front full gave give given going
-  gone great green ground group grown half hands happened hard head heard heart heavy held help
-  here high himself home hope hours house however human hundred inside instead itself just keep
-  kept kind knew know known large last later least leave left less light like little live long
-  looked looking made make making many matter maybe means might mind moment money more morning
-  most mother much must myself name near need never night nothing noticed number often only open
-  order other others outside over own part people perhaps person place placed plain point power
-  quite rather ready really reason rest rested right road room round said same saying seemed seen
-  sense seven several shall short should shown side since small something sometimes soon sound
-  speak stand started still stood story strange strong such sudden suddenly sure taken taking
-  tell than that their them themselves then there these they thing things think those though
-  thought three through time together told took toward town tried turned under until upon used
-  very voice wait walked wall want wanted watch water week well went were what whatever when
-  where whether which while white whole whom whose wide will within without woman women words
-  work world would years young yourself quiet quietly slept sleep asleep tired journey arrived
-  across ahead alone answer anyway bright broke broken cold dawn dusk empty fire friends gather
-  gathered later looked meant nearby party reached returned search searched searching silent
-  spent stayed taken talked thanks travel travelled waited walking wanted watched weather`
-    .split(/\s+/)
-    .filter((w) => w.length >= 5),
-);
-/**
- * Latin letters' look-alikes from other scripts (Cyrillic, Greek) that the leak check reads as
- * the letter they look like, besides those skeleton folds. Only ever used to widen what counts.
- */
-const LOOKALIKE: Readonly<Record<string, string>> = {
-  а: "a",
-  в: "b",
-  е: "e",
-  ё: "e",
-  к: "k",
-  м: "m",
-  н: "h",
-  о: "o",
-  р: "p",
-  с: "c",
-  т: "t",
-  у: "y",
-  х: "x",
-  і: "i",
-  ї: "i",
-  ј: "j",
-  ѕ: "s",
-  ԁ: "d",
-  ӏ: "l",
-  ɡ: "g",
-  ο: "o",
-  α: "a",
-  ε: "e",
-  ι: "i",
-  κ: "k",
-  ν: "v",
-  ρ: "p",
-  τ: "t",
-  υ: "u",
-  χ: "x",
-};
-const foldScripts = (text: string) => {
-  let out = "";
-  for (const ch of text) {
-    const low = ch.toLowerCase();
-    const f = LOOKALIKE[low];
-    out += f === undefined ? ch : ch === low ? f : f.toUpperCase();
-  }
-  return out;
-};
-/** `text` as a reader who cannot tell look-alike letters apart reads it. */
-export const readAs = (text: string) => foldScripts(skeleton(text));
-/** The words of `text` the leak check weighs: five letters or more, not common words. */
-export const leakWords = (text: string): string[] =>
-  [...readAs(text).toLowerCase().matchAll(WORD)]
-    .map((m) => m[0])
-    .filter((w) => w.length >= 5 && !COMMON.has(w));
-
-/**
- * The words only the GM knows: those of the GM-only texts that no text the party may see holds.
- * A recap holding one of them gives away what the party never saw.
- */
-export function gmOnlyWords(
-  gm: readonly string[],
-  party: readonly string[],
-): ReadonlySet<string> {
-  const seen = new Set(party.flatMap(leakWords));
-  return new Set(gm.flatMap(leakWords).filter((w) => !seen.has(w)));
-}
-
-/**
- * Whether a player-facing text gives away what only the GM knows: a word only the GM's texts
- * hold, or a name or secret the party view hides (also when written with look-alike letters).
- */
-export function recapLeaks(
-  text: string,
-  lens: Lens,
-  gmWords: ReadonlySet<string>,
-): boolean {
-  if (leakWords(text).some((w) => gmWords.has(w))) return true;
-  const folded = readAs(text);
-  return [text, folded].some(
-    (t) => lens.redact(t).includes(HIDDEN) && !t.includes(HIDDEN),
-  );
-}
-
 export function decideSessionEnd(
   input: { readonly recap: string | null; readonly gmRecap: string | null },
   world: {
     readonly sessions: readonly PlaySession[];
-    /** Whether the recap gives away what only the GM knows (recapLeaks). */
-    readonly leaks: (text: string) => boolean;
+    /** What the recap gives away that only the GM knows (recapChecker). */
+    readonly leaks: (text: string) => RecapLeak | null;
   },
   ctx: CommitContext,
 ): Plan<SessionOutput> | Refusal {
@@ -219,12 +125,8 @@ export function decideSessionEnd(
         "BAD_TEXT",
         `${what} must be prose of up to 4,000 characters, without heading lines (#) or HTML comment markers.`,
       );
-  if (world.leaks(input.recap))
-    return refuse(
-      "RECAP_LEAK",
-      undefined,
-      "Write the recap from bardo session draft (without --gm), which holds only what the party saw; keep the rest for --gm-recap.",
-    );
+  const leak = world.leaks(input.recap);
+  if (leak) return leakRefusal("The recap", leak);
   const s: PlaySession = {
     ...open,
     end: ctx.seq,

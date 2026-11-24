@@ -230,7 +230,8 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     const files = { ...c.files };
     files["story/sessions/s1.md"] = (
       files["story/sessions/s1.md"] ?? ""
-    ).replace("Looking around", "Someone is hiding at night; looking around");
+    ).replace("Looking around", "The old mill is occupied; looking around");
+    // the truth behind a --gm set (review m10 P2-3)
     expect(by({ ...c, files })["recaps-player-safe"]).toBe(false);
     expect(
       by({ ...c, files: { ...c.files, "knowledge/wren.md": "" } })[

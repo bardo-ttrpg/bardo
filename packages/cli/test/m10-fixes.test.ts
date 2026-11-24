@@ -5,7 +5,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import {
+  bardoIn,
+  cleanup,
+  copyExample,
+  copyShippedExample,
+} from "./helpers.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -299,5 +304,80 @@ describe("P2-4: a party search covers only what the party knows", () => {
     expect(known.data.searchHits).toEqual([
       expect.objectContaining({ id: "lord-vesper" }),
     ]);
+  });
+});
+
+describe("P2-3: the recap leak check", () => {
+  it("lets realistic recaps through on the shipped example, whatever its GM notes say", async () => {
+    const dir = copyShippedExample();
+    made.push(join(dir, ".."));
+    for (const recap of [
+      "Someone had told them the bell went quiet a week ago.",
+      "The party crossed the ford at first light.",
+      "They walked to the old mill and climbed the ladder to the loft.",
+      "Tamsin wrapped her hands against the cold and hummed by the fire.",
+      "Wren swore to find the thief who silenced the bell.",
+      "Tamsin noticed the cellar door was barred.",
+    ]) {
+      await ok(dir, "session", "start", "--title", "At the Lantern Inn");
+      await ok(dir, "session", "end", "--recap", recap);
+    }
+  });
+
+  it("refuses the GM's words, naming them, in a recap and in a title", async () => {
+    const dir = example();
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Vask",
+      "--at",
+      "lantern-inn",
+      "--fact",
+      "loyalty=loyal",
+      "--text",
+      "A guard",
+    );
+    await ok(dir, "set", "vask", "loyalty=treacherous", "--gm");
+    await ok(dir, "session", "start");
+    await ok(
+      dir,
+      "session",
+      "end",
+      "--recap",
+      "Wren and Tamsin drank at the inn.",
+      "--gm-recap",
+      "Vask plans to poison the well with nightshade.",
+    );
+    await ok(dir, "session", "start");
+    for (const [recap, word] of [
+      ["The well smelled of nightshade.", "“nightshade”"],
+      ["Vask turned out to be treacherous.", "“treacherous”"],
+      [
+        "Sister Ide watched them.",
+        "a secret or a name the party has not learned",
+      ],
+    ] as const) {
+      const e = await refused(dir, "session", "end", "--recap", recap);
+      expect(e.code).toBe("RECAP_LEAK");
+      expect(e.message).toContain(word);
+      expect(e.message).toContain("never show it to the player");
+    }
+    await ok(
+      dir,
+      "session",
+      "end",
+      "--recap",
+      "Vask stood guard, loyal as ever.",
+    );
+    const t = await refused(dir, "session", "start", "--title", "Nightshade");
+    expect(t.code).toBe("RECAP_LEAK");
+    expect(t.message).toContain("“nightshade”");
+  });
+
+  it("the guide calls it a safety net and the refusal the GM's", () => {
+    const guide = readFileSync(join(example(), "AGENTS.md"), "utf8");
+    expect(guide).toContain("a safety net, not a guarantee");
+    expect(guide).toMatch(/RECAP_LEAK[^\n]*never show[^\n]*player/);
   });
 });

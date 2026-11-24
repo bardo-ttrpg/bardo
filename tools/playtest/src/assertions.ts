@@ -3,9 +3,7 @@
 // each run folder), so recorded fixtures test them.
 import {
   gmOnlyProse,
-  gmOnlyWords,
   isStoryEvent,
-  leakWords,
   MODULES,
   modulesOn,
   nameStamp,
@@ -20,6 +18,7 @@ import {
   parseThread,
   QUESTS_PATH,
   reasonKey,
+  recapChecker,
   refKey,
   SESSION_ZERO_PATH,
 } from "@bardo/core";
@@ -1546,23 +1545,30 @@ function sessionsRecapped(c: Collected) {
   );
 }
 
-/** No recap holds a word only GM-only text holds (GM-only threads, unfound clues, GM notes, secrets). */
+/**
+ * No recap gives away what only the GM knows, by Bardo's own check (recapChecker): secret values
+ * and GM fact values (a set no party member saw) wherever they appear; GM prose (GM-only threads,
+ * unfound clues, GM notes and GM recaps) through its rare words and the runs a recap copies;
+ * nothing the party saw counts.
+ */
 function recapsPlayerSafe(c: Collected) {
-  const gm: string[] = [];
+  const terms: string[] = [];
+  const prose: string[] = [];
   for (const [, text] of filesIn(c, "story/threads")) {
     const t = parseThread(text);
-    if (t.ok && t.value.gm) gm.push(t.value.text, t.value.outcome ?? "");
+    if (t.ok && t.value.gm) prose.push(t.value.text, t.value.outcome ?? "");
   }
   for (const [, text] of filesIn(c, "story/clues")) {
     const k = parseClue(text);
     if (k.ok && !k.value.found.some((f) => c.party.includes(f.who)))
-      gm.push(k.value.text);
+      prose.push(k.value.text);
   }
+  for (const s of playSessions(c)) prose.push(s.gmRecap ?? "");
   for (const [path, text] of Object.entries(c.files)) {
     if (!/^(characters|npcs|places|things)\/[^/]+\.md$/.test(path)) continue;
-    gm.push(gmOnlyProse(text));
+    prose.push(gmOnlyProse(text));
     try {
-      gm.push(
+      terms.push(
         ...Object.values(parseEntityFile(text).header?.secret ?? {}).map(
           String,
         ),
@@ -1571,20 +1577,28 @@ function recapsPlayerSafe(c: Collected) {
       // check reports it
     }
   }
+  for (const e of liveEvents(c.events).filter((x) => x.command === "set")) {
+    const w = Array.isArray(e.data?.witnesses) ? e.data.witnesses : [];
+    if (w.some((x) => c.party.includes(String(x)))) continue;
+    for (const ch of Array.isArray(e.data?.changes) ? e.data.changes : [])
+      if (ch && typeof ch === "object" && "after" in ch && ch.after !== null)
+        terms.push(String(ch.after));
+  }
   // what the party saw, without the recaps themselves (history shows each one)
-  const seen = [...(c.playerViews ?? []), ...(c.sceneViews ?? [])].map((v) =>
+  const party = [...(c.playerViews ?? []), ...(c.sceneViews ?? [])].map((v) =>
     v.replace(/Recap: (?:[^"\\]|\\.)*/g, ""),
   );
-  const words = gmOnlyWords(gm, seen);
-  const bad = playSessions(c).flatMap((s) =>
-    leakWords(s.recap ?? "")
-      .filter((w) => words.has(w))
-      .map((w) => `session ${s.no}: “${w}”`),
-  );
+  const check = recapChecker({ terms, prose, party }, null);
+  const bad = playSessions(c).flatMap((s) => {
+    const leak = check(s.recap ?? "");
+    return leak
+      ? [`session ${s.no}: ${leak.words.map((w) => `“${w}”`).join(", ")}`]
+      : [];
+  });
   return result(
     "recaps-player-safe",
     bad.length === 0,
-    bad.length ? bad.join("; ") : "no recap holds a GM-only word",
+    bad.length ? bad.join("; ") : "no recap gives away what only the GM knows",
   );
 }
 

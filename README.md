@@ -101,8 +101,8 @@ Your agent tells the story. Bardo takes care of everything else:
 **Memory you can trust**
 
 - A short brief for the agent at the start of every session: the player's limits first, then where everyone is, the fight, the last recap, the open quests and threads and what happened lately. The agent reads this brief instead of the whole campaign, so even a long campaign fits.
-- Search across everything the party may see: people, places, history, knowledge, quests, threads, clues, tables and rules. A search the player can see never finds anything hidden.
-- Numbered play sessions, each ending with a recap the agent writes for the player. Bardo refuses a recap that gives away something only the GM knows.
+- Search across everything the party may see: people, places, history, knowledge, quests, threads, clues, tables and rules. A search the player can see looks only at what the party knows: the people and places it has met, and what it saw.
+- Numbered play sessions, each ending with a recap the agent writes for the player. As a safety net, Bardo refuses a recap that holds a secret, a name the party has not learned or the GM's own words.
 - A full history of what happened, newest last, as the party knows it or as the GM does.
 - Undo the latest move: its files, the clock, the fight, the schedule and how long conditions last go back; its rolls stay in the log, marked void, so undo is never a free re-roll.
 - `bardo check` tells whether the campaign is sound, adopts your own hand edits and repairs a log line cut short by a crash.

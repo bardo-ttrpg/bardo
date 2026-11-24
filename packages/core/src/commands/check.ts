@@ -17,7 +17,6 @@ import {
   parseEntityFile,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
-import { NEWLY_RESERVED } from "../modules/modules.ts";
 import { isMember } from "../guards.ts";
 import type { Sha256 } from "../hash.ts";
 import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
@@ -31,6 +30,7 @@ import {
   voidedRolls,
 } from "../log/events.ts";
 import { isModuleOn, unknownModules } from "../modules/enabled.ts";
+import { NEWLY_RESERVED } from "../modules/modules.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";

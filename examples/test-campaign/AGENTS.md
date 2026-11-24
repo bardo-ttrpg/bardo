@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:bf767a20f95247b3a47c0c568547bcaa5e4c06160729717e00930279a0677e6f -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:f67746177619cc4be3b51e134198730ab76a962e2a281c5cc43805c70f909603 -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -60,7 +60,7 @@ Quests give the story its purpose: they answer the player's "what are we doing?"
 
 - Play happens in numbered **sessions**. Start each one with `bardo brief --gm` (read it silently: it is your memory of the campaign, never the player's), then `bardo session start [--title "<title>"]`. A session starts only once session zero is done; session zero is not a play session, so the first play session is session 1.
 - End each one with `bardo session draft`, which prints what happened this session as the party saw it (the events, the rolls and their outcomes, the places visited, the people met, quest and thread changes, the clues found; `--gm` adds what they did not see). Write a recap from it in your own words, then `bardo session end --recap "<recap>"` (or `--recap-file <file>` for a long one). `session end` refuses without a recap (`RECAP_REQUIRED`).
-- The recap is the player's: `bardo history`, `bardo session` and the brief show it. Bardo refuses one holding words only you know (`RECAP_LEAK`: a GM-only thread, a clue nobody in the party found, a secret quest, a `## GM only` note, a secret, or a name the party has not learned, also spelled with look-alike letters). Keep those for `--gm-recap "<text>"`, which only `bardo session --gm` and `bardo brief --gm` show.
+- The recap is the player's: `bardo history`, `bardo session` and the brief show it. Bardo checks it, and a session's `--title`, before keeping it (`RECAP_LEAK`). A secret, a name the party has not learned (also spelled with look-alike letters) and a value only you know of a fact (a `--gm` set, the truth behind a lie someone told) count wherever they appear. Your own prose (GM-only threads and `## GM only` notes, clues nobody in the party found, secret quests, earlier GM recaps, `--gm` records and schedules) counts only through its rare words, of 9 letters or more, and through any run of three words you copy from it. A word or run the party has seen anywhere never counts, nor does a common word. The refusal names what counted, so you can rewrite: it is for you alone, never show it to the player. The check is a safety net, not a guarantee: a paraphrase passes it, so write the recap from `bardo session draft` (without `--gm`), as the party saw it, and keep the rest for `--gm-recap "<text>"`, which only `bardo session --gm` and `bardo brief --gm` show.
 - The files `sessions/<date>.md` stay as they are: they keep every `record` of one real day at the table. A play session is the story's chapter, kept in `story/sessions/s<n>.md`; it may cross midnight, and a day may hold two.
 
 ## What people tell
@@ -345,7 +345,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `SESSION_ACTIVE` | 2 | A play session is running already. End it with bardo session end --recap "…" first. |
 | `NO_SESSION` | 2 | No play session is running. Start one with bardo session start. |
 | `RECAP_REQUIRED` | 1 | A play session ends with a recap in your own words: bardo session end --recap "…" (or --recap-file). bardo session draft prints what happened, to summarise. |
-| `RECAP_LEAK` | 2 | The recap is player-facing, and it holds words only the GM knows (a GM-only thread, clue, quest or note, a secret, or a name the party has not learned). Leave them out, or keep them in --gm-recap. |
+| `RECAP_LEAK` | 2 | The recap (or a session's title) is player-facing, and it gives away what only the GM knows: a secret, a name the party has not learned, a GM fact value, or a rare word or copied run of the GM's prose. The refusal names them and is for the GM alone, never the player: rewrite them, or keep them in --gm-recap. |
 | `INTERNAL` | 5 | Bardo hit an unexpected error. Please report it. |
 
 ## Your notes

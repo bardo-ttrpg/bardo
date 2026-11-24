@@ -323,7 +323,7 @@ export const ERROR_CODES = {
   ],
   RECAP_LEAK: [
     "refusal",
-    "The recap is player-facing, and it holds words only the GM knows (a GM-only thread, clue, quest or note, a secret, or a name the party has not learned). Leave them out, or keep them in --gm-recap.",
+    "The recap (or a session's title) is player-facing, and it gives away what only the GM knows: a secret, a name the party has not learned, a GM fact value, or a rare word or copied run of the GM's prose. The refusal names them and is for the GM alone, never the player: rewrite them, or keep them in --gm-recap.",
   ],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;
