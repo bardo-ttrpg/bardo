@@ -24,6 +24,32 @@ export interface HeldHistory {
 
 const keyOf = (holder: string, key: string) => `${holder}#${key}`;
 
+/**
+ * The party member whose counters `id`'s are to the party: a party character's own, or a
+ * thing's that a party character carries (on them, or in a thing they carry); null for anyone
+ * or anything else, whose counters are the GM's.
+ */
+export function partyHolder(
+  id: string,
+  entities: ReadonlyMap<string, Entity>,
+  party: readonly string[],
+): string | null {
+  let at: string | null = id;
+  for (let depth = 0; at !== null && depth < 16; depth++) {
+    if (party.includes(at)) return at;
+    const e = entities.get(at);
+    if (e?.header.kind !== "thing") return null;
+    at = e.header.at;
+  }
+  return null;
+}
+
+/** Where the GM reads an NPC's or a thing's counters, which a player view never shows. */
+export const gmViewOf = (id: string) => `bardo scene --gm --as ${id}`;
+/** The line a player view's output gives the GM for them: the same whatever the change did. */
+export const gmLineOf = (id: string) =>
+  `An NPC's or a thing's counters are the GM's: ${gmViewOf(id)} shows them, and any at 0 or below, never to the player.`;
+
 export const NO_HELD: HeldHistory = {
   counters: new Map(),
   conditions: new Map(),

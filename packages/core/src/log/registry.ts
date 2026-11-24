@@ -568,10 +568,14 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       expr: d.expr,
       gm: d.gm,
     }),
-    // A GM-only roll (--gm) shows to no player view, whoever rolled it or was its target.
+    // A GM-only roll (--gm) shows to no player view, whoever rolled it or was its target. A
+    // check shows to its sides and to those who stood where they were (`seen`).
     player: (s) =>
       s.data.gm !== true &&
-      (s.seen(s.data.who) || s.seen(s.data.vs) || s.seen(s.data.target))
+      (s.seen(s.data.who) ||
+        s.seen(s.data.vs) ||
+        s.seen(s.data.target) ||
+        s.witnessed(s.e.data.seen))
         ? checkSeen(s)
         : null,
     story: false,

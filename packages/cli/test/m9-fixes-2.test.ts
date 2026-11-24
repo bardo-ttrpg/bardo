@@ -406,7 +406,7 @@ describe("the guide says how to put a party's belief right (P2-A)", () => {
   });
   it("names fight join among the reverts that do not part a re-roll (P2-B)", () => {
     expect(g).toMatch(
-      /or a `bardo fight join` that brings back someone it took out/,
+      /A `bardo fight join` that brings back someone a check took out is no new situation either/,
     );
   });
 });
@@ -493,5 +493,206 @@ describe("a defeat put back by hand, then the same check, is a re-roll (P2-B)", 
     expect(JSON.stringify(again.json)).toContain(
       "with nothing happening in between",
     );
+  });
+});
+
+describe("the GM agent is pointed at an NPC's counters, the same way whatever happened (P3)", () => {
+  const LINE =
+    "An NPC's or a thing's counters are the GM's: bardo scene --gm --as hollis shows them, and any at 0 or below, never to the player.";
+  it("in the counter reply, one fixed line, and nothing that tells a 0", async () => {
+    const dir = fresh();
+    const small = await ok(dir, "counter", "hollis", "hp", "-1");
+    const big = await ok(dir, "counter", "hollis", "hp", "-10");
+    for (const r of [small, big]) expect(r.stdout).toContain(LINE);
+    expect(big.stdout.replace("-10", "-1")).toBe(small.stdout);
+    const j1 = await ok(dir, "counter", "hollis", "hp", "-1", "--json");
+    expect(j1.json?.data).toMatchObject({
+      gmView: "bardo scene --gm --as hollis",
+      atOrBelowZero: null,
+    });
+    expect(JSON.stringify(j1.json?.warnings)).not.toContain("COUNTER_AT_ZERO");
+    // a party character's counter has no such line
+    const wren = await ok(dir, "counter", "wren", "hp", "-1");
+    expect(wren.stdout).not.toContain("counters are the GM's");
+  });
+  it("in a check's output, for a hit and a miss alike; the GM view still warns COUNTER_AT_ZERO", async () => {
+    const dir = fresh();
+    await rule(dir, "hit", "hit: target hp -9");
+    await ok(dir, "set", "wren", "pow=-20");
+    const miss = await ok(
+      dir,
+      "roll",
+      "--check",
+      "hit",
+      "--who",
+      "wren",
+      "--target",
+      "hollis",
+      "--reason",
+      "a",
+    );
+    await ok(dir, "set", "wren", "pow=20");
+    const hit = await ok(
+      dir,
+      "roll",
+      "--check",
+      "hit",
+      "--who",
+      "wren",
+      "--target",
+      "hollis",
+      "--reason",
+      "b",
+    );
+    for (const r of [miss, hit]) expect(r.stdout).toContain(LINE);
+    expect(JSON.stringify(hit.json ?? "")).not.toContain("COUNTER_AT_ZERO");
+    const hj = await ok(
+      dir,
+      "roll",
+      "--check",
+      "hit",
+      "--who",
+      "wren",
+      "--target",
+      "hollis",
+      "--reason",
+      "c",
+      "--json",
+    );
+    expect(hj.json?.data).toMatchObject({
+      gmView: ["bardo scene --gm --as hollis"],
+    });
+    const gm = await ok(
+      dir,
+      "roll",
+      "--gm",
+      "--check",
+      "hit",
+      "--who",
+      "wren",
+      "--target",
+      "hollis",
+      "--reason",
+      "d",
+      "--json",
+    );
+    expect(JSON.stringify(gm.json?.warnings)).toContain("COUNTER_AT_ZERO");
+    // a check between party characters has none
+    await ok(dir, "set", "tamsin", "pow=0");
+    const onWren = await ok(
+      dir,
+      "roll",
+      "--check",
+      "hit",
+      "--who",
+      "tamsin",
+      "--target",
+      "wren",
+      "--reason",
+      "e",
+    );
+    expect(onWren.stdout).not.toContain("counters are the GM's");
+  });
+});
+
+describe("a thing a party character carries shows its counters to the party (P3)", () => {
+  it("as the character's own do", async () => {
+    const dir = fresh();
+    await ok(
+      dir,
+      "add",
+      "thing",
+      "Quiver",
+      "--at",
+      "wren",
+      "--counter",
+      "arrows=12",
+    );
+    const r = await ok(dir, "counter", "quiver", "arrows", "-1");
+    expect(r.stdout).toContain("Quiver: arrows 12 -> 11");
+    expect(r.stdout).not.toContain("counters are the GM's");
+    expect((await ok(dir, "history", "-n", "1")).stdout).toContain(
+      "Quiver: arrows 12 to 11",
+    );
+    // one lying at a place stays the GM's
+    await ok(
+      dir,
+      "add",
+      "thing",
+      "Barrel",
+      "--at",
+      "lantern-inn",
+      "--counter",
+      "ale=30",
+    );
+    const b = await ok(dir, "counter", "barrel", "ale", "-1");
+    expect(b.stdout).not.toContain("30");
+    expect(b.stdout).toContain("counters are the GM's");
+  });
+});
+
+describe("an NPC-on-NPC check the party stands beside shows in their history (P3)", () => {
+  it("to those there, as scene and the tally have it; not to anyone away", async () => {
+    const dir = fresh();
+    for (const n of ["Vask", "Mira"])
+      await ok(
+        dir,
+        "add",
+        "npc",
+        n,
+        "--at",
+        "old-mill",
+        "--counter",
+        "hp=9",
+        "--fact",
+        "pow=20",
+      );
+    await rule(dir, "hit", "hit: target hp -2", "hit: target gains poisoned");
+    const far = await ok(
+      dir,
+      "roll",
+      "--check",
+      "hit",
+      "--who",
+      "vask",
+      "--target",
+      "mira",
+      "--reason",
+      "far away",
+    );
+    // the GM's pointer names neither side of a check the party did not see
+    expect(far.stdout).not.toMatch(/--as (vask|mira)/);
+    expect(far.stdout).not.toMatch(/mira/i);
+    expect(far.stdout).toContain("bardo scene --gm --as <id> shows them");
+    expect(await partyViews(dir)).not.toMatch(/far away|Mira/);
+    await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
+    await ok(
+      dir,
+      "roll",
+      "--check",
+      "hit",
+      "--who",
+      "vask",
+      "--target",
+      "mira",
+      "--reason",
+      "right here",
+    );
+    for (const as of [[], ["--as", "wren"], ["--as", "tamsin"]]) {
+      const h = (await ok(dir, "history", "-n", "50", ...as)).stdout;
+      expect(h).toContain("right here");
+      expect(h).toContain("Mira takes 2 hp");
+      expect(h).not.toContain("far away");
+      expect(h).not.toMatch(/hp 9|hp 7|to 7|to 5/);
+    }
+  });
+});
+
+describe("the guide on what the next seen change gives away (P3)", () => {
+  it("says it, and how to avoid it", () => {
+    const g = agentsGuide("X");
+    expect(g).toMatch(/the next change the party sees shows the true value/);
+    expect(g).toMatch(/teach it first as something they notice/);
+    expect(g).toMatch(/names that command, the same whatever it did/);
   });
 });

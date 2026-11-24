@@ -4,8 +4,11 @@ import {
   type EffectsView,
   effectsWarnings,
   engineOf,
+  gmLineOf,
+  gmViewOf,
   isModuleOn,
   minutesPerDay,
+  partyHolder,
   type RollView,
   recordedApprovals,
   rerollBetween,
@@ -229,7 +232,33 @@ export const roll = Command.make(
           lens,
           r.seq,
         );
-        const data = rollView(r.plan.output, lens, counterBefore, knew);
+        const shown = rollView(r.plan.output, lens, counterBefore, knew);
+        // for each side that is not the party's, one fixed pointer for the GM, whether the check
+        // hit or missed: what its effects did to an NPC's or a thing's counters is the GM's alone
+        const gmSides =
+          lens.kind === "gm" || r.plan.output.effects === undefined
+            ? []
+            : [...new Set([who, vs, targetId])].filter(
+                (id): id is string =>
+                  id !== null &&
+                  map.has(id) &&
+                  partyHolder(id, map, config.party) === null,
+              );
+        // named as the view knows them: an id it does not know, or any side of a check none of
+        // its viewers saw, stays out of its output
+        const saw =
+          r.plan.output.effects?.seen.some((w) => lens.viewers.includes(w)) ??
+          false;
+        const known = [
+          ...new Set(
+            gmSides.map((id) =>
+              saw ? (lens.display(id).id ?? "<id>") : "<id>",
+            ),
+          ),
+        ];
+        const data = known.length
+          ? { ...shown, gmView: known.map(gmViewOf) }
+          : shown;
         return {
           command: r.plan.command,
           revision: r.seq,
@@ -240,7 +269,10 @@ export const roll = Command.make(
             ...warnings,
           ],
           text: (d) => {
-            const fx = d.effects ? effectLines(d.effects) : [];
+            const fx = [
+              ...(d.effects ? effectLines(d.effects) : []),
+              ...known.map(gmLineOf),
+            ];
             if ("attacker" in d) {
               const a = d.attacker;
               const b = d.defender;
@@ -255,7 +287,7 @@ export const roll = Command.make(
               ...fx,
             ].join("\n");
           },
-        } satisfies Shown<RollView>;
+        } satisfies Shown<RollView & { gmView?: string[] }>;
       }),
     ),
 ).pipe(

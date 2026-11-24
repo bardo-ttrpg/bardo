@@ -9,6 +9,8 @@ import {
   counterWarnings,
   decideCondition,
   decideCounter,
+  gmLineOf,
+  gmViewOf,
   heldHistory,
   isModuleOn,
   minutesPerDay,
@@ -72,11 +74,15 @@ export const counter = Command.make(
         );
         const o = r.plan.output;
         const { counterBefore } = yield* beliefsBefore(store, lens, r.seq);
-        const data = counterView(
+        const shown = counterView(
           o,
           lens,
           counterBefore(o.id, o.counter, o.before),
         );
+        // one fixed pointer for the GM, whatever the change did: it tells the player nothing
+        const gm = lens.kind !== "gm" && !o.party;
+        const id = lens.display(o.id).id ?? "<id>";
+        const data = gm ? { ...shown, gmView: gmViewOf(id) } : shown;
         return {
           command: r.plan.command,
           revision: r.seq,
@@ -86,11 +92,11 @@ export const counter = Command.make(
             `${
               typeof d.after === "number"
                 ? `${d.name}: ${d.counter} ${d.before ?? "unset"} -> ${d.after}${d.atOrBelowZero === true ? " (0 or below: apply what the rules say)" : ""}`
-                : d.secret
-                  ? `${d.name}: ${d.counter} ${d.before} -> ${d.after} (a secret counter: its value is not shown; bardo scene --gm --as ${input.id} shows it, never to the player)`
-                  : `${d.name}: ${d.counter} ${typeof d.delta === "number" ? `${d.delta >= 0 ? "+" : ""}${d.delta}` : "set"} (an NPC's or a thing's counter is the GM's: its value is not shown; bardo scene --gm --as ${input.id} shows it, never to the player)`
-            }.${d.defeated ? ` ${d.name} is defeated and out of the fight.` : ""}`,
-        } satisfies Shown<CounterView>;
+                : !gm
+                  ? `${d.name}: ${d.counter} ${d.before} -> ${d.after} (a secret counter: its value is not shown; bardo scene --gm --as ${id} shows it, never to the player)`
+                  : `${d.name}: ${d.counter} ${typeof d.delta === "number" ? `${d.delta >= 0 ? "+" : ""}${d.delta}` : d.setValue ? "set" : "changed"}`
+            }.${d.defeated ? ` ${d.name} is defeated and out of the fight.` : ""}${gm ? `\n${gmLineOf(id)}` : ""}`,
+        } satisfies Shown<CounterView & { gmView?: string }>;
       }),
     ),
 ).pipe(

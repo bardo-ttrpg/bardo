@@ -14,7 +14,12 @@ import { MAX_CLOCK_MINUTES, MAX_TIMERS, type Timer } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { parseDuration } from "../time/duration.ts";
 import { dropTimer, setTimer, timerOf } from "../time/timers.ts";
-import { conditionBelief, type HeldHistory, NO_HELD } from "../views/held.ts";
+import {
+  conditionBelief,
+  type HeldHistory,
+  NO_HELD,
+  partyHolder,
+} from "../views/held.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { engineOf, type Noop, type Plan, plan, validLine } from "./plan.ts";
@@ -224,6 +229,12 @@ export function decideCounter(
   const why = input.reason ? ` (${input.reason})` : "";
   if (defeated) warnings.push(...oneSideLeft(out.fight));
   const present = defeated ? presentOf(e, world, ctx.minute) : [];
+  // a thing a party character carries is theirs to see, as their own counters are
+  const holder = partyHolder(
+    e.header.id,
+    world.entities ?? new Map([[e.header.id, e]]),
+    world.party ?? [],
+  );
   return plan({
     command: "counter",
     summary: `${
@@ -237,7 +248,7 @@ export function decideCounter(
       before,
       after,
       reason: input.reason,
-      witnesses: isPerson(e) ? [e.header.id] : [],
+      witnesses: isPerson(e) ? [e.header.id] : holder !== null ? [holder] : [],
       ...(sign === "=" ? { set: true } : {}),
       ...(secret ? { secret: true } : {}),
       ...(defeated ? { defeated: true, present } : {}),
@@ -254,7 +265,7 @@ export function decideCounter(
       reason: input.reason,
       secret,
       setValue: sign === "=",
-      party: (world.party ?? []).includes(e.header.id),
+      party: holder !== null,
       present,
       ...(defeated ? { defeated: true as const } : {}),
     },

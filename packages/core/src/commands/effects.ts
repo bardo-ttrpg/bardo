@@ -32,6 +32,7 @@ import {
 } from "../state.ts";
 import { parseDuration } from "../time/duration.ts";
 import { dropTimer, setTimer, withHeaderEdits } from "../time/timers.ts";
+import { partyHolder } from "../views/held.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 import { MAX_COUNTER } from "./counter.ts";
@@ -433,7 +434,7 @@ export function applyEffects(
       before,
       after,
       secret,
-      party: (world.party ?? []).includes(id),
+      party: partyHolder(id, world.entities, world.party ?? []) !== null,
       setValue: c.kind === "set",
     });
   }

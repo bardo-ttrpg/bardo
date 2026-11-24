@@ -21,7 +21,7 @@ const M8_WORDS =
 
 // The words M9 (effects, modifiers, timed conditions and combat) added.
 const M9_WORDS =
-  "effects effect applied amount lasts defeated target mod modreason modifiers cost ended timeleft damage self side standing dealt taken setvalue";
+  "effects effect applied amount lasts defeated target mod modreason modifiers cost ended timeleft damage self side standing dealt taken setvalue gmview";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
