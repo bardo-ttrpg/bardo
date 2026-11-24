@@ -1,7 +1,9 @@
 // The third M10 fix review's findings, each pinned. The public schedule behaves exactly as if no
-// GM-only consequence existed: GM-only ones have their own fire cap, pending limit and ids.
+// GM-only consequence existed: GM-only ones have their own fire cap, pending limit and ids. And
+// the P3s: the session replies' words, the unmet-name refusal, and search by name alone.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { PROTOCOL_WORDS } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
 
@@ -245,5 +247,131 @@ describe("P3-6: the guide says when to look for a GM-only fire mid-session", () 
     expect(guide).toContain(
       "At most 20 public and 20 GM-only ones can be pending, and at most 3 of each fire per advance",
     );
+  });
+});
+
+describe("P3-2: the session commands' replies print only reserved words", () => {
+  /** The words of a reply that are neither the agent's own text nor reserved. */
+  const loose = (reply: string, own: readonly string[]) =>
+    (reply.toLowerCase().match(/[a-z]+/g) ?? []).filter(
+      (w) => !own.includes(w) && !PROTOCOL_WORDS.has(w),
+    );
+
+  it("start, draft and end word their replies with reserved words, so a secret begins, ends or recap shows nowhere", async () => {
+    const dir = example();
+    for (const [n, value] of ["begins", "ends", "recap"].entries())
+      await ok(
+        dir,
+        "add",
+        "npc",
+        `Person ${n}`,
+        "--at",
+        "lantern-inn",
+        "--text",
+        "A face in the crowd.",
+        "--secret",
+        `word=${value}`,
+      );
+    const before = await text(dir, "session", "draft");
+    const start = await text(dir, "session", "start", "--title", "Xqz");
+    const draft = await text(dir, "session", "draft");
+    const end = await text(
+      dir,
+      "session",
+      "end",
+      "--recap",
+      "Xqz.",
+      "--gm-recap",
+      "Xqz.",
+    );
+    const bare =
+      (await text(dir, "session", "start")) +
+      (await text(dir, "session", "end", "--recap", "Xqz."));
+    // the refusal names its flag, and nothing else a secret could match
+    await ok(dir, "session", "start");
+    const refused = await bardoIn(dir, "session", "end");
+    expect(refused.code).toBe(1);
+    expect(
+      (refused.stdout + refused.stderr).replace(/--\[hidden\](-file)?/g, ""),
+    ).not.toContain("[hidden]");
+    for (const reply of [
+      before.split("\n")[0] ?? "",
+      start,
+      draft.split("\n")[0] ?? "",
+      end,
+      bare,
+    ]) {
+      expect(reply).not.toContain("[hidden]");
+      expect(reply).not.toMatch(/\b(begins|ends|recap)\b/i);
+      expect(loose(reply, ["xqz"]), reply).toEqual([]);
+    }
+    expect(start).toBe(
+      "Session 1 start: Xqz. End it with session draft and session end.\n",
+    );
+    expect(draft.split("\n")[0]).toBe(
+      "Session 1 draft (party view): events after event 4.",
+    );
+    expect(before.split("\n")[0]).toMatch(
+      /^No session is running\. Draft \(party view\): events after event 0\.$/,
+    );
+    expect(end).toBe("Session 1 end: Xqz.\n(GM text kept: brief --gm.)\n");
+  });
+});
+
+describe("P3-3: a recap that names an unmet entity says so, and how to fix it", () => {
+  const recap =
+    "Hollis told them about the old mill, and they plan to go there tomorrow.";
+  it("names someone or somewhere the party has not met, and suggests leaving it out or recording it", async () => {
+    const dir = example();
+    await ok(dir, "session", "start");
+    const r = await bardoIn(dir, "session", "end", "--recap", recap, "--json");
+    const e = r.json?.error as { code: string; message: string; hint: string };
+    expect(e.code).toBe("RECAP_LEAK");
+    expect(e.message).toContain(
+      "it names someone or somewhere the party has not met: “the old mill”",
+    );
+    expect(e.message).not.toContain("what only the GM knows");
+    expect(e.hint).toContain("leave it out");
+    expect(e.hint).toContain('bardo record "<who told them of it>"');
+    // the fix it suggests works
+    await ok(
+      dir,
+      "record",
+      "Hollis says strange lights were seen at the old mill.",
+    );
+    await ok(dir, "session", "end", "--recap", recap);
+  });
+});
+
+describe("P3-5: party search shows a place known only from a telling as scene does", () => {
+  const hits = async (dir: string, words: string) =>
+    (
+      (await ok(dir, "search", words)).data.searchHits as {
+        kind: string;
+        hitTitle: string;
+        hitSnippet: string;
+      }[]
+    ).filter((h) => h.kind === "entity");
+
+  it("finds it by name alone until a viewer has been there", async () => {
+    const dir = example();
+    await ok(
+      dir,
+      "learn",
+      "hollis",
+      "The mill stands empty.",
+      "--believes",
+      "old-mill:occupied=no",
+    );
+    await ok(dir, "tell", "hollis", "wren", "--about", "old-mill");
+    expect(await hits(dir, "brook")).toEqual([]);
+    const byName = await hits(dir, "old mill");
+    expect(byName.map((h) => h.hitTitle)).toEqual(["The Old Mill"]);
+    expect(byName[0]?.hitSnippet ?? "").not.toMatch(/crooked|brook|wheel/i);
+    expect(await text(dir, "scene", "--as", "wren")).not.toMatch(/crooked/i);
+    await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
+    expect((await hits(dir, "brook")).map((h) => h.hitTitle)).toEqual([
+      "The Old Mill",
+    ]);
   });
 });

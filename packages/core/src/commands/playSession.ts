@@ -34,19 +34,44 @@ export interface SessionOutput {
 }
 
 /** The refusal of a player-facing text that gives away what only the GM knows (recapChecker). */
-const leakRefusal = (what: string, leak: RecapLeak) =>
-  refuse(
+const leakRefusal = (what: string, leak: RecapLeak) => {
+  const quoted = (ws: readonly string[]) => ws.map((w) => `“${w}”`);
+  const gm = [
+    ...quoted(leak.words),
+    ...(leak.hidden
+      ? [
+          "a secret or a name the party has not learned (bardo scene --gm shows them)",
+        ]
+      : []),
+  ];
+  const says = [
+    ...(gm.length
+      ? [`it gives away what only the GM knows: ${gm.join(", ")}`]
+      : []),
+    ...(leak.unmet.length
+      ? [
+          `it names someone or somewhere the party has not met: ${quoted(leak.unmet).join(", ")}`,
+        ]
+      : []),
+  ];
+  return refuse(
     "RECAP_LEAK",
-    `${what} is player-facing, and it gives away what only the GM knows: ${[
-      ...leak.words.map((w) => `“${w}”`),
-      ...(leak.hidden
+    `${what} is player-facing, and ${says.join("; and ")}. This refusal is yours alone: never show it to the player.`,
+    [
+      ...(gm.length
         ? [
-            "a secret or a name the party has not learned (bardo scene --gm shows them)",
+            "Rewrite those parts in words the party has seen (bardo session draft holds only what they saw), or keep them for --gm-recap.",
           ]
         : []),
-    ].join(", ")}. This refusal is yours alone: never show it to the player.`,
-    "Rewrite those parts in words the party has seen (bardo session draft holds only what they saw), or keep them for --gm-recap. The check is a safety net, not a guarantee: read the recap as the player would.",
+      ...(leak.unmet.length
+        ? [
+            'For a name the party has not met: leave it out, or, if they heard of it in play, record that first (bardo record "<who told them of it>") and try again.',
+          ]
+        : []),
+      "The check is a safety net, not a guarantee: read the recap as the player would.",
+    ].join(" "),
   );
+};
 
 /**
  * A play session's start or end as the log keeps it, and party history prints it: made only of

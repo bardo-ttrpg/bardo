@@ -407,6 +407,25 @@ describe("P2-1: the recap check judges a word by its source", () => {
     expect(e?.message).toContain("“necromancer”");
     expect(await refusedRecap(dir, "They walked past the crypt.")).toBeNull();
   });
+
+  it("refuses a copied pair from a dense GM source, and the twelve innocent recaps still pass (review m10-fixes-2 P3-4)", async () => {
+    const dir = await richNotes();
+    for (const [recap, named] of [
+      [
+        "They never found the green lantern under the floorboards.",
+        "green lantern",
+      ],
+      ["The bell metal is worth a fortune on the coast.", "bell metal"],
+    ] as const) {
+      const e = await refusedRecap(dir, recap);
+      expect(e?.code, recap).toBe("RECAP_LEAK");
+      expect(e?.message, recap).toContain(`“${named}”`);
+    }
+    // a pair from an entity's GM notes is not dense: the review's trades stand
+    expect(
+      await refusedRecap(dir, "Wren suspects smugglers took the bell."),
+    ).toBeNull();
+  });
 });
 
 describe("P3-1: session summaries print only reserved words", () => {

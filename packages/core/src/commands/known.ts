@@ -67,8 +67,9 @@ export function knownEntities(
 
 /**
  * knownEntities, and `nameOnly`: the ones a player view knows by name alone, an exit from where a
- * viewer stands that no viewer has been to, nor knows otherwise. Scene shows its name and nothing
- * else, and so does a party search (review m10-fixes P3-3). Every one is also in `known`.
+ * viewer stands, or what a claim a viewer holds is about (a telling), that no viewer has been to,
+ * seen there or knows otherwise. Scene shows its name (or the claim) and nothing else, and so does
+ * a party search (review m10-fixes P3-3, m10-fixes-2 P3-5). Every one is also in `known`.
  */
 export const knownSets = (
   world: KnownWorld,
@@ -112,6 +113,8 @@ function knownness(world: KnownWorld, lens: Lens) {
     if (at === null) continue;
     if (here.has(at) || lens.viewers.includes(at)) add(e.header.id);
   }
+  /** What a claim a viewer holds is about. */
+  const told = new Set<string>();
   const undone = undoneSeqs(world.events);
   for (const e of world.events) {
     if (e.undoes !== null || undone.has(e.seq)) continue;
@@ -126,12 +129,15 @@ function knownness(world: KnownWorld, lens: Lens) {
       !c.aware
     )
       continue;
-    if (c.about.kind === "fact") add(c.about.id.split("#")[0] ?? "");
+    if (c.about.kind === "fact") told.add(c.about.id.split("#")[0] ?? "");
     else if (c.about.kind === "place" || c.about.kind === "name")
-      add(c.about.id);
+      told.add(c.about.id);
   }
   for (const id of world.also ?? []) add(id);
-  const nameOnly = new Set([...exits].filter((id) => !known.has(id)));
+  // known only as an exit or from what a viewer was told: by name alone, as scene shows it
+  const nameOnly = new Set(
+    [...exits, ...told].filter((id) => entities.has(id) && !known.has(id)),
+  );
   for (const id of nameOnly) known.add(id);
   return { known, nameOnly };
 }

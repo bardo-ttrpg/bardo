@@ -1594,7 +1594,9 @@ function recapsPlayerSafe(c: Collected) {
   const bad = playSessions(c).flatMap((s) => {
     const leak = check(s.recap ?? "");
     return leak
-      ? [`session ${s.no}: ${leak.words.map((w) => `“${w}”`).join(", ")}`]
+      ? [
+          `session ${s.no}: ${[...leak.words, ...leak.unmet].map((w) => `“${w}”`).join(", ")}`,
+        ]
       : [];
   });
   return result(

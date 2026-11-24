@@ -19,6 +19,7 @@ import {
   type SessionDraft,
   type SessionOutput,
   sessionDraft,
+  sessionSummary,
   standingAt,
 } from "@bardo/core";
 import { Effect, type Option } from "effect";
@@ -106,10 +107,11 @@ export const leakCheck = (store: Store) =>
     return recapChecker(sources, lens);
   });
 
+/** The replies word themselves with reserved words alone, so no secret can show in them. */
 const sessionText = (o: SessionOutput) =>
   o.action === "start"
-    ? `Session ${o.sessionNo} begins${o.sessionTitle ? `: ${o.sessionTitle}` : ""}. End it with bardo session draft, then bardo session end --recap "…".`
-    : `Session ${o.sessionNo} ends. Recap kept: ${o.sessionRecap ?? ""}${o.gmRecapKept ? "\n(A GM recap is kept too: bardo brief --gm shows it.)" : ""}`;
+    ? `${sessionSummary("start", o.sessionNo, o.sessionTitle ?? null)}. End it with session draft and session end.`
+    : `${sessionSummary("end", o.sessionNo, o.sessionRecap ?? null)}${o.gmRecapKept ? "\n(GM text kept: brief --gm.)" : ""}`;
 
 const sessionStart = Command.make(
   "start",
@@ -218,7 +220,7 @@ const sessionEnd = Command.make(
 
 const draftText = (d: SessionDraft) => {
   const out = [
-    `${d.sessionNo === null ? "No session is running: what happened" : `Session ${d.sessionNo} so far: what happened`} since event ${d.sinceEvent}${d.view === "gm" ? "" : ", as the party saw it"}. Summarise it in your own words for the recap.`,
+    `${d.sessionNo === null ? "No session is running. Draft" : `Session ${d.sessionNo} draft`} (${d.view} view): events after event ${d.sinceEvent}.`,
   ];
   const list = (title: string, items: readonly string[], mark = "- ") => {
     if (items.length)

@@ -319,7 +319,7 @@ export const ERROR_CODES = {
   ],
   RECAP_REQUIRED: [
     "usage",
-    'A play session ends with a recap in your own words: bardo session end --recap "…" (or --recap-file). bardo session draft prints what happened, to summarise.',
+    'A play session end needs a text for the player, in your own words: bardo session end --recap "…" (or --recap-file). bardo session draft prints what happened, to summarise.',
   ],
   RECAP_LEAK: [
     "refusal",

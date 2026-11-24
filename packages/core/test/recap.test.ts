@@ -132,3 +132,78 @@ describe("recapChecker", () => {
     );
   });
 });
+
+describe("recapChecker: unmet names and dense GM sources (review m10-fixes-2 P3-3, P3-4)", () => {
+  const DENSE = [
+    "The smugglers will melt the bell metal at the coast on the new moon.",
+    "A green lantern hidden under the loft floorboards.",
+    "Under the chapel bell lies the cache.",
+  ];
+  const check = recapChecker(
+    {
+      terms: ["necromancer"],
+      unmet: ["Lord Vesper"],
+      prose: [...NOTES, ...DENSE],
+      dense: DENSE,
+      party: [...PARTY, "Lord Hollis of the inn", "The chapel bell rang."],
+    },
+    null,
+  );
+  it("names an unmet entity apart from what only the GM knows", () => {
+    expect(check("Rumour says Lord Vesper is a necromancer.")).toEqual({
+      words: ["necromancer"],
+      unmet: ["lord vesper"],
+      hidden: false,
+    });
+    expect(check("They met Lord Vesper.")).toEqual({
+      words: [],
+      unmet: ["lord vesper"],
+      hidden: false,
+    });
+  });
+  it("counts a copied pair of adjacent content words from a dense GM source, one the party never saw as a pair", () => {
+    expect(
+      check("They never found the green lantern under the floorboards.")?.words,
+    ).toEqual(["green lantern"]);
+    expect(
+      check("The bell metal is worth a fortune on the coast.")?.words,
+    ).toEqual(["bell metal"]);
+    // the party saw the pair: it does not count
+    expect(check("The chapel bell rang at noon.")).toBeNull();
+    // the party saw both words, but never together
+    const apart = recapChecker(
+      {
+        terms: [],
+        prose: DENSE,
+        dense: DENSE,
+        party: ["A key, green with age.", "The Lantern Inn."],
+      },
+      null,
+    );
+    expect(apart("They found a green lantern.")?.words).toEqual([
+      "green lantern",
+    ]);
+    // GM notes and records are not dense: their pairs count only in a run
+    const notes = recapChecker({ terms: [], prose: NOTES, party: PARTY }, null);
+    expect(notes("They saw a green lantern in the dark.")).toBeNull();
+    // the pair must be adjacent in the recap too
+    expect(check("The lantern was green.")).toBeNull();
+  });
+  it("counts no single word of a dense source alone (property)", () => {
+    const word = fc.stringMatching(/^[a-z]{1,16}$/);
+    fc.assert(
+      fc.property(fc.array(word, { minLength: 1, maxLength: 8 }), (ws) => {
+        const c = recapChecker(
+          {
+            terms: [],
+            prose: [ws.join(" ")],
+            dense: [ws.join(" ")],
+            party: [],
+          },
+          null,
+        );
+        for (const w of ws) expect(c(`${w}.`)).toBeNull();
+      }),
+    );
+  });
+});

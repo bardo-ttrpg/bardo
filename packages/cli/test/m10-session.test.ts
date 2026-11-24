@@ -157,7 +157,7 @@ describe("bardo session draft", () => {
     const c = await ok(dir, "clue", "add", "Fresh rope fibres.");
     await ok(dir, "clue", "found", String(c.data.clueId), "--by", "tamsin");
     const party = await text(dir, "session", "draft");
-    expect(party).toContain("Session 1 so far");
+    expect(party).toContain("Session 1 draft (party view): events after event");
     expect(party).toContain("Hollis pours the ale.");
     expect(party).not.toContain("Before the session.");
     expect(party).not.toContain("slips a note");

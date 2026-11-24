@@ -297,7 +297,8 @@ describe("P2-4: a party search covers only what the party knows", () => {
     expect(
       (await ok(dir, "search", "crooked", "--kind", "entity")).data.searchHits,
     ).toHaveLength(1);
-    // a claim about him makes him known
+    // a claim about him makes him known, by his name alone until the party meets him, as scene
+    // shows him (review m10-fixes-2 P3-5)
     await ok(
       dir,
       "learn",
@@ -306,10 +307,13 @@ describe("P2-4: a party search covers only what the party knows", () => {
       "--name",
       "lord-vesper",
     );
-    const known = await ok(dir, "search", "priest", "--kind", "entity");
+    const known = await ok(dir, "search", "vesper", "--kind", "entity");
     expect(known.data.searchHits).toEqual([
       expect.objectContaining({ id: "lord-vesper" }),
     ]);
+    expect(
+      (await ok(dir, "search", "priest", "--kind", "entity")).data.searchHits,
+    ).toEqual([]);
   });
 });
 
