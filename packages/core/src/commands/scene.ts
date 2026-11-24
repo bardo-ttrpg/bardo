@@ -36,6 +36,16 @@ export interface Held {
     readonly condition: string;
     readonly left: string;
   }[];
+  /**
+   * The GM view's alone: each condition a --gm change left otherwise in the party's world, as
+   * the party's views have it: held or not, and the time it has left there (absent: until it is
+   * removed). It shows the GM what `bardo condition` would have to say to show the party the truth.
+   */
+  readonly partySees?: readonly {
+    readonly condition: string;
+    readonly held: boolean;
+    readonly left?: string;
+  }[];
 }
 
 /**
@@ -54,7 +64,34 @@ const heldOf = (
       ? null
       : believedConditions(e, lens.viewers, history, timing?.engine.masks);
   const conditions = belief ? belief.conditions : e.header.conditions;
-  if (!conditions.length) return {};
+  const partySees =
+    belief || !timing
+      ? []
+      : (timing.engine.masks ?? [])
+          .filter((m) => m.holder === e.header.id)
+          .sort((a, b) => (a.condition < b.condition ? -1 : 1))
+          .map((m) => {
+            const t = m.held
+              ? timeLeft(
+                  shownTimer(
+                    timing.engine,
+                    e.header.conditions,
+                    m.holder,
+                    m.condition,
+                  ),
+                  timing.engine.clock,
+                  timing.engine.fight,
+                  timing.minutesPerDay,
+                )
+              : null;
+            return {
+              condition: m.condition,
+              held: m.held,
+              ...(t === null ? {} : { left: t }),
+            };
+          });
+  const sees = partySees.length ? { partySees } : {};
+  if (!conditions.length) return sees;
   const left = timing
     ? conditions.flatMap((c) => {
         if (belief && !belief.current.has(c)) return [];
@@ -70,7 +107,7 @@ const heldOf = (
         return t === null ? [] : [{ condition: c, left: t }];
       })
     : [];
-  return { conditions, ...(left.length ? { timeLeft: left } : {}) };
+  return { conditions, ...(left.length ? { timeLeft: left } : {}), ...sees };
 };
 
 export interface SceneRef {

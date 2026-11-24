@@ -55,6 +55,17 @@ const heldText = (h: Held) =>
       return t ? `${c} (${t.left} left)` : c;
     })
     .join(", ");
+/** The GM view's " (the party sees: no cursed, poisoned until removed)"; "" when nothing is hidden. */
+const partySeesText = (h: Held) =>
+  h.partySees?.length
+    ? ` (the party sees: ${h.partySees
+        .map((p) =>
+          !p.held
+            ? `no ${p.condition}`
+            : `${p.condition} ${p.left ? `(${p.left} left)` : "until removed"}`,
+        )
+        .join(", ")})`
+    : "";
 
 function sceneText(v: SceneShown): string {
   const ref = (r: { id?: string; name: string; stackSize?: number }) =>
@@ -79,8 +90,10 @@ function sceneText(v: SceneShown): string {
           .map(([k, b]) => (b === null ? `${k} unknown` : facts({ [k]: b })))
           .join(", ")}`,
       );
-    if (v.sheet.conditions?.length)
-      out.push(`Conditions: ${heldText(v.sheet)}`);
+    if (v.sheet.conditions?.length || v.sheet.partySees?.length)
+      out.push(
+        `Conditions: ${heldText(v.sheet) || "none"}${partySeesText(v.sheet)}`,
+      );
     if (v.sheet.carrying.length)
       out.push(`Carrying: ${v.sheet.carrying.map(ref).join(", ")}`);
   } else
@@ -105,7 +118,7 @@ function sceneText(v: SceneShown): string {
       );
     for (const p of s.present) {
       out.push(
-        `Here: ${ref(p)} (${p.kind})${p.conditions?.length ? ` [${heldText(p)}]` : ""}${p.text ? ` — ${p.text.replace(/\n+/g, " ")}` : ""}`,
+        `Here: ${ref(p)} (${p.kind})${p.conditions?.length ? ` [${heldText(p)}]` : ""}${partySeesText(p)}${p.text ? ` — ${p.text.replace(/\n+/g, " ")}` : ""}`,
       );
       if (p.gmText) out.push(`  GM only: ${joinLines(p.gmText)}`);
       if (p.secret) out.push(`  Secret: ${facts(p.secret)}`);

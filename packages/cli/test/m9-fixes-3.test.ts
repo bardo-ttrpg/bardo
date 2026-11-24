@@ -464,7 +464,7 @@ describe("meetings are symmetric, and show no --gm change (P2-3, P2-4)", () => {
 });
 
 describe("teaching a timed condition keeps its timer (P3)", () => {
-  it("a --gm poison taught by condition add without --for still ends on time", async () => {
+  it("a --gm poison taught by condition add without --for still ends on time in the truth alone", async () => {
     const dir = fresh();
     await rule(dir, ...RULES[2]);
     await ok(dir, ...gmRoll("poison", "wren", "hollis"));
@@ -474,7 +474,12 @@ describe("teaching a timed condition keeps its timer (P3)", () => {
       /Hollis.*poisoned \(1h left\)/,
     );
     await ok(dir, "time", "advance", "2h");
-    expect((await ok(dir, "scene", "--gm")).stdout).not.toContain("poisoned");
+    // the truth's timer ended it; the party's views, which never had that timer, keep it
+    // (review m9-fixes-3 P2-1: the guide says to reveal it with --for the time it has left)
+    const gm = await sceneLine(dir, "Hollis", "--gm");
+    expect(gm).not.toContain("[poisoned");
+    expect(gm).toContain("(the party sees: poisoned until removed)");
+    expect(await sceneLine(dir, "Hollis")).toContain("[poisoned]");
   });
   it("adding again without --for keeps the end a witnessed one set", async () => {
     const dir = fresh();
