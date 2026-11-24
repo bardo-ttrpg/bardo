@@ -27,18 +27,18 @@ const tellText = (
   name: (id: string) => string,
   noop: boolean,
 ) => {
-  const who = `${name(o.teller)} to ${name(o.listener)}`;
-  const heard = o.overheard.length
-    ? ` Overheard by: ${o.overheard.map(name).join(", ")}.`
+  const who = `${name(o.toldBy)} to ${name(o.toldTo)}`;
+  const heard = o.overheardBy.length
+    ? ` Overheard by: ${o.overheardBy.map(name).join(", ")}.`
     : "";
   if (!o.partyHeard)
     return noop
-      ? `${name(o.teller)} tells ${name(o.listener)} nothing new.`
-      : `${who}: told. No party member heard it, so no player view shows it (bardo scene --gm --as ${o.listener} does).`;
+      ? `${name(o.toldBy)} tells ${name(o.toldTo)} nothing new.`
+      : `${who}: told. No party member heard it, so no player view shows it (bardo scene --gm --as ${o.toldTo} does).`;
   const said = (o.toldText ?? []).join(" ");
   return noop
-    ? `${name(o.teller)} has nothing new to tell${said ? `: ${said}` : "."}`
-    : `${name(o.teller)} told ${name(o.listener)}: ${said}${heard}`;
+    ? `${name(o.toldBy)} has nothing new to tell${said ? `: ${said}` : "."}`
+    : `${name(o.toldBy)} told ${name(o.toldTo)}: ${said}${heard}`;
 };
 
 export const tell = Command.make(
@@ -127,8 +127,8 @@ const givenBy = (events: readonly EventLine[], holder: string) => {
 
 const distrustText = (o: DistrustOutput, noop: boolean) =>
   noop
-    ? `Nothing changed: ${o.holder} doubts that already, or holds nothing from ${o.teller ?? "it"}.`
-    : `${o.holder} now doubts ${o.teller ? `what ${o.teller} told them` : "that claim"} (${o.doubted.length} claim${o.doubted.length === 1 ? "" : "s"}): their views show it as doubted.`;
+    ? `Nothing changed: ${o.holder} doubts that already, or holds nothing from ${o.doubtedTeller ?? "it"}.`
+    : `${o.holder} now doubts ${o.doubtedTeller ? `what ${o.doubtedTeller} told them` : "that claim"} (${o.doubtedClaims.length} claim${o.doubtedClaims.length === 1 ? "" : "s"}): their views show it as doubted.`;
 
 export const distrust = Command.make(
   "distrust",

@@ -173,7 +173,7 @@ describe("bardo clue", () => {
     );
     expect(f.data).toMatchObject({
       clueId: id,
-      finder: "wren",
+      clueFinder: "wren",
       partyFound: true,
     });
     const k = readFileSync(join(dir, "knowledge/wren.md"), "utf8");

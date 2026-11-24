@@ -406,7 +406,7 @@ export function decideQuestClose(
   };
   return plan({
     command: "quest",
-    summary: `Quest ${q.id} ${status}: ${input.outcome}${pending ? ` (deadline ${pending.id} cancelled)` : ""}`,
+    summary: `Quest ${q.id} ${questStatusLabel(status)}: ${input.outcome}${pending ? ` (deadline ${pending.id} cancelled)` : ""}`,
     data: eventData(q, "close", {
       status,
       ...(pending ? { cancelled: pending.id } : {}),
@@ -600,6 +600,13 @@ export function questList(
 }
 
 /** The quest line a scene shows: one line, with the next step. */
+/**
+ * A quest's status as player text prints it: a reserved word (PROTOCOL_WORDS), so a secret value
+ * never turns it into [hidden]. "done" stays a hideable value: a done quest reads "completed".
+ */
+export const questStatusLabel = (s: QuestStatus): string =>
+  s === "done" ? "completed" : s;
+
 export const questLine = (v: QuestView) =>
   `${v.kind === "main" ? "Main quest" : `${v.kind[0]?.toUpperCase()}${v.kind.slice(1)} quest`} ${v.id}: ${v.questTitle}${v.nextStep ? ` (next: ${v.nextStep})` : " (no next step)"}${v.questDeadline ? ` [deadline in ${v.questDeadline.in}]` : ""}`;
 

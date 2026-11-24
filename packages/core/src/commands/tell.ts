@@ -45,10 +45,10 @@ export interface TellInput {
 /** What tell answers. The sentences only when someone in the party heard them. */
 export interface TellOutput {
   readonly event: string | null;
-  readonly teller: string;
-  readonly listener: string;
+  readonly toldBy: string;
+  readonly toldTo: string;
   /** Who heard it besides the listener, there at the place. */
-  readonly overheard: readonly string[];
+  readonly overheardBy: readonly string[];
   readonly partyHeard: boolean;
   readonly toldText?: readonly string[];
   readonly toldClaims?: readonly string[];
@@ -192,9 +192,9 @@ export function decideTell(
   );
   const ev = eventId(ctx.seq);
   const base = {
-    teller: input.teller,
-    listener: input.listener,
-    overheard: hearers.filter((h) => h !== input.listener),
+    toldBy: input.teller,
+    toldTo: input.listener,
+    overheardBy: hearers.filter((h) => h !== input.listener),
     partyHeard,
   };
   if (voiced.length === 0)
@@ -265,8 +265,8 @@ export function decideTell(
 export interface DistrustOutput {
   readonly event: string | null;
   readonly holder: string;
-  readonly doubted: readonly string[];
-  readonly teller: string | null;
+  readonly doubtedClaims: readonly string[];
+  readonly doubtedTeller: string | null;
 }
 
 /**
@@ -319,8 +319,8 @@ export function decideDistrust(
   const output = {
     event: ev,
     holder: input.holder,
-    doubted: fresh.map((c) => c.id),
-    teller: one ? null : input.target,
+    doubtedClaims: fresh.map((c) => c.id),
+    doubtedTeller: one ? null : input.target,
   };
   if (fresh.length === 0)
     return {

@@ -128,7 +128,7 @@ export const leakCheck = (store: Store) =>
 const sessionText = (o: SessionOutput) =>
   o.action === "start"
     ? `Session ${o.sessionNo} begins${o.sessionTitle ? `: ${o.sessionTitle}` : ""}. End it with bardo session draft, then bardo session end --recap "…".`
-    : `Session ${o.sessionNo} ends. Recap kept: ${o.recap ?? ""}${o.gmRecapKept ? "\n(A GM recap is kept too: bardo brief --gm shows it.)" : ""}`;
+    : `Session ${o.sessionNo} ends. Recap kept: ${o.sessionRecap ?? ""}${o.gmRecapKept ? "\n(A GM recap is kept too: bardo brief --gm shows it.)" : ""}`;
 
 const sessionStart = Command.make(
   "start",
@@ -255,11 +255,11 @@ const draftText = (d: SessionDraft) => {
   );
   list(
     "Places visited",
-    d.visited.map((p) => p.name),
+    d.draftVisited.map((p) => p.name),
   );
   list(
     "People met",
-    d.met.map((p) => p.name),
+    d.draftMet.map((p) => p.name),
   );
   list("Quests and threads", d.storyChanges);
   list("Clues found", d.cluesFound);
@@ -333,11 +333,11 @@ const sessionList = (input: { gm: boolean }) =>
       const sessions = yield* sessionsOf(store);
       const data = {
         view: input.gm ? "gm" : "party",
-        sessions: sessions.map((s) => ({
+        sessionList: sessions.map((s) => ({
           sessionNo: s.no,
           sessionTitle: s.title,
-          running: s.end === null,
-          recap: s.recap,
+          sessionRunning: s.end === null,
+          sessionRecap: s.recap,
           ...(input.gm ? { gmRecap: s.gmRecap } : {}),
         })),
       };
@@ -348,11 +348,11 @@ const sessionList = (input: { gm: boolean }) =>
         ...erased(data, (d) =>
           gmMark(
             d.view,
-            d.sessions.length
-              ? d.sessions
+            d.sessionList.length
+              ? d.sessionList
                   .map(
                     (s) =>
-                      `Session ${s.sessionNo}${s.sessionTitle ? `: ${s.sessionTitle}` : ""}${s.running ? " (running)" : ""}${s.recap ? `\n  ${s.recap.replace(/\n+/g, "\n  ")}` : ""}${"gmRecap" in s && s.gmRecap ? `\n  GM only: ${s.gmRecap.replace(/\n+/g, " ")}` : ""}`,
+                      `Session ${s.sessionNo}${s.sessionTitle ? `: ${s.sessionTitle}` : ""}${s.sessionRunning ? " (running)" : ""}${s.sessionRecap ? `\n  ${s.sessionRecap.replace(/\n+/g, "\n  ")}` : ""}${"gmRecap" in s && s.gmRecap ? `\n  GM only: ${s.gmRecap.replace(/\n+/g, " ")}` : ""}`,
                   )
                   .join("\n")
               : "No play sessions yet. Start one with bardo session start.",

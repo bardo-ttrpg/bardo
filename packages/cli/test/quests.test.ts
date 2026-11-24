@@ -117,7 +117,7 @@ describe("bardo quest", () => {
       `quest: New main quest ${id}: Ring the bell again`,
     );
     expect(h.stdout).toContain(
-      `quest: Quest ${id} done: The bell rings at dawn.`,
+      `quest: Quest ${id} completed: The bell rings at dawn.`,
     );
   });
   it("answers 'what are we doing?' and shows the open quests in the scene", async () => {

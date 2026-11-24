@@ -28,7 +28,7 @@ export interface SessionOutput {
   readonly sessionNo: number;
   readonly sessionTitle: string | null;
   readonly event: string;
-  readonly recap?: string;
+  readonly sessionRecap?: string;
   readonly gmRecapKept?: boolean;
 }
 
@@ -244,7 +244,7 @@ export function decideSessionEnd(
       sessionNo: s.no,
       sessionTitle: s.title,
       event: eventId(ctx.seq),
-      recap: s.recap ?? "",
+      sessionRecap: s.recap ?? "",
       gmRecapKept: s.gmRecap !== null,
     },
   });
@@ -271,8 +271,8 @@ export interface SessionDraft {
     readonly band: string | null;
     readonly reason: string | null;
   }[];
-  readonly visited: readonly Shown[];
-  readonly met: readonly Shown[];
+  readonly draftVisited: readonly Shown[];
+  readonly draftMet: readonly Shown[];
   readonly storyChanges: readonly string[];
   readonly cluesFound: readonly string[];
   /** The GM view's alone: what happened that no party member saw. */
@@ -369,8 +369,8 @@ export function sessionDraft(
       band: r.band ?? null,
       reason: r.reason,
     })),
-    visited: visited.map((id) => lens.display(id)),
-    met: met.map((id) => lens.display(id)),
+    draftVisited: visited.map((id) => lens.display(id)),
+    draftMet: met.map((id) => lens.display(id)),
     storyChanges: seen
       .filter(({ e }) => e.command === "quest" || e.command === "thread")
       .map(({ summary }) => summary),

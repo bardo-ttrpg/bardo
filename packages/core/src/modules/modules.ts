@@ -26,6 +26,49 @@ export interface ModuleSpec {
   readonly words: readonly string[];
 }
 
+/**
+ * The plain words this Bardo prints in player text that an earlier one did not reserve: a secret
+ * value that is one of them was hidden in player views before and is not now, so check names it
+ * as an upgrade notice (SECRET_NOW_UNHIDEABLE).
+ */
+export const NEWLY_RESERVED: readonly string[] = [
+  "thread",
+  "clue",
+  "open",
+  "closed",
+  "found",
+  "entity",
+  "tell",
+  "distrust",
+  "doubted",
+  "session",
+  "running",
+  "brief",
+  "search",
+  "unnamed",
+  "quest",
+  "history",
+  "table",
+  "main",
+  "side",
+  "personal",
+  "failed",
+  "abandoned",
+  "completed",
+  "upgrade",
+  "guide",
+  "module",
+  "setup",
+  "add",
+  "set",
+  "give",
+  "record",
+  "learn",
+  "undo",
+  "accept",
+  "repair",
+];
+
 const words = (...lines: readonly string[]) =>
   lines
     .join(" ")
@@ -84,16 +127,21 @@ export const CORE: ModuleSpec = {
     "setvalue",
     // M9 fixes, second round: where the GM reads an NPC's counters
     "gmview",
-    // M10: threads and clues
-    "thread threads clue clues open closed found entity storytext gmonly finder partyfound",
+    // M10: threads and clues. Keys only GM views print are no protocol words (a player view never
+    // shows them), and every key a player view prints is a compound.
+    "thread clue open closed found entity storytext gmonly partyfound cluefinder",
     "threadid threadtext threadstatus threadabout threadquest threadoutcome threadclues threadlist",
     "clueid cluetext pointsto clueat foundby cluelist",
-    // M10: telling, doubting and misconceptions
-    "teller listener overheard partyheard toldtext toldclaims doubted misconceptions truth",
-    // M10: play sessions and recaps
-    "session sessions sessionno sessiontitle recap gmrecapkept sinceevent draftevents draftrolls visited met storychanges cluesfound unseenevents running gmrecap",
+    // M10: telling and doubting ((doubted) marks a claim in player text)
+    "tell distrust doubted toldby toldto overheardby partyheard toldtext toldclaims doubtedclaims doubtedteller",
+    // M10: play sessions and recaps ((running) marks a session in player text)
+    "session running sessionno sessiontitle sessionrecap sessionlist sessionrunning gmrecapkept sinceevent",
+    "draftevents draftrolls draftvisited draftmet storychanges cluesfound",
     // M10: the brief and search
-    "brief search wordcap briefwords briefsections briefsection brieflines omittedlines searchhits hittitle hitsnippet hitmatched",
+    "brief search wordcap briefwords briefsections briefsection brieflines omittedlines searchhits hittitle hitsnippet hitmatched unnamed",
+    // M10 fixes: the fixed values player text prints. History names each event's command, search
+    // each result's kind, and quest views each quest's kind and status.
+    ...NEWLY_RESERVED,
   ),
 };
 

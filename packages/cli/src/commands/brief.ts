@@ -407,7 +407,8 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
       if (undone.has(e.seq)) continue;
       const s = eventFor(lens, e, context);
       if (s !== null)
-        add({ kind: "history", id: `ev-${e.seq}`, title: e.command, text: s });
+        // a fixed title: the command's name would be one more word a secret could not hold
+        add({ kind: "history", id: `ev-${e.seq}`, title: "event", text: s });
     }
     const holders = gm
       ? [...v.entities.values()]

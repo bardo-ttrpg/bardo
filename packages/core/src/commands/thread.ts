@@ -68,7 +68,7 @@ export interface StoryChangeOutput {
   /** Whether only the GM may see it; absent for clue found, which reads alike either way. */
   readonly gmOnly?: boolean;
   /** For clue found: who found it, and whether a party member did (else the text is the GM's). */
-  readonly finder?: string;
+  readonly clueFinder?: string;
   readonly partyFound?: boolean;
   readonly claim?: string;
   readonly event: string | null;
@@ -327,7 +327,7 @@ export function decideClueFound(
   // no gmOnly: what it answers reads alike whether its link is the GM's or not
   const shown = (o: Omit<StoryChangeOutput, "gmOnly">): StoryChangeOutput => ({
     ...o,
-    finder: input.by,
+    clueFinder: input.by,
     partyFound: party,
     ...(party ? { storyText: c.text } : {}),
   });

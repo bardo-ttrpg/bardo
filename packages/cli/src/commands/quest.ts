@@ -17,6 +17,7 @@ import {
   questList,
   questView,
   refuse,
+  questStatusLabel,
 } from "@bardo/core";
 import { Effect, type Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -83,7 +84,7 @@ const changedText = (o: QuestChangeOutput) => {
             ? `gained a clue${o.text ? `: ${o.text}` : ""}`
             : o.action === "deadline"
               ? `has deadline ${o.questDeadline}${o.text ? ` in ${o.text}` : ""}`
-              : `is ${o.status}${o.text ? `: ${o.text}` : ""}${o.questDeadline ? `${o.text && !/[.!?]$/.test(o.text) ? "." : ""} Its deadline ${o.questDeadline} is cancelled` : ""}`;
+              : `is ${o.status === undefined ? "" : questStatusLabel(o.status)}${o.text ? `: ${o.text}` : ""}${o.questDeadline ? `${o.text && !/[.!?]$/.test(o.text) ? "." : ""} Its deadline ${o.questDeadline} is cancelled` : ""}`;
   const sentence = `${head} ${what}`;
   const tail =
     o.kind === "secret"
@@ -345,7 +346,7 @@ const kindLabel = (v: QuestView) =>
 
 export const questText = (v: QuestView) => {
   const out = [
-    `${v.id} [${kindLabel(v)}, ${v.status}] ${v.questTitle}`,
+    `${v.id} [${kindLabel(v)}, ${questStatusLabel(v.status)}] ${v.questTitle}`,
     `  Goal: ${v.questGoal}`,
   ];
   if (v.questStakes) out.push(`  Stakes: ${v.questStakes}`);

@@ -62,8 +62,8 @@ const changeText = (o: StoryChangeOutput) => {
         ? `GM-only clue ${o.clueId} added: the party may find it, never what it points to. bardo clue --gm shows it; never show it to the player.`
         : `Clue ${o.clueId} added: ${sentence(o.storyText ?? "")} No player view shows it until a character finds it (bardo clue found ${o.clueId} --by <id>).`;
     return o.partyFound
-      ? `${o.finder} found clue ${o.clueId}: ${sentence(o.storyText ?? "")}`
-      : `${o.finder} found clue ${o.clueId}. No party member found it, so no player view shows it (bardo clue --gm does).`;
+      ? `${o.clueFinder} found clue ${o.clueId}: ${sentence(o.storyText ?? "")}`
+      : `${o.clueFinder} found clue ${o.clueId}. No party member found it, so no player view shows it (bardo clue --gm does).`;
   }
   const what =
     o.action === "add" ? "added" : o.action === "close" ? "closed" : "reopened";
@@ -400,7 +400,7 @@ const clueFound = Command.make(
           warnings: "noop" in r ? [...r.warnings] : [...r.plan.warnings],
           ...erased(o, (d) =>
             "noop" in r
-              ? `Nothing new: ${d.finder} found clue ${d.clueId} already.`
+              ? `Nothing new: ${d.clueFinder} found clue ${d.clueId} already.`
               : changeText(d),
           ),
         } satisfies Success;

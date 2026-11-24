@@ -49,12 +49,12 @@ describe("bardo tell", () => {
     );
     const r = await ok(dir, "tell", "hollis", "wren", "--about", "hollis");
     expect(r.data).toMatchObject({
-      teller: "hollis",
-      listener: "wren",
+      toldBy: "hollis",
+      toldTo: "wren",
       partyHeard: true,
       toldText: ["The miller still owes Hollis ten crowns."],
     });
-    expect(r.data.overheard).toEqual(["hooded-pilgrim", "tamsin"]);
+    expect(r.data.overheardBy).toEqual(["hooded-pilgrim", "tamsin"]);
     for (const id of ["wren", "tamsin", "hooded-pilgrim"])
       expect(knowledge(dir, id)).toMatch(
         /- The miller still owes Hollis ten crowns\. <!-- k:told\.hollis\.[0-9a-f]{16} told /,
@@ -113,7 +113,7 @@ describe("bardo tell", () => {
     );
     // tamsin is away: she does not overhear
     const r = await ok(dir, "tell", "hollis", "wren", "--about", "hollis");
-    expect(r.data.overheard).toEqual(["hooded-pilgrim"]);
+    expect(r.data.overheardBy).toEqual(["hooded-pilgrim"]);
   });
 
   it("voices at most three claims, newest first; a rumour, belief or doubted claim stays uncertain; --topic narrows to facts", async () => {
@@ -216,7 +216,7 @@ describe("bardo distrust", () => {
       "hollis",
     );
     const r = await ok(dir, "distrust", "wren", "hollis");
-    expect((r.data.doubted as string[]).length).toBe(2);
+    expect((r.data.doubtedClaims as string[]).length).toBe(2);
     const scene = await text(dir, "scene", "--as", "wren");
     expect(scene).toContain(
       "Hollis says the pilgrim stole the clapper. (doubted)",

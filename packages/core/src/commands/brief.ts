@@ -203,8 +203,9 @@ export function search(
       ...(doc.id === undefined ? {} : { id: doc.id }),
       hitTitle: doc.title,
       hitSnippet: snippetOf(doc.text || doc.title, terms[0] ?? ""),
+      // "name", not "title": a fixed word player text prints is a reserved one (PROTOCOL_WORDS)
       hitMatched: [
-        ...(inTitle ? [`title ×${inTitle}`] : []),
+        ...(inTitle ? [`name ×${inTitle}`] : []),
         ...(inText ? [`text ×${inText}`] : []),
       ].join(", "),
     }));

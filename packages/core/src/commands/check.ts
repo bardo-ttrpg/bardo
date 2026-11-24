@@ -17,6 +17,7 @@ import {
   parseEntityFile,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
+import { NEWLY_RESERVED } from "../modules/modules.ts";
 import { isMember } from "../guards.ts";
 import type { Sha256 } from "../hash.ts";
 import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
@@ -87,6 +88,8 @@ import {
   MAX_TABLE_COUNT,
   tableCountLimit,
 } from "./table.ts";
+
+const NEWLY_RESERVED_SET: ReadonlySet<string> = new Set(NEWLY_RESERVED);
 
 export interface Issue {
   readonly code: string;
@@ -276,11 +279,16 @@ export function checkCampaign(input: CheckInput): CheckReport {
     }
     let tooShort = false;
     let unsearchable = false;
+    let nowUnhideable = false;
     let inProse = 0;
     for (const value of Object.values(h.secret)) {
       const fit = secretFit(value);
       if (fit === "short") tooShort = true;
-      if (fit === "unsearchable") unsearchable = true;
+      if (fit === "unsearchable") {
+        if (NEWLY_RESERVED_SET.has(String(value).trim().toLowerCase()))
+          nowUnhideable = true;
+        else unsearchable = true;
+      }
       const token = secretToken(value);
       if (token === null) continue;
       const n = proseLine({ ...e, text: text(e) }, (l) => hasWord(l, token));
@@ -296,6 +304,12 @@ export function checkCampaign(input: CheckInput): CheckReport {
       err(
         "SECRET_TOO_SHORT",
         "A secret: value is a single character, which player views cannot hide (it would match ordinary text). Use a longer value or move it into the GM-only section.",
+        e.path,
+      );
+    if (nowUnhideable)
+      warn(
+        "SECRET_NOW_UNHIDEABLE",
+        "A secret: value is a word this Bardo now prints in player views (an event's command, a quest's kind or status, a search result's kind, and the like), which the Bardo that made it did not: player views hid it before and no longer hide it where it appears, only the secret field itself. Change it to a more distinctive value.",
         e.path,
       );
     if (unsearchable)
