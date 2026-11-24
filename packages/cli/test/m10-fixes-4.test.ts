@@ -297,3 +297,63 @@ describe("P2-2: a secret quest's events part no roll in a party view", () => {
     expect(quest).toEqual(thread);
   });
 });
+
+/** The example with a check that always dazes its target for 10 minutes. */
+const dazing = async () => {
+  const dir = example();
+  await ok(dir, "set", "hollis", "pow=20");
+  await ok(
+    dir,
+    "rules",
+    "add",
+    "daze",
+    "--roll",
+    "1d6+POW",
+    "--band",
+    "21+:hit",
+    "--band=-20:miss",
+    "--effect",
+    "hit: target gains dazed for 10m",
+  );
+  await ok(dir, "rules", "approve", "daze");
+  return dir;
+};
+const daze = (dir: string, target: string, ...gm: string[]) =>
+  ok(
+    dir,
+    "roll",
+    ...gm,
+    "--check",
+    "daze",
+    "--who",
+    "hollis",
+    "--target",
+    target,
+    "--reason",
+    "trap",
+  );
+
+describe("P3-1: a told end and the truth's own end print one line", () => {
+  it("Tamsin sees her daze end and Wren was told its time: the party hears of it once", async () => {
+    const dir = await dazing();
+    await ok(dir, "move", "wren", "--to", "square");
+    await daze(dir, "tamsin");
+    await ok(dir, "learn", "wren", "told", "--condition", "tamsin:dazed");
+    const t = await text(dir, "time", "advance", "15m");
+    expect(t.match(/Tamsin is no longer dazed/g)).toHaveLength(1);
+    const h = await text(dir, "history", "-n", "1");
+    expect(h.match(/Tamsin is no longer dazed/g)).toHaveLength(1);
+    // each character alone still hears of it once, as before
+    for (const who of ["wren", "tamsin"]) {
+      const mine = await text(dir, "history", "-n", "1", "--as", who);
+      expect(mine.match(/Tamsin is no longer dazed/g), who).toHaveLength(1);
+    }
+    await ok(dir, "undo");
+    const j = await ok(dir, "time", "advance", "15m");
+    expect(
+      (j.data.ended as { condition: string }[]).filter(
+        (e) => e.condition === "dazed",
+      ),
+    ).toHaveLength(1);
+  });
+});

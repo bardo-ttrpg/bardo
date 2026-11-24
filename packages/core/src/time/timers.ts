@@ -346,6 +346,13 @@ export const endedView = (
           knew(e.holder, e.condition) &&
           (e.witnesses ?? []).some((w) => lens.viewers.includes(w)),
     )
+    // a told end and the truth's own, each seen by one of the viewers, are one end to the view
+    .filter(
+      (e, i, all) =>
+        all.findIndex(
+          (x) => x.holder === e.holder && x.condition === e.condition,
+        ) === i,
+    )
     .map((e) => ({ who: lens.display(e.holder), condition: e.condition }));
 export type EndedView = ReturnType<typeof endedView>;
 

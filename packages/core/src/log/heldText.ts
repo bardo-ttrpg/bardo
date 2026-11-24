@@ -124,14 +124,21 @@ export function endedWords(
   sees: (holder: string, condition: string, witnesses: unknown) => boolean,
   name: (id: string) => string,
 ): string {
+  const seen = new Set<string>();
   return (Array.isArray(ended) ? ended : [])
-    .flatMap((x) =>
-      isRecord(x) &&
-      typeof x.holder === "string" &&
-      typeof x.condition === "string" &&
-      sees(x.holder, x.condition, x.witnesses)
-        ? [`; ${name(x.holder)} is no longer ${x.condition}`]
-        : [],
-    )
+    .flatMap((x) => {
+      if (
+        !isRecord(x) ||
+        typeof x.holder !== "string" ||
+        typeof x.condition !== "string" ||
+        !sees(x.holder, x.condition, x.witnesses)
+      )
+        return [];
+      // a told end and the truth's own, each seen by one of the viewers, are one end to the view
+      const key = `${x.holder}#${x.condition}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [`; ${name(x.holder)} is no longer ${x.condition}`];
+    })
     .join("");
 }
