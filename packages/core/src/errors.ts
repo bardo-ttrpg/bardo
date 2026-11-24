@@ -302,6 +302,29 @@ export const ERROR_CODES = {
     "refusal",
     "AGENTS.md has hand edits outside its ## Your notes section, so Bardo will not write it again or switch modules it would no longer describe. Move your own text under ## Your notes, or pass --force: Bardo writes the guide again and keeps a copy of the old file in .bardo/guide-before-force-<event>.md.",
   ],
+  UNKNOWN_THREAD: ["refusal", "No thread has this id."],
+  THREAD_CLOSED: [
+    "refusal",
+    "The thread is closed already. Reopen it (bardo thread reopen <id>) if the story takes it up again.",
+  ],
+  THREAD_OPEN: ["refusal", "The thread is open already."],
+  UNKNOWN_CLUE: ["refusal", "No clue has this id."],
+  SESSION_ACTIVE: [
+    "refusal",
+    'A play session is running already. End it with bardo session end --recap "…" first.',
+  ],
+  NO_SESSION: [
+    "refusal",
+    "No play session is running. Start one with bardo session start.",
+  ],
+  RECAP_REQUIRED: [
+    "usage",
+    'A play session ends with a recap in your own words: bardo session end --recap "…" (or --recap-file). bardo session draft prints what happened, to summarise.',
+  ],
+  RECAP_LEAK: [
+    "refusal",
+    "The recap is player-facing, and it holds words only the GM knows (a GM-only thread, clue, quest or note, a secret, or a name the party has not learned). Leave them out, or keep them in --gm-recap.",
+  ],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;
 

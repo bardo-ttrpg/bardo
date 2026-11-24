@@ -35,6 +35,13 @@ import { gmOnlyLines } from "../secrets.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
 import {
+  cluePath,
+  GM_STORY,
+  parseClue,
+  parseThread,
+  threadPath,
+} from "../story/threads.ts";
+import {
   crossTableIssues,
   GM_TABLE,
   isGmTableText,
@@ -122,6 +129,8 @@ export const TRACKED_FOLDERS = [
   "rules",
   "rules/world",
   "story",
+  "story/threads",
+  "story/clues",
   "tables",
 ] as const;
 
@@ -133,7 +142,7 @@ export const isTrackedPath = (path: string) =>
   ) ||
   /^rules\/(?:world\/)?[^/]+\.md$/.test(path) ||
   /^tables\/[^/]+\.md$/.test(path) ||
-  /^story\/[^/]+\.md$/.test(path);
+  /^story\/(?:threads\/|clues\/)?[^/]+\.md$/.test(path);
 
 const at = (text: string, re: RegExp) => {
   const i = text
@@ -494,6 +503,23 @@ export function checkCampaign(input: CheckInput): CheckReport {
         SESSION_ZERO_PATH,
       );
   }
+  for (const f of files) {
+    const story = /^story\/(threads|clues)\/([^/]+)\.md$/.exec(f.path);
+    if (!story) continue;
+    const p = story[1] === "threads" ? parseThread(f.text) : parseClue(f.text);
+    if (!p.ok)
+      err(
+        "BAD_FILE",
+        `The ${story[1] === "threads" ? "thread" : "clue"} does not read (${p.issues.join(", ")}).`,
+        f.path,
+      );
+    else if (p.value.id !== story[2])
+      warn(
+        "ID_MISMATCH",
+        "The file name does not match its id; Bardo reads it by its file name.",
+        f.path,
+      );
+  }
   const questsText = textOf(QUESTS_PATH);
   if (questsText !== null) {
     const q = parseQuests(questsText);
@@ -728,7 +754,27 @@ export function checkCampaign(input: CheckInput): CheckReport {
       warn("HAND_EDIT", "This file was deleted outside Bardo.", path);
     }
 
-  // The party view names a GM-only table's file only as GM_TABLE; check --gm gives the path.
+  // A GM-only thread or clue: its file says so, or the log made it with --gm.
+  const gmStoryPaths = new Set([
+    ...files.flatMap((f) => {
+      if (!/^story\/(threads|clues)\//.test(f.path)) return [];
+      const p = f.path.startsWith("story/threads/")
+        ? parseThread(f.text)
+        : parseClue(f.text);
+      return !p.ok || p.value.gm ? [f.path] : [];
+    }),
+    ...input.events.lines.flatMap((e) =>
+      e.data.gm !== true
+        ? []
+        : e.command === "thread" && typeof e.data.thread === "string"
+          ? [threadPath(e.data.thread)]
+          : e.command === "clue" && typeof e.data.clue === "string"
+            ? [cluePath(e.data.clue)]
+            : [],
+    ),
+  ]);
+  // The party view names a GM-only table's file only as GM_TABLE, a GM-only thread's or clue's
+  // (or one that does not read) as GM_STORY; check --gm gives the path.
   const shown = (i: Issue): Issue =>
     input.gm !== true && i.path !== undefined && gmTablePaths.has(i.path)
       ? {
@@ -736,7 +782,14 @@ export function checkCampaign(input: CheckInput): CheckReport {
           message: `${i.message} (bardo check --gm names the file.)`,
           path: GM_TABLE,
         }
-      : i;
+      : input.gm !== true && i.path !== undefined && gmStoryPaths.has(i.path)
+        ? {
+            ...i,
+            message:
+              "A GM-only story file has an issue: bardo check --gm names it.",
+            path: GM_STORY,
+          }
+        : i;
   return {
     errors: errors.map(shown),
     warnings: warnings.map(shown),

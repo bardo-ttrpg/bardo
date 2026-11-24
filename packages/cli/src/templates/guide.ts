@@ -8,6 +8,8 @@ import {
   renderGuide,
   STALL_DAYS,
   STALL_EVENTS,
+  THREAD_STALL_DAYS,
+  THREAD_STALL_EVENTS,
 } from "@bardo/core";
 
 /** Whether a module is on in the campaign the guide is for. */
@@ -57,7 +59,7 @@ const sessionZero = (m: On) => {
   const buildWith = fromModules(m, "buildWith");
   return `## Session zero
 
-A new campaign starts in **setup**: before the first scene you and the player hold a session zero, and Bardo refuses the commands that play (\`roll\` with a stat, a pool, \`--check\` or \`--vs\`, \`record\`, \`learn\`, \`move\`, \`travel\`, \`time advance\`, \`time schedule\`, \`quest deadline\`, \`set\`, \`give\`, \`table roll\`, ${plays}and \`counter\` changes) with \`SETUP_PENDING\` until it is done. Building stays open: \`add\`, \`name\`, ${builds}\`rules\`, \`table\` (\`add\`, \`show\` and the list), \`quest\`, \`scene\`, \`history\`, \`check\`, \`setup\`, \`module\`, \`guide\` and \`undo\`. So does character creation, when its answer calls for it: plain dice for a player character (\`bardo roll 3d6 --who <character> --reason "Character creation: <stat>"\`) and a table roll for one (\`bardo table roll <id> --who <character> --reason "Character creation: <what>"\`, never \`--gm\`), setting its counters (\`bardo counter <character> hp =10\`), its conditions and its facts (\`bardo set <character> class=ranger\`), and giving it its starting things, ones lying at a place or already a party character's (\`bardo give <thing> --to <character>\`; an NPC's thing waits for play, and a new one is made with \`bardo add thing "<name>" --at <character>\`). These are for creation only: never roll a fight, a hit or any other story moment with them, or set a counter to show damage or hand an NPC's thing over; play waits for \`bardo setup done\`.${note} Bardo knows from its own event log and state whether session zero is done: editing, renaming or deleting \`story/session-zero.md\` never finishes it.
+A new campaign starts in **setup**: before the first scene you and the player hold a session zero, and Bardo refuses the commands that play (\`roll\` with a stat, a pool, \`--check\` or \`--vs\`, \`record\`, \`learn\`, \`move\`, \`travel\`, \`time advance\`, \`time schedule\`, \`quest deadline\`, \`set\`, \`give\`, \`table roll\`, \`thread close\` and \`reopen\`, \`clue found\`, ${plays}and \`counter\` changes) with \`SETUP_PENDING\` until it is done. Building stays open: \`add\`, \`name\`, ${builds}\`rules\`, \`table\` (\`add\`, \`show\` and the list), \`quest\`, \`thread add\`, \`clue add\` and their lists, \`scene\`, \`history\`, \`check\`, \`setup\`, \`module\`, \`guide\` and \`undo\`. So does character creation, when its answer calls for it: plain dice for a player character (\`bardo roll 3d6 --who <character> --reason "Character creation: <stat>"\`) and a table roll for one (\`bardo table roll <id> --who <character> --reason "Character creation: <what>"\`, never \`--gm\`), setting its counters (\`bardo counter <character> hp =10\`), its conditions and its facts (\`bardo set <character> class=ranger\`), and giving it its starting things, ones lying at a place or already a party character's (\`bardo give <thing> --to <character>\`; an NPC's thing waits for play, and a new one is made with \`bardo add thing "<name>" --at <character>\`). These are for creation only: never roll a fight, a hit or any other story moment with them, or set a counter to show damage or hand an NPC's thing over; play waits for \`bardo setup done\`.${note} Bardo knows from its own event log and state whether session zero is done: editing, renaming or deleting \`story/session-zero.md\` never finishes it.
 
 1. Run \`bardo setup\`. It prints the next question, why it matters, a suggested way to ask it and what "you decide" means for it.
 2. Ask the player that ONE question, in plain words, with the suggestion. Never ask two at once, and never answer for the player.
@@ -89,6 +91,12 @@ Quests give the story its purpose: they answer the player's "what are we doing?"
 - **Secret** quests (\`--kind secret\`: a plot the party has not found yet) stay out of every player view until a character learns of one: \`bardo learn <who> "<sentence>" --quest <id>\`. Their deadlines are GM-only. \`--quest\` is for a secret quest and a player character only: a main or side quest shows to every player view already, a personal quest to its owner. Never mention a secret quest to the player before then; \`bardo quest list --gm\` and \`bardo quest show <id> --gm\` are for you alone.
 - When the player asks what they are doing, run \`bardo quest list\` (\`--as <character>\` for one character) and answer from it. \`bardo scene\` lists the open quests the party knows with their next step.
 - \`bardo check\` warns when no main quest is open, when an open quest has no next step, when one has not moved for ${STALL_EVENTS} events or ${STALL_DAYS} in-game days, and when a deadline is less than a day away or has passed.`;
+
+const threads = `## Threads and clues
+
+- A **thread** is an open story question, a promise or foreshadowing that is not a quest: an NPC's promise, a rumour the party heard, a door they did not open. \`bardo thread add "<text>" [--about <id>]... [--quest <id>]\` keeps it; \`--gm\` makes it foreshadowing only you know, which no player view shows. Close it when the story settles it, never drop it: \`bardo thread close <id> --outcome "<what came of it>"\` (\`bardo thread reopen <id>\` if it comes back). \`bardo thread\` lists the open threads the party knows (\`--gm\` yours too, \`--all\` closed ones). Pick one up when a scene needs a hook.
+- A **clue** is evidence the party may find: \`bardo clue add "<text>" [--points-to <thread|quest|entity|entity#fact>] [--at <place|thing|npc>]\`. No player view shows a clue before a character finds it. When one does, run \`bardo clue found <clue> --by <character> [--reason "<how>"]\`: they learn it, as a claim in their knowledge, and the party's views show it from then on; finding it again changes nothing. \`--gm\` keeps a clue's link yours: the party may find it, never what it points to. A player view shows what a clue points to only when the party knows that target (a thread that is not yours alone, a quest it sees, someone whose name it knows, a fact one of them holds). \`bardo clue\` lists the clues the party found; \`bardo clue --gm\` is the map of every clue to what it points to. A clue that points to a quest shows in \`bardo quest show\` once found, beside the quest's own clue lines.
+- \`bardo check\` warns \`THREAD_STALLED\` when an open thread has not moved for ${THREAD_STALL_EVENTS} events or ${THREAD_STALL_DAYS} in-game days: adding, closing or reopening it moves it, and so does finding a clue that points to it (one whose link is not yours alone).`;
 
 const loop = `## The game loop
 
@@ -269,6 +277,12 @@ Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir
     `| \`bardo quest deadline <id> --in <duration> "<what happens>" [--at <place>]\` | A deadline on the world clock. |`,
     `| \`bardo quest close <id> --done\\|--failed\\|--abandoned "<outcome>"\` | End a quest with its outcome. |`,
     `| \`bardo quest list [--as <character> \\| --gm] [--all]\` / \`bardo quest show <id>\` | The quests the view knows; one quest with its steps, clues and deadline. |`,
+    `| \`bardo thread add "<text>" [--about <id>]... [--quest <id>] [--gm]\` | An open question, promise or foreshadowing (\`--gm\`: yours alone). |`,
+    `| \`bardo thread close <id> --outcome "<text>"\` / \`reopen <id>\` | Settle a thread with what came of it; open it again. |`,
+    `| \`bardo thread [--gm] [--all]\` / \`bardo thread show <id>\` | The open threads the view knows; one thread with its clues. |`,
+    `| \`bardo clue add "<text>" [--points-to <id>] [--at <id>] [--gm]\` | A clue the party may find, and what it is evidence of. |`,
+    `| \`bardo clue found <clue> --by <character> [--reason]\` | A character finds a clue and learns it. |`,
+    `| \`bardo clue [--gm]\` | The clues the party found, and what they point to; \`--gm\` every clue and its link. |`,
     `| \`bardo scene [--as <character> \\| --gm [--as <id>]]\` | Where the party is and what is there, as the party knows it. |`,
     `| \`bardo roll <dice> [--who] [--reason] [--gm]\` | One fair roll, logged with its reason; \`--gm\` keeps it from every player view. |`,
     `| \`bardo roll --check <rule> --who <id> [--vs <id>] [--target <id> [--force]] [--mod=<+n> --mod-reason "<why>"] [--reason]\` | An approved check: its roll, with the roller's stats, and its band; its effects applied to the roller and the target. |`,
@@ -330,6 +344,7 @@ const reference = (m: On) =>
     sessionZero(m),
     modules,
     quests,
+    threads,
     loop,
     rules,
     setup(m),

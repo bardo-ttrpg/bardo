@@ -413,6 +413,9 @@ describe("the setup gate", () => {
     "table",
     // fight settings builds (how fights go); every other fight action plays (below)
     "fight",
+    // M10: adding a thread or a clue builds; closing, reopening and finding play (below)
+    "thread",
+    "clue",
   ];
   const PLAY = [
     "roll",
@@ -460,6 +463,19 @@ describe("the setup gate", () => {
       expect(setupGate("table", world(), d)?.code, JSON.stringify(d)).toBe(
         "SETUP_PENDING",
       );
+  });
+  it("threads and clues: adding builds; closing, reopening a thread and finding a clue play (M10)", () => {
+    expect(setupGate("thread", world(), { action: "add" })).toBeNull();
+    expect(setupGate("clue", world(), { action: "add" })).toBeNull();
+    for (const [c, action] of [
+      ["thread", "close"],
+      ["thread", "reopen"],
+      ["clue", "found"],
+    ])
+      expect(
+        setupGate(c ?? "", world(), { action })?.code,
+        `${c} ${action}`,
+      ).toBe("SETUP_PENDING");
   });
   it("fight settings builds; starting, turning, joining, leaving and ending a fight play (M9)", () => {
     expect(setupGate("fight", world(), { action: "settings" })).toBeNull();

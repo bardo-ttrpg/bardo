@@ -35,6 +35,7 @@ import {
   run,
   viewSpec,
 } from "./shared.ts";
+import { cluesOf } from "./storyFiles.ts";
 
 /** The campaign's quests: none when story/quests.md does not exist yet. */
 export const questsOf = (store: Store) =>
@@ -330,7 +331,12 @@ export const questsInView = (
       lens,
       revision: st.revision,
       quests,
-      world: { claims: claims as readonly Claim[], engine, calendar },
+      world: {
+        claims: claims as readonly Claim[],
+        engine,
+        calendar,
+        clues: yield* cluesOf(store),
+      },
     };
   });
 

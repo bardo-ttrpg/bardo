@@ -23,6 +23,10 @@ const M8_WORDS =
 const M9_WORDS =
   "effects effect applied amount lasts defeated target mod modreason modifiers cost ended timeleft damage self side standing dealt taken setvalue gmview";
 
+// The words M10 (threads, clues, telling, play sessions, the brief and search) added.
+const M10_WORDS =
+  "thread threads clue clues open closed found entity storytext gmonly finder partyfound threadid threadtext threadstatus threadabout threadquest threadoutcome threadclues threadlist clueid cluetext pointsto clueat foundby cluelist";
+
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
     expect([...PROTOCOL_WORDS].sort()).toEqual(
@@ -31,6 +35,7 @@ describe("protocol words", () => {
         ...M7_WORDS.split(" "),
         ...M8_WORDS.split(" "),
         ...M9_WORDS.split(" "),
+        ...M10_WORDS.split(" "),
       ].sort(),
     );
   });

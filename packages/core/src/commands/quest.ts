@@ -19,6 +19,7 @@ import {
   serializeQuests,
   validQuestText,
 } from "../story/quests.ts";
+import type { StoryClue } from "../story/threads.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration } from "../time/duration.ts";
@@ -493,6 +494,32 @@ export interface QuestWorld {
   readonly claims: readonly Claim[];
   readonly engine: EngineState;
   readonly calendar: CalendarDef | null;
+  /** The campaign's clues (story/clues/): those that point to a quest are its clues too. */
+  readonly clues?: readonly StoryClue[];
+}
+
+/**
+ * The clue lines a quest view adds to the quest file's own: the clues that point to the quest,
+ * for the GM all of them, for a player view those one of its viewers found whose link is not
+ * the GM's alone.
+ */
+export function questClueLines(
+  questId: string,
+  lens: Lens,
+  clues: readonly StoryClue[],
+): string[] {
+  const gm = lens.kind === "gm";
+  return clues
+    .filter((c) => c.points?.kind === "quest" && c.points.id === questId)
+    .flatMap((c) =>
+      gm
+        ? [
+            `${c.text} (${c.id}${c.gm ? ", GM only" : ""}${c.found.length ? `, found by ${c.found.map((f) => f.who).join(", ")}` : ", not found"})`,
+          ]
+        : !c.gm && c.found.some((f) => lens.viewers.includes(f.who))
+          ? [c.text]
+          : [],
+    );
 }
 
 /** One quest as `lens` sees it; null when the view may not see it at all. */
@@ -548,7 +575,7 @@ export function questView(
     })),
     nextStep: nextStep(q)?.text ?? null,
     questOutcome: q.outcome,
-    questClues: clues,
+    questClues: [...clues, ...questClueLines(q.id, lens, world.clues ?? [])],
     questDeadline: deadline,
   };
   return redactStrings(lens, view);

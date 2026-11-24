@@ -19,6 +19,7 @@ import { scene } from "./commands/scene.ts";
 import { give, set } from "./commands/set.ts";
 import { setup } from "./commands/setup.ts";
 import { bardo } from "./commands/shared.ts";
+import { clue, thread } from "./commands/story.ts";
 import { table } from "./commands/table.ts";
 import { time } from "./commands/time.ts";
 import { undo } from "./commands/undo.ts";
@@ -31,6 +32,8 @@ export const command = bardo.pipe(
     module,
     guide,
     quest,
+    thread,
+    clue,
     add,
     scene,
     roll,

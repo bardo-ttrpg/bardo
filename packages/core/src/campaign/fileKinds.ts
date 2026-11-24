@@ -13,6 +13,14 @@ import { MAX_RULE_FILE_BYTES, parseRuleFile } from "../rules/rule.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
 import {
+  CLUES_DIR,
+  MAX_CLUE_FILE_BYTES,
+  MAX_THREAD_FILE_BYTES,
+  parseClue,
+  parseThread,
+  THREADS_DIR,
+} from "../story/threads.ts";
+import {
   MAX_TABLE_FILE_BYTES,
   parseTableFile,
   tableIssueText,
@@ -142,6 +150,37 @@ const worldFile =
       : bad(path, w.issues.join(", "));
   };
 
+/** A story file of one id per file (a thread, a clue), whose parser gives its id back. */
+const storyKind = (
+  id: string,
+  folder: string,
+  bytes: number,
+  parse: (
+    text: string,
+  ) =>
+    | { readonly ok: true; readonly id: string }
+    | { readonly ok: false; readonly issues: readonly string[] },
+): FileKind => ({
+  id,
+  module: "core",
+  holds: inFolder(folder),
+  writable: idIn(folder),
+  cap: { bytes, parsed: true },
+  validate: (path, content) => {
+    const r = parse(content);
+    if (!r.ok)
+      return r.issues.includes("TOO_LARGE")
+        ? refuse(
+            "TOO_LARGE",
+            `${path} would be larger than ${bytes / 1024} KB.`,
+          )
+        : bad(path, r.issues.join(", "));
+    return r.id === path.slice(folder.length + 1, -".md".length)
+      ? null
+      : bad(path, "its id does not match its name");
+  },
+});
+
 const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;
 
 /** The files of the core and of today's modules, in the order a path is matched. */
@@ -262,6 +301,14 @@ export const FILE_KINDS: readonly FileKind[] = [
     return q.issues.includes("TOO_LARGE")
       ? refuse("TOO_LARGE", `${p} would be larger than 256 KB.`)
       : bad(p, q.issues.join(", "));
+  }),
+  storyKind("threads", THREADS_DIR, MAX_THREAD_FILE_BYTES, (t) => {
+    const r = parseThread(t);
+    return r.ok ? { ok: true, id: r.value.id } : r;
+  }),
+  storyKind("clues", CLUES_DIR, MAX_CLUE_FILE_BYTES, (t) => {
+    const r = parseClue(t);
+    return r.ok ? { ok: true, id: r.value.id } : r;
   }),
   {
     id: "session-log",

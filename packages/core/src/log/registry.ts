@@ -353,6 +353,39 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     // A deadline schedules what the world will do, like time schedule, so it waits.
     { deadline: { gate: "play" } },
   ),
+  // Threads: a GM-only one (--gm) shows to no player view, its close and reopen neither.
+  ...actions<Data>(
+    ["add", "close", "reopen"],
+    {
+      command: "thread",
+      module: "core",
+      gate: "build",
+      writes: ["threads"],
+      parse: any,
+      player: ({ e, data }) => (data.gm !== true ? e.summary : null),
+    },
+    { close: { gate: "play" }, reopen: { gate: "play" } },
+  ),
+  // Clues: no player view sees one before a character in it finds it.
+  ...actions<Data>(
+    ["add", "found"],
+    {
+      command: "clue",
+      module: "core",
+      gate: "build",
+      writes: ["clues"],
+      parse: any,
+      player: hidden,
+    },
+    {
+      found: {
+        gate: "play",
+        // the finder's knowledge, and the thread a clue the party may link points to
+        writes: ["clues", "knowledge", "threads"],
+        player: ({ e, data, seen }) => (seen(data.by) ? e.summary : null),
+      },
+    },
+  ),
   kind({
     command: "add",
     action: "*",

@@ -1,6 +1,7 @@
 import {
   type CheckInput,
   type CheckReport,
+  CLUES_DIR,
   checkCampaign,
   decideAccept,
   defaultEngine,
@@ -13,20 +14,25 @@ import {
   NOTES_HEADING,
   openMainQuest,
   PACK_PATH,
+  parseClue,
   parseConfig,
   parseDiceLine,
   parseEngine,
   parseEventLine,
   parseLog,
   parseQuests,
+  parseThread,
   plan,
   QUESTS_PATH,
   questIssues,
   SESSION_ZERO_PATH,
+  type StoryParse,
   sessionZeroIssues,
   setupRecordIssues,
   sha256Hex,
+  THREADS_DIR,
   TRACKED_FOLDERS,
+  storyIssues as threadIssues,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
@@ -212,9 +218,29 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     })
       .filter((i) => gm || !i.secret)
       .map(({ code, message, path }) => ({ code, message, path }));
+    const parsedFiles = <T>(
+      folder: string,
+      parse: (t: string) => StoryParse<T>,
+    ) =>
+      files.flatMap((f) => {
+        if (!f.path.startsWith(`${folder}/`)) return [];
+        const p = parse(f.text);
+        return p.ok ? [p.value] : [];
+      });
+    const story = threadIssues({
+      threads: parsedFiles(THREADS_DIR, parseThread),
+      clues: parsedFiles(CLUES_DIR, parseClue),
+      quests,
+      entities: map,
+      eventsSince: gmFreeSince(events.lines),
+      engine: parseEngine(st) ?? defaultEngine,
+      calendar,
+    })
+      .filter((i) => gm || !i.secret)
+      .map(({ code, message, path }) => ({ code, message, path }));
     return {
       errors: [...records, ...zero.errors],
-      warnings: [...zero.warnings, ...issues],
+      warnings: [...zero.warnings, ...issues, ...story],
     };
   });
 

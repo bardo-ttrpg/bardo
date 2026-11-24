@@ -240,6 +240,10 @@ describe("the strict gate", () => {
   // Refused in setup: a GM-only roll is never character creation.
   const PLAY_ONLY_IN_PLAY: string[][] = [
     ["table", "roll", "upbringing", "--who", "ash", "--gm", "--reason", "x"],
+    // M10: closing or reopening a thread and finding a clue play (they run in m10-story.test.ts).
+    ["thread", "close", "th1", "--outcome", "x"],
+    ["thread", "reopen", "th1"],
+    ["clue", "found", "cl1", "--by", "ash"],
   ];
   // Building: each runs while in setup.
   const BUILD: string[][] = [
@@ -298,6 +302,13 @@ describe("the strict gate", () => {
     ["time"],
     ["time", "schedule", "--list"],
     ["setup"],
+    // M10: adding threads and clues, and listing them, build.
+    ["thread", "add", "A promise made at the gate."],
+    ["thread", "add", "A spy in the yard.", "--gm"],
+    ["thread"],
+    ["thread", "list", "--gm", "--all"],
+    ["clue", "add", "Mud on the guard's boots."],
+    ["clue", "--gm"],
     ["undo"],
   ];
   it("refuses every play command with SETUP_PENDING, naming the next question", async () => {

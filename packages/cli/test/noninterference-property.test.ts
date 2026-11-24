@@ -44,7 +44,7 @@ const someone = fc.oneof(
   fc.constantFrom("tamsin" as const, "vask" as const, "mira" as const),
 );
 /** How many --gm changes the second runs made, and after how many steps their truths differed. */
-const tally = { hidden: 0, diverged: 0 };
+const tally = { hidden: 0, diverged: 0, story: 0 };
 /** The conditions every person has in the truth, as their files say. */
 const truths = (dir: string) =>
   PEOPLE.map(
@@ -124,14 +124,34 @@ const step = fc.oneof(
     }),
   },
   fc.constant({ kind: "undo" as const }),
+  // M10: threads and clues
+  fc.record({
+    kind: fc.constant("thread" as const),
+    action: fc.constantFrom("add", "close", "reopen"),
+  }),
+  fc.record({
+    kind: fc.constant("found" as const),
+    clue: fc.constantFrom("open", "gm"),
+    by: fc.constantFrom("wren", "tamsin", "hollis"),
+  }),
 );
 type Step = typeof step extends fc.Arbitrary<infer S> ? S : never;
 
-const gmChange = fc.record({
+const gmCondition = fc.record({
+  kind: fc.constant("condition" as const),
   who: someone,
   op: fc.constantFrom(...GM_OPS),
   condition: fc.constantFrom(...HIDDEN),
 });
+/** M10: --gm story material, whose words no player view may show or match. */
+const gmStory = fc.constantFrom(
+  { kind: "thread" as const },
+  { kind: "clue" as const },
+);
+const gmChange = fc.oneof(
+  { weight: 3, arbitrary: gmCondition },
+  { weight: 2, arbitrary: gmStory },
+);
 type GmChange = typeof gmChange extends fc.Arbitrary<infer G> ? G : never;
 
 const argsOf = (s: Step): string[] => {
@@ -192,6 +212,20 @@ const argsOf = (s: Step): string[] => {
         : ["fight", s.action];
     case "undo":
       return ["undo"];
+    case "thread":
+      return s.action === "add"
+        ? ["thread", "add", "Mira owes the miller a favour.", "--about", "mira"]
+        : s.action === "close"
+          ? ["thread", "close", ids.thread, "--outcome", "Hollis paid it."]
+          : ["thread", "reopen", ids.thread];
+    case "found":
+      return [
+        "clue",
+        "found",
+        s.clue === "open" ? ids.clue : ids.gmClue,
+        "--by",
+        s.by,
+      ];
   }
 };
 
@@ -205,6 +239,10 @@ const VIEWS = [
   ["history", "-n", "300", "--as", "tamsin"],
   ["fight"],
   ["check"],
+  ["thread", "--all"],
+  ["clue"],
+  ["clue", "--as", "tamsin"],
+  ["quest", "list"],
 ];
 
 interface Ev {
@@ -251,6 +289,7 @@ class Run {
       )
       .replace(/\bevent (\d+)/g, (_, n) => `event ${name(n)}`)
       .replace(/^(\d+) /gm, (_, n) => `${name(n)} `)
+      .replace(/\b(th|cl)(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
       .replace(/\bk_[0-9a-f]+/g, "k_#")
       .replace(
         /"events":\d+,"rolls":\d+,"voided":\d+/g,
@@ -322,6 +361,45 @@ const setup = async (r: Run, mixed: boolean) => {
   await rule("hexmark", "hit: target gains hexed");
   await rule("daze1r", "hit: target gains stunned for 1r");
   await rule("cure", "hit: target loses dazed", "hit: target loses cursed");
+  // M10: a thread the party knows, a clue pointing to it, and one whose link is the GM's
+  const made = async (
+    key: keyof typeof ids,
+    field: string,
+    ...args: string[]
+  ) => {
+    const out = await r.run("setup", [...args, "--json"]);
+    expect(out.code, out.stdout).toBe(0);
+    const data = out.json?.data as Record<string, unknown> | undefined;
+    ids[key] = String(data?.[field]);
+  };
+  await made(
+    "thread",
+    "threadId",
+    "thread",
+    "add",
+    "Hollis owes the miller a debt.",
+    "--about",
+    "hollis",
+  );
+  await made(
+    "clue",
+    "clueId",
+    "clue",
+    "add",
+    "A tally of debts chalked behind the bar.",
+    "--points-to",
+    ids.thread,
+  );
+  await made(
+    "gmClue",
+    "clueId",
+    "clue",
+    "add",
+    "A smear of flour on the cellar door.",
+    "--points-to",
+    "hollis",
+    "--gm",
+  );
   for (const op of GM_OPS)
     for (const c of HIDDEN)
       await rule(
@@ -331,16 +409,42 @@ const setup = async (r: Run, mixed: boolean) => {
       );
 };
 
-const gmArgs = (g: GmChange) => [
-  "roll",
-  "--gm",
-  "--check",
-  gmRule(g.op, g.condition),
-  "--who",
-  g.who,
-  "--reason",
-  "hidden",
-];
+/** The ids setup gives the story material it makes (the same in both runs). */
+const ids = { thread: "", clue: "", gmClue: "" };
+/** Words only the GM's story material holds. */
+const GM_WORDS = "smugglers tunnel beneath chapel";
+
+const gmArgs = (g: GmChange) =>
+  g.kind === "thread"
+    ? [
+        "thread",
+        "add",
+        `The ${GM_WORDS} will flood.`,
+        "--gm",
+        "--about",
+        "hollis",
+      ]
+    : g.kind === "clue"
+      ? [
+          "clue",
+          "add",
+          `Wet sand from the ${GM_WORDS}.`,
+          "--gm",
+          "--points-to",
+          ids.thread,
+          "--at",
+          "old-mill",
+        ]
+      : [
+          "roll",
+          "--gm",
+          "--check",
+          gmRule(g.op, g.condition),
+          "--who",
+          g.who,
+          "--reason",
+          "hidden",
+        ];
 
 const property = (mixed: boolean) =>
   fc.asyncProperty(
@@ -363,8 +467,11 @@ const property = (mixed: boolean) =>
           // the --gm changes, in the second run only, with dice of their own
           for (const [k, g] of hidden.entries()) {
             dice.n = 9_000 + k;
-            if ((await b.run(`gm-${i}-${k}`, gmArgs(g))).code === 0)
+            const ran = await b.run(`gm-${i}-${k}`, gmArgs(g));
+            if (ran.code === 0) {
               tally.hidden++;
+              if (g.kind !== "condition") tally.story++;
+            }
           }
           const label = `p${i}`;
           if (s.kind === "undo") {
@@ -400,7 +507,7 @@ const gm = (
   who: (typeof PEOPLE)[number],
   op: (typeof GM_OPS)[number],
   condition: (typeof HIDDEN)[number],
-): GmChange => ({ who, op, condition });
+): GmChange => ({ kind: "condition", who, op, condition });
 const cond = (
   holder: (typeof PEOPLE)[number],
   op: "add" | "remove",
@@ -488,20 +595,40 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain(JAB),
     ],
   ],
+  // M10: a found clue and a thread's close and reopen read alike beside --gm story material
+  [
+    [
+      after(
+        { kind: "found", clue: "open", by: "wren" },
+        { kind: "thread" },
+        { kind: "clue" },
+      ),
+      after({ kind: "thread", action: "close" }, { kind: "thread" }),
+      plain({ kind: "found", clue: "gm", by: "tamsin" }),
+      after({ kind: "thread", action: "add" }, { kind: "clue" }),
+      plain(UNDO),
+      plain({ kind: "thread", action: "reopen" }),
+    ],
+  ],
 ];
 
 describe("no player view tells what a --gm change did (noninterference)", () => {
   const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
   it("--gm checks that only add and remove conditions (property)", async () => {
-    tally.hidden = tally.diverged = 0;
-    await fc.assert(property(false), { numRuns: runs, examples: EXAMPLES });
+    tally.hidden = tally.diverged = tally.story = 0;
+    // fast-check counts the examples among numRuns: every pinned play runs, then `runs` random ones
+    await fc.assert(property(false), {
+      numRuns: runs + EXAMPLES.length,
+      examples: EXAMPLES,
+    });
     expect(tally.hidden).toBeGreaterThan(0);
+    expect(tally.story).toBeGreaterThan(0);
     expect(tally.diverged).toBeGreaterThan(0);
   }, 900_000);
   it("--gm checks that also change a counter only the GM sees (property)", async () => {
-    tally.hidden = tally.diverged = 0;
+    tally.hidden = tally.diverged = tally.story = 0;
     await fc.assert(property(true), {
-      numRuns: Math.ceil(runs / 2),
+      numRuns: Math.ceil(runs / 2) + EXAMPLES.length,
       examples: EXAMPLES,
     });
     expect(tally.hidden).toBeGreaterThan(0);

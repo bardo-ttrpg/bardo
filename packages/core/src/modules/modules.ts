@@ -84,6 +84,10 @@ export const CORE: ModuleSpec = {
     "setvalue",
     // M9 fixes, second round: where the GM reads an NPC's counters
     "gmview",
+    // M10: threads and clues
+    "thread threads clue clues open closed found entity storytext gmonly finder partyfound",
+    "threadid threadtext threadstatus threadabout threadquest threadoutcome threadclues threadlist",
+    "clueid cluetext pointsto clueat foundby cluelist",
   ),
 };
 
