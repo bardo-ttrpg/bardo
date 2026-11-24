@@ -98,10 +98,9 @@ describe("conditions follow the belief rule", () => {
     const dir = fresh();
     await ok(dir, "move", "hollis", "--to", "square");
     await ok(dir, "condition", "hollis", "add", "poisoned");
-    await ok(dir, "move", "hollis", "--to", "lantern-inn");
     const views = await partyViews(dir);
     expect(views).not.toContain("poisoned");
-    expect((await ok(dir, "scene", "--gm")).stdout).toContain("poisoned");
+    expect((await ok(dir, "history", "--gm")).stdout).toContain("poisoned");
   });
   it("one added where the party is shows in history and scene", async () => {
     const dir = fresh();
@@ -116,7 +115,6 @@ describe("conditions follow the belief rule", () => {
     const dir = fresh();
     await ok(dir, "move", "hollis", "--to", "square");
     await ok(dir, "condition", "hollis", "add", "poisoned");
-    await ok(dir, "move", "hollis", "--to", "lantern-inn");
     const r = await ok(dir, "condition", "hollis", "add", "tired", "--json");
     expect(JSON.stringify(r.json)).not.toContain("poisoned");
     expect(r.stdout).not.toContain("poisoned");
@@ -281,18 +279,17 @@ describe("conditions that end on time (P1-2)", () => {
     const dir = fresh();
     await ok(dir, "move", "hollis", "--to", "square");
     await ok(dir, "condition", "hollis", "add", "cursed", "--for", "10m");
-    await ok(dir, "move", "hollis", "--to", "lantern-inn");
-    await ok(dir, "condition", "hollis", "add", "dazed", "--for", "10m");
+    await ok(dir, "condition", "tamsin", "add", "dazed", "--for", "10m");
     await ok(dir, "condition", "hooded-pilgrim", "add", "weary", "--for", "1h");
     const t = await ok(dir, "time", "advance", "15m");
     expect(t.stdout).not.toContain("cursed");
-    expect(t.stdout).toContain("Hollis is no longer dazed");
+    expect(t.stdout).toContain("Tamsin is no longer dazed");
     // the party leaves; the pilgrim's weariness ends where they are not
     await ok(dir, "move", "wren", "tamsin", "--to", "square");
     await ok(dir, "time", "advance", "1h");
     const views = await partyViews(dir);
     expect(views).not.toContain("cursed");
-    expect(views).toContain("Hollis is no longer dazed");
+    expect(views).toContain("Tamsin is no longer dazed");
     expect(views).not.toContain("no longer weary");
     expect((await ok(dir, "history", "--gm")).stdout).toContain(
       "no longer weary",

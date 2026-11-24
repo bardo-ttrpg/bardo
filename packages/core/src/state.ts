@@ -57,12 +57,33 @@ export type Timer = {
 
 export const MAX_TIMERS = 64;
 
+/**
+ * A condition as the party's world has it where a --gm change left the truth otherwise: whether
+ * its holder has it, and the clock minute or fight round that ends it there. That world is the
+ * campaign as it would stand had no --gm change happened; every player view and every witness
+ * reads it in place of the truth (review m9-fixes-2: a player view's output depends only on what
+ * the view believes).
+ */
+export type Mask = {
+  readonly holder: string;
+  readonly condition: string;
+  readonly held: boolean;
+} & (
+  | { readonly minute?: undefined; readonly round?: undefined }
+  | { readonly minute: number; readonly round?: undefined }
+  | { readonly round: number; readonly minute?: undefined }
+);
+
+export const MAX_MASKS = 64;
+
 export interface EngineState {
   readonly clock: number;
   readonly fight: Fight | null;
   readonly schedule: Schedule;
   /** Conditions with a duration; a condition not listed here never ends by itself. */
   readonly timers?: readonly Timer[];
+  /** The conditions a --gm change left otherwise than the party's world has them. */
+  readonly masks?: readonly Mask[];
 }
 
 export const EMPTY_SCHEDULE: Schedule = { next: 1, pending: [] };
@@ -87,6 +108,26 @@ function parseTimer(x: unknown): Timer | null {
     return { holder: x.holder, condition: x.condition, minute: x.minute };
   if (nat(x.round) && x.round >= 1 && x.minute === undefined)
     return { holder: x.holder, condition: x.condition, round: x.round };
+  return null;
+}
+
+function parseMask(x: unknown): Mask | null {
+  if (
+    !isObj(x) ||
+    typeof x.holder !== "string" ||
+    !isValidId(x.holder) ||
+    typeof x.condition !== "string" ||
+    !CONDITION_NAME.test(x.condition) ||
+    typeof x.held !== "boolean"
+  )
+    return null;
+  const base = { holder: x.holder, condition: x.condition, held: x.held };
+  if (x.minute === undefined && x.round === undefined) return base;
+  if (!x.held) return null;
+  if (nat(x.minute, MAX_CLOCK_MINUTES) && x.round === undefined)
+    return { ...base, minute: x.minute };
+  if (nat(x.round) && x.round >= 1 && x.minute === undefined)
+    return { ...base, round: x.round };
   return null;
 }
 
@@ -215,11 +256,26 @@ export function parseEngine(o: unknown): EngineState | null {
     )
       return null;
   }
+  const masks: Mask[] = [];
+  if (o.masks !== undefined) {
+    if (!Array.isArray(o.masks) || o.masks.length > MAX_MASKS) return null;
+    for (const m of o.masks) {
+      const p = parseMask(m);
+      if (!p) return null;
+      masks.push(p);
+    }
+    if (
+      new Set(masks.map((m) => `${m.holder}:${m.condition}`)).size !==
+      masks.length
+    )
+      return null;
+  }
   return {
     clock: o.clock,
     fight,
     schedule,
     ...(timers.length ? { timers } : {}),
+    ...(masks.length ? { masks } : {}),
   };
 }
 
@@ -228,6 +284,7 @@ export type EngineFields = {
   readonly fight?: Fight;
   readonly schedule?: Schedule;
   readonly timers?: readonly Timer[];
+  readonly masks?: readonly Mask[];
 };
 
 /** The canonical JSON of the engine part: the clock, then the fight and schedule if any. */
@@ -239,6 +296,7 @@ export function engineFields(e: EngineState): EngineFields {
       ? { schedule: e.schedule }
       : {}),
     ...(e.timers?.length ? { timers: e.timers } : {}),
+    ...(e.masks?.length ? { masks: e.masks } : {}),
   };
 }
 
@@ -253,6 +311,7 @@ const KNOWN = new Set([
   "fight",
   "schedule",
   "timers",
+  "masks",
 ]);
 
 /**

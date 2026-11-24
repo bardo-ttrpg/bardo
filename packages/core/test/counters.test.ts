@@ -140,9 +140,18 @@ describe("condition", () => {
         ?.conditions,
     ).toEqual([]);
   });
-  it("adding one it has, or removing one it lacks, changes nothing", () => {
-    expect("noop" in run("add", "tired")).toBe(true);
-    expect("noop" in run("remove", "prone")).toBe(true);
+  // review m9-fixes-2 P2-1, P2-2: the same event and the same file, whatever the truth was
+  it("adding one it has, or removing one it lacks, is still an event that writes the file", () => {
+    for (const [op, name] of [
+      ["add", "tired"],
+      ["remove", "prone"],
+    ] as const) {
+      const p = ok(run(op, name));
+      expect(p.changes).toHaveLength(1);
+      expect(parseEntityFile(written(p.changes[0])).header?.conditions).toEqual(
+        ["tired"],
+      );
+    }
     expect(code(run("add", "Not Valid"))).toBe("USAGE");
   });
 });

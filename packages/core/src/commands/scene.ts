@@ -4,6 +4,7 @@ import type { Claim } from "../knowledge/knowledge.ts";
 import { visibleClaims } from "../knowledge/knowledge.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
 import type { EngineState } from "../state.ts";
+import { shownTimer } from "../time/masks.ts";
 import { timeLeft, timerOf } from "../time/timers.ts";
 import {
   believedConditions,
@@ -49,14 +50,19 @@ const heldOf = (
   history: HeldHistory,
 ): Held => {
   const belief =
-    lens.view === "gm" ? null : believedConditions(e, lens.viewers, history);
+    lens.view === "gm"
+      ? null
+      : believedConditions(e, lens.viewers, history, timing?.engine.masks);
   const conditions = belief ? belief.conditions : e.header.conditions;
   if (!conditions.length) return {};
   const left = timing
     ? conditions.flatMap((c) => {
         if (belief && !belief.current.has(c)) return [];
+        // a player view's time left is the party's world's (time/masks.ts)
         const t = timeLeft(
-          timerOf(timing.engine.timers, e.header.id, c),
+          belief
+            ? shownTimer(timing.engine, e.header.conditions, e.header.id, c)
+            : timerOf(timing.engine.timers, e.header.id, c),
           timing.engine.clock,
           timing.engine.fight,
           timing.minutesPerDay,

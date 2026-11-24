@@ -1,6 +1,8 @@
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { type HeldChange, metOf } from "../log/heldChanges.ts";
 import { eventSpecOf } from "../log/registry.ts";
+import type { Mask } from "../state.ts";
+import { shownConditions } from "../time/masks.ts";
 import type { Entity } from "../world.ts";
 
 type CounterChange = Extract<HeldChange, { kind: "counter" }> & {
@@ -13,9 +15,11 @@ type ConditionChange = Extract<HeldChange, { kind: "condition" }> & {
 /**
  * Every change the log's events made to counters and conditions (EventSpec.held), per holder
  * and key, in the order of the log; undone events are left out, so an undo gives back what the
- * views believed before. What arrivals let the party see (EventSpec.meets) comes after the
- * event's own changes, as an observation of each condition the holder had then or was known
- * by the log to have had.
+ * views believed before. A condition's changes are those of the party's world (time/masks.ts):
+ * a --gm one is left out, and one a --gm change left otherwise in the truth is read as the
+ * party's world had it. What meetings let the party see (EventSpec.meets) comes after the
+ * event's own changes, as an observation of each condition the holder had then in that world,
+ * or that the log knew them to have had.
  */
 export interface HeldHistory {
   readonly counters: ReadonlyMap<string, readonly CounterChange[]>;
@@ -68,9 +72,9 @@ export function heldHistory(events: readonly EventLine[]): HeldHistory {
         const list = counters.get(k) ?? [];
         list.push({ ...c, seq: e.seq });
         counters.set(k, list);
-      } else if (c.kind === "condition") {
+      } else if (c.kind === "condition" && c.gm !== true) {
         const list = conditions.get(k) ?? [];
-        list.push({ ...c, seq: e.seq });
+        list.push({ ...c, ...(c.seen ?? {}), seq: e.seq });
         conditions.set(k, list);
       }
     }
@@ -156,10 +160,10 @@ export interface ConditionBelief {
  * Whether `viewers` believe `holder` has `condition` just before event `upTo`: as the latest
  * change any of them witnessed, or the latest time they saw or were told of it (an observation),
  * left it. Without one, a viewer who is the holder knows what it was before the log changed it,
- * or as its file has it when no event ever did (a condition from before Bardo logged who saw
- * it, which only the holder's own history showed); anyone else knows nothing of it. Their news
- * is current only when they witnessed the latest change itself: an observation tells whether the
- * holder has it, never how long it lasts.
+ * or as the party's world has it (`truthHeld`) when no event ever did (a condition from before
+ * Bardo logged who saw it, which only the holder's own history showed); anyone else knows
+ * nothing of it. Their news is current only when they witnessed the latest change itself: an
+ * observation tells whether the holder has it, never how long it lasts.
  */
 export function conditionBelief(
   history: HeldHistory,
@@ -187,30 +191,35 @@ export function conditionBelief(
       current: bestChange >= 0 && bestChange === lastChange,
     };
   if (!viewers.includes(holder)) return { held: false, current: false };
-  const first = all[0];
+  // what someone else saw or was told is no change of it
+  const first = all.find((c) => c.observed !== true);
   return first
     ? { held: first.before, current: false }
     : { held: truthHeld, current: true };
 }
 
 /**
- * The conditions `viewers` believe an entity has (conditionBelief), its file's order first, and
- * those whose latest news they have. The GM view's are the file's.
+ * The conditions `viewers` believe an entity has (conditionBelief), by name, and those whose
+ * latest news they have. `masks` are the engine's (time/masks.ts): no belief starts from what a
+ * --gm change did, and the order is the names', not the file's, which a --gm change can reorder.
+ * The GM view's are the file's.
  */
 export function believedConditions(
   e: Entity,
   viewers: readonly string[],
   history: HeldHistory,
+  masks: readonly Mask[] | undefined,
 ): { readonly conditions: string[]; readonly current: ReadonlySet<string> } {
   const prefix = keyOf(e.header.id, "");
+  const shown = shownConditions(e.header.id, e.header.conditions, masks);
   const names = [
     ...new Set([
-      ...e.header.conditions,
+      ...shown,
       ...[...history.conditions.keys()]
         .filter((k) => k.startsWith(prefix))
         .map((k) => k.slice(prefix.length)),
     ]),
-  ];
+  ].sort();
   const conditions: string[] = [];
   const current = new Set<string>();
   for (const c of names) {
@@ -219,7 +228,7 @@ export function believedConditions(
       e.header.id,
       c,
       viewers,
-      e.header.conditions.includes(c),
+      shown.includes(c),
     );
     if (!b.held) continue;
     conditions.push(c);

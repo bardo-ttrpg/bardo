@@ -42,14 +42,13 @@ import { formatDuration } from "../time/duration.ts";
 import { type Fired, passTime } from "../time/schedule.ts";
 import {
   type EndedSeen,
-  endConditions,
   endedData,
   endedSummary,
   endedView,
   endedWitnessed,
+  endsBy,
+  endTimed,
   metOnArrival,
-  passTimers,
-  roundEnding,
 } from "../time/timers.ts";
 import { HIDDEN, type Lens, redactKeys } from "../views/lens.ts";
 import { routineWhere, standingAt } from "../world/whereabouts.ts";
@@ -549,17 +548,14 @@ export function decideFightTurn(
     ({ changes, fired, schedule } = passed);
     warnings.push(...passed.warnings);
   }
-  const clockTimers = passTimers(engine, to, world.entities, changes);
-  const rounds = newRound
-    ? roundEnding(clockTimers.timers, next.round)
-    : { ending: [], keep: clockTimers.timers };
-  const roundEnded = endConditions(
-    rounds.ending,
+  const roundEnded = endTimed(
+    engine,
+    endsBy(to, newRound ? next.round : undefined),
     world.entities,
-    clockTimers.changes,
+    changes,
   );
   const ended = endedWitnessed(
-    [...clockTimers.ended, ...roundEnded.ended],
+    roundEnded.ended,
     world.entities,
     roundEnded.changes,
     world.calendar ?? null,
@@ -573,6 +569,7 @@ export function decideFightTurn(
         engine.clock,
         to,
         world.config.party,
+        roundEnded.masks,
       )
     : [];
   const who = current.id;
@@ -599,7 +596,8 @@ export function decideFightTurn(
       clock: to,
       schedule,
       fight: next,
-      timers: rounds.keep,
+      timers: roundEnded.timers,
+      masks: roundEnded.masks,
     },
     output: {
       action: "turn",
@@ -872,8 +870,7 @@ export function decideFightEnd(
     }));
   const t = tally(checks);
   const hits = hitsOf(f, input.effects ?? []);
-  const rounds = roundEnding(engine.timers, null);
-  const done = endConditions(rounds.ending, world.entities, []);
+  const done = endTimed(engine, endsBy(null, null), world.entities, []);
   const ended = endedWitnessed(
     done.ended,
     world.entities,
@@ -901,7 +898,7 @@ export function decideFightEnd(
       ...(ended.length ? { ended: endedData(ended) } : {}),
     },
     changes: done.changes,
-    state: { ...engine, fight: null, timers: rounds.keep },
+    state: { ...engine, fight: null, timers: done.timers, masks: done.masks },
     output: {
       action: "end",
       ...fightStatus(f),

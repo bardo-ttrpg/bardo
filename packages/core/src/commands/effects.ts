@@ -17,6 +17,7 @@ import {
 import type { Rng } from "../rng.ts";
 import {
   COST,
+  type Duration,
   durationText,
   type Effect,
   type EffectAction,
@@ -27,11 +28,22 @@ import {
   type EngineState,
   type Fight,
   MAX_CLOCK_MINUTES,
+  MAX_MASKS,
   MAX_TIMERS,
+  type Mask,
   type Timer,
 } from "../state.ts";
 import { parseDuration } from "../time/duration.ts";
-import { dropTimer, setTimer, withHeaderEdits } from "../time/timers.ts";
+import {
+  effectStep,
+  endOf,
+  type Layer,
+  shownLayer,
+  truthLayer,
+  withMask,
+  withTimer,
+} from "../time/masks.ts";
+import { withHeaderEdits } from "../time/timers.ts";
 import { partyHolder } from "../views/held.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
@@ -84,6 +96,8 @@ export type AppliedEffect =
       readonly lasts: string | null;
       /** False when the holder already had it (or, to remove, did not). */
       readonly changed: boolean;
+      /** Whether the party's world had it before, where a --gm change left the truth otherwise (time/masks.ts). */
+      readonly shownHad?: boolean;
     };
 
 /** Who an effect's `self` and `target` are for one way the check can come out. */
@@ -129,6 +143,8 @@ function bandRefusal(
   const conditions = new Map<string, Set<string>>();
   const startOf = new Map<string, number | null>();
   let timers = world.engine.timers?.length ?? 0;
+  // a --gm check's conditions can each leave the party's world otherwise (time/masks.ts)
+  let masks = world.engine.masks?.length ?? 0;
   for (const { e, sides } of items) {
     const a = e.action;
     const holder = whoOf(a, sides);
@@ -141,6 +157,12 @@ function bandRefusal(
         : refuse("TARGET_REQUIRED");
     const id = holder.header.id;
     if (a.kind === "condition") {
+      if (world.gm && ++masks > MAX_MASKS)
+        return refuse(
+          "TOO_LARGE",
+          `At most ${MAX_MASKS} conditions a --gm change leaves hidden at once.`,
+          "Show some of them to the party first: bardo condition <id> add|remove <name> in front of them.",
+        );
       const held = conditions.get(id) ?? new Set(holder.header.conditions);
       conditions.set(id, held);
       if (a.op === "remove") {
@@ -298,11 +320,23 @@ export function effectsRefusal(
 export interface EffectsApplied {
   readonly changes: FileWrite[];
   readonly timers: Timer[];
+  readonly masks: Mask[];
   readonly fight: Fight | null;
   readonly applied: AppliedEffect[];
   readonly rolls: RollDraft[];
   readonly defeated: string[];
   readonly warnings: Warning[];
+}
+
+/** When a condition an effect adds for `d` ends: a clock minute, or a round of the running fight; null for none. */
+function endFor(d: Duration | null, world: EffectWorld): Layer["end"] {
+  if (d === null) return null;
+  if (d.kind === "rounds")
+    return world.engine.fight
+      ? { round: world.engine.fight.round + d.rounds }
+      : null;
+  const p = parseDuration(d.text, world.minutesPerDay);
+  return p.ok ? endOf({ minute: world.engine.clock + p.minutes }) : null;
 }
 
 /**
@@ -327,6 +361,7 @@ export function applyEffects(
   const headers = new Map<string, EntityHeader>();
   const head = (e: Entity) => headers.get(e.header.id) ?? e.header;
   let timers = [...(world.engine.timers ?? [])];
+  let masks = [...(world.engine.masks ?? [])];
   const applied: AppliedEffect[] = [];
   const rolls: RollDraft[] = [];
   const warnings: Warning[] = [];
@@ -343,41 +378,28 @@ export function applyEffects(
     const h = head(holder);
     const text = effectText(e);
     if (a.kind === "condition") {
-      const has = h.conditions.includes(a.condition);
-      if (a.op === "remove") {
-        if (has)
-          headers.set(id, {
-            ...h,
-            conditions: h.conditions.filter((c) => c !== a.condition),
-          });
-        timers = dropTimer(timers, id, a.condition);
-      } else {
-        const timedBefore = timers.some(
-          (t) => t.holder === id && t.condition === a.condition,
-        );
-        if (!has)
-          headers.set(id, { ...h, conditions: [...h.conditions, a.condition] });
-        const d = a.duration;
-        // A condition held with no end keeps none; a timed one gets the new end.
-        if (d !== null && (!has || timedBefore)) {
-          if (d.kind === "rounds" && world.engine.fight)
-            timers = setTimer(timers, {
-              holder: id,
-              condition: a.condition,
-              round: world.engine.fight.round + d.rounds,
-            });
-          else if (d.kind === "clock") {
-            const p = parseDuration(d.text, world.minutesPerDay);
-            if (p.ok)
-              timers = setTimer(timers, {
-                holder: id,
-                condition: a.condition,
-                minute: world.engine.clock + p.minutes,
-              });
-          }
-        } else if (d === null && timedBefore)
-          timers = dropTimer(timers, id, a.condition);
-      }
+      // the truth, and the party's world (time/masks.ts): a --gm check changes the truth alone
+      const truthBefore = truthLayer(h.conditions, timers, id, a.condition);
+      const shownBefore = shownLayer(
+        { timers, masks },
+        h.conditions,
+        id,
+        a.condition,
+      );
+      const end = endFor(a.duration, world);
+      const truth = effectStep(truthBefore, a.op, end);
+      const shown = roll.gm ? shownBefore : effectStep(shownBefore, a.op, end);
+      const has = truthBefore.held;
+      headers.set(id, {
+        ...h,
+        conditions: truth.held
+          ? has
+            ? h.conditions
+            : [...h.conditions, a.condition]
+          : h.conditions.filter((c) => c !== a.condition),
+      });
+      timers = withTimer(timers, id, a.condition, truth);
+      masks = withMask(masks, id, a.condition, shown, truth);
       applied.push({
         kind: "condition",
         band: e.band,
@@ -387,6 +409,9 @@ export function applyEffects(
         op: a.op,
         lasts: a.duration === null ? null : durationText(a.duration),
         changed: has !== (a.op === "add"),
+        ...(!roll.gm && shownBefore.held !== has
+          ? { shownHad: shownBefore.held }
+          : {}),
       });
       continue;
     }
@@ -457,6 +482,14 @@ export function applyEffects(
     const h = headers.get(id) ?? e?.header;
     if (h && !h.conditions.includes(DEFEATED))
       headers.set(id, { ...h, conditions: [...h.conditions, DEFEATED] });
+    // the party's world sees the defeat too, whatever a --gm change did
+    masks = withMask(
+      masks,
+      id,
+      DEFEATED,
+      { held: true, end: null },
+      truthLayer([DEFEATED], timers, id, DEFEATED),
+    );
   }
   if (defeat.defeated.length) warnings.push(...oneSideLeft(defeat.fight));
   const ids = [...new Set([...touched, ...defeat.defeated])];
@@ -469,6 +502,7 @@ export function applyEffects(
   return {
     changes,
     timers,
+    masks,
     fight: defeat.fight,
     applied,
     rolls,
@@ -488,7 +522,10 @@ export function appliedView(
   before: number | null = a.kind === "counter" ? a.before : null,
 ) {
   const who = lens.display(a.who);
-  if (a.kind === "condition") return { ...a, who };
+  if (a.kind === "condition") {
+    const { shownHad: _, ...rest } = a;
+    return { ...rest, who };
+  }
   const player = lens.kind !== "gm";
   const hide: {
     amount?: Hidden;

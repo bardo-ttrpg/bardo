@@ -340,7 +340,14 @@ function partingEvents(
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
     if (e.undoes !== null || undone.has(e.seq)) continue;
     const spec = eventSpecOf(e);
-    const held = spec?.held?.(e.data) ?? [];
+    // a party view reads conditions in the party's world: no --gm change, and the rest as it had them
+    const held = (spec?.held?.(e.data) ?? []).flatMap((c): HeldChange[] =>
+      view.gm || c.kind !== "condition"
+        ? [c]
+        : c.gm
+          ? []
+          : [{ ...c, ...(c.seen ?? {}) }],
+    );
     if (!isStoryEvent(e)) {
       if (view.gm || e.data.gm !== true)
         for (const c of held) {

@@ -5,40 +5,38 @@ import {
   parseEntityFile,
   serializeEntityFile,
 } from "../entity/entityFile.ts";
-import type { EngineState, Fight, Timer } from "../state.ts";
+import type { EngineState, Fight, Mask, Timer } from "../state.ts";
 import type { Lens } from "../views/lens.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { Entity } from "../world.ts";
 import type { CalendarDef } from "./calendar.ts";
 import { formatDuration } from "./duration.ts";
-
-const sameTimer = (a: Pick<Timer, "holder" | "condition">) => (b: Timer) =>
-  a.holder === b.holder && a.condition === b.condition;
-
-/** The timers with this condition's timer set (replacing any it had). */
-export const setTimer = (timers: readonly Timer[], t: Timer): Timer[] => [
-  ...timers.filter((x) => !sameTimer(t)(x)),
-  t,
-];
-
-/** The timers without this condition's timer. */
-export const dropTimer = (
-  timers: readonly Timer[],
-  holder: string,
-  condition: string,
-): Timer[] => timers.filter((x) => !sameTimer({ holder, condition })(x));
+import {
+  type Ends,
+  endOf,
+  maskOf,
+  sameLayer,
+  shownConditions,
+  truthLayer,
+} from "./masks.ts";
 
 export const timerOf = (
   timers: readonly Timer[] | undefined,
   holder: string,
   condition: string,
 ): Timer | null =>
-  (timers ?? []).find(sameTimer({ holder, condition })) ?? null;
+  (timers ?? []).find(
+    (t) => t.holder === holder && t.condition === condition,
+  ) ?? null;
 
 /** A condition that ended by itself: who held it, and which. */
 export interface Ended {
   readonly holder: string;
   readonly condition: string;
+  /** It ended in the truth only: a --gm change had left the party's world otherwise (time/masks.ts), so no player view sees it. */
+  readonly gm?: true;
+  /** It ended in the party's world only: its end there came, the truth's did not. */
+  readonly shown?: true;
 }
 
 /**
@@ -78,7 +76,7 @@ export function withHeaderEdits(
  * Ends the conditions whose timers say so, on top of `changes`: each holder loses the condition
  * (one it no longer holds is skipped). Returns the files and what ended, in timer order.
  */
-export function endConditions(
+function endConditions(
   ending: readonly Timer[],
   entities: ReadonlyMap<string, Entity>,
   changes: readonly FileWrite[],
@@ -100,46 +98,62 @@ export function endConditions(
   return { changes: out, ended };
 }
 
-/** The clock timers that end by minute `to`, and the timers left. */
-export const clockEnding = (
-  timers: readonly Timer[] | undefined,
-  to: number,
-) => ({
-  ending: (timers ?? []).filter(
-    (t) => t.minute !== undefined && t.minute <= to,
-  ),
-  keep: (timers ?? []).filter(
-    (t) => !(t.minute !== undefined && t.minute <= to),
-  ),
-});
-
-/** The round timers that end when round `round` begins (or, with null, when the fight ends). */
-export const roundEnding = (
-  timers: readonly Timer[] | undefined,
-  round: number | null,
-) => {
-  const ends = (t: Timer) =>
-    t.round !== undefined && (round === null || t.round <= round);
-  return {
-    ending: (timers ?? []).filter(ends),
-    keep: (timers ?? []).filter((t) => !ends(t)),
-  };
-};
-
 /**
- * Lets the clock reach `to` for the conditions with clock timers: those due end in this event, on
- * top of `changes`. The engine's other fields are left to the caller.
+ * Ends what is due by `due` in both worlds (time/masks.ts), on top of `changes`: the truth's
+ * timers end their conditions in the files, the masks' end them in the party's world. An end in
+ * the truth of a condition a --gm change masks is the GM's (`gm`); an end in the party's world
+ * alone changes no file (`shown`). Masks that come to agree with the truth go. What ended is in
+ * holder and condition order, the same whatever order the timers were set in.
  */
-export function passTimers(
-  engine: EngineState,
-  to: number,
+export function endTimed(
+  engine: Pick<EngineState, "timers" | "masks">,
+  due: (t: Ends) => boolean,
   entities: ReadonlyMap<string, Entity>,
   changes: readonly FileWrite[],
-): { changes: FileWrite[]; ended: Ended[]; timers: Timer[] } {
-  const { ending, keep } = clockEnding(engine.timers, to);
-  const r = endConditions(ending, entities, changes);
-  return { ...r, timers: keep };
+): { changes: FileWrite[]; ended: Ended[]; timers: Timer[]; masks: Mask[] } {
+  const timers = engine.timers ?? [];
+  const truth = endConditions(timers.filter(due), entities, changes);
+  const keep = timers.filter((t) => !due(t));
+  const masks = engine.masks ?? [];
+  const ended: Ended[] = truth.ended.map((e) =>
+    maskOf(masks, e.holder, e.condition) ? { ...e, gm: true as const } : e,
+  );
+  const ends = (m: Mask) => m.held && endOf(m) !== null && due(m);
+  for (const m of masks)
+    if (ends(m))
+      ended.push({ holder: m.holder, condition: m.condition, shown: true });
+  const after = entitiesAfter(entities, truth.changes);
+  const left = masks
+    .map(
+      (m): Mask =>
+        ends(m) ? { holder: m.holder, condition: m.condition, held: false } : m,
+    )
+    .filter(
+      (m) =>
+        !sameLayer(
+          { held: m.held, end: endOf(m) },
+          truthLayer(
+            after.get(m.holder)?.header.conditions ?? [],
+            keep,
+            m.holder,
+            m.condition,
+          ),
+        ),
+    );
+  const order = (e: Ended) =>
+    `${e.holder}\u0000${e.condition}\u0000${e.shown ? 1 : 0}`;
+  ended.sort((a, b) =>
+    order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0,
+  );
+  return { changes: truth.changes, ended, timers: keep, masks: left };
 }
+
+/** Due when the clock reaches `to`, and (with a round) when that round of the fight begins; `round` null: the fight ends. */
+export const endsBy = (to: number | null, round?: number | null) => (t: Ends) =>
+  (to !== null && t.minute !== undefined && t.minute <= to) ||
+  (round !== undefined &&
+    t.round !== undefined &&
+    (round === null || t.round <= round));
 
 /** How much longer a timed condition lasts, as text: "2 rounds", "1h30m"; null for none. */
 export function timeLeft(
@@ -196,7 +210,7 @@ export function endedWitnessed(
     const e = after.get(x.holder);
     return {
       ...x,
-      witnesses: e ? presentAt(e, after, calendar, minute) : [],
+      witnesses: e && !x.gm ? presentAt(e, after, calendar, minute) : [],
     };
   });
 }
@@ -209,10 +223,10 @@ export interface Met {
 }
 
 /**
- * What the party members who arrived somewhere in an event saw there: the conditions of everyone
- * and everything at the place they reached, as the event leaves them, of those they were not
- * already with before it. Those who travel together learn nothing of each other by it, and
- * nobody learns anything by someone else walking in.
+ * Who met whom in an event: each party member who came to be at the same place as someone (or
+ * something) they were not with before it, whoever of them moved, sees that one's conditions as
+ * the event leaves them, in the party's world (time/masks.ts): a --gm change shows to nobody this
+ * way either. Those who travel together learn nothing of each other by it.
  */
 export function metOnArrival(
   entities: ReadonlyMap<string, Entity>,
@@ -221,6 +235,7 @@ export function metOnArrival(
   from: number,
   to: number,
   party: readonly string[],
+  masks: readonly Mask[] | undefined,
 ): Met[] {
   const before = standingAt(entities, calendar, from);
   const after = standingAt(entitiesAfter(entities, changes), calendar, to);
@@ -228,24 +243,22 @@ export function metOnArrival(
     const e = standing.get(id);
     return e ? placeOfEntity(e, standing) : null;
   };
-  const arrived = party.flatMap((p) => {
-    const was = placeIn(before, p);
-    const now = placeIn(after, p);
-    return now !== null && now !== was ? [{ p, was, now }] : [];
-  });
-  if (arrived.length === 0) return [];
   const out: Met[] = [];
   for (const [id, e] of [...after].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const now = placeOfEntity(e, after);
+    const now = placeIn(after, id);
     if (now === null) continue;
     const was = placeIn(before, id);
-    const witnesses = arrived
-      .filter(
-        (a) => a.now === now && a.p !== id && !(was !== null && a.was === was),
-      )
-      .map((a) => a.p);
+    const witnesses = party.filter((p) => {
+      if (p === id || placeIn(after, p) !== now) return false;
+      const pWas = placeIn(before, p);
+      return !(was !== null && pWas === was);
+    });
     if (witnesses.length)
-      out.push({ holder: id, conditions: [...e.header.conditions], witnesses });
+      out.push({
+        holder: id,
+        conditions: shownConditions(id, e.header.conditions, masks),
+        witnesses,
+      });
   }
   return out;
 }
@@ -256,6 +269,8 @@ export const endedData = (ended: readonly EndedSeen[]) =>
     holder: e.holder,
     condition: e.condition,
     witnesses: e.witnesses,
+    ...(e.gm ? { gm: true } : {}),
+    ...(e.shown ? { shown: true } : {}),
   }));
 
 /**
@@ -268,11 +283,12 @@ export const endedView = (
   knew: (holder: string, condition: string) => boolean = () => true,
 ) =>
   ended
-    .filter(
-      (e) =>
-        lens.kind === "gm" ||
-        (knew(e.holder, e.condition) &&
-          (e.witnesses ?? []).some((w) => lens.viewers.includes(w))),
+    .filter((e) =>
+      lens.kind === "gm"
+        ? !e.shown
+        : !e.gm &&
+          knew(e.holder, e.condition) &&
+          (e.witnesses ?? []).some((w) => lens.viewers.includes(w)),
     )
     .map((e) => ({ who: lens.display(e.holder), condition: e.condition }));
 export type EndedView = ReturnType<typeof endedView>;
@@ -283,5 +299,8 @@ export const endedSummary = (
   nameOf: (id: string) => string,
 ) =>
   ended
-    .map((e) => `; ${nameOf(e.holder)} is no longer ${e.condition}`)
+    .map(
+      (e) =>
+        `; ${e.shown ? "as the party's world has it, " : ""}${nameOf(e.holder)} is no longer ${e.condition}`,
+    )
     .join("");

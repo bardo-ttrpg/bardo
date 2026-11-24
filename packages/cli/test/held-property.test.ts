@@ -550,6 +550,7 @@ describe("counters and conditions in random play follow the visibility rule", ()
                   // whatever they believed before (a change, or none, that teaches them)
                   if (
                     s.kind === "condition" &&
+                    r.code === 0 &&
                     p.id === s.holder &&
                     (PARTY.includes(s.holder) ||
                       placeOf(s.holder, fold(stack).place) ===

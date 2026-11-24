@@ -110,7 +110,7 @@ const tw = {
 
 describe("a condition with a duration", () => {
   const wren = world.get("wren") ?? null;
-  it("ends on the clock: --for sets a timer, adding again or removing it clears it", () => {
+  it("ends on the clock: --for sets a timer, adding again keeps it, removing it clears it", () => {
     const p = ok(
       decideCondition(
         { id: "wren", op: "add", name: "dazed", for: "10m" },
@@ -134,8 +134,11 @@ describe("a condition with a duration", () => {
         ctxOf(timed),
       ),
     );
-    expect(again.changes).toEqual([]);
-    expect(again.state?.timers).toEqual([]);
+    // review m9-fixes-2: an event that writes the file whatever it changed, and the end it had stays
+    expect(again.changes).toHaveLength(1);
+    expect(again.state?.timers).toEqual([
+      { holder: "wren", condition: "dazed", minute: 10 },
+    ]);
     const gone = ok(
       decideCondition(
         { id: "wren", op: "remove", name: "dazed" },
@@ -144,12 +147,14 @@ describe("a condition with a duration", () => {
       ),
     );
     expect(gone.state?.timers).toEqual([]);
-    const same = decideCondition(
-      { id: "wren", op: "add", name: "dazed", for: "10m" },
-      { entity: dazed },
-      ctxOf(timed),
+    const same = ok(
+      decideCondition(
+        { id: "wren", op: "add", name: "dazed", for: "10m" },
+        { entity: dazed },
+        ctxOf(timed),
+      ),
     );
-    expect("noop" in same).toBe(true);
+    expect(same.changes).toHaveLength(1);
   });
   it("in rounds needs a running fight and the combat module", () => {
     const add = (state: EngineState, combatOn: boolean) =>

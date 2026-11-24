@@ -12,8 +12,9 @@ import {
   endedSummary,
   endedView,
   endedWitnessed,
+  endsBy,
+  endTimed,
   metOnArrival,
-  passTimers,
 } from "../time/timers.ts";
 import { planRoute } from "../travel/route.ts";
 import type { Lens, Shown } from "../views/lens.ts";
@@ -285,7 +286,7 @@ export function decideMove(
           : null;
   const passed = passTime(engine, reach, { ...world, where }, ctx);
   if (isRefusal(passed)) return passed;
-  const timed = passTimers(engine, reach, world.entities, [
+  const timed = endTimed(engine, endsBy(reach), world.entities, [
     ...arrive(movers, input.to),
     ...passed.changes,
   ]);
@@ -303,6 +304,7 @@ export function decideMove(
     engine.clock,
     reach,
     world.config.party,
+    timed.masks,
   );
   const starts = [...new Set(Object.values(from))].map((p) =>
     p === null ? "nowhere" : nameOf(world.entities, p),
@@ -329,6 +331,7 @@ export function decideMove(
       clock: reach,
       schedule: passed.schedule,
       timers: timed.timers,
+      masks: timed.masks,
     },
     output: {
       movers: [...ids],
@@ -438,7 +441,7 @@ export function decideTravel(
   const where = underway(world.entities, world.calendar, ids, legs);
   const passed = passTime(engine, leave, { ...world, where }, ctx);
   if (isRefusal(passed)) return passed;
-  const timed = passTimers(engine, leave, world.entities, [
+  const timed = endTimed(engine, endsBy(leave), world.entities, [
     ...arrive(movers, input.to),
     ...passed.changes,
   ]);
@@ -456,6 +459,7 @@ export function decideTravel(
     engine.clock,
     leave,
     world.config.party,
+    timed.masks,
   );
   const span = (n: number) =>
     formatDuration(n, minutesPerDay(world.calendar)).replace(/^0m$/, "0 min");
@@ -494,6 +498,7 @@ export function decideTravel(
       clock: leave,
       schedule: passed.schedule,
       timers: timed.timers,
+      masks: timed.masks,
     },
     output: {
       movers: [...ids],

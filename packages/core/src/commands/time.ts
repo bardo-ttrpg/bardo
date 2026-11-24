@@ -16,8 +16,9 @@ import {
   endedSummary,
   endedView,
   endedWitnessed,
+  endsBy,
+  endTimed,
   metOnArrival,
-  passTimers,
 } from "../time/timers.ts";
 import type { Lens } from "../views/lens.ts";
 import { routineWhere } from "../world/whereabouts.ts";
@@ -138,7 +139,7 @@ export function decideTimeAdvance(
     ctx,
   );
   if (isRefusal(passed)) return passed;
-  const timed = passTimers(engine, to, world.entities, passed.changes);
+  const timed = endTimed(engine, endsBy(to), world.entities, passed.changes);
   const ended = endedWitnessed(
     timed.ended,
     world.entities,
@@ -153,6 +154,7 @@ export function decideTimeAdvance(
     engine.clock,
     to,
     world.config.party,
+    timed.masks,
   );
   const span = formatDuration(d.minutes, minutesPerDay(world.calendar));
   const from = clockView(engine.clock, world.calendar);
@@ -178,6 +180,7 @@ export function decideTimeAdvance(
       clock: to,
       schedule: passed.schedule,
       timers: timed.timers,
+      masks: timed.masks,
     },
     output: {
       from,

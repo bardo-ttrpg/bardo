@@ -109,15 +109,15 @@ exit 0
 
 $ bardo condition wren add prone
 exit 0
-Nothing changed: Wren already has prone.
+Wren is prone. Conditions: prone.
 
 $ bardo condition wren add prone
 exit 0
-Nothing changed: Wren already has prone.
+Wren is prone. Conditions: prone.
 
 $ bardo condition wren add prone --json
 exit 0
-{"ok":true,"command":"condition","revision":25,"data":{"id":"wren","condition":"prone","op":"add","conditions":["prone"],"partySaw":true,"name":"Wren"},"warnings":[]}
+{"ok":true,"command":"condition","revision":28,"data":{"id":"wren","condition":"prone","op":"add","conditions":["prone"],"partySaw":true,"name":"Wren"},"warnings":[]}
 
 $ bardo condition wren remove prone
 exit 0
@@ -125,19 +125,19 @@ Wren is no longer prone. Conditions: none.
 
 $ bardo undo
 exit 0
-Undid event 26 (condition: Wren is no longer prone). Restored: Wren.
+Undid event 29 (condition: Wren is no longer prone). Restored: Wren.
 
 $ bardo condition wren remove prone --json
 exit 0
-{"ok":true,"command":"condition","revision":28,"data":{"id":"wren","condition":"prone","op":"remove","conditions":[],"partySaw":true,"name":"Wren"},"warnings":[]}
+{"ok":true,"command":"condition","revision":31,"data":{"id":"wren","condition":"prone","op":"remove","conditions":[],"partySaw":true,"name":"Wren"},"warnings":[]}
 
 $ bardo condition wren remove dazed
 exit 0
-Nothing changed: Wren does not have dazed.
+Wren is not dazed. Conditions: none.
 
 $ bardo condition wren remove dazed --json
 exit 0
-{"ok":true,"command":"condition","revision":28,"data":{"id":"wren","condition":"dazed","op":"remove","conditions":[],"partySaw":true,"name":"Wren"},"warnings":[]}
+{"ok":true,"command":"condition","revision":33,"data":{"id":"wren","condition":"dazed","op":"remove","conditions":[],"partySaw":true,"name":"Wren"},"warnings":[]}
 
 $ bardo condition hooded-pilgrim add frightened
 exit 0
@@ -145,11 +145,11 @@ a hooded pilgrim is now frightened. Conditions: frightened.
 
 $ bardo undo
 exit 0
-Undid event 29 (condition: a hooded pilgrim is now frightened). Restored: a hooded pilgrim.
+Undid event 34 (condition: a hooded pilgrim is now frightened). Restored: a hooded pilgrim.
 
 $ bardo condition hooded-pilgrim add frightened --json
 exit 0
-{"ok":true,"command":"condition","revision":31,"data":{"condition":"frightened","op":"add","conditions":["frightened"],"partySaw":true,"name":"a hooded pilgrim"},"warnings":[]}
+{"ok":true,"command":"condition","revision":36,"data":{"condition":"frightened","op":"add","conditions":["frightened"],"partySaw":true,"name":"a hooded pilgrim"},"warnings":[]}
 
 $ bardo condition nobody-here add prone
 exit 2

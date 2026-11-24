@@ -19,10 +19,15 @@ export type HeldChange =
       readonly kind: "condition";
       readonly holder: string;
       readonly key: string;
+      /** In the truth. */
       readonly before: boolean;
       readonly after: boolean;
       /** Who learned it: whoever was where the holder was; none for a --gm change. */
       readonly witnesses: readonly string[];
+      /** A --gm change, or an end of what one left (time/masks.ts): only the truth has it, and no player view reads it. */
+      readonly gm?: true;
+      /** In the party's world, where a --gm change left it otherwise than the truth: what player views read. */
+      readonly seen?: { readonly before: boolean; readonly after: boolean };
       /**
        * Seen or told, not changed (an arrival, learn --condition): the witnesses learn whether
        * the holder has it, not how long it lasts.
@@ -89,6 +94,9 @@ export function conditionEventChanges(d: Data): HeldChange[] {
       before: typeof d.had === "boolean" ? d.had : !add,
       after: add,
       witnesses: ids(d.witnesses),
+      ...(typeof d.shownHad === "boolean"
+        ? { seen: { before: d.shownHad, after: add } }
+        : {}),
     },
   ];
 }
@@ -123,6 +131,10 @@ export function rollEventChanges(d: Data): HeldChange[] {
         before: add ? !changed : changed,
         after: add,
         witnesses,
+        ...(gm ? { gm: true as const } : {}),
+        ...(!gm && typeof a.shownHad === "boolean"
+          ? { seen: { before: a.shownHad, after: add } }
+          : {}),
       });
     }
   }
@@ -156,18 +168,28 @@ export function endedChanges(d: Data): HeldChange[] {
     if (!isRecord(x)) return [];
     const holder = str(x.holder);
     const key = str(x.condition);
-    return holder === null || key === null
-      ? []
-      : [
-          {
-            kind: "condition",
-            holder,
-            key,
-            before: true,
-            after: false,
-            witnesses: ids(x.witnesses),
-          },
-        ];
+    if (holder === null || key === null) return [];
+    const base = { kind: "condition" as const, holder, key };
+    // an end in the party's world alone leaves the truth as it was
+    if (x.shown === true)
+      return [
+        {
+          ...base,
+          before: false,
+          after: false,
+          witnesses: ids(x.witnesses),
+          seen: { before: true, after: false },
+        },
+      ];
+    return [
+      {
+        ...base,
+        before: true,
+        after: false,
+        witnesses: x.gm === true ? [] : ids(x.witnesses),
+        ...(x.gm === true ? { gm: true as const } : {}),
+      },
+    ];
   });
 }
 

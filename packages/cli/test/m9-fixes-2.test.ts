@@ -170,15 +170,17 @@ describe("a condition the party believes wrongly can be put right (P2-A)", () =>
     );
     expect(await partyViews(dir)).not.toMatch(/still|already/);
   });
-  it("where the truth and everyone's beliefs match, nothing changes", async () => {
+  it("where the truth and everyone's beliefs match, it is still an event, worded as they see it (review m9-fixes-2 P2-2)", async () => {
     const dir = fresh();
     await ok(dir, "condition", "hollis", "add", "cursed");
     const n = read(dir, ".bardo/events.jsonl").trim().split("\n").length;
     const r = await ok(dir, "condition", "hollis", "add", "cursed");
-    expect(r.stdout).toContain("Nothing changed");
+    expect(r.stdout).toContain("Hollis is cursed. Conditions: cursed.");
     const r2 = await ok(dir, "condition", "hollis", "remove", "prone");
-    expect(r2.stdout).toContain("Nothing changed");
-    expect(read(dir, ".bardo/events.jsonl").trim().split("\n")).toHaveLength(n);
+    expect(r2.stdout).toContain("Hollis is not prone.");
+    expect(read(dir, ".bardo/events.jsonl").trim().split("\n")).toHaveLength(
+      n + 2,
+    );
   });
   it("away from the party, a change and no change read alike and tell nothing", async () => {
     const dir = fresh();
@@ -226,10 +228,10 @@ describe("the party sees a holder's conditions when it arrives (P2-A)", () => {
     expect(await sceneLine(dir, "Vask", "--as", "tamsin")).toContain(
       "[poisoned]",
     );
-    // they know it now: nothing to teach
+    // they know it now: worded as no news
     expect(
       (await ok(dir, "condition", "vask", "add", "poisoned")).stdout,
-    ).toContain("Nothing changed");
+    ).toContain("Vask is poisoned.");
   });
   it("a timed condition that ended while the party was away does not show for good (the review's Hollis [cursed])", async () => {
     const dir = fresh();
@@ -247,19 +249,9 @@ describe("the party sees a holder's conditions when it arrives (P2-A)", () => {
     );
     // undoing the arrival gives back what they believed before it
     await ok(dir, "undo");
-    await ok(
-      dir,
-      "move",
-      "hollis",
-      "--to",
-      "old-mill",
-      "--force",
-      "--reason",
-      "x",
-    );
-    expect(await sceneLine(dir, "Hollis", "--as", "wren")).toContain(
-      "[cursed]",
-    );
+    expect(
+      (await ok(dir, "condition", "hollis", "add", "tired")).stdout,
+    ).toContain("Conditions as the party knows them: cursed.");
   });
   it("a --gm condition of a fellow traveller stays hidden: they arrive together", async () => {
     const dir = fresh();
@@ -268,12 +260,16 @@ describe("the party sees a holder's conditions when it arrives (P2-A)", () => {
     await ok(dir, "travel", "wren", "tamsin", "--to", "square");
     expect(await partyViews(dir)).not.toMatch(/\[cursed\]|Conditions: cursed/);
   });
-  it("someone who walks in where the party is teaches nothing by it", async () => {
+  it("someone who walks in where the party is shows them their conditions (review m9-fixes-2 P2-3)", async () => {
     const dir = fresh();
     await ok(dir, "move", "hollis", "--to", "square");
     await ok(dir, "condition", "hollis", "add", "poisoned");
-    await ok(dir, "move", "hollis", "--to", "lantern-inn");
     expect(await partyViews(dir)).not.toContain("poisoned");
+    await ok(dir, "move", "hollis", "--to", "lantern-inn");
+    expect(await sceneLine(dir, "Hollis")).toContain("[poisoned]");
+    expect(await sceneLine(dir, "Hollis", "--as", "tamsin")).toContain(
+      "[poisoned]",
+    );
   });
   it("arriving shows no time left: the party sees the condition, not how long it lasts", async () => {
     const dir = fresh();
@@ -289,18 +285,30 @@ describe("the party sees a holder's conditions when it arrives (P2-A)", () => {
 describe("learn --condition (P2-A)", () => {
   it("teaches one character the truth of a condition, and no one else", async () => {
     const dir = fresh();
-    await ok(dir, "move", "wren", "tamsin", "--to", "square");
-    await ok(dir, "condition", "hollis", "add", "poisoned");
+    await rule(dir, "poison", "hit: target gains poisoned");
+    await ok(
+      dir,
+      "roll",
+      "--gm",
+      "--check",
+      "poison",
+      "--who",
+      "wren",
+      "--target",
+      "hollis",
+      "--reason",
+      "a hidden dart",
+    );
+    expect(await sceneLine(dir, "Hollis")).not.toContain("poisoned");
     const r = await ok(
       dir,
       "learn",
       "wren",
-      "Hollis was poisoned at the inn",
+      "Hollis looks pale",
       "--condition",
       "hollis:poisoned",
     );
     expect(r.stdout).toContain("wren learned");
-    await ok(dir, "move", "hollis", "--to", "square");
     expect(await sceneLine(dir, "Hollis", "--as", "wren")).toContain(
       "[poisoned]",
     );
@@ -311,10 +319,21 @@ describe("learn --condition (P2-A)", () => {
   });
   it("teaches that a condition is gone", async () => {
     const dir = fresh();
+    await rule(dir, "heal", "hit: target loses cursed");
     await ok(dir, "condition", "hollis", "add", "cursed");
-    await ok(dir, "move", "wren", "tamsin", "--to", "square");
-    await ok(dir, "condition", "hollis", "remove", "cursed");
-    await ok(dir, "move", "hollis", "--to", "square");
+    await ok(
+      dir,
+      "roll",
+      "--gm",
+      "--check",
+      "heal",
+      "--who",
+      "wren",
+      "--target",
+      "hollis",
+      "--reason",
+      "a hidden cure",
+    );
     expect(await sceneLine(dir, "Hollis")).toContain("[cursed]");
     await ok(
       dir,

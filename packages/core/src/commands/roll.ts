@@ -671,6 +671,7 @@ export function decideRoll(
           ...effectWorld.engine,
           fight: applied.fight,
           timers: applied.timers,
+          masks: applied.masks,
         },
         warnings: applied.warnings,
       },
