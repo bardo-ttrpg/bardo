@@ -16,10 +16,6 @@
  *   RUN_WORDS words** the recap copies from it, with at least one GM word in it. A GM word alone
  *   never counts: ordinary words (suspicious, carefully, yesterday) fill GM notes, and the party
  *   may use them.
- * - The **dense** GM sources, short lines that name a thing (GM threads, unfound clues, secret
- *   quests, GM recaps and GM schedules, but never an entity's notes or a record), count through a
- *   copied **pair** of adjacent content words too, one that no party-visible text holds as a
- *   pair: "green lantern", though the party has seen "green" and "lantern" apart.
  *
  * The refusal names what counted, so the agent can rewrite: it is the GM's, never the player's.
  */
@@ -121,12 +117,6 @@ const sentences = (text: string): string[][] =>
 
 /** A content word: one with a letter that is not a function word. */
 const isContent = (w: string) => /\p{L}/u.test(w) && !STOP.has(w);
-/** The pairs of adjacent content words. */
-const pairsOf = (words: readonly string[]) =>
-  words.slice(1).flatMap((w, i) => {
-    const before = words[i] as string;
-    return isContent(before) && isContent(w) ? [[before, w]] : [];
-  });
 const runsOf = (words: readonly string[]) =>
   words
     .slice(0, Math.max(0, words.length - RUN_WORDS + 1))
@@ -143,16 +133,13 @@ export interface RecapSources {
   readonly unmet?: readonly string[];
   /** GM-only prose: it counts through the runs of RUN_WORDS words a recap copies from it. */
   readonly prose: readonly string[];
-  /** The dense part of the GM prose: it counts through a copied pair of content words too, one
-   * the party never saw as a pair. */
-  readonly dense?: readonly string[];
   /** What the party may see: no word these hold is a GM word. */
   readonly party: readonly string[];
 }
 
 /** What a player-facing text gives away. */
 export interface RecapLeak {
-  /** The runs, pairs and values only the GM's texts hold, as the check read them. */
+  /** The runs and values only the GM's texts hold, as the check read them. */
   readonly words: readonly string[];
   /** The names it gives of entities the party has not met. */
   readonly unmet: readonly string[];
@@ -176,17 +163,6 @@ export function recapChecker(
   for (const t of sources.prose)
     for (const s of sentences(t))
       for (const r of runsOf(s)) if (r.some(gmWord)) runs.add(r.join(" "));
-  const partyPairs = new Set<string>();
-  for (const t of sources.party)
-    for (const s of sentences(t))
-      for (const p of pairsOf(s)) partyPairs.add(p.join(" "));
-  const pairs = new Set<string>();
-  for (const t of sources.dense ?? [])
-    for (const s of sentences(t))
-      for (const p of pairsOf(s)) {
-        const key = p.join(" ");
-        if (!partyPairs.has(key)) pairs.add(key);
-      }
   const whole = (list: readonly string[]) => [
     ...new Set(
       list
@@ -200,16 +176,11 @@ export function recapChecker(
   return (text) => {
     const found = new Set<string>();
     const said = sentences(text);
-    for (const s of said) {
+    for (const s of said)
       for (const r of runsOf(s)) {
         const key = r.join(" ");
         if (runs.has(key)) found.add(key);
       }
-      for (const p of pairsOf(s)) {
-        const key = p.join(" ");
-        if (pairs.has(key)) found.add(key);
-      }
-    }
     const flat = ` ${said.map((s) => s.join(" ")).join(" ")} `;
     for (const t of terms) if (flat.includes(` ${t} `)) found.add(t);
     const named = unmet.filter((t) => flat.includes(` ${t} `));
@@ -253,21 +224,15 @@ export function recapSources(
   const terms: string[] = [];
   const unmet: string[] = [];
   const prose: string[] = [];
-  const dense: string[] = [];
   const party: string[] = [];
-  /** GM prose that is dense: it counts through its pairs too. */
-  const gmDense = (...texts: string[]) => {
-    prose.push(...texts);
-    dense.push(...texts);
-  };
-  const to = (open: boolean) =>
-    open ? (...t: string[]) => party.push(...t) : gmDense;
   for (const t of world.threads)
-    to(!t.gm)(t.text, ...(t.outcome ? [t.outcome] : []));
+    (t.gm ? prose : party).push(t.text, ...(t.outcome ? [t.outcome] : []));
   for (const c of world.clues)
-    to(c.found.some((f) => lens.viewers.includes(f.who)))(c.text);
+    (c.found.some((f) => lens.viewers.includes(f.who)) ? party : prose).push(
+      c.text,
+    );
   for (const q of world.quests) {
-    to(questVisible(q, lens, world.claims))(
+    (questVisible(q, lens, world.claims) ? party : prose).push(
       q.title,
       q.goal,
       ...(q.stakes ? [q.stakes] : []),
@@ -295,7 +260,7 @@ export function recapSources(
     if (h.shownAs) party.push(h.shownAs);
     if (!world.nameOnly?.has(h.id)) party.push(stripGmOnly(e.body));
   }
-  for (const c of world.schedule) to(!c.gm)(c.text);
+  for (const c of world.schedule) (c.gm ? prose : party).push(c.text);
   const undone = undoneSeqs(world.events);
   for (const e of world.events) {
     if (undone.has(e.seq) || e.undoes !== null) continue;
@@ -308,7 +273,7 @@ export function recapSources(
       party.push(c.asserts);
   for (const s of world.sessions) {
     party.push(...(s.title ? [s.title] : []), ...(s.recap ? [s.recap] : []));
-    if (s.gmRecap) gmDense(s.gmRecap);
+    if (s.gmRecap) prose.push(s.gmRecap);
   }
-  return { terms, unmet, prose, dense, party };
+  return { terms, unmet, prose, party };
 }

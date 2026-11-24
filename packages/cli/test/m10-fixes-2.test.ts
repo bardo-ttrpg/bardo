@@ -408,23 +408,16 @@ describe("P2-1: the recap check judges a word by its source", () => {
     expect(await refusedRecap(dir, "They walked past the crypt.")).toBeNull();
   });
 
-  it("refuses a copied pair from a dense GM source, and the twelve innocent recaps still pass (review m10-fixes-2 P3-4)", async () => {
+  it("lets a short restatement through: a pair of words from a GM line counts only inside a copied run (review m10-fixes-3 P2-1)", async () => {
     const dir = await richNotes();
-    for (const [recap, named] of [
-      [
-        "They never found the green lantern under the floorboards.",
-        "green lantern",
-      ],
-      ["The bell metal is worth a fortune on the coast.", "bell metal"],
-    ] as const) {
-      const e = await refusedRecap(dir, recap);
-      expect(e?.code, recap).toBe("RECAP_LEAK");
-      expect(e?.message, recap).toContain(`“${named}”`);
+    for (const recap of [
+      "They never found the green lantern under the floorboards.",
+      "The bell metal is worth a fortune on the coast.",
+      "Wren suspects smugglers took the bell.",
+    ]) {
+      expect(await refusedRecap(dir, recap), recap).toBeNull();
+      await ok(dir, "session", "start");
     }
-    // a pair from an entity's GM notes is not dense: the review's trades stand
-    expect(
-      await refusedRecap(dir, "Wren suspects smugglers took the bell."),
-    ).toBeNull();
   });
 });
 

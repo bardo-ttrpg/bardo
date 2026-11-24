@@ -115,3 +115,86 @@ describe("P1-1: the store writes no state.json it could not read back", () => {
     await text(dir, "time", "schedule", "--list");
   });
 });
+
+describe("P2-1: the recap check is the previous round's: a pair of everyday words never counts", () => {
+  const refusedRecap = async (dir: string, recap: string) => {
+    const r = await bardoIn(dir, "session", "end", "--recap", recap, "--json");
+    return r.json?.ok === false
+      ? (r.json.error as { code: string; message: string })
+      : null;
+  };
+  // the review's p2-pairs and rr: GM threads, a GM schedule and an unfound clue in plain English
+  const plainGm = async () => {
+    const dir = example();
+    for (const t of [
+      "The cult leader will come back to the village tonight to take a child.",
+      "The smugglers will melt the bell metal at the coast on the new moon.",
+      "Vask will return to the inn next morning with armed men.",
+      "The baron is secretly paying the bandits to raid the north road.",
+    ])
+      await ok(dir, "thread", "add", t, "--gm");
+    await ok(
+      dir,
+      "time",
+      "schedule",
+      "Bandits attack the old mill at first light.",
+      "--in",
+      "2d",
+      "--gm",
+    );
+    await ok(
+      dir,
+      "clue",
+      "add",
+      "Muddy boot prints lead down to the river bank.",
+      "--gm",
+      "--at",
+      "old-mill",
+    );
+    await ok(dir, "session", "start", "--title", "Night");
+    await ok(
+      dir,
+      "record",
+      "Hollis tells the party the chapel bell has not rung for a week.",
+    );
+    return dir;
+  };
+  const INNOCENT = [
+    "Hollis told them the bell has been silent for a week, and they promised to come back tomorrow.",
+    "They will look for the bell at first light.",
+    "Next morning they set out for the square.",
+    "They plan to leave the village at the new moon.",
+    "They walked along the river at dusk and saw nothing strange.",
+    "Wren asked Hollis about the village and its people.",
+    "Tamsin counted their coin and paid for a room at the inn.",
+    "The party heard children playing in the square.",
+    "They agreed to meet again at the inn tonight.",
+    "Wren swore to come back with help before the next moon.",
+  ];
+
+  it("keeps the review's ten innocent recaps on a campaign whose GM text holds their phrases", async () => {
+    const dir = await plainGm();
+    for (const recap of INNOCENT) {
+      expect(await refusedRecap(dir, recap), recap).toBeNull();
+      await ok(dir, "session", "start");
+    }
+  });
+
+  it("the guide says a short restatement passes, and no longer counts pairs", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "a paraphrase passes it, and so does a short restatement, fewer than 4 words in a row of yours",
+    );
+    expect(guide).not.toContain("pair of words in a row");
+  });
+
+  it("still refuses a run of four words copied from a GM thread", async () => {
+    const dir = await plainGm();
+    const e = await refusedRecap(
+      dir,
+      "They feared the bandits would raid the north road.",
+    );
+    expect(e?.code).toBe("RECAP_LEAK");
+    expect(e?.message).toContain("“raid the north road”");
+  });
+});
