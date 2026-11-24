@@ -1,4 +1,5 @@
 // The M8 review's findings, through the CLI.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample, type Ran } from "./helpers.ts";
@@ -146,4 +147,120 @@ describe("P1-1: a GM roll and a party roll of the same thing", () => {
       expect(mentions(JSON.stringify(third.json), peek.id)).toBe(false);
     });
   }
+});
+
+const diceText = (dir: string) => {
+  const p = join(dir, ".bardo/dice.jsonl");
+  return existsSync(p) ? readFileSync(p, "utf8") : "";
+};
+
+describe("P2-1: a table roll is refused or allowed before any die", () => {
+  const add = async (dir: string, id: string, entries: string[]) =>
+    bardoIn(
+      dir,
+      "table",
+      "add",
+      id,
+      "--name",
+      id,
+      ...entries.flatMap((e) => ["--entry", e]),
+      "--json",
+    );
+  const eight = (p: string) => Array.from({ length: 8 }, () => p).join("");
+  it("a --count too large for the worst case is refused every time, leaving the dice log as it was, and check names the limit", async () => {
+    const dir = await fresh();
+    expect((await add(dir, "inner", [eight("{1d4}"), "calm"])).code).toBe(0);
+    const outer = await add(dir, "outer", [eight("{table:inner}"), "plain"]);
+    expect(outer.code, outer.stdout).toBe(0);
+    expect(outer.json?.warnings).toMatchObject([
+      { code: "TABLE_COUNT_LIMITED" },
+    ]);
+    const log = () => diceText(dir);
+    const before = log();
+    for (let i = 0; i < 6; i++) {
+      const r = await bardoIn(
+        dir,
+        "table",
+        "roll",
+        "outer",
+        "--count",
+        "10",
+        "--who",
+        "wren",
+        "--reason",
+        `c10 ${i}`,
+        "--json",
+      );
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: {
+          code: "BAD_TABLE",
+          hint: expect.stringContaining("--count 2"),
+        },
+      });
+    }
+    expect(log()).toBe(before);
+    const check = dataOf<{ warnings: { code: string; path?: string }[] }>(
+      await bardoIn(dir, "check", "--json"),
+    );
+    expect(check.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "TABLE_COUNT_LIMITED",
+          path: "tables/outer.md",
+        }),
+      ]),
+    );
+  });
+  it("a hand-written table one roll of which can pass the cap is a check error", async () => {
+    const dir = await fresh();
+    mkdirSync(join(dir, "tables"), { recursive: true });
+    const write = (id: string, entries: string[]) =>
+      writeFileSync(
+        join(dir, `tables/${id}.md`),
+        `---\nbardo: table\nid: ${id}\nname: "${id}"\n---\n\n${entries.map((e) => `- ${e}`).join("\n")}\n`,
+      );
+    write("inner", [eight("{1d4}"), "calm"]);
+    write("outer", [eight("{table:inner}"), "plain"]);
+    write("heavy", ["{table:outer}{table:outer}{table:outer}", "plain"]);
+    const check = await bardoIn(dir, "check", "--json");
+    expect(check.code).toBe(2);
+    expect(
+      dataOf<{ errors: { code: string; path?: string; message: string }[] }>(
+        check,
+      ).errors,
+    ).toEqual([
+      expect.objectContaining({
+        code: "BAD_TABLE",
+        path: "tables/heavy.md",
+        message: expect.stringContaining("up to 220 rolls"),
+      }),
+    ]);
+  });
+  it("a hand-written table naming a missing table is refused every time, whatever the dice", async () => {
+    const dir = await fresh();
+    writeFileSync(
+      join(dir, "tables/unk.md"),
+      '---\nbardo: table\nid: unk\nname: "unk"\n---\n\n- {table:nope}\n- x\n',
+    );
+    const before = diceText(dir);
+    for (let i = 0; i < 5; i++) {
+      const r = await bardoIn(
+        dir,
+        "table",
+        "roll",
+        "unk",
+        "--who",
+        "wren",
+        "--reason",
+        "same reason",
+        "--json",
+      );
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: { code: "UNKNOWN_TABLE" },
+      });
+    }
+    expect(diceText(dir)).toBe(before);
+  });
 });

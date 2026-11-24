@@ -118,7 +118,7 @@ export const ERROR_CODES = {
   ],
   BAD_TABLE: [
     "usage",
-    "The table would not read: its ranges must cover the dice exactly, its weights be positive, and the tables it names exist, without a loop, at most 4 deep.",
+    "The table would not read, or a roll on it could fail: its ranges must cover the dice exactly, its weights be positive, the tables it names exist, without a loop, at most 4 deep, and one roll make at most 200 rolls with --count.",
   ],
   TABLE_GM_ONLY: [
     "refusal",

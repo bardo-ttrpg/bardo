@@ -18,6 +18,8 @@ export const MAX_PLACEHOLDERS = 8;
 export const MAX_TOTAL_WEIGHT = 1000;
 /** How deep table references go: a table, a table it names, ... */
 export const MAX_TABLE_DEPTH = 4;
+/** The most rolls one table roll may make, its inline dice and the tables it names included. */
+export const MAX_TABLE_ROLLS = 200;
 
 export const tablePath = (id: string) => `tables/${id}.md`;
 
@@ -346,8 +348,9 @@ export const tableIssueText = (issue: string) =>
 
 /**
  * What is wrong with a set of tables together: a reference to a table that does not exist or
- * does not read, a cycle, a chain deeper than MAX_TABLE_DEPTH, and a player table that names a
- * GM-only table (its roll would show the GM-only entry). Each as [table id, issue, detail].
+ * does not read, a cycle, a chain deeper than MAX_TABLE_DEPTH, a table one roll of which can make
+ * more than MAX_TABLE_ROLLS rolls, and a player table that names a GM-only table (its roll would
+ * show the GM-only entry). Each as [table id, issue, detail].
  */
 export function crossTableIssues(
   tables: ReadonlyMap<string, Table>,
@@ -381,8 +384,65 @@ export function crossTableIssues(
     const d = depth(t.id);
     if (d === Number.POSITIVE_INFINITY) out.push([t.id, "TABLE_CYCLE", ""]);
     else if (d > MAX_TABLE_DEPTH) out.push([t.id, "TABLE_TOO_DEEP", String(d)]);
+    else {
+      const w = worstRolls(t.id, (id) => tables.get(id) ?? null);
+      if (typeof w === "number" && w > MAX_TABLE_ROLLS)
+        out.push([t.id, "TABLE_TOO_MANY_ROLLS", String(w)]);
+    }
   }
   return out;
+}
+
+/** What some dice would meet on a table's way: a table it reaches that does not read, or a chain too deep. */
+export interface ReachIssue {
+  readonly issue: "UNKNOWN_TABLE" | "TOO_DEEP";
+  readonly table: string;
+}
+
+/**
+ * The most rolls one pick on table `id` can make whatever the dice: its own roll, each inline die
+ * and each pick of a table it names, along the entry that makes the most. Or the issue some dice
+ * would meet on the way: a table it can reach that does not read, or a chain deeper than
+ * MAX_TABLE_DEPTH (which a loop always is). Every entry counts, so the answer never depends on
+ * the dice, and a roll can be refused or allowed before its first die.
+ */
+export function worstRolls(
+  id: string,
+  lookup: (id: string) => Table | null,
+): number | ReachIssue {
+  const memo = new Map<string, number | ReachIssue>();
+  const walk = (tid: string, depth: number): number | ReachIssue => {
+    const key = `${depth}:${tid}`;
+    const known = memo.get(key);
+    if (known !== undefined) return known;
+    const t = lookup(tid);
+    let out: number | ReachIssue;
+    if (!t) out = { issue: "UNKNOWN_TABLE", table: tid };
+    else if (depth > MAX_TABLE_DEPTH) out = { issue: "TOO_DEEP", table: tid };
+    else {
+      let most = 0;
+      out = 0;
+      entries: for (const e of t.entries) {
+        let n = 0;
+        for (const p of e.pieces) {
+          if (p.kind === "dice") n += 1;
+          else if (p.kind === "table") {
+            const w = walk(p.id, depth + 1);
+            if (typeof w !== "number") {
+              out = w;
+              break entries;
+            }
+            n += w;
+          }
+        }
+        most = Math.max(most, n);
+      }
+      if (typeof out === "number") out = 1 + most;
+    }
+    memo.set(key, out);
+    return out;
+  };
+  return walk(id, 1);
 }
 
 /** A table file in the format parseTableFile reads. */

@@ -1,12 +1,18 @@
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import type { Rng } from "../rng.ts";
-import { rollTable, type TablePick } from "../tables/roll.ts";
+import {
+  rollTable,
+  type TablePick,
+  type TableRollIssue,
+} from "../tables/roll.ts";
 import { STARTER_NAMES, starterTableText } from "../tables/starter.ts";
 import {
   crossTableIssues,
   diceNotation,
   entryKey,
   isTableId,
+  MAX_TABLE_DEPTH,
+  MAX_TABLE_ROLLS,
   parseTableFile,
   playerBody,
   type Table,
@@ -14,6 +20,7 @@ import {
   tableIssueText,
   tablePath,
   tableRefs,
+  worstRolls,
 } from "../tables/table.ts";
 import type { CommitContext } from "../world.ts";
 import { type Plan, plan, validLine, validProse } from "./plan.ts";
@@ -171,15 +178,30 @@ export function decideTableAdd(
     );
   const t = parsed.table;
   const tables = readTables(world.files);
+  const key = (i: readonly string[]) => i.join("\u0000");
+  const before = new Set(crossTableIssues(tables).map(key));
   tables.set(t.id, t);
-  const issue = crossTableIssues(tables).find(([id]) => id === t.id);
-  if (issue)
+  const after = crossTableIssues(tables);
+  const own = after.find(([id]) => id === t.id);
+  if (own)
     return refuse(
       "BAD_TABLE",
-      crossIssueText(issue[1], issue[2]),
+      crossIssueText(own[1], own[2]),
       "Fix the entries and run the command again.",
     );
+  // A table another one names can push that one past a cap it kept before.
+  const caused = after.find(
+    (i) => i[1] === "TABLE_TOO_MANY_ROLLS" && !before.has(key(i)),
+  );
+  if (caused)
+    return refuse(
+      "BAD_TABLE",
+      `With it, ${caused[0]} could make up to ${caused[2]} rolls in one roll; at most ${MAX_TABLE_ROLLS}.`,
+      "Fix the entries and run the command again.",
+    );
+  const limit = tableCountLimit(t, tables);
   return plan({
+    warnings: limit < MAX_TABLE_COUNT ? [countLimitedWarning(t.id, limit)] : [],
     command: "table",
     summary: `Added the table ${t.id}${t.gm ? " (GM only)" : ""}${starter ? ` from the starter ${starter}` : ""}`,
     data: {
@@ -226,7 +248,9 @@ export const crossIssueText = (issue: string, detail: string) =>
       ? `It names the GM-only table ${detail}, so a player-visible roll would show a GM-only entry. Make this table GM-only too (gm: true), or name another table.`
       : issue === "TABLE_CYCLE"
         ? "Its tables name each other in a loop, so a roll would never end."
-        : `Its tables name each other ${detail} deep; at most 4.`;
+        : issue === "TABLE_TOO_MANY_ROLLS"
+          ? `One roll on it can make up to ${detail} rolls, its inline dice and the tables it names included; at most ${MAX_TABLE_ROLLS}.`
+          : `Its tables name each other ${detail} deep; at most 4.`;
 
 export interface TableRollInput {
   readonly id: string;
@@ -264,6 +288,25 @@ export const pickView = (p: TablePick): PickView => ({
 });
 
 export const MAX_TABLE_COUNT = 20;
+
+/** TABLE_COUNT_LIMITED: one roll on the table can make so many rolls that --count must stay low. */
+export const countLimitedWarning = (id: string, limit: number): Warning => ({
+  code: "TABLE_COUNT_LIMITED",
+  message: `One roll on ${id} can make many rolls (its inline dice and the tables it names), so bardo table roll ${id} takes --count ${limit} at most: an event makes at most ${MAX_TABLE_ROLLS} rolls.`,
+});
+
+/** The largest --count table `t` can be rolled with: fewer than MAX_TABLE_COUNT when its rolls are many. */
+export function tableCountLimit(
+  t: Table,
+  tables: ReadonlyMap<string, Table>,
+): number {
+  const w = worstRolls(t.id, (id) =>
+    id === t.id ? t : (tables.get(id) ?? null),
+  );
+  return typeof w === "number"
+    ? Math.min(MAX_TABLE_COUNT, Math.floor(MAX_TABLE_ROLLS / w))
+    : 0;
+}
 
 export function decideTableRoll(
   input: TableRollInput,
@@ -307,20 +350,7 @@ export function decideTableRoll(
     gm: input.gm,
     rollId: (n) => rollIdFor(ctx.seq, n),
   });
-  if (!r.ok)
-    return r.issue === "UNKNOWN_TABLE"
-      ? refuse(
-          "UNKNOWN_TABLE",
-          `The table ${t.id} names {table:${r.table}}, which is not a table that reads.`,
-          "Fix the entry, or add that table, then run bardo check.",
-        )
-      : refuse(
-          "BAD_TABLE",
-          r.issue === "TOO_DEEP"
-            ? `The tables ${t.id} names go more than 4 deep.`
-            : `Rolling ${t.id} would make more than 200 rolls.`,
-          "Fix the tables, then run bardo check.",
-        );
+  if (!r.ok) return tableRollRefusal(t.id, input.count, r);
   const warnings: Warning[] = [];
   if (input.reason === null)
     warnings.push({
@@ -353,6 +383,34 @@ export function decideTableRoll(
     },
     warnings,
   });
+}
+
+/** Why a roll on `id` is refused: whatever the dice would show, as tableRollIssue found before the first die. */
+export function tableRollRefusal(
+  id: string,
+  count: number,
+  r: TableRollIssue,
+): Refusal {
+  if (r.issue !== "TOO_MANY_ROLLS")
+    return r.issue === "UNKNOWN_TABLE"
+      ? refuse(
+          "UNKNOWN_TABLE",
+          `The table ${id} can reach {table:${r.table}}, which is not a table that reads.`,
+          "Fix the entry, or add that table, then run bardo check.",
+        )
+      : refuse(
+          "BAD_TABLE",
+          `The tables ${id} names go more than ${MAX_TABLE_DEPTH} deep.`,
+          "Fix the tables, then run bardo check.",
+        );
+  const most = Math.floor(MAX_TABLE_ROLLS / r.worst);
+  return refuse(
+    "BAD_TABLE",
+    `One roll on ${id} can make up to ${r.worst} rolls, so ${count} could make ${r.worst * count}; at most ${MAX_TABLE_ROLLS}.`,
+    most > 0
+      ? `Roll it at most ${most} at once (--count ${most}).`
+      : "Fix the tables, then run bardo check.",
+  );
 }
 
 export interface TableSummary {

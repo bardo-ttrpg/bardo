@@ -182,6 +182,36 @@ describe("asking the oracle", () => {
     expect(gm.rolls.every((r) => r.gm === true)).toBe(true);
     expect(gm.summary).toMatch(/^GM-only: /);
   });
+  it("a twist table that some dice could not roll refuses the question before any die, twist or not (review m8 P2-1)", () => {
+    const own = (id: string, entries: string[]) => {
+      const text = `---\nbardo: table\nid: ${id}\nname: "${id}"\n---\n\n${entries.map((e) => `- ${e}`).join("\n")}\n`;
+      return [id, { text, parse: parseTableFile(text) }] as const;
+    };
+    const subject = own("inspiration-subject", ["a moon", "a key"]);
+    const missing = new Map([
+      own("inspiration-action", ["sing {table:nope}", "wait"]),
+      subject,
+    ]);
+    const many = new Map([
+      own("inspiration-action", [
+        "{table:dice}{table:dice}{table:dice}{table:dice}{table:dice}{table:dice}{table:dice}{table:dice}",
+        "wait",
+      ]),
+      own("dice", [
+        "{table:d8}{table:d8}{table:d8}{table:d8}{table:d8}{table:d8}{table:d8}{table:d8}",
+        "none",
+      ]),
+      own("d8", ["{1d4}{1d4}{1d4}{1d4}{1d4}{1d4}{1d4}{1d4}", "calm"]),
+      subject,
+    ]);
+    for (const files of [missing, many])
+      for (const gm of [false, true]) {
+        const r = ask([], { gm }, files);
+        expect(isRefusal(r), JSON.stringify(r)).toBe(true);
+        expect(["UNKNOWN_TABLE", "BAD_TABLE"]).toContain(code(r));
+        expect(isRefusal(r) && r.message).toContain("inspiration-action");
+      }
+  });
   it("is deterministic given the dice (property)", () => {
     fc.assert(
       fc.property(

@@ -62,7 +62,12 @@ import {
 import type { CommitContext, Entity } from "../world.ts";
 import { type Plan, plan } from "./plan.ts";
 import { recordedApprovals } from "./rules.ts";
-import { crossIssueText } from "./table.ts";
+import {
+  countLimitedWarning,
+  crossIssueText,
+  MAX_TABLE_COUNT,
+  tableCountLimit,
+} from "./table.ts";
 
 export interface Issue {
   readonly code: string;
@@ -405,8 +410,17 @@ export function checkCampaign(input: CheckInput): CheckReport {
     }
     tables.set(t.table.id, t.table);
   }
-  for (const [id, issue, detail] of crossTableIssues(tables))
+  const tableIssues = crossTableIssues(tables);
+  for (const [id, issue, detail] of tableIssues)
     err("BAD_TABLE", crossIssueText(issue, detail), tablePath(id));
+  for (const t of tables.values()) {
+    if (tableIssues.some(([id]) => id === t.id)) continue;
+    const limit = tableCountLimit(t, tables);
+    if (limit < MAX_TABLE_COUNT) {
+      const w = countLimitedWarning(t.id, limit);
+      warn(w.code, w.message, tablePath(t.id));
+    }
+  }
   const textOf = (path: string) =>
     files.find((f) => f.path === path)?.text ?? null;
   const { world, parsed } = readWorld(

@@ -6,13 +6,15 @@ import type { Plan } from "../src/commands/plan.ts";
 import {
   decideTableAdd,
   decideTableRoll,
+  MAX_TABLE_COUNT,
   type TableFiles,
+  tableCountLimit,
   tableList,
   tableShow,
 } from "../src/commands/table.ts";
 import { isRefusal, type Refusal } from "../src/errors.ts";
 import { scriptedRng } from "../src/rng.ts";
-import { entryFor, rollTable } from "../src/tables/roll.ts";
+import { entryFor, MAX_TABLE_ROLLS, rollTable } from "../src/tables/roll.ts";
 import { STARTER_NAMES, starterTableText } from "../src/tables/starter.ts";
 import {
   crossTableIssues,
@@ -428,6 +430,184 @@ describe("list and show", () => {
     expect(code(tableShow("hidden", files, false))).toBe("TABLE_GM_ONLY");
     expect(JSON.stringify(tableShow("hidden", files, true))).toContain(
       "ZQHIDDEN",
+    );
+  });
+});
+
+describe("a roll is refused or allowed before any die is rolled (review m8 P2-1)", () => {
+  /** A seeded Rng that counts its draws. */
+  const counting = (seed: number) => {
+    const inner = lcgRng(seed);
+    const rng = {
+      draws: 0,
+      int: (n: number) => {
+        rng.draws++;
+        return inner.int(n);
+      },
+    };
+    return rng;
+  };
+  const inner = file("inner", "", [
+    "{1d4}{1d4}{1d4}{1d4}{1d4}{1d4}{1d4}{1d4}",
+    "calm",
+  ]);
+  const outer = file("outer", "", [
+    "{table:inner}{table:inner}{table:inner}{table:inner}{table:inner}{table:inner}{table:inner}{table:inner}",
+    "plain",
+  ]);
+  const rollOn = (
+    files: TableFiles,
+    id: string,
+    count: number,
+    rng: Parameters<typeof decideTableRoll>[3],
+  ) =>
+    decideTableRoll(
+      { id, count, who: null, reason: "x", gm: true },
+      { files },
+      ctx,
+      rng,
+    );
+  it("a count whose worst case passes the cap is refused whatever the dice, before the first die", () => {
+    const files = filesOf(inner, outer);
+    // one pick on outer makes at most 1 + 8 × (1 + 8) = 73 rolls
+    for (let seed = 0; seed < 20; seed++) {
+      const r = rollOn(files, "outer", 10, scriptedRng([]));
+      expect(isRefusal(r) && r.code).toBe("BAD_TABLE");
+      expect(isRefusal(r) && r.hint).toContain("at most 2 at once");
+      expect(code(rollOn(files, "outer", 2, counting(seed)))).toBe("OK");
+    }
+  });
+  it("a missing table or a chain too deep anywhere it can reach is refused whatever the dice", () => {
+    const unk = filesOf(file("unk", "", ["{table:nope}", "x"]));
+    expect(code(rollOn(unk, "unk", 1, scriptedRng([])))).toBe("UNKNOWN_TABLE");
+    const chain = filesOf(
+      ...["t1", "t2", "t3", "t4", "t5"].map((id, i, ids) =>
+        file(id, "", [ids[i + 1] ? `{table:${ids[i + 1]}}` : "end", "stop"]),
+      ),
+    );
+    expect(code(rollOn(chain, "t1", 1, scriptedRng([])))).toBe("BAD_TABLE");
+    expect(code(rollOn(chain, "t2", 1, counting(1)))).toBe("OK");
+    const loop = filesOf(file("self", "", ["{table:self}", "stop"]));
+    expect(code(rollOn(loop, "self", 1, scriptedRng([])))).toBe("BAD_TABLE");
+  });
+  it("check and table add report a table one roll of which can pass the cap, and say how many --count takes", () => {
+    const heavy = file("heavy", "", [
+      "{table:outer}{table:outer}{table:outer}",
+      "plain",
+    ]);
+    const tables = new Map(
+      [inner, outer, heavy].map((t) => [table(t).id, table(t)]),
+    );
+    expect(crossTableIssues(tables)).toEqual([
+      ["heavy", "TABLE_TOO_MANY_ROLLS", "220"],
+    ]);
+    const add = decideTableAdd(
+      {
+        id: "heavy",
+        name: "Heavy",
+        entries: ["{table:outer}{table:outer}{table:outer}", "plain"],
+        dice: null,
+        gm: false,
+        text: null,
+        from: null,
+      },
+      { exists: false, files: filesOf(inner, outer) },
+      ctx,
+    );
+    expect(isRefusal(add) && [add.code, add.message]).toEqual([
+      "BAD_TABLE",
+      "One roll on it can make up to 220 rolls, its inline dice and the tables it names included; at most 200.",
+    ]);
+    expect(tableCountLimit(table(outer), tables)).toBe(2);
+    expect(tableCountLimit(table(inner), tables)).toBe(MAX_TABLE_COUNT);
+  });
+  it("table add refuses a table that makes another table it is named by pass the cap", () => {
+    const named = file("named", "", [
+      "{table:big}{table:big}{table:big}",
+      "plain",
+    ]);
+    // big alone: 1 + 73 = 74 rolls at most; named, which names it three times: 1 + 3 × 74 = 223
+    const r = decideTableAdd(
+      {
+        id: "big",
+        name: "Big",
+        entries: ["{table:outer}", "plain"],
+        dice: null,
+        gm: false,
+        text: null,
+        from: null,
+      },
+      { exists: false, files: filesOf(inner, outer, named) },
+      ctx,
+    );
+    expect(isRefusal(r) && [r.code, r.message]).toEqual([
+      "BAD_TABLE",
+      "With it, named could make up to 223 rolls in one roll; at most 200.",
+    ]);
+  });
+  /** d66 ranges that tile the dice, for 2, 3 or 4 entries. */
+  const D66_ROWS: Record<number, readonly string[]> = {
+    2: ["11-36", "41-66"],
+    3: ["11-26", "31-46", "51-66"],
+    4: ["11-26", "31-46", "51-56", "61-66"],
+  };
+  const tableSets = fc
+    .array(
+      fc.array(
+        fc.array(
+          fc.oneof(
+            fc.constant("{1d4}"),
+            fc.constant("{2d6!}"),
+            fc.constant("{1d6r1}"),
+            fc.constant("{4dF}"),
+            fc.integer({ min: 0, max: 5 }).map((k) => `{table:t${k}}`),
+          ),
+          { maxLength: 8 },
+        ),
+        { minLength: 2, maxLength: 4 },
+      ),
+      { minLength: 1, maxLength: 5 },
+    )
+    .map((ts) =>
+      ts.map((entries, i) =>
+        file(
+          `t${i}`,
+          i % 2 ? "dice: d66\n" : "",
+          entries.map((pieces, j) => {
+            const text = `e${j} ${pieces.join(" ")}`.trim();
+            const range = D66_ROWS[entries.length]?.[j];
+            return i % 2 && range ? `${range}: ${text}` : text;
+          }),
+        ),
+      ),
+    );
+  it("for any tables and count, a roll is refused with no die drawn, or completes and logs every face (property)", () => {
+    fc.assert(
+      fc.property(
+        tableSets,
+        fc.integer({ min: 1, max: MAX_TABLE_COUNT }),
+        fc.array(fc.nat(), { minLength: 4, maxLength: 4 }),
+        (texts, count, seeds) => {
+          const files = filesOf(...texts);
+          const outcomes = seeds.map((seed) => {
+            const rng = counting(seed);
+            const r = rollOn(files, "t0", count, rng);
+            if (isRefusal(r)) {
+              expect(rng.draws).toBe(0);
+              return r.code;
+            }
+            const faces = r.rolls
+              .flatMap((d) => d.terms)
+              .reduce((n, t) => n + (t.kind === "dice" ? t.dice.length : 0), 0);
+            expect(faces).toBe(rng.draws);
+            expect(r.rolls.length).toBeLessThanOrEqual(MAX_TABLE_ROLLS);
+            expect(r.rolls.every((d) => d.reason === "x")).toBe(true);
+            return "OK";
+          });
+          expect(new Set(outcomes).size).toBe(1);
+        },
+      ),
+      { numRuns: 400 },
     );
   });
 });

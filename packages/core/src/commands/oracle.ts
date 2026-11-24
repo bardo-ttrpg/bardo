@@ -10,7 +10,7 @@ import {
   TWIST_FACE,
 } from "../oracle/oracle.ts";
 import type { Rng } from "../rng.ts";
-import { rollTable } from "../tables/roll.ts";
+import { rollTable, tableRollIssue } from "../tables/roll.ts";
 import { starterTableText } from "../tables/starter.ts";
 import { parseTableFile, type Table, tablePath } from "../tables/table.ts";
 import type { CommitContext } from "../world.ts";
@@ -22,7 +22,13 @@ import {
   validLine,
 } from "./plan.ts";
 import { rollIdFor } from "./roll.ts";
-import { reachable, readTables, type TableFiles, tableOf } from "./table.ts";
+import {
+  reachable,
+  readTables,
+  type TableFiles,
+  tableOf,
+  tableRollRefusal,
+} from "./table.ts";
 
 /** The tables a twist rolls on, one word each: an action, then a subject. */
 export const TWIST_TABLES = [
@@ -105,6 +111,14 @@ export function decideOracle(
     copies.push({ path: tablePath(id), content });
     twistTables.push(parsed.table);
   }
+  const all = new Map(tables);
+  for (const t of twistTables) all.set(t.id, t);
+  const lookup = (id: string) => all.get(id) ?? null;
+  // Whether a twist could roll is settled before the d100, so no answer depends on it.
+  for (const t of twistTables) {
+    const issue = tableRollIssue(t.id, 1, lookup);
+    if (issue) return tableRollRefusal(t.id, 1, issue);
+  }
   const rolls: RollDraft[] = [];
   const draft = (expr: string, r: ReturnType<typeof rollExpr>): RollDraft => {
     const d: RollDraft = {
@@ -125,21 +139,17 @@ export function decideOracle(
   const twist = draft(TWIST_DIE, rollExpr(rng, TWIST, {})).total === TWIST_FACE;
   const words: string[] = [];
   if (twist) {
-    const all = new Map(tables);
-    for (const t of twistTables) all.set(t.id, t);
     for (const t of twistTables) {
       const r = rollTable(rng, t.id, 1, {
-        lookup: (id) => all.get(id) ?? null,
+        lookup,
         who: null,
         reason: question,
         gm: input.gm,
         rollId: (n) => rollIdFor(ctx.seq, rolls.length + n),
       });
       if (!r.ok)
-        return refuse(
-          "BAD_TABLE",
-          `The twist could not roll on ${t.id} [${r.issue}].`,
-          "Fix the table, then run bardo check.",
+        throw new Error(
+          `decideOracle: ${t.id} passed tableRollIssue, then ${r.issue}`,
         );
       rolls.push(...r.rolls);
       words.push(r.picks[0]?.text ?? "");

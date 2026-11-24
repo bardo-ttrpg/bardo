@@ -3,13 +3,13 @@ import { type ExprResult, parseExpr, rollExpr } from "../dice/expr.ts";
 import type { Rng } from "../rng.ts";
 import {
   diceNotation,
-  MAX_TABLE_DEPTH,
+  MAX_TABLE_ROLLS,
   type Table,
   type TableEntry,
+  worstRolls,
 } from "./table.ts";
 
-/** The most rolls one table roll may make, its inline dice and the tables it names included. */
-export const MAX_TABLE_ROLLS = 200;
+export { MAX_TABLE_ROLLS } from "./table.ts";
 
 /** One pick from a table: which entry the dice chose, and its text with every placeholder filled in. */
 export interface TablePick {
@@ -35,17 +35,44 @@ export interface TableRolling {
   readonly rollId: (n: number) => string;
 }
 
+/** Why a roll is refused, before any die: what some dice would meet, or too many rolls for the count. */
+export type TableRollIssue =
+  | {
+      readonly ok: false;
+      readonly issue: "UNKNOWN_TABLE" | "TOO_DEEP";
+      readonly table: string;
+    }
+  | {
+      readonly ok: false;
+      readonly issue: "TOO_MANY_ROLLS";
+      readonly table: string;
+      /** The most rolls one pick can make. */
+      readonly worst: number;
+    };
+
 export type TableRollResult =
   | {
       readonly ok: true;
       readonly picks: readonly TablePick[];
       readonly rolls: readonly RollDraft[];
     }
-  | {
-      readonly ok: false;
-      readonly issue: "UNKNOWN_TABLE" | "TOO_DEEP" | "TOO_MANY_ROLLS";
-      readonly table: string;
-    };
+  | TableRollIssue;
+
+/**
+ * Whether rolling `count` times on table `id` could fail for any dice: checked before the first
+ * die, so a refusal never depends on what the dice show, and a retry is never an unlogged re-roll.
+ */
+export function tableRollIssue(
+  id: string,
+  count: number,
+  lookup: (id: string) => Table | null,
+): TableRollIssue | null {
+  const worst = worstRolls(id, lookup);
+  if (typeof worst !== "number") return { ok: false, ...worst };
+  return worst * count > MAX_TABLE_ROLLS
+    ? { ok: false, issue: "TOO_MANY_ROLLS", table: id, worst }
+    : null;
+}
 
 const D6 = (() => {
   const p = parseExpr("1d6");
@@ -74,19 +101,16 @@ export function rollTable(
   count: number,
   r: TableRolling,
 ): TableRollResult {
+  const refused = tableRollIssue(id, count, r.lookup);
+  if (refused) return refused;
   const rolls: RollDraft[] = [];
-  const stop: { failed: Extract<TableRollResult, { ok: false }> | null } = {
-    failed: null,
-  };
   const draft = (
     expr: string,
     roll: Pick<ExprResult, "terms" | "total">,
     extra: Pick<RollDraft, "table" | "entry">,
-  ): RollDraft | null => {
-    if (rolls.length >= MAX_TABLE_ROLLS) {
-      stop.failed = { ok: false, issue: "TOO_MANY_ROLLS", table: id };
-      return null;
-    }
+  ): RollDraft => {
+    if (rolls.length >= MAX_TABLE_ROLLS)
+      throw new Error(`rollTable: ${id} passed the cap tableRollIssue checks`);
     const d: RollDraft = {
       id: r.rollId(rolls.length),
       expr,
@@ -101,20 +125,15 @@ export function rollTable(
     rolls.push(d);
     return d;
   };
-  const pick = (tableId: string, depth: number): TablePick | null => {
+  const pick = (tableId: string): TablePick => {
     const t = r.lookup(tableId);
-    if (!t) {
-      stop.failed = { ok: false, issue: "UNKNOWN_TABLE", table: tableId };
-      return null;
-    }
-    if (depth > MAX_TABLE_DEPTH) {
-      stop.failed = { ok: false, issue: "TOO_DEEP", table: tableId };
-      return null;
-    }
+    if (!t)
+      throw new Error(
+        `rollTable: ${tableId} is missing, which tableRollIssue checks`,
+      );
     const roll = diceRoll(rng, t);
     const at = rolls.length;
     const d = draft(diceNotation(t), roll, { table: t.id });
-    if (!d) return null;
     const index = entryFor(t, roll.total);
     const entry: TableEntry | undefined = t.entries[index];
     if (!entry)
@@ -125,11 +144,10 @@ export function rollTable(
       if (piece.kind === "text") text += piece.text;
       else if (piece.kind === "dice") {
         const inline = rollExpr(rng, piece.expr, {});
-        if (!draft(piece.notation, inline, { table: t.id })) return null;
+        draft(piece.notation, inline, { table: t.id });
         text += String(inline.total);
       } else {
-        const inner = pick(piece.id, depth + 1);
-        if (!inner) return null;
+        const inner = pick(piece.id);
         nested.push(inner);
         text += inner.text;
       }
@@ -145,13 +163,7 @@ export function rollTable(
       nested,
     };
   };
-  const picks: TablePick[] = [];
-  for (let i = 0; i < count; i++) {
-    const p = pick(id, 1);
-    if (!p) break;
-    picks.push(p);
-  }
-  if (stop.failed) return stop.failed;
+  const picks = Array.from({ length: count }, () => pick(id));
   return { ok: true, picks, rolls };
 }
 
