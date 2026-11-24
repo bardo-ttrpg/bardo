@@ -10,7 +10,12 @@ import { QUESTS_PATH, type Quest, serializeQuests } from "../story/quests.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration, parseDuration } from "../time/duration.ts";
-import { type Fired, passTime, pendingRefusal } from "../time/schedule.ts";
+import {
+  byDue,
+  type Fired,
+  passTime,
+  pendingRefusal,
+} from "../time/schedule.ts";
 import {
   type EndedSeen,
   endedData,
@@ -55,9 +60,10 @@ export interface CancelOutput {
 }
 
 /**
- * What fired, as the view may see it, names as known. A player view gets only the ones it may
- * see, and nothing that counts or marks the GM-only ones: it reads as if they never existed. The
- * GM view gets every one, the GM-only ones marked.
+ * What fired, as the view may see it, names as known. A player view gets only the public ones,
+ * and nothing that counts or marks the GM-only ones; their own ids (g1, g2) and caps keep the
+ * public ones' ids, order and timing as they would be without them. The GM view gets every
+ * one, the GM-only ones marked.
  */
 export function firedView(lens: Lens, fired: readonly Fired[]) {
   const gm = lens.kind === "gm";
@@ -276,13 +282,14 @@ export function decideSchedule(
     if (e.header.kind !== "place")
       return refuse("NOT_A_PLACE", `“${input.at}” is not a place.`);
   }
-  const full = pendingRefusal(engine.schedule.pending);
+  const full = pendingRefusal(engine.schedule.pending, input.gm);
   if (full) return full;
   const due = engine.clock + d.minutes;
   if (due > MAX_CLOCK_MINUTES)
     return refuse("BAD_DURATION", "That is too far ahead.");
+  const { next, nextGm = 1 } = engine.schedule;
   const c: Consequence = {
-    id: `c${engine.schedule.next}`,
+    id: input.gm ? `g${nextGm}` : `c${next}`,
     text: input.text,
     due,
     at: input.at,
@@ -303,7 +310,10 @@ export function decideSchedule(
     state: {
       ...engine,
       schedule: {
-        next: engine.schedule.next + 1,
+        next: input.gm ? next : next + 1,
+        ...(input.gm || nextGm > 1
+          ? { nextGm: nextGm + (input.gm ? 1 : 0) }
+          : {}),
         pending: [...engine.schedule.pending, c],
       },
     },
@@ -380,9 +390,7 @@ export function scheduleView(
 ) {
   return [...engine.schedule.pending]
     .filter((c) => gm || !c.gm)
-    .sort(
-      (a, b) => a.due - b.due || Number(a.id.slice(1)) - Number(b.id.slice(1)),
-    )
+    .sort(byDue)
     .map((c) => ({
       id: c.id,
       text: c.text,

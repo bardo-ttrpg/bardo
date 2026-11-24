@@ -366,7 +366,7 @@ describe("quest decisions", () => {
       ),
     );
     expect((p2.state as EngineState).schedule.pending[1]).toMatchObject({
-      id: "c2",
+      id: "g1",
       gm: true,
     });
     expect(p2.output).not.toHaveProperty("text");
@@ -379,7 +379,7 @@ describe("quest decisions", () => {
       ),
     );
     expect((p3.state as EngineState).schedule.pending.map((c) => c.id)).toEqual(
-      ["c2", "c3"],
+      ["g1", "c2"],
     );
   });
   it("closes a quest with its outcome, and a closed quest stays closed", () => {

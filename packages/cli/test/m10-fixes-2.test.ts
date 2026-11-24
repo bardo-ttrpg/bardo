@@ -73,11 +73,11 @@ describe("P1-1: a GM-only consequence that fires", () => {
         if (!json) {
           const gm = await twin(true, [...args, "--gm"], false);
           expect(gm.out, name).toMatch(
-            /Fired c1 \[GM only\]( at [^:]+)?: Smugglers raid the inn cellar/,
+            /Fired g1 \[GM only\]( at [^:]+)?: Smugglers raid the inn cellar/,
           );
           const brief = await text(gm.dir, "brief", "--gm", "--long");
           expect(brief).toContain(
-            "Fired (GM only) c1: Smugglers raid the inn cellar",
+            "Fired (GM only) g1: Smugglers raid the inn cellar",
           );
         }
       }
@@ -119,8 +119,8 @@ describe("P1-1: a GM-only consequence that fires", () => {
     await ok(dir, "time", "schedule", "A bell rings", "--in", "2h");
     await ok(dir, "time", "advance", "3h");
     const gm = await text(dir, "brief", "--gm");
-    expect(gm).toContain("Fired (GM only) c1: The ferry sinks");
-    expect(gm).not.toContain("Fired (GM only) c2");
+    expect(gm).toContain("Fired (GM only) g1: The ferry sinks");
+    expect(gm).not.toContain("Fired (GM only) c1");
     const party = await text(dir, "brief");
     expect(party).not.toContain("ferry");
     expect(party).not.toContain("GM only");

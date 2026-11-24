@@ -9,29 +9,52 @@ import { MAX_RECORD_WITNESSES } from "../knowledge/witnesses.ts";
 import type { Consequence, EngineState } from "../state.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 
+/**
+ * The public schedule and the GM's are kept apart: each has its own ids (c1, c2 and g1, g2), its
+ * own cap of fires per advance and its own pending limit, so the public one behaves exactly as if
+ * no GM-only consequence existed (review m10-fixes-2 P1-1, P2-1, P3-1). A campaign made before
+ * keeps its ids: a GM-only consequence it numbered c<N> stays GM-only by its gm mark.
+ */
 export const MAX_PENDING = 20;
 export const MAX_FIRED_PER_ADVANCE = 3;
 
 const num = (id: string) => Number(id.slice(1));
 /** Time order: when it is due, then the order it was scheduled in. */
 export const byDue = (a: Consequence, b: Consequence) =>
-  a.due - b.due || num(a.id) - num(b.id);
+  a.due - b.due ||
+  a.made - b.made ||
+  (a.id[0] === b.id[0] ? num(a.id) - num(b.id) : a.id < b.id ? -1 : 1);
+
+/** How many due consequences each schedule left for the next advance. */
+export interface Deferred {
+  readonly open: number;
+  readonly gm: number;
+}
 
 /**
  * What fires when the clock reaches `to`: every pending consequence due by then (overdue ones
- * first), in time order, at most MAX_FIRED_PER_ADVANCE. The rest stay pending.
+ * first), in time order, at most MAX_FIRED_PER_ADVANCE of the public ones and as many of the
+ * GM-only ones. The rest stay pending.
  */
 export function dueBy(
   pending: readonly Consequence[],
   to: number,
-): { fire: Consequence[]; keep: Consequence[]; deferred: number } {
+): { fire: Consequence[]; keep: Consequence[]; deferred: Deferred } {
   const due = pending.filter((c) => c.due <= to).sort(byDue);
-  const fire = due.slice(0, MAX_FIRED_PER_ADVANCE);
+  const open = due.filter((c) => !c.gm);
+  const gm = due.filter((c) => c.gm);
+  const fire = [
+    ...open.slice(0, MAX_FIRED_PER_ADVANCE),
+    ...gm.slice(0, MAX_FIRED_PER_ADVANCE),
+  ].sort(byDue);
   const fired = new Set(fire.map((c) => c.id));
   return {
     fire,
     keep: pending.filter((c) => !fired.has(c.id)),
-    deferred: due.length - fire.length,
+    deferred: {
+      open: Math.max(0, open.length - MAX_FIRED_PER_ADVANCE),
+      gm: Math.max(0, gm.length - MAX_FIRED_PER_ADVANCE),
+    },
   };
 }
 
@@ -163,20 +186,56 @@ export function fireConsequences(
   return { changes, fired };
 }
 
-export const deferredWarning = (n: number): Warning => ({
-  code: "CONSEQUENCES_DEFERRED",
-  message: `${n} more scheduled consequence(s) came due; at most ${MAX_FIRED_PER_ADVANCE} fire per advance, so the rest fire first on the next one.`,
-});
+const LATER = `at most ${MAX_FIRED_PER_ADVANCE} fire per advance, so the rest fire first on the next one.`;
 
-/** Refuses a schedule that would pass the cap. */
-export const pendingRefusal = (pending: readonly Consequence[]) =>
-  pending.length >= MAX_PENDING
+/**
+ * The deferral warnings: a player view hears only of the public consequences left for later, the
+ * GM view of both schedules'.
+ */
+export const deferredWarnings = (d: Deferred): Warning[] => [
+  ...(d.open
+    ? [
+        {
+          code: "CONSEQUENCES_DEFERRED",
+          message: `${d.open} more scheduled consequence(s) came due; ${LATER}`,
+          view: "player" as const,
+        },
+      ]
+    : []),
+  ...(d.open || d.gm
+    ? [
+        {
+          code: "CONSEQUENCES_DEFERRED",
+          message: [
+            d.open ? `${d.open} more scheduled consequence(s)` : "",
+            d.gm ? `${d.gm} more GM-only consequence(s)` : "",
+          ]
+            .filter(Boolean)
+            .join(" and ")
+            .concat(
+              ` came due; at most ${MAX_FIRED_PER_ADVANCE} public and ${MAX_FIRED_PER_ADVANCE} GM-only ones fire per advance, so the rest fire first on the next one.`,
+            ),
+          view: "gm" as const,
+        },
+      ]
+    : []),
+];
+
+/** Refuses a schedule that would pass its schedule's cap; each counts only its own. */
+export const pendingRefusal = (
+  pending: readonly Consequence[],
+  gm: boolean,
+) => {
+  const own = pending.filter((c) => c.gm === gm).length;
+  const what = gm ? "GM-only consequences" : "consequences";
+  return own >= MAX_PENDING
     ? refuse(
         "TOO_MANY_PENDING",
-        `${pending.length} consequences are already pending (at most ${MAX_PENDING}).`,
-        "Cancel one with bardo time schedule --cancel <id>.",
+        `${own} ${what} are already pending (at most ${MAX_PENDING}${gm ? " GM-only" : ""}).`,
+        `Cancel one with bardo time schedule --cancel <id>${gm ? " (bardo time schedule --list --gm lists them)" : ""}.`,
       )
     : null;
+};
 
 /**
  * Lets the clock run from the engine's time to `to`: fires what comes due on the way (as of
@@ -207,7 +266,7 @@ export function passTime(
   if (isRefusal(r)) return r;
   return {
     ...r,
-    schedule: { next: engine.schedule.next, pending: keep },
-    warnings: deferred ? [deferredWarning(deferred)] : [],
+    schedule: { ...engine.schedule, pending: keep },
+    warnings: deferredWarnings(deferred),
   };
 }

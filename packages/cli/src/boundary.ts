@@ -6,6 +6,7 @@ import {
   redactStrings,
   stripControl,
   type Warning,
+  warningsSeen,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { BardoError, bardoError, messageOf, ReportedError } from "./errors.ts";
@@ -33,6 +34,8 @@ export interface Settled {
   readonly notices: readonly Warning[];
   readonly recorded: Recorded | null;
   readonly lensing: Lensing;
+  /** The command shows the GM view: only then do the warnings marked for the GM show. */
+  readonly gm: boolean;
 }
 
 /**
@@ -73,7 +76,7 @@ class Emission {
       this.#gm || this.#store === null
         ? { kind: "none" }
         : { kind: "party", store: this.#store, tolerant: this.#tolerant };
-    return { notices, recorded: this.#recorded, lensing };
+    return { notices, recorded: this.#recorded, lensing, gm: this.#gm };
   }
 }
 
@@ -287,7 +290,7 @@ const rendered = (
 
 export const protect = (outcome: Outcome) =>
   Effect.gen(function* () {
-    const { notices, recorded, lensing } = emission.settle();
+    const { notices, recorded, lensing, gm } = emission.settle();
     let o: Outcome = outcome;
     // Found before any campaign is read, so no lens exists to redact the path the GM typed with.
     if (!o.ok && o.error.code === "NO_CAMPAIGN")
@@ -299,7 +302,7 @@ export const protect = (outcome: Outcome) =>
         ok: true,
         success: {
           ...o.success,
-          warnings: [...o.success.warnings, ...notices],
+          warnings: warningsSeen([...o.success.warnings, ...notices], gm),
         },
       };
     if (lensing.kind === "none")

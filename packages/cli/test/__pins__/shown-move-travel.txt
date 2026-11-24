@@ -4,7 +4,7 @@ Scheduled c1 in 2m (Restday 14 Sowing, year 412, 00:02 (Spring)).
 
 $ bardo time schedule The thief flees. --in 3m --gm
 exit 0
-Scheduled c2 (GM only) in 3m (Restday 14 Sowing, year 412, 00:03 (Spring)).
+Scheduled g1 (GM only) in 3m (Restday 14 Sowing, year 412, 00:03 (Spring)).
 When it fires, the party's replies stay silent about it: add --gm to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).
 
 $ bardo move wren tamsin --to square

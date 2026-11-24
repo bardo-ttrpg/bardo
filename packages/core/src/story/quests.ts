@@ -1,5 +1,6 @@
 import { isValidId } from "../campaign/path.ts";
 import { groupAt, isMember } from "../guards.ts";
+import { CONSEQUENCE_ID } from "../state.ts";
 import { COMMENT_MARK, LINE_CONTROL, utf8Length } from "../text.ts";
 
 export const QUESTS_PATH = "story/quests.md";
@@ -62,7 +63,6 @@ export const questId = (
 };
 const QUEST_ID = /^q\d{1,15}(?:-\d{1,3})?$/;
 export const isQuestId = (s: string) => QUEST_ID.test(s);
-const CONSEQUENCE = /^c[1-9]\d{0,8}$/;
 
 /** One line of quest text Bardo can store and read back. */
 export const validQuestText = (s: string, max = MAX_QUEST_TEXT) =>
@@ -150,7 +150,7 @@ function parseMarker(
   if (giver !== null && !isValidId(giver)) return null;
   if (owner !== null && !isValidId(owner)) return null;
   if ((owner !== null) !== (kind === "personal")) return null;
-  if (deadline !== null && !CONSEQUENCE.test(deadline)) return null;
+  if (deadline !== null && !CONSEQUENCE_ID.test(deadline)) return null;
   for (const k of f.keys())
     if (!["made", "moved", "at", "giver", "owner", "deadline"].includes(k))
       return null;

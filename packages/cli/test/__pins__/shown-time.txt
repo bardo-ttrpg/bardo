@@ -28,48 +28,48 @@ Scheduled c3 in 7m (Restday 14 Sowing, year 412, 00:07 (Spring)) at a nameless c
 
 $ bardo time schedule The thief flees. --in 6m --gm
 exit 0
-Scheduled c4 (GM only) in 6m (Restday 14 Sowing, year 412, 00:06 (Spring)).
+Scheduled g1 (GM only) in 6m (Restday 14 Sowing, year 412, 00:06 (Spring)).
 When it fires, the party's replies stay silent about it: add --gm to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).
 
 $ bardo time schedule Far off. --in 2h --at ford
 exit 0
-Scheduled c5 in 2h (Restday 14 Sowing, year 412, 02:00 (Spring)) at Millbrook Ford.
+Scheduled c4 in 2h (Restday 14 Sowing, year 412, 02:00 (Spring)) at Millbrook Ford.
 
 $ bardo time schedule --list
 exit 0
 c1 in 5m (Restday 14 Sowing, year 412, 00:05 (Spring)): The bell rings.
 c2 in 5m (Restday 14 Sowing, year 412, 00:05 (Spring)): The bell rings.
 c3 in 7m (Restday 14 Sowing, year 412, 00:07 (Spring)) at a nameless crossing: Water rises.
-c5 in 2h (Restday 14 Sowing, year 412, 02:00 (Spring)) at Millbrook Ford: Far off.
+c4 in 2h (Restday 14 Sowing, year 412, 02:00 (Spring)) at Millbrook Ford: Far off.
 
 $ bardo time schedule --list --json
 exit 0
-{"ok":true,"command":"time","revision":8,"data":{"view":"party","pending":[{"id":"c1","text":"The bell rings.","due":{"minute":5,"text":"Restday 14 Sowing, year 412, 00:05 (Spring)","day":1},"in":"5m","at":null,"gm":false},{"id":"c2","text":"The bell rings.","due":{"minute":5,"text":"Restday 14 Sowing, year 412, 00:05 (Spring)","day":1},"in":"5m","at":null,"gm":false},{"id":"c3","text":"Water rises.","due":{"minute":7,"text":"Restday 14 Sowing, year 412, 00:07 (Spring)","day":1},"in":"7m","at":{"name":"a nameless crossing"},"gm":false},{"id":"c5","text":"Far off.","due":{"minute":120,"text":"Restday 14 Sowing, year 412, 02:00 (Spring)","day":1},"in":"2h","at":{"id":"ford","name":"Millbrook Ford"},"gm":false}]},"warnings":[]}
+{"ok":true,"command":"time","revision":8,"data":{"view":"party","pending":[{"id":"c1","text":"The bell rings.","due":{"minute":5,"text":"Restday 14 Sowing, year 412, 00:05 (Spring)","day":1},"in":"5m","at":null,"gm":false},{"id":"c2","text":"The bell rings.","due":{"minute":5,"text":"Restday 14 Sowing, year 412, 00:05 (Spring)","day":1},"in":"5m","at":null,"gm":false},{"id":"c3","text":"Water rises.","due":{"minute":7,"text":"Restday 14 Sowing, year 412, 00:07 (Spring)","day":1},"in":"7m","at":{"name":"a nameless crossing"},"gm":false},{"id":"c4","text":"Far off.","due":{"minute":120,"text":"Restday 14 Sowing, year 412, 02:00 (Spring)","day":1},"in":"2h","at":{"id":"ford","name":"Millbrook Ford"},"gm":false}]},"warnings":[]}
 
 $ bardo time schedule --list --gm
 exit 0
 GM VIEW (spoilers)
 c1 in 5m (Restday 14 Sowing, year 412, 00:05 (Spring)): The bell rings.
 c2 in 5m (Restday 14 Sowing, year 412, 00:05 (Spring)): The bell rings.
-c4 in 6m (Restday 14 Sowing, year 412, 00:06 (Spring)) [GM only]: The thief flees.
+g1 in 6m (Restday 14 Sowing, year 412, 00:06 (Spring)) [GM only]: The thief flees.
 c3 in 7m (Restday 14 Sowing, year 412, 00:07 (Spring)) at Silverbriar: Water rises.
-c5 in 2h (Restday 14 Sowing, year 412, 02:00 (Spring)) at Millbrook Ford: Far off.
+c4 in 2h (Restday 14 Sowing, year 412, 02:00 (Spring)) at Millbrook Ford: Far off.
 
 $ bardo time schedule --list --gm --json
 exit 0
-{"ok":true,"command":"time","revision":8,"data":{"view":"gm","pending":[{"id":"c1","text":"The bell rings.","due":{"minute":5,"text":"Restday 14 Sowing, year 412, 00:05 (Spring)","day":1},"in":"5m","at":null,"gm":false},{"id":"c2","text":"The bell rings.","due":{"minute":5,"text":"Restday 14 Sowing, year 412, 00:05 (Spring)","day":1},"in":"5m","at":null,"gm":false},{"id":"c4","text":"The thief flees.","due":{"minute":6,"text":"Restday 14 Sowing, year 412, 00:06 (Spring)","day":1},"in":"6m","at":null,"gm":true},{"id":"c3","text":"Water rises.","due":{"minute":7,"text":"Restday 14 Sowing, year 412, 00:07 (Spring)","day":1},"in":"7m","at":{"id":"silverbriar","name":"Silverbriar"},"gm":false},{"id":"c5","text":"Far off.","due":{"minute":120,"text":"Restday 14 Sowing, year 412, 02:00 (Spring)","day":1},"in":"2h","at":{"id":"ford","name":"Millbrook Ford"},"gm":false}]},"warnings":[]}
+{"ok":true,"command":"time","revision":8,"data":{"view":"gm","pending":[{"id":"c1","text":"The bell rings.","due":{"minute":5,"text":"Restday 14 Sowing, year 412, 00:05 (Spring)","day":1},"in":"5m","at":null,"gm":false},{"id":"c2","text":"The bell rings.","due":{"minute":5,"text":"Restday 14 Sowing, year 412, 00:05 (Spring)","day":1},"in":"5m","at":null,"gm":false},{"id":"g1","text":"The thief flees.","due":{"minute":6,"text":"Restday 14 Sowing, year 412, 00:06 (Spring)","day":1},"in":"6m","at":null,"gm":true},{"id":"c3","text":"Water rises.","due":{"minute":7,"text":"Restday 14 Sowing, year 412, 00:07 (Spring)","day":1},"in":"7m","at":{"id":"silverbriar","name":"Silverbriar"},"gm":false},{"id":"c4","text":"Far off.","due":{"minute":120,"text":"Restday 14 Sowing, year 412, 02:00 (Spring)","day":1},"in":"2h","at":{"id":"ford","name":"Millbrook Ford"},"gm":false}]},"warnings":[]}
 
-$ bardo time schedule --cancel c4
+$ bardo time schedule --cancel g1
 exit 0
-Cancelled c4.
+Cancelled g1.
 
 $ bardo undo
 exit 0
 Undid event 9 (a GM-only event, hidden from the party).
 
-$ bardo time schedule --cancel c4 --json
+$ bardo time schedule --cancel g1 --json
 exit 0
-{"ok":true,"command":"time","revision":11,"data":{"cancelled":"c4","gm":true,"pending":4},"warnings":[]}
+{"ok":true,"command":"time","revision":11,"data":{"cancelled":"g1","gm":true,"pending":4},"warnings":[]}
 
 $ bardo time advance 10m --reason Waiting
 exit 0
@@ -89,7 +89,7 @@ exit 0
 $ bardo time advance 3h
 exit 0
 Time passes (3h). It is now Restday 14 Sowing, year 412, 03:10 (Spring).
-Fired c5 at Millbrook Ford: Far off. Witnesses: none.
+Fired c4 at Millbrook Ford: Far off. Witnesses: none.
 
 $ bardo undo
 exit 0
@@ -97,7 +97,7 @@ Undid event 15 (time: Time passed: 3h, to Restday 14 Sowing, year 412, 03:10 (Sp
 
 $ bardo time advance 3h --json
 exit 0
-{"ok":true,"command":"time","revision":17,"data":{"from":{"minute":10,"text":"Restday 14 Sowing, year 412, 00:10 (Spring)","day":1},"to":{"minute":190,"text":"Restday 14 Sowing, year 412, 03:10 (Spring)","day":1},"minutes":180,"duration":"3h","reason":null,"fired":[{"id":"c5","text":"Far off.","place":{"id":"ford","name":"Millbrook Ford"},"witnesses":[]}]},"warnings":[]}
+{"ok":true,"command":"time","revision":17,"data":{"from":{"minute":10,"text":"Restday 14 Sowing, year 412, 00:10 (Spring)","day":1},"to":{"minute":190,"text":"Restday 14 Sowing, year 412, 03:10 (Spring)","day":1},"minutes":180,"duration":"3h","reason":null,"fired":[{"id":"c4","text":"Far off.","place":{"id":"ford","name":"Millbrook Ford"},"witnesses":[]}]},"warnings":[]}
 
 $ bardo time
 exit 0

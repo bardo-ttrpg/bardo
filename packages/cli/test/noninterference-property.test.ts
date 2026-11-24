@@ -16,7 +16,8 @@
 //
 // M10 adds --gm story material to the second run (GM threads and clues, a --gm record, a secret
 // quest, GM schedules, far off and due within a minute or twenty, so that they fire during time,
-// travel, moves and fight rounds, a place and an NPC the party never meets, and the truth behind
+// travel, moves and fight rounds, beside public ones the play schedules, and enough of both due
+// at once to pass each schedule's cap of fires, a place and an NPC the party never meets, and the truth behind
 // what Mira believes and tells, and the truth of Hollis's debt, about which the party learns a
 // belief) and a GM recap to its session ends, and compares the threads,
 // clues, quests, sessions, the brief and searches whose words match all of it. One output depends
@@ -170,6 +171,12 @@ const step = fc.oneof(
     clue: fc.constantFrom("open", "gm"),
     by: fc.constantFrom("wren", "tamsin", "hollis"),
   }),
+  // a public consequence, due soon like the GM's: its id, its fire and any deferral are the
+  // party's (review m10-fixes-2 P1-1, P2-1)
+  fc.record({
+    kind: fc.constant("schedule" as const),
+    delay: fc.constantFrom("1m" as const, "20m" as const),
+  }),
 );
 type Step = typeof step extends fc.Arbitrary<infer S> ? S : never;
 
@@ -308,6 +315,8 @@ const argsOf = (s: Step, second = false): string[] => {
         "--by",
         s.by,
       ];
+    case "schedule":
+      return ["time", "schedule", "The bell tolls.", "--in", s.delay];
   }
 };
 
@@ -843,6 +852,29 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after({ kind: "fight", action: "turn" }, { kind: "soon", delay: "1m" }),
       after({ kind: "time", span: "40m" }, { kind: "soon", delay: "20m" }),
       plain(UNDO),
+    ],
+  ],
+  // M10 fixes 3 (P1-1, P2-1): public consequences scheduled after GM-only ones keep their ids,
+  // and four of each due at once fire as each schedule's own cap says, the party warned only of
+  // its own deferral
+  [
+    [
+      after(
+        { kind: "schedule", delay: "1m" },
+        { kind: "soon", delay: "1m" },
+        { kind: "soon", delay: "1m" },
+      ),
+      after(
+        { kind: "schedule", delay: "1m" },
+        { kind: "soon", delay: "1m" },
+        { kind: "soon", delay: "1m" },
+      ),
+      plain({ kind: "schedule", delay: "1m" }),
+      plain({ kind: "schedule", delay: "1m" }),
+      plain(TIME),
+      plain(TIME),
+      plain(UNDO),
+      after({ kind: "schedule", delay: "20m" }, { kind: "soon", delay: "1m" }),
     ],
   ],
 ];

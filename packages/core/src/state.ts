@@ -17,8 +17,13 @@ export interface Consequence {
   readonly made: number;
 }
 
+/**
+ * `next` numbers the public consequences (c1, c2); `nextGm` the GM-only ones (g1, g2), absent
+ * until the first. A campaign made before numbered both with `next`, and keeps those ids.
+ */
 export interface Schedule {
   readonly next: number;
+  readonly nextGm?: number;
   readonly pending: readonly Consequence[];
 }
 
@@ -143,11 +148,15 @@ const line = (x: unknown, max: number): x is string =>
   !LINE_CONTROL.test(x) &&
   !COMMENT_MARK.test(x);
 
+/** A consequence's id: c<N>, or g<N> for a GM-only one. */
+export const CONSEQUENCE_ID = /^[cg][1-9]\d{0,8}$/;
+
 function parseConsequence(x: unknown): Consequence | null {
   if (!isObj(x)) return null;
   if (
     typeof x.id !== "string" ||
-    !/^c[1-9]\d{0,8}$/.test(x.id) ||
+    !CONSEQUENCE_ID.test(x.id) ||
+    (x.id.startsWith("g") && x.gm !== true) ||
     !line(x.text, 500) ||
     !nat(x.due, MAX_CLOCK_MINUTES) ||
     !(x.at === null || (typeof x.at === "string" && isValidId(x.at))) ||
@@ -232,6 +241,7 @@ export function parseEngine(o: unknown): EngineState | null {
   if (o.schedule !== undefined) {
     const s = o.schedule;
     if (!isObj(s) || !nat(s.next) || s.next < 1) return null;
+    if (s.nextGm !== undefined && (!nat(s.nextGm) || s.nextGm < 2)) return null;
     if (!Array.isArray(s.pending) || s.pending.length > 64) return null;
     const pending: Consequence[] = [];
     for (const c of s.pending) {
@@ -240,7 +250,11 @@ export function parseEngine(o: unknown): EngineState | null {
       pending.push(p);
     }
     if (new Set(pending.map((c) => c.id)).size !== pending.length) return null;
-    schedule = { next: s.next, pending };
+    schedule = {
+      next: s.next,
+      ...(nat(s.nextGm) ? { nextGm: s.nextGm } : {}),
+      pending,
+    };
   }
   const timers: Timer[] = [];
   if (o.timers !== undefined) {
@@ -292,7 +306,9 @@ export function engineFields(e: EngineState): EngineFields {
   return {
     clock: e.clock,
     ...(e.fight ? { fight: e.fight } : {}),
-    ...(e.schedule.next !== 1 || e.schedule.pending.length
+    ...(e.schedule.next !== 1 ||
+    e.schedule.nextGm !== undefined ||
+    e.schedule.pending.length
       ? { schedule: e.schedule }
       : {}),
     ...(e.timers?.length ? { timers: e.timers } : {}),

@@ -130,7 +130,7 @@ export const ERROR_CODES = {
   ],
   TOO_MANY_PENDING: [
     "refusal",
-    "At most 20 scheduled consequences can be pending. Cancel one first.",
+    "At most 20 scheduled consequences can be pending, and 20 GM-only ones besides. Cancel one first.",
   ],
   UNKNOWN_CONSEQUENCE: ["refusal", "No pending consequence has this id."],
   NO_EXIT: [
@@ -360,4 +360,15 @@ export interface Warning {
   readonly code: string;
   readonly message: string;
   readonly path?: string;
+  /** Shown only in the GM view, or only in a player view; unmarked, in every view. */
+  readonly view?: "gm" | "player";
 }
+
+/** The warnings a view shows, unmarked: a player view never sees one marked for the GM. */
+export const warningsSeen = (
+  warnings: readonly Warning[],
+  gm: boolean,
+): Warning[] =>
+  warnings.flatMap(({ view, ...w }) =>
+    view === undefined || view === (gm ? "gm" : "player") ? [w] : [],
+  );

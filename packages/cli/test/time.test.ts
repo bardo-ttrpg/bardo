@@ -110,7 +110,7 @@ describe("time", () => {
     const gmList = await bardoIn(dir, "time", "schedule", "--list", "--gm");
     expect(gmList.stdout).toMatch(/^GM VIEW \(spoilers\)/);
     expect(gmList.stdout).toContain("GMMARK-SCHED");
-    expect((await json(dir, "time", "schedule", "--cancel", "c3")).ok).toBe(
+    expect((await json(dir, "time", "schedule", "--cancel", "c2")).ok).toBe(
       true,
     );
     expect(await json(dir, "time", "schedule", "--cancel", "c9")).toMatchObject(
