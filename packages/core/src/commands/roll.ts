@@ -18,6 +18,7 @@ import {
 } from "../rules/rule.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
+import { presentAt, together } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import {
@@ -33,7 +34,6 @@ import {
   type Sides,
 } from "./effects.ts";
 import { type Plan, plan, type RollDraft, validLine } from "./plan.ts";
-import { placeOfEntity, presentAt } from "./set.ts";
 import { addsSecretStat, rollIdFor, statsOf } from "./stats.ts";
 
 export { addsSecretStat, MAX_STAT, rollIdFor, statsOf } from "./stats.ts";
@@ -412,16 +412,6 @@ function modifierOf(
 const modText = (mod: number, reason: string | null) =>
   reason === null ? "" : ` (${mod >= 0 ? "+" : ""}${mod} ${reason})`;
 
-/** Where an entity is (its place, or its carrier's), as people stand at `minute`. */
-const placeOfAt = (
-  e: Entity,
-  world: NonNullable<RollWorld["effects"]>,
-): string | null =>
-  placeOfEntity(
-    e,
-    standingAt(world.entities, world.calendar, world.engine.clock),
-  );
-
 export function decideRoll(
   input: RollInput,
   world: RollWorld,
@@ -528,12 +518,17 @@ export function decideRoll(
     if (!effectWorld)
       return refuse("INTERNAL", "A check with effects needs the world.");
     if (namesTarget(rule) && world.roller !== null && !force) {
-      const here = placeOfAt(world.roller, effectWorld);
+      const roller = world.roller;
+      const standing = standingAt(
+        effectWorld.entities,
+        effectWorld.calendar,
+        effectWorld.engine.clock,
+      );
       const away = [rollerWins.target, otherWins?.target ?? null].filter(
         (t): t is Entity =>
           t !== null &&
-          t.header.id !== world.roller?.header.id &&
-          (here === null || placeOfAt(t, effectWorld) !== here),
+          t.header.id !== roller.header.id &&
+          !together(roller, t, standing),
       );
       const [first] = away;
       if (first)

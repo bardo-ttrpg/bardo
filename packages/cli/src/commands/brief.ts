@@ -33,6 +33,8 @@ import {
   misconceptionsOf,
   modulesOn,
   parseEngine,
+  perceivedBy,
+  placeOf,
   questLine,
   questList,
   readSessionZero,
@@ -120,14 +122,6 @@ const viewed = (
     };
   });
 
-const placeOf = (
-  e: Entity | undefined,
-  standing: ReadonlyMap<string, Entity>,
-) => {
-  const at = e?.header.at ?? null;
-  return at !== null && standing.get(at)?.header.kind === "place" ? at : null;
-};
-
 export const brief = Command.make(
   "brief",
   {
@@ -175,7 +169,8 @@ export const brief = Command.make(
         const places = [
           ...new Set(
             viewers.flatMap((id) => {
-              const p = placeOf(standing.get(id), standing);
+              const e = standing.get(id);
+              const p = e ? placeOf(e, standing) : null;
               return p ? [p] : [];
             }),
           ),
@@ -204,7 +199,7 @@ export const brief = Command.make(
           .filter(
             (e) =>
               e.header.kind === "npc" &&
-              places.includes(placeOf(e, standing) ?? ""),
+              perceivedBy(viewers, e, standing, config.party),
           )
           .sort((a, b) => (a.header.id < b.header.id ? -1 : 1));
         for (const e of present) {

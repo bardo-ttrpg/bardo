@@ -2,6 +2,7 @@ import type { Claim } from "../knowledge/knowledge.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
 import type { Lens } from "../views/lens.ts";
+import { perceivedBy, placeOf } from "../world/perception.ts";
 import type { Entity } from "../world.ts";
 import { type EventContext, eventFor } from "./history.ts";
 
@@ -107,22 +108,19 @@ function knownness(world: KnownWorld, lens: Lens) {
   const add = (id: string) => {
     if (entities.has(id)) known.add(id);
   };
-  const here = new Set<string>();
   const exits = new Set<string>();
   for (const v of lens.viewers) {
     add(v);
-    const at = entities.get(v)?.header.at ?? null;
+    const me = entities.get(v);
+    const at = me ? placeOf(me, entities) : null;
     if (at === null) continue;
-    here.add(at);
-    add(at);
     for (const x of entities.get(at)?.header.exits ?? [])
       if (entities.has(x.to)) exits.add(x.to);
   }
-  for (const e of entities.values()) {
-    const at = e.header.at;
-    if (at === null) continue;
-    if (here.has(at) || lens.viewers.includes(at)) add(e.header.id);
-  }
+  // what a viewer perceives now: where they stand, the people there, what lies there and what
+  // the party there carries (world/perception.ts)
+  for (const e of entities.values())
+    if (perceivedBy(lens.viewers, e, entities, lens.party)) add(e.header.id);
   /** What a claim a viewer holds is about. */
   const told = new Set<string>();
   const undone = undoneSeqs(world.events);

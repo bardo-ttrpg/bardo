@@ -52,6 +52,7 @@ import {
   metOnArrival,
 } from "../time/timers.ts";
 import { HIDDEN, type Lens, redactKeys } from "../views/lens.ts";
+import { fightPerceivers, placeOf } from "../world/perception.ts";
 import { routineWhere, standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import type { AppliedEffect } from "./effects.ts";
@@ -285,6 +286,28 @@ const shownEnded = (
   return ended.length ? { ended } : {};
 };
 
+/**
+ * Who sees a fight event: the combatants it names (`named`), and whoever perceives someone still
+ * in the fight at `minute` (world/perception.ts): a party member who stands at its place sees it
+ * as its fight view shows it.
+ */
+const fightWitnesses = (
+  world: FightWorld,
+  fight: Fight,
+  minute: number,
+  named: readonly string[],
+) =>
+  [
+    ...new Set([
+      ...named,
+      ...fightPerceivers(
+        fight,
+        standingAt(world.entities, world.calendar ?? null, minute),
+        world.config.party,
+      ),
+    ]),
+  ].sort();
+
 export function decideFightStart(
   input: {
     readonly ids: readonly string[];
@@ -371,13 +394,16 @@ export function decideFightStart(
       world.calendar ?? null,
       engine.clock,
     );
-    const placeOf = (id: string) => standing.get(id)?.header.at ?? null;
+    const where = (id: string) => {
+      const e = standing.get(id);
+      return e ? placeOf(e, standing) : null;
+    };
     const party = partyPlace(world.config, standing);
     const here =
       party !== null && ids.some((id) => world.config.party.includes(id))
         ? party
-        : placeOf(elementAt(ids, 0));
-    const away = ids.filter((id) => here === null || placeOf(id) !== here);
+        : where(elementAt(ids, 0));
+    const away = ids.filter((id) => here === null || where(id) !== here);
     if (away.length) {
       const show =
         world.display ?? ((id: string) => ({ name: nameOf(world, id) }));
@@ -495,7 +521,12 @@ export function decideFightStart(
           }
         : {}),
       initiative: input.initiative,
-      witnesses: ordered.map((c) => c.id),
+      witnesses: fightWitnesses(
+        world,
+        fight,
+        engine.clock,
+        ordered.map((c) => c.id),
+      ),
       ...(force ? { forced: true, reason } : {}),
     },
     rolls,
@@ -603,7 +634,12 @@ export function decideFightTurn(
       round: next.round,
       who,
       note: input.note,
-      witnesses: inFight(next).map((c) => c.id),
+      witnesses: fightWitnesses(
+        world,
+        next,
+        to,
+        inFight(next).map((c) => c.id),
+      ),
       ...(minutes ? { minutes, fired: firedData(fired) } : {}),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),
@@ -690,7 +726,12 @@ export function decideFightJoin(
       action: "join",
       id: input.id,
       after: input.after,
-      witnesses: inFight(next).map((c) => c.id),
+      witnesses: fightWitnesses(
+        world,
+        next,
+        engine.clock,
+        inFight(next).map((c) => c.id),
+      ),
     },
     state: { ...engine, fight: next },
     output: { action: "join", id: input.id, ...fightStatus(next) },
@@ -717,7 +758,12 @@ export function decideFightLeave(
       action: "leave",
       id: input.id,
       reason: input.reason,
-      witnesses: inFight(f).map((c) => c.id),
+      witnesses: fightWitnesses(
+        world,
+        f,
+        engine.clock,
+        inFight(f).map((c) => c.id),
+      ),
     },
     state: { ...engine, fight: next },
     output: {
@@ -913,7 +959,12 @@ export function decideFightEnd(
       tally: t,
       checks,
       note: input.note,
-      witnesses: f.order.map((c) => c.id),
+      witnesses: fightWitnesses(
+        world,
+        f,
+        engine.clock,
+        f.order.map((c) => c.id),
+      ),
       ...(hits.length ? { hits } : {}),
       ...(ended.length ? { ended: endedData(ended) } : {}),
     },

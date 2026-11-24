@@ -15,6 +15,7 @@ import { witnessesOf } from "../knowledge/witnesses.ts";
 import { utf8Length } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import type { Lens } from "../views/lens.ts";
+import { placeOf } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { type FileWrite, type Plan, plan, validLine } from "./plan.ts";
@@ -54,7 +55,8 @@ export function partyPlace(
 ) {
   const places = new Set(
     config.party.flatMap((id) => {
-      const at = entities.get(id)?.header.at;
+      const e = entities.get(id);
+      const at = e ? placeOf(e, entities) : null;
       return at ? [at] : [];
     }),
   );

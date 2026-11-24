@@ -18,10 +18,12 @@ import {
 } from "../time/timers.ts";
 import { planRoute } from "../travel/route.ts";
 import type { Lens, Shown } from "../views/lens.ts";
+import { peopleAt } from "../world/perception.ts";
 import {
   effectivePlace,
   followsRoutine,
   routineWhere,
+  standingAt,
 } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import {
@@ -214,25 +216,20 @@ const sightsOf = (
   leave: number,
   reach: { readonly at: string; readonly minute: number },
 ): { by: string[]; movers: string[]; leaves: boolean }[] => {
-  const where = routineWhere(entities, calendar);
-  const people = [...entities.values()]
-    .filter(
-      (e) =>
-        (e.header.kind === "character" || e.header.kind === "npc") &&
-        !movers.has(e.header.id),
-    )
-    .map((e) => e.header.id)
-    .sort();
+  const watching = (place: string, minute: number) =>
+    peopleAt(place, standingAt(entities, calendar, minute)).filter(
+      (id) => !movers.has(id),
+    );
   const starts = [...new Set(movers.values())].filter(
     (p): p is string => p !== null,
   );
   const sights = starts.map((at) => ({
-    by: people.filter((id) => where(leave)(id) === at),
+    by: watching(at, leave),
     movers: [...movers].filter(([, p]) => p === at).map(([id]) => id),
     leaves: true,
   }));
   sights.push({
-    by: people.filter((id) => where(reach.minute)(id) === reach.at),
+    by: watching(reach.at, reach.minute),
     movers: [...movers.keys()],
     leaves: false,
   });

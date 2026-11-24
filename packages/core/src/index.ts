@@ -88,6 +88,7 @@ export * from "./world/joinRegions.ts";
 export * from "./world/naming.ts";
 export * from "./world/pack.ts";
 export * from "./world/packs.ts";
+export * from "./world/perception.ts";
 export * from "./world/reader.ts";
 export * from "./world/routine.ts";
 export * from "./world/routineGen.ts";

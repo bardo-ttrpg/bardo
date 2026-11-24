@@ -15,7 +15,6 @@ import {
   type Ref,
   secretFact,
 } from "../knowledge/knowledge.ts";
-import { witnessesOf } from "../knowledge/witnesses.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import {
   type Believed,
@@ -26,7 +25,7 @@ import { eventSpecOf } from "../log/registry.ts";
 import { utf8Length } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { type Lens, MIN_REDACTED, secretFit } from "../views/lens.ts";
-import { standingAt } from "../world/whereabouts.ts";
+import { presentAt } from "../world/perception.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { parseAssignments } from "./add.ts";
 import {
@@ -68,83 +67,6 @@ export interface SetOutput {
   readonly present: readonly string[];
   readonly gm: boolean;
   readonly reason: string | null;
-}
-
-/**
- * Where an entity is as people stand (`standing`, routines included): its place, or its
- * carrier's. The entity is read from `standing`, never from its file: an NPC on a routine stands
- * where the routine has them (review m9-fixes-2 P2-5).
- */
-export function placeOfEntity(
-  entity: Entity,
-  standing: ReadonlyMap<string, Entity>,
-): string | null {
-  const e = standing.get(entity.header.id) ?? entity;
-  if (e.header.kind === "place") return e.header.id;
-  const at = e.header.at;
-  if (at === null) return null;
-  const where = standing.get(at);
-  if (where?.header.kind === "place") return at;
-  // a thing carried by someone: where its carrier is
-  const carrierAt = where?.header.at ?? null;
-  return carrierAt !== null && standing.get(carrierAt)?.header.kind === "place"
-    ? carrierAt
-    : null;
-}
-
-/**
- * Who sees a change to `e` happen, as people stand at `minute`: everyone at its place, and the
- * entity itself when it is a person. A thing is seen where it lies at a place, or where a party
- * character who carries it (in hand or inside something they hold) stands. One carried by anyone
- * else is seen by that carrier alone, since nobody sees what is in an NPC's pack, and one inside
- * something lying at a place by nobody (review m10-fixes-6 P1-2). Nobody sees what is in no place.
- */
-export function presentAt(
-  e: Entity,
-  entities: ReadonlyMap<string, Entity>,
-  calendar: CalendarDef | null,
-  minute: number,
-  party: readonly string[],
-): string[] {
-  const standing = standingAt(entities, calendar, minute);
-  let seenAs = e;
-  if (e.header.kind === "thing") {
-    const at = e.header.at === null ? undefined : standing.get(e.header.at);
-    if (at?.header.kind !== "place") {
-      const holder = carrierOf(e, standing);
-      const carrier = holder === null ? undefined : standing.get(holder);
-      if (carrier === undefined) return [];
-      if (!party.includes(carrier.header.id)) return [carrier.header.id];
-      seenAs = carrier;
-    }
-  }
-  const seen = witnessesOf(standing, {
-    place: placeOfEntity(seenAs, standing),
-    gm: false,
-    who: null,
-  });
-  const present = "_tag" in seen ? [] : [...seen.holders];
-  if (
-    (seenAs.header.kind === "character" || seenAs.header.kind === "npc") &&
-    !present.includes(seenAs.header.id)
-  )
-    present.push(seenAs.header.id);
-  return present.sort();
-}
-
-/** The person who carries a thing, through anything it lies inside; null for one no one holds. */
-function carrierOf(
-  thing: Entity,
-  entities: ReadonlyMap<string, Entity>,
-): string | null {
-  let at = thing.header.at;
-  for (let depth = 0; at !== null && depth < 16; depth++) {
-    const e = entities.get(at);
-    if (e === undefined || e.header.kind === "place") return null;
-    if (e.header.kind !== "thing") return e.header.id;
-    at = e.header.at;
-  }
-  return null;
 }
 
 const listed = (items: readonly string[]) =>

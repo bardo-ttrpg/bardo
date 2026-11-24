@@ -24,9 +24,9 @@ import {
 } from "../time/masks.ts";
 import { partyHolder } from "../views/held.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
+import { presentAt } from "../world/perception.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { engineOf, type Plan, plan, validLine } from "./plan.ts";
-import { presentAt } from "./set.ts";
 
 export const MAX_COUNTER = 1_000_000_000;
 

@@ -4,6 +4,7 @@ import { type HeldChange, metOf } from "../log/heldChanges.ts";
 import { eventSpecOf } from "../log/registry.ts";
 import type { EngineState, Mask } from "../state.ts";
 import { shownConditions } from "../time/masks.ts";
+import { carrierOf } from "../world/perception.ts";
 import type { Entity } from "../world.ts";
 
 type CounterChange = Extract<HeldChange, { kind: "counter" }> & {
@@ -40,14 +41,11 @@ export function partyHolder(
   entities: ReadonlyMap<string, Entity>,
   party: readonly string[],
 ): string | null {
-  let at: string | null = id;
-  for (let depth = 0; at !== null && depth < 16; depth++) {
-    if (party.includes(at)) return at;
-    const e = entities.get(at);
-    if (e?.header.kind !== "thing") return null;
-    at = e.header.at;
-  }
-  return null;
+  if (party.includes(id)) return id;
+  const e = entities.get(id);
+  if (e?.header.kind !== "thing") return null;
+  const carrier = carrierOf(e, entities);
+  return carrier !== null && party.includes(carrier) ? carrier : null;
 }
 
 /** Where the GM reads an NPC's or a thing's counters, which a player view never shows. */

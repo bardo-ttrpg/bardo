@@ -18,6 +18,7 @@ import {
 } from "../knowledge/telling.ts";
 import { MAX_RECORD_WITNESSES } from "../knowledge/witnesses.ts";
 import { hasWord } from "../views/lens.ts";
+import { perceivers, together } from "../world/perception.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import {
   type FileWrite,
@@ -27,7 +28,7 @@ import {
   validLine,
 } from "./plan.ts";
 import { knowledgeWrite } from "./record.ts";
-import { placeOfEntity, type Seen } from "./set.ts";
+import type { Seen } from "./set.ts";
 
 const isPerson = (e: Entity | undefined) =>
   e !== undefined && (e.header.kind === "character" || e.header.kind === "npc");
@@ -154,21 +155,15 @@ export function decideTell(
       "BAD_TEXT",
       "The reason must be one line of up to 500 characters.",
     );
-  const place = placeOfEntity(teller, world.entities);
-  if (place === null || placeOfEntity(listener, world.entities) !== place)
+  if (!together(teller, listener, world.entities))
     return refuse(
       "NOT_TOGETHER",
       `${input.teller} and ${input.listener} are not at the same place, so one cannot tell the other.`,
       "Bring them together first (bardo move), or have the listener learn it another way (bardo learn --from).",
     );
-  const hearers = [...world.entities.values()]
-    .filter(
-      (e) =>
-        isPerson(e) &&
-        e.header.id !== input.teller &&
-        placeOfEntity(e, world.entities) === place,
-    )
-    .map((e) => e.header.id)
+  // everyone who perceives the teller hears it
+  const hearers = perceivers(teller, world.entities, world.config.party)
+    .filter((id) => id !== input.teller)
     .sort((a, b) =>
       a === input.listener ? -1 : b === input.listener ? 1 : a < b ? -1 : 1,
     );

@@ -7,6 +7,7 @@ import {
   type Lens,
   MARKETS_PATH,
   PACK_PATH,
+  placeOf,
   readWorld,
   type WorldData,
   type WorldLineView,
@@ -61,8 +62,9 @@ export const placesOf = (
 ) => [
   ...new Set(
     ids.flatMap((id) => {
-      const at = standing.get(id)?.header.at;
-      return at && standing.get(at)?.header.kind === "place" ? [at] : [];
+      const e = standing.get(id);
+      const at = e ? placeOf(e, standing) : null;
+      return at ? [at] : [];
     }),
   ),
 ];

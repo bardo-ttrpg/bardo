@@ -16,14 +16,14 @@ import {
   type Ref,
   secretFact,
 } from "../knowledge/knowledge.ts";
-import { witnessesOf } from "../knowledge/witnesses.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import type { Lens } from "../views/lens.ts";
+import { perceiversOfAny, placeOf, together } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { type FileWrite, type Plan, plan, validLine } from "./plan.ts";
 import { knowledgeWrite } from "./record.ts";
-import { believedFacts, placeOfEntity, type Seen } from "./set.ts";
+import { believedFacts, type Seen } from "./set.ts";
 
 export interface GiveInput {
   readonly thing: string;
@@ -234,23 +234,23 @@ export function decideGive(
   if (t.header.at === to.header.id)
     return refuse("ALREADY_THERE", `${t.header.id} is already there.`);
   const from = t.header.at;
-  const giverPlace = placeOfEntity(t, standing);
-  const receiverPlace = placeOfEntity(to, standing);
-  if (!input.force && (giverPlace === null || giverPlace !== receiverPlace))
+  if (!input.force && !together(t, to, standing))
     return refuse(
       "NOT_TOGETHER",
       "The thing and its receiver are not at the same place.",
       'Move them together first, or use --force --reason "<why>" for story fiat.',
     );
-  const seen = new Set<string>();
-  for (const place of new Set([giverPlace, receiverPlace]))
-    if (place !== null) {
-      const w = witnessesOf(standing, { place, gm: false, who: null });
-      if (!("_tag" in w)) for (const id of w.holders) seen.add(id);
-    }
-  for (const id of [from, input.to])
-    if (id !== null && isPerson(standing.get(id))) seen.add(id);
-  const witnesses = [...seen].sort();
+  // who sees it change hands: whoever perceives the one who had it (or where it lay) and the one
+  // who gets it
+  const holderOf = (id: string | null) => {
+    const e = id === null ? undefined : standing.get(id);
+    return e && e.header.kind !== "thing" ? e : undefined;
+  };
+  const witnesses = perceiversOfAny(
+    [holderOf(from) ?? holderOf(placeOf(t, standing)), to],
+    standing,
+    world.party ?? [],
+  );
   const changes: FileWrite[] = [];
   let id = t.header.id;
   let merged = false;

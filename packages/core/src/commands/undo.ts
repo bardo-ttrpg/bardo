@@ -16,6 +16,7 @@ import { stripGmOnly } from "../secrets.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import { GM_TABLE } from "../tables/table.ts";
 import type { Lens, Shown } from "../views/lens.ts";
+import { perceivedBy } from "../world/perception.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { eventContext, eventFor } from "./history.ts";
 import {
@@ -229,16 +230,16 @@ function gmEndsOf(target: EventLine) {
  */
 const nearViewers = ({ lens, entities }: UndoViewing) => {
   if (lens.kind === "gm") return () => true;
-  const places = new Set(
-    lens.viewers.flatMap((v) => {
-      const at = entities.get(v)?.header.at;
-      return at ? [at] : [];
-    }),
-  );
-  const near = (h: EntityHeader | undefined) =>
-    h !== undefined &&
-    (lens.viewers.includes(h.id) ||
-      (h.at !== null && (lens.viewers.includes(h.at) || places.has(h.at))));
+  // as the header stands (now, or before the undo), among everyone else as they stand now
+  const near = (h: EntityHeader | undefined) => {
+    if (h === undefined) return false;
+    if (lens.viewers.includes(h.id)) return true;
+    const e = entities.get(h.id);
+    const as: Entity = { path: e?.path ?? "", body: e?.body ?? "", header: h };
+    const standing =
+      e?.header === h ? entities : new Map(entities).set(h.id, as);
+    return perceivedBy(lens.viewers, as, standing, lens.party);
+  };
   return (path: string, prior: string | null) => {
     if (path.startsWith("knowledge/")) {
       const holder = path.slice("knowledge/".length, -".md".length);

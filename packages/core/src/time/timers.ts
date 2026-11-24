@@ -1,5 +1,4 @@
 import { type FileWrite, isRemoval } from "../commands/plan.ts";
-import { placeOfEntity, presentAt } from "../commands/set.ts";
 import {
   type EntityHeader,
   parseEntityFile,
@@ -7,6 +6,7 @@ import {
 } from "../entity/entityFile.ts";
 import type { EngineState, Fight, Mask, Timer, Told } from "../state.ts";
 import type { Lens } from "../views/lens.ts";
+import { perceivers, presentAt } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { Entity } from "../world.ts";
 import type { CalendarDef } from "./calendar.ts";
@@ -279,10 +279,11 @@ export interface Met {
 }
 
 /**
- * Who met whom in an event: each party member who came to be at the same place as someone (or
- * something) they were not with before it, whoever of them moved, sees that one's conditions as
- * the event leaves them, in the party's world (time/masks.ts): a --gm change shows to nobody this
- * way either. Those who travel together learn nothing of each other by it.
+ * Who met whom in an event: each party member who came to perceive someone (or something) they
+ * did not perceive before it (world/perception.ts), whoever of them moved, sees that one's
+ * conditions as the event leaves them, in the party's world (time/masks.ts): a --gm change shows
+ * to nobody this way either. Those who travel together learn nothing of each other by it, and
+ * nobody meets what is in an NPC's pack or inside something lying at a place.
  */
 export function metOnArrival(
   entities: ReadonlyMap<string, Entity>,
@@ -295,20 +296,15 @@ export function metOnArrival(
 ): Met[] {
   const before = standingAt(entities, calendar, from);
   const after = standingAt(entitiesAfter(entities, changes), calendar, to);
-  const placeIn = (standing: ReadonlyMap<string, Entity>, id: string) => {
-    const e = standing.get(id);
-    return e ? placeOfEntity(e, standing) : null;
-  };
   const out: Met[] = [];
   for (const [id, e] of [...after].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const now = placeIn(after, id);
-    if (now === null) continue;
-    const was = placeIn(before, id);
-    const witnesses = party.filter((p) => {
-      if (p === id || placeIn(after, p) !== now) return false;
-      const pWas = placeIn(before, p);
-      return !(was !== null && pWas === was);
-    });
+    const now = perceivers(e, after, party);
+    if (!party.some((p) => p !== id && now.includes(p))) continue;
+    const was = before.get(id);
+    const then = was === undefined ? [] : perceivers(was, before, party);
+    const witnesses = party.filter(
+      (p) => p !== id && now.includes(p) && !then.includes(p),
+    );
     if (witnesses.length)
       out.push({
         holder: id,
