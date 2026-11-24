@@ -166,7 +166,7 @@ const timeSchedule = Command.make(
     ),
     gm: Flag.Boolean("gm").pipe(
       Flag.withDescription(
-        "GM-only: nobody witnesses it; with --list, show GM-only ones too",
+        "GM-only: nobody witnesses it; with --list, show GM-only ones too; with --cancel, cancel a GM-only one (the reply is then the GM view)",
       ),
       Flag.withDefault(false),
     ),
@@ -180,7 +180,7 @@ const timeSchedule = Command.make(
     ),
   },
   (input) =>
-    guarded(input.list && input.gm, (view) =>
+    guarded((input.list || opt(input.cancel) !== null) && input.gm, (view) =>
       Effect.gen(function* () {
         const text = opt(input.text);
         const cancel = opt(input.cancel);
@@ -227,7 +227,7 @@ const timeSchedule = Command.make(
         if (cancel !== null) {
           const quests = yield* questsOf(store);
           const r = yield* store.commit((ctx) =>
-            decideCancel(cancel, ctx, quests),
+            decideCancel(cancel, ctx, quests, input.gm),
           );
           return anyShown({
             command: r.plan.command,

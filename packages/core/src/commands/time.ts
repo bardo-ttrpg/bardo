@@ -334,20 +334,23 @@ export function decideSchedule(
 
 /**
  * Cancels a pending consequence. When it is a quest's deadline, the quest lets go of it in the
- * same event (so check does not call it passed), and undo restores both.
+ * same event (so check does not call it passed), and undo restores both. Without --gm (`gm`), a
+ * GM-only one, or any g id, is refused as an unknown id is: the party's reply never tells that
+ * one is pending (review m10-fixes-3 P3-3).
  */
 export function decideCancel(
   id: string,
   ctx: CommitContext,
-  quests: readonly Quest[] = [],
+  quests: readonly Quest[],
+  gm: boolean,
 ): Plan<CancelOutput> | Refusal {
   const engine = engineOf(ctx);
   const c = engine.schedule.pending.find((p) => p.id === id);
-  if (!c)
+  if (!c || (!gm && (c.gm || id.startsWith("g"))))
     return refuse(
       "UNKNOWN_CONSEQUENCE",
       `No pending consequence has the id “${id}”.`,
-      "List them with bardo time schedule --list --gm.",
+      "List them with bardo time schedule --list; a GM-only one, with --list --gm, is cancelled with --cancel <id> --gm.",
     );
   const held = quests.some((q) => q.deadline === id);
   return plan({

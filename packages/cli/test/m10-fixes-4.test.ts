@@ -357,3 +357,44 @@ describe("P3-1: a told end and the truth's own end print one line", () => {
     ).toHaveLength(1);
   });
 });
+
+describe("P3-3: a party --cancel of a GM-only id refuses as an unknown id does", () => {
+  const cancel = async (dir: string, id: string) => {
+    const r = await bardoIn(dir, "time", "schedule", "--cancel", id, "--json");
+    const t = await bardoIn(dir, "time", "schedule", "--cancel", id);
+    return [r.code, r.stdout, t.code, t.stdout + t.stderr]
+      .map((x) => String(x).replaceAll(id, "<id>"))
+      .join("\n");
+  };
+  it("g1 that exists reads as g2 that does not, and --gm cancels it", async () => {
+    const dir = example();
+    await ok(
+      dir,
+      "time",
+      "schedule",
+      "Smugglers raid the cellar",
+      "--in",
+      "3h",
+      "--gm",
+    );
+    const exists = await cancel(dir, "g1");
+    expect(exists).toBe(await cancel(dir, "g2"));
+    expect(exists).toContain("UNKNOWN_CONSEQUENCE");
+    expect(exists).toBe(await cancel(dir, "c7"));
+    expect(await text(dir, "time", "schedule", "--list", "--gm")).toContain(
+      "Smugglers raid the cellar",
+    );
+    const done = await ok(dir, "time", "schedule", "--cancel", "g1", "--gm");
+    expect(done.data).toMatchObject({ cancelled: "g1", gm: true });
+  });
+  it("an old campaign's GM-only c id is refused alike without --gm", async () => {
+    const dir = example();
+    await ok(dir, "time", "schedule", "Old hidden", "--in", "3d");
+    const file = join(dir, ".bardo/state.json");
+    const st = JSON.parse(readFileSync(file, "utf8"));
+    st.schedule.pending[0].gm = true;
+    writeFileSync(file, `${JSON.stringify(st, null, 2)}\n`);
+    expect(await cancel(dir, "c1")).toBe(await cancel(dir, "c2"));
+    await ok(dir, "time", "schedule", "--cancel", "c1", "--gm");
+  });
+});

@@ -108,8 +108,10 @@ describe("time schedule", () => {
     expect(bad({ text: "two\nlines" })).toBe("BAD_TEXT");
     expect(bad({ at: "wren" })).toBe("NOT_A_PLACE");
     expect(bad({ at: "nowhere" })).toBe("UNKNOWN_ENTITY");
-    expect(code(decideCancel("c9", ctx(3, s)))).toBe("UNKNOWN_CONSEQUENCE");
-    const c = ok(decideCancel("c1", ctx(3, s)));
+    expect(code(decideCancel("c9", ctx(3, s), [], false))).toBe(
+      "UNKNOWN_CONSEQUENCE",
+    );
+    const c = ok(decideCancel("c1", ctx(3, s), [], false));
     expect((c.state as EngineState).schedule.pending).toEqual([]);
   });
   it("a GM-only schedule is not echoed", () => {
@@ -338,7 +340,14 @@ describe("the public schedule and the GM's (review m10-fixes-2 P1-1, P2-1, P3-1)
     s = scheduled(s, "Public.", "1h");
     s = scheduled(s, "Hidden again.", "1h", { gm: true });
     expect(s.schedule.pending.map((c) => c.id)).toEqual(["g1", "c1", "g2"]);
-    expect(code(decideCancel("g2", ctx(5, s)))).toBe("OK");
+    expect(code(decideCancel("g2", ctx(5, s), [], true))).toBe("OK");
+    // without --gm, a GM-only one is refused as an unknown id is
+    const refusal = (id: string) =>
+      JSON.stringify(decideCancel(id, ctx(5, s), [], false)).replaceAll(
+        id,
+        "<id>",
+      );
+    expect(refusal("g2")).toBe(refusal("g9"));
     // the state reads back as it was written
     const back = parseEngine(JSON.parse(JSON.stringify(engineFields(s))));
     expect(back).toEqual(s);
@@ -379,7 +388,10 @@ describe("the public schedule and the GM's (review m10-fixes-2 P1-1, P2-1, P3-1)
       ["g1", true],
       ["c4", false],
     ]);
-    expect(code(decideCancel("c1", ctx(5, s)))).toBe("OK");
+    expect(code(decideCancel("c1", ctx(5, s), [], true))).toBe("OK");
+    expect(code(decideCancel("c1", ctx(5, s), [], false))).toBe(
+      "UNKNOWN_CONSEQUENCE",
+    );
     // a g id is GM-only by its name
     expect(
       parseEngine({

@@ -133,13 +133,13 @@ describe("P2-1: GM-only consequences have their own ids", () => {
     expect(norm(b.out)).toBe(norm(a.out));
     expect(a.out).toContain("Scheduled c1 in 2h");
     expect(a.out).toContain("Fired c1 at");
-    // the GM-only one is g1, and --cancel takes it
+    // the GM-only one is g1, and --cancel --gm takes it (review m10-fixes-3 P3-3)
     expect(await text(b.dir, "time", "schedule", "--list", "--gm")).toContain(
       "g1 in",
     );
-    expect(await text(b.dir, "time", "schedule", "--cancel", "g1")).toContain(
-      "Cancelled g1.",
-    );
+    expect(
+      await text(b.dir, "time", "schedule", "--cancel", "g1", "--gm"),
+    ).toContain("Cancelled g1.");
   });
 
   it("a campaign made before keeps its mixed c ids, and new ones follow the rule", async () => {
@@ -165,9 +165,9 @@ describe("P2-1: GM-only consequences have their own ids", () => {
     const party = await text(dir, "time", "schedule", "--list");
     expect(party).not.toContain("Old hidden");
     expect(party).not.toContain("New hidden");
-    expect(await text(dir, "time", "schedule", "--cancel", "c1")).toContain(
-      "Cancelled c1.",
-    );
+    expect(
+      await text(dir, "time", "schedule", "--cancel", "c1", "--gm"),
+    ).toContain("Cancelled c1.");
   });
 
   it("a secret quest's deadline is GM-only, so it takes a g id", async () => {

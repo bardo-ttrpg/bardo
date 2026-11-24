@@ -277,7 +277,7 @@ describe("what every command family shows (pinned transcripts)", () => {
     await t.run("time", "schedule", "Far off.", "--in", "2h", "--at", "ford");
     await t.both(["time", "schedule", "--list"]);
     await t.both(["time", "schedule", "--list", "--gm"]);
-    await t.both(["time", "schedule", "--cancel", "g1"], true);
+    await t.both(["time", "schedule", "--cancel", "g1", "--gm"], true);
     await t.both(["time", "advance", "10m", "--reason", "Waiting"], true);
     await t.both(["time", "advance", "3h"], true);
     await t.both(["time"]);
