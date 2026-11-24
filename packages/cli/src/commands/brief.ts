@@ -44,6 +44,7 @@ import {
   type SearchDoc,
   type SearchKind,
   search,
+  seenFightSight,
   shownEvent,
   standingAt,
   stripForPlayer,
@@ -220,10 +221,13 @@ export const brief = Command.make(
           sections.push({
             title: "The fight",
             lines: fightLines(
-              fightView(lens, v.entities, {
-                action: "status",
-                ...fightStatus(engine.fight),
-              }),
+              fightView(
+                lens,
+                v.entities,
+                { action: "status", ...fightStatus(engine.fight) },
+                undefined,
+                seenFightSight(v.events, lens.viewers, engine.fight),
+              ),
             ),
             priority: 2,
           });

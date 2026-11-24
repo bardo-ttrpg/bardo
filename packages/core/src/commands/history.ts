@@ -1,4 +1,5 @@
 import type { Warning } from "../errors.ts";
+import { fightSight, type SightLog, sightLog } from "../fight/firstSight.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import {
   type DiceLine,
@@ -25,6 +26,8 @@ export interface EventContext {
   readonly bySeq: ReadonlyMap<number, EventLine>;
   readonly beliefs: Beliefs;
   readonly held: HeldHistory;
+  /** The log as first sights of fights read it (fight/firstSight.ts). */
+  readonly sights: SightLog;
 }
 
 /** The context of `events`, for a view whose viewers hold `claims`. */
@@ -35,6 +38,7 @@ export const eventContext = (
   bySeq: new Map(events.map((e) => [e.seq, e])),
   beliefs: beliefsOf(events, claims),
   held: heldHistory(events),
+  sights: sightLog(events),
 });
 
 /**
@@ -102,6 +106,7 @@ export function shownEvent(
           knew: knewBefore(context.held, lens.viewers, e.seq),
           counterBefore: (holder, counter, truth) =>
             believedCounter(context.held, holder, counter, truth, e.seq),
+          fightSight: () => fightSight(context.sights, lens.viewers, e.seq),
         });
   const shownFired = fired
     .filter((f) => !f.gm && witnessed(f.witnesses))

@@ -8,6 +8,7 @@ import {
 } from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { type FightSight, sightedCount } from "../fight/firstSight.ts";
 import {
   aggregateDamage,
   type FightCheck,
@@ -203,6 +204,8 @@ export function fightView(
   o: FightOutput,
   /** Whether the view knew of a condition just before this event, for the ones that ended. */
   knew?: (holder: string, condition: string) => boolean,
+  /** A player view's first sight of the fight, from which it counts rounds and turns (fight/firstSight.ts). */
+  sight: FightSight | null = null,
 ) {
   const recorded = new Set(
     o.order.filter((c) => c.secretInit).map((c) => c.id),
@@ -210,10 +213,11 @@ export function fightView(
   const secretInit = (id: string) =>
     lens.kind !== "gm" &&
     (recorded.has(id) || secretStats(entities.get(id)).length > 0);
+  const counted = sightedCount(o, lens.kind === "gm" ? null : sight);
   return {
     action: o.action,
-    round: o.round,
-    turns: o.turns,
+    round: counted.round,
+    turns: counted.turns,
     current: o.current === null ? null : lens.display(o.current),
     order: o.order.map(({ secretInit: _s, ...c }) => {
       // why someone outside the party left is the GM's note, unless Bardo's own defeat took them

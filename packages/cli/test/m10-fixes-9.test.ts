@@ -347,3 +347,83 @@ describe("P2-3: fight join is an arrival, refused NOT_HERE as fight start is", (
     );
   });
 });
+
+describe("P2-2: a player view counts a fight's rounds and turns from its first sight of it", () => {
+  // the review's p2-walkin-rounds.sh: twin A's fight runs six turns before Wren walks in, twin B's none
+  const walkIn = async (farTurns: number) => {
+    const dir = example();
+    await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Vask",
+      "--id",
+      "scar",
+      "--at",
+      "old-mill",
+      "--shown-as",
+      "a scarred man",
+    );
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "fight", "start", "orla", "scar", "--order", "orla,scar");
+    for (let i = 0; i < farTurns; i++) await ok(dir, "fight", "turn");
+    await ok(dir, "travel", "wren", "--to", "old-mill");
+    return dir;
+  };
+  it("the walk-in twins read alike: the fight view, the brief, a turn, its reply, the end", async () => {
+    const [a, b] = [await walkIn(6), await walkIn(0)];
+    await expectAlike(a, b);
+    expect(await text(a, "fight")).toMatch(/^Round 1: Orla's turn\./);
+    const [ta, tb] = [
+      await text(a, "fight", "turn"),
+      await text(b, "fight", "turn"),
+    ];
+    expect(norm(ta)).toBe(norm(tb));
+    await expectAlike(a, b);
+    await ok(a, "fight", "turn");
+    await ok(b, "fight", "turn");
+    expect(await text(a, "fight")).toMatch(/^Round 2: Orla's turn\./);
+    await expectAlike(a, b);
+    const [ea, eb] = [
+      await text(a, "fight", "end"),
+      await text(b, "fight", "end"),
+    ];
+    expect(norm(ea)).toBe(norm(eb));
+    await expectAlike(a, b);
+    expect(await text(a, "history", "-n", "1")).toMatch(
+      /Fight ended after 2 round\(s\), 2 turn\(s\)/,
+    );
+  }, 120_000);
+  it("the GM's views keep the fight's own count", async () => {
+    const dir = await walkIn(6);
+    expect(await text(dir, "fight", "--gm")).toMatch(/Round 4: Orla's turn\./);
+    await ok(dir, "fight", "turn");
+    await ok(dir, "fight", "end");
+    expect(await text(dir, "history", "--gm", "-n", "1")).toMatch(
+      /Fight ended after 4 round\(s\), 7 turn\(s\)/,
+    );
+  });
+  it("undo takes a first sight back with the event that gave it", async () => {
+    const dir = await walkIn(6);
+    await ok(dir, "fight", "turn");
+    await ok(dir, "fight", "turn");
+    expect(await text(dir, "fight")).toMatch(/^Round 2: Orla's turn\./);
+    await ok(dir, "undo");
+    await ok(dir, "undo");
+    // Wren's sight is now, again: the fight as it stands is her first round
+    expect(await text(dir, "fight")).toMatch(/^Round 1: Orla's turn\./);
+    expect(await text(dir, "fight", "--gm")).toMatch(/^GM VIEW[^\n]*\nRound 4/);
+  });
+  it("a fight the party saw from its start counts as before", async () => {
+    const dir = example();
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
+    for (let i = 0; i < 3; i++) await ok(dir, "fight", "turn");
+    expect(await text(dir, "fight")).toMatch(/^Round 2: Hollis's turn\./);
+    await ok(dir, "fight", "end");
+    expect(await text(dir, "history", "-n", "1")).toMatch(
+      /Fight ended after 2 round\(s\), 3 turn\(s\)/,
+    );
+  });
+});
