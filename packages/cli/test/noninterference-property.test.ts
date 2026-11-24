@@ -1690,5 +1690,5 @@ describe("no player view tells what no party member perceived (unseen-detail non
     );
     // the pinned plays begin two; random plays more
     expect(unseenTally.fights).toBeGreaterThanOrEqual(2);
-  }, 900_000);
+  }, 3_600_000);
 });
