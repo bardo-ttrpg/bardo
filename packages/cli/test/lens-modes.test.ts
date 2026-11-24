@@ -143,9 +143,8 @@ describe("optional: undo goes on when the party lens cannot be built", () => {
   });
   it("with the lens, a restored file is named as the party knows it", async () => {
     const dir = campaign();
-    // in front of the party: a counter of an NPC's is the GM's, and its undo names nothing
     expect(
-      (await json(dir, "condition", "hooded-pilgrim", "add", "prone")).json.ok,
+      (await json(dir, "counter", "hooded-pilgrim", "hp", "-1")).json.ok,
     ).toBe(true);
     const r = await json(dir, "undo");
     expect(r.json.ok).toBe(true);

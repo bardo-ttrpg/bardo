@@ -168,11 +168,12 @@ describe("each mover arrives on their own leg's time (review m2 F7)", () => {
     const fired = m.data.fired as { witnesses: { id?: string }[] }[];
     expect(fired).toHaveLength(1);
     expect(fired[0]?.witnesses.map((w) => w.id)).toEqual(["wren"]);
+    // the fire, which only Wren saw; both see the public consequence scheduled
     const h = await bardoIn(dir, "history", "--as", "wren");
-    expect(h.stdout).toMatch(/The mill bell rings/);
-    expect(
-      (await bardoIn(dir, "history", "--as", "tamsin")).stdout,
-    ).not.toMatch(/The mill bell rings/);
+    expect(h.stdout).toMatch(/\bc1: The mill bell rings/);
+    const t = (await bardoIn(dir, "history", "--as", "tamsin")).stdout;
+    expect(t).not.toMatch(/\bc1: The mill bell rings/);
+    expect(t).toMatch(/Scheduled c1 for .*: The mill bell rings/);
   });
 });
 

@@ -148,6 +148,8 @@ const actions = <D = Data>(
   );
 
 const hidden = () => null;
+const notGm = ({ e, data }: PlayerSummary<Data>) =>
+  data.gm === false ? e.summary : null;
 const summary = ({ e }: PlayerSummary<unknown>) => e.summary;
 const ifWitnessed = ({ e, data, witnessed }: PlayerSummary<Data>) =>
   witnessed(data.witnesses) ? e.summary : null;
@@ -163,6 +165,11 @@ const withEnded = (s: PlayerSummary<Data>): string =>
     : s.e.summary;
 const witnessedEnded = (s: PlayerSummary<Data>) =>
   s.witnessed(s.data.witnesses) ? withEnded(s) : null;
+/** A move or a journey: to those who went, and to those who saw them set out or arrive (`watchers`). */
+const movedSeen = (s: PlayerSummary<Data>) =>
+  s.witnessed(s.data.witnesses) || s.witnessed(s.data.watchers)
+    ? withEnded(s)
+    : null;
 
 /** Dice and numbers only: what rolling a stat needs (no named stat, no success pool, no check). */
 const RAW_DICE =
@@ -205,25 +212,37 @@ function checkSeen(s: PlayerSummary<RollData>): string {
 }
 
 /**
- * A counter change as a player view sees it: by those who saw it (a party character's own), from
- * the value the party believed (a --gm change is not theirs); elsewhere only the defeat it caused,
- * to those who were there.
+ * A counter change as a player view sees it: by those whose counter it is (a party character's
+ * own), from the value the party believed (a --gm change is not theirs); to those who were there,
+ * by how much it changed and the defeat it caused, never its value, as the command's reply has it
+ * (an NPC's or a thing's counters are the GM's). An event made before M10's sixth fix round
+ * names those there only when it caused a defeat.
  */
 function counterSeen(s: PlayerSummary<Data>): string | null {
   const { e, data } = s;
   const id = str(data.id);
   const key = str(data.name);
   if (id === null || key === null) return ifWitnessed(s);
-  if (!s.witnessed(data.witnesses))
-    return data.defeated === true && s.witnessed(data.present)
-      ? `${nameIn(s)(id)} is defeated and out of the fight`
-      : null;
+  const reason = typeof data.reason === "string" ? ` (${data.reason})` : "";
+  const name = nameIn(s)(id);
+  const defeat =
+    data.defeated === true ? `; ${name} is defeated and out of the fight` : "";
+  if (!s.witnessed(data.witnesses)) {
+    if (!s.witnessed(data.present)) return null;
+    const by =
+      data.set === true
+        ? "set"
+        : data.secret !== true &&
+            typeof data.before === "number" &&
+            typeof data.after === "number"
+          ? `${data.after >= data.before ? "+" : ""}${data.after - data.before}`
+          : "changed";
+    return `${name}: ${key} ${by}${reason}${defeat}`;
+  }
   const truth = typeof data.before === "number" ? data.before : null;
   const before = s.counterBefore(id, key, truth);
   if (data.secret === true || before === truth) return e.summary;
-  const reason = typeof data.reason === "string" ? ` (${data.reason})` : "";
-  const name = nameIn(s)(id);
-  return `${name}: ${key} ${before === null ? "set" : before} to ${String(data.after)}${reason}${data.defeated === true ? `; ${name} is defeated and out of the fight` : ""}`;
+  return `${name}: ${key} ${before === null ? "set" : before} to ${String(data.after)}${reason}${defeat}`;
 }
 
 /**
@@ -442,7 +461,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       gate: "play",
       writes: PASSING,
       parse: any,
-      player: witnessedEnded,
+      player: movedSeen,
       visits: true,
       held: endedChanges,
       meets: true,
@@ -458,7 +477,12 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       parse: any,
       player: hidden,
     },
-    { advance: { player: withEnded, held: endedChanges, meets: true } },
+    {
+      advance: { player: withEnded, held: endedChanges, meets: true },
+      // a public consequence is the party's, as its list (time schedule --list) is; a GM-only one is not
+      schedule: { player: notGm },
+      cancel: { player: notGm },
+    },
   ),
   ...actions(
     ["start", "turn", "join", "leave", "end", "settings"],
@@ -585,8 +609,15 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     gate: "play",
     writes: ["knowledge"],
     parse: any,
-    player: ({ e, data, lens, seen }) =>
-      lens.kind === "character" && seen(data.who) ? e.summary : null,
+    // The learner's own view reads what they learned. A view of several characters that holds
+    // the learner (the party's) sees only that they learned or forgot something: it is private
+    // learning, and still something happening to the party (review m10-fixes-5 P2-1).
+    player: (s) =>
+      !s.seen(s.data.who)
+        ? null
+        : s.lens.kind === "character"
+          ? s.e.summary
+          : `${nameIn(s)(String(s.data.who))} ${typeof s.data.forget === "string" ? "forgot" : "learned"} something.`,
     // --condition: the learner is told whether its holder has it
     held: learnEventChanges,
   }),

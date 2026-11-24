@@ -505,17 +505,9 @@ describe("re-rolls (P2-2, P2-3)", () => {
       "swing",
     ];
     await ok(dir, ...roll);
-    await ok(dir, "counter", "wren", "hp", "-1", "--reason", "bleeds");
+    await ok(dir, "counter", "hollis", "hp", "-1", "--reason", "bleeds");
     const r = await ok(dir, ...roll);
     expect(r.stdout + r.stderr).not.toContain("REROLL");
-    // an NPC's counters are the GM's: a change of one is not in the party's view, so it parts
-    // nothing there, and only the GM's view counts it (review m10-fixes-4 P2-1)
-    await ok(dir, "counter", "hollis", "hp", "-1", "--reason", "bleeds");
-    const hid = await ok(dir, ...roll);
-    expect(hid.stdout + hid.stderr).toContain("REROLL");
-    expect((await ok(dir, "history", "--gm", "-n", "1")).stdout).not.toContain(
-      "[REROLL",
-    );
     await ok(dir, "condition", "hollis", "add", "prone");
     const s = await ok(dir, ...roll);
     expect(s.stdout + s.stderr).not.toContain("REROLL");

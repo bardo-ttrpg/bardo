@@ -54,7 +54,7 @@ An NPC's or a thing's counters are the GM's: bardo scene --gm --as <id> shows th
 
 $ bardo undo
 exit 0
-Undid event 14 (an event hidden from the party).
+Undid event 14 (counter: a hooded pilgrim: ward changed). Restored: a hooded pilgrim.
 
 $ bardo counter hooded-pilgrim ward -1 --json
 exit 0
@@ -67,7 +67,7 @@ An NPC's or a thing's counters are the GM's: bardo scene --gm --as <id> shows th
 
 $ bardo undo
 exit 0
-Undid event 17 (an event hidden from the party).
+Undid event 17 (counter: a hooded pilgrim: hp -1). Restored: a hooded pilgrim.
 
 $ bardo counter hooded-pilgrim hp -1 --json
 exit 0
@@ -80,7 +80,7 @@ An NPC's or a thing's counters are the GM's: bardo scene --gm --as hollis shows 
 
 $ bardo undo
 exit 0
-Undid event 20 (an event hidden from the party).
+Undid event 20 (counter: Hollis: coins +0). Restored: Hollis.
 
 $ bardo counter hollis coins +0 --json
 exit 0

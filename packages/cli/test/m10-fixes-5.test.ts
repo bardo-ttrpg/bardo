@@ -72,9 +72,10 @@ const HIDDEN: Record<string, string[]> = {
   ],
   "set --secret": ["set", "hollis", "--secret", "debt=40"],
   "a public clue add": ["clue", "add", "Wet sand.", "--at", "old-mill"],
-  "a public time schedule": ["time", "schedule", "Raid", "--in", "3d"],
-  "a change of an NPC's counter": ["counter", "hollis", "hp", "-1"],
 };
+// A public time schedule and a change of an NPC's counter in front of the party were here: the
+// party's view shows both now, so they part the rolls (m10-fixes-6.test.ts, review m10-fixes-5
+// P2-1 and P3-3).
 const GM_THREAD = ["thread", "add", "The smugglers return.", "--gm"];
 
 describe("P2-1: a player view parts two rolls only on an event it shows", () => {

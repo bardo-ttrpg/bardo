@@ -231,7 +231,8 @@ export function decideCounter(
   const warnings: Warning[] = [];
   const why = input.reason ? ` (${input.reason})` : "";
   if (defeated) warnings.push(...oneSideLeft(out.fight));
-  const present = defeated ? presentOf(e, world, ctx.minute) : [];
+  // those there see it change, by how much (counterSeen), and see the defeat it causes
+  const present = presentOf(e, world, ctx.minute);
   // a thing a party character carries is theirs to see, as their own counters are
   const holder = partyHolder(
     e.header.id,
@@ -254,7 +255,8 @@ export function decideCounter(
       witnesses: isPerson(e) ? [e.header.id] : holder !== null ? [holder] : [],
       ...(sign === "=" ? { set: true } : {}),
       ...(secret ? { secret: true } : {}),
-      ...(defeated ? { defeated: true, present } : {}),
+      present,
+      ...(defeated ? { defeated: true } : {}),
     },
     changes: [{ path: e.path, content: serializeEntityFile(header, e.body) }],
     ...(defeated

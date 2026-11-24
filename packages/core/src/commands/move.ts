@@ -200,6 +200,36 @@ function underway(
   };
 }
 
+/**
+ * The people, not among the movers, who see a move: those where the movers set out as they leave,
+ * and those where they arrive as they come. A party member among them makes it an event the
+ * party's view shows (review m10-fixes-5 P2-1).
+ */
+const watchersOf = (
+  entities: ReadonlyMap<string, Entity>,
+  calendar: CalendarDef | null,
+  movers: ReadonlySet<string>,
+  leave: { readonly at: readonly (string | null)[]; readonly minute: number },
+  reach: { readonly at: string; readonly minute: number },
+): string[] => {
+  const where = routineWhere(entities, calendar);
+  return [...entities.values()]
+    .filter(
+      (e) =>
+        (e.header.kind === "character" || e.header.kind === "npc") &&
+        !movers.has(e.header.id),
+    )
+    .map((e) => e.header.id)
+    .filter((id) => {
+      const before = where(leave.minute)(id);
+      return (
+        (before !== null && leave.at.includes(before)) ||
+        where(reach.minute)(id) === reach.at
+      );
+    })
+    .sort();
+};
+
 const names = (movers: readonly Entity[]) =>
   movers.map((m) => m.header.name).join(", ");
 const nameOf = (entities: ReadonlyMap<string, Entity>, id: string) =>
@@ -321,6 +351,13 @@ export function decideMove(
       forced: input.force,
       reason: input.reason,
       witnesses: [...ids],
+      watchers: watchersOf(
+        world.entities,
+        world.calendar,
+        ids,
+        { at: Object.values(from), minute: engine.clock },
+        { at: input.to, minute: reach },
+      ),
       fired: firedData(passed.fired),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),
@@ -489,6 +526,13 @@ export function decideTravel(
       })),
       minutes: total,
       witnesses: [...ids],
+      watchers: watchersOf(
+        world.entities,
+        world.calendar,
+        ids,
+        { at: [startPlace.header.id], minute: engine.clock },
+        { at: input.to, minute: leave },
+      ),
       fired: firedData(passed.fired),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),

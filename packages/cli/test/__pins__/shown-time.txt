@@ -12,7 +12,7 @@ Scheduled c1 in 5m (Restday 14 Sowing, year 412, 00:05 (Spring)).
 
 $ bardo undo
 exit 0
-Undid event 2 (an event hidden from the party).
+Undid event 2 (time: Scheduled c1 for Restday 14 Sowing, year 412, 00:05 (Spring): The bell rings.).
 
 $ bardo time schedule The bell rings. --in 5m --json
 exit 0
