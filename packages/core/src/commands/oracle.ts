@@ -11,7 +11,7 @@ import {
 } from "../oracle/oracle.ts";
 import type { Rng } from "../rng.ts";
 import { rollTable, tableRollIssue } from "../tables/roll.ts";
-import type { Table } from "../tables/table.ts";
+import { MAX_TABLE_ROLLS, type Table, worstRolls } from "../tables/table.ts";
 import type { CommitContext } from "../world.ts";
 import { type Plan, plan, type RollDraft, validLine } from "./plan.ts";
 import { rollIdFor } from "./roll.ts";
@@ -54,6 +54,30 @@ export interface OracleOutput {
   readonly twistWords: readonly string[] | null;
   readonly gm: boolean;
 }
+
+/**
+ * The most rolls one question can make whatever the dice: the d100, the d20 and, on a twist, the
+ * worst pick on each twist table. Null when a twist table is missing or some dice could not roll it.
+ */
+export function questionWorstRolls(
+  tables: ReadonlyMap<string, Table>,
+): number | null {
+  let most = 2;
+  for (const id of TWIST_TABLES) {
+    const w = worstRolls(id, (t) => tables.get(t) ?? null);
+    if (typeof w !== "number") return null;
+    most += w;
+  }
+  return most;
+}
+
+/** The refusal for a question whose twist could pass the cap: the two twist tables together make too many rolls. */
+export const twistTooManyRolls = (most: number): Refusal =>
+  refuse(
+    "BAD_TABLE",
+    `A question rolls a d100, a d20 and, on a twist, one pick on each of ${TWIST_TABLES.join(" and ")}, which together can make up to ${most} rolls; one event makes at most ${MAX_TABLE_ROLLS}.`,
+    "Cut the inline dice or the tables those two name, then run bardo check.",
+  );
 
 const die = (text: string) => {
   const p = parseExpr(text);
@@ -107,6 +131,10 @@ export function decideOracle(
     const issue = tableRollIssue(t.id, 1, lookup);
     if (issue) return tableRollRefusal(t.id, 1, issue);
   }
+  const most = questionWorstRolls(tables);
+  if (most === null)
+    throw new Error("decideOracle: a twist table passed tableRollIssue");
+  if (most > MAX_TABLE_ROLLS) return twistTooManyRolls(most);
   const rolls: RollDraft[] = [];
   const draft = (expr: string, r: ReturnType<typeof rollExpr>): RollDraft => {
     const d: RollDraft = {

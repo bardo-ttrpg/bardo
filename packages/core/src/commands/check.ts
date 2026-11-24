@@ -17,6 +17,7 @@ import {
   parseEntityFile,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
+import { isMember } from "../guards.ts";
 import type { Sha256 } from "../hash.ts";
 import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
 import {
@@ -36,6 +37,7 @@ import {
   crossTableIssues,
   GM_TABLE,
   isGmTableText,
+  MAX_TABLE_ROLLS,
   parseTableFile,
   type Table,
   tableIssueText,
@@ -62,7 +64,11 @@ import {
   MARKETS_PATH,
 } from "../world/worldFiles.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { TWIST_TABLES } from "./oracle.ts";
+import {
+  questionWorstRolls,
+  TWIST_TABLES,
+  twistTooManyRolls,
+} from "./oracle.ts";
 import { type Plan, plan } from "./plan.ts";
 import { recordedApprovals } from "./rules.ts";
 import {
@@ -446,6 +452,15 @@ export function checkCampaign(input: CheckInput): CheckReport {
       crossIssueText(issue, detail, input.gm === true),
       tablePath(id),
     );
+  if (
+    config &&
+    isModuleOn(config, "oracle") &&
+    !tableIssues.some(([id]) => isMember(TWIST_TABLES, id))
+  ) {
+    const most = questionWorstRolls(tables);
+    if (most !== null && most > MAX_TABLE_ROLLS)
+      err("BAD_TABLE", twistTooManyRolls(most).message);
+  }
   for (const t of tables.values()) {
     if (tableIssues.some(([id]) => id === t.id)) continue;
     const limit = tableCountLimit(t, tables);

@@ -1,9 +1,9 @@
 // The oracle: its odds table, its answers given the dice, the twist and its inspiration words.
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { decideOracle } from "../src/commands/oracle.ts";
+import { decideOracle, questionWorstRolls } from "../src/commands/oracle.ts";
 import type { Plan } from "../src/commands/plan.ts";
-import type { TableFiles } from "../src/commands/table.ts";
+import { readTables, type TableFiles } from "../src/commands/table.ts";
 import { isRefusal, type Refusal } from "../src/errors.ts";
 import {
   findRerolls,
@@ -18,10 +18,11 @@ import {
   ODDS,
   YES_CHANCE,
 } from "../src/oracle/oracle.ts";
-import { scriptedRng } from "../src/rng.ts";
+import { type Rng, scriptedRng } from "../src/rng.ts";
 import { starterTableText } from "../src/tables/starter.ts";
-import { parseTableFile } from "../src/tables/table.ts";
+import { MAX_TABLE_ROLLS, parseTableFile } from "../src/tables/table.ts";
 import type { CommitContext } from "../src/world.ts";
+import { lcgRng } from "./helpers.ts";
 
 const ctx: CommitContext = {
   seq: 9,
@@ -337,6 +338,90 @@ describe("a question asked again is the same question whatever its case, spacing
           expect(reasonKey(varied)).toBe(reasonKey(plain));
         },
       ),
+    );
+  });
+});
+
+describe("one question makes at most MAX_TABLE_ROLLS rolls, its twist included (review m8 fixes P3-B)", () => {
+  const own = (id: string, entries: string[]) => {
+    const text = `---\nbardo: table\nid: ${id}\nname: "${id}"\n---\n\n${entries.map((e) => `- ${e}`).join("\n")}\n`;
+    return [id, { text, parse: parseTableFile(text) }] as const;
+  };
+  /** An Rng that rolls a twist (its second draw, the d20, is a 20) and counts its draws. */
+  const twisting = (seed: number) => {
+    const inner = lcgRng(seed);
+    const rng = {
+      draws: 0,
+      int: (n: number) => {
+        rng.draws++;
+        return rng.draws === 2 && n === 20 ? 19 : inner.int(n);
+      },
+    };
+    return rng;
+  };
+  const askWith = (files: TableFiles, rng: Rng, gm = false) =>
+    decideOracle(
+      { question: "Is the bridge guarded?", odds: "even", gm },
+      { files },
+      ctx,
+      rng,
+    );
+  it("refuses before any die when the two twist tables together could pass the cap, though each alone is under it", () => {
+    const files = new Map([
+      own("inner", ["{1d4}{1d4}{1d4}{1d4}{1d4}{1d4}{1d4}{1d4}", "calm"]),
+      own("mid", [
+        "{table:inner}{table:inner}{table:inner}{table:inner}{table:inner}{table:inner}{table:inner}{table:inner}",
+        "plain",
+      ]),
+      own("inspiration-action", ["{table:mid}{table:mid}", "wait"]),
+      own("inspiration-subject", ["{table:mid}{table:mid}", "a key"]),
+    ]);
+    for (const gm of [false, true]) {
+      const rng = twisting(1);
+      const r = askWith(files, rng, gm);
+      expect(code(r)).toBe("BAD_TABLE");
+      expect(isRefusal(r) && r.message).toContain("296");
+      expect(isRefusal(r) && r.message).toContain(String(MAX_TABLE_ROLLS));
+      expect(rng.draws).toBe(0);
+    }
+    expect(questionWorstRolls(readTables(files))).toBe(296);
+    expect(questionWorstRolls(readTables(STARTERS))).toBe(4);
+  });
+  it("either refuses before any die or makes at most MAX_TABLE_ROLLS rolls, twist and all (property)", () => {
+    const refs = (id: string, n: number) => `{table:${id}}`.repeat(n);
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 8 }),
+        fc.integer({ min: 0, max: 8 }),
+        fc.integer({ min: 0, max: 8 }),
+        fc.integer({ min: 0, max: 8 }),
+        fc.integer({ min: 0, max: 8 }),
+        fc.integer({ min: 0, max: 1000 }),
+        (dice, mid, action, subject, actionDice, seed) => {
+          const files = new Map([
+            own("inner", [`${"{1d4}".repeat(dice)}x`, "calm"]),
+            own("mid", [`${refs("inner", mid)}y`, "plain"]),
+            own("inspiration-action", [
+              `${refs("mid", action)}${"{1d6}".repeat(actionDice)}z`,
+              "wait",
+            ]),
+            own("inspiration-subject", [`${refs("mid", subject)}w`, "a key"]),
+          ]);
+          const rng = twisting(seed);
+          const r = askWith(files, rng, true);
+          const worst = questionWorstRolls(readTables(files));
+          if (isRefusal(r)) {
+            expect(rng.draws).toBe(0);
+            expect(worst === null || worst > MAX_TABLE_ROLLS).toBe(true);
+          } else {
+            expect(r.output).toMatchObject({ oracleTwist: true });
+            expect(r.rolls.length).toBeLessThanOrEqual(MAX_TABLE_ROLLS);
+            expect(worst).not.toBeNull();
+            expect(worst as number).toBeLessThanOrEqual(MAX_TABLE_ROLLS);
+          }
+        },
+      ),
+      { numRuns: 300 },
     );
   });
 });
