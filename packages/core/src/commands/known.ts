@@ -1,5 +1,6 @@
 import type { Claim } from "../knowledge/knowledge.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
+import { eventSpecOf } from "../log/registry.ts";
 import type { Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 import { type EventContext, eventFor } from "./history.ts";
@@ -28,27 +29,36 @@ const ids = (x: unknown): string[] =>
       ? x.filter((v): v is string => typeof v === "string")
       : [];
 
+/** Whether `viewers` went on this move or journey, rather than watched it (EventSpec.visits). */
+export const wentOn = (e: EventLine, viewers: readonly string[]) =>
+  eventSpecOf(e)?.visits === true &&
+  ids(e.data.witnesses).some((w) => viewers.includes(w));
+
 /**
  * The entities an event names in its data (who, where, what), its travel legs' places included.
  * A move's `from` maps each mover to where they left: the places `viewers` left (as world's
- * visited places read it), none without them.
+ * visited places read it), none without them. A move or a journey none of `viewers` went on names
+ * its movers alone: those who only watched it saw no other place (review m10-fixes-6 P1-1).
  */
 export const namedIn = (
   e: EventLine,
   viewers: readonly string[] = [],
-): string[] => [
-  ...NAMING_KEYS.flatMap((k) => ids(e.data[k])),
-  ...(typeof e.data.from === "object" && e.data.from !== null
-    ? Object.entries(e.data.from).flatMap(([who, at]) =>
-        viewers.includes(who) ? ids(at) : [],
-      )
-    : []),
-  ...(Array.isArray(e.data.legs)
-    ? e.data.legs.flatMap((l) =>
-        typeof l === "object" && l !== null && "to" in l ? ids(l.to) : [],
-      )
-    : []),
-];
+): string[] =>
+  eventSpecOf(e)?.visits === true && !wentOn(e, viewers)
+    ? ids(e.data.movers)
+    : [
+        ...NAMING_KEYS.flatMap((k) => ids(e.data[k])),
+        ...(typeof e.data.from === "object" && e.data.from !== null
+          ? Object.entries(e.data.from).flatMap(([who, at]) =>
+              viewers.includes(who) ? ids(at) : [],
+            )
+          : []),
+        ...(Array.isArray(e.data.legs)
+          ? e.data.legs.flatMap((l) =>
+              typeof l === "object" && l !== null && "to" in l ? ids(l.to) : [],
+            )
+          : []),
+      ];
 
 /**
  * The entities a player view knows of, by the rule scene and the sheets follow: the viewers

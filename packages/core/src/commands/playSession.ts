@@ -20,7 +20,7 @@ import { validStoryText } from "../story/threads.ts";
 import { HIDDEN, type Lens, redactStrings, type Shown } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type EventContext, eventFor } from "./history.ts";
-import { namedIn } from "./known.ts";
+import { namedIn, wentOn } from "./known.ts";
 import { engineOf, type Plan, plan } from "./plan.ts";
 import type { RecapLeak } from "./recap.ts";
 
@@ -265,10 +265,15 @@ export function sessionDraft(
       : []),
   ];
   const unique = (list: readonly string[]) => [...new Set(list)];
+  // the places a viewer went to; a move one of them only watched took none of them anywhere
   const visited = unique(
-    seen.flatMap(({ e }) => (eventSpecOf(e)?.visits ? placesOf(e) : [])),
+    seen.flatMap(({ e }) =>
+      eventSpecOf(e)?.visits && (lens.kind === "gm" || wentOn(e, lens.viewers))
+        ? placesOf(e)
+        : [],
+    ),
   ).filter((id) => input.entities.get(id)?.header.kind === "place");
-  const met = unique(seen.flatMap(({ e }) => namedIn(e))).filter(
+  const met = unique(seen.flatMap(({ e }) => namedIn(e, lens.viewers))).filter(
     (id) => input.entities.get(id)?.header.kind === "npc",
   );
   const rolls = input.dice.filter(

@@ -238,6 +238,7 @@ export function endedWitnessed(
   changes: readonly FileWrite[],
   calendar: CalendarDef | null,
   minute: number,
+  party: readonly string[],
 ): EndedSeen[] {
   if (ended.length === 0) return [];
   const after = entitiesAfter(entities, changes);
@@ -248,7 +249,7 @@ export function endedWitnessed(
       witnesses: x.told
         ? [...(x.learners ?? [])]
         : e && !x.gm
-          ? presentAt(e, after, calendar, minute)
+          ? presentAt(e, after, calendar, minute, party)
           : [],
     };
   });

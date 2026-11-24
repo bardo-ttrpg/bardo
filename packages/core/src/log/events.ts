@@ -347,7 +347,9 @@ export function rerollsOf(
  * was before a check's effect changed it, since the last parting event. A check, a hand fix of
  * what it did, and the same check again is still a re-roll (review m9-effects P2-3). A player
  * view reads only the events it shows: one it does not show neither parts two rolls nor changed
- * anything it held.
+ * anything it held. But an event written before Bardo recorded who saw its kind
+ * (EventSpec.unrecorded) reads as it did then: where the log cannot tell, no re-roll is flagged
+ * (review m10-fixes-6 P3-2).
  */
 function partingEvents(
   events: readonly EventLine[],
@@ -366,8 +368,10 @@ function partingEvents(
   const keyOf = (c: HeldChange) => `${c.kind}:${c.holder}#${c.key}`;
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
     if (e.undoes !== null || undone.has(e.seq)) continue;
-    if (!view.gm && !view.shows(e)) continue;
     const spec = eventSpecOf(e);
+    // an event older than the record of who saw it parts the rolls in every view, as it did then
+    if (!view.gm && !view.shows(e) && spec?.unrecorded?.(e.data) !== true)
+      continue;
     // a party view reads conditions in the party's world: no --gm change, and the rest as it had them
     const held = (spec?.held?.(e.data) ?? []).flatMap((c): HeldChange[] =>
       view.gm || c.kind !== "condition"

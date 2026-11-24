@@ -273,6 +273,8 @@ export function decideTell(
       listener: input.listener,
       about: input.about,
       ...(input.topics.length ? { topics: input.topics } : {}),
+      // the GM's note: a player view leaves it out of a telling between people outside the party
+      ...(input.reason ? { reason: input.reason } : {}),
       witnesses: hearers,
       told: [...made.keys()],
     },

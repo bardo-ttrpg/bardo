@@ -150,11 +150,18 @@ const presentOf = (
   world: {
     readonly entities?: ReadonlyMap<string, Entity>;
     readonly calendar?: CalendarDef | null;
+    readonly party?: readonly string[];
   },
   minute: number,
 ) =>
   world.entities
-    ? presentAt(e, world.entities, world.calendar ?? null, minute)
+    ? presentAt(
+        e,
+        world.entities,
+        world.calendar ?? null,
+        minute,
+        world.party ?? [],
+      )
     : isPerson(e)
       ? [e.header.id]
       : [];
@@ -293,6 +300,8 @@ export interface ConditionWorld {
   /** Who is where, for who sees the change: those at the holder's place; the holder alone when absent. */
   readonly entities?: ReadonlyMap<string, Entity>;
   readonly calendar?: CalendarDef | null;
+  /** The party: a thing one of them carries is seen by those where they stand (presentAt). */
+  readonly party?: readonly string[];
   /** Whether the combat module is on: a duration in rounds needs it. */
   readonly combatOn?: boolean;
   readonly minutesPerDay?: number;

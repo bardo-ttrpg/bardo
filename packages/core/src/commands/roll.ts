@@ -602,6 +602,7 @@ export function decideRoll(
                     effectWorld.entities,
                     effectWorld.calendar,
                     effectWorld.engine.clock,
+                    effectWorld.party ?? [],
                   )
                 : [],
             ),

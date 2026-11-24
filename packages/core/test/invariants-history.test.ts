@@ -121,20 +121,45 @@ describe("a player view of history, by kind of event", () => {
       expect(seen(ev(8, command, {})), command).toBeNull();
     }
   });
-  it("a move or a journey shows to those who saw it set out or arrive (review m10-fixes-5 P2-1)", () => {
+  it("a move or a journey shows to those who saw it set out or arrive, as a witness line alone (review m10-fixes-6 P1-1)", () => {
     for (const command of ["move", "travel"]) {
-      const watched = ev(8, command, {
-        witnesses: ["hollis"],
-        watchers: ["tamsin"],
-      });
-      expect(seen(watched), command).toBe(`SUMMARY ${command} 8`);
+      const watched = (sights: unknown, more: Record<string, unknown> = {}) =>
+        seen(
+          ev(8, command, {
+            movers: ["hollis"],
+            from: { hollis: "cellar" },
+            to: "crypt",
+            legs: [{ from: "cellar", to: "crypt" }],
+            reason: "the cult calls",
+            witnesses: ["hollis"],
+            sights,
+            ...more,
+          }),
+        );
       expect(
-        seen(ev(8, command, { witnesses: ["hollis"], watchers: ["mira"] })),
+        watched([{ by: ["tamsin"], movers: ["hollis"], leaves: true }]),
+        command,
+      ).toBe("Hollis leaves.");
+      expect(
+        watched([{ by: ["wren", "mira"], movers: ["hollis"], leaves: false }]),
+        command,
+      ).toBe("Hollis arrives.");
+      expect(
+        watched(
+          [{ by: ["wren"], movers: ["hollis", "tamsin"], leaves: false }],
+          { movers: ["hollis", "tamsin"], witnesses: ["hollis", "tamsin"] },
+        ),
+        command,
+      ).toBe(`SUMMARY ${command} 8`);
+      expect(
+        watched([{ by: ["mira"], movers: ["hollis"], leaves: true }]),
         command,
       ).toBeNull();
+      // a move logged before Bardo recorded what anyone saw of it shows to no one but its movers
+      expect(watched(undefined, { watchers: ["tamsin"] }), command).toBeNull();
     }
   });
-  it("a counter of someone else shows to those there by how much it changed, never its value", () => {
+  it("a counter of someone else shows to those there only as a defeat, never its change or reason (review m10-fixes-6 P1-2)", () => {
     const counter = (data: Record<string, unknown>) =>
       seen(
         ev(8, "counter", {
@@ -145,19 +170,19 @@ describe("a player view of history, by kind of event", () => {
           ...data,
         }),
       );
-    expect(counter({ before: 6, after: 3, reason: "cut" })).toBe(
-      "Hollis: hp -3 (cut)",
-    );
-    expect(counter({ before: 3, after: 5 })).toBe("Hollis: hp +2");
-    expect(counter({ before: 3, after: 5, set: true })).toBe("Hollis: hp set");
-    expect(counter({ before: 3, after: 5, secret: true })).toBe(
-      "Hollis: hp changed",
-    );
-    expect(counter({ before: 1, after: 0, defeated: true })).toBe(
-      "Hollis: hp -1; Hollis is defeated and out of the fight",
-    );
+    expect(counter({ before: 6, after: 3, reason: "cut" })).toBeNull();
+    expect(counter({ before: 3, after: 5, set: true })).toBeNull();
+    expect(counter({ before: 3, after: 5, secret: true })).toBeNull();
     expect(
-      counter({ before: 6, after: 3, present: ["hollis", "mira"] }),
+      counter({ before: 1, after: 0, defeated: true, reason: "cut" }),
+    ).toBe("Hollis is defeated and out of the fight");
+    expect(
+      counter({
+        before: 1,
+        after: 0,
+        defeated: true,
+        present: ["hollis", "mira"],
+      }),
     ).toBeNull();
   });
   it("an undo shows with the shown summary of the event it undid, and only then", () => {

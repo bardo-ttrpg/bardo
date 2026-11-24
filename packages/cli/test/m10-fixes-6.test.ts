@@ -236,13 +236,7 @@ describe("P2-2: a clue found out of the party's sight does not move its thread f
 
 /** Changes the party watches: each is an event the party's view shows. */
 const SEEN: Record<string, string[][]> = {
-  "an NPC's counter, in front of the party": [
-    ["counter", "hollis", "hp", "-3", "--reason", "cut"],
-  ],
-  "a counter of an NPC the party knows only by sight": [
-    ["counter", "hooded-pilgrim", "hp", "-1"],
-  ],
-  "an NPC's counter set": [["counter", "hollis", "hp", "=4"]],
+  "a party character's counter": [["counter", "wren", "hp", "-1"]],
   "an NPC's move from the party's place": [
     ["move", "hollis", "--to", "square"],
   ],
@@ -251,6 +245,15 @@ const SEEN: Record<string, string[][]> = {
 };
 /** Changes no party member is there for: the party's view does not show them. */
 const UNSEEN: Record<string, string[][]> = {
+  // an NPC's counters are the GM's: a change by hand shows no line, even in front of the party
+  // (review m10-fixes-6 P1-2)
+  "an NPC's counter, in front of the party": [
+    ["counter", "hollis", "hp", "-3", "--reason", "cut"],
+  ],
+  "a counter of an NPC the party knows only by sight": [
+    ["counter", "hooded-pilgrim", "hp", "-1"],
+  ],
+  "an NPC's counter set": [["counter", "hollis", "hp", "=4"]],
   "an NPC's counter far from the party": [
     ["counter", "vask", "hp", "-3", "--reason", "cut"],
   ],
@@ -306,21 +309,19 @@ describe("P2-1: a change the party's view shows parts two identical rolls, as on
     const r = await ok(dir, ...ROLL);
     expect(r.warnings.map((w) => w.code)).not.toContain("REROLL");
   });
-  it("the party's history shows the NPC's counter change by how much, never its value", async () => {
+  it("the party's history shows no line for an NPC's counter changed by hand (review m10-fixes-6 P1-2)", async () => {
     const dir = example();
     await ok(dir, "counter", "hollis", "hp", "-3", "--reason", "cut");
     await ok(dir, "counter", "hollis", "hp", "=4");
     for (const view of [[], ["--as", "wren"]]) {
       const h = await text(dir, "history", "-n", "2", ...view);
-      expect(h).toContain("Hollis: hp -3 (cut)");
-      expect(h).toContain("Hollis: hp set");
-      expect(h).not.toMatch(/hp \d+ to|to 3|to 4/);
+      expect(h).not.toContain("Hollis");
     }
     expect(await text(dir, "history", "--gm", "-n", "2")).toContain(
       "Hollis: hp 6 to 3 (cut)",
     );
   });
-  it("the guide's fight: an attack, its damage by hand with counter, the next attack, is no re-roll", async () => {
+  it("the guide's fight: an attack, its damage by hand with counter, the next attack, is a re-roll to the party alone", async () => {
     const dir = example();
     await bardoIn(dir, "setup", "done");
     await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
@@ -334,18 +335,22 @@ describe("P2-1: a change the party's view shows parts two identical rolls, as on
     ];
     await ok(dir, ...attack);
     await ok(dir, "counter", "hollis", "hp", "-3", "--reason", "struggle");
+    // the party saw no line for the damage (an NPC's counters are the GM's), so to them nothing
+    // happened in between; the GM's view counts it
     const r = await ok(dir, ...attack);
-    expect(r.warnings.map((w) => w.code)).not.toContain("REROLL");
-    const check = await ok(dir, "check");
+    expect(r.warnings.map((w) => w.code)).toContain("REROLL");
+    const check = await ok(dir, "check", "--gm");
     expect(
       (check.data.warnings as { code: string }[]).map((w) => w.code),
     ).not.toContain("REROLL");
-    expect(await text(dir, "history", "-n", "3")).not.toContain("REROLL");
+    expect(await text(dir, "history", "--gm", "-n", "3")).not.toContain(
+      "REROLL",
+    );
   });
 });
 
 describe("P3-3: undo in a player view names an event that view shows, as it shows it", () => {
-  it("a public schedule and an NPC's counter change the party saw are named", async () => {
+  it("a public schedule is named; an NPC's counter change, which no player view shows, is not", async () => {
     const dir = example();
     await ok(dir, "time", "schedule", "The bell tolls.", "--in", "3h");
     const s = await text(dir, "undo");
@@ -353,10 +358,9 @@ describe("P3-3: undo in a player view names an event that view shows, as it show
     expect(s).toContain("The bell tolls.");
     expect(s).not.toContain("hidden from the party");
     await ok(dir, "counter", "hollis", "hp", "-3", "--reason", "cut");
-    const c = await text(dir, "undo");
-    expect(c).toContain("Hollis: hp -3 (cut)");
-    expect(c).not.toContain("hidden from the party");
-    expect(c).not.toMatch(/6 to 3/);
+    expect(await text(dir, "undo")).toMatch(
+      /^Undid event \d+ \(an event hidden from the party\)\.\n$/,
+    );
   });
   it("an event the view does not show still reads hidden", async () => {
     const dir = example();
@@ -381,13 +385,13 @@ describe("P2-1: the guide says what in front of the party parts two rolls", () =
   it("names the changes the party sees, and those it does not", async () => {
     const guide = await text(example(), "guide");
     expect(guide).toContain(
-      "What happens in front of the party does: a `bardo counter` or `bardo condition` where one of them is, someone setting out from or arriving where they are, what one of them learns, a public `time schedule`.",
+      "What happens in front of the party does: a `bardo counter` of a party character's counter or of a thing one of them carries, a `bardo condition` where one of them is, someone setting out from or arriving where they are, what one of them learns, a public `time schedule`.",
     );
     expect(guide).toContain(
-      "a change where none of them is, any `--gm` command) is nothing happening in between",
+      "a `bardo counter` of an NPC's or another thing's counter, a change where none of them is, any `--gm` command) is nothing happening in between",
     );
     expect(guide).toContain(
-      "the party's views show only how much a check (with its dice) or a `bardo counter` they saw changed them, never their values",
+      "the party's views show only how much a check they saw (with its dice) changed them, never their values, and a `bardo counter` of one shows in no player view, unless it takes its holder out of the fight in front of them",
     );
   });
 });

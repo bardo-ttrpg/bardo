@@ -969,3 +969,462 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
     expect(tally.diverged).toBeGreaterThan(0);
   }, 900_000);
 });
+
+// Review m10-fixes-6: unseen-detail noninterference. Twins play the same random steps, and differ
+// only in details no party member perceives: where an NPC starts and where he goes, out of the
+// party's sight; the route and legs of his journey (as long, so the clock reads alike); the GM's
+// --reason on events about people outside the party; the counters, conditions and facts of a
+// thing an NPC carries or that lies far off; NPC-on-NPC events at other places, and places the
+// party has never heard of (the second twin's own insertions). Every player view the property
+// above compares must read the same in both, text and --json, with only event numbers, revisions
+// and sequence numbers normalized. The replies of the steps that differ are the GM's and are not
+// compared; the views after them are.
+type Twin = "a" | "b";
+const UNSEEN_PLACES = {
+  a: { start: "fen", away: "sanctum" },
+  b: { start: "moor", away: "barrow" },
+} as const;
+const unseenStep = fc.oneof(
+  { weight: 2, arbitrary: fc.constant({ kind: "scar-travel" as const }) },
+  fc.constant({ kind: "scar-away" as const }),
+  fc.constant({ kind: "scar-here" as const }),
+  { weight: 2, arbitrary: fc.constant({ kind: "amulet" as const }) },
+  fc.constant({ kind: "amulet-condition" as const }),
+  fc.constant({ kind: "amulet-set" as const }),
+  fc.constant({ kind: "ember" as const }),
+  fc.constant({ kind: "npc-check" as const }),
+  fc.constant({ kind: "npc-tell" as const }),
+  fc.constant({ kind: "npc-leave" as const }),
+  fc.constant({ kind: "npc-give" as const }),
+  fc.constant({ kind: "far-move" as const }),
+);
+type UnseenStep = typeof unseenStep extends fc.Arbitrary<infer U> ? U : never;
+/** Events only the second twin has, none of which a party member perceives. */
+const unseenEvent = fc.constantFrom(
+  "ember-hand",
+  "amulet-hand",
+  "amulet-glow",
+  "far-check",
+  "far-move",
+  "far-counter",
+  "far-condition",
+  "far-set",
+  "far-tell",
+  "vale",
+  "npc-mark",
+);
+type UnseenEvent = typeof unseenEvent extends fc.Arbitrary<infer U> ? U : never;
+/** The GM's note on an event about people outside the party, unlike in the twins. */
+const why = (t: Twin, what: string) =>
+  t === "a" ? `the cult's ${what} at midnight` : `a smuggler's ${what} at dawn`;
+
+const unseenArgs = (s: UnseenStep, t: Twin): string[] => {
+  const at = UNSEEN_PLACES[t];
+  switch (s.kind) {
+    case "scar-travel":
+      return ["travel", "scar", "--to", "lantern-inn"];
+    case "scar-away":
+      return [
+        "move",
+        "scar",
+        "--to",
+        at.away,
+        "--force",
+        "--reason",
+        why(t, "summons"),
+      ];
+    case "scar-here":
+      return [
+        "move",
+        "scar",
+        "--to",
+        "lantern-inn",
+        "--force",
+        "--reason",
+        why(t, "errand"),
+      ];
+    case "amulet":
+      return [
+        "counter",
+        "amulet",
+        "charges",
+        t === "a" ? "-1" : "=0",
+        "--reason",
+        why(t, "call"),
+      ];
+    case "amulet-condition":
+      return ["condition", "amulet", "add", t === "a" ? "glowing" : "humming"];
+    case "amulet-set":
+      return [
+        "set",
+        "amulet",
+        t === "a" ? "glow=dim" : "glow=bright",
+        "--reason",
+        why(t, "charm"),
+      ];
+    case "ember":
+      return [
+        "counter",
+        "ember",
+        "heat",
+        t === "a" ? "-1" : "+3",
+        "--reason",
+        why(t, "fire"),
+      ];
+    case "npc-check":
+      return [
+        "roll",
+        "--check",
+        "jab",
+        "--who",
+        "hollis",
+        "--target",
+        "hooded-pilgrim",
+        "--reason",
+        why(t, "grudge"),
+      ];
+    case "npc-tell":
+      return [
+        "tell",
+        "hollis",
+        "hooded-pilgrim",
+        "--about",
+        "hooded-pilgrim",
+        "--reason",
+        why(t, "password"),
+      ];
+    case "npc-give":
+      return [
+        "give",
+        "amulet",
+        "--to",
+        "hooded-pilgrim",
+        "--reason",
+        why(t, "bargain"),
+      ];
+    case "npc-leave":
+      return ["fight", "leave", "hollis", "--reason", why(t, "signal")];
+    case "far-move":
+      return [
+        "move",
+        "orla",
+        "--to",
+        t === "a" ? "fen" : "barrow",
+        "--force",
+        "--reason",
+        why(t, "flight"),
+      ];
+  }
+};
+const UNSEEN_ARGS: Record<UnseenEvent, string[]> = {
+  "ember-hand": ["counter", "ember", "heat", "-2", "--reason", why("b", "ash")],
+  "amulet-hand": [
+    "counter",
+    "amulet",
+    "charges",
+    "+2",
+    "--reason",
+    why("b", "toll"),
+  ],
+  "amulet-glow": ["condition", "amulet", "add", "cracked"],
+  "far-check": [
+    "roll",
+    "--check",
+    "jab",
+    "--who",
+    "orla",
+    "--target",
+    "bram",
+    "--reason",
+    why("b", "feud"),
+  ],
+  "far-move": [
+    "move",
+    "bram",
+    "--to",
+    "sanctum",
+    "--force",
+    "--reason",
+    why("b", "ride"),
+  ],
+  "far-counter": ["counter", "bram", "hp", "-3", "--reason", why("b", "wound")],
+  "far-condition": ["condition", "orla", "add", "hexed"],
+  "far-set": ["set", "ember", "glow=red", "--reason", why("b", "omen")],
+  "far-tell": [
+    "tell",
+    "orla",
+    "bram",
+    "--about",
+    "ember",
+    "--reason",
+    why("b", "secret"),
+  ],
+  vale: [
+    "add",
+    "place",
+    "Hidden Vale",
+    "--text",
+    "Where the smugglers hide the bell.",
+  ],
+  "npc-mark": [
+    "counter",
+    "hollis",
+    "mark",
+    "-1",
+    "--reason",
+    why("b", "tally"),
+  ],
+};
+
+/** The far world: the same in both twins but for where Orsk starts and the amulet's and the stone's counters. */
+const unseenSetup = async (r: Run, t: Twin) => {
+  const must = (...args: string[]) => r.must("setup", ...args);
+  for (const [name, id] of [
+    ["Fen Hollow", "fen"],
+    ["Moor Gate", "moor"],
+    ["Cult Sanctum", "sanctum"],
+    ["Ash Barrow", "barrow"],
+  ] as const)
+    await must("add", "place", name, "--id", id, "--exit", "ford:10");
+  await must(
+    "add",
+    "npc",
+    "Orsk",
+    "--id",
+    "scar",
+    "--at",
+    UNSEEN_PLACES[t].start,
+    "--shown-as",
+    "a scarred man",
+    "--counter",
+    "hp=30",
+  );
+  for (const [name, id] of [
+    ["Orla", "orla"],
+    ["Bram", "bram"],
+  ] as const)
+    await must(
+      "add",
+      "npc",
+      name,
+      "--id",
+      id,
+      "--at",
+      "moor",
+      "--counter",
+      "hp=30",
+      "--counter",
+      "pow=20",
+    );
+  await must(
+    "add",
+    "thing",
+    "Cult Amulet",
+    "--id",
+    "amulet",
+    "--at",
+    "hollis",
+    "--counter",
+    `charges=${t === "a" ? 3 : 7}`,
+  );
+  await must(
+    "add",
+    "thing",
+    "Ember Stone",
+    "--id",
+    "ember",
+    "--at",
+    "fen",
+    "--counter",
+    `heat=${t === "a" ? 2 : 9}`,
+  );
+  await must("set", "orla", "pow=20", "--gm");
+  await must(
+    "learn",
+    "hollis",
+    "The pilgrim's errand is in the north.",
+    "--believes",
+    "hooded-pilgrim:errand=north",
+  );
+  await must(
+    "learn",
+    "orla",
+    "The stone is warm.",
+    "--believes",
+    "ember:warmth=warm",
+  );
+};
+
+type Mixed =
+  | {
+      readonly step: Step;
+      readonly unseen?: undefined;
+      readonly hidden: UnseenEvent[];
+    }
+  | {
+      readonly step?: undefined;
+      readonly unseen: UnseenStep;
+      readonly hidden: UnseenEvent[];
+    };
+
+/** Undo the latest events that are not the play's own (an unseen step's, or the second twin's). */
+const unwind = async (r: Run, label: string) => {
+  while (/^(u|gm-)/.test(r.stack.at(-1) ?? "")) await r.run(label, ["undo"]);
+};
+
+const unseenProperty = () =>
+  fc.asyncProperty(
+    fc.array(
+      fc.record({
+        what: fc.oneof(
+          { weight: 3, arbitrary: step.map((s) => ({ step: s as Step })) },
+          { weight: 2, arbitrary: unseenStep.map((u) => ({ unseen: u })) },
+        ),
+        hidden: fc.array(unseenEvent, { maxLength: 2 }),
+      }),
+      { minLength: 4, maxLength: 12 },
+    ),
+    async (play) =>
+      unseenPlay(
+        play.map(({ what, hidden }) => ({ ...what, hidden }) as Mixed),
+      ),
+  );
+
+const unseenPlay = async (play: readonly Mixed[]) => {
+  const a = new Run();
+  const b = new Run();
+  try {
+    for (const [r, t] of [
+      [a, "a"],
+      [b, "b"],
+    ] as const) {
+      dice.n = 7;
+      await setup(r, false);
+      await unseenSetup(r, t);
+    }
+    for (const [i, m] of play.entries()) {
+      for (const [k, h] of m.hidden.entries()) {
+        dice.n = 9_000 + k;
+        if ((await b.run(`gm-${i}-${k}`, UNSEEN_ARGS[h])).code === 0)
+          tally.hidden++;
+      }
+      const label = `p${i}`;
+      if (m.step?.kind === "undo") {
+        for (const r of [a, b]) await unwind(r, `un-${i}`);
+        if (a.stack.at(-1)?.startsWith("p") !== true) continue;
+      }
+      const json = i % 2 === 0 ? ["--json"] : [];
+      if (m.step) {
+        const args = [...argsOf(m.step), ...json];
+        dice.n = 100 + i;
+        const ra = await a.run(label, args);
+        dice.n = 100 + i;
+        const rb = await b.run(label, args);
+        const what = `step ${i}: ${args.join(" ")}`;
+        expect(rb.code, what).toBe(ra.code);
+        expect(b.norm(rb.stdout + rb.stderr), what).toBe(
+          a.norm(ra.stdout + ra.stderr),
+        );
+      } else {
+        for (const [r, t] of [
+          [a, "a"],
+          [b, "b"],
+        ] as const) {
+          dice.n = 100 + i;
+          await r.run(`u${i}`, [...unseenArgs(m.unseen, t), ...json]);
+        }
+        tally.story++;
+      }
+      const what = `step ${i}: ${m.step ? argsOf(m.step).join(" ") : m.unseen.kind}`;
+      const [va, vb] = [await a.views(), await b.views()];
+      for (const [j, v] of va.entries()) expect(vb[j], what).toBe(v);
+    }
+  } finally {
+    cleanup(join(a.dir, ".."));
+    cleanup(join(b.dir, ".."));
+  }
+};
+
+const seenStep = (step: Step, ...hidden: UnseenEvent[]): Mixed => ({
+  step,
+  hidden,
+});
+const unseen = (kind: UnseenStep["kind"], ...hidden: UnseenEvent[]): Mixed => ({
+  unseen: { kind } as UnseenStep,
+  hidden,
+});
+/** Pinned plays: the review's two repros, and each kind of unseen detail once. */
+const UNSEEN_EXAMPLES: [Mixed[]][] = [
+  // P1-1: Orsk comes to the inn from a far place by his own road, and leaves for another with the
+  // GM's reason; the party's views read that he arrives and leaves, and nothing more
+  [
+    [
+      seenStep({ kind: "session", action: "start" }),
+      unseen("scar-travel"),
+      unseen("scar-away"),
+      unseen("scar-travel"),
+      seenStep(TIME),
+      unseen("scar-away"),
+      seenStep({ kind: "session", action: "end" }),
+      seenStep(UNDO),
+    ],
+  ],
+  // P1-2: a counter of the amulet Hollis carries changes in front of the party, with the GM's
+  // reason; it shows in no player view, nor do its condition and its fact
+  [
+    [
+      unseen("amulet"),
+      unseen("amulet-condition", "amulet-hand"),
+      seenStep(JAB),
+      unseen("amulet-set", "amulet-glow"),
+      seenStep(JAB),
+      seenStep(UNDO),
+      unseen("amulet"),
+    ],
+  ],
+  // the GM's reason on a check, a telling, a fight leave and a give between NPCs the party
+  // watches; the amulet the party saw change hands keeps its counters the GM's
+  [
+    [
+      unseen("npc-check"),
+      unseen("npc-tell"),
+      seenStep({ kind: "fight", action: "start" }),
+      unseen("npc-leave"),
+      seenStep({ kind: "fight", action: "end" }),
+      unseen("npc-check"),
+      unseen("npc-give"),
+      unseen("amulet"),
+    ],
+  ],
+  // far things and people: a stone's heat, NPC-on-NPC events at another place, a new place, and
+  // an NPC's counter by hand between two identical checks, which parts nothing for the party
+  [
+    [
+      unseen("ember", "far-check", "far-tell"),
+      seenStep(JAB, "far-move", "vale"),
+      seenStep(JAB, "npc-mark", "far-counter"),
+      unseen("far-move", "far-condition", "far-set"),
+      seenStep({ kind: "time", span: "40m" }, "ember-hand"),
+      seenStep(UNDO),
+    ],
+  ],
+];
+
+describe("no player view tells what no party member perceived (unseen-detail noninterference)", () => {
+  const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
+  it("twins that differ only in unseen details read alike in every player view (property)", async () => {
+    tally.hidden = tally.story = 0;
+    await fc.assert(unseenProperty(), {
+      numRuns: runs + UNSEEN_EXAMPLES.length,
+      examples: UNSEEN_EXAMPLES.map(([p]) => [
+        p.map((m) =>
+          m.step
+            ? { what: { step: m.step }, hidden: m.hidden }
+            : { what: { unseen: m.unseen }, hidden: m.hidden },
+        ),
+      ]) as never,
+    });
+    expect(tally.story).toBeGreaterThan(0);
+    expect(tally.hidden).toBeGreaterThan(0);
+  }, 900_000);
+});

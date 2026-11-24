@@ -24,6 +24,8 @@ export interface Lens {
   readonly kind: ViewSpec["kind"];
   readonly view: ViewSpec["kind"];
   readonly viewers: readonly string[];
+  /** The party's characters, whoever the view is: what tells an event about the party from one about others. */
+  readonly party: readonly string[];
   /** Whether the view may show this entity's real name (and id). */
   readonly knows: (entityId: string) => boolean;
   /**
@@ -410,6 +412,7 @@ export function makeLens(
       kind: "gm",
       view: "gm",
       viewers: [],
+      party: world.config.party,
       knows: () => true,
       display: (id, header) => ({
         id,
@@ -614,6 +617,7 @@ export function makeLens(
     kind: spec.kind,
     view: viewLabel(spec),
     viewers,
+    party: world.config.party,
     knows,
     display,
     redact,

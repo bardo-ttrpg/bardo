@@ -93,28 +93,58 @@ export function placeOfEntity(
 }
 
 /**
- * Who sees a change to `e` happen: everyone at its place as people stand at `minute`, and the
- * entity itself when it is a person; nobody where it is in no place but itself.
+ * Who sees a change to `e` happen, as people stand at `minute`: everyone at its place, and the
+ * entity itself when it is a person. A thing is seen where it lies at a place, or where a party
+ * character who carries it (in hand or inside something they hold) stands. One carried by anyone
+ * else is seen by that carrier alone, since nobody sees what is in an NPC's pack, and one inside
+ * something lying at a place by nobody (review m10-fixes-6 P1-2). Nobody sees what is in no place.
  */
 export function presentAt(
   e: Entity,
   entities: ReadonlyMap<string, Entity>,
   calendar: CalendarDef | null,
   minute: number,
+  party: readonly string[],
 ): string[] {
   const standing = standingAt(entities, calendar, minute);
+  let seenAs = e;
+  if (e.header.kind === "thing") {
+    const at = e.header.at === null ? undefined : standing.get(e.header.at);
+    if (at?.header.kind !== "place") {
+      const holder = carrierOf(e, standing);
+      const carrier = holder === null ? undefined : standing.get(holder);
+      if (carrier === undefined) return [];
+      if (!party.includes(carrier.header.id)) return [carrier.header.id];
+      seenAs = carrier;
+    }
+  }
   const seen = witnessesOf(standing, {
-    place: placeOfEntity(e, standing),
+    place: placeOfEntity(seenAs, standing),
     gm: false,
     who: null,
   });
   const present = "_tag" in seen ? [] : [...seen.holders];
   if (
-    (e.header.kind === "character" || e.header.kind === "npc") &&
-    !present.includes(e.header.id)
+    (seenAs.header.kind === "character" || seenAs.header.kind === "npc") &&
+    !present.includes(seenAs.header.id)
   )
-    present.push(e.header.id);
+    present.push(seenAs.header.id);
   return present.sort();
+}
+
+/** The person who carries a thing, through anything it lies inside; null for one no one holds. */
+function carrierOf(
+  thing: Entity,
+  entities: ReadonlyMap<string, Entity>,
+): string | null {
+  let at = thing.header.at;
+  for (let depth = 0; at !== null && depth < 16; depth++) {
+    const e = entities.get(at);
+    if (e === undefined || e.header.kind === "place") return null;
+    if (e.header.kind !== "thing") return e.header.id;
+    at = e.header.at;
+  }
+  return null;
 }
 
 const listed = (items: readonly string[]) =>
@@ -199,25 +229,17 @@ export function decideSet(
   for (const k of reveal)
     if (!has(h.secret, k))
       return refuse("UNKNOWN_SECRET", `“${h.id}” has no secret “${k}”.`);
-  const standing = standingAt(
-    world.entities,
-    world.calendar ?? null,
-    ctx.minute,
-  );
-  // Who would see an open change: whoever is at the entity's place, and a person themself.
-  const place = placeOfEntity(e, standing);
-  const seen = input.gm
-    ? { holders: [] }
-    : witnessesOf(standing, { place, gm: false, who: null });
-  // nobody is anywhere (an entity in no place) sees nothing, rather than refusing
-  const present = "_tag" in seen ? [] : [...seen.holders];
-  if (
-    !input.gm &&
-    (h.kind === "character" || h.kind === "npc") &&
-    !present.includes(h.id)
-  )
-    present.push(h.id);
-  present.sort();
+  // Who would see an open change: whoever is at the entity's place, and a person themself
+  // (presentAt); nobody with --gm.
+  const present = input.gm
+    ? []
+    : presentAt(
+        e,
+        world.entities,
+        world.calendar ?? null,
+        ctx.minute,
+        world.party ?? [],
+      );
   const holders = [...new Set([...(world.party ?? []), ...present])];
   const beliefs: Beliefs = {
     facts: world.facts ?? new Map(),

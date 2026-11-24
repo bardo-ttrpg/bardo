@@ -201,33 +201,42 @@ function underway(
 }
 
 /**
- * The people, not among the movers, who see a move: those where the movers set out as they leave,
- * and those where they arrive as they come. A party member among them makes it an event the
- * party's view shows (review m10-fixes-5 P2-1).
+ * What the people not among the movers see of a move (a player view's witness line, registry
+ * movedSeen): those where some movers set out, as they leave, see those movers leave; those where
+ * they arrive, as they come, see them all arrive. Grouped by place, each with who saw it. A party
+ * member among them makes it an event the party's view shows (review m10-fixes-5 P2-1), and
+ * nothing else of the move: not where the movers came from or went (review m10-fixes-6 P1-1).
  */
-const watchersOf = (
+const sightsOf = (
   entities: ReadonlyMap<string, Entity>,
   calendar: CalendarDef | null,
-  movers: ReadonlySet<string>,
-  leave: { readonly at: readonly (string | null)[]; readonly minute: number },
+  movers: ReadonlyMap<string, string | null>,
+  leave: number,
   reach: { readonly at: string; readonly minute: number },
-): string[] => {
+): { by: string[]; movers: string[]; leaves: boolean }[] => {
   const where = routineWhere(entities, calendar);
-  return [...entities.values()]
+  const people = [...entities.values()]
     .filter(
       (e) =>
         (e.header.kind === "character" || e.header.kind === "npc") &&
         !movers.has(e.header.id),
     )
     .map((e) => e.header.id)
-    .filter((id) => {
-      const before = where(leave.minute)(id);
-      return (
-        (before !== null && leave.at.includes(before)) ||
-        where(reach.minute)(id) === reach.at
-      );
-    })
     .sort();
+  const starts = [...new Set(movers.values())].filter(
+    (p): p is string => p !== null,
+  );
+  const sights = starts.map((at) => ({
+    by: people.filter((id) => where(leave)(id) === at),
+    movers: [...movers].filter(([, p]) => p === at).map(([id]) => id),
+    leaves: true,
+  }));
+  sights.push({
+    by: people.filter((id) => where(reach.minute)(id) === reach.at),
+    movers: [...movers.keys()],
+    leaves: false,
+  });
+  return sights.filter((x) => x.by.length > 0);
 };
 
 const names = (movers: readonly Entity[]) =>
@@ -326,6 +335,7 @@ export function decideMove(
     timed.changes,
     world.calendar,
     reach,
+    world.config.party,
   );
   const met = metOnArrival(
     world.entities,
@@ -351,11 +361,11 @@ export function decideMove(
       forced: input.force,
       reason: input.reason,
       witnesses: [...ids],
-      watchers: watchersOf(
+      sights: sightsOf(
         world.entities,
         world.calendar,
-        ids,
-        { at: Object.values(from), minute: engine.clock },
+        new Map(Object.entries(from)),
+        engine.clock,
         { at: input.to, minute: reach },
       ),
       fired: firedData(passed.fired),
@@ -489,6 +499,7 @@ export function decideTravel(
     timed.changes,
     world.calendar,
     leave,
+    world.config.party,
   );
   const met = metOnArrival(
     world.entities,
@@ -526,11 +537,11 @@ export function decideTravel(
       })),
       minutes: total,
       witnesses: [...ids],
-      watchers: watchersOf(
+      sights: sightsOf(
         world.entities,
         world.calendar,
-        ids,
-        { at: [startPlace.header.id], minute: engine.clock },
+        new Map([...ids].map((id) => [id, startPlace.header.id])),
+        engine.clock,
         { at: input.to, minute: leave },
       ),
       fired: firedData(passed.fired),

@@ -46,7 +46,7 @@ export const fightLines = (v: FightView) => {
     `Order: ${v.order
       .map(
         (c) =>
-          `${c.name}${c.init === null ? "" : ` (${c.init})`}${c.in ? "" : ` [out${c.reason ? `: ${c.reason}` : ""}]`}`,
+          `${c.name}${c.init === null ? "" : ` (${c.init})`}${c.in ? "" : ` [out${"reason" in c && c.reason ? `: ${c.reason}` : ""}]`}`,
       )
       .join(", ")}`,
     ...(sides.length

@@ -20,6 +20,7 @@ import {
 } from "../fight/tally.ts";
 import {
   currentOf,
+  DEFEATED,
   inFight,
   joinFight,
   leaveFight,
@@ -213,12 +214,21 @@ export function fightView(
     round: o.round,
     turns: o.turns,
     current: o.current === null ? null : lens.display(o.current),
-    order: o.order.map(({ secretInit: _s, ...c }) => ({
-      ...c,
-      ...lens.display(c.id),
-      id: lens.display(c.id).id,
-      init: c.init !== null && secretInit(c.id) ? HIDDEN : c.init,
-    })),
+    order: o.order.map(({ secretInit: _s, ...c }) => {
+      // why someone outside the party left is the GM's note, unless Bardo's own defeat took them
+      // out (review m10-fixes-6)
+      const { reason: _why, ...open } = c;
+      const note =
+        "reason" in c && typeof c.reason === "string" && c.reason !== DEFEATED;
+      return {
+        ...(lens.kind === "gm" || lens.party.includes(c.id) || !note
+          ? c
+          : open),
+        ...lens.display(c.id),
+        id: lens.display(c.id).id,
+        init: c.init !== null && secretInit(c.id) ? HIDDEN : c.init,
+      };
+    }),
     ...("id" in o ? { who: lens.display(o.id) } : {}),
     ...("rolls" in o
       ? {
@@ -567,6 +577,7 @@ export function decideFightTurn(
     roundEnded.changes,
     world.calendar ?? null,
     to,
+    world.config.party,
   );
   const met = minutes
     ? metOnArrival(
@@ -885,6 +896,7 @@ export function decideFightEnd(
     done.changes,
     world.calendar ?? null,
     engine.clock,
+    world.config.party,
   );
   const text = fightEndText(
     { rounds: f.round, turns: f.turns, note: input.note, checks, hits },

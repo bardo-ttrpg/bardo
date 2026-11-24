@@ -502,7 +502,12 @@ describe("a defeat put back by hand, then the same check, is a re-roll (P2-B)", 
     await ok(d2, "condition", "hollis", "remove", "defeated");
     await ok(d2, "counter", "hollis", "hp", "=5");
     await ok(d2, "fight", "join", "hollis");
-    expect((await flagged(d2)).reroll).toBeNull();
+    // the GM saw Hollis's hp set to what the check never left; the party, to whom an NPC's
+    // counters are the GM's, saw only the join that put back what the check did (review
+    // m10-fixes-4 P2-1)
+    const f2 = await flagged(d2);
+    expect(f2.gm).toBe(false);
+    expect(f2.party).toBe(true);
   });
   it("an ordinary re-roll with nothing in between says so", async () => {
     const dir = fresh();
@@ -699,7 +704,10 @@ describe("an NPC-on-NPC check the party stands beside shows in their history (P3
     );
     for (const as of [[], ["--as", "wren"], ["--as", "tamsin"]]) {
       const h = (await ok(dir, "history", "-n", "50", ...as)).stdout;
-      expect(h).toContain("right here");
+      // the check, as those there saw it; its reason is the GM's note on two NPCs (review
+      // m10-fixes-6: a witness line holds only what someone standing there perceives)
+      expect(h).toContain("vask rolled hit (1d6+POW)");
+      expect(h).not.toContain("right here");
       expect(h).toContain("Mira takes 2 hp");
       expect(h).not.toContain("far away");
       expect(h).not.toMatch(/hp 9|hp 7|to 7|to 5/);

@@ -12,7 +12,12 @@ const move = (from: unknown): EventLine => ({
   minute: 0,
   command: "move",
   summary: "Moved",
-  data: { movers: ["wren", "hollis"], to: "square", from },
+  data: {
+    movers: ["wren", "hollis"],
+    witnesses: ["wren", "hollis"],
+    to: "square",
+    from,
+  },
   files: [],
   rolls: [],
   undoes: null,
@@ -22,13 +27,22 @@ const move = (from: unknown): EventLine => ({
 describe("namedIn", () => {
   it("names the places the viewers left from a move's per-mover map, and only theirs", () => {
     const e = move({ wren: "lantern-inn", hollis: "cellar" });
-    expect(namedIn(e, ["wren", "tamsin"]).sort()).toEqual(
+    expect([...new Set(namedIn(e, ["wren", "tamsin"]))].sort()).toEqual(
       ["hollis", "lantern-inn", "square", "wren"].sort(),
     );
-    expect(namedIn(e)).not.toContain("lantern-inn");
     expect(namedIn(e, ["wren"])).not.toContain("cellar");
   });
   it("still names a travel's single start", () => {
-    expect(namedIn(move("ford"))).toContain("ford");
+    expect(namedIn(move("ford"), ["wren"])).toContain("ford");
+  });
+  it("a move none of the viewers went on names its movers alone (review m10-fixes-6 P1-1)", () => {
+    const e = move({ wren: "lantern-inn", hollis: "cellar" });
+    expect(namedIn(e, ["tamsin"]).sort()).toEqual(["hollis", "wren"]);
+    expect(namedIn(e).sort()).toEqual(["hollis", "wren"]);
+    expect(
+      namedIn({ ...e, data: { ...e.data, legs: [{ to: "crypt" }] } }, [
+        "tamsin",
+      ]),
+    ).not.toContain("crypt");
   });
 });

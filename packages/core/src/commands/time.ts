@@ -204,6 +204,7 @@ export function decideTimeAdvance(
     timed.changes,
     world.calendar,
     to,
+    world.config.party,
   );
   const met = metOnArrival(
     world.entities,

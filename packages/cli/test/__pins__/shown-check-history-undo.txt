@@ -53,13 +53,12 @@ Recorded ev-6 (GM only) at The Lantern Inn. Witnesses: none.
 $ bardo history
 exit 0
 2 record: The bell rings.
-3 counter: a hooded pilgrim: ward changed
 4 roll: wren rolled 1d6+HP = ? (a secret stat) (Grit)
 5 learn: Wren learned something.
 
 $ bardo history --json
 exit 0
-{"ok":true,"command":"history","revision":6,"data":{"view":"party","events":[{"seq":2,"id":"ev-2","ts":"<ts>","command":"record","summary":"The bell rings.","undone":false,"rolls":[],"rerollOf":null},{"seq":3,"id":"ev-3","ts":"<ts>","command":"counter","summary":"a hooded pilgrim: ward changed","undone":false,"rolls":[],"rerollOf":null},{"seq":4,"id":"ev-4","ts":"<ts>","command":"roll","summary":"wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":false,"rolls":["r-4"],"rerollOf":null},{"seq":5,"id":"ev-5","ts":"<ts>","command":"learn","summary":"Wren learned something.","undone":false,"rolls":[],"rerollOf":null}],"total":4},"warnings":[]}
+{"ok":true,"command":"history","revision":6,"data":{"view":"party","events":[{"seq":2,"id":"ev-2","ts":"<ts>","command":"record","summary":"The bell rings.","undone":false,"rolls":[],"rerollOf":null},{"seq":4,"id":"ev-4","ts":"<ts>","command":"roll","summary":"wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":false,"rolls":["r-4"],"rerollOf":null},{"seq":5,"id":"ev-5","ts":"<ts>","command":"learn","summary":"Wren learned something.","undone":false,"rolls":[],"rerollOf":null}],"total":3},"warnings":[]}
 
 $ bardo history --rolls
 exit 0
@@ -72,13 +71,12 @@ exit 0
 $ bardo history --as wren
 exit 0
 2 record: The bell rings.
-3 counter: a hooded pilgrim: ward changed
 4 roll: wren rolled 1d6+HP = ? (a secret stat) (Grit)
 5 learn: wren learned: A secret.
 
 $ bardo history --as wren --json
 exit 0
-{"ok":true,"command":"history","revision":6,"data":{"view":"character","events":[{"seq":2,"id":"ev-2","ts":"<ts>","command":"record","summary":"The bell rings.","undone":false,"rolls":[],"rerollOf":null},{"seq":3,"id":"ev-3","ts":"<ts>","command":"counter","summary":"a hooded pilgrim: ward changed","undone":false,"rolls":[],"rerollOf":null},{"seq":4,"id":"ev-4","ts":"<ts>","command":"roll","summary":"wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":false,"rolls":["r-4"],"rerollOf":null},{"seq":5,"id":"ev-5","ts":"<ts>","command":"learn","summary":"wren learned: A secret.","undone":false,"rolls":[],"rerollOf":null}],"total":4},"warnings":[]}
+{"ok":true,"command":"history","revision":6,"data":{"view":"character","events":[{"seq":2,"id":"ev-2","ts":"<ts>","command":"record","summary":"The bell rings.","undone":false,"rolls":[],"rerollOf":null},{"seq":4,"id":"ev-4","ts":"<ts>","command":"roll","summary":"wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":false,"rolls":["r-4"],"rerollOf":null},{"seq":5,"id":"ev-5","ts":"<ts>","command":"learn","summary":"wren learned: A secret.","undone":false,"rolls":[],"rerollOf":null}],"total":3},"warnings":[]}
 
 $ bardo history --gm
 exit 0
@@ -118,7 +116,7 @@ Undid event 4 (roll: wren rolled 1d6+HP = ? (a secret stat) (Grit)). Voided: r-4
 
 $ bardo undo --json
 exit 0
-{"ok":true,"command":"undo","revision":10,"data":{"undid":3,"command":"counter","summary":"a hooded pilgrim: ward changed","files":[{"name":"a hooded pilgrim"}],"voided":[],"seq":10,"hidden":false},"warnings":[]}
+{"ok":true,"command":"undo","revision":10,"data":{"undid":3,"command":null,"summary":null,"files":[],"voided":[],"seq":10,"hidden":true},"warnings":[]}
 
 $ bardo check
 exit 0
@@ -165,11 +163,11 @@ exit 0
 
 $ bardo history -n 3
 exit 0
+8 undo: Undid event 5: Wren learned something.
 9 undo: Undid event 4: wren rolled 1d6+HP = ? (a secret stat) (Grit)
-10 undo: Undid event 3: a hooded pilgrim: ward changed
 12 undo: Undid event 2: The bell rings.
 
 $ bardo history -n 3 --json
 exit 0
-{"ok":true,"command":"history","revision":17,"data":{"view":"party","events":[{"seq":9,"id":"ev-9","ts":"<ts>","command":"undo","summary":"Undid event 4: wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":false,"rolls":[],"rerollOf":null},{"seq":10,"id":"ev-10","ts":"<ts>","command":"undo","summary":"Undid event 3: a hooded pilgrim: ward changed","undone":false,"rolls":[],"rerollOf":null},{"seq":12,"id":"ev-12","ts":"<ts>","command":"undo","summary":"Undid event 2: The bell rings.","undone":false,"rolls":[],"rerollOf":null}],"total":8},"warnings":[]}
+{"ok":true,"command":"history","revision":17,"data":{"view":"party","events":[{"seq":8,"id":"ev-8","ts":"<ts>","command":"undo","summary":"Undid event 5: Wren learned something.","undone":false,"rolls":[],"rerollOf":null},{"seq":9,"id":"ev-9","ts":"<ts>","command":"undo","summary":"Undid event 4: wren rolled 1d6+HP = ? (a secret stat) (Grit)","undone":false,"rolls":[],"rerollOf":null},{"seq":12,"id":"ev-12","ts":"<ts>","command":"undo","summary":"Undid event 2: The bell rings.","undone":false,"rolls":[],"rerollOf":null}],"total":6},"warnings":[]}
 

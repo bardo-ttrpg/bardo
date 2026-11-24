@@ -152,6 +152,7 @@ export const condition = Command.make(
                 minutesPerDay: minutesPerDay(calendar),
                 entities: map,
                 calendar,
+                party: config.party,
               },
               ctx,
             ),
