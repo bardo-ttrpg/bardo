@@ -603,7 +603,8 @@ describe("every M2 command keeps every planted secret out of player views", () =
       keep: true,
     });
     await both(["fight", "end"], { mutates: true, keep: true });
-  });
+    // the slowest case here: about 3 s alone, past the 5 s default beside the other test files
+  }, 30_000);
 
   it("modules", async () => {
     await both(["module"]);
