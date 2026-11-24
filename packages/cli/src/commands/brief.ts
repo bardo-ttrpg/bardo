@@ -550,7 +550,7 @@ export const searchCommand = Command.make(
                 ? d.searchHits
                     .map(
                       (h) =>
-                        `${h.kind} ${h.id ?? "(unnamed)"}: ${h.title} [${h.matched}]\n  ${h.snippet}`,
+                        `${h.kind} ${h.id ?? "(unnamed)"}: ${h.hitTitle} [${h.hitMatched}]\n  ${h.hitSnippet}`,
                     )
                     .join("\n")
                 : "Nothing found.",

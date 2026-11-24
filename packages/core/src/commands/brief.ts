@@ -114,13 +114,14 @@ export interface SearchDoc {
   readonly text: string;
 }
 
+/** One result. Its keys are compounds, so none is a word a secret value may hold (PROTOCOL_WORDS). */
 export interface SearchHit {
   readonly kind: SearchKind;
   readonly id?: string;
-  readonly title: string;
-  readonly snippet: string;
+  readonly hitTitle: string;
+  readonly hitSnippet: string;
   /** Why it matched: in its title, its text or both, and how many times. */
-  readonly matched: string;
+  readonly hitMatched: string;
 }
 
 const fold = (s: string) =>
@@ -200,9 +201,9 @@ export function search(
     .map(({ doc, inTitle, inText }) => ({
       kind: doc.kind,
       ...(doc.id === undefined ? {} : { id: doc.id }),
-      title: doc.title,
-      snippet: snippetOf(doc.text || doc.title, terms[0] ?? ""),
-      matched: [
+      hitTitle: doc.title,
+      hitSnippet: snippetOf(doc.text || doc.title, terms[0] ?? ""),
+      hitMatched: [
         ...(inTitle ? [`title ×${inTitle}`] : []),
         ...(inText ? [`text ×${inText}`] : []),
       ].join(", "),

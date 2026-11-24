@@ -93,7 +93,7 @@ export const CORE: ModuleSpec = {
     // M10: play sessions and recaps
     "session sessions sessionno sessiontitle recap gmrecapkept sinceevent draftevents draftrolls visited met storychanges cluesfound unseenevents running gmrecap",
     // M10: the brief and search
-    "brief search wordcap briefwords briefsections briefsection brieflines omittedlines searchhits title snippet matched",
+    "brief search wordcap briefwords briefsections briefsection brieflines omittedlines searchhits hittitle hitsnippet hitmatched",
   ),
 };
 

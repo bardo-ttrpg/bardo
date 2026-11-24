@@ -134,14 +134,14 @@ describe("bardo search", () => {
     const hits = r.data.searchHits as {
       kind: string;
       id?: string;
-      matched: string;
-      snippet: string;
+      hitMatched: string;
+      hitSnippet: string;
     }[];
     const kinds = new Set(hits.map((h) => h.kind));
     for (const k of ["quest", "history", "knowledge"])
       expect(kinds, k).toContain(k);
     expect(hits.length).toBeLessThanOrEqual(10);
-    expect(hits[0]?.matched).toMatch(/title|text/);
+    expect(hits[0]?.hitMatched).toMatch(/title|text/);
     expect(
       (await ok(dir, "search", "bell", "--kind", "quest", "-n", "1")).data
         .searchHits,

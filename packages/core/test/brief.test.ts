@@ -89,8 +89,8 @@ describe("search", () => {
     expect(search(docs, "bell", { limit: 1 })).toHaveLength(1);
     expect(search(docs, "  ")).toEqual([]);
     expect(search(docs, "innkeeper")[0]).toMatchObject({
-      matched: "text ×1",
-      snippet: "The innkeeper.",
+      hitMatched: "text ×1",
+      hitSnippet: "The innkeeper.",
     });
   });
   it("a doc it is not given never changes the order of those it is (property)", () => {
