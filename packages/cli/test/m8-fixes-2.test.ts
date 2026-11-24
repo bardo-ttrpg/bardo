@@ -93,3 +93,25 @@ describe("P3-B: one event never makes more than 200 rolls, an oracle twist inclu
     });
   });
 });
+
+describe("P3-D: a party undo of a GM-only event does not name its command", () => {
+  it("says only that a GM-only event was undone, in text and JSON", async () => {
+    const dir = campaign();
+    await ok(dir, "module", "on", "oracle");
+    for (const args of [
+      ["oracle", "Is the door locked?", "--odds", "even", "--gm"],
+      ["roll", "4d6", "--gm", "--reason", "ambush"],
+      ["record", "zqthe mayor hides the key", "--gm"],
+    ]) {
+      await ok(dir, ...args);
+      const u = await ok(dir, "undo");
+      expect(u.stdout).toMatch(
+        /^Undid event \d+ \(a GM-only event, hidden from the party\)\.\n?$/,
+      );
+      await ok(dir, ...args);
+      const j = await ok(dir, "undo", "--json");
+      expect(j.json?.data).toMatchObject({ command: null, hidden: true });
+      expect(JSON.stringify(j.json)).not.toContain(`"${args[0]}"`);
+    }
+  });
+});

@@ -102,7 +102,7 @@ exit 0
 
 $ bardo undo
 exit 0
-Undid event 6 (record, hidden from the party).
+Undid event 6 (a GM-only event, hidden from the party).
 
 $ bardo undo --json
 exit 0

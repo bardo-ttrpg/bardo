@@ -804,12 +804,18 @@ describe("restoredFile and undoView", () => {
       { name: "a file" },
       { name: "a file" },
     ]);
-    // a GM-only event: no file and no roll, which would tell what it was (review m8 P3-2)
+    // a GM-only event: no command, file or roll, which would tell what it was (review m8 P3-2, P3-D)
     const gm = undoView({ ...o, voided: ["r-2"] }, viewing, [event], new Map());
-    expect(gm).toMatchObject({ hidden: true, files: [], voided: [] });
+    expect(gm).toMatchObject({
+      hidden: true,
+      command: null,
+      files: [],
+      voided: [],
+    });
     expect(
       undoView({ ...o, voided: ["r-2"] }, null, [event], new Map()),
-    ).toMatchObject({ files: [], voided: [] });
+    ).toMatchObject({ command: null, files: [], voided: [] });
+    expect(v.command).toBe("record");
   });
   it("property: a restored file never names a hidden entity to the party", () => {
     fc.assert(

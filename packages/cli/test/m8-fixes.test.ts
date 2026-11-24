@@ -444,7 +444,7 @@ describe("P3-2: party views do not show that GM activity happened", () => {
         await bardoIn(dir, ...args).then(() => bardoIn(dir, "undo"))
       ).stdout;
       expect(text).toMatch(
-        /^Undid event \d+ \(\w+, hidden from the party\)\.\n?$/,
+        /^Undid event \d+ \(a GM-only event, hidden from the party\)\.\n?$/,
       );
     }
   });
