@@ -126,7 +126,7 @@ export const ERROR_CODES = {
   ],
   BAD_DURATION: [
     "usage",
-    "A duration looks like 30m, 2h, 3d or 1d4h, and is at most 100 days.",
+    "A duration looks like 30m, 2h, 3d or 1d4h on the clock (at most 100 days), or 2r for rounds of the running fight (condition --for).",
   ],
   TOO_MANY_PENDING: [
     "refusal",
@@ -137,7 +137,10 @@ export const ERROR_CODES = {
     "refusal",
     "There is no exit from the mover's place to that place. Use travel for a longer route, or move --force --reason for story fiat.",
   ],
-  REASON_REQUIRED: ["usage", 'move --force needs --reason "<why>".'],
+  REASON_REQUIRED: [
+    "usage",
+    'A command that sets a check aside or bends the story needs its why: --force (move, roll, fight start) needs --reason "<why>", and --mod needs --mod-reason "<why>".',
+  ],
   ALREADY_THERE: ["refusal", "The mover is already at that place."],
   NOT_TOGETHER: [
     "refusal",
@@ -167,7 +170,7 @@ export const ERROR_CODES = {
   ],
   BAD_MODIFIER: [
     "usage",
-    "A situational modifier (--mod) needs an approved rule that allows it, a value in the rule's range, and --mod-reason.",
+    "A situational modifier (--mod) needs an approved rule that allows modifiers, and a whole number in the rule's range.",
   ],
   GM_DEFEAT: [
     "refusal",

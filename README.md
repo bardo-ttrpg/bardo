@@ -37,7 +37,7 @@ Your agent tells the story. Bardo takes care of everything else:
 - Plays any tabletop RPG by the rules you give it, in your own words, or by rules the agent drafts from your rulebook.
 - Named checks with their dice and outcome bands (such as 10+ success, 7–9 a cost), ties and opposed rolls.
 - A check is rolled only after you approve its exact rule, and again whenever the rule changes.
-- A rule may also say what each outcome does: a hit takes 1d8 hit points from the target, a miss leaves you off balance for a round, each shot costs an arrow. Bardo rolls those dice and applies them in the same step as the check, so they are never forgotten, softened or rolled twice, and undo takes the whole exchange back. You approve them with the rule.
+- A rule may also say what each outcome does: a hit takes 1d8 hit points from the target, a miss leaves you off balance for a round, each shot costs an arrow. Bardo rolls those dice and applies them in the same step as the check, so they are never forgotten or softened, a second roll is flagged, and undo takes the whole exchange back. You approve them with the rule.
 - Situational modifiers (+2 for high ground) only within the range the rule allows, and always with the reason logged.
 - Conditions that last a while, on the clock or for a few rounds of a fight, and end by themselves.
 

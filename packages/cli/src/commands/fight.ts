@@ -15,6 +15,7 @@ import {
   fightStatus,
   fightView,
   type Lens,
+  oneSideLeft,
   parseEngine,
   seenOf,
   sidesOf,
@@ -432,6 +433,8 @@ export const fight = Command.make("fight", {}, () =>
         command: "fight",
         revision: st.revision,
         data,
+        // one side standing: the guide says `bardo fight` warns it
+        warnings: oneSideLeft(engine.fight),
         text: (v) => fightLines(v).join("\n"),
       } satisfies Shown<FightView>;
     }),
