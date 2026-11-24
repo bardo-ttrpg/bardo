@@ -134,20 +134,22 @@ const guideIssues = (store: Store, configText: string | null) =>
     const was = g.modules;
     const now = modulesOn(c.config);
     if (was === null) return [];
-    if (was.join(",") === now.join(","))
-      return isCurrentGuide(g, now, guideBody(c.config.name, now))
-        ? []
-        : [
-            {
-              code: "GUIDE_STALE",
-              message: `${GUIDE_PATH} was written by an older Bardo (or for another campaign name), so it lacks what this Bardo's guide says: run bardo check --fix or bardo guide --write, which keep ${NOTES_HEADING}.`,
-              path: GUIDE_PATH,
-            },
-          ];
+    const same = was.join(",") === now.join(",");
+    if (same && isCurrentGuide(g, now, guideBody(c.config.name, now)))
+      return [];
+    const why = same
+      ? "was written by an older Bardo (or for another campaign name), so it lacks what this Bardo's guide says"
+      : `was written for ${was.length ? was.join(", ") : "the core only"}, but ${now.length ? now.join(", ") : "no module"} ${now.length === 1 ? "is" : "are"} on now`;
+    // check --fix and guide --write leave a hand-edited guide as it is, so only --force fixes it
+    const fix = g.intact
+      ? same
+        ? `: run bardo check --fix or bardo guide --write, which keep ${NOTES_HEADING}`
+        : ": run bardo guide --write"
+      : `, and it has hand edits outside ${NOTES_HEADING}, so Bardo leaves it as it is: move them under ${NOTES_HEADING} and run bardo guide --write, or run bardo guide --write --force, which keeps ${NOTES_HEADING} and saves a copy of the old file in .bardo/`;
     return [
       {
         code: "GUIDE_STALE",
-        message: `${GUIDE_PATH} was written for ${was.length ? was.join(", ") : "the core only"}, but ${now.length ? now.join(", ") : "no module"} ${now.length === 1 ? "is" : "are"} on now: run bardo guide --write.`,
+        message: `${GUIDE_PATH} ${why}${fix}.`,
         path: GUIDE_PATH,
       },
     ];

@@ -23,6 +23,7 @@ import {
   groupAt,
   guideBackupPath,
   guideEdited,
+  guideGap,
   isAgentFilePath,
   isModuleOn,
   isRecord,
@@ -1539,15 +1540,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (!c.ok) return null;
         const on = modulesOn(c.config);
         const text = yield* readRaw(GUIDE_PATH);
+        const body = guideBody(c.config.name, on);
         return {
           on,
           text,
-          plan: decideGuide({
-            text,
-            on,
-            body: guideBody(c.config.name, on),
-            ...opts,
-          }),
+          body,
+          plan: decideGuide({ text, on, body, ...opts }),
         };
       });
 
@@ -1596,7 +1594,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             if (g.plan.kind === "edited")
               return {
                 code: "GUIDE_EDITED",
-                message: `${GUIDE_PATH} has hand edits outside ${NOTES_HEADING}, so Bardo left it as it is, and it may not describe the modules that are on now (${g.on.length ? g.on.join(", ") : "the core only"}). Move your text under ${NOTES_HEADING} and run bardo guide --write, or bardo guide --write --force.`,
+                message: `${GUIDE_PATH} has hand edits outside ${NOTES_HEADING}, so Bardo left it as it is, and ${guideGap(g.text ?? "", g.on, g.body)}. Move your text under ${NOTES_HEADING} and run bardo guide --write, or run bardo guide --write --force, which keeps ${NOTES_HEADING} and saves a copy of the old file in .bardo/.`,
                 path: GUIDE_PATH,
               } satisfies Warning;
             const kept =

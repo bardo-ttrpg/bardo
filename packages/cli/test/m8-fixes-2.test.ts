@@ -94,6 +94,50 @@ describe("P3-B: one event never makes more than 200 rolls, an oracle twist inclu
   });
 });
 
+describe("P3-C: a hand-edited guide from an older Bardo", () => {
+  const M7_GUIDE = readFileSync(
+    new URL("./fixtures/agents-m7.md", import.meta.url),
+    "utf8",
+  );
+  const NOTES = "zqmine: the player likes long rests.";
+  const edited = () => {
+    const dir = campaign();
+    writeFileSync(
+      join(dir, "AGENTS.md"),
+      `${M7_GUIDE.replace(/^# (.*)$/m, "# $1 (my edit)")}\n${NOTES}\n`,
+    );
+    return dir;
+  };
+  it("check names a fix that works: guide --write --force, which keeps the notes and saves a copy", async () => {
+    const dir = edited();
+    const c = await bardoIn(dir, "check", "--json");
+    const stale = JSON.stringify(c.json);
+    expect(stale).toContain("GUIDE_STALE");
+    expect(stale).toContain("bardo guide --write --force");
+    expect(stale).not.toContain("check --fix");
+    const r = await ok(dir, "guide", "--write", "--force");
+    expect(r.stdout + r.stderr).toContain(".bardo/guide-before-force-");
+    const now = readFileSync(join(dir, "AGENTS.md"), "utf8");
+    expect(now).toContain("## Tables");
+    expect(now).toContain(NOTES);
+    expect(
+      JSON.stringify((await bardoIn(dir, "check", "--json")).json),
+    ).not.toContain("GUIDE_STALE");
+  });
+  it("a command that writes bardo.json warns GUIDE_EDITED without claiming the modules may differ", async () => {
+    const dir = edited();
+    const add = await ok(dir, "add", "character", "Bea", "--json");
+    const warnings = (add.json?.warnings ?? []) as {
+      code: string;
+      message: string;
+    }[];
+    const w = warnings.find((x) => x.code === "GUIDE_EDITED");
+    expect(w?.message).not.toContain("may not describe");
+    expect(w?.message).toContain("older Bardo");
+    expect(w?.message).toContain("bardo guide --write --force");
+  });
+});
+
 describe("P3-D: a party undo of a GM-only event does not name its command", () => {
   it("says only that a GM-only event was undone, in text and JSON", async () => {
     const dir = campaign();

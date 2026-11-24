@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   decideModuleSwitch,
+  guideGap,
   LEGACY_MODULE_IDS,
   MODULE_IDS,
   MODULES,
@@ -177,6 +178,28 @@ describe("the guide file", () => {
     expect(
       readGuideFile(BEFORE_MODULES.replace("## Hard rules", "## Rules")).intact,
     ).toBe(false);
+  });
+  it("says what a hand-edited guide lacks only as far as its marker tells (review m8 fixes P3-C)", () => {
+    const on = ["world", "calendar", "combat"];
+    const body = guideBody("Camp", on);
+    const edit = (t: string) => t.replace("## Hard rules", "## Hard Rules");
+    const m7 = readFileSync(
+      new URL("./fixtures/agents-m7.md", import.meta.url),
+      "utf8",
+    );
+    const m7On = readGuideFile(m7).modules ?? [];
+    const older = guideGap(edit(m7), m7On, guideBody("Test", m7On));
+    expect(older).toContain("an older Bardo wrote it");
+    expect(older).not.toContain("may not");
+    expect(guideGap(edit(agentsGuide("Camp", on)), on, body)).toBe(
+      "the rest is this Bardo's guide for the modules that are on",
+    );
+    expect(guideGap(edit(agentsGuide("Camp", ["world"])), on, body)).toBe(
+      "it was written for world, but world, calendar, combat are on now",
+    );
+    expect(guideGap("# My own guide\n", on, body)).toContain(
+      "Bardo cannot tell",
+    );
   });
 });
 

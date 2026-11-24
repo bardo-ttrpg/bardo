@@ -153,6 +153,28 @@ export function decideGuide(input: {
   };
 }
 
+const moduleList = (on: readonly string[]) =>
+  on.length ? on.join(", ") : "the core only";
+
+/**
+ * What a guide Bardo left because of hand edits lacks, as far as its marker tells: another
+ * modules' text, an older Bardo's text for these modules, or nothing Bardo can name.
+ */
+export function guideGap(
+  raw: string,
+  on: readonly string[],
+  body: string,
+): string {
+  const g = readGuideFile(raw);
+  if (g.modules === null)
+    return `Bardo cannot tell whether it describes the modules that are on now (${moduleList(on)})`;
+  if (g.modules.join(",") !== on.join(","))
+    return `it was written for ${moduleList(g.modules)}, but ${on.length ? on.join(", ") : "no module"} ${on.length === 1 ? "is" : "are"} on now`;
+  return isCurrentGuide(g, on, body)
+    ? "the rest is this Bardo's guide for the modules that are on"
+    : `it describes the modules that are on (${moduleList(on)}), but an older Bardo wrote it, so it lacks what this Bardo's guide says`;
+}
+
 /** The refusal for a command that would leave AGENTS.md out of step because of hand edits. */
 export const guideEdited = (what: string): Refusal =>
   refuse(

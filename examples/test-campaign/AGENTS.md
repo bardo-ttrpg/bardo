@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:2b5e65a846a761bc2e4abbf81b58c83296331c71468143bf76103c38d78ed886 -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:ec6e1e156e705a3ea93f4aefddb8d29d9198590df0c2def6204ce81e1287f212 -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -30,7 +30,7 @@ Every campaign has the core: session zero, rules and dice, secrets and knowledge
 
 - `bardo module` lists the modules, which are on, and what each is good for. `bardo module on <id>...` switches modules on when the story comes to need one; `bardo module off <id>...` switches them off. Both are events, so `bardo undo` covers them. Switch one on only when the game needs it, and tell the player.
 - A module that is off keeps its files: switching it on again brings back everything. Its commands refuse with `MODULE_OFF`, whose hint says how to switch it on.
-- Put your own notes for the GM under `## Your notes` at the end of `AGENTS.md`: Bardo keeps them when it writes the guide again. `bardo guide` prints the guide for this campaign and `bardo guide --write` writes it again. When the file has other hand edits, `module on|off`, `setup answer modules` and `guide --write` refuse with `GUIDE_EDITED` (anything else that changes `bardo.json` leaves the guide as it is and warns `GUIDE_EDITED`); ask the player whether to move their text under `## Your notes`, or add `--force`, which writes the guide again and keeps a copy of the old file in `.bardo/guide-before-force-<event>.md` (the command says where). `GUIDE_NOT_WRITTEN` means the command is saved but `AGENTS.md` could not be written; `bardo check` warns `GUIDE_STALE` while the guide is missing, behind the modules or written by an older Bardo, and `bardo check --fix` writes it again, keeping `## Your notes`.
+- Put your own notes for the GM under `## Your notes` at the end of `AGENTS.md`: Bardo keeps them when it writes the guide again. `bardo guide` prints the guide for this campaign and `bardo guide --write` writes it again. When the file has other hand edits, `module on|off`, `setup answer modules` and `guide --write` refuse with `GUIDE_EDITED` (anything else that changes `bardo.json` leaves the guide as it is and warns `GUIDE_EDITED`); ask the player whether to move their text under `## Your notes`, or add `--force`, which writes the guide again and keeps a copy of the old file in `.bardo/guide-before-force-<event>.md` (the command says where). `GUIDE_NOT_WRITTEN` means the command is saved but `AGENTS.md` could not be written; `bardo check` warns `GUIDE_STALE` while the guide is missing, behind the modules or written by an older Bardo, and `bardo check --fix` writes it again, keeping `## Your notes`; a guide with other hand edits it leaves as it is, so move them under `## Your notes` first or use `bardo guide --write --force`.
 
 ## Quests
 
