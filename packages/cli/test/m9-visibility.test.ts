@@ -4,7 +4,7 @@
 // its dice and the amount. A condition is learned by whoever is where its holder is when it comes,
 // goes, ends or comes with a defeat; a --gm change teaches nobody. The fight's tally counts only
 // the checks of this fight that the view witnessed, never a --gm one.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -120,6 +120,63 @@ describe("conditions follow the belief rule", () => {
     const r = await ok(dir, "condition", "hollis", "add", "tired", "--json");
     expect(JSON.stringify(r.json)).not.toContain("poisoned");
     expect(r.stdout).not.toContain("poisoned");
+  });
+});
+
+describe("conditions from before this rule", () => {
+  it("one in a file with no event is known only to its holder's own views", async () => {
+    const dir = fresh();
+    for (const [f, c] of [
+      ["npcs/hollis.md", "drunk"],
+      ["characters/wren.md", "tired"],
+    ] as const) {
+      const p = join(dir, f);
+      writeFileSync(
+        p,
+        read(dir, f).replace(/\n---\n/, `\nconditions:\n  - ${c}\n---\n`),
+      );
+    }
+    await ok(dir, "check", "--accept");
+    const party = (await ok(dir, "scene", "--json")).stdout;
+    expect(party).not.toContain("drunk");
+    expect(party).toContain("tired");
+    expect((await ok(dir, "scene", "--as", "wren")).stdout).toContain(
+      "Conditions: tired",
+    );
+    const tamsin = (await ok(dir, "scene", "--as", "tamsin")).stdout;
+    expect(tamsin).not.toContain("tired");
+    expect(tamsin).not.toContain("drunk");
+    expect((await ok(dir, "scene", "--gm")).stdout).toContain("drunk");
+  });
+  it("an old condition event teaches only the witnesses it recorded: the holder", async () => {
+    const dir = fresh();
+    await ok(dir, "condition", "hollis", "add", "drunk");
+    await ok(dir, "condition", "wren", "add", "tired");
+    const log = join(dir, ".bardo/events.jsonl");
+    // as main wrote them: the holder alone witnessed it, and no `had`
+    writeFileSync(
+      log,
+      read(dir, ".bardo/events.jsonl")
+        .trim()
+        .split("\n")
+        .map((l) => {
+          const e = JSON.parse(l);
+          if (e.command !== "condition") return l;
+          const { had: _had, ...data } = e.data;
+          return JSON.stringify({
+            ...e,
+            data: { ...data, witnesses: [data.id] },
+          });
+        })
+        .join("\n")
+        .concat("\n"),
+    );
+    const party = (await ok(dir, "scene")).stdout;
+    expect(party).not.toContain("drunk");
+    expect(party).toMatch(/Wren.*\[tired\]/);
+    expect((await ok(dir, "scene", "--as", "tamsin")).stdout).not.toContain(
+      "tired",
+    );
   });
 });
 
