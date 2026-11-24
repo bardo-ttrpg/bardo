@@ -603,7 +603,7 @@ export interface StoryIssue {
 
 /**
  * What check warns about threads and clues: a reference to something that does not exist, and an
- * open thread untouched for THREAD_STALL_EVENTS events (GM-only ones left out, gmFreeSince) or
+ * open thread untouched for THREAD_STALL_EVENTS events (those the view shows, seenSince) or
  * THREAD_STALL_DAYS in-game days. Adding, closing or reopening a thread touches it, and so does
  * finding a clue that points to it.
  */

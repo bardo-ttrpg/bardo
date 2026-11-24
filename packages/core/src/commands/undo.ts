@@ -12,7 +12,6 @@ import { isSha256, type Sha256 } from "../hash.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import type { EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
-import { isGmOnlyEvent } from "../log/registry.ts";
 import { stripGmOnly } from "../secrets.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import { GM_TABLE } from "../tables/table.ts";
@@ -84,9 +83,10 @@ export function restoredFile(
  * when it does not show it at all), and the restored files named through restoredFile: a path
  * holds an id, and an id can give a hidden name away (review r3 F5). A player view hears only of
  * files near its viewers (nearViewers): a file elsewhere would tell whom the event touched where
- * no party member saw it (review m9-effects). Of a GM-only event (`--gm`) a view that does not
- * show it learns no command, file or roll: which command, which files and how many rolls would
- * tell what it was (a question, a twist, a GM-only table, a count).
+ * no party member saw it (review m9-effects). Of an event a player view does not show it learns
+ * no command, file or roll, whatever hid it (a --gm command, an add, a secret set, a clue not
+ * found): which command, which files and how many rolls would tell what it was (review
+ * m10-fixes-4 P2-1).
  */
 export function undoView(
   o: UndoOutput,
@@ -100,8 +100,7 @@ export function undoView(
     view && target
       ? eventFor(view.lens, target, eventContext(events, view.claims ?? []))
       : null;
-  const gmOnly =
-    shown === null && target !== undefined && isGmOnlyEvent(target);
+  const gmOnly = shown === null && view?.lens.kind !== "gm";
   const gmEnds =
     view && view.lens.kind !== "gm" && target ? gmEndsOf(target) : () => false;
   const { before, ...rest } = o;
@@ -367,6 +366,8 @@ export function decideUndo(
     readonly currentHash: (path: string) => string | null;
     /** The GM-only tables' paths, which the refusal never names: undo answers in the party view. */
     readonly gmTablePaths?: ReadonlySet<string>;
+    /** Whether the party's view shows an event (rerollView): the refusal names nothing of one it does not. */
+    readonly shows: (e: EventLine) => boolean;
   },
   ctx: CommitContext,
 ): Plan<UndoOutput> | Refusal {
@@ -389,10 +390,10 @@ export function decideUndo(
   if (blob.state && engineHash(engine) !== blob.state.after)
     changed.push(".bardo/state.json");
   if (changed.length)
-    return isGmOnlyEvent(target)
+    return !world.shows(target)
       ? refuse(
           "UNDO_CONFLICT",
-          `A file that event ${target.seq}, a GM-only event, wrote has changed since.`,
+          `A file that event ${target.seq}, an event hidden from the party, wrote has changed since.`,
           "Run bardo check --gm, which names it, then fix the file by hand or accept it.",
         )
       : refuse(

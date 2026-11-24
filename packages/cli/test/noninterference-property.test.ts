@@ -17,7 +17,8 @@
 // M10 adds --gm story material to the second run (GM threads and clues, a --gm record, a secret
 // quest, GM schedules, far off and due within a minute or twenty, so that they fire during time,
 // travel, moves and fight rounds, beside public ones the play schedules, and enough of both due
-// at once to pass each schedule's cap of fires, a place and an NPC the party never meets, and the truth behind
+// at once to pass each schedule's cap of fires, a place and an NPC the party never meets, a secret
+// fact and a public clue no one has found, and the truth behind
 // what Mira believes and tells, and the truth of Hollis's debt, about which the party learns a
 // belief) and a GM recap to its session ends, and compares the threads,
 // clues, quests, sessions, the brief and searches whose words match all of it. One output depends
@@ -205,6 +206,10 @@ const gmStory = fc.constantFrom(
   // a place and an NPC there the party never meets (review m10 P2-4)
   { kind: "crypt" as const },
   { kind: "vesper" as const },
+  // a secret fact, and a public clue no one has found: neither shows to the party (review
+  // m10-fixes-4 P2-1)
+  { kind: "hush" as const },
+  { kind: "wetsand" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -569,6 +574,8 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "--text",
     "The cult's high priest, who stole the bell.",
   ],
+  hush: ["set", "hollis", "--secret", "ledger=forty"],
+  wetsand: ["clue", "add", "Wet sand on the mill steps.", "--at", "old-mill"],
 };
 
 const gmArgs = (g: GmChange): string[] => {
@@ -886,6 +893,31 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
         { kind: "check", rule: "cure", target: "hollis" },
         { kind: "quest" },
       ),
+    ],
+  ],
+  // M10 fixes 5 (review m10-fixes-4 P2-1): an add of a place, an add of an NPC whose name the party
+  // has not learned, a secret set and a public clue no one found, each between two identical
+  // checks, part nothing in a player view: the party's view does not show them
+  [
+    [
+      plain({ kind: "check", rule: "cure", target: "hollis" }),
+      after(
+        { kind: "check", rule: "cure", target: "hollis" },
+        { kind: "crypt" },
+      ),
+      after(
+        { kind: "check", rule: "cure", target: "hollis" },
+        { kind: "vesper" },
+      ),
+      after(
+        { kind: "check", rule: "cure", target: "hollis" },
+        { kind: "hush" },
+      ),
+      after(
+        { kind: "check", rule: "cure", target: "hollis" },
+        { kind: "wetsand" },
+      ),
+      plain(UNDO),
     ],
   ],
 ];

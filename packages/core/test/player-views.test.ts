@@ -849,30 +849,25 @@ describe("restoredFile and undoView", () => {
       undoes: null,
       undoable: true,
     };
-    // a record nobody in the party witnessed: hidden, its files named as the view knows them
+    // an event the view does not show, whatever hid it (a record nobody in the party witnessed,
+    // a GM-only one): no command, file or roll, which would tell what it was (review m8 P3-2,
+    // P3-D; m10-fixes-4 P2-1)
     const unseen = { ...event, data: { ...event.data, gm: false } };
-    const v = undoView(o, viewing, [unseen], new Map());
-    expect(v).toMatchObject({ summary: null, hidden: true });
-    expect(v.files.map((f) => f.name)).toEqual([
-      "sessions/2026-11-20.md",
-      "knowledge of a hooded pilgrim",
-    ]);
-    expect(undoView(o, null, [unseen], new Map()).files).toEqual([
-      { name: "a file" },
-      { name: "a file" },
-    ]);
-    // a GM-only event: no command, file or roll, which would tell what it was (review m8 P3-2, P3-D)
-    const gm = undoView({ ...o, voided: ["r-2"] }, viewing, [event], new Map());
-    expect(gm).toMatchObject({
-      hidden: true,
-      command: null,
-      files: [],
-      voided: [],
-    });
+    const hidden = { hidden: true, command: null, files: [], voided: [] };
+    for (const e of [unseen, event]) {
+      const v = undoView({ ...o, voided: ["r-2"] }, viewing, [e], new Map());
+      expect(v).toMatchObject({ ...hidden, summary: null });
+      expect(
+        undoView({ ...o, voided: ["r-2"] }, null, [e], new Map()),
+      ).toMatchObject(hidden);
+    }
+    // the GM's view names it
     expect(
-      undoView({ ...o, voided: ["r-2"] }, null, [event], new Map()),
-    ).toMatchObject({ command: null, files: [], voided: [] });
-    expect(v.command).toBe("record");
+      undoView(o, { lens: gm, entities }, [event], new Map()),
+    ).toMatchObject({
+      command: "record",
+      hidden: false,
+    });
   });
   it("names a session journal only when its player part changes: a GM-only fire leaves no trace", () => {
     const path = "sessions/2026-11-20.md";

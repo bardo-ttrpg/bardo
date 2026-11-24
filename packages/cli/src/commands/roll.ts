@@ -28,6 +28,7 @@ import {
   guarded,
   lookupRule,
   opt,
+  partyShows,
   type Shown,
   waitsForSetup,
 } from "./shared.ts";
@@ -213,13 +214,19 @@ export const roll = Command.make(
           }),
         );
         const warnings: Warning[] = [];
+        const shows = yield* partyShows(store);
         for (const draft of r.plan.rolls.filter(
           (d) => d.effect === undefined,
         )) {
-          const of = rerollOf(before.dice.lines, before.events.lines, {
-            ...draft,
-            seq: r.seq,
-          });
+          const of = rerollOf(
+            before.dice.lines,
+            before.events.lines,
+            {
+              ...draft,
+              seq: r.seq,
+            },
+            shows,
+          );
           if (of)
             warnings.push({
               code: "REROLL",

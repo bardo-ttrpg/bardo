@@ -281,6 +281,7 @@ describe("undo of an event that touched such a file", () => {
         events: [event("npcs/agents.md")],
         blob: () => blob,
         currentHash: () => sha256Hex("now"),
+        shows: () => true,
       },
       ctx,
     );

@@ -502,7 +502,12 @@ describe("a defeat put back by hand, then the same check, is a re-roll (P2-B)", 
     await ok(d2, "condition", "hollis", "remove", "defeated");
     await ok(d2, "counter", "hollis", "hp", "=5");
     await ok(d2, "fight", "join", "hollis");
-    expect((await flagged(d2)).reroll).toBeNull();
+    // the GM saw Hollis's hp set to what the check never left; the party, to whom an NPC's
+    // counters are the GM's, saw only the join that put back what the check did (review
+    // m10-fixes-4 P2-1)
+    const f2 = await flagged(d2);
+    expect(f2.gm).toBe(false);
+    expect(f2.party).toBe(true);
   });
   it("an ordinary re-roll with nothing in between says so", async () => {
     const dir = fresh();

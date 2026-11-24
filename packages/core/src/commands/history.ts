@@ -3,6 +3,7 @@ import type { Claim } from "../knowledge/knowledge.ts";
 import {
   type DiceLine,
   type EventLine,
+  type RerollView,
   type RollLine,
   rerollBetween,
   rerollsOf,
@@ -91,6 +92,15 @@ export function eventFor(
   return parts.length === 0 ? null : lens.redact(parts.join(" | "));
 }
 
+/**
+ * How `lens` reads the log wherever it judges whether something happened (re-rolls, stall
+ * counts, undo): a player view by the events it shows (eventFor), never by a list of what hides one.
+ */
+export const rerollView = (lens: Lens, context: EventContext): RerollView =>
+  lens.kind === "gm"
+    ? { gm: true }
+    : { gm: false, shows: (e) => eventFor(lens, e, context) !== null };
+
 function firedOf(e: EventLine) {
   const f = e.data.fired;
   if (!Array.isArray(f)) return [];
@@ -118,9 +128,9 @@ export function historyView(
   const { lens } = opts;
   const undone = undoneSeqs(events);
   const voided = voidedRolls(dice);
-  const found = rerollsOf(dice, events, { gm: lens.kind === "gm" });
-  const rerolls = new Map([...found].map(([id, r]) => [id, r.of]));
   const context = eventContext(events, opts.claims ?? []);
+  const found = rerollsOf(dice, events, rerollView(lens, context));
+  const rerolls = new Map([...found].map(([id, r]) => [id, r.of]));
   const warnings: Warning[] = [];
   const flag = (roll: string, of: string, seq: number) => {
     const r = found.get(roll);

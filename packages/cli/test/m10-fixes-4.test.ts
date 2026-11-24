@@ -264,9 +264,9 @@ describe("P2-2: a secret quest's events part no roll in a party view", () => {
       expect(hidden).toEqual(plain);
     });
 
-  it("the guide counts a secret quest's commands among the GM-only events undo names nothing of", async () => {
+  it("the guide counts a secret quest's commands among the hidden events undo names nothing of", async () => {
     expect(await text(example(), "guide")).toContain(
-      "of a GM-only event (any `--gm` command, and any `quest` command on a secret quest) names no command",
+      "of an event the party's view does not show (any `--gm` command, a secret quest's,",
     );
   });
 

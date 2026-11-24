@@ -3,7 +3,7 @@ import { isArrayOf, isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
 import { isProtected, type Protected } from "../views/lens.ts";
 import type { HeldChange } from "./heldChanges.ts";
-import { eventSpecOf, isGmOnlyEvent, isStoryEvent } from "./registry.ts";
+import { eventSpecOf, isStoryEvent } from "./registry.ts";
 
 export const LOG_VERSION: 1 = 1;
 
@@ -272,6 +272,15 @@ export const rerollBetween = (r: Reroll) =>
       : "with nothing happening in between";
 
 /**
+ * How a view reads the log for re-rolls: the GM's sees every event; a player view's sees only
+ * those it `shows` (history.ts eventFor), so an event it does not show is nothing happening in
+ * between, whatever made it hidden (review m10-fixes-4 P2-1).
+ */
+export type RerollView =
+  | { readonly gm: true }
+  | { readonly gm: false; readonly shows: (e: EventLine) => boolean };
+
+/**
  * Map from a roll id to the id of the earlier roll it repeats, as a view sees the log. The GM sees
  * every pair. The party's view leaves GM-only rolls out entirely, so it never learns that one
  * happened: to the party, a roll after a GM-only one is a first roll.
@@ -279,7 +288,7 @@ export const rerollBetween = (r: Reroll) =>
 export function findRerolls(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
-  view: { readonly gm: boolean },
+  view: RerollView,
 ): Map<string, string> {
   return new Map(
     [...rerollsOf(dice, events, view)].map(([id, r]) => [id, r.of]),
@@ -290,7 +299,7 @@ export function findRerolls(
 export function rerollsOf(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
-  view: { readonly gm: boolean },
+  view: RerollView,
 ): Map<string, Reroll> {
   const { parting: story, putBack } = partingEvents(events, view);
   const rolls = dice
@@ -336,12 +345,13 @@ export function rerollsOf(
  * The events that part a roll from the same roll made again: every story event no undo took
  * back, but a change by hand (EventSpec.handChange) that puts a counter or a condition back as it
  * was before a check's effect changed it, since the last parting event. A check, a hand fix of
- * what it did, and the same check again is still a re-roll (review m9-effects P2-3). The view's
- * checks are those it may see: a party view's leave GM-only ones out.
+ * what it did, and the same check again is still a re-roll (review m9-effects P2-3). A player
+ * view reads only the events it shows: one it does not show neither parts two rolls nor changed
+ * anything it held.
  */
 function partingEvents(
   events: readonly EventLine[],
-  view: { readonly gm: boolean },
+  view: RerollView,
 ): {
   parting: number[];
   /** Each hand change that put something back, and the events whose change it put back. */
@@ -356,6 +366,7 @@ function partingEvents(
   const keyOf = (c: HeldChange) => `${c.kind}:${c.holder}#${c.key}`;
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
     if (e.undoes !== null || undone.has(e.seq)) continue;
+    if (!view.gm && !view.shows(e)) continue;
     const spec = eventSpecOf(e);
     // a party view reads conditions in the party's world: no --gm change, and the rest as it had them
     const held = (spec?.held?.(e.data) ?? []).flatMap((c): HeldChange[] =>
@@ -366,20 +377,16 @@ function partingEvents(
           : [{ ...c, ...(c.seen ?? {}) }],
     );
     if (!isStoryEvent(e)) {
-      if (view.gm || !isGmOnlyEvent(e))
-        for (const c of held) {
-          const k = keyOf(c);
-          const was = before.get(k) ?? new Map<string, Set<number>>();
-          const by = was.get(String(c.before)) ?? new Set<number>();
-          by.add(e.seq);
-          was.set(String(c.before), by);
-          before.set(k, was);
-        }
+      for (const c of held) {
+        const k = keyOf(c);
+        const was = before.get(k) ?? new Map<string, Set<number>>();
+        const by = was.get(String(c.before)) ?? new Set<number>();
+        by.add(e.seq);
+        was.set(String(c.before), by);
+        before.set(k, was);
+      }
       continue;
     }
-    // a GM-only event (--gm, a secret quest's) parts nothing a party view sees: it did not
-    // happen in their world
-    if (!view.gm && isGmOnlyEvent(e)) continue;
     const of = new Set<number>();
     if (spec?.handChange === true)
       for (const c of held)
@@ -396,12 +403,16 @@ function partingEvents(
   return { parting: out, putBack };
 }
 
-/** Would a new roll repeat one already in the log, as its own output (the GM's for a GM-only roll) sees it? */
+/**
+ * Would a new roll repeat one already in the log, as its own output sees it: the GM's for a
+ * GM-only roll, else the party's, which `shows` the events it sees (RerollView)?
+ */
 export function rerollOf(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
   draft: Pick<RollLine, "who" | "reason" | "expr" | "check" | "seq" | "id"> &
     Pick<Partial<RollLine>, "gm" | "table">,
+  shows: (e: EventLine) => boolean,
 ): Reroll | null {
   const probe: RollLine = {
     ...draft,
@@ -413,9 +424,11 @@ export function rerollOf(
     total: 0,
   };
   return (
-    rerollsOf([...dice, probe], events, { gm: draft.gm === true }).get(
-      draft.id,
-    ) ?? null
+    rerollsOf(
+      [...dice, probe],
+      events,
+      draft.gm === true ? { gm: true } : { gm: false, shows },
+    ).get(draft.id) ?? null
   );
 }
 

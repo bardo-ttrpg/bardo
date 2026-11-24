@@ -14,10 +14,10 @@ import { Effect } from "effect";
 import { Command } from "effect/cli";
 import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
-import { calendarOf, open, run } from "./shared.ts";
+import { calendarOf, open, partyShows, run } from "./shared.ts";
 
 const undoText = (d: UndoView) =>
-  `Undid event ${d.undid} (${d.command === null ? "a GM-only event, hidden from the party" : `${d.command}${d.summary === null ? ", hidden from the party" : `: ${d.summary}`}`}).${d.files.length ? ` Restored: ${d.files.map((f) => f.name).join(", ")}.` : ""}${d.voided.length ? ` Voided: ${d.voided.join(", ")}.` : ""}`;
+  `Undid event ${d.undid} (${d.command === null ? "an event hidden from the party" : `${d.command}${d.summary === null ? ", hidden from the party" : `: ${d.summary}`}`}).${d.files.length ? ` Restored: ${d.files.map((f) => f.name).join(", ")}.` : ""}${d.voided.length ? ` Voided: ${d.voided.join(", ")}.` : ""}`;
 
 export const undo = Command.make("undo", {}, () =>
   run(
@@ -51,6 +51,7 @@ export const undo = Command.make("undo", {}, () =>
               blob: () => blob,
               currentHash: (p) => hashes.get(p) ?? null,
               gmTablePaths,
+              shows: yield* partyShows(store),
             },
             ctx,
           );

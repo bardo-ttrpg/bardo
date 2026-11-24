@@ -730,18 +730,6 @@ export function eventSpecOf(e: {
 export const specWrites = (k: EventSpec, fileKind: string | null) =>
   k.writes === "*" || (fileKind !== null && k.writes.includes(fileKind));
 
-/**
- * Whether an event is the GM's alone, so that no player view may tell it happened: a --gm one,
- * or a secret quest's (whose events carry `secret`, not `gm`). Every rule that leaves GM-only
- * events out of a player view reads this, never `gm` alone (review m10-fixes-3 P2-2).
- */
-export const isGmOnlyEvent = (e: {
-  readonly command: string;
-  readonly data: Data;
-}) =>
-  isRecord(e.data) &&
-  (e.data.gm === true || (e.command === "quest" && e.data.secret === true));
-
 /** Whether an event is something happening in the story, between which a repeated roll is new. */
 export const isStoryEvent = (e: {
   readonly command: string;

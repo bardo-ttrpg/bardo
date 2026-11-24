@@ -40,7 +40,7 @@ Drafted the check climb: roll 2d6+WITS; 10+: up, -9: down. Show the player this 
 
 $ bardo undo
 exit 0
-Undid event 2 (rules, hidden from the party). Restored: rules/climb.md.
+Undid event 2 (an event hidden from the party).
 
 $ bardo rules add climb --roll 2d6+WITS --band 10+:up,-9:down --tie attacker --text Climb it. --json
 exit 0
@@ -95,7 +95,7 @@ r-9: GM rolls 2d6[2,1] +1 = 4 (Luck)
 
 $ bardo undo
 exit 0
-Undid event 9 (roll, hidden from the party). Voided: r-9.
+Undid event 9 (an event hidden from the party).
 
 $ bardo roll 2d6+1 --reason Luck --json
 exit 0
@@ -133,7 +133,7 @@ warning ROLL_WITHOUT_REASON: Give every roll a --reason, so history explains it.
 
 $ bardo undo
 exit 0
-Undid event 18 (roll, hidden from the party). Voided: r-18.
+Undid event 18 (an event hidden from the party).
 
 $ bardo roll 4d6kh3 --json
 exit 0

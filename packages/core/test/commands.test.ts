@@ -681,14 +681,44 @@ describe("re-rolls and undo targets", () => {
       ),
     ]).toEqual([]);
   });
+  it("a player view is parted only by an event it shows (review m10-fixes-4 P2-1)", () => {
+    const events = [ev(1, "roll"), ev(2, "add"), ev(3, "roll")];
+    const dice = [roll(1, "x"), roll(3, "x")];
+    const butTheAdd = (e: EventLine) => e.seq !== 2;
+    expect([...findRerolls(dice, events, { gm: true })]).toEqual([]);
+    expect([
+      ...findRerolls(dice, events, { gm: false, shows: () => true }),
+    ]).toEqual([]);
+    expect([
+      ...findRerolls(dice, events, { gm: false, shows: butTheAdd }),
+    ]).toEqual([["r-3", "r-1"]]);
+    const draft = { who: "wren", reason: "x", expr: "1d20", check: null };
+    expect(
+      rerollOf(
+        [roll(1, "x")],
+        [ev(1, "roll"), ev(2, "add")],
+        { ...draft, seq: 3, id: "r-3" },
+        butTheAdd,
+      ),
+    ).toEqual({ of: "r-1", reverted: false });
+    // the GM's own roll reads every event
+    expect(
+      rerollOf(
+        [roll(1, "x")],
+        [ev(1, "roll"), ev(2, "add")],
+        { ...draft, seq: 3, id: "r-3", gm: true },
+        butTheAdd,
+      ),
+    ).toBe(null);
+  });
   it("a GM-only roll and a party roll of the same thing flag each other for the GM, never for the party", () => {
     const gm = (seq: number, reason: string): DiceLine => ({
       ...(roll(seq, reason) as RollLine),
       gm: true,
     });
     const events = [ev(1, "roll"), ev(2, "roll"), ev(3, "roll")];
-    const all = { gm: true };
-    const party = { gm: false };
+    const all = { gm: true } as const;
+    const party = { gm: false, shows: () => true } as const;
     // GM, then party: the GM sees the re-roll; to the party it is a first roll.
     expect([...findRerolls([gm(1, "x"), roll(2, "x")], events, all)]).toEqual([
       ["r-2", "r-1"],
@@ -713,23 +743,38 @@ describe("re-rolls and undo targets", () => {
     // A new roll's own output is the GM's view when it is GM-only, the party's otherwise.
     const draft = { who: "wren", reason: "x", expr: "1d20", check: null };
     expect(
-      rerollOf([gm(1, "x")], [ev(1, "roll")], { ...draft, seq: 2, id: "r-2" }),
+      rerollOf(
+        [gm(1, "x")],
+        [ev(1, "roll")],
+        { ...draft, seq: 2, id: "r-2" },
+        () => true,
+      ),
     ).toBe(null);
     expect(
-      rerollOf([roll(1, "x")], [ev(1, "roll")], {
-        ...draft,
-        seq: 2,
-        id: "r-2",
-        gm: true,
-      }),
+      rerollOf(
+        [roll(1, "x")],
+        [ev(1, "roll")],
+        {
+          ...draft,
+          seq: 2,
+          id: "r-2",
+          gm: true,
+        },
+        () => true,
+      ),
     ).toEqual({ of: "r-1", reverted: false });
     expect(
-      rerollOf([gm(1, "x")], [ev(1, "roll")], {
-        ...draft,
-        seq: 2,
-        id: "r-2",
-        gm: true,
-      }),
+      rerollOf(
+        [gm(1, "x")],
+        [ev(1, "roll")],
+        {
+          ...draft,
+          seq: 2,
+          id: "r-2",
+          gm: true,
+        },
+        () => true,
+      ),
     ).toEqual({ of: "r-1", reverted: false });
   });
   it("undo walks back past undone events and refuses a changed file", () => {
@@ -747,13 +792,26 @@ describe("re-rolls and undo targets", () => {
     };
     expect(
       ok(
-        decideUndo({ events, blob: () => blob, currentHash: () => h1 }, ctx(4)),
+        decideUndo(
+          {
+            events,
+            blob: () => blob,
+            currentHash: () => h1,
+            shows: () => true,
+          },
+          ctx(4),
+        ),
       ).changes,
     ).toEqual([{ path: "a.md", remove: true }]);
     expect(
       code(
         decideUndo(
-          { events, blob: () => blob, currentHash: () => "h2" },
+          {
+            events,
+            blob: () => blob,
+            currentHash: () => "h2",
+            shows: () => true,
+          },
           ctx(4),
         ),
       ),
@@ -765,6 +823,7 @@ describe("re-rolls and undo targets", () => {
             events: [...events, ev(4, "undo", { undoes: 1 })],
             blob: () => blob,
             currentHash: () => null,
+            shows: () => true,
           },
           ctx(5),
         ),
@@ -773,7 +832,12 @@ describe("re-rolls and undo targets", () => {
     expect(
       code(
         decideUndo(
-          { events, blob: () => null, currentHash: () => "h1" },
+          {
+            events,
+            blob: () => null,
+            currentHash: () => "h1",
+            shows: () => true,
+          },
           ctx(4),
         ),
       ),
@@ -792,6 +856,8 @@ describe("re-rolls and undo targets", () => {
           events: [ev(1, "table", { data, files })],
           blob: () => blob,
           currentHash: () => "h2",
+          // the party's view, which shows no --gm event
+          shows: (e) => e.data.gm !== true,
           gmTablePaths: new Set(["tables/zqsecret.md"]),
         },
         ctx(2),
@@ -806,7 +872,7 @@ describe("re-rolls and undo targets", () => {
     expect(party).not.toContain("zqsecret");
     const gm = message({ action: "add", gm: true });
     expect(gm).not.toContain("tables/");
-    expect(gm).toContain("GM-only event");
+    expect(gm).toContain("an event hidden from the party");
     expect(gm).toContain("bardo check --gm");
   });
 });

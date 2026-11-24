@@ -2,7 +2,10 @@ import { randomInt } from "node:crypto";
 import {
   believedCounter,
   CALENDAR_PATH,
+  type Claim,
   conditionBelief,
+  type EventLine,
+  eventContext,
   heldHistory,
   isModuleOn,
   isValidId,
@@ -13,6 +16,7 @@ import {
   type Rng,
   type RuleLookup,
   readCalendar,
+  rerollView,
   rulePath,
   setupGate,
   type ViewSpec,
@@ -308,4 +312,21 @@ export const beliefsBefore = (store: Store, lens: Lens, seq: number) =>
       counterBefore: (holder: string, counter: string, truth: number | null) =>
         believedCounter(held, holder, counter, truth, seq),
     };
+  });
+
+/**
+ * Whether the party's view shows each event (rerollView): what a player view judges "something
+ * happened" by. Without a party lens it shows none, so nothing hidden can part or count.
+ */
+export const partyShows = (store: Store) =>
+  Effect.gen(function* () {
+    const party = yield* viewLens(store, { kind: "party" }, "optional");
+    const logs = yield* Effect.result(store.logs);
+    if (party === null || logs._tag === "Failure")
+      return (_: EventLine) => false;
+    const view = rerollView(
+      party.lens,
+      eventContext(logs.success.events.lines, party.claims as readonly Claim[]),
+    );
+    return view.gm ? (_: EventLine) => true : view.shows;
   });

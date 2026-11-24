@@ -9,9 +9,7 @@ import {
   defaultEngine,
   ERROR_CODES,
   eventContext,
-  eventFor,
   GM_TABLE,
-  gmFreeSince,
   isCurrentGuide,
   isRecord,
   knownEntities,
@@ -49,7 +47,14 @@ import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
 import { GUIDE_PATH, guideBody, readGuideFile } from "../templates/guide.ts";
-import { calendarOf, gmMark, open, openUnrecovered, run } from "./shared.ts";
+import {
+  calendarOf,
+  gmMark,
+  open,
+  openUnrecovered,
+  partyShows,
+  run,
+} from "./shared.ts";
 
 /**
  * check's report: checkCampaign over what can be read, with errors first for what makes every
@@ -116,6 +121,7 @@ const campaignReport = (store: Store, gm: boolean) =>
       dice,
       packText,
       gm,
+      ...(gm ? {} : { shows: yield* partyShows(store) }),
     } satisfies CheckInput);
     const story = yield* storyIssues(store, files, gm);
     return {
@@ -257,19 +263,10 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     if (loaded._tag === "Failure") return none;
     const { config, map, st, calendar, events } = loaded.success;
     // a player view counts only the events it sees: a hidden one must not move a stall count
-    const party = gm
-      ? null
-      : yield* viewLens(store, { kind: "party" }, "optional");
-    const context = party
-      ? eventContext(events.lines, party.claims as readonly Claim[])
-      : null;
-    const eventsSince =
-      party && context
-        ? seenSince(
-            events.lines,
-            (e) => eventFor(party.lens, e, context) !== null,
-          )
-        : gmFreeSince(events.lines);
+    const eventsSince = seenSince(
+      events.lines,
+      gm ? () => true : yield* partyShows(store),
+    );
     const issues = questIssues(quests, {
       setUp: phase !== "setup",
       eventsSince,

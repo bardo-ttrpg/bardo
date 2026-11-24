@@ -194,6 +194,7 @@ describe("FileWrite", () => {
         events: [event],
         blob: () => blob,
         currentHash: (path) => (path === "new.md" ? created : changed),
+        shows: () => true,
       },
       {
         seq: 6,

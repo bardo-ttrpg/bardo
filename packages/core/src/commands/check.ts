@@ -109,6 +109,11 @@ export interface CheckInput {
   readonly packText?: string | null;
   /** The GM's report: a player's leaves GM-only rolls out of its warnings. */
   readonly gm?: boolean;
+  /**
+   * A player's report: the events the party's view shows (rerollView), the only ones that part
+   * two rolls in it. Without it, none does.
+   */
+  readonly shows?: (e: EventLine) => boolean;
 }
 
 export interface CheckReport {
@@ -736,9 +741,13 @@ export function checkCampaign(input: CheckInput): CheckReport {
         ".bardo/dice.jsonl",
       );
   const voided = voidedRolls(input.dice.lines);
-  const rerolls = rerollsOf(input.dice.lines, input.events.lines, {
-    gm: input.gm === true,
-  });
+  const rerolls = rerollsOf(
+    input.dice.lines,
+    input.events.lines,
+    input.gm === true
+      ? { gm: true }
+      : { gm: false, shows: input.shows ?? (() => false) },
+  );
   // The party's counts, like its warnings, leave GM-only rolls out: they never learn one happened.
   let rolls = 0;
   let voidedSeen = 0;

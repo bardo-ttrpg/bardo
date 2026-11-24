@@ -26,7 +26,7 @@ a hooded pilgrim moved to Millbrook Square (4 min). It is now Restday 14 Sowing,
 
 $ bardo undo
 exit 0
-Undid event 7 (move, hidden from the party). Restored: a hooded pilgrim.
+Undid event 7 (an event hidden from the party).
 
 $ bardo move hooded-pilgrim --to square --json
 exit 0
@@ -39,7 +39,7 @@ hint: Exits: The Lantern Inn [lantern-inn] (4 min), The Old Mill [old-mill] (16 
 
 $ bardo undo
 exit 0
-Undid event 9 (move, hidden from the party). Restored: a hooded pilgrim.
+Undid event 9 (an event hidden from the party).
 
 $ bardo move wren --to silverbriar --json
 exit 2
@@ -51,7 +51,7 @@ Hollis moved to Millbrook Ford [forced: A dream]. It is now Restday 14 Sowing, y
 
 $ bardo undo
 exit 0
-Undid event 11 (move, hidden from the party).
+Undid event 11 (an event hidden from the party).
 
 $ bardo move hollis --to ford --force --reason A dream --json
 exit 0
@@ -92,7 +92,7 @@ a hooded pilgrim travelled to The Old Mill: 2 leg(s), 20 min. It is now Restday 
 
 $ bardo undo
 exit 0
-Undid event 20 (travel, hidden from the party). Restored: a hooded pilgrim.
+Undid event 20 (an event hidden from the party).
 
 $ bardo travel hooded-pilgrim --to old-mill --json
 exit 0

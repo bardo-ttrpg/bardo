@@ -1,7 +1,6 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
-import { isGmOnlyEvent } from "../log/registry.ts";
 import type { EngineState } from "../state.ts";
 import {
   type Clue,
@@ -612,27 +611,9 @@ export const questLine = (v: QuestView) =>
   `${v.kind === "main" ? "Main quest" : `${v.kind[0]?.toUpperCase()}${v.kind.slice(1)} quest`} ${v.id}: ${v.questTitle}${v.nextStep ? ` (next: ${v.nextStep})` : " (no next step)"}${v.questDeadline ? ` [deadline in ${v.questDeadline.in}]` : ""}`;
 
 /**
- * How many events came after event `seq`: a GM-only one (isGmOnlyEvent), and an undo of one, are
- * left out, so no view's count tells that one happened (review m9-fixes-2, noninterference).
- */
-export function gmFreeSince(
-  events: readonly {
-    readonly seq: number;
-    readonly command: string;
-    readonly undoes: number | null;
-    readonly data: Readonly<Record<string, unknown>>;
-  }[],
-): (seq: number) => number {
-  const gm = new Set(events.filter(isGmOnlyEvent).map((e) => e.seq));
-  const counted = events.filter(
-    (e) => !gm.has(e.seq) && !(e.undoes !== null && gm.has(e.undoes)),
-  );
-  return (seq) => counted.filter((e) => e.seq > seq).length;
-}
-
-/**
- * How many events came after event `seq` that a view `sees`: a player view's count of what it saw,
- * so no hidden event (a secret quest's, an add, a --gm one, an undo of one) moves it (review m10).
+ * How many events came after event `seq` that a view `sees`: the GM's every one, a player view's
+ * those it shows (rerollView), so no hidden event (a secret quest's, an add, a --gm one, an undo
+ * of one) moves its count (review m10).
  */
 export function seenSince<E extends { readonly seq: number }>(
   events: readonly E[],
@@ -663,7 +644,7 @@ export function questIssues(
   quests: readonly Quest[],
   world: {
     readonly setUp: boolean;
-    /** How many events came after event `seq`, GM-only ones left out (gmFreeSince). */
+    /** How many events the view shows came after event `seq` (seenSince). */
     readonly eventsSince: (seq: number) => number;
     readonly engine: EngineState;
     readonly calendar: CalendarDef | null;

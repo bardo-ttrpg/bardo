@@ -27,6 +27,7 @@ import {
   guarded,
   many,
   opt,
+  partyShows,
   type Shown,
   waitsForSetup,
 } from "./shared.ts";
@@ -286,13 +287,19 @@ const tableRoll = Command.make(
           }),
         );
         const warnings: Warning[] = [];
+        const shows = yield* partyShows(store);
         const first = r.plan.rolls[0];
         const of =
           first &&
-          rerollOf(before.dice.lines, before.events.lines, {
-            ...first,
-            seq: r.seq,
-          });
+          rerollOf(
+            before.dice.lines,
+            before.events.lines,
+            {
+              ...first,
+              seq: r.seq,
+            },
+            shows,
+          );
         if (of)
           warnings.push({
             code: "REROLL",

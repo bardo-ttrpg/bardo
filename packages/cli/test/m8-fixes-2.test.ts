@@ -206,7 +206,7 @@ describe("P3-D: a party undo of a GM-only event does not name its command", () =
       await ok(dir, ...args);
       const u = await ok(dir, "undo");
       expect(u.stdout).toMatch(
-        /^Undid event \d+ \(a GM-only event, hidden from the party\)\.\n?$/,
+        /^Undid event \d+ \(an event hidden from the party\)\.\n?$/,
       );
       await ok(dir, ...args);
       const j = await ok(dir, "undo", "--json");

@@ -103,11 +103,11 @@ exit 0
 
 $ bardo undo
 exit 0
-Undid event 6 (a GM-only event, hidden from the party).
+Undid event 6 (an event hidden from the party).
 
 $ bardo undo --json
 exit 0
-{"ok":true,"command":"undo","revision":8,"data":{"undid":5,"command":"learn","summary":null,"files":[{"name":"knowledge of Wren","id":"wren","path":"knowledge/wren.md"}],"voided":[],"seq":8,"hidden":true},"warnings":[]}
+{"ok":true,"command":"undo","revision":8,"data":{"undid":5,"command":null,"summary":null,"files":[],"voided":[],"seq":8,"hidden":true},"warnings":[]}
 
 $ bardo undo
 exit 0
@@ -115,7 +115,7 @@ Undid event 4 (roll: wren rolled 1d6+HP = ? (a secret stat) (Grit)). Voided: r-4
 
 $ bardo undo --json
 exit 0
-{"ok":true,"command":"undo","revision":10,"data":{"undid":3,"command":"counter","summary":null,"files":[{"name":"a hooded pilgrim"}],"voided":[],"seq":10,"hidden":true},"warnings":[]}
+{"ok":true,"command":"undo","revision":10,"data":{"undid":3,"command":null,"summary":null,"files":[],"voided":[],"seq":10,"hidden":true},"warnings":[]}
 
 $ bardo check
 exit 0
@@ -150,7 +150,7 @@ Added npc spirit (npcs/spirit.md) at lantern-inn, shown as “a pale shape”.
 
 $ bardo undo
 exit 0
-Undid event 14 (add, hidden from the party). Restored: a pale shape.
+Undid event 14 (an event hidden from the party).
 
 $ bardo add npc Ghost --id spirit --at lantern-inn --shown-as a pale shape
 exit 0
@@ -158,7 +158,7 @@ Added npc spirit (npcs/spirit.md) at lantern-inn, shown as “a pale shape”.
 
 $ bardo undo --json
 exit 0
-{"ok":true,"command":"undo","revision":17,"data":{"undid":16,"command":"add","summary":null,"files":[{"name":"a pale shape"}],"voided":[],"seq":17,"hidden":true},"warnings":[]}
+{"ok":true,"command":"undo","revision":17,"data":{"undid":16,"command":null,"summary":null,"files":[],"voided":[],"seq":17,"hidden":true},"warnings":[]}
 
 $ bardo history -n 3
 exit 0
