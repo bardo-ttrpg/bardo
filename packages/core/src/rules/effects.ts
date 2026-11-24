@@ -43,7 +43,7 @@ export const MAX_EFFECTS = 24;
 export const MAX_COSTS = 4;
 export const MAX_EFFECT_CHARS = 120;
 export const MAX_ROUNDS = 100;
-export const MAX_MODIFIER = 100;
+export const MAX_SITUATIONAL_MODIFIER = 100;
 /** The largest number a counter change states (+n, -n, =n). */
 export const MAX_CHANGE = 1_000_000;
 
@@ -88,7 +88,7 @@ function parseChange(text: string): CounterChange | null {
   return p.ok ? { kind: "dice", sign: s, expr: p.expr } : null;
 }
 
-export const changeText = (c: CounterChange) =>
+export const counterChangeText = (c: CounterChange) =>
   c.kind === "set"
     ? `=${c.value}`
     : `${c.sign === 1 ? "+" : "-"}${c.kind === "by" ? c.amount : canonicalExpr(c.expr)}`;
@@ -143,7 +143,7 @@ export function parseAction(text: string): EffectAction | null {
 
 export function actionText(a: EffectAction): string {
   if (a.kind === "counter")
-    return `${a.who} ${a.counter} ${changeText(a.change)}`;
+    return `${a.who} ${a.counter} ${counterChangeText(a.change)}`;
   if (a.op === "remove") return `${a.who} loses ${a.condition}`;
   return `${a.who} gains ${a.condition}${a.duration ? ` for ${durationText(a.duration)}` : ""}`;
 }
@@ -216,8 +216,8 @@ export function parseModifierRange(text: string): ModifierRange | null {
     min > 0 ||
     max < 0 ||
     min === max ||
-    Math.abs(min) > MAX_MODIFIER ||
-    Math.abs(max) > MAX_MODIFIER
+    Math.abs(min) > MAX_SITUATIONAL_MODIFIER ||
+    Math.abs(max) > MAX_SITUATIONAL_MODIFIER
   )
     return null;
   return { min, max };

@@ -703,6 +703,9 @@ export const CAMPAIGN_MAPS: ReadonlySet<string> = new Set([
   "managed",
   "secret",
   "secrets",
+  // a fight's damage tally, by counter
+  "dealt",
+  "taken",
 ]);
 const isClock = (o: object | null) =>
   isRecord(o) &&

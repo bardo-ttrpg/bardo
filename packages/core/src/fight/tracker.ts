@@ -1,3 +1,4 @@
+import type { Warning } from "../errors.ts";
 import type { Combatant, Fight } from "../state.ts";
 
 export const MAX_COMBATANTS = 32;
@@ -60,3 +61,24 @@ export const leaveFight = (
   ...f,
   order: f.order.map((c) => (c.id === id ? { ...c, left: { reason } } : c)),
 });
+
+/** The one side that still has anyone in the fight, when the fight has sides and only one does. */
+export function standingSide(f: Fight): string | null {
+  const sides = new Set(f.order.flatMap((c) => (c.side ? [c.side] : [])));
+  if (sides.size < 2) return null;
+  const left = new Set(inFight(f).flatMap((c) => (c.side ? [c.side] : [])));
+  return left.size === 1 ? ([...left][0] ?? null) : null;
+}
+
+/** The warning that only one side has anyone still in the fight, or none. */
+export const oneSideLeft = (f: Fight | null): Warning[] => {
+  const side = f === null ? null : standingSide(f);
+  return side === null
+    ? []
+    : [
+        {
+          code: "ONE_SIDE_LEFT",
+          message: `Only the side ${side} has anyone still in the fight. End it with bardo fight end when the story agrees.`,
+        },
+      ];
+};

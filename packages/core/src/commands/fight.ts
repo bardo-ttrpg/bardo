@@ -1,4 +1,8 @@
-import { type CampaignConfig, combatChoice } from "../campaign/config.ts";
+import {
+  type CampaignConfig,
+  combatChoice,
+  combatSettings,
+} from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { type Tally, tally, tallyText } from "../fight/tally.ts";
@@ -9,30 +13,58 @@ import {
   leaveFight,
   MAX_COMBATANTS,
   nextTurn,
+  oneSideLeft,
+  standingSide,
 } from "../fight/tracker.ts";
-import { elementAt } from "../guards.ts";
+import { elementAt, isRecord } from "../guards.ts";
+import { type EventLine, undoneSeqs } from "../log/events.ts";
 import type { Rng } from "../rng.ts";
-import type { Combatant, EngineState, Fight } from "../state.ts";
-import type { CalendarDef } from "../time/calendar.ts";
+import {
+  type Combatant,
+  type EngineState,
+  type Fight,
+  MAX_CLOCK_MINUTES,
+} from "../state.ts";
+import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
+import { formatDuration } from "../time/duration.ts";
+import { type Fired, passTime } from "../time/schedule.ts";
+import {
+  type Ended,
+  endConditions,
+  endedData,
+  endedSummary,
+  endedView,
+  passTimers,
+  roundEnding,
+} from "../time/timers.ts";
 import { HIDDEN, type Lens, redactKeys } from "../views/lens.ts";
-import { standingAt } from "../world/whereabouts.ts";
-import type { CommitContext, Entity } from "../world.ts";
+import { routineWhere, standingAt } from "../world/whereabouts.ts";
+import type { CommitContext, Entity, Knowledge } from "../world.ts";
+import type { AppliedEffect } from "./effects.ts";
 import {
   engineOf,
+  type FileWrite,
   type Plan,
   plan,
   type RollDraft,
   validLine,
 } from "./plan.ts";
 import { partyPlace } from "./record.ts";
-import { addsSecretStat, rollIdFor, statsOf } from "./roll.ts";
+import { addsSecretStat, rollIdFor, statsOf } from "./stats.ts";
+import { firedData, firedView } from "./time.ts";
 
 export interface FightWorld {
   readonly config: CampaignConfig;
   readonly entities: ReadonlyMap<string, Entity>;
   readonly calendar?: CalendarDef | null;
   readonly display?: (id: string) => { readonly name: string };
+  /** For a round that moves the clock: what fires on the way is learned and written down. */
+  readonly knowledge?: (holder: string) => Knowledge;
+  readonly session?: string | null;
 }
+
+export const MAX_FIGHT_SIDES = 8;
+const SIDE = /^[a-z][a-z0-9_-]{0,31}$/;
 
 const nameOf = (w: FightWorld, id: string) =>
   w.entities.get(id)?.header.name ?? id;
@@ -57,6 +89,7 @@ const noteRefusal = (note: string | null, flag = "--note") =>
 
 export function fightStatus(f: Fight) {
   const cur = currentOf(f);
+  const standing = standingSide(f);
   return {
     round: f.round,
     turns: f.turns,
@@ -67,7 +100,9 @@ export function fightStatus(f: Fight) {
       in: c.left === null,
       ...(c.left ? { reason: c.left.reason } : {}),
       secretInit: c.secretInit === true,
+      ...(c.side ? { side: c.side } : {}),
     })),
+    ...(standing === null ? {} : { standing }),
   };
 }
 export type FightStatus = ReturnType<typeof fightStatus>;
@@ -79,7 +114,14 @@ export type FightOutput = FightStatus &
   (
     | { readonly action: "status" }
     | { readonly action: "start"; readonly rolls: readonly InitiativeRoll[] }
-    | { readonly action: "turn"; readonly note: string | null }
+    | {
+        readonly action: "turn";
+        readonly note: string | null;
+        /** The clock minutes the new round added (combat.round), when it added any. */
+        readonly minutes?: number;
+        readonly fired?: readonly Fired[];
+        readonly ended?: readonly Ended[];
+      }
     | { readonly action: "join"; readonly id: string }
     | {
         readonly action: "leave";
@@ -91,8 +133,86 @@ export type FightOutput = FightStatus &
         readonly tally: Tally;
         readonly tallyText: string;
         readonly note: string | null;
+        /** Each counter decrease a check's effects made in the fight, by whom on whom. */
+        readonly hits?: readonly Hit[];
+        readonly ended?: readonly Ended[];
       }
   );
+
+/** One counter decrease a check's effect made: by `from` (its self) on `to`. */
+export interface Hit {
+  readonly from: string;
+  readonly to: string;
+  readonly counter: string;
+  readonly amount: number;
+  /** A GM-only check: no player view counts it. */
+  readonly gm: boolean;
+  /** A secret counter: no player view counts it. */
+  readonly secret: boolean;
+}
+
+/** The damage a fight's end shows the view, only when there is some it may see. */
+const damageField = (o: FightOutput, lens: Lens) => {
+  const d = "hits" in o && o.hits ? damageOf(o.hits, lens) : [];
+  return d.length ? { damage: d } : {};
+};
+
+/** Per combatant, what the checks' effects took from others and what they lost, by counter. */
+export function damageOf(hits: readonly Hit[], lens: Lens) {
+  return aggregateDamage(
+    hits.filter((h) => lens.kind === "gm" || (!h.gm && !h.secret)),
+    (id) => lens.display(id),
+  ).map((d) => ({
+    ...d,
+    dealt: redactKeys(lens, d.dealt),
+    taken: redactKeys(lens, d.taken),
+  }));
+}
+
+function aggregateDamage(
+  shown: readonly Hit[],
+  display: (id: string) => { readonly id?: string; readonly name: string },
+) {
+  const ids = [...new Set(shown.flatMap((h) => [h.from, h.to]))];
+  const add = (m: Record<string, number>, k: string, n: number) => {
+    m[k] = (m[k] ?? 0) + n;
+  };
+  return ids.map((id) => {
+    const dealt: Record<string, number> = {};
+    const taken: Record<string, number> = {};
+    for (const h of shown) {
+      if (h.from === id) add(dealt, h.counter, h.amount);
+      if (h.to === id) add(taken, h.counter, h.amount);
+    }
+    return { who: display(id), dealt, taken };
+  });
+}
+export type Damage = ReturnType<typeof damageOf>;
+
+const mapText = (m: Readonly<Record<string, number>>) =>
+  Object.entries(m)
+    .map(([k, n]) => `${n} ${k}`)
+    .join(", ");
+
+/** "Ana dealt 7 hp and took 3 hp; Gob took 7 hp" from per-combatant damage. */
+export const damageText = (
+  d: readonly {
+    readonly who: { readonly name: string };
+    readonly dealt: Readonly<Record<string, number>>;
+    readonly taken: Readonly<Record<string, number>>;
+  }[],
+) =>
+  d
+    .map((x) =>
+      [
+        Object.keys(x.dealt).length ? `dealt ${mapText(x.dealt)}` : "",
+        Object.keys(x.taken).length ? `took ${mapText(x.taken)}` : "",
+      ]
+        .filter(Boolean)
+        .join(" and "),
+    )
+    .map((t, i) => `${d[i]?.who.name ?? "?"} ${t}`)
+    .join("; ");
 
 /** The fact or counter keys of an entity that are also under its secret: (secret stats). */
 export const secretStats = (e: Entity | null | undefined): string[] =>
@@ -146,6 +266,15 @@ export function fightView(
       : {}),
     ...("tallyText" in o ? { tallyText: o.tallyText } : {}),
     ...("note" in o ? { note: o.note } : {}),
+    ...(o.standing === undefined ? {} : { standing: o.standing }),
+    ...("minutes" in o && o.minutes !== undefined
+      ? { minutes: o.minutes }
+      : {}),
+    ...("fired" in o && o.fired?.length ? firedView(lens, o.fired) : {}),
+    ...("ended" in o && o.ended?.length
+      ? { ended: endedView(o.ended, lens) }
+      : {}),
+    ...damageField(o, lens),
     ...("tally" in o
       ? { tally: { ...o.tally, bands: redactKeys(lens, o.tally.bands) } }
       : {}),
@@ -160,6 +289,8 @@ export function decideFightStart(
     readonly initiative: string | null;
     readonly force?: boolean;
     readonly reason?: string | null;
+    /** The sides, as "name:id,id" (fight start --side); none: a fight without sides. */
+    readonly sides?: readonly string[];
   },
   world: FightWorld,
   ctx: CommitContext,
@@ -172,7 +303,42 @@ export function decideFightStart(
       `A fight started at event ${engine.fight.started} is still running.`,
       "End it with bardo fight end, or bring newcomers in with bardo fight join.",
     );
-  const ids = [...new Set(input.ids)];
+  const sideOf = new Map<string, string>();
+  const sideNames: string[] = [];
+  for (const text of input.sides ?? []) {
+    const m = /^([^:]+):(.+)$/.exec(text.trim());
+    const name = m?.[1]?.trim() ?? "";
+    const members = (m?.[2] ?? "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    if (!m || !SIDE.test(name) || members.length === 0)
+      return refuse(
+        "USAGE",
+        '--side looks like "heroes:ana,bo": a side name (lowercase letters, digits, - or _), a colon, and its combatants.',
+      );
+    if (sideNames.includes(name))
+      return refuse("USAGE", `The side “${name}” is named twice.`);
+    sideNames.push(name);
+    for (const id of members) {
+      if (sideOf.has(id)) return refuse("USAGE", `“${id}” is on two sides.`);
+      sideOf.set(id, name);
+    }
+  }
+  if (sideNames.length > MAX_FIGHT_SIDES)
+    return refuse("USAGE", `At most ${MAX_FIGHT_SIDES} sides.`);
+  if (sideNames.length === 1)
+    return refuse(
+      "USAGE",
+      "A fight with sides has at least two; leave --side out for a fight without sides.",
+    );
+  const ids = [...new Set([...input.ids, ...sideOf.keys()])];
+  const sideless = sideNames.length ? ids.filter((id) => !sideOf.has(id)) : [];
+  if (sideless.length)
+    return refuse(
+      "USAGE",
+      `${sideless.join(", ")} ${sideless.length === 1 ? "is" : "are"} on no side; with --side, every combatant is on one.`,
+    );
   if (ids.length === 0) return refuse("USAGE", "Name the combatants.");
   if (ids.length > MAX_COMBATANTS)
     return refuse("USAGE", `At most ${MAX_COMBATANTS} combatants.`);
@@ -270,13 +436,17 @@ export function decideFightStart(
         ...(secretInit.has(id) ? { secretInit: true as const } : {}),
       }));
   }
+  const sided = ordered.map((c) => {
+    const side = sideOf.get(c.id);
+    return side === undefined ? c : { ...c, side };
+  });
   const fight: Fight = {
     started: ctx.seq,
     startedAt: engine.clock,
     round: 1,
     current: 0,
     turns: 0,
-    order: ordered,
+    order: sided,
   };
   const warnings: Warning[] = [];
   const combat = combatChoice(world.config);
@@ -295,10 +465,32 @@ export function decideFightStart(
   const first = elementAt(ordered, 0).id;
   return plan({
     command: "fight",
-    summary: `${force ? `[forced: ${reason}] ` : ""}Fight started: ${ordered.map((c) => `${nameOf(world, c.id)}${c.init === null || secretInit.has(c.id) ? "" : ` (${c.init})`}`).join(", ")}. Round 1: ${nameOf(world, first)}'s turn`,
+    summary: `${force ? `[forced: ${reason}] ` : ""}Fight started: ${ordered.map((c) => `${nameOf(world, c.id)}${c.init === null || secretInit.has(c.id) ? "" : ` (${c.init})`}`).join(", ")}. ${
+      sideNames.length
+        ? `Sides: ${sideNames
+            .map(
+              (n) =>
+                `${n} (${ordered
+                  .filter((c) => sideOf.get(c.id) === n)
+                  .map((c) => nameOf(world, c.id))
+                  .join(", ")})`,
+            )
+            .join(" vs ")}. `
+        : ""
+    }Round 1: ${nameOf(world, first)}'s turn`,
     data: {
       action: "start",
       combatants: ordered.map((c) => c.id),
+      ...(sideNames.length
+        ? {
+            sides: Object.fromEntries(
+              sideNames.map((n) => [
+                n,
+                ordered.filter((c) => sideOf.get(c.id) === n).map((c) => c.id),
+              ]),
+            ),
+          }
+        : {}),
       initiative: input.initiative,
       witnesses: ordered.map((c) => c.id),
       ...(force ? { forced: true, reason } : {}),
@@ -310,6 +502,11 @@ export function decideFightStart(
   });
 }
 
+/**
+ * Passes the turn. When it begins a new round, the conditions that last until that round end,
+ * and with a round length (bardo.json combat.round) the clock runs on by it: what is scheduled
+ * on the way fires, and clock conditions due end, all in this event.
+ */
 export function decideFightTurn(
   input: { readonly note: string | null },
   world: FightWorld,
@@ -320,32 +517,102 @@ export function decideFightTurn(
   if (isRefusal(f)) return f;
   const bad = noteRefusal(input.note);
   if (bad) return bad;
-  const next = nextTurn(f);
-  const current = next ? currentOf(next) : null;
-  if (!next || !current)
+  const turned = nextTurn(f);
+  const current = turned ? currentOf(turned) : null;
+  if (!turned || !current)
     return refuse(
       "NOT_IN_FIGHT",
       "No one is left in the fight.",
       "End it with bardo fight end, or bring someone in with bardo fight join.",
     );
+  const newRound = turned.round > f.round;
+  const seconds = newRound
+    ? (combatSettings(world.config).roundSeconds ?? 0)
+    : 0;
+  const carried = (f.carry ?? 0) + seconds;
+  const minutes = Math.floor(carried / 60);
+  const { carry: _carry, ...rest } = turned;
+  const next: Fight = carried % 60 ? { ...rest, carry: carried % 60 } : rest;
+  const to = engine.clock + minutes;
+  if (to > MAX_CLOCK_MINUTES)
+    return refuse("BAD_DURATION", "The clock cannot run that far.");
+  let changes: FileWrite[] = [];
+  let fired: Fired[] = [];
+  let schedule = engine.schedule;
+  const warnings: Warning[] = [];
+  if (minutes > 0) {
+    if (!world.knowledge)
+      return refuse(
+        "INTERNAL",
+        "A round that moves the clock needs the witnesses' knowledge.",
+      );
+    const passed = passTime(
+      engine,
+      to,
+      {
+        config: world.config,
+        entities: world.entities,
+        where: routineWhere(world.entities, world.calendar ?? null),
+        knowledge: world.knowledge,
+        session: world.session ?? null,
+      },
+      ctx,
+    );
+    if (isRefusal(passed)) return passed;
+    ({ changes, fired, schedule } = passed);
+    warnings.push(...passed.warnings);
+  }
+  const clockTimers = passTimers(engine, to, world.entities, changes);
+  const rounds = newRound
+    ? roundEnding(clockTimers.timers, next.round)
+    : { ending: [], keep: clockTimers.timers };
+  const roundEnded = endConditions(
+    rounds.ending,
+    world.entities,
+    clockTimers.changes,
+  );
+  const ended = [...clockTimers.ended, ...roundEnded.ended];
   const who = current.id;
+  const span = minutes
+    ? ` (${formatDuration(minutes, minutesPerDay(world.calendar ?? null))} passed)`
+    : "";
   return plan({
     command: "fight",
-    summary: `Round ${next.round}: ${nameOf(world, who)}'s turn${input.note ? ` (${input.note})` : ""}`,
+    summary: `Round ${next.round}: ${nameOf(world, who)}'s turn${input.note ? ` (${input.note})` : ""}${span}${endedSummary(ended, (id) => nameOf(world, id))}`,
     data: {
       action: "turn",
       round: next.round,
       who,
       note: input.note,
       witnesses: inFight(next).map((c) => c.id),
+      ...(minutes ? { minutes, fired: firedData(fired) } : {}),
+      ...(ended.length ? { ended: endedData(ended) } : {}),
     },
-    state: { ...engine, fight: next },
-    output: { action: "turn", ...fightStatus(next), note: input.note },
+    changes: roundEnded.changes,
+    state: {
+      ...engine,
+      clock: to,
+      schedule,
+      fight: next,
+      timers: rounds.keep,
+    },
+    output: {
+      action: "turn",
+      ...fightStatus(next),
+      note: input.note,
+      ...(minutes ? { minutes, fired } : {}),
+      ...(ended.length ? { ended } : {}),
+    },
+    warnings: [...warnings, ...oneSideLeft(next)],
   });
 }
 
 export function decideFightJoin(
-  input: { readonly id: string; readonly after: string | null },
+  input: {
+    readonly id: string;
+    readonly after: string | null;
+    readonly side?: string | null;
+  },
   world: FightWorld,
   ctx: CommitContext,
 ): Plan<FightOutput> | Refusal {
@@ -369,7 +636,31 @@ export function decideFightJoin(
     !f.order.some((c) => c.id === input.id)
   )
     return refuse("USAGE", `At most ${MAX_COMBATANTS} combatants.`);
-  const next = joinFight(f, input.id, input.after);
+  const sides = new Set(f.order.flatMap((c) => (c.side ? [c.side] : [])));
+  const was = f.order.find((c) => c.id === input.id)?.side;
+  const side = input.side ?? was ?? null;
+  if (side !== null && !SIDE.test(side))
+    return refuse(
+      "USAGE",
+      "--side names a side: lowercase letters, digits, - or _.",
+    );
+  if (sides.size > 0 && side === null)
+    return refuse(
+      "USAGE",
+      `This fight has sides (${[...sides].join(", ")}): give the newcomer one with --side.`,
+    );
+  if (sides.size === 0 && side !== null)
+    return refuse("USAGE", "This fight has no sides; leave --side out.");
+  const joined = joinFight(f, input.id, input.after);
+  const next: Fight =
+    side === null
+      ? joined
+      : {
+          ...joined,
+          order: joined.order.map((c) =>
+            c.id === input.id ? { ...c, side } : c,
+          ),
+        };
   return plan({
     command: "fight",
     summary: `${nameOf(world, input.id)} joined the fight${input.after ? ` after ${nameOf(world, input.after)}` : ""}`,
@@ -413,6 +704,7 @@ export function decideFightLeave(
       reason: input.reason,
       ...fightStatus(next),
     },
+    warnings: oneSideLeft(next),
   });
 }
 
@@ -423,9 +715,95 @@ export interface FightRoll {
   readonly voided: boolean;
 }
 
+/** A check with effects made in the log: its event, whether GM-only, its self and what it applied. */
+export interface FightEffects {
+  readonly seq: number;
+  readonly gm: boolean;
+  readonly self: string | null;
+  readonly applied: readonly AppliedEffect[];
+}
+
+/** An applied counter change as an event's data holds it; null when the line is not one. */
+function appliedCounterOf(x: unknown): AppliedEffect | null {
+  if (!isRecord(x) || x.kind !== "counter") return null;
+  const { who, counter, amount } = x;
+  if (
+    typeof who !== "string" ||
+    typeof counter !== "string" ||
+    typeof amount !== "number" ||
+    !Number.isSafeInteger(amount)
+  )
+    return null;
+  return {
+    kind: "counter",
+    band: typeof x.band === "string" ? x.band : "",
+    who,
+    effect: typeof x.effect === "string" ? x.effect : "",
+    counter,
+    roll: null,
+    amount,
+    before: null,
+    after: 0,
+    secret: x.secret === true,
+  };
+}
+
+/** The checks with effects in the log that no undo took back, for the fight's tally. */
+export const fightEffectsOf = (
+  events: readonly EventLine[],
+): FightEffects[] => {
+  const undone = undoneSeqs(events);
+  return events.flatMap((e) => {
+    const fx = e.data.effects;
+    if (e.command !== "roll" || undone.has(e.seq) || !isRecord(fx)) return [];
+    const applied = Array.isArray(fx.applied) ? fx.applied : [];
+    return [
+      {
+        seq: e.seq,
+        gm: e.data.gm === true,
+        self: typeof fx.self === "string" ? fx.self : null,
+        applied: applied.flatMap((a) => {
+          const c = appliedCounterOf(a);
+          return c ? [c] : [];
+        }),
+      },
+    ];
+  });
+};
+
+/** The counter decreases checks' effects made since the fight began, by their self on someone else. */
+export const hitsOf = (f: Fight, effects: readonly FightEffects[]): Hit[] =>
+  effects
+    .filter((e) => e.seq > f.started && e.self !== null)
+    .flatMap((e) =>
+      e.applied.flatMap((a) =>
+        a.kind === "counter" && a.amount < 0 && a.who !== e.self
+          ? [
+              {
+                from: e.self as string,
+                to: a.who,
+                counter: a.counter,
+                amount: -a.amount,
+                gm: e.gm,
+                secret: a.secret,
+              },
+            ]
+          : [],
+      ),
+    );
+
+/**
+ * Ends the fight with a tally of its checks and of what their effects did to each combatant. The
+ * conditions that last rounds of it end with it.
+ */
 export function decideFightEnd(
-  input: { readonly note: string | null; readonly rolls: readonly FightRoll[] },
-  _world: FightWorld,
+  input: {
+    readonly note: string | null;
+    readonly rolls: readonly FightRoll[];
+    /** The checks with effects in the log, not undone (none: no damage tally). */
+    readonly effects?: readonly FightEffects[];
+  },
+  world: FightWorld,
   ctx: CommitContext,
 ): Plan<FightOutput> | Refusal {
   const engine = engineOf(ctx);
@@ -438,9 +816,16 @@ export function decideFightEnd(
       (r) => r.seq > f.started && r.check !== null && !r.voided,
     ),
   );
+  const hits = hitsOf(f, input.effects ?? []);
+  const rounds = roundEnding(engine.timers, null);
+  const done = endConditions(rounds.ending, world.entities, []);
+  const open = aggregateDamage(
+    hits.filter((h) => !h.gm && !h.secret),
+    (id) => ({ id, name: nameOf(world, id) }),
+  );
   return plan({
     command: "fight",
-    summary: `Fight ended after ${f.round} round(s), ${f.turns} turn(s); ${tallyText(t)}${input.note ? ` (${input.note})` : ""}`,
+    summary: `Fight ended after ${f.round} round(s), ${f.turns} turn(s); ${tallyText(t)}${open.length ? `; ${damageText(open)}` : ""}${input.note ? ` (${input.note})` : ""}${endedSummary(done.ended, (id) => nameOf(world, id))}`,
     data: {
       action: "end",
       rounds: f.round,
@@ -448,14 +833,19 @@ export function decideFightEnd(
       tally: t,
       note: input.note,
       witnesses: f.order.map((c) => c.id),
+      ...(hits.length ? { hits } : {}),
+      ...(done.ended.length ? { ended: endedData(done.ended) } : {}),
     },
-    state: { ...engine, fight: null },
+    changes: done.changes,
+    state: { ...engine, fight: null, timers: rounds.keep },
     output: {
       action: "end",
       ...fightStatus(f),
       tally: t,
       tallyText: tallyText(t),
       note: input.note,
+      ...(input.effects ? { hits } : {}),
+      ...(done.ended.length ? { ended: done.ended } : {}),
     },
   });
 }

@@ -77,10 +77,10 @@ describe("the guide, by modules", () => {
     // review m7 P3-4: the undo row names no fight, and BAD_ROUTINE, which core's check
     // reports for any NPC file, stays in the table
     expect(g).toContain(
-      "| `bardo undo` | Restores the files, the clock and the schedule",
+      "| `bardo undo` | Restores the files, the clock, the schedule and how long conditions last",
     );
     expect(agentsGuide("Core", ["combat"])).toContain(
-      "the clock, the fight and the schedule",
+      "the clock, the fight, the schedule and how long conditions last",
     );
     expect(g).toContain("| `BAD_ROUTINE` |");
   });

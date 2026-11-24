@@ -5,6 +5,7 @@ import {
   serializeEntityFile,
 } from "../entity/entityFile.ts";
 import type { EngineState, Fight, Timer } from "../state.ts";
+import type { Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 import { formatDuration } from "./duration.ts";
 
@@ -158,3 +159,17 @@ export function timeLeft(
 /** What an event stores about the conditions that ended in it. */
 export const endedData = (ended: readonly Ended[]) =>
   ended.map((e) => ({ holder: e.holder, condition: e.condition }));
+
+/** The conditions that ended, as a view names their holders. */
+export const endedView = (ended: readonly Ended[], lens: Lens) =>
+  ended.map((e) => ({ who: lens.display(e.holder), condition: e.condition }));
+export type EndedView = ReturnType<typeof endedView>;
+
+/** "; Gob is no longer bleeding" for an event's summary, or "" when nothing ended. */
+export const endedSummary = (
+  ended: readonly Ended[],
+  nameOf: (id: string) => string,
+) =>
+  ended
+    .map((e) => `; ${nameOf(e.holder)} is no longer ${e.condition}`)
+    .join("");

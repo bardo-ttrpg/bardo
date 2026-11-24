@@ -3,6 +3,8 @@ import { quantityOf, type Scalar } from "../entity/entityFile.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import { visibleClaims } from "../knowledge/knowledge.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
+import type { EngineState } from "../state.ts";
+import { timeLeft, timerOf } from "../time/timers.ts";
 import {
   HIDDEN,
   type Lens,
@@ -13,6 +15,38 @@ import {
 } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 import { believedFacts, type factHistory } from "./set.ts";
+
+/** What a scene needs to say how long a timed condition has left. */
+export interface SceneTiming {
+  readonly engine: EngineState;
+  readonly minutesPerDay: number;
+}
+
+/** A person's conditions, and how long each timed one has left; nothing when they have none. */
+export interface Held {
+  readonly conditions?: readonly string[];
+  readonly timeLeft?: readonly {
+    readonly condition: string;
+    readonly left: string;
+  }[];
+}
+
+const heldOf = (e: Entity, timing: SceneTiming | undefined): Held => {
+  const conditions = e.header.conditions;
+  if (!conditions.length) return {};
+  const left = timing
+    ? conditions.flatMap((c) => {
+        const t = timeLeft(
+          timerOf(timing.engine.timers, e.header.id, c),
+          timing.engine.clock,
+          timing.engine.fight,
+          timing.minutesPerDay,
+        );
+        return t === null ? [] : [{ condition: c, left: t }];
+      })
+    : [];
+  return { conditions, ...(left.length ? { timeLeft: left } : {}) };
+};
 
 export interface SceneRef {
   readonly id?: string;
@@ -31,11 +65,12 @@ export interface PlaceScene {
       })
     | null;
   readonly exits: readonly (SceneRef & { readonly minutes: number | null })[];
-  readonly present: readonly (SceneRef & {
-    readonly secret?: Record<string, Scalar>;
-    readonly text?: string;
-    readonly gmText?: string;
-  })[];
+  readonly present: readonly (SceneRef &
+    Held & {
+      readonly secret?: Record<string, Scalar>;
+      readonly text?: string;
+      readonly gmText?: string;
+    })[];
   readonly things: readonly (SceneRef & { readonly holder?: string })[];
 }
 
@@ -48,7 +83,7 @@ export interface SceneView {
     readonly name: string;
     readonly at: string | null;
   }[];
-  readonly sheet?: {
+  readonly sheet?: Held & {
     readonly id: string;
     readonly name: string;
     readonly facts: Record<string, Scalar>;
@@ -94,6 +129,7 @@ function placeScene(
   entities: ReadonlyMap<string, Entity>,
   lens: Lens,
   viewer: string | null,
+  timing?: SceneTiming,
 ): PlaceScene {
   const ref = refOf(lens);
   const gm = lens.kind === "gm";
@@ -134,6 +170,7 @@ function placeScene(
         text: strip(e.body),
         ...(gm ? gmPart(e.body) : {}),
         ...secretOf(e),
+        ...heldOf(e, timing),
       })),
     things: here.filter((e) => e.header.kind === "thing").map(ref),
   };
@@ -147,6 +184,8 @@ export function sceneView(
     readonly claims: readonly Claim[];
     /** The facts `bardo set` changed, for the belief rule (factHistory); none when absent. */
     readonly facts?: ReturnType<typeof factHistory>;
+    /** The clock and the fight, for the time left on timed conditions; none shown when absent. */
+    readonly timing?: SceneTiming;
   },
   lens: Lens,
 ): SceneView {
@@ -179,7 +218,9 @@ export function sceneView(
       view: lens.view,
       viewer: null,
       party,
-      scenes: places.map((p) => placeScene(p, entities, lens, null)),
+      scenes: places.map((p) =>
+        placeScene(p, entities, lens, null, world.timing),
+      ),
     });
   }
   const id = me.header.id;
@@ -231,7 +272,7 @@ export function sceneView(
     view: lens.view,
     viewer: id,
     party,
-    scenes: [placeScene(me.header.at, entities, lens, id)],
+    scenes: [placeScene(me.header.at, entities, lens, id, world.timing)],
     sheet: {
       id,
       name: me.header.name,
@@ -239,6 +280,7 @@ export function sceneView(
       counters: sheetValues(me.header.counters),
       carrying,
       ...(Object.keys(belief).length ? { sheetBelief: belief } : {}),
+      ...heldOf(me, world.timing),
     },
     knowledge: visibleClaims(claims, { kind: "player", id })
       .map(({ claim }) => ({

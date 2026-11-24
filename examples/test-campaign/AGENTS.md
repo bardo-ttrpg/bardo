@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:cbd28544f1808cc9b303e266de2f2cd7fdf54c6fb070b82edcee974d6df73d50 -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:df359b10a5486513127b5305370b928a6bafe3eaa5e2654d1518f4f0eb99d014 -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -127,6 +127,7 @@ bardo add thing "Brass Key" --at wren
 
 - Advance the clock when meaningful time passes: `bardo time advance 2h --reason "<what fills it>"` (`30m`, `2h`, `3d`, `1d4h`). `bardo time` shows the time.
 - Schedule what the world will act on: `bardo time schedule "<what happens>" --in 2h --at <place>`. When the clock passes that time, it fires: whoever is at the place then witnesses it, and learns it. `--gm` makes it GM-only. `bardo time schedule --list` (`--gm` for all) and `--cancel <id>` manage them. At most 20 can be pending, and at most 3 fire per advance (the rest fire on the next).
+- A condition can last a while: `bardo condition <id> add <name> --for 10m` (`2h`, `3d` on the clock, or `2r` for rounds of the running fight, which needs the combat module). It ends by itself in the event that moves the clock past its end (`time advance`, `move`, `travel`, a round), which says so; `bardo undo` of that event brings it back. A condition added without `--for` lasts until it is removed, and adding one again sets its duration anew. `bardo scene` shows the time each has left. Removing one by hand still works.
 - Move characters with `bardo move <ids...> --to <place>` (one exit) or `bardo travel <ids...> --to <place> [--by <mode>]` (the shortest route). Never edit `at:` by hand. `move --force --reason "<why>"` is for story fiat (a teleport); it is flagged in history.
 
 ## Calendar
@@ -140,6 +141,8 @@ bardo add thing "Brass Key" --at wren
 ## Fights
 
 - `bardo fight start <ids...> --initiative <dice>` (or `--order a,b,c`), then `bardo fight turn` after each combatant acts, `bardo fight join <id>` and `bardo fight leave <id> --reason "<why>"` for arrivals, the defeated and the fled, and `bardo fight end`. `bardo fight` shows whose turn it is.
+- `bardo fight start --side <name>:<id,id> --side <name>:<id,id>` gives the fight sides (every combatant on one); without `--side` it has none. A newcomer joins one with `bardo fight join <id> --side <name>`. When only one side has anyone left in the fight, `bardo fight` says so and warns `ONE_SIDE_LEFT`: end it with `bardo fight end` when the story agrees; Bardo never ends it by itself.
+- `bardo.json` `"combat"` may also be an object: `{"rule": "<rule id or none>", "round": "6s", "defeat": "hp<=0"}`, each part optional. With `round` (seconds or minutes, up to an hour) every new round runs the clock on by that much in its `fight turn`, so what is scheduled fires and clock conditions end on the way. A condition lasting rounds ends when the round its duration names begins (`for 2r` added in round 3 ends as round 5 begins), and every one ends with the fight. With `defeat`, a combatant whose counter a check's effect or `bardo counter` brings to that value or below is marked `defeated` and taken out of the fight in the same event; without it nothing happens by itself. `bardo fight end` tallies the checks, and what their effects dealt and took for each combatant.
 - Resolve each exchange with the approved combat rule (`bardo roll --check <rule> --who <id> --target <id>`). When the rule states its effects, Bardo applies them: never apply them again by hand. When it does not, apply the result with `bardo counter <id> hp -3 --reason "<rule>"` and `bardo condition <id> add prone`, only as the approved rule says: Bardo decides what a hit does only through the effects the player approved.
 
 ## The world
@@ -186,7 +189,7 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo move <ids...> --to <place> [--force --reason]` | Move along one exit; the clock runs for the leg. |
 | `bardo travel <ids...> --to <place> [--by <mode>]` | Travel by the shortest route; the clock runs for every leg. |
 | `bardo counter <id> <name> <+n\|-n\|=n> [--reason]` | Change a counter (hp, stress, ammo); reports 0 or below. |
-| `bardo condition <id> add\|remove <name>` | Add or remove a condition. |
+| `bardo condition <id> add\|remove <name> [--for <duration>]` | Add or remove a condition; `--for 10m` or `--for 2r` makes it end by itself. |
 | `bardo set <id> key=value... [--secret] [--unset <key>]... [--reveal <key>]... [--gm] [--reason]` | Set, change, unset or reveal facts after creation; whoever is there sees the open changes. |
 | `bardo give <thing> --to <id> [--count <n>] [--force --reason]` | Hand a thing over or put it down at a place; `--count` splits a stack; witnesses learn it. |
 | `bardo record "<text>" [--who a,b] [--gm] [--at <place>]` | Something happened; witnesses learn it. |
@@ -195,12 +198,12 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo add character\|npc\|place\|thing "<name>" [...]` | A new entity. |
 | `bardo check [--accept\|--fix] [--gm]` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). `--accept` adopts hand edits; `--fix` repairs a torn last log line left by a crash and writes `AGENTS.md` again when it is behind the modules or an older Bardo wrote it; `--gm` is the GM repair view, with real paths (never show it to the player). |
 | `bardo history [-n <count>] [--rolls] [--as <character> \| --gm [--as <id>]]` | What happened, newest last, as the party knows it; re-rolls are flagged. |
-| `bardo undo` | Restores the files, the clock, the fight and the schedule before the latest event; its rolls stay in the log, voided. |
+| `bardo undo` | Restores the files, the clock, the fight, the schedule and how long conditions last, as they were before the latest event; its rolls stay in the log, voided. |
 | `bardo world [--gm]` | The world here and now, as the party knows it; `--gm` the full report (never show it to the player). |
 | `bardo world seed [--regions <n>] [--seed <hex>] [--join <place>]... [--routines]` | Fill the world's blanks from its seed, only when the player wants a generated world. |
 | `bardo world pack use default\|neutral` | Copy a built-in world pack into `rules/world/pack.json`. |
 | `bardo world routine <npc> --home <place> --slot "<from>-<to> <place> [weekdays]"...` / `--resume` | Give an NPC a daily routine; let a pinned NPC keep to it again. |
-| `bardo fight start\|turn\|join\|leave\|end` / `bardo fight` | Track a fight's turn order and rounds. |
+| `bardo fight start <ids...> [--side <name>:<ids>]... [--order\|--initiative]` / `turn\|join [--side]\|leave\|end` / `bardo fight` | Track a fight's turn order, sides and rounds; the tally at the end. |
 
 ## Errors
 

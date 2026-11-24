@@ -41,6 +41,8 @@ export { addsSecretStat, MAX_STAT, rollIdFor, statsOf } from "./stats.ts";
 /** What a check's effects did: the band whose effects applied (null: none did), each effect, who was defeated. */
 export interface EffectsOutput {
   readonly band: string | null;
+  /** Who the effects counted as self: the roller, or in an opposed check the winner. */
+  readonly self: string | null;
   readonly target: string | null;
   readonly applied: readonly AppliedEffect[];
   /** The dice the effects rolled, in order. */
@@ -103,6 +105,7 @@ export function shownRoll(lens: Lens, d: RollDraft): ShownRoll {
 /** A check's effects as the view may see them: holders named as it knows them, secret numbers hidden. */
 export interface EffectsView {
   readonly band: string | null;
+  readonly self: Shown | null;
   readonly target: Shown | null;
   readonly applied: readonly AppliedView[];
   readonly rolls: readonly ShownRoll[];
@@ -113,6 +116,7 @@ type Shown = ReturnType<Lens["display"]>;
 export function effectsView(o: EffectsOutput, lens: Lens): EffectsView {
   return {
     band: o.band,
+    self: o.self === null ? null : lens.display(o.self),
     target: o.target === null ? null : lens.display(o.target),
     applied: o.applied.map((a) => appliedView(a, lens)),
     rolls: o.rolls
@@ -544,6 +548,7 @@ export function decideRoll(
     if (applied === null || !effectWorld) return null;
     const output: EffectsOutput = {
       band,
+      self: sides.self?.header.id ?? null,
       target: sides.target?.header.id ?? null,
       applied: applied.applied,
       rolls: applied.rolls,
@@ -561,6 +566,7 @@ export function decideRoll(
       data: {
         effects: {
           band,
+          self: output.self,
           target: output.target,
           applied: applied.applied,
           defeated: applied.defeated,

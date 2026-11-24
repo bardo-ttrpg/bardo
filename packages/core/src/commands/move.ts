@@ -6,6 +6,13 @@ import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration } from "../time/duration.ts";
 import { type Fired, passTime, type Whereabouts } from "../time/schedule.ts";
+import {
+  type Ended,
+  endedData,
+  endedSummary,
+  endedView,
+  passTimers,
+} from "../time/timers.ts";
 import { planRoute } from "../travel/route.ts";
 import type { Lens, Shown } from "../views/lens.ts";
 import {
@@ -29,6 +36,8 @@ interface Moved {
   readonly minutes: number;
   readonly clock: ClockView;
   readonly fired: readonly Fired[];
+  /** The conditions whose time ran out on the way (absent when none did). */
+  readonly ended?: readonly Ended[];
 }
 export interface MoveOutput extends Moved {
   readonly from: Readonly<Record<string, string | null>>;
@@ -67,6 +76,7 @@ const movedView = (
       }
     : {}),
   ...firedView(lens, o.fired),
+  ...(o.ended?.length ? { ended: endedView(o.ended, lens) } : {}),
 });
 
 export const moveView = (o: MoveOutput, lens: Lens) => ({
@@ -264,12 +274,16 @@ export function decideMove(
           : null;
   const passed = passTime(engine, reach, { ...world, where }, ctx);
   if (isRefusal(passed)) return passed;
+  const timed = passTimers(engine, reach, world.entities, [
+    ...arrive(movers, input.to),
+    ...passed.changes,
+  ]);
   const starts = [...new Set(Object.values(from))].map((p) =>
     p === null ? "nowhere" : nameOf(world.entities, p),
   );
   return plan({
     command: "move",
-    summary: `${names(movers)} moved from ${starts.join(" and ")} to ${nameOf(world.entities, input.to)}${minutes ? ` (${formatDuration(minutes, minutesPerDay(world.calendar))})` : ""}${input.force ? ` [forced: ${input.reason}]` : input.reason ? ` (${input.reason})` : ""}`,
+    summary: `${names(movers)} moved from ${starts.join(" and ")} to ${nameOf(world.entities, input.to)}${minutes ? ` (${formatDuration(minutes, minutesPerDay(world.calendar))})` : ""}${input.force ? ` [forced: ${input.reason}]` : input.reason ? ` (${input.reason})` : ""}${endedSummary(timed.ended, (id) => nameOf(world.entities, id))}`,
     data: {
       movers: [...ids],
       from,
@@ -279,9 +293,15 @@ export function decideMove(
       reason: input.reason,
       witnesses: [...ids],
       fired: firedData(passed.fired),
+      ...(timed.ended.length ? { ended: endedData(timed.ended) } : {}),
     },
-    changes: [...arrive(movers, input.to), ...passed.changes],
-    state: { ...engine, clock: reach, schedule: passed.schedule },
+    changes: timed.changes,
+    state: {
+      ...engine,
+      clock: reach,
+      schedule: passed.schedule,
+      timers: timed.timers,
+    },
     output: {
       movers: [...ids],
       from,
@@ -291,6 +311,7 @@ export function decideMove(
       reason: input.reason,
       clock: clockView(reach, world.calendar),
       fired: passed.fired,
+      ...(timed.ended.length ? { ended: timed.ended } : {}),
     },
     warnings: [...warnings, ...passed.warnings],
   });
@@ -389,6 +410,10 @@ export function decideTravel(
   const where = underway(world.entities, world.calendar, ids, legs);
   const passed = passTime(engine, leave, { ...world, where }, ctx);
   if (isRefusal(passed)) return passed;
+  const timed = passTimers(engine, leave, world.entities, [
+    ...arrive(movers, input.to),
+    ...passed.changes,
+  ]);
   const span = (n: number) =>
     formatDuration(n, minutesPerDay(world.calendar)).replace(/^0m$/, "0 min");
   const legText = legs
@@ -399,7 +424,7 @@ export function decideTravel(
     .join("; ");
   return plan({
     command: "travel",
-    summary: `${names(movers)} travelled from ${nameOf(world.entities, startPlace.header.id)} to ${nameOf(world.entities, input.to)}${input.by ? ` by ${input.by}` : ""}, ${legs.length} leg(s), ${span(total)}: ${legText}`,
+    summary: `${names(movers)} travelled from ${nameOf(world.entities, startPlace.header.id)} to ${nameOf(world.entities, input.to)}${input.by ? ` by ${input.by}` : ""}, ${legs.length} leg(s), ${span(total)}: ${legText}${endedSummary(timed.ended, (id) => nameOf(world.entities, id))}`,
     data: {
       movers: [...ids],
       from: startPlace.header.id,
@@ -416,9 +441,15 @@ export function decideTravel(
       minutes: total,
       witnesses: [...ids],
       fired: firedData(passed.fired),
+      ...(timed.ended.length ? { ended: endedData(timed.ended) } : {}),
     },
-    changes: [...arrive(movers, input.to), ...passed.changes],
-    state: { ...engine, clock: leave, schedule: passed.schedule },
+    changes: timed.changes,
+    state: {
+      ...engine,
+      clock: leave,
+      schedule: passed.schedule,
+      timers: timed.timers,
+    },
     output: {
       movers: [...ids],
       from: startPlace.header.id,
@@ -435,6 +466,7 @@ export function decideTravel(
       minutes: total,
       clock: clockView(leave, world.calendar),
       fired: passed.fired,
+      ...(timed.ended.length ? { ended: timed.ended } : {}),
     },
     warnings: passed.warnings,
   });

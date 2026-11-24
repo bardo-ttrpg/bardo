@@ -10,6 +10,13 @@ import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration, parseDuration } from "../time/duration.ts";
 import { type Fired, passTime, pendingRefusal } from "../time/schedule.ts";
+import {
+  type Ended,
+  endedData,
+  endedSummary,
+  endedView,
+  passTimers,
+} from "../time/timers.ts";
 import type { Lens } from "../views/lens.ts";
 import { routineWhere } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
@@ -22,6 +29,8 @@ export interface TimeAdvanceOutput {
   readonly duration: string;
   readonly reason: string | null;
   readonly fired: readonly Fired[];
+  /** The conditions whose time ran out on the way (absent when none did). */
+  readonly ended?: readonly Ended[];
 }
 export interface ScheduleOutput {
   readonly id: string;
@@ -53,10 +62,14 @@ export function firedView(lens: Lens, fired: readonly Fired[]) {
 export type FiredView = ReturnType<typeof firedView>;
 
 /** Time passing as the view may see it: what fired, through firedView. */
-export const timeAdvanceView = (o: TimeAdvanceOutput, lens: Lens) => ({
-  ...o,
-  ...firedView(lens, o.fired),
-});
+export const timeAdvanceView = (o: TimeAdvanceOutput, lens: Lens) => {
+  const { ended, ...rest } = o;
+  return {
+    ...rest,
+    ...firedView(lens, o.fired),
+    ...(ended?.length ? { ended: endedView(ended, lens) } : {}),
+  };
+};
 export type TimeAdvanceView = ReturnType<typeof timeAdvanceView>;
 
 /** A scheduled consequence as the view may see it: its place named as the view knows it. */
@@ -115,12 +128,14 @@ export function decideTimeAdvance(
     ctx,
   );
   if (isRefusal(passed)) return passed;
+  const timed = passTimers(engine, to, world.entities, passed.changes);
   const span = formatDuration(d.minutes, minutesPerDay(world.calendar));
   const from = clockView(engine.clock, world.calendar);
   const now = clockView(to, world.calendar);
+  const nameOf = (id: string) => world.entities.get(id)?.header.name ?? id;
   return plan({
     command: "time",
-    summary: `Time passed: ${span}, to ${now.text}${input.reason ? ` (${input.reason})` : ""}`,
+    summary: `Time passed: ${span}, to ${now.text}${input.reason ? ` (${input.reason})` : ""}${endedSummary(timed.ended, nameOf)}`,
     data: {
       action: "advance",
       from: engine.clock,
@@ -128,9 +143,15 @@ export function decideTimeAdvance(
       minutes: d.minutes,
       reason: input.reason,
       fired: firedData(passed.fired),
+      ...(timed.ended.length ? { ended: endedData(timed.ended) } : {}),
     },
-    changes: passed.changes,
-    state: { ...engine, clock: to, schedule: passed.schedule },
+    changes: timed.changes,
+    state: {
+      ...engine,
+      clock: to,
+      schedule: passed.schedule,
+      timers: timed.timers,
+    },
     output: {
       from,
       to: now,
@@ -138,6 +159,7 @@ export function decideTimeAdvance(
       duration: span,
       reason: input.reason,
       fired: passed.fired,
+      ...(timed.ended.length ? { ended: timed.ended } : {}),
     },
     warnings: passed.warnings,
   });

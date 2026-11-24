@@ -552,6 +552,57 @@ describe("every M2 command keeps every planted secret out of player views", () =
     );
     await both(["history"]);
     await both(["history", "--rolls"]);
+    // Parts 2 and 3: timed conditions, a fight with sides, rounds and the damage tally.
+    await both(
+      ["condition", "hooded-pilgrim", "add", "marked", "--for", "10m"],
+      {
+        mutates: true,
+        keep: true,
+      },
+    );
+    await both(["scene"]);
+    await both(["scene", "--as", "wren"]);
+    await both(["time", "advance", "10m"], { mutates: true });
+    await both(
+      [
+        "fight",
+        "start",
+        "--side",
+        "lantern:wren,hollis",
+        "--side",
+        "hooded:hooded-pilgrim",
+        "--order",
+        "wren,hooded-pilgrim,hollis",
+      ],
+      { mutates: true, keep: true },
+    );
+    await both(
+      ["condition", "hooded-pilgrim", "add", "stunned", "--for", "1r"],
+      {
+        mutates: true,
+        keep: true,
+      },
+    );
+    await both(
+      [
+        "roll",
+        "--check",
+        "smite",
+        "--who",
+        "wren",
+        "--target",
+        "hooded-pilgrim",
+      ],
+      { mutates: true, keep: true },
+    );
+    for (let i = 0; i < 3; i++)
+      await both(["fight", "turn"], { mutates: true, keep: true });
+    await both(["fight"]);
+    await both(["fight", "leave", "hooded-pilgrim", "--reason", "yields"], {
+      mutates: true,
+      keep: true,
+    });
+    await both(["fight", "end"], { mutates: true, keep: true });
   });
 
   it("modules", async () => {
@@ -583,7 +634,14 @@ describe("every M2 command keeps every planted secret out of player views", () =
 
   it("every JSON key Bardo prints is a protocol word (review r2 R6)", () => {
     // Keys under these hold the campaign's own keys (fact keys, band labels), redacted apart.
-    const CAMPAIGN = new Set(["facts", "counters", "bands", "secret"]);
+    const CAMPAIGN = new Set([
+      "facts",
+      "counters",
+      "bands",
+      "secret",
+      "dealt",
+      "taken",
+    ]);
     const keys = new Set<string>();
     const walk = (v: unknown, parent: string | null) => {
       if (Array.isArray(v)) for (const x of v) walk(x, parent);

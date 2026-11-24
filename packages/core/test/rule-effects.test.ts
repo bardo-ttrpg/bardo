@@ -97,6 +97,7 @@ const worldOf = (
     target?: Entity | null;
     engine?: EngineState;
     combatOn?: boolean;
+    defeat?: { counter: string; atMost: number } | null;
   } = {},
 ) => {
   const entities = new Map(
@@ -130,7 +131,7 @@ const worldOf = (
   } = {
     engine: extra.engine ?? defaultEngine,
     combatOn: extra.combatOn ?? true,
-    defeat: null,
+    defeat: extra.defeat ?? null,
     minutesPerDay: 1440,
     entities,
     calendar: null,
@@ -524,6 +525,44 @@ describe("rolling a check with effects", () => {
       expect(isRefusal(out) ? out.code : "OK").toBe(code);
       expect(c.draws()).toBe(0);
     }
+  });
+  it("takes a target its effects defeat out of the running fight, in the same event", () => {
+    const engine: EngineState = {
+      ...defaultEngine,
+      fight: {
+        started: 1,
+        startedAt: 0,
+        round: 1,
+        current: 0,
+        turns: 0,
+        order: [
+          { id: "ana", init: null, left: null, side: "a" },
+          { id: "gob", init: null, left: null, side: "b" },
+        ],
+      },
+    };
+    const q = [19, 7]; // a hit, and 8 + 3 damage: gob's 7 hp to -4
+    const p = ok(
+      decideRoll(
+        input({ target: "gob" }),
+        worldOf(rule, {
+          target: gob,
+          engine,
+          defeat: { counter: "hp", atMost: 0 },
+        }),
+        ctx,
+        { int: () => q.shift() ?? 0 },
+      ),
+    );
+    const fx = "effects" in p.output ? p.output.effects : undefined;
+    expect(fx?.defeated).toEqual(["gob"]);
+    expect(p.state?.fight?.order[1]?.left).toEqual({ reason: "defeated" });
+    expect(
+      parseEntityFile(written(p.changes.find((c) => c.path === "npcs/gob.md")))
+        .header?.conditions,
+    ).toEqual(["bleeding", "defeated"]);
+    expect(p.summary).toContain("Gob is defeated and out of the fight");
+    expect(p.warnings.map((w) => w.code)).toContain("ONE_SIDE_LEFT");
   });
   it("leaves a rule without effects exactly as before: no changes, no state", () => {
     const plain = approved("", "");

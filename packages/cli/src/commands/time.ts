@@ -5,6 +5,7 @@ import {
   decideSchedule,
   decideTimeAdvance,
   defaultEngine,
+  type EndedView,
   type FiredView,
   parseEngine,
   type ScheduledView,
@@ -44,6 +45,12 @@ export const firedLines = (f: FiredView) => [
       ]
     : []),
 ];
+
+/** One line per condition whose time ran out in the event. */
+export const endedLines = (d: { readonly ended?: EndedView }) =>
+  (d.ended ?? []).map(
+    (e) => `${e.who.name} is no longer ${e.condition} (its time ran out).`,
+  );
 
 const timeShow = guarded(false, (view) =>
   Effect.gen(function* () {
@@ -117,6 +124,7 @@ const timeAdvance = Command.make(
             [
               `Time passes (${d.duration}). It is now ${d.to.text}.`,
               ...firedLines(d),
+              ...endedLines(d),
             ].join("\n"),
         } satisfies Shown<TimeAdvanceView>;
       }),

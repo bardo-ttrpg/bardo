@@ -273,14 +273,23 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     },
     { advance: { player: summary } },
   ),
-  ...actions(["start", "turn", "join", "leave", "end"], {
-    command: "fight",
-    module: "combat",
-    gate: "play",
-    writes: [],
-    parse: any,
-    player: ifWitnessed,
-  }),
+  ...actions(
+    ["start", "turn", "join", "leave", "end"],
+    {
+      command: "fight",
+      module: "combat",
+      gate: "play",
+      writes: [],
+      parse: any,
+      player: ifWitnessed,
+    },
+    {
+      // A new round may run the clock (combat.round): what passing time writes, and conditions ending.
+      turn: { writes: PASSING },
+      // The conditions that last rounds of the fight end with it.
+      end: { writes: ENTITIES },
+    },
+  ),
   kind<Data>({
     command: "counter",
     action: "*",

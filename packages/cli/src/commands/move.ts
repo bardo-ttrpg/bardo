@@ -16,7 +16,7 @@ import {
   splitList,
   waitsForSetup,
 } from "./shared.ts";
-import { firedLines } from "./time.ts";
+import { endedLines, firedLines } from "./time.ts";
 
 const moversArg = Argument.String("ids").pipe(
   Argument.withDescription("Who moves: character or NPC ids"),
@@ -78,6 +78,7 @@ export const move = Command.make(
             [
               `${d.movers.map((m) => m.name).join(", ")} moved to ${d.to.name}${d.minutes ? ` (${d.minutes} min)` : ""}${d.forced ? ` [forced: ${d.reason}]` : ""}. It is now ${d.clock.text}.`,
               ...firedLines(d),
+              ...endedLines(d),
             ].join("\n"),
         } satisfies Shown<MoveView>;
       }),
@@ -136,6 +137,7 @@ export const travel = Command.make(
                   `  leg ${n + 1}: ${l.from.name} to ${l.to.name}, ${l.minutes} min (arrive ${l.arrive.text})`,
               ),
               ...firedLines(d),
+              ...endedLines(d),
             ].join("\n");
           },
         } satisfies Shown<TravelView>;
