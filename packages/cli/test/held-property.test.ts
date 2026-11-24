@@ -574,8 +574,20 @@ describe("counters and conditions in random play follow the visibility rule", ()
         },
       ),
       {
-        numRuns: Number(process.env.HELD_RUNS ?? 12),
+        numRuns: Number(process.env.HELD_RUNS ?? 12) + 1,
         examples: [
+          // learn --condition reveals a --gm timed condition with its time left: the learner's
+          // belief ends when that time runs out (seed 1447519616)
+          [
+            [
+              { kind: "gm", rule: "jab" },
+              { kind: "learn", who: "wren", holder: "wren", name: "dazed" },
+              { kind: "time" },
+              { kind: "gm", rule: "jab" },
+            ],
+            0,
+            false,
+          ],
           // the tally leaves a --gm check out, and a check of NPCs elsewhere
           [
             [

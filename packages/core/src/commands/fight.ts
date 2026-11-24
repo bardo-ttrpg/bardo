@@ -605,6 +605,7 @@ export function decideFightTurn(
       fight: next,
       timers: roundEnded.timers,
       masks: roundEnded.masks,
+      told: roundEnded.told,
     },
     output: {
       action: "turn",
@@ -905,7 +906,13 @@ export function decideFightEnd(
       ...(ended.length ? { ended: endedData(ended) } : {}),
     },
     changes: done.changes,
-    state: { ...engine, fight: null, timers: done.timers, masks: done.masks },
+    state: {
+      ...engine,
+      fight: null,
+      timers: done.timers,
+      masks: done.masks,
+      told: done.told,
+    },
     output: {
       action: "end",
       ...fightStatus(f),

@@ -65,6 +65,7 @@ import {
   SETUP_STATE_KEY,
   type Sha256,
   sessionPath,
+  settleTold,
   setupGate,
   setupPhase,
   sha256Hex,
@@ -1320,7 +1321,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       upgraded: boolean,
     ): Effect.Effect<Committed<O>, BardoError> =>
       Effect.gen(function* () {
-        const plan: Plan<O> = upgraded
+        const upgradedPlan: Plan<O> = upgraded
           ? {
               ...decided,
               changes: decided.changes.map((c) =>
@@ -1330,6 +1331,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               ),
             }
           : decided;
+        // a learner who witnesses a change of what learn --condition told them leaves its told time
+        const plan = settleTold(upgradedPlan, ctx.state);
         const spec = eventSpecOf(plan);
         if (spec === null)
           return yield* bardoError(

@@ -1,7 +1,8 @@
+import type { Plan } from "../commands/plan.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { type HeldChange, metOf } from "../log/heldChanges.ts";
 import { eventSpecOf } from "../log/registry.ts";
-import type { Mask } from "../state.ts";
+import type { EngineState, Mask } from "../state.ts";
 import { shownConditions } from "../time/masks.ts";
 import type { Entity } from "../world.ts";
 
@@ -253,4 +254,36 @@ export function believedConditions(
     if (b.current) current.add(c);
   }
   return { conditions, current };
+}
+
+/**
+ * A committed event's engine with every learner taken off what learn --condition told them of a
+ * timed condition (state.ts Told) once they witness a change of it themselves: their news is then
+ * that change's, not the time they were told. Undo restores the engine as it was.
+ */
+export function settleTold<O>(p: Plan<O>, before: EngineState): Plan<O> {
+  if (p.undoes !== null) return p;
+  const engine = p.state ?? before;
+  const told = engine.told ?? [];
+  if (told.length === 0) return p;
+  const off = new Set(
+    (eventSpecOf(p)?.held?.(p.data) ?? []).flatMap((c) =>
+      c.kind === "condition" && c.gm !== true && c.observed !== true
+        ? c.witnesses.map((w) => `${keyOf(c.holder, c.key)}#${w}`)
+        : [],
+    ),
+  );
+  if (off.size === 0) return p;
+  const next = told
+    .map((t) => ({
+      ...t,
+      learners: t.learners.filter(
+        (l) => !off.has(`${keyOf(t.holder, t.condition)}#${l}`),
+      ),
+    }))
+    .filter((t) => t.learners.length > 0);
+  return next.length === told.length &&
+    next.every((t, i) => t.learners.length === told[i]?.learners.length)
+    ? p
+    : { ...p, state: { ...engine, told: next } };
 }

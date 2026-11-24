@@ -5,7 +5,7 @@ import {
   parseEntityFile,
   serializeEntityFile,
 } from "../entity/entityFile.ts";
-import type { EngineState, Fight, Mask, Timer } from "../state.ts";
+import type { EngineState, Fight, Mask, Timer, Told } from "../state.ts";
 import type { Lens } from "../views/lens.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { Entity } from "../world.ts";
@@ -37,6 +37,12 @@ export interface Ended {
   readonly gm?: true;
   /** It ended in the party's world only: its end there came, the truth's did not. */
   readonly shown?: true;
+  /**
+   * The time learn --condition told its learners ran out: it ends for them alone, whatever the
+   * truth or the party's world holds (state.ts Told).
+   */
+  readonly told?: true;
+  readonly learners?: readonly string[];
 }
 
 /**
@@ -106,11 +112,17 @@ function endConditions(
  * holder and condition order, the same whatever order the timers were set in.
  */
 export function endTimed(
-  engine: Pick<EngineState, "timers" | "masks">,
+  engine: Pick<EngineState, "timers" | "masks" | "told">,
   due: (t: Ends) => boolean,
   entities: ReadonlyMap<string, Entity>,
   changes: readonly FileWrite[],
-): { changes: FileWrite[]; ended: Ended[]; timers: Timer[]; masks: Mask[] } {
+): {
+  changes: FileWrite[];
+  ended: Ended[];
+  timers: Timer[];
+  masks: Mask[];
+  told: Told[];
+} {
   const timers = engine.timers ?? [];
   const truth = endConditions(timers.filter(due), entities, changes);
   const keep = timers.filter((t) => !due(t));
@@ -122,6 +134,15 @@ export function endTimed(
   for (const m of masks)
     if (ends(m))
       ended.push({ holder: m.holder, condition: m.condition, shown: true });
+  const told = engine.told ?? [];
+  for (const t of told)
+    if (due(t))
+      ended.push({
+        holder: t.holder,
+        condition: t.condition,
+        told: true,
+        learners: t.learners,
+      });
   // an end in the party's world writes its holder's file, as an end in the truth does: undo then
   // names the same files whatever the truth was
   const changed = withHeaderEdits(
@@ -149,11 +170,17 @@ export function endTimed(
         ),
     );
   const order = (e: Ended) =>
-    `${e.holder}\u0000${e.condition}\u0000${e.shown ? 1 : 0}`;
+    `${e.holder}\u0000${e.condition}\u0000${e.shown ? 1 : 0}${e.told ? 1 : 0}`;
   ended.sort((a, b) =>
     order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0,
   );
-  return { changes: changed, ended, timers: keep, masks: left };
+  return {
+    changes: changed,
+    ended,
+    timers: keep,
+    masks: left,
+    told: told.filter((t) => !due(t)),
+  };
 }
 
 /** Due when the clock reaches `to`, and (with a round) when that round of the fight begins; `round` null: the fight ends. */
@@ -214,13 +241,33 @@ export function endedWitnessed(
 ): EndedSeen[] {
   if (ended.length === 0) return [];
   const after = entitiesAfter(entities, changes);
-  return ended.map((x) => {
+  const seen = ended.map((x) => {
     const e = after.get(x.holder);
     return {
       ...x,
-      witnesses: e && !x.gm ? presentAt(e, after, calendar, minute) : [],
+      witnesses: x.told
+        ? [...(x.learners ?? [])]
+        : e && !x.gm
+          ? presentAt(e, after, calendar, minute)
+          : [],
     };
   });
+  // a learner who sees the end itself needs no told end of it
+  const sawEnd = (x: EndedSeen, w: string) =>
+    seen.some(
+      (y) =>
+        !y.told &&
+        y.holder === x.holder &&
+        y.condition === x.condition &&
+        y.witnesses.includes(w),
+    );
+  return seen
+    .map((x) =>
+      x.told
+        ? { ...x, witnesses: x.witnesses.filter((w) => !sawEnd(x, w)) }
+        : x,
+    )
+    .filter((x) => !x.told || x.witnesses.length > 0);
 }
 
 /** What arrivals let the party see: someone's conditions as they stood, and the party members who saw them. */
@@ -279,6 +326,7 @@ export const endedData = (ended: readonly EndedSeen[]) =>
     witnesses: e.witnesses,
     ...(e.gm ? { gm: true } : {}),
     ...(e.shown ? { shown: true } : {}),
+    ...(e.told ? { told: true } : {}),
   }));
 
 /**
@@ -293,7 +341,7 @@ export const endedView = (
   ended
     .filter((e) =>
       lens.kind === "gm"
-        ? !e.shown
+        ? !e.shown && !e.told
         : !e.gm &&
           knew(e.holder, e.condition) &&
           (e.witnesses ?? []).some((w) => lens.viewers.includes(w)),
@@ -307,6 +355,7 @@ export const endedSummary = (
   nameOf: (id: string) => string,
 ) =>
   ended
+    .filter((e) => !e.told)
     .map(
       (e) =>
         `; ${e.shown ? "as the party's world has it, " : ""}${nameOf(e.holder)} is no longer ${e.condition}`,

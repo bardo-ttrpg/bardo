@@ -15,7 +15,9 @@ import {
   serializeKnowledge,
 } from "../knowledge/knowledge.ts";
 import { toldClaimId } from "../knowledge/telling.ts";
+import { type EngineState, MAX_TOLD, type Told } from "../state.ts";
 import type { Quest } from "../story/quests.ts";
+import { timerOf } from "../time/timers.ts";
 import {
   HIDDEN,
   makeLens,
@@ -23,7 +25,7 @@ import {
   secretToken,
 } from "../views/lens.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
-import { type Noop, type Plan, plan, validLine } from "./plan.ts";
+import { engineOf, type Noop, type Plan, plan, validLine } from "./plan.ts";
 import { knowledgeWrite } from "./record.ts";
 
 export interface LearnInput {
@@ -403,6 +405,7 @@ export function decideLearn(
       ...(told === null ? {} : { condition: told }),
     },
     changes: write === null ? [] : [write],
+    ...(told === null ? {} : toldState(ctx, told, input.who)),
     warnings,
     output: {
       event: ev,
@@ -417,6 +420,64 @@ export function decideLearn(
       ...(condText === null ? {} : { condition: condText }),
     },
   });
+}
+
+/**
+ * The engine after learn --condition: the learner leaves any time they were told of it before,
+ * and is told the time it has left when the truth's has one (state.ts Told). Nothing when that
+ * changes nothing.
+ */
+function toldState(
+  ctx: CommitContext,
+  told: {
+    readonly holder: string;
+    readonly name: string;
+    readonly held: boolean;
+  },
+  who: string,
+): { state?: EngineState } {
+  const engine = engineOf(ctx);
+  const same = (t: Told) =>
+    t.holder === told.holder && t.condition === told.name;
+  const timer = told.held
+    ? timerOf(engine.timers, told.holder, told.name)
+    : null;
+  const end =
+    timer === null
+      ? null
+      : timer.round !== undefined
+        ? { round: timer.round }
+        : { minute: timer.minute };
+  const sameEnd = (t: Told) =>
+    end !== null &&
+    (end.round !== undefined ? t.round === end.round : t.minute === end.minute);
+  const before = engine.told ?? [];
+  const left = before
+    .map((t) =>
+      same(t) ? { ...t, learners: t.learners.filter((l) => l !== who) } : t,
+    )
+    .filter((t) => t.learners.length > 0);
+  const at = left.findIndex((t) => same(t) && sameEnd(t));
+  const next: Told[] =
+    end === null
+      ? left
+      : at >= 0
+        ? left.map((t, i) =>
+            i === at ? { ...t, learners: [...t.learners, who].sort() } : t,
+          )
+        : [
+            ...left,
+            {
+              holder: told.holder,
+              condition: told.name,
+              learners: [who],
+              ...end,
+            },
+          ];
+  if (next.length > MAX_TOLD) return {};
+  return JSON.stringify(next) === JSON.stringify(before)
+    ? {}
+    : { state: { ...engine, told: next } };
 }
 
 /** Whether a party learner's view would still hide the secret value it just learned. */

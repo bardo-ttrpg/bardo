@@ -81,6 +81,22 @@ export type Mask = {
 
 export const MAX_MASKS = 64;
 
+/**
+ * What learn --condition told of a timed condition: its time left, which the learners now know.
+ * Their belief ends when it runs out, as a condition they saw ends on its own time, whatever a
+ * later --gm change does to the truth; a change of it they witness first takes them off.
+ */
+export type Told = {
+  readonly holder: string;
+  readonly condition: string;
+  readonly learners: readonly string[];
+} & (
+  | { readonly minute: number; readonly round?: undefined }
+  | { readonly round: number; readonly minute?: undefined }
+);
+
+export const MAX_TOLD = 64;
+
 export interface EngineState {
   readonly clock: number;
   readonly fight: Fight | null;
@@ -89,6 +105,8 @@ export interface EngineState {
   readonly timers?: readonly Timer[];
   /** The conditions a --gm change left otherwise than the party's world has them. */
   readonly masks?: readonly Mask[];
+  /** The timed conditions learn --condition told of, until their told time runs out. */
+  readonly told?: readonly Told[];
 }
 
 export const EMPTY_SCHEDULE: Schedule = { next: 1, pending: [] };
@@ -129,6 +147,31 @@ function parseMask(x: unknown): Mask | null {
   const base = { holder: x.holder, condition: x.condition, held: x.held };
   if (x.minute === undefined && x.round === undefined) return base;
   if (!x.held) return null;
+  if (nat(x.minute, MAX_CLOCK_MINUTES) && x.round === undefined)
+    return { ...base, minute: x.minute };
+  if (nat(x.round) && x.round >= 1 && x.minute === undefined)
+    return { ...base, round: x.round };
+  return null;
+}
+
+function parseTold(x: unknown): Told | null {
+  if (
+    !isObj(x) ||
+    typeof x.holder !== "string" ||
+    !isValidId(x.holder) ||
+    typeof x.condition !== "string" ||
+    !CONDITION_NAME.test(x.condition) ||
+    !Array.isArray(x.learners) ||
+    x.learners.length === 0 ||
+    x.learners.length > 16 ||
+    !x.learners.every((l) => typeof l === "string" && isValidId(l))
+  )
+    return null;
+  const base = {
+    holder: x.holder,
+    condition: x.condition,
+    learners: x.learners as string[],
+  };
   if (nat(x.minute, MAX_CLOCK_MINUTES) && x.round === undefined)
     return { ...base, minute: x.minute };
   if (nat(x.round) && x.round >= 1 && x.minute === undefined)
@@ -284,12 +327,22 @@ export function parseEngine(o: unknown): EngineState | null {
     )
       return null;
   }
+  const told: Told[] = [];
+  if (o.told !== undefined) {
+    if (!Array.isArray(o.told) || o.told.length > MAX_TOLD) return null;
+    for (const t of o.told) {
+      const p = parseTold(t);
+      if (!p) return null;
+      told.push(p);
+    }
+  }
   return {
     clock: o.clock,
     fight,
     schedule,
     ...(timers.length ? { timers } : {}),
     ...(masks.length ? { masks } : {}),
+    ...(told.length ? { told } : {}),
   };
 }
 
@@ -299,6 +352,7 @@ export type EngineFields = {
   readonly schedule?: Schedule;
   readonly timers?: readonly Timer[];
   readonly masks?: readonly Mask[];
+  readonly told?: readonly Told[];
 };
 
 /** The canonical JSON of the engine part: the clock, then the fight and schedule if any. */
@@ -313,6 +367,7 @@ export function engineFields(e: EngineState): EngineFields {
       : {}),
     ...(e.timers?.length ? { timers: e.timers } : {}),
     ...(e.masks?.length ? { masks: e.masks } : {}),
+    ...(e.told?.length ? { told: e.told } : {}),
   };
 }
 
@@ -328,6 +383,7 @@ const KNOWN = new Set([
   "schedule",
   "timers",
   "masks",
+  "told",
 ]);
 
 /**

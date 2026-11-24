@@ -184,7 +184,10 @@ function gmEndsOf(target: EventLine) {
   // a holder an end the party sees wrote too: that file is named, as it would be without the --gm change
   const seen = new Set(
     ended.flatMap((x) =>
-      isRecord(x) && x.gm !== true && typeof x.holder === "string"
+      isRecord(x) &&
+      x.gm !== true &&
+      x.told !== true &&
+      typeof x.holder === "string"
         ? [x.holder]
         : [],
     ),

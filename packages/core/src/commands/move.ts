@@ -332,6 +332,7 @@ export function decideMove(
       schedule: passed.schedule,
       timers: timed.timers,
       masks: timed.masks,
+      told: timed.told,
     },
     output: {
       movers: [...ids],
@@ -499,6 +500,7 @@ export function decideTravel(
       schedule: passed.schedule,
       timers: timed.timers,
       masks: timed.masks,
+      told: timed.told,
     },
     output: {
       movers: [...ids],

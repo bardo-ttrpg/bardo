@@ -239,6 +239,7 @@ export function decideTimeAdvance(
       schedule: passed.schedule,
       timers: timed.timers,
       masks: timed.masks,
+      told: timed.told,
     },
     output: {
       from,

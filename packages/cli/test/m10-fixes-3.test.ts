@@ -375,3 +375,120 @@ describe("P3-5: party search shows a place known only from a telling as scene do
     ]);
   });
 });
+
+describe("learn --condition reveals a timed condition with its time left (held-property seed 1447519616)", () => {
+  /** The example with a check that always dazes its target for 10 minutes. */
+  const dazing = async () => {
+    const dir = example();
+    await ok(dir, "set", "hollis", "pow=20");
+    await ok(
+      dir,
+      "rules",
+      "add",
+      "daze",
+      "--roll",
+      "1d6+POW",
+      "--band",
+      "21+:hit",
+      "--band=-20:miss",
+      "--effect",
+      "hit: target gains dazed for 10m",
+    );
+    await ok(dir, "rules", "approve", "daze");
+    return dir;
+  };
+  const gmDaze = (dir: string) =>
+    ok(
+      dir,
+      "roll",
+      "--gm",
+      "--check",
+      "daze",
+      "--who",
+      "hollis",
+      "--target",
+      "wren",
+      "--reason",
+      "trap",
+    );
+  const dazedIn = async (dir: string, ...view: string[]) =>
+    /Wren \[wren\] \(character\) \[[^\]]*dazed/.test(
+      await text(dir, "scene", ...view),
+    );
+
+  it("the learner's belief ends when the time they were told runs out", async () => {
+    const dir = await dazing();
+    await gmDaze(dir);
+    await ok(dir, "learn", "wren", "told of wren", "--condition", "wren:dazed");
+    expect(await dazedIn(dir)).toBe(true);
+    const t = await text(dir, "time", "advance", "15m");
+    expect(t).toContain("Wren is no longer dazed (its time ran out).");
+    expect(await dazedIn(dir)).toBe(false);
+    expect(await dazedIn(dir, "--as", "wren")).toBe(false);
+    // a --gm change after it is the GM's again
+    await gmDaze(dir);
+    expect(await dazedIn(dir)).toBe(false);
+    expect(await dazedIn(dir, "--gm")).toBe(true);
+  });
+
+  it("ends on the time told, whatever a later --gm change does to the truth", async () => {
+    const run = async (again: boolean) => {
+      const dir = await dazing();
+      await gmDaze(dir);
+      await ok(
+        dir,
+        "learn",
+        "wren",
+        "told of wren",
+        "--condition",
+        "wren:dazed",
+      );
+      await ok(dir, "time", "advance", "5m");
+      if (again) await gmDaze(dir);
+      const out = [
+        norm(await text(dir, "time", "advance", "6m")),
+        await text(dir, "scene"),
+        await text(dir, "scene", "--as", "wren"),
+      ];
+      return { dir, out: out.join("\n") };
+    };
+    const a = await run(false);
+    const b = await run(true);
+    expect(b.out).toBe(a.out);
+    expect(await dazedIn(a.dir)).toBe(false);
+    // the truth still has it in the second
+    expect(await dazedIn(b.dir, "--gm")).toBe(true);
+  });
+
+  it("a change the learner witnesses replaces the time they were told", async () => {
+    const dir = await dazing();
+    await gmDaze(dir);
+    await ok(dir, "learn", "wren", "told of wren", "--condition", "wren:dazed");
+    await ok(dir, "condition", "wren", "add", "dazed", "--for", "30m");
+    await ok(dir, "time", "advance", "15m");
+    expect(await dazedIn(dir)).toBe(true);
+    await ok(dir, "time", "advance", "20m");
+    expect(await dazedIn(dir)).toBe(false);
+  });
+
+  it("undo of the learn takes the told time back", async () => {
+    const dir = await dazing();
+    await gmDaze(dir);
+    await ok(dir, "learn", "wren", "told of wren", "--condition", "wren:dazed");
+    await ok(dir, "undo");
+    const st = JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8"));
+    expect(st.told).toBeUndefined();
+  });
+});
+
+describe("the guide says learn --condition carries the time left", () => {
+  it("names the told time's end as one that ends the learner's belief", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "which teaches whether the holder has it now, and, when it ends by itself, how long it has left.",
+    );
+    expect(guide).toContain(
+      "or the end of the time they were told, which they see come whatever a later `--gm` change does to it.",
+    );
+  });
+});

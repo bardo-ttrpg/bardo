@@ -172,6 +172,17 @@ export function endedChanges(d: Data): HeldChange[] {
     const key = str(x.condition);
     if (holder === null || key === null) return [];
     const base = { kind: "condition" as const, holder, key };
+    // the time learn --condition told ran out: news to its learners, no change of the truth
+    if (x.told === true)
+      return [
+        {
+          ...base,
+          before: false,
+          after: false,
+          witnesses: ids(x.witnesses),
+          observed: true as const,
+        },
+      ];
     // an end in the party's world alone leaves the truth as it was
     if (x.shown === true)
       return [
