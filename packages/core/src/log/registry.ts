@@ -9,6 +9,7 @@ import {
   counterEventChanges,
   endedChanges,
   type HeldChange,
+  joinEventChanges,
   learnEventChanges,
   rollEventChanges,
 } from "./heldChanges.ts";
@@ -427,6 +428,8 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     },
     {
       // A new round may run the clock (combat.round): what passing time writes, and conditions ending.
+      // Bringing back a combatant a check took out, then the same check again, is a re-roll.
+      join: { held: joinEventChanges, handChange: true },
       turn: {
         writes: PASSING,
         player: witnessedEnded,

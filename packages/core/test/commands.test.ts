@@ -722,7 +722,7 @@ describe("re-rolls and undo targets", () => {
         id: "r-2",
         gm: true,
       }),
-    ).toBe("r-1");
+    ).toEqual({ of: "r-1", reverted: false });
     expect(
       rerollOf([gm(1, "x")], [ev(1, "roll")], {
         ...draft,
@@ -730,7 +730,7 @@ describe("re-rolls and undo targets", () => {
         id: "r-2",
         gm: true,
       }),
-    ).toBe("r-1");
+    ).toEqual({ of: "r-1", reverted: false });
   });
   it("undo walks back past undone events and refuses a changed file", () => {
     const h1 = sha256Hex("h1");

@@ -404,4 +404,94 @@ describe("the guide says how to put a party's belief right (P2-A)", () => {
     );
     expect(g).toContain("--condition <id>:<name>");
   });
+  it("names fight join among the reverts that do not part a re-roll (P2-B)", () => {
+    expect(g).toMatch(
+      /or a `bardo fight join` that brings back someone it took out/,
+    );
+  });
+});
+
+describe("a defeat put back by hand, then the same check, is a re-roll (P2-B)", () => {
+  const swing = (dir: string, ...extra: string[]) =>
+    ok(
+      dir,
+      "roll",
+      "--check",
+      "hit",
+      "--who",
+      "wren",
+      "--target",
+      "hollis",
+      "--reason",
+      "swing",
+      "--json",
+      ...extra,
+    );
+  const setup = async () => {
+    const dir = fresh();
+    await rule(dir, "hit", "hit: target hp -1d4");
+    await ok(dir, "fight", "settings", "--defeat", "hp<=0");
+    await ok(dir, "counter", "hollis", "hp", "=1");
+    await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
+    const first = await swing(dir);
+    expect(JSON.stringify(first.json)).toContain('"defeated":[{');
+    return dir;
+  };
+  const flagged = async (dir: string) => {
+    const again = await swing(dir);
+    const codes = (again.json?.warnings ?? []) as {
+      code: string;
+      message: string;
+    }[];
+    const gm = (await ok(dir, "history", "--gm", "-n", "1")).stdout;
+    const party = (await ok(dir, "history", "-n", "1")).stdout;
+    return {
+      reroll: codes.find((w) => w.code === "REROLL")?.message ?? null,
+      gm: gm.includes("[REROLL of"),
+      party: party.includes("[REROLL of"),
+    };
+  };
+  it("with the fight join that brings them back", async () => {
+    const dir = await setup();
+    await ok(dir, "condition", "hollis", "remove", "defeated");
+    await ok(dir, "counter", "hollis", "hp", "=1");
+    await ok(dir, "fight", "join", "hollis");
+    const f = await flagged(dir);
+    expect(f.reroll).toMatch(
+      /repeats r-\d+ after only putting back what the first roll did/,
+    );
+    expect(f.gm).toBe(true);
+    expect(f.party).toBe(true);
+    const check = await bardoIn(dir, "check", "--json");
+    expect(JSON.stringify(check.json)).toContain(
+      "after only putting back what the first roll did",
+    );
+  });
+  it("without the join", async () => {
+    const dir = await setup();
+    await ok(dir, "condition", "hollis", "remove", "defeated");
+    await ok(dir, "counter", "hollis", "hp", "=1");
+    const f = await flagged(dir);
+    expect(f.reroll).not.toBeNull();
+    expect(f.gm && f.party).toBe(true);
+  });
+  it("a newcomer's join, or a change that puts nothing back, still parts the rolls", async () => {
+    const dir = await setup();
+    await ok(dir, "fight", "join", "hooded-pilgrim");
+    expect((await flagged(dir)).reroll).toBeNull();
+    const d2 = await setup();
+    await ok(d2, "condition", "hollis", "remove", "defeated");
+    await ok(d2, "counter", "hollis", "hp", "=5");
+    await ok(d2, "fight", "join", "hollis");
+    expect((await flagged(d2)).reroll).toBeNull();
+  });
+  it("an ordinary re-roll with nothing in between says so", async () => {
+    const dir = fresh();
+    await rule(dir, "hit", "hit: target hp -1d4");
+    await swing(dir);
+    const again = await swing(dir);
+    expect(JSON.stringify(again.json)).toContain(
+      "with nothing happening in between",
+    );
+  });
 });

@@ -8,6 +8,7 @@ import {
   minutesPerDay,
   type RollView,
   recordedApprovals,
+  rerollBetween,
   rerollOf,
   rollView,
   type ShownRoll,
@@ -219,7 +220,7 @@ export const roll = Command.make(
           if (of)
             warnings.push({
               code: "REROLL",
-              message: `${draft.id} repeats ${of} with nothing happening in between. Narrate the first result.`,
+              message: `${draft.id} repeats ${of.of} ${rerollBetween(of)}. Narrate the first result.`,
             });
         }
         const why = (d: ShownRoll) => (d.reason ? ` (${d.reason})` : "");

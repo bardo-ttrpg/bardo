@@ -28,6 +28,14 @@ export type HeldChange =
        * the holder has it, not how long it lasts.
        */
       readonly observed?: true;
+    }
+  | {
+      /** Whether the holder is in the running fight: a check's defeat takes them out, fight join brings them in. */
+      readonly kind: "fight";
+      readonly holder: string;
+      readonly key: "in";
+      readonly before: boolean;
+      readonly after: boolean;
     };
 
 type Data = Readonly<Record<string, unknown>>;
@@ -119,15 +127,26 @@ export function rollEventChanges(d: Data): HeldChange[] {
     }
   }
   for (const holder of ids(fx.defeated))
-    out.push({
-      kind: "condition",
-      holder,
-      key: DEFEATED,
-      before: false,
-      after: true,
-      witnesses,
-    });
+    out.push(
+      {
+        kind: "condition",
+        holder,
+        key: DEFEATED,
+        before: false,
+        after: true,
+        witnesses,
+      },
+      { kind: "fight", holder, key: "in", before: true, after: false },
+    );
   return out;
+}
+
+/** `bardo fight join`: the combatant is in the fight. */
+export function joinEventChanges(d: Data): HeldChange[] {
+  const holder = str(d.id);
+  return holder === null
+    ? []
+    : [{ kind: "fight", holder, key: "in", before: false, after: true }];
 }
 
 /** The conditions that ended by themselves in an event (time passing, a round, a fight's end). */

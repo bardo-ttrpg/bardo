@@ -3,8 +3,9 @@ import type { Claim } from "../knowledge/knowledge.ts";
 import {
   type DiceLine,
   type EventLine,
-  findRerolls,
   type RollLine,
+  rerollBetween,
+  rerollsOf,
   undoneSeqs,
   voidedRolls,
 } from "../log/events.ts";
@@ -117,14 +118,17 @@ export function historyView(
   const { lens } = opts;
   const undone = undoneSeqs(events);
   const voided = voidedRolls(dice);
-  const rerolls = findRerolls(dice, events, { gm: lens.kind === "gm" });
+  const found = rerollsOf(dice, events, { gm: lens.kind === "gm" });
+  const rerolls = new Map([...found].map(([id, r]) => [id, r.of]));
   const context = eventContext(events, opts.claims ?? []);
   const warnings: Warning[] = [];
-  const flag = (roll: string, of: string, seq: number) =>
+  const flag = (roll: string, of: string, seq: number) => {
+    const r = found.get(roll);
     warnings.push({
       code: "REROLL",
-      message: `Roll ${roll} (event ${seq}) repeats ${of} with nothing happening in between.`,
+      message: `Roll ${roll} (event ${seq}) repeats ${of} ${r ? rerollBetween(r) : "with nothing happening in between"}.`,
     });
+  };
   if (opts.rolls) {
     const rolls = dice.filter(
       (d): d is RollLine =>
