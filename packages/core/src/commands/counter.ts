@@ -14,6 +14,7 @@ import { MAX_CLOCK_MINUTES, MAX_TIMERS, type Timer } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { parseDuration } from "../time/duration.ts";
 import {
+  defeatIn,
   endOf,
   handStep,
   shownLayer,
@@ -262,18 +263,7 @@ export function decideCounter(
             ...engine,
             fight: out.fight,
             // the party's world sees the defeat too, whatever a --gm change did
-            masks: withMask(
-              engine.masks,
-              e.header.id,
-              DEFEATED,
-              { held: true, end: null },
-              truthLayer(
-                header.conditions,
-                engine.timers,
-                e.header.id,
-                DEFEATED,
-              ),
-            ),
+            ...defeatIn(engine, e.header.id, DEFEATED),
           },
         }
       : {}),

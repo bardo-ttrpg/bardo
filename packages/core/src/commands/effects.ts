@@ -35,6 +35,7 @@ import {
 } from "../state.ts";
 import { parseDuration } from "../time/duration.ts";
 import {
+  defeatIn,
   effectStep,
   endOf,
   type Layer,
@@ -483,13 +484,7 @@ export function applyEffects(
     if (h && !h.conditions.includes(DEFEATED))
       headers.set(id, { ...h, conditions: [...h.conditions, DEFEATED] });
     // the party's world sees the defeat too, whatever a --gm change did
-    masks = withMask(
-      masks,
-      id,
-      DEFEATED,
-      { held: true, end: null },
-      truthLayer([DEFEATED], timers, id, DEFEATED),
-    );
+    ({ timers, masks } = defeatIn({ timers, masks }, id, DEFEATED));
   }
   if (defeat.defeated.length) warnings.push(...oneSideLeft(defeat.fight));
   const ids = [...new Set([...touched, ...defeat.defeated])];

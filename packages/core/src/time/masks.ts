@@ -163,3 +163,20 @@ export function withTimer(
   else list[i] = t;
   return list;
 }
+
+/**
+ * What a defeat does to `defeated` (`condition`), the same step in both worlds: the holder has it
+ * until it is removed, whatever end it had. A step that kept the truth's end alone would hide
+ * that end from the party with no --gm change (review m9-fixes-3 P3-1).
+ */
+export function defeatIn(
+  engine: Pick<EngineState, "timers" | "masks">,
+  holder: string,
+  condition: string,
+): { timers: Timer[]; masks: Mask[] } {
+  const held: Layer = { held: true, end: null };
+  return {
+    timers: withTimer(engine.timers, holder, condition, held),
+    masks: withMask(engine.masks, holder, condition, held, held),
+  };
+}
