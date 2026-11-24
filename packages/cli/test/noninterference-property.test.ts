@@ -423,9 +423,9 @@ class Run {
       );
   }
 
-  async views() {
+  async views(views: readonly string[][] = VIEWS()) {
     const out: string[] = [];
-    for (const v of VIEWS())
+    for (const v of views)
       for (const j of [[], ["--json"]]) {
         const r = await bardoIn(this.dir, ...v, ...j);
         out.push(
@@ -979,6 +979,14 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
 // above compares must read the same in both, text and --json, with only event numbers, revisions
 // and sequence numbers normalized. The replies of the steps that differ are the GM's and are not
 // compared; the views after them are.
+//
+// Review m10-fixes-7 adds: a thing an NPC carries, with timed conditions, later given to the
+// party; an NPC who arrives carrying one; a fight far off (the second twin's alone, started after a
+// step and ended before the next, so no step of the play meets it); the GM's reasons drawn per
+// occurrence in the second twin, so that two of them match in one twin and differ in the other; an
+// NPC's plain roll and a modifier's reason in front of the party; a far journey that runs the
+// clock alike in both; searches for the property's own words; and a count of unseen steps that
+// succeeded in both twins, so that a play cannot pass by refusing them all.
 type Twin = "a" | "b";
 const UNSEEN_PLACES = {
   a: { start: "fen", away: "sanctum" },
@@ -986,6 +994,12 @@ const UNSEEN_PLACES = {
 } as const;
 const unseenStep = fc.oneof(
   { weight: 2, arbitrary: fc.constant({ kind: "scar-travel" as const }) },
+  fc.constant({ kind: "amulet-to-wren" as const }),
+  fc.constant({ kind: "orla-here" as const }),
+  fc.constant({ kind: "charm-to-wren" as const }),
+  fc.constant({ kind: "npc-roll" as const }),
+  fc.constant({ kind: "npc-mod" as const }),
+  fc.constant({ kind: "far-walk" as const }),
   fc.constant({ kind: "scar-away" as const }),
   fc.constant({ kind: "scar-here" as const }),
   { weight: 2, arbitrary: fc.constant({ kind: "amulet" as const }) },
@@ -1001,6 +1015,7 @@ const unseenStep = fc.oneof(
 type UnseenStep = typeof unseenStep extends fc.Arbitrary<infer U> ? U : never;
 /** Events only the second twin has, none of which a party member perceives. */
 const unseenEvent = fc.constantFrom(
+  "charm-glow",
   "ember-hand",
   "amulet-hand",
   "amulet-glow",
@@ -1014,13 +1029,75 @@ const unseenEvent = fc.constantFrom(
   "npc-mark",
 );
 type UnseenEvent = typeof unseenEvent extends fc.Arbitrary<infer U> ? U : never;
-/** The GM's note on an event about people outside the party, unlike in the twins. */
-const why = (t: Twin, what: string) =>
-  t === "a" ? `the cult's ${what} at midnight` : `a smuggler's ${what} at dawn`;
+/**
+ * The GM's note on an event about people outside the party, unlike in the twins: the first's is
+ * one per kind, the second's drawn per occurrence (`v`), so two notes may match in one twin and
+ * differ in the other (review m10-fixes-7 P2-1).
+ */
+const why = (t: Twin, what: string, v = 0) =>
+  t === "a"
+    ? `the cult's ${what} at midnight`
+    : v === 0
+      ? `a smuggler's ${what} at dawn`
+      : `a pilgrim's ${what} at noon`;
 
-const unseenArgs = (s: UnseenStep, t: Twin): string[] => {
+/** The things whose unseen details a play varies, until one of them reaches the party. */
+const VARIED: Partial<Record<UnseenStep["kind"] | UnseenEvent, string>> = {
+  amulet: "amulet",
+  "amulet-condition": "amulet",
+  "amulet-set": "amulet",
+  "npc-give": "amulet",
+  "amulet-hand": "amulet",
+  "amulet-glow": "amulet",
+  "charm-glow": "charm",
+};
+/** Whether a party character holds the thing now: its details are then the party's to see. */
+const withParty = (dir: string, id: string) => {
+  const at = /\nat: ([a-z0-9_-]+)\n/.exec(
+    readFileSync(join(dir, "things", `${id}.md`), "utf8"),
+  )?.[1];
+  return at === "wren" || at === "tamsin";
+};
+const stillUnseen = (dir: string, kind: UnseenStep["kind"] | UnseenEvent) => {
+  const id = VARIED[kind];
+  return id === undefined || !withParty(dir, id);
+};
+
+const unseenArgs = (s: UnseenStep, t: Twin, v = 0): string[] => {
   const at = UNSEEN_PLACES[t];
   switch (s.kind) {
+    case "amulet-to-wren":
+      return ["give", "amulet", "--to", "wren"];
+    case "orla-here":
+      return ["travel", "orla", "--to", "lantern-inn"];
+    case "charm-to-wren":
+      return ["give", "charm", "--to", "wren"];
+    // an NPC's plain roll, and a modifier's reason, in front of the party (P2-2, P3-2)
+    case "npc-roll":
+      return [
+        "roll",
+        "1d6",
+        "--who",
+        "hollis",
+        "--reason",
+        why(t, "threat", v),
+      ];
+    case "npc-mod":
+      return [
+        "roll",
+        "--check",
+        "shove",
+        "--who",
+        "hollis",
+        "--mod=+1",
+        "--mod-reason",
+        why(t, "blessing", v),
+        "--reason",
+        why(t, "grudge", v),
+      ];
+    // Ivo walks to one far place or another, as far: the clock runs alike (P3-3)
+    case "far-walk":
+      return ["travel", "ivo", "--to", t === "a" ? "sanctum" : "barrow"];
     case "scar-travel":
       return ["travel", "scar", "--to", "lantern-inn"];
     case "scar-away":
@@ -1031,7 +1108,7 @@ const unseenArgs = (s: UnseenStep, t: Twin): string[] => {
         at.away,
         "--force",
         "--reason",
-        why(t, "summons"),
+        why(t, "summons", v),
       ];
     case "scar-here":
       return [
@@ -1041,7 +1118,7 @@ const unseenArgs = (s: UnseenStep, t: Twin): string[] => {
         "lantern-inn",
         "--force",
         "--reason",
-        why(t, "errand"),
+        why(t, "errand", v),
       ];
     case "amulet":
       return [
@@ -1050,17 +1127,24 @@ const unseenArgs = (s: UnseenStep, t: Twin): string[] => {
         "charges",
         t === "a" ? "-1" : "=0",
         "--reason",
-        why(t, "call"),
+        why(t, "call", v),
       ];
     case "amulet-condition":
-      return ["condition", "amulet", "add", t === "a" ? "glowing" : "humming"];
+      return [
+        "condition",
+        "amulet",
+        "add",
+        ...(t === "a"
+          ? ["glowing", "--for", "30m"]
+          : ["humming", "--for", "10m"]),
+      ];
     case "amulet-set":
       return [
         "set",
         "amulet",
         t === "a" ? "glow=dim" : "glow=bright",
         "--reason",
-        why(t, "charm"),
+        why(t, "charm", v),
       ];
     case "ember":
       return [
@@ -1069,7 +1153,7 @@ const unseenArgs = (s: UnseenStep, t: Twin): string[] => {
         "heat",
         t === "a" ? "-1" : "+3",
         "--reason",
-        why(t, "fire"),
+        why(t, "fire", v),
       ];
     case "npc-check":
       return [
@@ -1081,7 +1165,7 @@ const unseenArgs = (s: UnseenStep, t: Twin): string[] => {
         "--target",
         "hooded-pilgrim",
         "--reason",
-        why(t, "grudge"),
+        why(t, "grudge", v),
       ];
     case "npc-tell":
       return [
@@ -1091,7 +1175,7 @@ const unseenArgs = (s: UnseenStep, t: Twin): string[] => {
         "--about",
         "hooded-pilgrim",
         "--reason",
-        why(t, "password"),
+        why(t, "password", v),
       ];
     case "npc-give":
       return [
@@ -1100,10 +1184,10 @@ const unseenArgs = (s: UnseenStep, t: Twin): string[] => {
         "--to",
         "hooded-pilgrim",
         "--reason",
-        why(t, "bargain"),
+        why(t, "bargain", v),
       ];
     case "npc-leave":
-      return ["fight", "leave", "hollis", "--reason", why(t, "signal")];
+      return ["fight", "leave", "hollis", "--reason", why(t, "signal", v)];
     case "far-move":
       return [
         "move",
@@ -1112,11 +1196,12 @@ const unseenArgs = (s: UnseenStep, t: Twin): string[] => {
         t === "a" ? "fen" : "barrow",
         "--force",
         "--reason",
-        why(t, "flight"),
+        why(t, "flight", v),
       ];
   }
 };
 const UNSEEN_ARGS: Record<UnseenEvent, string[]> = {
+  "charm-glow": ["condition", "charm", "add", "glowing", "--for", "60m"],
   "ember-hand": ["counter", "ember", "heat", "-2", "--reason", why("b", "ash")],
   "amulet-hand": [
     "counter",
@@ -1126,7 +1211,7 @@ const UNSEEN_ARGS: Record<UnseenEvent, string[]> = {
     "--reason",
     why("b", "toll"),
   ],
-  "amulet-glow": ["condition", "amulet", "add", "cracked"],
+  "amulet-glow": ["condition", "amulet", "add", "cracked", "--for", "15m"],
   "far-check": [
     "roll",
     "--check",
@@ -1148,7 +1233,8 @@ const UNSEEN_ARGS: Record<UnseenEvent, string[]> = {
     why("b", "ride"),
   ],
   "far-counter": ["counter", "bram", "hp", "-3", "--reason", why("b", "wound")],
-  "far-condition": ["condition", "orla", "add", "hexed"],
+  // Bram never comes to the party; Orla may (orla-here)
+  "far-condition": ["condition", "bram", "add", "hexed"],
   "far-set": ["set", "ember", "glow=red", "--reason", why("b", "omen")],
   "far-tell": [
     "tell",
@@ -1239,6 +1325,32 @@ const unseenSetup = async (r: Run, t: Twin) => {
     `heat=${t === "a" ? 2 : 9}`,
   );
   await must("set", "orla", "pow=20", "--gm");
+  // the charm Orla carries, and Ivo, who walks between two far places as far from his own
+  await must("add", "thing", "Bone Charm", "--id", "charm", "--at", "orla");
+  await must(
+    "add",
+    "place",
+    "Mire Cross",
+    "--id",
+    "mire",
+    "--exit",
+    "sanctum:10",
+    "--exit",
+    "barrow:10",
+  );
+  await must("add", "npc", "Ivo", "--id", "ivo", "--at", "mire");
+  await must(
+    "rules",
+    "add",
+    "shove",
+    "--roll",
+    "1d6+POW",
+    "--band",
+    "21+:hit",
+    "--band=-20:miss",
+    "--modifiers=-2..+2",
+  );
+  await must("rules", "approve", "shove");
   await must(
     "learn",
     "hollis",
@@ -1255,7 +1367,9 @@ const unseenSetup = async (r: Run, t: Twin) => {
   );
 };
 
-type Mixed =
+/** A far fight the second twin alone starts after a step (and ends before the next), or none. */
+type FarFight = null | "start" | "start-turn";
+type Mixed = (
   | {
       readonly step: Step;
       readonly unseen?: undefined;
@@ -1265,7 +1379,33 @@ type Mixed =
       readonly step?: undefined;
       readonly unseen: UnseenStep;
       readonly hidden: UnseenEvent[];
-    };
+    }
+) & {
+  /** Which of the second twin's notes an unseen step's reasons take. */
+  readonly v?: number;
+  readonly fight?: FarFight;
+};
+
+/** The views this property compares: the first's, and searches for its own words. */
+const UNSEEN_VIEWS = (): string[][] => [
+  ...VIEWS(),
+  ...[
+    "fen",
+    "moor",
+    "sanctum",
+    "barrow",
+    "mire",
+    "glowing",
+    "humming",
+    "cracked",
+    "midnight",
+    "dawn",
+    "noon",
+    "orla",
+    "charm",
+    "blessing",
+  ].map((w) => ["search", w]),
+];
 
 /** Undo the latest events that are not the play's own (an unseen step's, or the second twin's). */
 const unwind = async (r: Run, label: string) => {
@@ -1281,14 +1421,29 @@ const unseenProperty = () =>
           { weight: 2, arbitrary: unseenStep.map((u) => ({ unseen: u })) },
         ),
         hidden: fc.array(unseenEvent, { maxLength: 2 }),
+        v: fc.nat({ max: 1 }),
+        fight: fc.oneof(
+          { weight: 4, arbitrary: fc.constant(null) },
+          fc.constantFrom<FarFight>("start", "start-turn"),
+        ),
       }),
       { minLength: 4, maxLength: 12 },
     ),
     async (play) =>
       unseenPlay(
-        play.map(({ what, hidden }) => ({ ...what, hidden }) as Mixed),
+        play.map(({ what, hidden, v, fight }) => ({
+          ...what,
+          hidden,
+          v,
+          fight,
+        })) as Mixed[],
       ),
   );
+
+/** How many unseen steps ran, and how many of them both twins took, and the far fights begun. */
+const unseenTally = { tried: 0, took: 0, fights: 0 };
+/** The share of unseen steps both twins must take. */
+const UNSEEN_TOOK_AT_LEAST = 0.6;
 
 const unseenPlay = async (play: readonly Mixed[]) => {
   const a = new Run();
@@ -1302,8 +1457,15 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       await setup(r, false);
       await unseenSetup(r, t);
     }
+    let farFight = false;
     for (const [i, m] of play.entries()) {
+      // the far fight ends before the next step, so no step of the play meets it
+      if (farFight) {
+        await b.run(`gm-${i}-end`, ["fight", "end"]);
+        farFight = false;
+      }
       for (const [k, h] of m.hidden.entries()) {
+        if (!stillUnseen(b.dir, h)) continue;
         dice.n = 9_000 + k;
         if ((await b.run(`gm-${i}-${k}`, UNSEEN_ARGS[h])).code === 0)
           tally.hidden++;
@@ -1325,18 +1487,45 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         expect(b.norm(rb.stdout + rb.stderr), what).toBe(
           a.norm(ra.stdout + ra.stderr),
         );
-      } else {
+      } else if (stillUnseen(a.dir, m.unseen.kind)) {
+        const codes: number[] = [];
         for (const [r, t] of [
           [a, "a"],
           [b, "b"],
         ] as const) {
           dice.n = 100 + i;
-          await r.run(`u${i}`, [...unseenArgs(m.unseen, t), ...json]);
+          codes.push(
+            (await r.run(`u${i}`, [...unseenArgs(m.unseen, t, m.v), ...json]))
+              .code,
+          );
         }
         tally.story++;
+        unseenTally.tried++;
+        if (codes.every((c) => c === 0)) unseenTally.took++;
       }
-      const what = `step ${i}: ${m.step ? argsOf(m.step).join(" ") : m.unseen.kind}`;
-      const [va, vb] = [await a.views(), await b.views()];
+      // a fight far off, the second twin's alone, while the views are compared (P1-2)
+      if (m.fight) {
+        dice.n = 9_500;
+        const f = await b.run(`gm-${i}-fight`, [
+          "fight",
+          "start",
+          "orla",
+          "bram",
+          "--order",
+          "bram,orla",
+        ]);
+        if (f.code === 0) {
+          farFight = true;
+          unseenTally.fights++;
+          if (m.fight === "start-turn")
+            await b.run(`gm-${i}-turn`, ["fight", "turn"]);
+        }
+      }
+      const what = `step ${i}: ${m.step ? argsOf(m.step).join(" ") : m.unseen.kind}${m.fight && farFight ? " (a far fight runs)" : ""}`;
+      const [va, vb] = [
+        await a.views(UNSEEN_VIEWS()),
+        await b.views(UNSEEN_VIEWS()),
+      ];
       for (const [j, v] of va.entries()) expect(vb[j], what).toBe(v);
     }
   } finally {
@@ -1353,6 +1542,9 @@ const unseen = (kind: UnseenStep["kind"], ...hidden: UnseenEvent[]): Mixed => ({
   unseen: { kind } as UnseenStep,
   hidden,
 });
+/** The same, with the second twin's other notes (`v`) or a far fight after it. */
+const withV = (m: Mixed, v: number): Mixed => ({ ...m, v });
+const withFight = (m: Mixed, fight: FarFight): Mixed => ({ ...m, fight });
 /** Pinned plays: the review's two repros, and each kind of unseen detail once. */
 const UNSEEN_EXAMPLES: [Mixed[]][] = [
   // P1-1: Orsk comes to the inn from a far place by his own road, and leaves for another with the
@@ -1416,23 +1608,87 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       unseen("scar-travel"),
     ],
   ],
+  // review m10-fixes-7 P1-1, walking in: the amulet in Hollis's pack glows (or hums) for a while;
+  // Wren and Tamsin step out and back in, Hollis hands it to Wren, and its time runs out
+  [
+    [
+      unseen("amulet-condition", "amulet-glow"),
+      seenStep({ kind: "travel", to: "square" }),
+      seenStep({ kind: "travel", to: "lantern-inn" }),
+      unseen("amulet-to-wren"),
+      seenStep({ kind: "time", span: "40m" }),
+      unseen("amulet"),
+      seenStep(UNDO),
+    ],
+  ],
+  // P1-1, an arrival: Orla's charm glows far off in the second twin alone; she walks to the inn
+  // and hands it to Wren, and its time runs out in Wren's hands
+  [
+    [
+      unseen("orla-here", "charm-glow"),
+      unseen("charm-to-wren"),
+      seenStep({ kind: "time", span: "15m" }),
+      seenStep(TIME),
+    ],
+  ],
+  // P1-2: a fight far off, its start and a turn, in the second twin alone, between steps of play;
+  // the party's own fight begins once it has ended
+  [
+    [
+      withFight(seenStep(JAB), "start-turn"),
+      withFight(seenStep(cond("tamsin", "add", "cursed")), "start"),
+      seenStep({ kind: "fight", action: "start" }),
+      withFight(seenStep({ kind: "fight", action: "turn" }), "start"),
+      seenStep({ kind: "fight", action: "end" }),
+      withFight(seenStep(UNDO), "start"),
+    ],
+  ],
+  // P2-1: the GM's notes on two checks between NPCs match in one twin and differ in the other;
+  // P2-2: an NPC's plain roll in front of the party, twice, the same way; P3-2: a modifier's reason
+  [
+    [
+      unseen("npc-check"),
+      withV(unseen("npc-check"), 1),
+      unseen("npc-roll"),
+      withV(unseen("npc-roll"), 1),
+      unseen("npc-mod"),
+      withV(unseen("npc-mod"), 1),
+      seenStep(UNDO),
+    ],
+  ],
+  // P3-3: Tamsin is dazed for 10m; Ivo walks to a far place, as far in each twin, out of sight
+  [
+    [
+      seenStep(cond("tamsin", "add", "dazed", "10m")),
+      unseen("far-walk"),
+      unseen("far-walk"),
+    ],
+  ],
 ];
 
 describe("no player view tells what no party member perceived (unseen-detail noninterference)", () => {
   const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
   it("twins that differ only in unseen details read alike in every player view (property)", async () => {
     tally.hidden = tally.story = 0;
+    unseenTally.tried = unseenTally.took = unseenTally.fights = 0;
     await fc.assert(unseenProperty(), {
       numRuns: runs + UNSEEN_EXAMPLES.length,
       examples: UNSEEN_EXAMPLES.map(([p]) => [
-        p.map((m) =>
-          m.step
-            ? { what: { step: m.step }, hidden: m.hidden }
-            : { what: { unseen: m.unseen }, hidden: m.hidden },
-        ),
+        p.map((m) => ({
+          what: m.step ? { step: m.step } : { unseen: m.unseen },
+          hidden: m.hidden,
+          v: m.v ?? 0,
+          fight: m.fight ?? null,
+        })),
       ]) as never,
     });
     expect(tally.story).toBeGreaterThan(0);
     expect(tally.hidden).toBeGreaterThan(0);
+    // a play that refused every unseen step would compare nothing worth comparing
+    expect(unseenTally.took).toBeGreaterThanOrEqual(
+      Math.ceil(unseenTally.tried * UNSEEN_TOOK_AT_LEAST),
+    );
+    // the pinned plays begin two; random plays more
+    expect(unseenTally.fights).toBeGreaterThanOrEqual(2);
   }, 900_000);
 });
