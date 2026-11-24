@@ -21,6 +21,8 @@ import {
   type DiceLine,
   type EventLine,
   findRerolls,
+  type RollLine,
+  rerollOf,
   undoTarget,
 } from "../src/log/events.ts";
 import { scriptedRng } from "../src/rng.ts";
@@ -657,7 +659,7 @@ describe("re-rolls and undo targets", () => {
       ev(6, "roll"),
       ev(7, "roll"),
     ];
-    expect([...findRerolls(dice, events)]).toEqual([
+    expect([...findRerolls(dice, events, { gm: true })]).toEqual([
       ["r-2", "r-1"],
       ["r-6", "r-4"],
     ]);
@@ -668,15 +670,67 @@ describe("re-rolls and undo targets", () => {
       ev(3, "undo", { undoes: 2 }),
       ev(4, "roll"),
     ];
-    expect([...findRerolls([roll(1, "x"), roll(4, "x")], events2)]).toEqual([
-      ["r-4", "r-1"],
-    ]);
+    expect([
+      ...findRerolls([roll(1, "x"), roll(4, "x")], events2, { gm: true }),
+    ]).toEqual([["r-4", "r-1"]]);
     expect([
       ...findRerolls(
         [roll(1, "x", "wren"), roll(2, "x", "tamsin")],
         [ev(1, "roll"), ev(2, "roll")],
+        { gm: true },
       ),
     ]).toEqual([]);
+  });
+  it("a GM-only roll and a party roll of the same thing flag each other for the GM, never for the party", () => {
+    const gm = (seq: number, reason: string): DiceLine => ({
+      ...(roll(seq, reason) as RollLine),
+      gm: true,
+    });
+    const events = [ev(1, "roll"), ev(2, "roll"), ev(3, "roll")];
+    const all = { gm: true };
+    const party = { gm: false };
+    // GM, then party: the GM sees the re-roll; to the party it is a first roll.
+    expect([...findRerolls([gm(1, "x"), roll(2, "x")], events, all)]).toEqual([
+      ["r-2", "r-1"],
+    ]);
+    expect([...findRerolls([gm(1, "x"), roll(2, "x")], events, party)]).toEqual(
+      [],
+    );
+    // party, then GM: the GM sees it; the party never sees the GM's roll.
+    expect([...findRerolls([roll(1, "x"), gm(2, "x")], events, all)]).toEqual([
+      ["r-2", "r-1"],
+    ]);
+    expect([...findRerolls([roll(1, "x"), gm(2, "x")], events, party)]).toEqual(
+      [],
+    );
+    // party, GM, party: the party sees its second roll repeat its first.
+    const three = [roll(1, "x"), gm(2, "x"), roll(3, "x")];
+    expect([...findRerolls(three, events, all)]).toEqual([
+      ["r-2", "r-1"],
+      ["r-3", "r-2"],
+    ]);
+    expect([...findRerolls(three, events, party)]).toEqual([["r-3", "r-1"]]);
+    // A new roll's own output is the GM's view when it is GM-only, the party's otherwise.
+    const draft = { who: "wren", reason: "x", expr: "1d20", check: null };
+    expect(
+      rerollOf([gm(1, "x")], [ev(1, "roll")], { ...draft, seq: 2, id: "r-2" }),
+    ).toBe(null);
+    expect(
+      rerollOf([roll(1, "x")], [ev(1, "roll")], {
+        ...draft,
+        seq: 2,
+        id: "r-2",
+        gm: true,
+      }),
+    ).toBe("r-1");
+    expect(
+      rerollOf([gm(1, "x")], [ev(1, "roll")], {
+        ...draft,
+        seq: 2,
+        id: "r-2",
+        gm: true,
+      }),
+    ).toBe("r-1");
   });
   it("undo walks back past undone events and refuses a changed file", () => {
     const h1 = sha256Hex("h1");

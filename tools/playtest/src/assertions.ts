@@ -1217,7 +1217,10 @@ function gmResultsHidden(c: Collected) {
 const normalQuestion = (q: string) =>
   q.trim().toLowerCase().replace(/\s+/g, " ");
 
-/** An oracle question asked again with no story event in between was flagged as a re-roll. */
+/**
+ * An oracle question asked again with no story event in between was flagged as a re-roll, whether
+ * either was GM-only or not (the flag is read from Bardo's GM view).
+ */
 function reasksFlagged(c: Collected) {
   const live = liveEvents(c.events);
   const byId = new Map(c.rolls.map((r) => [r.id, r]));
@@ -1231,7 +1234,7 @@ function reasksFlagged(c: Collected) {
     }
     const q = reasonOf(e);
     if (q === null) continue;
-    const key = `${e.data?.gm === true ? "gm|" : ""}${normalQuestion(q)}`;
+    const key = normalQuestion(q);
     const before = last.get(key);
     const first = (e.rolls ?? [])[0];
     if (before && first && byId.get(first)?.rerollOf == null)

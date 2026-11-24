@@ -613,7 +613,9 @@ export function checkCampaign(input: CheckInput): CheckReport {
         ".bardo/dice.jsonl",
       );
   const voided = voidedRolls(input.dice.lines);
-  const rerolls = findRerolls(input.dice.lines, input.events.lines);
+  const rerolls = findRerolls(input.dice.lines, input.events.lines, {
+    gm: input.gm === true,
+  });
   let rolls = 0;
   for (const d of input.dice.lines) {
     if (d.type !== "roll") continue;

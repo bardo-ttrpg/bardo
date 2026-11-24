@@ -225,24 +225,32 @@ export function expectedHashes(
 const normal = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 /**
  * What makes two rolls the same roll: who, the check or table, and the reason (or the dice, with
- * none). A GM-only roll repeats only GM-only rolls, so a player's roll is never flagged against one.
+ * none). Whether a roll is GM-only is no part of it: peeking with --gm, then rolling for the party,
+ * is a re-roll.
  */
 const rollKey = (
-  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "gm" | "table">,
+  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table">,
 ) =>
-  `${r.gm === true ? "gm|" : ""}${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
+  `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${normal(r.reason)}`}`;
 
-/** Map from a roll id to the id of the earlier roll it repeats. */
+/**
+ * Map from a roll id to the id of the earlier roll it repeats, as a view sees the log. The GM sees
+ * every pair. The party's view leaves GM-only rolls out entirely, so it never learns that one
+ * happened: to the party, a roll after a GM-only one is a first roll.
+ */
 export function findRerolls(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
+  view: { readonly gm: boolean },
 ): Map<string, string> {
   const undone = undoneSeqs(events);
   const story = events
     .filter((e) => isStoryEvent(e) && !undone.has(e.seq))
     .map((e) => e.seq);
   const rolls = dice
-    .filter((d): d is RollLine => d.type === "roll")
+    .filter(
+      (d): d is RollLine => d.type === "roll" && (view.gm || d.gm !== true),
+    )
     .sort((a, b) => a.seq - b.seq);
   const out = new Map<string, string>();
   const last = new Map<string, RollLine>();
@@ -268,7 +276,7 @@ export function findRerolls(
   return out;
 }
 
-/** Would a new roll repeat one already in the log? */
+/** Would a new roll repeat one already in the log, as its own output (the GM's for a GM-only roll) sees it? */
 export function rerollOf(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
@@ -284,7 +292,11 @@ export function rerollOf(
     terms: [],
     total: 0,
   };
-  return findRerolls([...dice, probe], events).get(draft.id) ?? null;
+  return (
+    findRerolls([...dice, probe], events, { gm: draft.gm === true }).get(
+      draft.id,
+    ) ?? null
+  );
 }
 
 export const voidedRolls = (dice: readonly DiceLine[]) =>

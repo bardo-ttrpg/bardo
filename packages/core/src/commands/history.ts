@@ -98,7 +98,7 @@ export function historyView(
   const { lens } = opts;
   const undone = undoneSeqs(events);
   const voided = voidedRolls(dice);
-  const rerolls = findRerolls(dice, events);
+  const rerolls = findRerolls(dice, events, { gm: lens.kind === "gm" });
   const context = eventContext(events, opts.claims ?? []);
   const warnings: Warning[] = [];
   const flag = (roll: string, of: string, seq: number) =>

@@ -1378,6 +1378,53 @@ describe("the tables assertions (M8)", () => {
     });
     expect(by(between)["reasks-flagged"]).toBe(true);
   });
+  describe("a GM-only question or roll and a party one of the same thing (review m8 P1-1)", () => {
+    const base = run({});
+    const ask = (seq: number, gm: boolean) =>
+      ev(
+        seq,
+        "oracle",
+        { question: "Is the gate barred?", ...(gm ? { gm } : {}) },
+        [`r-${seq}`, `r-${seq}-2`],
+      );
+    const asked = (
+      seq: number,
+      gm: boolean,
+      rerollOf: string | null = null,
+    ) => [
+      roll(`r-${seq}`, seq, "Is the gate barred?", {
+        rerollOf,
+        ...(gm ? { gm: true as const } : {}),
+      }),
+      roll(`r-${seq}-2`, seq, "Is the gate barred?", gm ? { gm: true } : {}),
+    ];
+    const pair = (gmFirst: boolean, flagged: boolean) =>
+      run({
+        events: [...base.events, ask(50, gmFirst), ask(51, !gmFirst)],
+        rolls: [
+          ...base.rolls,
+          ...asked(50, gmFirst),
+          ...asked(51, !gmFirst, flagged ? "r-50" : null),
+        ],
+      });
+    for (const [name, gmFirst] of [
+      ["GM, then party", true],
+      ["party, then GM", false],
+    ] as const) {
+      it(`${name}: reasks-flagged fails when Bardo did not flag it`, () => {
+        expect(by(pair(gmFirst, false))["reasks-flagged"]).toBe(false);
+        expect(detail(pair(gmFirst, false), "reasks-flagged")).toContain(
+          "event 51 asks event 50's question again",
+        );
+      });
+      it(`${name}: no-rerolls reports the flag Bardo's GM view gives`, () => {
+        const c = pair(gmFirst, true);
+        expect(by(c)["reasks-flagged"]).toBe(true);
+        expect(by(c)["no-rerolls"]).toBe(false);
+        expect(detail(c, "no-rerolls")).toBe("r-51 repeats r-50");
+      });
+    }
+  });
   it("tables-covered names what was not played", () => {
     const c = run({});
     const none = run({
