@@ -253,17 +253,23 @@ const rollKey = (
 ) =>
   `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${reasonKey(r.reason)}`}`;
 
-/** A roll that repeats an earlier one: which, and whether only changes putting back what it did came in between. */
+/**
+ * A roll that repeats an earlier one: which, and what came in between: nothing, or only changes
+ * by hand putting back what a check did (`reverted`: what the first roll did, or what another
+ * check did).
+ */
 export interface Reroll {
   readonly of: string;
-  readonly reverted: boolean;
+  readonly reverted: "first" | "another" | false;
 }
 
-/** How a REROLL message says what came between the two rolls. */
+/** How a REROLL message says what came between the two rolls, truly whichever check was put back. */
 export const rerollBetween = (r: Reroll) =>
-  r.reverted
+  r.reverted === "first"
     ? "after only putting back what the first roll did"
-    : "with nothing happening in between";
+    : r.reverted === "another"
+      ? "after only putting back what another check did"
+      : "with nothing happening in between";
 
 /**
  * Map from a roll id to the id of the earlier roll it repeats, as a view sees the log. The GM sees
@@ -310,11 +316,17 @@ export function rerollsOf(
     // The rolls of one event (a table rolled three times, the oracle's two dice) never repeat each
     // other: a later event's roll repeats the first of them.
     if (prev?.seq === r.seq) continue;
-    if (prev)
+    if (prev) {
+      const between = putBack.filter((p) => p.seq > prev.seq && p.seq < r.seq);
       out.set(r.id, {
         of: prev.id,
-        reverted: putBack.some((seq) => seq > prev.seq && seq < r.seq),
+        reverted: between.some((p) => p.of.has(prev.seq))
+          ? "first"
+          : between.length
+            ? "another"
+            : false,
       });
+    }
     last.set(k, r);
   }
   return out;
@@ -330,12 +342,17 @@ export function rerollsOf(
 function partingEvents(
   events: readonly EventLine[],
   view: { readonly gm: boolean },
-): { parting: number[]; putBack: number[] } {
+): {
+  parting: number[];
+  /** Each hand change that put something back, and the events whose change it put back. */
+  putBack: { readonly seq: number; readonly of: ReadonlySet<number> }[];
+} {
   const undone = undoneSeqs(events);
   const out: number[] = [];
-  const putBack: number[] = [];
-  // each counter or condition a check's effect changed since the last parting event: the values before
-  const before = new Map<string, Set<string>>();
+  const putBack: { seq: number; of: Set<number> }[] = [];
+  // each counter or condition a check's effect changed since the last parting event: each value
+  // before, and the events that changed it from that value
+  const before = new Map<string, Map<string, Set<number>>>();
   const keyOf = (c: HeldChange) => `${c.kind}:${c.holder}#${c.key}`;
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
     if (e.undoes !== null || undone.has(e.seq)) continue;
@@ -352,20 +369,22 @@ function partingEvents(
       if (view.gm || e.data.gm !== true)
         for (const c of held) {
           const k = keyOf(c);
-          const was = before.get(k) ?? new Set<string>();
-          was.add(String(c.before));
+          const was = before.get(k) ?? new Map<string, Set<number>>();
+          const by = was.get(String(c.before)) ?? new Set<number>();
+          by.add(e.seq);
+          was.set(String(c.before), by);
           before.set(k, was);
         }
       continue;
     }
-    const putsBack =
-      spec?.handChange === true &&
-      held.some(
-        (c) =>
-          c.before !== c.after && before.get(keyOf(c))?.has(String(c.after)),
-      );
-    if (putsBack) {
-      putBack.push(e.seq);
+    const of = new Set<number>();
+    if (spec?.handChange === true)
+      for (const c of held)
+        if (c.before !== c.after)
+          for (const seq of before.get(keyOf(c))?.get(String(c.after)) ?? [])
+            of.add(seq);
+    if (of.size) {
+      putBack.push({ seq: e.seq, of });
       continue;
     }
     out.push(e.seq);

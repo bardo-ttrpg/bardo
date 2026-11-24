@@ -303,7 +303,9 @@ export function decideLearn(
         },
       ],
     };
-  const claim: Claim = {
+  // the same sentence told again of a condition they believe otherwise of: the claim they hold
+  // stays one claim, and the event teaches the condition (review m9-fixes-2 P3)
+  const claim: Claim = already ?? {
     id: claimIdFor(
       input,
       ev,
@@ -324,8 +326,8 @@ export function decideLearn(
     ...(named === undefined ? {} : { named }),
     ...(valued === undefined ? {} : { valued }),
   };
-  const write = knowledgeWrite(world.knowledge, [claim]);
-  if ("_tag" in write) return write;
+  const write = already ? null : knowledgeWrite(world.knowledge, [claim]);
+  if (write !== null && "_tag" in write) return write;
   const warnings: Warning[] =
     secretValue !== undefined &&
     stillHidden(
@@ -353,7 +355,7 @@ export function decideLearn(
       ...(quest === null ? {} : { quest }),
       ...(told === null ? {} : { condition: told }),
     },
-    changes: [write],
+    changes: write === null ? [] : [write],
     warnings,
     output: {
       event: ev,

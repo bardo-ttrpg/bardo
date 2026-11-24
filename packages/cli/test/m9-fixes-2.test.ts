@@ -415,12 +415,12 @@ describe("a check's condition lines never tell of a change the view did not see 
 describe("the guide says how to put a party's belief right (P2-A)", () => {
   const g = agentsGuide("X");
   it("names the arrival rule, condition in front of them, and learn --condition", () => {
+    // review m9-fixes-2: meetings are symmetric, and a condition change reads alike whatever the truth was
     expect(g).toMatch(
-      /arrives somewhere .* sees the conditions of everyone there/,
+      /Whenever a party member and someone come to be in one place .* sees that one's conditions/,
     );
-    expect(g).toMatch(
-      /when the truth is so already it changes no file and teaches them/,
-    );
+    expect(g).toMatch(/it is the same event whatever the truth was/);
+    expect(g).toMatch(/No `--gm` change shows in any of these ways/);
     expect(g).toContain("--condition <id>:<name>");
   });
   it("names fight join among the reverts that do not part a re-roll (P2-B)", () => {
@@ -526,7 +526,7 @@ describe("the GM agent is pointed at an NPC's counters, the same way whatever ha
     expect(big.stdout.replace("-10", "-1")).toBe(small.stdout);
     const j1 = await ok(dir, "counter", "hollis", "hp", "-1", "--json");
     expect(j1.json?.data).toMatchObject({
-      gmView: "bardo scene --gm --as hollis",
+      gmView: ["bardo scene --gm --as hollis"],
       atOrBelowZero: null,
     });
     expect(JSON.stringify(j1.json?.warnings)).not.toContain("COUNTER_AT_ZERO");

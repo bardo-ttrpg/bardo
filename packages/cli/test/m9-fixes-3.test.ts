@@ -468,3 +468,66 @@ describe("teaching a timed condition keeps its timer (P3)", () => {
     expect(t.stdout).toContain("Hollis is no longer poisoned");
   });
 });
+
+describe("the P3s of review m9-fixes-2", () => {
+  it("REROLL after putting back another check's change says so; after the first's, as before", async () => {
+    const dir = fresh();
+    await rule(dir, "sethp", "hit: target hp =3");
+    const listen = ["roll", "1d20", "--who", "wren", "--reason", "listen"];
+    await ok(dir, ...listen);
+    const seth = [
+      "roll",
+      "--check",
+      "sethp",
+      "--who",
+      "wren",
+      "--target",
+      "hollis",
+      "--reason",
+      "set",
+    ];
+    await ok(dir, ...seth);
+    await ok(dir, "counter", "hollis", "hp", "=6");
+    const again = await ok(dir, ...listen);
+    expect(again.stdout + again.stderr).toContain(
+      "after only putting back what another check did",
+    );
+    expect(again.stdout + again.stderr).not.toContain(
+      "what the first roll did",
+    );
+    expect((await ok(dir, "history")).stdout).toContain(
+      "after only putting back what another check did",
+    );
+    const dir2 = fresh();
+    await rule(dir2, "sethp", "hit: target hp =3");
+    await ok(dir2, ...seth);
+    await ok(dir2, "counter", "hollis", "hp", "=6");
+    const re = await ok(dir2, ...seth);
+    expect(re.stdout + re.stderr).toContain(
+      "after only putting back what the first roll did",
+    );
+  });
+  it("gmView is a list in counter --json, as in roll --json", async () => {
+    const dir = fresh();
+    const r = await ok(dir, "counter", "hollis", "hp", "-1", "--json");
+    expect(r.json?.data).toMatchObject({
+      gmView: ["bardo scene --gm --as hollis"],
+    });
+  });
+  it("learn --condition with the same sentence again keeps one claim", async () => {
+    const dir = fresh();
+    await ok(dir, "condition", "hollis", "add", "cursed");
+    await ok(dir, "travel", "wren", "tamsin", "--to", "square");
+    await ok(dir, "condition", "hollis", "remove", "cursed");
+    const pale = ["learn", "wren", "Hollis looks pale", "--condition"];
+    await ok(dir, ...pale, "hollis:cursed");
+    await ok(dir, "condition", "hollis", "add", "cursed");
+    const r = await ok(dir, ...pale, "hollis:cursed");
+    expect(r.stdout).toContain("wren learned");
+    const k = read(dir, "knowledge/wren.md");
+    expect(k.split("Hollis looks pale").length - 1).toBe(1);
+    expect(
+      (await ok(dir, "condition", "hollis", "add", "tired")).stdout,
+    ).toContain("Conditions as the party knows them: cursed.");
+  });
+});
