@@ -262,6 +262,7 @@ const RULES = [
   ["heal", "hit: target loses cursed"],
   ["poison", "hit: target gains poisoned for 1h"],
   ["nothing", "hit: target mark +0"],
+  ["daze", "hit: target gains dazed for 10m"],
 ] as const;
 
 describe("a condition change in front of the party reads the same whatever the truth was (P2-1, P2-2)", () => {
@@ -334,6 +335,22 @@ describe("a condition change in front of the party reads the same whatever the t
       [],
       [gmRoll("curse", "wren", "hollis")],
       undoAfter(["condition", "hollis", "remove", "cursed"]),
+    );
+  });
+});
+
+describe("the end of what a --gm change did is the GM's alone (found by the differential test)", () => {
+  it("undo of time passing names no file a --gm condition's end wrote", async () => {
+    await twins(
+      RULES,
+      [],
+      [gmRoll("daze", "hollis", "wren")],
+      [
+        ["time", "advance", "15m"],
+        ["undo"],
+        ["time", "advance", "15m"],
+        ["undo", "--json"],
+      ],
     );
   });
 });

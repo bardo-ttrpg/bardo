@@ -37,6 +37,12 @@ vi.mock("node:crypto", async (importOriginal) => {
 });
 
 const PEOPLE = ["wren", "tamsin", "hollis", "vask", "mira"] as const;
+/** Anyone, most often those beside the party, so that play and the --gm changes meet. */
+const someone = fc.oneof(
+  { weight: 3, arbitrary: fc.constant("hollis" as const) },
+  { weight: 2, arbitrary: fc.constant("wren" as const) },
+  fc.constantFrom("tamsin" as const, "vask" as const, "mira" as const),
+);
 /** How many --gm changes the second runs made, and after how many steps their truths differed. */
 const tally = { hidden: 0, diverged: 0 };
 /** The conditions every person has in the truth, as their files say. */
@@ -74,7 +80,7 @@ const step = fc.oneof(
     weight: 3,
     arbitrary: fc.record({
       kind: fc.constant("condition" as const),
-      holder: fc.constantFrom(...PEOPLE),
+      holder: someone,
       op: fc.constantFrom("add" as const, "remove" as const),
       name: fc.constantFrom(...HIDDEN, "prone"),
       for: fc.constantFrom(null, "10m", "1r"),
@@ -122,7 +128,7 @@ const step = fc.oneof(
 type Step = typeof step extends fc.Arbitrary<infer S> ? S : never;
 
 const gmChange = fc.record({
-  who: fc.constantFrom(...PEOPLE),
+  who: someone,
   op: fc.constantFrom(...GM_OPS),
   condition: fc.constantFrom(...HIDDEN),
 });
@@ -388,17 +394,116 @@ const property = (mixed: boolean) =>
     },
   );
 
+const plain = (step: Step) => ({ step, hidden: [] as GmChange[] });
+const after = (step: Step, ...hidden: GmChange[]) => ({ step, hidden });
+const gm = (
+  who: (typeof PEOPLE)[number],
+  op: (typeof GM_OPS)[number],
+  condition: (typeof HIDDEN)[number],
+): GmChange => ({ who, op, condition });
+const cond = (
+  holder: (typeof PEOPLE)[number],
+  op: "add" | "remove",
+  name: (typeof HIDDEN)[number] | "prone",
+  span: null | "10m" | "1r" = null,
+): Step => ({ kind: "condition", holder, op, name, for: span });
+const UNDO: Step = { kind: "undo" };
+const TIME: Step = { kind: "time", span: "15m" };
+const JAB: Step = { kind: "check", rule: "jab", target: "hollis" };
+/** Pinned plays, one for each way a --gm change has shown so far: they run every time. */
+const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
+  // P2-1, P2-2: a condition change, and its undo, whatever the truth was
+  [
+    [
+      after(cond("hollis", "add", "cursed"), gm("hollis", "gains", "cursed")),
+      plain(UNDO),
+      after(
+        cond("hollis", "remove", "cursed"),
+        gm("hollis", "gains", "cursed"),
+      ),
+      plain(UNDO),
+      plain(cond("hollis", "add", "cursed")),
+      after(cond("hollis", "add", "cursed"), gm("hollis", "loses", "cursed")),
+    ],
+  ],
+  // P2-4: a round trip, and a party member's walk-in, after a --gm curse
+  [
+    [
+      after({ kind: "travel", to: "square" }, gm("hollis", "gains", "cursed")),
+      plain({ kind: "travel", to: "lantern-inn" }),
+      after(
+        { kind: "move", who: "tamsin", to: "square" },
+        gm("wren", "gains", "hexed"),
+      ),
+      plain({ kind: "move", who: "tamsin", to: "lantern-inn" }),
+    ],
+  ],
+  // a timed condition they saw ends for them on its time, whatever a --gm change did to it;
+  // and the end of a --gm one is no one's, nor is its file in undo
+  [
+    [
+      plain(cond("hollis", "add", "dazed", "10m")),
+      after(
+        TIME,
+        gm("hollis", "loses", "dazed"),
+        gm("wren", "gains for 10m", "cursed"),
+      ),
+      plain(UNDO),
+      plain(TIME),
+    ],
+  ],
+  // the time left they see is theirs: a --gm change sets a new end a minute later
+  [
+    [
+      plain(cond("hollis", "add", "dazed", "10m")),
+      plain({ kind: "fight", action: "start" }),
+      plain({ kind: "fight", action: "turn" }),
+      after(
+        { kind: "fight", action: "turn" },
+        gm("hollis", "gains for 10m", "dazed"),
+      ),
+      plain({ kind: "fight", action: "end" }),
+    ],
+  ],
+  // a check's change, and its undo, read alike; the order of conditions is the view's
+  [
+    [
+      after(
+        { kind: "check", rule: "hexmark", target: "hollis" },
+        gm("hollis", "gains", "hexed"),
+      ),
+      plain(UNDO),
+      plain(cond("hollis", "add", "cursed")),
+      after(
+        { kind: "check", rule: "hexmark", target: "hollis" },
+        gm("hollis", "loses", "cursed"),
+      ),
+    ],
+  ],
+  // a hand change that puts back what a check did keeps the re-roll a re-roll in both
+  [
+    [
+      plain(JAB),
+      after(cond("hollis", "remove", "dazed"), gm("hollis", "loses", "dazed")),
+      plain(JAB),
+    ],
+  ],
+];
+
 describe("no player view tells what a --gm change did (noninterference)", () => {
   const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
   it("--gm checks that only add and remove conditions (property)", async () => {
     tally.hidden = tally.diverged = 0;
-    await fc.assert(property(false), { numRuns: runs });
+    await fc.assert(property(false), { numRuns: runs, examples: EXAMPLES });
     expect(tally.hidden).toBeGreaterThan(0);
     expect(tally.diverged).toBeGreaterThan(0);
   }, 900_000);
   it("--gm checks that also change a counter only the GM sees (property)", async () => {
     tally.hidden = tally.diverged = 0;
-    await fc.assert(property(true), { numRuns: Math.ceil(runs / 2) });
+    await fc.assert(property(true), {
+      numRuns: Math.ceil(runs / 2),
+      examples: EXAMPLES,
+    });
     expect(tally.hidden).toBeGreaterThan(0);
     expect(tally.diverged).toBeGreaterThan(0);
   }, 900_000);

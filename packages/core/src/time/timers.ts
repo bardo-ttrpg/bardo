@@ -122,7 +122,15 @@ export function endTimed(
   for (const m of masks)
     if (ends(m))
       ended.push({ holder: m.holder, condition: m.condition, shown: true });
-  const after = entitiesAfter(entities, truth.changes);
+  // an end in the party's world writes its holder's file, as an end in the truth does: undo then
+  // names the same files whatever the truth was
+  const changed = withHeaderEdits(
+    truth.changes,
+    entities,
+    ended.filter((e) => e.shown).map((e) => e.holder),
+    (h) => h,
+  );
+  const after = entitiesAfter(entities, changed);
   const left = masks
     .map(
       (m): Mask =>
@@ -145,7 +153,7 @@ export function endTimed(
   ended.sort((a, b) =>
     order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0,
   );
-  return { changes: truth.changes, ended, timers: keep, masks: left };
+  return { changes: changed, ended, timers: keep, masks: left };
 }
 
 /** Due when the clock reaches `to`, and (with a round) when that round of the fight begins; `round` null: the fight ends. */

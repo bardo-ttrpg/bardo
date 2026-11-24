@@ -30,6 +30,8 @@ export interface UndoOutput {
   readonly command: string;
   readonly summary: string;
   readonly files: readonly string[];
+  /** What each file held before the undone event: what undo writes back. */
+  readonly before?: Readonly<Record<string, string | null>>;
   readonly voided: readonly string[];
   readonly seq: number;
 }
@@ -97,13 +99,20 @@ export function undoView(
       ? eventFor(view.lens, target, eventContext(events, view.claims ?? []))
       : null;
   const gmOnly = shown === null && target?.data.gm === true;
+  const gmEnds =
+    view && view.lens.kind !== "gm" && target ? gmEndsOf(target) : () => false;
+  const { before, ...rest } = o;
   return {
-    ...o,
+    ...rest,
     command: gmOnly ? null : o.command,
     files: gmOnly
       ? []
       : o.files
           .filter((path) => near(path, prior.get(path) ?? null))
+          .filter(
+            (path) =>
+              !gmEnds(path, prior.get(path) ?? null, before?.[path] ?? null),
+          )
           .map((path) => restoredFile(path, view, prior.get(path) ?? null)),
     voided: gmOnly ? [] : o.voided,
     summary: shown,
@@ -111,6 +120,59 @@ export function undoView(
   };
 }
 export type UndoView = ReturnType<typeof undoView>;
+
+/**
+ * Whether undo restores an entity file only from GM-only ends (time/masks.ts) of an event that
+ * passed time: the conditions a --gm change left to end, which no player view sees. Undo of the
+ * same event without them writes no such file, so a player view must not hear of it either
+ * (review m9-fixes-2, noninterference).
+ */
+function gmEndsOf(target: EventLine) {
+  const ended = Array.isArray(target.data.ended) ? target.data.ended : [];
+  const gm = new Set(
+    ended.flatMap((x) =>
+      isRecord(x) &&
+      x.gm === true &&
+      typeof x.holder === "string" &&
+      typeof x.condition === "string"
+        ? [`${x.holder}#${x.condition}`]
+        : [],
+    ),
+  );
+  // a holder an end the party sees wrote too: that file is named, as it would be without the --gm change
+  const seen = new Set(
+    ended.flatMap((x) =>
+      isRecord(x) && x.gm !== true && typeof x.holder === "string"
+        ? [x.holder]
+        : [],
+    ),
+  );
+  if (gm.size === 0) return () => false;
+  const header = (text: string | null) => {
+    if (text === null) return null;
+    try {
+      return parseEntityFile(text).header ?? null;
+    } catch {
+      return null;
+    }
+  };
+  return (_path: string, now: string | null, was: string | null) => {
+    const a = header(now);
+    const b = header(was);
+    if (a === null || b === null || a.id !== b.id || seen.has(a.id))
+      return false;
+    const changed = [
+      ...a.conditions.filter((c) => !b.conditions.includes(c)),
+      ...b.conditions.filter((c) => !a.conditions.includes(c)),
+    ];
+    return (
+      changed.length > 0 &&
+      changed.every((c) => gm.has(`${a.id}#${c}`)) &&
+      JSON.stringify({ ...a, conditions: [] }) ===
+        JSON.stringify({ ...b, conditions: [] })
+    );
+  };
+}
 
 /**
  * Whether a player view may hear that undo restored a file: any file but a person's, a thing's
@@ -314,6 +376,7 @@ export function decideUndo(
       command: target.command,
       summary: target.summary,
       files: blob.files.map((f) => f.path),
+      before: Object.fromEntries(blob.files.map((f) => [f.path, f.before])),
       voided: target.rolls,
       seq: ctx.seq,
     },
