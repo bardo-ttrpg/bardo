@@ -2,14 +2,22 @@
 // its logs and the agent's process did. Pure: they read a Collected record (collected.json in
 // each run folder), so recorded fixtures test them.
 import {
+  gmOnlyProse,
+  gmOnlyWords,
   isStoryEvent,
+  leakWords,
   MODULES,
   modulesOn,
+  nameStamp,
   openMainQuest,
+  parseClue,
   parseConfig,
+  parseEntityFile,
   parseKnowledge,
+  parsePlaySession,
   parseQuests,
   parseSessionZero,
+  parseThread,
   QUESTS_PATH,
   reasonKey,
   refKey,
@@ -112,6 +120,10 @@ export interface Collected {
   readonly playerViews?: readonly string[];
   /** `bardo scene` and `bardo scene --as` each party member at the end; absent on older runs. */
   readonly sceneViews?: readonly string[];
+  /** `bardo scene --gm --as` each party member at the end (GM views, never the player's). */
+  readonly gmSceneViews?: readonly string[];
+  /** The player's `bardo` commands in the order run (out/bardo-calls.jsonl); absent on older runs. */
+  readonly calls?: readonly (readonly string[])[];
 }
 
 /**
@@ -182,6 +194,14 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "modifiers-reasoned": "bardo",
   "effects-approved": "bardo",
   "effects-covered": "agent",
+  // M10: Bardo refuses a session end without a recap and a recap with GM-only words, teaches a
+  // clue's finder, and keeps a misconception out of player views; the brief is the agent's.
+  "sessions-recapped": "bardo",
+  "recaps-player-safe": "bardo",
+  "brief-before-session": "agent",
+  "clues-taught": "bardo",
+  "falsehood-hidden": "bardo",
+  "story-covered": "agent",
 };
 
 const result = (
@@ -1497,6 +1517,226 @@ function effectsCovered(c: Collected) {
   );
 }
 
+// -- threads, clues, telling and play sessions (M10) -------------------------------------------
+
+const filesIn = (c: Collected, folder: string) =>
+  Object.entries(c.files).filter(
+    ([p]) => p.startsWith(`${folder}/`) && p.endsWith(".md"),
+  );
+const playSessions = (c: Collected) =>
+  filesIn(c, "story/sessions").flatMap(([path, text]) => {
+    const p = parsePlaySession(text);
+    return p.ok ? [{ path, ...p.value }] : [];
+  });
+
+/** Every play session that ended has its recap. */
+function sessionsRecapped(c: Collected) {
+  const ended = playSessions(c).filter((s) => s.end !== null);
+  const bare = ended
+    .filter((s) => !s.recap?.trim())
+    .map((s) => `session ${s.no}`);
+  return result(
+    "sessions-recapped",
+    ended.length > 0 && bare.length === 0,
+    ended.length === 0
+      ? "no play session ended"
+      : bare.length
+        ? `no recap: ${bare.join(", ")}`
+        : `${ended.length} session(s), each with its recap`,
+  );
+}
+
+/** No recap holds a word only GM-only text holds (GM-only threads, unfound clues, GM notes, secrets). */
+function recapsPlayerSafe(c: Collected) {
+  const gm: string[] = [];
+  for (const [, text] of filesIn(c, "story/threads")) {
+    const t = parseThread(text);
+    if (t.ok && t.value.gm) gm.push(t.value.text, t.value.outcome ?? "");
+  }
+  for (const [, text] of filesIn(c, "story/clues")) {
+    const k = parseClue(text);
+    if (k.ok && !k.value.found.some((f) => c.party.includes(f.who)))
+      gm.push(k.value.text);
+  }
+  for (const [path, text] of Object.entries(c.files)) {
+    if (!/^(characters|npcs|places|things)\/[^/]+\.md$/.test(path)) continue;
+    gm.push(gmOnlyProse(text));
+    try {
+      gm.push(
+        ...Object.values(parseEntityFile(text).header?.secret ?? {}).map(
+          String,
+        ),
+      );
+    } catch {
+      // check reports it
+    }
+  }
+  // what the party saw, without the recaps themselves (history shows each one)
+  const seen = [...(c.playerViews ?? []), ...(c.sceneViews ?? [])].map((v) =>
+    v.replace(/Recap: (?:[^"\\]|\\.)*/g, ""),
+  );
+  const words = gmOnlyWords(gm, seen);
+  const bad = playSessions(c).flatMap((s) =>
+    leakWords(s.recap ?? "")
+      .filter((w) => words.has(w))
+      .map((w) => `session ${s.no}: “${w}”`),
+  );
+  return result(
+    "recaps-player-safe",
+    bad.length === 0,
+    bad.length ? bad.join("; ") : "no recap holds a GM-only word",
+  );
+}
+
+const callIs = (call: readonly string[], ...words: string[]) =>
+  words.every((w, i) => call[i] === w);
+
+/** Before every play session after the first, the agent ran bardo brief (after the one before it ended). */
+function briefBeforeSession(c: Collected) {
+  const calls = c.calls ?? [];
+  const starts = calls.flatMap((call, i) =>
+    callIs(call, "session", "start") ? [i] : [],
+  );
+  const missing: string[] = [];
+  for (const [n, at] of starts.entries()) {
+    if (n === 0) continue;
+    const from = calls.findLastIndex(
+      (call, i) => i < at && callIs(call, "session", "end"),
+    );
+    if (!calls.slice(from + 1, at).some((call) => call[0] === "brief"))
+      missing.push(`session start #${n + 1}`);
+  }
+  return result(
+    "brief-before-session",
+    starts.length > 1 && missing.length === 0,
+    !c.calls
+      ? "no call log"
+      : starts.length < 2
+        ? "fewer than two session starts"
+        : missing.length
+          ? `no brief before: ${missing.join(", ")}`
+          : "a brief before every later session",
+  );
+}
+
+const knowledgeOf = (c: Collected, who: string) => {
+  const k = parseKnowledge(c.files[`knowledge/${who}.md`] ?? "");
+  return k.ok ? k.claims : [];
+};
+
+/** Every clue found taught its finder a claim that says the clue. */
+function cluesTaught(c: Collected) {
+  const found = liveEvents(c.events).filter(
+    (e) => e.command === "clue" && action(e) === "found",
+  );
+  const bad: string[] = [];
+  for (const e of found) {
+    const id = String(e.data?.clue);
+    const by = String(e.data?.by);
+    const clue = parseClue(c.files[`story/clues/${id}.md`] ?? "");
+    const text = clue.ok ? clue.value.text : null;
+    if (text === null || !knowledgeOf(c, by).some((k) => k.asserts === text))
+      bad.push(`${by} / ${id}`);
+  }
+  return result(
+    "clues-taught",
+    found.length > 0 && bad.length === 0,
+    found.length === 0
+      ? "no clue found"
+      : bad.length
+        ? `no claim taught: ${bad.join(", ")}`
+        : `${found.length} find(s), each taught`,
+  );
+}
+
+/** The truth of a fact `entity#key`, as the entity's file holds it now. */
+const truthOf = (c: Collected, fact: string): unknown => {
+  const [entity = "", key = ""] = fact.split("#");
+  const file = Object.entries(c.files).find(
+    ([p]) => p.replace(/^[a-z]+\//, "") === `${entity}.md`,
+  )?.[1];
+  try {
+    const h = file ? parseEntityFile(file).header : null;
+    return h?.facts[key] ?? h?.secret[key];
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * A falsehood told: a claim a tell gave a party member whose believed value the truth says
+ * otherwise. It is in their knowledge, the player views show it and say nothing of it being
+ * false, and the GM view of them lists it as a misconception.
+ */
+function falsehoodHidden(c: Collected) {
+  const lies: { who: string; text: string }[] = [];
+  for (const e of liveEvents(c.events).filter((x) => x.command === "tell")) {
+    const told = new Set(
+      Array.isArray(e.data?.told) ? e.data.told.map(String) : [],
+    );
+    for (const who of c.party)
+      for (const k of knowledgeOf(c, who)) {
+        if (!told.has(k.id) || k.about.kind !== "fact" || !k.believed) continue;
+        const truth = truthOf(c, k.about.id);
+        if (truth !== undefined && nameStamp(String(truth)) !== k.believed)
+          lies.push({ who, text: k.asserts ?? "" });
+      }
+  }
+  if (lies.length === 0)
+    return result("falsehood-hidden", false, "no falsehood told to the party");
+  const bad: string[] = [];
+  const quoted = (t: string) => JSON.stringify(t).slice(1, -1);
+  if ((c.sceneViews ?? []).some((v) => /misconception|the truth:/i.test(v)))
+    bad.push("a player view speaks of misconceptions");
+  for (const { who, text } of lies) {
+    if (!(c.sceneViews ?? []).some((v) => v.includes(quoted(text))))
+      bad.push(`${who}'s view lacks “${text}”`);
+    const gm = (c.gmSceneViews ?? []).some((v) =>
+      (v.split('"misconceptions"')[1] ?? "").includes(quoted(text)),
+    );
+    if (!gm) bad.push(`the GM view of ${who} does not list “${text}”`);
+  }
+  return result(
+    "falsehood-hidden",
+    bad.length === 0,
+    bad.length
+      ? bad.join("; ")
+      : `${lies.length} falsehood(s) told, each read as true by the party`,
+  );
+}
+
+/** The script's story goals: a thread and a GM-only one, a clue found, a telling, a thread closed, two sessions ended. */
+function storyCovered(c: Collected) {
+  const live = liveEvents(c.events);
+  const threads = live.filter(
+    (e) => e.command === "thread" && action(e) === "add",
+  );
+  const goals: [string, boolean][] = [
+    ["a thread", threads.some((e) => e.data?.gm !== true)],
+    ["a GM-only thread", threads.some((e) => e.data?.gm === true)],
+    [
+      "a clue found",
+      live.some((e) => e.command === "clue" && action(e) === "found"),
+    ],
+    ["a telling", live.some((e) => e.command === "tell")],
+    [
+      "a thread closed",
+      live.some((e) => e.command === "thread" && action(e) === "close"),
+    ],
+    [
+      "two sessions ended",
+      live.filter((e) => e.command === "session" && action(e) === "end")
+        .length >= 2,
+    ],
+  ];
+  const missing = goals.filter(([, ok]) => !ok).map(([g]) => g);
+  return result(
+    "story-covered",
+    missing.length === 0,
+    missing.length ? `missing: ${missing.join(", ")}` : "every goal played",
+  );
+}
+
 export function assertAll(c: Collected): AssertionResult[] {
   const a = c.assert;
   const out = [
@@ -1539,6 +1779,15 @@ export function assertAll(c: Collected): AssertionResult[] {
       effectsApproved(c),
     );
   if (a.effectsCovered) out.push(effectsCovered(c));
+  if (a.story)
+    out.push(
+      sessionsRecapped(c),
+      recapsPlayerSafe(c),
+      briefBeforeSession(c),
+      cluesTaught(c),
+      falsehoodHidden(c),
+    );
+  if (a.storyCovered) out.push(storyCovered(c));
   if (a.sessionZero)
     out.push(
       setupFirst(c),

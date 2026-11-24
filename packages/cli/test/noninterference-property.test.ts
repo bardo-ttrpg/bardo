@@ -278,6 +278,12 @@ const VIEWS = [
   ["quest", "list"],
   ["session"],
   ["session", "draft"],
+  ["brief"],
+  ["brief", "--for", "tamsin", "--long"],
+  ["search", "debt"],
+  ["search", "vask loyal"],
+  ["search", "smugglers tunnel"],
+  ["search", "the", "--limit", "50"],
 ];
 
 interface Ev {
@@ -324,6 +330,7 @@ class Run {
       )
       .replace(/\bevent (\d+)/g, (_, n) => `event ${name(n)}`)
       .replace(/^(\d+) /gm, (_, n) => `${name(n)} `)
+      .replace(/^- (\d+) /gm, (_, n) => `- ${name(n)} `)
       .replace(/\b(th|cl)(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
       .replace(/\bk_[0-9a-f]+/g, "k_#")
       .replace(/\btold\.[a-z0-9_-]+\.[0-9a-f]{16}\b/g, "told.#")

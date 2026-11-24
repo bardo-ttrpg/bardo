@@ -20,6 +20,8 @@ GLOBAL FLAGS
 
 SUBCOMMANDS
   init         Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md and the folders
+  brief        Your brief: limits, now, the fight, the last recap, quests, threads and what happened, capped in words; --gm adds what the party does not know
+  search       Search what the view may see: entities, history, knowledge, quests, threads, clues, tables and rules
   setup        Session zero: the next setup question to ask the player; --all lists every question and answer
   session      Play sessions: the numbered sessions and their recaps; start, draft, end
   module       The modules: which are on, and what each is good for; on|off <id>... switches them

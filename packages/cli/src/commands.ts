@@ -1,5 +1,6 @@
 import { Command } from "effect/cli";
 import { add } from "./commands/add.ts";
+import { brief, searchCommand } from "./commands/brief.ts";
 import { check } from "./commands/check.ts";
 import { condition, counter } from "./commands/counter.ts";
 import { fight } from "./commands/fight.ts";
@@ -30,6 +31,8 @@ import { world } from "./commands/world.ts";
 export const command = bardo.pipe(
   Command.withSubcommands([
     init,
+    brief,
+    searchCommand,
     setup,
     session,
     module,

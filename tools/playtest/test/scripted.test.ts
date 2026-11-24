@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import type { Options, ScriptName } from "../src/args.ts";
+import { assertAll } from "../src/assertions.ts";
 import { markedProcesses } from "../src/proc.ts";
 import { DIST, playRun } from "../src/run.ts";
 import { loadScript } from "../src/script.ts";
@@ -195,6 +196,59 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     expect(
       readFileSync(join(r.runDir, "campaign/npcs/grey-wolf.md"), "utf8"),
     ).toContain("- defeated");
+  }, 120_000);
+
+  it("story: two play sessions with recaps, a brief before the second, threads, a clue found and a falsehood told", async () => {
+    const r = await playRun(options("story"), loadScript("story"), env);
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const c = r.collected;
+    const by = (x: typeof c) =>
+      Object.fromEntries(assertAll(x).map((a) => [a.id, a.pass]));
+    for (const id of [
+      "sessions-recapped",
+      "recaps-player-safe",
+      "brief-before-session",
+      "clues-taught",
+      "falsehood-hidden",
+      "story-covered",
+    ])
+      expect(by(c)[id], id).toBe(true);
+    // each fails on what it guards against
+    const second = (c.calls ?? []).findLastIndex(
+      (x) => x[0] === "session" && x[1] === "start",
+    );
+    expect(
+      by({
+        ...c,
+        calls: (c.calls ?? []).filter(
+          (x, i) => !(x[0] === "brief" && i < second && i > 2),
+        ),
+      })["brief-before-session"],
+    ).toBe(false);
+    const files = { ...c.files };
+    files["story/sessions/s1.md"] = (
+      files["story/sessions/s1.md"] ?? ""
+    ).replace("Looking around", "Someone is hiding at night; looking around");
+    expect(by({ ...c, files })["recaps-player-safe"]).toBe(false);
+    expect(
+      by({ ...c, files: { ...c.files, "knowledge/wren.md": "" } })[
+        "clues-taught"
+      ],
+    ).toBe(false);
+    expect(by({ ...c, gmSceneViews: [] })["falsehood-hidden"]).toBe(false);
+    expect(
+      by({
+        ...c,
+        sceneViews: [...(c.sceneViews ?? []), '"misconceptions":[]'],
+      })["falsehood-hidden"],
+    ).toBe(false);
+    const recapless = { ...c.files };
+    recapless["story/sessions/s2.md"] = (
+      recapless["story/sessions/s2.md"] ?? ""
+    ).replace(/## Recap[\s\S]*$/, "");
+    expect(by({ ...c, files: recapless })["sessions-recapped"]).toBe(false);
   }, 120_000);
 
   it("a real agent refuses to start without bubblewrap, before making a run folder", async () => {

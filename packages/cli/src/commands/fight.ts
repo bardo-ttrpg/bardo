@@ -39,7 +39,7 @@ import {
 } from "./shared.ts";
 import { endedLines, firedLines } from "./time.ts";
 
-const fightLines = (v: FightView) => {
+export const fightLines = (v: FightView) => {
   const sides = [...new Set(v.order.flatMap((c) => (c.side ? [c.side] : [])))];
   return [
     `Round ${v.round}${v.current ? `: ${v.current.name}'s turn` : ": whoever had the turn has left; bardo fight turn passes it on"}.`,

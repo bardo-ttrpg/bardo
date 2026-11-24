@@ -5,8 +5,8 @@
 // command run from any other folder still plays this campaign (re-review F2). The bubblewrap
 // sandbox is the real boundary; this is a second layer. Only node: built-ins here, since every
 // bardo call loads this file.
-import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { appendFileSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** Flags that take a value, as `--flag value` or `--flag=value`. */
@@ -68,6 +68,25 @@ export function shimRefusal(
   return null;
 }
 
+/** Set on the harness's own commands, which the call log leaves out. */
+export const HARNESS_ENV = "BARDO_PLAYTEST_HARNESS";
+
+/** Where a run keeps the `bardo` commands its player ran, in order: one JSON array per line. */
+export const callsPath = (campaign: string) =>
+  join(dirname(campaign), "out", "bardo-calls.jsonl");
+
+/** Appends one command to the run's call log; a log it cannot write is no reason to fail. */
+export function logCall(campaign: string, args: readonly string[]) {
+  try {
+    appendFileSync(
+      callsPath(campaign),
+      `${JSON.stringify(withoutCampaign(args))}\n`,
+    );
+  } catch {
+    // the assertions that read the log then find no such call
+  }
+}
+
 /** `args` without --campaign and its value (the shim sets BARDO_CAMPAIGN instead). */
 export function withoutCampaign(args: readonly string[]): string[] {
   const out: string[] = [];
@@ -102,6 +121,7 @@ if (import.meta.main) {
     else process.stderr.write(`error PLAYTEST_REFUSED: ${why}\n`);
     process.exit(2);
   }
+  if (process.env[HARNESS_ENV] !== "1") logCall(campaign, args);
   // The run's campaign, whatever folder the command came from. A --campaign that passed
   // names it already, perhaps relative to the old folder: dropped, BARDO_CAMPAIGN says it.
   process.chdir(campaign);

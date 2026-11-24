@@ -3,6 +3,7 @@ export * from "./campaign/fileKinds.ts";
 export * from "./campaign/guideFile.ts";
 export * from "./campaign/path.ts";
 export * from "./commands/add.ts";
+export * from "./commands/brief.ts";
 export * from "./commands/check.ts";
 export * from "./commands/counter.ts";
 export * from "./commands/effects.ts";

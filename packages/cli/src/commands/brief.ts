@@ -1,0 +1,567 @@
+import {
+  answerOf,
+  BRIEF_WORDS,
+  type BriefSection,
+  believedConditions,
+  believedCounters,
+  briefText,
+  type Claim,
+  clockView,
+  clueList,
+  composeBrief,
+  defaultEngine,
+  type Entity,
+  eventContext,
+  eventFor,
+  factHistory,
+  fightStatus,
+  fightView,
+  formatDuration,
+  gmOnlyProse,
+  HIDDEN,
+  heldHistory,
+  isModuleOn,
+  isRefusal,
+  LONG_BRIEF_WORDS,
+  lastRecapped,
+  limitsOf,
+  MAX_SEARCH_TEXT,
+  minutesPerDay,
+  misconceptionsOf,
+  modulesOn,
+  parseEngine,
+  questLine,
+  questList,
+  readSessionZero,
+  runningSession,
+  SEARCH_KINDS,
+  type SearchDoc,
+  type SearchKind,
+  search,
+  standingAt,
+  stripForPlayer,
+  stripGmOnly,
+  threadList,
+  undoneSeqs,
+} from "@bardo/core";
+import { Effect, type Option } from "effect";
+import { Argument, Command, Flag } from "effect/cli";
+import { bardoError } from "../errors.ts";
+import { lensOf, lensSource } from "../lens.ts";
+import { erased, type Success } from "../output.ts";
+import type { Store } from "../store.ts";
+import { fightLines } from "./fight.ts";
+import { questsOf } from "./quest.ts";
+import { sessionsOf } from "./session.ts";
+import {
+  calendarOf,
+  gmFlag,
+  gmMark,
+  open,
+  opt,
+  run,
+  viewSpec,
+} from "./shared.ts";
+import { cluesOf, threadsOf } from "./storyFiles.ts";
+import { tableFiles } from "./table.ts";
+
+const forFlag = Flag.String("for").pipe(
+  Flag.withDescription(
+    "As one party character knows it (with --gm: what any character or NPC knows)",
+  ),
+  Flag.optional,
+);
+
+const value = (v: unknown) => (typeof v === "string" ? v : String(v));
+const kv = (o: Readonly<Record<string, unknown>>) =>
+  Object.entries(o)
+    .map(([k, v]) => `${k} ${value(v)}`)
+    .join(", ");
+
+/** Everything the view may read, for the brief and for search. */
+const viewed = (
+  store: Store,
+  input: { for: Option.Option<string>; gm: boolean },
+) =>
+  Effect.gen(function* () {
+    const spec = yield* viewSpec({ as: input.for, gm: input.gm });
+    const read = yield* lensSource(store, spec);
+    const { lens, config, entities, claims } = yield* lensOf(read);
+    const st = yield* store.state;
+    const engine = parseEngine(st) ?? defaultEngine;
+    const { calendar } = yield* calendarOf(store);
+    const gate = yield* store.setupWorld;
+    const { events, dice } = yield* store.logs;
+    return {
+      spec,
+      lens,
+      config,
+      entities,
+      claims: claims as readonly Claim[],
+      st,
+      engine,
+      calendar,
+      gate,
+      events: events.lines,
+      dice: dice.lines,
+      quests: yield* questsOf(store),
+      threads: yield* threadsOf(store),
+      clues: yield* cluesOf(store),
+      sessions: yield* sessionsOf(store),
+    };
+  });
+
+const placeOf = (
+  e: Entity | undefined,
+  standing: ReadonlyMap<string, Entity>,
+) => {
+  const at = e?.header.at ?? null;
+  return at !== null && standing.get(at)?.header.kind === "place" ? at : null;
+};
+
+export const brief = Command.make(
+  "brief",
+  {
+    gm: gmFlag,
+    for: forFlag,
+    long: Flag.Boolean("long").pipe(
+      Flag.withDescription(
+        `About ${LONG_BRIEF_WORDS} words instead of ${BRIEF_WORDS}`,
+      ),
+      Flag.withDefault(false),
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const v = yield* viewed(store, input);
+        const { lens, config, engine, calendar } = v;
+        const gm = lens.kind === "gm";
+        const standing = standingAt(v.entities, calendar, engine.clock);
+        const held = heldHistory(v.gate.events);
+        const viewers =
+          v.spec.kind === "character" ? [v.spec.id] : config.party;
+        const sections: BriefSection[] = [];
+        const zero = readSessionZero(v.gate.sessionZeroText, v.gate.phase);
+        const limits = isRefusal(zero)
+          ? null
+          : limitsOf(answerOf(zero, "limits"));
+        if (limits)
+          sections.push({
+            title: "Limits (lines and veils, always)",
+            lines: [limits],
+            priority: 0,
+          });
+        // now: the time, where the party is, the party, the people there
+        const now: string[] = [];
+        if (v.gate.phase === "setup")
+          now.push(
+            "Session zero is not finished: run bardo setup before play.",
+          );
+        const running = runningSession(v.sessions);
+        now.push(
+          `${clockView(engine.clock, calendar).text}. ${running ? `Play session ${running.no}${running.title ? ` (${running.title})` : ""} is running.` : "No play session is running: bardo session start."}`,
+        );
+        const places = [
+          ...new Set(
+            viewers.flatMap((id) => {
+              const p = placeOf(standing.get(id), standing);
+              return p ? [p] : [];
+            }),
+          ),
+        ];
+        const name = (id: string) => lens.display(id).name;
+        const conditionsOf = (e: Entity) =>
+          gm
+            ? e.header.conditions
+            : believedConditions(e, lens.viewers, held, engine.masks)
+                .conditions;
+        for (const id of viewers) {
+          const e = standing.get(id);
+          if (!e) continue;
+          const counters = Object.fromEntries(
+            Object.entries(
+              gm ? e.header.counters : believedCounters(e, held),
+            ).map(([k, c]) => [k, lens.hides(id, k) ? HIDDEN : c]),
+          );
+          const cs = conditionsOf(e);
+          const at = placeOf(e, standing);
+          now.push(
+            `${name(id)}${at ? ` at ${name(at)}` : " (nowhere)"}${Object.keys(counters).length ? `: ${kv(counters)}` : ""}${cs.length ? ` [${cs.join(", ")}]` : ""}`,
+          );
+        }
+        const present = [...standing.values()]
+          .filter(
+            (e) =>
+              e.header.kind === "npc" &&
+              places.includes(placeOf(e, standing) ?? ""),
+          )
+          .sort((a, b) => (a.header.id < b.header.id ? -1 : 1));
+        for (const e of present) {
+          const cs = conditionsOf(e);
+          now.push(
+            `Here: ${name(e.header.id)}${cs.length ? ` [${cs.join(", ")}]` : ""}`,
+          );
+        }
+        sections.push({ title: "Now", lines: now, priority: 1 });
+        if (engine.fight && isModuleOn(config, "combat"))
+          sections.push({
+            title: "The fight",
+            lines: fightLines(
+              fightView(lens, v.entities, {
+                action: "status",
+                ...fightStatus(engine.fight),
+              }),
+            ),
+            priority: 2,
+          });
+        const recap = lastRecapped(v.sessions);
+        if (recap)
+          sections.push({
+            title: `Last recap (session ${recap.no})`,
+            lines: [
+              (recap.recap ?? "").replace(/\s+/g, " "),
+              ...(gm && recap.gmRecap
+                ? [`GM recap: ${recap.gmRecap.replace(/\s+/g, " ")}`]
+                : []),
+            ],
+            priority: 3,
+          });
+        const story = {
+          threads: v.threads,
+          clues: v.clues,
+          quests: v.quests,
+          claims: v.claims,
+        };
+        sections.push({
+          title: "Open quests",
+          lines: questList(
+            v.quests,
+            lens,
+            { claims: v.claims, engine, calendar, clues: v.clues },
+            { open: true },
+          ).map(questLine),
+          priority: 4,
+        });
+        sections.push({
+          title: "Open threads",
+          lines: threadList(lens, story).map(
+            (t) =>
+              `${t.threadId}${t.gmOnly ? " [GM only]" : ""}: ${t.threadText}`,
+          ),
+          priority: 5,
+        });
+        if (gm) {
+          // the people here: their profile, what they know that matters, what they believe wrongly
+          const facts = factHistory(v.gate.events);
+          const people: string[] = [];
+          for (const e of present) {
+            const k = yield* store.knowledge(e.header.id);
+            const profile = [
+              kv(e.header.facts),
+              ...(Object.keys(e.header.secret).length
+                ? [`secret ${kv(e.header.secret)}`]
+                : []),
+            ]
+              .filter(Boolean)
+              .join("; ");
+            const known = [...k.claims]
+              .filter((c) => c.state !== "forgotten" && c.asserts)
+              .sort((a, b) => b.at - a.at)
+              .slice(0, 3)
+              .map((c) => c.asserts);
+            const notes = gmOnlyProse(e.body).replace(/\s+/g, " ").trim();
+            people.push(
+              `${name(e.header.id)}${profile ? `: ${profile}` : ""}${notes ? `. GM notes: ${notes}` : ""}${known.length ? `. Knows: ${known.join(" ")}` : ""}`,
+            );
+            for (const m of misconceptionsOf(
+              e.header.id,
+              k.claims,
+              v.entities,
+              facts,
+            ))
+              people.push(
+                `${name(e.header.id)} wrongly believes: ${m.text} (the truth: ${m.fact} = ${value(m.truth)})`,
+              );
+          }
+          sections.push({
+            title: "The people here (GM)",
+            lines: people,
+            priority: 6,
+          });
+          const here = new Set([...places, ...present.map((e) => e.header.id)]);
+          const things = [...standing.values()]
+            .filter(
+              (e) =>
+                e.header.kind === "thing" &&
+                e.header.at !== null &&
+                here.has(e.header.at),
+            )
+            .map((e) => e.header.id);
+          for (const t of things) here.add(t);
+          const day = minutesPerDay(calendar);
+          sections.push({
+            title: "Hidden here and ahead (GM)",
+            lines: [
+              ...v.clues
+                .filter(
+                  (c) =>
+                    c.at !== null &&
+                    here.has(c.at) &&
+                    !c.found.some((f) => config.party.includes(f.who)),
+                )
+                .map(
+                  (c) =>
+                    `Unfound clue ${c.id} at ${name(c.at ?? "")}: ${c.text}`,
+                ),
+              ...[...engine.schedule.pending]
+                .sort((a, b) => a.due - b.due)
+                .slice(0, 5)
+                .map(
+                  (c) =>
+                    `${c.id} in ${formatDuration(Math.max(0, c.due - engine.clock), day)}${c.gm ? " [GM]" : ""}: ${c.text}`,
+                ),
+            ],
+            priority: 7,
+          });
+        }
+        // what happened since the last session began, newest first
+        const since = running?.start ?? v.sessions.at(-1)?.start ?? 0;
+        const undone = undoneSeqs(v.events);
+        const context = eventContext(v.events, v.claims);
+        sections.push({
+          title: "Since the session began",
+          lines: v.events
+            .filter(
+              (e) => e.seq >= since && e.undoes === null && !undone.has(e.seq),
+            )
+            .flatMap((e) => {
+              const s = eventFor(lens, e, context);
+              return s === null ? [] : [`ev-${e.seq} ${e.command}: ${s}`];
+            })
+            .reverse()
+            .slice(0, 40),
+          priority: 8,
+        });
+        const on = modulesOn(config);
+        sections.push({
+          title: "Modules",
+          lines: [on.length ? `On: ${on.join(", ")}` : "The core alone."],
+          priority: 9,
+        });
+        const b = composeBrief(
+          lens.view,
+          sections,
+          input.long ? LONG_BRIEF_WORDS : BRIEF_WORDS,
+        );
+        return {
+          command: "brief",
+          revision: v.st.revision,
+          warnings: [],
+          ...erased(b, (d) => gmMark(d.view, briefText(d))),
+        } satisfies Success;
+      }),
+      { gm: input.gm },
+    ),
+).pipe(
+  Command.withDescription(
+    "Your brief: limits, now, the fight, the last recap, quests, threads and what happened, capped in words; --gm adds what the party does not know",
+  ),
+);
+
+/** Every piece of text the view may see, as search reads it (redacted for a player view). */
+const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
+  Effect.gen(function* () {
+    const { lens } = v;
+    const gm = lens.kind === "gm";
+    const docs: SearchDoc[] = [];
+    const add = (d: SearchDoc) =>
+      docs.push(
+        gm
+          ? d
+          : {
+              ...d,
+              title: lens.redact(d.title),
+              text: lens.redact(d.text),
+              ...(d.id === undefined
+                ? {}
+                : { id: lens.redact(d.id, { bookkeeping: true }) }),
+            },
+      );
+    for (const e of v.entities.values()) {
+      const shown = lens.display(e.header.id);
+      add({
+        kind: "entity",
+        ...(shown.id === undefined ? {} : { id: shown.id }),
+        title: shown.name,
+        text: [
+          gm ? e.body : stripGmOnly(e.body),
+          ...(gm ? [kv(e.header.facts), kv(e.header.secret)] : []),
+        ].join(" "),
+      });
+    }
+    const undone = undoneSeqs(v.events);
+    const context = eventContext(v.events, v.claims);
+    for (const e of v.events) {
+      if (undone.has(e.seq)) continue;
+      const s = eventFor(lens, e, context);
+      if (s !== null)
+        add({ kind: "history", id: `ev-${e.seq}`, title: e.command, text: s });
+    }
+    const holders = gm
+      ? [...v.entities.values()]
+          .filter(
+            (e) => e.header.kind === "character" || e.header.kind === "npc",
+          )
+          .map((e) => e.header.id)
+      : [];
+    const claims = gm
+      ? (yield* Effect.forEach(holders, (h) => store.knowledge(h))).flatMap(
+          (k) => k.claims,
+        )
+      : v.claims.filter((c) => lens.viewers.includes(c.holder) && !c.gmOnly);
+    for (const c of claims)
+      if (c.state !== "forgotten" && c.asserts)
+        add({
+          kind: "knowledge",
+          id: c.id,
+          title: lens.display(c.holder).name,
+          text: c.asserts,
+        });
+    for (const q of questList(
+      v.quests,
+      lens,
+      {
+        claims: v.claims,
+        engine: v.engine,
+        calendar: v.calendar,
+        clues: v.clues,
+      },
+      {},
+    ))
+      add({
+        kind: "quest",
+        id: q.id,
+        title: q.questTitle,
+        text: [
+          q.questGoal,
+          q.questStakes ?? "",
+          ...q.questSteps.map((s) => s.text),
+          ...q.questClues,
+          q.questOutcome ?? "",
+        ].join(" "),
+      });
+    const story = {
+      threads: v.threads,
+      clues: v.clues,
+      quests: v.quests,
+      claims: v.claims,
+    };
+    for (const t of threadList(lens, story, { all: true }))
+      add({
+        kind: "thread",
+        id: t.threadId,
+        title: t.threadText,
+        text: [t.threadOutcome ?? "", ...t.threadClues].join(" "),
+      });
+    for (const c of clueList(lens, story))
+      add({
+        kind: "clue",
+        id: c.clueId,
+        title: c.clueText,
+        text: c.pointsTo ? c.pointsTo.name : "",
+      });
+    for (const [id, t] of yield* tableFiles(store)) {
+      if (!t.parse.ok) continue;
+      if (!gm && (t.parse.table.gm || t.gmLogged)) continue;
+      add({
+        kind: "table",
+        id,
+        title: t.parse.table.name,
+        text: gm ? t.text : stripForPlayer(t.text),
+      });
+    }
+    for (const name of yield* store.listMarkdown("rules")) {
+      const text = yield* store.read(`rules/${name}`);
+      if (text !== null)
+        add({
+          kind: "rule",
+          id: name.slice(0, -".md".length),
+          title: name.slice(0, -".md".length),
+          text: gm ? text : stripForPlayer(text),
+        });
+    }
+    return docs;
+  });
+
+export const searchCommand = Command.make(
+  "search",
+  {
+    text: Argument.String("text").pipe(
+      Argument.withDescription(
+        "The words to look for (each must start a word)",
+      ),
+    ),
+    gm: gmFlag,
+    for: forFlag,
+    kind: Flag.String("kind").pipe(
+      Flag.withDescription(`Only one kind: ${SEARCH_KINDS.join(", ")}`),
+      Flag.optional,
+    ),
+    limit: Flag.Int("limit").pipe(
+      Flag.withAlias("n"),
+      Flag.withDescription("How many results (default 10, at most 50)"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const kindText = opt(input.kind);
+        const kind = SEARCH_KINDS.find((k) => k === kindText);
+        if (kindText !== null && kind === undefined)
+          return yield* bardoError(
+            "USAGE",
+            `--kind takes ${SEARCH_KINDS.join(", ")}.`,
+          );
+        if (input.text.length > MAX_SEARCH_TEXT)
+          return yield* bardoError(
+            "BAD_TEXT",
+            `Search for at most ${MAX_SEARCH_TEXT} characters.`,
+          );
+        const store = yield* open;
+        const v = yield* viewed(store, input);
+        const docs = yield* docsOf(store, v);
+        const limit = opt(input.limit);
+        const hits = search(docs, input.text, {
+          ...(kind ? { kind: kind as SearchKind } : {}),
+          ...(limit === null ? {} : { limit }),
+        });
+        const data = { view: v.lens.view, searchHits: hits };
+        return {
+          command: "search",
+          revision: v.st.revision,
+          warnings: [],
+          ...erased(data, (d) =>
+            gmMark(
+              d.view,
+              d.searchHits.length
+                ? d.searchHits
+                    .map(
+                      (h) =>
+                        `${h.kind} ${h.id ?? "(unnamed)"}: ${h.title} [${h.matched}]\n  ${h.snippet}`,
+                    )
+                    .join("\n")
+                : "Nothing found.",
+            ),
+          ),
+        } satisfies Success;
+      }),
+      { gm: input.gm },
+    ),
+).pipe(
+  Command.withDescription(
+    "Search what the view may see: entities, history, knowledge, quests, threads, clues, tables and rules",
+  ),
+);

@@ -52,6 +52,7 @@ import {
   stateDirs,
 } from "./sandbox.ts";
 import type { Script } from "./script.ts";
+import { callsPath, HARNESS_ENV, logCall } from "./shim.ts";
 import { shingleReport } from "./shingles.ts";
 
 /** This checkout (the harness, the example campaign and the bin it tests). */
@@ -279,7 +280,8 @@ export async function playRun(
         cmd: shim,
         args: [...args, ...(json ? ["--json"] : [])],
         cwd: p.campaign,
-        env: childEnv,
+        // the harness's own commands are not the player's: the shim leaves them out of its log
+        env: { ...childEnv, [HARNESS_ENV]: "1" },
       },
       60_000,
     );
@@ -361,6 +363,7 @@ export async function playRun(
       let error: string | null = null;
       const lines: string[] = [];
       for (const args of t.scripted) {
+        logCall(p.campaign, args);
         const r = await bardo(args, false);
         ms += r.ms;
         lines.push(`$ bardo ${args.join(" ")}\n${r.stdout}${r.stderr}`);
@@ -488,6 +491,10 @@ export async function playRun(
   }
   for (const args of [["scene"], ...members.map((m) => ["scene", "--as", m])])
     sceneViews.push((await bardo(args)).stdout);
+  // the GM's view of each, for the misconceptions only the GM sees (never the player's)
+  const gmSceneViews: string[] = [];
+  for (const m of members)
+    gmSceneViews.push((await bardo(["scene", "--gm", "--as", m])).stdout);
   const clockEnd = clockOf(await bardo(["time"]));
   writeFileSync(
     join(p.dir, "final-messages.json"),
@@ -547,6 +554,11 @@ export async function playRun(
     shim,
     playerViews,
     sceneViews,
+    gmSceneViews,
+    calls: jsonl(callsPath(p.campaign)).filter(
+      (c: unknown): c is string[] =>
+        Array.isArray(c) && c.every((x) => typeof x === "string"),
+    ),
     defaultPack: serializePack(DEFAULT_PACK),
     shingles:
       script.assert.shingles && rulebookDir
