@@ -113,7 +113,13 @@ export function undoView(
             (path) =>
               !gmEnds(path, prior.get(path) ?? null, before?.[path] ?? null),
           )
-          .map((path) => restoredFile(path, view, prior.get(path) ?? null)),
+          .map((path) =>
+            // a thread's or clue's path holds its id: of an event the view did not see, it would
+            // tell that one exists
+            shown === null && /^story\/(?:threads|clues)\//.test(path)
+              ? { name: "a story file" }
+              : restoredFile(path, view, prior.get(path) ?? null),
+          ),
     voided: gmOnly ? [] : o.voided,
     summary: shown,
     hidden: shown === null,

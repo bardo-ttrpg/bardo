@@ -2,7 +2,7 @@
 // clue's GM-only link leaves no trace in a player view; the recap leak check catches the GM's
 // words and lets ordinary prose through; a party search covers only what the party knows; and the
 // words Bardo reserves are the ones player views print.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -10,6 +10,7 @@ import {
   cleanup,
   copyExample,
   copyShippedExample,
+  tempDir,
 } from "./helpers.ts";
 
 const made: string[] = [];
@@ -438,5 +439,101 @@ describe("the OpenCode run: a lie Bardo can see", () => {
     expect(t.warnings[0]?.message).toContain(
       "--believes hollis:<key>=<the false value>",
     );
+  });
+});
+
+describe("the review's P3s", () => {
+  it("P3-2: search reads play sessions: the recap for the party, the GM recap for the GM alone", async () => {
+    const dir = example();
+    await ok(dir, "session", "start", "--title", "Lanterns at dusk");
+    await ok(
+      dir,
+      "session",
+      "end",
+      "--recap",
+      "Wren and Tamsin drank with Hollis.",
+      "--gm-recap",
+      "Vask plans to poison the well with nightshade.",
+    );
+    const gm = await ok(dir, "search", "nightshade", "--gm");
+    expect(gm.data.searchHits).toContainEqual(
+      expect.objectContaining({ kind: "session", id: "s1" }),
+    );
+    expect((await ok(dir, "search", "nightshade")).data.searchHits).toEqual([]);
+    const party = await ok(dir, "search", "drank", "--kind", "session");
+    expect(party.data.searchHits).toEqual([
+      expect.objectContaining({
+        kind: "session",
+        id: "s1",
+        hitTitle: "Session 1: Lanterns at dusk",
+      }),
+    ]);
+  });
+
+  it("P3-3: tell --about a quest voices claims naming its title; a shown_as matches without its article", async () => {
+    const dir = example();
+    await ok(dir, "learn", "hollis", "The silent bell was cracked by frost.");
+    const q = await ok(dir, "tell", "hollis", "wren", "--about", "q0");
+    expect(q.data.toldText).toEqual(["The silent bell was cracked by frost."]);
+    await ok(dir, "learn", "hollis", "The hooded pilgrim paid in old silver.");
+    const p = await ok(
+      dir,
+      "tell",
+      "hollis",
+      "tamsin",
+      "--about",
+      "hooded-pilgrim",
+    );
+    expect(p.data.toldText).toEqual(["The hooded pilgrim paid in old silver."]);
+  });
+
+  it("P3-5: brief --for and search --for name their own flag", async () => {
+    const dir = example();
+    for (const c of [["brief"], ["search", "bell"]]) {
+      const e = await refused(dir, ...c, "--for", "hollis");
+      expect(e.message, c.join(" ")).toContain(
+        "--for takes a character in the party",
+      );
+    }
+  });
+
+  it("P3-7: the brief in setup does not send the agent to a command setup refuses", async () => {
+    const root = tempDir();
+    made.push(root);
+    const dir = join(root, "c");
+    await ok(root, "init", dir, "--name", "New");
+    const b = await text(dir, "brief");
+    expect(b).toContain("Session zero is not finished");
+    expect(b).not.toContain("bardo session start");
+  });
+
+  it("P3-9: a broken story file stops a player view without naming its path", async () => {
+    const dir = example();
+    const c = await ok(dir, "clue", "add", "Flour", "--gm");
+    writeFileSync(join(dir, `story/clues/${c.data.clueId}.md`), "# broken\n");
+    for (const v of [["quest", "list"], ["brief"], ["clue"]]) {
+      const e = await refused(dir, ...v);
+      expect(e.code).toBe("BAD_FILE");
+      expect(JSON.stringify(e), v.join(" ")).not.toContain(
+        String(c.data.clueId),
+      );
+    }
+  });
+
+  it("P3-10: the party's view of undoing a clue it never saw names no clue file", async () => {
+    const dir = example();
+    const c = await ok(dir, "clue", "add", "Flour on the step");
+    const u = await text(dir, "undo");
+    expect(u).not.toContain(String(c.data.clueId));
+    expect(u).not.toContain("story/clues");
+  });
+
+  it("P3-11: the GM brief says what the people here know about the party, the place and the quests first", async () => {
+    const dir = example();
+    await ok(dir, "learn", "hollis", "Wren owes the miller money.");
+    for (const n of [1, 2, 3, 4])
+      await ok(dir, "learn", "hollis", `The rain fell for day ${n}.`);
+    const b = await text(dir, "brief", "--gm", "--long");
+    expect(b).toMatch(/Hollis[^\n]*Knows: Wren owes the miller money\./);
   });
 });

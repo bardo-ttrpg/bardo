@@ -67,7 +67,10 @@ export const tell = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar } = yield* calendarOf(store);
-        const quests = (yield* questsOf(store)).map((q) => q.id);
+        const quests = (yield* questsOf(store)).map((q) => ({
+          id: q.id,
+          title: q.title,
+        }));
         const r = yield* store.commitWitnessed(({ ctx, knowledge }) =>
           decideTell(
             {

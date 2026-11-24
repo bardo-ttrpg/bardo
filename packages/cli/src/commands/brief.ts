@@ -19,6 +19,7 @@ import {
   formatDuration,
   gmOnlyProse,
   HIDDEN,
+  hasWord,
   heldHistory,
   isModuleOn,
   isRefusal,
@@ -85,6 +86,12 @@ const viewed = (
   input: { for: Option.Option<string>; gm: boolean },
 ) =>
   Effect.gen(function* () {
+    const as = opt(input.for);
+    if (as !== null && !input.gm && !(yield* store.config).party.includes(as))
+      return yield* bardoError(
+        "USAGE",
+        "--for takes a character in the party. To see what anyone else knows, use --gm --for <id> (GM information: never show it to the player).",
+      );
     const spec = yield* viewSpec({ as: input.for, gm: input.gm });
     const read = yield* lensSource(store, spec);
     const { lens, config, entities, claims } = yield* lensOf(read);
@@ -162,7 +169,7 @@ export const brief = Command.make(
           );
         const running = runningSession(v.sessions);
         now.push(
-          `${clockView(engine.clock, calendar).text}. ${running ? `Play session ${running.no}${running.title ? ` (${running.title})` : ""} is running.` : "No play session is running: bardo session start."}`,
+          `${clockView(engine.clock, calendar).text}.${running ? ` Play session ${running.no}${running.title ? ` (${running.title})` : ""} is running.` : v.gate.phase === "setup" ? "" : " No play session is running: bardo session start."}`,
         );
         const places = [
           ...new Set(
@@ -257,6 +264,28 @@ export const brief = Command.make(
           // the people here: their profile, what they know that matters, what they believe wrongly
           const facts = factHistory(v.gate.events);
           const people: string[] = [];
+          // what matters: what they know of the party, the people and things here, this place and
+          // the open quests; a claim of an event counts when it names one of them
+          const around = new Set([
+            ...viewers,
+            ...places,
+            ...present.map((e) => e.header.id),
+          ]);
+          const open = new Set(
+            v.quests.filter((q) => q.status === "open").map((q) => q.id),
+          );
+          const names = [...around].flatMap((id) => {
+            const h = v.entities.get(id)?.header;
+            return h ? [h.name, ...(h.aliases ?? [])] : [];
+          });
+          const matters = (c: Claim) =>
+            c.about.kind === "fact"
+              ? around.has(c.about.id.split("#")[0] ?? "")
+              : c.about.kind === "quest"
+                ? open.has(c.about.id)
+                : c.about.kind === "event"
+                  ? names.some((n) => hasWord(c.asserts ?? "", n))
+                  : around.has(c.about.id);
           for (const e of present) {
             const k = yield* store.knowledge(e.header.id);
             const profile = [
@@ -268,7 +297,7 @@ export const brief = Command.make(
               .filter(Boolean)
               .join("; ");
             const known = [...k.claims]
-              .filter((c) => c.state !== "forgotten" && c.asserts)
+              .filter((c) => c.state !== "forgotten" && c.asserts && matters(c))
               .sort((a, b) => b.at - a.at)
               .slice(0, 3)
               .map((c) => c.asserts);
@@ -490,6 +519,16 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
         id: c.clueId,
         title: c.clueText,
         text: c.pointsTo ? c.pointsTo.name : "",
+      });
+    // play sessions: the title and recap are the party's, the GM recap the GM's alone
+    for (const s of v.sessions)
+      add({
+        kind: "session",
+        id: `s${s.no}`,
+        title: `Session ${s.no}${s.title ? `: ${s.title}` : ""}`,
+        text: [s.recap ?? "", ...(gm && s.gmRecap ? [s.gmRecap] : [])].join(
+          " ",
+        ),
       });
     for (const [id, t] of yield* tableFiles(store)) {
       if (!t.parse.ok) continue;

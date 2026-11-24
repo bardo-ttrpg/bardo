@@ -3,7 +3,7 @@ import { COMMENT_MARK, PROSE_CONTROL, utf8Length } from "../text.ts";
 import { validStoryText } from "./threads.ts";
 
 /**
- * Play sessions: the numbered chapters of play, from `bardo session start` to `bardo session
+ * Play sessions: the numbered sittings of play, from `bardo session start` to `bardo session
  * end`, each with the recap the agent wrote (player-facing) and, if it wants, a GM recap. One file
  * each, story/sessions/s<n>.md. They are not the real-date session logs (sessions/<date>.md),
  * which keep every record of one day at the table: a play session may cross midnight, and one

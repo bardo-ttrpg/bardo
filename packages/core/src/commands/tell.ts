@@ -116,8 +116,11 @@ export function decideTell(
     /** The entities as they stand now (routines placed: standingAt). */
     readonly entities: ReadonlyMap<string, Entity>;
     readonly knowledge: (holder: string) => Knowledge;
-    /** The quests' ids, for --about a quest. */
-    readonly quests?: readonly string[];
+    /** The quests' ids and titles, for --about a quest. */
+    readonly quests?: readonly {
+      readonly id: string;
+      readonly title: string;
+    }[];
   },
   ctx: CommitContext,
 ): Plan<TellOutput> | Noop<TellOutput> | Refusal {
@@ -139,7 +142,7 @@ export function decideTell(
   if (input.teller === input.listener)
     return refuse("USAGE", "Nobody tells themselves.");
   const subject = world.entities.get(input.about);
-  const quest = (world.quests ?? []).includes(input.about);
+  const quest = (world.quests ?? []).find((q) => q.id === input.about);
   if (!subject && !quest)
     return refuse(
       "UNKNOWN_ENTITY",
@@ -171,15 +174,20 @@ export function decideTell(
     );
   if (hearers.length > MAX_RECORD_WITNESSES)
     return refuse("TOO_MANY_WITNESSES");
+  // a claim names it by its name, an alias, its shown_as (with or without its article), or a
+  // quest's title
+  const shownAs = subject?.header.shownAs;
   const words = subject
     ? [
         subject.header.name,
         ...(subject.header.aliases ?? []),
-        ...(subject.header.shownAs === undefined
+        ...(shownAs === undefined
           ? []
-          : [subject.header.shownAs]),
+          : [shownAs, shownAs.replace(/^(?:a|an|the)\s+/i, "")]),
       ]
-    : [];
+    : quest
+      ? [quest.title]
+      : [];
   const voiced = voicedClaims(
     world.knowledge(input.teller).claims,
     input.teller,

@@ -27,10 +27,11 @@ const storyFiles = <T>(
       const p = parse(text);
       if (!p.ok)
         return yield* fromRefusal(
+          // never the path: a GM-only thread's or clue's id would tell the party it exists
           refuse(
             "BAD_FILE",
-            `${path} cannot be read (${p.issues.join(", ")}).`,
-            "Fix it by hand, then run bardo check.",
+            "A thread or clue file cannot be read.",
+            "bardo check --gm names it: fix it by hand, then run bardo check.",
           ),
         );
       out.push(p.value);
