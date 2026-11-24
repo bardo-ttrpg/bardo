@@ -226,3 +226,185 @@ describe("P2-2: a belief with no truth to hold against", () => {
       );
   });
 });
+
+describe("P2-1: the recap check judges a word by its source", () => {
+  const refusedRecap = async (dir: string, recap: string) => {
+    const r = await bardoIn(dir, "session", "end", "--recap", recap, "--json");
+    return r.json?.ok === false
+      ? (r.json.error as { code: string; message: string })
+      : null;
+  };
+  // the review's rc2: the example with GM notes in ordinary GM style, and GM story material
+  const richNotes = async () => {
+    const dir = example();
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Mira",
+      "--at",
+      "old-mill",
+      "--fact",
+      "mood=nervous",
+      "--fact",
+      "loyalty=loyal",
+      "--text",
+      "The miller, a thin woman with flour on her sleeves.",
+      "--gm-text",
+      "Mira is the lookout for a band of smugglers. Every evening she carefully signals their boats with a green lantern from the mill loft. She is suspicious of strangers and dangerous when cornered. Yesterday afternoon she quarrelled with Hollis about the money she owes him; eventually she promised to pay after the next delivery.",
+    );
+    await ok(
+      dir,
+      "add",
+      "place",
+      "Chapel",
+      "--text",
+      "A small stone chapel with a tall bell tower.",
+      "--gm-text",
+      "The bell tower's trapdoor was forced open with a crowbar. The travellers who stayed at the inn last week were the smugglers' agents, and they wanted the bell metal. Nobody in the village remembers the merchant's real name.",
+    );
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Old Bram",
+      "--at",
+      "square",
+      "--text",
+      "A beggar who sleeps by the well.",
+      "--gm-text",
+      "Bram saw everything that night, but he is frightened and will only talk for a warm meal. He remembers a tall stranger carrying a heavy bundle toward the chapel.",
+    );
+    await ok(
+      dir,
+      "thread",
+      "add",
+      "The smugglers will melt the bell metal at the coast on the new moon.",
+      "--gm",
+    );
+    await ok(
+      dir,
+      "clue",
+      "add",
+      "A green lantern hidden under the loft floorboards.",
+      "--gm",
+      "--at",
+      "old-mill",
+    );
+    await ok(dir, "set", "mira", "loyalty=treacherous", "--gm");
+    await ok(
+      dir,
+      "quest",
+      "add",
+      "Expose the smugglers",
+      "--kind",
+      "secret",
+      "--goal",
+      "Catch Mira signalling the boats from the loft.",
+    );
+    await ok(
+      dir,
+      "record",
+      "Mira met the smugglers at the ford at midnight and handed over a sealed letter.",
+      "--gm",
+    );
+    await ok(dir, "session", "start", "--title", "Arrival");
+    await ok(
+      dir,
+      "record",
+      "Hollis tells the party the chapel bell has not rung for a week.",
+    );
+    await ok(dir, "move", "wren", "tamsin", "--to", "square");
+    await ok(
+      dir,
+      "record",
+      "Old Bram asks the party for coin and mutters about strangers.",
+    );
+    await ok(
+      dir,
+      "session",
+      "end",
+      "--recap",
+      "The party arrived in Millbrook and heard about the silent bell.",
+      "--gm-recap",
+      "Bram held back what he saw; Mira's signals went unnoticed.",
+    );
+    await ok(dir, "session", "start", "--title", "The mill");
+    await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
+    await ok(
+      dir,
+      "record",
+      "Mira greets the party at the mill, wiping flour from her hands.",
+    );
+    return dir;
+  };
+  const INNOCENT = [
+    "The party grew suspicious of Mira, who seemed nervous when they asked about the bell.",
+    "Mira carefully avoided their questions about the night the bell went quiet.",
+    "Old Bram looked frightened and would not say much.",
+    "Yesterday afternoon the party reached the mill and met Mira, the miller.",
+    "They decided the mill was dangerous after dark and went back to the inn.",
+    "Eventually Tamsin bought Bram a warm meal and they talked.",
+    "Someone had told them the bell went quiet a week ago.",
+    "The party crossed the ford at first light.",
+    "They walked to the old mill and climbed the ladder to the loft.",
+    "Tamsin wrapped her hands against the cold and hummed by the fire.",
+    "Wren swore to find the thief who silenced the bell.",
+    "Tamsin noticed the cellar door was barred.",
+  ];
+
+  it("lets the review's twelve innocent recaps through on a campaign rich in GM notes", async () => {
+    const dir = await richNotes();
+    for (const recap of INNOCENT) {
+      expect(await refusedRecap(dir, recap), recap).toBeNull();
+      await ok(dir, "session", "start");
+    }
+  });
+
+  it("refuses the near-copies of GM prose, a GM fact value and an unmet entity's name", async () => {
+    const dir = await richNotes();
+    for (const [recap, named] of [
+      ["The cellar door is barred from the inside.", "cellar door is barred"],
+      [
+        "The pilgrim took the bell's clapper so the bell could not ring the alarm.",
+        "the bell s clapper",
+      ],
+      [
+        "Someone will melt the bell metal at the coast on the new moon.",
+        "melt the bell metal",
+      ],
+      ["A green lantern is hidden under the loft.", "hidden under the loft"],
+      [
+        "Mira signals the boats with a green lantern from the mill loft.",
+        "boats with a green",
+      ],
+      ["Mira is the lookout for the thieves.", "is the lookout for"],
+      ["Mira turned out to be treacherous.", "treacherous"],
+    ] as const) {
+      const e = await refusedRecap(dir, recap);
+      expect(e?.code, recap).toBe("RECAP_LEAK");
+      expect(e?.message, recap).toContain(`“${named}”`);
+    }
+    // an unmet NPC with a --gm fact (rc3)
+    await ok(dir, "add", "place", "Sunken Crypt", "--text", "A flooded crypt.");
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Lord Vesper",
+      "--at",
+      "sunken-crypt",
+      "--text",
+      "A pale noble.",
+    );
+    await ok(dir, "set", "lord-vesper", "allegiance=necromancer", "--gm");
+    const e = await refusedRecap(
+      dir,
+      "Rumour says Lord Vesper is a necromancer.",
+    );
+    expect(e?.code).toBe("RECAP_LEAK");
+    expect(e?.message).toContain("“lord vesper”");
+    expect(e?.message).toContain("“necromancer”");
+    expect(await refusedRecap(dir, "They walked past the crypt.")).toBeNull();
+  });
+});

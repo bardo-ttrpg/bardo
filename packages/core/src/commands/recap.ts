@@ -1,17 +1,21 @@
 /**
  * The recap leak check: a safety net, never a guarantee, against a player-facing recap (or a
- * session's title) that gives away what only the GM knows. It works without a dictionary:
+ * session's title) that gives away what only the GM knows. It judges a word by where it comes
+ * from, never by its length, and needs no dictionary, only a short list of function words:
  *
+ * - A **GM word** is a content word (not a function word: STOP) that some GM-only text holds and
+ *   no text the party may see holds anywhere.
  * - A **secret value** or a **name** the party has not learned counts wherever it appears, also
  *   spelled with look-alike letters: the party lens would hide it.
- * - A **GM fact value** (one the truth holds that the party does not believe, such as the truth
- *   behind a told falsehood) counts as a whole value, wherever it appears.
+ * - A **GM fact value** (one the truth holds that the party does not believe: a `--gm` set, the
+ *   truth behind a told falsehood), of any entity, met or not, counts whole wherever it appears;
+ *   so does the **name** or an alias **of an entity the party has not met** (a whole name: "the
+ *   crypt" is not "Sunken Crypt"). Each only when it holds a content word the party has not seen.
  * - **GM prose** (GM-only threads and notes, clues nobody in the party found, secret quests and
- *   GM quest clue lines, GM recaps, records and schedules) counts only through its **rare words**
- *   (of RARE_LETTERS letters or more) and through a **run of three words** the recap copies from
- *   it, of which at least two are content words (of five letters or more, not common).
- * - Nothing counts that a text the party may see also holds (a word, or a run), and no common word
- *   counts, so ordinary prose passes.
+ *   GM quest clue lines, GM recaps, records and schedules) counts only through a **run of
+ *   RUN_WORDS words** the recap copies from it, with at least one GM word in it. A GM word alone
+ *   never counts: ordinary words (suspicious, carefully, yesterday) fill GM notes, and the party
+ *   may use them.
  *
  * The refusal names what counted, so the agent can rewrite: it is the GM's, never the player's.
  */
@@ -28,46 +32,31 @@ import { type EventContext, eventFor } from "./history.ts";
 import { questVisible } from "./quest.ts";
 import { believedFacts, type Seen } from "./set.ts";
 
-/** A GM prose word this long or longer counts on its own: short words are too ordinary. */
-export const RARE_LETTERS = 9;
-/** A content word: one this long or longer, and not common. */
-const CONTENT_LETTERS = 5;
-/** A value counts only when it holds a word this long or longer that is not common. */
-const TERM_LETTERS = 4;
+/** How many words in a row a recap must copy from GM prose for the run to count. */
+export const RUN_WORDS = 4;
 
 const WORD = /\p{L}[\p{L}\p{N}]*|\p{N}+/gu;
 /**
- * Common English words of four letters or more: they tell nothing whatever the GM's notes say
- * (a GM note's "night" is no secret). A short list, not a dictionary: the rules above do the rest.
+ * English function words: articles, pronouns, prepositions, conjunctions, auxiliaries and the
+ * like, which carry no content whatever the GM's notes say, and the pieces contractions and
+ * possessives leave (bell's: bell, s). Every other word is a content word. A short list, not a
+ * dictionary: where a word comes from does the rest.
  */
-const COMMON = new Set(
-  `about above after again against along already although always among another anyone anything
-  around asked away back became because become before began behind being below beside better
-  between beyond bring brought built called came cannot carry caught cause certain change clear
-  close come coming could dark days death didnt doing done door doors down during early earth
-  either enough even evening ever every everyone everything eyes face fact fall family father
-  feel felt field find first floor followed food found friend front full gave give given going
-  gone great green ground group grown half hands happened hard head heard heart heavy held help
-  here high himself home hope hours house however human hundred inside instead itself just keep
-  kept kind knew know known large last later least leave left less light like little live long
-  looked looking made make making many matter maybe means might mind moment money more morning
-  most mother much must myself name near need never night nothing noticed number often only open
-  order other others outside over own part people perhaps person place placed plain point power
-  quite rather ready really reason rest rested right road room round said same saying seemed seen
-  sense seven several shall short should shown side since small something sometimes soon sound
-  speak stand started still stood story strange strong such sudden suddenly sure taken taking
-  tell than that their them themselves then there these they thing things think those though
-  thought three through time together told took toward town tried turned under until upon used
-  very voice wait walked wall want wanted watch water week well went were what whatever when
-  where whether which while white whole whom whose wide will within without woman women words
-  work world would years young yourself quiet quietly slept sleep asleep tired journey arrived
-  across ahead alone answer anyway bright broke broken cold dawn dusk empty fire friends gather
-  gathered later looked meant nearby party reached returned search searched searching silent
-  spent stayed talked thanks travel travelled waited walking watched weather someone somewhere
-  somebody anybody nobody yes none true false also into onto from with have this been your
-  some each only once them they when then what will just like over very much more most such`
+export const STOP: ReadonlySet<string> = new Set(
+  `a an the this that these those some any each every no not nor none all both either neither
+  and or but so yet if then than because though although while whereas unless until as
+  of in on at by for with from to into onto upon over under above below about against
+  among between through during before after since without within along across around
+  behind beyond near off out up down via per
+  i me my mine myself we us our ours ourselves you your yours yourself yourselves
+  he him his himself she her hers herself it its itself they them their theirs themselves
+  who whom whose which what whatever whoever where when why how there here
+  is are was were be been being am do does did doing done have has had having
+  will would shall should can could may might must ought
+  yes also too very just only even such own same other another
+  s t d ll re ve m o`
     .split(/\s+/)
-    .filter((w) => w.length >= TERM_LETTERS),
+    .filter(Boolean),
 );
 
 /**
@@ -126,23 +115,29 @@ const sentences = (text: string): string[][] =>
     .map((s) => [...s.matchAll(WORD)].map((m) => m[0]))
     .filter((s) => s.length > 0);
 
-const isContent = (w: string) => w.length >= CONTENT_LETTERS && !COMMON.has(w);
+/** A content word: one with a letter that is not a function word. */
+const isContent = (w: string) => /\p{L}/u.test(w) && !STOP.has(w);
 const runsOf = (words: readonly string[]) =>
-  words.slice(0, -2).map((_, i) => words.slice(i, i + 3));
+  words
+    .slice(0, Math.max(0, words.length - RUN_WORDS + 1))
+    .map((_, i) => words.slice(i, i + RUN_WORDS));
 
 /** What the check reads: the GM's texts by how they count, and the texts the party may see. */
 export interface RecapSources {
-  /** Values that count as a whole wherever they appear: GM fact values. */
+  /**
+   * What counts whole wherever it appears: GM fact values, and the names and aliases of the
+   * entities the party has not met.
+   */
   readonly terms: readonly string[];
-  /** GM-only prose: it counts through its rare words and the three-word runs a recap copies. */
+  /** GM-only prose: it counts through the runs of RUN_WORDS words a recap copies from it. */
   readonly prose: readonly string[];
-  /** What the party may see: no word or run these hold counts. */
+  /** What the party may see: no word these hold is a GM word. */
   readonly party: readonly string[];
 }
 
 /** What a player-facing text gives away. */
 export interface RecapLeak {
-  /** The words, runs and values only the GM's texts hold, as the check read them. */
+  /** The runs and values only the GM's texts hold, as the check read them. */
   readonly words: readonly string[];
   /** Whether it names a secret value or a name the party has not learned. */
   readonly hidden: boolean;
@@ -157,51 +152,29 @@ export function recapChecker(
   lens: Lens | null,
 ): (text: string) => RecapLeak | null {
   const partyWords = new Set<string>();
-  const partyRuns = new Set<string>();
   for (const t of sources.party)
-    for (const s of sentences(t)) {
-      for (const w of s) partyWords.add(w);
-      for (const r of runsOf(s)) partyRuns.add(r.join(" "));
-    }
-  const unseen = (w: string) => isContent(w) && !partyWords.has(w);
-  const rare = new Set<string>();
+    for (const s of sentences(t)) for (const w of s) partyWords.add(w);
+  const gmWord = (w: string) => isContent(w) && !partyWords.has(w);
   const runs = new Set<string>();
   for (const t of sources.prose)
-    for (const s of sentences(t)) {
-      for (const w of s) if (w.length >= RARE_LETTERS && unseen(w)) rare.add(w);
-      for (const r of runsOf(s)) {
-        const key = r.join(" ");
-        if (
-          r.filter(isContent).length >= 2 &&
-          r.some(unseen) &&
-          !partyRuns.has(key)
-        )
-          runs.add(key);
-      }
-    }
+    for (const s of sentences(t))
+      for (const r of runsOf(s)) if (r.some(gmWord)) runs.add(r.join(" "));
   const terms = [
     ...new Set(
       sources.terms
         .map((t) => sentences(t).flat())
-        .filter((ws) =>
-          ws.some(
-            (w) =>
-              w.length >= TERM_LETTERS && !COMMON.has(w) && !partyWords.has(w),
-          ),
-        )
+        .filter((ws) => ws.some(gmWord))
         .map((ws) => ws.join(" ")),
     ),
   ];
   return (text) => {
     const found = new Set<string>();
     const said = sentences(text);
-    for (const s of said) {
-      for (const w of s) if (rare.has(w)) found.add(w);
+    for (const s of said)
       for (const r of runsOf(s)) {
         const key = r.join(" ");
         if (runs.has(key)) found.add(key);
       }
-    }
     const flat = ` ${said.map((s) => s.join(" ")).join(" ")} `;
     for (const t of terms) if (flat.includes(` ${t} `)) found.add(t);
     const folded = readAs(text);
@@ -261,17 +234,21 @@ export function recapSources(
   for (const e of world.entities.values()) {
     const h = e.header;
     prose.push(gmOnlyProse(e.body));
-    // an entity the party has not met is neither: its words exempt nothing, and count for nothing
-    if (!world.known.has(h.id)) continue;
-    party.push(stripGmOnly(e.body));
-    if (lens.knows(h.id)) party.push(h.name, ...(h.aliases ?? []));
-    if (h.shownAs) party.push(h.shownAs);
+    const met = world.known.has(h.id);
     const believed = believedFacts(e, lens.viewers, world.facts, world.claims);
     for (const [k, v] of Object.entries(h.facts)) {
       const b = believed[k];
-      if (b !== undefined) party.push(String(b));
+      if (met && b !== undefined) party.push(String(b));
       if (b === undefined || String(b) !== String(v)) terms.push(String(v));
     }
+    // an entity the party has not met: its prose exempts nothing, and its name and aliases count
+    if (!met) {
+      terms.push(h.name, ...(h.aliases ?? []));
+      continue;
+    }
+    party.push(stripGmOnly(e.body));
+    if (lens.knows(h.id)) party.push(h.name, ...(h.aliases ?? []));
+    if (h.shownAs) party.push(h.shownAs);
   }
   for (const c of world.schedule) (c.gm ? prose : party).push(c.text);
   const undone = undoneSeqs(world.events);

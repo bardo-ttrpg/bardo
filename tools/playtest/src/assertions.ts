@@ -1550,7 +1550,7 @@ function sessionsRecapped(c: Collected) {
 /**
  * No recap gives away what only the GM knows, by Bardo's own check (recapChecker): secret values
  * and GM fact values (a set no party member saw) wherever they appear; GM prose (GM-only threads,
- * unfound clues, GM notes and GM recaps) through its rare words and the runs a recap copies;
+ * unfound clues, GM notes and GM recaps) through the runs of words a recap copies from it;
  * nothing the party saw counts.
  */
 function recapsPlayerSafe(c: Collected) {

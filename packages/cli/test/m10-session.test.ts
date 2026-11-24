@@ -119,7 +119,9 @@ describe("bardo session", () => {
       leaks[0] ?? "",
     );
     // the refusal is the GM's: it names what counted, so the agent can rewrite
-    expect(refused.stdout + refused.stderr).toContain("“abbot hoards the”");
+    expect(refused.stdout + refused.stderr).toContain(
+      "“abbot hoards the clapper”",
+    );
     // one ordinary word the GM's prose also holds is no leak (review m10 P2-3)
     await ok(
       dir,

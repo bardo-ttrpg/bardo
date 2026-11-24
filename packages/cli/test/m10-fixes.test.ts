@@ -312,6 +312,22 @@ describe("P2-3: the recap leak check", () => {
   it("lets realistic recaps through on the shipped example, whatever its GM notes say", async () => {
     const dir = copyShippedExample();
     made.push(join(dir, ".."));
+    // the name of a place the party has not met counts (review m10-fixes P2-1): a recap of the
+    // trip to the old mill passes once the party has made it
+    await ok(dir, "session", "start", "--title", "At the Lantern Inn");
+    expect(
+      (
+        await refused(
+          dir,
+          "session",
+          "end",
+          "--recap",
+          "They walked to the old mill and climbed the ladder to the loft.",
+        )
+      ).message,
+    ).toContain("“the old mill”");
+    await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
+    await ok(dir, "session", "end", "--recap", "They set out.");
     for (const recap of [
       "Someone had told them the bell went quiet a week ago.",
       "The party crossed the ford at first light.",
@@ -351,8 +367,21 @@ describe("P2-3: the recap leak check", () => {
       "Vask plans to poison the well with nightshade.",
     );
     await ok(dir, "session", "start");
+    // a GM word alone no longer counts, whatever its length (review m10-fixes P2-1): a run
+    // copied from the GM recap does
+    expect(
+      await bardoIn(
+        dir,
+        "session",
+        "end",
+        "--recap",
+        "The well smelled of nightshade.",
+        "--json",
+      ).then((r) => r.json?.ok),
+    ).toBe(true);
+    await ok(dir, "session", "start");
     for (const [recap, word] of [
-      ["The well smelled of nightshade.", "“nightshade”"],
+      ["They heard Vask plans to poison the well.", "“plans to poison the”"],
       ["Vask turned out to be treacherous.", "“treacherous”"],
       [
         "Sister Ide watched them.",
@@ -371,9 +400,16 @@ describe("P2-3: the recap leak check", () => {
       "--recap",
       "Vask stood guard, loyal as ever.",
     );
-    const t = await refused(dir, "session", "start", "--title", "Nightshade");
+    const t = await refused(
+      dir,
+      "session",
+      "start",
+      "--title",
+      "Poison the well with nightshade",
+    );
     expect(t.code).toBe("RECAP_LEAK");
-    expect(t.message).toContain("“nightshade”");
+    // the recap kept above made "nightshade" a word the party has seen
+    expect(t.message).toContain("“poison the well with”");
   });
 
   it("the guide calls it a safety net and the refusal the GM's", () => {
