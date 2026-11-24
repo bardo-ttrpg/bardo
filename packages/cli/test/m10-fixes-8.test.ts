@@ -166,3 +166,84 @@ describe("P1-1: meeting someone never teaches the state of a thing they carry", 
     );
   });
 });
+
+describe("P1-2: a fight no party member is in or stands at reads as no fight", () => {
+  // the review's p1-farfight.sh: Orla and a scarred man fight at the old mill; the party is at the inn
+  const far = async (fight: boolean) => {
+    const dir = example();
+    await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Vask",
+      "--id",
+      "scar",
+      "--at",
+      "old-mill",
+      "--shown-as",
+      "a scarred man",
+    );
+    await bardoIn(dir, "setup", "done");
+    if (fight)
+      await ok(dir, "fight", "start", "orla", "scar", "--order", "orla,scar");
+    return dir;
+  };
+  it("the review's repro: every player view, the fight's and the brief's too, reads as when none runs", async () => {
+    const a = await far(true);
+    const b = await far(false);
+    await expectAlike(a, b);
+    await ok(a, "fight", "turn");
+    await expectAlike(a, b);
+    await ok(a, "fight", "leave", "scar", "--reason", "fled to the cult");
+    await expectAlike(a, b);
+    await ok(a, "fight", "end");
+    await expectAlike(a, b);
+  });
+  it("the party's fight view is NO_FIGHT, its brief has no fight; the GM's shows it", async () => {
+    const dir = await far(true);
+    const r = await bardoIn(dir, "fight", "--json");
+    expect(r.json?.ok).toBe(false);
+    expect(JSON.stringify(r.json)).toContain("NO_FIGHT");
+    expect(await text(dir, "brief", "--long")).not.toContain("The fight");
+    expect(await text(dir, "fight", "--gm")).toContain("Order: Orla, Vask");
+    expect(await text(dir, "brief", "--gm", "--long")).toContain("The fight");
+  });
+  it("a refusal the one-fight rule forces says a fight runs, and names no one, no place and no order", async () => {
+    const dir = await far(true);
+    const r = await bardoIn(dir, "fight", "start", "wren", "hollis", "--json");
+    expect(r.code).not.toBe(0);
+    const said = JSON.stringify(r.json);
+    expect(said).toContain("FIGHT_ACTIVE");
+    expect(said).not.toMatch(/orla|scar|Vask|mill|order|event \d/i);
+  });
+  it("a party member standing where the fight is sees it, and its start in history", async () => {
+    const dir = example();
+    await bardoIn(dir, "setup", "done");
+    await ok(
+      dir,
+      "fight",
+      "start",
+      "hollis",
+      "hooded-pilgrim",
+      "--order",
+      "hollis,hooded-pilgrim",
+    );
+    for (const view of [[], ["--as", "tamsin"]]) {
+      expect(await text(dir, "history", "-n", "1", ...view)).toContain(
+        "Fight started",
+      );
+    }
+    expect(await text(dir, "fight")).toMatch(/^Round 1: Hollis's turn\./);
+    await ok(dir, "travel", "wren", "tamsin", "--to", "square");
+    const r = await bardoIn(dir, "fight");
+    expect(r.stdout + r.stderr).toContain("No fight is running.");
+  });
+  it("the guide says never to show those refusals", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "A fight none of the party is in or stands at is no fight in their views",
+    );
+    expect(guide).toMatch(/`FIGHT_ACTIVE`[^\n]*never show/);
+  });
+});

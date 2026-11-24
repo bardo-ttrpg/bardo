@@ -14,6 +14,7 @@ import {
   eventContext,
   eventFor,
   factHistory,
+  fightSeenBy,
   fightStatus,
   fightView,
   formatDuration,
@@ -209,7 +210,12 @@ export const brief = Command.make(
           );
         }
         sections.push({ title: "Now", lines: now, priority: 1 });
-        if (engine.fight && isModuleOn(config, "combat"))
+        if (
+          engine.fight &&
+          isModuleOn(config, "combat") &&
+          (gm ||
+            fightSeenBy(lens.viewers, engine.fight, standing, config.party))
+        )
           sections.push({
             title: "The fight",
             lines: fightLines(

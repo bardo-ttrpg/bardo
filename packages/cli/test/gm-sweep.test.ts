@@ -129,6 +129,13 @@ const SWEEP: Readonly<Record<string, Case>> = {
     before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
     args: ["fight", "turn"],
   },
+  // the fight as the GM sees it, a far one among them (review m10-fixes-7 P1-2): a view, and so
+  // the same in both twins but for the reply
+  fight: {
+    kind: "reply",
+    before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
+    args: ["fight"],
+  },
   brief: { kind: "view", args: ["brief", "--gm"] },
   search: { kind: "view", args: ["search", "sickle", "--gm"] },
   session: { kind: "view", args: ["session", "--gm"] },

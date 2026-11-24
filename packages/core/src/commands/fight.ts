@@ -326,7 +326,7 @@ export function decideFightStart(
   if (engine.fight)
     return refuse(
       "FIGHT_ACTIVE",
-      `A fight started at event ${engine.fight.started} is still running.`,
+      "A fight is already running.",
       "End it with bardo fight end, or bring newcomers in with bardo fight join.",
     );
   const sideOf = new Map<string, string>();

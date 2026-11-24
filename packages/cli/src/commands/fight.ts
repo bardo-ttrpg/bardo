@@ -11,6 +11,7 @@ import {
   type FightSettingsOutput,
   type FightView,
   fightEffectsOf,
+  fightSeenBy,
   fightSettings,
   fightStatus,
   fightView,
@@ -19,6 +20,7 @@ import {
   parseEngine,
   seenOf,
   sidesOf,
+  standingAt,
   voidedRolls,
 } from "@bardo/core";
 import { Effect } from "effect";
@@ -29,6 +31,7 @@ import {
   beliefsBefore,
   calendarOf,
   cryptoRng,
+  gmFlag,
   guarded,
   many,
   opt,
@@ -412,20 +415,32 @@ const fightSettingsCommand = Command.make(
   ),
 );
 
-export const fight = Command.make("fight", {}, () =>
-  guarded(false, (view) =>
+export const fight = Command.make("fight", { gm: gmFlag }, (input) =>
+  guarded(input.gm, (view) =>
     Effect.gen(function* () {
       const { store, lens } = yield* view;
       yield* requireModule(store, "combat");
       const st = yield* store.state;
       const engine = parseEngine(st) ?? defaultEngine;
-      if (!engine.fight)
+      const { map } = yield* store.entities;
+      const { calendar } = yield* calendarOf(store);
+      const config = yield* store.config;
+      // a fight none of the view perceives is none to it (core world/perception.ts)
+      if (
+        !engine.fight ||
+        (lens.kind !== "gm" &&
+          !fightSeenBy(
+            lens.viewers,
+            engine.fight,
+            standingAt(map, calendar, engine.clock),
+            config.party,
+          ))
+      )
         return yield* bardoError(
           "NO_FIGHT",
           undefined,
           "Start one with bardo fight start <ids...>.",
         );
-      const { map } = yield* store.entities;
       const data = fightView(lens, map, {
         action: "status",
         ...fightStatus(engine.fight),

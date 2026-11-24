@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:d170bce7777c5983c469cc063a5148a2d7e27068fd60363772be3a58a3661a37 -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:4b98045ea3848726f45b9f407d607871c97594162a84af78c200764dfe9ce46b -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -170,7 +170,7 @@ bardo add thing "Brass Key" --at wren
 
 ## Fights
 
-- `bardo fight start <ids...> --initiative <dice>` (or `--order a,b,c`), then `bardo fight turn` after each combatant acts, `bardo fight join <id>` and `bardo fight leave <id> --reason "<why>"` for arrivals, the defeated and the fled, and `bardo fight end`. `bardo fight` shows whose turn it is.
+- `bardo fight start <ids...> --initiative <dice>` (or `--order a,b,c`), then `bardo fight turn` after each combatant acts, `bardo fight join <id>` and `bardo fight leave <id> --reason "<why>"` for arrivals, the defeated and the fled, and `bardo fight end`. `bardo fight` shows whose turn it is. A fight none of the party is in or stands at is no fight in their views: there `bardo fight` answers `NO_FIGHT`, the brief shows none, and no player view shows its start, turns or end; `bardo fight --gm` shows it. Only one fight runs at a time, so while one runs, `fight start` refuses `FIGHT_ACTIVE`, which only says a fight runs: that refusal and the commands you run on a fight the party does not see are yours, so never show them to the player.
 - `bardo fight start --side <name>:<id,id> --side <name>:<id,id>` gives the fight sides (every combatant on one); without `--side` it has none. A newcomer joins one with `bardo fight join <id> --side <name>`. When only one side has anyone left in the fight, `bardo fight` says so and warns `ONE_SIDE_LEFT`: end it with `bardo fight end` when the story agrees; Bardo never ends it by itself.
 - `bardo fight settings --round 6s --defeat "hp<=0"` (`--rule <id|none>`; `none` clears a part; alone it shows them) sets how fights go, in `bardo.json` `"combat"`: `{"rule": "<rule id or none>", "round": "6s", "defeat": "hp<=0"}`, each part optional. Set them from the game's rules, with the player, during session zero or before the first fight. With `round` (seconds or minutes, up to an hour) every new round runs the clock on by that much in its `fight turn`, so what is scheduled fires and clock conditions end on the way. A condition lasting rounds ends when the round its duration names begins (`for 2r` added in round 3 ends as round 5 begins), and every one ends with the fight. With `defeat`, a combatant whose counter a check's effect or `bardo counter` brings to that value or below is marked `defeated` and taken out of the fight in the same event; without it nothing happens by itself. `bardo fight end` tallies the checks, and what their effects dealt and took for each combatant.
 - Resolve each exchange with the approved combat rule (`bardo roll --check <rule> --who <id> --target <id>`). When the rule states its effects, Bardo applies them: never apply them again by hand. When it does not, apply the result with `bardo counter <id> hp -3 --reason "<rule>"` and `bardo condition <id> add prone`, only as the approved rule says: Bardo decides what a hit does only through the effects the player approved. A `bardo fight join` that brings back someone a check took out is no new situation either: the same check again is flagged `REROLL`.
@@ -247,7 +247,7 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo world seed [--regions <n>] [--seed <hex>] [--join <place>]... [--routines]` | Fill the world's blanks from its seed, only when the player wants a generated world. |
 | `bardo world pack use default\|neutral` | Copy a built-in world pack into `rules/world/pack.json`. |
 | `bardo world routine <npc> --home <place> --slot "<from>-<to> <place> [weekdays]"...` / `--resume` | Give an NPC a daily routine; let a pinned NPC keep to it again. |
-| `bardo fight start <ids...> [--side <name>:<ids>]... [--order\|--initiative]` / `turn [--gm]\|join [--side]\|leave\|end` / `bardo fight` | Track a fight's turn order, sides and rounds; the tally at the end. |
+| `bardo fight start <ids...> [--side <name>:<ids>]... [--order\|--initiative]` / `turn [--gm]\|join [--side]\|leave\|end` / `bardo fight [--gm]` | Track a fight's turn order, sides and rounds; the tally at the end. |
 | `bardo fight settings [--rule <id\|none>] [--round <6s\|none>] [--defeat <"hp<=0"\|none>]` | Show or set how fights go: the combat rule, a round's length on the clock, the defeat rule. |
 
 ## Errors
