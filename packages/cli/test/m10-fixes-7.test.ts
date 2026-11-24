@@ -218,7 +218,7 @@ describe("P1-1: a party member who watches a move or journey reads a witness lin
     const dir = await twin("fen", "sanctum", "summoned by the cult leader");
     for (const view of [[], ["--as", "wren"]]) {
       const h = await text(dir, "history", "-n", "2", ...view);
-      expect(h).toMatch(/^\d+ travel: a scarred man arrives\.$/m);
+      expect(h).toMatch(/^\d+ move: a scarred man arrives\.$/m);
       expect(h).toMatch(/^\d+ move: a scarred man leaves\.$/m);
       expect(h).not.toMatch(/Fen|Ford|Mill|Square|Sanctum|cult|leg|forced/);
     }
@@ -248,7 +248,7 @@ describe("P1-1: a party member who watches a move or journey reads a witness lin
       /^Undid event \d+ \(move: a scarred man leaves\.\)/,
     );
     expect(await text(dir, "undo")).toMatch(
-      /^Undid event \d+ \(travel: a scarred man arrives\.\)/,
+      /^Undid event \d+ \(move: a scarred man arrives\.\)/,
     );
   });
   it("a party member who moves still reads the whole journey", async () => {
@@ -343,9 +343,7 @@ describe("P1-2: a counter of an NPC, or of a thing an NPC carries, shows no line
       "a secret blow",
     );
     const h = await text(dir, "history", "-n", "1");
-    expect(h).toMatch(
-      /^\d+ counter: Hollis is defeated and out of the fight$/m,
-    );
+    expect(h).toMatch(/^\d+ fight: Hollis is defeated and out of the fight$/m);
     expect(h).not.toContain("secret blow");
   });
   it("a thing a party character carries shows its counter as on main", async () => {
@@ -597,7 +595,7 @@ describe("the guide says what a witness line holds", () => {
   it("names the line, what it leaves out, and the NPC's pack", async () => {
     const guide = await text(example(), "guide");
     expect(guide).toContain(
-      "the party's views read only `<name> leaves.` or `<name> arrives.`, as they know that one: never where they came from or went, the route and its legs, or your `--reason`. Only a place a party member went to counts as visited.",
+      "the party's views read only a `move` line, `<name> leaves.` or `<name> arrives.`, as they know that one, whether it was a move or a journey: never where they came from or went, the route and its legs, or your `--reason`. Only a place a party member went to counts as visited.",
     );
     expect(guide).toContain(
       "Your `--reason` on anything about people outside the party (a check between NPCs, a telling, a `fight leave`, a `give`) is your note: no player view shows it.",

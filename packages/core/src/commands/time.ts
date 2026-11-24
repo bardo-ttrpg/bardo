@@ -173,6 +173,25 @@ export const gmFiredOf = (
     : [];
 };
 
+/**
+ * What passing `minutes` of the clock to minute `to` reads as, with no reason: `time advance`'s
+ * line, and the line a player view reads for an event that ran the clock where it saw nothing of
+ * it (registry timePassed), so the two are one to that view.
+ */
+export const passedText = (
+  minutes: number,
+  to: number,
+  calendar: CalendarDef | null,
+) =>
+  `Time passed: ${formatDuration(minutes, minutesPerDay(calendar))}, to ${clockView(to, calendar).text}`;
+
+/** `passed` for an event's data when it ran the clock (registry timePassed); nothing when it did not. */
+export const passedData = (
+  minutes: number,
+  to: number,
+  calendar: CalendarDef | null,
+) => (minutes > 0 ? { passed: passedText(minutes, to, calendar) } : {});
+
 export function decideTimeAdvance(
   input: { readonly duration: string; readonly reason: string | null },
   world: TimeWorld,
@@ -219,7 +238,7 @@ export function decideTimeAdvance(
   const from = clockView(engine.clock, world.calendar);
   const now = clockView(to, world.calendar);
   const nameOf = (id: string) => world.entities.get(id)?.header.name ?? id;
-  const shown = `Time passed: ${span}, to ${now.text}${input.reason ? ` (${input.reason})` : ""}`;
+  const shown = `${passedText(d.minutes, to, world.calendar)}${input.reason ? ` (${input.reason})` : ""}`;
   return plan({
     command: "time",
     summary: `${shown}${endedSummary(ended, nameOf)}`,

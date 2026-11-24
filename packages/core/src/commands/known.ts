@@ -4,7 +4,7 @@ import { eventSpecOf } from "../log/registry.ts";
 import type { Lens } from "../views/lens.ts";
 import { perceivedBy, placeOf } from "../world/perception.ts";
 import type { Entity } from "../world.ts";
-import { type EventContext, eventFor } from "./history.ts";
+import { type EventContext, shownEvent } from "./history.ts";
 
 /** The keys of an event's data that name the people, places and things it involved. */
 const NAMING_KEYS = [
@@ -126,8 +126,10 @@ function knownness(world: KnownWorld, lens: Lens) {
   const undone = undoneSeqs(world.events);
   for (const e of world.events) {
     if (e.undoes !== null || undone.has(e.seq)) continue;
-    if (eventFor(lens, e, world.context) === null) continue;
-    for (const id of namedIn(e, lens.viewers)) add(id);
+    const line = shownEvent(lens, e, world.context);
+    if (line === null) continue;
+    for (const id of line.standIn ? line.names : namedIn(e, lens.viewers))
+      add(id);
   }
   for (const c of world.claims) {
     if (

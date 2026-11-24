@@ -7,7 +7,12 @@ import {
   validKey,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
-import { DEFEATED, defeatAfter, oneSideLeft } from "../fight/tracker.ts";
+import {
+  DEFEATED,
+  defeatAfter,
+  inFight,
+  oneSideLeft,
+} from "../fight/tracker.ts";
 import { conditionWords } from "../log/heldText.ts";
 import { durationText, parseDurationText } from "../rules/effects.ts";
 import { MAX_CLOCK_MINUTES, MAX_TIMERS, type Timer } from "../state.ts";
@@ -332,11 +337,13 @@ export function timerFor(
         "A duration in rounds counts the rounds of a fight, and the combat module is off.",
         "Switch it on with bardo module on combat, or give a clock duration (10m).",
       );
-    if (!engine.fight)
+    // the rounds of a fight its holder is not in are none of theirs: a fight elsewhere changes
+    // nothing (review m10-fixes-8 P2-1)
+    if (!engine.fight || !inFight(engine.fight).some((c) => c.id === holder))
       return refuse(
         "NO_FIGHT",
-        "A duration in rounds counts the rounds of a fight, and no fight is running.",
-        "Give a clock duration (10m), or start the fight first.",
+        "A duration in rounds counts the rounds of a fight its holder is in, and none is running.",
+        "Give a clock duration (10m), or put them in the fight first (bardo fight start, or bardo fight join).",
       );
     return { holder, condition, round: engine.fight.round + d.rounds };
   }

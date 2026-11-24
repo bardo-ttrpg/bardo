@@ -44,6 +44,7 @@ import {
   type SearchDoc,
   type SearchKind,
   search,
+  shownEvent,
   standingAt,
   stripForPlayer,
   stripGmOnly,
@@ -376,8 +377,10 @@ export const brief = Command.make(
           title: "Since the session began",
           lines: sinceStart
             .flatMap((e) => {
-              const s = eventFor(lens, e, context);
-              return s === null ? [] : [`ev-${e.seq} ${e.command}: ${s}`];
+              const s = shownEvent(lens, e, context);
+              return s === null
+                ? []
+                : [`ev-${e.seq} ${s.command}: ${s.summary}`];
             })
             .reverse()
             .slice(0, 40),

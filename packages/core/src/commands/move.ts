@@ -33,7 +33,7 @@ import {
   plan,
   validLine,
 } from "./plan.ts";
-import { firedData, firedView } from "./time.ts";
+import { firedData, firedView, passedData } from "./time.ts";
 
 interface Moved {
   readonly movers: readonly string[];
@@ -355,6 +355,7 @@ export function decideMove(
       from,
       to: input.to,
       minutes,
+      ...passedData(minutes, reach, world.calendar),
       forced: input.force,
       reason: input.reason,
       witnesses: [...ids],
@@ -533,6 +534,7 @@ export function decideTravel(
         reach: l.reach,
       })),
       minutes: total,
+      ...passedData(total, leave, world.calendar),
       witnesses: [...ids],
       sights: sightsOf(
         world.entities,

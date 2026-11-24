@@ -37,20 +37,46 @@ export const eventContext = (
   held: heldHistory(events),
 });
 
+/**
+ * An event as a view shows it: the command its line is labelled with and its summary. `standIn`:
+ * the view perceives something of it but not its cause, so the line is built from what it
+ * perceives alone (registry StandIn), and nothing else of the event (its command, data, ids or
+ * rolls) may reach that view; `names` are what the line names.
+ */
+export interface ShownEvent {
+  readonly command: string;
+  readonly summary: string;
+  readonly standIn: boolean;
+  readonly names: readonly string[];
+}
+
 /** Whether `lens` may see event `e`, and the summary it sees. Null: hidden. */
-export function eventFor(
+export const eventFor = (
   lens: Lens,
   e: EventLine,
   context: EventContext,
   depth = 0,
-): string | null {
+): string | null => shownEvent(lens, e, context, depth)?.summary ?? null;
+
+/** Whether `lens` may see event `e`, and how it shows it (ShownEvent). Null: hidden. */
+export function shownEvent(
+  lens: Lens,
+  e: EventLine,
+  context: EventContext,
+  depth = 0,
+): ShownEvent | null {
   const { bySeq } = context;
   const fired = firedOf(e);
   if (lens.kind === "gm")
-    return [
-      e.summary,
-      ...fired.map((f) => `${f.id}${f.gm ? " [GM]" : ""}: ${f.text}`),
-    ].join(" | ");
+    return {
+      command: e.command,
+      summary: [
+        e.summary,
+        ...fired.map((f) => `${f.id}${f.gm ? " [GM]" : ""}: ${f.text}`),
+      ].join(" | "),
+      standIn: false,
+      names: [],
+    };
   const seen = (id: unknown) =>
     typeof id === "string" && lens.viewers.includes(id);
   const witnessed = (w: unknown) => Array.isArray(w) && w.some(seen);
@@ -80,8 +106,23 @@ export function eventFor(
   const shownFired = fired
     .filter((f) => !f.gm && witnessed(f.witnesses))
     .map((f) => `${f.id}: ${f.text}`);
-  const parts = [...(summary === null ? [] : [summary]), ...shownFired];
-  return parts.length === 0 ? null : lens.redact(parts.join(" | "));
+  const line =
+    typeof summary === "string" ? summary : (summary?.summary ?? null);
+  const parts = [...(line === null ? [] : [line]), ...shownFired];
+  if (parts.length === 0) return null;
+  // what fired alone, of an event the view saw nothing else of, is time passing to it
+  const standIn =
+    summary !== null && typeof summary !== "string"
+      ? summary
+      : line === null
+        ? { command: "time", names: [] }
+        : null;
+  return {
+    command: standIn?.command ?? e.command,
+    summary: lens.redact(parts.join(" | ")),
+    standIn: standIn !== null,
+    names: standIn?.names ?? [],
+  };
 }
 
 /**
@@ -176,21 +217,23 @@ export function historyView(
     };
   }
   const visible = events.flatMap((e) => {
-    const summary = eventFor(lens, e, context);
-    return summary === null ? [] : [{ e, summary }];
+    const line = shownEvent(lens, e, context);
+    return line === null ? [] : [{ e, line }];
   });
-  const shown = visible.slice(-opts.limit).map(({ e, summary }) => {
-    const repeated = e.rolls.find((r) => rerolls.has(r));
+  const shown = visible.slice(-opts.limit).map(({ e, line }) => {
+    // a stand-in line carries none of its event's rolls
+    const rolls = line.standIn ? [] : e.rolls;
+    const repeated = rolls.find((r) => rerolls.has(r));
     const rerollOf = repeated ? (rerolls.get(repeated) ?? null) : null;
     if (repeated && rerollOf) flag(repeated, rerollOf, e.seq);
     return {
       seq: e.seq,
       id: e.id,
       ts: e.ts,
-      command: e.command,
-      summary,
+      command: line.command,
+      summary: line.summary,
       undone: undone.has(e.seq),
-      rolls: e.rolls,
+      rolls,
       rerollOf,
     };
   });

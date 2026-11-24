@@ -19,7 +19,7 @@ import {
 import { validStoryText } from "../story/threads.ts";
 import { HIDDEN, type Lens, redactStrings, type Shown } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { type EventContext, eventFor } from "./history.ts";
+import { type EventContext, type ShownEvent, shownEvent } from "./history.ts";
 import { namedIn, wentOn } from "./known.ts";
 import { engineOf, type Plan, plan } from "./plan.ts";
 import type { RecapLeak } from "./recap.ts";
@@ -241,14 +241,17 @@ export function sessionDraft(
   const inRange = input.events.filter(
     (e) => e.seq > input.since && e.undoes === null && !undone.has(e.seq),
   );
-  const seen: { e: EventLine; summary: string }[] = [];
+  const seen: { e: EventLine; line: ShownEvent }[] = [];
   const unseen: DraftEvent[] = [];
   for (const e of inRange) {
-    const party = eventFor(partyLens, e, context);
-    const mine = lens.kind === "gm" ? e.summary : eventFor(lens, e, context);
+    const party = shownEvent(partyLens, e, context);
+    const mine: ShownEvent | null =
+      lens.kind === "gm"
+        ? { command: e.command, summary: e.summary, standIn: false, names: [] }
+        : shownEvent(lens, e, context);
     if (lens.kind === "gm" && party === null)
       unseen.push({ seq: e.seq, command: e.command, summary: e.summary });
-    else if (mine !== null) seen.push({ e, summary: mine });
+    else if (mine !== null) seen.push({ e, line: mine });
   }
   const ids = (x: unknown): string[] =>
     typeof x === "string"
@@ -267,15 +270,19 @@ export function sessionDraft(
   const unique = (list: readonly string[]) => [...new Set(list)];
   // the places a viewer went to; a move one of them only watched took none of them anywhere
   const visited = unique(
-    seen.flatMap(({ e }) =>
-      eventSpecOf(e)?.visits && (lens.kind === "gm" || wentOn(e, lens.viewers))
+    seen.flatMap(({ e, line }) =>
+      !line.standIn &&
+      eventSpecOf(e)?.visits &&
+      (lens.kind === "gm" || wentOn(e, lens.viewers))
         ? placesOf(e)
         : [],
     ),
   ).filter((id) => input.entities.get(id)?.header.kind === "place");
-  const met = unique(seen.flatMap(({ e }) => namedIn(e, lens.viewers))).filter(
-    (id) => input.entities.get(id)?.header.kind === "npc",
-  );
+  const met = unique(
+    seen.flatMap(({ e, line }) =>
+      line.standIn ? line.names : namedIn(e, lens.viewers),
+    ),
+  ).filter((id) => input.entities.get(id)?.header.kind === "npc");
   const rolls = input.dice.filter(
     (d): d is RollLine =>
       d.type === "roll" &&
@@ -288,10 +295,10 @@ export function sessionDraft(
     view: lens.view,
     sessionNo: input.sessionNo,
     sinceEvent: input.since,
-    draftEvents: seen.map(({ e, summary }) => ({
+    draftEvents: seen.map(({ e, line }) => ({
       seq: e.seq,
-      command: e.command,
-      summary,
+      command: line.command,
+      summary: line.summary,
     })),
     draftRolls: rolls.map((r) => ({
       id: r.id,
@@ -304,11 +311,13 @@ export function sessionDraft(
     draftVisited: visited.map((id) => lens.display(id)),
     draftMet: met.map((id) => lens.display(id)),
     storyChanges: seen
-      .filter(({ e }) => e.command === "quest" || e.command === "thread")
-      .map(({ summary }) => summary),
+      .filter(
+        ({ line }) => line.command === "quest" || line.command === "thread",
+      )
+      .map(({ line }) => line.summary),
     cluesFound: seen
-      .filter(({ e }) => e.command === "clue")
-      .map(({ summary }) => summary),
+      .filter(({ line }) => line.command === "clue")
+      .map(({ line }) => line.summary),
     ...(lens.kind === "gm" ? { unseenEvents: unseen } : {}),
   };
   return redactStrings(lens, draft);

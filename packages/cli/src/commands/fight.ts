@@ -224,6 +224,16 @@ const fightJoin = Command.make(
       ),
       Flag.optional,
     ),
+    force: Flag.Boolean("force").pipe(
+      Flag.withDescription(
+        "Bring them in although they are not where the fight is (story fiat); needs --reason",
+      ),
+      Flag.withDefault(false),
+    ),
+    reason: Flag.String("reason").pipe(
+      Flag.withDescription("Why (required with --force)"),
+      Flag.optional,
+    ),
   },
   (input) =>
     guarded(false, (view) =>
@@ -233,10 +243,22 @@ const fightJoin = Command.make(
         yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
         const r = yield* store.commit((ctx) =>
           decideFightJoin(
-            { id: input.id, after: opt(input.after), side: opt(input.side) },
-            { config, entities: map },
+            {
+              id: input.id,
+              after: opt(input.after),
+              side: opt(input.side),
+              force: input.force,
+              reason: opt(input.reason),
+            },
+            {
+              config,
+              entities: map,
+              calendar,
+              display: (id) => lens.display(id),
+            },
             ctx,
           ),
         );

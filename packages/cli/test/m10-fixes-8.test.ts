@@ -529,7 +529,7 @@ describe("P3-2: a modifier's reason on a check about no party character is the G
   });
 });
 
-describe("P3-3: time an unseen journey spends reads 'Time passed.' to the party", () => {
+describe("P3-3: time an unseen journey spends reads as time advance to the party (m10-fixes-9 P1-1)", () => {
   // the review's p3-farclock.sh: Tamsin is dazed for 15m; Orla walks from the old mill to the ford
   const far = async () => {
     const dir = example();
@@ -544,9 +544,9 @@ describe("P3-3: time an unseen journey spends reads 'Time passed.' to the party"
     for (const view of [[], ["--as", "wren"], ["--as", "tamsin"]]) {
       const h = await text(dir, "history", "-n", "1", ...view);
       expect(h).toMatch(
-        /^\d+ travel: Time passed\. Tamsin is no longer dazed\.$/m,
+        /^\d+ time: Time passed: 20m, to [^\n]*; Tamsin is no longer dazed$/m,
       );
-      expect(h).not.toMatch(/Orla|Ford|Mill|leg|20m/);
+      expect(h).not.toMatch(/Orla|Ford|Mill|leg|travel/);
     }
     expect(await text(dir, "history", "--gm", "-n", "1")).toContain(
       "Orla travelled from The Old Mill to Millbrook Ford",
@@ -561,7 +561,7 @@ describe("P3-3: time an unseen journey spends reads 'Time passed.' to the party"
   });
   it("the guide says moving an NPC runs everyone's clock", async () => {
     expect(await text(example(), "guide")).toContain(
-      "Moving or sending an NPC runs the one clock for everyone: the party's views read only `Time passed.`, and what ended in front of them. To move someone off-screen without spending the party's time, use `move --force --reason`.",
+      "Moving or sending an NPC runs the one clock for everyone: where no party member sees it, the party's views read it exactly as `bardo time advance` of the same span (`Time passed: 20m, to …`), with what ended in front of them, and so does a round of a fight they do not see. To move someone off-screen without spending the party's time, use `move --force --reason`.",
     );
   });
 });

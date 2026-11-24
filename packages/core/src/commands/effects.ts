@@ -183,11 +183,14 @@ function bandRefusal(
             `The check's effect “${effectText(e)}” lasts rounds of a fight, and the combat module is off.`,
             "Switch it on with bardo module on combat.",
           );
-        if (!world.engine.fight)
+        if (
+          !world.engine.fight ||
+          !inFight(world.engine.fight).some((c) => c.id === id)
+        )
           return refuse(
             "NO_FIGHT",
-            `The check's effect “${effectText(e)}” lasts rounds of a fight, and no fight is running.`,
-            "Start one with bardo fight start, or roll it in a fight.",
+            `The check's effect “${effectText(e)}” lasts rounds of a fight its holder is in, and none is running.`,
+            "Roll it in a fight its holder is in (bardo fight start, or bardo fight join).",
           );
       }
       if (a.duration?.kind === "clock") {

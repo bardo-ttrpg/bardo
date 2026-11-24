@@ -1,0 +1,349 @@
+// The findings of the review of the eighth M10 fix round, each pinned. A player view's line for an
+// event whose cause it does not perceive is built from what it perceives alone; rounds belong to
+// those in the fight and to those who see it; a separate roll can say it is one.
+import { join } from "node:path";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+
+// fixed dice, started anew with each campaign, so that twins roll alike
+const dice = vi.hoisted(() => ({ n: 1 }));
+vi.mock("node:crypto", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:crypto")>();
+  return {
+    ...real,
+    randomInt: (max: number) => {
+      dice.n = (dice.n * 48271) % 2147483647;
+      return dice.n % max;
+    },
+  };
+});
+
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) cleanup(d);
+});
+const example = () => {
+  dice.n = 7;
+  const dir = copyExample();
+  made.push(join(dir, ".."));
+  return dir;
+};
+
+const ok = async (dir: string, ...args: string[]) => {
+  const r = await bardoIn(dir, ...args, "--json");
+  expect(r.json?.ok, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(true);
+  return r.json as unknown as {
+    data: Record<string, unknown>;
+    warnings: { code: string; message: string }[];
+  };
+};
+const refused = async (dir: string, ...args: string[]) => {
+  const r = await bardoIn(dir, ...args, "--json");
+  expect(r.json?.ok, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(false);
+  return r.json as unknown as {
+    error: { code: string; message: string; hint?: string };
+  };
+};
+const text = async (dir: string, ...args: string[]) => {
+  const r = await bardoIn(dir, ...args);
+  expect(r.code, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
+  return r.stdout + r.stderr;
+};
+/** Only what must differ between twins: event and roll numbers. */
+const norm = (s: string) =>
+  s
+    .replace(/"revision":\d+/g, '"revision":#')
+    .replace(/"ts":"[^"]*"/g, '"ts":"#"')
+    .replace(/"(undid|seq|undoes|sinceEvent|started)":\d+/g, '"$1":#')
+    .replace(/\b(ev|r)-\d+/g, "$1-#")
+    .replace(/\b(event|Undid event) \d+/g, "$1 #")
+    .replace(/^(- )?\d+ /gm, "$1# ")
+    .replace(/\bk_[0-9a-f]+/g, "k_#")
+    .replace(/"events":\d+,"rolls":\d+,"voided":\d+/g, '"events":#')
+    .replace(/\bevents \d+, rolls \d+, voided \d+/g, "events #");
+
+/** Every player view, in text and --json, and searches for the words the twins differ in. */
+const PLAYER_VIEWS = [
+  ["history", "-n", "300"],
+  ["history", "-n", "300", "--as", "wren"],
+  ["history", "-n", "300", "--as", "tamsin"],
+  ["scene"],
+  ["scene", "--as", "wren"],
+  ["scene", "--as", "tamsin"],
+  ["check"],
+  ["fight"],
+  ["brief"],
+  ["brief", "--long"],
+  ["brief", "--for", "tamsin", "--long"],
+  ["session", "draft"],
+  ["search", "orla"],
+  ["search", "vask"],
+  ["search", "scarred"],
+  ["search", "fight"],
+  ["search", "travel"],
+  ["search", "move"],
+  ["search", "passed"],
+  ["search", "round"],
+  ["search", "the", "--limit", "50"],
+];
+const views = async (dir: string) => {
+  const out: string[] = [];
+  for (const v of PLAYER_VIEWS)
+    for (const j of [[], ["--json"]]) {
+      const r = await bardoIn(dir, ...v, ...j);
+      out.push(`$ ${[...v, ...j].join(" ")}\n${norm(r.stdout + r.stderr)}`);
+    }
+  return out;
+};
+const expectAlike = async (a: string, b: string) => {
+  const [va, vb] = [await views(a), await views(b)];
+  for (const [i, v] of va.entries()) expect(vb[i]).toBe(v);
+};
+
+/** Orla and a scarred man at the old mill, far from the party at the inn; rounds of 4m. */
+const farOff = async () => {
+  const dir = example();
+  await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+  await ok(
+    dir,
+    "add",
+    "npc",
+    "Vask",
+    "--id",
+    "scar",
+    "--at",
+    "old-mill",
+    "--shown-as",
+    "a scarred man",
+  );
+  await ok(dir, "fight", "settings", "--round", "4m");
+  await bardoIn(dir, "setup", "done");
+  await ok(dir, "session", "start");
+  // the party sees this end, in whichever event ran the clock past it
+  await ok(dir, "condition", "tamsin", "add", "dazed", "--for", "10m");
+  return dir;
+};
+
+describe("P1-1: an unseen event that runs the clock reads exactly as time advance", () => {
+  it("a far fight's rounds read as the GM passing each round's time, in every player view", async () => {
+    // the review's p1-timepassed-label.sh, twins F and T: four new rounds of 4m
+    const f = await farOff();
+    const t = await farOff();
+    await ok(f, "fight", "start", "orla", "scar", "--order", "orla,scar");
+    for (let round = 0; round < 4; round++) {
+      await ok(f, "fight", "turn");
+      await ok(f, "fight", "turn");
+      await ok(t, "time", "advance", "4m");
+      await expectAlike(f, t);
+    }
+    await ok(f, "fight", "end");
+    await expectAlike(f, t);
+    const h = await text(f, "history", "-n", "4");
+    expect(h).toMatch(
+      /^\d+ time: Time passed: 4m, to [^\n]*00:12 \(Spring\); Tamsin is no longer dazed$/m,
+    );
+    expect(h).not.toMatch(/fight|Round/);
+  }, 120_000);
+  for (const how of ["travel", "move"] as const)
+    it(`Orla's unseen ${how} reads as time advance of its 16 minutes, and names no one`, async () => {
+      // twins V and M against T
+      const a = await farOff();
+      const t = await farOff();
+      await ok(a, how, "orla", "--to", "square");
+      await ok(t, "time", "advance", "16m");
+      await expectAlike(a, t);
+      const j = await ok(a, "history", "-n", "1");
+      expect(j.data.events).toEqual([
+        expect.objectContaining({
+          command: "time",
+          rolls: [],
+          summary: expect.stringMatching(
+            /^Time passed: 16m, to .*; Tamsin is no longer dazed$/,
+          ),
+        }),
+      ]);
+      // its undo reads as the undo of the GM's time advance
+      const [ua, ut] = [await text(a, "undo"), await text(t, "undo")];
+      expect(norm(ua)).toBe(norm(ut));
+      expect(ua).toMatch(/^Undid event \d+ \(time: Time passed: 16m/);
+      await expectAlike(a, t);
+    }, 60_000);
+  it("a far round's line in --json carries the time advance's command, and none of the fight's rolls or ids", async () => {
+    const f = await farOff();
+    await ok(f, "fight", "start", "orla", "scar", "--order", "orla,scar");
+    await ok(f, "fight", "turn");
+    await ok(f, "fight", "turn");
+    for (const view of [[], ["--as", "wren"], ["--as", "tamsin"]]) {
+      const j = await ok(f, "history", "-n", "1", ...view);
+      expect(j.data.events).toEqual([
+        expect.objectContaining({ command: "time", rolls: [] }),
+      ]);
+      expect(JSON.stringify(j)).not.toMatch(/orla|scar|fight|Round/i);
+      const forWho = view.length ? ["--for", view[1] as string] : [];
+      expect(await text(f, "brief", "--long", ...forWho)).toMatch(
+        /ev-\d+ time: Time passed: 4m/,
+      );
+    }
+    const d = await ok(f, "session", "draft");
+    expect(JSON.stringify(d.data)).toMatch(/"command":"time"/);
+    expect(JSON.stringify(d.data)).not.toMatch(/orla|scar|fight/i);
+  });
+  it("someone seen leaving reads `move`, a move or a journey alike", async () => {
+    const twin = async (how: "travel" | "move") => {
+      const dir = example();
+      await ok(
+        dir,
+        "add",
+        "npc",
+        "Orla",
+        "--id",
+        "orla",
+        "--at",
+        "lantern-inn",
+      );
+      await bardoIn(dir, "setup", "done");
+      await ok(dir, how, "orla", "--to", "square");
+      return dir;
+    };
+    const [a, b] = [await twin("travel"), await twin("move")];
+    await expectAlike(a, b);
+    expect(await text(a, "history", "-n", "1")).toMatch(
+      /^\d+ move: Orla leaves\.$/m,
+    );
+  }, 60_000);
+  it("a defeat by hand in front of the party reads as the fight's, not as a counter", async () => {
+    const dir = example();
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "fight", "settings", "--defeat", "hp<=0");
+    await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
+    await ok(dir, "counter", "hollis", "hp", "-20", "--reason", "a blow");
+    const j = await ok(dir, "history", "-n", "1");
+    expect(j.data.events).toEqual([
+      expect.objectContaining({
+        command: "fight",
+        summary: "Hollis is defeated and out of the fight",
+      }),
+    ]);
+  });
+});
+
+/** The far fight's twins: twin A runs Orla's fight at the old mill, twin B none. */
+const farFight = async (fight: boolean) => {
+  const dir = await farOff();
+  if (fight)
+    await ok(dir, "fight", "start", "orla", "scar", "--order", "orla,scar");
+  return dir;
+};
+const TRIP = `---
+bardo: rule
+id: trip
+status: draft
+roll: 2d6
+bands:
+  - 7+: hit
+  - -6: miss
+effects:
+  - hit: target gains off-balance for 1r
+  - miss: target gains off-balance for 1r
+---
+
+# Trip
+
+Knock someone off balance.
+`;
+
+describe("P2-1: a duration in rounds needs its holder in the running fight", () => {
+  it("a far fight changes nothing: condition --for 1r refuses alike with it and without", async () => {
+    // the review's p2-roundcond.sh
+    const [a, b] = [await farFight(true), await farFight(false)];
+    const [ra, rb] = [
+      await refused(a, "condition", "wren", "add", "dazed", "--for", "1r"),
+      await refused(b, "condition", "wren", "add", "dazed", "--for", "1r"),
+    ];
+    expect(ra.error.code).toBe("NO_FIGHT");
+    expect(ra).toEqual(rb);
+    await expectAlike(a, b);
+  }, 60_000);
+  it("a rule's `for 1r` on someone outside the fight refuses alike with a far fight and without", async () => {
+    // the review's p2-roundeffect.sh
+    const twin = async (fight: boolean) => {
+      const dir = await farFight(fight);
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync(join(dir, "rules", "trip.md"), TRIP);
+      // the rule is approved in setup's place: a build event, alike in both twins
+      await ok(dir, "rules", "approve", "trip");
+      return dir;
+    };
+    const [a, b] = [await twin(true), await twin(false)];
+    const roll = [
+      "roll",
+      "--check",
+      "trip",
+      "--who",
+      "wren",
+      "--target",
+      "hollis",
+      "--reason",
+      "trip him",
+    ];
+    const [ra, rb] = [await refused(a, ...roll), await refused(b, ...roll)];
+    expect(ra.error.code).toBe("NO_FIGHT");
+    expect(ra).toEqual(rb);
+    await expectAlike(a, b);
+  }, 60_000);
+  it("a combatant may still take a duration in rounds", async () => {
+    const dir = await farFight(true);
+    await ok(dir, "condition", "orla", "add", "dazed", "--for", "1r");
+    const j = await ok(dir, "fight", "--gm");
+    expect(JSON.stringify(j.data)).toContain("orla");
+    expect(await text(dir, "scene", "--gm", "--as", "orla")).toMatch(
+      /dazed \(1 round left\)/,
+    );
+  });
+});
+
+describe("P2-3: fight join is an arrival, refused NOT_HERE as fight start is", () => {
+  it("joining someone at the inn to the fight at the old mill refuses, and the party sees no fight", async () => {
+    // the review's p2-farjoin.sh
+    const dir = await farFight(true);
+    for (const who of ["hollis", "wren"]) {
+      const r = await refused(dir, "fight", "join", who);
+      expect(r.error.code).toBe("NOT_HERE");
+      expect(r.error.message).not.toMatch(/orla|scar|vask|mill/i);
+    }
+    const f = await bardoIn(dir, "fight", "--json");
+    expect(JSON.stringify(f.json)).toContain("NO_FIGHT");
+  });
+  it("--force needs --reason; with it the newcomer joins", async () => {
+    const dir = await farFight(true);
+    expect(
+      (await refused(dir, "fight", "join", "hollis", "--force")).error.code,
+    ).toBe("REASON_REQUIRED");
+    await ok(
+      dir,
+      "fight",
+      "join",
+      "hollis",
+      "--force",
+      "--reason",
+      "a long reach",
+    );
+    expect(await text(dir, "fight")).toContain("Hollis");
+  });
+  it("a newcomer where the fight is joins as before", async () => {
+    const dir = example();
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
+    await ok(dir, "fight", "join", "tamsin");
+    expect(await text(dir, "fight")).toContain("Order: Wren, Hollis, Tamsin");
+  });
+  it("the guide says so", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "A newcomer joins where someone still in the fight stands, or `fight join` refuses `NOT_HERE` as `fight start` does",
+    );
+    expect(guide).toContain(
+      "its holder in that fight; otherwise it refuses `NO_FIGHT`, as when no fight runs",
+    );
+  });
+});

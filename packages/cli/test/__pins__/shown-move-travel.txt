@@ -92,7 +92,7 @@ a hooded pilgrim travelled to The Old Mill: 2 leg(s), 20 min. It is now Restday 
 
 $ bardo undo
 exit 0
-Undid event 20 (travel: a hooded pilgrim arrives.). Restored: a hooded pilgrim.
+Undid event 20 (move: a hooded pilgrim arrives.). Restored: a hooded pilgrim.
 
 $ bardo travel hooded-pilgrim --to old-mill --json
 exit 0

@@ -74,8 +74,11 @@ export interface EventSpec<D = Data> {
   readonly writes: readonly string[] | "*";
   /** Its data, typed; null when a line's data is not of this kind (a hand-edited or damaged line). */
   readonly parse: (data: Data) => D | null;
-  /** The summary a player view sees, before redaction; null when the view does not see it. */
-  readonly player: (s: PlayerSummary<D>) => string | null;
+  /**
+   * The summary a player view sees, before redaction; null when the view does not see it. A
+   * StandIn when the view perceives something of the event but not its cause.
+   */
+  readonly player: (s: PlayerSummary<D>) => string | StandIn | null;
   /**
    * False for bookkeeping that is not something happening in the story (a roll, an undo, an
    * upgrade): a roll repeated across it still counts as a re-roll. Default true.
@@ -127,6 +130,19 @@ export interface EventSpec<D = Data> {
   readonly unrecorded?: (data: Data) => boolean;
 }
 
+/**
+ * The line a player view shows for an event whose cause it does not perceive (a far fight's round
+ * or an NPC's journey that ran the clock, someone seen leaving, a defeat by hand): every field is
+ * built from what the view perceives alone, so it never carries the event's own command, kind or
+ * ids (review m10-fixes-8 P1-1). `names` are the entities the line names, all of which the view
+ * perceives: what it may come to know of from the line.
+ */
+export interface StandIn {
+  readonly command: string;
+  readonly summary: string;
+  readonly names: readonly string[];
+}
+
 /** An entity made out of another: `to` starts as a copy of `from`. */
 export interface DerivedEntity {
   readonly from: string;
@@ -169,23 +185,23 @@ const withEnded = (s: PlayerSummary<Data>): string =>
   typeof s.data.shown === "string"
     ? `${s.data.shown}${endedWords(s.data.ended, (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w), nameIn(s))}`
     : s.e.summary;
-/** The conditions the view knew of and saw end in the event, as a sentence; "" for none. */
-const endedSeen = (s: PlayerSummary<Data>) => {
-  const ended = endedWords(
+/** The conditions the view knew of and saw end in the event, as `; <holder> is no longer <c>`; "" for none. */
+const endedSeen = (s: PlayerSummary<Data>) =>
+  endedWords(
     s.data.ended,
     (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w),
     nameIn(s),
   );
-  return ended ? ` ${ended.slice(2)}.` : "";
-};
 /**
  * The clock an event the view saw nothing of ran on (an NPC's journey, a far fight's round): the
- * party lives through it, so its views read "Time passed." and what ended in front of them, never
- * how long or why (review m10-fixes-7 P3-3). Null when it spent no time.
+ * party lives through it as it lives through the GM passing time, so its views read it exactly
+ * as `time advance` of the same span reads (`data.passed`, time.ts passedText): command `time`,
+ * the span and the clock, what ended in front of them, and no reason (review m10-fixes-8 P1-1).
+ * Null when it spent no time, and for an event written before Bardo recorded `passed`.
  */
-const timePassed = (s: PlayerSummary<Data>) =>
-  typeof s.data.minutes === "number" && s.data.minutes > 0
-    ? `Time passed.${endedSeen(s)}`
+const timePassed = (s: PlayerSummary<Data>): StandIn | null =>
+  typeof s.data.passed === "string"
+    ? { command: "time", summary: `${s.data.passed}${endedSeen(s)}`, names: [] }
     : null;
 const witnessedEnded = (s: PlayerSummary<Data>) =>
   s.witnessed(s.data.witnesses) ? withEnded(s) : timePassed(s);
@@ -210,9 +226,10 @@ const isSight = (x: unknown): x is Sight =>
  * A move or a journey: to those who went, the whole of it; to those who saw some of them set out
  * from where they stand or arrive there (`sights`), a witness line alone: "<names> leaves." or
  * "<names> arrives.", as the view knows them, and the conditions it saw end meanwhile. It names
- * no other place, no leg, no time and no reason (review m10-fixes-6 P1-1).
+ * no other place, no leg, no time and no reason (review m10-fixes-6 P1-1), and reads `move`
+ * whether it was a move or a journey, naming only the movers the view saw.
  */
-function movedSeen(s: PlayerSummary<Data>): string | null {
+function movedSeen(s: PlayerSummary<Data>): string | StandIn | null {
   if (s.witnessed(s.data.witnesses)) return withEnded(s);
   const seen = (Array.isArray(s.data.sights) ? s.data.sights : []).filter(
     (x): x is Sight => isSight(x) && s.witnessed(x.by),
@@ -221,6 +238,7 @@ function movedSeen(s: PlayerSummary<Data>): string | null {
   if (seen.length === 0)
     return Array.isArray(s.data.sights) ? timePassed(s) : null;
   const name = nameIn(s);
+  const names = [...new Set(seen.flatMap((x) => x.movers))];
   const lines = seen.map((x) => {
     const one = x.movers.length === 1;
     const verb = x.leaves
@@ -232,7 +250,12 @@ function movedSeen(s: PlayerSummary<Data>): string | null {
         : "arrive";
     return `${listed(x.movers.map(name))} ${verb}.`;
   });
-  return `${[...new Set(lines)].join(" ")}${endedSeen(s)}`;
+  const ended = endedSeen(s);
+  return {
+    command: "move",
+    summary: `${[...new Set(lines)].join(" ")}${ended ? ` ${ended.slice(2)}.` : ""}`,
+    names,
+  };
 }
 
 /** Whether any of these people is one of the party's characters: an event about the party. */
@@ -312,15 +335,20 @@ function checkSeen(s: PlayerSummary<RollData>): string {
  * even to those there, but that it took its holder out of the fight in front of them (review
  * m10-fixes-6 P1-2).
  */
-function counterSeen(s: PlayerSummary<Data>): string | null {
+function counterSeen(s: PlayerSummary<Data>): string | StandIn | null {
   const { e, data } = s;
   const id = str(data.id);
   const key = str(data.name);
   if (id === null || key === null) return ifWitnessed(s);
   const name = nameIn(s)(id);
+  // the fall is seen, the counter that caused it is not
   if (!s.witnessed(data.witnesses))
     return data.defeated === true && s.witnessed(data.present)
-      ? `${name} is defeated and out of the fight`
+      ? {
+          command: "fight",
+          summary: `${name} is defeated and out of the fight`,
+          names: [id],
+        }
       : null;
   const truth = typeof data.before === "number" ? data.before : null;
   const before = s.counterBefore(id, key, truth);

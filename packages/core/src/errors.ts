@@ -153,7 +153,7 @@ export const ERROR_CODES = {
   ],
   NOT_HERE: [
     "refusal",
-    "A combatant is not at the fight's place. Move them first, or use fight start --force --reason for story fiat.",
+    "A combatant is not at the fight's place, or a newcomer to fight join is not where someone in the fight stands. Move them first, or use fight start or fight join --force --reason for story fiat.",
   ],
   FIGHT_ACTIVE: [
     "refusal",

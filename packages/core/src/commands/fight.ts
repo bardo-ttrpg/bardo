@@ -67,7 +67,7 @@ import {
 } from "./plan.ts";
 import { partyPlace } from "./record.ts";
 import { addsSecretStat, rollIdFor, statsOf } from "./stats.ts";
-import { type FiredView, firedData, firedView } from "./time.ts";
+import { type FiredView, firedData, firedView, passedData } from "./time.ts";
 
 export interface FightWorld {
   readonly config: CampaignConfig;
@@ -640,7 +640,13 @@ export function decideFightTurn(
         to,
         inFight(next).map((c) => c.id),
       ),
-      ...(minutes ? { minutes, fired: firedData(fired) } : {}),
+      ...(minutes
+        ? {
+            minutes,
+            ...passedData(minutes, to, world.calendar ?? null),
+            fired: firedData(fired),
+          }
+        : {}),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),
     },
@@ -670,6 +676,8 @@ export function decideFightJoin(
     readonly id: string;
     readonly after: string | null;
     readonly side?: string | null;
+    readonly force?: boolean;
+    readonly reason?: string | null;
   },
   world: FightWorld,
   ctx: CommitContext,
@@ -684,6 +692,41 @@ export function decideFightJoin(
       "ALREADY_IN_FIGHT",
       `${nameOf(world, input.id)} is already in the fight.`,
     );
+  const force = input.force === true;
+  const reason = input.reason ?? null;
+  if (force && reason === null)
+    return refuse(
+      "REASON_REQUIRED",
+      'fight join --force skips the presence check, so it needs --reason "<why>".',
+    );
+  if (reason !== null && !validLine(reason, 200))
+    return refuse(
+      "BAD_TEXT",
+      "--reason must be one line of up to 200 characters.",
+    );
+  // a join is an arrival: the newcomer stands where someone still in the fight stands, as
+  // fight start asks of its combatants (review m10-fixes-8 P2-3)
+  if (!force) {
+    const standing = standingAt(
+      world.entities,
+      world.calendar ?? null,
+      engine.clock,
+    );
+    const where = (id: string) => {
+      const e = standing.get(id);
+      return e ? placeOf(e, standing) : null;
+    };
+    const at = where(input.id);
+    if (at === null || !inFight(f).some((c) => where(c.id) === at)) {
+      const show =
+        world.display ?? ((id: string) => ({ name: nameOf(world, id) }));
+      return refuse(
+        "NOT_HERE",
+        `${show(input.id).name} is not here.`,
+        'Move them first, or fight join --force --reason "<why>" for story fiat.',
+      );
+    }
+  }
   if (input.after !== null && !inFight(f).some((c) => c.id === input.after))
     return refuse(
       "NOT_IN_FIGHT",
@@ -721,11 +764,12 @@ export function decideFightJoin(
         };
   return plan({
     command: "fight",
-    summary: `${nameOf(world, input.id)} joined the fight${input.after ? ` after ${nameOf(world, input.after)}` : ""}`,
+    summary: `${force ? `[forced: ${reason}] ` : ""}${nameOf(world, input.id)} joined the fight${input.after ? ` after ${nameOf(world, input.after)}` : ""}`,
     data: {
       action: "join",
       id: input.id,
       after: input.after,
+      ...(force ? { forced: true, reason } : {}),
       witnesses: fightWitnesses(
         world,
         next,

@@ -18,7 +18,7 @@ import { GM_TABLE } from "../tables/table.ts";
 import type { Lens, Shown } from "../views/lens.ts";
 import { perceivedBy } from "../world/perception.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { eventContext, eventFor } from "./history.ts";
+import { eventContext, shownEvent } from "./history.ts";
 import {
   engineOf,
   type FileWrite,
@@ -97,17 +97,19 @@ export function undoView(
 ) {
   const near = view ? nearViewers(view) : () => true;
   const target = events.find((e) => e.seq === o.undid);
-  const shown =
+  const line =
     view && target
-      ? eventFor(view.lens, target, eventContext(events, view.claims ?? []))
+      ? shownEvent(view.lens, target, eventContext(events, view.claims ?? []))
       : null;
+  const shown = line?.summary ?? null;
   const gmOnly = shown === null && view?.lens.kind !== "gm";
   const gmEnds =
     view && view.lens.kind !== "gm" && target ? gmEndsOf(target) : () => false;
   const { before, ...rest } = o;
   return {
     ...rest,
-    command: gmOnly ? null : o.command,
+    // a line that stands in for an event names the command it reads as, never the event's own
+    command: gmOnly ? null : (line?.command ?? o.command),
     files: gmOnly
       ? []
       : o.files
