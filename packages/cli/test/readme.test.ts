@@ -23,30 +23,43 @@ export const quickStart = (text: string) => {
   );
 };
 
+/**
+ * The quick start starts the bin about two dozen times, at 140 to 180 ms each alone and slower
+ * beside the other test files: it tests what the README says, not how fast, so it has room.
+ */
+export const README_TIMEOUT = 60_000;
+
 describe.skipIf(!hasBin() || process.platform === "win32")(
   "the README quick start",
   () => {
-    it("runs verbatim, every step exiting 0, the last a record", () => {
-      const lines = quickStart(readFileSync(README, "utf8"));
-      expect(lines.at(-1)).toMatch(/^bardo record /);
-      expect(lines.some((l) => l.includes("bardo setup done"))).toBe(true);
-      const root = tempDir();
-      made.push(root);
-      const bin = join(root, "bin");
-      mkdirSync(bin);
-      writeFileSync(
-        join(bin, "bardo"),
-        `#!/bin/sh\nexec "${process.execPath}" "${BIN}" "$@"\n`,
-      );
-      chmodSync(join(bin, "bardo"), 0o755);
-      const script = ["set -e", ...lines].join("\n");
-      const r = spawnSync("sh", ["-c", script], {
-        cwd: root,
-        encoding: "utf8",
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
-      });
-      expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
-      expect(r.stdout).toMatch(/Recorded ev-\d+ at The Lantern Inn/);
-    });
+    it(
+      "runs verbatim, every step exiting 0, the last a record",
+      () => {
+        const lines = quickStart(readFileSync(README, "utf8"));
+        expect(lines.at(-1)).toMatch(/^bardo record /);
+        expect(lines.some((l) => l.includes("bardo setup done"))).toBe(true);
+        const root = tempDir();
+        made.push(root);
+        const bin = join(root, "bin");
+        mkdirSync(bin);
+        writeFileSync(
+          join(bin, "bardo"),
+          `#!/bin/sh\nexec "${process.execPath}" "${BIN}" "$@"\n`,
+        );
+        chmodSync(join(bin, "bardo"), 0o755);
+        const script = ["set -e", ...lines].join("\n");
+        const began = Date.now();
+        const r = spawnSync("sh", ["-c", script], {
+          cwd: root,
+          encoding: "utf8",
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+        });
+        expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+        expect(r.stdout).toMatch(/Recorded ev-\d+ at The Lantern Inn/);
+        // the timeout leaves room: the quick start takes well under a third of it
+        expect(Date.now() - began).toBeLessThan(README_TIMEOUT / 3);
+      },
+      README_TIMEOUT,
+    );
   },
 );

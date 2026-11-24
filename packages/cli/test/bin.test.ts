@@ -82,7 +82,7 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it("finds the campaign through BARDO_CAMPAIGN and reports usage errors with exit 1", () => {
     const dir = mkdtempSync(join(tmpdir(), "bardo-env-"));
@@ -139,5 +139,5 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 });
