@@ -49,11 +49,13 @@ export type BandIssue =
 /**
  * Whether bands written highest first tile every total `expr` can make: each band starts one
  * above the next, the outer bands reach the expression's extremes (open-ended when the roll adds
- * a named stat, whose value is unknown here), and no band lies out of reach.
+ * a named stat, whose value is unknown here), and no band lies out of reach. A rule's allowed
+ * modifiers widen the totals it can make.
  */
 export function bandIssues(
   bands: readonly Band[],
   expr: Expr,
+  modifiers: { readonly min: number; readonly max: number } | null = null,
 ): BandIssue | null {
   if (bands.length < 2 || bands.length > MAX_BANDS) return "TOO_MANY_BANDS";
   if (new Set(bands.map((b) => b.label)).size !== bands.length)
@@ -67,7 +69,14 @@ export function bandIssues(
   }
   const top = elementAt(bands, 0);
   const bottom = elementAt(bands, bands.length - 1);
-  const range = exprRange(expr);
+  const rolled = exprRange(expr);
+  const range =
+    rolled === null
+      ? null
+      : {
+          min: rolled.min + (modifiers?.min ?? 0),
+          max: rolled.max + (modifiers?.max ?? 0),
+        };
   if (range === null)
     return top.max === null && bottom.min === null
       ? null

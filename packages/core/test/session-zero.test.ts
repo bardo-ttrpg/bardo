@@ -456,6 +456,21 @@ describe("the setup gate", () => {
         "SETUP_PENDING",
       );
   });
+  it("a check with effects plays, effects, target and modifier alike (M9)", () => {
+    for (const d of [
+      { check: "strike", who: "ash", target: "goblin" },
+      { check: "strike", who: "ash", target: "ash", mod: 1, modReason: "x" },
+      {
+        check: "strike",
+        who: "ash",
+        effects: { band: "hit", applied: [], defeated: [] },
+      },
+      { expr: "1d20", check: "strike", who: "ash" },
+    ])
+      expect(setupGate("roll", world(), d)?.code, JSON.stringify(d)).toBe(
+        "SETUP_PENDING",
+      );
+  });
   it("a quest deadline waits like time schedule", () => {
     expect(setupGate("quest", world(), { action: "deadline" })?.code).toBe(
       "SETUP_PENDING",

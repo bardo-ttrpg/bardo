@@ -438,6 +438,122 @@ describe("every M2 command keeps every planted secret out of player views", () =
     });
   });
 
+  it("rule effects, targets and modifiers (M9)", async () => {
+    await both(
+      [
+        "rules",
+        "add",
+        "smite",
+        "--roll",
+        "d6",
+        "--band",
+        "4+:hit",
+        "--band=-3:miss",
+        "--modifiers=-1..+1",
+        "--effect",
+        "cost: self hp -1",
+        "--effect",
+        "hit: target ward -1d4",
+        "--effect",
+        "hit: target hp -1",
+        "--effect",
+        "hit: target gains marked for 10m",
+        "--effect",
+        "miss: self gains winded",
+      ],
+      { mutates: true, keep: true },
+    );
+    await both(["rules", "show", "smite"]);
+    await both(["rules", "approve", "smite"], { mutates: true, keep: true });
+    await both(["counter", "wren", "ward", "=20"], {
+      mutates: true,
+      keep: true,
+    });
+    for (const [who, target] of [
+      ["wren", "hooded-pilgrim"],
+      ["hooded-pilgrim", "wren"],
+      ["hollis", "hooded-pilgrim"],
+    ] as const) {
+      await both(
+        [
+          "roll",
+          "--check",
+          "smite",
+          "--who",
+          who,
+          "--target",
+          target,
+          "--reason",
+          "Smite",
+        ],
+        { mutates: true },
+      );
+      await both(
+        [
+          "roll",
+          "--check",
+          "smite",
+          "--who",
+          who,
+          "--target",
+          target,
+          "--mod=+1",
+          "--mod-reason",
+          "high ground",
+        ],
+        { mutates: true },
+      );
+    }
+    // A GM-only check: its own output is the GM view; the party views after it are checked below.
+    const gm = await bardoIn(
+      dir,
+      "roll",
+      "--check",
+      "smite",
+      "--who",
+      "wren",
+      "--target",
+      "hooded-pilgrim",
+      "--gm",
+      "--reason",
+      "GMLEAK-SMITE",
+    );
+    expect(gm.code, gm.stdout).toBe(0);
+    expect(gm.stdout).toMatch(/^GM VIEW \(spoilers\)/);
+    await both(
+      ["roll", "--check", "smite", "--who", "wren", "--vs", "hooded-pilgrim"],
+      {
+        fails: "NO_TIE_RULE",
+      },
+    );
+    await both(["roll", "--check", "smite", "--who", "wren"], {
+      fails: "TARGET_REQUIRED",
+    });
+    await both(
+      ["roll", "--check", "smite", "--who", "wren", "--target", "brass-key"],
+      {
+        fails: "NOT_TOGETHER",
+      },
+    );
+    await both(
+      [
+        "roll",
+        "--check",
+        "smite",
+        "--who",
+        "wren",
+        "--target",
+        "hooded-pilgrim",
+        "--mod=+2",
+        "--mod-reason",
+        "x",
+      ],
+      { fails: "BAD_MODIFIER" },
+    );
+    await both(["history"]);
+    await both(["history", "--rolls"]);
+  });
+
   it("modules", async () => {
     await both(["module"]);
     await both(["module", "off", "world"], { mutates: true });
@@ -509,6 +625,18 @@ describe("every M2 command keeps every planted secret out of player views", () =
       ],
       ["roll", "2d6", "--gm", "--who", "wren", "--reason", "GMLEAK-ROLL"],
       ["oracle", "GMLEAK-ASK is she lying?", "--odds", "even", "--gm"],
+      [
+        "roll",
+        "--check",
+        "smite",
+        "--who",
+        "hollis",
+        "--target",
+        "wren",
+        "--gm",
+        "--reason",
+        "GMLEAK-SMITE",
+      ],
     ])
       expect((await bardoIn(dir, ...args)).code, args.join(" ")).toBe(0);
     for (const args of [

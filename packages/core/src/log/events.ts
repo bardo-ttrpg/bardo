@@ -48,6 +48,9 @@ export interface RollLine {
   readonly gm?: true;
   readonly table?: string;
   readonly entry?: string;
+  readonly effect?: string;
+  readonly mod?: number;
+  readonly modReason?: string;
 }
 
 export interface VoidLine {
@@ -159,6 +162,9 @@ export function parseDiceLine(text: string): DiceLine | null {
   if (!(o.gm === undefined || o.gm === true)) return null;
   if (!(o.table === undefined || isStr(o.table))) return null;
   if (!(o.entry === undefined || isStr(o.entry))) return null;
+  if (!(o.effect === undefined || isStr(o.effect))) return null;
+  if (!(o.mod === undefined || isInt(o.mod))) return null;
+  if (!(o.modReason === undefined || isStr(o.modReason))) return null;
   return {
     ...o,
     v: LOG_VERSION,

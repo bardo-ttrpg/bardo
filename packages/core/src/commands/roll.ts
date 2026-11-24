@@ -8,6 +8,7 @@ import {
 } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import type { Rng } from "../rng.ts";
+import { parseModifier } from "../rules/effects.ts";
 import { resolveCheck, resolveOpposed, type Winner } from "../rules/resolve.ts";
 import {
   type Rule,
@@ -15,12 +16,43 @@ import {
   ruleApproval,
   type TieRule,
 } from "../rules/rule.ts";
+import type { CalendarDef } from "../time/calendar.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
+import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity } from "../world.ts";
+import {
+  type AppliedEffect,
+  type AppliedView,
+  appliedText,
+  appliedView,
+  applyEffects,
+  type EffectsApplied,
+  type EffectWorld,
+  effectsRefusal,
+  namesTarget,
+  type Sides,
+} from "./effects.ts";
 import { type Plan, plan, type RollDraft, validLine } from "./plan.ts";
+import { placeOfEntity } from "./set.ts";
+import { addsSecretStat, rollIdFor, statsOf } from "./stats.ts";
+
+export { addsSecretStat, MAX_STAT, rollIdFor, statsOf } from "./stats.ts";
+
+/** What a check's effects did: the band whose effects applied (null: none did), each effect, who was defeated. */
+export interface EffectsOutput {
+  readonly band: string | null;
+  readonly target: string | null;
+  readonly applied: readonly AppliedEffect[];
+  /** The dice the effects rolled, in order. */
+  readonly rolls: readonly RollDraft[];
+  readonly defeated: readonly string[];
+}
 
 /** One roll's output; an opposed check has both sides' rolls and the winner. */
-export type SingleRollOutput = RollDraft & { readonly band: string | null };
+export type SingleRollOutput = RollDraft & {
+  readonly band: string | null;
+  readonly effects?: EffectsOutput;
+};
 export interface OpposedRollOutput {
   readonly check: string;
   readonly expr: string;
@@ -30,6 +62,7 @@ export interface OpposedRollOutput {
   readonly attacker: RollDraft;
   readonly defender: RollDraft;
   readonly winner: Winner;
+  readonly effects?: EffectsOutput;
 }
 export type RollOutput = SingleRollOutput | OpposedRollOutput;
 
@@ -67,24 +100,56 @@ export function shownRoll(lens: Lens, d: RollDraft): ShownRoll {
   };
 }
 
+/** A check's effects as the view may see them: holders named as it knows them, secret numbers hidden. */
+export interface EffectsView {
+  readonly band: string | null;
+  readonly target: Shown | null;
+  readonly applied: readonly AppliedView[];
+  readonly rolls: readonly ShownRoll[];
+  readonly defeated: readonly Shown[];
+}
+type Shown = ReturnType<Lens["display"]>;
+
+export function effectsView(o: EffectsOutput, lens: Lens): EffectsView {
+  return {
+    band: o.band,
+    target: o.target === null ? null : lens.display(o.target),
+    applied: o.applied.map((a) => appliedView(a, lens)),
+    rolls: o.rolls
+      .filter((r) => lens.kind === "gm" || r.gm !== true)
+      .map((r) => shownRoll(lens, r)),
+    defeated: o.defeated.map((id) => lens.display(id)),
+  };
+}
+
 export type OpposedRollView = Omit<
   OpposedRollOutput,
-  "attacker" | "defender"
-> & { readonly attacker: ShownRoll; readonly defender: ShownRoll };
-export type RollView = ShownRoll | OpposedRollView;
+  "attacker" | "defender" | "effects"
+> & {
+  readonly attacker: ShownRoll;
+  readonly defender: ShownRoll;
+  readonly effects?: EffectsView;
+};
+export type SingleRollView = ShownRoll & { readonly effects?: EffectsView };
+export type RollView = SingleRollView | OpposedRollView;
 
-/** What a roll shows: each side's roll as the view may see it. */
-export const rollView = (o: RollOutput, lens: Lens): RollView =>
-  "attacker" in o
-    ? {
-        ...o,
-        attacker: shownRoll(lens, o.attacker),
-        defender: shownRoll(lens, o.defender),
-      }
-    : shownRoll(lens, o);
-
-/** The largest stat (fact or counter) a roll may add or subtract. */
-export const MAX_STAT = 1_000_000;
+/** What a roll shows: each side's roll, and the effects, as the view may see them. */
+export const rollView = (o: RollOutput, lens: Lens): RollView => {
+  const effects =
+    o.effects === undefined ? {} : { effects: effectsView(o.effects, lens) };
+  if ("attacker" in o) {
+    const { effects: _x, ...opposed } = o;
+    return {
+      ...opposed,
+      attacker: shownRoll(lens, o.attacker),
+      defender: shownRoll(lens, o.defender),
+      ...effects,
+    };
+  }
+  if (o.effects === undefined) return shownRoll(lens, o);
+  const { effects: _e, ...single } = o;
+  return { ...shownRoll(lens, single), ...effects };
+};
 
 export interface RollInput {
   readonly expr: string | null;
@@ -94,6 +159,13 @@ export interface RollInput {
   readonly vs?: string | null;
   /** A GM-only roll (bardo roll --gm): no player view shows it or its total. */
   readonly gm?: boolean;
+  /** Who the check's `target` effects land on (--target). */
+  readonly target?: string | null;
+  /** A situational modifier (--mod, such as "+2") and why (--mod-reason). */
+  readonly mod?: string | null;
+  readonly modReason?: string | null;
+  /** The target is not with the roller (story fiat): needs --reason. */
+  readonly force?: boolean;
 }
 
 /** rules/<check>.md as the CLI read it: its text and parse, or null when there is none. */
@@ -105,6 +177,12 @@ export type RuleLookup = {
 export interface RollWorld {
   readonly roller: Entity | null;
   readonly opponent?: Entity | null;
+  readonly target?: Entity | null;
+  /** What a check with effects reads and changes; a rule with effects needs it. */
+  readonly effects?: EffectWorld & {
+    readonly entities: ReadonlyMap<string, Entity>;
+    readonly calendar: CalendarDef | null;
+  };
   readonly rule: (check: string) => RuleLookup;
   readonly recorded: ReadonlySet<string>;
 }
@@ -178,54 +256,6 @@ export function checkRule(
   return rule;
 }
 
-/** The roller's value for each named stat, or why one cannot be used. */
-export function statsOf(
-  names: readonly string[],
-  roller: Entity | null,
-): Record<string, number> | Refusal {
-  const stats: Record<string, number> = {};
-  if (!names.length) return stats;
-  if (!roller) return refuse("STAT_NEEDS_WHO");
-  for (const name of names) {
-    const key = name.toLowerCase();
-    const value = roller.header.facts[key] ?? roller.header.counters[key];
-    if (value === undefined)
-      return refuse(
-        "UNKNOWN_STAT",
-        `${roller.header.id} has no fact or counter “${key}”.`,
-      );
-    if (typeof value !== "number" || !Number.isSafeInteger(value))
-      return refuse(
-        "STAT_NOT_NUMBER",
-        `${roller.header.id}'s “${key}” is not a whole number.`,
-      );
-    if (Math.abs(value) > MAX_STAT)
-      return refuse(
-        "BAD_DICE",
-        Object.hasOwn(roller.header.secret, key)
-          ? `${roller.header.id}'s secret “${key}” is out of range; a stat added to a roll must be between -1,000,000 and 1,000,000.`
-          : `${roller.header.id}'s “${key}” is ${value}; a stat added to a roll must be between -1,000,000 and 1,000,000.`,
-      );
-    stats[name] = value;
-  }
-  return stats;
-}
-
-/**
- * Whether a roll adds one of the roller's secret stats (a fact or counter that is also under
- * secret:): its total gives the value away, so summaries leave the total out (review m2 F5).
- */
-export const addsSecretStat = (
-  names: readonly string[],
-  roller: Entity | null,
-): boolean =>
-  roller !== null &&
-  names.some((n) => Object.hasOwn(roller.header.secret, n.toLowerCase()));
-
-/** The id of the n-th roll (0-based) an event makes: r-<seq>, then r-<seq>-2, ... */
-export const rollIdFor = (seq: number, n: number) =>
-  n === 0 ? `r-${seq}` : `r-${seq}-${n + 1}`;
-
 /**
  * What a roll asks for. With a check the dice are optional (they must be the rule's own) and
  * there may be an opponent; without one the dice are required and there is nobody to oppose.
@@ -269,6 +299,63 @@ function askedOf(input: RollInput): Asked | Refusal {
   return isRefusal(given) ? given : { check: null, given, vs: null };
 }
 
+/** The modifier a roll adds, or why it cannot: it needs a rule that allows it, a value in range and a reason. */
+function modifierOf(
+  input: RollInput,
+  rule: Rule | null,
+): { mod: number; reason: string | null } | Refusal {
+  const text = input.mod ?? null;
+  const reason = input.modReason ?? null;
+  if (text === null) {
+    if (reason !== null)
+      return refuse("USAGE", "--mod-reason goes with --mod.");
+    return { mod: 0, reason: null };
+  }
+  if (rule === null)
+    return refuse(
+      "USAGE",
+      "--mod needs --check: a rule says which modifiers it allows.",
+    );
+  const mod = parseModifier(text);
+  if (mod === null)
+    return refuse("BAD_MODIFIER", "--mod is a whole number such as +2 or -1.");
+  if (rule.modifiers === null)
+    return refuse(
+      "BAD_MODIFIER",
+      `The check “${rule.id}” allows no situational modifier.`,
+      "Add modifiers: (such as -2..+2) to the rule with the player, then approve it again.",
+    );
+  if (mod < rule.modifiers.min || mod > rule.modifiers.max)
+    return refuse(
+      "BAD_MODIFIER",
+      `The check “${rule.id}” allows modifiers from ${rule.modifiers.min} to ${rule.modifiers.max}.`,
+    );
+  if (reason === null)
+    return refuse(
+      "REASON_REQUIRED",
+      '--mod needs --mod-reason "<why>", such as "high ground".',
+    );
+  if (!validLine(reason, 200))
+    return refuse(
+      "BAD_TEXT",
+      "--mod-reason must be one line of up to 200 characters.",
+    );
+  return { mod, reason };
+}
+
+const modText = (mod: number, reason: string | null) =>
+  reason === null ? "" : ` (${mod >= 0 ? "+" : ""}${mod} ${reason})`;
+
+/** Where an entity is (its place, or its carrier's), as people stand at `minute`. */
+const placeOfAt = (
+  e: Entity,
+  world: NonNullable<RollWorld["effects"]>,
+): string | null =>
+  placeOfEntity(
+    e,
+    standingAt(world.entities, world.calendar, world.engine.clock),
+  );
+
 export function decideRoll(
   input: RollInput,
   world: RollWorld,
@@ -281,6 +368,12 @@ export function decideRoll(
     return refuse(
       "BAD_TEXT",
       "--reason must be one line of up to 200 characters.",
+    );
+  const targetId = input.target ?? null;
+  if (targetId !== null && asked.check === null)
+    return refuse(
+      "USAGE",
+      "--target needs --check: a rule's effects land on it.",
     );
   let rolling: Rolling;
   if (asked.check === null)
@@ -296,6 +389,8 @@ export function decideRoll(
     rolling = { rule: r, expr: r.expr, vs: asked.vs };
   }
   const { rule, expr } = rolling;
+  const modifier = modifierOf(input, rule);
+  if (isRefusal(modifier)) return modifier;
   if (input.who !== null && !world.roller)
     return refuse(
       "UNKNOWN_ENTITY",
@@ -330,6 +425,20 @@ export function decideRoll(
       opponent,
     };
   }
+  const target = targetId === null ? null : (world.target ?? null);
+  if (targetId !== null && target === null)
+    return refuse("UNKNOWN_ENTITY", `Nothing has the id “${targetId}”.`);
+  if (target !== null && target.header.kind === "place")
+    return refuse(
+      "USAGE",
+      "--target names a character, an NPC or a thing, not a place.",
+    );
+  const force = input.force === true;
+  if (force && input.reason === null)
+    return refuse(
+      "REASON_REQUIRED",
+      'roll --force puts the target out of reach aside, so it needs --reason "<why>".',
+    );
   const names = statNames(expr);
   const stats = statsOf(names, world.roller);
   if (isRefusal(stats)) return stats;
@@ -339,6 +448,43 @@ export function decideRoll(
     if (isRefusal(theirs)) return theirs;
     opposition = { vs: opposed.vs, rule: opposed.rule, stats: theirs };
   }
+  const withEffects = rule !== null && rule.effects.length > 0;
+  const effectWorld = world.effects;
+  /** Who self and target are when the roller wins, and when the other side does. */
+  const rollerWins: Sides = {
+    self: world.roller,
+    target: target ?? opposed?.opponent ?? null,
+  };
+  const otherWins: Sides | null = opposed
+    ? { self: opposed.opponent, target: target ?? world.roller }
+    : null;
+  if (withEffects) {
+    if (!effectWorld)
+      return refuse("INTERNAL", "A check with effects needs the world.");
+    if (namesTarget(rule) && world.roller !== null && !force) {
+      const here = placeOfAt(world.roller, effectWorld);
+      const away = [rollerWins.target, otherWins?.target ?? null].filter(
+        (t): t is Entity =>
+          t !== null &&
+          t.header.id !== world.roller?.header.id &&
+          (here === null || placeOfAt(t, effectWorld) !== here),
+      );
+      const [first] = away;
+      if (first)
+        return refuse(
+          "NOT_TOGETHER",
+          `${first.header.name} is not where ${world.roller.header.name} is, so the check's effects cannot reach them.`,
+          'Move them together first, or use --force --reason "<why>" for story fiat.',
+        );
+    }
+    const refusal = effectsRefusal(
+      rule,
+      world.roller,
+      otherWins ? [rollerWins, otherWins] : [rollerWins],
+      effectWorld,
+    );
+    if (refusal) return refusal;
+  }
   const vs = opposition === null ? null : opposition.vs;
   const warnings: Warning[] = [];
   if (input.reason === null && input.check === null)
@@ -346,12 +492,17 @@ export function decideRoll(
       code: "ROLL_WITHOUT_REASON",
       message: "Give every roll a --reason, so history explains it.",
     });
+  const modData =
+    modifier.reason === null
+      ? {}
+      : { mod: modifier.mod, modReason: modifier.reason };
   const draftOf = (
     n: number,
     who: string | null,
     r: ExprResult,
     band: string | null,
     natural: "top" | "bottom" | null = null,
+    withMod = false,
   ): RollDraft => ({
     id: rollIdFor(ctx.seq, n),
     expr: canonicalExpr(expr),
@@ -367,17 +518,82 @@ export function decideRoll(
       who === vs && vs !== null ? (world.opponent ?? null) : world.roller,
     ),
     ...(input.gm ? { gm: true } : {}),
+    ...(withMod ? modData : {}),
   });
   const why = input.reason ? ` (${input.reason})` : "";
+  const nameOf = (id: string) =>
+    effectWorld?.entities.get(id)?.header.name ?? id;
+  const applyFor = (
+    band: string | null,
+    sides: Sides,
+    firstRoll: number,
+  ): EffectsApplied | null =>
+    withEffects && effectWorld
+      ? applyEffects(rng, rule, band, world.roller, sides, effectWorld, {
+          seq: ctx.seq,
+          firstRoll,
+          reason: input.reason,
+          gm: input.gm === true,
+        })
+      : null;
+  const effectsParts = (
+    applied: EffectsApplied | null,
+    band: string | null,
+    sides: Sides,
+  ) => {
+    if (applied === null || !effectWorld) return null;
+    const output: EffectsOutput = {
+      band,
+      target: sides.target?.header.id ?? null,
+      applied: applied.applied,
+      rolls: applied.rolls,
+      defeated: applied.defeated,
+    };
+    const lines = [
+      ...applied.applied.map((a) => appliedText(a, nameOf, applied.rolls)),
+      ...applied.defeated.map(
+        (id) => `${nameOf(id)} is defeated and out of the fight`,
+      ),
+    ];
+    return {
+      output,
+      text: lines.length ? `; ${lines.join("; ")}` : "",
+      data: {
+        effects: {
+          band,
+          target: output.target,
+          applied: applied.applied,
+          defeated: applied.defeated,
+        },
+      },
+      plan: {
+        changes: applied.changes,
+        rolls: applied.rolls,
+        state: {
+          ...effectWorld.engine,
+          fight: applied.fight,
+          timers: applied.timers,
+        },
+        warnings: applied.warnings,
+      },
+    };
+  };
   if (opposition) {
     const { rule: opposedRule, vs: other } = opposition;
-    const o = resolveOpposed(rng, opposedRule, stats, opposition.stats);
+    const o = resolveOpposed(
+      rng,
+      opposedRule,
+      stats,
+      opposition.stats,
+      modifier.mod,
+    );
     const a = draftOf(
       0,
       input.who,
       o.attacker.roll,
       o.attacker.band,
       o.attacker.natural,
+      true,
     );
     const d = draftOf(
       1,
@@ -394,12 +610,21 @@ export function decideRoll(
         : o.winner === "defender"
           ? other
           : null;
+    // The winner's band applies, with the winner as self; a stalemate applies only the cost.
+    const sides = o.winner === "defender" && otherWins ? otherWins : rollerWins;
+    const band =
+      o.winner === "attacker"
+        ? (o.attacker.band ?? null)
+        : o.winner === "defender"
+          ? (o.defender.band ?? null)
+          : null;
+    const fx = effectsParts(applyFor(band, sides, 2), band, sides);
     return plan({
       command: "roll",
-      summary: `${input.gm ? "GM-only: " : ""}${input.who} vs ${other}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${why}`,
+      summary: `${input.gm ? "GM-only: " : ""}${input.who} vs ${other}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${modText(modifier.mod, modifier.reason)}${fx?.text ?? ""}${why}`,
       data: {
         roll: a.id,
-        rolls: [a.id, d.id],
+        rolls: [a.id, d.id, ...(fx?.plan.rolls.map((r) => r.id) ?? [])],
         expr: a.expr,
         who: input.who,
         vs: other,
@@ -412,8 +637,13 @@ export function decideRoll(
         winner: o.winner,
         reason: input.reason,
         ...(input.gm ? { gm: true } : {}),
+        ...modData,
+        ...(targetId !== null ? { target: targetId } : {}),
+        ...(force && fx ? { forced: true } : {}),
+        ...(fx?.data ?? {}),
       },
-      rolls: [a, d],
+      rolls: [a, d, ...(fx?.plan.rolls ?? [])],
+      ...(fx ? { changes: fx.plan.changes, state: fx.plan.state } : {}),
       output: {
         check: opposedRule.id,
         expr: a.expr,
@@ -423,22 +653,32 @@ export function decideRoll(
         attacker: a,
         defender: d,
         winner: o.winner,
+        ...(fx ? { effects: fx.output } : {}),
       },
-      warnings,
+      warnings: [...warnings, ...(fx?.plan.warnings ?? [])],
     });
   }
   const result = rule
-    ? resolveCheck(rng, rule, stats)
+    ? resolveCheck(rng, rule, stats, modifier.mod)
     : { roll: rollExpr(rng, expr, stats), band: null, natural: null };
   if (!Number.isSafeInteger(result.roll.total))
     return refuse("BAD_DICE", "The total is too large to record.");
-  const draft = draftOf(0, input.who, result.roll, result.band, result.natural);
+  const draft = draftOf(
+    0,
+    input.who,
+    result.roll,
+    result.band,
+    result.natural,
+    true,
+  );
   const band = draft.band ?? null;
+  const fx = effectsParts(applyFor(band, rollerWins, 1), band, rollerWins);
   return plan({
     command: "roll",
-    summary: `${input.gm ? "GM-only: " : ""}${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}${draft.naturalBand && rule ? ` (a natural ${rule.naturals[draft.naturalBand]})` : ""}` : ""}${why}`,
+    summary: `${input.gm ? "GM-only: " : ""}${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}${draft.naturalBand && rule ? ` (a natural ${rule.naturals[draft.naturalBand]})` : ""}` : ""}${modText(modifier.mod, modifier.reason)}${fx?.text ?? ""}${why}`,
     data: {
       roll: draft.id,
+      ...(fx ? { rolls: [draft.id, ...fx.plan.rolls.map((r) => r.id)] } : {}),
       expr: draft.expr,
       total: draft.total,
       who: input.who,
@@ -446,9 +686,14 @@ export function decideRoll(
       ...(rule ? { check: rule.id, band } : {}),
       ...(draft.naturalBand ? { naturalBand: draft.naturalBand } : {}),
       ...(input.gm ? { gm: true } : {}),
+      ...modData,
+      ...(targetId !== null ? { target: targetId } : {}),
+      ...(force && fx ? { forced: true } : {}),
+      ...(fx?.data ?? {}),
     },
-    rolls: [draft],
-    output: { ...draft, band },
-    warnings,
+    rolls: [draft, ...(fx?.plan.rolls ?? [])],
+    ...(fx ? { changes: fx.plan.changes, state: fx.plan.state } : {}),
+    output: { ...draft, band, ...(fx ? { effects: fx.output } : {}) },
+    warnings: [...warnings, ...(fx?.plan.warnings ?? [])],
   });
 }

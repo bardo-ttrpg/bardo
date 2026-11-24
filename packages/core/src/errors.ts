@@ -157,6 +157,18 @@ export const ERROR_CODES = {
     "A fight is already running. End it first (bardo fight end).",
   ],
   NO_FIGHT: ["refusal", "No fight is running."],
+  TARGET_REQUIRED: [
+    "usage",
+    "The check's effects land on a target: name it with --target <id> (in an opposed check, --vs is the target unless --target says otherwise).",
+  ],
+  COST_UNPAID: [
+    "refusal",
+    "The roller cannot pay the check's cost: the counter is missing or would drop below 0. Nothing was rolled.",
+  ],
+  BAD_MODIFIER: [
+    "usage",
+    "A situational modifier (--mod) needs an approved rule that allows it, a value in the rule's range, and --mod-reason.",
+  ],
   NOT_IN_FIGHT: ["refusal", "That combatant is not in the fight."],
   ALREADY_IN_FIGHT: ["refusal", "That combatant is already in the fight."],
   UNKNOWN_COUNTER: [

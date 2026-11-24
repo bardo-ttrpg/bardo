@@ -6,6 +6,16 @@ import { isMember } from "../guards.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { type Band, bandIssues, bandText, parseBand } from "../rules/bands.ts";
 import {
+  EFFECT_ISSUE_TEXT,
+  type Effect,
+  effectsIssue,
+  effectText,
+  type ModifierRange,
+  modifierRangeText,
+  parseEffect,
+  parseModifierRange,
+} from "../rules/effects.ts";
+import {
   type Approval,
   approveRuleText,
   naturalIssue,
@@ -23,6 +33,15 @@ import { type Noop, type Plan, plan, validProse } from "./plan.ts";
 import type { RuleLookup } from "./roll.ts";
 
 export const rulePath = (id: string) => `rules/${id}.md`;
+
+/** A rule's effects and modifiers as its outputs show them: only when it states them. */
+const effectsOut = (r: {
+  readonly effects: readonly Effect[];
+  readonly modifiers: ModifierRange | null;
+}) => ({
+  ...(r.effects.length ? { effects: r.effects.map(effectText) } : {}),
+  ...(r.modifiers ? { modifiers: modifierRangeText(r.modifiers) } : {}),
+});
 
 /** A rule's natural faces as its outputs show them: only the ones it names. */
 const naturalsOut = (n: Naturals) => ({
@@ -59,6 +78,10 @@ export interface RulesAddInput {
   readonly naturalTop?: number | null;
   /** The die face that drops the check to its bottom band (a natural 1), if any. */
   readonly naturalBottom?: number | null;
+  /** What its outcomes do: "hit: target hp -1d8", "cost: self ammo -1" (ADR 0005). */
+  readonly effects?: readonly string[];
+  /** The situational modifiers a roll may add, such as "-2..+2". */
+  readonly modifiers?: string | null;
 }
 
 /** A drafted check: its roll and bands as the player will be shown them. */
@@ -70,6 +93,8 @@ export interface RulesAddOutput {
   readonly tie: string | null;
   readonly naturalTop?: number;
   readonly naturalBottom?: number;
+  readonly effects?: readonly string[];
+  readonly modifiers?: string;
   readonly path: string;
 }
 /** An approved check, and what its approval was before. */
@@ -81,6 +106,8 @@ export interface RulesApproveOutput {
   readonly tie: TieRule | null;
   readonly naturalTop?: number;
   readonly naturalBottom?: number;
+  readonly effects?: readonly string[];
+  readonly modifiers?: string;
   readonly hash: string;
   readonly was: Approval;
 }
@@ -115,12 +142,21 @@ export function decideRulesAdd(
       );
     bands.push(band);
   }
+  let modifiers: ModifierRange | null = null;
+  if (input.modifiers != null) {
+    modifiers = parseModifierRange(input.modifiers);
+    if (modifiers === null)
+      return refuse(
+        "USAGE",
+        "--modifiers looks like -2..+2: from at most 0 to at least 0, each at most 100.",
+      );
+  }
   if (bands.length) {
-    const issue = bandIssues(bands, parsed.expr);
+    const issue = bandIssues(bands, parsed.expr, modifiers);
     if (issue)
       return refuse(
         "USAGE",
-        `The bands do not fit the roll [${issue}]: list them highest first, with no gap or overlap, covering every total${parsed.expr.terms.some((t) => t.kind === "stat") ? " (open-ended at both ends, since the roll adds a stat)" : ""}.`,
+        `The bands do not fit the roll [${issue}]: list them highest first, with no gap or overlap, covering every total${modifiers ? " the allowed modifiers can make" : ""}${parsed.expr.terms.some((t) => t.kind === "stat") ? " (open-ended at both ends, since the roll adds a stat)" : ""}.`,
       );
   }
   if (input.tie !== null && !isMember(TIE_RULES, input.tie))
@@ -135,6 +171,19 @@ export function decideRulesAdd(
       "USAGE",
       `--natural-top and --natural-bottom name a face of the roll's one die that lifts the check to its top band or drops it to its bottom band; this one ${naturalWhy}.`,
     );
+  const effects: Effect[] = [];
+  for (const t of input.effects ?? []) {
+    const e = parseEffect(t.trim());
+    if (typeof e === "string")
+      return refuse("USAGE", `${EFFECT_ISSUE_TEXT[e]} (got “${t}”)`);
+    effects.push(e);
+  }
+  const effectIssue = effectsIssue(
+    effects,
+    bands.map((b) => b.label),
+  );
+  if (effectIssue !== null)
+    return refuse("USAGE", EFFECT_ISSUE_TEXT[effectIssue]);
   if (input.text !== null && !validProse(input.text))
     return refuse(
       "BAD_TEXT",
@@ -143,7 +192,7 @@ export function decideRulesAdd(
   const roll = canonicalExpr(parsed.expr);
   const body = `\n# ${input.id}\n${input.text === null ? "" : `\n${input.text.trim()}\n`}`;
   const content = serializeRule(
-    { id: input.id, roll, tie: input.tie, bands, naturals },
+    { id: input.id, roll, tie: input.tie, bands, naturals, effects, modifiers },
     body,
   );
   return plan({
@@ -158,6 +207,7 @@ export function decideRulesAdd(
       bands: bands.map(bandText),
       tie: input.tie,
       ...naturalsOut(naturals),
+      ...effectsOut({ effects, modifiers }),
       path: rulePath(input.id),
     },
   });
@@ -184,13 +234,14 @@ export function decideRulesApprove(
     bands: rule.bands.map(bandText),
     tie: rule.tie,
     ...naturalsOut(rule.naturals),
+    ...effectsOut(rule),
     hash,
     was: before,
   };
   if (before === "approved") return { noop: true, output };
   return plan({
     command: "rules",
-    summary: `The player approved the check ${id} (${rule.roll}${rule.bands.length ? `; ${rule.bands.map(bandText).join(", ")}` : ""})`,
+    summary: `The player approved the check ${id} (${rule.roll}${rule.bands.length ? `; ${rule.bands.map(bandText).join(", ")}` : ""}${rule.modifiers ? `; modifiers ${modifierRangeText(rule.modifiers)}` : ""}${rule.effects.length ? `; effects: ${rule.effects.map(effectText).join(", ")}` : ""})`,
     data: { action: "approve", rule: id, hash, roll: rule.roll },
     changes: [{ path: rulePath(id), content: approveRuleText(text) }],
     output,
@@ -237,6 +288,10 @@ export interface RuleSummary {
   readonly naturalTop?: number;
   /** Only when the rule names one: the face that drops it to its bottom band. */
   readonly naturalBottom?: number;
+  /** Only when the rule states them: what its outcomes do, as written. */
+  readonly effects?: readonly string[];
+  /** Only when the rule allows them: its modifier range. */
+  readonly modifiers?: string;
 }
 
 const summary = (
@@ -254,6 +309,7 @@ const summary = (
     bands: rule.bands.map(bandText),
     tie: rule.tie,
     ...naturalsOut(rule.naturals),
+    ...effectsOut(rule),
   };
 };
 

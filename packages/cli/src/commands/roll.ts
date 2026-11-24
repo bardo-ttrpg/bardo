@@ -1,5 +1,10 @@
 import {
+  combatSettings,
   decideRoll,
+  type EffectsView,
+  engineOf,
+  isModuleOn,
+  minutesPerDay,
   type RollView,
   recordedApprovals,
   rerollOf,
@@ -12,6 +17,7 @@ import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
 import {
+  calendarOf,
   cryptoRng,
   guarded,
   lookupRule,
@@ -38,8 +44,29 @@ const termText = (t: ShownTerm) => {
   if (t.kind === "stat") return `${sign}${t.name}(${t.value})`;
   return `${sign}${t.value}`;
 };
+const diceText = (d: ShownRoll) =>
+  `${d.terms.map(termText).join(" ").replace(/^\+/, "")} = ${d.total}`;
+const modLine = (d: ShownRoll) =>
+  d.modReason === undefined || d.mod === undefined
+    ? ""
+    : ` ${d.mod >= 0 ? "+" : ""}${d.mod} (${d.modReason})`;
 const rollLine = (d: ShownRoll, who: string) =>
-  `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")} = ${d.total}${d.band ? ` (${d.band}${d.naturalBand ? `, natural ${d.naturalBand} face` : ""})` : ""}`;
+  `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")}${modLine(d)} = ${d.total}${d.band ? ` (${d.band}${d.naturalBand ? `, natural ${d.naturalBand} face` : ""})` : ""}`;
+
+/** The lines a check's effects add to its output: one per effect, then who was defeated. */
+export const effectLines = (fx: EffectsView): string[] => [
+  ...fx.applied.map((a) => {
+    const head = a.band === "cost" ? "Cost" : a.band;
+    if (a.kind === "condition")
+      return `${head}: ${a.who.name} ${a.op === "add" ? (a.changed ? "is now" : "is still") : a.changed ? "is no longer" : "was not"} ${a.condition}${a.op === "add" && a.lasts ? ` (for ${a.lasts})` : ""}.`;
+    if (a.secret && typeof a.after !== "number")
+      return `${head}: ${a.who.name}'s secret counter ${a.counter} changed (its value is not shown).`;
+    const r =
+      a.roll === null ? undefined : fx.rolls.find((x) => x.id === a.roll);
+    return `${head}: ${a.who.name} ${a.counter} ${a.before ?? "unset"} -> ${a.after}${r ? ` (${r.id}: ${diceText(r)})` : ""}${typeof a.after === "number" && a.after <= 0 ? " (0 or below)" : ""}.`;
+  }),
+  ...fx.defeated.map((d) => `${d.name} is defeated and out of the fight.`),
+];
 
 export const roll = Command.make(
   "roll",
@@ -76,6 +103,28 @@ export const roll = Command.make(
       ),
       Flag.withDefault(false),
     ),
+    target: Flag.String("target").pipe(
+      Flag.withDescription(
+        "Who the check's target effects land on (with --vs, the opponent unless this says otherwise)",
+      ),
+      Flag.optional,
+    ),
+    mod: Flag.String("mod").pipe(
+      Flag.withDescription(
+        "A situational modifier the rule allows, such as +2 or -1 (needs --mod-reason)",
+      ),
+      Flag.optional,
+    ),
+    modReason: Flag.String("mod-reason").pipe(
+      Flag.withDescription('Why the modifier applies: "high ground"'),
+      Flag.optional,
+    ),
+    force: Flag.Boolean("force").pipe(
+      Flag.withDescription(
+        "Let the effects reach a target who is not with the roller (story fiat); needs --reason",
+      ),
+      Flag.withDefault(false),
+    ),
   },
   (input) =>
     guarded(input.gm, (view) =>
@@ -107,6 +156,11 @@ export const roll = Command.make(
           });
         const roller = yield* person(who);
         const opponent = yield* person(vs);
+        const targetId = opt(input.target);
+        const target = targetId === null ? null : yield* store.entity(targetId);
+        const config = yield* store.config;
+        const { map } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
         const before = yield* store.logs;
         const r = yield* store.commit((ctx) =>
           Effect.gen(function* () {
@@ -121,12 +175,27 @@ export const roll = Command.make(
                 check,
                 vs,
                 gm: input.gm,
+                target: targetId,
+                mod: opt(input.mod),
+                modReason: opt(input.modReason),
+                force: input.force,
               },
               {
                 roller,
                 opponent,
+                target,
                 rule: () => rule,
                 recorded: recordedApprovals(events.lines),
+                effects: {
+                  engine: engineOf(ctx),
+                  combatOn: isModuleOn(config, "combat"),
+                  defeat: isModuleOn(config, "combat")
+                    ? combatSettings(config).defeat
+                    : null,
+                  minutesPerDay: minutesPerDay(calendar),
+                  entities: map,
+                  calendar,
+                },
               },
               ctx,
               cryptoRng,
@@ -134,7 +203,9 @@ export const roll = Command.make(
           }),
         );
         const warnings: Warning[] = [];
-        for (const draft of r.plan.rolls) {
+        for (const draft of r.plan.rolls.filter(
+          (d) => d.effect === undefined,
+        )) {
           const of = rerollOf(before.dice.lines, before.events.lines, {
             ...draft,
             seq: r.seq,
@@ -152,13 +223,20 @@ export const roll = Command.make(
           data: rollView(r.plan.output, lens),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) => {
+            const fx = d.effects ? effectLines(d.effects) : [];
             if ("attacker" in d) {
               const a = d.attacker;
               const b = d.defender;
               const winner = String(d.winner);
-              return `${d.check}: ${rollLine(a, String(d.who))}; ${rollLine(b, String(d.vs))}. ${winner === "stalemate" ? "Stalemate" : `${winner === "attacker" ? d.who : d.vs} wins`}${why(a)}`;
+              return [
+                `${d.check}: ${rollLine(a, String(d.who))}; ${rollLine(b, String(d.vs))}. ${winner === "stalemate" ? `Stalemate${d.effects ? ": no band's effects apply" : ""}` : `${winner === "attacker" ? d.who : d.vs} wins`}${why(a)}`,
+                ...fx,
+              ].join("\n");
             }
-            return `${d.check ? `${d.check}: ` : ""}${rollLine(d, d.who ?? "GM")}${why(d)}`;
+            return [
+              `${d.check ? `${d.check}: ` : ""}${rollLine(d, d.who ?? "GM")}${why(d)}`,
+              ...fx,
+            ].join("\n");
           },
         } satisfies Shown<RollView>;
       }),

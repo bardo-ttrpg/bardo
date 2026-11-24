@@ -24,12 +24,15 @@ const keptOfDie = (roll: ExprResult): number[] => {
   });
 };
 
+/** Rolls a check; a situational modifier `mod` is added to the total before its band is read. */
 export function resolveCheck(
   rng: Rng,
   rule: Rule,
   stats: Readonly<Record<string, number>>,
+  mod = 0,
 ): CheckResult {
-  const roll = rollExpr(rng, rule.expr, stats);
+  const rolled = rollExpr(rng, rule.expr, stats);
+  const roll = mod === 0 ? rolled : { ...rolled, total: rolled.total + mod };
   if (rule.bands.length === 0)
     return { roll, band: null, rank: -1, natural: null };
   const natural = naturalOf(keptOfDie(roll), rule.naturals);
@@ -59,14 +62,16 @@ export interface OpposedResult {
  * Both sides roll the rule's roll with their own stats, in two independent rolls. The side in
  * the better band wins (only a natural face can put the lower total there); in the same band
  * the higher total wins, and the rule's stated tie rule settles a tie (it is never defaulted).
+ * A situational modifier `mod` is the attacker's.
  */
 export function resolveOpposed(
   rng: Rng,
   rule: Rule & { readonly tie: TieRule },
   attackerStats: Readonly<Record<string, number>>,
   defenderStats: Readonly<Record<string, number>>,
+  mod = 0,
 ): OpposedResult {
-  const attacker = resolveCheck(rng, rule, attackerStats);
+  const attacker = resolveCheck(rng, rule, attackerStats, mod);
   const defender = resolveCheck(rng, rule, defenderStats);
   const byBand = defender.rank - attacker.rank;
   const byTotal = attacker.roll.total - defender.roll.total;

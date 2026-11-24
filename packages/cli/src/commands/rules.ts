@@ -29,6 +29,19 @@ const recordedNow = (store: Store) =>
 const naturalsText = (o: { naturalTop?: number; naturalBottom?: number }) =>
   `${o.naturalTop === undefined ? "" : `; a natural ${o.naturalTop} gives the top band`}${o.naturalBottom === undefined ? "" : `; a natural ${o.naturalBottom} gives the bottom band`}`;
 
+/** What the rule does, for the player to approve: its modifiers, its cost and each band's effects. */
+const effectsText = (o: {
+  effects?: readonly string[];
+  modifiers?: string;
+}) => [
+  ...(o.modifiers === undefined
+    ? []
+    : [`Modifiers: ${o.modifiers}, each with a stated reason.`]),
+  ...(o.effects?.length
+    ? [`Effects (Bardo applies them): ${o.effects.join("; ")}.`]
+    : []),
+];
+
 const ruleId = Argument.String("id").pipe(
   Argument.withDescription("The check's id (rules/<id>.md)"),
 );
@@ -95,6 +108,16 @@ const rulesAdd = Command.make(
       ),
       Flag.optional,
     ),
+    effect: many(
+      "effect",
+      'What an outcome does, Bardo applies it: "hit: target hp -1d8+STR", "miss: self gains off-balance for 1r", "cost: self ammo -1" (repeatable)',
+    ),
+    modifiers: Flag.String("modifiers").pipe(
+      Flag.withDescription(
+        "The situational modifiers a roll may add with a reason (roll --mod), such as -2..+2",
+      ),
+      Flag.optional,
+    ),
   },
   (input) =>
     guarded(false, (view) =>
@@ -113,6 +136,8 @@ const rulesAdd = Command.make(
               text: opt(input.text),
               naturalTop: opt(input.naturalTop),
               naturalBottom: opt(input.naturalBottom),
+              effects: input.effect,
+              modifiers: opt(input.modifiers),
             },
             { exists },
             ctx,
@@ -124,7 +149,11 @@ const rulesAdd = Command.make(
           data: r.plan.output,
           warnings: r.plan.warnings,
           text: (o) =>
-            `Drafted the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}${naturalsText(o)}. Show the player this exact rule and ask "use this rule?"; run bardo rules approve ${input.id} only after a yes.`,
+            [
+              `Drafted the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}${naturalsText(o)}.`,
+              ...effectsText(o),
+              `Show the player this exact rule${o.effects?.length ? ", effects included," : ""} and ask "use this rule?"; run bardo rules approve ${input.id} only after a yes.`,
+            ].join(effectsText(o).length ? "\n" : " "),
         } satisfies Shown<RulesAddOutput>;
       }),
     ),
@@ -159,7 +188,10 @@ const rulesApprove = Command.make("approve", { id: ruleId }, (input) =>
         data: r.plan.output,
         warnings: r.plan.warnings,
         text: (o) =>
-          `Approved the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}${naturalsText(o)}.`,
+          [
+            `Approved the check ${input.id}: roll ${o.roll}${o.bands.length ? `; ${o.bands.join(", ")}` : ""}${naturalsText(o)}.`,
+            ...effectsText(o),
+          ].join("\n"),
       } satisfies Shown<RulesApproveOutput>;
     }),
   ),
@@ -203,6 +235,7 @@ const rulesShow = Command.make("show", { id: ruleId, gm: gmFlag }, (input) =>
               ? []
               : [`A natural ${d.naturalBottom} gives the bottom band.`]),
             ...(d.tie ? [`Tie (opposed): ${d.tie} wins`] : []),
+            ...effectsText(d),
             ...(d.text ? ["", d.text] : []),
             ...(d.gmText ? ["", `GM only: ${d.gmText}`] : []),
           ].join("\n"),

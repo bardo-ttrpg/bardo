@@ -1,7 +1,7 @@
 // Review m2 r2: a property over random campaigns. NPCs get random names, shown_as values that
 // may hold another NPC's hidden name (chains and cycles), and random secret values, which are
 // also repeated in their public prose, in a recorded event and in a party member's fact. The
-// party output of scene, history, set, give, table, module, guide and an error must never contain a hidden name, or a secret
+// party output of scene, history, set, give, table, a check's effects, module, guide and an error must never contain a hidden name, or a secret
 // value of at least the minimum length, in text or in --json. In-process runs only.
 //
 // Review m2 r3: a name may also be one of Bardo's own words (End, Party, Turn: F4), the prose
@@ -189,6 +189,42 @@ describe("random campaigns keep every hidden name and secret value out of party 
               "--reason",
               "ear",
             );
+            // M9: a check whose effects land on them, applied and shown.
+            for (const args of [
+              ["counter", "npc-0", "hp", "=5"],
+              [
+                "rules",
+                "add",
+                "jab",
+                "--roll",
+                "d6",
+                "--band",
+                "4+:hit",
+                "--band=-3:miss",
+                "--effect",
+                "hit: target hp -1d4",
+                "--effect",
+                "hit: target gains dazed for 10m",
+                "--effect",
+                "miss: target gains wary",
+              ],
+              ["rules", "approve", "jab"],
+            ])
+              expect((await bardoIn(dir, ...args)).code, args.join(" ")).toBe(
+                0,
+              );
+            await run(
+              "roll",
+              "--check",
+              "jab",
+              "--who",
+              "wren",
+              "--target",
+              "npc-0",
+              "--reason",
+              "jab",
+            );
+            await run("roll", "--check", "jab", "--who", "wren");
             await run("module");
             await run("guide");
             await run("history");
