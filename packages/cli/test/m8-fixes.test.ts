@@ -563,3 +563,54 @@ describe("P3-3: party outputs never name a GM-only table by its id", () => {
     for (const id of [ID, second, "zqbroken"]) expect(gm).toContain(id);
   });
 });
+
+describe("P3-4: a guide an older Bardo wrote is stale, and check --fix or guide --write brings it up to date", () => {
+  // The example campaign's AGENTS.md as main (4b9eae1, before M8) wrote it: the same modules, no Tables section.
+  const M7_GUIDE = readFileSync(
+    new URL("./fixtures/agents-m7.md", import.meta.url),
+    "utf8",
+  );
+  const NOTES = "zqmine: the player likes long rests.";
+  const madeWithMain = () => {
+    const dir = copyExample();
+    made.push(join(dir, ".."));
+    writeFileSync(join(dir, "AGENTS.md"), `${M7_GUIDE}\n${NOTES}\n`);
+    return dir;
+  };
+  const stale = async (dir: string) =>
+    dataOf<{ warnings: { code: string; message: string }[] }>(
+      await bardoIn(dir, "check", "--json"),
+    ).warnings.filter((w) => w.code === "GUIDE_STALE");
+  for (const repair of [
+    ["check", "--fix"],
+    ["guide", "--write"],
+  ])
+    it(`${repair.join(" ")} repairs it, keeping Your notes`, async () => {
+      const dir = madeWithMain();
+      expect(M7_GUIDE).not.toContain("## Tables");
+      expect(await stale(dir)).toMatchObject([
+        { message: expect.stringContaining("older Bardo") },
+      ]);
+      const r = await bardoIn(dir, ...repair);
+      expect(r.code, r.stdout).toBe(0);
+      const now = readFileSync(join(dir, "AGENTS.md"), "utf8");
+      expect(now).toContain("## Tables");
+      expect(now).toContain(NOTES);
+      expect(await stale(dir)).toEqual([]);
+    });
+  it("a command that writes bardo.json brings an intact old guide up to date too", async () => {
+    const dir = madeWithMain();
+    expect((await bardoIn(dir, "module", "on", "oracle")).code).toBe(0);
+    const now = readFileSync(join(dir, "AGENTS.md"), "utf8");
+    expect(now).toContain("## Tables");
+    expect(now).toContain("## The oracle");
+    expect(now).toContain(NOTES);
+  });
+  it("the guide this Bardo wrote is not stale", async () => {
+    const dir = copyExample();
+    made.push(join(dir, ".."));
+    expect(await stale(dir)).toEqual([]);
+    expect((await bardoIn(dir, "module", "on", "oracle")).code).toBe(0);
+    expect(await stale(dir)).toEqual([]);
+  });
+});

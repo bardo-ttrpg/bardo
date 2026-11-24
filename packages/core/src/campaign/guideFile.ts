@@ -37,6 +37,11 @@ const LEGACY_GUIDE_BODIES: ReadonlySet<string> = new Set([
 export interface GuideFile {
   readonly intact: boolean;
   readonly modules: readonly string[] | null;
+  /**
+   * The hash of the text Bardo wrote, from the marker: a Bardo whose text for the same modules
+   * hashes otherwise wrote an older guide (null when there is no marker).
+   */
+  readonly written: string | null;
   readonly hasNotes: boolean;
   readonly notes: string;
 }
@@ -63,7 +68,13 @@ export function readGuideFile(raw: string): GuideFile {
     const body = [generated[0], ...generated.slice(2)].join("\n");
     const modules = m[1] === "none" ? [] : (m[1] ?? "").split(",");
     // what Bardo wrote ends with a blank line before the notes heading
-    return { intact: sha256Hex(body) === m[2], modules, hasNotes, notes };
+    return {
+      intact: sha256Hex(body) === m[2],
+      modules,
+      written: m[2] ?? null,
+      hasNotes,
+      notes,
+    };
   }
   const legacy =
     at < 0 &&
@@ -71,6 +82,7 @@ export function readGuideFile(raw: string): GuideFile {
   return {
     intact: legacy,
     modules: legacy ? LEGACY_MODULE_IDS : null,
+    written: null,
     hasNotes,
     notes: at < 0 ? "" : notes,
   };
@@ -88,9 +100,20 @@ export function renderGuide(
   return `${body.slice(0, nl)}\n${marker}${body.slice(nl)}\n${NOTES_HEADING}\n\n${NOTES_HINT}\n${own ? `\n${own}\n` : ""}`;
 }
 
+/** Whether AGENTS.md is this Bardo's guide for the modules `on`: written for them, from `body` (not an older Bardo's text). */
+export const isCurrentGuide = (
+  g: GuideFile,
+  on: readonly string[],
+  body: string,
+) =>
+  g.modules !== null &&
+  g.modules.length === on.length &&
+  g.modules.every((id, i) => id === on[i]) &&
+  g.written === sha256Hex(body);
+
 /**
- * What Bardo does with AGENTS.md: leave it (`same`: it is already the guide for these modules, or
- * it is exactly the new text), leave it because of hand edits outside the notes (`edited`), or
+ * What Bardo does with AGENTS.md: leave it (`same`: it is already this Bardo's guide for these
+ * modules, or it is exactly the new text), leave it because of hand edits outside the notes (`edited`), or
  * write `text`. A write over hand edits (`force`) keeps a copy of the old file first (`backup`);
  * `notesKept` says whether there were notes to carry over.
  */
@@ -116,12 +139,7 @@ export function decideGuide(input: {
   readonly always: boolean;
 }): GuidePlan {
   const g = input.text === null ? null : readGuideFile(input.text);
-  if (
-    g?.modules &&
-    !input.always &&
-    g.modules.length === input.on.length &&
-    g.modules.every((id, i) => id === input.on[i])
-  )
+  if (g && !input.always && isCurrentGuide(g, input.on, input.body))
     return { kind: "same" };
   if (g && !g.intact && !input.force) return { kind: "edited" };
   const notes = g?.notes ?? "";

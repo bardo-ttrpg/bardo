@@ -6,6 +6,7 @@ import {
   defaultEngine,
   ERROR_CODES,
   GM_TABLE,
+  isCurrentGuide,
   isRecord,
   modulesOn,
   NOTES_HEADING,
@@ -31,7 +32,7 @@ import { Command, Flag } from "effect/cli";
 import { type BardoError, bardoError, ReportedError } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
-import { GUIDE_PATH, readGuideFile } from "../templates/guide.ts";
+import { GUIDE_PATH, guideBody, readGuideFile } from "../templates/guide.ts";
 import { calendarOf, gmMark, open, openUnrecovered, run } from "./shared.ts";
 
 /**
@@ -129,9 +130,20 @@ const guideIssues = (store: Store, configText: string | null) =>
           path: GUIDE_PATH,
         },
       ];
-    const was = readGuideFile(text).modules;
+    const g = readGuideFile(text);
+    const was = g.modules;
     const now = modulesOn(c.config);
-    if (was === null || was.join(",") === now.join(",")) return [];
+    if (was === null) return [];
+    if (was.join(",") === now.join(","))
+      return isCurrentGuide(g, now, guideBody(c.config.name, now))
+        ? []
+        : [
+            {
+              code: "GUIDE_STALE",
+              message: `${GUIDE_PATH} was written by an older Bardo (or for another campaign name), so it lacks what this Bardo's guide says: run bardo check --fix or bardo guide --write, which keep ${NOTES_HEADING}.`,
+              path: GUIDE_PATH,
+            },
+          ];
     return [
       {
         code: "GUIDE_STALE",
@@ -309,7 +321,7 @@ export const check = Command.make(
     ),
     fix: Flag.Boolean("fix").pipe(
       Flag.withDescription(
-        "Repair a torn last line of the event or dice log (the bytes are kept in .bardo/damaged/), upgrade an old campaign, and write AGENTS.md again when it is behind the modules",
+        "Repair a torn last line of the event or dice log (the bytes are kept in .bardo/damaged/), upgrade an old campaign, and write AGENTS.md again when it is behind the modules or an older Bardo wrote it",
       ),
       Flag.withDefault(false),
     ),

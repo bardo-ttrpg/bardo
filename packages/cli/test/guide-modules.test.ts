@@ -8,6 +8,7 @@ import {
   LEGACY_MODULE_IDS,
   MODULE_IDS,
   MODULES,
+  sha256Hex,
 } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
@@ -16,6 +17,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { openStore } from "../src/store.ts";
 import {
   agentsGuide,
+  guideBody,
   NOTES_HEADING,
   readGuideFile,
   skillGuide,
@@ -125,6 +127,7 @@ describe("the guide file", () => {
         expect(g).toEqual({
           intact: true,
           modules: on,
+          written: sha256Hex(guideBody("Camp", on)),
           hasNotes: true,
           notes: own,
         });
@@ -152,6 +155,7 @@ describe("the guide file", () => {
     expect(readGuideFile("# My own guide\n\nDo this.\n")).toEqual({
       intact: false,
       modules: null,
+      written: null,
       hasNotes: false,
       notes: "",
     });
@@ -166,6 +170,7 @@ describe("the guide file", () => {
     expect(readGuideFile(BEFORE_MODULES)).toEqual({
       intact: true,
       modules: LEGACY_MODULE_IDS,
+      written: null,
       hasNotes: false,
       notes: "",
     });
