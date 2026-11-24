@@ -73,7 +73,9 @@ export function restoredFile(
 /**
  * What undo shows: the undone event's summary only as the view would show that event (hidden
  * when it does not show it at all), and the restored files named through restoredFile: a path
- * holds an id, and an id can give a hidden name away (review r3 F5).
+ * holds an id, and an id can give a hidden name away (review r3 F5). Of a GM-only event (`--gm`)
+ * a view that does not show it learns no file and no roll: which files and how many rolls would
+ * tell what it was (a twist, a GM-only table, a count).
  */
 export function undoView(
   o: UndoOutput,
@@ -86,11 +88,15 @@ export function undoView(
     view && target
       ? eventFor(view.lens, target, eventContext(events, view.claims ?? []))
       : null;
+  const gmOnly = shown === null && target?.data.gm === true;
   return {
     ...o,
-    files: o.files.map((path) =>
-      restoredFile(path, view, prior.get(path) ?? null),
-    ),
+    files: gmOnly
+      ? []
+      : o.files.map((path) =>
+          restoredFile(path, view, prior.get(path) ?? null),
+        ),
+    voided: gmOnly ? [] : o.voided,
     summary: shown,
     hidden: shown === null,
   };

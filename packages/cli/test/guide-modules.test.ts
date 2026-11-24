@@ -491,7 +491,10 @@ describe("AGENTS.md as the owner may leave it (review m7 P3-5 to P3-8)", () => {
         const store = yield* openStore(dir, { fault: stealAtClear });
         const config = yield* store.config;
         return yield* store.commit(() =>
-          decideModuleSwitch({ on: true, ids: ["combat"] }, config),
+          decideModuleSwitch({ on: true, ids: ["combat"] }, config, {
+            fighting: false,
+            tables: new Map(),
+          }),
         );
       }).pipe(Effect.provide(NodeServices.layer)),
     );

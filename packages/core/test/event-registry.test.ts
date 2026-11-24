@@ -17,7 +17,7 @@ const M7_WORDS =
   "combat core entities factafter factbefore factchanges factkey givecount givenfrom givento goodfor guideforced guidekept guidetext guidewritten ison joinedstack modulechoices moduleid modulelist modulename moduleson noteskept partysaw rerolls sheetbelief splitfrom stacknow stacksize switchedoff switchedon upgraded";
 // The words M8 (tables, the oracle, GM rolls and more dice) added, every one a compound key or a module id.
 const M8_WORDS =
-  "explodedat naturalband naturalbands naturalbottom naturaltop rerolledat entrycount entrykey entrytext picknested pickroll picktext picktotal starterfrom starternames tabledice tableentries tableid tablelist tablename tablepicks tabletext oracle oracleanswer oracleodds oraclequestion oracleroll oracletotal oracletwist twistcopied twistwords";
+  "explodedat naturalband naturalbands naturalbottom naturaltop rerolledat entrycount entrykey entrytext picknested pickroll picktext picktotal starterfrom starternames tabledice tableentries tableid tablelist tablename tablepicks tabletext oracle oracleanswer oracleodds oraclequestion oracleroll oracletotal oracletwist twistcopied twistwords tablescopied";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {

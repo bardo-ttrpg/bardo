@@ -50,6 +50,7 @@ const answerQ = (
         { ids: ["none"], youDecide: input.youDecide },
         sz,
         defaultConfig("X"),
+        { fighting: false, tables: new Map() },
       )
     : decideSetupAnswer(input, sz);
 const ok = <T>(r: Plan<T> | Noop<unknown> | Refusal): Plan<T> => {

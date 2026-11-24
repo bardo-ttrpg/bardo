@@ -34,10 +34,19 @@ const ok = (r: unknown): Plan => {
   return r as Plan;
 };
 const code = (r: unknown) => (isRefusal(r) ? (r as Refusal).code : "OK");
+/** The starter inspiration tables, as switching the oracle on copies them in. */
+const starterFile = (id: string) => {
+  const text = starterTableText(id) ?? "";
+  return [id, { text, parse: parseTableFile(text) }] as const;
+};
+const STARTERS: TableFiles = new Map([
+  starterFile("inspiration-action"),
+  starterFile("inspiration-subject"),
+]);
 const ask = (
   dice: number[],
   input: Partial<Parameters<typeof decideOracle>[0]> = {},
-  files: TableFiles = new Map(),
+  files: TableFiles = STARTERS,
 ) =>
   decideOracle(
     { question: "Is the bridge guarded?", odds: "likely", gm: false, ...input },
@@ -135,19 +144,15 @@ describe("asking the oracle", () => {
       "Asked the oracle (likely): Is the bridge guarded? yes, but (57)",
     );
   });
-  it("a twist rolls one word from each inspiration table, copying the starter ones in when the campaign has none", () => {
+  it("a twist rolls one word from each inspiration table, and writes no file", () => {
     const p = ok(ask([0, 19, 0, 0, 5, 5]));
     expect(p.output).toMatchObject({
       oracleAnswer: "yes, and",
       oracleTwist: true,
       twistWords: ["abandon", "the weather"],
-      twistCopied: ["inspiration-action", "inspiration-subject"],
     });
-    expect(p.changes.map((c) => c.path)).toEqual([
-      "tables/inspiration-action.md",
-      "tables/inspiration-subject.md",
-    ]);
-    expect(p.warnings.map((w) => w.code)).toEqual(["TABLE_COPIED"]);
+    expect(p.changes).toEqual([]);
+    expect(p.warnings).toEqual([]);
     expect(p.rolls.map((r) => r.table ?? null)).toEqual([
       null,
       null,
@@ -155,7 +160,19 @@ describe("asking the oracle", () => {
       "inspiration-subject",
     ]);
   });
-  it("a twist rolls the campaign's own tables when it has them, and copies nothing", () => {
+  it("refuses before any die when a twist table is missing, twist or not, naming the starter to copy back (review m8 P3-2)", () => {
+    for (const missing of ["inspiration-action", "inspiration-subject"])
+      for (const gm of [false, true]) {
+        const files = new Map(STARTERS);
+        files.delete(missing);
+        const r = ask([], { gm }, files);
+        expect(isRefusal(r) && [r.code, r.hint]).toEqual([
+          "UNKNOWN_TABLE",
+          `Copy the starter one back with bardo table add ${missing} --from starter:${missing}, edit it to fit the setting if you like, then ask again.`,
+        ]);
+      }
+  });
+  it("a twist rolls the campaign's own tables when it has them", () => {
     const own = (id: string, word: string) => {
       const text = `---\nbardo: table\nid: ${id}\nname: "${id}"\n---\n\n- 2: ${word}\n`;
       return [id, { text, parse: parseTableFile(text) }] as const;
@@ -168,7 +185,6 @@ describe("asking the oracle", () => {
     expect(p.output).toMatchObject({
       oracleAnswer: "no, and",
       twistWords: ["zqsing", "zqmoon"],
-      twistCopied: [],
     });
     expect(p.changes).toEqual([]);
   });
@@ -180,6 +196,7 @@ describe("asking the oracle", () => {
       "bardo: table\ngm: true\n",
     );
     const files = new Map([
+      ...STARTERS,
       ["inspiration-action", { text, parse: parseTableFile(text) }],
     ]);
     expect(code(ask([0, 0], {}, files))).toBe("TABLE_GM_ONLY");

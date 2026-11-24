@@ -24,9 +24,12 @@ import {
 } from "../story/sessionZero.ts";
 import {
   checkModuleIds,
+  copiedTables,
   type ModuleLine,
   moduleLines,
   refuseMidFight,
+  type SwitchWorld,
+  switchedOnFiles,
 } from "./module.ts";
 import { type Noop, type Plan, plan } from "./plan.ts";
 
@@ -249,6 +252,8 @@ export const MODULES_QUESTION = "modules";
 
 export interface ModulesAnswerOutput extends SetupAnswerOutput {
   readonly moduleList: readonly ModuleLine[];
+  /** The starter tables a module switched on brought into tables/. */
+  readonly tablesCopied: readonly string[];
 }
 
 /**
@@ -265,8 +270,7 @@ export function decideModulesAnswer(
   },
   sz: SessionZero,
   config: CampaignConfig,
-  /** Whether a fight is running (the engine state's fight). */
-  fighting = false,
+  world: SwitchWorld,
 ): Plan<ModulesAnswerOutput> | Noop<ModulesAnswerOutput> | Refusal {
   const ids = [...new Set(input.ids.map((s) => s.trim().toLowerCase()))];
   const none = ids.length === 1 && ids[0] === "none";
@@ -297,12 +301,13 @@ export function decideModulesAnswer(
     answers: sz.answers.map((a) => (a.id === q.id ? answer : a)),
   };
   const next = withModules(config, ordered);
-  const midFight = refuseMidFight(config, next, fighting);
+  const midFight = refuseMidFight(config, next, world.fighting);
   if (midFight) return midFight;
+  const copies = switchedOnFiles(config, next, world.tables);
   const configChanges =
     serializeConfig(next) === serializeConfig(config)
       ? []
-      : [{ path: "bardo.json", content: serializeConfig(next) }];
+      : [{ path: "bardo.json", content: serializeConfig(next) }, ...copies];
   const output: ModulesAnswerOutput = {
     questionId: q.id,
     questionText: q.title,
@@ -311,6 +316,7 @@ export function decideModulesAnswer(
     nextQuestion: nextOf(after),
     status: sz.status,
     moduleList: moduleLines(next),
+    tablesCopied: copiedTables(copies),
   };
   if (
     q.state === answer.state &&

@@ -1,5 +1,13 @@
 // The M8 review's findings, through the CLI.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample, type Ran } from "./helpers.ts";
@@ -99,12 +107,17 @@ describe("P1-1: a GM roll and a party roll of the same thing", () => {
       expect(again.rerollOf).toBe(peek.id);
       const check = await bardoIn(dir, "check", "--gm", "--json");
       expect(
-        dataOf<{ warnings: { code: string; message: string }[] }>(
-          check,
-        ).warnings.filter((w) => w.code === "REROLL"),
-      ).toMatchObject([
-        { message: expect.stringContaining(`${again.id} repeats ${peek.id}`) },
-      ]);
+        dataOf<{ warnings: { code: string; message: string }[] }>(check)
+          .warnings,
+      ).toEqual(
+        // (two twists in a row also flag their table rolls, so the pair need not be alone)
+        expect.arrayContaining([
+          expect.objectContaining({
+            code: "REROLL",
+            message: expect.stringContaining(`${again.id} repeats ${peek.id}`),
+          }),
+        ]),
+      );
       const events = dataOf<{
         events: { seq: number; rerollOf: string | null }[];
       }>(await bardoIn(dir, "history", "--gm", "--json"));
@@ -278,5 +291,161 @@ describe("P3-1: a question asked again differing only in case, spacing or final 
     );
     expect((await bardoIn(dir, "history")).stdout).toMatch(/REROLL of r-\d+/);
     expect((await bardoIn(dir, "check")).stdout).toContain("REROLL");
+  });
+});
+
+describe("P3-2: party views do not show that GM activity happened", () => {
+  it("party check counts only the rolls the party can see; check --gm counts them all", async () => {
+    const dir = await fresh();
+    for (let i = 0; i < 2; i++)
+      expect(
+        (
+          await bardoIn(
+            dir,
+            "table",
+            "roll",
+            "loot",
+            "--gm",
+            "--reason",
+            "chest",
+          )
+        ).code,
+      ).toBe(0);
+    expect(
+      (await bardoIn(dir, "roll", "d6", "--gm", "--reason", "x")).code,
+    ).toBe(0);
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
+    type Counts = {
+      counts: { rolls: number; rerolls: number; voided: number };
+    };
+    const party = dataOf<Counts>(await bardoIn(dir, "check", "--json"));
+    expect(party.counts).toMatchObject({ rolls: 0, rerolls: 0, voided: 0 });
+    const text = (await bardoIn(dir, "check")).stdout;
+    expect(text).not.toMatch(/rerolls [1-9]|voided [1-9]|rolls [1-9]/);
+    const gm = dataOf<Counts>(await bardoIn(dir, "check", "--gm", "--json"));
+    expect(gm.counts).toMatchObject({ rolls: 3, rerolls: 1, voided: 1 });
+  });
+  const inspiration = ["inspiration-action", "inspiration-subject"];
+  const has = (dir: string, id: string) =>
+    existsSync(join(dir, `tables/${id}.md`));
+  it("module on oracle copies the starter inspiration tables in that same event, and undo takes them back", async () => {
+    const dir = copyExample();
+    made.push(join(dir, ".."));
+    const on = await bardoIn(dir, "module", "on", "oracle", "--json");
+    expect(on.code, on.stdout).toBe(0);
+    for (const id of inspiration) expect(has(dir, id), id).toBe(true);
+    expect((await bardoIn(dir, "module", "on", "oracle", "--json")).code).toBe(
+      0,
+    );
+    expect((await bardoIn(dir, "check")).code).toBe(0);
+    const events = dataOf<{ events: { command: string; seq: number }[] }>(
+      await bardoIn(dir, "history", "--gm", "--json"),
+    ).events;
+    expect(events.at(-1)?.command).toBe("module");
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
+    for (const id of inspiration) expect(has(dir, id), id).toBe(false);
+  });
+  it("keeps a campaign's own inspiration table when the oracle is switched on", async () => {
+    const dir = copyExample();
+    made.push(join(dir, ".."));
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "table",
+          "add",
+          "inspiration-action",
+          "--name",
+          "Deeds",
+          "--entry",
+          "zqsing",
+          "--entry",
+          "zqwait",
+        )
+      ).code,
+    ).toBe(0);
+    expect((await bardoIn(dir, "module", "on", "oracle")).code).toBe(0);
+    expect(
+      readFileSync(join(dir, "tables/inspiration-action.md"), "utf8"),
+    ).toContain("zqsing");
+    expect(has(dir, "inspiration-subject")).toBe(true);
+  });
+  it("setup answer modules copies them too, when it switches the oracle on", async () => {
+    const root = mkdtempSync(join(tmpdir(), "bardo-m8f-"));
+    made.push(root);
+    const dir = join(root, "camp");
+    expect((await bardoIn(dir, "init", dir, "--name", "Zero")).code).toBe(0);
+    for (const id of inspiration) expect(has(dir, id)).toBe(false);
+    const r = await bardoIn(dir, "setup", "answer", "modules", "oracle");
+    expect(r.code, r.stdout).toBe(0);
+    for (const id of inspiration) expect(has(dir, id), id).toBe(true);
+  });
+  it("no question copies them: when they are missing the oracle refuses, names the fix, and check warns", async () => {
+    const dir = await fresh();
+    for (const id of inspiration) rmSync(join(dir, `tables/${id}.md`));
+    for (const gm of [[], ["--gm"]]) {
+      const r = await bardoIn(
+        dir,
+        "oracle",
+        "Is the door locked?",
+        "--odds",
+        "even",
+        ...gm,
+        "--json",
+      );
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: {
+          code: "UNKNOWN_TABLE",
+          hint: expect.stringContaining(
+            "bardo table add inspiration-action --from starter:inspiration-action",
+          ),
+        },
+      });
+    }
+    for (const id of inspiration) expect(has(dir, id)).toBe(false);
+    const check = dataOf<{ warnings: { code: string; message: string }[] }>(
+      await bardoIn(dir, "check", "--json"),
+    );
+    expect(check.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "ORACLE_TABLE_MISSING",
+          message: expect.stringContaining("inspiration-subject"),
+        }),
+      ]),
+    );
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "table",
+          "add",
+          "inspiration-action",
+          "--from",
+          "starter:inspiration-action",
+        )
+      ).code,
+    ).toBe(0);
+  });
+  it("a party undo of a GM event names no file and no roll", async () => {
+    const dir = await fresh();
+    for (const args of [
+      ["oracle", "Is the door locked?", "--odds", "even", "--gm"],
+      ["table", "roll", "loot", "--gm", "--count", "3", "--reason", "chest"],
+      ["roll", "4d6", "--gm", "--reason", "ambush"],
+      ["record", "zqthe mayor hides the key", "--gm"],
+    ]) {
+      expect((await bardoIn(dir, ...args)).code).toBe(0);
+      const u = await bardoIn(dir, "undo", "--json");
+      expect(u.code).toBe(0);
+      expect(u.json?.data).toMatchObject({ files: [], voided: [] });
+      const text = (
+        await bardoIn(dir, ...args).then(() => bardoIn(dir, "undo"))
+      ).stdout;
+      expect(text).toMatch(
+        /^Undid event \d+ \(\w+, hidden from the party\)\.\n?$/,
+      );
+    }
   });
 });

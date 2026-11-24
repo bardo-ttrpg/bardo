@@ -173,7 +173,8 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     command: "module",
     module: "core",
     gate: "build",
-    writes: ["config"],
+    // Switching the oracle on copies the starter inspiration tables its twist rolls on.
+    writes: ["config", "table"],
     parse: any,
     player: summary,
     story: false,
@@ -185,8 +186,8 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       command: "setup",
       module: "core",
       gate: "build",
-      // The modules answer switches the modules it names on in the same event.
-      writes: ["session-zero", "config"],
+      // The modules answer switches the modules it names on in the same event, with their files.
+      writes: ["session-zero", "config", "table"],
       parse: any,
       player: summary,
     },
@@ -424,8 +425,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     action: "*",
     module: "oracle",
     gate: "play",
-    // a twist copies the starter inspiration tables into a campaign that has none
-    writes: ["table"],
+    writes: [],
     parse: any,
     // An answer is the table's: every player view sees it, unless it was asked with --gm.
     player: ({ e, data }) => (data.gm !== true ? e.summary : null),

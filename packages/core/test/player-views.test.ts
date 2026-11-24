@@ -792,16 +792,24 @@ describe("restoredFile and undoView", () => {
       undoes: null,
       undoable: true,
     };
-    const v = undoView(o, viewing, [event], new Map());
+    // a record nobody in the party witnessed: hidden, its files named as the view knows them
+    const unseen = { ...event, data: { ...event.data, gm: false } };
+    const v = undoView(o, viewing, [unseen], new Map());
     expect(v).toMatchObject({ summary: null, hidden: true });
     expect(v.files.map((f) => f.name)).toEqual([
       "sessions/2026-11-20.md",
       "knowledge of a hooded pilgrim",
     ]);
-    expect(undoView(o, null, [event], new Map()).files).toEqual([
+    expect(undoView(o, null, [unseen], new Map()).files).toEqual([
       { name: "a file" },
       { name: "a file" },
     ]);
+    // a GM-only event: no file and no roll, which would tell what it was (review m8 P3-2)
+    const gm = undoView({ ...o, voided: ["r-2"] }, viewing, [event], new Map());
+    expect(gm).toMatchObject({ hidden: true, files: [], voided: [] });
+    expect(
+      undoView({ ...o, voided: ["r-2"] }, null, [event], new Map()),
+    ).toMatchObject({ files: [], voided: [] });
   });
   it("property: a restored file never names a hidden entity to the party", () => {
     fc.assert(

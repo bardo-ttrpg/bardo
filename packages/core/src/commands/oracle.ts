@@ -1,5 +1,5 @@
 import { parseExpr, rollExpr } from "../dice/expr.ts";
-import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { isRefusal, type Refusal, refuse } from "../errors.ts";
 import { isMember } from "../guards.ts";
 import {
   answerFor,
@@ -11,16 +11,9 @@ import {
 } from "../oracle/oracle.ts";
 import type { Rng } from "../rng.ts";
 import { rollTable, tableRollIssue } from "../tables/roll.ts";
-import { starterTableText } from "../tables/starter.ts";
-import { parseTableFile, type Table, tablePath } from "../tables/table.ts";
+import type { Table } from "../tables/table.ts";
 import type { CommitContext } from "../world.ts";
-import {
-  type FileSet,
-  type Plan,
-  plan,
-  type RollDraft,
-  validLine,
-} from "./plan.ts";
+import { type Plan, plan, type RollDraft, validLine } from "./plan.ts";
 import { rollIdFor } from "./roll.ts";
 import {
   reachable,
@@ -29,6 +22,14 @@ import {
   tableOf,
   tableRollRefusal,
 } from "./table.ts";
+
+/** The refusal when a twist table is missing: switching the oracle on copied it, so it was deleted by hand. */
+export const missingTwistTable = (id: string): Refusal =>
+  refuse(
+    "UNKNOWN_TABLE",
+    `The oracle's twist rolls on tables/${id}.md, which is missing.`,
+    `Copy the starter one back with bardo table add ${id} --from starter:${id}, edit it to fit the setting if you like, then ask again.`,
+  );
 
 /** The tables a twist rolls on, one word each: an action, then a subject. */
 export const TWIST_TABLES = [
@@ -51,8 +52,6 @@ export interface OracleOutput {
   readonly oracleTwist: boolean;
   /** The twist's two words, an action and a subject; null without a twist. */
   readonly twistWords: readonly string[] | null;
-  /** The starter tables a twist copied into the campaign, because it had none of its own. */
-  readonly twistCopied: readonly string[];
   readonly gm: boolean;
 }
 
@@ -66,9 +65,9 @@ const TWIST = die(TWIST_DIE);
 
 /**
  * One question put to the oracle at the odds the GM chose: a d100 for the answer, a d20 for a
- * twist, and on a twist one word from each inspiration table. A campaign without its own
- * inspiration table gets the starter one copied into tables/ in the same event, so every later
- * twist rolls the same words. Logged like a roll, with the question as its reason.
+ * twist, and on a twist one word from each inspiration table. Switching the oracle on copied the
+ * starter inspiration tables in; a question never writes a file, so nothing the party can see
+ * tells a twist from none. Logged like a roll, with the question as its reason.
  */
 export function decideOracle(
   input: OracleInput,
@@ -89,31 +88,20 @@ export function decideOracle(
     );
   const odds = input.odds;
   const tables = readTables(world.files);
-  const copies: FileSet[] = [];
   const twistTables: Table[] = [];
   for (const id of TWIST_TABLES) {
-    if (world.files.has(id)) {
-      const t = tableOf(id, world.files);
-      if (isRefusal(t)) return t;
-      if (!input.gm && [t, ...reachable(t, tables)].some((x) => x.gm))
-        return refuse(
-          "TABLE_GM_ONLY",
-          `The oracle's twist rolls on ${id}, which is GM-only or names a GM-only table, so a player-visible question could show a GM-only entry.`,
-          "Ask with --gm, or make the table one the player may see.",
-        );
-      twistTables.push(t);
-      continue;
-    }
-    const content = starterTableText(id) ?? "";
-    const parsed = parseTableFile(content);
-    if (!parsed.ok)
-      throw new Error(`decideOracle: the starter ${id} does not read`);
-    copies.push({ path: tablePath(id), content });
-    twistTables.push(parsed.table);
+    if (!world.files.has(id)) return missingTwistTable(id);
+    const t = tableOf(id, world.files);
+    if (isRefusal(t)) return t;
+    if (!input.gm && [t, ...reachable(t, tables)].some((x) => x.gm))
+      return refuse(
+        "TABLE_GM_ONLY",
+        `The oracle's twist rolls on ${id}, which is GM-only or names a GM-only table, so a player-visible question could show a GM-only entry.`,
+        "Ask with --gm, or make the table one the player may see.",
+      );
+    twistTables.push(t);
   }
-  const all = new Map(tables);
-  for (const t of twistTables) all.set(t.id, t);
-  const lookup = (id: string) => all.get(id) ?? null;
+  const lookup = (id: string) => tables.get(id) ?? null;
   // Whether a twist could roll is settled before the d100, so no answer depends on it.
   for (const t of twistTables) {
     const issue = tableRollIssue(t.id, 1, lookup);
@@ -155,17 +143,6 @@ export function decideOracle(
       words.push(r.picks[0]?.text ?? "");
     }
   }
-  const copied = twist
-    ? copies.map((c) => c.path.slice("tables/".length, -".md".length))
-    : [];
-  const warnings: Warning[] = copied.length
-    ? [
-        {
-          code: "TABLE_COPIED",
-          message: `The twist copied Bardo's starter ${copied.join(" and ")} into tables/, since the campaign had none: edit ${copied.length > 1 ? "them" : "it"} to fit the setting.`,
-        },
-      ]
-    : [];
   return plan({
     command: "oracle",
     summary: `${input.gm ? "GM-only: " : ""}Asked the oracle (${odds}): ${question} ${answer} (${answerRoll.total})${twist ? `; a twist: ${words.join(" / ")}` : ""}`,
@@ -178,7 +155,6 @@ export function decideOracle(
       ...(twist ? { words } : {}),
       ...(input.gm ? { gm: true } : {}),
     },
-    changes: twist ? copies : [],
     rolls,
     output: {
       oracleQuestion: question,
@@ -188,9 +164,7 @@ export function decideOracle(
       oracleAnswer: answer,
       oracleTwist: twist,
       twistWords: twist ? words : null,
-      twistCopied: copied,
       gm: input.gm,
     },
-    warnings,
   });
 }

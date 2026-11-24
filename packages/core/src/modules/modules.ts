@@ -76,6 +76,8 @@ export const CORE: ModuleSpec = {
     // M8: tables
     "tableid tablename tabledice entrycount starterfrom tablelist starternames tabletext",
     "tableentries entrykey entrytext tablepicks pickroll picktotal picktext picknested",
+    // M8: the starter tables switching the oracle on copies in
+    "tablescopied",
   ),
 };
 

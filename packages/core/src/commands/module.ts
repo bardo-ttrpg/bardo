@@ -12,7 +12,45 @@ import {
   withModules,
 } from "../modules/enabled.ts";
 import { MODULES } from "../modules/modules.ts";
-import { type Noop, type Plan, plan } from "./plan.ts";
+import { starterTableText } from "../tables/starter.ts";
+import { tablePath } from "../tables/table.ts";
+import { TWIST_TABLES } from "./oracle.ts";
+import { type FileWrite, type Noop, type Plan, plan } from "./plan.ts";
+import type { TableFiles } from "./table.ts";
+
+/** What switching modules reads besides bardo.json: whether a fight runs, and the table files. */
+export interface SwitchWorld {
+  /** Whether a fight is running (the engine state's fight). */
+  readonly fighting: boolean;
+  readonly tables: TableFiles;
+}
+
+/**
+ * The files a module brings when it is switched on, written in that same event: for the oracle,
+ * the starter inspiration tables its twist rolls on, each one the campaign has no file for (its
+ * own is kept). So no question ever writes a file, and the party never learns a twist came up.
+ */
+export function switchedOnFiles(
+  before: CampaignConfig,
+  after: CampaignConfig,
+  tables: TableFiles,
+): FileWrite[] {
+  if (
+    modulesOn(before).includes("oracle") ||
+    !modulesOn(after).includes("oracle")
+  )
+    return [];
+  return TWIST_TABLES.flatMap((id) => {
+    const content = starterTableText(id);
+    return tables.has(id) || content === null
+      ? []
+      : [{ path: tablePath(id), content }];
+  });
+}
+
+/** The ids of the tables `files` copies, for a command's output. */
+export const copiedTables = (files: readonly FileWrite[]) =>
+  files.map((f) => f.path.slice("tables/".length, -".md".length));
 
 /**
  * Combat switched off while a fight runs would leave a live fight no command can reach, which
@@ -74,6 +112,8 @@ export interface ModuleSwitchOutput {
   readonly switchedOn: readonly string[];
   readonly switchedOff: readonly string[];
   readonly moduleList: readonly ModuleLine[];
+  /** The starter tables a module switched on brought into tables/. */
+  readonly tablesCopied: readonly string[];
 }
 
 /**
@@ -88,8 +128,7 @@ export function decideModuleSwitch(
     readonly force?: boolean;
   },
   config: CampaignConfig,
-  /** Whether a fight is running (the engine state's fight). */
-  fighting = false,
+  world: SwitchWorld,
 ): Plan<ModuleSwitchOutput> | Noop<ModuleSwitchOutput> | Refusal {
   if (input.ids.length === 0)
     return refuse("USAGE", "Name at least one module: bardo module on <id>...");
@@ -103,13 +142,15 @@ export function decideModuleSwitch(
     ? [...before, ...changed]
     : [...before].filter((id) => !changed.includes(id));
   const next = withModules(config, after);
+  const copies = switchedOnFiles(config, next, world.tables);
   const output: ModuleSwitchOutput = {
     switchedOn: input.on ? changed : [],
     switchedOff: input.on ? [] : changed,
     moduleList: moduleLines(next),
+    tablesCopied: copiedTables(copies),
   };
   if (changed.length === 0) return { noop: true, output };
-  const midFight = refuseMidFight(config, next, fighting);
+  const midFight = refuseMidFight(config, next, world.fighting);
   if (midFight) return midFight;
   const names = changed.map((id) => moduleSpec(id)?.name ?? id).join(", ");
   return plan({
@@ -120,7 +161,10 @@ export function decideModuleSwitch(
       modules: changed,
       ...(input.force ? { force: true } : {}),
     },
-    changes: [{ path: "bardo.json", content: serializeConfig(next) }],
+    changes: [
+      { path: "bardo.json", content: serializeConfig(next) },
+      ...copies,
+    ],
     output,
   });
 }

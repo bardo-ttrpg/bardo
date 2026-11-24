@@ -60,6 +60,7 @@ import {
   MARKETS_PATH,
 } from "../world/worldFiles.ts";
 import type { CommitContext, Entity } from "../world.ts";
+import { TWIST_TABLES } from "./oracle.ts";
 import { type Plan, plan } from "./plan.ts";
 import { recordedApprovals } from "./rules.ts";
 import {
@@ -410,6 +411,14 @@ export function checkCampaign(input: CheckInput): CheckReport {
     }
     tables.set(t.table.id, t.table);
   }
+  if (config && isModuleOn(config, "oracle"))
+    for (const id of TWIST_TABLES)
+      if (!files.some((f) => f.path === tablePath(id)))
+        warn(
+          "ORACLE_TABLE_MISSING",
+          `The oracle is on, but its twist table tables/${id}.md is missing, so bardo oracle refuses. Copy the starter one back: bardo table add ${id} --from starter:${id}.`,
+          tablePath(id),
+        );
   const tableIssues = crossTableIssues(tables);
   for (const [id, issue, detail] of tableIssues)
     err("BAD_TABLE", crossIssueText(issue, detail), tablePath(id));
@@ -630,11 +639,14 @@ export function checkCampaign(input: CheckInput): CheckReport {
   const rerolls = findRerolls(input.dice.lines, input.events.lines, {
     gm: input.gm === true,
   });
+  // The party's counts, like its warnings, leave GM-only rolls out: they never learn one happened.
   let rolls = 0;
+  let voidedSeen = 0;
   for (const d of input.dice.lines) {
     if (d.type !== "roll") continue;
-    rolls++;
     if (d.gm === true && input.gm !== true) continue;
+    rolls++;
+    if (voided.has(d.id)) voidedSeen++;
     if (d.reason === null && d.check === null && !voided.has(d.id))
       warn(
         "ROLL_WITHOUT_REASON",
@@ -682,7 +694,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
       claims,
       events: input.events.lines.length,
       rolls,
-      voided: voided.size,
+      voided: voidedSeen,
       rerolls: rerolls.size,
     },
     handEdits,
