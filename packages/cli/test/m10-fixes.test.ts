@@ -239,3 +239,65 @@ describe("P2-5: the words Bardo reserves are the ones player views print", () =>
     expect(found.data.clueFinder).toBe("wren");
   });
 });
+
+describe("P2-4: a party search covers only what the party knows", () => {
+  it("never finds an entity the party has not met, until it meets it", async () => {
+    const dir = example();
+    await ok(
+      dir,
+      "add",
+      "place",
+      "Sunken Crypt",
+      "--text",
+      "A flooded crypt beneath the chapel where the cult meets.",
+    );
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Lord Vesper",
+      "--at",
+      "sunken-crypt",
+      "--text",
+      "The cult's high priest, who stole the bell.",
+    );
+    for (const v of [[], ["--for", "wren"]]) {
+      const s = await ok(dir, "search", "cult", ...v);
+      expect(s.data.searchHits, v.join(" ")).toEqual([]);
+    }
+    expect(
+      (await ok(dir, "search", "cult", "--gm")).data.searchHits,
+    ).toHaveLength(2);
+    // the party's own place, its exits and the people there are known
+    const inn = await ok(dir, "search", "lanterns", "--kind", "entity");
+    expect(inn.data.searchHits).toEqual([
+      expect.objectContaining({ id: "lantern-inn" }),
+    ]);
+    const square = await ok(dir, "search", "muddy", "--kind", "entity");
+    expect(square.data.searchHits).toEqual([
+      expect.objectContaining({ id: "square" }),
+    ]);
+    // the old mill is two steps away: unmet until the party goes there
+    expect(
+      (await ok(dir, "search", "crooked", "--kind", "entity")).data.searchHits,
+    ).toEqual([]);
+    await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
+    await ok(dir, "travel", "wren", "tamsin", "--to", "lantern-inn");
+    expect(
+      (await ok(dir, "search", "crooked", "--kind", "entity")).data.searchHits,
+    ).toHaveLength(1);
+    // a claim about him makes him known
+    await ok(
+      dir,
+      "learn",
+      "wren",
+      "Lord Vesper leads the cult",
+      "--name",
+      "lord-vesper",
+    );
+    const known = await ok(dir, "search", "priest", "--kind", "entity");
+    expect(known.data.searchHits).toEqual([
+      expect.objectContaining({ id: "lord-vesper" }),
+    ]);
+  });
+});

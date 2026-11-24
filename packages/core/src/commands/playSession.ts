@@ -21,6 +21,7 @@ import { validStoryText } from "../story/threads.ts";
 import { HIDDEN, type Lens, redactStrings, type Shown } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { type EventContext, eventFor } from "./history.ts";
+import { namedIn } from "./known.ts";
 import { engineOf, type Plan, plan } from "./plan.ts";
 
 export interface SessionOutput {
@@ -279,18 +280,6 @@ export interface SessionDraft {
   readonly unseenEvents?: readonly DraftEvent[];
 }
 
-const PEOPLE_KEYS = [
-  "who",
-  "target",
-  "vs",
-  "id",
-  "teller",
-  "listener",
-  "holder",
-  "by",
-  "witnesses",
-] as const;
-
 /**
  * What happened since `since` as `lens` saw it, for the agent to write a recap from: the events,
  * the rolls and their outcomes, the places visited, the people met, quest and thread changes and
@@ -341,9 +330,9 @@ export function sessionDraft(
   const visited = unique(
     seen.flatMap(({ e }) => (eventSpecOf(e)?.visits ? placesOf(e) : [])),
   ).filter((id) => input.entities.get(id)?.header.kind === "place");
-  const met = unique(
-    seen.flatMap(({ e }) => PEOPLE_KEYS.flatMap((k) => ids(e.data[k]))),
-  ).filter((id) => input.entities.get(id)?.header.kind === "npc");
+  const met = unique(seen.flatMap(({ e }) => namedIn(e))).filter(
+    (id) => input.entities.get(id)?.header.kind === "npc",
+  );
   const rolls = input.dice.filter(
     (d): d is RollLine =>
       d.type === "roll" &&

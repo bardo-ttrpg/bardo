@@ -22,6 +22,7 @@ import {
   heldHistory,
   isModuleOn,
   isRefusal,
+  knownEntities,
   LONG_BRIEF_WORDS,
   lastRecapped,
   limitsOf,
@@ -389,7 +390,42 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
                 : { id: lens.redact(d.id, { bookkeeping: true }) }),
             },
       );
+    const undone = undoneSeqs(v.events);
+    const context = eventContext(v.events, v.claims);
+    const story = {
+      threads: v.threads,
+      clues: v.clues,
+      quests: v.quests,
+      claims: v.claims,
+    };
+    const quests = questList(
+      v.quests,
+      lens,
+      {
+        claims: v.claims,
+        engine: v.engine,
+        calendar: v.calendar,
+        clues: v.clues,
+      },
+      {},
+    );
+    const threads = threadList(lens, story, { all: true });
+    // a player view searches only the entities it knows of, as scene and the sheets show them
+    const known = knownEntities(
+      {
+        entities: standingAt(v.entities, v.calendar, v.engine.clock),
+        events: v.events,
+        context,
+        claims: v.claims,
+        also: [
+          ...quests.flatMap((q) => [q.givenBy?.id ?? "", q.ownedBy?.id ?? ""]),
+          ...threads.flatMap((t) => t.threadAbout.map((a) => a.id ?? "")),
+        ],
+      },
+      lens,
+    );
     for (const e of v.entities.values()) {
+      if (!known.has(e.header.id)) continue;
       const shown = lens.display(e.header.id);
       add({
         kind: "entity",
@@ -401,8 +437,6 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
         ].join(" "),
       });
     }
-    const undone = undoneSeqs(v.events);
-    const context = eventContext(v.events, v.claims);
     for (const e of v.events) {
       if (undone.has(e.seq)) continue;
       const s = eventFor(lens, e, context);
@@ -430,17 +464,7 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
           title: lens.display(c.holder).name,
           text: c.asserts,
         });
-    for (const q of questList(
-      v.quests,
-      lens,
-      {
-        claims: v.claims,
-        engine: v.engine,
-        calendar: v.calendar,
-        clues: v.clues,
-      },
-      {},
-    ))
+    for (const q of quests)
       add({
         kind: "quest",
         id: q.id,
@@ -453,13 +477,7 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
           q.questOutcome ?? "",
         ].join(" "),
       });
-    const story = {
-      threads: v.threads,
-      clues: v.clues,
-      quests: v.quests,
-      claims: v.claims,
-    };
-    for (const t of threadList(lens, story, { all: true }))
+    for (const t of threads)
       add({
         kind: "thread",
         id: t.threadId,
