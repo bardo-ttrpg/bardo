@@ -391,3 +391,178 @@ describe("P2-1: the guide says what in front of the party parts two rolls", () =
     );
   });
 });
+
+describe("P3-1: scene --gm's (the party sees: …) follows the party scene's told-time rule", () => {
+  const dazing = async () => {
+    const dir = example();
+    await ok(dir, "set", "hollis", "pow=20");
+    await ok(
+      dir,
+      "rules",
+      "add",
+      "daze",
+      "--roll",
+      "1d6+POW",
+      "--band",
+      "21+:hit",
+      "--band=-20:miss",
+      "--effect",
+      "hit: target gains dazed for 10m",
+    );
+    await ok(dir, "rules", "approve", "daze");
+    return dir;
+  };
+  interface Person {
+    id?: string;
+    conditions?: string[];
+    timeLeft?: { condition: string; left: string }[];
+    partySees?: { condition: string; held: boolean; left?: string }[];
+  }
+  const hollis = async (dir: string, ...view: string[]) => {
+    const j = await ok(dir, "scene", ...view);
+    const scenes = j.data.scenes as { present: Person[] }[];
+    return scenes.flatMap((s) => s.present).find((p) => p.id === "hollis");
+  };
+  /** What the GM's scene says the party's has of Hollis's daze: its mark, else the truth. */
+  const saidOfParty = (gm: Person | undefined) => {
+    const mark = gm?.partySees?.find((p) => p.condition === "dazed");
+    if (mark) return { held: mark.held, left: mark.left ?? null };
+    const held = gm?.conditions?.includes("dazed") ?? false;
+    return {
+      held,
+      left: held
+        ? (gm?.timeLeft?.find((t) => t.condition === "dazed")?.left ?? null)
+        : null,
+    };
+  };
+  const partyHas = (p: Person | undefined) => {
+    const held = p?.conditions?.includes("dazed") ?? false;
+    return {
+      held,
+      left: p?.timeLeft?.find((t) => t.condition === "dazed")?.left ?? null,
+    };
+  };
+  it("seen, then a --gm re-daze told to Tamsin: the GM's mark is what the party's scene shows", async () => {
+    const dir = await dazing();
+    await ok(dir, "move", "tamsin", "--to", "square");
+    await ok(dir, "condition", "hollis", "add", "dazed", "--for", "30m");
+    await ok(
+      dir,
+      "roll",
+      "--gm",
+      "--check",
+      "daze",
+      "--who",
+      "hollis",
+      "--target",
+      "hollis",
+      "--reason",
+      "trap",
+    );
+    await ok(
+      dir,
+      "learn",
+      "tamsin",
+      "Word reaches her that Hollis reels.",
+      "--condition",
+      "hollis:dazed",
+    );
+    const states: { held: boolean; left: string | null }[] = [];
+    for (const wait of [null, "12m", "20m"]) {
+      if (wait) await ok(dir, "time", "advance", wait);
+      const party = partyHas(await hollis(dir));
+      expect(saidOfParty(await hollis(dir, "--gm")), String(wait)).toEqual(
+        party,
+      );
+      states.push(party);
+    }
+    expect(states).toEqual([
+      { held: true, left: "10m" },
+      { held: false, left: null },
+      { held: false, left: null },
+    ]);
+    expect(await text(dir, "scene", "--gm")).not.toContain(
+      "the party sees: dazed (18m left)",
+    );
+  });
+});
+
+describe("P3-2: check finds the hand edit of state.json that INTERNAL_STATE's hint sends the agent to", () => {
+  const edit = (dir: string, change: (st: Record<string, unknown>) => void) => {
+    const file = join(dir, ".bardo/state.json");
+    const st = JSON.parse(readFileSync(file, "utf8"));
+    change(st);
+    writeFileSync(file, `${JSON.stringify(st, null, 2)}\n`);
+  };
+  const stateWarnings = async (dir: string, ...view: string[]) =>
+    (
+      (await ok(dir, "check", ...view)).data.warnings as {
+        code: string;
+        message: string;
+        path?: string;
+      }[]
+    ).filter((w) => w.code === "STATE_EDITED");
+  it("the review's repro: check warns STATE_EDITED, and still does once a command carried the edit on", async () => {
+    const dir = example();
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "time", "schedule", "warm", "--in", "1h");
+    expect(await stateWarnings(dir)).toEqual([]);
+    edit(dir, (st) => {
+      (st.schedule as Record<string, unknown>).next = 999_999_999;
+    });
+    const after = await stateWarnings(dir);
+    expect(after).toHaveLength(1);
+    expect(after[0]?.path).toBe(".bardo/state.json");
+    expect(after[0]?.message).toContain("after the last event");
+    await ok(dir, "time", "schedule", "A", "--in", "2h");
+    const r = await bardoIn(
+      dir,
+      "time",
+      "schedule",
+      "B",
+      "--in",
+      "3h",
+      "--json",
+    );
+    expect(r.code).toBe(5);
+    const e = r.json?.error as { code: string; hint: string };
+    expect(e.code).toBe("INTERNAL_STATE");
+    expect(e.hint).toContain("STATE_EDITED");
+    for (const view of [[], ["--gm"]]) {
+      const w = await stateWarnings(dir, ...view);
+      expect(w, view.join(" ")).toHaveLength(1);
+      expect(w[0]?.message).toMatch(/before event \d+/);
+    }
+    expect(await text(dir, "check")).toContain("warning STATE_EDITED");
+  });
+  it("the guide says what to do with INTERNAL_STATE and STATE_EDITED", async () => {
+    expect(await text(example(), "guide")).toContain(
+      "Run `bardo check`: when it warns `STATE_EDITED`, `.bardo/state.json` was edited by hand, so put back what was there (from a copy or version control); without that warning it is Bardo's fault, and tell the player to report it.",
+    );
+  });
+  it("play with undos, a fight and told times leaves no STATE_EDITED", async () => {
+    const dir = example();
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "time", "schedule", "The bell tolls.", "--in", "1h");
+    await ok(dir, "condition", "hollis", "add", "dazed", "--for", "30m");
+    await ok(
+      dir,
+      "learn",
+      "tamsin",
+      "Hollis reels.",
+      "--condition",
+      "hollis:dazed",
+    );
+    await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
+    await ok(dir, "fight", "turn");
+    await ok(dir, "undo");
+    await ok(dir, "record", "The lamp gutters.");
+    await ok(dir, "time", "advance", "2h");
+    await ok(dir, "undo");
+    await ok(dir, "undo");
+    await ok(dir, "fight", "end");
+    await ok(dir, "time", "advance", "10m");
+    expect(await stateWarnings(dir)).toEqual([]);
+    expect(await stateWarnings(dir, "--gm")).toEqual([]);
+  });
+});

@@ -360,7 +360,7 @@ const errorTable = (m: On) => {
     );
   return `## Errors
 
-With \`--json\`, a success is \`{"ok":true,"command","revision","data","warnings"}\` and a failure is \`{"ok":false,"error":{"code","message","hint"}}\`. A success with the warning \`OUTPUT_FAILED\` was recorded (its revision is the event) but its output could not be shown: do not run the command again; \`bardo history\` shows what happened. Exit codes: 0 ok, 1 usage, 2 refusal, 3 conflict (run the command again), 4 invalid campaign (fix the file, then \`bardo check\`), 5 internal. \`INTERNAL_STATE\` (exit 5) means the command would have left a state Bardo cannot read back: nothing was changed, and it is Bardo's fault (or a hand edit of \`.bardo/state.json\`), so do not retry with other input: run \`bardo check\` and tell the player to report it.
+With \`--json\`, a success is \`{"ok":true,"command","revision","data","warnings"}\` and a failure is \`{"ok":false,"error":{"code","message","hint"}}\`. A success with the warning \`OUTPUT_FAILED\` was recorded (its revision is the event) but its output could not be shown: do not run the command again; \`bardo history\` shows what happened. Exit codes: 0 ok, 1 usage, 2 refusal, 3 conflict (run the command again), 4 invalid campaign (fix the file, then \`bardo check\`), 5 internal. \`INTERNAL_STATE\` (exit 5) means the command would have left a state Bardo cannot read back: nothing was changed, so do not retry with other input. Run \`bardo check\`: when it warns \`STATE_EDITED\`, \`.bardo/state.json\` was edited by hand, so put back what was there (from a copy or version control); without that warning it is Bardo's fault, and tell the player to report it.
 
 | Code | Exit | Meaning |
 | --- | --- | --- |

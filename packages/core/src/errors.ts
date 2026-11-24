@@ -328,7 +328,7 @@ export const ERROR_CODES = {
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
   INTERNAL_STATE: [
     "internal",
-    "The command would have written a .bardo/state.json Bardo could not read back: Bardo's fault (a bug), or a hand edit of that file. Nothing was changed. Run bardo check, and report it; another input will not help.",
+    "The command would have written a .bardo/state.json Bardo could not read back: a hand edit of that file, or Bardo's fault (a bug). Nothing was changed. Run bardo check: STATE_EDITED names a hand edit, to put back; without it, report it. Another input will not help.",
   ],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;
 

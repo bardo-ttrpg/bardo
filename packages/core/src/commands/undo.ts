@@ -302,6 +302,48 @@ export const refuseAgentFile = (path: string): Refusal =>
   );
 
 /** Parses an undo image, refusing (null) any path a command may not write. */
+/**
+ * Where .bardo/state.json changed outside Bardo, as far as the undo images still kept can tell
+ * (each records the state its event started from and the one it left; an undo leaves the state
+ * the event it took back started from): before event `before`, whose start was not the state the
+ * log had left, or after the last event (`before` null), when the file is not the state that left.
+ * Null: no such change, or none the images can show. Undo refuses on the same test, and a hand edit
+ * that a later command carried on is found here too (review m10-fixes-5 P3-2).
+ */
+export function stateEditedAt(
+  events: readonly EventLine[],
+  blob: (seq: number) => UndoBlob | null,
+  engine: Parameters<typeof engineHash>[0],
+): { readonly before: number | null } | null {
+  const hashOf = (fields: Readonly<Record<string, unknown>>) => {
+    const e = parseEngine(fields);
+    return e === null ? null : engineHash(e);
+  };
+  let known: string | null = null;
+  for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
+    if (e.undoes !== null) {
+      const target = blob(e.undoes);
+      if (target === null) known = null;
+      else if (target.state) known = hashOf(target.state.before);
+      continue;
+    }
+    // an event undo cannot take back (accept, repair, the guide's write) changes no state
+    if (!e.undoable) continue;
+    const own = blob(e.seq);
+    if (own === null) {
+      known = null;
+      continue;
+    }
+    if (!own.state) continue;
+    if (known !== null && hashOf(own.state.before) !== known)
+      return { before: e.seq };
+    known = own.state.after;
+  }
+  return known !== null && known !== engineHash(engine)
+    ? { before: null }
+    : null;
+}
+
 export function parseUndoBlob(text: string): UndoBlob | null {
   try {
     return checkUndoBlob(JSON.parse(text));

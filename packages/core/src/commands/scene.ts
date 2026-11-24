@@ -81,69 +81,105 @@ const toldTimer = (
 };
 
 /**
- * Someone's conditions as the view may see them: the GM's are the file's; a player view's are
- * those it believes they have (believedConditions), with the time left where its news of the
- * condition is the latest change, or the time learn --condition told one of its viewers where
- * that is its latest news.
+ * The conditions `viewers` believe `e` has (believedConditions), each with the time it has left in
+ * their scene: the time learn --condition told one of them while that is their latest news of it,
+ * else the party's world's (time/masks.ts) where they saw the latest change.
+ */
+const believedHeld = (
+  e: Entity,
+  viewers: readonly string[],
+  timing: SceneTiming | undefined,
+  history: HeldHistory,
+): {
+  readonly conditions: readonly string[];
+  readonly left: Map<string, string>;
+} => {
+  const belief = believedConditions(e, viewers, history, timing?.engine.masks);
+  const left = new Map<string, string>();
+  if (timing)
+    for (const c of belief.conditions) {
+      const learners = belief.told.get(c) ?? [];
+      if (!learners.length && !belief.current.has(c)) continue;
+      const t = timeLeft(
+        learners.length
+          ? toldTimer(timing.engine, e.header.id, c, learners)
+          : shownTimer(timing.engine, e.header.conditions, e.header.id, c),
+        timing.engine.clock,
+        timing.engine.fight,
+        timing.minutesPerDay,
+      );
+      if (t !== null) left.set(c, t);
+    }
+  return { conditions: belief.conditions, left };
+};
+
+/**
+ * Someone's conditions as the view may see them: the GM's are the file's, with the time left on
+ * the truth's clock, and beside them each condition a --gm change or a told time leaves otherwise
+ * in the party's scene, as that scene has it (`partySees`, from believedHeld for the party, so the
+ * same told-time rule as the party's scene: review m10-fixes-5 P3-1); a player view's are those it
+ * believes they have (believedHeld).
  */
 const heldOf = (
   e: Entity,
   lens: Lens,
   timing: SceneTiming | undefined,
   history: HeldHistory,
+  party: readonly string[],
 ): Held => {
-  const belief =
-    lens.view === "gm"
-      ? null
-      : believedConditions(e, lens.viewers, history, timing?.engine.masks);
-  const conditions = belief ? belief.conditions : e.header.conditions;
-  const partySees =
-    belief || !timing
-      ? []
-      : (timing.engine.masks ?? [])
-          .filter((m) => m.holder === e.header.id)
-          .sort((a, b) => (a.condition < b.condition ? -1 : 1))
-          .map((m) => {
-            const t = m.held
-              ? timeLeft(
-                  shownTimer(
-                    timing.engine,
-                    e.header.conditions,
-                    m.holder,
-                    m.condition,
-                  ),
-                  timing.engine.clock,
-                  timing.engine.fight,
-                  timing.minutesPerDay,
-                )
-              : null;
-            return {
-              condition: m.condition,
-              held: m.held,
-              ...(t === null ? {} : { left: t }),
-            };
-          });
-  const sees = partySees.length ? { partySees } : {};
-  if (!conditions.length) return sees;
-  const left = timing
-    ? conditions.flatMap((c) => {
-        const learners = belief?.told.get(c) ?? [];
-        // a player view's time left is the time told, while that is its latest news, else the
-        // party's world's (time/masks.ts) where it saw the latest change
-        if (belief && !learners.length && !belief.current.has(c)) return [];
-        const t = timeLeft(
-          belief
-            ? learners.length
-              ? toldTimer(timing.engine, e.header.id, c, learners)
-              : shownTimer(timing.engine, e.header.conditions, e.header.id, c)
-            : timerOf(timing.engine.timers, e.header.id, c),
+  if (lens.view !== "gm") {
+    const b = believedHeld(e, lens.viewers, timing, history);
+    if (!b.conditions.length) return {};
+    const left = b.conditions.flatMap((c) => {
+      const t = b.left.get(c);
+      return t === undefined ? [] : [{ condition: c, left: t }];
+    });
+    return {
+      conditions: b.conditions,
+      ...(left.length ? { timeLeft: left } : {}),
+    };
+  }
+  const conditions = e.header.conditions;
+  const truthLeft = (c: string) =>
+    timing
+      ? timeLeft(
+          timerOf(timing.engine.timers, e.header.id, c),
           timing.engine.clock,
           timing.engine.fight,
           timing.minutesPerDay,
-        );
-        return t === null ? [] : [{ condition: c, left: t }];
-      })
+        )
+      : null;
+  const partySees = timing
+    ? (() => {
+        const seen = believedHeld(e, party, timing, history);
+        const marked = new Set([
+          ...(timing.engine.masks ?? [])
+            .filter((m) => m.holder === e.header.id)
+            .map((m) => m.condition),
+          ...(timing.engine.told ?? [])
+            .filter(
+              (t) =>
+                t.holder === e.header.id &&
+                t.learners.some((l) => party.includes(l)),
+            )
+            .map((t) => t.condition),
+        ]);
+        return [...marked].sort().flatMap((c) => {
+          const held = seen.conditions.includes(c);
+          const left = seen.left.get(c);
+          return held === conditions.includes(c) &&
+            (left ?? null) === (held ? truthLeft(c) : null)
+            ? []
+            : [{ condition: c, held, ...(left === undefined ? {} : { left }) }];
+        });
+      })()
     : [];
+  const sees = partySees.length ? { partySees } : {};
+  if (!conditions.length) return sees;
+  const left = conditions.flatMap((c) => {
+    const t = truthLeft(c);
+    return t === null ? [] : [{ condition: c, left: t }];
+  });
   return { conditions, ...(left.length ? { timeLeft: left } : {}), ...sees };
 };
 
@@ -237,6 +273,7 @@ function placeScene(
   lens: Lens,
   viewer: string | null,
   history: HeldHistory,
+  party: readonly string[],
   timing?: SceneTiming,
 ): PlaceScene {
   const ref = refOf(lens);
@@ -278,7 +315,7 @@ function placeScene(
         text: strip(e.body),
         ...(gm ? gmPart(e.body) : {}),
         ...secretOf(e),
-        ...heldOf(e, lens, timing, history),
+        ...heldOf(e, lens, timing, history, party),
       })),
     things: here.filter((e) => e.header.kind === "thing").map(ref),
   };
@@ -330,7 +367,15 @@ export function sceneView(
       viewer: null,
       party,
       scenes: places.map((p) =>
-        placeScene(p, entities, lens, null, history, world.timing),
+        placeScene(
+          p,
+          entities,
+          lens,
+          null,
+          history,
+          config.party,
+          world.timing,
+        ),
       ),
     });
   }
@@ -384,7 +429,15 @@ export function sceneView(
     viewer: id,
     party,
     scenes: [
-      placeScene(me.header.at, entities, lens, id, history, world.timing),
+      placeScene(
+        me.header.at,
+        entities,
+        lens,
+        id,
+        history,
+        config.party,
+        world.timing,
+      ),
     ],
     sheet: {
       id,
@@ -398,7 +451,7 @@ export function sceneView(
       ),
       carrying,
       ...(Object.keys(belief).length ? { sheetBelief: belief } : {}),
-      ...heldOf(me, lens, world.timing, history),
+      ...heldOf(me, lens, world.timing, history, config.party),
     },
     knowledge: visibleClaims(claims, { kind: "player", id })
       .map(({ claim }) => ({

@@ -8,6 +8,7 @@ import {
   decideAccept,
   defaultEngine,
   ERROR_CODES,
+  type EventLine,
   eventContext,
   GM_TABLE,
   isCurrentGuide,
@@ -36,9 +37,12 @@ import {
   setupRecordIssues,
   sha256Hex,
   standingAt,
+  stateEditedAt,
   THREADS_DIR,
   TRACKED_FOLDERS,
   storyIssues as threadIssues,
+  UNDO_KEEP,
+  type UndoBlob,
   type Warning,
 } from "@bardo/core";
 import { Effect } from "effect";
@@ -125,6 +129,7 @@ const campaignReport = (store: Store, gm: boolean) =>
       ...(gm ? {} : { shows: yield* partyShows(store) }),
     } satisfies CheckInput);
     const story = yield* storyIssues(store, files, gm);
+    const state = yield* stateIssues(store, events.lines);
     return {
       ...report,
       counts: gm ? report.counts : yield* partyCounts(store, report.counts),
@@ -132,9 +137,47 @@ const campaignReport = (store: Store, gm: boolean) =>
       warnings: [
         ...report.warnings,
         ...story.warnings,
+        ...state,
         ...(yield* guideIssues(store, configText)),
       ],
     };
+  });
+
+/** How many of the latest events' undo images check reads for STATE_EDITED: each may be large. */
+const STATE_CHECK_EVENTS = 25;
+
+/**
+ * STATE_EDITED when .bardo/state.json changed outside Bardo, as the undo images of the latest
+ * STATE_CHECK_EVENTS events show it (stateEditedAt): what makes undo refuse, and what
+ * INTERNAL_STATE's hint sends the agent here to find (review m10-fixes-5 P3-2).
+ */
+const stateIssues = (store: Store, events: readonly EventLine[]) =>
+  Effect.gen(function* () {
+    const st = yield* Effect.result(store.state);
+    const engine = st._tag === "Success" ? parseEngine(st.success) : null;
+    if (engine === null || events.length === 0) return [];
+    const last = Math.max(...events.map((e) => e.seq));
+    const read = new Map<number, UndoBlob | null>();
+    for (const e of events) {
+      const seq = e.undoes ?? e.seq;
+      if (
+        seq <= last - Math.min(UNDO_KEEP, STATE_CHECK_EVENTS) ||
+        read.has(seq)
+      )
+        continue;
+      const blob = yield* Effect.result(store.undoBlob(seq));
+      read.set(seq, blob._tag === "Success" ? blob.success : null);
+    }
+    const at = stateEditedAt(events, (seq) => read.get(seq) ?? null, engine);
+    return at === null
+      ? []
+      : [
+          {
+            code: "STATE_EDITED",
+            message: `This file was changed outside Bardo ${at.before === null ? "after the last event" : `before event ${at.before}`}: it is not the state the event log says Bardo left. Put back what was there (from a copy or version control); until then undo may refuse (UNDO_CONFLICT), and a command may refuse with INTERNAL_STATE.`,
+            path: ".bardo/state.json",
+          },
+        ];
   });
 
 /**
