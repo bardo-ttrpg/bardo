@@ -133,7 +133,8 @@ export const handStep = (
 /**
  * What a check's condition effect does to one world: a remove takes it and its end away; an add
  * with a duration gives it that end, unless the holder has it already with none (it keeps none);
- * an add without one makes it last until it is removed.
+ * an add without one keeps the end a condition the holder has already, as `bardo condition`
+ * does (handStep; review m9-fixes-3 P3-4), and a new one lasts until it is removed.
  */
 export const effectStep = (
   l: Layer,
@@ -143,7 +144,7 @@ export const effectStep = (
   op === "remove"
     ? { held: false, end: null }
     : end === null
-      ? { held: true, end: null }
+      ? handStep(l, op, null)
       : { held: true, end: l.held && l.end === null ? null : end };
 
 /** The timers with this condition's set from a layer: its end (where it was, or last), or none. */

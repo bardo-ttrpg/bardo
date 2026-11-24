@@ -96,3 +96,39 @@ describe("a defeat over a timed defeated (P3-1)", () => {
     await after(dir);
   });
 });
+
+describe("a check's untimed gains and a hand add treat a timer alike (P3-4)", () => {
+  it("both keep the time a condition has left, in the truth and the party's views", async () => {
+    const dir = fresh();
+    await rule(dir, "curse", "hit: target gains cursed");
+    await ok(dir, "condition", "hollis", "add", "cursed", "--for", "1h");
+    const r = await ok(dir, ...roll("curse", "wren", "hollis"));
+    expect(r.stdout).toContain("Hollis is still cursed");
+    expect(await hereLine(dir, "Hollis")).toContain("[cursed (1h left)]");
+    expect(await hereLine(dir, "Hollis", "--gm")).toContain(
+      "[cursed (1h left)]",
+    );
+    await ok(dir, "condition", "hollis", "add", "cursed");
+    expect(await hereLine(dir, "Hollis")).toContain("[cursed (1h left)]");
+    const t = await ok(dir, "time", "advance", "1h");
+    expect(t.stdout).toContain("Hollis is no longer cursed");
+  });
+  it("a --gm check's untimed gains keeps the truth's timer, and hides nothing new", async () => {
+    const dir = fresh();
+    await rule(dir, "curse", "hit: target gains cursed");
+    await ok(dir, "condition", "hollis", "add", "cursed", "--for", "1h");
+    await ok(dir, ...roll("curse", "wren", "hollis", true));
+    expect(state(dir).masks).toBeUndefined();
+    expect(state(dir).timers).toEqual([
+      { holder: "hollis", condition: "cursed", minute: 60 },
+    ]);
+  });
+  it("remove, then add, makes a timed condition last until removed", async () => {
+    const dir = fresh();
+    await ok(dir, "condition", "hollis", "add", "cursed", "--for", "1h");
+    await ok(dir, "condition", "hollis", "remove", "cursed");
+    await ok(dir, "condition", "hollis", "add", "cursed");
+    await ok(dir, "time", "advance", "2h");
+    expect(await hereLine(dir, "Hollis")).toContain("[cursed]");
+  });
+});
