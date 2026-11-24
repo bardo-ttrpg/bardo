@@ -242,6 +242,10 @@ const SEEN: Record<string, string[][]> = {
   ],
   "a party member's learn": [["learn", "tamsin", "The mill is haunted."]],
   "a public schedule": [["time", "schedule", "The bell tolls.", "--in", "3h"]],
+  // the clock it runs is the party's too: their views read "Time passed." (review m10-fixes-7 P3-3)
+  "an NPC's journey between places no party member is at, which takes time": [
+    ["move", "vask", "--to", "ford"],
+  ],
 };
 /** Changes no party member is there for: the party's view does not show them. */
 const UNSEEN: Record<string, string[][]> = {
@@ -257,8 +261,8 @@ const UNSEEN: Record<string, string[][]> = {
   "an NPC's counter far from the party": [
     ["counter", "vask", "hp", "-3", "--reason", "cut"],
   ],
-  "an NPC's move between places no party member is at": [
-    ["move", "vask", "--to", "ford"],
+  "an NPC's forced move between places no party member is at": [
+    ["move", "vask", "--to", "ford", "--force", "--reason", "fiat"],
   ],
 };
 

@@ -427,3 +427,141 @@ describe("P2-2: an NPC's plain roll written before who saw it was recorded", () 
     );
   });
 });
+
+describe("P3-1: the guide says hand damage to an NPC parts nothing for the party", () => {
+  it("in the combat section, with what to do instead", async () => {
+    expect(await text(example(), "guide")).toContain(
+      "Damage applied by hand to an NPC (`bardo counter`) is invisible to the party, so the same check made again reads as a re-roll to them: prefer a rule's effects, or give the next check a new `--reason`.",
+    );
+  });
+});
+
+describe("P3-2: a modifier's reason on a check about no party character is the GM's note", () => {
+  const shove = async (who: string, vs: string) => {
+    const dir = example();
+    await ok(
+      dir,
+      "rules",
+      "add",
+      "shove",
+      "--roll",
+      "2d6+GRIT",
+      "--band",
+      "10+:prevail",
+      "--band=-9:falter",
+      "--tie",
+      "defender",
+      "--modifiers=-2..+2",
+    );
+    await ok(dir, "rules", "approve", "shove");
+    await ok(
+      dir,
+      "roll",
+      "--check",
+      "shove",
+      "--who",
+      who,
+      "--vs",
+      vs,
+      "--mod=+2",
+      "--mod-reason",
+      "the cult's blessing",
+      "--reason",
+      "old grudge",
+    );
+    return dir;
+  };
+  it("the review's repro: the party's line keeps the modifier, not its reason, and search finds nothing", async () => {
+    const dir = await shove("hollis", "hooded-pilgrim");
+    for (const view of [[], ["--as", "wren"]]) {
+      const h = await text(dir, "history", "-n", "1", ...view);
+      expect(h).toMatch(/hollis wins \(\+2\)$|hooded-pilgrim wins \(\+2\)$/m);
+      expect(h).not.toMatch(/blessing|grudge/);
+    }
+    expect(await text(dir, "search", "blessing")).toBe("Nothing found.\n");
+    expect(await text(dir, "history", "--gm", "-n", "1")).toContain(
+      "(+2 the cult's blessing)",
+    );
+  });
+  it("twins whose modifier reasons differ read alike", async () => {
+    const twin = async (why: string) => {
+      const dir = example();
+      await ok(
+        dir,
+        "rules",
+        "add",
+        "shove",
+        "--roll",
+        "2d6+GRIT",
+        "--band",
+        "10+:prevail",
+        "--band=-9:falter",
+        "--tie",
+        "defender",
+        "--modifiers=-2..+2",
+      );
+      await ok(dir, "rules", "approve", "shove");
+      await ok(
+        dir,
+        "roll",
+        "--check",
+        "shove",
+        "--who",
+        "hollis",
+        "--vs",
+        "hooded-pilgrim",
+        "--mod=+2",
+        "--mod-reason",
+        why,
+      );
+      return dir;
+    };
+    await expectAlike(
+      await twin("the cult's blessing"),
+      await twin("a fresh insult"),
+    );
+  });
+  it("a check about a party character keeps it", async () => {
+    const dir = await shove("wren", "hollis");
+    expect(await text(dir, "history", "-n", "1")).toContain(
+      "(+2 the cult's blessing)",
+    );
+  });
+});
+
+describe("P3-3: time an unseen journey spends reads 'Time passed.' to the party", () => {
+  // the review's p3-farclock.sh: Tamsin is dazed for 15m; Orla walks from the old mill to the ford
+  const far = async () => {
+    const dir = example();
+    await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "condition", "tamsin", "add", "dazed", "--for", "15m");
+    await ok(dir, "travel", "orla", "--to", "ford");
+    return dir;
+  };
+  it("the party's line says time passed and what ended in front of them, and nothing of the journey", async () => {
+    const dir = await far();
+    for (const view of [[], ["--as", "wren"], ["--as", "tamsin"]]) {
+      const h = await text(dir, "history", "-n", "1", ...view);
+      expect(h).toMatch(
+        /^\d+ travel: Time passed\. Tamsin is no longer dazed\.$/m,
+      );
+      expect(h).not.toMatch(/Orla|Ford|Mill|leg|20m/);
+    }
+    expect(await text(dir, "history", "--gm", "-n", "1")).toContain(
+      "Orla travelled from The Old Mill to Millbrook Ford",
+    );
+  });
+  it("a forced move spends no time and shows nothing", async () => {
+    const dir = example();
+    await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "move", "orla", "--to", "ford", "--force", "--reason", "x");
+    expect(await text(dir, "history")).toBe("No events yet.\n");
+  });
+  it("the guide says moving an NPC runs everyone's clock", async () => {
+    expect(await text(example(), "guide")).toContain(
+      "Moving or sending an NPC runs the one clock for everyone: the party's views read only `Time passed.`, and what ended in front of them. To move someone off-screen without spending the party's time, use `move --force --reason`.",
+    );
+  });
+});

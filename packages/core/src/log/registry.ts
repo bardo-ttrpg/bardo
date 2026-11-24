@@ -169,8 +169,26 @@ const withEnded = (s: PlayerSummary<Data>): string =>
   typeof s.data.shown === "string"
     ? `${s.data.shown}${endedWords(s.data.ended, (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w), nameIn(s))}`
     : s.e.summary;
+/** The conditions the view knew of and saw end in the event, as a sentence; "" for none. */
+const endedSeen = (s: PlayerSummary<Data>) => {
+  const ended = endedWords(
+    s.data.ended,
+    (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w),
+    nameIn(s),
+  );
+  return ended ? ` ${ended.slice(2)}.` : "";
+};
+/**
+ * The clock an event the view saw nothing of ran on (an NPC's journey, a far fight's round): the
+ * party lives through it, so its views read "Time passed." and what ended in front of them, never
+ * how long or why (review m10-fixes-7 P3-3). Null when it spent no time.
+ */
+const timePassed = (s: PlayerSummary<Data>) =>
+  typeof s.data.minutes === "number" && s.data.minutes > 0
+    ? `Time passed.${endedSeen(s)}`
+    : null;
 const witnessedEnded = (s: PlayerSummary<Data>) =>
-  s.witnessed(s.data.witnesses) ? withEnded(s) : null;
+  s.witnessed(s.data.witnesses) ? withEnded(s) : timePassed(s);
 /** Names as a sentence's subject: "A", "A and B", "A, B and C". */
 const listed = (names: readonly string[]) =>
   names.length < 2
@@ -199,7 +217,9 @@ function movedSeen(s: PlayerSummary<Data>): string | null {
   const seen = (Array.isArray(s.data.sights) ? s.data.sights : []).filter(
     (x): x is Sight => isSight(x) && s.witnessed(x.by),
   );
-  if (seen.length === 0) return null;
+  // an event older than the record of who watched shows to none, as it did then
+  if (seen.length === 0)
+    return Array.isArray(s.data.sights) ? timePassed(s) : null;
   const name = nameIn(s);
   const lines = seen.map((x) => {
     const one = x.movers.length === 1;
@@ -212,12 +232,7 @@ function movedSeen(s: PlayerSummary<Data>): string | null {
         : "arrive";
     return `${listed(x.movers.map(name))} ${verb}.`;
   });
-  const ended = endedWords(
-    s.data.ended,
-    (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w),
-    name,
-  );
-  return `${[...new Set(lines)].join(" ")}${ended ? ` ${ended.slice(2)}.` : ""}`;
+  return `${[...new Set(lines)].join(" ")}${endedSeen(s)}`;
 }
 
 /** Whether any of these people is one of the party's characters: an event about the party. */
@@ -232,10 +247,18 @@ const gmReasonOut = (
   line: string,
   ...about: unknown[]
 ): string => {
-  const reason = (s.e.data as Data).reason;
-  return typeof reason === "string" && reason !== "" && !aboutParty(s, ...about)
-    ? line.split(` (${reason})`).join("")
-    : line;
+  if (aboutParty(s, ...about)) return line;
+  const { reason, mod, modReason } = s.e.data as Data;
+  let out =
+    typeof reason === "string" && reason !== ""
+      ? line.split(` (${reason})`).join("")
+      : line;
+  // a situational modifier keeps its amount, which the totals show, but not the GM's reason for it
+  if (typeof mod === "number" && typeof modReason === "string") {
+    const amount = `${mod >= 0 ? "+" : ""}${mod}`;
+    out = out.split(` (${amount} ${modReason})`).join(` (${amount})`);
+  }
+  return out;
 };
 
 /** Dice and numbers only: what rolling a stat needs (no named stat, no success pool, no check). */
@@ -276,12 +299,10 @@ function checkSeen(s: PlayerSummary<RollData>): string {
     knew: s.knew,
   });
   const reason = s.e.data.reason;
+  const about = [s.data.who, s.data.vs, s.data.target];
   const why =
-    typeof reason === "string" &&
-    aboutParty(s, s.data.who, s.data.vs, s.data.target)
-      ? ` (${reason})`
-      : "";
-  return `${fx.head}${lines.length ? `; ${lines.join("; ")}` : ""}${why}`;
+    typeof reason === "string" && aboutParty(s, ...about) ? ` (${reason})` : "";
+  return `${gmReasonOut(s, fx.head, ...about)}${lines.length ? `; ${lines.join("; ")}` : ""}${why}`;
 }
 
 /**
