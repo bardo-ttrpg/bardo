@@ -139,7 +139,7 @@ describe("P1-1: a GM roll and a party roll of the same thing", () => {
       // the party's own next roll repeats the party's first, as the party saw it
       const third = await bardoIn(dir, ...args, "--json");
       expect(
-        (third.json?.warnings as { code: string }[]).filter(
+        ((third.json?.warnings ?? []) as { code: string }[]).filter(
           (w) => w.code === "REROLL",
         ),
       ).toMatchObject([
