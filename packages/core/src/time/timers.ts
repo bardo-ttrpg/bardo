@@ -1,5 +1,5 @@
 import { type FileWrite, isRemoval } from "../commands/plan.ts";
-import { presentAt } from "../commands/set.ts";
+import { placeOfEntity, presentAt } from "../commands/set.ts";
 import {
   type EntityHeader,
   parseEntityFile,
@@ -7,6 +7,7 @@ import {
 } from "../entity/entityFile.ts";
 import type { EngineState, Fight, Timer } from "../state.ts";
 import type { Lens } from "../views/lens.ts";
+import { standingAt } from "../world/whereabouts.ts";
 import type { Entity } from "../world.ts";
 import type { CalendarDef } from "./calendar.ts";
 import { formatDuration } from "./duration.ts";
@@ -198,6 +199,55 @@ export function endedWitnessed(
       witnesses: e ? presentAt(e, after, calendar, minute) : [],
     };
   });
+}
+
+/** What arrivals let the party see: someone's conditions as they stood, and the party members who saw them. */
+export interface Met {
+  readonly holder: string;
+  readonly conditions: readonly string[];
+  readonly witnesses: readonly string[];
+}
+
+/**
+ * What the party members who arrived somewhere in an event saw there: the conditions of everyone
+ * and everything at the place they reached, as the event leaves them, of those they were not
+ * already with before it. Those who travel together learn nothing of each other by it, and
+ * nobody learns anything by someone else walking in.
+ */
+export function metOnArrival(
+  entities: ReadonlyMap<string, Entity>,
+  changes: readonly FileWrite[],
+  calendar: CalendarDef | null,
+  from: number,
+  to: number,
+  party: readonly string[],
+): Met[] {
+  const before = standingAt(entities, calendar, from);
+  const after = standingAt(entitiesAfter(entities, changes), calendar, to);
+  const placeIn = (standing: ReadonlyMap<string, Entity>, id: string) => {
+    const e = standing.get(id);
+    return e ? placeOfEntity(e, standing) : null;
+  };
+  const arrived = party.flatMap((p) => {
+    const was = placeIn(before, p);
+    const now = placeIn(after, p);
+    return now !== null && now !== was ? [{ p, was, now }] : [];
+  });
+  if (arrived.length === 0) return [];
+  const out: Met[] = [];
+  for (const [id, e] of [...after].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const now = placeOfEntity(e, after);
+    if (now === null) continue;
+    const was = placeIn(before, id);
+    const witnesses = arrived
+      .filter(
+        (a) => a.now === now && a.p !== id && !(was !== null && a.was === was),
+      )
+      .map((a) => a.p);
+    if (witnesses.length)
+      out.push({ holder: id, conditions: [...e.header.conditions], witnesses });
+  }
+  return out;
 }
 
 /** What an event stores about the conditions that ended in it, and who saw each end. */

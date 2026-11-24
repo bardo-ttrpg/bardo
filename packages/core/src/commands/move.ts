@@ -12,6 +12,7 @@ import {
   endedSummary,
   endedView,
   endedWitnessed,
+  metOnArrival,
   passTimers,
 } from "../time/timers.ts";
 import { planRoute } from "../travel/route.ts";
@@ -295,6 +296,14 @@ export function decideMove(
     world.calendar,
     reach,
   );
+  const met = metOnArrival(
+    world.entities,
+    timed.changes,
+    world.calendar,
+    engine.clock,
+    reach,
+    world.config.party,
+  );
   const starts = [...new Set(Object.values(from))].map((p) =>
     p === null ? "nowhere" : nameOf(world.entities, p),
   );
@@ -312,6 +321,7 @@ export function decideMove(
       witnesses: [...ids],
       fired: firedData(passed.fired),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
+      ...(met.length ? { met } : {}),
     },
     changes: timed.changes,
     state: {
@@ -439,6 +449,14 @@ export function decideTravel(
     world.calendar,
     leave,
   );
+  const met = metOnArrival(
+    world.entities,
+    timed.changes,
+    world.calendar,
+    engine.clock,
+    leave,
+    world.config.party,
+  );
   const span = (n: number) =>
     formatDuration(n, minutesPerDay(world.calendar)).replace(/^0m$/, "0 min");
   const legText = legs
@@ -468,6 +486,7 @@ export function decideTravel(
       witnesses: [...ids],
       fired: firedData(passed.fired),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
+      ...(met.length ? { met } : {}),
     },
     changes: timed.changes,
     state: {

@@ -223,8 +223,12 @@ export const roll = Command.make(
             });
         }
         const why = (d: ShownRoll) => (d.reason ? ` (${d.reason})` : "");
-        const { counterBefore } = yield* beliefsBefore(store, lens, r.seq);
-        const data = rollView(r.plan.output, lens, counterBefore);
+        const { counterBefore, knew } = yield* beliefsBefore(
+          store,
+          lens,
+          r.seq,
+        );
+        const data = rollView(r.plan.output, lens, counterBefore, knew);
         return {
           command: r.plan.command,
           revision: r.seq,

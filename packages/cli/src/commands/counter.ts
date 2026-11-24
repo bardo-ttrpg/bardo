@@ -4,6 +4,7 @@ import {
   type CounterView,
   combatSettings,
   conditionView,
+  conditionWords,
   counterView,
   counterWarnings,
   decideCondition,
@@ -129,6 +130,7 @@ export const condition = Command.make(
           for: opt(input.for),
         };
         const { map } = yield* store.entities;
+        const { events: before } = yield* store.logs;
         const r = yield* store.commitProbed((ctx) =>
           decideCondition(
             li,
@@ -138,6 +140,8 @@ export const condition = Command.make(
               minutesPerDay: minutesPerDay(calendar),
               entities: map,
               calendar,
+              party: config.party,
+              held: heldHistory(before.lines),
             },
             ctx,
           ),
@@ -149,21 +153,31 @@ export const condition = Command.make(
           ? believedConditions(now, lens.viewers, heldHistory(events.lines))
               .conditions
           : [];
+        const want = input.op === "add";
+        // Away from the party, a change and none read alike: neither may tell what the truth was.
+        const unseen = (d: ConditionView) =>
+          `${d.name} ${want ? "is" : "is not"} ${d.condition}${d.lasts ? ` for ${d.lasts}` : ""}: no party member saw it, so the party does not know (bardo scene --gm shows it, never to the player). Conditions as the party knows them: ${d.conditions.join(", ") || "none"}.`;
         if ("noop" in r)
           return {
             command: "condition",
             revision: r.seq,
             data: conditionView(r.output, lens, known),
             text: (d) =>
-              `Nothing changed: ${d.name} ${input.op === "add" ? "already has" : "does not have"} ${d.condition}.`,
+              d.partySaw
+                ? `Nothing changed: ${d.name} ${want ? "already has" : "does not have"} ${d.condition}.`
+                : unseen(d),
           } satisfies Shown<ConditionView>;
+        const { knew } = yield* beliefsBefore(store, lens, r.seq);
+        const was = knew(r.plan.output.id, r.plan.output.condition);
         return {
           command: r.plan.command,
           revision: r.seq,
           data: conditionView(r.plan.output, lens, known),
           warnings: r.plan.warnings,
           text: (d) =>
-            `${d.name} ${input.op === "add" ? "is now" : "is no longer"} ${d.condition}${d.lasts ? ` for ${d.lasts}` : ""}${d.partySaw ? "" : ": no party member saw it, so the party does not know (bardo scene --gm shows it, never to the player)"}. Conditions${d.partySaw ? "" : " as the party knows them"}: ${d.conditions.join(", ") || "none"}.`,
+            d.partySaw
+              ? `${conditionWords(d.name, d.condition, was, want, null)}${d.lasts ? ` for ${d.lasts}` : ""}. Conditions: ${d.conditions.join(", ") || "none"}.`
+              : unseen(d),
         } satisfies Shown<ConditionView>;
       }),
     ),

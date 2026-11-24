@@ -9,9 +9,10 @@ import {
   counterEventChanges,
   endedChanges,
   type HeldChange,
+  learnEventChanges,
   rollEventChanges,
 } from "./heldChanges.ts";
-import { effectWords, endedWords } from "./heldText.ts";
+import { conditionWords, effectWords, endedWords } from "./heldText.ts";
 
 /**
  * How an event kind stands while session zero is not finished:
@@ -107,6 +108,8 @@ export interface EventSpec<D = Data> {
    * does not part the check from the same check rolled again: that is still a re-roll.
    */
   readonly handChange?: true;
+  /** What the party members who arrived somewhere in it saw there (`data.met`, metOnArrival). */
+  readonly meets?: true;
 }
 
 /** An entity made out of another: `to` starts as a copy of `from`. */
@@ -185,6 +188,7 @@ function checkSeen(s: PlayerSummary<RollData>): string {
   const lines = effectWords(fx, {
     name: nameIn(s),
     counterBefore: s.counterBefore,
+    knew: s.knew,
   });
   const reason = s.e.data.reason;
   return `${fx.head}${lines.length ? `; ${lines.join("; ")}` : ""}${typeof reason === "string" ? ` (${reason})` : ""}`;
@@ -210,6 +214,21 @@ function counterSeen(s: PlayerSummary<Data>): string | null {
   const reason = typeof data.reason === "string" ? ` (${data.reason})` : "";
   const name = nameIn(s)(id);
   return `${name}: ${key} ${before === null ? "set" : before} to ${String(data.after)}${reason}${data.defeated === true ? `; ${name} is defeated and out of the fight` : ""}`;
+}
+
+/**
+ * A condition change as a player view sees it: only by those who saw it, and worded from what
+ * the view believed before it, so it never tells of a change the view did not see ("still").
+ */
+function conditionSeen(s: PlayerSummary<Data>): string | null {
+  const { data } = s;
+  if (!s.witnessed(data.witnesses)) return null;
+  const id = str(data.id);
+  const key = str(data.name);
+  if (id === null || key === null) return s.e.summary;
+  const add = data.op === "add";
+  const lasts = typeof data.lasts === "string" && add ? data.lasts : null;
+  return conditionWords(nameIn(s)(id), key, s.knew(id, key), add, lasts);
 }
 
 /** A fight's end as a player view sees it: the tally of what it saw (fightEndText), and the conditions it saw end. */
@@ -381,6 +400,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       player: witnessedEnded,
       visits: true,
       held: endedChanges,
+      meets: true,
     }),
   ),
   ...actions(
@@ -393,7 +413,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       parse: any,
       player: hidden,
     },
-    { advance: { player: withEnded, held: endedChanges } },
+    { advance: { player: withEnded, held: endedChanges, meets: true } },
   ),
   ...actions(
     ["start", "turn", "join", "leave", "end", "settings"],
@@ -407,7 +427,12 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     },
     {
       // A new round may run the clock (combat.round): what passing time writes, and conditions ending.
-      turn: { writes: PASSING, player: witnessedEnded, held: endedChanges },
+      turn: {
+        writes: PASSING,
+        player: witnessedEnded,
+        held: endedChanges,
+        meets: true,
+      },
       // The conditions that last rounds of the fight end with it. Its tally counts what each view saw.
       end: { writes: ENTITIES, player: fightEnd, held: endedChanges },
       // How fights go (bardo.json combat): setting the game up, not playing it, and nothing
@@ -441,7 +466,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     // a reveal teaches its witnesses, in their knowledge files
     writes: [...ENTITIES, "knowledge"],
     parse: any,
-    player: ifWitnessed,
+    player: conditionSeen,
     held: conditionEventChanges,
     handChange: true,
   }),
@@ -515,6 +540,8 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     parse: any,
     player: ({ e, data, lens, seen }) =>
       lens.kind === "character" && seen(data.who) ? e.summary : null,
+    // --condition: the learner is told whether its holder has it
+    held: learnEventChanges,
   }),
   kind<RollData>({
     command: "roll",

@@ -8,11 +8,13 @@ import {
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { DEFEATED, defeatAfter, oneSideLeft } from "../fight/tracker.ts";
+import { conditionWords } from "../log/heldText.ts";
 import { durationText, parseDurationText } from "../rules/effects.ts";
 import { MAX_CLOCK_MINUTES, MAX_TIMERS, type Timer } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { parseDuration } from "../time/duration.ts";
 import { dropTimer, setTimer, timerOf } from "../time/timers.ts";
+import { conditionBelief, type HeldHistory, NO_HELD } from "../views/held.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { engineOf, type Noop, type Plan, plan, validLine } from "./plan.ts";
@@ -269,6 +271,9 @@ export interface ConditionWorld {
   /** Whether the combat module is on: a duration in rounds needs it. */
   readonly combatOn?: boolean;
   readonly minutesPerDay?: number;
+  /** The party, and what the log taught them (heldHistory): a change in front of them that they believe otherwise of teaches them. */
+  readonly party?: readonly string[];
+  readonly held?: HeldHistory;
 }
 
 /**
@@ -313,7 +318,10 @@ export function timerFor(
 /**
  * Adds or removes a condition. `--for` gives the one added a duration (a timer in the engine
  * state); adding it again sets its duration anew, and without `--for` makes it last until it is
- * removed. Removing it removes its timer too.
+ * removed. Removing it removes its timer too. Where the holder already is as asked, but a party
+ * member there (or the party, through one of them) believes otherwise, it is a witnessed event
+ * that changes no file and teaches them the truth (review m9-fixes P2-A); only when the truth and
+ * every such belief match does nothing change.
  */
 export function decideCondition(
   input: {
@@ -371,7 +379,16 @@ export function decideCondition(
       : setTimer(engine.timers ?? [], timer);
   const sameTimer =
     JSON.stringify(had) === JSON.stringify(input.op === "add" ? timer : null);
-  if (has === (input.op === "add") && sameTimer) return { noop: true, output };
+  const want = input.op === "add";
+  const party = world.party ?? [];
+  const there = party.filter((p) => present.includes(p));
+  const believes = (viewers: readonly string[]) =>
+    conditionBelief(world.held ?? NO_HELD, id, name, viewers, has, ctx.seq)
+      .held;
+  const teaches =
+    there.length > 0 &&
+    (there.some((p) => believes([p]) !== want) || believes(party) !== want);
+  if (has === want && sameTimer && !teaches) return { noop: true, output };
   if (conditions.length > MAX_CONDITIONS)
     return refuse("TOO_LARGE", "An entity holds at most 32 conditions.");
   if (timers.length > MAX_TIMERS)
@@ -382,7 +399,13 @@ export function decideCondition(
   const header = { ...e.header, conditions };
   return plan({
     command: "condition",
-    summary: `${e.header.name} ${input.op === "add" ? (has ? "is still" : "is now") : "is no longer"} ${name}${lasts !== null && input.op === "add" ? ` (for ${lasts})` : ""}`,
+    summary: conditionWords(
+      e.header.name,
+      name,
+      has,
+      want,
+      lasts !== null && want ? lasts : null,
+    ),
     data: {
       id,
       op: input.op,

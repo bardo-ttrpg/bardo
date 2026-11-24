@@ -16,6 +16,7 @@ import {
   endedSummary,
   endedView,
   endedWitnessed,
+  metOnArrival,
   passTimers,
 } from "../time/timers.ts";
 import type { Lens } from "../views/lens.ts";
@@ -145,6 +146,14 @@ export function decideTimeAdvance(
     world.calendar,
     to,
   );
+  const met = metOnArrival(
+    world.entities,
+    timed.changes,
+    world.calendar,
+    engine.clock,
+    to,
+    world.config.party,
+  );
   const span = formatDuration(d.minutes, minutesPerDay(world.calendar));
   const from = clockView(engine.clock, world.calendar);
   const now = clockView(to, world.calendar);
@@ -161,6 +170,7 @@ export function decideTimeAdvance(
       reason: input.reason,
       fired: firedData(passed.fired),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
+      ...(met.length ? { met } : {}),
     },
     changes: timed.changes,
     state: {

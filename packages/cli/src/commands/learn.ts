@@ -1,4 +1,10 @@
-import { decideLearn, type Entity, retiredOf } from "@bardo/core";
+import {
+  conditionBelief,
+  decideLearn,
+  type Entity,
+  heldHistory,
+  retiredOf,
+} from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type { Success } from "../output.ts";
@@ -35,6 +41,12 @@ export const learn = Command.make(
       ),
       Flag.optional,
     ),
+    condition: Flag.String("condition").pipe(
+      Flag.withDescription(
+        "They learn whether this holder has this condition now, as <holder>:<condition>",
+      ),
+      Flag.optional,
+    ),
     forget: Flag.String("forget").pipe(
       Flag.withDescription("Forget the claim with this id"),
       Flag.optional,
@@ -47,11 +59,13 @@ export const learn = Command.make(
         yield* waitsForSetup(store, "learn");
         const entities = new Map<string, Entity>();
         const owner = opt(input.secret)?.split(":")[0] ?? null;
+        const holder = opt(input.condition)?.split(":")[0] ?? null;
         for (const id of [
           input.who,
           opt(input.from),
           opt(input.name),
           owner === "" ? null : owner,
+          holder === "" ? null : holder,
         ]) {
           if (id === null || entities.has(id)) continue;
           const e = yield* store.entity(id);
@@ -68,7 +82,12 @@ export const learn = Command.make(
           forget: opt(input.forget),
           secret: opt(input.secret),
           quest: opt(input.quest),
+          condition: opt(input.condition),
         };
+        const held =
+          li.condition === null
+            ? null
+            : heldHistory((yield* store.logs).events.lines);
         const quests = li.quest === null ? [] : yield* questsOf(store);
         const view =
           li.secret === null
@@ -81,7 +100,24 @@ export const learn = Command.make(
         const r = yield* store.commitProbed((ctx) =>
           decideLearn(
             li,
-            { entities, knowledge: k, quests, ...(view ? { view } : {}) },
+            {
+              entities,
+              knowledge: k,
+              quests,
+              ...(view ? { view } : {}),
+              ...(held
+                ? {
+                    believes: (h: string, c: string) =>
+                      conditionBelief(
+                        held,
+                        h,
+                        c,
+                        [input.who],
+                        entities.get(h)?.header.conditions.includes(c) ?? false,
+                      ).held,
+                  }
+                : {}),
+            },
             ctx,
           ),
         );

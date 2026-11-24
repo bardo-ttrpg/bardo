@@ -47,6 +47,7 @@ import {
   endedSummary,
   endedView,
   endedWitnessed,
+  metOnArrival,
   passTimers,
   roundEnding,
 } from "../time/timers.ts";
@@ -564,6 +565,16 @@ export function decideFightTurn(
     world.calendar ?? null,
     to,
   );
+  const met = minutes
+    ? metOnArrival(
+        world.entities,
+        roundEnded.changes,
+        world.calendar ?? null,
+        engine.clock,
+        to,
+        world.config.party,
+      )
+    : [];
   const who = current.id;
   const span = minutes
     ? ` (${formatDuration(minutes, minutesPerDay(world.calendar ?? null))} passed)`
@@ -580,6 +591,7 @@ export function decideFightTurn(
       witnesses: inFight(next).map((c) => c.id),
       ...(minutes ? { minutes, fired: firedData(fired) } : {}),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
+      ...(met.length ? { met } : {}),
     },
     changes: roundEnded.changes,
     state: {

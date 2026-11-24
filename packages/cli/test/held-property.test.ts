@@ -12,6 +12,9 @@
 // - no condition ending the party did not see end, of one they knew of;
 // - a fight tally that counts only the party's own checks of the fight;
 // - nothing of the NPCs at the old mill, where the party never goes.
+// Review m9-fixes P2-A: the party learns the conditions of those it arrives beside, one character
+// learns one with learn --condition, and a condition added or removed in front of a party that
+// believes otherwise teaches them; each view's model is folded from what its own viewers learned.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
@@ -41,12 +44,18 @@ const step = fc.oneof(
     kind: fc.constant("condition" as const),
     holder: fc.constantFrom("hollis", "mira", "vask", "wren"),
     op: fc.constantFrom("add" as const, "remove" as const),
-    name: fc.constantFrom("cursed", "prone"),
+    name: fc.constantFrom("cursed", "prone", "dazed", "hexed"),
     for: fc.constantFrom(null, "10m", "1r"),
   }),
   fc.record({
     kind: fc.constant("counter" as const),
     holder: fc.constantFrom("hollis", "mira"),
+  }),
+  fc.record({
+    kind: fc.constant("learn" as const),
+    who: fc.constantFrom("wren", "tamsin"),
+    holder: fc.constantFrom("hollis", "wren"),
+    name: fc.constantFrom("cursed", "dazed", "hexed", "defeated"),
   }),
   fc.constant({ kind: "frail" as const }),
   fc.constant({ kind: "time" as const }),
@@ -74,24 +83,29 @@ interface Ev {
   readonly data: Record<string, unknown>;
 }
 
-/** What one standing event taught the party, and where it left them. */
+/** Every condition the steps can give anyone. */
+const CONDITIONS = ["cursed", "prone", "dazed", "hexed", "defeated"];
+
+/** What one standing event taught whom, and where it left the party. */
 interface Entry {
   readonly seq: number;
   readonly touches: readonly {
     holder: string;
     condition: string;
     held: boolean;
-    seen: boolean;
+    /** The party members who learned it: both, or none, but for learn. */
+    by: readonly string[];
   }[];
   readonly place: string;
   readonly fight: null | { readonly checks: number };
 }
 
-const fold = (stack: readonly Entry[]) => {
+/** What `viewers` (the party, or one character) believe of each person's conditions. */
+const fold = (stack: readonly Entry[], viewers: readonly string[] = PARTY) => {
   const known = new Map<string, Set<string>>();
   for (const e of stack)
     for (const t of e.touches) {
-      if (!t.seen) continue;
+      if (!t.by.some((b) => viewers.includes(b))) continue;
       const s = known.get(t.holder) ?? new Set<string>();
       if (t.held) s.add(t.condition);
       else s.delete(t.condition);
@@ -192,7 +206,30 @@ describe("counters and conditions in random play follow the visibility rule", ()
                   ? "old-mill"
                   : "lantern-inn";
             const stack: Entry[] = [];
-            const forbiddenEnds: { seq: number; text: string }[] = [];
+            // the truth of someone's conditions, from their file
+            const truthOf = (id: string) => {
+              const f = readFileSync(
+                join(
+                  dir,
+                  PARTY.includes(id) ? "characters" : "npcs",
+                  `${id}.md`,
+                ),
+                "utf8",
+              );
+              const m = /\nconditions:\n((?: {2}- .*\n)+)/.exec(f);
+              return m?.[1]
+                ? m[1]
+                    .trim()
+                    .split("\n")
+                    .map((l) => l.replace(/^\s*- /, "").trim())
+                : [];
+            };
+            const forbiddenEnds: {
+              seq: number;
+              text: string;
+              /** The views it must not show in: "party", or a character's id. */
+              views: string[];
+            }[] = [];
 
             const argsOf = (s: Step) => {
               switch (s.kind) {
@@ -260,6 +297,14 @@ describe("counters and conditions in random play follow the visibility rule", ()
                         "wren,hollis",
                       ]
                     : ["fight", s.action];
+                case "learn":
+                  return [
+                    "learn",
+                    s.who,
+                    `told of ${s.holder}`,
+                    "--condition",
+                    `${s.holder}:${s.name}`,
+                  ];
                 case "undo":
                   return ["undo"];
               }
@@ -283,20 +328,28 @@ describe("counters and conditions in random play follow the visibility rule", ()
                     : model.place;
                 const seenAt = (holder: string) =>
                   PARTY.includes(holder) || placeOf(holder, place) === place;
+                const by = (seen: boolean) => (seen ? PARTY : []);
                 const touches: Entry["touches"][number][] = [];
                 if (ev.command === "condition")
                   touches.push({
                     holder: String(d.id),
                     condition: String(d.name),
                     held: d.op === "add",
-                    seen: seenAt(String(d.id)),
+                    by: by(seenAt(String(d.id))),
                   });
                 if (ev.command === "counter" && d.defeated === true)
                   touches.push({
                     holder: String(d.id),
                     condition: "defeated",
                     held: true,
-                    seen: seenAt(String(d.id)),
+                    by: by(seenAt(String(d.id))),
+                  });
+                if (ev.command === "learn" && s.kind === "learn")
+                  touches.push({
+                    holder: s.holder,
+                    condition: s.name,
+                    held: truthOf(s.holder).includes(s.name),
+                    by: [s.who],
                   });
                 const fx = d.effects as
                   | {
@@ -324,14 +377,14 @@ describe("counters and conditions in random play follow the visibility rule", ()
                         holder: a.who,
                         condition: a.condition,
                         held: a.op === "add",
-                        seen: seen(a.who),
+                        by: by(seen(a.who)),
                       });
                   for (const id of fx.defeated)
                     touches.push({
                       holder: id,
                       condition: "defeated",
                       held: true,
-                      seen: seen(id),
+                      by: by(seen(id)),
                     });
                 }
                 for (const x of (Array.isArray(d.ended) ? d.ended : []) as {
@@ -339,18 +392,41 @@ describe("counters and conditions in random play follow the visibility rule", ()
                   condition: string;
                 }[]) {
                   const seen = seenAt(x.holder);
-                  if (!(seen && model.known.get(x.holder)?.has(x.condition)))
+                  const views = ["party", ...PARTY].filter(
+                    (v) =>
+                      !(
+                        seen &&
+                        fold(stack, v === "party" ? PARTY : [v])
+                          .known.get(x.holder)
+                          ?.has(x.condition)
+                      ),
+                  );
+                  if (views.length)
                     forbiddenEnds.push({
                       seq: ev.seq,
                       text: `${NAMES[x.holder] ?? x.holder} is no longer ${x.condition}`,
+                      views,
                     });
                   touches.push({
                     holder: x.holder,
                     condition: x.condition,
                     held: false,
-                    seen,
+                    by: by(seen),
                   });
                 }
+                // arriving where someone is, the party sees their conditions as they are
+                if (ev.command === "travel" && place !== model.place)
+                  for (const holder of ["hollis", "vask", "mira"])
+                    if (placeOf(holder, place) === place) {
+                      const now = truthOf(holder);
+                      for (const condition of CONDITIONS)
+                        touches.push({
+                          holder,
+                          condition,
+                          held: now.includes(condition),
+                          by: PARTY,
+                        });
+                    }
                 let fight = model.fight;
                 if (ev.command === "fight" && d.action === "start")
                   fight = { checks: 0 };
@@ -405,6 +481,7 @@ describe("counters and conditions in random play follow the visibility rule", ()
                   views.push(h.stdout + h.stderr);
                   if (j.length)
                     for (const f of forbiddenEnds) {
+                      if (!f.views.includes(as ?? "party")) continue;
                       const line = (
                         (h.json?.data ?? { events: [] }) as {
                           events: { seq: number; summary: string }[];
@@ -446,9 +523,9 @@ describe("counters and conditions in random play follow the visibility rule", ()
                   );
                 expect(v > W0 - 1000 && v < W0, `--gm mark ${v}`).toBe(false);
               }
-              // each person's conditions are exactly those the party witnessed
-              const known = fold(stack).known;
+              // each person's conditions are exactly those the view's viewers learned
               for (const { as, data } of sceneJson) {
+                const known = fold(stack, as ? [as] : PARTY).known;
                 const v = data as {
                   scenes: {
                     present: { id?: string; conditions?: string[] }[];
@@ -469,6 +546,19 @@ describe("counters and conditions in random play follow the visibility rule", ()
                     [...(p.conditions ?? [])].sort(),
                     `${as ?? "party"} sees ${p.id ?? "someone"}`,
                   ).toEqual(want);
+                  // a condition added or removed in front of them is then as they believe it,
+                  // whatever they believed before (a change, or none, that teaches them)
+                  if (
+                    s.kind === "condition" &&
+                    p.id === s.holder &&
+                    (PARTY.includes(s.holder) ||
+                      placeOf(s.holder, fold(stack).place) ===
+                        fold(stack).place)
+                  )
+                    expect(
+                      (p.conditions ?? []).includes(s.name),
+                      `${as ?? "party"} after ${s.op} ${s.name}`,
+                    ).toBe(s.op === "add");
                 }
                 // wren's counters only --gm checks changed stay as the party knew them
                 if (as === "wren") {
@@ -521,6 +611,55 @@ describe("counters and conditions in random play follow the visibility rule", ()
               { kind: "time" },
             ],
             3,
+            false,
+          ],
+          // review m9-fixes P2-A: a timed condition that ended while the party was away, then
+          // their return; a --gm condition taught by a re-add and by learn, to one of them
+          [
+            [
+              {
+                kind: "condition",
+                holder: "hollis",
+                op: "add",
+                name: "cursed",
+                for: "10m",
+              },
+              { kind: "travel", to: "square" },
+              { kind: "time" },
+              { kind: "travel", to: "lantern-inn" },
+            ],
+            11,
+            false,
+          ],
+          [
+            [
+              { kind: "gm", rule: "hexmark" },
+              { kind: "learn", who: "wren", holder: "wren", name: "hexed" },
+              {
+                kind: "condition",
+                holder: "wren",
+                op: "remove",
+                name: "hexed",
+                for: null,
+              },
+              { kind: "gm", rule: "hexmark" },
+              {
+                kind: "condition",
+                holder: "wren",
+                op: "add",
+                name: "hexed",
+                for: null,
+              },
+              { kind: "undo" },
+              {
+                kind: "condition",
+                holder: "wren",
+                op: "add",
+                name: "hexed",
+                for: "10m",
+              },
+            ],
+            5,
             false,
           ],
         ],

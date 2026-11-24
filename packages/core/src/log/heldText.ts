@@ -14,7 +14,19 @@ export interface HeldWords {
     counter: string,
     truth: number | null,
   ) => number | null;
+  /** Whether the view believed `holder` had `condition` before this event; absent: the truth's own words. */
+  readonly knew?: (holder: string, condition: string) => boolean;
 }
+
+/** "Hollis is now cursed (for 1h)", from whether the reader believed they had it before. */
+export const conditionWords = (
+  who: string,
+  condition: string,
+  knew: boolean,
+  has: boolean,
+  lasts: string | null,
+) =>
+  `${who} ${knew === has ? (has ? "is" : "is not") : has ? "is now" : "is no longer"} ${condition}${lasts !== null ? ` (for ${lasts})` : ""}`;
 
 const num = (x: unknown) => (typeof x === "number" ? x : null);
 
@@ -51,14 +63,27 @@ export function effectWords(fx: unknown, words: HeldWords): string[] {
   const lines: string[] = [];
   // a counter changed twice in one check: the second from what the first left
   const now = new Map<string, number | null>();
+  // a condition as the view believed it before, then as this check left it
+  const held = new Map<string, boolean>();
   for (const a of Array.isArray(fx.applied) ? fx.applied : []) {
     if (!isRecord(a) || typeof a.who !== "string") continue;
     const who = words.name(a.who);
     if (a.kind === "condition" && typeof a.condition === "string") {
+      const add = a.op === "add";
+      const lasts = typeof a.lasts === "string" ? ` (${a.lasts})` : "";
+      if (!words.knew) {
+        lines.push(
+          add
+            ? `${who} is ${a.changed === true ? "now " : "still "}${a.condition}${lasts}`
+            : `${who} is no longer ${a.condition}`,
+        );
+        continue;
+      }
+      const k = `${a.who}#${a.condition}`;
+      const knew = held.get(k) ?? words.knew(a.who, a.condition);
+      held.set(k, add);
       lines.push(
-        a.op === "add"
-          ? `${who} is ${a.changed === true ? "now " : "still "}${a.condition}${typeof a.lasts === "string" ? ` (${a.lasts})` : ""}`
-          : `${who} is no longer ${a.condition}`,
+        `${conditionWords(who, a.condition, knew, add, null)}${lasts}`,
       );
       continue;
     }

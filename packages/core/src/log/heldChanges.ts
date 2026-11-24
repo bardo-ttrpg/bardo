@@ -23,6 +23,11 @@ export type HeldChange =
       readonly after: boolean;
       /** Who learned it: whoever was where the holder was; none for a --gm change. */
       readonly witnesses: readonly string[];
+      /**
+       * Seen or told, not changed (an arrival, learn --condition): the witnesses learn whether
+       * the holder has it, not how long it lasts.
+       */
+      readonly observed?: true;
     };
 
 type Data = Readonly<Record<string, unknown>>;
@@ -141,6 +146,50 @@ export function endedChanges(d: Data): HeldChange[] {
             key,
             before: true,
             after: false,
+            witnesses: ids(x.witnesses),
+          },
+        ];
+  });
+}
+
+/** `learn --condition`: the learner is told whether the holder has the condition now. */
+export function learnEventChanges(d: Data): HeldChange[] {
+  const c = d.condition;
+  const who = str(d.who);
+  if (!isRecord(c) || who === null) return [];
+  const holder = str(c.holder);
+  const key = str(c.name);
+  if (holder === null || key === null || typeof c.held !== "boolean") return [];
+  return [
+    {
+      kind: "condition",
+      holder,
+      key,
+      before: c.held,
+      after: c.held,
+      witnesses: [who],
+      observed: true,
+    },
+  ];
+}
+
+/** What arrivals let the party see (metOnArrival): each holder's conditions then, and who saw them. */
+export interface MetData {
+  readonly holder: string;
+  readonly conditions: readonly string[];
+  readonly witnesses: readonly string[];
+}
+
+export function metOf(d: Data): MetData[] {
+  return (Array.isArray(d.met) ? d.met : []).flatMap((x): MetData[] => {
+    if (!isRecord(x)) return [];
+    const holder = str(x.holder);
+    return holder === null
+      ? []
+      : [
+          {
+            holder,
+            conditions: ids(x.conditions),
             witnesses: ids(x.witnesses),
           },
         ];

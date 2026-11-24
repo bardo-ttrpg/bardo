@@ -129,13 +129,23 @@ export function effectsView(
     counter: string,
     truth: number | null,
   ) => number | null = (_h, _c, truth) => truth,
+  /** Whether the view believed the holder had the condition before this check; absent: the truth. */
+  knew?: (holder: string, condition: string) => boolean,
 ): EffectsView {
   const saw =
     lens.kind === "gm" || o.seen.some((w) => lens.viewers.includes(w));
   const now = new Map<string, number | null>();
+  const held = new Map<string, boolean>();
   const applied = saw
     ? o.applied.map((a) => {
-        if (a.kind !== "counter") return appliedView(a, lens);
+        if (a.kind !== "counter") {
+          if (lens.kind === "gm" || !knew) return appliedView(a, lens);
+          // changed as the view saw it: never "still" for what a change it did not see did
+          const k = `${a.who}#${a.condition}`;
+          const was = held.get(k) ?? knew(a.who, a.condition);
+          held.set(k, a.op === "add");
+          return appliedView({ ...a, changed: was !== (a.op === "add") }, lens);
+        }
         const k = `${a.who}#${a.counter}`;
         const before = now.has(k)
           ? (now.get(k) ?? null)
@@ -187,11 +197,12 @@ export const rollView = (
   o: RollOutput,
   lens: Lens,
   counterBefore?: Parameters<typeof effectsView>[2],
+  knew?: Parameters<typeof effectsView>[3],
 ): RollView => {
   const effects =
     o.effects === undefined
       ? {}
-      : { effects: effectsView(o.effects, lens, counterBefore) };
+      : { effects: effectsView(o.effects, lens, counterBefore, knew) };
   if ("attacker" in o) {
     const { effects: _x, ...opposed } = o;
     return {

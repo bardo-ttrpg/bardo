@@ -1,5 +1,5 @@
 import { type EventLine, undoneSeqs } from "../log/events.ts";
-import type { HeldChange } from "../log/heldChanges.ts";
+import { type HeldChange, metOf } from "../log/heldChanges.ts";
 import { eventSpecOf } from "../log/registry.ts";
 import type { Entity } from "../world.ts";
 
@@ -13,7 +13,9 @@ type ConditionChange = Extract<HeldChange, { kind: "condition" }> & {
 /**
  * Every change the log's events made to counters and conditions (EventSpec.held), per holder
  * and key, in the order of the log; undone events are left out, so an undo gives back what the
- * views believed before.
+ * views believed before. What arrivals let the party see (EventSpec.meets) comes after the
+ * event's own changes, as an observation of each condition the holder had then or was known
+ * by the log to have had.
  */
 export interface HeldHistory {
   readonly counters: ReadonlyMap<string, readonly CounterChange[]>;
@@ -33,17 +35,42 @@ export function heldHistory(events: readonly EventLine[]): HeldHistory {
   const conditions = new Map<string, ConditionChange[]>();
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
     if (e.undoes !== null || undone.has(e.seq)) continue;
-    const held = eventSpecOf(e)?.held;
-    if (!held) continue;
-    for (const c of held(e.data)) {
+    const spec = eventSpecOf(e);
+    for (const c of spec?.held?.(e.data) ?? []) {
       const k = keyOf(c.holder, c.key);
       if (c.kind === "counter") {
         const list = counters.get(k) ?? [];
         list.push({ ...c, seq: e.seq });
         counters.set(k, list);
-      } else {
+      } else if (c.kind === "condition") {
         const list = conditions.get(k) ?? [];
         list.push({ ...c, seq: e.seq });
+        conditions.set(k, list);
+      }
+    }
+    if (!spec?.meets) continue;
+    for (const m of metOf(e.data)) {
+      const prefix = keyOf(m.holder, "");
+      const keys = new Set([
+        ...m.conditions,
+        ...[...conditions.keys()]
+          .filter((k) => k.startsWith(prefix))
+          .map((k) => k.slice(prefix.length)),
+      ]);
+      for (const key of keys) {
+        const k = keyOf(m.holder, key);
+        const has = m.conditions.includes(key);
+        const list = conditions.get(k) ?? [];
+        list.push({
+          kind: "condition",
+          holder: m.holder,
+          key,
+          before: has,
+          after: has,
+          witnesses: m.witnesses,
+          observed: true,
+          seq: e.seq,
+        });
         conditions.set(k, list);
       }
     }
@@ -101,10 +128,12 @@ export interface ConditionBelief {
 
 /**
  * Whether `viewers` believe `holder` has `condition` just before event `upTo`: as the latest
- * change any of them witnessed left it. Without one, a viewer who is the holder knows what it
- * was before the log changed it, or as its file has it when no event ever did (a condition
- * from before Bardo logged who saw it, which only the holder's own history showed); anyone else
- * knows nothing of it.
+ * change any of them witnessed, or the latest time they saw or were told of it (an observation),
+ * left it. Without one, a viewer who is the holder knows what it was before the log changed it,
+ * or as its file has it when no event ever did (a condition from before Bardo logged who saw
+ * it, which only the holder's own history showed); anyone else knows nothing of it. Their news
+ * is current only when they witnessed the latest change itself: an observation tells whether the
+ * holder has it, never how long it lasts.
  */
 export function conditionBelief(
   history: HeldHistory,
@@ -116,12 +145,21 @@ export function conditionBelief(
 ): ConditionBelief {
   const all = history.conditions.get(keyOf(holder, condition)) ?? [];
   let best = -1;
+  let bestChange = -1;
+  let lastChange = -1;
   for (const [i, c] of all.entries()) {
-    if (c.seq >= upTo) break;
-    if (c.witnesses.some((w) => viewers.includes(w))) best = i;
+    if (c.observed !== true) lastChange = i;
+    if (c.seq >= upTo) continue;
+    if (!c.witnesses.some((w) => viewers.includes(w))) continue;
+    best = i;
+    if (c.observed !== true) bestChange = i;
   }
   const seen = all[best];
-  if (seen) return { held: seen.after, current: best === all.length - 1 };
+  if (seen)
+    return {
+      held: seen.after,
+      current: bestChange >= 0 && bestChange === lastChange,
+    };
   if (!viewers.includes(holder)) return { held: false, current: false };
   const first = all[0];
   return first
