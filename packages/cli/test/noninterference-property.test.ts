@@ -945,29 +945,48 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
   ],
 ];
 
+/**
+ * How long a property may take: each of its plays at several times what one takes beside the
+ * other test files, so a hang fails within minutes at the default run count, and more runs get
+ * more time (review m10-fixes-8 P3-4).
+ */
+export const budget = (plays: number, perPlay: number) =>
+  Math.max(5 * 60_000, plays * perPlay);
+/** A generous time for one play of the first two properties, and of the unseen-detail one. */
+export const PLAY_MS = 25_000;
+export const UNSEEN_PLAY_MS = 50_000;
+
 describe("no player view tells what a --gm change did (noninterference)", () => {
   const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
-  it("--gm checks that only add and remove conditions (property)", async () => {
-    tally.hidden = tally.diverged = tally.story = tally.fired = 0;
-    // fast-check counts the examples among numRuns: every pinned play runs, then `runs` random ones
-    await fc.assert(property(false), {
-      numRuns: runs + EXAMPLES.length,
-      examples: EXAMPLES,
-    });
-    expect(tally.hidden).toBeGreaterThan(0);
-    expect(tally.story).toBeGreaterThan(0);
-    expect(tally.diverged).toBeGreaterThan(0);
-    expect(tally.fired).toBeGreaterThanOrEqual(5);
-  }, 900_000);
-  it("--gm checks that also change a counter only the GM sees (property)", async () => {
-    tally.hidden = tally.diverged = tally.story = 0;
-    await fc.assert(property(true), {
-      numRuns: Math.ceil(runs / 2) + EXAMPLES.length,
-      examples: EXAMPLES,
-    });
-    expect(tally.hidden).toBeGreaterThan(0);
-    expect(tally.diverged).toBeGreaterThan(0);
-  }, 900_000);
+  it(
+    "--gm checks that only add and remove conditions (property)",
+    async () => {
+      tally.hidden = tally.diverged = tally.story = tally.fired = 0;
+      // fast-check counts the examples among numRuns: every pinned play runs, then `runs` random ones
+      await fc.assert(property(false), {
+        numRuns: runs + EXAMPLES.length,
+        examples: EXAMPLES,
+      });
+      expect(tally.hidden).toBeGreaterThan(0);
+      expect(tally.story).toBeGreaterThan(0);
+      expect(tally.diverged).toBeGreaterThan(0);
+      expect(tally.fired).toBeGreaterThanOrEqual(5);
+    },
+    budget(runs + EXAMPLES.length, PLAY_MS),
+  );
+  it(
+    "--gm checks that also change a counter only the GM sees (property)",
+    async () => {
+      tally.hidden = tally.diverged = tally.story = 0;
+      await fc.assert(property(true), {
+        numRuns: Math.ceil(runs / 2) + EXAMPLES.length,
+        examples: EXAMPLES,
+      });
+      expect(tally.hidden).toBeGreaterThan(0);
+      expect(tally.diverged).toBeGreaterThan(0);
+    },
+    budget(Math.ceil(runs / 2) + EXAMPLES.length, PLAY_MS),
+  );
 });
 
 // Review m10-fixes-6: unseen-detail noninterference. Twins play the same random steps, and differ
@@ -987,10 +1006,20 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
 // NPC's plain roll and a modifier's reason in front of the party; a far journey that runs the
 // clock alike in both; searches for the property's own words; and a count of unseen steps that
 // succeeded in both twins, so that a play cannot pass by refusing them all.
+//
+// Review m10-fixes-8 adds: the far fight runs new rounds (a round lasts 1m) while the first twin
+// passes the same minutes with `time advance`, each under the same name, so the two lines must read
+// as one; it may run on into later steps of play, which then meet it (a duration in rounds, a check
+// whose effect lasts rounds); it may be started in both twins, the second alone running unseen
+// rounds, and Wren may walk in on it there (the twins' views count it from her first sight); a far
+// NPC's journey against the first twin's `time advance` of its length; an NPC's labelled plain
+// rolls and table rolls in front of the party. A fight is ended before a step of the party's own
+// fight, an undo, or anything that would show the second twin's alone to the party.
 type Twin = "a" | "b";
 const UNSEEN_PLACES = {
   a: { start: "fen", away: "sanctum" },
-  b: { start: "moor", away: "barrow" },
+  // Orsk's starts are the twins' own places: the moor, where Orla and Bram are, reads alike
+  b: { start: "bog", away: "barrow" },
 } as const;
 const unseenStep = fc.oneof(
   { weight: 2, arbitrary: fc.constant({ kind: "scar-travel" as const }) },
@@ -1011,6 +1040,11 @@ const unseenStep = fc.oneof(
   fc.constant({ kind: "npc-leave" as const }),
   fc.constant({ kind: "npc-give" as const }),
   fc.constant({ kind: "far-move" as const }),
+  fc.constant({ kind: "walk-or-wait" as const }),
+  fc.constant({ kind: "wren-in" as const }),
+  fc.constant({ kind: "wren-back" as const }),
+  fc.constant({ kind: "npc-roll-label" as const }),
+  fc.constant({ kind: "npc-table" as const }),
 );
 type UnseenStep = typeof unseenStep extends fc.Arbitrary<infer U> ? U : never;
 /** Events only the second twin has, none of which a party member perceives. */
@@ -1063,9 +1097,62 @@ const stillUnseen = (dir: string, kind: UnseenStep["kind"] | UnseenEvent) => {
   return id === undefined || !withParty(dir, id);
 };
 
-const unseenArgs = (s: UnseenStep, t: Twin, v = 0): string[] => {
+const unseenArgs = (
+  s: UnseenStep,
+  t: Twin,
+  v = 0,
+  where: (id: string) => string | null = () => null,
+): string[] => {
   const at = UNSEEN_PLACES[t];
   switch (s.kind) {
+    // the first twin passes the time that Ula's walk between the weirs takes the second (P1-1)
+    case "walk-or-wait":
+      return t === "a"
+        ? ["time", "advance", "10m"]
+        : ["move", "ula", "--to", where("ula") === "weir" ? "hweir" : "weir"];
+    // Wren walks in where the far fight is, and back (P2-2)
+    case "wren-in":
+      return [
+        "move",
+        "wren",
+        "--to",
+        "moor",
+        "--force",
+        "--reason",
+        "walks in",
+      ];
+    case "wren-back":
+      return [
+        "move",
+        "wren",
+        "--to",
+        "lantern-inn",
+        "--force",
+        "--reason",
+        "walks back",
+      ];
+    // a separate roll the party sees as one, and an NPC's table roll in front of them (P3-1, P3-2)
+    case "npc-roll-label":
+      return [
+        "roll",
+        "1d6",
+        "--who",
+        "hollis",
+        "--label",
+        v === 0 ? "first blow" : "second blow",
+        "--reason",
+        why(t, "threat", v),
+      ];
+    case "npc-table":
+      return [
+        "table",
+        "roll",
+        "omens",
+        "--who",
+        "hollis",
+        "--reason",
+        why(t, "omen", v),
+      ];
     case "amulet-to-wren":
       return ["give", "amulet", "--to", "wren"];
     case "orla-here":
@@ -1270,6 +1357,7 @@ const unseenSetup = async (r: Run, t: Twin) => {
     ["Moor Gate", "moor"],
     ["Cult Sanctum", "sanctum"],
     ["Ash Barrow", "barrow"],
+    ["Black Bog", "bog"],
   ] as const)
     await must("add", "place", name, "--id", id, "--exit", "ford:10");
   await must(
@@ -1339,6 +1427,23 @@ const unseenSetup = async (r: Run, t: Twin) => {
     "barrow:10",
   );
   await must("add", "npc", "Ivo", "--id", "ivo", "--at", "mire");
+  // Ula walks between two weirs, as far from the party, while the first twin waits as long
+  await must("add", "place", "High Weir", "--id", "hweir", "--exit", "weir:10");
+  await must("add", "place", "Low Weir", "--id", "weir", "--exit", "hweir:10");
+  await must("add", "npc", "Ula", "--id", "ula", "--at", "weir");
+  await must(
+    "table",
+    "add",
+    "omens",
+    "--name",
+    "Omens",
+    "--entry",
+    "a crow on the sill",
+    "--entry",
+    "a cold draught",
+    "--entry",
+    "the bell's echo",
+  );
   await must(
     "rules",
     "add",
@@ -1367,8 +1472,18 @@ const unseenSetup = async (r: Run, t: Twin) => {
   );
 };
 
-/** A far fight the second twin alone starts after a step (and ends before the next), or none. */
-type FarFight = null | "start" | "start-turn";
+/**
+ * A far fight after a step, between Orla and Bram at the moor, or none: started in the second twin
+ * alone, or in `both`; the second twin alone then runs `rounds` new rounds while no party member
+ * sees it (the first passing the same minutes), and, alone in it, one more `turn`; a fight a party
+ * member sees takes a turn in both. `keep`: it runs on into the next steps.
+ */
+type FarFight = null | {
+  readonly both: boolean;
+  readonly rounds: number;
+  readonly turn: boolean;
+  readonly keep: boolean;
+};
 type Mixed = (
   | {
       readonly step: Step;
@@ -1394,6 +1509,7 @@ const UNSEEN_VIEWS = (): string[][] => [
     "moor",
     "sanctum",
     "barrow",
+    "bog",
     "mire",
     "glowing",
     "humming",
@@ -1404,6 +1520,11 @@ const UNSEEN_VIEWS = (): string[][] => [
     "orla",
     "charm",
     "blessing",
+    "weir",
+    "ula",
+    "blow",
+    "omen",
+    "round",
   ].map((w) => ["search", w]),
 ];
 
@@ -1424,7 +1545,12 @@ const unseenProperty = () =>
         v: fc.nat({ max: 1 }),
         fight: fc.oneof(
           { weight: 4, arbitrary: fc.constant(null) },
-          fc.constantFrom<FarFight>("start", "start-turn"),
+          fc.record({
+            both: fc.boolean(),
+            rounds: fc.nat({ max: 2 }),
+            turn: fc.boolean(),
+            keep: fc.boolean(),
+          }),
         ),
       }),
       { minLength: 4, maxLength: 12 },
@@ -1440,8 +1566,42 @@ const unseenProperty = () =>
       ),
   );
 
-/** How many unseen steps ran, and how many of them both twins took, and the far fights begun. */
-const unseenTally = { tried: 0, took: 0, fights: 0 };
+/** How many unseen steps ran, and how many of them both twins took, the far fights begun and their unseen rounds. */
+const unseenTally = { tried: 0, took: 0, fights: 0, rounds: 0, walkIns: 0 };
+const stateOf = (dir: string) =>
+  JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8")) as {
+    clock?: number;
+    fight?: { order: { id: string; left: unknown }[] };
+  };
+/** Whether the far fight (Orla's and Bram's) runs in a twin. */
+const farIn = (dir: string) =>
+  stateOf(dir).fight?.order.some((c) => c.id === "orla") === true;
+/** Where someone stands, by their file. */
+const whereIn = (dir: string, id: string) =>
+  /\nat: ([a-z0-9_-]+)\n/.exec(
+    readFileSync(
+      join(
+        dir,
+        id === "wren" || id === "tamsin" ? "characters" : "npcs",
+        `${id}.md`,
+      ),
+      "utf8",
+    ),
+  )?.[1] ?? null;
+/** Whether a party member stands where Orla or Bram does: the far fight is then seen. */
+const farSeen = (dir: string) => {
+  const party = ["wren", "tamsin"].map((id) => whereIn(dir, id));
+  return ["orla", "bram"].some((id) => party.includes(whereIn(dir, id)));
+};
+/** The second twin's insertions about Orla and Bram, which are unseen only while no party member stands with them. */
+const FAR_PAIR = new Set<UnseenEvent>([
+  "far-check",
+  "far-move",
+  "far-counter",
+  "far-condition",
+  "far-tell",
+]);
+const FAR_START = ["fight", "start", "orla", "bram", "--order", "bram,orla"];
 /** The share of unseen steps both twins must take. */
 const UNSEEN_TOOK_AT_LEAST = 0.6;
 
@@ -1457,15 +1617,26 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       await setup(r, false);
       await unseenSetup(r, t);
     }
-    let farFight = false;
+    let keep = false;
     for (const [i, m] of play.entries()) {
-      // the far fight ends before the next step, so no step of the play meets it
-      if (farFight) {
-        await b.run(`gm-${i}-end`, ["fight", "end"]);
-        farFight = false;
+      // a far fight runs on into this step when the last one kept it, unless the step acts on a
+      // fight, undoes, or would show the second twin's alone to the party
+      if (farIn(b.dir)) {
+        const alone = !farIn(a.dir);
+        const meets =
+          m.step?.kind === "fight" ||
+          m.step?.kind === "undo" ||
+          (alone &&
+            (m.unseen?.kind === "wren-in" || m.unseen?.kind === "orla-here"));
+        if (!keep || meets) {
+          await b.run(`gm-${i}-end`, ["fight", "end"]);
+          if (!alone) await a.run(`gm-${i}-end`, ["fight", "end"]);
+        }
       }
       for (const [k, h] of m.hidden.entries()) {
         if (!stillUnseen(b.dir, h)) continue;
+        // what Orla and Bram do far off is seen once Wren has walked in on them
+        if (FAR_PAIR.has(h) && (farSeen(a.dir) || farSeen(b.dir))) continue;
         dice.n = 9_000 + k;
         if ((await b.run(`gm-${i}-${k}`, UNSEEN_ARGS[h])).code === 0)
           tally.hidden++;
@@ -1495,33 +1666,61 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         ] as const) {
           dice.n = 100 + i;
           codes.push(
-            (await r.run(`u${i}`, [...unseenArgs(m.unseen, t, m.v), ...json]))
-              .code,
+            (
+              await r.run(`u${i}`, [
+                ...unseenArgs(m.unseen, t, m.v, (id) => whereIn(r.dir, id)),
+                ...json,
+              ])
+            ).code,
           );
         }
         tally.story++;
         unseenTally.tried++;
         if (codes.every((c) => c === 0)) unseenTally.took++;
+        if (m.unseen.kind === "wren-in" && farIn(a.dir) && farIn(b.dir))
+          unseenTally.walkIns++;
       }
-      // a fight far off, the second twin's alone, while the views are compared (P1-2)
+      // a fight far off while the views are compared (P1-2): the second twin's alone, or both
+      // twins', with rounds no party member sees in the second alone (P1-1, P2-2)
       if (m.fight) {
-        dice.n = 9_500;
-        const f = await b.run(`gm-${i}-fight`, [
-          "fight",
-          "start",
-          "orla",
-          "bram",
-          "--order",
-          "bram,orla",
-        ]);
-        if (f.code === 0) {
-          farFight = true;
-          unseenTally.fights++;
-          if (m.fight === "start-turn")
-            await b.run(`gm-${i}-turn`, ["fight", "turn"]);
+        const f = m.fight;
+        if (!farIn(b.dir)) {
+          // a fight a party member would see is one the first twin has too
+          const both = f.both || farSeen(b.dir);
+          dice.n = 9_500;
+          const fb = await b.run(`gm-${i}-fight`, FAR_START);
+          if (fb.code === 0) {
+            unseenTally.fights++;
+            if (both) {
+              dice.n = 9_500;
+              const fa = await a.run(`gm-${i}-fight`, FAR_START);
+              expect(fa.code, `step ${i}: the far fight in both`).toBe(0);
+            }
+          }
         }
+        if (farIn(b.dir)) {
+          const alone = !farIn(a.dir);
+          if (!farSeen(b.dir)) {
+            // each turn that begins a round runs the clock in the second twin; the first passes
+            // the same time under the same name
+            const turns = f.rounds * 2 + (alone && f.turn ? 1 : 0);
+            for (let k = 0; k < turns; k++) {
+              const name = `gm-${i}-t${k}`;
+              const before = stateOf(b.dir).clock ?? 0;
+              await b.run(name, ["fight", "turn"]);
+              const spent = (stateOf(b.dir).clock ?? 0) - before;
+              if (spent > 0) {
+                unseenTally.rounds++;
+                await a.run(name, ["time", "advance", `${spent}m`]);
+              }
+            }
+          } else if (!alone)
+            for (const r of [a, b])
+              await r.run(`gm-${i}-seen`, ["fight", "turn"]);
+        }
+        keep = f.keep;
       }
-      const what = `step ${i}: ${m.step ? argsOf(m.step).join(" ") : m.unseen.kind}${m.fight && farFight ? " (a far fight runs)" : ""}`;
+      const what = `step ${i}: ${m.step ? argsOf(m.step).join(" ") : m.unseen.kind}${farIn(b.dir) ? " (a far fight runs)" : ""}`;
       const [va, vb] = [
         await a.views(UNSEEN_VIEWS()),
         await b.views(UNSEEN_VIEWS()),
@@ -1545,6 +1744,16 @@ const unseen = (kind: UnseenStep["kind"], ...hidden: UnseenEvent[]): Mixed => ({
 /** The same, with the second twin's other notes (`v`) or a far fight after it. */
 const withV = (m: Mixed, v: number): Mixed => ({ ...m, v });
 const withFight = (m: Mixed, fight: FarFight): Mixed => ({ ...m, fight });
+/** The far fights of m10-fixes-7: its start, or its start and a turn, ended before the next step. */
+const START: FarFight = { both: false, rounds: 0, turn: false, keep: false };
+const START_TURN: FarFight = { ...START, turn: true };
+/** A far fight that runs `rounds` unseen rounds and on into the next steps. */
+const running = (rounds: number, both = false): FarFight => ({
+  both,
+  rounds,
+  turn: false,
+  keep: true,
+});
 /** Pinned plays: the review's two repros, and each kind of unseen detail once. */
 const UNSEEN_EXAMPLES: [Mixed[]][] = [
   // P1-1: Orsk comes to the inn from a far place by his own road, and leaves for another with the
@@ -1635,12 +1844,12 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
   // the party's own fight begins once it has ended
   [
     [
-      withFight(seenStep(JAB), "start-turn"),
-      withFight(seenStep(cond("tamsin", "add", "cursed")), "start"),
+      withFight(seenStep(JAB), START_TURN),
+      withFight(seenStep(cond("tamsin", "add", "cursed")), START),
       seenStep({ kind: "fight", action: "start" }),
-      withFight(seenStep({ kind: "fight", action: "turn" }), "start"),
+      withFight(seenStep({ kind: "fight", action: "turn" }), START),
       seenStep({ kind: "fight", action: "end" }),
-      withFight(seenStep(UNDO), "start"),
+      withFight(seenStep(UNDO), START),
     ],
   ],
   // P2-1: the GM's notes on two checks between NPCs match in one twin and differ in the other;
@@ -1664,31 +1873,82 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       unseen("far-walk"),
     ],
   ],
+  // m10-fixes-8 P1-1 and P2-1: the second twin's far fight runs rounds while the first passes
+  // their minutes, and runs on into steps of play: a duration in rounds and a check whose effect
+  // lasts rounds, on people outside it, refuse alike; Ula's walk against the first twin's wait
+  // ends Tamsin's daze in both
+  [
+    [
+      seenStep(cond("tamsin", "add", "dazed", "10m")),
+      withFight(seenStep(JAB), running(2)),
+      seenStep(cond("wren", "add", "stunned", "1r")),
+      withFight(
+        seenStep({ kind: "check", rule: "daze1r", target: "hollis" }),
+        running(2),
+      ),
+      unseen("walk-or-wait"),
+      unseen("walk-or-wait"),
+      seenStep(UNDO),
+    ],
+  ],
+  // m10-fixes-8 P2-2: the far fight in both twins, the second running two unseen rounds; Wren walks
+  // in, watches a turn, refuses a duration in rounds, walks back, and the fight ends
+  [
+    [
+      withFight(seenStep(JAB), running(2, true)),
+      unseen("wren-in"),
+      withFight(seenStep(cond("tamsin", "add", "prone")), running(1, true)),
+      seenStep(cond("wren", "add", "stunned", "1r")),
+      unseen("wren-back"),
+      withFight(seenStep(TIME), running(1, true)),
+      seenStep({ kind: "fight", action: "start" }),
+    ],
+  ],
+  // m10-fixes-8 P3-1 and P3-2: Hollis's labelled blows and his table rolls in front of the party,
+  // the second twin's reasons differing where the first's match
+  [
+    [
+      unseen("npc-roll-label"),
+      withV(unseen("npc-roll-label"), 1),
+      unseen("npc-roll-label"),
+      unseen("npc-table"),
+      withV(unseen("npc-table"), 1),
+      seenStep(UNDO),
+    ],
+  ],
 ];
 
 describe("no player view tells what no party member perceived (unseen-detail noninterference)", () => {
   const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
-  it("twins that differ only in unseen details read alike in every player view (property)", async () => {
-    tally.hidden = tally.story = 0;
-    unseenTally.tried = unseenTally.took = unseenTally.fights = 0;
-    await fc.assert(unseenProperty(), {
-      numRuns: runs + UNSEEN_EXAMPLES.length,
-      examples: UNSEEN_EXAMPLES.map(([p]) => [
-        p.map((m) => ({
-          what: m.step ? { step: m.step } : { unseen: m.unseen },
-          hidden: m.hidden,
-          v: m.v ?? 0,
-          fight: m.fight ?? null,
-        })),
-      ]) as never,
-    });
-    expect(tally.story).toBeGreaterThan(0);
-    expect(tally.hidden).toBeGreaterThan(0);
-    // a play that refused every unseen step would compare nothing worth comparing
-    expect(unseenTally.took).toBeGreaterThanOrEqual(
-      Math.ceil(unseenTally.tried * UNSEEN_TOOK_AT_LEAST),
-    );
-    // the pinned plays begin two; random plays more
-    expect(unseenTally.fights).toBeGreaterThanOrEqual(2);
-  }, 3_600_000);
+  it(
+    "twins that differ only in unseen details read alike in every player view (property)",
+    async () => {
+      tally.hidden = tally.story = 0;
+      unseenTally.tried = unseenTally.took = unseenTally.fights = 0;
+      unseenTally.rounds = unseenTally.walkIns = 0;
+      await fc.assert(unseenProperty(), {
+        numRuns: runs + UNSEEN_EXAMPLES.length,
+        examples: UNSEEN_EXAMPLES.map(([p]) => [
+          p.map((m) => ({
+            what: m.step ? { step: m.step } : { unseen: m.unseen },
+            hidden: m.hidden,
+            v: m.v ?? 0,
+            fight: m.fight ?? null,
+          })),
+        ]) as never,
+      });
+      expect(tally.story).toBeGreaterThan(0);
+      expect(tally.hidden).toBeGreaterThan(0);
+      // a play that refused every unseen step would compare nothing worth comparing
+      expect(unseenTally.took).toBeGreaterThanOrEqual(
+        Math.ceil(unseenTally.tried * UNSEEN_TOOK_AT_LEAST),
+      );
+      // the pinned plays begin two; random plays more
+      expect(unseenTally.fights).toBeGreaterThanOrEqual(2);
+      // and run rounds no party member sees, and Wren walks in on one (m10-fixes-8 P3-3)
+      expect(unseenTally.rounds).toBeGreaterThanOrEqual(4);
+      expect(unseenTally.walkIns).toBeGreaterThanOrEqual(1);
+    },
+    budget(runs + UNSEEN_EXAMPLES.length, UNSEEN_PLAY_MS),
+  );
 });
