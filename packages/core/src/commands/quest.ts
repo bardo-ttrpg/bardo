@@ -292,7 +292,9 @@ export function decideQuestClue(
     partyClaims.has(input.clue) && !input.gm
       ? { kind: "claim", claim: input.clue }
       : { kind: "text", text: input.clue, gm: input.gm };
-  const q = moved({ ...found, clues: [...found.clues, clue] }, ctx);
+  // a GM-only clue moves the quest in no file a player view reads its stall from
+  const withClue = { ...found, clues: [...found.clues, clue] };
+  const q = input.gm ? withClue : moved(withClue, ctx);
   return plan({
     command: "quest",
     summary: `Quest ${q.id}: clue${clue.kind === "claim" ? ` (claim ${clue.claim})` : input.gm ? " (GM only)" : `: ${input.clue}`}`,
@@ -623,6 +625,66 @@ export function seenSince<E extends { readonly seq: number }>(
   return (seq) => counted.filter((e) => e.seq > seq).length;
 }
 
+/** Where a stall count starts: the touching event, and the clock when it happened. */
+export interface Touch {
+  readonly seq: number;
+  readonly at: number;
+}
+
+/** The quest actions that move a quest (those whose decision calls `moved`). */
+const QUEST_MOVES = new Set(["add", "step", "done-step", "clue", "deadline"]);
+
+/**
+ * The latest event a view `sees` that touched each quest and each thread, no undo having taken it
+ * back: where the view's stall count of it starts. A quest is touched by its add, steps, clues and
+ * deadline; a thread by its add, close and reopen, and by a found clue that moved it. An event the
+ * view does not see touches nothing there, so a --gm clue or a find no party member saw leaves the
+ * party's count as it was (review m10-fixes-5 P1-1, P2-2). Null: no event the view sees touched
+ * it, and the file's own start stands (a quest written before the log).
+ */
+export function lastTouches<
+  E extends {
+    readonly seq: number;
+    readonly minute: number;
+    readonly command: string;
+    readonly data: Readonly<Record<string, unknown>>;
+    readonly undoes: number | null;
+  },
+>(
+  events: readonly E[],
+  sees: (e: E) => boolean,
+): {
+  readonly quest: (id: string) => Touch | null;
+  readonly thread: (id: string) => Touch | null;
+} {
+  const undone = new Set(
+    events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])),
+  );
+  const quests = new Map<string, Touch>();
+  const threads = new Map<string, Touch>();
+  for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
+    if (e.undoes !== null || undone.has(e.seq) || !sees(e)) continue;
+    const touch = { seq: e.seq, at: e.minute };
+    const { action, quest, thread } = e.data;
+    if (
+      e.command === "quest" &&
+      typeof quest === "string" &&
+      typeof action === "string" &&
+      QUEST_MOVES.has(action)
+    )
+      quests.set(quest, touch);
+    if (
+      (e.command === "thread" || e.command === "clue") &&
+      typeof thread === "string"
+    )
+      threads.set(thread, touch);
+  }
+  return {
+    quest: (id) => quests.get(id) ?? null,
+    thread: (id) => threads.get(id) ?? null,
+  };
+}
+
 /** Events or in-game days without progress after which check calls an open quest stalled. */
 export const STALL_EVENTS = 40;
 export const STALL_DAYS = 7;
@@ -646,6 +708,8 @@ export function questIssues(
     readonly setUp: boolean;
     /** How many events the view shows came after event `seq` (seenSince). */
     readonly eventsSince: (seq: number) => number;
+    /** The latest event the view shows that touched a quest (lastTouches); the file's start when absent or null. */
+    readonly touched?: (id: string) => Touch | null;
     readonly engine: EngineState;
     readonly calendar: CalendarDef | null;
     readonly config: CampaignConfig;
@@ -697,8 +761,9 @@ export function questIssues(
         "QUEST_NO_NEXT_STEP",
         `Quest ${q.id} is open but has no step left to take: add the next step (bardo quest step ${q.id} "<step>") or close it with its outcome.`,
       );
-    const events = world.eventsSince(q.moved);
-    const days = Math.floor((world.engine.clock - q.movedAt) / day);
+    const start = world.touched?.(q.id) ?? { seq: q.moved, at: q.movedAt };
+    const events = world.eventsSince(start.seq);
+    const days = Math.floor((world.engine.clock - start.at) / day);
     if (events >= STALL_EVENTS || days >= STALL_DAYS)
       issue(
         q,

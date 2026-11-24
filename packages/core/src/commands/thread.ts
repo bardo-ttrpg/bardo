@@ -32,7 +32,7 @@ import {
   type Plan,
   plan,
 } from "./plan.ts";
-import { questVisible } from "./quest.ts";
+import { questVisible, type Touch } from "./quest.ts";
 import { knowledgeWrite } from "./record.ts";
 
 const textRefusal = (what: string) =>
@@ -604,8 +604,9 @@ export interface StoryIssue {
 /**
  * What check warns about threads and clues: a reference to something that does not exist, and an
  * open thread untouched for THREAD_STALL_EVENTS events (those the view shows, seenSince) or
- * THREAD_STALL_DAYS in-game days. Adding, closing or reopening a thread touches it, and so does
- * finding a clue that points to it.
+ * THREAD_STALL_DAYS in-game days, counted from the latest event the view shows that touched it
+ * (lastTouches). Adding, closing or reopening a thread touches it, and so does finding a clue that
+ * points to it.
  */
 export function storyIssues(world: {
   readonly threads: readonly Thread[];
@@ -613,6 +614,8 @@ export function storyIssues(world: {
   readonly quests: readonly Quest[];
   readonly entities: ReadonlyMap<string, Entity>;
   readonly eventsSince: (seq: number) => number;
+  /** The latest event the view shows that touched a thread (lastTouches); the file's start when absent or null. */
+  readonly touched?: (id: string) => Touch | null;
   readonly engine: EngineState;
   readonly calendar: CalendarDef | null;
 }): StoryIssue[] {
@@ -634,8 +637,9 @@ export function storyIssues(world: {
         `Thread ${t.id}'s quest ${t.quest} does not exist.`,
       );
     if (t.status !== "open") continue;
-    const events = world.eventsSince(t.moved);
-    const days = Math.floor((world.engine.clock - t.movedAt) / day);
+    const start = world.touched?.(t.id) ?? { seq: t.moved, at: t.movedAt };
+    const events = world.eventsSince(start.seq);
+    const days = Math.floor((world.engine.clock - start.at) / day);
     if (events >= THREAD_STALL_EVENTS || days >= THREAD_STALL_DAYS)
       issue(
         "THREAD_STALLED",

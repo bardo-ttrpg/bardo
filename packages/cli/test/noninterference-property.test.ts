@@ -14,8 +14,9 @@
 // Undo takes back the latest event: before a step's undo, the second run first undoes the --gm
 // changes put in after the event it takes back, so both runs undo the same step.
 //
-// M10 adds --gm story material to the second run (GM threads and clues, a --gm record, a secret
-// quest, GM schedules, far off and due within a minute or twenty, so that they fire during time,
+// M10 adds --gm story material to the second run (GM threads and clues, a --gm clue on the
+// public quest, a --gm record, a secret quest, GM schedules, far off and due within a minute or
+// twenty, so that they fire during time,
 // travel, moves and fight rounds, beside public ones the play schedules, and enough of both due
 // at once to pass each schedule's cap of fires, a place and an NPC the party never meets, a secret
 // fact and a public clue no one has found, and the truth behind
@@ -179,7 +180,10 @@ const step = fc.oneof(
     delay: fc.constantFrom("1m" as const, "20m" as const),
   }),
 );
-type Step = typeof step extends fc.Arbitrary<infer S> ? S : never;
+/** A wait long enough to stall a quest, for the pinned plays alone: random plays stay short. */
+type Step =
+  | (typeof step extends fc.Arbitrary<infer S> ? S : never)
+  | { readonly kind: "wait" };
 
 const gmCondition = fc.record({
   kind: fc.constant("condition" as const),
@@ -210,6 +214,8 @@ const gmStory = fc.constantFrom(
   // m10-fixes-4 P2-1)
   { kind: "hush" as const },
   { kind: "wetsand" as const },
+  // a GM-only clue on the party's public quest (review m10-fixes-5 P1-1)
+  { kind: "questclue" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -279,6 +285,8 @@ const argsOf = (s: Step, second = false): string[] => {
       return ["set", s.holder, `mood=${s.value}`];
     case "time":
       return ["time", "advance", s.span];
+    case "wait":
+      return ["time", "advance", "8d"];
     case "travel":
       return ["travel", "wren", "tamsin", "--to", s.to];
     case "move":
@@ -575,6 +583,7 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "The cult's high priest, who stole the bell.",
   ],
   hush: ["set", "hollis", "--secret", "ledger=forty"],
+  questclue: ["quest", "clue", "q0", `The ${GM_WORDS} hides the bell.`, "--gm"],
   wetsand: ["clue", "add", "Wet sand on the mill steps.", "--at", "old-mill"],
 };
 
@@ -917,6 +926,20 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
         { kind: "check", rule: "cure", target: "hollis" },
         { kind: "wetsand" },
       ),
+      plain(UNDO),
+    ],
+  ],
+  // M10 fixes 6 (review m10-fixes-5 P1-1): a GM-only clue on the public main quest between two
+  // identical checks parts nothing for the party, and moves no stall count the party's check reads
+  [
+    [
+      plain({ kind: "check", rule: "cure", target: "hollis" }),
+      after(
+        { kind: "check", rule: "cure", target: "hollis" },
+        { kind: "questclue" },
+      ),
+      plain({ kind: "wait" }),
+      after({ kind: "wait" }, { kind: "questclue" }),
       plain(UNDO),
     ],
   ],

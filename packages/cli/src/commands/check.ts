@@ -13,6 +13,7 @@ import {
   isCurrentGuide,
   isRecord,
   knownEntities,
+  lastTouches,
   modulesOn,
   NOTES_HEADING,
   openMainQuest,
@@ -262,14 +263,15 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     );
     if (loaded._tag === "Failure") return none;
     const { config, map, st, calendar, events } = loaded.success;
-    // a player view counts only the events it sees: a hidden one must not move a stall count
-    const eventsSince = seenSince(
-      events.lines,
-      gm ? () => true : yield* partyShows(store),
-    );
+    // a player view counts only the events it sees, from the latest of them that touched the
+    // quest or thread: a hidden one neither moves a stall count nor starts one
+    const sees = gm ? () => true : yield* partyShows(store);
+    const eventsSince = seenSince(events.lines, sees);
+    const touched = lastTouches(events.lines, sees);
     const issues = questIssues(quests, {
       setUp: phase !== "setup",
       eventsSince,
+      touched: touched.quest,
       engine: parseEngine(st) ?? defaultEngine,
       calendar,
       config,
@@ -292,6 +294,7 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
       quests,
       entities: map,
       eventsSince,
+      touched: touched.thread,
       engine: parseEngine(st) ?? defaultEngine,
       calendar,
     })
