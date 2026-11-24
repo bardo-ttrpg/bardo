@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:7b01d11420073060facccc39be5a0b58ad1b81b77af73370ad3a2e30b326ef1d -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:3a5a48837275a14f51ad436e3f67a39da2ac1a51e76d384bec837a8c3326d72d -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -251,7 +251,7 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 
 ## Errors
 
-With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}` and a failure is `{"ok":false,"error":{"code","message","hint"}}`. A success with the warning `OUTPUT_FAILED` was recorded (its revision is the event) but its output could not be shown: do not run the command again; `bardo history` shows what happened. Exit codes: 0 ok, 1 usage, 2 refusal, 3 conflict (run the command again), 4 invalid campaign (fix the file, then `bardo check`), 5 internal.
+With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}` and a failure is `{"ok":false,"error":{"code","message","hint"}}`. A success with the warning `OUTPUT_FAILED` was recorded (its revision is the event) but its output could not be shown: do not run the command again; `bardo history` shows what happened. Exit codes: 0 ok, 1 usage, 2 refusal, 3 conflict (run the command again), 4 invalid campaign (fix the file, then `bardo check`), 5 internal. `INTERNAL_STATE` (exit 5) means the command would have left a state Bardo cannot read back: nothing was changed, and it is Bardo's fault (or a hand edit of `.bardo/state.json`), so do not retry with other input: run `bardo check` and tell the player to report it.
 
 | Code | Exit | Meaning |
 | --- | --- | --- |
@@ -351,6 +351,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `RECAP_REQUIRED` | 1 | A play session end needs a text for the player, in your own words: bardo session end --recap "…" (or --recap-file). bardo session draft prints what happened, to summarise. |
 | `RECAP_LEAK` | 2 | The recap (or a session's title) is player-facing, and it gives away what only the GM knows: a secret, a name the party has not learned or of someone or somewhere it has not met, a GM fact value, or a run of words copied from the GM's prose. The refusal names them and is for the GM alone, never the player: rewrite them, or keep them in --gm-recap. |
 | `INTERNAL` | 5 | Bardo hit an unexpected error. Please report it. |
+| `INTERNAL_STATE` | 5 | The command would have written a .bardo/state.json Bardo could not read back: Bardo's fault (a bug), or a hand edit of that file. Nothing was changed. Run bardo check, and report it; another input will not help. |
 
 ## Your notes
 

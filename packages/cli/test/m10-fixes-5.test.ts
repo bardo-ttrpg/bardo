@@ -1,6 +1,7 @@
 // The findings of the review of the fourth M10 fix round, each pinned: a player view judges
 // "something happened" only by the events it shows (re-rolls and undo), a told time counts in a
-// view only while it is that view's latest news.
+// view only while it is that view's latest news, and the store guard's refusal says it is Bardo's
+// fault.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -298,5 +299,39 @@ describe("P2-2: the guide says how the party's view combines told times", () => 
     expect(await text(example(), "guide")).toContain(
       "A view of several characters (the party's) takes the newest news any of them has: a time told to one counts there, and its end comes there, only while nothing newer reached another",
     );
+  });
+});
+
+describe("P3-1: the store guard's refusal says it is Bardo's fault", () => {
+  it("INTERNAL_STATE, with a hint to run bardo check and report it", async () => {
+    const dir = example();
+    await ok(dir, "time", "advance", "1m");
+    const file = join(dir, ".bardo/state.json");
+    const st = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(
+      file,
+      `${JSON.stringify({ ...st, schedule: { next: 999_999_999, pending: [] } }, null, 2)}\n`,
+    );
+    await ok(dir, "time", "schedule", "The bell tolls.", "--in", "1h");
+    const r = await bardoIn(dir, "time", "schedule", "Again.", "--in", "2h");
+    expect(r.code).toBe(5);
+    const j = await bardoIn(
+      dir,
+      "time",
+      "schedule",
+      "Again.",
+      "--in",
+      "2h",
+      "--json",
+    );
+    const e = j.json?.error as { code: string; message: string; hint: string };
+    expect(e.code).toBe("INTERNAL_STATE");
+    expect(e.message).toContain("could not read back");
+    expect(e.hint).toContain("bardo check");
+    expect(e.hint).toContain("report");
+    expect(r.stdout + r.stderr).toContain("bardo check");
+  });
+  it("the guide names INTERNAL_STATE", async () => {
+    expect(await text(example(), "guide")).toContain("`INTERNAL_STATE`");
   });
 });

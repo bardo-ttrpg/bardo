@@ -108,7 +108,7 @@ describe("P1-1: the store writes no state.json it could not read back", () => {
       "--in",
       "2h",
     );
-    expect(e.code).toBe("BAD_INPUT");
+    expect(e.code).toBe("INTERNAL_STATE");
     expect(e.message).toContain("could not read back");
     expect(stateOf(dir)).toBe(before);
     expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);

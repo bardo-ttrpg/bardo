@@ -326,6 +326,10 @@ export const ERROR_CODES = {
     "The recap (or a session's title) is player-facing, and it gives away what only the GM knows: a secret, a name the party has not learned or of someone or somewhere it has not met, a GM fact value, or a run of words copied from the GM's prose. The refusal names them and is for the GM alone, never the player: rewrite them, or keep them in --gm-recap.",
   ],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
+  INTERNAL_STATE: [
+    "internal",
+    "The command would have written a .bardo/state.json Bardo could not read back: Bardo's fault (a bug), or a hand edit of that file. Nothing was changed. Run bardo check, and report it; another input will not help.",
+  ],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

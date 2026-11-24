@@ -1336,8 +1336,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const plan = settleTold(upgradedPlan, ctx.state);
         if (plan.state && !readableEngine(plan.state))
           return yield* bardoError(
-            "BAD_INPUT",
+            "INTERNAL_STATE",
             "The command would write a .bardo/state.json that Bardo could not read back. Nothing was changed.",
+            "This is a Bardo bug, or a hand edit of .bardo/state.json: run bardo check, and report it at https://github.com/bardo-ttrpg/bardo/issues. Running the command again with other input will not help.",
           );
         const spec = eventSpecOf(plan);
         if (spec === null)
