@@ -6,6 +6,12 @@ import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
 import type { EngineState } from "../state.ts";
 import { timeLeft, timerOf } from "../time/timers.ts";
 import {
+  believedConditions,
+  believedCounters,
+  type HeldHistory,
+  NO_HELD,
+} from "../views/held.ts";
+import {
   HIDDEN,
   type Lens,
   redactKeys,
@@ -31,11 +37,24 @@ export interface Held {
   }[];
 }
 
-const heldOf = (e: Entity, timing: SceneTiming | undefined): Held => {
-  const conditions = e.header.conditions;
+/**
+ * Someone's conditions as the view may see them: the GM's are the file's; a player view's are
+ * those it believes they have (believedConditions), with the time left only where its news of
+ * the condition is the latest.
+ */
+const heldOf = (
+  e: Entity,
+  lens: Lens,
+  timing: SceneTiming | undefined,
+  history: HeldHistory,
+): Held => {
+  const belief =
+    lens.view === "gm" ? null : believedConditions(e, lens.viewers, history);
+  const conditions = belief ? belief.conditions : e.header.conditions;
   if (!conditions.length) return {};
   const left = timing
     ? conditions.flatMap((c) => {
+        if (belief && !belief.current.has(c)) return [];
         const t = timeLeft(
           timerOf(timing.engine.timers, e.header.id, c),
           timing.engine.clock,
@@ -129,6 +148,7 @@ function placeScene(
   entities: ReadonlyMap<string, Entity>,
   lens: Lens,
   viewer: string | null,
+  history: HeldHistory,
   timing?: SceneTiming,
 ): PlaceScene {
   const ref = refOf(lens);
@@ -170,7 +190,7 @@ function placeScene(
         text: strip(e.body),
         ...(gm ? gmPart(e.body) : {}),
         ...secretOf(e),
-        ...heldOf(e, timing),
+        ...heldOf(e, lens, timing, history),
       })),
     things: here.filter((e) => e.header.kind === "thing").map(ref),
   };
@@ -186,10 +206,13 @@ export function sceneView(
     readonly facts?: ReturnType<typeof factHistory>;
     /** The clock and the fight, for the time left on timed conditions; none shown when absent. */
     readonly timing?: SceneTiming;
+    /** The counters and conditions the log changed, for the belief rule (heldHistory); none when absent. */
+    readonly held?: HeldHistory;
   },
   lens: Lens,
 ): SceneView {
   const { config, entities, claims } = world;
+  const history = world.held ?? NO_HELD;
   const [viewer] = lens.viewers;
   const me =
     lens.kind === "character" && viewer !== undefined
@@ -219,7 +242,7 @@ export function sceneView(
       viewer: null,
       party,
       scenes: places.map((p) =>
-        placeScene(p, entities, lens, null, world.timing),
+        placeScene(p, entities, lens, null, history, world.timing),
       ),
     });
   }
@@ -272,15 +295,22 @@ export function sceneView(
     view: lens.view,
     viewer: id,
     party,
-    scenes: [placeScene(me.header.at, entities, lens, id, world.timing)],
+    scenes: [
+      placeScene(me.header.at, entities, lens, id, history, world.timing),
+    ],
     sheet: {
       id,
       name: me.header.name,
       facts: sheetValues(lens.view === "gm" ? me.header.facts : believed),
-      counters: sheetValues(me.header.counters),
+      // A party character's counters as the party believes them: never a --gm change (views/held.ts).
+      counters: sheetValues(
+        lens.view !== "gm" && config.party.includes(id)
+          ? believedCounters(me, history)
+          : me.header.counters,
+      ),
       carrying,
       ...(Object.keys(belief).length ? { sheetBelief: belief } : {}),
-      ...heldOf(me, world.timing),
+      ...heldOf(me, lens, world.timing, history),
     },
     knowledge: visibleClaims(claims, { kind: "player", id })
       .map(({ claim }) => ({

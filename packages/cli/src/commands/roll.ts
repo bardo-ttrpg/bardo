@@ -2,6 +2,7 @@ import {
   combatSettings,
   decideRoll,
   type EffectsView,
+  effectsWarnings,
   engineOf,
   isModuleOn,
   minutesPerDay,
@@ -17,6 +18,7 @@ import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
 import {
+  beliefsBefore,
   calendarOf,
   cryptoRng,
   guarded,
@@ -63,7 +65,10 @@ export const effectLines = (fx: EffectsView): string[] => [
       return `${head}: ${a.who.name}'s secret counter ${a.counter} changed (its value is not shown).`;
     const r =
       a.roll === null ? undefined : fx.rolls.find((x) => x.id === a.roll);
-    return `${head}: ${a.who.name} ${a.counter} ${a.before ?? "unset"} -> ${a.after}${r ? ` (${r.id}: ${diceText(r)})` : ""}${typeof a.after === "number" && a.after <= 0 ? " (0 or below)" : ""}.`;
+    const dice = r ? ` (${r.id}: ${diceText(r)})` : "";
+    if (typeof a.after !== "number")
+      return `${head}: ${a.who.name}${typeof a.amount !== "number" ? `'s ${a.counter} changes` : a.amount < 0 ? ` takes ${-a.amount} ${a.counter}` : ` gains ${a.amount} ${a.counter}`}${dice}.`;
+    return `${head}: ${a.who.name} ${a.counter} ${a.before ?? "unset"} -> ${a.after}${dice}${a.after <= 0 ? " (0 or below)" : ""}.`;
   }),
   ...fx.defeated.map((d) => `${d.name} is defeated and out of the fight.`),
 ];
@@ -195,6 +200,7 @@ export const roll = Command.make(
                   minutesPerDay: minutesPerDay(calendar),
                   entities: map,
                   calendar,
+                  party: config.party,
                 },
               },
               ctx,
@@ -217,11 +223,17 @@ export const roll = Command.make(
             });
         }
         const why = (d: ShownRoll) => (d.reason ? ` (${d.reason})` : "");
+        const { counterBefore } = yield* beliefsBefore(store, lens, r.seq);
+        const data = rollView(r.plan.output, lens, counterBefore);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: rollView(r.plan.output, lens),
-          warnings: [...r.plan.warnings, ...warnings],
+          data,
+          warnings: [
+            ...r.plan.warnings,
+            ...(data.effects ? effectsWarnings(data.effects) : []),
+            ...warnings,
+          ],
           text: (d) => {
             const fx = d.effects ? effectLines(d.effects) : [];
             if ("attacker" in d) {

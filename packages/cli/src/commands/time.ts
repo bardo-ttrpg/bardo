@@ -21,6 +21,7 @@ import { bardoError } from "../errors.ts";
 import { questsOf } from "./quest.ts";
 import {
   anyShown,
+  beliefsBefore,
   calendarOf,
   guarded,
   opt,
@@ -115,10 +116,11 @@ const timeAdvance = Command.make(
             ctx,
           ),
         );
+        const { knew } = yield* beliefsBefore(store, lens, r.seq);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: timeAdvanceView(r.plan.output, lens),
+          data: timeAdvanceView(r.plan.output, lens, knew),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
             [

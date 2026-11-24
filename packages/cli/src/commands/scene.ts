@@ -3,6 +3,7 @@ import {
   defaultEngine,
   factHistory,
   type Held,
+  heldHistory,
   isRefusal,
   joinLines,
   limitsOf,
@@ -144,6 +145,7 @@ export const scene = Command.make(
             entities: standing,
             claims,
             facts: factHistory(gate.events),
+            held: heldHistory(gate.events),
             timing: {
               engine,
               minutesPerDay: minutesPerDay(w.world.calendar),

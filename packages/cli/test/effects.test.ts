@@ -196,7 +196,8 @@ describe("rolling a check with effects", () => {
         const roll = data.effects.rolls.find((x) => x.id === dmg?.roll);
         expect(roll?.id).toBe(`r-${ev.seq}-2`);
         expect(dmg?.amount).toBe(-(roll?.total ?? 0));
-        expect(dmg?.before).toBe(hp);
+        // an NPC's counter is the GM's: the party view shows how much it changed, not its values
+        expect(dmg?.before).toBe("[hidden]");
         expect(read(dir, "npcs/hollis.md")).toContain(
           `hp: ${hp - (roll?.total ?? 0)}`,
         );

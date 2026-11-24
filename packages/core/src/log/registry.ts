@@ -1,8 +1,17 @@
 import type { Scalar } from "../entity/entityFile.ts";
+import { fightEndText } from "../fight/tally.ts";
 import { isRecord } from "../guards.ts";
 import type { Lens } from "../views/lens.ts";
 import type { EventLine } from "./events.ts";
 import { type FactChange, factChangesOf, openSummary } from "./factChanges.ts";
+import {
+  conditionEventChanges,
+  counterEventChanges,
+  endedChanges,
+  type HeldChange,
+  rollEventChanges,
+} from "./heldChanges.ts";
+import { effectWords, endedWords } from "./heldText.ts";
 
 /**
  * How an event kind stands while session zero is not finished:
@@ -27,6 +36,14 @@ export interface PlayerSummary<D> {
   readonly shown: (seq: number | null) => string | null;
   /** The value the view believed a fact of `id` held before this event changed it (believedBefore). */
   readonly before: (id: string, c: FactChange) => Scalar | null;
+  /** Whether the view believed `holder` had `condition` just before this event (views/held.ts). */
+  readonly knew: (holder: string, condition: string) => boolean;
+  /** What the player views believed a party character's counter held before this event; `truth` when they knew of no --gm change. */
+  readonly counterBefore: (
+    holder: string,
+    counter: string,
+    truth: number | null,
+  ) => number | null;
 }
 
 /**
@@ -80,6 +97,16 @@ export interface EventSpec<D = Data> {
    * that lifts as the source's does (retiredOf). Null when this event made none.
    */
   readonly derives?: (data: Data) => DerivedEntity | null;
+  /**
+   * The counters and conditions it changed, and who saw the conditions change: what the belief
+   * rule for counters and conditions reads (views/held.ts).
+   */
+  readonly held?: (data: Data) => readonly HeldChange[];
+  /**
+   * A change by hand to a counter or a condition. One that puts back what a check's effect did
+   * does not part the check from the same check rolled again: that is still a re-roll.
+   */
+  readonly handChange?: true;
 }
 
 /** An entity made out of another: `to` starts as a copy of `from`. */
@@ -112,6 +139,18 @@ const hidden = () => null;
 const summary = ({ e }: PlayerSummary<unknown>) => e.summary;
 const ifWitnessed = ({ e, data, witnessed }: PlayerSummary<Data>) =>
   witnessed(data.witnesses) ? e.summary : null;
+const nameIn = (s: PlayerSummary<unknown>) => (id: string) =>
+  s.lens.display(id).name;
+/**
+ * The summary with only the conditions that ended where the view saw them end, of those it knew
+ * of: the GM's summary names them all, and `data.shown` is it without them.
+ */
+const withEnded = (s: PlayerSummary<Data>): string =>
+  typeof s.data.shown === "string"
+    ? `${s.data.shown}${endedWords(s.data.ended, (h, c, w) => s.knew(h, c) && s.witnessed(w), nameIn(s))}`
+    : s.e.summary;
+const witnessedEnded = (s: PlayerSummary<Data>) =>
+  s.witnessed(s.data.witnesses) ? withEnded(s) : null;
 
 /** Dice and numbers only: what rolling a stat needs (no named stat, no success pool, no check). */
 const RAW_DICE =
@@ -135,6 +174,88 @@ interface QuestData {
   readonly kind: unknown;
   readonly owner: unknown;
 }
+
+/**
+ * A check as a player view sees it: its effects worded by the belief rule (heldText.ts), from
+ * `effects.head`, the summary before them; one without effects as it is.
+ */
+function checkSeen(s: PlayerSummary<RollData>): string {
+  const fx = s.e.data.effects;
+  if (!isRecord(fx) || typeof fx.head !== "string") return s.e.summary;
+  const lines = effectWords(fx, {
+    name: nameIn(s),
+    counterBefore: s.counterBefore,
+  });
+  const reason = s.e.data.reason;
+  return `${fx.head}${lines.length ? `; ${lines.join("; ")}` : ""}${typeof reason === "string" ? ` (${reason})` : ""}`;
+}
+
+/**
+ * A counter change as a player view sees it: by those who saw it (a party character's own), from
+ * the value the party believed (a --gm change is not theirs); elsewhere only the defeat it caused,
+ * to those who were there.
+ */
+function counterSeen(s: PlayerSummary<Data>): string | null {
+  const { e, data } = s;
+  const id = str(data.id);
+  const key = str(data.name);
+  if (id === null || key === null) return ifWitnessed(s);
+  if (!s.witnessed(data.witnesses))
+    return data.defeated === true && s.witnessed(data.present)
+      ? `${nameIn(s)(id)} is defeated and out of the fight`
+      : null;
+  const truth = typeof data.before === "number" ? data.before : null;
+  const before = s.counterBefore(id, key, truth);
+  if (data.secret === true || before === truth) return e.summary;
+  const reason = typeof data.reason === "string" ? ` (${data.reason})` : "";
+  const name = nameIn(s)(id);
+  return `${name}: ${key} ${before === null ? "set" : before} to ${String(data.after)}${reason}${data.defeated === true ? `; ${name} is defeated and out of the fight` : ""}`;
+}
+
+/** A fight's end as a player view sees it: the tally of what it saw (fightEndText), and the conditions it saw end. */
+function fightEnd(s: PlayerSummary<Data>): string | null {
+  if (!s.witnessed(s.data.witnesses)) return null;
+  const d = s.data;
+  if (!Array.isArray(d.checks)) return s.e.summary;
+  const text = fightEndText(
+    {
+      rounds: typeof d.rounds === "number" ? d.rounds : 0,
+      turns: typeof d.turns === "number" ? d.turns : 0,
+      note: str(d.note),
+      checks: d.checks.filter(isWitnessed),
+      hits: (Array.isArray(d.hits) ? d.hits : []).filter(isHit),
+    },
+    s.lens.viewers,
+    nameIn(s),
+  );
+  return `${text}${endedWords(d.ended, (h, c, w) => s.knew(h, c) && s.witnessed(w), nameIn(s))}`;
+}
+
+const isIds = (x: unknown) =>
+  Array.isArray(x) && x.every((v) => typeof v === "string");
+const isWitnessed = (x: unknown): x is { gm: boolean; sides: string[] } =>
+  isRecord(x) &&
+  typeof x.gm === "boolean" &&
+  isIds(x.sides) &&
+  (x.seen === undefined || isIds(x.seen));
+const isHit = (
+  x: unknown,
+): x is {
+  gm: boolean;
+  sides: string[];
+  from: string;
+  to: string;
+  counter: string;
+  amount: number;
+  secret: boolean;
+} =>
+  isRecord(x) &&
+  isWitnessed(x as unknown) &&
+  typeof x.from === "string" &&
+  typeof x.to === "string" &&
+  typeof x.counter === "string" &&
+  typeof x.amount === "number" &&
+  typeof x.secret === "boolean";
 
 export const EVENT_SPECS: readonly EventSpec[] = [
   kind({
@@ -257,8 +378,9 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       gate: "play",
       writes: PASSING,
       parse: any,
-      player: ifWitnessed,
+      player: witnessedEnded,
       visits: true,
+      held: endedChanges,
     }),
   ),
   ...actions(
@@ -271,7 +393,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       parse: any,
       player: hidden,
     },
-    { advance: { player: summary } },
+    { advance: { player: withEnded, held: endedChanges } },
   ),
   ...actions(
     ["start", "turn", "join", "leave", "end", "settings"],
@@ -285,11 +407,17 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     },
     {
       // A new round may run the clock (combat.round): what passing time writes, and conditions ending.
-      turn: { writes: PASSING },
-      // The conditions that last rounds of the fight end with it.
-      end: { writes: ENTITIES },
-      // How fights go (bardo.json combat): setting the game up, not playing it.
-      settings: { writes: ["config"], gate: "build", player: hidden },
+      turn: { writes: PASSING, player: witnessedEnded, held: endedChanges },
+      // The conditions that last rounds of the fight end with it. Its tally counts what each view saw.
+      end: { writes: ENTITIES, player: fightEnd, held: endedChanges },
+      // How fights go (bardo.json combat): setting the game up, not playing it, and nothing
+      // happening in the story, so a roll repeated across it is a re-roll.
+      settings: {
+        writes: ["config"],
+        gate: "build",
+        player: summary,
+        story: false,
+      },
     },
   ),
   kind<Data>({
@@ -300,7 +428,9 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     creation: (d, party) => d.set === true && mine(party)(d.id),
     writes: ENTITIES,
     parse: any,
-    player: ifWitnessed,
+    player: counterSeen,
+    held: counterEventChanges,
+    handChange: true,
   }),
   kind<Data>({
     command: "condition",
@@ -312,6 +442,8 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     writes: [...ENTITIES, "knowledge"],
     parse: any,
     player: ifWitnessed,
+    held: conditionEventChanges,
+    handChange: true,
   }),
   kind<Data>({
     command: "set",
@@ -407,11 +539,13 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       gm: d.gm,
     }),
     // A GM-only roll (--gm) shows to no player view, whoever rolled it or was its target.
-    player: ({ e, data, seen }) =>
-      data.gm !== true && (seen(data.who) || seen(data.vs) || seen(data.target))
-        ? e.summary
+    player: (s) =>
+      s.data.gm !== true &&
+      (s.seen(s.data.who) || s.seen(s.data.vs) || s.seen(s.data.target))
+        ? checkSeen(s)
         : null,
     story: false,
+    held: rollEventChanges,
   }),
   ...actions<Data>(
     ["add", "roll"],

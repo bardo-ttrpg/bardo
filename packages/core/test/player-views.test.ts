@@ -8,6 +8,7 @@ import {
   type CounterOutput,
   conditionView,
   counterView,
+  counterWarnings,
 } from "../src/commands/counter.ts";
 import {
   decideFightEnd,
@@ -78,6 +79,9 @@ const counterOut = (o: Partial<CounterOutput> = {}): CounterOutput => ({
   atOrBelowZero: false,
   reason: null,
   secret: true,
+  setValue: false,
+  party: true,
+  present: [],
   ...o,
 });
 
@@ -92,6 +96,8 @@ describe("counterView", () => {
       atOrBelowZero: null,
       reason: null,
       secret: true,
+      setValue: false,
+      party: true,
       name: "Wren",
     });
   });
@@ -124,8 +130,43 @@ describe("counterView", () => {
       "atOrBelowZero",
       "reason",
       "secret",
+      "setValue",
+      "party",
       "name",
     ]);
+  });
+  it("shows a party view an NPC's counter only by how much it changed, and a defeat only to those there", () => {
+    const npc = counterOut({
+      id: "hollis",
+      secret: false,
+      party: false,
+      before: 4,
+      after: -1,
+      delta: -5,
+      atOrBelowZero: true,
+      defeated: true,
+      present: ["hollis", "wren"],
+    });
+    const v = counterView(npc, party);
+    expect(v).toMatchObject({
+      before: HIDDEN,
+      after: HIDDEN,
+      delta: -5,
+      atOrBelowZero: null,
+      defeated: true,
+    });
+    expect(counterWarnings(v)).toEqual([]);
+    expect(counterView({ ...npc, setValue: true }, party).delta).toBe(HIDDEN);
+    expect(
+      counterView({ ...npc, present: ["hollis"] }, party).defeated,
+    ).toBeUndefined();
+    const g = counterView(npc, gm);
+    expect(g).toMatchObject({ before: 4, after: -1, defeated: true });
+    expect(counterWarnings(g).map((w) => w.code)).toEqual(["COUNTER_AT_ZERO"]);
+    // a party character's counter from the value the party believed
+    expect(
+      counterView({ ...npc, id: "wren", party: true }, party, 9),
+    ).toMatchObject({ before: 9, after: -1 });
   });
   it("property: the party view of a secret counter holds no number and no hidden name", () => {
     fc.assert(
@@ -868,17 +909,36 @@ describe("conditionView", () => {
       condition: "prone",
       op: "add" as const,
       conditions: ["prone"],
+      present: ["wren"],
     };
     expect(conditionView(o, party)).toEqual({
       id: undefined,
       condition: "prone",
       op: "add",
       conditions: ["prone"],
+      partySaw: true,
       name: "a hooded pilgrim",
     });
     expect(conditionView(o, gm)).toMatchObject({
       id: "hooded",
       name: "Sister Ide",
+    });
+  });
+  it("lists only the conditions the view knows, and says when no viewer saw it", () => {
+    const o = {
+      id: "hollis",
+      condition: "cursed",
+      op: "add" as const,
+      conditions: ["poisoned", "cursed"],
+      present: ["hollis"],
+    };
+    expect(conditionView(o, party, [])).toMatchObject({
+      conditions: [],
+      partySaw: false,
+    });
+    expect(conditionView(o, gm, [])).toMatchObject({
+      conditions: ["poisoned", "cursed"],
+      partySaw: true,
     });
   });
   it("property: the party view never names a hidden entity", () => {
@@ -888,7 +948,13 @@ describe("conditionView", () => {
         fc.stringMatching(/^[a-z][a-z-]{0,10}$/),
         (id, condition) => {
           const v = conditionView(
-            { id, condition, op: "add", conditions: [condition] },
+            {
+              id,
+              condition,
+              op: "add",
+              conditions: [condition],
+              present: [],
+            },
             party,
           );
           expect(leaks(v)).toEqual([]);

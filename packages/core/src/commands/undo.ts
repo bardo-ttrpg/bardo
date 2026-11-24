@@ -1,7 +1,11 @@
 import { isManagedPath } from "../campaign/fileKinds.ts";
 import { AGENT_FILE_STEMS_TEXT, isAgentFileName } from "../campaign/path.ts";
 
-import { ENTITY_FOLDERS, parseEntityFile } from "../entity/entityFile.ts";
+import {
+  ENTITY_FOLDERS,
+  type EntityHeader,
+  parseEntityFile,
+} from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
@@ -74,9 +78,11 @@ export function restoredFile(
 /**
  * What undo shows: the undone event's summary only as the view would show that event (hidden
  * when it does not show it at all), and the restored files named through restoredFile: a path
- * holds an id, and an id can give a hidden name away (review r3 F5). Of a GM-only event (`--gm`)
- * a view that does not show it learns no command, file or roll: which command, which files and
- * how many rolls would tell what it was (a question, a twist, a GM-only table, a count).
+ * holds an id, and an id can give a hidden name away (review r3 F5). A player view hears only of
+ * files near its viewers (nearViewers): a file elsewhere would tell whom the event touched where
+ * no party member saw it (review m9-effects). Of a GM-only event (`--gm`) a view that does not
+ * show it learns no command, file or roll: which command, which files and how many rolls would
+ * tell what it was (a question, a twist, a GM-only table, a count).
  */
 export function undoView(
   o: UndoOutput,
@@ -84,6 +90,7 @@ export function undoView(
   events: readonly EventLine[],
   prior: ReadonlyMap<string, string | null>,
 ) {
+  const near = view ? nearViewers(view) : () => true;
   const target = events.find((e) => e.seq === o.undid);
   const shown =
     view && target
@@ -95,15 +102,55 @@ export function undoView(
     command: gmOnly ? null : o.command,
     files: gmOnly
       ? []
-      : o.files.map((path) =>
-          restoredFile(path, view, prior.get(path) ?? null),
-        ),
+      : o.files
+          .filter((path) => near(path, prior.get(path) ?? null))
+          .map((path) => restoredFile(path, view, prior.get(path) ?? null)),
     voided: gmOnly ? [] : o.voided,
     summary: shown,
     hidden: shown === null,
   };
 }
 export type UndoView = ReturnType<typeof undoView>;
+
+/**
+ * Whether a player view may hear that undo restored a file: any file but a person's, a thing's
+ * or a knowledge file; one of those only when it is a viewer's, or its holder is or was where a
+ * viewer is (as the file was before the undo, or is now). Elsewhere, a restored file would tell
+ * whom the undone event touched where no party member saw it (a condition ending on time, an
+ * NPC's counter).
+ */
+const nearViewers = ({ lens, entities }: UndoViewing) => {
+  if (lens.kind === "gm") return () => true;
+  const places = new Set(
+    lens.viewers.flatMap((v) => {
+      const at = entities.get(v)?.header.at;
+      return at ? [at] : [];
+    }),
+  );
+  const near = (h: EntityHeader | undefined) =>
+    h !== undefined &&
+    (lens.viewers.includes(h.id) ||
+      (h.at !== null && (lens.viewers.includes(h.at) || places.has(h.at))));
+  return (path: string, prior: string | null) => {
+    if (path.startsWith("knowledge/")) {
+      const holder = path.slice("knowledge/".length, -".md".length);
+      return (
+        lens.viewers.includes(holder) || near(entities.get(holder)?.header)
+      );
+    }
+    const folder = path.slice(0, path.indexOf("/"));
+    if (!ENTITY_FOLDERS.includes(folder) || folder === "places") return true;
+    let was: EntityHeader | undefined;
+    if (prior !== null)
+      try {
+        was = parseEntityFile(prior).header ?? undefined;
+      } catch {
+        was = undefined;
+      }
+    const now = [...entities.values()].find((e) => e.path === path)?.header;
+    return near(now) || near(was);
+  };
+};
 
 /** .bardo/undo/<seq>.json: what each file held before event <seq>. */
 export interface UndoBlob {

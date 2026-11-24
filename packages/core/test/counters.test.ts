@@ -98,7 +98,9 @@ describe("counter", () => {
   });
   it("reports a value at 0 or below, and gives it no other meaning", () => {
     const p = ok(run("-8"));
-    expect(p.warnings.map((w) => w.code)).toEqual(["COUNTER_AT_ZERO"]);
+    expect((p.output as { atOrBelowZero: boolean }).atOrBelowZero).toBe(true);
+    // the warning follows the view (counterWarnings): an NPC's counter is the GM's
+    expect(p.warnings).toEqual([]);
     expect(ok(run("-10")).output).toMatchObject({
       after: -2,
       atOrBelowZero: true,

@@ -87,6 +87,31 @@ export function placeOfEntity(
     : null;
 }
 
+/**
+ * Who sees a change to `e` happen: everyone at its place as people stand at `minute`, and the
+ * entity itself when it is a person; nobody where it is in no place but itself.
+ */
+export function presentAt(
+  e: Entity,
+  entities: ReadonlyMap<string, Entity>,
+  calendar: CalendarDef | null,
+  minute: number,
+): string[] {
+  const standing = standingAt(entities, calendar, minute);
+  const seen = witnessesOf(standing, {
+    place: placeOfEntity(e, standing),
+    gm: false,
+    who: null,
+  });
+  const present = "_tag" in seen ? [] : [...seen.holders];
+  if (
+    (e.header.kind === "character" || e.header.kind === "npc") &&
+    !present.includes(e.header.id)
+  )
+    present.push(e.header.id);
+  return present.sort();
+}
+
 const listed = (items: readonly string[]) =>
   items.map((k) => k.trim().toLowerCase());
 

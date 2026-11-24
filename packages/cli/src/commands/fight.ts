@@ -16,6 +16,8 @@ import {
   fightView,
   type Lens,
   parseEngine,
+  seenOf,
+  sidesOf,
   voidedRolls,
 } from "@bardo/core";
 import { Effect } from "effect";
@@ -23,6 +25,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
 import type { Committed, Store } from "../store.ts";
 import {
+  beliefsBefore,
   calendarOf,
   cryptoRng,
   guarded,
@@ -74,10 +77,11 @@ const fightCommitted = (
 ) =>
   Effect.gen(function* () {
     const { map } = yield* store.entities;
+    const { knew } = yield* beliefsBefore(store, lens, r.seq);
     return {
       command: r.plan.command,
       revision: r.seq,
-      data: fightView(lens, map, r.plan.output),
+      data: fightView(lens, map, r.plan.output, knew),
       warnings: r.plan.warnings,
       text: (v) => [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
     } satisfies Shown<FightView>;
@@ -294,18 +298,22 @@ const fightEnd = Command.make(
             const { dice, events } = yield* store.logs;
             const voided = voidedRolls(dice.lines);
             const effects = fightEffectsOf(events.lines);
-            const rolls = dice.lines.flatMap((d) =>
-              d.type === "roll" && d.effect === undefined
-                ? [
-                    {
-                      seq: d.seq,
-                      check: d.check,
-                      band: d.band ?? null,
-                      voided: voided.has(d.id),
-                    },
-                  ]
-                : [],
-            );
+            const bySeq = new Map(events.lines.map((e) => [e.seq, e]));
+            const rolls = dice.lines.flatMap((d) => {
+              if (d.type !== "roll" || d.effect !== undefined) return [];
+              const data = bySeq.get(d.seq)?.data ?? {};
+              return [
+                {
+                  seq: d.seq,
+                  check: d.check,
+                  band: d.band ?? null,
+                  voided: voided.has(d.id),
+                  gm: d.gm === true,
+                  sides: sidesOf(data),
+                  ...seenOf(data),
+                },
+              ];
+            });
             return decideFightEnd(
               { note: opt(input.note), rolls, effects },
               { config, entities: map },

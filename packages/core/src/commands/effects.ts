@@ -6,16 +6,18 @@ import {
   rollExpr,
   statNames,
 } from "../dice/expr.ts";
-import {
-  CONDITION,
-  type EntityHeader,
-  MAX_CONDITIONS,
-} from "../entity/entityFile.ts";
+import { type EntityHeader, MAX_CONDITIONS } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { inFight, leaveFight, oneSideLeft } from "../fight/tracker.ts";
+import {
+  DEFEATED,
+  defeatAfter,
+  inFight,
+  oneSideLeft,
+} from "../fight/tracker.ts";
 import type { Rng } from "../rng.ts";
 import {
   COST,
+  durationText,
   type Effect,
   type EffectAction,
   effectText,
@@ -32,7 +34,7 @@ import { parseDuration } from "../time/duration.ts";
 import { dropTimer, setTimer, withHeaderEdits } from "../time/timers.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
-import { DEFEATED, MAX_COUNTER } from "./counter.ts";
+import { MAX_COUNTER } from "./counter.ts";
 import type { FileWrite, RollDraft } from "./plan.ts";
 import { addsSecretStat, rollIdFor, statsOf } from "./stats.ts";
 
@@ -44,6 +46,10 @@ export interface EffectWorld {
   /** The campaign's defeat rule (bardo.json combat.defeat), applied while a fight runs. */
   readonly defeat: Defeat | null;
   readonly minutesPerDay: number;
+  /** The party, whose characters' counters the party sees. */
+  readonly party?: readonly string[];
+  /** A --gm check: it may not take anyone out of the running fight, which every view shows. */
+  readonly gm?: boolean;
 }
 
 /** One effect as it was applied. */
@@ -61,6 +67,10 @@ export type AppliedEffect =
       readonly before: number | null;
       readonly after: number;
       readonly secret: boolean;
+      /** A party character's counter: the party's to see. Any other is the GM's. */
+      readonly party: boolean;
+      /** Set with =n, whose amount tells the value before it. */
+      readonly setValue: boolean;
     }
   | {
       readonly kind: "condition";
@@ -87,8 +97,6 @@ const bandEffects = (rule: Rule, band: string | null) =>
 
 export const namesTarget = (rule: Rule) =>
   rule.effects.some((e) => e.action.who === "target");
-export const namesSelf = (rule: Rule) =>
-  rule.effects.some((e) => e.action.who === "self");
 
 /** The dice expression with the holder's stat values in place of their names. */
 function withStats(expr: Expr, stats: Readonly<Record<string, number>>): Expr {
@@ -118,6 +126,7 @@ function bandRefusal(
 ): Refusal | null {
   const counters = new Map<string, { lo: number; hi: number } | null>();
   const conditions = new Map<string, Set<string>>();
+  const startOf = new Map<string, number | null>();
   let timers = world.engine.timers?.length ?? 0;
   for (const { e, sides } of items) {
     const a = e.action;
@@ -224,6 +233,32 @@ function bandRefusal(
         `The check's effect “${effectText(e)}” could take ${a.counter} beyond -1,000,000,000 to 1,000,000,000.`,
       );
     counters.set(key, next);
+    if (!startOf.has(key))
+      startOf.set(
+        key,
+        has ? (holder.header.counters[a.counter] ?? null) : null,
+      );
+  }
+  const d = world.defeat;
+  const fight = world.engine.fight;
+  if (world.gm && d && fight) {
+    const inIt = new Set(inFight(fight).map((c) => c.id));
+    for (const [key, range] of counters) {
+      const [id, counter] = key.split("\u0000") as [string, string];
+      const start = startOf.get(key) ?? null;
+      if (
+        counter === d.counter &&
+        inIt.has(id) &&
+        range !== null &&
+        range.lo <= d.atMost &&
+        (start === null || start > d.atMost)
+      )
+        return refuse(
+          "GM_DEFEAT",
+          `This --gm check could bring ${id}'s ${counter} to the defeat rule's ${counter}<=${d.atMost} and take them out of the fight, which every view of it shows.`,
+          "Roll it without --gm, or leave the fight out of it.",
+        );
+    }
   }
   return null;
 }
@@ -349,12 +384,7 @@ export function applyEffects(
         effect: text,
         condition: a.condition,
         op: a.op,
-        lasts:
-          a.duration === null
-            ? null
-            : a.duration.kind === "rounds"
-              ? `${a.duration.rounds}r`
-              : a.duration.text,
+        lasts: a.duration === null ? null : durationText(a.duration),
         changed: has !== (a.op === "add"),
       });
       continue;
@@ -403,23 +433,11 @@ export function applyEffects(
       before,
       after,
       secret,
+      party: (world.party ?? []).includes(id),
+      setValue: c.kind === "set",
     });
   }
   const touched = [...headers.keys()];
-  for (const [key] of counterBefore) {
-    const [id, counter] = key.split("\u0000") as [string, string];
-    const h = headers.get(id);
-    const after = h?.counters[counter];
-    if (
-      after !== undefined &&
-      after <= 0 &&
-      !Object.hasOwn(h?.secret ?? {}, counter)
-    )
-      warnings.push({
-        code: "COUNTER_AT_ZERO",
-        message: `${h?.name ?? id}'s ${counter} is ${after}. What that means is the campaign's rules' call, not Bardo's.`,
-      });
-  }
   const defeat = defeatAfter(
     world.engine.fight,
     world.defeat,
@@ -458,60 +476,35 @@ export function applyEffects(
   };
 }
 
-/** A counter that changed in an event: from what, to what. */
-export interface CounterMove {
-  readonly id: string;
-  readonly counter: string;
-  readonly before: number | null;
-  readonly after: number | null;
-}
-
 /**
- * Who the campaign's defeat rule takes out of the running fight after these counter changes: a
- * combatant still in it whose defeat counter the changes brought from above the threshold to it
- * or below. Returns the fight with them out (reason "defeated"), or the fight as it was.
+ * One applied effect as a view may see it: its holder as the view names them. A player view
+ * shows a party character's counter from the value the party believed (`before`), an NPC's or a
+ * thing's only by how much it changed (not that, for =n), and a secret counter not at all.
  */
-export function defeatAfter(
-  fight: Fight | null,
-  defeat: Defeat | null,
-  moves: readonly CounterMove[],
-): { fight: Fight | null; defeated: string[] } {
-  if (fight === null || defeat === null) return { fight, defeated: [] };
-  const inIt = new Set(inFight(fight).map((c) => c.id));
-  const defeated = [
-    ...new Set(
-      moves
-        .filter(
-          (m) =>
-            m.counter === defeat.counter &&
-            inIt.has(m.id) &&
-            m.after !== null &&
-            m.after <= defeat.atMost &&
-            (m.before === null || m.before > defeat.atMost),
-        )
-        .map((m) => m.id),
-    ),
-  ];
-  let f = fight;
-  for (const id of defeated) f = leaveFight(f, id, DEFEATED);
-  return { fight: f, defeated };
-}
-
-export const isConditionName = (s: string) => CONDITION.test(s);
-
-/** One applied effect as a view may see it: its holder as the view names them, a secret counter's numbers hidden. */
-export function appliedView(a: AppliedEffect, lens: Lens) {
+export function appliedView(
+  a: AppliedEffect,
+  lens: Lens,
+  before: number | null = a.kind === "counter" ? a.before : null,
+) {
   const who = lens.display(a.who);
   if (a.kind === "condition") return { ...a, who };
+  const player = lens.kind !== "gm";
   const hide: {
     amount?: Hidden;
-    before?: Hidden;
+    before?: Hidden | number | null;
     after?: Hidden;
     roll?: null;
-  } =
-    a.secret && lens.kind !== "gm"
+  } = !player
+    ? {}
+    : a.secret
       ? { amount: HIDDEN, before: HIDDEN, after: HIDDEN, roll: null }
-      : {};
+      : !a.party
+        ? {
+            before: HIDDEN,
+            after: HIDDEN,
+            ...(a.setValue ? { amount: HIDDEN } : {}),
+          }
+        : { before };
   return { ...a, ...hide, who };
 }
 export type AppliedView = ReturnType<typeof appliedView>;

@@ -1,5 +1,9 @@
+import type { Defeat } from "../campaign/config.ts";
 import type { Warning } from "../errors.ts";
 import type { Combatant, Fight } from "../state.ts";
+
+/** The condition Bardo adds to a combatant whom the campaign's defeat rule takes out of a fight. */
+export const DEFEATED = "defeated";
 
 export const MAX_COMBATANTS = 32;
 
@@ -82,3 +86,42 @@ export const oneSideLeft = (f: Fight | null): Warning[] => {
         },
       ];
 };
+
+/** A counter that changed in an event: from what, to what. */
+export interface CounterMove {
+  readonly id: string;
+  readonly counter: string;
+  readonly before: number | null;
+  readonly after: number | null;
+}
+
+/**
+ * Who the campaign's defeat rule takes out of the running fight after these counter changes: a
+ * combatant still in it whose defeat counter the changes brought from above the threshold to it
+ * or below. Returns the fight with them out (reason "defeated"), or the fight as it was.
+ */
+export function defeatAfter(
+  fight: Fight | null,
+  defeat: Defeat | null,
+  moves: readonly CounterMove[],
+): { fight: Fight | null; defeated: string[] } {
+  if (fight === null || defeat === null) return { fight, defeated: [] };
+  const inIt = new Set(inFight(fight).map((c) => c.id));
+  const defeated = [
+    ...new Set(
+      moves
+        .filter(
+          (m) =>
+            m.counter === defeat.counter &&
+            inIt.has(m.id) &&
+            m.after !== null &&
+            m.after <= defeat.atMost &&
+            (m.before === null || m.before > defeat.atMost),
+        )
+        .map((m) => m.id),
+    ),
+  ];
+  let f = fight;
+  for (const id of defeated) f = leaveFight(f, id, DEFEATED);
+  return { fight: f, defeated };
+}

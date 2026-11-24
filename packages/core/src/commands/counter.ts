@@ -7,14 +7,16 @@ import {
   validKey,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
-import { leaveFight, oneSideLeft } from "../fight/tracker.ts";
+import { DEFEATED, defeatAfter, oneSideLeft } from "../fight/tracker.ts";
 import { durationText, parseDurationText } from "../rules/effects.ts";
 import { MAX_CLOCK_MINUTES, MAX_TIMERS, type Timer } from "../state.ts";
+import type { CalendarDef } from "../time/calendar.ts";
 import { parseDuration } from "../time/duration.ts";
 import { dropTimer, setTimer, timerOf } from "../time/timers.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { engineOf, type Noop, type Plan, plan, validLine } from "./plan.ts";
+import { presentAt } from "./set.ts";
 
 export const MAX_COUNTER = 1_000_000_000;
 
@@ -30,28 +32,73 @@ export interface CounterOutput {
   readonly atOrBelowZero: boolean;
   readonly reason: string | null;
   readonly secret: boolean;
+  /** Set with =n, whose value tells the value before it. */
+  readonly setValue: boolean;
+  /** A party character's counter: the party's to see. Any other is the GM's. */
+  readonly party: boolean;
+  /** Who was there to see a defeat it caused. */
+  readonly present: readonly string[];
   /** The campaign's defeat rule took them out of the running fight (combat.defeat). */
   readonly defeated?: true;
 }
 
 /**
- * A counter change as the view may see it: the entity named as the view knows it, and a counter
- * that is also under secret: with no value at all (review m2 F5). Whether it reached 0 is then
- * unknown, null: never the string [hidden], which would read as a yes (review m2 r2 R7).
+ * A counter change as the view may see it: the entity named as the view knows it. A player view
+ * shows a party character's counter from the value the party believed (`before`, the belief rule
+ * for counters), an NPC's or a thing's only by how much it changed (and not that, for =n). A
+ * counter that is also under secret: has no value at all in any view (review m2 F5; scene --gm
+ * shows it). Whether it reached 0
+ * is then unknown, null: never the string [hidden], which would read as a yes (review m2 r2
+ * R7). A defeat shows to a view one of whose viewers was there.
  */
-export function counterView(o: CounterOutput, lens: Lens) {
+export function counterView(
+  o: CounterOutput,
+  lens: Lens,
+  before: number | null = o.before,
+) {
   const who = lens.display(o.id);
+  const { present, ...rest } = o;
+  const player = lens.kind !== "gm";
   const values: {
-    before?: Hidden;
+    before?: Hidden | number | null;
     after?: Hidden;
     delta?: Hidden;
     atOrBelowZero?: null;
   } = o.secret
     ? { before: HIDDEN, after: HIDDEN, delta: HIDDEN, atOrBelowZero: null }
-    : {};
-  return { ...o, ...values, id: who.id, name: who.name };
+    : !player
+      ? {}
+      : !o.party
+        ? {
+            before: HIDDEN,
+            after: HIDDEN,
+            ...(o.setValue ? { delta: HIDDEN } : {}),
+            atOrBelowZero: null,
+          }
+        : { before };
+  const defeated =
+    o.defeated && (!player || present.some((p) => lens.viewers.includes(p)));
+  const { defeated: _d, ...shown } = rest;
+  return {
+    ...shown,
+    ...values,
+    ...(defeated ? { defeated: true as const } : {}),
+    id: who.id,
+    name: who.name,
+  };
 }
 export type CounterView = ReturnType<typeof counterView>;
+
+/** COUNTER_AT_ZERO when the view sees a counter reach 0 or below. */
+export const counterWarnings = (v: CounterView): Warning[] =>
+  v.atOrBelowZero === true
+    ? [
+        {
+          code: "COUNTER_AT_ZERO",
+          message: `${v.counter} is ${String(v.after)}. What that means is the campaign's rules' call, not Bardo's.`,
+        },
+      ]
+    : [];
 
 export interface ConditionOutput {
   readonly id: string;
@@ -60,14 +107,47 @@ export interface ConditionOutput {
   readonly conditions: readonly string[];
   /** How long the condition added lasts (`2r`, `10m`), when it has a duration. */
   readonly lasts?: string;
+  /** Who saw it: whoever is where the holder is. */
+  readonly present: readonly string[];
 }
 
-/** A condition change as the view may see it: the entity named as the view knows it. */
-export function conditionView(o: ConditionOutput, lens: Lens) {
+/**
+ * A condition change as the view may see it: the entity named as the view knows it, whether one
+ * of its viewers saw it, and its conditions as the view believes them (`known`, the belief rule
+ * for conditions).
+ */
+export function conditionView(
+  o: ConditionOutput,
+  lens: Lens,
+  known: readonly string[] = o.conditions,
+) {
   const who = lens.display(o.id);
-  return { ...o, id: who.id, name: who.name };
+  const { present, ...rest } = o;
+  const gm = lens.kind === "gm";
+  return {
+    ...rest,
+    conditions: gm ? o.conditions : known,
+    partySaw: gm || present.some((p) => lens.viewers.includes(p)),
+    id: who.id,
+    name: who.name,
+  };
 }
 export type ConditionView = ReturnType<typeof conditionView>;
+
+/** Who sees a change to `e` happen (presentAt), or the entity alone when the world to tell is not given. */
+const presentOf = (
+  e: Entity,
+  world: {
+    readonly entities?: ReadonlyMap<string, Entity>;
+    readonly calendar?: CalendarDef | null;
+  },
+  minute: number,
+) =>
+  world.entities
+    ? presentAt(e, world.entities, world.calendar ?? null, minute)
+    : isPerson(e)
+      ? [e.header.id]
+      : [];
 
 export function decideCounter(
   input: {
@@ -80,6 +160,11 @@ export function decideCounter(
     readonly entity: Entity | null;
     /** The campaign's defeat rule, while the combat module is on. */
     readonly defeat?: Defeat | null;
+    /** The party, whose characters' counters the party sees. */
+    readonly party?: readonly string[];
+    /** Who is where, for who sees a defeat; the entity alone when absent. */
+    readonly entities?: ReadonlyMap<string, Entity>;
+    readonly calendar?: CalendarDef | null;
   },
   ctx: CommitContext,
 ): Plan<CounterOutput> | Refusal {
@@ -121,35 +206,22 @@ export function decideCounter(
       "A counter stays between -1,000,000,000 and 1,000,000,000.",
     );
   const engine = engineOf(ctx);
-  const fight = engine.fight;
-  const d = world.defeat ?? null;
-  const defeated =
-    fight !== null &&
-    d !== null &&
-    name === d.counter &&
-    after <= d.atMost &&
-    (before === null || before > d.atMost) &&
-    fight.order.some((c) => c.id === e.header.id && c.left === null);
+  const out = defeatAfter(engine.fight, world.defeat ?? null, [
+    { id: e.header.id, counter: name, before, after },
+  ]);
+  const defeated = out.defeated.length > 0;
   const header = {
     ...e.header,
     counters: { ...e.header.counters, [name]: after },
-    ...(defeated && !e.header.conditions.includes(DEFEATED_CONDITION)
-      ? { conditions: [...e.header.conditions, DEFEATED_CONDITION] }
+    ...(defeated && !e.header.conditions.includes(DEFEATED)
+      ? { conditions: [...e.header.conditions, DEFEATED] }
       : {}),
   };
   const secret = Object.hasOwn(e.header.secret, name);
   const warnings: Warning[] = [];
-  if (after <= 0 && !secret)
-    warnings.push({
-      code: "COUNTER_AT_ZERO",
-      message: `${name} is ${after}. What that means is the campaign's rules' call, not Bardo's.`,
-    });
   const why = input.reason ? ` (${input.reason})` : "";
-  const afterFight =
-    defeated && fight
-      ? leaveFight(fight, e.header.id, DEFEATED_CONDITION)
-      : null;
-  if (afterFight) warnings.push(...oneSideLeft(afterFight));
+  if (defeated) warnings.push(...oneSideLeft(out.fight));
+  const present = defeated ? presentOf(e, world, ctx.minute) : [];
   return plan({
     command: "counter",
     summary: `${
@@ -165,10 +237,11 @@ export function decideCounter(
       reason: input.reason,
       witnesses: isPerson(e) ? [e.header.id] : [],
       ...(sign === "=" ? { set: true } : {}),
-      ...(defeated ? { defeated: true } : {}),
+      ...(secret ? { secret: true } : {}),
+      ...(defeated ? { defeated: true, present } : {}),
     },
     changes: [{ path: e.path, content: serializeEntityFile(header, e.body) }],
-    ...(afterFight ? { state: { ...engine, fight: afterFight } } : {}),
+    ...(defeated ? { state: { ...engine, fight: out.fight } } : {}),
     output: {
       id: e.header.id,
       counter: name,
@@ -178,19 +251,21 @@ export function decideCounter(
       atOrBelowZero: after <= 0,
       reason: input.reason,
       secret,
+      setValue: sign === "=",
+      party: (world.party ?? []).includes(e.header.id),
+      present,
       ...(defeated ? { defeated: true as const } : {}),
     },
     warnings,
   });
 }
 
-/** The condition Bardo adds to a combatant whom the campaign's defeat rule takes out of a fight. */
-export const DEFEATED = "defeated";
-const DEFEATED_CONDITION = DEFEATED;
-
 /** What a timed condition needs: the engine (from the commit), and whether rounds can count. */
 export interface ConditionWorld {
   readonly entity: Entity | null;
+  /** Who is where, for who sees the change: those at the holder's place; the holder alone when absent. */
+  readonly entities?: ReadonlyMap<string, Entity>;
+  readonly calendar?: CalendarDef | null;
   /** Whether the combat module is on: a duration in rounds needs it. */
   readonly combatOn?: boolean;
   readonly minutesPerDay?: number;
@@ -281,12 +356,14 @@ export function decideCondition(
   const parsed =
     forText === null ? null : parseDurationText(forText.trim().toLowerCase());
   const lasts = parsed === null ? null : durationText(parsed);
+  const present = presentOf(e, world, ctx.minute);
   const output: ConditionOutput = {
     id,
     condition: name,
     op: input.op,
     conditions,
     ...(lasts === null || input.op === "remove" ? {} : { lasts }),
+    present,
   };
   const timers =
     input.op === "remove" || timer === null
@@ -311,7 +388,8 @@ export function decideCondition(
       op: input.op,
       name,
       ...(lasts !== null && input.op === "add" ? { lasts } : {}),
-      witnesses: isPerson(e) ? [id] : [],
+      had: has,
+      witnesses: present,
     },
     changes:
       has === (input.op === "add")

@@ -1,4 +1,5 @@
 import { type FileWrite, isRemoval } from "../commands/plan.ts";
+import { presentAt } from "../commands/set.ts";
 import {
   type EntityHeader,
   parseEntityFile,
@@ -7,6 +8,7 @@ import {
 import type { EngineState, Fight, Timer } from "../state.ts";
 import type { Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
+import type { CalendarDef } from "./calendar.ts";
 import { formatDuration } from "./duration.ts";
 
 const sameTimer = (a: Pick<Timer, "holder" | "condition">) => (b: Timer) =>
@@ -156,13 +158,73 @@ export function timeLeft(
   );
 }
 
-/** What an event stores about the conditions that ended in it. */
-export const endedData = (ended: readonly Ended[]) =>
-  ended.map((e) => ({ holder: e.holder, condition: e.condition }));
+/** A condition that ended, and who saw it end. */
+export interface EndedSeen extends Ended {
+  readonly witnesses: readonly string[];
+}
 
-/** The conditions that ended, as a view names their holders. */
-export const endedView = (ended: readonly Ended[], lens: Lens) =>
-  ended.map((e) => ({ who: lens.display(e.holder), condition: e.condition }));
+/** The entities as an event leaves them: those its files write, read from the new text. */
+export function entitiesAfter(
+  entities: ReadonlyMap<string, Entity>,
+  changes: readonly FileWrite[],
+): Map<string, Entity> {
+  const out = new Map(entities);
+  for (const [id, e] of entities) {
+    const c = changes.find((x) => x.path === e.path);
+    if (!c || isRemoval(c)) continue;
+    const parsed = parseEntityFile(c.content);
+    if (parsed.header) out.set(id, { ...e, header: parsed.header });
+  }
+  return out;
+}
+
+/**
+ * Who saw each condition end: whoever is where its holder is once the event is done (its files
+ * written, at `minute`), and the holder.
+ */
+export function endedWitnessed(
+  ended: readonly Ended[],
+  entities: ReadonlyMap<string, Entity>,
+  changes: readonly FileWrite[],
+  calendar: CalendarDef | null,
+  minute: number,
+): EndedSeen[] {
+  if (ended.length === 0) return [];
+  const after = entitiesAfter(entities, changes);
+  return ended.map((x) => {
+    const e = after.get(x.holder);
+    return {
+      ...x,
+      witnesses: e ? presentAt(e, after, calendar, minute) : [],
+    };
+  });
+}
+
+/** What an event stores about the conditions that ended in it, and who saw each end. */
+export const endedData = (ended: readonly EndedSeen[]) =>
+  ended.map((e) => ({
+    holder: e.holder,
+    condition: e.condition,
+    witnesses: e.witnesses,
+  }));
+
+/**
+ * The conditions that ended, as a view names their holders: for a player view, only those it
+ * knew of (`knew`, just before the event) and saw end, one of its viewers there.
+ */
+export const endedView = (
+  ended: readonly (Ended & { readonly witnesses?: readonly string[] })[],
+  lens: Lens,
+  knew: (holder: string, condition: string) => boolean = () => true,
+) =>
+  ended
+    .filter(
+      (e) =>
+        lens.kind === "gm" ||
+        (knew(e.holder, e.condition) &&
+          (e.witnesses ?? []).some((w) => lens.viewers.includes(w))),
+    )
+    .map((e) => ({ who: lens.display(e.holder), condition: e.condition }));
 export type EndedView = ReturnType<typeof endedView>;
 
 /** "; Gob is no longer bleeding" for an event's summary, or "" when nothing ended. */

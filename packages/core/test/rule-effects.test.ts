@@ -2,10 +2,13 @@
 // Bardo rolls and applies them in the check's own event; every refusal comes before any die.
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { defaultConfig } from "../src/campaign/config.ts";
 import type { EffectWorld } from "../src/commands/effects.ts";
 import type { Plan } from "../src/commands/plan.ts";
 import {
   decideRoll,
+  effectsView,
+  effectsWarnings,
   type RollInput,
   type RollOutput,
   type RuleLookup,
@@ -28,6 +31,7 @@ import {
   ruleHash,
 } from "../src/rules/rule.ts";
 import { defaultEngine, type EngineState } from "../src/state.ts";
+import { makeLens } from "../src/views/lens.ts";
 import type { CommitContext, Entity } from "../src/world.ts";
 import { lcgRng, written } from "./helpers.ts";
 
@@ -410,8 +414,20 @@ describe("rolling a check with effects", () => {
     ]);
     expect(p.summary).toContain("Gob hp 7 to 0 (1d8+STR = 7)");
     expect(p.summary).toContain("Ana ammo 2 to 1");
-    expect(p.warnings.map((w) => w.code)).toContain("COUNTER_AT_ZERO");
     const fx = "effects" in p.output ? p.output.effects : undefined;
+    // the warning follows the view: the GM's sees Gob reach 0
+    expect(
+      fx &&
+        effectsWarnings(
+          effectsView(
+            fx,
+            makeLens(
+              { kind: "gm" },
+              { config: defaultConfig("T"), entities: new Map(), claims: [] },
+            ),
+          ),
+        ).map((w) => w.code),
+    ).toEqual(["COUNTER_AT_ZERO"]);
     expect(fx?.band).toBe("hit");
     expect(fx?.applied.map((a) => a.band)).toEqual(["cost", "hit", "hit"]);
   });

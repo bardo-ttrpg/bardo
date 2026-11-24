@@ -8,7 +8,16 @@ import {
 } from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { type Tally, tally, tallyText } from "../fight/tally.ts";
+import {
+  aggregateDamage,
+  type FightCheck,
+  fightEndText,
+  type Hit,
+  sawCheck,
+  type Tally,
+  tally,
+  tallyText,
+} from "../fight/tally.ts";
 import {
   currentOf,
   inFight,
@@ -32,11 +41,12 @@ import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { formatDuration } from "../time/duration.ts";
 import { type Fired, passTime } from "../time/schedule.ts";
 import {
-  type Ended,
+  type EndedSeen,
   endConditions,
   endedData,
   endedSummary,
   endedView,
+  endedWitnessed,
   passTimers,
   roundEnding,
 } from "../time/timers.ts";
@@ -124,7 +134,7 @@ export type FightOutput = FightStatus &
         /** The clock minutes the new round added (combat.round), when it added any. */
         readonly minutes?: number;
         readonly fired?: readonly Fired[];
-        readonly ended?: readonly Ended[];
+        readonly ended?: readonly EndedSeen[];
       }
     | { readonly action: "join"; readonly id: string }
     | {
@@ -134,26 +144,17 @@ export type FightOutput = FightStatus &
       }
     | {
         readonly action: "end";
+        /** Every check of the fight: the GM's tally. */
         readonly tally: Tally;
         readonly tallyText: string;
         readonly note: string | null;
+        /** Each check rolled in the fight, and who saw it: each view tallies those it saw. */
+        readonly checks: readonly FightCheck[];
         /** Each counter decrease a check's effects made in the fight, by whom on whom. */
         readonly hits?: readonly Hit[];
-        readonly ended?: readonly Ended[];
+        readonly ended?: readonly EndedSeen[];
       }
   );
-
-/** One counter decrease a check's effect made: by `from` (its self) on `to`. */
-export interface Hit {
-  readonly from: string;
-  readonly to: string;
-  readonly counter: string;
-  readonly amount: number;
-  /** A GM-only check: no player view counts it. */
-  readonly gm: boolean;
-  /** A secret counter: no player view counts it. */
-  readonly secret: boolean;
-}
 
 /** The damage a fight's end shows the view, only when there is some it may see. */
 const damageField = (o: FightOutput, lens: Lens) => {
@@ -161,10 +162,16 @@ const damageField = (o: FightOutput, lens: Lens) => {
   return d.length ? { damage: d } : {};
 };
 
-/** Per combatant, what the checks' effects took from others and what they lost, by counter. */
+const viewersOf = (lens: Lens) => (lens.kind === "gm" ? null : lens.viewers);
+
+/**
+ * Per combatant, what the checks' effects took from others and what they lost, by counter, of
+ * the checks the view saw (sawCheck); a player view leaves secret counters out.
+ */
 export function damageOf(hits: readonly Hit[], lens: Lens) {
+  const viewers = viewersOf(lens);
   return aggregateDamage(
-    hits.filter((h) => lens.kind === "gm" || (!h.gm && !h.secret)),
+    hits.filter((h) => sawCheck(h, viewers) && (viewers === null || !h.secret)),
     (id) => lens.display(id),
   ).map((d) => ({
     ...d,
@@ -172,51 +179,7 @@ export function damageOf(hits: readonly Hit[], lens: Lens) {
     taken: redactKeys(lens, d.taken),
   }));
 }
-
-function aggregateDamage(
-  shown: readonly Hit[],
-  display: (id: string) => { readonly id?: string; readonly name: string },
-) {
-  const ids = [...new Set(shown.flatMap((h) => [h.from, h.to]))];
-  const add = (m: Record<string, number>, k: string, n: number) => {
-    m[k] = (m[k] ?? 0) + n;
-  };
-  return ids.map((id) => {
-    const dealt: Record<string, number> = {};
-    const taken: Record<string, number> = {};
-    for (const h of shown) {
-      if (h.from === id) add(dealt, h.counter, h.amount);
-      if (h.to === id) add(taken, h.counter, h.amount);
-    }
-    return { who: display(id), dealt, taken };
-  });
-}
 export type Damage = ReturnType<typeof damageOf>;
-
-const mapText = (m: Readonly<Record<string, number>>) =>
-  Object.entries(m)
-    .map(([k, n]) => `${n} ${k}`)
-    .join(", ");
-
-/** "Ana dealt 7 hp and took 3 hp; Gob took 7 hp" from per-combatant damage. */
-export const damageText = (
-  d: readonly {
-    readonly who: { readonly name: string };
-    readonly dealt: Readonly<Record<string, number>>;
-    readonly taken: Readonly<Record<string, number>>;
-  }[],
-) =>
-  d
-    .map((x) =>
-      [
-        Object.keys(x.dealt).length ? `dealt ${mapText(x.dealt)}` : "",
-        Object.keys(x.taken).length ? `took ${mapText(x.taken)}` : "",
-      ]
-        .filter(Boolean)
-        .join(" and "),
-    )
-    .map((t, i) => `${d[i]?.who.name ?? "?"} ${t}`)
-    .join("; ");
 
 /** The fact or counter keys of an entity that are also under its secret: (secret stats). */
 export const secretStats = (e: Entity | null | undefined): string[] =>
@@ -236,6 +199,8 @@ export function fightView(
   lens: Lens,
   entities: ReadonlyMap<string, Entity>,
   o: FightOutput,
+  /** Whether the view knew of a condition just before this event, for the ones that ended. */
+  knew?: (holder: string, condition: string) => boolean,
 ) {
   const recorded = new Set(
     o.order.filter((c) => c.secretInit).map((c) => c.id),
@@ -268,23 +233,40 @@ export function fightView(
           })),
         }
       : {}),
-    ...("tallyText" in o ? { tallyText: o.tallyText } : {}),
+    ...("checks" in o
+      ? { tallyText: tallyText(viewTally(o.checks, lens)) }
+      : {}),
     ...("note" in o ? { note: o.note } : {}),
     ...(o.standing === undefined ? {} : { standing: o.standing }),
     ...("minutes" in o && o.minutes !== undefined
       ? { minutes: o.minutes }
       : {}),
     ...("fired" in o && o.fired?.length ? firedView(lens, o.fired) : {}),
-    ...("ended" in o && o.ended?.length
-      ? { ended: endedView(o.ended, lens) }
-      : {}),
+    ...shownEnded(o, lens, knew),
     ...damageField(o, lens),
-    ...("tally" in o
-      ? { tally: { ...o.tally, bands: redactKeys(lens, o.tally.bands) } }
+    ...("checks" in o
+      ? (() => {
+          const t = viewTally(o.checks, lens);
+          return { tally: { ...t, bands: redactKeys(lens, t.bands) } };
+        })()
       : {}),
   };
 }
 export type FightView = ReturnType<typeof fightView>;
+
+/** The tally of the checks of a fight that the view saw (sawCheck). */
+const viewTally = (checks: readonly FightCheck[], lens: Lens) =>
+  tally(checks.filter((c) => sawCheck(c, viewersOf(lens))));
+
+const shownEnded = (
+  o: FightOutput,
+  lens: Lens,
+  knew?: (holder: string, condition: string) => boolean,
+) => {
+  const ended =
+    "ended" in o && o.ended?.length ? endedView(o.ended, lens, knew) : [];
+  return ended.length ? { ended } : {};
+};
 
 export function decideFightStart(
   input: {
@@ -575,14 +557,21 @@ export function decideFightTurn(
     world.entities,
     clockTimers.changes,
   );
-  const ended = [...clockTimers.ended, ...roundEnded.ended];
+  const ended = endedWitnessed(
+    [...clockTimers.ended, ...roundEnded.ended],
+    world.entities,
+    roundEnded.changes,
+    world.calendar ?? null,
+    to,
+  );
   const who = current.id;
   const span = minutes
     ? ` (${formatDuration(minutes, minutesPerDay(world.calendar ?? null))} passed)`
     : "";
+  const shown = `Round ${next.round}: ${nameOf(world, who)}'s turn${input.note ? ` (${input.note})` : ""}${span}`;
   return plan({
     command: "fight",
-    summary: `Round ${next.round}: ${nameOf(world, who)}'s turn${input.note ? ` (${input.note})` : ""}${span}${endedSummary(ended, (id) => nameOf(world, id))}`,
+    summary: `${shown}${endedSummary(ended, (id) => nameOf(world, id))}`,
     data: {
       action: "turn",
       round: next.round,
@@ -590,7 +579,7 @@ export function decideFightTurn(
       note: input.note,
       witnesses: inFight(next).map((c) => c.id),
       ...(minutes ? { minutes, fired: firedData(fired) } : {}),
-      ...(ended.length ? { ended: endedData(ended) } : {}),
+      ...(ended.length ? { ended: endedData(ended), shown } : {}),
     },
     changes: roundEnded.changes,
     state: {
@@ -712,19 +701,28 @@ export function decideFightLeave(
   });
 }
 
+/** A roll of the log, for a fight's tally: its check and band, and who may have seen it. */
 export interface FightRoll {
   readonly seq: number;
   readonly check: string | null;
   readonly band?: string | null;
   readonly voided: boolean;
+  /** A --gm roll: no player view counts it. Default false. */
+  readonly gm?: boolean;
+  /** Its event's who, vs and target: a check of the fight names a combatant. Absent: any. */
+  readonly sides?: readonly string[];
+  /** Whoever was where its sides were (its event's seen). */
+  readonly seen?: readonly string[];
 }
 
-/** A check with effects made in the log: its event, whether GM-only, its self and what it applied. */
+/** A check with effects made in the log: its event, whether GM-only, its self and what it applied, and who may have seen it. */
 export interface FightEffects {
   readonly seq: number;
   readonly gm: boolean;
   readonly self: string | null;
   readonly applied: readonly AppliedEffect[];
+  readonly sides: readonly string[];
+  readonly seen?: readonly string[];
 }
 
 /** An applied counter change as an event's data holds it; null when the line is not one. */
@@ -749,8 +747,23 @@ function appliedCounterOf(x: unknown): AppliedEffect | null {
     before: null,
     after: 0,
     secret: x.secret === true,
+    party: x.party === true,
+    setValue: x.setValue === true,
   };
 }
+
+const idsOf = (x: unknown): string[] =>
+  Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : [];
+
+/** The sides of a roll's event: its who, vs and target. */
+export const sidesOf = (data: Readonly<Record<string, unknown>>): string[] =>
+  [data.who, data.vs, data.target].filter(
+    (x): x is string => typeof x === "string",
+  );
+
+/** Who saw a roll's event (its data's seen), when it says. */
+export const seenOf = (data: Readonly<Record<string, unknown>>) =>
+  Array.isArray(data.seen) ? { seen: idsOf(data.seen) } : {};
 
 /** The checks with effects in the log that no undo took back, for the fight's tally. */
 export const fightEffectsOf = (
@@ -770,18 +783,29 @@ export const fightEffectsOf = (
           const c = appliedCounterOf(a);
           return c ? [c] : [];
         }),
+        sides: sidesOf(e.data),
+        ...seenOf(e.data),
       },
     ];
   });
 };
 
-/** The counter decreases checks' effects made since the fight began, by their self on someone else. */
-export const hitsOf = (f: Fight, effects: readonly FightEffects[]): Hit[] =>
-  effects
+/**
+ * The counter decreases checks' effects made in the fight, by their self on someone else, both of
+ * them combatants of it. A counter set with =n is no amount dealt.
+ */
+export const hitsOf = (f: Fight, effects: readonly FightEffects[]): Hit[] => {
+  const fighters = new Set(f.order.map((c) => c.id));
+  return effects
     .filter((e) => e.seq > f.started && e.self !== null)
     .flatMap((e) =>
       e.applied.flatMap((a) =>
-        a.kind === "counter" && a.amount < 0 && a.who !== e.self
+        a.kind === "counter" &&
+        a.amount < 0 &&
+        !a.setValue &&
+        a.who !== e.self &&
+        fighters.has(a.who) &&
+        fighters.has(e.self as string)
           ? [
               {
                 from: e.self as string,
@@ -790,15 +814,19 @@ export const hitsOf = (f: Fight, effects: readonly FightEffects[]): Hit[] =>
                 amount: -a.amount,
                 gm: e.gm,
                 secret: a.secret,
+                sides: e.sides,
+                ...(e.seen ? { seen: e.seen } : {}),
               },
             ]
           : [],
       ),
     );
+};
 
 /**
- * Ends the fight with a tally of its checks and of what their effects did to each combatant. The
- * conditions that last rounds of it end with it.
+ * Ends the fight with a tally of its checks and of what their effects did to each combatant: a
+ * check of the fight names one of its combatants. The summary is the GM's; each view counts only
+ * what it saw (fightEndText). The conditions that last rounds of it end with it.
  */
 export function decideFightEnd(
   input: {
@@ -815,30 +843,50 @@ export function decideFightEnd(
   if (isRefusal(f)) return f;
   const bad = noteRefusal(input.note);
   if (bad) return bad;
-  const t = tally(
-    input.rolls.filter(
-      (r) => r.seq > f.started && r.check !== null && !r.voided,
-    ),
-  );
+  const fighters = new Set(f.order.map((c) => c.id));
+  const checks: FightCheck[] = input.rolls
+    .filter(
+      (r) =>
+        r.seq > f.started &&
+        r.check !== null &&
+        !r.voided &&
+        (r.sides === undefined || r.sides.some((id) => fighters.has(id))),
+    )
+    .map((r) => ({
+      band: r.band ?? null,
+      gm: r.gm === true,
+      sides: r.sides ?? [],
+      ...(r.seen ? { seen: r.seen } : {}),
+    }));
+  const t = tally(checks);
   const hits = hitsOf(f, input.effects ?? []);
   const rounds = roundEnding(engine.timers, null);
   const done = endConditions(rounds.ending, world.entities, []);
-  const open = aggregateDamage(
-    hits.filter((h) => !h.gm && !h.secret),
-    (id) => ({ id, name: nameOf(world, id) }),
+  const ended = endedWitnessed(
+    done.ended,
+    world.entities,
+    done.changes,
+    world.calendar ?? null,
+    engine.clock,
+  );
+  const text = fightEndText(
+    { rounds: f.round, turns: f.turns, note: input.note, checks, hits },
+    null,
+    (id) => nameOf(world, id),
   );
   return plan({
     command: "fight",
-    summary: `Fight ended after ${f.round} round(s), ${f.turns} turn(s); ${tallyText(t)}${open.length ? `; ${damageText(open)}` : ""}${input.note ? ` (${input.note})` : ""}${endedSummary(done.ended, (id) => nameOf(world, id))}`,
+    summary: `${text}${endedSummary(ended, (id) => nameOf(world, id))}`,
     data: {
       action: "end",
       rounds: f.round,
       turns: f.turns,
       tally: t,
+      checks,
       note: input.note,
       witnesses: f.order.map((c) => c.id),
       ...(hits.length ? { hits } : {}),
-      ...(done.ended.length ? { ended: endedData(done.ended) } : {}),
+      ...(ended.length ? { ended: endedData(ended) } : {}),
     },
     changes: done.changes,
     state: { ...engine, fight: null, timers: rounds.keep },
@@ -847,9 +895,10 @@ export function decideFightEnd(
       ...fightStatus(f),
       tally: t,
       tallyText: tallyText(t),
+      checks,
       note: input.note,
       ...(input.effects ? { hits } : {}),
-      ...(done.ended.length ? { ended: done.ended } : {}),
+      ...(ended.length ? { ended } : {}),
     },
   });
 }
@@ -861,7 +910,7 @@ export interface FightSettingsOutput {
   readonly defeat: string | null;
 }
 
-const settingsOut = (c: CampaignConfig): FightSettingsOutput => {
+export const fightSettings = (c: CampaignConfig): FightSettingsOutput => {
   const raw = c.combat ?? null;
   const o =
     typeof raw === "object" && raw !== null
@@ -873,8 +922,6 @@ const settingsOut = (c: CampaignConfig): FightSettingsOutput => {
     defeat: typeof o.defeat === "string" ? o.defeat : null,
   };
 };
-
-export const fightSettings = settingsOut;
 
 /**
  * `bardo fight settings`: sets the combat rule, how long a round lasts on the clock and the
@@ -890,7 +937,7 @@ export function decideFightSettings(
   config: CampaignConfig,
   _ctx: CommitContext,
 ): Plan<FightSettingsOutput> | Noop<FightSettingsOutput> | Refusal {
-  const now = settingsOut(config);
+  const now = fightSettings(config);
   if (
     input.rule !== null &&
     !(input.rule === "none" || /^[a-z][a-z0-9_-]{0,63}$/.test(input.rule))

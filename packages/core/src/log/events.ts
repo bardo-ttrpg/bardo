@@ -2,7 +2,8 @@ import type { RolledTerm } from "../dice/expr.ts";
 import { isArrayOf, isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
 import { isProtected, type Protected } from "../views/lens.ts";
-import { isStoryEvent } from "./registry.ts";
+import type { HeldChange } from "./heldChanges.ts";
+import { eventSpecOf, isStoryEvent } from "./registry.ts";
 
 export const LOG_VERSION: 1 = 1;
 
@@ -262,10 +263,7 @@ export function findRerolls(
   events: readonly EventLine[],
   view: { readonly gm: boolean },
 ): Map<string, string> {
-  const undone = undoneSeqs(events);
-  const story = events
-    .filter((e) => isStoryEvent(e) && !undone.has(e.seq))
-    .map((e) => e.seq);
+  const story = partingEvents(events, view);
   const rolls = dice
     .filter(
       (d): d is RollLine => d.type === "roll" && (view.gm || d.gm !== true),
@@ -291,6 +289,49 @@ export function findRerolls(
     if (prev?.seq === r.seq) continue;
     if (prev) out.set(r.id, prev.id);
     last.set(k, r);
+  }
+  return out;
+}
+
+/**
+ * The events that part a roll from the same roll made again: every story event no undo took
+ * back, but a change by hand (EventSpec.handChange) that puts a counter or a condition back as it
+ * was before a check's effect changed it, since the last parting event. A check, a hand fix of
+ * what it did, and the same check again is still a re-roll (review m9-effects P2-3). The view's
+ * checks are those it may see: a party view's leave GM-only ones out.
+ */
+function partingEvents(
+  events: readonly EventLine[],
+  view: { readonly gm: boolean },
+): number[] {
+  const undone = undoneSeqs(events);
+  const out: number[] = [];
+  // each counter or condition a check's effect changed since the last parting event: the values before
+  const before = new Map<string, Set<string>>();
+  const keyOf = (c: HeldChange) => `${c.kind}:${c.holder}#${c.key}`;
+  for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
+    if (e.undoes !== null || undone.has(e.seq)) continue;
+    const spec = eventSpecOf(e);
+    const held = spec?.held?.(e.data) ?? [];
+    if (!isStoryEvent(e)) {
+      if (view.gm || e.data.gm !== true)
+        for (const c of held) {
+          const k = keyOf(c);
+          const was = before.get(k) ?? new Set<string>();
+          was.add(String(c.before));
+          before.set(k, was);
+        }
+      continue;
+    }
+    const putsBack =
+      spec?.handChange === true &&
+      held.some(
+        (c) =>
+          c.before !== c.after && before.get(keyOf(c))?.has(String(c.after)),
+      );
+    if (putsBack) continue;
+    out.push(e.seq);
+    before.clear();
   }
   return out;
 }

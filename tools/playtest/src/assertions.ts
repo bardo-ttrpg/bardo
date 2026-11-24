@@ -1437,8 +1437,17 @@ function effectsCovered(c: Collected) {
       ),
     ],
     [
+      // a check on a target whose rule rolls damage dice on it: the dice roll only on a hit
       "damage dice on a target",
-      applied.some((a) => a.kind === "counter" && typeof a.roll === "string"),
+      applied.some((a) => a.kind === "counter" && typeof a.roll === "string") ||
+        checks.some(
+          (e) =>
+            typeof e.data?.target === "string" &&
+            typeof e.data?.check === "string" &&
+            /^\s*-\s*[a-z][\w-]*:\s*target\s+[a-z][\w-]*\s+-\d*d\d/m.test(
+              c.files[`rules/${e.data.check}.md`] ?? "",
+            ),
+        ),
     ],
     [
       "a cost paid",

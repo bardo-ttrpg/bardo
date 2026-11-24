@@ -169,6 +169,10 @@ export const ERROR_CODES = {
     "usage",
     "A situational modifier (--mod) needs an approved rule that allows it, a value in the rule's range, and --mod-reason.",
   ],
+  GM_DEFEAT: [
+    "refusal",
+    "A --gm check may not take anyone out of the running fight: every view of the fight would show it. Roll it without --gm. Nothing was rolled.",
+  ],
   NOT_IN_FIGHT: ["refusal", "That combatant is not in the fight."],
   ALREADY_IN_FIGHT: ["refusal", "That combatant is already in the fight."],
   UNKNOWN_COUNTER: [

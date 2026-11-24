@@ -259,7 +259,7 @@ Hollis keeps to their routine again.
 
 $ bardo undo
 exit 0
-Undid event 12 (world, hidden from the party). Restored: Hollis.
+Undid event 12 (world, hidden from the party).
 
 $ bardo world routine hollis --resume --json
 exit 0

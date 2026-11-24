@@ -7,10 +7,11 @@ import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration } from "../time/duration.ts";
 import { type Fired, passTime, type Whereabouts } from "../time/schedule.ts";
 import {
-  type Ended,
+  type EndedSeen,
   endedData,
   endedSummary,
   endedView,
+  endedWitnessed,
   passTimers,
 } from "../time/timers.ts";
 import { planRoute } from "../travel/route.ts";
@@ -36,8 +37,8 @@ interface Moved {
   readonly minutes: number;
   readonly clock: ClockView;
   readonly fired: readonly Fired[];
-  /** The conditions whose time ran out on the way (absent when none did). */
-  readonly ended?: readonly Ended[];
+  /** The conditions whose time ran out on the way, and who saw each end (absent when none did). */
+  readonly ended?: readonly EndedSeen[];
 }
 export interface MoveOutput extends Moved {
   readonly from: Readonly<Record<string, string | null>>;
@@ -58,9 +59,16 @@ export interface TravelOutput extends Moved {
   readonly legs: readonly TravelLeg[];
 }
 
+type Knew = (holder: string, condition: string) => boolean;
+const shownEnded = (o: Moved, lens: Lens, knew?: Knew) => {
+  const ended = o.ended?.length ? endedView(o.ended, lens, knew) : [];
+  return ended.length ? { ended } : {};
+};
+
 const movedView = (
   lens: Lens,
   o: Moved & { readonly legs?: readonly TravelLeg[] },
+  knew?: Knew,
 ) => ({
   movers: o.movers.map((m) => lens.display(m)),
   to: lens.display(o.to),
@@ -76,19 +84,21 @@ const movedView = (
       }
     : {}),
   ...firedView(lens, o.fired),
-  ...(o.ended?.length ? { ended: endedView(o.ended, lens) } : {}),
+  ...shownEnded(o, lens, knew),
 });
 
-export const moveView = (o: MoveOutput, lens: Lens) => ({
-  ...movedView(lens, o),
+/** A move as the view may see it; the conditions that ended, only those it knew of (`knew`) and saw end. */
+export const moveView = (o: MoveOutput, lens: Lens, knew?: Knew) => ({
+  ...movedView(lens, o, knew),
   minutes: o.minutes,
   forced: o.forced,
   reason: o.reason,
 });
 export type MoveView = ReturnType<typeof moveView>;
 
-export const travelView = (o: TravelOutput, lens: Lens) => ({
-  ...movedView(lens, o),
+/** A journey as the view may see it; the conditions that ended, only those it knew of (`knew`) and saw end. */
+export const travelView = (o: TravelOutput, lens: Lens, knew?: Knew) => ({
+  ...movedView(lens, o, knew),
   minutes: o.minutes,
   by: o.by,
   factor: o.factor,
@@ -278,12 +288,20 @@ export function decideMove(
     ...arrive(movers, input.to),
     ...passed.changes,
   ]);
+  const ended = endedWitnessed(
+    timed.ended,
+    world.entities,
+    timed.changes,
+    world.calendar,
+    reach,
+  );
   const starts = [...new Set(Object.values(from))].map((p) =>
     p === null ? "nowhere" : nameOf(world.entities, p),
   );
+  const shown = `${names(movers)} moved from ${starts.join(" and ")} to ${nameOf(world.entities, input.to)}${minutes ? ` (${formatDuration(minutes, minutesPerDay(world.calendar))})` : ""}${input.force ? ` [forced: ${input.reason}]` : input.reason ? ` (${input.reason})` : ""}`;
   return plan({
     command: "move",
-    summary: `${names(movers)} moved from ${starts.join(" and ")} to ${nameOf(world.entities, input.to)}${minutes ? ` (${formatDuration(minutes, minutesPerDay(world.calendar))})` : ""}${input.force ? ` [forced: ${input.reason}]` : input.reason ? ` (${input.reason})` : ""}${endedSummary(timed.ended, (id) => nameOf(world.entities, id))}`,
+    summary: `${shown}${endedSummary(ended, (id) => nameOf(world.entities, id))}`,
     data: {
       movers: [...ids],
       from,
@@ -293,7 +311,7 @@ export function decideMove(
       reason: input.reason,
       witnesses: [...ids],
       fired: firedData(passed.fired),
-      ...(timed.ended.length ? { ended: endedData(timed.ended) } : {}),
+      ...(ended.length ? { ended: endedData(ended), shown } : {}),
     },
     changes: timed.changes,
     state: {
@@ -311,7 +329,7 @@ export function decideMove(
       reason: input.reason,
       clock: clockView(reach, world.calendar),
       fired: passed.fired,
-      ...(timed.ended.length ? { ended: timed.ended } : {}),
+      ...(ended.length ? { ended } : {}),
     },
     warnings: [...warnings, ...passed.warnings],
   });
@@ -414,6 +432,13 @@ export function decideTravel(
     ...arrive(movers, input.to),
     ...passed.changes,
   ]);
+  const ended = endedWitnessed(
+    timed.ended,
+    world.entities,
+    timed.changes,
+    world.calendar,
+    leave,
+  );
   const span = (n: number) =>
     formatDuration(n, minutesPerDay(world.calendar)).replace(/^0m$/, "0 min");
   const legText = legs
@@ -422,9 +447,10 @@ export function decideTravel(
         `${nameOf(world.entities, l.from)} to ${nameOf(world.entities, l.to)} ${span(l.scaled)}`,
     )
     .join("; ");
+  const shown = `${names(movers)} travelled from ${nameOf(world.entities, startPlace.header.id)} to ${nameOf(world.entities, input.to)}${input.by ? ` by ${input.by}` : ""}, ${legs.length} leg(s), ${span(total)}: ${legText}`;
   return plan({
     command: "travel",
-    summary: `${names(movers)} travelled from ${nameOf(world.entities, startPlace.header.id)} to ${nameOf(world.entities, input.to)}${input.by ? ` by ${input.by}` : ""}, ${legs.length} leg(s), ${span(total)}: ${legText}${endedSummary(timed.ended, (id) => nameOf(world.entities, id))}`,
+    summary: `${shown}${endedSummary(ended, (id) => nameOf(world.entities, id))}`,
     data: {
       movers: [...ids],
       from: startPlace.header.id,
@@ -441,7 +467,7 @@ export function decideTravel(
       minutes: total,
       witnesses: [...ids],
       fired: firedData(passed.fired),
-      ...(timed.ended.length ? { ended: endedData(timed.ended) } : {}),
+      ...(ended.length ? { ended: endedData(ended), shown } : {}),
     },
     changes: timed.changes,
     state: {
@@ -466,7 +492,7 @@ export function decideTravel(
       minutes: total,
       clock: clockView(leave, world.calendar),
       fired: passed.fired,
-      ...(timed.ended.length ? { ended: timed.ended } : {}),
+      ...(ended.length ? { ended } : {}),
     },
     warnings: passed.warnings,
   });

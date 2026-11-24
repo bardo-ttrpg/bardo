@@ -9,6 +9,7 @@ import {
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import {
+  beliefsBefore,
   calendarOf,
   guarded,
   opt,
@@ -69,10 +70,11 @@ export const move = Command.make(
             ctx,
           ),
         );
+        const { knew } = yield* beliefsBefore(store, lens, r.seq);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: moveView(r.plan.output, lens),
+          data: moveView(r.plan.output, lens, knew),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
             [
@@ -123,10 +125,11 @@ export const travel = Command.make(
             ctx,
           ),
         );
+        const { knew } = yield* beliefsBefore(store, lens, r.seq);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: travelView(r.plan.output, lens),
+          data: travelView(r.plan.output, lens, knew),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) => {
             const legs = d.legs ?? [];

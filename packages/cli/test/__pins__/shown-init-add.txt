@@ -38,7 +38,7 @@ Added character ash (characters/ash.md) at the-yard.
 
 $ bardo undo
 exit 0
-Undid event 8 (add, hidden from the party). Restored: Ash, bardo.json.
+Undid event 8 (add, hidden from the party). Restored: bardo.json.
 
 $ bardo add character Ash --at the-yard --fact wits=2 --counter hp=5 --json
 exit 0

@@ -203,9 +203,16 @@ describe("a fight with sides, a round length and a defeat rule", () => {
       read(dir, ".bardo/events.jsonl").trim().split("\n").at(-1) ?? "{}",
     );
     expect(ev.data.hits ?? []).toHaveLength(party + gm);
-    if (party) expect(ev.summary).toContain(`Hollis took ${party} hp`);
+    // the summary is the GM's; the party's history counts what the party saw
+    if (party + gm)
+      expect(ev.summary).toContain(`Hollis took ${party + gm} hp`);
+    expect(ev.summary).toMatch(/; 6 checks/);
     const tally = ((end.json?.data ?? {}) as { tallyText?: string }).tallyText;
-    expect(tally).toMatch(/^6 checks/);
+    expect(tally).toMatch(/^3 checks/);
+    const h = (await ok(dir, "history", "-n", "1")).stdout;
+    expect(h).toContain("3 checks");
+    if (party) expect(h).toContain(`Hollis took ${party} hp`);
+    else expect(h).not.toContain("Hollis took");
   });
 });
 

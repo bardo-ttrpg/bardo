@@ -11,10 +11,11 @@ import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration, parseDuration } from "../time/duration.ts";
 import { type Fired, passTime, pendingRefusal } from "../time/schedule.ts";
 import {
-  type Ended,
+  type EndedSeen,
   endedData,
   endedSummary,
   endedView,
+  endedWitnessed,
   passTimers,
 } from "../time/timers.ts";
 import type { Lens } from "../views/lens.ts";
@@ -29,8 +30,8 @@ export interface TimeAdvanceOutput {
   readonly duration: string;
   readonly reason: string | null;
   readonly fired: readonly Fired[];
-  /** The conditions whose time ran out on the way (absent when none did). */
-  readonly ended?: readonly Ended[];
+  /** The conditions whose time ran out on the way, and who saw each end (absent when none did). */
+  readonly ended?: readonly EndedSeen[];
 }
 export interface ScheduleOutput {
   readonly id: string;
@@ -61,13 +62,21 @@ export function firedView(lens: Lens, fired: readonly Fired[]) {
 }
 export type FiredView = ReturnType<typeof firedView>;
 
-/** Time passing as the view may see it: what fired, through firedView. */
-export const timeAdvanceView = (o: TimeAdvanceOutput, lens: Lens) => {
+/**
+ * Time passing as the view may see it: what fired, through firedView, and the conditions that
+ * ended that it knew of (`knew`, before it) and saw end (endedView).
+ */
+export const timeAdvanceView = (
+  o: TimeAdvanceOutput,
+  lens: Lens,
+  knew?: (holder: string, condition: string) => boolean,
+) => {
   const { ended, ...rest } = o;
+  const shown = ended?.length ? endedView(ended, lens, knew) : [];
   return {
     ...rest,
     ...firedView(lens, o.fired),
-    ...(ended?.length ? { ended: endedView(ended, lens) } : {}),
+    ...(shown.length ? { ended: shown } : {}),
   };
 };
 export type TimeAdvanceView = ReturnType<typeof timeAdvanceView>;
@@ -129,13 +138,21 @@ export function decideTimeAdvance(
   );
   if (isRefusal(passed)) return passed;
   const timed = passTimers(engine, to, world.entities, passed.changes);
+  const ended = endedWitnessed(
+    timed.ended,
+    world.entities,
+    timed.changes,
+    world.calendar,
+    to,
+  );
   const span = formatDuration(d.minutes, minutesPerDay(world.calendar));
   const from = clockView(engine.clock, world.calendar);
   const now = clockView(to, world.calendar);
   const nameOf = (id: string) => world.entities.get(id)?.header.name ?? id;
+  const shown = `Time passed: ${span}, to ${now.text}${input.reason ? ` (${input.reason})` : ""}`;
   return plan({
     command: "time",
-    summary: `Time passed: ${span}, to ${now.text}${input.reason ? ` (${input.reason})` : ""}${endedSummary(timed.ended, nameOf)}`,
+    summary: `${shown}${endedSummary(ended, nameOf)}`,
     data: {
       action: "advance",
       from: engine.clock,
@@ -143,7 +160,7 @@ export function decideTimeAdvance(
       minutes: d.minutes,
       reason: input.reason,
       fired: firedData(passed.fired),
-      ...(timed.ended.length ? { ended: endedData(timed.ended) } : {}),
+      ...(ended.length ? { ended: endedData(ended), shown } : {}),
     },
     changes: timed.changes,
     state: {
@@ -159,7 +176,7 @@ export function decideTimeAdvance(
       duration: span,
       reason: input.reason,
       fired: passed.fired,
-      ...(timed.ended.length ? { ended: timed.ended } : {}),
+      ...(ended.length ? { ended } : {}),
     },
     warnings: passed.warnings,
   });

@@ -1,0 +1,148 @@
+import { DEFEATED } from "../fight/tracker.ts";
+import { isRecord } from "../guards.ts";
+
+/**
+ * One change an event made to what someone holds: a counter's value, or whether they have a
+ * condition. What the belief rule for counters and conditions reads (views/held.ts).
+ */
+export type HeldChange =
+  | {
+      readonly kind: "counter";
+      readonly holder: string;
+      readonly key: string;
+      readonly before: number | null;
+      readonly after: number | null;
+      /** A --gm change: no player view learns it. */
+      readonly gm: boolean;
+    }
+  | {
+      readonly kind: "condition";
+      readonly holder: string;
+      readonly key: string;
+      readonly before: boolean;
+      readonly after: boolean;
+      /** Who learned it: whoever was where the holder was; none for a --gm change. */
+      readonly witnesses: readonly string[];
+    };
+
+type Data = Readonly<Record<string, unknown>>;
+
+const str = (x: unknown) => (typeof x === "string" ? x : null);
+const num = (x: unknown) =>
+  typeof x === "number" && Number.isSafeInteger(x) ? x : null;
+const ids = (x: unknown): string[] =>
+  Array.isArray(x) ? x.filter((w): w is string => typeof w === "string") : [];
+
+/** `bardo counter`: the counter, and the defeat it caused, which those there saw. */
+export function counterEventChanges(d: Data): HeldChange[] {
+  const holder = str(d.id);
+  const key = str(d.name);
+  if (holder === null || key === null) return [];
+  return [
+    {
+      kind: "counter",
+      holder,
+      key,
+      before: num(d.before),
+      after: num(d.after),
+      gm: false,
+    },
+    ...(d.defeated === true
+      ? [
+          {
+            kind: "condition" as const,
+            holder,
+            key: DEFEATED,
+            before: false,
+            after: true,
+            witnesses: ids(d.present ?? d.witnesses),
+          },
+        ]
+      : []),
+  ];
+}
+
+/** `bardo condition`: an event before M9's fixes names only the holder as its witness. */
+export function conditionEventChanges(d: Data): HeldChange[] {
+  const holder = str(d.id);
+  const key = str(d.name);
+  if (holder === null || key === null) return [];
+  const add = d.op === "add";
+  return [
+    {
+      kind: "condition",
+      holder,
+      key,
+      before: typeof d.had === "boolean" ? d.had : !add,
+      after: add,
+      witnesses: ids(d.witnesses),
+    },
+  ];
+}
+
+/** A check's effects: its counters and conditions, and who it defeated; those who saw the check learn the conditions. */
+export function rollEventChanges(d: Data): HeldChange[] {
+  const fx = d.effects;
+  if (!isRecord(fx)) return [];
+  const gm = d.gm === true;
+  const witnesses = gm ? [] : ids(d.seen);
+  const out: HeldChange[] = [];
+  for (const a of Array.isArray(fx.applied) ? fx.applied : []) {
+    if (!isRecord(a)) continue;
+    const holder = str(a.who);
+    if (holder === null) continue;
+    if (a.kind === "counter" && typeof a.counter === "string")
+      out.push({
+        kind: "counter",
+        holder,
+        key: a.counter,
+        before: num(a.before),
+        after: num(a.after),
+        gm,
+      });
+    else if (a.kind === "condition" && typeof a.condition === "string") {
+      const add = a.op === "add";
+      const changed = a.changed === true;
+      out.push({
+        kind: "condition",
+        holder,
+        key: a.condition,
+        before: add ? !changed : changed,
+        after: add,
+        witnesses,
+      });
+    }
+  }
+  for (const holder of ids(fx.defeated))
+    out.push({
+      kind: "condition",
+      holder,
+      key: DEFEATED,
+      before: false,
+      after: true,
+      witnesses,
+    });
+  return out;
+}
+
+/** The conditions that ended by themselves in an event (time passing, a round, a fight's end). */
+export function endedChanges(d: Data): HeldChange[] {
+  const ended = Array.isArray(d.ended) ? d.ended : [];
+  return ended.flatMap((x): HeldChange[] => {
+    if (!isRecord(x)) return [];
+    const holder = str(x.holder);
+    const key = str(x.condition);
+    return holder === null || key === null
+      ? []
+      : [
+          {
+            kind: "condition",
+            holder,
+            key,
+            before: true,
+            after: false,
+            witnesses: ids(x.witnesses),
+          },
+        ];
+  });
+}

@@ -33,7 +33,7 @@ import {
   type Sides,
 } from "./effects.ts";
 import { type Plan, plan, type RollDraft, validLine } from "./plan.ts";
-import { placeOfEntity } from "./set.ts";
+import { placeOfEntity, presentAt } from "./set.ts";
 import { addsSecretStat, rollIdFor, statsOf } from "./stats.ts";
 
 export { addsSecretStat, MAX_STAT, rollIdFor, statsOf } from "./stats.ts";
@@ -48,6 +48,8 @@ export interface EffectsOutput {
   /** The dice the effects rolled, in order. */
   readonly rolls: readonly RollDraft[];
   readonly defeated: readonly string[];
+  /** Who saw the check: its sides and whoever was where they were; none for --gm. */
+  readonly seen: readonly string[];
 }
 
 /** One roll's output; an opposed check has both sides' rolls and the winner. */
@@ -113,18 +115,61 @@ export interface EffectsView {
 }
 type Shown = ReturnType<Lens["display"]>;
 
-export function effectsView(o: EffectsOutput, lens: Lens): EffectsView {
+/**
+ * A check's effects as the view may see them (the belief rule for counters and conditions): all
+ * of them for the GM; for a player view, none unless one of its viewers saw the check, and then
+ * each as appliedView words it, a party character's counter from the value the party believed
+ * (`counterBefore`, before this check).
+ */
+export function effectsView(
+  o: EffectsOutput,
+  lens: Lens,
+  counterBefore: (
+    holder: string,
+    counter: string,
+    truth: number | null,
+  ) => number | null = (_h, _c, truth) => truth,
+): EffectsView {
+  const saw =
+    lens.kind === "gm" || o.seen.some((w) => lens.viewers.includes(w));
+  const now = new Map<string, number | null>();
+  const applied = saw
+    ? o.applied.map((a) => {
+        if (a.kind !== "counter") return appliedView(a, lens);
+        const k = `${a.who}#${a.counter}`;
+        const before = now.has(k)
+          ? (now.get(k) ?? null)
+          : counterBefore(a.who, a.counter, a.before);
+        now.set(k, a.after);
+        return appliedView(a, lens, before);
+      })
+    : [];
   return {
     band: o.band,
-    self: o.self === null ? null : lens.display(o.self),
-    target: o.target === null ? null : lens.display(o.target),
-    applied: o.applied.map((a) => appliedView(a, lens)),
-    rolls: o.rolls
-      .filter((r) => lens.kind === "gm" || r.gm !== true)
-      .map((r) => shownRoll(lens, r)),
-    defeated: o.defeated.map((id) => lens.display(id)),
+    self: o.self === null || !saw ? null : lens.display(o.self),
+    target: o.target === null || !saw ? null : lens.display(o.target),
+    applied,
+    rolls: saw
+      ? o.rolls
+          .filter((r) => lens.kind === "gm" || r.gm !== true)
+          .map((r) => shownRoll(lens, r))
+      : [],
+    defeated: saw ? o.defeated.map((id) => lens.display(id)) : [],
   };
 }
+
+/** COUNTER_AT_ZERO for each counter the view sees a check's effects bring to 0 or below. */
+export const effectsWarnings = (v: EffectsView): Warning[] =>
+  v.applied.flatMap((a) =>
+    a.kind === "counter" && typeof a.after === "number" && a.after <= 0
+      ? [
+          {
+            code: "COUNTER_AT_ZERO",
+            message: `${a.who.name}'s ${a.counter} is ${a.after}. What that means is the campaign's rules' call, not Bardo's.`,
+          },
+        ]
+      : [],
+  );
 
 export type OpposedRollView = Omit<
   OpposedRollOutput,
@@ -138,9 +183,15 @@ export type SingleRollView = ShownRoll & { readonly effects?: EffectsView };
 export type RollView = SingleRollView | OpposedRollView;
 
 /** What a roll shows: each side's roll, and the effects, as the view may see them. */
-export const rollView = (o: RollOutput, lens: Lens): RollView => {
+export const rollView = (
+  o: RollOutput,
+  lens: Lens,
+  counterBefore?: Parameters<typeof effectsView>[2],
+): RollView => {
   const effects =
-    o.effects === undefined ? {} : { effects: effectsView(o.effects, lens) };
+    o.effects === undefined
+      ? {}
+      : { effects: effectsView(o.effects, lens, counterBefore) };
   if ("attacker" in o) {
     const { effects: _x, ...opposed } = o;
     return {
@@ -485,7 +536,7 @@ export function decideRoll(
       rule,
       world.roller,
       otherWins ? [rollerWins, otherWins] : [rollerWins],
-      effectWorld,
+      { ...effectWorld, gm: input.gm === true },
     );
     if (refusal) return refusal;
   }
@@ -527,6 +578,25 @@ export function decideRoll(
   const why = input.reason ? ` (${input.reason})` : "";
   const nameOf = (id: string) =>
     effectWorld?.entities.get(id)?.header.name ?? id;
+  // Who saw the check: its sides, and whoever was where they were; nobody saw a --gm one.
+  const seen =
+    rule === null || !effectWorld || input.gm
+      ? []
+      : [
+          ...new Set(
+            [world.roller, opposed?.opponent ?? null, target].flatMap((e) =>
+              e
+                ? presentAt(
+                    e,
+                    effectWorld.entities,
+                    effectWorld.calendar,
+                    effectWorld.engine.clock,
+                  )
+                : [],
+            ),
+          ),
+        ].sort();
+  const seenData = rule !== null && effectWorld ? { seen } : {};
   const applyFor = (
     band: string | null,
     sides: Sides,
@@ -544,6 +614,7 @@ export function decideRoll(
     applied: EffectsApplied | null,
     band: string | null,
     sides: Sides,
+    head: string,
   ) => {
     if (applied === null || !effectWorld) return null;
     const output: EffectsOutput = {
@@ -553,6 +624,14 @@ export function decideRoll(
       applied: applied.applied,
       rolls: applied.rolls,
       defeated: applied.defeated,
+      seen,
+    };
+    const diceOf = (a: AppliedEffect) => {
+      const r =
+        a.kind === "counter" && a.roll !== null && !a.secret
+          ? applied.rolls.find((x) => x.id === a.roll)
+          : undefined;
+      return r ? { ...a, dice: `${r.expr} = ${r.total}` } : a;
     };
     const lines = [
       ...applied.applied.map((a) => appliedText(a, nameOf, applied.rolls)),
@@ -568,8 +647,10 @@ export function decideRoll(
           band,
           self: output.self,
           target: output.target,
-          applied: applied.applied,
+          applied: applied.applied.map(diceOf),
           defeated: applied.defeated,
+          // the summary before the effects: a player view words them anew (log/heldText.ts)
+          head,
         },
       },
       plan: {
@@ -624,10 +705,11 @@ export function decideRoll(
         : o.winner === "defender"
           ? (o.defender.band ?? null)
           : null;
-    const fx = effectsParts(applyFor(band, sides, 2), band, sides);
+    const head = `${input.gm ? "GM-only: " : ""}${input.who} vs ${other}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${modText(modifier.mod, modifier.reason)}`;
+    const fx = effectsParts(applyFor(band, sides, 2), band, sides, head);
     return plan({
       command: "roll",
-      summary: `${input.gm ? "GM-only: " : ""}${input.who} vs ${other}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${modText(modifier.mod, modifier.reason)}${fx?.text ?? ""}${why}`,
+      summary: `${head}${fx?.text ?? ""}${why}`,
       data: {
         roll: a.id,
         rolls: [a.id, d.id, ...(fx?.plan.rolls.map((r) => r.id) ?? [])],
@@ -646,6 +728,7 @@ export function decideRoll(
         ...modData,
         ...(targetId !== null ? { target: targetId } : {}),
         ...(force && fx ? { forced: true } : {}),
+        ...seenData,
         ...(fx?.data ?? {}),
       },
       rolls: [a, d, ...(fx?.plan.rolls ?? [])],
@@ -678,10 +761,16 @@ export function decideRoll(
     true,
   );
   const band = draft.band ?? null;
-  const fx = effectsParts(applyFor(band, rollerWins, 1), band, rollerWins);
+  const head = `${input.gm ? "GM-only: " : ""}${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}${draft.naturalBand && rule ? ` (a natural ${rule.naturals[draft.naturalBand]})` : ""}` : ""}${modText(modifier.mod, modifier.reason)}`;
+  const fx = effectsParts(
+    applyFor(band, rollerWins, 1),
+    band,
+    rollerWins,
+    head,
+  );
   return plan({
     command: "roll",
-    summary: `${input.gm ? "GM-only: " : ""}${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}${draft.naturalBand && rule ? ` (a natural ${rule.naturals[draft.naturalBand]})` : ""}` : ""}${modText(modifier.mod, modifier.reason)}${fx?.text ?? ""}${why}`,
+    summary: `${head}${fx?.text ?? ""}${why}`,
     data: {
       roll: draft.id,
       ...(fx ? { rolls: [draft.id, ...fx.plan.rolls.map((r) => r.id)] } : {}),
@@ -695,6 +784,7 @@ export function decideRoll(
       ...modData,
       ...(targetId !== null ? { target: targetId } : {}),
       ...(force && fx ? { forced: true } : {}),
+      ...seenData,
       ...(fx?.data ?? {}),
     },
     rolls: [draft, ...(fx?.plan.rolls ?? [])],

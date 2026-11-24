@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:3f0e513dafcb117e3d9a71c014ca0f10b1e00912f8c1335522356385423cece1 -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:b2639e1992043abdf413d2fa9ee7331d75a5ec9d4f9411ccb876804b1a1bbf04 -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -259,6 +259,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `TARGET_REQUIRED` | 1 | The check's effects land on a target: name it with --target <id> (in an opposed check, --vs is the target unless --target says otherwise). |
 | `COST_UNPAID` | 2 | The roller cannot pay the check's cost: the counter is missing or would drop below 0. Nothing was rolled. |
 | `BAD_MODIFIER` | 1 | A situational modifier (--mod) needs an approved rule that allows it, a value in the rule's range, and --mod-reason. |
+| `GM_DEFEAT` | 2 | A --gm check may not take anyone out of the running fight: every view of the fight would show it. Roll it without --gm. Nothing was rolled. |
 | `NOT_IN_FIGHT` | 2 | That combatant is not in the fight. |
 | `ALREADY_IN_FIGHT` | 2 | That combatant is already in the fight. |
 | `UNKNOWN_COUNTER` | 2 | The entity has no counter with that name. Set one first with =n. |

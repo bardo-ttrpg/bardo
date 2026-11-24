@@ -65,6 +65,7 @@ export * from "./time/duration.ts";
 export * from "./time/schedule.ts";
 export * from "./time/timers.ts";
 export * from "./travel/route.ts";
+export * from "./views/held.ts";
 export * from "./views/lens.ts";
 export * from "./views/viewLens.ts";
 export * from "./world/calendarGen.ts";

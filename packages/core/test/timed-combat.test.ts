@@ -193,7 +193,13 @@ describe("a condition with a duration", () => {
     const p = ok<{ ended?: unknown }>(
       decideTimeAdvance({ duration: "30m", reason: null }, tw, ctxOf(state)),
     );
-    expect(p.output.ended).toEqual([{ holder: "wren", condition: "hidden" }]);
+    expect(p.output.ended).toEqual([
+      {
+        holder: "wren",
+        condition: "hidden",
+        witnesses: ["rat", "tam", "wren"],
+      },
+    ]);
     expect(p.state?.timers).toEqual([
       { holder: "tam", condition: "tired", minute: 90 },
     ]);
@@ -315,7 +321,13 @@ describe("rounds", () => {
     expect(p.state?.fight?.carry).toBeUndefined();
     expect(p.output.minutes).toBe(1);
     expect(p.output.fired).toHaveLength(1);
-    expect(p.output.ended).toEqual([{ holder: "wren", condition: "hidden" }]);
+    expect(p.output.ended).toEqual([
+      {
+        holder: "wren",
+        condition: "hidden",
+        witnesses: ["rat", "tam", "wren"],
+      },
+    ]);
     expect(p.state?.timers).toEqual([
       { holder: "tam", condition: "dazed", round: 3 },
     ]);
@@ -482,18 +494,45 @@ describe("the fight's damage tally", () => {
     before: 5,
     after: 5 + amount,
     secret,
+    party: who !== "rat",
+    setValue: false,
   });
   const fx: FightEffects[] = [
-    { seq: 0, gm: false, self: "wren", applied: [counterFx("rat", -9)] },
+    {
+      seq: 0,
+      gm: false,
+      self: "wren",
+      applied: [counterFx("rat", -9)],
+      sides: ["wren", "rat"],
+    },
     {
       seq: 2,
       gm: false,
       self: "wren",
       applied: [counterFx("rat", -3), counterFx("wren", -1)],
+      sides: ["wren", "rat"],
     },
-    { seq: 3, gm: false, self: "rat", applied: [counterFx("tam", -2)] },
-    { seq: 4, gm: true, self: "rat", applied: [counterFx("tam", -4)] },
-    { seq: 5, gm: false, self: "rat", applied: [counterFx("wren", -5, true)] },
+    {
+      seq: 3,
+      gm: false,
+      self: "rat",
+      applied: [counterFx("tam", -2)],
+      sides: ["rat", "tam"],
+    },
+    {
+      seq: 4,
+      gm: true,
+      self: "rat",
+      applied: [counterFx("tam", -4)],
+      sides: ["rat", "tam"],
+    },
+    {
+      seq: 5,
+      gm: false,
+      self: "rat",
+      applied: [counterFx("wren", -5, true)],
+      sides: ["rat", "wren"],
+    },
   ];
   it("adds what each combatant's effects dealt and took, since the fight began", () => {
     const p = ok<{ hits?: unknown[] }>(
@@ -504,8 +543,9 @@ describe("the fight's damage tally", () => {
       ),
     );
     expect(p.output.hits).toHaveLength(4);
+    // the summary is the GM's: every hit of the fight, GM-only and secret ones too
     expect(p.summary).toContain(
-      "Wren dealt 3 hp; Rat dealt 2 hp and took 3 hp; Tam took 2 hp",
+      "Wren dealt 3 hp and took 5 hp; Rat dealt 11 hp and took 3 hp; Tam took 6 hp",
     );
     const party = makeLens(
       { kind: "party" },

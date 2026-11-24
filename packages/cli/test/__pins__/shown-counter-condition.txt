@@ -8,7 +8,7 @@ Undid event 2 (counter: Wren: the secret counter hp changed (Cut)). Restored: Wr
 
 $ bardo counter wren hp -1 --reason Cut --json
 exit 0
-{"ok":true,"command":"counter","revision":4,"data":{"id":"wren","counter":"hp","before":"[hidden]","after":"[hidden]","delta":"[hidden]","atOrBelowZero":null,"reason":"Cut","secret":true,"name":"Wren"},"warnings":[]}
+{"ok":true,"command":"counter","revision":4,"data":{"id":"wren","counter":"hp","before":"[hidden]","after":"[hidden]","delta":"[hidden]","atOrBelowZero":null,"reason":"Cut","secret":true,"setValue":false,"party":true,"name":"Wren"},"warnings":[]}
 
 $ bardo counter tamsin hp -10
 exit 0
@@ -21,7 +21,7 @@ Undid event 5 (counter: Tamsin: hp 10 to 0). Restored: Tamsin.
 
 $ bardo counter tamsin hp -10 --json
 exit 0
-{"ok":true,"command":"counter","revision":7,"data":{"id":"tamsin","counter":"hp","before":10,"after":0,"delta":-10,"atOrBelowZero":true,"reason":null,"secret":false,"name":"Tamsin"},"warnings":[{"code":"COUNTER_AT_ZERO","message":"hp is 0. What that means is the campaign's rules' call, not Bardo's."}]}
+{"ok":true,"command":"counter","revision":7,"data":{"id":"tamsin","counter":"hp","before":10,"after":0,"delta":-10,"atOrBelowZero":true,"reason":null,"secret":false,"setValue":false,"party":true,"name":"Tamsin"},"warnings":[{"code":"COUNTER_AT_ZERO","message":"hp is 0. What that means is the campaign's rules' call, not Bardo's."}]}
 
 $ bardo counter tamsin stress +2
 exit 0
@@ -33,7 +33,7 @@ Undid event 8 (counter: Tamsin: stress 0 to 2). Restored: Tamsin.
 
 $ bardo counter tamsin stress +2 --json
 exit 0
-{"ok":true,"command":"counter","revision":10,"data":{"id":"tamsin","counter":"stress","before":0,"after":2,"delta":2,"atOrBelowZero":false,"reason":null,"secret":false,"name":"Tamsin"},"warnings":[]}
+{"ok":true,"command":"counter","revision":10,"data":{"id":"tamsin","counter":"stress","before":0,"after":2,"delta":2,"atOrBelowZero":false,"reason":null,"secret":false,"setValue":false,"party":true,"name":"Tamsin"},"warnings":[]}
 
 $ bardo counter tamsin luck =3
 exit 0
@@ -45,7 +45,7 @@ Undid event 11 (counter: Tamsin: luck set to 3). Restored: Tamsin.
 
 $ bardo counter tamsin luck =3 --json
 exit 0
-{"ok":true,"command":"counter","revision":13,"data":{"id":"tamsin","counter":"luck","before":null,"after":3,"delta":3,"atOrBelowZero":false,"reason":null,"secret":false,"name":"Tamsin"},"warnings":[]}
+{"ok":true,"command":"counter","revision":13,"data":{"id":"tamsin","counter":"luck","before":null,"after":3,"delta":3,"atOrBelowZero":false,"reason":null,"secret":false,"setValue":true,"party":true,"name":"Tamsin"},"warnings":[]}
 
 $ bardo counter hooded-pilgrim ward -1
 exit 0
@@ -57,11 +57,11 @@ Undid event 14 (counter, hidden from the party). Restored: a hooded pilgrim.
 
 $ bardo counter hooded-pilgrim ward -1 --json
 exit 0
-{"ok":true,"command":"counter","revision":16,"data":{"counter":"ward","before":"[hidden]","after":"[hidden]","delta":"[hidden]","atOrBelowZero":null,"reason":null,"secret":true,"name":"a hooded pilgrim"},"warnings":[]}
+{"ok":true,"command":"counter","revision":16,"data":{"counter":"ward","before":"[hidden]","after":"[hidden]","delta":"[hidden]","atOrBelowZero":null,"reason":null,"secret":true,"setValue":false,"party":false,"name":"a hooded pilgrim"},"warnings":[]}
 
 $ bardo counter hooded-pilgrim hp -1
 exit 0
-a hooded pilgrim: hp 7 -> 6.
+a hooded pilgrim: hp -1 (an NPC's or a thing's counter is the GM's: its value is not shown; bardo scene --gm --as hooded-pilgrim shows it, never to the player).
 
 $ bardo undo
 exit 0
@@ -69,11 +69,11 @@ Undid event 17 (counter, hidden from the party). Restored: a hooded pilgrim.
 
 $ bardo counter hooded-pilgrim hp -1 --json
 exit 0
-{"ok":true,"command":"counter","revision":19,"data":{"counter":"hp","before":7,"after":6,"delta":-1,"atOrBelowZero":false,"reason":null,"secret":false,"name":"a hooded pilgrim"},"warnings":[]}
+{"ok":true,"command":"counter","revision":19,"data":{"counter":"hp","before":"[hidden]","after":"[hidden]","delta":-1,"atOrBelowZero":null,"reason":null,"secret":false,"setValue":false,"party":false,"name":"a hooded pilgrim"},"warnings":[]}
 
 $ bardo counter hollis coins +0
 exit 0
-Hollis: coins [hidden] -> [hidden].
+Hollis: coins +0 (an NPC's or a thing's counter is the GM's: its value is not shown; bardo scene --gm --as hollis shows it, never to the player).
 
 $ bardo undo
 exit 0
@@ -81,7 +81,7 @@ Undid event 20 (counter, hidden from the party). Restored: Hollis.
 
 $ bardo counter hollis coins +0 --json
 exit 0
-{"ok":true,"command":"counter","revision":22,"data":{"id":"hollis","counter":"coins","before":"[hidden]","after":"[hidden]","delta":0,"atOrBelowZero":false,"reason":null,"secret":false,"name":"Hollis"},"warnings":[]}
+{"ok":true,"command":"counter","revision":22,"data":{"id":"hollis","counter":"coins","before":"[hidden]","after":"[hidden]","delta":0,"atOrBelowZero":null,"reason":null,"secret":false,"setValue":false,"party":false,"name":"Hollis"},"warnings":[]}
 
 $ bardo counter wren nosuch -1
 exit 2
@@ -102,7 +102,7 @@ Undid event 23 (condition: Wren is now prone). Restored: Wren.
 
 $ bardo condition wren add prone --json
 exit 0
-{"ok":true,"command":"condition","revision":25,"data":{"id":"wren","condition":"prone","op":"add","conditions":["prone"],"name":"Wren"},"warnings":[]}
+{"ok":true,"command":"condition","revision":25,"data":{"id":"wren","condition":"prone","op":"add","conditions":["prone"],"partySaw":true,"name":"Wren"},"warnings":[]}
 
 $ bardo condition wren add prone
 exit 0
@@ -114,7 +114,7 @@ Nothing changed: Wren already has prone.
 
 $ bardo condition wren add prone --json
 exit 0
-{"ok":true,"command":"condition","revision":25,"data":{"id":"wren","condition":"prone","op":"add","conditions":["prone"],"name":"Wren"},"warnings":[]}
+{"ok":true,"command":"condition","revision":25,"data":{"id":"wren","condition":"prone","op":"add","conditions":["prone"],"partySaw":true,"name":"Wren"},"warnings":[]}
 
 $ bardo condition wren remove prone
 exit 0
@@ -126,7 +126,7 @@ Undid event 26 (condition: Wren is no longer prone). Restored: Wren.
 
 $ bardo condition wren remove prone --json
 exit 0
-{"ok":true,"command":"condition","revision":28,"data":{"id":"wren","condition":"prone","op":"remove","conditions":[],"name":"Wren"},"warnings":[]}
+{"ok":true,"command":"condition","revision":28,"data":{"id":"wren","condition":"prone","op":"remove","conditions":[],"partySaw":true,"name":"Wren"},"warnings":[]}
 
 $ bardo condition wren remove dazed
 exit 0
@@ -134,7 +134,7 @@ Nothing changed: Wren does not have dazed.
 
 $ bardo condition wren remove dazed --json
 exit 0
-{"ok":true,"command":"condition","revision":28,"data":{"id":"wren","condition":"dazed","op":"remove","conditions":[],"name":"Wren"},"warnings":[]}
+{"ok":true,"command":"condition","revision":28,"data":{"id":"wren","condition":"dazed","op":"remove","conditions":[],"partySaw":true,"name":"Wren"},"warnings":[]}
 
 $ bardo condition hooded-pilgrim add frightened
 exit 0
@@ -142,11 +142,11 @@ a hooded pilgrim is now frightened. Conditions: frightened.
 
 $ bardo undo
 exit 0
-Undid event 29 (condition, hidden from the party). Restored: a hooded pilgrim.
+Undid event 29 (condition: a hooded pilgrim is now frightened). Restored: a hooded pilgrim.
 
 $ bardo condition hooded-pilgrim add frightened --json
 exit 0
-{"ok":true,"command":"condition","revision":31,"data":{"condition":"frightened","op":"add","conditions":["frightened"],"name":"a hooded pilgrim"},"warnings":[]}
+{"ok":true,"command":"condition","revision":31,"data":{"condition":"frightened","op":"add","conditions":["frightened"],"partySaw":true,"name":"a hooded pilgrim"},"warnings":[]}
 
 $ bardo condition nobody-here add prone
 exit 2

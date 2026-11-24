@@ -278,6 +278,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `TARGET_REQUIRED` | 1 | The check's effects land on a target: name it with --target <id> (in an opposed check, --vs is the target unless --target says otherwise). |
 | `COST_UNPAID` | 2 | The roller cannot pay the check's cost: the counter is missing or would drop below 0. Nothing was rolled. |
 | `BAD_MODIFIER` | 1 | A situational modifier (--mod) needs an approved rule that allows it, a value in the rule's range, and --mod-reason. |
+| `GM_DEFEAT` | 2 | A --gm check may not take anyone out of the running fight: every view of the fight would show it. Roll it without --gm. Nothing was rolled. |
 | `NOT_IN_FIGHT` | 2 | That combatant is not in the fight. |
 | `ALREADY_IN_FIGHT` | 2 | That combatant is already in the fight. |
 | `UNKNOWN_COUNTER` | 2 | The entity has no counter with that name. Set one first with =n. |

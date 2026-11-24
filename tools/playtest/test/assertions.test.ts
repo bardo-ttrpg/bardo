@@ -1609,6 +1609,43 @@ describe("the effects assertions (M9)", () => {
     });
     expect(by(unapproved)["effects-approved"]).toBe(false);
   });
+  it("effects-covered: a missed shot on a target with a damage-dice rule still counts; one with no dice rule does not", () => {
+    const base = run({});
+    const miss = shot(44, {
+      target: "wolf",
+      effects: {
+        band: "miss",
+        self: "kestrel",
+        target: "wolf",
+        applied: [
+          {
+            kind: "counter",
+            band: "cost",
+            who: "kestrel",
+            counter: "arrows",
+            roll: null,
+          },
+        ],
+        defeated: [],
+      },
+    });
+    const events = [...base.events.slice(0, 4), miss];
+    const rule = (effect: string) =>
+      `---\nbardo: rule\nid: shoot\neffects:\n  - cost: self arrows -1\n  - ${effect}\n---\n`;
+    const covered = (effect: string) =>
+      assertAll(
+        run({
+          events,
+          files: { ...base.files, "rules/shoot.md": rule(effect) },
+        }),
+      ).find((a) => a.id === "effects-covered");
+    expect(covered("hit: target hp -1d6")?.detail).not.toContain(
+      "damage dice on a target",
+    );
+    const r = covered("hit: target hp -2");
+    expect(r?.pass).toBe(false);
+    expect(r?.detail).toContain("damage dice on a target");
+  });
   it("effects-covered names what is missing", () => {
     const base = run({});
     const none = run({

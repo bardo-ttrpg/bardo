@@ -9,6 +9,12 @@ import {
   voidedRolls,
 } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
+import {
+  believedCounter,
+  conditionBelief,
+  type HeldHistory,
+  heldHistory,
+} from "../views/held.ts";
 import { HIDDEN, type Lens } from "../views/lens.ts";
 import { type Beliefs, beliefsOf, believedBefore } from "./set.ts";
 
@@ -16,6 +22,7 @@ import { type Beliefs, beliefsOf, believedBefore } from "./set.ts";
 export interface EventContext {
   readonly bySeq: ReadonlyMap<number, EventLine>;
   readonly beliefs: Beliefs;
+  readonly held: HeldHistory;
 }
 
 /** The context of `events`, for a view whose viewers hold `claims`. */
@@ -25,6 +32,7 @@ export const eventContext = (
 ): EventContext => ({
   bySeq: new Map(events.map((e) => [e.seq, e])),
   beliefs: beliefsOf(events, claims),
+  held: heldHistory(events),
 });
 
 /** Whether `lens` may see event `e`, and the summary it sees. Null: hidden. */
@@ -63,6 +71,17 @@ export function eventFor(
           },
           before: (id, c) =>
             believedBefore(context.beliefs, lens.viewers, id, c, e.seq),
+          knew: (holder, condition) =>
+            conditionBelief(
+              context.held,
+              holder,
+              condition,
+              lens.viewers,
+              false,
+              e.seq,
+            ).held,
+          counterBefore: (holder, counter, truth) =>
+            believedCounter(context.held, holder, counter, truth, e.seq),
         });
   const shownFired = fired
     .filter((f) => !f.gm && witnessed(f.witnesses))
