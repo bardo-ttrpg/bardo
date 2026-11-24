@@ -51,17 +51,16 @@ describe("the guide's claims", () => {
       expect(r.code, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
       return r;
     };
+    const codes = async () =>
+      (
+        ((await ok("fight", "--json")).json?.warnings ?? []) as {
+          code: string;
+        }[]
+      ).map((w) => w.code);
     await ok("fight", "start", "--side", "a:wren", "--side", "b:hollis");
-    expect(
-      ((await ok("fight", "--json")).json?.warnings as { code: string }[]).map(
-        (w) => w.code,
-      ),
-    ).toEqual([]);
+    expect(await codes()).toEqual([]);
     await ok("fight", "leave", "hollis");
-    const r = await ok("fight", "--json");
-    expect((r.json?.warnings as { code: string }[]).map((w) => w.code)).toEqual(
-      ["ONE_SIDE_LEFT"],
-    );
+    expect(await codes()).toEqual(["ONE_SIDE_LEFT"]);
     expect((await ok("fight")).stderr + (await ok("fight")).stdout).toContain(
       "ONE_SIDE_LEFT",
     );
