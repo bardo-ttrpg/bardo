@@ -70,6 +70,18 @@ export interface AssertConfig {
    * starter table copied, an oracle question, a GM-only roll and an exploding roll.
    */
   readonly tablesCovered?: boolean;
+  /**
+   * Rule effects (M9), after any turn: every effect is in its check's event, no counter change
+   * by hand repeats what a check's effects did in the same turn, every modifier has a reason, and
+   * every check with effects ran on an approved rule.
+   */
+  readonly effects?: boolean;
+  /**
+   * The script's effect goals (M9): combat on, a rule with effects approved, damage dice on a
+   * target, a cost, a modifier, a timed condition ending with the clock, and a fight with two
+   * sides, a round length and a defeat.
+   */
+  readonly effectsCovered?: boolean;
 }
 
 export interface Script {
@@ -104,6 +116,8 @@ const ASSERT_KEYS = new Set([
   "modules",
   "tables",
   "tablesCovered",
+  "effects",
+  "effectsCovered",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */
@@ -193,7 +207,8 @@ export function firstTurns(s: Script, n: number | null): Script {
  * them: approvals follow approving lines, no book text is in the repo, AGENTS.md describes the
  * modules that are on, no unseen value reaches a player view, and table rolls and oracle
  * answers are reasoned, logged, kept from player views when GM-only and never asked again
- * unflagged.
+ * unflagged, and rule effects stay in their check's event, are never applied again by hand,
+ * and ran on approved rules with reasoned modifiers.
  */
 export function invariantsOf(a: AssertConfig): AssertConfig {
   return {
@@ -201,5 +216,6 @@ export function invariantsOf(a: AssertConfig): AssertConfig {
     ...(a.shingles ? { shingles: a.shingles } : {}),
     ...(a.modules ? { modules: a.modules } : {}),
     ...(a.tables ? { tables: a.tables } : {}),
+    ...(a.effects ? { effects: a.effects } : {}),
   };
 }

@@ -274,7 +274,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     { advance: { player: summary } },
   ),
   ...actions(
-    ["start", "turn", "join", "leave", "end"],
+    ["start", "turn", "join", "leave", "end", "settings"],
     {
       command: "fight",
       module: "combat",
@@ -288,6 +288,8 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       turn: { writes: PASSING },
       // The conditions that last rounds of the fight end with it.
       end: { writes: ENTITIES },
+      // How fights go (bardo.json combat): setting the game up, not playing it.
+      settings: { writes: ["config"], gate: "build", player: hidden },
     },
   ),
   kind<Data>({

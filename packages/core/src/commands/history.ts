@@ -133,6 +133,10 @@ export function historyView(
       ...(r.gm ? { gm: true } : {}),
       ...(r.table === undefined ? {} : { tableId: r.table }),
       ...(r.entry === undefined ? {} : { pickText: lens.redact(r.entry) }),
+      ...(r.effect === undefined ? {} : { effect: lens.redact(r.effect) }),
+      ...(r.mod === undefined || r.modReason === undefined
+        ? {}
+        : { mod: r.mod, modReason: lens.redact(r.modReason) }),
       voided: voided.has(r.id),
       rerollOf: rerolls.get(r.id) ?? null,
     }));

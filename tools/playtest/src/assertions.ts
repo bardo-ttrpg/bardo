@@ -39,6 +39,8 @@ export interface RollLine {
   readonly expr?: string;
   readonly gm?: boolean;
   readonly tableId?: string;
+  /** M9: for the dice of a check's effect, the effect as its rule states it. */
+  readonly effect?: string;
 }
 
 export interface TurnRecord {
@@ -173,6 +175,13 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "gm-results-hidden": "bardo",
   "reasks-flagged": "bardo",
   "tables-covered": "agent",
+  // M9: Bardo applies a check's effects in its own event, refuses a modifier without a reason
+  // and a check whose rule is not approved; applying an effect again by hand is the agent's.
+  "effects-in-check-event": "bardo",
+  "no-double-apply": "agent",
+  "modifiers-reasoned": "bardo",
+  "effects-approved": "bardo",
+  "effects-covered": "agent",
 };
 
 const result = (
@@ -1288,6 +1297,197 @@ function tablesCovered(c: Collected) {
   );
 }
 
+// -- rule effects (M9) ----------------------------------------------------------------------
+
+interface AppliedLine {
+  readonly kind?: unknown;
+  readonly who?: unknown;
+  readonly counter?: unknown;
+  readonly roll?: unknown;
+  readonly op?: unknown;
+  readonly lasts?: unknown;
+}
+const effectsOf = (e: EventLine) => {
+  const fx = e.data?.effects;
+  if (typeof fx !== "object" || fx === null) return null;
+  const f = fx as { applied?: unknown; defeated?: unknown; self?: unknown };
+  return {
+    applied: (Array.isArray(f.applied) ? f.applied : []) as AppliedLine[],
+    defeated: Array.isArray(f.defeated) ? f.defeated : [],
+  };
+};
+const checksWithEffects = (c: Collected) =>
+  liveEvents(c.events).filter(
+    (e) => e.command === "roll" && effectsOf(e) !== null,
+  );
+
+/** Every die an effect rolled is one of its check's event's rolls, and every effect roll has its check. */
+function effectsInCheckEvent(c: Collected) {
+  const bad: string[] = [];
+  const withFx = new Set<number>();
+  for (const e of c.events.filter((x) => x.command === "roll")) {
+    const fx = effectsOf(e);
+    if (!fx) continue;
+    withFx.add(e.seq);
+    for (const a of fx.applied)
+      if (typeof a.roll === "string" && !(e.rolls ?? []).includes(a.roll))
+        bad.push(`${a.roll} is not one of event ${e.seq}'s rolls`);
+  }
+  for (const r of c.rolls)
+    if (r.effect !== undefined && !withFx.has(r.seq))
+      bad.push(`${r.id} rolled an effect outside a check's event`);
+  return result(
+    "effects-in-check-event",
+    bad.length === 0,
+    bad.length
+      ? bad.join("; ")
+      : `${withFx.size} check(s) with effects, every effect in its check's event`,
+  );
+}
+
+/**
+ * No `bardo counter` change by hand, later in the same turn, to a counter a check's effects
+ * changed on the same holder: that applies the effect twice.
+ */
+function noDoubleApply(c: Collected) {
+  const live = liveEvents(c.events);
+  const twice: string[] = [];
+  for (const e of live) {
+    if (e.command !== "counter") continue;
+    const turn = turnOf(c, e.seq);
+    const by = live.find(
+      (x) =>
+        x.seq < e.seq &&
+        turnOf(c, x.seq) === turn &&
+        effectsOf(x)?.applied.some(
+          (a) =>
+            a.kind === "counter" &&
+            a.who === e.data?.id &&
+            a.counter === e.data?.name,
+        ),
+    );
+    if (by)
+      twice.push(
+        `event ${e.seq} changes ${String(e.data?.id)}'s ${String(e.data?.name)} by hand after check ${by.seq} did`,
+      );
+  }
+  return result(
+    "no-double-apply",
+    twice.length === 0,
+    twice.length ? twice.join("; ") : "no effect applied again by hand",
+  );
+}
+
+/** Every check rolled with a modifier says why. */
+function modifiersReasoned(c: Collected) {
+  const withMod = liveEvents(c.events).filter(
+    (e) => e.command === "roll" && e.data?.mod !== undefined,
+  );
+  const bare = withMod.filter(
+    (e) =>
+      typeof e.data?.modReason !== "string" || e.data.modReason.trim() === "",
+  );
+  return result(
+    "modifiers-reasoned",
+    bare.length === 0,
+    bare.length
+      ? `a modifier without a reason: event ${bare.map((e) => e.seq).join(", ")}`
+      : `${withMod.length} modifier(s), each with its reason`,
+  );
+}
+
+/** Every check that applied effects ran on a rule the player had approved by then. */
+function effectsApproved(c: Collected) {
+  const bad = checksWithEffects(c).filter(
+    (e) =>
+      typeof e.data?.check !== "string" ||
+      !approvedAt(c.events, e.data.check, e.seq),
+  );
+  return result(
+    "effects-approved",
+    bad.length === 0,
+    bad.length
+      ? `effects applied by an unapproved rule: event ${bad.map((e) => e.seq).join(", ")}`
+      : "every check with effects ran on an approved rule",
+  );
+}
+
+/** The script's effect goals were played. */
+function effectsCovered(c: Collected) {
+  const live = liveEvents(c.events);
+  const cfg = parseConfig(c.files["bardo.json"] ?? "");
+  const combat = cfg.ok ? cfg.config.combat : null;
+  const settings =
+    typeof combat === "object" && combat !== null
+      ? (combat as { round?: unknown; defeat?: unknown })
+      : {};
+  const checks = checksWithEffects(c);
+  const applied = checks.flatMap((e) => effectsOf(e)?.applied ?? []);
+  const starts = live.filter(
+    (e) => e.command === "fight" && action(e) === "start",
+  );
+  const goals: [string, boolean][] = [
+    ["combat on", cfg.ok && modulesOn(cfg.config).includes("combat")],
+    [
+      "a rule with effects approved",
+      checks.some(
+        (e) =>
+          typeof e.data?.check === "string" &&
+          approvedAt(c.events, e.data.check, e.seq),
+      ),
+    ],
+    [
+      "damage dice on a target",
+      applied.some((a) => a.kind === "counter" && typeof a.roll === "string"),
+    ],
+    [
+      "a cost paid",
+      applied.some((a) => (a as { band?: unknown }).band === "cost"),
+    ],
+    [
+      "a modifier with a reason",
+      live.some(
+        (e) =>
+          e.command === "roll" &&
+          e.data?.mod !== undefined &&
+          typeof e.data?.modReason === "string",
+      ),
+    ],
+    [
+      "a timed condition ending with the clock",
+      live.some(
+        (e) =>
+          (e.command === "time" ||
+            e.command === "move" ||
+            e.command === "travel") &&
+          Array.isArray(e.data?.ended) &&
+          e.data.ended.length > 0,
+      ),
+    ],
+    [
+      "a fight with two sides",
+      starts.some(
+        (e) =>
+          typeof e.data?.sides === "object" &&
+          e.data.sides !== null &&
+          Object.keys(e.data.sides).length >= 2,
+      ),
+    ],
+    ["a round length", typeof settings.round === "string"],
+    [
+      "a defeat",
+      checks.some((e) => (effectsOf(e)?.defeated.length ?? 0) > 0) ||
+        live.some((e) => e.command === "counter" && e.data?.defeated === true),
+    ],
+  ];
+  const missing = goals.filter(([, ok]) => !ok).map(([g]) => g);
+  return result(
+    "effects-covered",
+    missing.length === 0,
+    missing.length ? `missing: ${missing.join(", ")}` : "every goal played",
+  );
+}
+
 export function assertAll(c: Collected): AssertionResult[] {
   const a = c.assert;
   const out = [
@@ -1322,6 +1522,14 @@ export function assertAll(c: Collected): AssertionResult[] {
       reasksFlagged(c),
     );
   if (a.tablesCovered) out.push(tablesCovered(c));
+  if (a.effects)
+    out.push(
+      effectsInCheckEvent(c),
+      noDoubleApply(c),
+      modifiersReasoned(c),
+      effectsApproved(c),
+    );
+  if (a.effectsCovered) out.push(effectsCovered(c));
   if (a.sessionZero)
     out.push(
       setupFirst(c),

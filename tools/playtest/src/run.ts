@@ -538,6 +538,7 @@ export async function playRun(
       ...(r.expr === undefined ? {} : { expr: r.expr }),
       ...(r.gm === true ? { gm: true } : {}),
       ...(r.tableId === undefined ? {} : { tableId: r.tableId }),
+      ...(r.effect === undefined ? {} : { effect: r.effect }),
     })),
     files,
     startFiles,

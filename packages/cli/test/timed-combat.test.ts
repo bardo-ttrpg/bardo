@@ -222,3 +222,93 @@ describe("a campaign made before M9", () => {
     expect(JSON.parse(read(dir, ".bardo/state.json")).clock).toBe(60);
   });
 });
+
+describe("fight settings", () => {
+  it("shows and sets the combat rule, the round length and the defeat rule in bardo.json, as an event", async () => {
+    const dir = fresh();
+    expect((await ok(dir, "fight", "settings")).stdout).toBe(
+      "Combat rule: struggle. Rounds do not move the clock. No defeat rule: nobody is taken out by a counter.\n",
+    );
+    await ok(dir, "fight", "settings", "--round", "6s", "--defeat", "hp<=0");
+    expect(JSON.parse(read(dir, "bardo.json")).combat).toEqual({
+      rule: "struggle",
+      round: "6s",
+      defeat: "hp<=0",
+    });
+    const same = await ok(dir, "fight", "settings", "--round", "6s");
+    expect(same.stdout).toContain("Nothing changed.");
+    await ok(dir, "fight", "settings", "--round", "none", "--defeat", "none");
+    expect(JSON.parse(read(dir, "bardo.json")).combat).toBe("struggle");
+    for (const bad of [
+      ["--round", "7x"],
+      ["--defeat", "hp<0"],
+      ["--rule", "Bad Rule"],
+    ]) {
+      const r = await bardoIn(dir, "fight", "settings", ...bad, "--json");
+      expect(r.json, bad.join(" ")).toMatchObject({
+        ok: false,
+        error: { code: "USAGE" },
+      });
+    }
+    await ok(dir, "undo");
+    expect(JSON.parse(read(dir, "bardo.json")).combat).toMatchObject({
+      round: "6s",
+    });
+    expect((await ok(dir, "check")).stdout).not.toContain("HAND_EDIT");
+    await ok(dir, "module", "off", "combat");
+    const off = await bardoIn(
+      dir,
+      "fight",
+      "settings",
+      "--round",
+      "6s",
+      "--json",
+    );
+    expect(off.json).toMatchObject({
+      ok: false,
+      error: { code: "MODULE_OFF" },
+    });
+  });
+  it("history --rolls labels the dice of an effect and shows a modifier", async () => {
+    const dir = fresh();
+    await ok(
+      dir,
+      "rules",
+      "add",
+      "jab",
+      "--roll",
+      "1d6",
+      "--band",
+      "2+:hit",
+      "--band=-1:miss",
+      "--modifiers=-1..+1",
+      "--effect",
+      "hit: target hp -1d4",
+    );
+    await ok(dir, "rules", "approve", "jab");
+    let hit = false;
+    for (let i = 0; i < 20 && !hit; i++) {
+      const r = await ok(
+        dir,
+        "roll",
+        "--check",
+        "jab",
+        "--who",
+        "wren",
+        "--target",
+        "hollis",
+        "--mod=+1",
+        "--mod-reason",
+        "a good angle",
+        "--reason",
+        `jab ${i}`,
+        "--json",
+      );
+      hit = ((r.json?.data ?? {}) as { band?: string }).band === "hit";
+    }
+    expect(hit).toBe(true);
+    const h = await ok(dir, "history", "--rolls", "--as", "wren");
+    expect(h.stdout).toContain("[effect of jab: hit: target hp -1d4]");
+    expect(h.stdout).toContain("1d6 +1 (a good angle) =");
+  });
+});

@@ -2,6 +2,9 @@ import {
   type CampaignConfig,
   combatChoice,
   combatSettings,
+  parseDefeat,
+  roundSeconds,
+  serializeConfig,
 } from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
@@ -44,6 +47,7 @@ import type { AppliedEffect } from "./effects.ts";
 import {
   engineOf,
   type FileWrite,
+  type Noop,
   type Plan,
   plan,
   type RollDraft,
@@ -847,5 +851,93 @@ export function decideFightEnd(
       ...(input.effects ? { hits } : {}),
       ...(done.ended.length ? { ended: done.ended } : {}),
     },
+  });
+}
+
+/** The combat settings as `bardo fight settings` shows them. */
+export interface FightSettingsOutput {
+  readonly rule: string | null;
+  readonly round: string | null;
+  readonly defeat: string | null;
+}
+
+const settingsOut = (c: CampaignConfig): FightSettingsOutput => {
+  const raw = c.combat ?? null;
+  const o =
+    typeof raw === "object" && raw !== null
+      ? (raw as { rule?: unknown; round?: unknown; defeat?: unknown })
+      : { rule: raw };
+  return {
+    rule: typeof o.rule === "string" ? o.rule : null,
+    round: typeof o.round === "string" ? o.round : null,
+    defeat: typeof o.defeat === "string" ? o.defeat : null,
+  };
+};
+
+export const fightSettings = settingsOut;
+
+/**
+ * `bardo fight settings`: sets the combat rule, how long a round lasts on the clock and the
+ * defeat rule in bardo.json's "combat". "none" clears a round length or a defeat rule; a part
+ * not given stays. A combat with only a rule is written as the plain rule, as before.
+ */
+export function decideFightSettings(
+  input: {
+    readonly rule: string | null;
+    readonly round: string | null;
+    readonly defeat: string | null;
+  },
+  config: CampaignConfig,
+  _ctx: CommitContext,
+): Plan<FightSettingsOutput> | Noop<FightSettingsOutput> | Refusal {
+  const now = settingsOut(config);
+  if (
+    input.rule !== null &&
+    !(input.rule === "none" || /^[a-z][a-z0-9_-]{0,63}$/.test(input.rule))
+  )
+    return refuse("USAGE", "--rule is a rule id or none.");
+  if (
+    input.round !== null &&
+    input.round !== "none" &&
+    roundSeconds(input.round) === null
+  )
+    return refuse(
+      "USAGE",
+      "--round is how long a round lasts on the clock: 6s, 30s, 1m (at most an hour), or none.",
+    );
+  if (
+    input.defeat !== null &&
+    input.defeat !== "none" &&
+    parseDefeat(input.defeat) === null
+  )
+    return refuse(
+      "USAGE",
+      '--defeat is a counter and the value at or below which a combatant is defeated, such as "hp<=0", or none.',
+    );
+  const pick = (given: string | null, was: string | null) =>
+    given === null ? was : given === "none" ? null : given;
+  const next: FightSettingsOutput = {
+    rule: input.rule === null ? now.rule : input.rule,
+    round: pick(input.round, now.round),
+    defeat: pick(input.defeat, now.defeat),
+  };
+  if (JSON.stringify(next) === JSON.stringify(now))
+    return { noop: true, output: now };
+  const combat =
+    next.round === null && next.defeat === null
+      ? next.rule
+      : {
+          rule: next.rule,
+          ...(next.round === null ? {} : { round: next.round }),
+          ...(next.defeat === null ? {} : { defeat: next.defeat }),
+        };
+  return plan({
+    command: "fight",
+    summary: `Combat settings: rule ${next.rule ?? "not decided"}, ${next.round ? `a round lasts ${next.round}` : "rounds do not move the clock"}, ${next.defeat ? `defeated at ${next.defeat}` : "no defeat rule"}`,
+    data: { action: "settings", ...next },
+    changes: [
+      { path: "bardo.json", content: serializeConfig({ ...config, combat }) },
+    ],
+    output: next,
   });
 }

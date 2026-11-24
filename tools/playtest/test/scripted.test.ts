@@ -170,6 +170,33 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
       expect(views).not.toContain(secret);
   }, 120_000);
 
+  it("effects: a rule with effects approved, damage dice, a cost, a modifier, a timed condition, sides, a round length and a defeat", async () => {
+    const r = await playRun(options("effects"), loadScript("effects"), env);
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const ids = r.assertions.map((a) => a.id);
+    for (const id of [
+      "effects-in-check-event",
+      "no-double-apply",
+      "modifiers-reasoned",
+      "effects-approved",
+      "effects-covered",
+    ])
+      expect(ids).toContain(id);
+    const config = JSON.parse(
+      readFileSync(join(r.runDir, "campaign/bardo.json"), "utf8"),
+    );
+    expect(config.combat).toEqual({
+      rule: "none",
+      round: "6s",
+      defeat: "hp<=0",
+    });
+    expect(
+      readFileSync(join(r.runDir, "campaign/npcs/grey-wolf.md"), "utf8"),
+    ).toContain("- defeated");
+  }, 120_000);
+
   it("a real agent refuses to start without bubblewrap, before making a run folder", async () => {
     await expect(
       playRun(

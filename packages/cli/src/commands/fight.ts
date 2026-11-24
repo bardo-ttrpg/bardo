@@ -3,12 +3,15 @@ import {
   decideFightEnd,
   decideFightJoin,
   decideFightLeave,
+  decideFightSettings,
   decideFightStart,
   decideFightTurn,
   defaultEngine,
   type FightOutput,
+  type FightSettingsOutput,
   type FightView,
   fightEffectsOf,
+  fightSettings,
   fightStatus,
   fightView,
   type Lens,
@@ -331,6 +334,74 @@ const fightEnd = Command.make(
   ),
 );
 
+const settingsText = (o: FightSettingsOutput) =>
+  `Combat rule: ${o.rule ?? "not decided"}. ${o.round ? `A round lasts ${o.round} on the clock.` : "Rounds do not move the clock."} ${o.defeat ? `A combatant is defeated at ${o.defeat}.` : "No defeat rule: nobody is taken out by a counter."}`;
+
+const fightSettingsCommand = Command.make(
+  "settings",
+  {
+    rule: Flag.String("rule").pipe(
+      Flag.withDescription("The combat rule's id, or none"),
+      Flag.optional,
+    ),
+    round: Flag.String("round").pipe(
+      Flag.withDescription(
+        "How long a round lasts on the clock (6s, 30s, 1m), or none",
+      ),
+      Flag.optional,
+    ),
+    defeat: Flag.String("defeat").pipe(
+      Flag.withDescription(
+        'When a combatant is defeated: a counter at or below a value ("hp<=0"), or none',
+      ),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    guarded(false, (view) =>
+      Effect.gen(function* () {
+        const { store } = yield* view;
+        yield* requireModule(store, "combat");
+        const given = {
+          rule: opt(input.rule),
+          round: opt(input.round),
+          defeat: opt(input.defeat),
+        };
+        if (
+          given.rule === null &&
+          given.round === null &&
+          given.defeat === null
+        ) {
+          const st = yield* store.state;
+          const data = fightSettings(yield* store.config);
+          return {
+            command: "fight",
+            revision: st.revision,
+            data,
+            text: settingsText,
+          } satisfies Shown<FightSettingsOutput>;
+        }
+        yield* waitsForSetup(store, "fight", { action: "settings" });
+        const config = yield* store.config;
+        const r = yield* store.commitProbed((ctx) =>
+          decideFightSettings(given, config, ctx),
+        );
+        return {
+          command: "fight",
+          revision: r.seq,
+          data: "noop" in r ? r.output : r.plan.output,
+          warnings: "noop" in r ? [] : r.plan.warnings,
+          text: (o) =>
+            `${"noop" in r ? "Nothing changed. " : ""}${settingsText(o)}`,
+        } satisfies Shown<FightSettingsOutput>;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Show or set how fights go: the combat rule, a round's length on the clock, the defeat rule",
+  ),
+);
+
 export const fight = Command.make("fight", {}, () =>
   guarded(false, (view) =>
     Effect.gen(function* () {
@@ -367,5 +438,6 @@ export const fight = Command.make("fight", {}, () =>
     fightJoin,
     fightLeave,
     fightEnd,
+    fightSettingsCommand,
   ]),
 );

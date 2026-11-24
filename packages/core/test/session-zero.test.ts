@@ -411,6 +411,8 @@ describe("the setup gate", () => {
     "guide",
     // table add builds; table roll plays, except as character creation (below)
     "table",
+    // fight settings builds (how fights go); every other fight action plays (below)
+    "fight",
   ];
   const PLAY = [
     "roll",
@@ -419,14 +421,17 @@ describe("the setup gate", () => {
     "move",
     "travel",
     "time",
-    "fight",
     "counter",
     "condition",
     "oracle",
   ];
   it("refuses exactly the commands that play while in setup", () => {
     expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());
-    for (const c of BUILD) expect(setupGate(c, world()), c).toBeNull();
+    for (const c of BUILD)
+      expect(
+        setupGate(c, world(), c === "fight" ? { action: "settings" } : {}),
+        c,
+      ).toBeNull();
     for (const c of PLAY) {
       const r = setupGate(c, world(), c === "roll" ? { check: "notice" } : {});
       expect(r?.code, c).toBe("SETUP_PENDING");
@@ -455,6 +460,14 @@ describe("the setup gate", () => {
       expect(setupGate("table", world(), d)?.code, JSON.stringify(d)).toBe(
         "SETUP_PENDING",
       );
+  });
+  it("fight settings builds; starting, turning, joining, leaving and ending a fight play (M9)", () => {
+    expect(setupGate("fight", world(), { action: "settings" })).toBeNull();
+    for (const action of ["start", "turn", "join", "leave", "end", undefined])
+      expect(
+        setupGate("fight", world(), { action })?.code,
+        String(action),
+      ).toBe("SETUP_PENDING");
   });
   it("a check with effects plays, effects, target and modifier alike (M9)", () => {
     for (const d of [

@@ -81,6 +81,22 @@ _Avoid_: user, PC
 What an outcome of a check does, as the rule states it: a change to a counter, a condition and how long it lasts, or a cost.
 _Avoid_: consequence, result
 
+**Modifier**:
+A number added to a check's total for something in the situation, such as high ground, within the range its rule allows and always with a stated reason.
+_Avoid_: bonus, penalty, situational bonus
+
+**Duration**:
+How long a condition lasts before it ends by itself: a number of rounds of a fight, or a span of time on the clock.
+_Avoid_: timer, expiry
+
+**Side**:
+The combatants of a fight who stand together against the others.
+_Avoid_: team, faction (a faction is the world's, not the fight's)
+
+**Defeat**:
+A combatant taken out of a fight because a counter of theirs reached the threshold the campaign set, such as hit points at 0.
+_Avoid_: death, knockout, KO
+
 **Table**:
 A list of entries the dice pick from, such as encounters, rumours or loot, kept in the campaign.
 _Avoid_: random list, generator

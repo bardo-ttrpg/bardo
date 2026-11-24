@@ -21,6 +21,7 @@ export const SCRIPTS = [
   "session-zero",
   "modules",
   "tables",
+  "effects",
 ] as const;
 export type ScriptName = (typeof SCRIPTS)[number];
 
