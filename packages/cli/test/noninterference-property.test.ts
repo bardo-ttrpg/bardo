@@ -325,7 +325,7 @@ class Run {
       .replace(/\b(ev|r)-(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
       .replace(/\bev:(\d+)/g, (_, n) => `ev:${name(n)}`)
       .replace(
-        /"(seq|undid|undoes)":(\d+)/g,
+        /"(seq|undid|undoes|sinceEvent)":(\d+)/g,
         (_, k, n) => `"${k}":"${name(n)}"`,
       )
       .replace(/\bevent (\d+)/g, (_, n) => `event ${name(n)}`)
