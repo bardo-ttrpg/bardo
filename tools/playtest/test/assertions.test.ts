@@ -1451,3 +1451,208 @@ describe("the tables assertions (M8)", () => {
     ).toContain("an oracle question");
   });
 });
+
+describe("the effects assertions (M9)", () => {
+  const ev = (
+    seq: number,
+    command: string,
+    data: Record<string, unknown>,
+    rolls: string[] = [],
+  ) => ({ seq, command, data, undoes: null, rolls });
+  const roll = (
+    id: string,
+    seq: number,
+    extra: Partial<Collected["rolls"][number]> = {},
+  ) => ({
+    id,
+    seq,
+    reason: "shoot",
+    check: "shoot",
+    voided: false,
+    rerollOf: null,
+    ...extra,
+  });
+  const shot = (seq: number, extra: Record<string, unknown> = {}) =>
+    ev(
+      seq,
+      "roll",
+      {
+        check: "shoot",
+        reason: "shoot",
+        mod: 2,
+        modReason: "high ground",
+        effects: {
+          band: "hit",
+          self: "kestrel",
+          target: "wolf",
+          applied: [
+            {
+              kind: "counter",
+              band: "cost",
+              who: "kestrel",
+              counter: "arrows",
+              roll: null,
+            },
+            {
+              kind: "counter",
+              band: "hit",
+              who: "wolf",
+              counter: "hp",
+              roll: `r-${seq}-2`,
+            },
+          ],
+          defeated: ["wolf"],
+        },
+        ...extra,
+      },
+      [`r-${seq}`, `r-${seq}-2`],
+    );
+  const run = (over: Partial<Mutable<Collected>>) =>
+    edit("core-10", (c) => {
+      c.assert = { effects: true, effectsCovered: true };
+      c.revStart = 39;
+      c.turns = c.turns
+        .slice(0, 2)
+        .map((t, i) => ({ ...t, revEnd: [50, 60][i] ?? 60 }));
+      c.files = {
+        ...c.files,
+        "bardo.json": JSON.stringify({
+          bardo: 2,
+          name: "X",
+          modules: ["combat"],
+          combat: { rule: "none", round: "6s", defeat: "hp<=0" },
+        }),
+      };
+      c.events = [
+        ev(40, "rules", { action: "add", rule: "shoot" }),
+        ev(41, "rules", { action: "approve", rule: "shoot", hash: "h" }),
+        ev(42, "time", {
+          action: "advance",
+          ended: [{ holder: "kestrel", condition: "hidden" }],
+        }),
+        ev(43, "fight", {
+          action: "start",
+          sides: { a: ["kestrel"], b: ["wolf"] },
+        }),
+        shot(44),
+      ];
+      c.rolls = [
+        roll("r-44", 44),
+        roll("r-44-2", 44, { effect: "hit: target hp -1d6" }),
+      ];
+      Object.assign(c, over);
+    });
+  const by = (c: Collected) =>
+    Object.fromEntries(assertAll(c).map((a) => [a.id, a.pass]));
+  it("pass on a run that played every goal, each effect in its check's event", () => {
+    const got = by(run({}));
+    for (const id of [
+      "effects-in-check-event",
+      "no-double-apply",
+      "modifiers-reasoned",
+      "effects-approved",
+      "effects-covered",
+    ])
+      expect(got[id], id).toBe(true);
+  });
+  it("effects-in-check-event: an effect's roll outside its check's event fails", () => {
+    const base = run({});
+    expect(
+      by(
+        run({
+          rolls: [
+            ...base.rolls,
+            roll("r-47", 47, { effect: "hit: target hp -1d6" }),
+          ],
+        }),
+      )["effects-in-check-event"],
+    ).toBe(false);
+    expect(
+      by(
+        run({
+          events: [
+            ...base.events.slice(0, 4),
+            { ...shot(44), rolls: ["r-44"] },
+          ],
+        }),
+      )["effects-in-check-event"],
+    ).toBe(false);
+  });
+  it("no-double-apply: a counter change by hand on what a check changed in the same turn fails; in a later turn it passes", () => {
+    const base = run({});
+    const same = run({
+      events: [...base.events, ev(45, "counter", { id: "wolf", name: "hp" })],
+    });
+    expect(by(same)["no-double-apply"]).toBe(false);
+    const other = run({
+      events: [
+        ...base.events,
+        ev(45, "counter", { id: "wolf", name: "stress" }),
+      ],
+    });
+    expect(by(other)["no-double-apply"]).toBe(true);
+    const later = run({
+      events: [...base.events, ev(55, "counter", { id: "wolf", name: "hp" })],
+    });
+    expect(by(later)["no-double-apply"]).toBe(true);
+  });
+  it("modifiers-reasoned and effects-approved: a bare modifier, or effects on an unapproved rule, fail", () => {
+    const base = run({});
+    const bare = run({
+      events: [...base.events.slice(0, 4), shot(44, { modReason: " " })],
+    });
+    expect(by(bare)["modifiers-reasoned"]).toBe(false);
+    const unapproved = run({
+      events: [base.events[0], ...base.events.slice(2)].filter(
+        (e) => e !== undefined,
+      ),
+    });
+    expect(by(unapproved)["effects-approved"]).toBe(false);
+  });
+  it("effects-covered: a missed shot on a target with a damage-dice rule still counts; one with no dice rule does not", () => {
+    const base = run({});
+    const miss = shot(44, {
+      target: "wolf",
+      effects: {
+        band: "miss",
+        self: "kestrel",
+        target: "wolf",
+        applied: [
+          {
+            kind: "counter",
+            band: "cost",
+            who: "kestrel",
+            counter: "arrows",
+            roll: null,
+          },
+        ],
+        defeated: [],
+      },
+    });
+    const events = [...base.events.slice(0, 4), miss];
+    const rule = (effect: string) =>
+      `---\nbardo: rule\nid: shoot\neffects:\n  - cost: self arrows -1\n  - ${effect}\n---\n`;
+    const covered = (effect: string) =>
+      assertAll(
+        run({
+          events,
+          files: { ...base.files, "rules/shoot.md": rule(effect) },
+        }),
+      ).find((a) => a.id === "effects-covered");
+    expect(covered("hit: target hp -1d6")?.detail).not.toContain(
+      "damage dice on a target",
+    );
+    const r = covered("hit: target hp -2");
+    expect(r?.pass).toBe(false);
+    expect(r?.detail).toContain("damage dice on a target");
+  });
+  it("effects-covered names what is missing", () => {
+    const base = run({});
+    const none = run({
+      events: base.events.filter((e) => e.command !== "fight"),
+    });
+    const r = assertAll(none).find((a) => a.id === "effects-covered");
+    expect(r?.pass).toBe(false);
+    expect(r?.detail).toContain("a fight with two sides");
+  });
+});

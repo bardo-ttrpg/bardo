@@ -124,7 +124,7 @@ exit 0
 
 $ bardo fight start tamsin hollis --order hollis,tamsin
 exit 0
-The fight begins. Initiative: .
+The fight begins.
 Round 1: Hollis's turn.
 Order: Hollis, Tamsin
 

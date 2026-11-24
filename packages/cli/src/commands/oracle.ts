@@ -2,6 +2,7 @@ import {
   decideOracle,
   ODDS,
   type OracleOutput,
+  rerollBetween,
   rerollOf,
   type Warning,
 } from "@bardo/core";
@@ -64,7 +65,7 @@ export const oracle = Command.make(
         if (of)
           warnings.push({
             code: "REROLL",
-            message: `${first.id} asks the oracle the same question as ${of} with nothing happening in between. Never ask again for a better answer: narrate the first.`,
+            message: `${first.id} asks the oracle the same question as ${of.of} ${rerollBetween(of)}. Never ask again for a better answer: narrate the first.`,
           });
         return {
           command: r.plan.command,

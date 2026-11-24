@@ -9,6 +9,7 @@ import {
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import {
+  beliefsBefore,
   calendarOf,
   guarded,
   opt,
@@ -16,7 +17,7 @@ import {
   splitList,
   waitsForSetup,
 } from "./shared.ts";
-import { firedLines } from "./time.ts";
+import { endedLines, firedLines } from "./time.ts";
 
 const moversArg = Argument.String("ids").pipe(
   Argument.withDescription("Who moves: character or NPC ids"),
@@ -69,15 +70,17 @@ export const move = Command.make(
             ctx,
           ),
         );
+        const { knew } = yield* beliefsBefore(store, lens, r.seq);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: moveView(r.plan.output, lens),
+          data: moveView(r.plan.output, lens, knew),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
             [
               `${d.movers.map((m) => m.name).join(", ")} moved to ${d.to.name}${d.minutes ? ` (${d.minutes} min)` : ""}${d.forced ? ` [forced: ${d.reason}]` : ""}. It is now ${d.clock.text}.`,
               ...firedLines(d),
+              ...endedLines(d),
             ].join("\n"),
         } satisfies Shown<MoveView>;
       }),
@@ -122,10 +125,11 @@ export const travel = Command.make(
             ctx,
           ),
         );
+        const { knew } = yield* beliefsBefore(store, lens, r.seq);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: travelView(r.plan.output, lens),
+          data: travelView(r.plan.output, lens, knew),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) => {
             const legs = d.legs ?? [];
@@ -136,6 +140,7 @@ export const travel = Command.make(
                   `  leg ${n + 1}: ${l.from.name} to ${l.to.name}, ${l.minutes} min (arrive ${l.arrive.text})`,
               ),
               ...firedLines(d),
+              ...endedLines(d),
             ].join("\n");
           },
         } satisfies Shown<TravelView>;

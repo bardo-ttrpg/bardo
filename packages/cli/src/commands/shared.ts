@@ -1,6 +1,9 @@
 import { randomInt } from "node:crypto";
 import {
+  believedCounter,
   CALENDAR_PATH,
+  conditionBelief,
+  heldHistory,
   isModuleOn,
   isValidId,
   type Lens,
@@ -287,4 +290,22 @@ export const waitsForSetup = (
   Effect.gen(function* () {
     const waiting = setupGate(command, yield* store.setupWorld, data);
     if (waiting) return yield* fromRefusal(waiting);
+  });
+
+/**
+ * What the view believed of counters and conditions just before event `seq` (views/held.ts):
+ * whether it knew a holder had a condition, and the value the party believed a party
+ * character's counter held.
+ */
+export const beliefsBefore = (store: Store, lens: Lens, seq: number) =>
+  Effect.gen(function* () {
+    const { events } = yield* store.logs;
+    const held = heldHistory(events.lines);
+    return {
+      held,
+      knew: (holder: string, condition: string) =>
+        conditionBelief(held, holder, condition, lens.viewers, false, seq).held,
+      counterBefore: (holder: string, counter: string, truth: number | null) =>
+        believedCounter(held, holder, counter, truth, seq),
+    };
   });

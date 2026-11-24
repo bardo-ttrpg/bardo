@@ -80,6 +80,13 @@ describe("the class of every assertion", () => {
       "gm-results-hidden": "bardo",
       "reasks-flagged": "bardo",
       "tables-covered": "agent",
+      // M9: Bardo applies effects in the check's event, and refuses a bare modifier and an
+      // unapproved rule; applying an effect again by hand, and the goals, are the agent's.
+      "effects-in-check-event": "bardo",
+      "no-double-apply": "agent",
+      "modifiers-reasoned": "bardo",
+      "effects-approved": "bardo",
+      "effects-covered": "agent",
     });
   });
   it("every assertion a script can make carries a class, and it is the table's unless the assertion decides by evidence", () => {

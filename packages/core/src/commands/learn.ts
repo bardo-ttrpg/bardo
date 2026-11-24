@@ -1,5 +1,6 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import type { Scalar } from "../entity/entityFile.ts";
+import { CONDITION } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
@@ -35,6 +36,8 @@ export interface LearnInput {
   readonly secret: string | null;
   /** A quest they learn of: a secret quest shows in their views from now on. */
   readonly quest?: string | null;
+  /** `<holder>:<condition>`: they learn whether the holder has that condition now. */
+  readonly condition?: string | null;
 }
 
 const isPerson = (e: Entity | undefined) =>
@@ -70,6 +73,7 @@ export type LearnOutput =
       readonly name: string | null;
       readonly secret: string | null;
       readonly quest?: string;
+      readonly condition?: string;
     };
 /** The claim they already hold, when learn has nothing new. */
 export interface LearnKnown {
@@ -97,6 +101,8 @@ export function decideLearn(
       readonly entities: ReadonlyMap<string, Entity>;
       readonly retired: readonly Protected[];
     };
+    /** For --condition: whether the learner believes the holder has it now (conditionBelief). */
+    readonly believes?: (holder: string, condition: string) => boolean;
   },
   ctx: CommitContext,
 ): LearnDecision {
@@ -119,11 +125,12 @@ export function decideLearn(
       input.from !== null ||
       input.name !== null ||
       input.secret !== null ||
-      (input.quest ?? null) !== null
+      (input.quest ?? null) !== null ||
+      (input.condition ?? null) !== null
     )
       return refuse(
         "USAGE",
-        "--forget takes no fact, --from, --name or --secret.",
+        "--forget takes no fact, --from, --name, --secret, --quest or --condition.",
       );
     const target = world.knowledge.claims.find((c) => c.id === input.forget);
     if (!target || target.state === "forgotten")
@@ -185,6 +192,38 @@ export function decideLearn(
     valued = nameStamp(String(known));
     secretValue = value;
   }
+  const condText = input.condition ?? null;
+  let told: { holder: string; name: string; held: boolean } | null = null;
+  if (condText !== null) {
+    if (
+      input.name !== null ||
+      input.secret !== null ||
+      (input.quest ?? null) !== null
+    )
+      return refuse(
+        "USAGE",
+        "Learn of a condition, a quest, a name or a secret, one at a time.",
+      );
+    const at = condText.indexOf(":");
+    const owner = condText.slice(0, at);
+    const name = condText
+      .slice(at + 1)
+      .trim()
+      .toLowerCase();
+    if (at < 1 || !CONDITION.test(name))
+      return refuse(
+        "USAGE",
+        "--condition takes <holder>:<condition>, such as hollis:poisoned.",
+      );
+    const header = world.entities.get(owner)?.header;
+    if (header === undefined)
+      return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);
+    told = {
+      holder: header.id,
+      name,
+      held: header.conditions.includes(name),
+    };
+  }
   const quest = input.quest ?? null;
   if (quest !== null) {
     if (input.name !== null || input.secret !== null)
@@ -244,7 +283,11 @@ export function decideLearn(
           c.valued === valued)) &&
       (quest === null || (c.about.kind === "quest" && c.about.id === quest)),
   );
-  if (already)
+  // a condition told again is news when they believe otherwise of it now
+  const stale =
+    told !== null &&
+    (world.believes?.(told.holder, told.name) ?? !told.held) !== told.held;
+  if (already && !stale)
     return {
       noop: true,
       output: {
@@ -260,7 +303,9 @@ export function decideLearn(
         },
       ],
     };
-  const claim: Claim = {
+  // the same sentence told again of a condition they believe otherwise of: the claim they hold
+  // stays one claim, and the event teaches the condition (review m9-fixes-2 P3)
+  const claim: Claim = already ?? {
     id: claimIdFor(
       input,
       ev,
@@ -281,8 +326,8 @@ export function decideLearn(
     ...(named === undefined ? {} : { named }),
     ...(valued === undefined ? {} : { valued }),
   };
-  const write = knowledgeWrite(world.knowledge, [claim]);
-  if ("_tag" in write) return write;
+  const write = already ? null : knowledgeWrite(world.knowledge, [claim]);
+  if (write !== null && "_tag" in write) return write;
   const warnings: Warning[] =
     secretValue !== undefined &&
     stillHidden(
@@ -308,8 +353,9 @@ export function decideLearn(
       name: input.name,
       secret: input.secret,
       ...(quest === null ? {} : { quest }),
+      ...(told === null ? {} : { condition: told }),
     },
-    changes: [write],
+    changes: write === null ? [] : [write],
     warnings,
     output: {
       event: ev,
@@ -321,6 +367,7 @@ export function decideLearn(
       name: input.name,
       secret: input.secret,
       ...(quest === null ? {} : { quest }),
+      ...(condText === null ? {} : { condition: condText }),
     },
   });
 }

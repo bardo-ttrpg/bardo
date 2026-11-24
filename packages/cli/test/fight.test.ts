@@ -69,9 +69,14 @@ describe("fight", () => {
         )
       ).data,
     ).toMatchObject({
-      before: 6,
-      after: 3,
+      // an NPC's counter is the GM's: the party view shows the change, not the values
+      before: "[hidden]",
+      after: "[hidden]",
+      delta: -3,
     });
+    expect(readFileSync(join(dir, "npcs/hollis.md"), "utf8")).toContain(
+      "hp: 3",
+    );
     await json(dir, "fight", "turn");
     expect((await json(dir, "condition", "tamsin", "add", "winded")).ok).toBe(
       true,

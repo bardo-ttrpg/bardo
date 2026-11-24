@@ -81,6 +81,8 @@ describe("learn: a fact the holder already has", () => {
   });
 });
 
+// Review m9-fixes-2 P2-1, P2-2: a condition change is an event whatever it changed, so what the
+// party sees of it never tells what the truth was.
 describe("condition: already so", () => {
   const setup = async () => {
     const dir = campaign();
@@ -90,38 +92,38 @@ describe("condition: already so", () => {
     return dir;
   };
 
-  it("add of a condition held, and remove of one not held: same answer, writes nothing", async () => {
+  it("add of a condition held, and remove of one not held: an event each, worded as no news", async () => {
     const dir = await setup();
-    const before = snapshot(dir, false);
     const n = events(dir).length;
     const t = await text(dir, "condition", "wren", "add", "prone");
     expect(t.code).toBe(0);
-    expect(t.stdout).toMatch(/Nothing changed: .* already has prone\./);
+    expect(t.stdout).toContain("Wren is prone. Conditions: prone.");
     const t2 = await text(dir, "condition", "wren", "remove", "frightened");
     expect(t2.code).toBe(0);
-    expect(t2.stdout).toMatch(/Nothing changed: .* does not have frightened\./);
+    expect(t2.stdout).toContain("Wren is not frightened.");
     const j = await json(dir, "condition", "wren", "add", "prone");
-    expect(j.code).toBe(0);
-    expect(j.json.ok).toBe(true);
-    expect(j.json.command).toBe("condition");
-    expect(j.json.revision).toBe(n);
+    expect(j.json).toMatchObject({
+      ok: true,
+      command: "condition",
+      revision: n + 3,
+      warnings: [],
+    });
     expect(j.json.data).toMatchObject({
       condition: "prone",
       conditions: ["prone"],
       id: "wren",
     });
-    expect(j.json.warnings).toEqual([]);
-    expect(snapshot(dir, false)).toEqual(before);
-    expect(events(dir)).toHaveLength(n);
+    expect(events(dir)).toHaveLength(n + 3);
     noLeftovers(dir);
   });
 
-  it("leaves no undo target, and frees the lock", async () => {
+  it("is the undo target, and frees the lock", async () => {
     const dir = await setup();
     await json(dir, "condition", "wren", "add", "prone");
     expect(
       (await json(dir, "condition", "wren", "add", "stunned")).json.ok,
     ).toBe(true);
+    expect((await json(dir, "undo")).json.data).toMatchObject({ undid: 3 });
     expect((await json(dir, "undo")).json.data).toMatchObject({ undid: 2 });
     expect((await json(dir, "undo")).json.data).toMatchObject({ undid: 1 });
   });
@@ -219,7 +221,6 @@ describe("world seed: the world already holds everything", () => {
 });
 
 const NOOP_OR_REFUSAL: [string[], string, number][] = [
-  [["condition", "wren", "remove", "prone"], "Nothing changed", 0],
   [["condition", "zed", "add", "prone"], "UNKNOWN_ENTITY", 2],
   [["rules", "approve", "climb"], "already approved", 0],
   [["rules", "approve", "nope"], "UNKNOWN_CHECK", 2],

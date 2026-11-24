@@ -11,6 +11,7 @@ import {
   decideQuestClue,
   decideQuestDeadline,
   decideQuestStep,
+  gmFreeSince,
   type QuestAddInput,
   questIssues,
   questList,
@@ -690,7 +691,7 @@ describe("a secret quest never reaches a player view before someone learns of it
             events.map((e) => eventFor(l, e, eventContext(events, []))),
             questIssues(quests, {
               setUp: true,
-              lastSeq: seq,
+              eventsSince: (s: number) => seq - s,
               engine,
               calendar: null,
               config,
@@ -727,7 +728,7 @@ describe("a secret quest never reaches a player view before someone learns of it
 describe("check's quest warnings", () => {
   const base = {
     setUp: true,
-    lastSeq: 2,
+    eventsSince: (s: number) => 2 - s,
     engine: defaultEngine,
     calendar: null,
     config,
@@ -743,10 +744,30 @@ describe("check's quest warnings", () => {
     expect(codes(add([], 2, { kind: "main" }))).toEqual(["QUEST_NO_NEXT_STEP"]);
     expect(codes(add([], 2, { kind: "main", steps: ["Go"] }))).toEqual([]);
   });
+  it("counts no GM-only event, nor an undo of one, toward a stall", () => {
+    const ev = (seq: number, data = {}, undoes: number | null = null) => ({
+      seq,
+      undoes,
+      data,
+    });
+    const since = gmFreeSince([
+      ev(1),
+      ev(2, { gm: true }),
+      ev(3),
+      ev(4, {}, 2),
+      ev(5, {}, 3),
+    ]);
+    expect(since(0)).toBe(3);
+    expect(since(1)).toBe(2);
+  });
   it(`no progress for ${STALL_EVENTS} events or ${STALL_DAYS} in-game days`, () => {
     const qs = add([], 2, { kind: "main", steps: ["Go"] });
-    expect(codes(qs, { lastSeq: 2 + STALL_EVENTS - 1 })).toEqual([]);
-    expect(codes(qs, { lastSeq: 2 + STALL_EVENTS })).toEqual(["QUEST_STALLED"]);
+    expect(
+      codes(qs, { eventsSince: (s: number) => 2 + STALL_EVENTS - 1 - s }),
+    ).toEqual([]);
+    expect(
+      codes(qs, { eventsSince: (s: number) => 2 + STALL_EVENTS - s }),
+    ).toEqual(["QUEST_STALLED"]);
     const late = { ...defaultEngine, clock: STALL_DAYS * 24 * 60 };
     expect(codes(qs, { engine: late })).toEqual(["QUEST_STALLED"]);
   });
@@ -760,16 +781,21 @@ describe("check's quest warnings", () => {
       ),
     );
     const engine = far.state as EngineState;
-    expect(codes(questsOf(far), { engine, lastSeq: 3 })).toEqual([]);
+    expect(
+      codes(questsOf(far), { engine, eventsSince: (s: number) => 3 - s }),
+    ).toEqual([]);
     expect(
       codes(questsOf(far), {
         engine: { ...engine, clock: 2 * 24 * 60 + 1 },
-        lastSeq: 3,
+        eventsSince: (s: number) => 3 - s,
       }),
     ).toEqual(["QUEST_DEADLINE_NEAR"]);
-    expect(codes(questsOf(far), { engine: defaultEngine, lastSeq: 3 })).toEqual(
-      ["QUEST_DEADLINE_PASSED"],
-    );
+    expect(
+      codes(questsOf(far), {
+        engine: defaultEngine,
+        eventsSince: (s: number) => 3 - s,
+      }),
+    ).toEqual(["QUEST_DEADLINE_PASSED"]);
   });
   it("marks a secret quest's warnings, so the party view can leave them out", () => {
     const qs = add(add([], 2, { kind: "main", steps: ["Go"] }), 3, {

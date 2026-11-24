@@ -37,6 +37,9 @@ Your agent tells the story. Bardo takes care of everything else:
 - Plays any tabletop RPG by the rules you give it, in your own words, or by rules the agent drafts from your rulebook.
 - Named checks with their dice and outcome bands (such as 10+ success, 7–9 a cost), ties and opposed rolls.
 - A check is rolled only after you approve its exact rule, and again whenever the rule changes.
+- A rule may also say what each outcome does: a hit takes 1d8 hit points from the target, a miss leaves you off balance for a round, each shot costs an arrow. Bardo rolls those dice and applies them in the same step as the check, so they are never forgotten or softened, a second roll is flagged, and undo takes the whole exchange back. You approve them with the rule.
+- Situational modifiers (+2 for high ground) only within the range the rule allows, and always with the reason logged.
+- Conditions that last a while, on the clock or for a few rounds of a fight, and end by themselves.
 
 **Fair dice**
 
@@ -87,11 +90,15 @@ Your agent tells the story. Bardo takes care of everything else:
 **Fights**
 
 - Turn order, rounds, joining and leaving, with the dice and counters above.
+- Sides, so Bardo can tell you when only one is left standing (ending the fight stays your call).
+- Rounds that move the clock, if your game says how long one lasts.
+- A defeat rule of your choice (such as hit points at 0) that takes a combatant out of the fight the moment it is met.
+- A tally at the end: the checks rolled and the damage each combatant dealt and took.
 
 **Memory you can trust**
 
 - A full history of what happened, newest last, as the party knows it or as the GM does.
-- Undo the latest move: its files, the clock, the fight and the schedule go back; its rolls stay in the log, marked void, so undo is never a free re-roll.
+- Undo the latest move: its files, the clock, the fight, the schedule and how long conditions last go back; its rolls stay in the log, marked void, so undo is never a free re-roll.
 - `bardo check` tells whether the campaign is sound, adopts your own hand edits and repairs a log line cut short by a crash.
 - Safe against crashes and two commands at once: every change is all or nothing.
 

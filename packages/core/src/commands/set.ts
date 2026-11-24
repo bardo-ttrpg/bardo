@@ -70,11 +70,16 @@ export interface SetOutput {
   readonly reason: string | null;
 }
 
-/** Those who see a change to an entity: whoever is at its place, as `record` has it. */
+/**
+ * Where an entity is as people stand (`standing`, routines included): its place, or its
+ * carrier's. The entity is read from `standing`, never from its file: an NPC on a routine stands
+ * where the routine has them (review m9-fixes-2 P2-5).
+ */
 export function placeOfEntity(
-  e: Entity,
+  entity: Entity,
   standing: ReadonlyMap<string, Entity>,
 ): string | null {
+  const e = standing.get(entity.header.id) ?? entity;
   if (e.header.kind === "place") return e.header.id;
   const at = e.header.at;
   if (at === null) return null;
@@ -85,6 +90,31 @@ export function placeOfEntity(
   return carrierAt !== null && standing.get(carrierAt)?.header.kind === "place"
     ? carrierAt
     : null;
+}
+
+/**
+ * Who sees a change to `e` happen: everyone at its place as people stand at `minute`, and the
+ * entity itself when it is a person; nobody where it is in no place but itself.
+ */
+export function presentAt(
+  e: Entity,
+  entities: ReadonlyMap<string, Entity>,
+  calendar: CalendarDef | null,
+  minute: number,
+): string[] {
+  const standing = standingAt(entities, calendar, minute);
+  const seen = witnessesOf(standing, {
+    place: placeOfEntity(e, standing),
+    gm: false,
+    who: null,
+  });
+  const present = "_tag" in seen ? [] : [...seen.holders];
+  if (
+    (e.header.kind === "character" || e.header.kind === "npc") &&
+    !present.includes(e.header.id)
+  )
+    present.push(e.header.id);
+  return present.sort();
 }
 
 const listed = (items: readonly string[]) =>

@@ -19,6 +19,10 @@ const M7_WORDS =
 const M8_WORDS =
   "explodedat naturalband naturalbands naturalbottom naturaltop rerolledat entrycount entrykey entrytext picknested pickroll picktext picktotal starterfrom starternames tabledice tableentries tableid tablelist tablename tablepicks tabletext oracle oracleanswer oracleodds oraclequestion oracleroll oracletotal oracletwist twistcopied twistwords tablescopied";
 
+// The words M9 (effects, modifiers, timed conditions and combat) added.
+const M9_WORDS =
+  "effects effect applied amount lasts defeated target mod modreason modifiers cost ended timeleft damage self side standing dealt taken setvalue gmview";
+
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
     expect([...PROTOCOL_WORDS].sort()).toEqual(
@@ -26,6 +30,7 @@ describe("protocol words", () => {
         ...PINNED_WORDS.split(" "),
         ...M7_WORDS.split(" "),
         ...M8_WORDS.split(" "),
+        ...M9_WORDS.split(" "),
       ].sort(),
     );
   });

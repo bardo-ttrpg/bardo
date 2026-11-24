@@ -6,6 +6,7 @@ import {
   defaultEngine,
   ERROR_CODES,
   GM_TABLE,
+  gmFreeSince,
   isCurrentGuide,
   isRecord,
   modulesOn,
@@ -195,14 +196,15 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
         const { map } = yield* store.entities;
         const st = yield* store.state;
         const { calendar } = yield* calendarOf(store);
-        return { config, map, st, calendar };
+        const { events } = yield* store.logs;
+        return { config, map, st, calendar, events };
       }),
     );
     if (loaded._tag === "Failure") return none;
-    const { config, map, st, calendar } = loaded.success;
+    const { config, map, st, calendar, events } = loaded.success;
     const issues = questIssues(quests, {
       setUp: phase !== "setup",
-      lastSeq: st.revision,
+      eventsSince: gmFreeSince(events.lines),
       engine: parseEngine(st) ?? defaultEngine,
       calendar,
       config,

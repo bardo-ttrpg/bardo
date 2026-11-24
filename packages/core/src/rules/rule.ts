@@ -5,6 +5,15 @@ import { sha256Hex } from "../hash.ts";
 import { withoutComment } from "../lineText.ts";
 import { utf8Length } from "../text.ts";
 import { type Band, bandIssues, bandText, parseBand } from "./bands.ts";
+import {
+  type Effect,
+  effectsIssue,
+  effectText,
+  type ModifierRange,
+  modifierRangeText,
+  parseEffect,
+  parseModifierRange,
+} from "./effects.ts";
 
 export type TieRule = "attacker" | "defender" | "stalemate";
 export const TIE_RULES: readonly TieRule[] = [
@@ -24,6 +33,10 @@ export interface Rule {
   readonly bands: readonly Band[];
   /** The faces of its one die term that lift it to its top band and drop it to its bottom band. */
   readonly naturals: Naturals;
+  /** What its outcomes do (and what every roll costs), in the order written: none for most rules. */
+  readonly effects: readonly Effect[];
+  /** The situational modifiers a roll of it may add, with a stated reason; null: none. */
+  readonly modifiers: ModifierRange | null;
   readonly approvedHash: string | null;
   readonly body: string;
 }
@@ -124,19 +137,30 @@ export function parseRuleFile(text: string): RuleParse {
     bottom: null as number | null,
   };
   const bands: Band[] = [];
-  let inBands = false;
+  const effects: Effect[] = [];
+  const effectLines: number[] = [];
+  let modifiers: ModifierRange | null = null;
+  let block: "bands" | "effects" | null = null;
   for (const [i, raw] of head.entries()) {
     const line = i + 2;
     const fail = (issue: string) => ({ ok: false as const, issue, line });
     if (raw.trim() === "" || raw.trimStart().startsWith("#")) continue;
-    if (inBands && raw.startsWith("  ")) {
+    if (block === "bands" && raw.startsWith("  ")) {
       const m = /^ {2}- (.*)$/.exec(raw);
       const b = m ? parseBand(groupAt(m, 1).trim()) : null;
       if (!b) return fail("BAD_BAND");
       bands.push(b);
       continue;
     }
-    inBands = false;
+    if (block === "effects" && raw.startsWith("  ")) {
+      const m = /^ {2}- (.*)$/.exec(raw);
+      const e = m ? parseEffect(withoutComment(groupAt(m, 1)).trim()) : null;
+      if (e === null || typeof e === "string") return fail(e ?? "BAD_EFFECT");
+      effects.push(e);
+      effectLines.push(line);
+      continue;
+    }
+    block = null;
     const m = /^([a-z_]+):(?: (.*))?$/.exec(raw);
     if (!m) return fail("BAD_LINE");
     const key = groupAt(m, 1);
@@ -177,8 +201,18 @@ export function parseRuleFile(text: string): RuleParse {
         break;
       case "bands":
         if (value !== "") return fail("BAD_BAND");
-        inBands = true;
+        block = "bands";
         break;
+      case "effects":
+        if (value !== "") return fail("BAD_EFFECT");
+        block = "effects";
+        break;
+      case "modifiers": {
+        const r = parseModifierRange(value);
+        if (r === null) return fail("BAD_MODIFIERS");
+        modifiers = r;
+        break;
+      }
       case "approved_hash":
         if (!HASH.test(value)) return fail("BAD_HASH");
         approvedHash = value;
@@ -197,11 +231,29 @@ export function parseRuleFile(text: string): RuleParse {
   const parsed = parseExpr(roll);
   if (!parsed.ok) return { ok: false, issue: "BAD_ROLL" };
   if (bands.length > 0) {
-    const issue = bandIssues(bands, parsed.expr);
+    const issue = bandIssues(bands, parsed.expr, modifiers);
     if (issue) return { ok: false, issue };
   }
   if (naturalIssue(parsed.expr, bands, naturals) !== null)
     return { ok: false, issue: "BAD_NATURAL" };
+  const effectIssue = effectsIssue(
+    effects,
+    bands.map((b) => b.label),
+  );
+  if (effectIssue !== null) {
+    const at =
+      effectIssue === "EFFECT_BAND"
+        ? effects.findIndex(
+            (e) => e.band !== "cost" && !bands.some((b) => b.label === e.band),
+          )
+        : -1;
+    const line = effectLines[at];
+    return {
+      ok: false,
+      issue: effectIssue,
+      ...(line === undefined ? {} : { line }),
+    };
+  }
   return {
     ok: true,
     rule: {
@@ -213,6 +265,8 @@ export function parseRuleFile(text: string): RuleParse {
       tie,
       bands,
       naturals,
+      effects,
+      modifiers,
       approvedHash,
       body: h.lines.slice(h.end + 1).join("\n"),
     },
@@ -223,10 +277,13 @@ export function parseRuleFile(text: string): RuleParse {
 export function serializeRule(
   r: Pick<Rule, "id" | "roll" | "tie" | "bands"> & {
     readonly naturals?: Naturals;
+    readonly effects?: readonly Effect[];
+    readonly modifiers?: ModifierRange | null;
   },
   body: string,
 ): string {
   const n = r.naturals ?? NO_NATURALS;
+  const effects = r.effects ?? [];
   return [
     "---",
     "bardo: rule",
@@ -236,8 +293,12 @@ export function serializeRule(
     ...(n.top === null ? [] : [`natural_top: ${n.top}`]),
     ...(n.bottom === null ? [] : [`natural_bottom: ${n.bottom}`]),
     ...(r.tie ? [`tie: ${r.tie}`] : []),
+    ...(r.modifiers ? [`modifiers: ${modifierRangeText(r.modifiers)}`] : []),
     ...(r.bands.length
       ? ["bands:", ...r.bands.map((b) => `  - ${bandText(b)}`)]
+      : []),
+    ...(effects.length
+      ? ["effects:", ...effects.map((e) => `  - ${effectText(e)}`)]
       : []),
     "---",
     body,

@@ -36,7 +36,8 @@ export interface CampaignConfig {
   readonly name: string;
   readonly party: readonly string[];
   readonly dice: string | null;
-  readonly combat?: string | null;
+  /** The combat rule ("none", a rule id, or null), alone or with the combat module's settings. */
+  readonly combat?: string | null | CombatSettingsText;
   readonly travel?: { readonly modes: Readonly<Record<string, number>> };
   readonly world?: {
     readonly seed?: string;
@@ -68,10 +69,74 @@ export type ConfigParse =
 const nullableString = (v: unknown): v is string | null =>
   v === null || typeof v === "string";
 
-const isCombatSetting = (v: unknown): v is string | null =>
+const isCombatRule = (v: unknown): v is string | null =>
   v === null ||
   (typeof v === "string" &&
     (v === "none" || /^[a-z][a-z0-9_-]{0,63}$/.test(v)));
+
+/**
+ * `"combat"` written as an object: the rule as before, and how long a round lasts on the clock
+ * (`"6s"`, `"1m"`) and when a combatant is defeated (`"hp<=0"`), each optional.
+ */
+export interface CombatSettingsText {
+  readonly rule?: string | null;
+  readonly round?: string;
+  readonly defeat?: string;
+  readonly [key: string]: unknown;
+}
+
+/** The longest round: an hour. */
+export const MAX_ROUND_SECONDS = 3600;
+const ROUND = /^(\d{1,4})(s|m)$/;
+const DEFEAT = /^([a-z][a-z0-9_.-]{0,79})<=(-?\d{1,9})$/;
+
+/** `"6s"` -> 6, `"1m"` -> 60; null when it is not a round length (1 second to an hour). */
+export function roundSeconds(text: unknown): number | null {
+  if (typeof text !== "string") return null;
+  const m = ROUND.exec(text);
+  if (!m) return null;
+  const n = Number(m[1]) * (m[2] === "m" ? 60 : 1);
+  return n >= 1 && n <= MAX_ROUND_SECONDS ? n : null;
+}
+
+/** When a combatant is defeated: their counter at or below a number. */
+export interface Defeat {
+  readonly counter: string;
+  readonly atMost: number;
+}
+
+/** `"hp<=0"` -> the defeat rule; null when it is not one. */
+export function parseDefeat(text: unknown): Defeat | null {
+  if (typeof text !== "string") return null;
+  const m = DEFEAT.exec(text);
+  if (!m) return null;
+  return { counter: m[1] as string, atMost: Number(m[2]) };
+}
+
+const isCombatSetting = (v: unknown): boolean => {
+  if (isCombatRule(v)) return true;
+  if (!isRecord(v)) return false;
+  return (
+    (v.rule === undefined || isCombatRule(v.rule)) &&
+    (v.round === undefined || roundSeconds(v.round) !== null) &&
+    (v.defeat === undefined || parseDefeat(v.defeat) !== null)
+  );
+};
+
+/** The combat module's settings: no round length and no defeat rule unless bardo.json gives them. */
+export interface CombatSettings {
+  readonly roundSeconds: number | null;
+  readonly defeat: Defeat | null;
+}
+
+export const combatSettings = (config: CampaignConfig): CombatSettings => {
+  const c = config.combat;
+  if (!isRecord(c)) return { roundSeconds: null, defeat: null };
+  return {
+    roundSeconds: c.round === undefined ? null : roundSeconds(c.round),
+    defeat: c.defeat === undefined ? null : parseDefeat(c.defeat),
+  };
+};
 
 /** How a campaign resolves fights: not decided yet, no rules at all, or a rule file's id. */
 export type CombatChoice =
@@ -81,7 +146,8 @@ export type CombatChoice =
 
 /** The stored `combat` field (absent or null, "none", or a rule id) as a choice. */
 export const combatChoice = (config: CampaignConfig): CombatChoice => {
-  const c = config.combat ?? null;
+  const raw = config.combat ?? null;
+  const c = isRecord(raw) ? (isCombatRule(raw.rule) ? raw.rule : null) : raw;
   if (c === null) return { kind: "unset" };
   return c === "none" ? { kind: "none" } : { kind: "rule", rule: c };
 };
@@ -172,7 +238,8 @@ export function parseConfig(text: string): ConfigParse {
   if (!isCombatSetting(combat))
     return {
       ok: false,
-      message: '"combat" must be null, "none" or a rule id.',
+      message:
+        '"combat" must be null, "none", a rule id, or {"rule": <one of those>, "round": "6s", "defeat": "hp<=0"} (each optional).',
     };
   if (o.travel !== undefined) {
     const t = o.travel;
@@ -237,7 +304,9 @@ export function parseConfig(text: string): ConfigParse {
       name: o.name,
       party,
       dice,
-      ...(o.combat === undefined ? {} : { combat }),
+      ...(o.combat === undefined
+        ? {}
+        : { combat: combat as string | null | CombatSettingsText }),
       style: { ...style, tone, narration },
     },
   };

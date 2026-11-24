@@ -51,7 +51,7 @@ Hollis moved to Millbrook Ford [forced: A dream]. It is now Restday 14 Sowing, y
 
 $ bardo undo
 exit 0
-Undid event 11 (move, hidden from the party). Restored: Hollis.
+Undid event 11 (move, hidden from the party).
 
 $ bardo move hollis --to ford --force --reason A dream --json
 exit 0

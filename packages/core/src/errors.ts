@@ -126,7 +126,7 @@ export const ERROR_CODES = {
   ],
   BAD_DURATION: [
     "usage",
-    "A duration looks like 30m, 2h, 3d or 1d4h, and is at most 100 days.",
+    "A duration looks like 30m, 2h, 3d or 1d4h on the clock (at most 100 days), or 2r for rounds of the running fight (condition --for).",
   ],
   TOO_MANY_PENDING: [
     "refusal",
@@ -137,7 +137,10 @@ export const ERROR_CODES = {
     "refusal",
     "There is no exit from the mover's place to that place. Use travel for a longer route, or move --force --reason for story fiat.",
   ],
-  REASON_REQUIRED: ["usage", 'move --force needs --reason "<why>".'],
+  REASON_REQUIRED: [
+    "usage",
+    'A command that sets a check aside or bends the story needs its why: --force (move, roll, fight start) needs --reason "<why>", and --mod needs --mod-reason "<why>".',
+  ],
   ALREADY_THERE: ["refusal", "The mover is already at that place."],
   NOT_TOGETHER: [
     "refusal",
@@ -157,6 +160,22 @@ export const ERROR_CODES = {
     "A fight is already running. End it first (bardo fight end).",
   ],
   NO_FIGHT: ["refusal", "No fight is running."],
+  TARGET_REQUIRED: [
+    "usage",
+    "The check's effects land on a target: name it with --target <id> (in an opposed check, --vs is the target unless --target says otherwise).",
+  ],
+  COST_UNPAID: [
+    "refusal",
+    "The roller cannot pay the check's cost: the counter is missing or would drop below 0. Nothing was rolled.",
+  ],
+  BAD_MODIFIER: [
+    "usage",
+    "A situational modifier (--mod) needs an approved rule that allows modifiers, and a whole number in the rule's range.",
+  ],
+  GM_DEFEAT: [
+    "refusal",
+    "A --gm check may not take anyone out of the running fight: every view of the fight would show it. Roll it without --gm. Nothing was rolled.",
+  ],
   NOT_IN_FIGHT: ["refusal", "That combatant is not in the fight."],
   ALREADY_IN_FIGHT: ["refusal", "That combatant is already in the fight."],
   UNKNOWN_COUNTER: [

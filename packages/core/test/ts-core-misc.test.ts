@@ -138,8 +138,20 @@ describe("combatChoice", () => {
     const r = parseConfig(noCombat);
     expect(r.ok && "combat" in r.config).toBe(false);
   });
-  it("refuses a combat that is neither null, none nor a rule id", () => {
-    for (const combat of [1, "Struggle", "", "a b", [], {}])
+  it("refuses a combat that is neither null, none, a rule id nor combat settings", () => {
+    for (const combat of [
+      1,
+      "Struggle",
+      "",
+      "a b",
+      [],
+      { rule: "Struggle" },
+      { round: "6x" },
+      { round: "0s" },
+      { round: "61m" },
+      { defeat: "hp<0" },
+      { defeat: "HP<=0" },
+    ])
       expect(
         parseConfig(JSON.stringify({ bardo: 1, name: "c", combat })).ok,
       ).toBe(false);

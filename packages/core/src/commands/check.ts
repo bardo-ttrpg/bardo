@@ -24,8 +24,9 @@ import {
   type DiceLine,
   type EventLine,
   expectedHashes,
-  findRerolls,
   type ParsedLog,
+  rerollBetween,
+  rerollsOf,
   voidedRolls,
 } from "../log/events.ts";
 import { isModuleOn, unknownModules } from "../modules/enabled.ts";
@@ -677,7 +678,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
         ".bardo/dice.jsonl",
       );
   const voided = voidedRolls(input.dice.lines);
-  const rerolls = findRerolls(input.dice.lines, input.events.lines, {
+  const rerolls = rerollsOf(input.dice.lines, input.events.lines, {
     gm: input.gm === true,
   });
   // The party's counts, like its warnings, leave GM-only rolls out: they never learn one happened.
@@ -698,7 +699,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
     if (of)
       warn(
         "REROLL",
-        `Roll ${d.id} repeats ${of} with nothing happening in between.`,
+        `Roll ${d.id} repeats ${of.of} ${rerollBetween(of)}.`,
         ".bardo/dice.jsonl",
       );
   }

@@ -3,12 +3,19 @@ import type { Claim } from "../knowledge/knowledge.ts";
 import {
   type DiceLine,
   type EventLine,
-  findRerolls,
   type RollLine,
+  rerollBetween,
+  rerollsOf,
   undoneSeqs,
   voidedRolls,
 } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
+import {
+  believedCounter,
+  conditionBelief,
+  type HeldHistory,
+  heldHistory,
+} from "../views/held.ts";
 import { HIDDEN, type Lens } from "../views/lens.ts";
 import { type Beliefs, beliefsOf, believedBefore } from "./set.ts";
 
@@ -16,6 +23,7 @@ import { type Beliefs, beliefsOf, believedBefore } from "./set.ts";
 export interface EventContext {
   readonly bySeq: ReadonlyMap<number, EventLine>;
   readonly beliefs: Beliefs;
+  readonly held: HeldHistory;
 }
 
 /** The context of `events`, for a view whose viewers hold `claims`. */
@@ -25,6 +33,7 @@ export const eventContext = (
 ): EventContext => ({
   bySeq: new Map(events.map((e) => [e.seq, e])),
   beliefs: beliefsOf(events, claims),
+  held: heldHistory(events),
 });
 
 /** Whether `lens` may see event `e`, and the summary it sees. Null: hidden. */
@@ -63,6 +72,17 @@ export function eventFor(
           },
           before: (id, c) =>
             believedBefore(context.beliefs, lens.viewers, id, c, e.seq),
+          knew: (holder, condition) =>
+            conditionBelief(
+              context.held,
+              holder,
+              condition,
+              lens.viewers,
+              false,
+              e.seq,
+            ).held,
+          counterBefore: (holder, counter, truth) =>
+            believedCounter(context.held, holder, counter, truth, e.seq),
         });
   const shownFired = fired
     .filter((f) => !f.gm && witnessed(f.witnesses))
@@ -98,14 +118,17 @@ export function historyView(
   const { lens } = opts;
   const undone = undoneSeqs(events);
   const voided = voidedRolls(dice);
-  const rerolls = findRerolls(dice, events, { gm: lens.kind === "gm" });
+  const found = rerollsOf(dice, events, { gm: lens.kind === "gm" });
+  const rerolls = new Map([...found].map(([id, r]) => [id, r.of]));
   const context = eventContext(events, opts.claims ?? []);
   const warnings: Warning[] = [];
-  const flag = (roll: string, of: string, seq: number) =>
+  const flag = (roll: string, of: string, seq: number) => {
+    const r = found.get(roll);
     warnings.push({
       code: "REROLL",
-      message: `Roll ${roll} (event ${seq}) repeats ${of} with nothing happening in between.`,
+      message: `Roll ${roll} (event ${seq}) repeats ${of} ${r ? rerollBetween(r) : "with nothing happening in between"}.`,
     });
+  };
   if (opts.rolls) {
     const rolls = dice.filter(
       (d): d is RollLine =>
@@ -133,6 +156,10 @@ export function historyView(
       ...(r.gm ? { gm: true } : {}),
       ...(r.table === undefined ? {} : { tableId: r.table }),
       ...(r.entry === undefined ? {} : { pickText: lens.redact(r.entry) }),
+      ...(r.effect === undefined ? {} : { effect: lens.redact(r.effect) }),
+      ...(r.mod === undefined || r.modReason === undefined
+        ? {}
+        : { mod: r.mod, modReason: lens.redact(r.modReason) }),
       voided: voided.has(r.id),
       rerollOf: rerolls.get(r.id) ?? null,
     }));

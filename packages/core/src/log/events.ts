@@ -2,7 +2,8 @@ import type { RolledTerm } from "../dice/expr.ts";
 import { isArrayOf, isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
 import { isProtected, type Protected } from "../views/lens.ts";
-import { isStoryEvent } from "./registry.ts";
+import type { HeldChange } from "./heldChanges.ts";
+import { eventSpecOf, isStoryEvent } from "./registry.ts";
 
 export const LOG_VERSION: 1 = 1;
 
@@ -48,6 +49,9 @@ export interface RollLine {
   readonly gm?: true;
   readonly table?: string;
   readonly entry?: string;
+  readonly effect?: string;
+  readonly mod?: number;
+  readonly modReason?: string;
 }
 
 export interface VoidLine {
@@ -159,6 +163,9 @@ export function parseDiceLine(text: string): DiceLine | null {
   if (!(o.gm === undefined || o.gm === true)) return null;
   if (!(o.table === undefined || isStr(o.table))) return null;
   if (!(o.entry === undefined || isStr(o.entry))) return null;
+  if (!(o.effect === undefined || isStr(o.effect))) return null;
+  if (!(o.mod === undefined || isInt(o.mod))) return null;
+  if (!(o.modReason === undefined || isStr(o.modReason))) return null;
   return {
     ...o,
     v: LOG_VERSION,
@@ -247,6 +254,24 @@ const rollKey = (
   `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${reasonKey(r.reason)}`}`;
 
 /**
+ * A roll that repeats an earlier one: which, and what came in between: nothing, or only changes
+ * by hand putting back what a check did (`reverted`: what the first roll did, or what another
+ * check did).
+ */
+export interface Reroll {
+  readonly of: string;
+  readonly reverted: "first" | "another" | false;
+}
+
+/** How a REROLL message says what came between the two rolls, truly whichever check was put back. */
+export const rerollBetween = (r: Reroll) =>
+  r.reverted === "first"
+    ? "after only putting back what the first roll did"
+    : r.reverted === "another"
+      ? "after only putting back what another check did"
+      : "with nothing happening in between";
+
+/**
  * Map from a roll id to the id of the earlier roll it repeats, as a view sees the log. The GM sees
  * every pair. The party's view leaves GM-only rolls out entirely, so it never learns that one
  * happened: to the party, a roll after a GM-only one is a first roll.
@@ -256,16 +281,24 @@ export function findRerolls(
   events: readonly EventLine[],
   view: { readonly gm: boolean },
 ): Map<string, string> {
-  const undone = undoneSeqs(events);
-  const story = events
-    .filter((e) => isStoryEvent(e) && !undone.has(e.seq))
-    .map((e) => e.seq);
+  return new Map(
+    [...rerollsOf(dice, events, view)].map(([id, r]) => [id, r.of]),
+  );
+}
+
+/** findRerolls, with whether a hand change putting back what the first did came in between. */
+export function rerollsOf(
+  dice: readonly DiceLine[],
+  events: readonly EventLine[],
+  view: { readonly gm: boolean },
+): Map<string, Reroll> {
+  const { parting: story, putBack } = partingEvents(events, view);
   const rolls = dice
     .filter(
       (d): d is RollLine => d.type === "roll" && (view.gm || d.gm !== true),
     )
     .sort((a, b) => a.seq - b.seq);
-  const out = new Map<string, string>();
+  const out = new Map<string, Reroll>();
   const last = new Map<string, RollLine>();
   let s = 0;
   const sorted = [...story].sort((a, b) => a - b);
@@ -283,10 +316,81 @@ export function findRerolls(
     // The rolls of one event (a table rolled three times, the oracle's two dice) never repeat each
     // other: a later event's roll repeats the first of them.
     if (prev?.seq === r.seq) continue;
-    if (prev) out.set(r.id, prev.id);
+    if (prev) {
+      const between = putBack.filter((p) => p.seq > prev.seq && p.seq < r.seq);
+      out.set(r.id, {
+        of: prev.id,
+        reverted: between.some((p) => p.of.has(prev.seq))
+          ? "first"
+          : between.length
+            ? "another"
+            : false,
+      });
+    }
     last.set(k, r);
   }
   return out;
+}
+
+/**
+ * The events that part a roll from the same roll made again: every story event no undo took
+ * back, but a change by hand (EventSpec.handChange) that puts a counter or a condition back as it
+ * was before a check's effect changed it, since the last parting event. A check, a hand fix of
+ * what it did, and the same check again is still a re-roll (review m9-effects P2-3). The view's
+ * checks are those it may see: a party view's leave GM-only ones out.
+ */
+function partingEvents(
+  events: readonly EventLine[],
+  view: { readonly gm: boolean },
+): {
+  parting: number[];
+  /** Each hand change that put something back, and the events whose change it put back. */
+  putBack: { readonly seq: number; readonly of: ReadonlySet<number> }[];
+} {
+  const undone = undoneSeqs(events);
+  const out: number[] = [];
+  const putBack: { seq: number; of: Set<number> }[] = [];
+  // each counter or condition a check's effect changed since the last parting event: each value
+  // before, and the events that changed it from that value
+  const before = new Map<string, Map<string, Set<number>>>();
+  const keyOf = (c: HeldChange) => `${c.kind}:${c.holder}#${c.key}`;
+  for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
+    if (e.undoes !== null || undone.has(e.seq)) continue;
+    const spec = eventSpecOf(e);
+    // a party view reads conditions in the party's world: no --gm change, and the rest as it had them
+    const held = (spec?.held?.(e.data) ?? []).flatMap((c): HeldChange[] =>
+      view.gm || c.kind !== "condition"
+        ? [c]
+        : c.gm
+          ? []
+          : [{ ...c, ...(c.seen ?? {}) }],
+    );
+    if (!isStoryEvent(e)) {
+      if (view.gm || e.data.gm !== true)
+        for (const c of held) {
+          const k = keyOf(c);
+          const was = before.get(k) ?? new Map<string, Set<number>>();
+          const by = was.get(String(c.before)) ?? new Set<number>();
+          by.add(e.seq);
+          was.set(String(c.before), by);
+          before.set(k, was);
+        }
+      continue;
+    }
+    const of = new Set<number>();
+    if (spec?.handChange === true)
+      for (const c of held)
+        if (c.before !== c.after)
+          for (const seq of before.get(keyOf(c))?.get(String(c.after)) ?? [])
+            of.add(seq);
+    if (of.size) {
+      putBack.push({ seq: e.seq, of });
+      continue;
+    }
+    out.push(e.seq);
+    before.clear();
+  }
+  return { parting: out, putBack };
 }
 
 /** Would a new roll repeat one already in the log, as its own output (the GM's for a GM-only roll) sees it? */
@@ -295,7 +399,7 @@ export function rerollOf(
   events: readonly EventLine[],
   draft: Pick<RollLine, "who" | "reason" | "expr" | "check" | "seq" | "id"> &
     Pick<Partial<RollLine>, "gm" | "table">,
-): string | null {
+): Reroll | null {
   const probe: RollLine = {
     ...draft,
     v: 1,
@@ -306,7 +410,7 @@ export function rerollOf(
     total: 0,
   };
   return (
-    findRerolls([...dice, probe], events, { gm: draft.gm === true }).get(
+    rerollsOf([...dice, probe], events, { gm: draft.gm === true }).get(
       draft.id,
     ) ?? null
   );

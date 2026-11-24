@@ -1,4 +1,9 @@
+import type { Defeat } from "../campaign/config.ts";
+import type { Warning } from "../errors.ts";
 import type { Combatant, Fight } from "../state.ts";
+
+/** The condition Bardo adds to a combatant whom the campaign's defeat rule takes out of a fight. */
+export const DEFEATED = "defeated";
 
 export const MAX_COMBATANTS = 32;
 
@@ -60,3 +65,63 @@ export const leaveFight = (
   ...f,
   order: f.order.map((c) => (c.id === id ? { ...c, left: { reason } } : c)),
 });
+
+/** The one side that still has anyone in the fight, when the fight has sides and only one does. */
+export function standingSide(f: Fight): string | null {
+  const sides = new Set(f.order.flatMap((c) => (c.side ? [c.side] : [])));
+  if (sides.size < 2) return null;
+  const left = new Set(inFight(f).flatMap((c) => (c.side ? [c.side] : [])));
+  return left.size === 1 ? ([...left][0] ?? null) : null;
+}
+
+/** The warning that only one side has anyone still in the fight, or none. */
+export const oneSideLeft = (f: Fight | null): Warning[] => {
+  const side = f === null ? null : standingSide(f);
+  return side === null
+    ? []
+    : [
+        {
+          code: "ONE_SIDE_LEFT",
+          message: `Only the side ${side} has anyone still in the fight. End it with bardo fight end when the story agrees.`,
+        },
+      ];
+};
+
+/** A counter that changed in an event: from what, to what. */
+export interface CounterMove {
+  readonly id: string;
+  readonly counter: string;
+  readonly before: number | null;
+  readonly after: number | null;
+}
+
+/**
+ * Who the campaign's defeat rule takes out of the running fight after these counter changes: a
+ * combatant still in it whose defeat counter the changes brought from above the threshold to it
+ * or below. Returns the fight with them out (reason "defeated"), or the fight as it was.
+ */
+export function defeatAfter(
+  fight: Fight | null,
+  defeat: Defeat | null,
+  moves: readonly CounterMove[],
+): { fight: Fight | null; defeated: string[] } {
+  if (fight === null || defeat === null) return { fight, defeated: [] };
+  const inIt = new Set(inFight(fight).map((c) => c.id));
+  const defeated = [
+    ...new Set(
+      moves
+        .filter(
+          (m) =>
+            m.counter === defeat.counter &&
+            inIt.has(m.id) &&
+            m.after !== null &&
+            m.after <= defeat.atMost &&
+            (m.before === null || m.before > defeat.atMost),
+        )
+        .map((m) => m.id),
+    ),
+  ];
+  let f = fight;
+  for (const id of defeated) f = leaveFight(f, id, DEFEATED);
+  return { fight: f, defeated };
+}

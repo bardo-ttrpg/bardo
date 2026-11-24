@@ -1,14 +1,33 @@
 import {
+  believedConditions,
+  type ConditionOutput,
   type ConditionView,
   type CounterView,
+  combatSettings,
   conditionView,
+  conditionWords,
   counterView,
+  counterWarnings,
   decideCondition,
   decideCounter,
+  defaultEngine,
+  gmLineOf,
+  gmViewOf,
+  heldHistory,
+  isModuleOn,
+  minutesPerDay,
+  parseEngine,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { guarded, opt, type Shown } from "./shared.ts";
+import { bardoError } from "../errors.ts";
+import {
+  beliefsBefore,
+  calendarOf,
+  guarded,
+  opt,
+  type Shown,
+} from "./shared.ts";
 
 const entityArg = Argument.String("id").pipe(
   Argument.withDescription("The character, NPC, place or thing"),
@@ -34,6 +53,9 @@ export const counter = Command.make(
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         const entity = yield* store.entity(input.id);
+        const config = yield* store.config;
+        const { map } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
         const r = yield* store.commit((ctx) =>
           decideCounter(
             {
@@ -42,18 +64,44 @@ export const counter = Command.make(
               change: input.change,
               reason: opt(input.reason),
             },
-            { entity },
+            {
+              entity,
+              defeat: isModuleOn(config, "combat")
+                ? combatSettings(config).defeat
+                : null,
+              party: config.party,
+              entities: map,
+              calendar,
+            },
             ctx,
           ),
         );
+        const o = r.plan.output;
+        const { counterBefore } = yield* beliefsBefore(store, lens, r.seq);
+        const shown = counterView(
+          o,
+          lens,
+          counterBefore(o.id, o.counter, o.before),
+        );
+        // one fixed pointer for the GM, whatever the change did: it tells the player nothing
+        const gm = lens.kind !== "gm" && !o.party;
+        const id = lens.display(o.id).id ?? "<id>";
+        // the same shape as a check's: a list, one for each side that is not the party's
+        const data = gm ? { ...shown, gmView: [gmViewOf(id)] } : shown;
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: counterView(r.plan.output, lens),
-          warnings: r.plan.warnings,
+          data,
+          warnings: [...r.plan.warnings, ...counterWarnings(data)],
           text: (d) =>
-            `${d.name}: ${d.counter} ${d.before ?? "unset"} -> ${d.after}${d.secret ? ` (a secret counter: its value is not shown; bardo scene --gm --as ${input.id} shows it, never to the player)` : d.atOrBelowZero === true ? " (0 or below: apply what the rules say)" : ""}.`,
-        } satisfies Shown<CounterView>;
+            `${
+              typeof d.after === "number"
+                ? `${d.name}: ${d.counter} ${d.before ?? "unset"} -> ${d.after}${d.atOrBelowZero === true ? " (0 or below: apply what the rules say)" : ""}`
+                : !gm
+                  ? `${d.name}: ${d.counter} ${d.before} -> ${d.after} (a secret counter: its value is not shown; bardo scene --gm --as ${id} shows it, never to the player)`
+                  : `${d.name}: ${d.counter} ${typeof d.delta === "number" ? `${d.delta >= 0 ? "+" : ""}${d.delta}` : d.setValue ? "set" : "changed"}`
+            }.${d.defeated ? ` ${d.name} is defeated and out of the fight.` : ""}${gm ? `\n${gmLineOf(id)}` : ""}`,
+        } satisfies Shown<CounterView & { gmView?: string[] }>;
       }),
     ),
 ).pipe(
@@ -72,34 +120,79 @@ export const condition = Command.make(
     name: Argument.String("name").pipe(
       Argument.withDescription("The condition: prone, frightened, on-fire"),
     ),
+    for: Flag.String("for").pipe(
+      Flag.withDescription(
+        "How long it lasts: 10m, 2h, 3d on the clock, or 2r for rounds of the running fight (default: until removed)",
+      ),
+      Flag.optional,
+    ),
   },
   (input) =>
     guarded(false, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         const entity = yield* store.entity(input.id);
-        const li = { id: input.id, op: input.op, name: input.name };
-        const r = yield* store.commitProbed((ctx) =>
-          decideCondition(li, { entity }, ctx),
+        const config = yield* store.config;
+        const { calendar } = yield* calendarOf(store);
+        const li = {
+          id: input.id,
+          op: input.op,
+          name: input.name,
+          for: opt(input.for),
+        };
+        const { map } = yield* store.entities;
+        // decided before the state is read: a refusal needs no lock and no sound state.json
+        const probed = yield* store.commitProbed<ConditionOutput, never>(
+          (ctx) =>
+            decideCondition(
+              li,
+              {
+                entity,
+                combatOn: isModuleOn(config, "combat"),
+                minutesPerDay: minutesPerDay(calendar),
+                entities: map,
+                calendar,
+              },
+              ctx,
+            ),
         );
-        if ("noop" in r)
-          return {
-            command: "condition",
-            revision: r.seq,
-            data: conditionView(r.output, lens),
-            text: (d) =>
-              `Nothing changed: ${d.name} ${input.op === "add" ? "already has" : "does not have"} ${d.condition}.`,
-          } satisfies Shown<ConditionView>;
+        if ("noop" in probed)
+          return yield* bardoError(
+            "INTERNAL",
+            "A condition change is always an event.",
+          );
+        const r = probed;
+        // the holder's conditions as the view believes them, this change and all
+        const now = yield* store.entity(input.id);
+        const { events } = yield* store.logs;
+        const { masks } = parseEngine(yield* store.state) ?? defaultEngine;
+        const known = now
+          ? believedConditions(
+              now,
+              lens.viewers,
+              heldHistory(events.lines),
+              masks,
+            ).conditions
+          : [];
+        const want = input.op === "add";
+        const { knew } = yield* beliefsBefore(store, lens, r.seq);
+        const was = knew(r.plan.output.id, r.plan.output.condition);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: conditionView(r.plan.output, lens),
+          data: conditionView(r.plan.output, lens, known),
           warnings: r.plan.warnings,
+          // Away from the party it tells nothing, and in front of them it is worded from what
+          // they believed: neither may tell what the truth was.
           text: (d) =>
-            `${d.name} ${input.op === "add" ? "is now" : "is no longer"} ${d.condition}. Conditions: ${d.conditions.join(", ") || "none"}.`,
+            d.partySaw
+              ? `${conditionWords(d.name, d.condition, was, want, null)}${d.lasts ? ` for ${d.lasts}` : ""}. Conditions: ${d.conditions.join(", ") || "none"}.`
+              : `${d.name} ${want ? "is" : "is not"} ${d.condition}${d.lasts ? ` for ${d.lasts}` : ""}: no party member saw it, so the party does not know (bardo scene --gm shows it, never to the player). Conditions as the party knows them: ${d.conditions.join(", ") || "none"}.`,
         } satisfies Shown<ConditionView>;
       }),
     ),
 ).pipe(
-  Command.withDescription("Add or remove a condition (prone, frightened)"),
+  Command.withDescription(
+    "Add or remove a condition (prone, frightened); --for gives it a duration",
+  ),
 );

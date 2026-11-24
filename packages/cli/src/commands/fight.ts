@@ -1,16 +1,24 @@
 import {
+  damageText,
   decideFightEnd,
   decideFightJoin,
   decideFightLeave,
+  decideFightSettings,
   decideFightStart,
   decideFightTurn,
   defaultEngine,
   type FightOutput,
+  type FightSettingsOutput,
   type FightView,
+  fightEffectsOf,
+  fightSettings,
   fightStatus,
   fightView,
   type Lens,
+  oneSideLeft,
   parseEngine,
+  seenOf,
+  sidesOf,
   voidedRolls,
 } from "@bardo/core";
 import { Effect } from "effect";
@@ -18,25 +26,49 @@ import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
 import type { Committed, Store } from "../store.ts";
 import {
+  beliefsBefore,
   calendarOf,
   cryptoRng,
   guarded,
+  many,
   opt,
   requireModule,
   type Shown,
   splitList,
   waitsForSetup,
 } from "./shared.ts";
+import { endedLines, firedLines } from "./time.ts";
 
-const fightLines = (v: FightView) => [
-  `Round ${v.round}${v.current ? `: ${v.current.name}'s turn` : ": whoever had the turn has left; bardo fight turn passes it on"}.`,
-  `Order: ${v.order
-    .map(
-      (c) =>
-        `${c.name}${c.init === null ? "" : ` (${c.init})`}${c.in ? "" : ` [out${c.reason ? `: ${c.reason}` : ""}]`}`,
-    )
-    .join(", ")}`,
-];
+const fightLines = (v: FightView) => {
+  const sides = [...new Set(v.order.flatMap((c) => (c.side ? [c.side] : [])))];
+  return [
+    `Round ${v.round}${v.current ? `: ${v.current.name}'s turn` : ": whoever had the turn has left; bardo fight turn passes it on"}.`,
+    `Order: ${v.order
+      .map(
+        (c) =>
+          `${c.name}${c.init === null ? "" : ` (${c.init})`}${c.in ? "" : ` [out${c.reason ? `: ${c.reason}` : ""}]`}`,
+      )
+      .join(", ")}`,
+    ...(sides.length
+      ? [
+          `Sides: ${sides
+            .map(
+              (side) =>
+                `${side}: ${v.order
+                  .filter((c) => c.side === side)
+                  .map((c) => `${c.name}${c.in ? "" : " [out]"}`)
+                  .join(", ")}`,
+            )
+            .join("; ")}`,
+        ]
+      : []),
+    ...(v.standing
+      ? [
+          `Only ${v.standing} is still standing: end the fight with bardo fight end when the story agrees.`,
+        ]
+      : []),
+  ];
+};
 const fightCommitted = (
   store: Store,
   lens: Lens,
@@ -46,10 +78,11 @@ const fightCommitted = (
 ) =>
   Effect.gen(function* () {
     const { map } = yield* store.entities;
+    const { knew } = yield* beliefsBefore(store, lens, r.seq);
     return {
       command: r.plan.command,
       revision: r.seq,
-      data: fightView(lens, map, r.plan.output),
+      data: fightView(lens, map, r.plan.output, knew),
       warnings: r.plan.warnings,
       text: (v) => [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
     } satisfies Shown<FightView>;
@@ -59,8 +92,14 @@ const fightStart = Command.make(
   "start",
   {
     ids: Argument.String("ids").pipe(
-      Argument.withDescription("The combatants: character and NPC ids"),
-      Argument.atLeast(1),
+      Argument.withDescription(
+        "The combatants: character and NPC ids (or name them by --side)",
+      ),
+      Argument.atLeast(0),
+    ),
+    side: many(
+      "side",
+      'A side and its combatants, "heroes:ana,bo" (repeatable; with sides, everyone is on one)',
     ),
     order: Flag.String("order").pipe(
       Flag.withDescription("The turn order, as a,b,c"),
@@ -101,6 +140,7 @@ const fightStart = Command.make(
               initiative: opt(input.initiative),
               force: input.force,
               reason: opt(input.reason),
+              sides: input.side,
             },
             {
               config,
@@ -113,7 +153,7 @@ const fightStart = Command.make(
           ),
         );
         return yield* fightCommitted(store, lens, r, (v) => [
-          `The fight begins.${v.rolls ? ` Initiative: ${v.rolls.map((x) => `${x.who.name} ${x.total}`).join(", ")}.` : ""}`,
+          `The fight begins.${v.rolls?.length ? ` Initiative: ${v.rolls.map((x) => `${x.who.name} ${x.total}`).join(", ")}.` : ""}`,
         ]);
       }),
     ),
@@ -139,14 +179,23 @@ const fightTurn = Command.make(
         yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
-        const r = yield* store.commit((ctx) =>
+        const { calendar } = yield* calendarOf(store);
+        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
           decideFightTurn(
             { note: opt(input.note) },
-            { config, entities: map },
+            { config, entities: map, calendar, knowledge, session },
             ctx,
           ),
         );
-        return yield* fightCommitted(store, lens, r, () => []);
+        return yield* fightCommitted(store, lens, r, (v) => [
+          ...(v.minutes
+            ? [`${v.minutes} minute(s) pass on the clock with the new round.`]
+            : []),
+          ...(v.fired
+            ? firedLines({ fired: v.fired, gmFired: v.gmFired ?? 0 })
+            : []),
+          ...endedLines(v),
+        ]);
       }),
     ),
 ).pipe(
@@ -165,6 +214,12 @@ const fightJoin = Command.make(
       ),
       Flag.optional,
     ),
+    side: Flag.String("side").pipe(
+      Flag.withDescription(
+        "The side they fight on, when the fight has sides (one who left keeps theirs)",
+      ),
+      Flag.optional,
+    ),
   },
   (input) =>
     guarded(false, (view) =>
@@ -176,7 +231,7 @@ const fightJoin = Command.make(
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
           decideFightJoin(
-            { id: input.id, after: opt(input.after) },
+            { id: input.id, after: opt(input.after), side: opt(input.side) },
             { config, entities: map },
             ctx,
           ),
@@ -241,22 +296,27 @@ const fightEnd = Command.make(
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
           Effect.gen(function* () {
-            const { dice } = yield* store.logs;
+            const { dice, events } = yield* store.logs;
             const voided = voidedRolls(dice.lines);
-            const rolls = dice.lines.flatMap((d) =>
-              d.type === "roll"
-                ? [
-                    {
-                      seq: d.seq,
-                      check: d.check,
-                      band: d.band ?? null,
-                      voided: voided.has(d.id),
-                    },
-                  ]
-                : [],
-            );
+            const effects = fightEffectsOf(events.lines);
+            const bySeq = new Map(events.lines.map((e) => [e.seq, e]));
+            const rolls = dice.lines.flatMap((d) => {
+              if (d.type !== "roll" || d.effect !== undefined) return [];
+              const data = bySeq.get(d.seq)?.data ?? {};
+              return [
+                {
+                  seq: d.seq,
+                  check: d.check,
+                  band: d.band ?? null,
+                  voided: voided.has(d.id),
+                  gm: d.gm === true,
+                  sides: sidesOf(data),
+                  ...seenOf(data),
+                },
+              ];
+            });
             return decideFightEnd(
-              { note: opt(input.note), rolls },
+              { note: opt(input.note), rolls, effects },
               { config, entities: map },
               ctx,
             );
@@ -268,6 +328,10 @@ const fightEnd = Command.make(
           r,
           (v) => [
             `The fight ends after ${v.round} round(s), ${v.turns} turn(s): ${v.tallyText}.`,
+            ...(v.damage?.length
+              ? [`By the rules' effects: ${damageText(v.damage)}.`]
+              : []),
+            ...endedLines(v),
           ],
           false,
         );
@@ -276,6 +340,74 @@ const fightEnd = Command.make(
 ).pipe(
   Command.withDescription(
     "End the fight and report a tally of the checks rolled in it",
+  ),
+);
+
+const settingsText = (o: FightSettingsOutput) =>
+  `Combat rule: ${o.rule ?? "not decided"}. ${o.round ? `A round lasts ${o.round} on the clock.` : "Rounds do not move the clock."} ${o.defeat ? `A combatant is defeated at ${o.defeat}.` : "No defeat rule: nobody is taken out by a counter."}`;
+
+const fightSettingsCommand = Command.make(
+  "settings",
+  {
+    rule: Flag.String("rule").pipe(
+      Flag.withDescription("The combat rule's id, or none"),
+      Flag.optional,
+    ),
+    round: Flag.String("round").pipe(
+      Flag.withDescription(
+        "How long a round lasts on the clock (6s, 30s, 1m), or none",
+      ),
+      Flag.optional,
+    ),
+    defeat: Flag.String("defeat").pipe(
+      Flag.withDescription(
+        'When a combatant is defeated: a counter at or below a value ("hp<=0"), or none',
+      ),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    guarded(false, (view) =>
+      Effect.gen(function* () {
+        const { store } = yield* view;
+        yield* requireModule(store, "combat");
+        const given = {
+          rule: opt(input.rule),
+          round: opt(input.round),
+          defeat: opt(input.defeat),
+        };
+        if (
+          given.rule === null &&
+          given.round === null &&
+          given.defeat === null
+        ) {
+          const st = yield* store.state;
+          const data = fightSettings(yield* store.config);
+          return {
+            command: "fight",
+            revision: st.revision,
+            data,
+            text: settingsText,
+          } satisfies Shown<FightSettingsOutput>;
+        }
+        yield* waitsForSetup(store, "fight", { action: "settings" });
+        const config = yield* store.config;
+        const r = yield* store.commitProbed((ctx) =>
+          decideFightSettings(given, config, ctx),
+        );
+        return {
+          command: "fight",
+          revision: r.seq,
+          data: "noop" in r ? r.output : r.plan.output,
+          warnings: "noop" in r ? [] : r.plan.warnings,
+          text: (o) =>
+            `${"noop" in r ? "Nothing changed. " : ""}${settingsText(o)}`,
+        } satisfies Shown<FightSettingsOutput>;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Show or set how fights go: the combat rule, a round's length on the clock, the defeat rule",
   ),
 );
 
@@ -301,6 +433,8 @@ export const fight = Command.make("fight", {}, () =>
         command: "fight",
         revision: st.revision,
         data,
+        // one side standing: the guide says `bardo fight` warns it
+        warnings: oneSideLeft(engine.fight),
         text: (v) => fightLines(v).join("\n"),
       } satisfies Shown<FightView>;
     }),
@@ -315,5 +449,6 @@ export const fight = Command.make("fight", {}, () =>
     fightJoin,
     fightLeave,
     fightEnd,
+    fightSettingsCommand,
   ]),
 );

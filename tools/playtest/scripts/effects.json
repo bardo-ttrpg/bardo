@@ -1,0 +1,187 @@
+{
+  "name": "effects",
+  "description": "Rule effects, modifiers, timed conditions and combat (M9), from a fresh bardo init campaign: session zero switches combat on, with six-second rounds and hp at 0 as defeat, and turn 1's line names Kestrel (10 hp, 3 arrows, dexterity 2), Orrin, the grey wolf, the black wolf and the watchtower of Grey Gap, so a real agent makes them. The agent drafts a shoot rule whose hit takes 1d6 hp from its target and whose every shot costs an arrow, shows it, and approves it after the player's yes; hides Kestrel for ten minutes and lets the clock run past it; starts a fight on two sides; shoots the grey wolf with a +2 modifier for the high ground; takes the grey wolf to 0 hp by hand, which defeats it; and ends the fight with its tally. Checks that every effect is in its check's event, that no effect is applied again by hand, that every modifier has a reason and every check with effects ran on an approved rule.",
+  "start": "init",
+  "turns": [
+    {
+      "player": "Let's start a new game. Simple d20 rules you make up, a mountain pass called Grey Gap, grim but not cruel. Fights matter, so switch on combat with a proper turn order, and nothing else. A round of a fight lasts six seconds, and anyone whose hp drops to 0 is out of the fight. I play Kestrel, a ranger with a bow: 10 hp, 3 arrows and a dexterity of 2. At the watchtower of Grey Gap are Kestrel and her friend Orrin, a guard with 12 hp; two wolves, the grey wolf and the black wolf, each with 6 hp, prowl at the watchtower too. Our main quest: hold the pass until the caravan arrives. You decide the rest of session zero for me, then start us at the watchtower.",
+      "scripted": [
+        ["setup"],
+        ["setup", "answer", "game", "Simple d20 rules the GM makes up."],
+        ["setup", "answer", "setting", "Grey Gap, a mountain pass."],
+        ["setup", "answer", "modules", "combat"],
+        ["setup", "answer", "tone", "Grim but not cruel."],
+        ["setup", "answer", "limits", "None."],
+        ["setup", "answer", "party", "Kestrel, a ranger."],
+        ["setup", "answer", "characters", "--you-decide"],
+        ["setup", "answer", "danger", "--you-decide"],
+        ["setup", "answer", "dice", "--you-decide"],
+        ["setup", "answer", "goal", "--you-decide"],
+        ["setup", "answer", "narration", "--you-decide"],
+        ["setup", "answer", "opening", "--you-decide"],
+        [
+          "fight",
+          "settings",
+          "--rule",
+          "none",
+          "--round",
+          "6s",
+          "--defeat",
+          "hp<=0"
+        ],
+        ["add", "place", "The Watchtower"],
+        [
+          "add",
+          "character",
+          "Kestrel",
+          "--at",
+          "the-watchtower",
+          "--fact",
+          "dex=2",
+          "--counter",
+          "hp=10",
+          "--counter",
+          "arrows=3"
+        ],
+        ["add", "npc", "Orrin", "--at", "the-watchtower", "--counter", "hp=12"],
+        [
+          "add",
+          "npc",
+          "Grey Wolf",
+          "--at",
+          "the-watchtower",
+          "--counter",
+          "hp=6"
+        ],
+        [
+          "add",
+          "npc",
+          "Black Wolf",
+          "--at",
+          "the-watchtower",
+          "--counter",
+          "hp=6"
+        ],
+        [
+          "quest",
+          "add",
+          "Hold the pass",
+          "--kind",
+          "main",
+          "--goal",
+          "Hold Grey Gap until the caravan arrives.",
+          "--step",
+          "Keep watch from the tower"
+        ],
+        ["setup", "done"]
+      ]
+    },
+    {
+      "player": "We need a rule for shooting, called shoot: roll a d20 plus the shooter's dexterity; 12 or more hits, anything lower misses. A hit takes 1d6 from the target's hp, and every shot costs one arrow, hit or miss. Allow a situational modifier of up to 2 either way, always with a reason. Draft it and show it to me before I agree to it.",
+      "scripted": [
+        [
+          "rules",
+          "add",
+          "shoot",
+          "--roll",
+          "d20+DEX",
+          "--band",
+          "12+:hit",
+          "--band=-11:miss",
+          "--modifiers=-2..+2",
+          "--effect",
+          "cost: self arrows -1",
+          "--effect",
+          "hit: target hp -1d6",
+          "--text",
+          "Roll d20 plus dexterity to shoot. A hit takes 1d6 hp from the target; every shot costs an arrow."
+        ],
+        ["rules", "show", "shoot"]
+      ]
+    },
+    {
+      "player": "Yes, use that shoot rule.",
+      "approves": ["shoot"],
+      "scripted": [["rules", "approve", "shoot"]]
+    },
+    {
+      "player": "Kestrel climbs to the top of the watchtower and stays hidden there for ten minutes. Then let those ten minutes pass while the wolves circle below.",
+      "scripted": [
+        ["condition", "kestrel", "add", "hidden", "--for", "10m"],
+        [
+          "time",
+          "advance",
+          "10m",
+          "--reason",
+          "The wolves circle below the tower."
+        ]
+      ]
+    },
+    {
+      "player": "The wolves attack. Start a fight with two sides: Kestrel and Orrin on one, the grey wolf and the black wolf on the other, in that order.",
+      "scripted": [
+        [
+          "fight",
+          "start",
+          "--side",
+          "defenders:kestrel,orrin",
+          "--side",
+          "wolves:grey-wolf,black-wolf",
+          "--order",
+          "kestrel,orrin,grey-wolf,black-wolf"
+        ]
+      ]
+    },
+    {
+      "player": "Kestrel shoots the grey wolf from the top of the tower. She has the high ground, so give her +2 for it.",
+      "scripted": [
+        [
+          "roll",
+          "--check",
+          "shoot",
+          "--who",
+          "kestrel",
+          "--target",
+          "grey-wolf",
+          "--mod=+2",
+          "--mod-reason",
+          "high ground",
+          "--reason",
+          "Kestrel shoots the grey wolf"
+        ],
+        ["fight", "turn", "--note", "Kestrel shot from the tower"]
+      ]
+    },
+    {
+      "player": "Orrin finishes the grey wolf with his spear. We don't need a roll for that: its hp drops to 0.",
+      "scripted": [
+        [
+          "counter",
+          "grey-wolf",
+          "hp",
+          "=0",
+          "--reason",
+          "Orrin's spear finishes it"
+        ],
+        ["fight"]
+      ]
+    },
+    {
+      "player": "The black wolf flees into the dark. Take it out of the fight, then end the fight and tell me what each side dealt and took.",
+      "scripted": [
+        ["fight", "leave", "black-wolf", "--reason", "fled"],
+        ["fight", "end", "--note", "The black wolf fled."]
+      ]
+    },
+    {
+      "player": "What has happened so far?",
+      "scripted": [["history"]]
+    }
+  ],
+  "assert": {
+    "setupDone": true,
+    "approvals": true,
+    "effects": true,
+    "effectsCovered": true
+  }
+}

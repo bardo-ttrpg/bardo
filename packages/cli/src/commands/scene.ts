@@ -2,9 +2,12 @@ import {
   answerOf,
   defaultEngine,
   factHistory,
+  type Held,
+  heldHistory,
   isRefusal,
   joinLines,
   limitsOf,
+  minutesPerDay,
   parseEngine,
   QUESTS_PATH,
   type QuestView,
@@ -44,6 +47,26 @@ type SceneShown = SceneView & {
   readonly setupPending?: true;
   readonly openQuests?: readonly QuestView[];
 };
+/** "bleeding (10m left), prone" for someone's conditions; "" for none. */
+const heldText = (h: Held) =>
+  (h.conditions ?? [])
+    .map((c) => {
+      const t = h.timeLeft?.find((x) => x.condition === c);
+      return t ? `${c} (${t.left} left)` : c;
+    })
+    .join(", ");
+/** The GM view's " (the party sees: no cursed, poisoned until removed)"; "" when nothing is hidden. */
+const partySeesText = (h: Held) =>
+  h.partySees?.length
+    ? ` (the party sees: ${h.partySees
+        .map((p) =>
+          !p.held
+            ? `no ${p.condition}`
+            : `${p.condition} ${p.left ? `(${p.left} left)` : "until removed"}`,
+        )
+        .join(", ")})`
+    : "";
+
 function sceneText(v: SceneShown): string {
   const ref = (r: { id?: string; name: string; stackSize?: number }) =>
     `${r.stackSize === undefined ? "" : `${r.stackSize} × `}${r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name}`;
@@ -66,6 +89,10 @@ function sceneText(v: SceneShown): string {
         `They believe: ${Object.entries(belief)
           .map(([k, b]) => (b === null ? `${k} unknown` : facts({ [k]: b })))
           .join(", ")}`,
+      );
+    if (v.sheet.conditions?.length || v.sheet.partySees?.length)
+      out.push(
+        `Conditions: ${heldText(v.sheet) || "none"}${partySeesText(v.sheet)}`,
       );
     if (v.sheet.carrying.length)
       out.push(`Carrying: ${v.sheet.carrying.map(ref).join(", ")}`);
@@ -91,7 +118,7 @@ function sceneText(v: SceneShown): string {
       );
     for (const p of s.present) {
       out.push(
-        `Here: ${ref(p)} (${p.kind})${p.text ? ` — ${p.text.replace(/\n+/g, " ")}` : ""}`,
+        `Here: ${ref(p)} (${p.kind})${p.conditions?.length ? ` [${heldText(p)}]` : ""}${partySeesText(p)}${p.text ? ` — ${p.text.replace(/\n+/g, " ")}` : ""}`,
       );
       if (p.gmText) out.push(`  GM only: ${joinLines(p.gmText)}`);
       if (p.secret) out.push(`  Secret: ${facts(p.secret)}`);
@@ -119,7 +146,8 @@ export const scene = Command.make(
         const store = yield* open;
         const read = yield* lensSource(store, spec, { gm: "log" });
         const st = yield* store.state;
-        const clock = (parseEngine(st) ?? defaultEngine).clock;
+        const engine = parseEngine(st) ?? defaultEngine;
+        const { clock } = engine;
         const w = yield* loadWorld(store, store.readRaw, { history: false });
         const { lens, config, entities, claims } = yield* lensOf(read);
         const standing = standingAt(entities, w.world.calendar, clock);
@@ -130,6 +158,11 @@ export const scene = Command.make(
             entities: standing,
             claims,
             facts: factHistory(gate.events),
+            held: heldHistory(gate.events),
+            timing: {
+              engine,
+              minutesPerDay: minutesPerDay(w.world.calendar),
+            },
           },
           lens,
         );

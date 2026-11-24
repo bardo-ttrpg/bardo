@@ -24,6 +24,11 @@ export interface RollDraft {
   readonly table?: string;
   /** For the roll that chose an entry: the entry, every placeholder filled in. */
   readonly entry?: string;
+  /** For the dice of a check's effect: the effect, as the rule states it (`hit: target hp -1d8`). */
+  readonly effect?: string;
+  /** A situational modifier added to the check's total, and why. */
+  readonly mod?: number;
+  readonly modReason?: string;
 }
 
 /** A file a command writes: the text it will hold afterwards. */

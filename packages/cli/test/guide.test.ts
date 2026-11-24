@@ -45,7 +45,7 @@ describe("the guide (M2)", () => {
     expect(g).not.toMatch(/edit its `at:` line by hand/);
     expect(g).not.toMatch(/until `bardo move` arrives/);
   });
-  it("fights: fight start/turn/end, counter and condition; damage only as the approved rules say", () => {
+  it("fights: fight start/turn/end, counter and condition; damage only as the approved rules say, by their effects or by hand (M9)", () => {
     const s = section("Fights");
     for (const c of [
       "fight start",
@@ -55,7 +55,11 @@ describe("the guide (M2)", () => {
       "bardo condition",
     ])
       expect(s).toContain(c);
-    expect(s).toMatch(/Apply damage only as the approved rules say/);
+    expect(s).toMatch(/only as the approved rule says/);
+    expect(s).toMatch(
+      /When the rule states its effects, Bardo applies them: never apply them again by hand/,
+    );
+    expect(s).not.toMatch(/never decides what a hit does/);
   });
   it("world seed: says exactly which existing files can change (M3 fix 2)", () => {
     const s = section("The world");

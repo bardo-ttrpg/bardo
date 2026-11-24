@@ -78,6 +78,12 @@ export const CORE: ModuleSpec = {
     "tableentries entrykey entrytext tablepicks pickroll picktotal picktext picknested",
     // M8: the starter tables switching the oracle on copies in
     "tablescopied",
+    // M9: a rule's effects and modifiers, and what a check applied
+    "effects effect applied amount lasts defeated target mod modreason modifiers cost ended timeleft damage self side standing dealt taken",
+    // M9 fixes: whose counter it is, and a counter set with =n
+    "setvalue",
+    // M9 fixes, second round: where the GM reads an NPC's counters
+    "gmview",
   ),
 };
 

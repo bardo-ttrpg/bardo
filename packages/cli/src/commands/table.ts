@@ -6,6 +6,7 @@ import {
   isTableId,
   type PickView,
   parseTableFile,
+  rerollBetween,
   rerollOf,
   type TableAddOutput,
   type TableFiles,
@@ -295,7 +296,7 @@ const tableRoll = Command.make(
         if (of)
           warnings.push({
             code: "REROLL",
-            message: `${first.id} repeats ${of} with nothing happening in between. Narrate the first result.`,
+            message: `${first.id} repeats ${of.of} ${rerollBetween(of)}. Narrate the first result.`,
           });
         return {
           command: r.plan.command,

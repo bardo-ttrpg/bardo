@@ -98,7 +98,9 @@ describe("counter", () => {
   });
   it("reports a value at 0 or below, and gives it no other meaning", () => {
     const p = ok(run("-8"));
-    expect(p.warnings.map((w) => w.code)).toEqual(["COUNTER_AT_ZERO"]);
+    expect((p.output as { atOrBelowZero: boolean }).atOrBelowZero).toBe(true);
+    // the warning follows the view (counterWarnings): an NPC's counter is the GM's
+    expect(p.warnings).toEqual([]);
     expect(ok(run("-10")).output).toMatchObject({
       after: -2,
       atOrBelowZero: true,
@@ -138,9 +140,18 @@ describe("condition", () => {
         ?.conditions,
     ).toEqual([]);
   });
-  it("adding one it has, or removing one it lacks, changes nothing", () => {
-    expect("noop" in run("add", "tired")).toBe(true);
-    expect("noop" in run("remove", "prone")).toBe(true);
+  // review m9-fixes-2 P2-1, P2-2: the same event and the same file, whatever the truth was
+  it("adding one it has, or removing one it lacks, is still an event that writes the file", () => {
+    for (const [op, name] of [
+      ["add", "tired"],
+      ["remove", "prone"],
+    ] as const) {
+      const p = ok(run(op, name));
+      expect(p.changes).toHaveLength(1);
+      expect(parseEntityFile(written(p.changes[0])).header?.conditions).toEqual(
+        ["tired"],
+      );
+    }
     expect(code(run("add", "Not Valid"))).toBe("USAGE");
   });
 });
