@@ -44,6 +44,62 @@ const gmTable = (dir: string, id: string, ...entries: string[]) =>
     ...(entries.length ? entries : ["a", "b"]).flatMap((e) => ["--entry", e]),
   );
 
+describe("P3-A: no party output names a GM-only table by its id or path", () => {
+  it("a party undo refused UNDO_CONFLICT on a GM event's file names no path", async () => {
+    const dir = campaign();
+    await gmTable(dir, "zqtraitor");
+    appendFileSync(join(dir, "tables/zqtraitor.md"), "- extra\n");
+    for (const r of await both(dir, "undo")) {
+      expect(r.code).not.toBe(0);
+      const out = r.stdout + r.stderr;
+      expect(out).toContain("UNDO_CONFLICT");
+      expect(out).not.toContain("zqtraitor");
+      expect(out).not.toContain("tables/");
+    }
+    const gm = await bardoIn(dir, "check", "--gm");
+    expect(gm.stdout).toContain("tables/zqtraitor.md");
+  });
+  it("party table leaves out a GM table whose header no longer reads; table --gm lists it", async () => {
+    const dir = campaign();
+    await gmTable(dir, "zqplot");
+    writeFileSync(
+      join(dir, "tables/zqplot.md"),
+      "---\nbardo: table\nid: zqplot\ngm: true\nname: S\n- a\n",
+    );
+    for (const r of await both(dir, "table")) {
+      expect(r.code, r.stdout).toBe(0);
+      expect(r.stdout + r.stderr).not.toContain("zqplot");
+    }
+    for (const r of await both(dir, "table", "--gm"))
+      expect(r.stdout).toContain("tables/zqplot.md");
+  });
+  it("party refusals and check never name a broken GM table another table reaches", async () => {
+    const dir = campaign();
+    await gmTable(dir, "zqplot");
+    await gmTable(dir, "zqcause", "{table:zqplot}", "the miller");
+    writeFileSync(
+      join(dir, "tables/zqplot.md"),
+      "---\nbardo: table\nid: zqplot\ngm: true\nname: S\n- a\n",
+    );
+    writeFileSync(
+      join(dir, "tables/open.md"),
+      '---\nbardo: table\nid: open\nname: "Open"\n---\n\n- {table:zqplot}\n- x\n',
+    );
+    const party = [
+      ...(await both(dir, "check")),
+      ...(await both(dir, "table", "roll", "open", "--reason", "x")),
+      ...(await both(dir, "table", "roll", "zqplot", "--reason", "x")),
+    ];
+    for (const r of party) {
+      const out = r.stdout + r.stderr;
+      expect(out).not.toContain("zqplot");
+      expect(out).not.toContain("zqcause");
+    }
+    const gm = (await bardoIn(dir, "check", "--gm")).stdout;
+    expect(gm).toContain("{table:zqplot}");
+  });
+});
+
 describe("P3-B: one event never makes more than 200 rolls, an oracle twist included", () => {
   const D = "{1d4}".repeat(8);
   const M = "{table:inner}".repeat(8);

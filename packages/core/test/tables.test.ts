@@ -4,8 +4,10 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Plan } from "../src/commands/plan.ts";
 import {
+  crossIssueText,
   decideTableAdd,
   decideTableRoll,
+  gmLoggedTables,
   MAX_TABLE_COUNT,
   type TableFiles,
   tableCountLimit,
@@ -608,6 +610,45 @@ describe("a roll is refused or allowed before any die is rolled (review m8 P2-1)
         },
       ),
       { numRuns: 400 },
+    );
+  });
+});
+
+describe("a table the log made with --gm is GM-only whatever its file says now (review m8 fixes P3-A)", () => {
+  it("a party view neither lists nor names it, nor a broken table a roll reaches", () => {
+    const broken = "---\nbardo: table\nid: zqplot\ngm: true\nname: S\n- a\n";
+    const files: TableFiles = new Map([
+      [
+        "zqplot",
+        { text: broken, parse: parseTableFile(broken), gmLogged: true },
+      ],
+      ...filesOf(file("open", "", ["{table:zqplot}", "x"])),
+    ]);
+    expect(gmLoggedTables([])).toEqual(new Set());
+    expect(tableList(files, false).unreadable).toEqual([]);
+    expect(tableList(files, true).unreadable).toEqual(["tables/zqplot.md"]);
+    const shown = tableShow("zqplot", files, false);
+    expect(isRefusal(shown) && shown.message).toBe(
+      "a GM-only table does not read: it has no --- header (line 1).",
+    );
+    const roll = (gm: boolean) =>
+      decideTableRoll(
+        { id: "open", count: 1, who: null, reason: "x", gm },
+        { files },
+        ctx,
+        scriptedRng([]),
+      );
+    const party = roll(false);
+    expect(isRefusal(party) && party.message).toBe(
+      "The table open can reach a GM-only table, which is not a table that reads.",
+    );
+    const gm = roll(true);
+    expect(isRefusal(gm) && gm.message).toContain("{table:zqplot}");
+    expect(crossIssueText("UNKNOWN_TABLE", "zqplot", false, true)).toBe(
+      "It names a table that does not read.",
+    );
+    expect(crossIssueText("UNKNOWN_TABLE", "zqplot", true, true)).toContain(
+      "{table:zqplot}",
     );
   });
 });

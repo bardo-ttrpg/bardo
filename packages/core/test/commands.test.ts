@@ -779,4 +779,34 @@ describe("re-rolls and undo targets", () => {
       ),
     ).toBe("NOTHING_TO_UNDO");
   });
+  it("an UNDO_CONFLICT never names a GM-only table, nor any file of a GM-only event (review m8 fixes P3-A)", () => {
+    const h1 = sha256Hex("h1");
+    const files = [
+      { path: "tables/zqsecret.md", before: null, after: h1 },
+      { path: "tables/open.md", before: null, after: h1 },
+    ];
+    const blob = { v: 1 as const, seq: 1, files };
+    const message = (data: EventLine["data"]) => {
+      const r = decideUndo(
+        {
+          events: [ev(1, "table", { data, files })],
+          blob: () => blob,
+          currentHash: () => "h2",
+          gmTablePaths: new Set(["tables/zqsecret.md"]),
+        },
+        ctx(2),
+      );
+      if (!isRefusal(r) || r.code !== "UNDO_CONFLICT")
+        throw new Error(JSON.stringify(r));
+      return `${r.message} ${r.hint ?? ""}`;
+    };
+    const party = message({ action: "add" });
+    expect(party).toContain("tables/open.md");
+    expect(party).toContain("a GM-only table");
+    expect(party).not.toContain("zqsecret");
+    const gm = message({ action: "add", gm: true });
+    expect(gm).not.toContain("tables/");
+    expect(gm).toContain("GM-only event");
+    expect(gm).toContain("bardo check --gm");
+  });
 });

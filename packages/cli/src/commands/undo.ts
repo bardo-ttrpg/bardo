@@ -1,5 +1,7 @@
 import {
   decideUndo,
+  gmLoggedTables,
+  isGmTableText,
   sha256Hex,
   type UndoView,
   undoTarget,
@@ -30,11 +32,22 @@ export const undo = Command.make("undo", {}, () =>
             prior.set(f.path, text);
             hashes.set(f.path, text === null ? null : sha256Hex(text));
           }
+          const logged = gmLoggedTables(events.lines);
+          const gmTablePaths = new Set(
+            [...prior].flatMap(([path, text]) => {
+              const id = /^tables\/([^/]+)\.md$/.exec(path)?.[1];
+              return id !== undefined &&
+                (logged.has(id) || (text !== null && isGmTableText(text)))
+                ? [path]
+                : [];
+            }),
+          );
           return decideUndo(
             {
               events: events.lines,
               blob: () => blob,
               currentHash: (p) => hashes.get(p) ?? null,
+              gmTablePaths,
             },
             ctx,
           );

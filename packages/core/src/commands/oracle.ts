@@ -17,6 +17,7 @@ import { type Plan, plan, type RollDraft, validLine } from "./plan.ts";
 import { rollIdFor } from "./roll.ts";
 import {
   reachable,
+  reachedName,
   readTables,
   type TableFiles,
   tableOf,
@@ -129,7 +130,13 @@ export function decideOracle(
   // Whether a twist could roll is settled before the d100, so no answer depends on it.
   for (const t of twistTables) {
     const issue = tableRollIssue(t.id, 1, lookup);
-    if (issue) return tableRollRefusal(t.id, 1, issue);
+    if (issue)
+      return tableRollRefusal(
+        t.id,
+        1,
+        issue,
+        reachedName(world.files, input.gm),
+      );
   }
   const most = questionWorstRolls(tables);
   if (most === null)

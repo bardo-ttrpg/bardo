@@ -74,6 +74,7 @@ import { recordedApprovals } from "./rules.ts";
 import {
   countLimitedWarning,
   crossIssueText,
+  gmLoggedTables,
   MAX_TABLE_COUNT,
   tableCountLimit,
 } from "./table.ts";
@@ -405,14 +406,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
         ? [f.path]
         : [],
     ),
-    ...input.events.lines.flatMap((e) =>
-      e.command === "table" &&
-      e.data.action === "add" &&
-      e.data.gm === true &&
-      typeof e.data.table === "string"
-        ? [tablePath(e.data.table)]
-        : [],
-    ),
+    ...[...gmLoggedTables(input.events.lines)].map(tablePath),
   ]);
   const tables = new Map<string, Table>();
   for (const f of files) {
@@ -449,7 +443,12 @@ export function checkCampaign(input: CheckInput): CheckReport {
   for (const [id, issue, detail] of tableIssues)
     err(
       "BAD_TABLE",
-      crossIssueText(issue, detail, input.gm === true),
+      crossIssueText(
+        issue,
+        detail,
+        input.gm === true,
+        gmTablePaths.has(tablePath(id)) || gmTablePaths.has(tablePath(detail)),
+      ),
       tablePath(id),
     );
   if (
