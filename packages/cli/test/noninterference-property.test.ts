@@ -1618,6 +1618,9 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       await unseenSetup(r, t);
     }
     let keep = false;
+    // the second twin's own changes to Orla and Bram stay at the moor: once one is made, a walk
+    // in there would show the party a difference that is no longer unseen
+    let moorChanged = false;
     for (const [i, m] of play.entries()) {
       // a far fight runs on into this step when the last one kept it, unless the step acts on a
       // fight, undoes, or would show the second twin's alone to the party
@@ -1638,8 +1641,10 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         // what Orla and Bram do far off is seen once Wren has walked in on them
         if (FAR_PAIR.has(h) && (farSeen(a.dir) || farSeen(b.dir))) continue;
         dice.n = 9_000 + k;
-        if ((await b.run(`gm-${i}-${k}`, UNSEEN_ARGS[h])).code === 0)
+        if ((await b.run(`gm-${i}-${k}`, UNSEEN_ARGS[h])).code === 0) {
           tally.hidden++;
+          if (FAR_PAIR.has(h)) moorChanged = true;
+        }
       }
       const label = `p${i}`;
       if (m.step?.kind === "undo") {
@@ -1658,7 +1663,10 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         expect(b.norm(rb.stdout + rb.stderr), what).toBe(
           a.norm(ra.stdout + ra.stderr),
         );
-      } else if (stillUnseen(a.dir, m.unseen.kind)) {
+      } else if (
+        stillUnseen(a.dir, m.unseen.kind) &&
+        !(m.unseen.kind === "wren-in" && moorChanged)
+      ) {
         const codes: number[] = [];
         for (const [r, t] of [
           [a, "a"],
@@ -1902,6 +1910,16 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       unseen("wren-back"),
       withFight(seenStep(TIME), running(1, true)),
       seenStep({ kind: "fight", action: "start" }),
+    ],
+  ],
+  // found by pnpm check (seed -974856318): the second twin alone takes Bram from the moor, and Wren
+  // must not then walk in there, where the twins differ
+  [
+    [
+      withFight(seenStep({ kind: "far" }), START),
+      unseen("amulet", "far-move"),
+      unseen("wren-in"),
+      unseen("charm-to-wren"),
     ],
   ],
   // m10-fixes-8 P3-1 and P3-2: Hollis's labelled blows and his table rolls in front of the party,
