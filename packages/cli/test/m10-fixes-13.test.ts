@@ -293,6 +293,10 @@ describe("P2-1: a roll names whom it is about, as the view knows them", () => {
       );
       expect(await text(dir, "history")).not.toMatch(/Cael|Ide/);
     }
+    // nor does the draft's People met tell the two apart: the shown-as names neither of them
+    expect(norm(await text(b, "session", "draft"))).toBe(
+      norm(await text(a, "session", "draft")),
+    );
     expect(await last(b, "--gm")).toMatch(/about Brother Cael = /);
   }, 120_000);
 
