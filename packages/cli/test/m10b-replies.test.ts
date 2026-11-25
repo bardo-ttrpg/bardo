@@ -137,3 +137,152 @@ describe("undo's restored files are named only for changes the party saw", () =>
     expect(replies[1]).not.toContain("Amulet");
   }, 60_000);
 });
+
+// Every command's reply is the party's sight of the event it made (docs/perception.md, "Replies"):
+// an event no party member perceived replies with nothing but the clock, not even what the GM
+// typed; --gm replies in full.
+const far = async () => {
+  const dir = await example();
+  for (const [name, id] of [
+    ["Orla", "orla"],
+    ["Vask", "vask"],
+    ["Bram", "bram"],
+  ] as const)
+    await run(dir, "add", "npc", name, "--id", id, "--at", "old-mill");
+  await run(
+    dir,
+    "add",
+    "thing",
+    "Rusty Knife",
+    "--id",
+    "knife",
+    "--at",
+    "orla",
+  );
+  return dir;
+};
+const NOTHING = /No party member saw it|The party's view shows nothing of it/;
+const quiet = (out: string, ...words: RegExp[]) => {
+  expect(out).toMatch(NOTHING);
+  expect(out).toContain("It is now");
+  for (const w of words) expect(out).not.toMatch(w);
+};
+
+describe("a far fight's replies show the party nothing of it", () => {
+  it("start, turn, join, leave and end: no names, order, rounds or notes; --gm in full", async () => {
+    const dir = await far();
+    const steps = [
+      ["fight", "start", "orla", "vask", "--initiative", "d20"],
+      ["fight", "turn", "--note", "a feint"],
+      ["fight", "join", "bram", "--force", "--reason", "an ambush"],
+      ["fight", "leave", "vask", "--reason", "fled in secret"],
+      ["fight", "end", "--note", "a draw"],
+    ];
+    for (const args of steps)
+      quiet(
+        await run(dir, ...args),
+        /Orla|Vask|Bram|Round|Order|Initiative|feint|ambush|secret|draw|fight/i,
+      );
+    const j = await bardoIn(dir, "fight", "start", "orla", "vask", "--json");
+    expect(j.json?.data).toMatchObject({ seen: false, line: null });
+    expect(JSON.stringify(j.json)).not.toMatch(/orla|vask/i);
+    const gm = [
+      ["fight", "turn", "--gm"],
+      ["fight", "join", "bram", "--force", "--reason", "x", "--gm"],
+      ["fight", "leave", "vask", "--reason", "fled", "--gm"],
+      ["fight", "end", "--note", "a draw", "--gm"],
+    ];
+    expect(await run(dir, ...(gm[0] ?? []))).toContain("Round 1");
+    expect(await run(dir, ...(gm[1] ?? []))).toContain("Bram joins the fight.");
+    expect(await run(dir, ...(gm[2] ?? []))).toContain(
+      "Vask leaves the fight.",
+    );
+    expect(await run(dir, ...(gm[3] ?? []))).toContain("The fight ends after");
+  }, 90_000);
+
+  it("a fight in front of the party replies in full", async () => {
+    const dir = await example();
+    const out = await run(dir, "fight", "start", "wren", "hollis");
+    expect(out).toContain("The fight begins.");
+    expect(out).toContain("Order: Wren, Hollis");
+  }, 60_000);
+});
+
+describe("other replies of what no party member perceived", () => {
+  it("record, set and give far off: no witnesses, no subject, no change", async () => {
+    const dir = await far();
+    quiet(
+      await run(dir, "record", "Orla whispers", "--at", "old-mill"),
+      /Orla|Vask|whispers|Witnesses|Mill/i,
+    );
+    quiet(
+      await run(dir, "record", "A pact", "--who", "orla,vask"),
+      /Orla|Vask|pact|Witnesses/i,
+    );
+    quiet(
+      await run(dir, "set", "orla", "mood=angry", "--reason", "plotting"),
+      /Orla|Vask|mood|angry|plotting|Seen by/i,
+    );
+    // a no-op tells the party nothing either: not even that the value was already so
+    quiet(await run(dir, "set", "orla", "mood=angry"), /Orla|Unchanged|mood/i);
+    quiet(
+      await run(dir, "give", "knife", "--to", "vask", "--reason", "payment"),
+      /Knife|Vask|Orla|payment|Seen by/i,
+    );
+    expect(await run(dir, "give", "knife", "--to", "orla", "--gm")).toContain(
+      "Rusty Knife [knife] went to Orla.",
+    );
+    // set --gm and record --gm still reply as the GM's: nobody sees those anyway
+    expect(await run(dir, "record", "A plan", "--gm")).toContain("(GM only)");
+  }, 90_000);
+
+  it("what an NPC learns, is told or doubts: no claim, not even that they knew it", async () => {
+    const dir = await far();
+    quiet(
+      await run(dir, "learn", "orla", "the bell is cursed"),
+      /orla|bell|cursed|k_/i,
+    );
+    quiet(
+      await run(dir, "learn", "orla", "the bell is cursed"),
+      /orla|already|ALREADY_KNOWN|k_/i,
+    );
+    const gm = await run(dir, "learn", "orla", "vask is a spy", "--gm");
+    expect(gm).toMatch(
+      /orla learned \(observed\) \[k_[0-9a-f]+\]: vask is a spy/,
+    );
+    quiet(
+      await run(dir, "tell", "orla", "vask", "--about", "orla"),
+      /Orla|Vask|told|bell/i,
+    );
+    quiet(
+      await run(dir, "tell", "orla", "vask", "--about", "orla"),
+      /Orla|Vask|nothing new/i,
+    );
+    quiet(await run(dir, "distrust", "vask", "orla"), /vask|orla|doubt/i);
+    expect(await run(dir, "learn", "wren", "the mill is quiet")).toMatch(
+      /wren learned \(observed\) \[k_[0-9a-f]+\]: the mill is quiet/,
+    );
+  }, 90_000);
+
+  it("an NPC's counter, and a far condition: the fixed pointer, no value; --gm in full", async () => {
+    const dir = await far();
+    for (const change of ["=5", "-1", "-10"]) {
+      const out = await run(dir, "counter", "hollis", "hp", change);
+      quiet(out, /Hollis: hp|-10|=5|-1\b|0 or below:/);
+      expect(out).toContain("bardo scene --gm --as hollis");
+    }
+    expect(await run(dir, "counter", "hollis", "hp", "-1", "--gm")).toContain(
+      "Hollis: hp -6 -> -7",
+    );
+    quiet(
+      await run(dir, "condition", "orla", "add", "angry", "--for", "10m"),
+      /Orla|angry|10m/i,
+    );
+    expect(
+      await run(dir, "condition", "orla", "add", "tired", "--gm"),
+    ).toContain("Orla");
+    expect(await run(dir, "counter", "wren", "hp", "-1")).toContain(
+      "Wren: hp 8 -> 7",
+    );
+  }, 90_000);
+});

@@ -23,3 +23,25 @@ export function seenMoveReply(sight: Sight | null, namer: Namer): SeenReply {
         : readLine(sight.line, namer),
   };
 }
+
+/**
+ * What a command's reply may show a player view of the event it made (docs/perception.md,
+ * "Replies"), from the view's sight of it alone. In full, when the view read the event's own line
+ * (under the command that made it), naming only those its line names (`names`: a witness the
+ * view did not perceive stays out of the reply). Otherwise only the line it read in its place
+ * (time passing, a defeat seen without its cause), or nothing at all.
+ */
+export type SeenEventReply =
+  | { readonly full: true; readonly names: ReadonlySet<string> }
+  | { readonly full: false; readonly line: string | null };
+
+export function seenEventReply(
+  sight: Sight | null,
+  command: string,
+  namer: Namer,
+): SeenEventReply {
+  if (sight === null || sight.line === null) return { full: false, line: null };
+  if (sight.command !== command)
+    return { full: false, line: readLine(sight.line, namer) };
+  return { full: true, names: new Set(sight.names.map((n) => n.id)) };
+}

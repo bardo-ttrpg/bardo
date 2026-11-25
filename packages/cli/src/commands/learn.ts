@@ -7,9 +7,22 @@ import {
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { viewLens } from "../lens.ts";
 import type { Success } from "../output.ts";
 import { questsOf } from "./quest.ts";
-import { committed, open, opt, run, waitsForSetup } from "./shared.ts";
+import {
+  adviceOnly,
+  clockNow,
+  committed,
+  gmMark,
+  open,
+  opt,
+  partyReply,
+  replyGmFlag,
+  run,
+  unseenText,
+  waitsForSetup,
+} from "./shared.ts";
 
 export const learn = Command.make(
   "learn",
@@ -57,6 +70,7 @@ export const learn = Command.make(
       Flag.withDescription("Forget the claim with this id"),
       Flag.optional,
     ),
+    gm: replyGmFlag,
   },
   (input) =>
     run(
@@ -130,20 +144,49 @@ export const learn = Command.make(
             ctx,
           ),
         );
+        // the reply is the party's sight of what was learned (docs/perception.md, "Replies"): an
+        // NPC's learning, and that they knew it already, show it nothing but the clock; --gm in full
+        const { party } = yield* store.config;
+        const { lens } = yield* viewLens(
+          store,
+          input.gm ? { kind: "gm" } : { kind: "party" },
+          "fail-closed",
+        );
+        const seen =
+          "noop" in r
+            ? party.includes(input.who) || input.gm
+              ? null
+              : {
+                  seen: false as const,
+                  line: null,
+                  clock: yield* clockNow(store),
+                }
+            : (yield* partyReply(store, lens, r.seq, "learn")).unseen;
+        if (seen !== null)
+          return {
+            command: "learn",
+            revision: r.seq,
+            data: seen,
+            warnings: adviceOnly("noop" in r ? r.warnings : r.plan.warnings),
+            text: unseenText(seen),
+          } satisfies Success;
+        const mark = (t: string) => gmMark(input.gm ? "gm" : "party", t);
         if ("noop" in r)
           return {
             command: "learn",
             revision: r.seq,
             data: r.output,
             warnings: r.warnings,
-            text: "Nothing new: they already know this.",
+            text: mark("Nothing new: they already know this."),
           } satisfies Success;
         const o = r.plan.output;
         return committed(
           r,
-          "forgot" in o
-            ? `${o.who} forgot ${o.forgot}.`
-            : `${o.who} learned (${o.mode}) [${o.claim}]: ${o.text}`,
+          mark(
+            "forgot" in o
+              ? `${o.who} forgot ${o.forgot}.`
+              : `${o.who} learned (${o.mode}) [${o.claim}]: ${o.text}`,
+          ),
         );
       }),
     ),

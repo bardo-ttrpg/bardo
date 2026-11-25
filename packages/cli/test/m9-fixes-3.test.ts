@@ -167,7 +167,7 @@ describe("where someone stands is where their routine has them (P2-5)", () => {
       "--for",
       "20m",
     );
-    expect(r.stdout).toContain("no party member saw it");
+    expect(r.stdout).toMatch(/no party member saw it/i);
     await ok(dir, "time", "advance", "30m");
     const h = (await ok(dir, "history", "-n", "5")).stdout;
     expect(h).not.toContain("drunk");

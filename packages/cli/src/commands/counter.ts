@@ -22,11 +22,16 @@ import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
 import {
+  anyShown,
   beliefsBefore,
   calendarOf,
   guarded,
   opt,
+  partyReply,
+  replyGmFlag,
   type Shown,
+  type UnseenReply,
+  unseenText,
 } from "./shared.ts";
 import { endedLines } from "./time.ts";
 
@@ -48,9 +53,10 @@ export const counter = Command.make(
       Flag.withDescription("Why it changes (the rule or the event)"),
       Flag.optional,
     ),
+    gm: replyGmFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         const entity = yield* store.entity(input.id);
@@ -92,9 +98,36 @@ export const counter = Command.make(
         // one fixed pointer for the GM, whatever the change did: it tells the player nothing
         const gm = lens.kind !== "gm" && !o.party;
         const id = lens.display(o.id).id ?? "<id>";
+        // the reply is the party's sight of the change (docs/perception.md, "Replies"): an NPC's
+        // or a thing's counter shows it nothing (but a defeat it saw), only the fixed pointer
+        const seen = yield* partyReply(store, lens, r.seq, "counter");
+        if (seen.unseen) {
+          const unseen = {
+            ...seen.unseen,
+            ...(gm ? { gmView: [gmViewOf(id)] } : {}),
+          };
+          return anyShown({
+            command: r.plan.command,
+            revision: r.seq,
+            data: unseen,
+            // a defeat the party saw in its fight: that fight's state is its to read
+            warnings:
+              unseen.line === null
+                ? []
+                : r.plan.warnings.filter((w) => w.code === "ONE_SIDE_LEFT"),
+            text: (d) =>
+              [
+                d.line ??
+                  (gm
+                    ? `The party's view shows nothing of it. It is now ${d.clock.text}.`
+                    : unseenText(d)),
+                ...(gm ? [gmLineOf(id)] : []),
+              ].join("\n"),
+          } satisfies Shown<UnseenReply & { gmView?: string[] }>);
+        }
         // the same shape as a check's: a list, one for each side that is not the party's
         const data = gm ? { ...shown, gmView: [gmViewOf(id)] } : shown;
-        return {
+        return anyShown({
           command: r.plan.command,
           revision: r.seq,
           data,
@@ -111,7 +144,7 @@ export const counter = Command.make(
             )
               .map((l) => `\n${l}`)
               .join("")}${gm ? `\n${gmLineOf(id)}` : ""}`,
-        } satisfies Shown<CounterView & { gmView?: string[] }>;
+        } satisfies Shown<CounterView & { gmView?: string[] }>);
       }),
     ),
 ).pipe(
@@ -136,9 +169,10 @@ export const condition = Command.make(
       ),
       Flag.optional,
     ),
+    gm: replyGmFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         const entity = yield* store.entity(input.id);
@@ -188,7 +222,19 @@ export const condition = Command.make(
         const want = input.op === "add";
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
         const was = knew(r.plan.output.id, r.plan.output.condition);
-        return {
+        // a change no party member saw shows the party nothing (docs/perception.md, "Replies")
+        const seen = yield* partyReply(store, lens, r.seq, "condition");
+        // the party's own belief of the holder is its view, and this change left it as it was
+        if (seen.unseen)
+          return anyShown({
+            command: r.plan.command,
+            revision: r.seq,
+            data: { ...seen.unseen, conditions: known },
+            warnings: [],
+            text: (d) =>
+              `${unseenText(d)} Conditions as the party knows them: ${d.conditions.join(", ") || "none"}.`,
+          } satisfies Shown<UnseenReply & { conditions: readonly string[] }>);
+        return anyShown({
           command: r.plan.command,
           revision: r.seq,
           data: conditionView(r.plan.output, lens, known),
@@ -199,7 +245,7 @@ export const condition = Command.make(
             d.partySaw
               ? `${conditionWords(d.name, d.condition, was, want, null)}${d.lasts ? ` for ${d.lasts}` : ""}. Conditions: ${d.conditions.join(", ") || "none"}.`
               : `${d.name} ${want ? "is" : "is not"} ${d.condition}${d.lasts ? ` for ${d.lasts}` : ""}: no party member saw it, so the party does not know (bardo scene --gm shows it, never to the player). Conditions as the party knows them: ${d.conditions.join(", ") || "none"}.`,
-        } satisfies Shown<ConditionView>;
+        } satisfies Shown<ConditionView>);
       }),
     ),
 ).pipe(

@@ -3,7 +3,9 @@ import {
   believedCounter,
   CALENDAR_PATH,
   type Claim,
+  clockView,
   type DiceLine,
+  defaultEngine,
   type EventLine,
   heldHistory,
   isModuleOn,
@@ -13,6 +15,7 @@ import {
   moduleOffRefusal,
   PARTY_VIEWER,
   type Plan,
+  parseEngine,
   parseRuleFile,
   type Rng,
   type RollLine,
@@ -20,6 +23,7 @@ import {
   readCalendar,
   readLine,
   rulePath,
+  seenEventReply,
   seenRerollOf,
   seesEvent,
   setupGate,
@@ -200,6 +204,13 @@ export const gmFlag = Flag.Boolean("gm").pipe(
   ),
   Flag.withDefault(false),
 );
+/** --gm on a command whose reply is otherwise the party's view of what it did. */
+export const replyGmFlag = Flag.Boolean("gm").pipe(
+  Flag.withDescription(
+    "GM view of the reply: all it did, also what no party member saw (never show it to the player)",
+  ),
+  Flag.withDefault(false),
+);
 export const viewSpec = (input: { as: Option.Option<string>; gm: boolean }) =>
   Effect.sync(() => {
     const as = opt(input.as);
@@ -343,9 +354,67 @@ export interface UnseenReply {
   readonly line: string | null;
   readonly clock: { readonly text: string };
 }
-export const unseenText = (d: UnseenReply) =>
+export const unseenText = (d: UnseenReply, gm = "the --gm reply shows it") =>
   d.line ??
-  `No party member saw it, so the party's view shows nothing of it (the --gm reply shows it, never to the player). It is now ${d.clock.text}.`;
+  `No party member saw it, so the party's view shows nothing of it (${gm}, never to the player). It is now ${d.clock.text}.`;
+export const isUnseen = (d: object): d is UnseenReply =>
+  "seen" in d && d.seen === false;
+
+/** Of `ids`, those a full reply names (partyReply's `names`; null: every one, the GM's view). */
+export const namedIn = (
+  ids: readonly string[],
+  names: ReadonlySet<string> | null,
+) => (names === null ? [...ids] : ids.filter((id) => names.has(id)));
+
+/**
+ * The warnings an unseen reply keeps: advice that reads the same whatever the truth holds
+ * (learn --believes's tip, review m10-fixes P2-2). Any other warning of what the command did would
+ * tell the party of it.
+ */
+const ADVICE = new Set(["BELIEF_TIP"]);
+export const adviceOnly = (warnings: readonly Warning[]) =>
+  warnings.filter((w) => ADVICE.has(w.code));
+
+/** How the GM reads in full what a command whose --gm means "nobody sees it" did. */
+export const HISTORY_GM = "bardo history --gm shows it";
+
+/** The clock now, as a reply shows it. */
+export const clockNow = (store: Store) =>
+  Effect.gen(function* () {
+    const st = yield* store.state;
+    const { calendar } = yield* calendarOf(store);
+    return clockView((parseEngine(st) ?? defaultEngine).clock, calendar);
+  });
+
+/**
+ * What the reply of the event `seq` made, under `command`, may show `lens` (playerView/reply.ts
+ * seenEventReply, from the party's stored sight of it): the GM's view shows it in full; a player
+ * view in full only when it read the event's own line, naming only those that line names
+ * (`names`), and otherwise the unseen reply: the line it read in its place, or nothing, and the
+ * clock.
+ */
+export const partyReply = (
+  store: Store,
+  lens: Lens,
+  seq: number,
+  command: string,
+) =>
+  Effect.gen(function* () {
+    if (lens.kind === "gm")
+      return { full: true as const, names: null, unseen: null };
+    const seen = seenEventReply(yield* partySightOf(store, seq), command, lens);
+    if (seen.full)
+      return { full: true as const, names: seen.names, unseen: null };
+    return {
+      full: false as const,
+      names: null,
+      unseen: {
+        seen: false,
+        line: seen.line,
+        clock: yield* clockNow(store),
+      } satisfies UnseenReply,
+    };
+  });
 
 /**
  * The party's sight log and how its view reads what it holds (readLine): what a player view of

@@ -190,7 +190,7 @@ describe("a condition the party believes wrongly can be put right (P2-A)", () =>
     const fresh2 = await ok(dir, "condition", "hollis", "add", "tired");
     for (const r of [again, fresh2]) {
       expect(r.stdout).not.toMatch(/still|already|Nothing changed/);
-      expect(r.stdout).toContain("no party member saw it");
+      expect(r.stdout).toMatch(/no party member saw it/i);
     }
     expect(again.stdout.replace("poisoned", "X")).toBe(
       fresh2.stdout.replace("tired", "X"),
@@ -204,7 +204,8 @@ describe("a condition the party believes wrongly can be put right (P2-A)", () =>
       "--json",
     );
     expect(JSON.stringify(j1.json?.data)).not.toContain("poisoned");
-    expect(j1.json?.data).toMatchObject({ partySaw: false });
+    // the party did not see it (docs/perception.md, "Replies": the unseen reply)
+    expect(j1.json?.data).toMatchObject({ seen: false });
   });
 });
 
@@ -222,7 +223,7 @@ describe("the party sees a holder's conditions when it arrives (P2-A)", () => {
       "A thin man",
     );
     const r = await ok(dir, "condition", "vask", "add", "poisoned");
-    expect(r.stdout).toContain("no party member saw it");
+    expect(r.stdout).toMatch(/no party member saw it/i);
     await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
     expect(await sceneLine(dir, "Vask")).toContain("[poisoned]");
     expect(await sceneLine(dir, "Vask", "--as", "tamsin")).toContain(
@@ -530,10 +531,12 @@ describe("the GM agent is pointed at an NPC's counters, the same way whatever ha
     for (const r of [small, big]) expect(r.stdout).toContain(LINE);
     expect(big.stdout.replace("-10", "-1")).toBe(small.stdout);
     const j1 = await ok(dir, "counter", "hollis", "hp", "-1", "--json");
+    // the party's reply shows nothing of the change, so nothing of a 0 either
     expect(j1.json?.data).toMatchObject({
       gmView: ["bardo scene --gm --as hollis"],
-      atOrBelowZero: null,
+      seen: false,
     });
+    expect(JSON.stringify(j1.json?.data)).not.toContain("atOrBelowZero");
     expect(JSON.stringify(j1.json?.warnings)).not.toContain("COUNTER_AT_ZERO");
     // a party character's counter has no such line
     const wren = await ok(dir, "counter", "wren", "hp", "-1");

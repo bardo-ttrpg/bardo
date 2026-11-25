@@ -36,7 +36,7 @@ exit 0
 
 $ bardo record Water rises. --at silverbriar
 exit 0
-Recorded ev-11 at a nameless crossing. Witnesses: none.
+No party member saw it, so the party's view shows nothing of it (bardo history --gm shows it, never to the player). It is now Restday 14 Sowing, year 412, 00:00 (Spring).
 
 $ bardo undo
 exit 0
@@ -44,11 +44,11 @@ Undid event 11 (an event hidden from the party).
 
 $ bardo record Water rises. --at silverbriar --json
 exit 0
-{"ok":true,"command":"record","revision":13,"data":{"event":"ev-13","text":"Water rises.","gm":false,"place":{"name":"a nameless crossing"},"witnesses":[],"session":"sessions/<date>.md"},"warnings":[]}
+{"ok":true,"command":"record","revision":13,"data":{"seen":false,"line":null,"clock":{"minute":0,"text":"Restday 14 Sowing, year 412, 00:00 (Spring)","day":1}},"warnings":[]}
 
 $ bardo record A cart passes. --at square
 exit 0
-Recorded ev-14 at Millbrook Square. Witnesses: none.
+No party member saw it, so the party's view shows nothing of it (bardo history --gm shows it, never to the player). It is now Restday 14 Sowing, year 412, 00:00 (Spring).
 
 $ bardo undo
 exit 0
@@ -56,7 +56,7 @@ Undid event 14 (an event hidden from the party).
 
 $ bardo record A cart passes. --at square --json
 exit 0
-{"ok":true,"command":"record","revision":16,"data":{"event":"ev-16","text":"A cart passes.","gm":false,"place":{"id":"square","name":"Millbrook Square"},"witnesses":[],"session":"sessions/<date>.md"},"warnings":[]}
+{"ok":true,"command":"record","revision":16,"data":{"seen":false,"line":null,"clock":{"minute":0,"text":"Restday 14 Sowing, year 412, 00:00 (Spring)","day":1}},"warnings":[]}
 
 $ bardo learn wren The bell is cracked.
 exit 0

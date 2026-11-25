@@ -17,10 +17,18 @@ import { bardoError } from "../errors.ts";
 import {
   beliefsBefore,
   calendarOf,
+  clockNow,
   guarded,
+  HISTORY_GM,
+  isUnseen,
   many,
+  namedIn,
   opt,
+  partyReply,
+  replyGmFlag,
   type Shown,
+  type UnseenReply,
+  unseenText,
   waitsForSetup,
 } from "./shared.ts";
 import { endedLines } from "./time.ts";
@@ -119,18 +127,45 @@ export const set = Command.make(
         const claims: Claim[] = [];
         for (const id of lens.viewers)
           claims.push(...(yield* store.knowledge(id)).claims);
+        // the reply is the party's sight of the change (docs/perception.md, "Replies"): where the
+        // party does not perceive the holder, it shows nothing but the clock, not even whether
+        // anything changed; it names only the witnesses its line names; a --gm change, which
+        // nobody sees, replies as the GM's
+        const seen =
+          "noop" in r || input.gm
+            ? null
+            : yield* partyReply(store, lens, r.seq, "set");
+        const shown = setView(
+          {
+            ...o,
+            present: namedIn(o.present, seen?.names ?? null),
+          },
+          lens,
+          beliefsOf(events.lines, claims),
+          r.seq,
+        );
+        const unseen =
+          !input.gm && lens.kind !== "gm" && !shown.partySaw
+            ? ({
+                seen: false,
+                line: null,
+                clock: yield* clockNow(store),
+              } satisfies UnseenReply)
+            : null;
         return {
           command: "set",
           revision: r.seq,
-          data: setView(o, lens, beliefsOf(events.lines, claims), r.seq),
-          warnings: "noop" in r ? r.warnings : r.plan.warnings,
+          data: unseen ?? shown,
+          warnings: unseen ? [] : "noop" in r ? r.warnings : r.plan.warnings,
           text: (d) =>
-            d.partySaw && d.factChanges.length === 0
-              ? unchangedForParty(d.name)
-              : "noop" in r
-                ? `Unchanged: ${d.name} already holds that.`
-                : setText(d),
-        } satisfies Shown<SetView>;
+            isUnseen(d)
+              ? unseenText(d, HISTORY_GM)
+              : d.partySaw && d.factChanges.length === 0
+                ? unchangedForParty(d.name)
+                : "noop" in r
+                  ? `Unchanged: ${d.name} already holds that.`
+                  : setText(d),
+        } satisfies Shown<SetView | UnseenReply>;
       }),
     ),
 ).pipe(
@@ -182,9 +217,10 @@ export const give = Command.make(
       Flag.withDescription("Why (needed with --force)"),
       Flag.optional,
     ),
+    gm: replyGmFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         const { map, paths } = yield* store.entities;
@@ -224,13 +260,21 @@ export const give = Command.make(
           { events: true },
         );
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
+        const seen = yield* partyReply(store, lens, r.seq, "give");
+        const o = r.plan.output;
         return {
           command: "give",
           revision: r.seq,
-          data: giveView(r.plan.output, lens, knew),
-          warnings: r.plan.warnings,
-          text: giveText,
-        } satisfies Shown<GiveView>;
+          data:
+            seen.unseen ??
+            giveView(
+              { ...o, witnesses: namedIn(o.witnesses, seen.names) },
+              lens,
+              knew,
+            ),
+          warnings: seen.unseen ? [] : r.plan.warnings,
+          text: (d) => (isUnseen(d) ? unseenText(d) : giveText(d)),
+        } satisfies Shown<GiveView | UnseenReply>;
       }),
     ),
 ).pipe(

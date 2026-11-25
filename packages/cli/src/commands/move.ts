@@ -15,6 +15,7 @@ import {
   beliefsBefore,
   calendarOf,
   guarded,
+  isUnseen,
   opt,
   partySightOf,
   type Shown,
@@ -59,8 +60,6 @@ const unseenMove = (
       clock: r.plan.output.clock,
     } satisfies UnseenReply;
   });
-const isUnseen = (d: object): d is UnseenReply =>
-  "seen" in d && d.seen === false;
 
 export const move = Command.make(
   "move",

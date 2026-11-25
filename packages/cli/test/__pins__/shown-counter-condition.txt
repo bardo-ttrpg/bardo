@@ -49,7 +49,7 @@ exit 0
 
 $ bardo counter hooded-pilgrim ward -1
 exit 0
-a hooded pilgrim: ward changed.
+The party's view shows nothing of it. It is now Restday 14 Sowing, year 412, 00:00 (Spring).
 An NPC's or a thing's counters are the GM's: bardo scene --gm --as <id> shows them, and any at 0 or below, never to the player.
 
 $ bardo undo
@@ -58,11 +58,11 @@ Undid event 14 (an event hidden from the party).
 
 $ bardo counter hooded-pilgrim ward -1 --json
 exit 0
-{"ok":true,"command":"counter","revision":16,"data":{"counter":"ward","before":"[hidden]","after":"[hidden]","delta":"[hidden]","atOrBelowZero":null,"reason":null,"secret":true,"setValue":false,"party":false,"name":"a hooded pilgrim","gmView":["bardo scene --gm --as <id>"]},"warnings":[]}
+{"ok":true,"command":"counter","revision":16,"data":{"seen":false,"line":null,"clock":{"minute":0,"text":"Restday 14 Sowing, year 412, 00:00 (Spring)","day":1},"gmView":["bardo scene --gm --as <id>"]},"warnings":[]}
 
 $ bardo counter hooded-pilgrim hp -1
 exit 0
-a hooded pilgrim: hp -1.
+The party's view shows nothing of it. It is now Restday 14 Sowing, year 412, 00:00 (Spring).
 An NPC's or a thing's counters are the GM's: bardo scene --gm --as <id> shows them, and any at 0 or below, never to the player.
 
 $ bardo undo
@@ -71,11 +71,11 @@ Undid event 17 (an event hidden from the party).
 
 $ bardo counter hooded-pilgrim hp -1 --json
 exit 0
-{"ok":true,"command":"counter","revision":19,"data":{"counter":"hp","before":"[hidden]","after":"[hidden]","delta":-1,"atOrBelowZero":null,"reason":null,"secret":false,"setValue":false,"party":false,"name":"a hooded pilgrim","gmView":["bardo scene --gm --as <id>"]},"warnings":[]}
+{"ok":true,"command":"counter","revision":19,"data":{"seen":false,"line":null,"clock":{"minute":0,"text":"Restday 14 Sowing, year 412, 00:00 (Spring)","day":1},"gmView":["bardo scene --gm --as <id>"]},"warnings":[]}
 
 $ bardo counter hollis coins +0
 exit 0
-Hollis: coins +0.
+The party's view shows nothing of it. It is now Restday 14 Sowing, year 412, 00:00 (Spring).
 An NPC's or a thing's counters are the GM's: bardo scene --gm --as hollis shows them, and any at 0 or below, never to the player.
 
 $ bardo undo
@@ -84,7 +84,7 @@ Undid event 20 (an event hidden from the party).
 
 $ bardo counter hollis coins +0 --json
 exit 0
-{"ok":true,"command":"counter","revision":22,"data":{"id":"hollis","counter":"coins","before":"[hidden]","after":"[hidden]","delta":0,"atOrBelowZero":null,"reason":null,"secret":false,"setValue":false,"party":false,"name":"Hollis","gmView":["bardo scene --gm --as hollis"]},"warnings":[]}
+{"ok":true,"command":"counter","revision":22,"data":{"seen":false,"line":null,"clock":{"minute":0,"text":"Restday 14 Sowing, year 412, 00:00 (Spring)","day":1},"gmView":["bardo scene --gm --as hollis"]},"warnings":[]}
 
 $ bardo counter wren nosuch -1
 exit 2

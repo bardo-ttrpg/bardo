@@ -432,12 +432,13 @@ describe("an NPC's counters are the GM's (P2-1)", () => {
       /Hollis hp 6 to \d/,
     );
   });
-  it("bardo counter on an NPC tells the party view the change, not the values", async () => {
+  it("bardo counter on an NPC tells the party view nothing of it, not the change nor the values", async () => {
     const dir = fresh();
     const r = await ok(dir, "counter", "hollis", "hp", "-2", "--json");
-    expect(r.json).toMatchObject({
-      data: { before: "[hidden]", after: "[hidden]", delta: -2 },
-    });
+    expect(r.json).toMatchObject({ data: { seen: false, line: null } });
+    expect(JSON.stringify(r.json?.data)).not.toMatch(/before|after|delta|-2/);
+    const gm = await ok(dir, "counter", "hollis", "hp", "-2", "--json", "--gm");
+    expect(gm.json).toMatchObject({ data: { delta: -2 } });
     const t = await ok(dir, "counter", "hollis", "hp", "-5");
     expect(t.stdout).not.toMatch(/-> ?-?\d/);
     expect(t.stdout).toContain("bardo scene --gm --as hollis");

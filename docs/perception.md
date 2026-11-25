@@ -129,9 +129,12 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
   - A roll's reply names its roller, opponent, target and each effect's holder only as the party's line does, reads `someone` in their place, and leaves out the GM's `--reason` and `--mod-reason` where the party's line does.
   - A move or journey no party character went on replies with the party's line of it alone (`Hollis leaves.`, `Time passed: …`), or with nothing but the clock: never where to, by what way, or why.
   - A reply's re-roll warning is the party's: a roll the party saw no line of repeats nothing in its reply (a GM-only roll's reply is the GM's).
+  - Any other event no party character perceived (a far fight's start, turn, join, leave or end; what an NPC learns, is told or doubts; an NPC's or a thing's counter; a set, give, record or condition away from the party) replies with the line the party read in its place (time passing, a defeat), or nothing but the clock: not even what the GM typed, and no warning about it. A no-op the party would not have seen replies the same way.
+  - A reply names a witness only if the party's line of the event names them.
 - The GM's full feedback comes with `--gm`:
   - the `--gm` views show the truth: `bardo history --gm` shows the event as the GM made it, and `bardo scene --gm`, `bardo fight --gm` and `bardo check --gm`;
   - `time advance`, `move`, `travel` and `fight turn` with `--gm` reply as the GM's view, GM-only consequences that fired included;
+  - `fight start`, `join`, `leave` and `end`, `give`, `counter`, `condition`, `learn`, `tell` and `distrust` with `--gm` reply in full; `set` and `record`, whose `--gm` means nobody sees the change, are read in full with `bardo history --gm`;
   - a `--gm` event (a GM-only roll, thread or clue) replies as the GM's view.
 - A refusal names only what the GM typed (an id), never where a far person is or what they hold.
 

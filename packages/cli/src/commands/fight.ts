@@ -41,11 +41,16 @@ import {
   cryptoRng,
   gmFlag,
   guarded,
+  isUnseen,
   many,
   opt,
+  partyReply,
+  replyGmFlag,
   requireModule,
   type Shown,
   splitList,
+  type UnseenReply,
+  unseenText,
   waitsForSetup,
 } from "./shared.ts";
 import { clockGmFlag, endedLines, firedLines } from "./time.ts";
@@ -130,23 +135,30 @@ const fightCommitted = (
     const { map } = yield* store.entities;
     const { knew } = yield* beliefsBefore(store, lens, r.seq);
     const { events } = yield* store.logs;
-    // the reply counts the fight as the view's history does: the rounds and turns it was shown;
-    // a fight the view was shown none of is the GM's, and its replies are the GM's to read
+    // the reply is the party's sight of the event (docs/perception.md, "Replies"): a fight it
+    // does not see replies with only what it read in its place, or nothing; --gm in full
+    const seen = yield* partyReply(store, lens, r.seq, r.plan.command);
     const count = viewCount(fightLog(events.lines), lens.viewers, r.seq);
     return {
       command: r.plan.command,
       revision: r.seq,
-      data: fightView(
-        lens,
-        map,
-        r.plan.output,
-        knew,
-        count,
-        sawOutIn(events.lines, lens, fightStartAt(events.lines, r.seq)),
-      ),
-      warnings: r.plan.warnings,
-      text: (v) => [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
-    } satisfies Shown<FightView>;
+      data:
+        seen.unseen ??
+        fightView(
+          lens,
+          map,
+          r.plan.output,
+          knew,
+          count,
+          sawOutIn(events.lines, lens, fightStartAt(events.lines, r.seq)),
+        ),
+      // an unseen reply shows nothing but the clock: no warning of what it did either
+      warnings: seen.unseen ? [] : r.plan.warnings,
+      text: (v) =>
+        isUnseen(v)
+          ? unseenText(v)
+          : [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
+    } satisfies Shown<FightView | UnseenReply>;
   });
 
 const fightStart = Command.make(
@@ -182,9 +194,10 @@ const fightStart = Command.make(
       Flag.withDescription("Why (required with --force)"),
       Flag.optional,
     ),
+    gm: replyGmFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -294,9 +307,10 @@ const fightJoin = Command.make(
       Flag.withDescription("Why (required with --force)"),
       Flag.optional,
     ),
+    gm: replyGmFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -339,9 +353,10 @@ const fightLeave = Command.make(
       Flag.withDescription("Why: defeated, fled, surrendered"),
       Flag.optional,
     ),
+    gm: replyGmFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -375,9 +390,10 @@ const fightEnd = Command.make(
       ),
       Flag.optional,
     ),
+    gm: replyGmFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");

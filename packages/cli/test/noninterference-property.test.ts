@@ -1127,8 +1127,8 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
 // thing an NPC carries or that lies far off; NPC-on-NPC events at other places, and places the
 // party has never heard of (the second twin's own insertions). Every player view the property
 // above compares must read the same in both, text and --json, with only event numbers, revisions
-// and sequence numbers normalized. The replies of the steps that differ are the GM's and are not
-// compared; the views after them are.
+// and sequence numbers normalized. The replies of the steps that differ are player views too
+// (m10b-sight-log): a step both twins took replies alike in both, and so do the views after it.
 //
 // Review m10-fixes-7 adds: a thing an NPC carries, with timed conditions, later given to the
 // party; an NPC who arrives carrying one; a fight far off (the second twin's alone, started after a
@@ -1966,7 +1966,14 @@ const unseenProperty = () =>
   );
 
 /** How many unseen steps ran, and how many of them both twins took, the far fights begun and their unseen rounds. */
-const unseenTally = { tried: 0, took: 0, fights: 0, rounds: 0, walkIns: 0 };
+const unseenTally = {
+  tried: 0,
+  took: 0,
+  fights: 0,
+  rounds: 0,
+  walkIns: 0,
+  replies: 0,
+};
 const stateOf = (dir: string) =>
   JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8")) as {
     clock?: number;
@@ -2103,11 +2110,17 @@ const unseenPlay = async (play: readonly Mixed[]) => {
           replies.push(r.norm(ran.stdout + ran.stderr));
         }
         tally.story++;
+        const what = `step ${i}: ${m.unseen.kind}`;
         if (SAME_REPLY.has(m.unseen.kind)) {
-          const what = `step ${i}: ${m.unseen.kind}`;
           expect(codes[1], what).toBe(codes[0]);
           expect(replies[1], what).toBe(replies[0]);
         } else unseenTally.tried++;
+        // a reply is a player view (docs/perception.md, "Replies"): a step both twins took reads
+        // alike in both, though what the GM typed differs in what no party member perceives
+        if (codes.every((c) => c === 0)) {
+          expect(replies[1], `${what} (reply)`).toBe(replies[0]);
+          unseenTally.replies++;
+        }
         if (SAME_REPLY.has(m.unseen.kind)) {
           // a refusal there is the rule, not a step the twins failed to take
         } else if (codes.every((c) => c === 0)) unseenTally.took++;
@@ -2530,7 +2543,7 @@ describe("no player view tells what no party member perceived (unseen-detail non
       tally.hidden = tally.story = 0;
       sights.read = 0;
       unseenTally.tried = unseenTally.took = unseenTally.fights = 0;
-      unseenTally.rounds = unseenTally.walkIns = 0;
+      unseenTally.rounds = unseenTally.walkIns = unseenTally.replies = 0;
       await fc.assert(unseenProperty(), {
         numRuns: runs + UNSEEN_EXAMPLES.length,
         examples: UNSEEN_EXAMPLES.map(([p]) => [
@@ -2554,6 +2567,7 @@ describe("no player view tells what no party member perceived (unseen-detail non
       // and run rounds no party member sees, and Wren walks in on one (m10-fixes-8 P3-3)
       expect(unseenTally.rounds).toBeGreaterThanOrEqual(4);
       expect(unseenTally.walkIns).toBeGreaterThanOrEqual(1);
+      expect(unseenTally.replies).toBeGreaterThanOrEqual(1);
     },
     budget(runs + UNSEEN_EXAMPLES.length, UNSEEN_PLAY_MS),
   );

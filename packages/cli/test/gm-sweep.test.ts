@@ -129,6 +129,46 @@ const SWEEP: Readonly<Record<string, Case>> = {
     before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
     args: ["fight", "turn"],
   },
+  // replies that are the party's view unless --gm asks for the whole of them (m10b-sight-log)
+  "fight start": {
+    kind: "reply",
+    args: ["fight", "start", "wren", "hollis", "--order", "wren,hollis"],
+  },
+  "fight join": {
+    kind: "reply",
+    before: [["fight", "start", "wren", "--order", "wren"]],
+    args: ["fight", "join", "hollis"],
+  },
+  "fight leave": {
+    kind: "reply",
+    before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
+    args: ["fight", "leave", "hollis", "--reason", "a sickle wound"],
+  },
+  "fight end": {
+    kind: "reply",
+    before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
+    args: ["fight", "end"],
+  },
+  give: {
+    kind: "reply",
+    before: [["add", "thing", "Sickle", "--id", "sickle", "--at", "wren"]],
+    args: ["give", "sickle", "--to", "hollis"],
+  },
+  counter: { kind: "reply", args: ["counter", "hollis", "hp", "=3"] },
+  condition: {
+    kind: "reply",
+    args: ["condition", "hollis", "add", "sickly"],
+  },
+  learn: { kind: "reply", args: ["learn", "hollis", "A sickle hangs here."] },
+  tell: {
+    kind: "reply",
+    args: ["tell", "hollis", "wren", "--about", "hollis"],
+  },
+  distrust: {
+    kind: "reply",
+    before: [["tell", "hollis", "wren", "--about", "hollis"]],
+    args: ["distrust", "wren", "hollis"],
+  },
   // the fight as the GM sees it, a far one among them (review m10-fixes-7 P1-2): a view, and so
   // the same in both twins but for the reply
   fight: {

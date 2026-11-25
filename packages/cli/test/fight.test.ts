@@ -69,10 +69,10 @@ describe("fight", () => {
         )
       ).data,
     ).toMatchObject({
-      // an NPC's counter is the GM's: the party view shows the change, not the values
-      before: "[hidden]",
-      after: "[hidden]",
-      delta: -3,
+      // an NPC's counter is the GM's: the party's reply shows nothing of it, not even the change
+      // (docs/perception.md, "Replies"); --gm shows it in full
+      seen: false,
+      line: null,
     });
     expect(readFileSync(join(dir, "npcs/hollis.md"), "utf8")).toContain(
       "hp: 3",
