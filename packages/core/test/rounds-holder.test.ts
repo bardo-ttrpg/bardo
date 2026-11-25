@@ -56,7 +56,7 @@ describe("takesPart", () => {
       ...fightOf("wren", "ghost"),
       order: [
         { id: "wren", init: null, left: null },
-        { id: "ghost", init: null, left: "fled" },
+        { id: "ghost", init: null, left: { reason: "fled" } },
       ],
     };
     expect(takesPart(f, get("ghost"), standing)).toBe(false);
