@@ -15,6 +15,7 @@ import {
   rollEventChanges,
 } from "./heldChanges.ts";
 import { conditionWords, effectWords, endedWords } from "./heldText.ts";
+import { rollPerceives, SOMEONE } from "./perceived.ts";
 
 /**
  * How an event kind stands while session zero is not finished:
@@ -60,11 +61,6 @@ export interface PlayerSummary<D> {
     counter: string,
     truth: number | null,
   ) => number | null;
-  /**
-   * Of a roll: whom it is about, as its line names them to the view (history.ts rollTarget); null
-   * when it has no target or the view did not know them then.
-   */
-  readonly rollTarget: () => string | null;
 }
 
 /**
@@ -91,7 +87,7 @@ export interface EventSpec<D = Data> {
    */
   readonly player: (s: PlayerSummary<D>) => string | StandIn | null;
   /**
-   * The ids its data names (known.ts namedIn) that the view's line does not: the view comes to
+   * The ids its data names (named.ts namedIn) that the view's line does not: the view comes to
    * know none of them from it. Default none.
    */
   readonly unnamed?: (s: PlayerSummary<D>) => readonly string[];
@@ -390,48 +386,99 @@ const gainedIn = (fx: Readonly<Record<string, unknown>>) =>
   );
 
 /**
- * A check as a player view sees it: its effects worded by the belief rule (heldText.ts), from
- * `effects.head`, the summary before them; one without effects as it is.
+ * Whom a roll's line names to the view: a person (its roller, opponent, target, an effect's
+ * holder) only when one of its viewers perceived them as the roll was made (rollPerceives).
  */
+const perceives = (s: PlayerSummary<unknown>) => (id: unknown) =>
+  typeof id === "string" && rollPerceives(s.e.data, s.lens.viewers, id);
+
 /**
- * A roll's line without whom it is about, where the view did not know them then (rollTarget):
- * the roll names its target as ` about <name>` right after its dice, or after its sides.
+ * A roll's line without the people the view did not perceive at it: whom it is about (` about
+ * <name>` right after its dice, or after its sides) is left out, and a roller or an opponent
+ * reads `someone`, as its winner does.
  */
-const aboutOut = (s: PlayerSummary<RollData>, line: string): string => {
-  const { targetName } = s.e.data;
-  return typeof targetName === "string" && s.rollTarget() === null
-    ? line.replace(` about ${targetName}`, () => "")
-    : line;
+const sidesOut = (s: PlayerSummary<RollData>, line: string): string => {
+  const { targetName, winner } = s.e.data;
+  const { who, vs, target } = s.data;
+  const sees = perceives(s);
+  let out =
+    typeof targetName === "string" &&
+    typeof target === "string" &&
+    !sees(target)
+      ? line.replace(` about ${targetName}`, () => "")
+      : line;
+  const hidden = (id: unknown): id is string =>
+    typeof id === "string" && !sees(id);
+  const roller = hidden(who) ? SOMEONE : who;
+  if (hidden(who) && out.startsWith(`${who} `))
+    out = `${SOMEONE}${out.slice(who.length)}`;
+  if (hidden(vs))
+    out = out.replace(
+      `${String(roller)} vs ${vs}`,
+      () => `${String(roller)} vs ${SOMEONE}`,
+    );
+  const won = winner === "attacker" ? who : winner === "defender" ? vs : null;
+  if (typeof vs === "string" && hidden(won))
+    out = out.replace(`, ${won} wins`, () => `, ${SOMEONE} wins`);
+  return out;
 };
+
+/** A check's effects without those on someone the view did not perceive at it: it reads none of them. */
+const perceivedEffects = (
+  s: PlayerSummary<RollData>,
+  fx: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> => {
+  const sees = perceives(s);
+  return {
+    ...fx,
+    applied: (Array.isArray(fx.applied) ? fx.applied : []).filter(
+      (a) => isRecord(a) && sees(a.who),
+    ),
+    defeated: (Array.isArray(fx.defeated) ? fx.defeated : []).filter(sees),
+  };
+};
+
 /**
- * The target of a roll its line does not name: neither as whom it is about (a hidden one's
- * shown-as, which the view cannot tell from another's, names no one), nor as a side or an
- * effect's holder.
+ * The people of a roll its line does not name: a roller or an opponent the view did not perceive
+ * at it, and a target it did not perceive. A hidden target it perceived is named only as an
+ * effect's holder: its shown-as as whom the roll is about names no one, since the view cannot
+ * tell it from another's.
  */
-const unnamedTarget = (s: PlayerSummary<RollData>): readonly string[] => {
-  const t = s.data.target;
-  if (typeof t !== "string" || t === s.data.who || t === s.data.vs) return [];
-  if (s.rollTarget() !== null && s.lens.display(t).id !== undefined) return [];
+const unnamedSides = (s: PlayerSummary<RollData>): readonly string[] => {
+  const sees = perceives(s);
+  const { who, vs, target: t } = s.data;
+  const out = [who, vs].filter(
+    (id): id is string => typeof id === "string" && !sees(id),
+  );
+  if (typeof t !== "string" || t === who || t === vs) return out;
+  if (!sees(t)) return [...out, t];
+  if (s.lens.display(t).id !== undefined) return out;
   const fx = s.e.data.effects;
   const held =
     isRecord(fx) && Array.isArray(fx.applied)
       ? fx.applied.some((a) => isRecord(a) && a.who === t)
       : false;
-  return held ? [] : [t];
+  return held ? out : [...out, t];
 };
 
+/**
+ * A check as a player view sees it: its effects worded by the belief rule (heldText.ts), from
+ * `effects.head`, the summary before them; one without effects as it is. Its people are named as
+ * sidesOut says, and an effect on someone the view did not perceive shows no line.
+ */
 function checkSeen(s: PlayerSummary<RollData>): string {
   const fx = s.e.data.effects;
   const forced = s.e.data.forced === true;
   if (!isRecord(fx) || typeof fx.head !== "string")
     return (forced ? forcedOut : gmReasonOut)(
       s,
-      aboutOut(s, s.e.summary),
+      sidesOut(s, s.e.summary),
       s.data.who,
       s.data.vs,
       s.data.target,
     );
-  const lines = effectWords(fx, {
+  const shown = perceivedEffects(s, fx);
+  const lines = effectWords(shown, {
     name: nameIn(s),
     counterBefore: s.counterBefore,
     knew: s.knew,
@@ -445,8 +492,8 @@ function checkSeen(s: PlayerSummary<RollData>): string {
       : "";
   // and what a defeat it made ended, as the view saw it end: what the view knew of before, or a
   // condition this same line shows it gain (review m10-fixes-9 P3-1)
-  const gained = gainedIn(fx);
-  return `${gmReasonOut(s, aboutOut(s, fx.head), ...about)}${lines.length ? `; ${lines.join("; ")}` : ""}${endedWords(s.e.data.ended, (h, c, w, told) => (s.knew(h, c, told) || gained.has(`${h}#${c}`)) && s.witnessed(w), nameIn(s))}${why}`;
+  const gained = gainedIn(shown);
+  return `${gmReasonOut(s, sidesOut(s, fx.head), ...about)}${lines.length ? `; ${lines.join("; ")}` : ""}${endedWords(s.e.data.ended, (h, c, w, told) => (s.knew(h, c, told) || gained.has(`${h}#${c}`)) && s.witnessed(w), nameIn(s))}${why}`;
 }
 
 /**
@@ -972,7 +1019,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
         s.witnessed(s.e.data.seen))
         ? checkSeen(s)
         : null,
-    unnamed: unnamedTarget,
+    unnamed: unnamedSides,
     story: false,
     held: (d) => [...rollEventChanges(d), ...endedChanges(d)],
   }),

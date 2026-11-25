@@ -163,17 +163,25 @@ describe("P2-1: a roll names whom it is about, as the view knows them", () => {
       warned.push(r.warnings.map((w) => w.code));
       expect(r.data.target).toBe(second === "wren" ? "Wren" : "Tamsin");
     }
-    for (const view of [[], ["--as", "tamsin"]]) {
-      const ha = await text(a, "history", "-n", "2", ...view);
-      const hb = await text(b, "history", "-n", "2", ...view);
-      expect(ha).toMatch(
-        /hollis rolled 1d20 about Wren = \d+ \[forced\]\n.*hollis rolled 1d20 about Wren = \d+ \[forced\] \[REROLL of r-\d+\]/,
-      );
-      expect(hb).toMatch(
-        /hollis rolled 1d20 about Wren = \d+ \[forced\]\n.*hollis rolled 1d20 about Tamsin = \d+ \[forced\]\n/,
-      );
-      expect(hb).not.toMatch(/REROLL/);
-    }
+    const ha = await text(a, "history", "-n", "2");
+    const hb = await text(b, "history", "-n", "2");
+    expect(ha).toMatch(
+      /hollis rolled 1d20 about Wren = \d+ \[forced\]\n.*hollis rolled 1d20 about Wren = \d+ \[forced\] \[REROLL of r-\d+\]/,
+    );
+    expect(hb).toMatch(
+      /hollis rolled 1d20 about Wren = \d+ \[forced\]\n.*hollis rolled 1d20 about Tamsin = \d+ \[forced\]\n/,
+    );
+    expect(hb).not.toMatch(/REROLL/);
+    // Tamsin, at the inn, does not perceive Wren at the square (m10-fixes-14)
+    const ta = await text(a, "history", "-n", "2", "--as", "tamsin");
+    const tb = await text(b, "history", "-n", "2", "--as", "tamsin");
+    expect(ta).toMatch(
+      /hollis rolled 1d20 = \d+ \[forced\]\n.*hollis rolled 1d20 = \d+ \[forced\] \[REROLL of r-\d+\]/,
+    );
+    expect(tb).toMatch(
+      /hollis rolled 1d20 = \d+ \[forced\]\n.*hollis rolled 1d20 about Tamsin = \d+ \[forced\]\n/,
+    );
+    expect(tb).not.toMatch(/REROLL/);
     expect(warned[0]).toContain("REROLL");
     expect(warned[1]).not.toContain("REROLL");
     expect(await text(a, "check")).toMatch(/REROLL/);
@@ -181,7 +189,7 @@ describe("P2-1: a roll names whom it is about, as the view knows them", () => {
   }, 180_000);
 
   for (const force of [false, true])
-    it(`rolls about two NPCs the party has met name each${force ? ", forced and far" : ""} (r3${force ? ", MODE=force" : ""})`, async () => {
+    it(`rolls about two NPCs the party ${force ? "met, forced and far, name neither" : "perceives name each"} (r3${force ? ", MODE=force" : ""})`, async () => {
       // Orla and Vask drink at the inn in front of the party; with `force` they walk to the
       // square in front of it first, so they are met but far
       const twin = async () => {
@@ -207,15 +215,21 @@ describe("P2-1: a roll names whom it is about, as the view knows them", () => {
         await ok(dir, "roll", ...ROLLS.hollis, "--target", "orla", ...why);
         await ok(dir, "roll", ...ROLLS.hollis, "--target", second, ...why);
       }
-      const mark = force ? " \\[forced\\]" : "";
+      if (force) {
+        // met, but far as the rolls are made: no line names them, and the two read alike
+        // (m10-fixes-14)
+        for (const dir of [a, b]) {
+          expect(await last(dir)).toMatch(
+            /hollis rolled 1d20 = \d+ \[forced\] \[REROLL of r-\d+\]/,
+          );
+          expect(await text(dir, "check")).toMatch(/REROLL/);
+        }
+        return;
+      }
       expect(await last(a)).toMatch(
-        new RegExp(
-          `hollis rolled 1d20 about Orla = \\d+${mark} \\[REROLL of r-\\d+\\]`,
-        ),
+        /hollis rolled 1d20 about Orla = \d+ \[REROLL of r-\d+\]/,
       );
-      expect(await last(b)).toMatch(
-        new RegExp(`hollis rolled 1d20 about Vask = \\d+${mark}$`, "m"),
-      );
+      expect(await last(b)).toMatch(/hollis rolled 1d20 about Vask = \d+$/m);
       expect(await text(a, "check")).toMatch(/REROLL/);
       expect(await text(b, "check")).not.toMatch(/REROLL/);
     }, 120_000);
@@ -362,7 +376,7 @@ describe("P2-1: a roll names whom it is about, as the view knows them", () => {
     );
   }, 120_000);
 
-  it("someone the party met earlier is named though far, and no later meeting names an earlier roll", async () => {
+  it("a far target is named by no roll, met before it or after it (m10-fixes-14)", async () => {
     const dir = await apart();
     const why = ["--force", "--reason", "x"];
     // Vask is unmet at the first roll; the party meets him at the inn after it
@@ -389,8 +403,10 @@ describe("P2-1: a roll names whom it is about, as the view knows them", () => {
     );
     await ok(dir, "roll", ...ROLLS.hollis, "--target", "vask", ...why);
     const h = await text(dir, "history", "-n", "4");
-    expect(h).toMatch(/hollis rolled 1d20 = \d+ \[forced\]\n/);
-    expect(h).toMatch(/hollis rolled 1d20 about Vask = \d+ \[forced\]\n?$/);
+    expect(h).toMatch(
+      /hollis rolled 1d20 = \d+ \[forced\]\n(.*\n){2}.*hollis rolled 1d20 = \d+ \[forced\]\n/,
+    );
+    expect(h).not.toMatch(/about/);
   }, 120_000);
 });
 
@@ -513,9 +529,11 @@ describe("P3-2: the guide says what the round rule keeps, and when a carried thi
 });
 
 describe("P2-1: the guide says how a roll names its target", () => {
-  it("about <name>, in every view that knew them, and no one to a view that had not met them", async () => {
-    expect(await text(example(), "guide")).toContain(
-      "`--target <id>` names whom the roll is about (its line reads `about <name>` in every view that knew them when you rolled, and names no one to a view that had not met them, nor makes them known to it;",
+  it("about <name> only where they are perceived as the roll is made (m10-fixes-14)", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "its line reads `about <name>` only in the views of characters who perceive them as you roll",
     );
+    expect(guide).not.toContain("in every view that knew them when you rolled");
   });
 });

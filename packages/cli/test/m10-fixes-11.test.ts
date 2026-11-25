@@ -179,10 +179,17 @@ describe("P1-1: the reason given with --force on a roll is always the GM's note"
       );
     }
     await expectAlike(a, b);
-    for (const v of [[], ["--as", "wren"], ["--as", "tamsin"]])
-      expect(await last(a, ...v)).toMatch(
-        /hollis rolled curse \(1d20\+10\) about Wren = \d+: hit; Wren stress 0 to 1 \[forced\]$/,
-      );
+    // each view names only whom its characters perceive (m10-fixes-14): Wren, at the square, does
+    // not perceive Hollis, and Tamsin, at the inn, does not perceive Wren
+    expect(await last(a)).toMatch(
+      /hollis rolled curse \(1d20\+10\) about Wren = \d+: hit; Wren stress 0 to 1 \[forced\]$/,
+    );
+    expect(await last(a, "--as", "wren")).toMatch(
+      /someone rolled curse \(1d20\+10\) about Wren = \d+: hit; Wren stress 0 to 1 \[forced\]$/,
+    );
+    expect(await last(a, "--as", "tamsin")).toMatch(
+      /hollis rolled curse \(1d20\+10\) = \d+: hit \[forced\]$/,
+    );
     expect(await last(a, "--gm")).toContain(`(${NOTES[0]})`);
   }, 120_000);
   it("a party character's own forced roll and forced check keep the reason out of history, --rolls and the draft", async () => {

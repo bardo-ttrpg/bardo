@@ -33,6 +33,7 @@ import {
 import type { ViewCount } from "../fight/viewCount.ts";
 import { elementAt, isRecord } from "../guards.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
+import { rollPerceives } from "../log/perceived.ts";
 import type { Rng } from "../rng.ts";
 import {
   type Combatant,
@@ -894,6 +895,8 @@ export interface FightEffects {
   readonly applied: readonly AppliedEffect[];
   readonly sides: readonly string[];
   readonly seen?: readonly string[];
+  /** Its event's data: who perceived its people as it was made (log/perceived.ts). */
+  readonly data?: Readonly<Record<string, unknown>>;
 }
 
 /** An applied counter change as an event's data holds it; null when the line is not one. */
@@ -956,9 +959,26 @@ export const fightEffectsOf = (
         }),
         sides: sidesOf(e.data),
         ...seenOf(e.data),
+        data: e.data,
       },
     ];
   });
+};
+
+/**
+ * Who saw a hit: of those who saw its check, those who perceived both its dealer and its holder,
+ * since the tally names them (log/perceived.ts).
+ */
+const seenHit = (e: FightEffects, to: string) => {
+  const { data } = e;
+  if (data === undefined) return e.seen ? { seen: e.seen } : {};
+  return {
+    seen: (e.seen ?? e.sides).filter(
+      (w) =>
+        rollPerceives(data, [w], to) &&
+        rollPerceives(data, [w], e.self as string),
+    ),
+  };
 };
 
 /**
@@ -986,7 +1006,7 @@ export const hitsOf = (f: Fight, effects: readonly FightEffects[]): Hit[] => {
                 gm: e.gm,
                 secret: a.secret,
                 sides: e.sides,
-                ...(e.seen ? { seen: e.seen } : {}),
+                ...seenHit(e, a.who),
               },
             ]
           : [],

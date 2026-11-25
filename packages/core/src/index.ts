@@ -50,6 +50,7 @@ export * from "./knowledge/witnesses.ts";
 export * from "./lineText.ts";
 export * from "./log/events.ts";
 export { conditionWords } from "./log/heldText.ts";
+export * from "./log/perceived.ts";
 export * from "./log/registry.ts";
 export * from "./modules/enabled.ts";
 export * from "./modules/modules.ts";

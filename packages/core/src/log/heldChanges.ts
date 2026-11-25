@@ -1,5 +1,6 @@
 import { DEFEATED } from "../fight/tracker.ts";
 import { isRecord } from "../guards.ts";
+import { rollPerceives } from "./perceived.ts";
 
 /**
  * One change an event made to what someone holds: a counter's value, or whether they have a
@@ -113,12 +114,17 @@ export function rollEventChanges(d: Data): HeldChange[] {
   const fx = d.effects;
   if (!isRecord(fx)) return [];
   const gm = d.gm === true;
-  const witnesses = gm ? [] : ids(d.seen);
+  const seen = gm ? [] : ids(d.seen);
+  // of those who saw the check, those who perceived the holder: an effect on someone none of a
+  // view's viewers perceived is no change it saw (log/perceived.ts)
+  const witnessesOf = (holder: string) =>
+    seen.filter((w) => rollPerceives(d, [w], holder));
   const out: HeldChange[] = [];
   for (const a of Array.isArray(fx.applied) ? fx.applied : []) {
     if (!isRecord(a)) continue;
     const holder = str(a.who);
     if (holder === null) continue;
+    const witnesses = witnessesOf(holder);
     if (a.kind === "counter" && typeof a.counter === "string")
       out.push({
         kind: "counter",
@@ -153,7 +159,7 @@ export function rollEventChanges(d: Data): HeldChange[] {
         key: DEFEATED,
         before: false,
         after: true,
-        witnesses,
+        witnesses: witnessesOf(holder),
       },
       { kind: "fight", holder, key: "in", before: true, after: false },
     );

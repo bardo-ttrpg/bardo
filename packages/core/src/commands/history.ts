@@ -9,9 +9,11 @@ import {
   type RollLine,
   rerollBetween,
   rerollsOf,
+  type ShownSides,
   undoneSeqs,
   voidedRolls,
 } from "../log/events.ts";
+import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf } from "../log/registry.ts";
 import {
   believedCounter,
@@ -20,7 +22,6 @@ import {
   knewBefore,
 } from "../views/held.ts";
 import { HIDDEN, type Lens } from "../views/lens.ts";
-import { lineNames } from "./named.ts";
 import { type Beliefs, beliefsOf, believedBefore } from "./set.ts";
 
 /** The log a view reads one event against: every event by number, and the view's beliefs. */
@@ -30,15 +31,6 @@ export interface EventContext {
   readonly held: HeldHistory;
   /** The log as a view's count of a fight reads it (fight/viewCount.ts). */
   readonly fights: FightLog;
-  /** Each view's first sighting of each entity, by its viewers, as far as it was read (metBefore). */
-  readonly met: Map<string, Met>;
-}
-
-/** The events a view has read in order, and the first one of them whose line named each entity. */
-interface Met {
-  readonly order: readonly EventLine[];
-  next: number;
-  readonly first: Map<string, number>;
 }
 
 /** The context of `events`, for a view whose viewers hold `claims`. */
@@ -50,72 +42,34 @@ export const eventContext = (
   beliefs: beliefsOf(events, claims),
   held: heldHistory(events),
   fights: fightLog(events),
-  met: new Map(),
 });
 
 /**
- * Whether a line `lens` shows before event `seq` named `id` (known.ts lineNames): whom the view
- * had met by then, from what it saw alone. Read once per view, in order, as far as asked.
+ * A roll's people as its line shows them to `lens`: who rolled and against whom (`someone` for
+ * one none of its viewers perceived as it was made, null for the GM's own dice), and whom it is
+ * about (null where it has none, or none of its viewers perceived them: rollPerceives), named as
+ * the view knows them now. What the view knew before the roll or learns after it never changes
+ * whom the line names.
  */
-function metBefore(
-  lens: Lens,
-  context: EventContext,
-  id: string,
-  seq: number,
-): boolean {
-  const key = lens.viewers.join("\u0000");
-  let m = context.met.get(key);
-  if (m === undefined) {
-    const undone = undoneSeqs([...context.bySeq.values()]);
-    m = {
-      order: [...context.bySeq.values()]
-        .filter((e) => e.undoes === null && !undone.has(e.seq))
-        .sort((a, b) => a.seq - b.seq),
-      next: 0,
-      first: new Map(),
-    };
-    context.met.set(key, m);
-  }
-  // a roll's line read on the way asks only of the events before it, all read by then
-  for (let e = m.order[m.next]; e !== undefined && e.seq < seq; ) {
-    const line = shownEvent(lens, e, context);
-    if (line !== null)
-      for (const n of lineNames(e, line, lens.viewers))
-        if (!m.first.has(n)) m.first.set(n, e.seq);
-    m.next++;
-    e = m.order[m.next];
-  }
-  const first = m.first.get(id);
-  return first !== undefined && first < seq;
-}
-
-/**
- * Whom a roll is about, as its line names them to `lens`: by name, a hidden one as the view knows
- * them; null when it has no target, or when the view did not know them then. It knew them when
- * they are one of its viewers, when one of its viewers perceived them as the roll was made, or
- * when a line it saw before named them (metBefore). A roll never makes its target known.
- */
-export function rollTarget(
-  lens: Lens,
-  e: EventLine,
-  context: EventContext,
-): string | null {
-  const { target, targetName, targetSeen } = e.data;
-  if (
-    e.command !== "roll" ||
-    typeof target !== "string" ||
-    typeof targetName !== "string"
-  )
-    return null;
-  if (lens.kind === "gm") return targetName;
-  const knew =
-    lens.viewers.includes(target) ||
-    (Array.isArray(targetSeen) &&
-      targetSeen.some(
-        (w) => typeof w === "string" && lens.viewers.includes(w),
-      )) ||
-    metBefore(lens, context, target, e.seq);
-  return knew ? lens.redact(targetName) : null;
+export function rollShows(lens: Lens, e: EventLine): ShownSides {
+  const { who, vs, target, targetName } = e.data;
+  // a table's roll is seen only where its roller is
+  const side = (id: unknown) =>
+    typeof id !== "string"
+      ? null
+      : e.command !== "roll"
+        ? id
+        : lens.kind === "gm" || rollPerceives(e.data, lens.viewers, id)
+          ? lens.redact(id)
+          : SOMEONE;
+  const about =
+    e.command === "roll" &&
+    typeof target === "string" &&
+    typeof targetName === "string" &&
+    (lens.kind === "gm" || rollPerceives(e.data, lens.viewers, target))
+      ? lens.redact(targetName)
+      : null;
+  return { who: side(who), vs: side(vs), target: about };
 }
 
 /**
@@ -190,7 +144,6 @@ export function shownEvent(
             truth: number | null,
           ) => believedCounter(context.held, holder, counter, truth, e.seq),
           fightCount: () => viewCount(context.fights, lens.viewers, e.seq),
-          rollTarget: () => rollTarget(lens, e, context),
         };
   const summary = kind === null || s === null ? null : kind.player(s);
   const shownFired = fired
@@ -231,9 +184,9 @@ export const rerollView = (lens: Lens, context: EventContext): RerollView =>
         shows: (e) => eventFor(lens, e, context) !== null,
         party: lens.party,
         redact: (t) => lens.redact(t),
-        target: (seq) => {
+        sides: (seq) => {
           const e = context.bySeq.get(seq);
-          return e === undefined ? null : rollTarget(lens, e, context);
+          return e === undefined ? null : rollShows(lens, e);
         },
         // a counter from the value the party believed, as its lines word it (a party character's
         // own, or a thing one of them carries); a secret one reads none
@@ -243,7 +196,7 @@ export const rerollView = (lens: Lens, context: EventContext): RerollView =>
             : believedCounter(context.held, holder, key, truth, seq),
       };
 
-/** Whom a roll is about, as its event's line names them to `lens` (rollTarget): on the event's own roll. */
+/** Whom a roll is about, as its event's line names them to `lens` (rollShows): on the event's own roll. */
 export const aboutOf = (
   lens: Lens,
   r: Pick<RollLine, "id" | "seq">,
@@ -251,9 +204,7 @@ export const aboutOf = (
 ): { readonly target?: string } => {
   const e = context.bySeq.get(r.seq);
   const target =
-    e === undefined || e.data.roll !== r.id
-      ? null
-      : rollTarget(lens, e, context);
+    e === undefined || e.data.roll !== r.id ? null : rollShows(lens, e).target;
   return target === null ? {} : { target };
 };
 

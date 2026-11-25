@@ -13,6 +13,7 @@ import {
   recordedApprovals,
   rerollBetween,
   rerollOf,
+  rollPerceives,
   rollView,
   type ShownRoll,
   type ShownTerm,
@@ -230,6 +231,9 @@ export const roll = Command.make(
         );
         const warnings: Warning[] = [];
         const shows = yield* partyRerollView(store);
+        // a target the party's line does not name: --target cannot part two rolls about them
+        const unnamed =
+          targetId !== null && (shows.sides?.(r.seq)?.target ?? null) === null;
         for (const draft of r.plan.rolls.filter(
           (d) => d.effect === undefined,
         )) {
@@ -255,7 +259,7 @@ export const roll = Command.make(
             warnings.push({
               code: "REROLL",
               message: of.unreasoned
-                ? `${draft.id} repeats ${of.of} ${rerollBetween(of)}, as the party sees them: your --reason on a forced roll, or on a roll about no party character, is no part of what they see. If these are two separate actions, say so where the party sees it: give the roll --target <whom it is about> or a --label "<what it is>", or bardo record what the first did before you roll again.`
+                ? `${draft.id} repeats ${of.of} ${rerollBetween(of)}, as the party sees them: your --reason on a forced roll, or on a roll about no party character, is no part of what they see. If these are two separate actions, say so where the party sees it: ${unnamed ? `give the roll a --label "<what it is>" (no party member perceives whom it is about, so --target does not part it)` : `give the roll --target <whom it is about> or a --label "<what it is>"`}, or bardo record what the first did before you roll again.`
                 : `${draft.id} repeats ${of.of} ${rerollBetween(of)}. Narrate the first result.`,
             });
         }
@@ -266,7 +270,16 @@ export const roll = Command.make(
           lens,
           r.seq,
         );
-        const shown = rollView(r.plan.output, lens, counterBefore, knew);
+        // its people as the view's line names them: only those one of its viewers perceived
+        const perceives = (id: string) =>
+          lens.kind === "gm" || rollPerceives(r.plan.data, lens.viewers, id);
+        const shown = rollView(
+          r.plan.output,
+          lens,
+          counterBefore,
+          knew,
+          perceives,
+        );
         // for each side that is not the party's, one fixed pointer for the GM, whether the check
         // hit or missed: what its effects did to an NPC's or a thing's counters is the GM's alone
         const gmSides =
@@ -286,15 +299,15 @@ export const roll = Command.make(
         const known = [
           ...new Set(
             gmSides.map((id) =>
-              saw ? (lens.display(id).id ?? "<id>") : "<id>",
+              saw && perceives(id) ? (lens.display(id).id ?? "<id>") : "<id>",
             ),
           ),
         ];
-        // whom it is about, as the view's line names them: never someone it did not know then
+        // whom it is about, as the view's line names them
         const about =
           lens.kind === "gm"
             ? (target?.header.name ?? null)
-            : (shows.target?.(r.seq) ?? null);
+            : (shows.sides?.(r.seq)?.target ?? null);
         const aboutData = about === null ? {} : { target: about };
         const data = known.length
           ? { ...shown, ...aboutData, gmView: known.map(gmViewOf) }

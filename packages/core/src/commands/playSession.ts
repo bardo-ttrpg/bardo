@@ -218,7 +218,7 @@ export interface SessionDraft {
     /** Made with --force: its reason is the GM's, so a player view reads [forced]. */
     readonly forced?: true;
     readonly label?: string;
-    /** Whom it is about, as its line names them (history.ts rollTarget). */
+    /** Whom it is about, as its line names them (history.ts rollShows). */
     readonly target?: string;
   }[];
   readonly draftVisited: readonly Shown[];

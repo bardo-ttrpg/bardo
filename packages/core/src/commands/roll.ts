@@ -7,6 +7,7 @@ import {
   statNames,
 } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { SOMEONE } from "../log/perceived.ts";
 import type { Rng } from "../rng.ts";
 import { parseModifier } from "../rules/effects.ts";
 import { resolveCheck, resolveOpposed, type Winner } from "../rules/resolve.ts";
@@ -133,8 +134,8 @@ type Shown = ReturnType<Lens["display"]>;
 /**
  * A check's effects as the view may see them (the belief rule for counters and conditions): all
  * of them for the GM; for a player view, none unless one of its viewers saw the check, and then
- * each as appliedView words it, a party character's counter from the value the party believed
- * (`counterBefore`, before this check).
+ * each on someone one of its viewers perceived at it (`perceives`), as appliedView words it, a
+ * party character's counter from the value the party believed (`counterBefore`, before this check).
  */
 export function effectsView(
   o: EffectsOutput,
@@ -146,40 +147,52 @@ export function effectsView(
   ) => number | null = (_h, _c, truth) => truth,
   /** Whether the view believed the holder had the condition before this check; absent: the truth. */
   knew?: (holder: string, condition: string) => boolean,
+  /** Whether one of the view's viewers perceived this person at the check (rollPerceives); absent: all. */
+  perceives: (id: string) => boolean = () => true,
 ): EffectsView {
+  const seen = (id: string) => lens.kind === "gm" || perceives(id);
   const saw =
     lens.kind === "gm" || o.seen.some((w) => lens.viewers.includes(w));
   const now = new Map<string, number | null>();
   const held = new Map<string, boolean>();
   const applied = saw
-    ? o.applied.map((a) => {
-        if (a.kind !== "counter") {
-          if (lens.kind === "gm" || !knew) return appliedView(a, lens);
-          // changed as the view saw it: never "still" for what a change it did not see did
-          const k = `${a.who}#${a.condition}`;
-          const was = held.get(k) ?? knew(a.who, a.condition);
-          held.set(k, a.op === "add");
-          return appliedView({ ...a, changed: was !== (a.op === "add") }, lens);
-        }
-        const k = `${a.who}#${a.counter}`;
-        const before = now.has(k)
-          ? (now.get(k) ?? null)
-          : counterBefore(a.who, a.counter, a.before);
-        now.set(k, a.after);
-        return appliedView(a, lens, before);
-      })
+    ? o.applied
+        .filter((a) => seen(a.who))
+        .map((a) => {
+          if (a.kind !== "counter") {
+            if (lens.kind === "gm" || !knew) return appliedView(a, lens);
+            // changed as the view saw it: never "still" for what a change it did not see did
+            const k = `${a.who}#${a.condition}`;
+            const was = held.get(k) ?? knew(a.who, a.condition);
+            held.set(k, a.op === "add");
+            return appliedView(
+              { ...a, changed: was !== (a.op === "add") },
+              lens,
+            );
+          }
+          const k = `${a.who}#${a.counter}`;
+          const before = now.has(k)
+            ? (now.get(k) ?? null)
+            : counterBefore(a.who, a.counter, a.before);
+          now.set(k, a.after);
+          return appliedView(a, lens, before);
+        })
     : [];
   return {
     band: o.band,
-    self: o.self === null || !saw ? null : lens.display(o.self),
-    target: o.target === null || !saw ? null : lens.display(o.target),
+    self:
+      o.self === null || !saw || !seen(o.self) ? null : lens.display(o.self),
+    target:
+      o.target === null || !saw || !seen(o.target)
+        ? null
+        : lens.display(o.target),
     applied,
     rolls: saw
       ? o.rolls
           .filter((r) => lens.kind === "gm" || r.gm !== true)
           .map((r) => shownRoll(lens, r))
       : [],
-    defeated: saw ? o.defeated.map((id) => lens.display(id)) : [],
+    defeated: saw ? o.defeated.filter(seen).map((id) => lens.display(id)) : [],
     ended: saw
       ? endedView(
           o.ended ?? [],
@@ -189,6 +202,7 @@ export function effectsView(
             knew(h, c) ||
             o.applied.some(
               (a) =>
+                seen(a.who) &&
                 a.kind === "condition" &&
                 a.op === "add" &&
                 a.who === h &&
@@ -223,29 +237,41 @@ export type OpposedRollView = Omit<
 export type SingleRollView = ShownRoll & { readonly effects?: EffectsView };
 export type RollView = SingleRollView | OpposedRollView;
 
-/** What a roll shows: each side's roll, and the effects, as the view may see them. */
+/**
+ * What a roll shows: each side's roll, and the effects, as the view may see them. A roller or an
+ * opponent none of its viewers perceived at it (`perceives`) reads `someone`.
+ */
 export const rollView = (
   o: RollOutput,
   lens: Lens,
   counterBefore?: Parameters<typeof effectsView>[2],
   knew?: Parameters<typeof effectsView>[3],
+  perceives: (id: string) => boolean = () => true,
 ): RollView => {
   const effects =
     o.effects === undefined
       ? {}
-      : { effects: effectsView(o.effects, lens, counterBefore, knew) };
+      : {
+          effects: effectsView(o.effects, lens, counterBefore, knew, perceives),
+        };
+  const side = <W extends string | null>(id: W): W | typeof SOMEONE =>
+    id === null || lens.kind === "gm" || perceives(id) ? id : SOMEONE;
+  const by = <R extends { readonly who: string | null }>(r: R): R =>
+    side(r.who) === r.who ? r : { ...r, who: SOMEONE };
   if ("attacker" in o) {
     const { effects: _x, ...opposed } = o;
     return {
       ...opposed,
-      attacker: shownRoll(lens, o.attacker),
-      defender: shownRoll(lens, o.defender),
+      who: side(o.who),
+      vs: side(o.vs),
+      attacker: by(shownRoll(lens, o.attacker)),
+      defender: by(shownRoll(lens, o.defender)),
       ...effects,
     };
   }
-  if (o.effects === undefined) return shownRoll(lens, o);
+  if (o.effects === undefined) return by(shownRoll(lens, o));
   const { effects: _e, ...single } = o;
-  return { ...shownRoll(lens, single), ...effects };
+  return { ...by(shownRoll(lens, single)), ...effects };
 };
 
 export interface RollInput {
@@ -648,7 +674,8 @@ export function decideRoll(
   });
   const why = input.reason ? ` (${input.reason})` : "";
   const labelled = label === null ? "" : ` — ${label}`;
-  // whom it is about, by name: a player view's line keeps it only where the view knows them
+  // whom it is about, by name: a player view's line keeps it only where one of its viewers
+  // perceived them as it was made (log/perceived.ts)
   const about = target === null ? "" : ` about ${target.header.name}`;
   // the dice a check's effects roll belong to it: a separate check's are separate too
   const ofThis = (rolls: readonly RollDraft[]): RollDraft[] =>
@@ -681,12 +708,13 @@ export function decideRoll(
             ),
           ),
         ].sort();
-  // who perceived the target then: a player view's line names it to them (history.ts rollTarget)
-  const targetSeen =
-    target === null || !effectWorld || input.gm
+  // who perceived each person the roll involves as it was made: a player view's line names only
+  // those one of its viewers perceived (log/perceived.ts)
+  const seenBy = (e: Entity | null | undefined) =>
+    !e || !effectWorld || input.gm
       ? []
       : presentAt(
-          target,
+          e,
           effectWorld.entities,
           effectWorld.calendar,
           effectWorld.engine.clock,
@@ -694,7 +722,11 @@ export function decideRoll(
         );
   const seenData = {
     ...(recordsSeen ? { seen } : {}),
-    ...(target === null ? {} : { targetName: target.header.name, targetSeen }),
+    ...(world.roller ? { whoSeen: seenBy(world.roller) } : {}),
+    ...(opposed ? { vsSeen: seenBy(opposed.opponent) } : {}),
+    ...(target === null
+      ? {}
+      : { targetName: target.header.name, targetSeen: seenBy(target) }),
   };
   const applyFor = (
     band: string | null,
