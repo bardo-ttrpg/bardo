@@ -130,7 +130,8 @@ describe("undo's restored files are named only for changes the party saw", () =>
       await run(dir, "time", "advance", "15m");
       const r = await bardoIn(dir, "undo", "--json");
       expect(r.code).toBe(0);
-      replies.push(JSON.stringify((r.json?.data as { files: unknown }).files));
+      const data = r.json?.data as { files: unknown } | undefined;
+      replies.push(JSON.stringify(data?.files));
     }
     expect(replies[1]).toBe(replies[0]);
     expect(replies[1]).not.toContain("Amulet");
