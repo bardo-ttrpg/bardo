@@ -295,10 +295,11 @@ const fightLeave = Command.make(
         yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
         const r = yield* store.commit((ctx) =>
           decideFightLeave(
             { id: input.id, reason: opt(input.reason) },
-            { config, entities: map },
+            { config, entities: map, calendar },
             ctx,
           ),
         );

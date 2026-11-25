@@ -32,6 +32,7 @@ import {
   MAX_TIMERS,
   type Mask,
   type Timer,
+  type Told,
 } from "../state.ts";
 import { parseDuration } from "../time/duration.ts";
 import {
@@ -44,7 +45,12 @@ import {
   withMask,
   withTimer,
 } from "../time/masks.ts";
-import { withHeaderEdits } from "../time/timers.ts";
+import {
+  type Ended,
+  endTimed,
+  roundsHeldBy,
+  withHeaderEdits,
+} from "../time/timers.ts";
 import { partyHolder } from "../views/held.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
@@ -325,6 +331,9 @@ export interface EffectsApplied {
   readonly changes: FileWrite[];
   readonly timers: Timer[];
   readonly masks: Mask[];
+  readonly told: Told[];
+  /** The durations in rounds the defeated held, which end as the defeat takes them out of the fight. */
+  readonly ended: Ended[];
   readonly fight: Fight | null;
   readonly applied: AppliedEffect[];
   readonly rolls: RollDraft[];
@@ -491,16 +500,26 @@ export function applyEffects(
   }
   if (defeat.defeated.length) warnings.push(...oneSideLeft(defeat.fight));
   const ids = [...new Set([...touched, ...defeat.defeated])];
-  const changes = withHeaderEdits(
+  const edited = withHeaderEdits(
     [],
     world.entities,
     ids,
     (h) => headers.get(h.id) ?? null,
   );
+  const fallen = defeat.defeated.length
+    ? endTimed(
+        { timers, masks, told: world.engine.told ?? [] },
+        roundsHeldBy(new Set(defeat.defeated)),
+        world.entities,
+        edited,
+      )
+    : null;
   return {
-    changes,
-    timers,
-    masks,
+    changes: fallen?.changes ?? edited,
+    timers: fallen?.timers ?? timers,
+    masks: fallen?.masks ?? masks,
+    told: fallen?.told ?? [...(world.engine.told ?? [])],
+    ended: fallen?.ended ?? [],
     fight: defeat.fight,
     applied,
     rolls,

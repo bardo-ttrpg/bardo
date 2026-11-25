@@ -27,6 +27,13 @@ import {
   withMask,
   withTimer,
 } from "../time/masks.ts";
+import {
+  endedData,
+  endedSummary,
+  endedWitnessed,
+  endTimed,
+  roundsHeldBy,
+} from "../time/timers.ts";
 import { partyHolder } from "../views/held.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import { presentAt } from "../world/perception.ts";
@@ -251,13 +258,38 @@ export function decideCounter(
     world.entities ?? new Map([[e.header.id, e]]),
     world.party ?? [],
   );
+  const change = { path: e.path, content: serializeEntityFile(header, e.body) };
+  // a defeat takes its holder out of the fight, and their durations in rounds end with it
+  const fallen = defeated
+    ? defeatIn(engine, e.header.id, DEFEATED)
+    : { timers: engine.timers ?? [], masks: engine.masks ?? [] };
+  const entities = world.entities ?? new Map([[e.header.id, e]]);
+  const done = defeated
+    ? endTimed(
+        { ...fallen, told: engine.told ?? [] },
+        roundsHeldBy(new Set([e.header.id])),
+        entities,
+        [change],
+      )
+    : null;
+  const ended = done
+    ? endedWitnessed(
+        done.ended,
+        entities,
+        done.changes,
+        world.calendar ?? null,
+        engine.clock,
+        world.party ?? [],
+      )
+    : [];
+  const shown = `${
+    secret
+      ? `${e.header.name}: the secret counter ${name} changed${why}`
+      : `${e.header.name}: ${name} ${before === null ? "set" : before} to ${after}${why}`
+  }${defeated ? `; ${e.header.name} is defeated and out of the fight` : ""}`;
   return plan({
     command: "counter",
-    summary: `${
-      secret
-        ? `${e.header.name}: the secret counter ${name} changed${why}`
-        : `${e.header.name}: ${name} ${before === null ? "set" : before} to ${after}${why}`
-    }${defeated ? `; ${e.header.name} is defeated and out of the fight` : ""}`,
+    summary: `${shown}${endedSummary(ended, (id) => entities.get(id)?.header.name ?? id)}`,
     data: {
       id: e.header.id,
       name,
@@ -269,15 +301,18 @@ export function decideCounter(
       ...(secret ? { secret: true } : {}),
       present,
       ...(defeated ? { defeated: true } : {}),
+      ...(ended.length ? { ended: endedData(ended), shown } : {}),
     },
-    changes: [{ path: e.path, content: serializeEntityFile(header, e.body) }],
-    ...(defeated
+    changes: done ? done.changes : [change],
+    ...(done
       ? {
           state: {
             ...engine,
             fight: out.fight,
             // the party's world sees the defeat too, whatever a --gm change did
-            ...defeatIn(engine, e.header.id, DEFEATED),
+            timers: done.timers,
+            masks: done.masks,
+            told: done.told,
           },
         }
       : {}),

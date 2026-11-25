@@ -17,6 +17,7 @@ import {
   type TieRule,
 } from "../rules/rule.ts";
 import type { CalendarDef } from "../time/calendar.ts";
+import { endedData, endedSummary, endedWitnessed } from "../time/timers.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import { presentAt, together } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
@@ -670,10 +671,20 @@ export function decideRoll(
         (id) => `${nameOf(id)} is defeated and out of the fight`,
       ),
     ];
+    // the durations in rounds a defeat ended, and who saw them end
+    const ended = endedWitnessed(
+      applied.ended,
+      effectWorld.entities,
+      applied.changes,
+      effectWorld.calendar,
+      effectWorld.engine.clock,
+      effectWorld.party ?? [],
+    );
     return {
       output,
-      text: lines.length ? `; ${lines.join("; ")}` : "",
+      text: `${lines.length ? `; ${lines.join("; ")}` : ""}${endedSummary(ended, nameOf)}`,
       data: {
+        ...(ended.length ? { ended: endedData(ended) } : {}),
         effects: {
           band,
           self: output.self,
@@ -692,6 +703,7 @@ export function decideRoll(
           fight: applied.fight,
           timers: applied.timers,
           masks: applied.masks,
+          told: applied.told,
         },
         warnings: applied.warnings,
       },

@@ -51,6 +51,7 @@ import {
   endsBy,
   endTimed,
   metOnArrival,
+  roundsHeldBy,
 } from "../time/timers.ts";
 import { HIDDEN, type Lens, redactKeys } from "../views/lens.ts";
 import { fightPerceivers, placeOf } from "../world/perception.ts";
@@ -144,6 +145,7 @@ export type FightOutput = FightStatus &
         readonly action: "leave";
         readonly id: string;
         readonly reason: string | null;
+        readonly ended?: readonly EndedSeen[];
       }
     | {
         readonly action: "end";
@@ -799,9 +801,25 @@ export function decideFightLeave(
   if (!inFight(f).some((c) => c.id === input.id))
     return refuse("NOT_IN_FIGHT", `“${input.id}” is not in the fight.`);
   const next = leaveFight(f, input.id, input.reason);
+  // the durations in rounds the leaver holds end with their part in the fight
+  const done = endTimed(
+    engine,
+    roundsHeldBy(new Set([input.id])),
+    world.entities,
+    [],
+  );
+  const ended = endedWitnessed(
+    done.ended,
+    world.entities,
+    done.changes,
+    world.calendar ?? null,
+    engine.clock,
+    world.config.party,
+  );
+  const shown = `${nameOf(world, input.id)} left the fight${input.reason ? ` (${input.reason})` : ""}`;
   return plan({
     command: "fight",
-    summary: `${nameOf(world, input.id)} left the fight${input.reason ? ` (${input.reason})` : ""}`,
+    summary: `${shown}${endedSummary(ended, (id) => nameOf(world, id))}`,
     data: {
       action: "leave",
       id: input.id,
@@ -812,13 +830,22 @@ export function decideFightLeave(
         engine.clock,
         inFight(f).map((c) => c.id),
       ),
+      ...(ended.length ? { ended: endedData(ended), shown } : {}),
     },
-    state: { ...engine, fight: next },
+    changes: done.changes,
+    state: {
+      ...engine,
+      fight: next,
+      timers: done.timers,
+      masks: done.masks,
+      told: done.told,
+    },
     output: {
       action: "leave",
       id: input.id,
       reason: input.reason,
       ...fightStatus(next),
+      ...(ended.length ? { ended } : {}),
     },
     warnings: oneSideLeft(next),
   });

@@ -113,7 +113,7 @@ function endConditions(
  */
 export function endTimed(
   engine: Pick<EngineState, "timers" | "masks" | "told">,
-  due: (t: Ends) => boolean,
+  due: (t: Ends & { readonly holder: string }) => boolean,
   entities: ReadonlyMap<string, Entity>,
   changes: readonly FileWrite[],
 ): {
@@ -182,6 +182,14 @@ export function endTimed(
     told: told.filter((t) => !due(t)),
   };
 }
+
+/**
+ * Due for the durations in rounds that `holders` hold: a duration in rounds belongs to the fight,
+ * so it ends when its holder leaves it (fight leave, a defeat), as all of them end with the fight.
+ */
+export const roundsHeldBy =
+  (holders: ReadonlySet<string>) => (t: Ends & { readonly holder: string }) =>
+    t.round !== undefined && holders.has(t.holder);
 
 /** Due when the clock reaches `to`, and (with a round) when that round of the fight begins; `round` null: the fight ends. */
 export const endsBy = (to: number | null, round?: number | null) => (t: Ends) =>

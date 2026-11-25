@@ -26,7 +26,7 @@ a hooded pilgrim moved to Millbrook Square (4 min). It is now Restday 14 Sowing,
 
 $ bardo undo
 exit 0
-Undid event 7 (move: a hooded pilgrim arrives.). Restored: a hooded pilgrim.
+Undid event 7 (move: a hooded pilgrim arrives. Time passed: 4m, to Restday 14 Sowing, year 412, 00:08 (Spring)). Restored: a hooded pilgrim.
 
 $ bardo move hooded-pilgrim --to square --json
 exit 0
@@ -39,7 +39,7 @@ hint: Exits: The Lantern Inn [lantern-inn] (4 min), The Old Mill [old-mill] (16 
 
 $ bardo undo
 exit 0
-Undid event 9 (move: a hooded pilgrim arrives.). Restored: a hooded pilgrim.
+Undid event 9 (move: a hooded pilgrim arrives. Time passed: 4m, to Restday 14 Sowing, year 412, 00:08 (Spring)). Restored: a hooded pilgrim.
 
 $ bardo move wren --to silverbriar --json
 exit 2
@@ -92,7 +92,7 @@ a hooded pilgrim travelled to The Old Mill: 2 leg(s), 20 min. It is now Restday 
 
 $ bardo undo
 exit 0
-Undid event 20 (move: a hooded pilgrim arrives.). Restored: a hooded pilgrim.
+Undid event 20 (move: a hooded pilgrim arrives. Time passed: 20m, to Restday 14 Sowing, year 412, 01:10 (Spring)). Restored: a hooded pilgrim.
 
 $ bardo travel hooded-pilgrim --to old-mill --json
 exit 0

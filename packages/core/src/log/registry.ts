@@ -244,8 +244,10 @@ const isSight = (x: unknown): x is Sight =>
  * A move or a journey: to those who went, the whole of it; to those who saw some of them set out
  * from where they stand or arrive there (`sights`), a witness line alone: "<names> leaves." or
  * "<names> arrives.", as the view knows them, and the conditions it saw end meanwhile. It names
- * no other place, no leg, no time and no reason (review m10-fixes-6 P1-1), and reads `move`
- * whether it was a move or a journey, naming only the movers the view saw.
+ * no other place, no leg and no reason (review m10-fixes-6 P1-1), and reads `move` whether it
+ * was a move or a journey, naming only the movers the view saw. When it ran the clock, the time
+ * passed follows as `time advance` words it (`passedText`): every clock movement a player view
+ * shows reads alike.
  */
 function movedSeen(s: PlayerSummary<Data>): string | StandIn | null {
   if (s.witnessed(s.data.witnesses)) return withEnded(s);
@@ -269,9 +271,14 @@ function movedSeen(s: PlayerSummary<Data>): string | StandIn | null {
     return `${listed(x.movers.map(name))} ${verb}.`;
   });
   const ended = endedSeen(s);
+  const seenLines = [...new Set(lines)].join(" ");
+  // the clock it ran is announced as every clock movement is: as time advance words it
   return {
     command: "move",
-    summary: `${[...new Set(lines)].join(" ")}${ended ? ` ${ended.slice(2)}.` : ""}`,
+    summary:
+      typeof s.data.passed === "string"
+        ? `${seenLines} ${s.data.passed}${ended}`
+        : `${seenLines}${ended ? ` ${ended.slice(2)}.` : ""}`,
     names,
   };
 }
@@ -343,7 +350,8 @@ function checkSeen(s: PlayerSummary<RollData>): string {
   const about = [s.data.who, s.data.vs, s.data.target];
   const why =
     typeof reason === "string" && aboutParty(s, ...about) ? ` (${reason})` : "";
-  return `${gmReasonOut(s, fx.head, ...about)}${lines.length ? `; ${lines.join("; ")}` : ""}${why}`;
+  // and what a defeat it made ended, as the view saw it end
+  return `${gmReasonOut(s, fx.head, ...about)}${lines.length ? `; ${lines.join("; ")}` : ""}${endedWords(s.e.data.ended, (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w), nameIn(s))}${why}`;
 }
 
 /**
@@ -354,7 +362,20 @@ function checkSeen(s: PlayerSummary<RollData>): string {
  * m10-fixes-6 P1-2).
  */
 function counterSeen(s: PlayerSummary<Data>): string | StandIn | null {
-  const { e, data } = s;
+  const line = counterLine(s);
+  // the durations in rounds a defeat ended, as the view saw them end
+  const ended = endedSeen(s);
+  if (line === null || ended === "") return line;
+  return typeof line === "string"
+    ? `${line}${ended}`
+    : { ...line, summary: `${line.summary}${ended}` };
+}
+function counterLine(s: PlayerSummary<Data>): string | StandIn | null {
+  const { data } = s;
+  const e = {
+    ...s.e,
+    summary: typeof data.shown === "string" ? data.shown : s.e.summary,
+  };
   const id = str(data.id);
   const key = str(data.name);
   if (id === null || key === null) return ifWitnessed(s);
@@ -637,11 +658,14 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       // A new round may run the clock (combat.round): what passing time writes, and conditions ending.
       // Bringing back a combatant a check took out, then the same check again, is a re-roll.
       join: { held: joinEventChanges, handChange: true },
+      // the durations in rounds the leaver held end with it, in the files it writes
       leave: {
+        writes: ENTITIES,
         player: (s) =>
           s.witnessed(s.data.witnesses)
-            ? gmReasonOut(s, s.e.summary, s.data.id)
+            ? gmReasonOut(s, withEnded(s), s.data.id)
             : null,
+        held: endedChanges,
       },
       turn: {
         writes: PASSING,
@@ -670,7 +694,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     writes: ENTITIES,
     parse: any,
     player: counterSeen,
-    held: counterEventChanges,
+    held: (d) => [...counterEventChanges(d), ...endedChanges(d)],
     handChange: true,
     unrecorded: (d) => !Array.isArray(d.present),
   }),
@@ -837,7 +861,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
         ? checkSeen(s)
         : null,
     story: false,
-    held: rollEventChanges,
+    held: (d) => [...rollEventChanges(d), ...endedChanges(d)],
   }),
   ...actions<Data>(
     ["add", "roll"],

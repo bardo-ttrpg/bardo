@@ -1046,7 +1046,16 @@ const unseenStep = fc.oneof(
   fc.constant({ kind: "npc-roll-label" as const }),
   fc.constant({ kind: "npc-table" as const }),
 );
-type UnseenStep = typeof unseenStep extends fc.Arbitrary<infer U> ? U : never;
+/**
+ * Steps only the pinned plays take: Bram, in the far fight, takes a condition lasting rounds, and
+ * leaves the fight (m10-fixes-9 decision 1). Random plays could start them in one twin alone.
+ */
+type PinnedUnseen = {
+  readonly kind: "bram-dazed" | "bram-leaves" | "far-turn";
+};
+type UnseenStep =
+  | (typeof unseenStep extends fc.Arbitrary<infer U> ? U : never)
+  | PinnedUnseen;
 /** Events only the second twin has, none of which a party member perceives. */
 const unseenEvent = fc.constantFrom(
   "charm-glow",
@@ -1105,6 +1114,13 @@ const unseenArgs = (
 ): string[] => {
   const at = UNSEEN_PLACES[t];
   switch (s.kind) {
+    case "bram-dazed":
+      return ["condition", "bram", "add", "dazed", "--for", "2r"];
+    case "bram-leaves":
+      return ["fight", "leave", "bram"];
+    // the turn Bram had passes on in both twins, so each is Orla's
+    case "far-turn":
+      return ["fight", "turn"];
     // the first twin passes the time that Ula's walk between the weirs takes the second (P1-1)
     case "walk-or-wait":
       return t === "a"
@@ -1685,6 +1701,12 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         tally.story++;
         unseenTally.tried++;
         if (codes.every((c) => c === 0)) unseenTally.took++;
+        // a step one twin alone took has changed Orla or Bram there
+        else if (
+          codes.some((c) => c === 0) &&
+          (m.unseen.kind.startsWith("bram-") || m.unseen.kind === "far-turn")
+        )
+          moorChanged = true;
         if (m.unseen.kind === "wren-in" && farIn(a.dir) && farIn(b.dir))
           unseenTally.walkIns++;
       }
@@ -1920,6 +1942,19 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       unseen("amulet", "far-move"),
       unseen("wren-in"),
       unseen("charm-to-wren"),
+    ],
+  ],
+  // m10-fixes-9 decision 1: in a far fight both twins have, Bram takes a daze for two rounds and
+  // leaves; the daze ends as he leaves, in both, so the far rounds the second twin alone runs
+  // after it end nothing, and Wren, walking in, finds Bram alike
+  [
+    [
+      withFight(seenStep(JAB), running(0, true)),
+      unseen("bram-dazed"),
+      unseen("bram-leaves"),
+      unseen("far-turn"),
+      withFight(seenStep(cond("tamsin", "add", "prone")), running(2, true)),
+      unseen("wren-in"),
     ],
   ],
   // m10-fixes-8 P3-1 and P3-2: Hollis's labelled blows and his table rolls in front of the party,

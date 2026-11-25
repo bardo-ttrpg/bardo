@@ -208,7 +208,7 @@ describe("P1-1: an unseen event that runs the clock reads exactly as time advanc
     const [a, b] = [await twin("travel"), await twin("move")];
     await expectAlike(a, b);
     expect(await text(a, "history", "-n", "1")).toMatch(
-      /^\d+ move: Orla leaves\.$/m,
+      /^\d+ move: Orla leaves\. Time passed: 4m, to /m,
     );
   }, 60_000);
   it("a defeat by hand in front of the party reads as the fight's, not as a counter", async () => {
@@ -591,5 +591,141 @@ describe("P3-2: an NPC's table roll in front of the party is theirs to see and w
     expect(await text(dir, "check")).toMatch(/rerolls 0/);
     expect(await text(dir, "check", "--gm")).toMatch(/rerolls 1/);
     expect(await text(dir, "history")).not.toContain("Complication");
+  });
+});
+
+describe("decision 1: a duration in rounds belongs to the fight, and ends when its holder leaves it", () => {
+  const fight = async () => {
+    const dir = example();
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "fight", "settings", "--defeat", "hp<=0");
+    await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
+    await ok(dir, "condition", "hollis", "add", "dazed", "--for", "3r");
+    return dir;
+  };
+  const dazed = async (dir: string) =>
+    /Hollis \[hollis\] \(npc\) \[[^\]]*dazed/.test(
+      await text(dir, "scene", "--gm"),
+    );
+  it("fight leave ends it in the same event, with its line, and undo brings it back", async () => {
+    const dir = await fight();
+    await ok(dir, "fight", "leave", "hollis", "--reason", "slips away");
+    expect(await dazed(dir)).toBe(false);
+    for (const view of [[], ["--as", "wren"], ["--as", "tamsin"]])
+      expect(await text(dir, "history", "-n", "1", ...view)).toMatch(
+        /^\d+ fight: Hollis left the fight; Hollis is no longer dazed$/m,
+      );
+    await ok(dir, "undo");
+    expect(await dazed(dir)).toBe(true);
+    expect(await text(dir, "scene", "--gm")).toMatch(/dazed \(3 rounds left\)/);
+  });
+  it("a defeat by hand ends it in the same event, and undo brings it back", async () => {
+    const dir = await fight();
+    await ok(dir, "counter", "hollis", "hp", "-20", "--reason", "a blow");
+    expect(await dazed(dir)).toBe(false);
+    expect(await text(dir, "history", "-n", "1")).toMatch(
+      /^\d+ fight: Hollis is defeated and out of the fight; Hollis is no longer dazed$/m,
+    );
+    await ok(dir, "undo");
+    expect(await dazed(dir)).toBe(true);
+  });
+  it("a defeat by a check's effect ends it in the same event", async () => {
+    const dir = await fight();
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(
+      join(dir, "rules", "fell.md"),
+      TRIP.replace("id: trip", "id: fell")
+        .replace(
+          "target gains off-balance for 1r\n  - miss: target gains off-balance for 1r",
+          "target hp -50\n  - miss: target hp -50",
+        )
+        .replace("# Trip", "# Fell"),
+    );
+    await ok(dir, "rules", "approve", "fell");
+    await ok(
+      dir,
+      "roll",
+      "--check",
+      "fell",
+      "--who",
+      "wren",
+      "--target",
+      "hollis",
+    );
+    expect(await dazed(dir)).toBe(false);
+    expect(await text(dir, "history", "-n", "1")).toMatch(
+      /Hollis is defeated and out of the fight; Hollis is no longer dazed$/m,
+    );
+    await ok(dir, "undo");
+    expect(await dazed(dir)).toBe(true);
+  });
+  it("fight end still ends every one of them", async () => {
+    const dir = await fight();
+    await ok(dir, "fight", "end");
+    expect(await dazed(dir)).toBe(false);
+    expect(await text(dir, "history", "-n", "1")).toMatch(
+      /Hollis is no longer dazed$/m,
+    );
+  });
+  it("a leaver's rounds condition does not end later at rounds the party does not see", async () => {
+    // twins: Wren, dazed for 2 rounds, leaves her fight with Hollis and walks off; in twin A the
+    // fight goes on at the inn, unseen, for four rounds
+    const twin = async (rounds: number) => {
+      const dir = example();
+      await bardoIn(dir, "setup", "done");
+      await ok(
+        dir,
+        "fight",
+        "start",
+        "wren",
+        "hollis",
+        "--order",
+        "wren,hollis",
+      );
+      await ok(dir, "condition", "wren", "add", "dazed", "--for", "2r");
+      await ok(dir, "fight", "leave", "wren");
+      await ok(dir, "travel", "wren", "tamsin", "--to", "square");
+      for (let i = 0; i < rounds; i++) await ok(dir, "fight", "turn");
+      return dir;
+    };
+    await expectAlike(await twin(4), await twin(0));
+  }, 60_000);
+});
+
+describe("decision 2: someone seen leaving or arriving on a journey that ran the clock", () => {
+  it("reads the name, then the time passed as time advance words it", async () => {
+    const dir = example();
+    await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "lantern-inn");
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "condition", "tamsin", "add", "dazed", "--for", "2m");
+    await ok(dir, "travel", "orla", "--to", "square");
+    expect(await text(dir, "history", "-n", "1")).toMatch(
+      /^\d+ move: Orla leaves\. Time passed: 4m, to Restday 14 Sowing, year 412, 00:04 \(Spring\); Tamsin is no longer dazed$/m,
+    );
+    await ok(dir, "move", "orla", "--to", "lantern-inn");
+    expect(await text(dir, "history", "-n", "1")).toMatch(
+      /^\d+ move: Orla arrives\. Time passed: 4m, to Restday 14 Sowing, year 412, 00:08 \(Spring\)$/m,
+    );
+  });
+  it("a forced move, which spends no time, reads as before", async () => {
+    const dir = example();
+    await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "lantern-inn");
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "move", "orla", "--to", "ford", "--force", "--reason", "x");
+    expect(await text(dir, "history", "-n", "1")).toMatch(
+      /^\d+ move: Orla leaves\.$/m,
+    );
+  });
+});
+
+describe("the guide says both decisions", () => {
+  it("rounds belong to the fight, and a seen journey announces its time", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "when its holder leaves it (`fight leave`, or a defeat that takes them out), every condition lasting rounds they hold ends in that same event",
+    );
+    expect(guide).toContain(
+      "and, when it ran the clock, the same `Time passed: <span>, to <clock>` that `time advance` prints",
+    );
   });
 });
