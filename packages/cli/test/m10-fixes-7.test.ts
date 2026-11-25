@@ -600,7 +600,7 @@ describe("the guide says what a witness line holds", () => {
       "the party's views read only a `move` line, `<name> leaves.` or `<name> arrives.`, as they know that one, whether it was a move or a journey, and, when it ran the clock, the same `Time passed: <span>, to <clock>` that `time advance` prints: never where they came from or went, the route and its legs, or your `--reason`. Only a place a party member went to counts as visited.",
     );
     expect(guide).toContain(
-      "Your `--reason` on anything about people outside the party (a check between NPCs, a telling, a `fight start` of NPCs alone, a `fight join` or `fight leave` of an NPC, a `give`, a `move`) is your note: no player view shows it, and a forced one reads `[forced]`.",
+      "Your `--reason` on anything about people outside the party (a check between NPCs, a telling, a `fight start` of NPCs alone, a `fight join` or `fight leave` of an NPC, a `give`, a `move`) is for you alone: no player view shows it, and a forced one reads `[forced]`.",
     );
     expect(guide).toContain(
       "What an NPC carries is theirs to see: a `counter`, `condition` or `set` of it reaches no one else, and no player view shows it.",

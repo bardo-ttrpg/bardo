@@ -226,8 +226,6 @@ const PUBLIC: Readonly<Record<string, string>> = {
     "a table without --gm is the table's; --gm is gm-sweep's",
   "table add --text": "a table without --gm is the table's; --gm is gm-sweep's",
   "oracle <question>": "the question is the table's, unless --gm (gm-sweep)",
-  "time advance --reason":
-    "what fills the party's own time, which they live through",
   "time schedule <text>":
     "a public consequence is what those there see happen; --gm is gm-sweep's",
   "fight turn --note":
@@ -277,6 +275,7 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
     },
     {
       name: "an NPC's roll about another NPC",
+      seen: true,
       args: [
         "roll",
         "1d6",
@@ -448,6 +447,7 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
     },
     {
       name: "a thing given to an NPC by story fiat",
+      seen: true,
       args: [
         "give",
         "brass-key",
@@ -499,6 +499,13 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
     {
       name: "what an NPC comes to believe",
       args: ["learn", "hollis", "A rumour.", "--believes", "orla:plot=<T>"],
+    },
+  ],
+  "time advance --reason": [
+    {
+      name: "the time the party lives through",
+      seen: true,
+      args: ["time", "advance", "10m", "--reason", "<T>"],
     },
   ],
   "session end --gm-recap": [
@@ -841,13 +848,11 @@ describe("every option that takes free text: the GM's text reaches no player vie
       NO_FREE_TEXT.filter((o) => free.has(o)),
       "both free and not",
     ).toEqual([]);
-    // the GM's notes: every --reason is swept, but the time the party lives through
+    // the GM's notes: every --reason is swept, the time advance's too
     const reasons = all.filter(
       (o) => o.endsWith("--reason") || o.endsWith("-reason"),
     );
-    expect(reasons.filter((o) => !(o in SWEEP)).sort()).toEqual([
-      "time advance --reason",
-    ]);
+    expect(reasons.filter((o) => !(o in SWEEP)).sort()).toEqual([]);
   });
   for (const [option, cases] of Object.entries(SWEEP))
     for (const c of cases)

@@ -177,7 +177,9 @@ const fightTurn = Command.make(
   "turn",
   {
     note: Flag.String("note").pipe(
-      Flag.withDescription("What happened on the turn that ends"),
+      Flag.withDescription(
+        "What happened on the turn that ends: everyone who sees the fight reads it",
+      ),
       Flag.optional,
     ),
     gm: clockGmFlag,
@@ -316,7 +318,9 @@ const fightEnd = Command.make(
   "end",
   {
     note: Flag.String("note").pipe(
-      Flag.withDescription("How it ended"),
+      Flag.withDescription(
+        "How it ended: everyone who sees the fight reads it",
+      ),
       Flag.optional,
     ),
   },

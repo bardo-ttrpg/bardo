@@ -199,6 +199,20 @@ const endedSeen = (s: PlayerSummary<Data>) =>
     nameIn(s),
   );
 /**
+ * A time advance as a player view sees it: the time passed and what the view saw end, never the
+ * GM's `--reason`, which is the GM's note, so one with a reason reads as one without and as a
+ * stand-in (timePassed) does (review m10-fixes-10 P3-3). The reason closes the line it shows in.
+ */
+const advanced = (s: PlayerSummary<Data>): string => {
+  const { reason } = s.data;
+  const why = typeof reason === "string" && reason !== "" ? ` (${reason})` : "";
+  const cut = (line: string) =>
+    why !== "" && line.endsWith(why) ? line.slice(0, -why.length) : line;
+  return typeof s.data.shown === "string"
+    ? `${cut(s.data.shown)}${endedSeen(s)}`
+    : cut(s.e.summary);
+};
+/**
  * The clock an event the view saw nothing of ran on (an NPC's journey, a far fight's round): the
  * party lives through it as it lives through the GM passing time, so its views read it exactly
  * as `time advance` of the same span reads (`data.passed`, time.ts passedText): command `time`,
@@ -679,7 +693,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       player: hidden,
     },
     {
-      advance: { player: withEnded, held: endedChanges, meets: true },
+      advance: { player: advanced, held: endedChanges, meets: true },
       // a public consequence is the party's, as its list (time schedule --list) is; a GM-only one is not
       schedule: { player: notGm },
       cancel: { player: notGm },

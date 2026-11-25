@@ -243,7 +243,7 @@ describe("P3-6: the guide says when to look for a GM-only fire mid-session", () 
       "While a GM-only consequence is pending (`bardo time schedule --list --gm` lists them), add `--gm` to every `time advance`, `move`, `travel` and `fight turn`",
     );
     expect(guide).toContain(
-      "`turn [--gm]\\|join [--side] [--reason] [--force --reason]\\|leave\\|end`",
+      "`turn [--note] [--gm]\\|join [--side] [--reason] [--force --reason]\\|leave\\|end [--note]`",
     );
     expect(guide).toContain("their ids are `g1`, `g2`");
     expect(guide).toContain(

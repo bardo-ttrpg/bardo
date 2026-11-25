@@ -140,10 +140,13 @@ export function bardoBin(
   args: string[],
   env: Record<string, string> = {},
 ): Ran {
-  const r = spawnSync(process.execPath, [ENTRY, "--campaign", dir, ...args], {
-    encoding: "utf8",
-    env: { ...process.env, ...env },
-  });
+  const r = spawnBounded(
+    process.execPath,
+    [ENTRY, "--campaign", dir, ...args],
+    {
+      env: { ...process.env, ...env },
+    },
+  );
   return {
     code: r.status ?? -1,
     stdout: r.stdout,

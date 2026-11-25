@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { bardoBin, bardoIn, cleanup, copyExample } from "./helpers.ts";
 
 // fixed dice, started anew with each campaign, so that twins roll alike
 const dice = vi.hoisted(() => ({ n: 1 }));
@@ -601,4 +601,70 @@ describe("P3-1: a view's round goes up when it can tell the order came round, so
     }
     await expectAlike(a, b);
   }, 120_000);
+});
+
+describe("P3-2: time advance --reason is the GM's note", () => {
+  const resting = async () => {
+    const dir = example();
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "session", "start");
+    await ok(dir, "condition", "tamsin", "add", "dazed", "--for", "10m");
+    return dir;
+  };
+  it("a time advance with a reason reads, in every player view, as one without (the review's k11-time-reason.sh)", async () => {
+    const [a, b] = [await resting(), await resting()];
+    await ok(a, "time", "advance", "10m", "--reason", NOTES[0]);
+    await ok(b, "time", "advance", "10m");
+    await expectAlike(a, b);
+    expect(await last(a)).toMatch(
+      /^\d+ time: Time passed: 10m, to [^()]+ \(Spring\); Tamsin is no longer dazed$/,
+    );
+    expect(await last(a, "--gm")).toContain(`(${NOTES[0]})`);
+  }, 120_000);
+  it("an event stored with its reason in the summary, as main wrote it, shows none", async () => {
+    const dir = await resting();
+    await ok(dir, "time", "advance", "5m", "--reason", "they rest by the fire");
+    const stored = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map(
+        (l) => JSON.parse(l) as { summary: string; data: { reason?: unknown } },
+      )
+      .at(-1);
+    expect(stored?.summary).toMatch(/\(they rest by the fire\)$/);
+    expect(stored?.data.reason).toBe("they rest by the fire");
+    for (const v of [[], ["--as", "wren"], ["--as", "tamsin"]])
+      expect(await last(dir, ...v)).not.toMatch(/fire/);
+  });
+  it("the guide says the agent narrates the time and its reason is its own note", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "The reason is for you alone: no player view shows it, and every one reads `Time passed: <span>, to <clock>`, so narrate the time passing yourself.",
+    );
+  });
+});
+
+describe("P3-3: the guide says a fight's notes are public, and calls a hidden reason plainly", () => {
+  it("fight turn --note and fight end --note are seen by everyone who sees the fight", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      '`fight turn --note "<what happened>"` and `fight end --note` are not yours alone: everyone who sees the fight reads them, so write only what they saw happen.',
+    );
+    expect(guide).toContain("`turn [--note] [--gm]\\|join");
+    expect(guide).toContain("\\|leave\\|end [--note]`");
+    // a hidden --reason is never called a note
+    expect(guide).not.toMatch(/your note/);
+    expect(guide).toContain(
+      "a `give`, a `move`) is for you alone: no player view shows it, and a forced one reads `[forced]`.",
+    );
+    expect(guide).toContain(
+      "The reason is for you alone: no player view shows it",
+    );
+  });
+  it("the flags' help says so", async () => {
+    for (const cmd of ["turn", "end"]) {
+      const help = bardoBin(example(), ["fight", cmd, "--help"]);
+      expect(help.stdout, cmd).toMatch(/everyone who sees the fight reads it/);
+    }
+  });
 });

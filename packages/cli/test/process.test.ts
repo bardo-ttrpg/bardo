@@ -1,5 +1,4 @@
 // Real processes: the lock, the journal and the logs must hold up when commands race or die.
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -20,6 +19,7 @@ import {
   copyExample,
   lines,
   snapshot,
+  spawnBounded,
 } from "./helpers.ts";
 
 const dirs: string[] = [];
@@ -33,7 +33,7 @@ afterEach(() => {
 });
 // The pid of a process that has exited.
 const deadPid = () =>
-  spawnSync(process.execPath, ["-e", "process.exit(0)"]).pid as number;
+  spawnBounded(process.execPath, ["-e", "process.exit(0)"]).pid as number;
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 // Event and dice lines without their wall-clock times and dice values, for comparing runs.
@@ -148,7 +148,7 @@ describe("crash recovery", () => {
 describe("lock", () => {
   it("steals a lock whose process is gone", () => {
     const dir = campaign();
-    const dead = spawnSync(process.execPath, ["-e", "process.exit(0)"])
+    const dead = spawnBounded(process.execPath, ["-e", "process.exit(0)"])
       .pid as number;
     expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
     writeFileSync(

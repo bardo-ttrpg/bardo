@@ -1,10 +1,9 @@
 // Review m5-format #2: a usage or parse error is printed by the CLI parser, outside the output
 // boundary, and it echoed the rejected text: bidi controls, and a hidden name or a secret that
 // the GM's own command line carried. It now says what was wrong without the text.
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { cleanup, copyExample, ENTRY } from "./helpers.ts";
+import { cleanup, copyExample, ENTRY, spawnBounded } from "./helpers.ts";
 
 // Built from char codes, because Biome rewrites an escape for an invisible character into the
 // character itself.
@@ -22,7 +21,7 @@ afterAll(() => {
 });
 
 const run = (args: string[]) => {
-  const r = spawnSync(process.execPath, [ENTRY, ...args], { encoding: "utf8" });
+  const r = spawnBounded(process.execPath, [ENTRY, ...args]);
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 };
 const everything = (r: { stdout: string; stderr: string }) =>

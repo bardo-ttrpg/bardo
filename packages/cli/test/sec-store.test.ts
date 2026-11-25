@@ -1,5 +1,5 @@
 // Security review of the campaign store (M5): forged .bardo/ files, links, pipes and limits.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
   existsSync,
   linkSync,
@@ -28,6 +28,7 @@ import {
   copyExample,
   ENTRY,
   snapshot,
+  spawnBounded,
   tempDir,
 } from "./helpers.ts";
 
@@ -420,13 +421,11 @@ describe.skipIf(process.platform === "win32")(
   () => {
     /** bardo as a process, killed after 10 s so a hang fails the test instead of the run. */
     const timed = (dir: string, args: string[]) => {
-      const r = spawnSync(
+      const r = spawnBounded(
         process.execPath,
         [ENTRY, "--campaign", dir, ...args],
-        {
-          encoding: "utf8",
-          timeout: 10_000,
-        },
+        {},
+        10_000,
       );
       return {
         signal: r.signal,
@@ -449,7 +448,7 @@ describe.skipIf(process.platform === "win32")(
       it(`a pipe at ${rel}: ${args[0]} refuses with BAD_FILE`, () => {
         const dir = campaign();
         mkdirSync(join(dir, ".bardo"), { recursive: true });
-        expect(spawnSync("mkfifo", [join(dir, rel)]).status).toBe(0);
+        expect(spawnBounded("mkfifo", [join(dir, rel)]).status).toBe(0);
         const r = timed(dir, [...args]);
         expect(r.signal).toBeNull();
         expect(r.json).toMatchObject({

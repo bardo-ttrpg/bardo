@@ -259,10 +259,10 @@ describe("the guide says what a reason shows", () => {
   it("a forced start or join about NPCs, and the time advance's reason", async () => {
     const guide = await text(example(), "guide");
     expect(guide).toContain(
-      "a `fight start` of NPCs alone, a `fight join` or `fight leave` of an NPC, a `give`, a `move`) is your note: no player view shows it, and a forced one reads `[forced]`.",
+      "a `fight start` of NPCs alone, a `fight join` or `fight leave` of an NPC, a `give`, a `move`) is for you alone: no player view shows it, and a forced one reads `[forced]`.",
     );
     expect(guide).toContain(
-      "The reason is what fills the party's own time, and every player view shows it",
+      "The reason is for you alone: no player view shows it",
     );
     expect(guide).toContain("join [--side] [--reason] [--force --reason]");
   });
