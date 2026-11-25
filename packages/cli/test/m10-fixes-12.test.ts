@@ -507,3 +507,70 @@ describe("P3-2: a duration that ends because its holder left the fight says so, 
     expect(r).toContain("Wren is no longer dazed (out of the fight).");
   }, 60_000);
 });
+
+describe("P3-3: the guide says which forced reasons the party reads", () => {
+  it("those on an event about a party character; every other, and every forced roll's, is the GM's", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "The forced reasons the party does read are those on an event about a party character: a forced `move` or `give` of one of them, or a forced `fight start` or `fight join` with one of them in it, shows your `--reason` in their views (`[forced: <why>]`), so write there only what they may know. Every other forced reason, and that of every forced roll or check, whoever it is about, is yours alone.",
+    );
+    expect(guide).toContain(
+      "it is flagged in history, and a party character's forced move shows your reason to the party, as their forced `give` and `fight join` do: write only what they may know.",
+    );
+    // P2-1: the party keys a forced roll on what it sees
+    expect(guide).toContain(
+      "those who see the roll read `[forced]`; their views key it for re-rolls on what they see, never on your reason",
+    );
+    // P3-2: the replies' words
+    expect(guide).toContain(
+      "A reply says why each ended: `(its time ran out)`, `(out of the fight)` or `(the fight ended)`.",
+    );
+  });
+  it("what the guide says a forced event shows is what it shows (a party character's forced move, give, start and join)", async () => {
+    const dir = await apart();
+    await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+    await ok(
+      dir,
+      "move",
+      "wren",
+      "--to",
+      "old-mill",
+      "--force",
+      "--reason",
+      "the ward pulls",
+    );
+    expect(await last(dir)).toContain("[forced: the ward pulls]");
+    await ok(
+      dir,
+      "give",
+      "brass-key",
+      "--to",
+      "tamsin",
+      "--force",
+      "--reason",
+      "it appears",
+    );
+    expect(await last(dir)).toContain("[forced] (it appears)");
+    await ok(
+      dir,
+      "fight",
+      "start",
+      "wren",
+      "orla",
+      "--force",
+      "--reason",
+      "an ambush",
+    );
+    expect(await last(dir)).toContain("[forced: an ambush]");
+    await ok(
+      dir,
+      "fight",
+      "join",
+      "tamsin",
+      "--force",
+      "--reason",
+      "she runs in",
+    );
+    expect(await last(dir)).toContain("[forced: she runs in]");
+  }, 60_000);
+});

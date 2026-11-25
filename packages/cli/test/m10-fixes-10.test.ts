@@ -633,7 +633,7 @@ describe("P3-2: --target on a plain roll follows a check's reach rule", () => {
   it("the guide says so", async () => {
     const guide = await text(example(), "guide");
     expect(guide).toContain(
-      'on a plain roll, as for a check\'s target, the target must be where the roller is (`NOT_TOGETHER`) unless `--force --reason "<why>"`. The reason of any forced roll or check is yours, whoever it is about: no player view shows it, and those who see the roll read `[forced]`)',
+      'on a plain roll, as for a check\'s target, the target must be where the roller is (`NOT_TOGETHER`) unless `--force --reason "<why>"`. The reason of any forced roll or check is yours, whoever it is about: no player view shows it, and those who see the roll read `[forced]`; their views key it for re-rolls on what they see, never on your reason)',
     );
   });
 });
