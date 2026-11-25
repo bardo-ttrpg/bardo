@@ -581,7 +581,7 @@ describe("P2-1: a duration in rounds ends when its holder stops taking part in t
   it("the guide says so", async () => {
     const guide = await text(example(), "guide");
     expect(guide).toContain(
-      "A duration in rounds belongs to the fight: it ends with its rounds, with the fight, or in the event that takes its holder out of it (a person leaves the fight or is defeated; a thing is no longer at the fight's place nor carried by anyone in the fight: carried off, given away, or its carrier leaves the fight away from it; no one in the fight stands at a place any more), which says so to those who see the holder.",
+      "A duration in rounds belongs to the fight: it ends with its rounds, with the fight, or in the event that takes its holder out of it (a person leaves the fight or is defeated; a thing is neither at the fight's place nor carried by someone in the fight: someone outside the fight carries it away or is given it elsewhere, or the one carrying it leaves the fight while standing elsewhere; no one in the fight stands at a place any more), which says so to those who see the holder.",
     );
   });
 });
@@ -589,7 +589,7 @@ describe("P2-1: a duration in rounds ends when its holder stops taking part in t
 describe("the guide says the round rule", () => {
   it("a view's round goes up when it can tell a new one began", async () => {
     expect(await text(example(), "guide")).toContain(
-      "their round goes up each time they can tell a new one began (they see the turn pass into a new round, or come back to find the turn with someone earlier in the order than the last turn they saw, both in the order as it stands and as they saw it then), so they never read one round twice, and a line they read keeps the count it had",
+      "their round goes up when what they saw tells them a new one began (they see the turn pass into a new round, or come back to find it with someone earlier in the order than the last turn they saw). After leaves and joins again that they did not see, their count can differ from the fight's own by a round, ahead or behind: that is what they saw, not a fault. A line they read keeps the count it had",
     );
   });
 });

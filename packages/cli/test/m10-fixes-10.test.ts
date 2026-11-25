@@ -505,7 +505,7 @@ describe("the guide says the count and the holder rules", () => {
       "The party's views count a fight's rounds and turns from what they were shown alone",
     );
     expect(guide).toContain(
-      "a character or NPC in it, a place where someone in it stands, or a thing lying at such a place or carried by someone in it",
+      "a character or NPC in it, a place where someone in it stands, or a thing at such a place, lying there or carried by someone there, or carried by someone in it",
     );
     expect(guide).toContain(
       "it refuses `NO_FIGHT` in the same words whether none runs or one runs out of their sight",

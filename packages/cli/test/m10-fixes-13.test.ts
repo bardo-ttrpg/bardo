@@ -447,3 +447,71 @@ describe("P3-1: the put-back rule reads a thing a party character carries as the
     );
   }, 60_000);
 });
+
+describe("P3-2: the guide says what the round rule keeps, and when a carried thing leaves a fight", () => {
+  it("the party's count follows what they saw, and can be a round off after leaves and joins they did not see", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "their round goes up when what they saw tells them a new one began (they see the turn pass into a new round, or come back to find it with someone earlier in the order than the last turn they saw). After leaves and joins again that they did not see, their count can differ from the fight's own by a round, ahead or behind: that is what they saw, not a fault.",
+    );
+    expect(guide).not.toContain("so they never read one round twice");
+    expect(guide).not.toContain("as they saw it then");
+  });
+  it("a carried thing leaves a fight when no one in it carries it and it is not at the fight's place", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "a thing is neither at the fight's place nor carried by someone in the fight: someone outside the fight carries it away or is given it elsewhere, or the one carrying it leaves the fight while standing elsewhere;",
+    );
+    expect(guide).toContain(
+      "or a thing at such a place, lying there or carried by someone there, or carried by someone in it)",
+    );
+  });
+  it("what the guide says of a carried thing is what happens (the four carriers)", async () => {
+    // Wren carries the lamp in the fight at the inn, or Hollis, outside it, carries it there
+    const lit = async (holder: string) => {
+      const dir = example();
+      await ok(dir, "module", "on", "combat");
+      await ok(dir, "add", "thing", "Lamp", "--id", "lamp", "--at", holder);
+      await bardoIn(dir, "setup", "done");
+      await ok(dir, "session", "start");
+      await ok(
+        dir,
+        "fight",
+        "start",
+        "wren",
+        "tamsin",
+        "--order",
+        "wren,tamsin",
+      );
+      await ok(dir, "condition", "lamp", "add", "lit", "--for", "3r");
+      return dir;
+    };
+    const endedNow = async (dir: string) =>
+      /Lamp is no longer lit/.test(
+        await text(dir, "history", "--gm", "-n", "2"),
+      );
+    // the one carrying it leaves the fight where it is held: still at the fight's place
+    const stays = await lit("wren");
+    await ok(stays, "fight", "leave", "wren");
+    expect(await endedNow(stays)).toBe(false);
+    // the one carrying it walks off, still in the fight
+    const walks = await lit("wren");
+    await ok(walks, "move", "wren", "--to", "square");
+    expect(await endedNow(walks)).toBe(false);
+    // and then leaves the fight while standing elsewhere
+    await ok(walks, "fight", "leave", "wren");
+    expect(await endedNow(walks)).toBe(true);
+    // someone outside the fight carries it away
+    const off = await lit("hollis");
+    await ok(off, "move", "hollis", "--to", "square");
+    expect(await endedNow(off)).toBe(true);
+  }, 120_000);
+});
+
+describe("P2-1: the guide says how a roll names its target", () => {
+  it("about <name>, in every view that knew them, and no one to a view that had not met them", async () => {
+    expect(await text(example(), "guide")).toContain(
+      "`--target <id>` names whom the roll is about (its line reads `about <name>` in every view that knew them when you rolled, and names no one to a view that had not met them, nor makes them known to it;",
+    );
+  });
+});
