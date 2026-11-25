@@ -273,12 +273,24 @@ export const roll = Command.make(
         // its people as the view's line names them: only those one of its viewers perceived
         const perceives = (id: string) =>
           lens.kind === "gm" || rollPerceives(r.plan.data, lens.viewers, id);
+        // the GM's notes the party's line leaves out, the reply leaves out too (known issue 1)
+        const data0 = r.plan.data;
+        const aboutParty = [data0.who, data0.vs, data0.target].some(
+          (id) => typeof id === "string" && config.party.includes(id),
+        );
         const shown = rollView(
           r.plan.output,
           lens,
           counterBefore,
           knew,
           perceives,
+          // the GM's open dice (a roll by no one) are rolled for the table, reason and all
+          {
+            reason:
+              data0.forced === true ||
+              (typeof data0.who === "string" && !aboutParty),
+            modReason: typeof data0.who === "string" && !aboutParty,
+          },
         );
         // for each side that is not the party's, one fixed pointer for the GM, whether the check
         // hit or missed: what its effects did to an NPC's or a thing's counters is the GM's alone

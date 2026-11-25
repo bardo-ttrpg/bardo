@@ -102,6 +102,18 @@ export type ShownRoll = Omit<RollDraft, "terms" | "total"> & {
  * [hidden], and so does the total, which would give it away (review m2 F5). A roll recorded as
  * using a secret stat keeps it hidden whatever the roller holds now.
  */
+/** A roll without the GM's notes the view leaves out (rollView `notes`): the amount of a modifier stays. */
+const unnoted = <R extends ShownRoll>(
+  r: R,
+  lens: Lens,
+  notes: { readonly reason: boolean; readonly modReason: boolean },
+): R => {
+  if (lens.kind === "gm") return r;
+  const { modReason: _m, ...rest } = r;
+  const out = notes.modReason && r.modReason !== undefined ? (rest as R) : r;
+  return notes.reason && out.reason !== null ? { ...out, reason: null } : out;
+};
+
 export function shownRoll(lens: Lens, d: RollDraft): ShownRoll {
   const hidden = (t: Term) =>
     t.kind === "stat" &&
@@ -149,6 +161,11 @@ export function effectsView(
   knew?: (holder: string, condition: string) => boolean,
   /** Whether one of the view's viewers perceived this person at the check (rollPerceives); absent: all. */
   perceives: (id: string) => boolean = () => true,
+  /** The GM's notes the view leaves out (rollView). */
+  notes: { readonly reason: boolean; readonly modReason: boolean } = {
+    reason: false,
+    modReason: false,
+  },
 ): EffectsView {
   const seen = (id: string) => lens.kind === "gm" || perceives(id);
   const saw =
@@ -187,10 +204,16 @@ export function effectsView(
         ? null
         : lens.display(o.target),
     applied,
+    // each of its dice by whom it was rolled, as the view perceived them, without the GM's notes
     rolls: saw
       ? o.rolls
           .filter((r) => lens.kind === "gm" || r.gm !== true)
-          .map((r) => shownRoll(lens, r))
+          .map((r) => {
+            const shown = unnoted(shownRoll(lens, r), lens, notes);
+            return r.who === null || lens.kind === "gm" || seen(r.who)
+              ? shown
+              : { ...shown, who: SOMEONE };
+          })
       : [],
     defeated: saw ? o.defeated.filter(seen).map((id) => lens.display(id)) : [],
     ended: saw
@@ -247,17 +270,33 @@ export const rollView = (
   counterBefore?: Parameters<typeof effectsView>[2],
   knew?: Parameters<typeof effectsView>[3],
   perceives: (id: string) => boolean = () => true,
+  /**
+   * What the party's line leaves out (docs/perception.md, "Replies"): the GM's `--reason` (on a
+   * forced roll, or one about no party character) and `--mod-reason` (on one about no party
+   * character). The reply is a player view, so it leaves them out too.
+   */
+  notes: { readonly reason: boolean; readonly modReason: boolean } = {
+    reason: false,
+    modReason: false,
+  },
 ): RollView => {
   const effects =
     o.effects === undefined
       ? {}
       : {
-          effects: effectsView(o.effects, lens, counterBefore, knew, perceives),
+          effects: effectsView(
+            o.effects,
+            lens,
+            counterBefore,
+            knew,
+            perceives,
+            notes,
+          ),
         };
   const side = <W extends string | null>(id: W): W | typeof SOMEONE =>
     id === null || lens.kind === "gm" || perceives(id) ? id : SOMEONE;
-  const by = <R extends { readonly who: string | null }>(r: R): R =>
-    side(r.who) === r.who ? r : { ...r, who: SOMEONE };
+  const by = <R extends ShownRoll>(r: R): R =>
+    unnoted(side(r.who) === r.who ? r : { ...r, who: SOMEONE }, lens, notes);
   if ("attacker" in o) {
     const { effects: _x, ...opposed } = o;
     return {

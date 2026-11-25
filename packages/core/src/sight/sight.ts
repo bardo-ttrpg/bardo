@@ -15,8 +15,6 @@ export interface Sight {
    * reaches its views: the GM's open dice (a roll by no one), or an old event that parts rolls.
    */
   readonly line: string | null;
-  /** The line is built from what the viewer perceived alone, not from the event's cause. */
-  readonly standIn?: true;
   /** What the line makes known to the viewer, with the kind each was when it was written. */
   readonly names: readonly SightName[];
   /** The places a viewer went to in it (a move or journey they went on). */
@@ -141,7 +139,6 @@ export function isSight(x: unknown): x is Sight {
     isRecord(x) &&
     typeof x.command === "string" &&
     (typeof x.line === "string" || x.line === null) &&
-    (x.standIn === undefined || x.standIn === true) &&
     Array.isArray(x.names) &&
     x.names.every(isName) &&
     (x.visits === undefined || isStringArray(x.visits)) &&

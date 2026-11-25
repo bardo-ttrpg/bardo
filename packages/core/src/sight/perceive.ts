@@ -282,7 +282,6 @@ function sightOf(
   return {
     command: shown?.command ?? e.command,
     line: shown?.summary ?? null,
-    ...(shown?.standIn ? { standIn: true as const } : {}),
     names,
     ...(visits.length ? { visits } : {}),
     rolls: shown === null || shown.standIn ? [] : [...e.rolls],
@@ -493,3 +492,48 @@ export const sightLog = (
  */
 export const legacySights = (world: PerceiveWorld): Perceiver =>
   perceiver(world);
+
+/** Whether an event took `id` out of the running fight: a leave, or a defeat by a check or by hand. */
+const tookOut = (e: EventLine, id: string) => {
+  if (e.command === "fight")
+    return e.data.action === "leave" && e.data.id === id;
+  if (e.command === "counter")
+    return e.data.defeated === true && e.data.id === id;
+  const fx = e.data.effects;
+  return (
+    e.command === "roll" &&
+    typeof fx === "object" &&
+    fx !== null &&
+    Array.isArray((fx as { defeated?: unknown }).defeated) &&
+    (fx as { defeated: unknown[] }).defeated.includes(id)
+  );
+};
+
+/**
+ * Whether `viewer` saw `id` go out of the fight that began at event `started`: the last event
+ * since then that took them out is one whose line it read naming them. A combatant it did not see
+ * go reads, in its view of the fight, as it last saw them (docs/perception.md, "Fights").
+ */
+export const sawGoOut = (
+  events: readonly EventLine[],
+  started: number,
+  viewer: SightViewer,
+  party: readonly string[],
+  legacy: Perceiver,
+) => {
+  const undone = new Set(
+    events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])),
+  );
+  return (id: string): boolean => {
+    const last = events.findLast(
+      (e) =>
+        e.seq > started &&
+        e.undoes === null &&
+        !undone.has(e.seq) &&
+        tookOut(e, id),
+    );
+    if (last === undefined) return true;
+    const s = sightFor(last, viewer, party, legacy);
+    return s !== null && s.line !== null && s.names.some((n) => n.id === id);
+  };
+};

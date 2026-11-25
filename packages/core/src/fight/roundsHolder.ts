@@ -56,8 +56,9 @@ export interface FightPart {
  * The holders an event takes out of the running fight: each holds a duration in rounds, took
  * part in the fight before the event (takesPart) and takes none after it, whatever its kind: a
  * person who leaves or is defeated, a thing no longer at a place where someone in the fight
- * stands nor carried by someone in it, a place no one in the fight stands at any more. A duration in rounds belongs to the
- * fight, so every one of theirs ends in that event (time/timers.ts roundsHeldBy).
+ * stands nor carried by someone in it, a place no one in the fight stands at any more. A duration
+ * in rounds belongs to the fight, so every one of theirs ends in that event (time/timers.ts
+ * roundsHeldBy).
  */
 export function outOfFight(
   engine: Pick<EngineState, "timers" | "masks" | "told">,

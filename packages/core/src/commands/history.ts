@@ -102,8 +102,8 @@ export const shownOfSight = (
   return {
     command: s.command,
     summary: lens.redact(resolveNames(line, (id) => lens.display(id).name)),
-    standIn: s.standIn === true,
-    names: s.standIn === true ? known : [],
+    standIn: false,
+    names: [],
     unnamed: [],
     known,
   };
@@ -270,7 +270,7 @@ export function historyView(
     return playerHistory(
       sightLog(events, viewerOfLens(lens), lens.party, legacy),
       lens,
-      { limit: opts.limit, rolls: opts.rolls, view: lens.kind },
+      { limit: opts.limit, rolls: opts.rolls, view: lens.view },
     );
   }
   return historyViewBefore(events, dice, opts);

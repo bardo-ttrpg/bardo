@@ -47,6 +47,11 @@ export interface Hit extends SeenCheck {
   readonly amount: number;
   /** A secret counter: no player view counts it. */
   readonly secret: boolean;
+  /**
+   * Who perceived its holder as it was dealt (`seen` is who perceived both): a view that saw the
+   * holder take it but not who dealt it counts what the holder took alone. Absent in older logs.
+   */
+  readonly holderSeen?: readonly string[];
 }
 
 /**
@@ -57,12 +62,42 @@ export const sawCheck = (w: SeenCheck, viewers: readonly string[] | null) =>
   viewers === null ||
   (!w.gm && (w.seen ?? w.sides).some((id) => viewers.includes(id)));
 
+/**
+ * The hits a view (`viewers`; null: the GM) counts: those it saw dealt, whose dealer and holder it
+ * perceived, and those it saw only taken, whose holder alone it perceived (docs/perception.md,
+ * "Fights"). A player view counts no secret counter.
+ */
+export function hitsSeen(
+  hits: readonly Hit[],
+  viewers: readonly string[] | null,
+): { readonly shown: Hit[]; readonly tookOnly: Hit[] } {
+  const open = hits.filter((h) => viewers === null || !h.secret);
+  const shown = open.filter((h) => sawCheck(h, viewers));
+  const tookOnly =
+    viewers === null
+      ? []
+      : open.filter(
+          (h) =>
+            !h.gm &&
+            !shown.includes(h) &&
+            (h.holderSeen ?? []).some((w) => viewers.includes(w)),
+        );
+  return { shown, tookOnly };
+}
+
 /** Per combatant, what the checks' effects took from others and what they lost, by counter. */
 export function aggregateDamage<N>(
   shown: readonly Hit[],
   display: (id: string) => N,
+  /** Hits the view saw taken, but not who dealt them: counted as taken alone. */
+  tookOnly: readonly Hit[] = [],
 ) {
-  const ids = [...new Set(shown.flatMap((h) => [h.from, h.to]))];
+  const ids = [
+    ...new Set([
+      ...shown.flatMap((h) => [h.from, h.to]),
+      ...tookOnly.map((h) => h.to),
+    ]),
+  ];
   const add = (m: Record<string, number>, k: string, n: number) => {
     m[k] = (m[k] ?? 0) + n;
   };
@@ -73,6 +108,7 @@ export function aggregateDamage<N>(
       if (h.from === id) add(dealt, h.counter, h.amount);
       if (h.to === id) add(taken, h.counter, h.amount);
     }
+    for (const h of tookOnly) if (h.to === id) add(taken, h.counter, h.amount);
     return { who: display(id), dealt, taken };
   });
 }
@@ -119,11 +155,7 @@ export function fightEndText(
   name: (id: string) => string,
 ): string {
   const t = tally(o.checks.filter((c) => sawCheck(c, viewers)));
-  const damage = aggregateDamage(
-    o.hits.filter(
-      (h) => sawCheck(h, viewers) && (viewers === null || !h.secret),
-    ),
-    (id) => ({ name: name(id) }),
-  );
+  const { shown, tookOnly } = hitsSeen(o.hits, viewers);
+  const damage = aggregateDamage(shown, (id) => ({ name: name(id) }), tookOnly);
   return `Fight ended after ${o.rounds} round(s), ${o.turns} turn(s); ${tallyText(t)}${damage.length ? `; ${damageText(damage)}` : ""}${o.note ? ` (${o.note})` : ""}`;
 }

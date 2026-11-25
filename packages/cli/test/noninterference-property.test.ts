@@ -58,6 +58,11 @@ const someone = fc.oneof(
 );
 /** How many --gm changes the second runs made, and after how many steps their truths differed. */
 const tally = { hidden: 0, diverged: 0, story: 0, fired: 0 };
+/**
+ * The direct property (ADR 0007): how many sights the twins' logs held where they were compared,
+ * and whether the plays compare the views too or the sights alone.
+ */
+const sights = { read: 0, views: true };
 /** How many GM-only consequences fired in a run. */
 const gmFires = (dir: string) =>
   (lines(join(dir, ".bardo/events.jsonl")) as { data?: { fired?: unknown } }[])
@@ -423,6 +428,28 @@ class Run {
       );
   }
 
+  /**
+   * What each viewer perceived, event by event, as stored with the events (ADR 0007): the party's
+   * and each character's sight log, normalized as the views are. Counts what it read in `sights`.
+   */
+  sightLogs() {
+    const all = lines(join(this.dir, ".bardo/events.jsonl")) as (Ev & {
+      sights?: { by: Record<string, unknown> };
+    })[];
+    const out: string[] = [];
+    for (const viewer of [":party", "wren", "tamsin"]) {
+      const log = all.flatMap((e) => {
+        const sight = e.sights?.by[viewer];
+        return sight === undefined
+          ? []
+          : [{ event: this.labels.get(e.seq) ?? `?${e.seq}`, sight }];
+      });
+      sights.read += log.length;
+      out.push(`${viewer}\n${this.norm(JSON.stringify(log))}`);
+    }
+    return out;
+  }
+
   async views(views: readonly string[][] = VIEWS()) {
     const out: string[] = [];
     for (const v of views)
@@ -675,7 +702,12 @@ const property = (mixed: boolean) =>
           expect(b.norm(rb.stdout + rb.stderr), what).toBe(
             a.norm(ra.stdout + ra.stderr),
           );
-          const [va, vb] = [await a.views(), await b.views()];
+          // what each viewer perceived is the same in both, event by event
+          const [sa, sb] = [a.sightLogs(), b.sightLogs()];
+          for (const [j, v] of sa.entries()) expect(sb[j], what).toBe(v);
+          const [va, vb] = sights.views
+            ? [await a.views(), await b.views()]
+            : [[], []];
           for (const [j, v] of va.entries()) expect(vb[j], what).toBe(v);
           // the comparison is worth something only where the truths differ
           if (truths(a.dir) !== truths(b.dir)) tally.diverged++;
@@ -962,6 +994,7 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
     "--gm checks that only add and remove conditions (property)",
     async () => {
       tally.hidden = tally.diverged = tally.story = tally.fired = 0;
+      sights.read = 0;
       // fast-check counts the examples among numRuns: every pinned play runs, then `runs` random ones
       await fc.assert(property(false), {
         numRuns: runs + EXAMPLES.length,
@@ -971,6 +1004,7 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
       expect(tally.story).toBeGreaterThan(0);
       expect(tally.diverged).toBeGreaterThan(0);
       expect(tally.fired).toBeGreaterThanOrEqual(5);
+      expect(sights.read).toBeGreaterThan(0);
     },
     budget(runs + EXAMPLES.length, PLAY_MS),
   );
@@ -978,12 +1012,14 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
     "--gm checks that also change a counter only the GM sees (property)",
     async () => {
       tally.hidden = tally.diverged = tally.story = 0;
+      sights.read = 0;
       await fc.assert(property(true), {
         numRuns: Math.ceil(runs / 2) + EXAMPLES.length,
         examples: EXAMPLES,
       });
       expect(tally.hidden).toBeGreaterThan(0);
       expect(tally.diverged).toBeGreaterThan(0);
+      expect(sights.read).toBeGreaterThan(0);
     },
     budget(Math.ceil(runs / 2) + EXAMPLES.length, PLAY_MS),
   );
@@ -2030,10 +2066,11 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         keep = f.keep;
       }
       const what = `step ${i}: ${m.step ? argsOf(m.step).join(" ") : m.unseen.kind}${farIn(b.dir) ? " (a far fight runs)" : ""}`;
-      const [va, vb] = [
-        await a.views(UNSEEN_VIEWS()),
-        await b.views(UNSEEN_VIEWS()),
-      ];
+      const [sa, sb] = [a.sightLogs(), b.sightLogs()];
+      for (const [j, v] of sa.entries()) expect(sb[j], what).toBe(v);
+      const [va, vb] = sights.views
+        ? [await a.views(UNSEEN_VIEWS()), await b.views(UNSEEN_VIEWS())]
+        : [[], []];
       for (const [j, v] of va.entries()) expect(vb[j], what).toBe(v);
     }
   } finally {
@@ -2396,6 +2433,7 @@ describe("no player view tells what no party member perceived (unseen-detail non
     "twins that differ only in unseen details read alike in every player view (property)",
     async () => {
       tally.hidden = tally.story = 0;
+      sights.read = 0;
       unseenTally.tried = unseenTally.took = unseenTally.fights = 0;
       unseenTally.rounds = unseenTally.walkIns = 0;
       await fc.assert(unseenProperty(), {
@@ -2411,6 +2449,7 @@ describe("no player view tells what no party member perceived (unseen-detail non
       });
       expect(tally.story).toBeGreaterThan(0);
       expect(tally.hidden).toBeGreaterThan(0);
+      expect(sights.read).toBeGreaterThan(0);
       // a play that refused every unseen step would compare nothing worth comparing
       expect(unseenTally.took).toBeGreaterThanOrEqual(
         Math.ceil(unseenTally.tried * UNSEEN_TOOK_AT_LEAST),
@@ -2422,5 +2461,46 @@ describe("no player view tells what no party member perceived (unseen-detail non
       expect(unseenTally.walkIns).toBeGreaterThanOrEqual(1);
     },
     budget(runs + UNSEEN_EXAMPLES.length, UNSEEN_PLAY_MS),
+  );
+});
+
+// ADR 0007: every player view is built from its viewer's sights alone, so twins that give every
+// viewer the same sights read alike by construction. The plays above also compare the sights at
+// every step; this property plays the same twins (the --gm ones and the unseen-detail ones) and
+// compares only the sights, for the party and each character, after every step, so it runs more
+// plays in the same time. Each play must compare some sights, so it cannot pass empty.
+describe("twins give every viewer the same sights (direct noninterference)", () => {
+  const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
+  it(
+    "--gm twins and unseen-detail twins: equal sights for every viewer after every step (property)",
+    async () => {
+      sights.views = false;
+      try {
+        sights.read = 0;
+        await fc.assert(property(true), {
+          numRuns: runs + EXAMPLES.length,
+          examples: EXAMPLES,
+        });
+        expect(sights.read).toBeGreaterThan(0);
+        const gm = sights.read;
+        sights.read = 0;
+        await fc.assert(unseenProperty(), {
+          numRuns: runs + UNSEEN_EXAMPLES.length,
+          examples: UNSEEN_EXAMPLES.map(([p]) => [
+            p.map((m) => ({
+              what: m.step ? { step: m.step } : { unseen: m.unseen },
+              hidden: m.hidden,
+              v: m.v ?? 0,
+              fight: m.fight ?? null,
+            })),
+          ]) as never,
+        });
+        expect(sights.read).toBeGreaterThan(0);
+        expect(gm).toBeGreaterThan(0);
+      } finally {
+        sights.views = true;
+      }
+    },
+    budget(2 * runs + EXAMPLES.length + UNSEEN_EXAMPLES.length, PLAY_MS),
   );
 });

@@ -19,7 +19,6 @@ import {
   parseEntityFile,
   parseEventLine,
   parseKnowledge,
-  type ViewSpec,
 } from "@bardo/core";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -91,7 +90,10 @@ const strip = (events: readonly EventLine[]): EventLine[] =>
 /** Every player view's history, new and old, for each viewer, events and rolls. */
 function compare(dir: string, step: string) {
   const w = load(dir);
-  const specs: ViewSpec[] = [
+  const specs: (
+    | { readonly kind: "party" }
+    | { readonly kind: "character"; readonly id: string }
+  )[] = [
     { kind: "party" },
     ...w.config.party.map((id) => ({ kind: "character" as const, id })),
   ];

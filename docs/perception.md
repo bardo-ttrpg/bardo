@@ -101,11 +101,13 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
   - a line's count is read as the log stood when the line was written, so a later undo never rewrites a count it read.
 - A **duration in rounds** belongs to the fight. It ends with its rounds, with the fight, or in the event that takes its holder out of the fight (a person leaves or is defeated; a thing is no longer at a place where someone in the fight stands, nor carried by someone in it; no one in the fight stands at a place any more). Those who see the holder read the end.
 - A duration in rounds needs its holder to take part in a running fight the viewer sees; otherwise the refusal is the same whether no fight runs or one runs out of sight.
-- **The tally** at a fight's end counts the checks and hits the view saw: a hit counts when the view perceived both its dealer and its holder; a hit on a party character counts as "took" even when no viewer perceived its dealer.
+- **The tally** at a fight's end counts the checks and hits the view saw: a hit counts as dealt and taken when the view perceived both its dealer and its holder, and as taken alone when it perceived only the holder (`Wren took 2 hp`).
+- **The order** shows a combatant as out of the fight only when the view saw them leave or fall; one it did not see go reads as it last saw them.
 
 ## Rolls and checks
 
-- A roll by someone shows to those who perceive its roller, and to its sides. A roll by no one (the GM's open dice) shows to every view. A `--gm` roll shows to none.
+- A roll by someone shows to those who perceive its roller, and to its sides. A `--gm` roll shows to none.
+- A roll by no one is the GM's open dice: it has no line in a player view's history, but every view weighs it for re-rolls, by its reason, which is the table's.
 - **Who is named**: a roll's line names its roller, its opponent, whom it is about (`about <name>`) and each effect's holder only in the views of characters who perceived them as the roll was made. Nothing the view knew before or learns later changes that.
 - An unperceived roller or opponent reads `someone`: `someone rolled curse (1d20+30) about Wren = 14: hit; Wren stress 0 to 1 [forced]`.
 - An **effect on a holder no viewer perceived** shows no line, makes them known to no one, and adds nothing to the view's beliefs.
@@ -123,7 +125,11 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 ## Replies
 
 - What a command prints is a player view: the party's sight of the event it made. It never names, counts or quotes what no party character perceived.
-- The GM's full feedback is in the `--gm` views: `bardo history --gm` shows the event as the GM made it, `bardo scene --gm`, `bardo fight --gm` and `bardo check --gm` show the truth.
+  - A roll's reply names its roller, opponent, target and each effect's holder only as the party's line does, reads `someone` in their place, and leaves out the GM's `--reason` and `--mod-reason` where the party's line does.
+- The GM's full feedback comes with `--gm`:
+  - the `--gm` views show the truth: `bardo history --gm` shows the event as the GM made it, and `bardo scene --gm`, `bardo fight --gm` and `bardo check --gm`;
+  - `time advance`, `move`, `travel` and `fight turn` with `--gm` reply as the GM's view, GM-only consequences that fired included;
+  - a `--gm` event (a GM-only roll, thread or clue) replies as the GM's view.
 - A refusal names only what the GM typed (an id), never where a far person is or what they hold.
 
 ## Story records

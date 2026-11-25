@@ -288,7 +288,6 @@ describe("perceive", () => {
     });
     const s = sightsOf(e).by[PARTY_VIEWER];
     expect(s?.line).toBe(`${nameToken("ide")} arrives.`);
-    expect(s?.standIn).toBe(true);
     expect(s?.names).toEqual([{ id: "ide", kind: "npc" }]);
     const world = { config, entities, claims: [] };
     const party = makeLens({ kind: "party" }, world);

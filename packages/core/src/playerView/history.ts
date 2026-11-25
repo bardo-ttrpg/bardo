@@ -31,7 +31,7 @@ export function playerHistory(
   opts: {
     readonly limit: number;
     readonly rolls: boolean;
-    readonly view: "party" | "character";
+    readonly view: "party" | "character" | "gm";
   },
 ) {
   const undone = undoneIn(log);

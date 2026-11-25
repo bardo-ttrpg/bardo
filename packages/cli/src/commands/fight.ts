@@ -7,6 +7,8 @@ import {
   decideFightStart,
   decideFightTurn,
   defaultEngine,
+  type EventLine,
+  eventContext,
   type FightOutput,
   type FightSettingsOutput,
   type FightView,
@@ -17,13 +19,16 @@ import {
   fightStatus,
   fightView,
   type Lens,
+  legacyPerceiver,
   oneSideLeft,
   parseEngine,
+  sawGoOut,
   seenOf,
   seenViewCount,
   sidesOf,
   standingAt,
   viewCount,
+  viewerOfLens,
   voidedRolls,
 } from "@bardo/core";
 import { Effect } from "effect";
@@ -75,6 +80,45 @@ export const fightLines = (v: FightView) => {
       : []),
   ];
 };
+/**
+ * Whether a player view saw each combatant go out of the fight that began at `started`, from its
+ * sights (core sawGoOut): one it did not see go reads, in the fight's order, as it last saw them.
+ */
+const sawOutIn = (
+  events: readonly EventLine[],
+  lens: Lens,
+  started: number | null,
+): ((id: string) => boolean) | undefined =>
+  lens.kind === "gm" || started === null
+    ? undefined
+    : sawGoOut(
+        events,
+        started,
+        viewerOfLens(lens),
+        lens.party,
+        legacyPerceiver(lens, () => eventContext(events, []), {
+          events,
+          dice: [],
+        }),
+      );
+
+/** The event the fight running at `upTo` began with; null when none runs. */
+const fightStartAt = (events: readonly EventLine[], upTo: number) => {
+  const undone = new Set(
+    events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])),
+  );
+  return (
+    events.findLast(
+      (e) =>
+        e.seq <= upTo &&
+        e.command === "fight" &&
+        e.data.action === "start" &&
+        e.undoes === null &&
+        !undone.has(e.seq),
+    )?.seq ?? null
+  );
+};
+
 const fightCommitted = (
   store: Store,
   lens: Lens,
@@ -92,7 +136,14 @@ const fightCommitted = (
     return {
       command: r.plan.command,
       revision: r.seq,
-      data: fightView(lens, map, r.plan.output, knew, count),
+      data: fightView(
+        lens,
+        map,
+        r.plan.output,
+        knew,
+        count,
+        sawOutIn(events.lines, lens, fightStartAt(events.lines, r.seq)),
+      ),
       warnings: r.plan.warnings,
       text: (v) => [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
     } satisfies Shown<FightView>;
@@ -483,6 +534,7 @@ export const fight = Command.make("fight", { gm: gmFlag }, (input) =>
         { action: "status", ...fightStatus(engine.fight) },
         undefined,
         seenViewCount(events.lines, lens.viewers),
+        sawOutIn(events.lines, lens, engine.fight.started),
       );
       return {
         command: "fight",

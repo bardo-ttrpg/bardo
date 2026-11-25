@@ -136,7 +136,7 @@ describe("a roll's line names only whom the view perceived at it", () => {
     expect(line(gm, e)?.summary).toBe(CURSE_SUMMARY);
     expect(rollShows(gm, e).target).toBe("Vask");
   });
-  it("an old event without the record names no roller, target or holder, but a viewer themself", () => {
+  it("an old forced event without the record names no roller, target or holder, but a viewer themself", () => {
     const e = roll(CURSE_SUMMARY, CURSE);
     expect(line(party, e)?.summary).toBe(
       "someone rolled curse (1d20) = 15: hit [forced]",
@@ -146,8 +146,35 @@ describe("a roll's line names only whom the view perceived at it", () => {
       who: "wren",
       target: "vask",
       targetName: "Vask",
+      forced: true,
+      reason: "x",
     });
-    expect(line(wren, own)?.summary).toBe("wren rolled 1d20 = 4");
+    expect(line(wren, own)?.summary).toBe("wren rolled 1d20 = 4 [forced]");
+  });
+  // known issue 2 (M10b): main recorded `seen` on every check, and an unforced one's sides stood together
+  it("an old unforced event without the record names its sides to those who saw it (`seen`)", () => {
+    const own = roll("wren rolled 1d20 about Vask = 4", {
+      who: "wren",
+      target: "vask",
+      targetName: "Vask",
+    });
+    expect(line(wren, own)?.summary).toBe("wren rolled 1d20 about Vask = 4");
+    const npc = roll("hollis rolled 1d20 about Vask = 4", {
+      who: "hollis",
+      target: "vask",
+      targetName: "Vask",
+    });
+    expect(line(party, npc)?.summary).toBe("hollis rolled 1d20 about Vask = 4");
+    // seen by no viewer of the view: it names no one there
+    const far = roll("hollis rolled 1d20 about Vask = 4", {
+      who: "hollis",
+      target: "vask",
+      targetName: "Vask",
+      seen: ["hollis", "vask"],
+    });
+    expect(rollPerceives(far.data, ["wren"], "hollis")).toBe(false);
+    expect(rollPerceives(far.data, ["wren"], "vask")).toBe(false);
+    expect(rollPerceives(far.data, ["hollis"], "vask")).toBe(true);
   });
   it("a roller no viewer perceived reads someone, as an opposed check's side and winner do", () => {
     const e = roll("vask vs hollis about Wren: duel 12 to 9, vask wins", {
