@@ -20,8 +20,13 @@ import {
 import { validStoryText } from "../story/threads.ts";
 import { HIDDEN, type Lens, redactStrings, type Shown } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { type EventContext, type ShownEvent, shownEvent } from "./history.ts";
-import { namedIn, wentOn } from "./known.ts";
+import {
+  aboutOf,
+  type EventContext,
+  type ShownEvent,
+  shownEvent,
+} from "./history.ts";
+import { lineNames, wentOn } from "./named.ts";
 import { engineOf, type Plan, plan } from "./plan.ts";
 import type { RecapLeak } from "./recap.ts";
 
@@ -213,6 +218,8 @@ export interface SessionDraft {
     /** Made with --force: its reason is the GM's, so a player view reads [forced]. */
     readonly forced?: true;
     readonly label?: string;
+    /** Whom it is about, as its line names them (history.ts rollTarget). */
+    readonly target?: string;
   }[];
   readonly draftVisited: readonly Shown[];
   readonly draftMet: readonly Shown[];
@@ -251,7 +258,13 @@ export function sessionDraft(
     const party = shownEvent(partyLens, e, context);
     const mine: ShownEvent | null =
       lens.kind === "gm"
-        ? { command: e.command, summary: e.summary, standIn: false, names: [] }
+        ? {
+            command: e.command,
+            summary: e.summary,
+            standIn: false,
+            names: [],
+            unnamed: [],
+          }
         : shownEvent(lens, e, context);
     if (lens.kind === "gm" && party === null)
       unseen.push({ seq: e.seq, command: e.command, summary: e.summary });
@@ -283,9 +296,7 @@ export function sessionDraft(
     ),
   ).filter((id) => input.entities.get(id)?.header.kind === "place");
   const met = unique(
-    seen.flatMap(({ e, line }) =>
-      line.standIn ? line.names : namedIn(e, lens.viewers),
-    ),
+    seen.flatMap(({ e, line }) => lineNames(e, line, lens.viewers)),
   ).filter((id) => input.entities.get(id)?.header.kind === "npc");
   const rolls = input.dice.filter(
     (d): d is RollLine =>
@@ -309,6 +320,7 @@ export function sessionDraft(
       id: r.id,
       who: r.who,
       expr: r.expr,
+      ...aboutOf(lens, r, context),
       total: lens.kind !== "gm" && r.secretStat === true ? HIDDEN : r.total,
       band: r.band ?? null,
       ...(lens.kind !== "gm" && forced.has(r.seq)

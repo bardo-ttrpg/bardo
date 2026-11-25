@@ -408,7 +408,9 @@ describe("The GM's reason on an event about people outside the party is no part 
       "the cult's old grudge",
     );
     const h = await text(dir, "history", "-n", "1");
-    expect(h).toMatch(/rolled shove \(1d6\) = \d: \w+$/m);
+    expect(h).toMatch(
+      /rolled shove \(1d6\) about a hooded pilgrim = \d: \w+$/m,
+    );
     expect(h).not.toContain("grudge");
     expect(await text(dir, "search", "grudge")).toBe("Nothing found.\n");
     await ok(

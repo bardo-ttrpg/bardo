@@ -281,15 +281,19 @@ export interface RollSides {
  * The key of a roll as a player view sees it, from what that view shows of it alone. A forced
  * roll (review m10-fixes-11 P2-1), and with `party` a roll by someone whose event is about no
  * party character (review m10-fixes-7 P2-1), key on who, the check or table, the dice, the sides
- * (which the event names to the view) and the public label, never on the GM's reason, which
- * that view does not show (`blind`). Any other roll keys on its reason and label as the view
- * reads them, their hidden names redacted.
+ * as the line shows them (`target`: whom it is about, as the line names them, or "" where it
+ * names no one) and the public label, never on the GM's reason, which that view does not show
+ * (`blind`). Any other roll keys on its reason and label as the view reads them, their hidden
+ * names redacted.
  */
 const shownKey = (
   r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table" | "label">,
   sides: RollSides,
   party: readonly string[] | undefined,
   redact: (text: string) => string = (t) => t,
+  target: string | null = typeof sides.target === "string"
+    ? sides.target
+    : null,
 ): { readonly key: string; readonly blind: boolean } => {
   const label = r.label === undefined ? {} : { label: redact(r.label) };
   const about = [sides.who, sides.vs, sides.target];
@@ -309,7 +313,7 @@ const shownKey = (
     };
   const side = (x: unknown) => (typeof x === "string" ? x : "");
   return {
-    key: `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}expr:${r.expr}|sides:${side(sides.who)},${side(sides.vs)},${side(sides.target)}${labelKey(label)}`,
+    key: `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}expr:${r.expr}|sides:${side(sides.who)},${side(sides.vs)},${side(target)}${labelKey(label)}`,
     blind,
   };
 };
@@ -346,6 +350,11 @@ export interface PlayerRerollView {
   readonly party?: readonly string[];
   /** How the view reads a roll's reason and label: their hidden names redacted (Lens.redact). */
   readonly redact?: (text: string) => string;
+  /**
+   * Whom the roll of event `seq` is about, as its line names them to the view (history.ts
+   * rollTarget); null where it names no one. Absent: the target's id.
+   */
+  readonly target?: (seq: number) => string | null;
   /**
    * The value before of a counter change in event `seq` as the view reads it (the party's
    * belief, not the truth a GM-only check left), or "hidden" where it reads no value (a secret
@@ -419,7 +428,15 @@ export function rerollsOf(
       r.id === probe && probeSides !== null
         ? probeSides
         : ((bySeq.get(r.seq)?.data as RollSides | undefined) ?? { who: r.who });
-    const seen = view.gm ? null : shownKey(r, sides, view.party, view.redact);
+    const seen = view.gm
+      ? null
+      : shownKey(
+          r,
+          sides,
+          view.party,
+          view.redact,
+          view.target === undefined ? undefined : view.target(r.seq),
+        );
     const k =
       seen?.key ??
       (labels

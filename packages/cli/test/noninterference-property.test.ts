@@ -1024,7 +1024,9 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
 // after she has joined it and left, before the second twin alone runs a round. Review
 // m10-fixes-11 adds Hollis's forced rolls and checks about party characters, whose reasons are
 // the GM's, two in a row, and Bram leaving the fight both twins have and joining it again behind
-// Orla, which the party must not read as a round it could not see pass.
+// Orla, which the party must not read as a round it could not see pass. Review m10-fixes-12 adds
+// forced rolls whose targets differ between the twins where the party cannot tell them apart:
+// two people it never met, and two hidden ones beside it shown alike.
 type Twin = "a" | "b";
 const UNSEEN_PLACES = {
   a: { start: "fen", away: "sanctum" },
@@ -1063,6 +1065,10 @@ const unseenStep = fc.oneof(
   fc.constant({ kind: "forced-roll" as const }),
   fc.constant({ kind: "forced-check" as const }),
   fc.constant({ kind: "bram-behind" as const }),
+  // m10-fixes-12 P2-1: forced rolls whose targets differ between the twins where no player view
+  // can tell them apart: two people the party never met, or two hidden ones shown alike
+  fc.constant({ kind: "forced-far" as const }),
+  fc.constant({ kind: "forced-hooded" as const }),
 );
 /**
  * Unseen-detail steps that are the same command in both twins and whose replies must read alike:
@@ -1184,6 +1190,33 @@ const unseenArgs = (
         "--force",
         "--reason",
         why(t, "scrying", v),
+      ];
+    // Hollis's forced roll about Ivo, whom the party never meets, or in the second twin's other
+    // notes Ula, whom it never meets either: neither is named to it
+    case "forced-far":
+      return [
+        "roll",
+        "1d6",
+        "--who",
+        "hollis",
+        "--target",
+        t === "b" && v === 1 ? "ula" : "ivo",
+        "--force",
+        "--reason",
+        why(t, "hex", v),
+      ];
+    // and about the hooded pilgrim, or the hooded monk shown as she is, both beside the party
+    case "forced-hooded":
+      return [
+        "roll",
+        "1d6",
+        "--who",
+        "hollis",
+        "--target",
+        t === "b" && v === 1 ? "monk" : "hooded-pilgrim",
+        "--force",
+        "--reason",
+        why(t, "omen", v),
       ];
     case "forced-check":
       return [
@@ -1535,6 +1568,18 @@ const unseenSetup = async (r: Run, t: Twin) => {
   await must("add", "place", "High Weir", "--id", "hweir", "--exit", "weir:10");
   await must("add", "place", "Low Weir", "--id", "weir", "--exit", "hweir:10");
   await must("add", "npc", "Ula", "--id", "ula", "--at", "weir");
+  // a second hidden NPC at the inn, shown as the pilgrim is
+  await must(
+    "add",
+    "npc",
+    "Brother Cael",
+    "--id",
+    "monk",
+    "--at",
+    "lantern-inn",
+    "--shown-as",
+    "a hooded pilgrim",
+  );
   await must(
     "table",
     "add",
@@ -2163,6 +2208,21 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       withV(unseen("forced-roll"), 1),
       unseen("forced-check"),
       withV(unseen("forced-check"), 1),
+    ],
+  ],
+  // m10-fixes-12 P2-1 (r2b-far-target-met.sh, r3b-forced-party-target.sh): Hollis's forced rolls
+  // about Wren, then about someone the party never met (the same one in the first twin, two in
+  // the second), then about a hidden one beside it (likewise), then Wren again: a known and an
+  // unknown target, two unknown ones and two known ones the party reads alike
+  [
+    [
+      unseen("forced-roll"),
+      unseen("forced-far"),
+      withV(unseen("forced-far"), 1),
+      unseen("forced-hooded"),
+      withV(unseen("forced-hooded"), 1),
+      unseen("forced-roll"),
+      seenStep({ kind: "session", action: "end" }),
     ],
   ],
   // m10-fixes-11 P3-1 (z7-round-rejoin.sh): Orsk joins the fight both twins have, Bram, Orla and

@@ -1,65 +1,10 @@
 import type { Claim } from "../knowledge/knowledge.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
-import { eventSpecOf } from "../log/registry.ts";
 import type { Lens } from "../views/lens.ts";
 import { perceivedBy, placeOf } from "../world/perception.ts";
 import type { Entity } from "../world.ts";
 import { type EventContext, shownEvent } from "./history.ts";
-
-/** The keys of an event's data that name the people, places and things it involved. */
-const NAMING_KEYS = [
-  "who",
-  "target",
-  "vs",
-  "id",
-  "teller",
-  "listener",
-  "holder",
-  "by",
-  "witnesses",
-  "movers",
-  "to",
-  "from",
-  "at",
-] as const;
-
-const ids = (x: unknown): string[] =>
-  typeof x === "string"
-    ? [x]
-    : Array.isArray(x)
-      ? x.filter((v): v is string => typeof v === "string")
-      : [];
-
-/** Whether `viewers` went on this move or journey, rather than watched it (EventSpec.visits). */
-export const wentOn = (e: EventLine, viewers: readonly string[]) =>
-  eventSpecOf(e)?.visits === true &&
-  ids(e.data.witnesses).some((w) => viewers.includes(w));
-
-/**
- * The entities an event names in its data (who, where, what), its travel legs' places included.
- * A move's `from` maps each mover to where they left: the places `viewers` left (as world's
- * visited places read it), none without them. A move or a journey none of `viewers` went on names
- * its movers alone: those who only watched it saw no other place (review m10-fixes-6 P1-1).
- */
-export const namedIn = (
-  e: EventLine,
-  viewers: readonly string[] = [],
-): string[] =>
-  eventSpecOf(e)?.visits === true && !wentOn(e, viewers)
-    ? ids(e.data.movers)
-    : [
-        ...NAMING_KEYS.flatMap((k) => ids(e.data[k])),
-        ...(typeof e.data.from === "object" && e.data.from !== null
-          ? Object.entries(e.data.from).flatMap(([who, at]) =>
-              viewers.includes(who) ? ids(at) : [],
-            )
-          : []),
-        ...(Array.isArray(e.data.legs)
-          ? e.data.legs.flatMap((l) =>
-              typeof l === "object" && l !== null && "to" in l ? ids(l.to) : [],
-            )
-          : []),
-      ];
+import { lineNames } from "./named.ts";
 
 /**
  * The entities a player view knows of, by the rule scene and the sheets follow: the viewers
@@ -128,8 +73,7 @@ function knownness(world: KnownWorld, lens: Lens) {
     if (e.undoes !== null || undone.has(e.seq)) continue;
     const line = shownEvent(lens, e, world.context);
     if (line === null) continue;
-    for (const id of line.standIn ? line.names : namedIn(e, lens.viewers))
-      add(id);
+    for (const id of lineNames(e, line, lens.viewers)) add(id);
   }
   for (const c of world.claims) {
     if (

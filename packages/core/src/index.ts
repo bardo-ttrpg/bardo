@@ -14,6 +14,7 @@ export * from "./commands/known.ts";
 export * from "./commands/learn.ts";
 export * from "./commands/module.ts";
 export * from "./commands/move.ts";
+export * from "./commands/named.ts";
 export * from "./commands/oracle.ts";
 export * from "./commands/plan.ts";
 export * from "./commands/playSession.ts";

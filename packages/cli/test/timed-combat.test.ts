@@ -316,6 +316,6 @@ describe("fight settings", () => {
     expect(hit).toBe(true);
     const h = await ok(dir, "history", "--rolls", "--as", "wren");
     expect(h.stdout).toContain("[effect of jab: hit: target hp -1d4]");
-    expect(h.stdout).toContain("1d6 +1 (a good angle) =");
+    expect(h.stdout).toContain("1d6 about Hollis +1 (a good angle) =");
   });
 });

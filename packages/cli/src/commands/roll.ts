@@ -59,8 +59,8 @@ const modLine = (d: ShownRoll) =>
   d.modReason === undefined || d.mod === undefined
     ? ""
     : ` ${d.mod >= 0 ? "+" : ""}${d.mod} (${d.modReason})`;
-const rollLine = (d: ShownRoll, who: string) =>
-  `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")}${modLine(d)} = ${d.total}${d.band ? ` (${d.band}${d.naturalBand ? `, natural ${d.naturalBand} face` : ""})` : ""}`;
+const rollLine = (d: ShownRoll, who: string, about?: string) =>
+  `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")}${about ? ` about ${about}` : ""}${modLine(d)} = ${d.total}${d.band ? ` (${d.band}${d.naturalBand ? `, natural ${d.naturalBand} face` : ""})` : ""}`;
 
 /** The lines a check's effects add to its output: one per effect, then who was defeated. */
 export const effectLines = (fx: EffectsView): string[] => [
@@ -290,9 +290,15 @@ export const roll = Command.make(
             ),
           ),
         ];
+        // whom it is about, as the view's line names them: never someone it did not know then
+        const about =
+          lens.kind === "gm"
+            ? (target?.header.name ?? null)
+            : (shows.target?.(r.seq) ?? null);
+        const aboutData = about === null ? {} : { target: about };
         const data = known.length
-          ? { ...shown, gmView: known.map(gmViewOf) }
-          : shown;
+          ? { ...shown, ...aboutData, gmView: known.map(gmViewOf) }
+          : { ...shown, ...aboutData };
         return {
           command: r.plan.command,
           revision: r.seq,
@@ -312,16 +318,16 @@ export const roll = Command.make(
               const b = d.defender;
               const winner = String(d.winner);
               return [
-                `${d.check}: ${rollLine(a, String(d.who))}; ${rollLine(b, String(d.vs))}. ${winner === "stalemate" ? `Stalemate${d.effects ? ": no band's effects apply" : ""}` : `${winner === "attacker" ? d.who : d.vs} wins`}${why(a)}`,
+                `${d.check}: ${rollLine(a, String(d.who), d.target)}; ${rollLine(b, String(d.vs))}. ${winner === "stalemate" ? `Stalemate${d.effects ? ": no band's effects apply" : ""}` : `${winner === "attacker" ? d.who : d.vs} wins`}${why(a)}`,
                 ...fx,
               ].join("\n");
             }
             return [
-              `${d.check ? `${d.check}: ` : ""}${rollLine(d, d.who ?? "GM")}${why(d)}`,
+              `${d.check ? `${d.check}: ` : ""}${rollLine(d, d.who ?? "GM", d.target)}${why(d)}`,
               ...fx,
             ].join("\n");
           },
-        } satisfies Shown<RollView & { gmView?: string[] }>;
+        } satisfies Shown<RollView & { target?: string; gmView?: string[] }>;
       }),
     ),
 ).pipe(

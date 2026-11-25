@@ -60,6 +60,11 @@ export interface PlayerSummary<D> {
     counter: string,
     truth: number | null,
   ) => number | null;
+  /**
+   * Of a roll: whom it is about, as its line names them to the view (history.ts rollTarget); null
+   * when it has no target or the view did not know them then.
+   */
+  readonly rollTarget: () => string | null;
 }
 
 /**
@@ -85,6 +90,11 @@ export interface EventSpec<D = Data> {
    * StandIn when the view perceives something of the event but not its cause.
    */
   readonly player: (s: PlayerSummary<D>) => string | StandIn | null;
+  /**
+   * The ids its data names (known.ts namedIn) that the view's line does not: the view comes to
+   * know none of them from it. Default none.
+   */
+  readonly unnamed?: (s: PlayerSummary<D>) => readonly string[];
   /**
    * False for bookkeeping that is not something happening in the story (a roll, an undo, an
    * upgrade): a roll repeated across it still counts as a re-roll. Default true.
@@ -383,13 +393,40 @@ const gainedIn = (fx: Readonly<Record<string, unknown>>) =>
  * A check as a player view sees it: its effects worded by the belief rule (heldText.ts), from
  * `effects.head`, the summary before them; one without effects as it is.
  */
+/**
+ * A roll's line without whom it is about, where the view did not know them then (rollTarget):
+ * the roll names its target as ` about <name>` right after its dice, or after its sides.
+ */
+const aboutOut = (s: PlayerSummary<RollData>, line: string): string => {
+  const { targetName } = s.e.data;
+  return typeof targetName === "string" && s.rollTarget() === null
+    ? line.replace(` about ${targetName}`, () => "")
+    : line;
+};
+/**
+ * The target of a roll its line does not name: neither as whom it is about (a hidden one's
+ * shown-as, which the view cannot tell from another's, names no one), nor as a side or an
+ * effect's holder.
+ */
+const unnamedTarget = (s: PlayerSummary<RollData>): readonly string[] => {
+  const t = s.data.target;
+  if (typeof t !== "string" || t === s.data.who || t === s.data.vs) return [];
+  if (s.rollTarget() !== null && s.lens.display(t).id !== undefined) return [];
+  const fx = s.e.data.effects;
+  const held =
+    isRecord(fx) && Array.isArray(fx.applied)
+      ? fx.applied.some((a) => isRecord(a) && a.who === t)
+      : false;
+  return held ? [] : [t];
+};
+
 function checkSeen(s: PlayerSummary<RollData>): string {
   const fx = s.e.data.effects;
   const forced = s.e.data.forced === true;
   if (!isRecord(fx) || typeof fx.head !== "string")
     return (forced ? forcedOut : gmReasonOut)(
       s,
-      s.e.summary,
+      aboutOut(s, s.e.summary),
       s.data.who,
       s.data.vs,
       s.data.target,
@@ -409,7 +446,7 @@ function checkSeen(s: PlayerSummary<RollData>): string {
   // and what a defeat it made ended, as the view saw it end: what the view knew of before, or a
   // condition this same line shows it gain (review m10-fixes-9 P3-1)
   const gained = gainedIn(fx);
-  return `${gmReasonOut(s, fx.head, ...about)}${lines.length ? `; ${lines.join("; ")}` : ""}${endedWords(s.e.data.ended, (h, c, w, told) => (s.knew(h, c, told) || gained.has(`${h}#${c}`)) && s.witnessed(w), nameIn(s))}${why}`;
+  return `${gmReasonOut(s, aboutOut(s, fx.head), ...about)}${lines.length ? `; ${lines.join("; ")}` : ""}${endedWords(s.e.data.ended, (h, c, w, told) => (s.knew(h, c, told) || gained.has(`${h}#${c}`)) && s.witnessed(w), nameIn(s))}${why}`;
 }
 
 /**
@@ -935,6 +972,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
         s.witnessed(s.e.data.seen))
         ? checkSeen(s)
         : null,
+    unnamed: unnamedTarget,
     story: false,
     held: (d) => [...rollEventChanges(d), ...endedChanges(d)],
   }),

@@ -152,7 +152,7 @@ describe("P1-1: the reason given with --force on a roll is always the GM's note"
     }
     await expectAlike(a, b);
     expect(await last(a)).toMatch(
-      /^\d+ roll: hollis rolled 1d20 = \d+ \[forced\]$/,
+      /^\d+ roll: hollis rolled 1d20 about Wren = \d+ \[forced\]$/,
     );
     expect(await last(a, "--as", "tamsin")).toMatch(/\[forced\]$/);
     expect(await last(a, "--gm")).toContain(`(${NOTES[0]})`);
@@ -181,7 +181,7 @@ describe("P1-1: the reason given with --force on a roll is always the GM's note"
     await expectAlike(a, b);
     for (const v of [[], ["--as", "wren"], ["--as", "tamsin"]])
       expect(await last(a, ...v)).toMatch(
-        /hollis rolled curse \(1d20\+10\) = \d+: hit; Wren stress 0 to 1 \[forced\]$/,
+        /hollis rolled curse \(1d20\+10\) about Wren = \d+: hit; Wren stress 0 to 1 \[forced\]$/,
       );
     expect(await last(a, "--gm")).toContain(`(${NOTES[0]})`);
   }, 120_000);
@@ -222,8 +222,8 @@ describe("P1-1: the reason given with --force on a roll is always the GM's note"
     }
     await expectAlike(a, b);
     const rolls = await text(a, "history", "--rolls");
-    expect(rolls).toMatch(/tamsin 1d20 = \d+ \[forced\]/);
-    expect(rolls).toMatch(/wren 2d6\+WITS = \d+ \[forced\]/);
+    expect(rolls).toMatch(/tamsin 1d20 about Hollis = \d+ \[forced\]/);
+    expect(rolls).toMatch(/wren 2d6\+WITS about Tamsin = \d+ \[forced\]/);
     expect(await text(a, "history", "--rolls", "--gm")).toContain(NOTES[0]);
   }, 120_000);
   it("an unforced roll about a party character keeps its reason, as before", async () => {
@@ -240,7 +240,7 @@ describe("P1-1: the reason given with --force on a roll is always the GM's note"
       "does Hollis notice Tamsin",
     );
     expect(await last(dir, "--as", "tamsin")).toMatch(
-      /hollis rolled 1d20 = \d+ \(does Hollis notice Tamsin\)$/,
+      /hollis rolled 1d20 about Tamsin = \d+ \(does Hollis notice Tamsin\)$/,
     );
   });
   it("the guide says a forced roll's reason is the GM's, whoever the target is", async () => {

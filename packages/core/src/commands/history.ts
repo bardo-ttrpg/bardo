@@ -20,6 +20,7 @@ import {
   knewBefore,
 } from "../views/held.ts";
 import { HIDDEN, type Lens } from "../views/lens.ts";
+import { lineNames } from "./named.ts";
 import { type Beliefs, beliefsOf, believedBefore } from "./set.ts";
 
 /** The log a view reads one event against: every event by number, and the view's beliefs. */
@@ -29,6 +30,15 @@ export interface EventContext {
   readonly held: HeldHistory;
   /** The log as a view's count of a fight reads it (fight/viewCount.ts). */
   readonly fights: FightLog;
+  /** Each view's first sighting of each entity, by its viewers, as far as it was read (metBefore). */
+  readonly met: Map<string, Met>;
+}
+
+/** The events a view has read in order, and the first one of them whose line named each entity. */
+interface Met {
+  readonly order: readonly EventLine[];
+  next: number;
+  readonly first: Map<string, number>;
 }
 
 /** The context of `events`, for a view whose viewers hold `claims`. */
@@ -40,7 +50,73 @@ export const eventContext = (
   beliefs: beliefsOf(events, claims),
   held: heldHistory(events),
   fights: fightLog(events),
+  met: new Map(),
 });
+
+/**
+ * Whether a line `lens` shows before event `seq` named `id` (known.ts lineNames): whom the view
+ * had met by then, from what it saw alone. Read once per view, in order, as far as asked.
+ */
+function metBefore(
+  lens: Lens,
+  context: EventContext,
+  id: string,
+  seq: number,
+): boolean {
+  const key = lens.viewers.join("\u0000");
+  let m = context.met.get(key);
+  if (m === undefined) {
+    const undone = undoneSeqs([...context.bySeq.values()]);
+    m = {
+      order: [...context.bySeq.values()]
+        .filter((e) => e.undoes === null && !undone.has(e.seq))
+        .sort((a, b) => a.seq - b.seq),
+      next: 0,
+      first: new Map(),
+    };
+    context.met.set(key, m);
+  }
+  // a roll's line read on the way asks only of the events before it, all read by then
+  for (let e = m.order[m.next]; e !== undefined && e.seq < seq; ) {
+    const line = shownEvent(lens, e, context);
+    if (line !== null)
+      for (const n of lineNames(e, line, lens.viewers))
+        if (!m.first.has(n)) m.first.set(n, e.seq);
+    m.next++;
+    e = m.order[m.next];
+  }
+  const first = m.first.get(id);
+  return first !== undefined && first < seq;
+}
+
+/**
+ * Whom a roll is about, as its line names them to `lens`: by name, a hidden one as the view knows
+ * them; null when it has no target, or when the view did not know them then. It knew them when
+ * they are one of its viewers, when one of its viewers perceived them as the roll was made, or
+ * when a line it saw before named them (metBefore). A roll never makes its target known.
+ */
+export function rollTarget(
+  lens: Lens,
+  e: EventLine,
+  context: EventContext,
+): string | null {
+  const { target, targetName, targetSeen } = e.data;
+  if (
+    e.command !== "roll" ||
+    typeof target !== "string" ||
+    typeof targetName !== "string"
+  )
+    return null;
+  if (lens.kind === "gm") return targetName;
+  const knew =
+    lens.viewers.includes(target) ||
+    (Array.isArray(targetSeen) &&
+      targetSeen.some(
+        (w) => typeof w === "string" && lens.viewers.includes(w),
+      )) ||
+    metBefore(lens, context, target, e.seq);
+  return knew ? lens.redact(targetName) : null;
+}
 
 /**
  * An event as a view shows it: the command its line is labelled with and its summary. `standIn`:
@@ -53,6 +129,8 @@ export interface ShownEvent {
   readonly summary: string;
   readonly standIn: boolean;
   readonly names: readonly string[];
+  /** What the event names that its line leaves out (EventSpec.unnamed): the view learns none of it. */
+  readonly unnamed: readonly string[];
 }
 
 /** Whether `lens` may see event `e`, and the summary it sees. Null: hidden. */
@@ -81,34 +159,40 @@ export function shownEvent(
       ].join(" | "),
       standIn: false,
       names: [],
+      unnamed: [],
     };
   const seen = (id: unknown) =>
     typeof id === "string" && lens.viewers.includes(id);
   const witnessed = (w: unknown) => Array.isArray(w) && w.some(seen);
   const kind = eventSpecOf(e);
   const data = kind?.parse(e.data) ?? null;
-  const summary =
+  const s =
     kind === null || data === null
       ? null
-      : kind.player({
+      : {
           e,
           data,
           lens,
           seen,
           witnessed,
-          shown: (seq) => {
+          shown: (seq: number | null) => {
             const target = seq === null ? undefined : bySeq.get(seq);
             return target && depth < 8
               ? eventFor(lens, target, context, depth + 1)
               : null;
           },
-          before: (id, c) =>
+          before: (id: string, c: Parameters<typeof believedBefore>[3]) =>
             believedBefore(context.beliefs, lens.viewers, id, c, e.seq),
           knew: knewBefore(context.held, lens.viewers, e.seq),
-          counterBefore: (holder, counter, truth) =>
-            believedCounter(context.held, holder, counter, truth, e.seq),
+          counterBefore: (
+            holder: string,
+            counter: string,
+            truth: number | null,
+          ) => believedCounter(context.held, holder, counter, truth, e.seq),
           fightCount: () => viewCount(context.fights, lens.viewers, e.seq),
-        });
+          rollTarget: () => rollTarget(lens, e, context),
+        };
+  const summary = kind === null || s === null ? null : kind.player(s);
   const shownFired = fired
     .filter((f) => !f.gm && witnessed(f.witnesses))
     .map((f) => `${f.id}: ${f.text}`);
@@ -128,6 +212,10 @@ export function shownEvent(
     summary: lens.redact(parts.join(" | ")),
     standIn: standIn !== null,
     names: standIn?.names ?? [],
+    unnamed:
+      line !== null && kind !== null && s !== null
+        ? (kind.unnamed?.(s) ?? [])
+        : [],
   };
 }
 
@@ -143,6 +231,10 @@ export const rerollView = (lens: Lens, context: EventContext): RerollView =>
         shows: (e) => eventFor(lens, e, context) !== null,
         party: lens.party,
         redact: (t) => lens.redact(t),
+        target: (seq) => {
+          const e = context.bySeq.get(seq);
+          return e === undefined ? null : rollTarget(lens, e, context);
+        },
         // a party character's counter from the value the party believed; a secret one reads none
         counterBefore: (holder, key, truth, seq) =>
           lens.hides(holder, key)
@@ -151,6 +243,20 @@ export const rerollView = (lens: Lens, context: EventContext): RerollView =>
               ? believedCounter(context.held, holder, key, truth, seq)
               : truth,
       };
+
+/** Whom a roll is about, as its event's line names them to `lens` (rollTarget): on the event's own roll. */
+export const aboutOf = (
+  lens: Lens,
+  r: Pick<RollLine, "id" | "seq">,
+  context: EventContext,
+): { readonly target?: string } => {
+  const e = context.bySeq.get(r.seq);
+  const target =
+    e === undefined || e.data.roll !== r.id
+      ? null
+      : rollTarget(lens, e, context);
+  return target === null ? {} : { target };
+};
 
 function firedOf(e: EventLine) {
   const f = e.data.fired;
@@ -199,6 +305,7 @@ export function historyView(
     );
     const forced = forcedRollSeqs(events);
     const shown = rolls.slice(-opts.limit).map((r) => ({
+      ...aboutOf(lens, r, context),
       id: r.id,
       seq: r.seq,
       ts: r.ts,

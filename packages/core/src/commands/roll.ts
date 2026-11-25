@@ -648,6 +648,8 @@ export function decideRoll(
   });
   const why = input.reason ? ` (${input.reason})` : "";
   const labelled = label === null ? "" : ` — ${label}`;
+  // whom it is about, by name: a player view's line keeps it only where the view knows them
+  const about = target === null ? "" : ` about ${target.header.name}`;
   // the dice a check's effects roll belong to it: a separate check's are separate too
   const ofThis = (rolls: readonly RollDraft[]): RollDraft[] =>
     label === null ? [...rolls] : rolls.map((r) => ({ ...r, label }));
@@ -679,7 +681,21 @@ export function decideRoll(
             ),
           ),
         ].sort();
-  const seenData = recordsSeen ? { seen } : {};
+  // who perceived the target then: a player view's line names it to them (history.ts rollTarget)
+  const targetSeen =
+    target === null || !effectWorld || input.gm
+      ? []
+      : presentAt(
+          target,
+          effectWorld.entities,
+          effectWorld.calendar,
+          effectWorld.engine.clock,
+          effectWorld.party ?? [],
+        );
+  const seenData = {
+    ...(recordsSeen ? { seen } : {}),
+    ...(target === null ? {} : { targetName: target.header.name, targetSeen }),
+  };
   const applyFor = (
     band: string | null,
     sides: Sides,
@@ -801,7 +817,7 @@ export function decideRoll(
         : o.winner === "defender"
           ? (o.defender.band ?? null)
           : null;
-    const head = `${input.gm ? "GM-only: " : ""}${input.who} vs ${other}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${modText(modifier.mod, modifier.reason)}${labelled}`;
+    const head = `${input.gm ? "GM-only: " : ""}${input.who} vs ${other}${about}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${modText(modifier.mod, modifier.reason)}${labelled}`;
     const fx = effectsParts(applyFor(band, sides, 2), band, sides, head);
     return plan({
       command: "roll",
@@ -858,7 +874,7 @@ export function decideRoll(
     true,
   );
   const band = draft.band ?? null;
-  const head = `${input.gm ? "GM-only: " : ""}${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}${draft.naturalBand && rule ? ` (a natural ${rule.naturals[draft.naturalBand]})` : ""}` : ""}${modText(modifier.mod, modifier.reason)}${labelled}`;
+  const head = `${input.gm ? "GM-only: " : ""}${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr}${about} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}${draft.naturalBand && rule ? ` (a natural ${rule.naturals[draft.naturalBand]})` : ""}` : ""}${modText(modifier.mod, modifier.reason)}${labelled}`;
   const fx = effectsParts(
     applyFor(band, rollerWins, 1),
     band,

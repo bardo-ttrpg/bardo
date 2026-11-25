@@ -627,7 +627,7 @@ describe("P3-2: --target on a plain roll follows a check's reach rule", () => {
       "does Hollis notice Wren",
     );
     expect(await text(dir, "history", "-n", "1", "--as", "wren")).toMatch(
-      /hollis rolled 1d20 = \d+ \(does Hollis notice Wren\)/i,
+      /hollis rolled 1d20 about Wren = \d+ \(does Hollis notice Wren\)/i,
     );
   });
   it("the guide says so", async () => {
