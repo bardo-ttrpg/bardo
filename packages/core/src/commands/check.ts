@@ -26,6 +26,7 @@ import {
   expectedHashes,
   labelledRepeatsOf,
   type ParsedLog,
+  type PlayerRerollView,
   type Reroll,
   rerollBetween,
   rerollsOf,
@@ -118,6 +119,8 @@ export interface CheckInput {
   readonly shows?: (e: EventLine) => boolean;
   /** The party, whose views key a roll about no party character without the GM's reason. */
   readonly party?: readonly string[];
+  /** The party's whole view of the log for re-rolls (rerollView), in place of `shows`. */
+  readonly view?: PlayerRerollView;
 }
 
 export interface CheckReport {
@@ -751,8 +754,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
     input.gm === true
       ? { gm: true }
       : {
-          gm: false,
-          shows: input.shows ?? (() => false),
+          ...(input.view ?? { gm: false, shows: input.shows ?? (() => false) }),
           ...(input.party ? { party: input.party } : {}),
         },
   );

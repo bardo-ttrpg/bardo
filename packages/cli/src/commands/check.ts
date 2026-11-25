@@ -57,6 +57,7 @@ import {
   gmMark,
   open,
   openUnrecovered,
+  partyRerollView,
   partyShows,
   run,
 } from "./shared.ts";
@@ -136,7 +137,7 @@ const campaignReport = (store: Store, gm: boolean) =>
       ...(gm
         ? {}
         : {
-            shows: yield* partyShows(store),
+            view: yield* partyRerollView(store),
             party: yield* partyOf(store),
           }),
     } satisfies CheckInput);

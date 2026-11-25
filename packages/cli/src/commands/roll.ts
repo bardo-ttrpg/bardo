@@ -29,7 +29,7 @@ import {
   guarded,
   lookupRule,
   opt,
-  partyShows,
+  partyRerollView,
   type Shown,
   waitsForSetup,
 } from "./shared.ts";
@@ -226,7 +226,7 @@ export const roll = Command.make(
           }),
         );
         const warnings: Warning[] = [];
-        const shows = yield* partyShows(store);
+        const shows = yield* partyRerollView(store);
         for (const draft of r.plan.rolls.filter(
           (d) => d.effect === undefined,
         )) {
@@ -238,13 +238,21 @@ export const roll = Command.make(
               seq: r.seq,
             },
             shows,
-            { party: config.party, sides: { who, vs, target: targetId } },
+            {
+              party: config.party,
+              sides: {
+                who,
+                vs,
+                target: targetId,
+                ...(input.force ? { forced: true } : {}),
+              },
+            },
           );
           if (of)
             warnings.push({
               code: "REROLL",
               message: of.unreasoned
-                ? `${draft.id} repeats ${of.of} ${rerollBetween(of)}, as the party sees them: your --reason on a roll about no party character is no part of what they see. If these are two separate actions, say so where the party sees it: give the roll --target <whom it is about> or a --label "<what it is>", or bardo record what the first did before you roll again.`
+                ? `${draft.id} repeats ${of.of} ${rerollBetween(of)}, as the party sees them: your --reason on a forced roll, or on a roll about no party character, is no part of what they see. If these are two separate actions, say so where the party sees it: give the roll --target <whom it is about> or a --label "<what it is>", or bardo record what the first did before you roll again.`
                 : `${draft.id} repeats ${of.of} ${rerollBetween(of)}. Narrate the first result.`,
             });
         }

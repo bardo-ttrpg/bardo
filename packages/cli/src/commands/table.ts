@@ -28,7 +28,7 @@ import {
   guarded,
   many,
   opt,
-  partyShows,
+  partyRerollView,
   type Shown,
   waitsForSetup,
 } from "./shared.ts";
@@ -304,7 +304,7 @@ const tableRoll = Command.make(
           }),
         );
         const warnings: Warning[] = [];
-        const shows = yield* partyShows(store);
+        const shows = yield* partyRerollView(store);
         const first = r.plan.rolls[0];
         const of =
           first &&

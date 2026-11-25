@@ -142,6 +142,14 @@ export const rerollView = (lens: Lens, context: EventContext): RerollView =>
         gm: false,
         shows: (e) => eventFor(lens, e, context) !== null,
         party: lens.party,
+        redact: (t) => lens.redact(t),
+        // a party character's counter from the value the party believed; a secret one reads none
+        counterBefore: (holder, key, truth, seq) =>
+          lens.hides(holder, key)
+            ? "hidden"
+            : lens.party.includes(holder)
+              ? believedCounter(context.held, holder, key, truth, seq)
+              : truth,
       };
 
 function firedOf(e: EventLine) {

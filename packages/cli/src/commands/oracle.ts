@@ -11,7 +11,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import {
   cryptoRng,
   guarded,
-  partyShows,
+  partyRerollView,
   requireModule,
   type Shown,
   waitsForSetup,
@@ -56,7 +56,7 @@ export const oracle = Command.make(
           }),
         );
         const warnings: Warning[] = [];
-        const shows = yield* partyShows(store);
+        const shows = yield* partyRerollView(store);
         const first = r.plan.rolls[0];
         const of =
           first &&

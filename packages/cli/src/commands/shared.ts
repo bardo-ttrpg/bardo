@@ -12,6 +12,7 @@ import {
   type Lens,
   moduleOffRefusal,
   type Plan,
+  type PlayerRerollView,
   parseRuleFile,
   type Rng,
   type RuleLookup,
@@ -328,4 +329,21 @@ export const partyShows = (store: Store) =>
       eventContext(logs.success.events.lines, party.claims as readonly Claim[]),
     );
     return view.gm ? (_: EventLine) => true : view.shows;
+  });
+
+/**
+ * How the party's view reads the log for re-rolls (rerollView): the events it shows, and a roll's
+ * reason, label and counters as it reads them. Without a party lens it shows none.
+ */
+export const partyRerollView = (store: Store) =>
+  Effect.gen(function* () {
+    const party = yield* viewLens(store, { kind: "party" }, "optional");
+    const logs = yield* Effect.result(store.logs);
+    const none: PlayerRerollView = { gm: false, shows: () => false };
+    if (party === null || logs._tag === "Failure") return none;
+    const view = rerollView(
+      party.lens,
+      eventContext(logs.success.events.lines, party.claims as readonly Claim[]),
+    );
+    return view.gm ? none : view;
   });
