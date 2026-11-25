@@ -1,5 +1,15 @@
-import { resolveNames, type SeenEvent } from "../sight/sight.ts";
-import { seenRerollBetween, seenRerolls, undoneIn } from "./rerolls.ts";
+import {
+  readKey,
+  resolveNames,
+  type SeenEvent,
+  type Sight,
+} from "../sight/sight.ts";
+import {
+  seenReasonKey,
+  seenRerollBetween,
+  seenRerolls,
+  undoneIn,
+} from "./rerolls.ts";
 
 /**
  * How a player view names what it reads: an entity by id as the view knows it now (its shown-as
@@ -7,7 +17,10 @@ import { seenRerollBetween, seenRerolls, undoneIn } from "./rerolls.ts";
  * Lens is one.
  */
 export interface Namer {
-  readonly display: (id: string) => { readonly name: string };
+  readonly display: (id: string) => {
+    readonly id?: string;
+    readonly name: string;
+  };
   readonly redact: (text: string) => string;
 }
 
@@ -98,5 +111,42 @@ export function playerHistory(
   return {
     data: { view: opts.view, events: shown, total: visible.length },
     warnings,
+  };
+}
+
+/**
+ * A sight as the view reads it now: every entity it names resolved as the view knows it (its
+ * shown-as until it learns the name), every text redacted, every key read. What two sights must
+ * agree on for the view to read them alike, whatever ids lie behind people it cannot tell apart.
+ */
+export function readSight(s: Sight, namer: Namer) {
+  const name = (id: string) => namer.display(id).name;
+  return {
+    command: s.command,
+    line: s.line === null ? null : readLine(s.line, namer),
+    names: s.names.map((n) => ({ name: name(n.id), kind: n.kind })),
+    visits: (s.visits ?? []).map(name),
+    rolls: s.rolls,
+    undoes: s.undoes ?? null,
+    keys: (s.keys ?? []).map((k) => ({
+      id: k.id,
+      key: readKey(k.key, namer.redact, seenReasonKey),
+    })),
+    held: (s.held ?? []).map((h) => ({ ...h, holder: name(h.holder) })),
+    bookkeeping: s.bookkeeping === true,
+    handChange: s.handChange === true,
+    parts: s.parts === true,
+    dice: (s.dice ?? []).map((d) => ({
+      ...d,
+      who: name(d.who),
+      ...(d.target === undefined ? {} : { target: namer.redact(d.target) }),
+      reason: d.reason === null ? null : namer.redact(d.reason),
+      ...(d.label === undefined ? {} : { label: namer.redact(d.label) }),
+      ...(d.entry === undefined ? {} : { entry: namer.redact(d.entry) }),
+      ...(d.effect === undefined ? {} : { effect: namer.redact(d.effect) }),
+      ...(d.modReason === undefined
+        ? {}
+        : { modReason: namer.redact(d.modReason) }),
+    })),
   };
 }

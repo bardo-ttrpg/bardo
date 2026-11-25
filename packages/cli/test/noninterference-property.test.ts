@@ -31,8 +31,19 @@
 // condition (prone) that no --gm change touches. Counters are left out: the next change the party
 // sees of a counter shows what a hidden change did to it (the guide says so). The mixed runs'
 // --gm checks change a counter only the GM sees (mark) beside their conditions.
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  type Entity,
+  type EventLine,
+  makeLens,
+  parseConfig,
+  parseEntityFile,
+  parseKnowledge,
+  readSight,
+  retiredOf,
+  type Sight,
+} from "@bardo/core";
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { bardoIn, cleanup, copyExample, lines } from "./helpers.ts";
@@ -434,15 +445,57 @@ class Run {
    */
   sightLogs() {
     const all = lines(join(this.dir, ".bardo/events.jsonl")) as (Ev & {
-      sights?: { by: Record<string, unknown> };
+      sights?: { by: Record<string, Sight> };
     })[];
+    const config = parseConfig(
+      readFileSync(join(this.dir, "bardo.json"), "utf8"),
+    );
+    if (!config.ok) throw new Error("bardo.json");
+    const entities = new Map<string, Entity>();
+    for (const folder of ["characters", "npcs", "places", "things"])
+      for (const n of readdirSync(join(this.dir, folder)).filter((f) =>
+        f.endsWith(".md"),
+      )) {
+        const { header, body } = parseEntityFile(
+          readFileSync(join(this.dir, folder, n), "utf8"),
+        );
+        if (header)
+          entities.set(header.id, { path: `${folder}/${n}`, header, body });
+      }
+    const claimsOf = (id: string) => {
+      const file = join(this.dir, "knowledge", `${id}.md`);
+      const k = existsSync(file)
+        ? parseKnowledge(readFileSync(file, "utf8"))
+        : null;
+      return k?.ok ? [...k.claims] : [];
+    };
+    const retired = retiredOf(all as unknown as EventLine[]);
     const out: string[] = [];
     for (const viewer of [":party", "wren", "tamsin"]) {
+      // as the viewer names what it perceived now: people it cannot tell apart read alike
+      const lens = makeLens(
+        viewer === ":party"
+          ? { kind: "party" }
+          : { kind: "character", id: viewer },
+        {
+          config: config.config,
+          entities,
+          claims: (viewer === ":party" ? ["wren", "tamsin"] : [viewer]).flatMap(
+            claimsOf,
+          ),
+          retired,
+        },
+      );
       const log = all.flatMap((e) => {
         const sight = e.sights?.by[viewer];
         return sight === undefined
           ? []
-          : [{ event: this.labels.get(e.seq) ?? `?${e.seq}`, sight }];
+          : [
+              {
+                event: this.labels.get(e.seq) ?? `?${e.seq}`,
+                sight: readSight(sight, lens),
+              },
+            ];
       });
       sights.read += log.length;
       out.push(`${viewer}\n${this.norm(JSON.stringify(log))}`);

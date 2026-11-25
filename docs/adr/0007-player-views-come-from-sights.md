@@ -9,13 +9,13 @@ Now, when an event is decided, one function in core (`perceive`) works out what 
 - **Keep hiding in each view, with more tests.** Rejected: fifteen rounds showed that tests find leaks one at a time and never close the class.
 - **One shared filter over the GM's event, applied by every view.** Rejected: views still read the event, so a new field reaches them unless the filter knows of it; the default is a leak.
 - **Compute sights on read, never store them.** Rejected for new events: the world before and after the event is at hand only when it is decided, and computing on read means every view must reach GM data again. Old events, which stored none, get theirs on read from what they recorded (`legacySights`), with the safest reading.
-- **A sight log in its own file.** Rejected: one file per event keeps the commit, the journal and undo as they are, and an event and its sights can never disagree.
+- **A sight log in its own file.** Rejected: kept on the event's own line, sights go through the same commit, journal and undo, and an event and its sights can never disagree.
 
 ## Consequences
 
-- Each new event line carries `sights`: one per viewer (the party, and each party character) who perceived anything of it. A sight holds ids, never a hidden name, and never GM free text or a GM-only value.
-- Names are resolved when a view is read, so learning a name later changes how a line reads, never whether it names someone.
+- Each new event line carries `sights`: one per viewer (the party, and each party character) who perceived anything of it. A sight never holds GM free text or a GM-only value. The entities Bardo names in it are ids (name tokens); a name inside text it keeps (a roll's `about <name>`, campaign text) is redacted when the view is read, as before.
+- Names are resolved when a view is read, so learning a name later changes how a line reads, never whether it names someone. So two viewers' sights may differ in an id behind a shown-as the viewer cannot tell apart; the direct noninterference property compares sights as each viewer reads them.
 - A line reads as it was written: a later undo of an earlier event does not reword it.
 - Undo is an event with its own sights, built from the sights of the event it undid.
-- A viewer's beliefs (conditions, counters, facts, places visited, people met, fight counts, re-roll keys) are folds over its sights.
+- A viewer's beliefs are folds over its sights: re-roll keys, places visited and people met first; conditions, counters, facts, names learned and fight state as their views move onto sights.
 - Logs written before this change are never rewritten.

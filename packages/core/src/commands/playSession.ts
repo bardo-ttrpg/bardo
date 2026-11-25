@@ -9,6 +9,8 @@ import {
   voidedRolls,
 } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
+import { playerDraft } from "../playerView/draft.ts";
+import { legacyPerceiver, sightLog, viewerOfLens } from "../sight/perceive.ts";
 import {
   MAX_PLAY_SESSIONS,
   type PlaySession,
@@ -247,6 +249,24 @@ export function sessionDraft(
   context: EventContext,
   partyLens: Lens,
 ): SessionDraft {
+  if (lens.kind !== "gm")
+    return redactStrings(
+      lens,
+      playerDraft(
+        sightLog(
+          input.events,
+          viewerOfLens(lens),
+          lens.party,
+          legacyPerceiver(lens, () => context, {
+            events: input.events,
+            dice: input.dice,
+            entities: input.entities,
+          }),
+        ),
+        lens,
+        { since: input.since, sessionNo: input.sessionNo, view: lens.view },
+      ),
+    );
   const undone = undoneSeqs(input.events);
   const voided = voidedRolls(input.dice);
   const inRange = input.events.filter(

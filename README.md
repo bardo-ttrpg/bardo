@@ -62,6 +62,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Secrets that stay secret**
 
+- When something happens, Bardo works out once what each character perceived of it, and every player view is built from that alone, so what nobody in the party saw cannot reach them.
 - GM-only notes on any character, place or thing stay out of the player's view.
 - Secret facts are hidden wherever they appear, shown as `[hidden]`.
 - NPCs keep their real names hidden behind a description ("a hooded pilgrim") until a character learns them.

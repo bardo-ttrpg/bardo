@@ -11,7 +11,7 @@ export interface SeenReroll {
 }
 
 /** A reason as re-rolls compare it: case, surrounding space, runs of space and ending punctuation do not count. */
-export const reasonKey = (s: string) =>
+export const seenReasonKey = (s: string) =>
   s
     .toLowerCase()
     .replace(/[\p{P}\s]+$/u, "")
@@ -86,7 +86,7 @@ export function seenRerolls(
         last.clear();
         s++;
       }
-      const key = readKey(k.key, redact, reasonKey);
+      const key = readKey(k.key, redact, seenReasonKey);
       const prev = last.get(key);
       // the rolls of one event never repeat each other
       if (prev?.seq === seq) continue;

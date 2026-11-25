@@ -12,7 +12,7 @@ import type { DiceLine, EventLine, RollLine } from "../log/events.ts";
 import type { HeldChange } from "../log/heldChanges.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf, isStoryEvent } from "../log/registry.ts";
-import { believedCounter } from "../views/held.ts";
+import { believedCounter, knewBefore } from "../views/held.ts";
 import {
   HIDDEN,
   type Lens,
@@ -371,6 +371,7 @@ function heldSeen(
                 (w) => typeof w === "string" && lens.viewers.includes(w),
               ))
           : true;
+  const knew = knewBefore(context.held, lens.viewers, e.seq);
   return (eventSpecOf(e)?.held?.(e.data) ?? []).flatMap((c): SightHeld[] => {
     if (!sees(c)) return [];
     if (c.kind === "counter") {
@@ -389,6 +390,8 @@ function heldSeen(
     if (c.kind === "condition") {
       if (c.gm) return [];
       const seen = c.seen ?? c;
+      // a condition the view did not know of ends unseen: its line says nothing of it
+      if (!seen.after && !knew(c.holder, c.key)) return [];
       return [
         {
           kind: c.kind,
