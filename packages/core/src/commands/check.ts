@@ -26,7 +26,6 @@ import {
   expectedHashes,
   labelledRepeatsOf,
   type ParsedLog,
-  type PlayerRerollView,
   type Reroll,
   rerollBetween,
   rerollsOf,
@@ -115,18 +114,9 @@ export interface CheckInput {
   /** The GM's report: a player's leaves GM-only rolls out of its warnings. */
   readonly gm?: boolean;
   /**
-   * A player's report: the events the party's view shows (rerollView), the only ones that part
-   * two rolls in it. Without it, none does.
-   */
-  readonly shows?: (e: EventLine) => boolean;
-  /** The party, whose views key a roll about no party character without the GM's reason. */
-  readonly party?: readonly string[];
-  /** The party's whole view of the log for re-rolls (rerollView), in place of `shows`. */
-  readonly view?: PlayerRerollView;
-  /**
-   * A player's report from the party's sight log (ADR 0007), in place of `view` and `shows`: its
-   * re-rolls are those the party reads (playerView/rerolls.ts seenRerolls), `read` naming and
-   * redacting what the log holds as the party's view does.
+   * A player's report, from the party's sight log (ADR 0007): its re-rolls are those the party
+   * reads (playerView/rerolls.ts seenRerolls), `read` naming and redacting what the log holds as
+   * the party's view does. Without it, a player's report flags none.
    */
   readonly seen?: {
     readonly log: readonly SeenEvent[];
@@ -762,21 +752,11 @@ export function checkCampaign(input: CheckInput): CheckReport {
   const rerolls: ReadonlyMap<
     string,
     Pick<Reroll, "of" | "reverted">
-  > = input.gm !== true && input.seen !== undefined
-    ? seenRerolls(input.seen.log, input.seen.read)
-    : rerollsOf(
-        input.dice.lines,
-        input.events.lines,
-        input.gm === true
-          ? { gm: true }
-          : {
-              ...(input.view ?? {
-                gm: false,
-                shows: input.shows ?? (() => false),
-              }),
-              ...(input.party ? { party: input.party } : {}),
-            },
-      );
+  > = input.gm === true
+    ? rerollsOf(input.dice.lines, input.events.lines)
+    : input.seen !== undefined
+      ? seenRerolls(input.seen.log, input.seen.read)
+      : new Map();
   // the GM's: two rolls a label alone parts (review m10-fixes-9 P3-3)
   const labelled =
     input.gm === true

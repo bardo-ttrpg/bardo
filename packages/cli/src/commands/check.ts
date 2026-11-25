@@ -71,12 +71,6 @@ import {
  * also lacks the protections they carry, so the party report holds those errors alone.
  */
 
-/** The party, as bardo.json names it; none when it does not read (check reports that itself). */
-const partyOf = (store: Store) =>
-  Effect.map(Effect.result(store.config), (c) =>
-    c._tag === "Success" ? c.success.party : [],
-  );
-
 const campaignReport = (store: Store, gm: boolean) =>
   Effect.gen(function* (): Effect.fn.Return<CheckReport, BardoError> {
     const refused: { code: string; message: string }[] = [];
@@ -135,12 +129,7 @@ const campaignReport = (store: Store, gm: boolean) =>
       dice,
       packText,
       gm,
-      ...(gm
-        ? {}
-        : {
-            seen: yield* partySeen(store),
-            party: yield* partyOf(store),
-          }),
+      ...(gm ? {} : { seen: yield* partySeen(store) }),
     } satisfies CheckInput);
     const story = yield* storyIssues(store, files, gm);
     const state = yield* stateIssues(store, events.lines);

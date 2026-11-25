@@ -239,7 +239,7 @@ function gmHistoryView(
   const undone = undoneSeqs(events);
   const voided = voidedRolls(dice);
   const context = eventContext(events, opts.claims ?? []);
-  const found = rerollsOf(dice, events, { gm: true });
+  const found = rerollsOf(dice, events);
   const rerolls = new Map([...found].map(([id, r]) => [id, r.of]));
   const warnings: Warning[] = [];
   const flag = (roll: string, of: string, seq: number) => {

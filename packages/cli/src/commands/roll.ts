@@ -242,12 +242,10 @@ export const roll = Command.make(
           // log with this roll in it (ADR 0007)
           const of =
             draft.gm === true
-              ? rerollOf(
-                  before.dice.lines,
-                  before.events.lines,
-                  { ...draft, seq: r.seq },
-                  () => true,
-                )
+              ? rerollOf(before.dice.lines, before.events.lines, {
+                  ...draft,
+                  seq: r.seq,
+                })
               : yield* partyRerollOf(store, draft.id, (first) => [
                   draft.reason,
                   reasonOf(before.dice.lines, first),

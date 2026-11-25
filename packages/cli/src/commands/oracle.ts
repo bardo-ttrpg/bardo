@@ -64,12 +64,10 @@ export const oracle = Command.make(
           first === undefined
             ? null
             : first.gm === true
-              ? rerollOf(
-                  before.dice.lines,
-                  before.events.lines,
-                  { ...first, seq: r.seq },
-                  () => true,
-                )
+              ? rerollOf(before.dice.lines, before.events.lines, {
+                  ...first,
+                  seq: r.seq,
+                })
               : yield* partyRerollOf(store, first.id, (earlier) => [
                   first.reason,
                   reasonOf(before.dice.lines, earlier),
