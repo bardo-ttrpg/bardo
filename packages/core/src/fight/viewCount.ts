@@ -31,14 +31,43 @@ const fightAction = (e: EventLine) =>
     ? e.data.action
     : null;
 
+/** A turn of the fight (its start is the first): whose it was, its own round, and its event. */
+interface Turn {
+  readonly at: number;
+  readonly who: string | null;
+  readonly round: number;
+  /** Its event, a turn's or the start's, was shown to the view. */
+  readonly seen: boolean;
+  /** The turn order as it stood then. */
+  readonly order: readonly string[];
+}
+
+const ids = (x: unknown): string[] =>
+  Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : [];
+
+/** The order after a join, as joinFight (fight/tracker.ts) makes it. */
+const joined = (order: readonly string[], id: string, after: unknown) => {
+  const rest = order.filter((c) => c !== id);
+  if (typeof after === "string" && rest.includes(after)) {
+    const at = rest.indexOf(after);
+    return [...rest.slice(0, at + 1), id, ...rest.slice(at + 1)];
+  }
+  return order.includes(id) ? [...order] : [...rest, id];
+};
+
 /**
  * A player view's count of the fight that runs at event `at` (that event included; now when
- * null): its first round is 1, each turn event the view was shown that began a new round adds
- * one, and its turns are the turn events it was shown. Rounds that ran while no viewer perceived
- * the fight count for nothing. The log is read as it stood when `at` was written: an undo made
- * after it leaves its count as it was, so nothing later rewrites a line the view read, and an
- * event undone before it counts for nothing. Null when no fight runs there, and when the view
- * was shown none of its events yet.
+ * null): its first round is 1, and its turns are the turn events it was shown. A view sights a
+ * turn when it was shown its event, when it saw anything of the fight while that turn was the
+ * current one (it saw whose turn it was), and, now, the current turn: the count is asked only for
+ * viewers who perceive the fight then. From one sighted turn to the next, the round goes up by
+ * one when the view can tell that a round began: it was shown the turn pass and the new turn
+ * began a round, or, back after a gap, the current turn is someone earlier in the order than the
+ * last one it saw. So it never reads one round twice, and rounds that ran while no viewer
+ * perceived the fight count for nothing (whole rounds bring back the same turn). The log is read
+ * as it stood when `at` was written: an undo made after it leaves its count as it was, so nothing
+ * later rewrites a line the view read, and an event undone before it counts for nothing. Null
+ * when no fight runs there, and when the view was shown none of its events yet.
  */
 export function viewCount(
   log: FightLog,
@@ -64,8 +93,10 @@ export function viewCount(
     }
   }
   if (start < 0) return null;
-  let round = 1;
-  let turns = 0;
+  const turns: Turn[] = [];
+  // the turn each shown event saw as the current one
+  const sighted = new Set<number>();
+  let order: string[] = [];
   let truth = 1;
   let shown = false;
   for (let i = start; i <= last; i++) {
@@ -75,15 +106,51 @@ export function viewCount(
     const w = e.data.witnesses;
     const seen = Array.isArray(w) && w.some((id) => viewers.includes(id));
     shown ||= seen;
-    if (action !== "turn") continue;
-    const next = typeof e.data.round === "number" ? e.data.round : truth;
-    if (seen) {
-      turns += 1;
-      if (next > truth) round += 1;
+    if (action === "start") order = ids(e.data.combatants);
+    if (action === "join" && typeof e.data.id === "string")
+      order = joined(order, e.data.id, e.data.after);
+    // a turn passing is seen from the turn before it: the view saw whose turn that was
+    if (seen && turns.length) sighted.add(turns.length - 1);
+    if (action === "start" || action === "turn") {
+      truth = typeof e.data.round === "number" ? e.data.round : truth;
+      const who =
+        action === "start"
+          ? (order[0] ?? null)
+          : typeof e.data.who === "string"
+            ? e.data.who
+            : null;
+      turns.push({
+        at: i,
+        who,
+        round: action === "start" ? 1 : truth,
+        seen,
+        order,
+      });
+      if (seen) sighted.add(turns.length - 1);
     }
-    truth = next;
   }
-  return shown ? { round, turns } : null;
+  if (!shown) return null;
+  // now: viewers who perceive the fight see whose turn it is
+  if (at === null && turns.length) sighted.add(turns.length - 1);
+  let round = 1;
+  let seenTurns = 0;
+  let prev: Turn | null = null;
+  for (const [k, t] of turns.entries()) {
+    if (!sighted.has(k)) continue;
+    if (t.seen && k > 0) seenTurns += 1;
+    if (prev !== null && t.round > prev.round) {
+      const passed = t.seen && turns[k - 1] === prev;
+      const back =
+        t.who !== null &&
+        prev.who !== null &&
+        t.order.includes(t.who) &&
+        t.order.includes(prev.who) &&
+        t.order.indexOf(t.who) < t.order.indexOf(prev.who);
+      if (passed || back) round += 1;
+    }
+    prev = t;
+  }
+  return { round, turns: seenTurns };
 }
 
 /**

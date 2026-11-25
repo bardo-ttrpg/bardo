@@ -27,12 +27,18 @@ const line = (
 });
 
 /**
- * A fight of `size` combatants: its start, then one turn per flag, each witnessed by Wren when its
- * flag says so; the start too when `start` says so. Returns the log and each turn's own round.
+ * A fight of `size` combatants (c0, c1, …, in that order): its start, then one turn per flag, each
+ * witnessed by Wren when its flag says so; the start too when `start` says so. Returns the log and
+ * each turn's own round.
  */
 const fightOf = (size: number, seen: readonly boolean[], start = false) => {
+  const order = Array.from({ length: size }, (_, i) => `c${i}`);
   const events = [
-    line(1, { action: "start", witnesses: start ? ["a", "wren"] : ["a"] }),
+    line(1, {
+      action: "start",
+      combatants: order,
+      witnesses: start ? ["a", "wren"] : ["a"],
+    }),
   ];
   const rounds: number[] = [];
   seen.forEach((w, i) => {
@@ -42,6 +48,7 @@ const fightOf = (size: number, seen: readonly boolean[], start = false) => {
       line(i + 2, {
         action: "turn",
         round,
+        who: order[(i + 1) % size],
         witnesses: w ? ["a", "wren"] : ["a"],
       }),
     );
@@ -76,8 +83,10 @@ describe("viewCount", () => {
     // begin rounds, and the fifth, which does not
     const { events } = fightOf(2, [false, true, false, true, true]);
     expect(count(events, null)).toEqual({ round: 3, turns: 3 });
+    // Wren sees c1's turn in round 2, walks off, and sees the turn pass from c0 to c1: back at
+    // an earlier turn than the last she saw (c0 before c1), she can tell the order came round
     const { events: late } = fightOf(2, [false, false, true, false, true]);
-    expect(count(late, null)).toEqual({ round: 1, turns: 2 });
+    expect(count(late, null)).toEqual({ round: 2, turns: 2 });
     expect(viewCount(fightLog(events), ["tamsin"], null)).toBeNull();
   });
   it("is null where no fight runs, and before the view was shown any of it", () => {
@@ -172,6 +181,61 @@ describe("viewCount", () => {
             expect(count(withUndo, n + 3 + i)).toEqual(
               count(whole.events, n + 1 + i),
             );
+        },
+      ),
+    );
+  });
+});
+
+describe("viewCount after the order comes round (review m10-fixes-10 P3-1)", () => {
+  it("back at someone earlier in the order than the last turn it saw, the view counts a round", () => {
+    // c0, c1: Wren sees the start (c0) and c1's turn, is away for c0's turn of round 2
+    const { events } = fightOf(2, [true, false]);
+    const seenStart = [
+      {
+        ...(events[0] as EventLine),
+        data: { ...events[0]?.data, witnesses: ["a", "wren"] },
+      },
+      ...events.slice(1),
+    ];
+    // now, back: c0's turn, round 2
+    expect(count(seenStart, null)).toEqual({ round: 2, turns: 1 });
+    // but the line she read stays as it was
+    expect(count(seenStart, 2)).toEqual({ round: 1, turns: 1 });
+  });
+  it("never reads one round twice: between two turns it sighted, back in the order means a round more (property)", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 4 }),
+        fc.array(fc.boolean(), { minLength: 2, maxLength: 16 }),
+        (size, seen) => {
+          const { events } = fightOf(size, seen, true);
+          // each seen turn's line, with its round as the view reads it
+          const read = seen.flatMap((w, i) =>
+            w
+              ? [
+                  {
+                    pos: (i + 1) % size,
+                    round: count(events, i + 2)?.round ?? 0,
+                  },
+                ]
+              : [],
+          );
+          for (let k = 1; k < read.length; k++) {
+            const [a, b] = [read[k - 1], read[k]] as [
+              { pos: number; round: number },
+              { pos: number; round: number },
+            ];
+            // a round never goes down, and the same turn or an earlier one is a later round
+            expect(b.round).toBeGreaterThanOrEqual(a.round);
+            if (b.pos <= a.pos) expect(b.round).toBeGreaterThan(a.round);
+          }
+          // and never runs ahead of the truth
+          seen.forEach((_, i) => {
+            expect(count(events, i + 2)?.round ?? 0).toBeLessThanOrEqual(
+              Math.floor((i + 1) / size) + 1,
+            );
+          });
         },
       ),
     );

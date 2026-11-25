@@ -497,3 +497,108 @@ describe("P2-1: a duration in rounds ends when its holder stops taking part in t
     );
   });
 });
+
+describe("the guide says the round rule", () => {
+  it("a view's round goes up when it can tell a new one began", async () => {
+    expect(await text(example(), "guide")).toContain(
+      "their round goes up each time they can tell a new one began (they see the turn pass into a new round, or come back to find the turn with someone earlier in the order than the last turn they saw), so they never read one round twice, and a line they read keeps the count it had",
+    );
+  });
+});
+
+describe("P3-1: a view's round goes up when it can tell the order came round, so it never reads one round twice", () => {
+  /** Wren sees Orla's and the scarred man's turns in round 1, walks out, and one turn passes unseen. */
+  const wrapped = async () => {
+    const dir = example();
+    await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Vask",
+      "--id",
+      "scar",
+      "--at",
+      "old-mill",
+      "--shown-as",
+      "a scarred man",
+    );
+    await ok(dir, "fight", "settings", "--round", "1m");
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "session", "start");
+    await ok(
+      dir,
+      "move",
+      "wren",
+      "--to",
+      "old-mill",
+      "--force",
+      "--reason",
+      "in",
+    );
+    await ok(dir, "fight", "start", "orla", "scar", "--order", "orla,scar");
+    await ok(dir, "fight", "turn");
+    await ok(
+      dir,
+      "move",
+      "wren",
+      "--to",
+      "square",
+      "--force",
+      "--reason",
+      "out",
+    );
+    return dir;
+  };
+  it("back to an earlier turn in the order, the fight and the next turn read the next round (the review's k6-count-wrap.sh)", async () => {
+    const dir = await wrapped();
+    await ok(dir, "fight", "turn");
+    await ok(
+      dir,
+      "move",
+      "wren",
+      "--to",
+      "old-mill",
+      "--force",
+      "--reason",
+      "in",
+    );
+    const lines = await text(dir, "history", "-n", "300", "--as", "wren");
+    expect(lines).toMatch(/Round 1: Orla's turn/);
+    expect(lines).toMatch(/Round 1: a scarred man's turn/);
+    expect(await text(dir, "fight")).toMatch(/^Round 2: Orla's turn/);
+    await ok(dir, "fight", "turn");
+    const after = await text(dir, "history", "-n", "300", "--as", "wren");
+    expect(after).toMatch(/Round 2: a scarred man's turn$/m);
+    expect(after.match(/Round 1: a scarred man's turn/g)).toHaveLength(1);
+    await ok(dir, "fight", "end");
+    expect(await last(dir, "--as", "wren")).toMatch(
+      /Fight ended after 2 round\(s\), 2 turn\(s\)/,
+    );
+    // the GM counts the truth: two rounds, three turns
+    expect(await last(dir, "--gm")).toMatch(/after 2 round\(s\), 3 turn\(s\)/);
+  }, 60_000);
+  it("back to the same turn after whole rounds reads as a fight that sat still: no round is counted that the view could not tell", async () => {
+    const [a, b] = [await wrapped(), await wrapped()];
+    // the second runs two whole rounds while Wren is away; the first passes the same minutes
+    await farTurns(a, b, 4);
+    for (const dir of [a, b]) {
+      await ok(
+        dir,
+        "move",
+        "wren",
+        "--to",
+        "old-mill",
+        "--force",
+        "--reason",
+        "in",
+      );
+      expect(await text(dir, "fight")).toMatch(
+        /^Round 1: a scarred man's turn/,
+      );
+      await ok(dir, "fight", "turn");
+      expect(await last(dir, "--as", "wren")).toMatch(/Round 2: Orla's turn/);
+    }
+    await expectAlike(a, b);
+  }, 120_000);
+});
