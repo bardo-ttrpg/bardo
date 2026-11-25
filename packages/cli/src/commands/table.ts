@@ -22,15 +22,19 @@ import { Argument, Command, Flag } from "effect/cli";
 import { bardoError, fromRefusal } from "../errors.ts";
 import type { Store } from "../store.ts";
 import {
+  anyShown,
   calendarOf,
   cryptoRng,
   gmFlag,
   guarded,
   many,
   opt,
+  partyReply,
   partyRerollOf,
   reasonOf,
   type Shown,
+  type UnseenReply,
+  unseenText,
   waitsForSetup,
 } from "./shared.ts";
 
@@ -251,7 +255,7 @@ const tableRoll = Command.make(
   (input) =>
     guarded(input.gm, (view) =>
       Effect.gen(function* () {
-        const { store } = yield* view;
+        const { store, lens } = yield* view;
         const who = opt(input.who);
         yield* waitsForSetup(store, "table", {
           action: "roll",
@@ -327,17 +331,35 @@ const tableRoll = Command.make(
               ? `${first.id} repeats ${of.of} ${rerollBetween(of)}, as the party sees them: your --reason on a roll about no party character is no part of what they see. If these are two separate rolls, bardo record what the first one gave before you roll again.`
               : `${first.id} repeats ${of.of} ${rerollBetween(of)}. Narrate the first result.`,
           });
-        return {
+        // the reply is the party's sight of the roll (docs/perception.md, "Replies"): one by
+        // someone it does not perceive shows it nothing but the clock, and the GM's --reason on a
+        // roll by someone outside the party is no part of what it reads; --gm in full
+        // (a roll by no one is the GM's open dice: the table's, whoever reads it)
+        const seen =
+          who === null ? null : yield* partyReply(store, lens, r.seq, "table");
+        if (seen?.unseen)
+          return anyShown({
+            command: r.plan.command,
+            revision: r.seq,
+            data: seen.unseen,
+            warnings: [],
+            text: (d) => unseenText(d),
+          } satisfies Shown<UnseenReply>);
+        const own = who === null || config.party.includes(who);
+        return anyShown({
           command: r.plan.command,
           revision: r.seq,
-          data: r.plan.output,
+          data:
+            lens.kind === "gm" || own
+              ? r.plan.output
+              : { ...r.plan.output, reason: null },
           warnings: [...r.plan.warnings, ...warnings],
           text: (o) =>
             [
               `${o.tableName}${o.reason ? ` (${o.reason})` : ""}:`,
               ...o.tablePicks.flatMap((p) => pickLines(p)),
             ].join("\n"),
-        } satisfies Shown<TableRollOutput>;
+        } satisfies Shown<TableRollOutput>);
       }),
     ),
 ).pipe(

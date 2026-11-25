@@ -286,3 +286,74 @@ describe("other replies of what no party member perceived", () => {
     );
   }, 90_000);
 });
+
+describe("a table roll's reply is the party's line of it", () => {
+  it("by an NPC: no GM's reason in front of the party, nothing far off; --gm in full", async () => {
+    const dir = await far();
+    await run(
+      dir,
+      "table",
+      "add",
+      "omens",
+      "--name",
+      "Omens",
+      "--entry",
+      "a crow on the sill",
+      "--entry",
+      "a cold draught",
+    );
+    const near = await run(
+      dir,
+      "table",
+      "roll",
+      "omens",
+      "--who",
+      "hollis",
+      "--reason",
+      "the cult's omen",
+    );
+    expect(near).toContain("Omens:");
+    expect(near).not.toContain("cult");
+    quiet(
+      await run(
+        dir,
+        "table",
+        "roll",
+        "omens",
+        "--who",
+        "orla",
+        "--reason",
+        "the cult's omen",
+      ),
+      /Omens|cult|→/,
+    );
+    const gm = await run(
+      dir,
+      "table",
+      "roll",
+      "omens",
+      "--who",
+      "hollis",
+      "--reason",
+      "the cult's omen",
+      "--gm",
+    );
+    expect(gm).toContain("the cult's omen");
+    // a party character's reason is the party's, and the GM's open dice are the table's
+    expect(
+      await run(
+        dir,
+        "table",
+        "roll",
+        "omens",
+        "--who",
+        "wren",
+        "--reason",
+        "a sign",
+      ),
+    ).toContain("(a sign)");
+    expect(
+      await run(dir, "table", "roll", "omens", "--reason", "the weather"),
+    ).toContain("(the weather)");
+  }, 90_000);
+});
