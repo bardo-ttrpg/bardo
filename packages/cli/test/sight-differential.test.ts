@@ -9,6 +9,7 @@
 import { cpSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  believedConditions,
   believedCounter,
   type Claim,
   type DiceLine,
@@ -24,15 +25,18 @@ import {
   namedInLog,
   parseConfig,
   parseDiceLine,
+  parseEngine,
   parseEntityFile,
   parseEventLine,
   parseKnowledge,
+  seenConditions,
   seenCounters,
   seenHistory,
   seenSince,
   seenSinceLines,
   seenStalls,
   seesEvent,
+  shownConditions,
   shownEvent,
   sightLogOf,
   undoneAsSeen,
@@ -99,8 +103,15 @@ function load(dir: string) {
     const k = parseKnowledge(read(`knowledge/${id}.md`));
     return k.ok ? [...k.claims] : [];
   };
-  return { events, dice: rolls, config: c.config, entities, claimsOf };
+  let engine: ReturnType<typeof parseEngine> = null;
+  try {
+    engine = parseEngine(JSON.parse(read(".bardo/state.json")));
+  } catch {}
+  return { events, dice: rolls, config: c.config, entities, claimsOf, engine };
 }
+
+/** How many believed conditions the comparison read: a play that met none proves nothing of them. */
+const conditionChecks = { n: 0 };
 
 const strip = (events: readonly EventLine[]): EventLine[] =>
   events.map(({ sights: _, ...e }) => e);
@@ -180,6 +191,26 @@ function compare(dir: string, step: string) {
       expect(v, `${step}: ${who} believes ${k}`).toBe(
         believedCounter(held, holder, key, truth),
       );
+    }
+    // the conditions the view believes (proven equal to views/held.ts believedConditions): of
+    // every entity, those it believes it has, and the told times that are its latest news
+    const masks = w.engine?.masks;
+    const conditionsOf = seenConditions(log, viewers);
+    for (const e of w.entities.values()) {
+      const id = e.header.id;
+      const was = believedConditions(e, viewers, held, masks);
+      const now = conditionsOf(
+        id,
+        shownConditions(id, e.header.conditions, masks),
+      );
+      expect(now.conditions, `${step}: ${who} conditions of ${id}`).toEqual(
+        was.conditions,
+      );
+      expect(
+        [...now.told].sort(),
+        `${step}: ${who} told conditions of ${id}`,
+      ).toEqual([...was.told].sort());
+      conditionChecks.n += now.conditions.length;
     }
     // check's stall counts
     const stalls = seenStalls(log);
@@ -263,6 +294,16 @@ const STEPS: readonly (readonly string[])[] = [
     "hooded-pilgrim:key=hidden",
   ],
   ["tell", "hollis", "wren", "--about", "hooded-pilgrim", "--reason", "drink"],
+  ["condition", "hollis", "add", "cursed", "--for", "10m"],
+  ["move", "wren", "tamsin", "--to", "square"],
+  ["condition", "hollis", "remove", "drunk"],
+  ["condition", "hollis", "add", "weary"],
+  ["learn", "wren", "Hollis looks drunk.", "--condition", "hollis:drunk"],
+  ["time", "advance", "20m"],
+  ["move", "wren", "tamsin", "--to", "lantern-inn"],
+  ["move", "hollis", "--to", "square"],
+  ["condition", "hollis", "add", "wary", "--for", "5m"],
+  ["condition", "wren", "add", "hidden", "--for", "5m"],
   ["thread", "add", "The bell was stolen."],
   ["thread", "add", "Hollis waters the ale.", "--gm"],
   ["quest", "step", "q0", "Ask the miller"],
@@ -279,10 +320,12 @@ describe("the player views from sights print what the old views printed", () => 
     made.push(join(dir, ".."));
     cpSync(copyExample(), dir, { recursive: true });
     await bardoIn(dir, "setup", "done");
+    conditionChecks.n = 0;
     for (const args of STEPS) {
       await bardoIn(dir, ...args);
       compare(dir, args.join(" "));
     }
+    expect(conditionChecks.n).toBeGreaterThan(0);
   }, 300_000);
 
   it("on random plays", async () => {

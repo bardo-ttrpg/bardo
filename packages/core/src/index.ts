@@ -84,6 +84,7 @@ export * from "./time/calendar.ts";
 export * from "./time/calendarFile.ts";
 export * from "./time/clock.ts";
 export * from "./time/duration.ts";
+export { shownConditions } from "./time/masks.ts";
 export * from "./time/schedule.ts";
 export * from "./time/timers.ts";
 export * from "./travel/route.ts";

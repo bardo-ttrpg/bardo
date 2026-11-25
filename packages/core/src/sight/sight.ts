@@ -43,6 +43,28 @@ export interface Sight {
   readonly touches?: { readonly kind: "quest" | "thread"; readonly id: string };
   /** The viewer's own rolls in it, as its views list them (history --rolls, the draft). */
   readonly dice?: readonly SightDie[];
+  /**
+   * What it told the viewer of conditions, in the party's world: each change its viewers
+   * witnessed, what they met on arrival, and what learn --condition told them (views/held.ts
+   * heldHistory, the same rule). A view's belief of conditions is the fold of these.
+   */
+  readonly conditions?: readonly SightCondition[];
+}
+
+/** One piece of news of a condition: a change, or what was seen or told of it then. */
+export interface SightCondition {
+  readonly holder: string;
+  readonly key: string;
+  readonly before: boolean;
+  readonly after: boolean;
+  /** Of the viewer's characters, those who had this news. */
+  readonly by: readonly string[];
+  /** Seen or told, not changed (a meeting, learn --condition): whether the holder has it, not how long it lasts. */
+  readonly observed?: true;
+  /** Told by learn --condition (`by` are its learners). */
+  readonly told?: true;
+  /** The end of a time learn --condition told: news only while that told time is the latest. */
+  readonly toldEnd?: true;
 }
 
 export interface SightKey {

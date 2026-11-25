@@ -28,6 +28,7 @@ import {
   reasonPart,
   type SeenEvent,
   type Sight,
+  type SightCondition,
   type SightDie,
   type SightHeld,
   type SightViewer,
@@ -253,7 +254,15 @@ function sightOf(
     (d) => d.gm !== true && (shown !== null || d.who === null),
   );
   const unrecorded = shown === null && spec?.unrecorded?.(e.data) === true;
-  if (shown === null && weighed.length === 0 && !unrecorded) return null;
+  // news of a condition reaches the view's beliefs even where it read no line of the event
+  const conditions = conditionNews(e, real, context);
+  if (
+    shown === null &&
+    weighed.length === 0 &&
+    !unrecorded &&
+    conditions.length === 0
+  )
+    return null;
   const kindOf = (id: string) => entities.get(id)?.header.kind ?? null;
   const names =
     shown === null
@@ -299,7 +308,52 @@ function sightOf(
     ...(spec?.handChange ? { handChange: true as const } : {}),
     ...(unrecorded ? { parts: true as const } : {}),
     ...(own.length ? { dice: own.map((d) => dieOf(d, e, real)) } : {}),
+    ...(conditions.length ? { conditions } : {}),
   };
+}
+
+/**
+ * What event `e` told the view of conditions (Sight.conditions): its entries in the log's
+ * condition history (views/held.ts heldHistory: the changes in the party's world, then what the
+ * event's meetings showed, then what learn --condition told), each that one of the view's
+ * characters had, with those characters. A meeting that shows someone else without a condition
+ * the view did not believe they had is no news to it: the history names every condition the log
+ * ever gave them there, and the view knows nothing of those it never saw.
+ */
+function conditionNews(
+  e: EventLine,
+  lens: Lens,
+  context: EventContext,
+): SightCondition[] {
+  const out: SightCondition[] = [];
+  for (const list of context.held.conditions.values()) {
+    let held = false;
+    let told: readonly string[] = [];
+    for (const c of list) {
+      if (c.seq > e.seq) break;
+      const by = c.witnesses.filter((w) => lens.viewers.includes(w));
+      if (!by.length) continue;
+      const self = lens.viewers.includes(c.holder);
+      const end = c.toldEnd === true && !told.some((w) => by.includes(w));
+      const news = self || c.observed !== true || c.after || (held && !end);
+      if (!end) {
+        held = c.after;
+        told = c.told === true ? by : [];
+      }
+      if (c.seq !== e.seq || !news) continue;
+      out.push({
+        holder: c.holder,
+        key: c.key,
+        before: c.before,
+        after: c.after,
+        by,
+        ...(c.observed === true ? { observed: true as const } : {}),
+        ...(c.told === true ? { told: true as const } : {}),
+        ...(c.toldEnd === true ? { toldEnd: true as const } : {}),
+      });
+    }
+  }
+  return out;
 }
 
 const str = (x: unknown) => (typeof x === "string" ? x : null);
