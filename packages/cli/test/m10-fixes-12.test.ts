@@ -318,3 +318,92 @@ describe("P2-1, every other key: a hand change puts back only what the party rea
     expect(await last(dir, "--gm")).toMatch(/\[REROLL of r-\d+\]$/m);
   }, 60_000);
 });
+
+describe("P3-1: back after a gap, a view counts a round only by the orders it saw", () => {
+  /**
+   * The review's z7-round-rejoin.sh: Orla, Vask, a scarred man and Hollis fight at the old mill.
+   * Wren sees the start and the turn pass to Vask, and walks off. Unseen, Vask leaves and joins
+   * again after Hollis, while one turn (T1) or four (T2, into round 2) pass before and after it.
+   */
+  const rejoin = async (before: number, after: number) => {
+    const dir = example();
+    await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+    await ok(dir, "add", "npc", "Vask", "--id", "vask", "--at", "old-mill");
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Brannoc",
+      "--id",
+      "bran",
+      "--at",
+      "old-mill",
+      "--shown-as",
+      "a scarred man",
+    );
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "session", "start");
+    for (const who of ["hollis", "wren"])
+      await ok(
+        dir,
+        "move",
+        who,
+        "--to",
+        "old-mill",
+        "--force",
+        "--reason",
+        "cut",
+      );
+    await ok(
+      dir,
+      "fight",
+      "start",
+      "orla",
+      "vask",
+      "bran",
+      "hollis",
+      "--order",
+      "orla,vask,bran,hollis",
+    );
+    await ok(dir, "fight", "turn");
+    await ok(
+      dir,
+      "move",
+      "wren",
+      "--to",
+      "square",
+      "--force",
+      "--reason",
+      "cut",
+    );
+    for (let i = 0; i < before; i++) await ok(dir, "fight", "turn");
+    await ok(dir, "fight", "leave", "vask");
+    await ok(dir, "fight", "join", "vask", "--after", "hollis");
+    for (let i = 0; i < after; i++) await ok(dir, "fight", "turn");
+    return dir;
+  };
+  it("a leave and a join again behind the turn tell the party no round passed, however many did (z7)", async () => {
+    const [t1, t2] = [await rejoin(1, 1), await rejoin(3, 2)];
+    // the GM's: round 1 and round 2, both at Hollis's turn
+    expect(await text(t1, "fight", "--gm")).toMatch(/Round 1: Hollis's turn/);
+    expect(await text(t2, "fight", "--gm")).toMatch(/Round 2: Hollis's turn/);
+    for (const dir of [t1, t2])
+      await ok(
+        dir,
+        "move",
+        "wren",
+        "--to",
+        "old-mill",
+        "--force",
+        "--reason",
+        "cut",
+      );
+    await expectAlike(t1, t2);
+    for (const dir of [t1, t2]) {
+      expect(await text(dir, "fight")).toMatch(/^Round 1: Hollis's turn/);
+      await ok(dir, "fight", "turn");
+      expect(await last(dir, "--as", "wren")).toMatch(/Round 1: Vask's turn/);
+    }
+    await expectAlike(t1, t2);
+  }, 180_000);
+});

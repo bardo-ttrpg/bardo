@@ -56,13 +56,46 @@ const joined = (order: readonly string[], id: string, after: unknown) => {
 };
 
 /**
+ * Whether a view that sighted turn `prev`, the order standing as `then` when it last saw it, and
+ * then turn `t`, the order standing as `now`, can tell a round began between them: from whose
+ * turns they were and the orders it saw, never from the truth's round (review m10-fixes-11
+ * P3-1). `passed`: it saw the turn pass from `prev` to `t`; a round began when the turn went round
+ * to someone at or before `prev`'s holder in the order at the pass (nextTurn: a join keeps the
+ * turn with its holder). Back after a gap, it can tell one began when `t`'s holder is earlier
+ * than `prev`'s in the order now and was not later in the order it saw then: a leave and a join
+ * again behind the turn count for nothing. A log whose turns name no one (written before Bardo
+ * recorded whose turn it was) reads the truth's round at a pass it saw, as it did then.
+ */
+function newRound(
+  prev: Turn,
+  then: readonly string[],
+  t: Turn,
+  now: readonly string[],
+  passed: boolean,
+): boolean {
+  const order = passed ? t.order : now;
+  if (
+    t.who === null ||
+    prev.who === null ||
+    !order.includes(t.who) ||
+    !order.includes(prev.who)
+  )
+    return passed && t.round > prev.round;
+  if (passed) return order.indexOf(t.who) <= order.indexOf(prev.who);
+  return (
+    now.indexOf(t.who) < now.indexOf(prev.who) &&
+    !(then.includes(t.who) && then.indexOf(t.who) > then.indexOf(prev.who))
+  );
+}
+
+/**
  * A player view's count of the fight that runs at event `at` (that event included; now when
  * null): its first round is 1, and its turns are the turn events it was shown. A view sights a
  * turn when it was shown its event, when it saw anything of the fight while that turn was the
  * current one (it saw whose turn it was), and, now, the current turn: the count is asked only for
  * viewers who perceive the fight then. From one sighted turn to the next, the round goes up by
- * one when the view can tell that a round began: it was shown the turn pass and the new turn
- * began a round, or, back after a gap, the current turn is someone earlier in the order than the
+ * one when the view can tell that a round began (newRound): it was shown the turn pass round the
+ * order, or, back after a gap, the current turn is someone earlier in the orders it saw than the
  * last one it saw. So it never reads one round twice, and rounds that ran while no viewer
  * perceived the fight count for nothing (whole rounds bring back the same turn). The log is read
  * as it stood when `at` was written: an undo made after it leaves its count as it was, so nothing
@@ -94,8 +127,8 @@ export function viewCount(
   }
   if (start < 0) return null;
   const turns: Turn[] = [];
-  // the turn each shown event saw as the current one
-  const sighted = new Set<number>();
+  // the turn each shown event saw as the current one, and the order it saw last while it was
+  const sighted = new Map<number, readonly string[]>();
   let order: string[] = [];
   let truth = 1;
   let shown = false;
@@ -110,7 +143,7 @@ export function viewCount(
     if (action === "join" && typeof e.data.id === "string")
       order = joined(order, e.data.id, e.data.after);
     // a turn passing is seen from the turn before it: the view saw whose turn that was
-    if (seen && turns.length) sighted.add(turns.length - 1);
+    if (seen && turns.length) sighted.set(turns.length - 1, order);
     if (action === "start" || action === "turn") {
       truth = typeof e.data.round === "number" ? e.data.round : truth;
       const who =
@@ -126,29 +159,32 @@ export function viewCount(
         seen,
         order,
       });
-      if (seen) sighted.add(turns.length - 1);
+      if (seen) sighted.set(turns.length - 1, order);
     }
   }
   if (!shown) return null;
   // now: viewers who perceive the fight see whose turn it is
-  if (at === null && turns.length) sighted.add(turns.length - 1);
+  if (at === null && turns.length) sighted.set(turns.length - 1, order);
   let round = 1;
   let seenTurns = 0;
-  let prev: Turn | null = null;
+  let prev: { readonly turn: Turn; readonly saw: readonly string[] } | null =
+    null;
   for (const [k, t] of turns.entries()) {
-    if (!sighted.has(k)) continue;
+    const saw = sighted.get(k);
+    if (saw === undefined) continue;
     if (t.seen && k > 0) seenTurns += 1;
-    if (prev !== null && t.round > prev.round) {
-      const passed = t.seen && turns[k - 1] === prev;
-      const back =
-        t.who !== null &&
-        prev.who !== null &&
-        t.order.includes(t.who) &&
-        t.order.includes(prev.who) &&
-        t.order.indexOf(t.who) < t.order.indexOf(prev.who);
-      if (passed || back) round += 1;
-    }
-    prev = t;
+    if (
+      prev !== null &&
+      newRound(
+        prev.turn,
+        prev.saw,
+        t,
+        saw,
+        t.seen && turns[k - 1] === prev.turn,
+      )
+    )
+      round += 1;
+    prev = { turn: t, saw };
   }
   return { round, turns: seenTurns };
 }

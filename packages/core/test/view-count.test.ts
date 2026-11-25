@@ -3,8 +3,10 @@
 // nothing, an undone event never gives sight, and no later event changes the count of a line.
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { joinFight, leaveFight, nextTurn } from "../src/fight/tracker.ts";
 import { fightLog, viewCount } from "../src/fight/viewCount.ts";
 import type { EventLine } from "../src/log/events.ts";
+import type { Fight } from "../src/state.ts";
 
 const line = (
   seq: number,
@@ -236,6 +238,160 @@ describe("viewCount after the order comes round (review m10-fixes-10 P3-1)", () 
               Math.floor((i + 1) / size) + 1,
             );
           });
+        },
+      ),
+    );
+  });
+});
+
+/**
+ * A fight of c0…c{size-1} played through the tracker: turns, leaves and joins `--after`. The
+ * first `starting` begin it; the others are newcomers when they join.
+ */
+type Op =
+  | { readonly kind: "turn"; readonly seen: boolean }
+  | { readonly kind: "leave"; readonly who: number; readonly seen: boolean }
+  | {
+      readonly kind: "join";
+      readonly who: number;
+      readonly after: number;
+      readonly seen: boolean;
+    };
+const played = (size: number, ops: readonly Op[], starting = size) => {
+  const ids = Array.from({ length: size }, (_, i) => `c${i}`);
+  const first = ids.slice(0, starting);
+  let f: Fight = {
+    started: 0,
+    startedAt: 0,
+    round: 1,
+    current: 0,
+    turns: 0,
+    order: first.map((id) => ({ id, init: null, left: null })),
+  };
+  const w = (seen: boolean) => (seen ? ["a", "wren"] : ["a"]);
+  const events = [
+    line(1, { action: "start", combatants: first, witnesses: w(true) }),
+  ];
+  for (const op of ops) {
+    const seq = events.length + 1;
+    if (op.kind === "turn") {
+      const next = nextTurn(f);
+      if (next === null) continue;
+      f = next;
+      events.push(
+        line(seq, {
+          action: "turn",
+          round: f.round,
+          who: f.order[f.current]?.id,
+          witnesses: w(op.seen),
+        }),
+      );
+    } else if (op.kind === "leave") {
+      const id = ids[op.who % size] as string;
+      if (f.order.find((c) => c.id === id)?.left !== null) continue;
+      f = leaveFight(f, id, null);
+      events.push(line(seq, { action: "leave", id, witnesses: w(op.seen) }));
+    } else {
+      const id = ids[op.who % size] as string;
+      const after = ids[op.after % size] as string;
+      if (f.order.find((c) => c.id === id)?.left === null || after === id)
+        continue;
+      f = joinFight(f, id, after);
+      events.push(
+        line(seq, { action: "join", id, after, witnesses: w(op.seen) }),
+      );
+    }
+  }
+  return { events, fight: f };
+};
+const opArb = fc.oneof(
+  fc.record({ kind: fc.constant("turn" as const), seen: fc.boolean() }),
+  fc.record({
+    kind: fc.constant("leave" as const),
+    who: fc.nat(5),
+    seen: fc.boolean(),
+  }),
+  fc.record({
+    kind: fc.constant("join" as const),
+    who: fc.nat(5),
+    after: fc.nat(5),
+    seen: fc.boolean(),
+  }),
+);
+
+describe("viewCount reads the orders it saw, never the truth's round (review m10-fixes-11 P3-1)", () => {
+  it("a leave and a join again behind the turn, unseen, count no round (the review's z7-round-rejoin.sh)", () => {
+    // Orla, Vask, a scarred man, Hollis; Wren sees the start and Vask's turn, then is away
+    const t = (seen = false): Op => ({ kind: "turn", seen });
+    const rejoin: Op[] = [
+      { kind: "leave", who: 1, seen: false },
+      { kind: "join", who: 1, after: 3, seen: false },
+    ];
+    const t1 = played(4, [t(true), t(), ...rejoin, t()]);
+    const t2 = played(4, [t(true), t(), t(), t(), ...rejoin, t(), t()]);
+    expect(t1.fight.round).toBe(1);
+    expect(t2.fight.round).toBe(2);
+    // back: Hollis's turn in the same order, Orla, the scarred man, Hollis, Vask, in both
+    for (const { events } of [t1, t2])
+      expect(count(events, null)).toEqual({ round: 1, turns: 1 });
+  });
+  it("the order it saw at a turn is the order as it last saw it then: a newcomer who joined in front of it counts (the unseen-detail pin)", () => {
+    // Bram and Orla start; Orsk joins unseen; Wren sees a join and a leave at Bram's turn, then
+    // is away while the turn passes to Orla, two whole rounds run in the second, Bram leaves and
+    // joins again behind Orsk, and the turn passes to Orsk
+    const t = (seen = false): Op => ({ kind: "turn", seen });
+    const open: Op[] = [
+      { kind: "join", who: 2, after: 1, seen: false },
+      { kind: "join", who: 3, after: 2, seen: true },
+      { kind: "leave", who: 3, seen: true },
+      t(),
+    ];
+    const behind: Op[] = [
+      { kind: "leave", who: 0, seen: false },
+      { kind: "join", who: 0, after: 2, seen: false },
+      t(),
+    ];
+    const a = played(4, [...open, ...behind], 2);
+    const b = played(4, [...open, t(), t(), t(), t(), t(), t(), ...behind], 2);
+    expect([a.fight.round, b.fight.round]).toEqual([1, 3]);
+    for (const { events } of [a, b])
+      expect(count(events, null)).toEqual({ round: 1, turns: 0 });
+  });
+  it("the same fight with any rounds written on the turns no viewer saw counts the same (property)", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 5 }),
+        fc.array(opArb, { maxLength: 30 }),
+        fc.array(fc.integer({ min: 1, max: 9 }), {
+          minLength: 1,
+          maxLength: 30,
+        }),
+        (size, ops, noise) => {
+          const { events } = played(size, ops);
+          // a turn the view did not see: its round is the truth's alone
+          const scrambled = events.map((e, i) =>
+            e.data.action === "turn" &&
+            !(e.data.witnesses as string[]).includes("wren")
+              ? { ...e, data: { ...e.data, round: noise[i % noise.length] } }
+              : e,
+          );
+          for (const e of events)
+            expect(count(scrambled, e.seq)).toEqual(count(events, e.seq));
+          expect(count(scrambled, null)).toEqual(count(events, null));
+        },
+      ),
+    );
+  });
+  it("a turn the view saw pass reads a new round exactly when the truth's began (property)", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 5 }),
+        fc.array(opArb, { maxLength: 30 }),
+        (size, ops) => {
+          // every event seen: the view's count is the truth's, joins and leaves and all
+          const all = ops.map((o) => ({ ...o, seen: true }));
+          const { events, fight } = played(size, all);
+          expect(count(events, null)?.round).toBe(fight.round);
         },
       ),
     );
