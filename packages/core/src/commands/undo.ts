@@ -15,6 +15,7 @@ import { isSeq, undoTarget } from "../log/events.ts";
 import { undoneAsSeen } from "../playerView/undo.ts";
 import { stripGmOnly } from "../secrets.ts";
 import { sightLogOf } from "../sight/perceive.ts";
+import type { SightHeld } from "../sight/sight.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import { GM_TABLE } from "../tables/table.ts";
 import type { Lens, Shown } from "../views/lens.ts";
@@ -100,24 +101,25 @@ export function undoView(
 ) {
   const near = view ? nearViewers(view) : () => true;
   const target = events.find((e) => e.seq === o.undid);
+  const log =
+    view === null || view.lens.kind === "gm"
+      ? null
+      : sightLogOf(view.lens, { events, dice, claims: view.claims ?? [] });
   const line =
     view === null || target === undefined
       ? null
-      : view.lens.kind === "gm"
+      : log === null
         ? shownEvent(view.lens, target, eventContext(events, []))
-        : undoneAsSeen(
-            sightLogOf(view.lens, {
-              events,
-              dice,
-              claims: view.claims ?? [],
-            }),
-            o.undid,
-            view.lens,
-          );
+        : undoneAsSeen(log, o.undid, view.lens);
   const shown = line?.summary ?? null;
   const gmOnly = shown === null && view?.lens.kind !== "gm";
   const gmEnds =
-    view && view.lens.kind !== "gm" && target ? gmEndsOf(target) : () => false;
+    log === null || target === undefined
+      ? () => false
+      : unseenEndsOf(
+          target,
+          log.find((s) => s.seq === o.undid)?.sight.held ?? [],
+        );
   const { before, ...rest } = o;
   return {
     ...rest,
@@ -181,35 +183,34 @@ function gmJournalOnly(
 }
 
 /**
- * Whether undo restores an entity file only from GM-only ends (time/masks.ts) of an event that
- * passed time: the conditions a --gm change left to end, which no player view sees. Undo of the
- * same event without them writes no such file, so a player view must not hear of it either
- * (review m9-fixes-2, noninterference).
+ * Whether undo restores an entity file only from ends the view did not see in the undone event
+ * (none in its sight's `held`): the end of what a --gm change did, or of a condition the view
+ * never knew of (time/masks.ts, perceive.ts heldSeen). Undo of the same event without them
+ * writes no such file, so a player view must not hear of it either (review m9-fixes-2,
+ * noninterference; the second found at 40 runs in m10b).
  */
-function gmEndsOf(target: EventLine) {
+function unseenEndsOf(target: EventLine, held: readonly SightHeld[]) {
+  const seenHeld = new Set(
+    held.flatMap((h) =>
+      h.kind === "condition" ? [`${h.holder}#${h.key}`] : [],
+    ),
+  );
   const ended = Array.isArray(target.data.ended) ? target.data.ended : [];
-  const gm = new Set(
+  const unseen = new Set(
     ended.flatMap((x) =>
       isRecord(x) &&
-      x.gm === true &&
       typeof x.holder === "string" &&
-      typeof x.condition === "string"
+      typeof x.condition === "string" &&
+      !seenHeld.has(`${x.holder}#${x.condition}`)
         ? [`${x.holder}#${x.condition}`]
         : [],
     ),
   );
-  // a holder an end the party sees wrote too: that file is named, as it would be without the --gm change
+  // a holder an end the view sees wrote too: that file is named, as it would be without the others
   const seen = new Set(
-    ended.flatMap((x) =>
-      isRecord(x) &&
-      x.gm !== true &&
-      x.told !== true &&
-      typeof x.holder === "string"
-        ? [x.holder]
-        : [],
-    ),
+    held.flatMap((h) => (h.kind === "condition" ? [h.holder] : [])),
   );
-  if (gm.size === 0) return () => false;
+  if (unseen.size === 0) return () => false;
   const header = (text: string | null) => {
     if (text === null) return null;
     try {
@@ -229,7 +230,7 @@ function gmEndsOf(target: EventLine) {
     ];
     return (
       changed.length > 0 &&
-      changed.every((c) => gm.has(`${a.id}#${c}`)) &&
+      changed.every((c) => unseen.has(`${a.id}#${c}`)) &&
       JSON.stringify({ ...a, conditions: [] }) ===
         JSON.stringify({ ...b, conditions: [] })
     );
