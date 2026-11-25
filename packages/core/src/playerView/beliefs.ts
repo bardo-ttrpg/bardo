@@ -1,4 +1,4 @@
-import type { SeenEvent, SightCondition } from "../sight/sight.ts";
+import type { SeenEvent, SightCondition, SightFact } from "../sight/sight.ts";
 import { undoneIn } from "./rerolls.ts";
 
 /**
@@ -87,4 +87,59 @@ export function seenConditions(
     }
     return { conditions, told };
   };
+}
+
+/** The sights of a log that still stand: no undo, and none an undo took back, in the log's order. */
+const standing = (log: readonly SeenEvent[]) => {
+  const undone = undoneIn(log);
+  return [...log]
+    .sort((a, b) => a.seq - b.seq)
+    .filter((s) => s.sight.undoes === undefined && !undone.has(s.seq));
+};
+
+/** The claims of a log's standing sights that a later standing sight forgot. */
+const forgotten = (log: readonly SeenEvent[]) =>
+  new Set(standing(log).flatMap((s) => s.sight.forgets ?? []));
+
+/**
+ * The open facts a view believes, from its sight log alone (Sight.facts; commands/set.ts
+ * beliefOf, which a property proves equal): of each fact, the value of the latest change it saw,
+ * or of a later value learn --secret told it while that claim is not forgotten. Keyed
+ * `<holder>#<key>`; a fact it has no news of is not in it, and reads as it was first made.
+ */
+export function seenFacts(
+  log: readonly SeenEvent[],
+): ReadonlyMap<string, string | number | boolean | null> {
+  const forgot = forgotten(log);
+  const best = new Map<string, { seq: number; value: SightFact["after"] }>();
+  for (const s of standing(log))
+    for (const f of s.sight.facts ?? []) {
+      const k = `${f.holder}#${f.key}`;
+      const was = best.get(k);
+      if (
+        f.claim !== undefined &&
+        (forgot.has(f.claim) || (was?.seq ?? -1) >= s.seq)
+      )
+        continue;
+      best.set(k, { seq: s.seq, value: f.after });
+    }
+  return new Map([...best].map(([k, b]) => [k, b.value]));
+}
+
+/**
+ * The names a view has learned, from its sight log alone (Sight.learned; views/lens.ts, which
+ * reads the knowledge store, and which a property proves equal): of each entity, the stamps of
+ * the names a standing sight taught it by a claim not forgotten since.
+ */
+export function seenNames(
+  log: readonly SeenEvent[],
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const forgot = forgotten(log);
+  const out = new Map<string, Set<string>>();
+  for (const s of standing(log))
+    for (const n of s.sight.learned ?? []) {
+      if (forgot.has(n.claim)) continue;
+      out.set(n.id, new Set([...(out.get(n.id) ?? []), n.stamp]));
+    }
+  return out;
 }

@@ -50,6 +50,7 @@ describe("the player views read sights alone", () => {
       expect.arrayContaining([
         "beliefs.ts",
         "draft.ts",
+        "fight.ts",
         "history.ts",
         "known.ts",
         "reply.ts",

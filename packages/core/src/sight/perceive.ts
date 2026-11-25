@@ -17,7 +17,12 @@ import { quantityOf } from "../entity/entityFile.ts";
 import { isRefusal } from "../errors.ts";
 import { DEFEATED } from "../fight/tracker.ts";
 import { seenViewCount, viewCount } from "../fight/viewCount.ts";
-import { type Claim, visibleClaims } from "../knowledge/knowledge.ts";
+import {
+  type Claim,
+  claimedStamp,
+  nameStamp,
+  visibleClaims,
+} from "../knowledge/knowledge.ts";
 import type { DiceLine, EventLine, RollLine } from "../log/events.ts";
 import type { HeldChange } from "../log/heldChanges.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
@@ -54,6 +59,7 @@ import {
   type Sight,
   type SightCondition,
   type SightDie,
+  type SightFact,
   type SightHeld,
   type SightViewer,
   type StoredSights,
@@ -288,11 +294,16 @@ function sightOf(
     e.data.action !== "settings"
       ? viewCount(context.fights, real.viewers, e.seq)
       : null;
+  const facts = factNews(e, real, context);
+  const taught = nameNews(e, real, context, entities);
   if (
     shown === null &&
     weighed.length === 0 &&
     !unrecorded &&
-    conditions.length === 0
+    conditions.length === 0 &&
+    facts.length === 0 &&
+    taught.learned.length === 0 &&
+    taught.forgets.length === 0
   )
     return null;
   const kindOf = (id: string) => entities.get(id)?.header.kind ?? null;
@@ -341,8 +352,88 @@ function sightOf(
     ...(unrecorded ? { parts: true as const } : {}),
     ...(own.length ? { dice: own.map((d) => dieOf(d, e, real)) } : {}),
     ...(conditions.length ? { conditions } : {}),
+    ...(facts.length ? { facts } : {}),
+    ...(taught.learned.length ? { learned: taught.learned } : {}),
+    ...(taught.forgets.length ? { forgets: taught.forgets } : {}),
     ...(fight === null ? {} : { fight }),
   };
+}
+
+/**
+ * What event `e` told the view of open facts (Sight.facts; commands/set.ts beliefOf): each open
+ * change it made that one of the view's characters witnessed, then each value learn --secret
+ * told one of them in it, as the open history had that fact then.
+ */
+function factNews(
+  e: EventLine,
+  lens: Lens,
+  context: EventContext,
+): SightFact[] {
+  const out: SightFact[] = [];
+  const history = context.beliefs.facts;
+  for (const [k, list] of history)
+    for (const c of list)
+      if (
+        c.seq === e.seq &&
+        c.witnesses.some((w) => lens.viewers.includes(w))
+      ) {
+        const [holder = "", key = ""] = splitFact(k);
+        out.push({ holder, key, after: c.after });
+      }
+  for (const c of context.beliefs.claims) {
+    if (
+      c.at !== e.seq ||
+      !lens.viewers.includes(c.holder) ||
+      c.about.kind !== "fact" ||
+      c.gmOnly ||
+      c.valued === undefined
+    )
+      continue;
+    const list = history.get(c.about.id) ?? [];
+    const last = list.filter((x) => x.seq <= c.at).at(-1);
+    const v = last ? last.after : (list[0]?.before ?? null);
+    if (v === null || nameStamp(String(v)) !== c.valued) continue;
+    const [holder = "", key = ""] = splitFact(c.about.id);
+    out.push({ holder, key, after: v, claim: c.id });
+  }
+  return out;
+}
+
+const splitFact = (k: string) => {
+  const at = k.indexOf("#");
+  return [k.slice(0, at), k.slice(at + 1)];
+};
+
+/**
+ * The names event `e` taught the view's characters (Sight.learned: each live name claim it
+ * made), and the claims of theirs it forgot (learn --forget).
+ */
+function nameNews(
+  e: EventLine,
+  lens: Lens,
+  context: EventContext,
+  entities: ReadonlyMap<string, Entity>,
+) {
+  const learned = context.beliefs.claims.flatMap((c) => {
+    if (
+      c.at !== e.seq ||
+      !lens.viewers.includes(c.holder) ||
+      c.about.kind !== "name" ||
+      !c.aware ||
+      c.gmOnly
+    )
+      return [];
+    const stamp = claimedStamp(c, entities.get(c.about.id)?.header.name);
+    return stamp === undefined ? [] : [{ id: c.about.id, claim: c.id, stamp }];
+  });
+  const forgets =
+    e.command === "learn" &&
+    typeof e.data.forget === "string" &&
+    typeof e.data.who === "string" &&
+    lens.viewers.includes(e.data.who)
+      ? [e.data.forget]
+      : [];
+  return { learned, forgets };
 }
 
 /**

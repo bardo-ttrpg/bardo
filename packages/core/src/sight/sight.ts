@@ -49,8 +49,31 @@ export interface Sight {
    * heldHistory, the same rule). A view's belief of conditions is the fold of these.
    */
   readonly conditions?: readonly SightCondition[];
+  /**
+   * What it told the viewer of open facts (commands/set.ts beliefOf, the same rule): each open
+   * change of `bardo set` its viewers witnessed, and each value learn --secret told one of them
+   * (`claim`: the claim it is held by).
+   */
+  readonly facts?: readonly SightFact[];
+  /** The names it taught the viewer's characters: each claim, the entity and the stamp of the name. */
+  readonly learned?: readonly {
+    readonly id: string;
+    readonly claim: string;
+    readonly stamp: string;
+  }[];
+  /** The claims of the viewer's characters it forgot (learn --forget). */
+  readonly forgets?: readonly string[];
   /** Of a fight's start, turn, join, leave or end: the view's count of that fight as its line was written. */
   readonly fight?: { readonly round: number; readonly turns: number };
+}
+
+/** One piece of news of an open fact: what a change it saw wrote, or the value it was told. */
+export interface SightFact {
+  readonly holder: string;
+  readonly key: string;
+  readonly after: string | number | boolean | null;
+  /** Told by learn --secret: the claim that holds it, news only while it is not forgotten. */
+  readonly claim?: string;
 }
 
 /** One piece of news of a condition: a change, or what was seen or told of it then. */
