@@ -307,6 +307,7 @@ const fightLeave = Command.make(
         );
         return yield* fightCommitted(store, lens, r, (v) => [
           `${v.who?.name ?? "Someone"} leaves the fight.`,
+          ...endedLines(v),
         ]);
       }),
     ),

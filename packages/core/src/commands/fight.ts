@@ -1031,7 +1031,13 @@ export function decideFightEnd(
     }));
   const t = tally(checks);
   const hits = hitsOf(f, input.effects ?? []);
-  const done = endTimed(engine, endsBy(null, null), world.entities, []);
+  // every duration in rounds ends with the fight
+  const done = endTimed(
+    engine,
+    (t) => endsBy(null, null)(t) && "end",
+    world.entities,
+    [],
+  );
   const ended = endedWitnessed(
     done.ended,
     world.entities,

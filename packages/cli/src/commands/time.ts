@@ -53,10 +53,18 @@ export const clockGmFlag = Flag.Boolean("gm").pipe(
   Flag.withDefault(false),
 );
 
-/** One line per condition whose time ran out in the event. */
+/** Why a condition ended, as a reply says it: its time ran out, unless its cause says otherwise. */
+export const endedWhy = (e: EndedView[number]) =>
+  e.cause === "out"
+    ? "out of the fight"
+    : e.cause === "end"
+      ? "the fight ended"
+      : "its time ran out";
+
+/** One line per condition that ended in the event, and why. */
 export const endedLines = (d: { readonly ended?: EndedView }) =>
   (d.ended ?? []).map(
-    (e) => `${e.who.name} is no longer ${e.condition} (its time ran out).`,
+    (e) => `${e.who.name} is no longer ${e.condition} (${endedWhy(e)}).`,
   );
 
 const timeShow = guarded(false, (view) =>

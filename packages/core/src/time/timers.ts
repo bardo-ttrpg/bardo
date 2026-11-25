@@ -43,7 +43,17 @@ export interface Ended {
    */
   readonly told?: true;
   readonly learners?: readonly string[];
+  /**
+   * Why it ended, when not because its time ran out: its holder stopped taking part in the
+   * fight (`out`, fight/roundsHolder.ts outOfFight), or the fight ended (`end`).
+   */
+  readonly cause?: EndCause;
 }
+
+/** Why a duration ended other than by running out: see Ended.cause. */
+export type EndCause = "out" | "end";
+/** Whether a timer, a mask or a told time is due, and, when not by running out, why. */
+export type Due = (t: Ends & { readonly holder: string }) => boolean | EndCause;
 
 /**
  * The files of `changes` with each entity's header edited by `edit`: an entity a change already
@@ -113,7 +123,7 @@ function endConditions(
  */
 export function endTimed(
   engine: Pick<EngineState, "timers" | "masks" | "told">,
-  due: (t: Ends & { readonly holder: string }) => boolean,
+  due: Due,
   entities: ReadonlyMap<string, Entity>,
   changes: readonly FileWrite[],
 ): {
@@ -127,13 +137,30 @@ export function endTimed(
   const truth = endConditions(timers.filter(due), entities, changes);
   const keep = timers.filter((t) => !due(t));
   const masks = engine.masks ?? [];
-  const ended: Ended[] = truth.ended.map((e) =>
-    maskOf(masks, e.holder, e.condition) ? { ...e, gm: true as const } : e,
-  );
-  const ends = (m: Mask) => m.held && endOf(m) !== null && due(m);
+  const causeOf = (t: Ends & { readonly holder: string }) => {
+    const d = due(t);
+    return typeof d === "string" ? { cause: d } : {};
+  };
+  const timerCause = (e: Ended) => {
+    const t = timers.find(
+      (x) => x.holder === e.holder && x.condition === e.condition && due(x),
+    );
+    return t ? causeOf(t) : {};
+  };
+  const ended: Ended[] = truth.ended.map((e) => ({
+    ...e,
+    ...timerCause(e),
+    ...(maskOf(masks, e.holder, e.condition) ? { gm: true as const } : {}),
+  }));
+  const ends = (m: Mask) => m.held && endOf(m) !== null && due(m) !== false;
   for (const m of masks)
     if (ends(m))
-      ended.push({ holder: m.holder, condition: m.condition, shown: true });
+      ended.push({
+        holder: m.holder,
+        condition: m.condition,
+        shown: true,
+        ...causeOf(m),
+      });
   const told = engine.told ?? [];
   for (const t of told)
     if (due(t))
@@ -142,6 +169,7 @@ export function endTimed(
         condition: t.condition,
         told: true,
         learners: t.learners,
+        ...causeOf(t),
       });
   // an end in the party's world writes its holder's file, as an end in the truth does: undo then
   // names the same files whatever the truth was
@@ -367,7 +395,11 @@ export const endedView = (
           (x) => x.holder === e.holder && x.condition === e.condition,
         ) === i,
     )
-    .map((e) => ({ who: lens.display(e.holder), condition: e.condition }));
+    .map((e) => ({
+      who: lens.display(e.holder),
+      condition: e.condition,
+      ...(e.cause ? { cause: e.cause } : {}),
+    }));
 export type EndedView = ReturnType<typeof endedView>;
 
 /** "; Gob is no longer bleeding" for an event's summary, or "" when nothing ended. */

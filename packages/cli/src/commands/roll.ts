@@ -33,6 +33,7 @@ import {
   type Shown,
   waitsForSetup,
 } from "./shared.ts";
+import { endedWhy } from "./time.ts";
 
 /** A die's faces: a face a reroll replaced shows as ~1, a face that explodedAt as 6!. */
 const facesText = (t: Extract<ShownTerm, { kind: "dice" }>) => {
@@ -77,7 +78,9 @@ export const effectLines = (fx: EffectsView): string[] => [
     return `${head}: ${a.who.name} ${a.counter} ${a.before ?? "unset"} -> ${a.after}${dice}${a.after <= 0 ? " (0 or below)" : ""}.`;
   }),
   ...fx.defeated.map((d) => `${d.name} is defeated and out of the fight.`),
-  ...fx.ended.map((e) => `${e.who.name} is no longer ${e.condition}.`),
+  ...fx.ended.map(
+    (e) => `${e.who.name} is no longer ${e.condition} (${endedWhy(e)}).`,
+  ),
 ];
 
 export const roll = Command.make(

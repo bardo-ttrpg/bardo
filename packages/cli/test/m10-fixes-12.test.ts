@@ -407,3 +407,103 @@ describe("P3-1: back after a gap, a view counts a round only by the orders it sa
     await expectAlike(t1, t2);
   }, 180_000);
 });
+
+describe("P3-2: a duration that ends because its holder left the fight says so, in every reply", () => {
+  /** The review's z13-ended-wording.sh: Wren and Hollis fight at the inn, with durations in rounds. */
+  const lit = async () => {
+    const dir = example();
+    await ok(dir, "add", "thing", "Lamp", "--id", "lamp", "--at", "wren");
+    await ok(
+      dir,
+      "add",
+      "thing",
+      "Charm",
+      "--id",
+      "charm",
+      "--at",
+      "lantern-inn",
+    );
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
+    await ok(dir, "condition", "wren", "add", "dazed", "--for", "3r");
+    await ok(dir, "condition", "lamp", "add", "lit", "--for", "3r");
+    await ok(dir, "condition", "hollis", "add", "bleeding", "--for", "1r");
+    await ok(dir, "condition", "charm", "add", "warm", "--for", "3r");
+    return dir;
+  };
+  it("a round that runs out reads as its time, a leave, a walk off and a give far off as out of the fight (z13)", async () => {
+    const dir = await lit();
+    await ok(dir, "fight", "turn");
+    expect(await text(dir, "fight", "turn")).toContain(
+      "Hollis is no longer bleeding (its time ran out).",
+    );
+    const leave = await text(dir, "fight", "leave", "wren");
+    expect(leave).toContain("Wren is no longer dazed (out of the fight).");
+    const walk = await text(dir, "move", "wren", "--to", "square");
+    expect(walk).toContain("Lamp is no longer lit (out of the fight).");
+    expect(walk).not.toContain("time ran out");
+    const give = await text(
+      dir,
+      "give",
+      "charm",
+      "--to",
+      "wren",
+      "--force",
+      "--reason",
+      "fiat",
+    );
+    expect(give).toContain("Charm is no longer warm (out of the fight).");
+    // a walk's JSON says why
+    await ok(dir, "move", "wren", "--to", "lantern-inn");
+    await ok(dir, "fight", "join", "wren");
+    await ok(dir, "condition", "lamp", "add", "lit", "--for", "3r");
+    await ok(dir, "fight", "leave", "wren");
+    const back = await ok(dir, "move", "wren", "--to", "square");
+    expect(back.data.ended).toEqual([
+      { who: { id: "lamp", name: "Lamp" }, condition: "lit", cause: "out" },
+    ]);
+  }, 60_000);
+  it("the fight's end reads as that, and a defeat as out of the fight", async () => {
+    const dir = await lit();
+    const end = await text(dir, "fight", "end");
+    expect(end).toContain("Wren is no longer dazed (the fight ended).");
+    expect(end).toContain("Lamp is no longer lit (the fight ended).");
+    expect(end).not.toContain("time ran out");
+    const fell = await lit();
+    await ok(fell, "fight", "settings", "--defeat", "hp<=0");
+    const r = await text(fell, "counter", "wren", "hp", "=0");
+    expect(r).toContain("Wren is defeated and out of the fight.");
+    expect(r).toContain("Wren is no longer dazed (out of the fight).");
+  }, 60_000);
+  it("a defeat by a check's effects says the same", async () => {
+    const dir = await lit();
+    await ok(dir, "fight", "settings", "--defeat", "hp<=0");
+    await ok(
+      dir,
+      "rules",
+      "add",
+      "fell",
+      "--roll",
+      "1d20+10",
+      "--band",
+      "12+:hit",
+      "--band=-11:miss",
+      "--effect",
+      "hit: target hp -99",
+    );
+    await ok(dir, "rules", "approve", "fell");
+    const r = await text(
+      dir,
+      "roll",
+      "--check",
+      "fell",
+      "--who",
+      "hollis",
+      "--target",
+      "wren",
+      "--reason",
+      "a blow",
+    );
+    expect(r).toContain("Wren is no longer dazed (out of the fight).");
+  }, 60_000);
+});

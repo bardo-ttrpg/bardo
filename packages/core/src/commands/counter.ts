@@ -24,8 +24,10 @@ import {
   withTimer,
 } from "../time/masks.ts";
 import {
+  type EndedSeen,
   endedData,
   endedSummary,
+  endedView,
   endedWitnessed,
   endTimed,
 } from "../time/timers.ts";
@@ -57,6 +59,8 @@ export interface CounterOutput {
   readonly present: readonly string[];
   /** The campaign's defeat rule took them out of the running fight (combat.defeat). */
   readonly defeated?: true;
+  /** The durations in rounds that defeat ended, and who saw each end. */
+  readonly ended?: readonly EndedSeen[];
 }
 
 /**
@@ -72,9 +76,12 @@ export function counterView(
   o: CounterOutput,
   lens: Lens,
   before: number | null = o.before,
+  /** Whether the view knew of a condition just before this event, for the ones that ended. */
+  knew?: (holder: string, condition: string) => boolean,
 ) {
   const who = lens.display(o.id);
-  const { present, ...rest } = o;
+  const { present, ended: endedSeen, ...rest } = o;
+  const ended = endedSeen?.length ? endedView(endedSeen, lens, knew) : [];
   const player = lens.kind !== "gm";
   const values: {
     before?: Hidden | number | null;
@@ -100,6 +107,7 @@ export function counterView(
     ...shown,
     ...values,
     ...(defeated ? { defeated: true as const } : {}),
+    ...(ended.length ? { ended } : {}),
     id: who.id,
     name: who.name,
   };
@@ -334,6 +342,7 @@ export function decideCounter(
       party: holder !== null,
       present,
       ...(defeated ? { defeated: true as const } : {}),
+      ...(ended.length ? { ended } : {}),
     },
     warnings,
   });

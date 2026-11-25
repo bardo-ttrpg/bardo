@@ -1,8 +1,7 @@
 import { type Refusal, refuse } from "../errors.ts";
 import type { EngineState, Fight } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
-import type { Ends } from "../time/masks.ts";
-import { roundsHeldBy } from "../time/timers.ts";
+import { type Due, roundsHeldBy } from "../time/timers.ts";
 import { carrierOf, fightSeenBy, placeOf } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { Entity } from "../world.ts";
@@ -87,16 +86,17 @@ export function outOfFight(
 
 /**
  * Due, among timers, masks and told times, for the durations in rounds of the holders an event
- * takes out of the fight (outOfFight), and for what `also` makes due.
+ * takes out of the fight (outOfFight: `out`), and for what `also` makes due, whose cause comes
+ * first: a duration whose time runs out in the event ends by its time.
  */
 export function dueOutOfFight(
   engine: Pick<EngineState, "timers" | "masks" | "told">,
   before: FightPart,
   after: FightPart,
-  also: (t: Ends & { readonly holder: string }) => boolean = () => false,
-): (t: Ends & { readonly holder: string }) => boolean {
+  also: Due = () => false,
+): Due {
   const out = roundsHeldBy(outOfFight(engine, before, after));
-  return (t) => also(t) || out(t);
+  return (t) => also(t) || (out(t) ? "out" : false);
 }
 
 /**

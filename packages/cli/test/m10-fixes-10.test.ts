@@ -547,7 +547,7 @@ describe("P3-1: a check that gives a duration in rounds and defeats its holder",
         "wren",
       );
       expect(reply).toMatch(/Wren is now dazed \(for 3r\)/);
-      expect(reply).toMatch(/Wren is no longer dazed\./);
+      expect(reply).toMatch(/Wren is no longer dazed \(out of the fight\)\./);
       for (const view of [[], ["--as", "wren"], ["--as", "tamsin"]]) {
         const line = await text(dir, "history", "-n", "1", ...view);
         expect(line).toMatch(/Wren is now dazed \(3r\)/);
