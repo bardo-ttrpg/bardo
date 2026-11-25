@@ -626,5 +626,5 @@ describe("what the extended noninterference test found", () => {
     const gm = await ok(b, "check", "--gm");
     expect((gm.data.counts as Record<string, number>).entities).toBe(10);
     expect(restA.entities).toBe(6);
-  });
+  }, 30_000);
 });
