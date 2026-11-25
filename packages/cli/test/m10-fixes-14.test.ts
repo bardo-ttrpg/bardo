@@ -542,6 +542,32 @@ describe("P3-1: the party's re-roll key reads what the line shows", () => {
   }, 240_000);
 });
 
+describe("P3-2: the carrier clause speaks of every place where someone in the fight stands", () => {
+  it("a thing lying where a combatant stands takes rounds, and leaves the fight when the last one there walks off (r14, c6 and c7)", async () => {
+    const dir = example();
+    await ok(dir, "add", "thing", "Lamp", "--id", "lamp", "--at", "square");
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "session", "start");
+    await ok(dir, "fight", "start", "wren", "tamsin", "--order", "wren,tamsin");
+    await ok(dir, "move", "wren", "--to", "square");
+    await ok(dir, "condition", "lamp", "add", "lit", "--for", "3r");
+    await ok(dir, "fight", "turn");
+    await ok(dir, "move", "wren", "--to", "lantern-inn");
+    expect(await last(dir, "--gm")).toMatch(/Lamp is no longer lit/);
+  }, 60_000);
+  it("the guide says so, in the rounds sentence and in the Fights section", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "a thing is no longer at a place where someone in the fight stands, nor carried by someone in it: someone outside the fight carries it away or is given it elsewhere, the one carrying it leaves the fight while standing elsewhere, or the last one in the fight where it lies walks off;",
+    );
+    expect(guide).toContain(
+      "a thing no longer at a place where someone in the fight stands, nor carried by anyone in it",
+    );
+    expect(guide).not.toContain("a thing is neither at the fight's place");
+    expect(guide).not.toContain("a thing no longer at the fight's place");
+  });
+});
+
 describe("the guide says whom a roll's line names", () => {
   it("--target: only someone a party member perceives as you roll, whatever they knew before or learn after", async () => {
     const guide = await text(example(), "guide");

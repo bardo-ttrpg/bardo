@@ -477,10 +477,10 @@ describe("P3-2: the guide says what the round rule keeps, and when a carried thi
     expect(guide).not.toContain("so they never read one round twice");
     expect(guide).not.toContain("as they saw it then");
   });
-  it("a carried thing leaves a fight when no one in it carries it and it is not at the fight's place", async () => {
+  it("a carried thing leaves a fight when no one in it carries it and it is at no place where someone in it stands", async () => {
     const guide = await text(example(), "guide");
     expect(guide).toContain(
-      "a thing is neither at the fight's place nor carried by someone in the fight: someone outside the fight carries it away or is given it elsewhere, or the one carrying it leaves the fight while standing elsewhere;",
+      "a thing is no longer at a place where someone in the fight stands, nor carried by someone in it: someone outside the fight carries it away or is given it elsewhere, the one carrying it leaves the fight while standing elsewhere, or the last one in the fight where it lies walks off;",
     );
     expect(guide).toContain(
       "or a thing at such a place, lying there or carried by someone there, or carried by someone in it)",

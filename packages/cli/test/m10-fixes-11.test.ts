@@ -588,7 +588,7 @@ describe("P2-1: a duration in rounds ends when its holder stops taking part in t
   it("the guide says so", async () => {
     const guide = await text(example(), "guide");
     expect(guide).toContain(
-      "A duration in rounds belongs to the fight: it ends with its rounds, with the fight, or in the event that takes its holder out of it (a person leaves the fight or is defeated; a thing is neither at the fight's place nor carried by someone in the fight: someone outside the fight carries it away or is given it elsewhere, or the one carrying it leaves the fight while standing elsewhere; no one in the fight stands at a place any more), which says so to those who see the holder.",
+      "A duration in rounds belongs to the fight: it ends with its rounds, with the fight, or in the event that takes its holder out of it (a person leaves the fight or is defeated; a thing is no longer at a place where someone in the fight stands, nor carried by someone in it: someone outside the fight carries it away or is given it elsewhere, the one carrying it leaves the fight while standing elsewhere, or the last one in the fight where it lies walks off; no one in the fight stands at a place any more), which says so to those who see the holder.",
     );
   });
 });

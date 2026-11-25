@@ -722,7 +722,7 @@ describe("the guide says both decisions", () => {
   it("rounds belong to the fight, and a seen journey announces its time", async () => {
     const guide = await text(example(), "guide");
     expect(guide).toContain(
-      "when its holder stops taking part in it (a person leaves with `fight leave` or is defeated, a thing no longer at the fight's place nor carried by anyone in the fight, a place no one in the fight stands at any more), every condition lasting rounds it holds ends in that same event",
+      "when its holder stops taking part in it (a person leaves with `fight leave` or is defeated, a thing no longer at a place where someone in the fight stands, nor carried by anyone in it, a place no one in the fight stands at any more), every condition lasting rounds it holds ends in that same event",
     );
     expect(guide).toContain(
       "and, when it ran the clock, the same `Time passed: <span>, to <clock>` that `time advance` prints",
