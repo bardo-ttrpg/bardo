@@ -288,7 +288,8 @@ const aboutParty = (s: PlayerSummary<unknown>, ...ids: unknown[]) =>
   ids.some((id) => typeof id === "string" && s.lens.party.includes(id));
 /**
  * A line without the GM's `--reason`, when the event is about no party character: the reason is
- * the GM's note, never something those there perceive. The line names it as ` (<reason>)`.
+ * the GM's note, never something those there perceive. The line names it as ` (<reason>)`, or
+ * as `[forced: <reason>]` for story fiat, which reads `[forced]`, as a forced give does.
  */
 const gmReasonOut = (
   s: PlayerSummary<unknown>,
@@ -299,7 +300,11 @@ const gmReasonOut = (
   const { reason, mod, modReason } = s.e.data as Data;
   let out =
     typeof reason === "string" && reason !== ""
-      ? line.split(` (${reason})`).join("")
+      ? line
+          .split(`[forced: ${reason}]`)
+          .join("[forced]")
+          .split(` (${reason})`)
+          .join("")
       : line;
   // a situational modifier keeps its amount, which the totals show, but not the GM's reason for it
   if (typeof mod === "number" && typeof modReason === "string") {
@@ -657,7 +662,24 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     {
       // A new round may run the clock (combat.round): what passing time writes, and conditions ending.
       // Bringing back a combatant a check took out, then the same check again, is a re-roll.
-      join: { held: joinEventChanges, handChange: true },
+      join: {
+        held: joinEventChanges,
+        handChange: true,
+        player: (s) =>
+          s.witnessed(s.data.witnesses)
+            ? gmReasonOut(s, s.e.summary, s.data.id)
+            : null,
+      },
+      start: {
+        player: (s) =>
+          s.witnessed(s.data.witnesses)
+            ? gmReasonOut(
+                s,
+                s.e.summary,
+                ...(Array.isArray(s.data.combatants) ? s.data.combatants : []),
+              )
+            : null,
+      },
       // the durations in rounds the leaver held end with it, in the files it writes
       leave: {
         writes: ENTITIES,

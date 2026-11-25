@@ -512,7 +512,7 @@ export function decideFightStart(
             )
             .join(" vs ")}. `
         : ""
-    }Round 1: ${nameOf(world, first)}'s turn`,
+    }Round 1: ${nameOf(world, first)}'s turn${!force && reason !== null ? ` (${reason})` : ""}`,
     data: {
       action: "start",
       combatants: ordered.map((c) => c.id),
@@ -533,7 +533,8 @@ export function decideFightStart(
         engine.clock,
         ordered.map((c) => c.id),
       ),
-      ...(force ? { forced: true, reason } : {}),
+      ...(force ? { forced: true } : {}),
+      ...(reason !== null ? { reason } : {}),
     },
     rolls,
     state: { ...engine, fight },
@@ -770,12 +771,13 @@ export function decideFightJoin(
         };
   return plan({
     command: "fight",
-    summary: `${force ? `[forced: ${reason}] ` : ""}${nameOf(world, input.id)} joined the fight${input.after ? ` after ${nameOf(world, input.after)}` : ""}`,
+    summary: `${force ? `[forced: ${reason}] ` : ""}${nameOf(world, input.id)} joined the fight${input.after ? ` after ${nameOf(world, input.after)}` : ""}${!force && reason !== null ? ` (${reason})` : ""}`,
     data: {
       action: "join",
       id: input.id,
       after: input.after,
-      ...(force ? { forced: true, reason } : {}),
+      ...(force ? { forced: true } : {}),
+      ...(reason !== null ? { reason } : {}),
       witnesses: fightWitnesses(
         world,
         next,

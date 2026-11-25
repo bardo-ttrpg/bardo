@@ -1,0 +1,815 @@
+// Every option that takes free text, found by walking the command registry (review m10-fixes-9
+// P1-1). Each is classified: public by design (the party may read it, with the reason why), no
+// free text at all (an id, a number, a duration, dice, a query), or swept. A swept option is the
+// GM's text in the case it names: an event about no party character, or a GM-only one. Each case
+// runs as twins that differ only in that text, and every player view must read alike: text and
+// --json, history (the party's and --as each character), scene, check, the brief, the draft,
+// searches for the text's words, and the undo's reply with the history after it. A command that
+// gains a text option later fails the first test until it is classified here.
+import { cpSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { command } from "../src/commands.ts";
+import { bardoIn, cleanup, copyExample, tempDir } from "./helpers.ts";
+
+const dice = vi.hoisted(() => ({ n: 1 }));
+vi.mock("node:crypto", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:crypto")>();
+  return {
+    ...real,
+    randomInt: (max: number) => {
+      dice.n = (dice.n * 48271) % 2147483647;
+      return dice.n % max;
+    },
+  };
+});
+
+interface Option {
+  readonly name: string;
+  readonly type: string;
+}
+interface Node {
+  readonly name: string;
+  readonly buildHelpDoc: (path: readonly string[]) => {
+    readonly flags: readonly Option[];
+    readonly args?: readonly Option[];
+  };
+  readonly subcommands: readonly { readonly commands: readonly Node[] }[];
+}
+
+/** Every option and argument that takes a string, as "<command path> --flag" or "<path> <arg>". */
+const textOptions = (): string[] => {
+  const out = new Set<string>();
+  const walk = (c: Node, path: string[]) => {
+    const doc = c.buildHelpDoc(path);
+    const at = path.length ? `${path.join(" ")} ` : "";
+    for (const f of doc.flags)
+      if (f.type === "string") out.add(`${at}--${f.name}`);
+    for (const a of doc.args ?? [])
+      if (a.type === "string") out.add(`${at}<${a.name}>`);
+    for (const g of c.subcommands)
+      for (const s of g.commands) walk(s, [...path, s.name]);
+  };
+  walk(command as unknown as Node, []);
+  return [...out].sort();
+};
+
+/** Ids, numbers, durations, dice, choices, file paths and queries: no text of the GM's is kept from them. */
+const NO_FREE_TEXT: readonly string[] = [
+  "--campaign",
+  "init <dir>",
+  "brief --for",
+  "search --for",
+  "search --kind",
+  "search <text>",
+  "setup answer <question>",
+  "module on <ids>",
+  "module off <ids>",
+  "quest --as",
+  "quest add --kind",
+  "quest add --giver",
+  "quest add --owner",
+  "quest step <id>",
+  "quest clue <id>",
+  "quest deadline --in",
+  "quest deadline --at",
+  "quest deadline <id>",
+  "quest close <id>",
+  "quest list --as",
+  "quest show --as",
+  "quest show <id>",
+  "thread --as",
+  "thread add --about",
+  "thread add --quest",
+  "thread close <id>",
+  "thread reopen <id>",
+  "thread list --as",
+  "thread show --as",
+  "thread show <id>",
+  "clue --as",
+  "clue add --points-to",
+  "clue add --at",
+  "clue found --by",
+  "clue found <clue>",
+  "clue list --as",
+  "add --id",
+  "add --at",
+  "add --exit",
+  "add --counter",
+  "scene --as",
+  "roll --who",
+  "roll --check",
+  "roll --vs",
+  "roll --target",
+  "roll --mod",
+  "roll <dice>",
+  "rules add --roll",
+  "rules add --tie",
+  "rules add --modifiers",
+  "rules add <id>",
+  "rules approve <id>",
+  "rules show <id>",
+  "table add --dice",
+  "table add --from",
+  "table add <id>",
+  "table roll --who",
+  "table roll <id>",
+  "table show <id>",
+  "oracle --odds",
+  "time advance <duration>",
+  "time schedule --in",
+  "time schedule --at",
+  "time schedule --cancel",
+  "move --to",
+  "move <ids>",
+  "travel --to",
+  "travel --by",
+  "travel <ids>",
+  "fight start --side",
+  "fight start --order",
+  "fight start --initiative",
+  "fight start <ids>",
+  "fight join --after",
+  "fight join --side",
+  "fight join <id>",
+  "fight leave <id>",
+  "fight settings --rule",
+  "fight settings --round",
+  "fight settings --defeat",
+  "counter <id>",
+  "counter <name>",
+  "counter <change>",
+  "condition --for",
+  "condition <id>",
+  "condition <name>",
+  "set --unset",
+  "set --reveal",
+  "set <id>",
+  "give --to",
+  "give <thing>",
+  "record --who",
+  "record --at",
+  "learn --from",
+  "learn --name",
+  "learn --secret",
+  "learn --quest",
+  "learn --condition",
+  "learn --forget",
+  "learn <who>",
+  "tell --about",
+  "tell --topic",
+  "tell <teller>",
+  "tell <listener>",
+  "distrust <holder>",
+  "distrust <claim-or-teller>",
+  // the name generator reads its inputs and writes nothing
+  "name --people",
+  "name --at",
+  "name --status",
+  "name --family",
+  "name --parent",
+  "history --as",
+  "world seed --seed",
+  "world seed --join",
+  "world pack use <name>",
+  "world routine --home",
+  "world routine --slot",
+  "world routine <npc>",
+];
+
+/** Text the party may read by design, each with why. Some are also swept, in their GM-only form. */
+const PUBLIC: Readonly<Record<string, string>> = {
+  "init --name": "the campaign's name, chosen with the player",
+  "setup answer <answer>": "the player's own answer in session zero",
+  "setup ask <question>": "a session-zero question put to the player",
+  "session start --title": "the session's title, which every player view shows",
+  "session end --recap":
+    "the recap is player-facing, and leak-checked (RECAP_LEAK)",
+  "session end --recap-file":
+    "the recap, read from a file: player-facing, and leak-checked",
+  "quest add <title>":
+    "a quest the party sees is theirs; a secret quest's is swept",
+  "quest add --goal":
+    "a quest the party sees is theirs; a secret quest's is swept",
+  "quest add --stakes":
+    "a quest the party sees is theirs; a secret quest's is swept",
+  "quest add --step":
+    "a quest the party sees is theirs; a secret quest's is swept",
+  "quest step <text>":
+    "a quest the party sees is theirs; a secret quest's is swept",
+  "quest deadline <text>":
+    "a quest the party sees is theirs; a secret quest's is swept",
+  "quest close <outcome>":
+    "a quest the party sees is theirs; a secret quest's is swept",
+  "quest clue <clue>": "evidence the party holds; a --gm clue is gm-sweep's",
+  "thread add <text>":
+    "a thread without --gm is the party's; --gm is gm-sweep's",
+  "thread close --outcome":
+    "a thread the party sees is theirs; a --gm thread's is swept",
+  "clue add <text>":
+    "what its finder learns; before anyone finds it, it is swept",
+  "add <name>":
+    "what characters may call it (--shown-as until they learn the name)",
+  "add --shown-as": "what characters see until they learn the name",
+  "add --text": "the description players may see",
+  "add --fact": "an open fact, which those who meet its holder see",
+  "set <key=value>":
+    "an open fact, seen by those there; a --secret one is swept",
+  "roll --label":
+    "a public label the party sees with the roll, leak-checked (RECAP_LEAK)",
+  "rules add --text":
+    "the rule in the GM's words, for the player, who approves it",
+  "rules add --band": "the rule's bands, which the player approves",
+  "rules add --effect": "the rule's effects, which the player approves",
+  "table add --name": "a table without --gm is the table's; --gm is gm-sweep's",
+  "table add --entry":
+    "a table without --gm is the table's; --gm is gm-sweep's",
+  "table add --text": "a table without --gm is the table's; --gm is gm-sweep's",
+  "oracle <question>": "the question is the table's, unless --gm (gm-sweep)",
+  "time advance --reason":
+    "what fills the party's own time, which they live through",
+  "time schedule <text>":
+    "a public consequence is what those there see happen; --gm is gm-sweep's",
+  "fight turn --note":
+    "what those who see the fight saw happen; a far fight's is swept",
+  "fight end --note":
+    "what those who see the fight saw happen; a far fight's is swept",
+  "record <text>":
+    "what its witnesses saw; one no party member witnessed is swept",
+  "learn <fact>":
+    "what the learner comes to know, in their own view; an NPC's is swept",
+  "learn --believes":
+    "what the learner comes to believe, in their own view; an NPC's is swept",
+};
+
+interface Case {
+  readonly name: string;
+  /** What both twins run first, the same in each. */
+  readonly before?: readonly (readonly string[])[];
+  /** The command, with `<T>` for the text the twins differ in. */
+  readonly args: readonly string[];
+  /** The party sees the event (its line shows, without the text): the case is not vacuous. */
+  readonly seen?: true;
+}
+
+/** The GM's text, in the cases where no player view may show it. */
+const SWEEP: Readonly<Record<string, readonly Case[]>> = {
+  "roll --reason": [
+    {
+      name: "an NPC's plain roll in front of the party",
+      seen: true,
+      args: ["roll", "1d6", "--who", "hollis", "--reason", "<T>"],
+    },
+    {
+      name: "a check between NPCs in front of the party",
+      seen: true,
+      args: [
+        "roll",
+        "--check",
+        "struggle",
+        "--who",
+        "hollis",
+        "--vs",
+        "hooded-pilgrim",
+        "--reason",
+        "<T>",
+      ],
+    },
+    {
+      name: "an NPC's roll about another NPC",
+      args: [
+        "roll",
+        "1d6",
+        "--who",
+        "hollis",
+        "--target",
+        "hooded-pilgrim",
+        "--reason",
+        "<T>",
+      ],
+    },
+  ],
+  "roll --mod-reason": [
+    {
+      name: "an NPC's check with a modifier",
+      seen: true,
+      args: [
+        "roll",
+        "--check",
+        "bluff",
+        "--who",
+        "hollis",
+        "--mod=+1",
+        "--mod-reason",
+        "<T>",
+      ],
+    },
+  ],
+  "table roll --reason": [
+    {
+      name: "an NPC's table roll in front of the party",
+      seen: true,
+      args: ["table", "roll", "omens", "--who", "hollis", "--reason", "<T>"],
+    },
+  ],
+  "move --reason": [
+    {
+      name: "an NPC seen leaving",
+      seen: true,
+      args: ["move", "hollis", "--to", "square", "--reason", "<T>"],
+    },
+    {
+      name: "an NPC moved by story fiat in front of the party",
+      seen: true,
+      args: [
+        "move",
+        "hollis",
+        "--to",
+        "old-mill",
+        "--force",
+        "--reason",
+        "<T>",
+      ],
+    },
+    {
+      name: "an NPC moved far off",
+      args: ["move", "orla", "--to", "ford", "--force", "--reason", "<T>"],
+    },
+  ],
+  "fight start --reason": [
+    {
+      name: "a forced start of NPCs alone, in front of the party",
+      seen: true,
+      args: ["fight", "start", "hollis", "orla", "--force", "--reason", "<T>"],
+    },
+    {
+      name: "a start of NPCs alone, in front of the party",
+      seen: true,
+      args: ["fight", "start", "hollis", "hooded-pilgrim", "--reason", "<T>"],
+    },
+  ],
+  "fight join --reason": [
+    {
+      name: "an NPC brought in by story fiat",
+      seen: true,
+      before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
+      args: ["fight", "join", "vask", "--force", "--reason", "<T>"],
+    },
+    {
+      name: "an NPC joining in front of the party",
+      seen: true,
+      before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
+      args: ["fight", "join", "hooded-pilgrim", "--reason", "<T>"],
+    },
+  ],
+  "fight leave --reason": [
+    {
+      name: "an NPC leaving in front of the party",
+      seen: true,
+      before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
+      args: ["fight", "leave", "hollis", "--reason", "<T>"],
+    },
+  ],
+  "fight turn --note": [
+    {
+      name: "a turn of a far fight",
+      before: [["fight", "start", "orla", "vask", "--order", "orla,vask"]],
+      args: ["fight", "turn", "--note", "<T>"],
+    },
+  ],
+  "fight end --note": [
+    {
+      name: "the end of a far fight",
+      before: [["fight", "start", "orla", "vask", "--order", "orla,vask"]],
+      args: ["fight", "end", "--note", "<T>"],
+    },
+  ],
+  "counter --reason": [
+    {
+      name: "an NPC's counter in front of the party",
+      args: ["counter", "hollis", "hp", "-1", "--reason", "<T>"],
+    },
+  ],
+  "set --reason": [
+    {
+      name: "an NPC's open fact in front of the party",
+      seen: true,
+      args: ["set", "hollis", "mood=grim", "--reason", "<T>"],
+    },
+  ],
+  "set <key=value>": [
+    {
+      name: "a secret fact",
+      args: ["set", "hollis", "plot=<T>", "--secret"],
+    },
+  ],
+  "give --reason": [
+    {
+      name: "a thing handed to an NPC in front of the party",
+      seen: true,
+      args: ["give", "pewter-cup", "--to", "hollis", "--reason", "<T>"],
+    },
+    {
+      name: "a thing given to an NPC by story fiat",
+      args: [
+        "give",
+        "brass-key",
+        "--to",
+        "hollis",
+        "--force",
+        "--reason",
+        "<T>",
+      ],
+    },
+  ],
+  "tell --reason": [
+    {
+      name: "an NPC telling an NPC in front of the party",
+      seen: true,
+      args: [
+        "tell",
+        "hollis",
+        "hooded-pilgrim",
+        "--about",
+        "orla",
+        "--reason",
+        "<T>",
+      ],
+    },
+  ],
+  "clue found --reason": [
+    {
+      name: "an NPC finding a clue in front of the party",
+      args: ["clue", "found", "<clue>", "--by", "hollis", "--reason", "<T>"],
+    },
+  ],
+  "clue add <text>": [
+    {
+      name: "a clue no one found",
+      args: ["clue", "add", "<T>", "--at", "old-mill"],
+    },
+  ],
+  "record <text>": [
+    {
+      name: "what an NPC alone witnessed",
+      args: ["record", "<T>", "--who", "hollis"],
+    },
+  ],
+  "learn <fact>": [
+    { name: "what an NPC learns", args: ["learn", "hollis", "<T>"] },
+  ],
+  "learn --believes": [
+    {
+      name: "what an NPC comes to believe",
+      args: ["learn", "hollis", "A rumour.", "--believes", "orla:plot=<T>"],
+    },
+  ],
+  "session end --gm-recap": [
+    {
+      name: "the GM's recap",
+      seen: true,
+      args: [
+        "session",
+        "end",
+        "--recap",
+        "The party rested at the inn.",
+        "--gm-recap",
+        "<T>",
+      ],
+    },
+  ],
+  "add --gm-text": [
+    {
+      name: "an NPC's GM-only prose",
+      args: [
+        "add",
+        "npc",
+        "Grell",
+        "--id",
+        "grell",
+        "--at",
+        "lantern-inn",
+        "--gm-text",
+        "<T>",
+      ],
+    },
+  ],
+  "add --secret": [
+    {
+      name: "an NPC's secret fact",
+      args: [
+        "add",
+        "npc",
+        "Grell",
+        "--id",
+        "grell",
+        "--at",
+        "lantern-inn",
+        "--secret",
+        "plot=<T>",
+      ],
+    },
+  ],
+  "quest add <title>": [
+    {
+      name: "a secret quest",
+      args: [
+        "quest",
+        "add",
+        "<T>",
+        "--kind",
+        "secret",
+        "--goal",
+        "To untie it.",
+      ],
+    },
+  ],
+  "quest add --goal": [
+    {
+      name: "a secret quest's goal",
+      args: ["quest", "add", "The Knot", "--kind", "secret", "--goal", "<T>"],
+    },
+  ],
+  "quest add --stakes": [
+    {
+      name: "a secret quest's stakes",
+      args: [
+        "quest",
+        "add",
+        "The Knot",
+        "--kind",
+        "secret",
+        "--goal",
+        "To untie it.",
+        "--stakes",
+        "<T>",
+      ],
+    },
+  ],
+  "quest add --step": [
+    {
+      name: "a secret quest's step",
+      args: [
+        "quest",
+        "add",
+        "The Knot",
+        "--kind",
+        "secret",
+        "--goal",
+        "To untie it.",
+        "--step",
+        "<T>",
+      ],
+    },
+  ],
+  "quest step <text>": [
+    {
+      name: "a secret quest's new step",
+      args: ["quest", "step", "<quest>", "<T>"],
+    },
+  ],
+  "quest deadline <text>": [
+    {
+      name: "a secret quest's deadline",
+      args: ["quest", "deadline", "<quest>", "<T>", "--in", "3d"],
+    },
+  ],
+  "quest close <outcome>": [
+    {
+      name: "a secret quest's end",
+      args: ["quest", "close", "<quest>", "<T>", "--failed"],
+    },
+  ],
+  "thread close --outcome": [
+    {
+      name: "a GM-only thread's close",
+      args: ["thread", "close", "<thread>", "--outcome", "<T>"],
+    },
+  ],
+};
+
+/** The two texts the twins differ in, and the words searched for. */
+const TEXTS = ["the bramble quillon", "the zephyr marrow"] as const;
+const WORDS = ["bramble", "quillon", "zephyr", "marrow"];
+
+/** Every player and character view, each in text and --json. */
+const VIEWS: readonly (readonly string[])[] = [
+  ["history", "-n", "300"],
+  ["history", "-n", "300", "--as", "wren"],
+  ["history", "-n", "300", "--as", "tamsin"],
+  ["history", "--rolls", "-n", "300"],
+  ["scene"],
+  ["scene", "--as", "wren"],
+  ["scene", "--as", "tamsin"],
+  ["check"],
+  ["quest", "list"],
+  ["thread", "--all"],
+  ["clue"],
+  ["brief"],
+  ["brief", "--long"],
+  ["brief", "--for", "tamsin", "--long"],
+  ["session"],
+  ["session", "draft"],
+  ["fight"],
+  ...WORDS.map((w) => ["search", w]),
+];
+
+const norm = (s: string) =>
+  s
+    .replace(/"revision":\d+/g, '"revision":#')
+    .replace(/"ts":"[^"]*"/g, '"ts":"#"')
+    .replace(/"(undid|seq|undoes|sinceEvent|event|started)":\d+/g, '"$1":#')
+    .replace(/\b(ev|r)-\d+/g, "$1-#")
+    .replace(/\bev:\d+/g, "ev:#")
+    .replace(/\b(event|Undid event) \d+/g, "$1 #")
+    .replace(/^(- )?\d+ /gm, "$1# ")
+    .replace(/\bk_[0-9a-f]+/g, "k_#")
+    .replace(/"events":\d+,"rolls":\d+,"voided":\d+/g, '"events":#')
+    .replace(/\bevents \d+, rolls \d+, voided \d+/g, "events #");
+
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) cleanup(d);
+});
+const must = async (dir: string, args: readonly string[]) => {
+  const r = await bardoIn(dir, ...args);
+  expect(r.code, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
+  return r;
+};
+const idOf = async (dir: string, args: readonly string[], key: string) => {
+  const r = await bardoIn(dir, ...args, "--json");
+  expect(r.json?.ok, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(true);
+  return String((r.json?.data as Record<string, unknown> | undefined)?.[key]);
+};
+
+/** The campaign every case starts from: built once, copied for each twin. */
+let base = "";
+const ids: Record<string, string> = {};
+beforeAll(async () => {
+  dice.n = 1;
+  base = copyExample();
+  made.push(join(base, ".."));
+  await must(base, ["add", "npc", "Orla", "--id", "orla", "--at", "old-mill"]);
+  await must(base, ["add", "npc", "Vask", "--id", "vask", "--at", "old-mill"]);
+  await must(base, [
+    "add",
+    "thing",
+    "Pewter Cup",
+    "--id",
+    "pewter-cup",
+    "--at",
+    "lantern-inn",
+  ]);
+  await must(base, ["rules", "approve", "struggle"]);
+  await must(base, [
+    "rules",
+    "add",
+    "bluff",
+    "--roll",
+    "2d6+GRIT",
+    "--band",
+    "10+:win",
+    "--band=-9:lose",
+    "--modifiers=-2..+2",
+    "--text",
+    "Bluff someone.",
+  ]);
+  await must(base, ["rules", "approve", "bluff"]);
+  await must(base, [
+    "table",
+    "add",
+    "omens",
+    "--name",
+    "Omens",
+    "--entry",
+    "A crow.",
+    "--entry",
+    "A cold wind.",
+  ]);
+  ids["<clue>"] = await idOf(
+    base,
+    ["clue", "add", "A torn glove.", "--at", "lantern-inn"],
+    "clueId",
+  );
+  ids["<thread>"] = await idOf(
+    base,
+    ["thread", "add", "The bell's silence.", "--gm"],
+    "threadId",
+  );
+  ids["<quest>"] = await idOf(
+    base,
+    [
+      "quest",
+      "add",
+      "The Hidden Hand",
+      "--kind",
+      "secret",
+      "--goal",
+      "Unmask the hand.",
+    ],
+    "questId",
+  );
+  await bardoIn(base, "setup", "done");
+  await must(base, ["session", "start"]);
+  // something for Hollis to pass on about Orla
+  await must(base, [
+    "learn",
+    "hollis",
+    "Orla keeps late hours.",
+    "--believes",
+    "orla:hours=late",
+  ]);
+}, 120_000);
+
+const fill = (args: readonly string[], t: string) =>
+  args.map((a) => ids[a] ?? a.replace("<T>", t));
+
+/** One twin: the case's command with text `t`, then every player view, the undo and the views after it. */
+const twin = async (c: Case, t: string) => {
+  const dir = join(tempDir(), "campaign");
+  made.push(join(dir, ".."));
+  cpSync(base, dir, { recursive: true });
+  dice.n = 2;
+  for (const args of c.before ?? []) await must(dir, fill(args, t));
+  const events = () =>
+    readFileSync(join(dir, ".bardo/events.jsonl"), "utf8").trim().split("\n")
+      .length;
+  const count = events();
+  const lines = async () =>
+    (await must(dir, ["history", "-n", "300"])).stdout.trim().split("\n")
+      .length;
+  const shown = await lines();
+  dice.n = 3;
+  await must(dir, fill(c.args, t));
+  expect(events() - count, "the case made one event").toBe(1);
+  if (c.seen) expect(await lines(), "the party saw it").toBe(shown + 1);
+  const out: string[] = [];
+  const all = async () => {
+    for (const v of VIEWS)
+      for (const j of [[], ["--json"]]) {
+        const r = await bardoIn(dir, ...v, ...j);
+        out.push(`$ ${[...v, ...j].join(" ")}\n${norm(r.stdout + r.stderr)}`);
+      }
+  };
+  await all();
+  for (const j of [[], ["--json"]]) {
+    const r = await bardoIn(dir, "undo", ...j);
+    out.push(`$ undo ${j.join(" ")}\n${norm(r.stdout + r.stderr)}`);
+    if (j.length === 0) await must(dir, fill(c.args, t));
+  }
+  for (const v of [
+    ["history", "-n", "300"],
+    ["history", "-n", "300", "--as", "wren"],
+  ])
+    for (const j of [[], ["--json"]]) {
+      const r = await bardoIn(dir, ...v, ...j);
+      out.push(
+        `$ after undo: ${[...v, ...j].join(" ")}\n${norm(r.stdout + r.stderr)}`,
+      );
+    }
+  return out;
+};
+
+describe("every option that takes free text: the GM's text reaches no player view", () => {
+  it("each text option is classified, and only those", () => {
+    const all = textOptions();
+    const classified = new Set([
+      ...NO_FREE_TEXT,
+      ...Object.keys(PUBLIC),
+      ...Object.keys(SWEEP),
+    ]);
+    expect(
+      all.filter((o) => !classified.has(o)),
+      "unclassified",
+    ).toEqual([]);
+    expect(
+      [...classified].filter((o) => !all.includes(o)),
+      "not an option",
+    ).toEqual([]);
+    const free = new Set([...Object.keys(PUBLIC), ...Object.keys(SWEEP)]);
+    expect(
+      NO_FREE_TEXT.filter((o) => free.has(o)),
+      "both free and not",
+    ).toEqual([]);
+    // the GM's notes: every --reason is swept, but the time the party lives through
+    const reasons = all.filter(
+      (o) => o.endsWith("--reason") || o.endsWith("-reason"),
+    );
+    expect(reasons.filter((o) => !(o in SWEEP)).sort()).toEqual([
+      "time advance --reason",
+    ]);
+  });
+  for (const [option, cases] of Object.entries(SWEEP))
+    for (const c of cases)
+      it(`${option}: ${c.name}`, async () => {
+        const a = await twin(c, TEXTS[0]);
+        const b = await twin(c, TEXTS[1]);
+        for (const [i, v] of a.entries()) expect(b[i]).toBe(v);
+        // and none shows it, but a search's echo of its own query
+        const shown = a
+          .filter((v) => !v.startsWith("$ search"))
+          .map((v) => v.slice(v.indexOf("\n")))
+          .join("\n");
+        for (const w of WORDS) expect(shown).not.toMatch(new RegExp(w, "i"));
+      }, 120_000);
+});
