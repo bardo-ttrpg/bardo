@@ -801,6 +801,20 @@ const twin = async (c: Case, t: string) => {
   expect(events() - count, "the case made one event").toBe(1);
   if (c.seen) expect(await lines(), "the party saw it").toBe(shown + 1);
   const out: string[] = [];
+  // what each viewer perceived of the event, as stored with it (ADR 0007): the twins' must be equal
+  const last = JSON.parse(
+    readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .at(-1) ?? "{}",
+  );
+  expect(last.sights, "the event stores its sights").toBeDefined();
+  if (c.seen)
+    expect(
+      last.sights.by[":party"],
+      "the party has a sight of it",
+    ).toBeDefined();
+  out.push(`$ sights\n${norm(JSON.stringify(last.sights))}`);
   const all = async () => {
     for (const v of VIEWS)
       for (const j of [[], ["--json"]]) {

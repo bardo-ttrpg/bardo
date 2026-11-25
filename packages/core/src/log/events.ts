@@ -1,6 +1,7 @@
 import type { RolledTerm } from "../dice/expr.ts";
 import { isArrayOf, isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
+import { isStoredSights, type StoredSights } from "../sight/sight.ts";
 import { isProtected, type Protected } from "../views/lens.ts";
 import type { HeldChange } from "./heldChanges.ts";
 import { eventSpecOf, isStoryEvent } from "./registry.ts";
@@ -27,6 +28,8 @@ export interface EventLine {
   readonly undoes: number | null;
   readonly undoable: boolean;
   readonly protect?: readonly Protected[];
+  /** What each viewer perceived of it (sight/perceive.ts); absent on an event written before Bardo stored sights. */
+  readonly sights?: StoredSights;
 }
 
 export interface RollLine {
@@ -110,6 +113,7 @@ export function parseEventLine(text: string): EventLine | null {
     return null;
   if (o.protect !== undefined && !isArrayOf(o.protect, isProtected))
     return null;
+  if (o.sights !== undefined && !isStoredSights(o.sights)) return null;
   return {
     ...o,
     v: LOG_VERSION,

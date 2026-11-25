@@ -1,0 +1,495 @@
+import type { CampaignConfig } from "../campaign/config.ts";
+import {
+  type EventContext,
+  eventContext,
+  type ShownEvent,
+  shownEvent,
+} from "../commands/history.ts";
+import { lineNames, wentOn } from "../commands/named.ts";
+import { isRefusal } from "../errors.ts";
+import type { Claim } from "../knowledge/knowledge.ts";
+import type { DiceLine, EventLine, RollLine } from "../log/events.ts";
+import type { HeldChange } from "../log/heldChanges.ts";
+import { rollPerceives, SOMEONE } from "../log/perceived.ts";
+import { eventSpecOf, isStoryEvent } from "../log/registry.ts";
+import { believedCounter } from "../views/held.ts";
+import {
+  HIDDEN,
+  type Lens,
+  type Protected,
+  type ViewSpec,
+} from "../views/lens.ts";
+import { lensFor, lensViewers } from "../views/viewLens.ts";
+import type { Entity } from "../world.ts";
+import {
+  namePart,
+  nameToken,
+  PARTY_VIEWER,
+  reasonPart,
+  type SeenEvent,
+  type Sight,
+  type SightDie,
+  type SightHeld,
+  type SightViewer,
+  type StoredSights,
+  storedSight,
+} from "./sight.ts";
+
+/**
+ * The world an event is perceived in. When the event is decided: the campaign as the event leaves
+ * it, and the log up to and including it. When an old event without sights is read: the campaign
+ * as it stands, and the whole log (legacySights).
+ */
+export interface PerceiveWorld {
+  readonly config: CampaignConfig;
+  readonly entities: ReadonlyMap<string, Entity>;
+  /** A party character's knowledge claims. */
+  readonly claimsOf: (holder: string) => readonly Claim[];
+  readonly retired: readonly Protected[];
+  readonly events: readonly EventLine[];
+  /** The dice log: the rolls of the events, at least. */
+  readonly dice: readonly DiceLine[];
+}
+
+/** The viewers an event has sights for: the party, and each party character. */
+export const viewersOf = (config: CampaignConfig): SightViewer[] => [
+  PARTY_VIEWER,
+  ...config.party,
+];
+
+export const viewSpecOf = (viewer: SightViewer): ViewSpec =>
+  viewer === PARTY_VIEWER
+    ? { kind: "party" }
+    : { kind: "character", id: viewer };
+
+/** The viewer key of a player lens: the party's, or its one character's. */
+export const viewerOfLens = (lens: Lens): SightViewer =>
+  lens.kind === "party" ? PARTY_VIEWER : (lens.viewers[0] ?? PARTY_VIEWER);
+
+/**
+ * A lens that names every entity by its name token and redacts nothing: what a sight is written
+ * with, so names are resolved as the view knows them when it is read, and nothing a view learns
+ * later is frozen into a line.
+ */
+const tokenLens = (lens: Lens): Lens => ({
+  ...lens,
+  display: (id, header) => {
+    const shown = lens.display(id, header);
+    return shown.id === undefined
+      ? { name: nameToken(id) }
+      : { id: shown.id, name: nameToken(id) };
+  },
+  redact: (t) => t,
+  redactValue: (v) => v,
+});
+
+const ids = (x: unknown): string[] =>
+  typeof x === "string"
+    ? [x]
+    : Array.isArray(x)
+      ? x.filter((v): v is string => typeof v === "string")
+      : [];
+
+/** The places a move or journey took those who went on it. */
+const placesOf = (e: EventLine) => [
+  ...ids(e.data.to),
+  ...(Array.isArray(e.data.legs)
+    ? e.data.legs.flatMap((l) =>
+        typeof l === "object" && l !== null && "to" in l ? ids(l.to) : [],
+      )
+    : []),
+];
+
+/** How sights are worked out in one world: each viewer's lens and log, built once. */
+export interface Perceiver {
+  /** What `viewer` perceived of `e` (an event of the world's log); null: nothing. */
+  readonly sight: (e: EventLine, viewer: SightViewer) => Sight | null;
+}
+
+/**
+ * The only maker of sights. Each event recorded, as it was decided, who perceived what of it
+ * (its witnesses, `seen`, who saw each side of a roll, who watched a move: world/perception.ts on
+ * the world before and after it). This reads that record for each viewer, through the one rule
+ * for each event kind (log/registry.ts), and keeps what the viewer perceived, in its terms.
+ */
+export function perceiver(world: PerceiveWorld): Perceiver {
+  const viewing = new Map<SightViewer, Viewing | null>();
+  const shared = eventContext(world.events, []);
+  const view = (viewer: SightViewer) => {
+    if (viewing.has(viewer)) return viewing.get(viewer) ?? null;
+    const spec = viewSpecOf(viewer);
+    const claims = lensViewers(spec, world.config, world.entities).flatMap(
+      (id) => world.claimsOf(id),
+    );
+    const lens = lensFor(spec, {
+      config: world.config,
+      entities: world.entities,
+      claims,
+      retired: world.retired,
+    });
+    const v = isRefusal(lens)
+      ? null
+      : {
+          lens: tokenLens(lens),
+          real: lens,
+          context: {
+            ...shared,
+            beliefs: eventContext(world.events, claims).beliefs,
+          },
+        };
+    viewing.set(viewer, v);
+    return v;
+  };
+  return perceiving(view, world);
+}
+
+/** A viewer's lens (`lens` writes the line; `real` decides what it hides) and its log. */
+interface Viewing {
+  readonly lens: Lens;
+  readonly real: Lens;
+  readonly context: EventContext;
+}
+
+/**
+ * The sights of old events, for the one player view `lens` reads them in, with its own log
+ * (`context`): their lines as that view reads them now, as they read before Bardo stored
+ * sights (legacySights).
+ */
+export function legacyPerceiver(
+  lens: Lens,
+  context: () => EventContext,
+  log: {
+    readonly events: readonly EventLine[];
+    readonly dice: readonly DiceLine[];
+    readonly entities?: ReadonlyMap<string, Entity>;
+  },
+): Perceiver {
+  const viewer = viewerOfLens(lens);
+  const v: Viewing = {
+    lens,
+    real: lens,
+    get context() {
+      return context();
+    },
+  };
+  return perceiving((w) => (w === viewer ? v : null), {
+    events: log.events,
+    dice: log.dice,
+    entities: log.entities ?? new Map(),
+    config: { party: lens.party },
+  });
+}
+
+function perceiving(
+  view: (viewer: SightViewer) => Viewing | null,
+  world: {
+    readonly events: readonly EventLine[];
+    readonly dice: readonly DiceLine[];
+    readonly entities: ReadonlyMap<string, Entity>;
+    readonly config: { readonly party: readonly string[] };
+  },
+): Perceiver {
+  const bySeq = new Map(world.events.map((e) => [e.seq, e]));
+  const rollsBySeq = new Map<number, RollLine[]>();
+  for (const d of world.dice)
+    if (d.type === "roll")
+      rollsBySeq.set(d.seq, [...(rollsBySeq.get(d.seq) ?? []), d]);
+  const diceOf = (seq: number) => rollsBySeq.get(seq) ?? [];
+  const made = new Map<string, Sight | null>();
+  const sight = (
+    e: EventLine,
+    viewer: SightViewer,
+    depth = 0,
+  ): Sight | null => {
+    const key = `${e.seq}\u0000${viewer}`;
+    if (made.has(key)) return made.get(key) ?? null;
+    const v = view(viewer);
+    let out: Sight | null = null;
+    if (v !== null && e.undoes !== null) {
+      // an undo is seen as the event it undid was, and only by those who saw something of it
+      const undone = bySeq.get(e.undoes);
+      const was =
+        undone === undefined || depth > 8
+          ? null
+          : (storedSight(undone, viewer, world.config.party) ??
+            sight(undone, viewer, depth + 1));
+      out =
+        was === null
+          ? null
+          : {
+              command: "undo",
+              line:
+                was.line === null
+                  ? null
+                  : `Undid event ${e.undoes}: ${was.line}`,
+              names: [],
+              rolls: [...e.rolls],
+              undoes: e.undoes,
+              bookkeeping: true,
+            };
+    } else if (v !== null) {
+      const shown = shownEvent(v.lens, e, v.context);
+      out = sightOf(e, shown, v, world.entities, diceOf(e.seq));
+    }
+    made.set(key, out);
+    return out;
+  };
+  return { sight: (e, viewer) => sight(e, viewer) };
+}
+
+function sightOf(
+  e: EventLine,
+  shown: ShownEvent | null,
+  v: Viewing,
+  entities: ReadonlyMap<string, Entity>,
+  dice: readonly RollLine[],
+): Sight | null {
+  const { lens, real, context } = v;
+  const spec = eventSpecOf(e);
+  // the GM's open dice count in every view, and an old event that cannot tell who saw it parts rolls in each
+  const weighed = dice.filter(
+    (d) => d.gm !== true && (shown !== null || d.who === null),
+  );
+  const unrecorded = shown === null && spec?.unrecorded?.(e.data) === true;
+  if (shown === null && weighed.length === 0 && !unrecorded) return null;
+  const kindOf = (id: string) => entities.get(id)?.header.kind ?? null;
+  const names =
+    shown === null
+      ? []
+      : [...new Set(lineNames(e, shown, lens.viewers))].map((id) => ({
+          id,
+          kind: kindOf(id),
+        }));
+  const visits =
+    shown !== null &&
+    !shown.standIn &&
+    spec?.visits === true &&
+    wentOn(e, lens.viewers)
+      ? [...new Set(placesOf(e))].filter((id) => kindOf(id) === "place")
+      : [];
+  const keys = weighed.map((d) => ({
+    id: d.id,
+    key: keyOf(d, e, real),
+  }));
+  const held = shown === null && !unrecorded ? [] : heldSeen(e, real, context);
+  const own =
+    shown === null || shown.standIn
+      ? []
+      : dice.filter(
+          (d) =>
+            d.gm !== true && d.who !== null && lens.viewers.includes(d.who),
+        );
+  return {
+    command: shown?.command ?? e.command,
+    line: shown?.summary ?? null,
+    ...(shown?.standIn ? { standIn: true as const } : {}),
+    names,
+    ...(visits.length ? { visits } : {}),
+    rolls: shown === null || shown.standIn ? [] : [...e.rolls],
+    ...(keys.length ? { keys } : {}),
+    ...(held.length ? { held } : {}),
+    ...(isStoryEvent(e) ? {} : { bookkeeping: true as const }),
+    ...(spec?.handChange ? { handChange: true as const } : {}),
+    ...(unrecorded ? { parts: true as const } : {}),
+    ...(own.length ? { dice: own.map((d) => dieOf(d, e, real)) } : {}),
+  };
+}
+
+const str = (x: unknown) => (typeof x === "string" ? x : null);
+
+/**
+ * A roll's people as its line shows them to `lens` (history.ts rollShows), their names left to
+ * be redacted when the key is read (namePart).
+ */
+function sidesShown(lens: Lens, e: EventLine) {
+  const { who, vs, target, targetName } = e.data;
+  const side = (id: unknown) =>
+    typeof id !== "string"
+      ? null
+      : e.command !== "roll"
+        ? id
+        : rollPerceives(e.data, lens.viewers, id)
+          ? namePart(id)
+          : SOMEONE;
+  const about =
+    e.command === "roll" &&
+    typeof target === "string" &&
+    typeof targetName === "string" &&
+    rollPerceives(e.data, lens.viewers, target)
+      ? namePart(targetName)
+      : null;
+  return { who: side(who), vs: side(vs), target: about };
+}
+
+/**
+ * What the view keys a roll on (log/events.ts shownKey), as a key template: its people as its
+ * line shows them, the check or table, and either its reason and label as the view reads them,
+ * or, for a forced roll or one about no party character, its dice, sides and label but never the
+ * GM's reason.
+ */
+function keyOf(r: RollLine, e: EventLine, lens: Lens): string {
+  const sides = e.data;
+  const shown = sidesShown(lens, e);
+  const label = r.label === undefined ? "" : `|label:${reasonPart(r.label)}`;
+  const about = [sides.who, sides.vs, sides.target];
+  const blind =
+    sides.forced === true ||
+    (r.who !== null &&
+      !about.some((id) => typeof id === "string" && lens.party.includes(id)));
+  const who =
+    r.who === null
+      ? null
+      : r.who === sides.who
+        ? shown.who
+        : r.who === sides.vs
+          ? shown.vs
+          : r.who;
+  const table = r.table === undefined ? "" : `table:${r.table}|`;
+  if (!blind)
+    return `${who ?? ""}|${r.check ?? ""}|${table}${r.reason === null ? `expr:${r.expr}` : `why:${reasonPart(r.reason)}`}${label}`;
+  return `${who ?? ""}|${r.check ?? ""}|${table}expr:${r.expr}|sides:${shown.who ?? ""},${shown.vs ?? ""},${shown.target ?? ""}${label}`;
+}
+
+/**
+ * The counters and conditions an event changed, as the view read them, for what parts two rolls
+ * (log/events.ts partingEvents): a counter from the value it believed (none of a secret one), a
+ * condition in the party's world, and only those whose holder one of its viewers perceived.
+ */
+function heldSeen(
+  e: EventLine,
+  lens: Lens,
+  context: EventContext,
+): SightHeld[] {
+  const sees = (c: HeldChange) =>
+    e.command === "roll"
+      ? rollPerceives(e.data, lens.viewers, c.holder)
+      : c.kind === "condition"
+        ? c.witnesses.some((w) => lens.viewers.includes(w))
+        : c.kind === "counter"
+          ? lens.viewers.includes(c.holder) ||
+            (Array.isArray(e.data.witnesses) &&
+              e.data.witnesses.some(
+                (w) => typeof w === "string" && lens.viewers.includes(w),
+              ))
+          : true;
+  return (eventSpecOf(e)?.held?.(e.data) ?? []).flatMap((c): SightHeld[] => {
+    if (!sees(c)) return [];
+    if (c.kind === "counter") {
+      if (lens.hides(c.holder, c.key)) return [];
+      const before = believedCounter(
+        context.held,
+        c.holder,
+        c.key,
+        c.before,
+        e.seq,
+      );
+      return [
+        { kind: c.kind, holder: c.holder, key: c.key, before, after: c.after },
+      ];
+    }
+    if (c.kind === "condition") {
+      if (c.gm) return [];
+      const seen = c.seen ?? c;
+      return [
+        {
+          kind: c.kind,
+          holder: c.holder,
+          key: c.key,
+          before: seen.before,
+          after: seen.after,
+        },
+      ];
+    }
+    return [
+      {
+        kind: c.kind,
+        holder: c.holder,
+        key: c.key,
+        before: c.before,
+        after: c.after,
+      },
+    ];
+  });
+}
+
+/** One of the viewer's own rolls, as history --rolls lists it. */
+function dieOf(r: RollLine, e: EventLine, lens: Lens): SightDie {
+  const hidden =
+    r.secretStat === true ||
+    r.terms.some(
+      (t) => t.kind === "stat" && r.who !== null && lens.hides(r.who, t.name),
+    );
+  const target = e.data.roll === r.id ? sidesShown(lens, e).target : null;
+  const forced = e.command === "roll" && e.data.forced === true;
+  return {
+    id: r.id,
+    who: r.who ?? "",
+    expr: r.expr,
+    total: hidden ? HIDDEN : r.total,
+    band: r.band ?? null,
+    reason: forced ? null : r.reason,
+    ...(forced ? { forced: true as const } : {}),
+    ...(r.label === undefined ? {} : { label: r.label }),
+    check: r.check,
+    ...(r.table === undefined ? {} : { table: r.table }),
+    ...(r.entry === undefined ? {} : { entry: r.entry }),
+    ...(r.effect === undefined ? {} : { effect: r.effect }),
+    ...(r.mod === undefined || r.modReason === undefined
+      ? {}
+      : { mod: r.mod, modReason: r.modReason }),
+    ...(target === null ? {} : { target: str(e.data.targetName) ?? "" }),
+  };
+}
+
+/**
+ * The sights to store on event `e`, the last of `world.events`, as it is decided: one for each
+ * viewer who perceived anything of it.
+ */
+export function perceive(e: EventLine, world: PerceiveWorld): StoredSights {
+  const p = perceiver(world);
+  const by: Record<SightViewer, Sight> = {};
+  for (const viewer of viewersOf(world.config)) {
+    const s = p.sight(e, viewer);
+    if (s !== null) by[viewer] = s;
+  }
+  return { of: [...world.config.party], by };
+}
+
+/**
+ * The sight `viewer` has of `e`: the stored one, or for an event that stored none, the one its
+ * record gives with the safest reading (legacySights), worked out in the world as it stands.
+ */
+export const sightFor = (
+  e: EventLine,
+  viewer: SightViewer,
+  party: readonly string[],
+  legacy: Perceiver,
+): Sight | null => {
+  const stored = storedSight(e, viewer, party);
+  return stored !== undefined ? stored : legacy.sight(e, viewer);
+};
+
+/**
+ * A viewer's sight log: each event it perceived anything of, in the log's order, with its sight
+ * (stored, or worked out for an old event by `legacy`). The only input of the player views
+ * (playerView/), with the campaign's public settings.
+ */
+export const sightLog = (
+  events: readonly EventLine[],
+  viewer: SightViewer,
+  party: readonly string[],
+  legacy: Perceiver,
+): SeenEvent[] =>
+  events.flatMap((e) => {
+    const sight = sightFor(e, viewer, party, legacy);
+    return sight === null ? [] : [{ seq: e.seq, id: e.id, ts: e.ts, sight }];
+  });
+
+/**
+ * The sights of an event that stored none (written before Bardo stored sights), from what it
+ * recorded then, with the safest reading: where it recorded who saw it, that decides; where it
+ * did not (log/registry.ts EventSpec.unrecorded), it shows in no player view. The log is never
+ * rewritten: these are worked out each time the event is read.
+ */
+export const legacySights = (world: PerceiveWorld): Perceiver =>
+  perceiver(world);

@@ -15,6 +15,9 @@ import {
 } from "../log/events.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf } from "../log/registry.ts";
+import { playerHistory } from "../playerView/history.ts";
+import { legacyPerceiver, sightLog, viewerOfLens } from "../sight/perceive.ts";
+import { resolveNames, type Sight, storedSight } from "../sight/sight.ts";
 import {
   believedCounter,
   type HeldHistory,
@@ -85,7 +88,26 @@ export interface ShownEvent {
   readonly names: readonly string[];
   /** What the event names that its line leaves out (EventSpec.unnamed): the view learns none of it. */
   readonly unnamed: readonly string[];
+  /** What the line makes known, as its sight records it (named.ts lineNames reads it first). */
+  readonly known?: readonly string[];
 }
+
+/** A stored sight as `lens` reads it: its names resolved as the view knows them now. */
+export const shownOfSight = (
+  s: Sight,
+  lens: Lens,
+  line: string,
+): ShownEvent => {
+  const known = s.names.map((n) => n.id);
+  return {
+    command: s.command,
+    summary: lens.redact(resolveNames(line, (id) => lens.display(id).name)),
+    standIn: s.standIn === true,
+    names: s.standIn === true ? known : [],
+    unnamed: [],
+    known,
+  };
+};
 
 /** Whether `lens` may see event `e`, and the summary it sees. Null: hidden. */
 export const eventFor = (
@@ -115,6 +137,11 @@ export function shownEvent(
       names: [],
       unnamed: [],
     };
+  const stored = storedSight(e, viewerOfLens(lens), lens.party);
+  if (stored !== undefined)
+    return stored === null || stored.line === null
+      ? null
+      : shownOfSight(stored, lens, stored.line);
   const seen = (id: unknown) =>
     typeof id === "string" && lens.viewers.includes(id);
   const witnessed = (w: unknown) => Array.isArray(w) && w.some(seen);
@@ -222,6 +249,38 @@ function firedOf(e: EventLine) {
 }
 
 export function historyView(
+  events: readonly EventLine[],
+  dice: readonly DiceLine[],
+  opts: {
+    readonly limit: number;
+    readonly rolls: boolean;
+    readonly lens: Lens;
+    /** The viewers' knowledge claims, for what they believed of a changed fact (none when absent). */
+    readonly claims?: readonly Claim[];
+  },
+) {
+  const { lens } = opts;
+  if (lens.kind !== "gm") {
+    let built: EventContext | undefined;
+    const context = () => {
+      built ??= eventContext(events, opts.claims ?? []);
+      return built;
+    };
+    const legacy = legacyPerceiver(lens, context, { events, dice });
+    return playerHistory(
+      sightLog(events, viewerOfLens(lens), lens.party, legacy),
+      lens,
+      { limit: opts.limit, rolls: opts.rolls, view: lens.kind },
+    );
+  }
+  return historyViewBefore(events, dice, opts);
+}
+
+/**
+ * History as every view read it before sights (the GM's view still does): kept while the player
+ * views move onto sights, so the differential test can compare the two.
+ */
+export function historyViewBefore(
   events: readonly EventLine[],
   dice: readonly DiceLine[],
   opts: {

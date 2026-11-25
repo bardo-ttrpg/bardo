@@ -941,7 +941,15 @@ describe("a set keeps the beliefs of the party alone (review m7-fixes-2 P3-2)", 
         ).data.changes.flatMap((c) => Object.keys(c.believed?.by ?? {})),
       ),
     );
-    return { bytes: sets.join("").length, holders };
+    // what each viewer perceived is kept apart (ADR 0007): it names the crowd by id alone
+    const parsed = sets.map((l) => JSON.parse(l) as { sights?: unknown });
+    const sightBytes = parsed
+      .map((e) => JSON.stringify(e.sights ?? null).length)
+      .reduce((a, b) => a + b, 0);
+    const bytes = parsed
+      .map(({ sights: _, ...rest }) => JSON.stringify(rest).length)
+      .reduce((a, b) => a + b, 0);
+    return { bytes, sightBytes, holders };
   };
   it("never an NPC's, so a crowd does not grow the log by its size", async () => {
     const alone = await setsAmong(0);
@@ -949,6 +957,8 @@ describe("a set keeps the beliefs of the party alone (review m7-fixes-2 P3-2)", 
     expect([...crowd.holders].sort()).toEqual(["tamsin", "wren"]);
     // only the witness lists grow: 20 more ids in each of the three events
     expect(crowd.bytes - alone.bytes).toBeLessThan(3 * 20 * 16);
+    // and the sights of the three events, for the party and both characters, by their ids alone
+    expect(crowd.sightBytes - alone.sightBytes).toBeLessThan(3 * 3 * 20 * 40);
   });
 });
 

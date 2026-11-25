@@ -66,6 +66,8 @@ export const lineNames = (
   line: ShownEvent,
   viewers: readonly string[],
 ): string[] =>
-  line.standIn
-    ? [...line.names]
-    : namedIn(e, viewers).filter((id) => !line.unnamed.includes(id));
+  line.known !== undefined
+    ? [...line.known]
+    : line.standIn
+      ? [...line.names]
+      : namedIn(e, viewers).filter((id) => !line.unnamed.includes(id));

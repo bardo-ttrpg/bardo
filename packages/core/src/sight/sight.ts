@@ -1,0 +1,193 @@
+import { isRecord, isStringArray } from "../guards.ts";
+
+/**
+ * What one viewer perceived of one event, in that viewer's terms (docs/perception.md, ADR 0007).
+ * Only sight/perceive.ts makes one. It holds ids, never a hidden name: every entity Bardo names
+ * in its line is a name token (nameToken), which a view resolves as it knows that entity when it
+ * is read. It never holds the GM's free text, a GM-only value, or a field of the event the viewer
+ * did not perceive.
+ */
+export interface Sight {
+  /** The label the viewer's line reads under: the event's command, or a stand-in's (`time`, `move`, `fight`). */
+  readonly command: string;
+  /**
+   * The line, with name tokens. Null when the viewer saw no line of it, but something of it still
+   * reaches its views: the GM's open dice (a roll by no one), or an old event that parts rolls.
+   */
+  readonly line: string | null;
+  /** The line is built from what the viewer perceived alone, not from the event's cause. */
+  readonly standIn?: true;
+  /** What the line makes known to the viewer, with the kind each was when it was written. */
+  readonly names: readonly SightName[];
+  /** The places a viewer went to in it (a move or journey they went on). */
+  readonly visits?: readonly string[];
+  /** The rolls its line shows, by id. */
+  readonly rolls: readonly string[];
+  /** Of an undo: the event it undid, which the viewer saw. */
+  readonly undoes?: number;
+  /**
+   * Each roll of the event the viewer weighs for re-rolls, in the order they were rolled, and
+   * what it keys it on (a key template: rollKey).
+   */
+  readonly keys?: readonly SightKey[];
+  /** The counters and conditions it changed that the viewer perceived, as the viewer read them. */
+  readonly held?: readonly SightHeld[];
+  /** Bookkeeping, not something happening in the story (a roll, an undo): it parts no rolls. */
+  readonly bookkeeping?: true;
+  /** A change by hand: one that puts back what a check did parts no rolls. */
+  readonly handChange?: true;
+  /** An old event that shows nothing but parts rolls in every view, as it did then. */
+  readonly parts?: true;
+  /** The viewer's own rolls in it, as its views list them (history --rolls, the draft). */
+  readonly dice?: readonly SightDie[];
+}
+
+export interface SightKey {
+  readonly id: string;
+  readonly key: string;
+}
+
+export interface SightHeld {
+  readonly kind: "counter" | "condition" | "fight";
+  readonly holder: string;
+  readonly key: string;
+  readonly before: number | boolean | null;
+  readonly after: number | boolean | null;
+}
+
+/** One of the viewer's own rolls. Its texts are campaign text, redacted when read. */
+export interface SightDie {
+  readonly id: string;
+  readonly who: string;
+  readonly expr: string;
+  readonly total: number | "[hidden]";
+  readonly band: string | null;
+  /** Null for none, and for a forced roll's, which is the GM's. */
+  readonly reason: string | null;
+  readonly forced?: true;
+  readonly label?: string;
+  readonly check: string | null;
+  readonly table?: string;
+  readonly entry?: string;
+  readonly effect?: string;
+  readonly mod?: number;
+  readonly modReason?: string;
+  /** Whom it is about, as its line names them, when the viewer perceived them. */
+  readonly target?: string;
+}
+
+const KEY_OPEN = "\uE002";
+const KEY_CLOSE = "\uE003";
+/** A key part read as a reason is (reasonKey) once redacted for the view. */
+export const reasonPart = (text: string) => `${KEY_OPEN}R${text}${KEY_CLOSE}`;
+/** A key part read once redacted for the view. */
+export const namePart = (text: string) => `${KEY_OPEN}N${text}${KEY_CLOSE}`;
+const PART = /\uE002([RN])([^\uE002\uE003]*)\uE003/g;
+
+/** A roll's key as the view reads it: each part redacted as it knows the names in it. */
+export const readKey = (
+  key: string,
+  redact: (text: string) => string,
+  reasonKey: (text: string) => string,
+) =>
+  key.replace(PART, (_, kind: string, text: string) =>
+    kind === "R" ? reasonKey(redact(text)) : redact(text),
+  );
+
+export interface SightName {
+  readonly id: string;
+  /** The entity's kind as the event was written (`npc`, `place`…), or null for one that was gone. */
+  readonly kind: string | null;
+}
+
+/** Who a sight is for: the party, or one party character by id. */
+export type SightViewer = string;
+/** The party's viewer key. No entity id can take it (ids are lowercase slugs). */
+export const PARTY_VIEWER = ":party";
+
+/**
+ * An event's sights as stored on its line: the party as it was when the event was written (`of`),
+ * and the sight of each viewer who perceived anything of it (`by`). A viewer missing from `by`
+ * perceived nothing; a character not in `of`, or a party view of another party, reads the event
+ * as an old one (sightLog.ts legacy).
+ */
+export interface StoredSights {
+  readonly of: readonly string[];
+  readonly by: Readonly<Record<SightViewer, Sight>>;
+}
+
+const OPEN = "";
+const CLOSE = "";
+const TOKEN = /([a-z0-9][a-z0-9-]{0,99})/g;
+
+/** The token a sight's line names an entity by. */
+export const nameToken = (id: string) => `${OPEN}${id}${CLOSE}`;
+
+/** A line with every name token read as `name` names its entity. */
+export const resolveNames = (line: string, name: (id: string) => string) =>
+  line.replace(TOKEN, (_, id: string) => name(id));
+
+/** Text from outside Bardo, with anything that would read as a name token taken out. */
+export const withoutTokens = (text: string) =>
+  text.replaceAll(OPEN, "").replaceAll(CLOSE, "");
+
+const isName = (x: unknown): x is SightName =>
+  isRecord(x) &&
+  typeof x.id === "string" &&
+  (x.kind === null || typeof x.kind === "string");
+
+export function isSight(x: unknown): x is Sight {
+  return (
+    isRecord(x) &&
+    typeof x.command === "string" &&
+    (typeof x.line === "string" || x.line === null) &&
+    (x.standIn === undefined || x.standIn === true) &&
+    Array.isArray(x.names) &&
+    x.names.every(isName) &&
+    (x.visits === undefined || isStringArray(x.visits)) &&
+    isStringArray(x.rolls) &&
+    (x.undoes === undefined ||
+      (Number.isSafeInteger(x.undoes) && (x.undoes as number) > 0))
+  );
+}
+
+export function isStoredSights(x: unknown): x is StoredSights {
+  return (
+    isRecord(x) &&
+    isStringArray(x.of) &&
+    isRecord(x.by) &&
+    Object.values(x.by).every(isSight)
+  );
+}
+
+const sameParty = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id) => b.includes(id));
+
+/**
+ * The sight `viewer` has of `e` as stored with it; undefined when the event stored none for this
+ * viewer in a campaign whose party is `party` (an event older than sights, a character who joined
+ * the party later, a party view of another party): it is then read as an old event
+ * (perceive.ts legacySights).
+ */
+export function storedSight(
+  e: { readonly sights?: StoredSights },
+  viewer: SightViewer,
+  party: readonly string[],
+): Sight | null | undefined {
+  const stored = e.sights;
+  if (stored === undefined) return undefined;
+  const applies =
+    viewer === PARTY_VIEWER
+      ? sameParty(stored.of, party)
+      : stored.of.includes(viewer);
+  if (!applies) return undefined;
+  return stored.by[viewer] ?? null;
+}
+
+/** One event of a viewer's sight log: its number, id and time, and what the viewer perceived of it. */
+export interface SeenEvent {
+  readonly seq: number;
+  readonly id: string;
+  readonly ts: string;
+  readonly sight: Sight;
+}
