@@ -44,8 +44,11 @@ import {
   type SearchDoc,
   type SearchKind,
   search,
+  seenHistory,
+  seenSinceLines,
   seenViewCount,
   shownEvent,
+  sightLogOf,
   standingAt,
   stripForPlayer,
   stripGmOnly,
@@ -379,15 +382,27 @@ export const brief = Command.make(
         const context = eventContext(v.events, v.claims);
         sections.push({
           title: "Since the session began",
-          lines: sinceStart
-            .flatMap((e) => {
-              const s = shownEvent(lens, e, context);
-              return s === null
-                ? []
-                : [`ev-${e.seq} ${s.command}: ${s.summary}`];
-            })
-            .reverse()
-            .slice(0, 40),
+          // a player view's, from its sight log alone
+          lines:
+            lens.kind === "gm"
+              ? sinceStart
+                  .flatMap((e) => {
+                    const s = shownEvent(lens, e, context);
+                    return s === null
+                      ? []
+                      : [`ev-${e.seq} ${s.command}: ${s.summary}`];
+                  })
+                  .reverse()
+                  .slice(0, 40)
+              : seenSinceLines(
+                  sightLogOf(lens, {
+                    events: v.events,
+                    dice: v.dice,
+                    claims: v.claims,
+                  }),
+                  since,
+                  lens,
+                ),
           priority: 8,
         });
         const on = modulesOn(config);
@@ -456,10 +471,16 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
     );
     const threads = threadList(lens, story, { all: true });
     // a player view searches only the entities it knows of, as scene and the sheets show them
+    const log = sightLogOf(lens, {
+      events: v.events,
+      dice: v.dice,
+      claims: v.claims,
+    });
     const { known, nameOnly } = knownSets(
       {
         entities: standingAt(v.entities, v.calendar, v.engine.clock),
         events: v.events,
+        log,
         context,
         claims: v.claims,
         also: [
@@ -485,13 +506,17 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
             ].join(" "),
       });
     }
-    for (const e of v.events) {
-      if (undone.has(e.seq)) continue;
-      const s = eventFor(lens, e, context);
-      if (s !== null)
-        // a fixed title: the command's name would be one more word a secret could not hold
-        add({ kind: "history", id: `ev-${e.seq}`, title: "event", text: s });
-    }
+    // a fixed title: the command's name would be one more word a secret could not hold
+    if (lens.kind === "gm")
+      for (const e of v.events) {
+        if (undone.has(e.seq)) continue;
+        const s = eventFor(lens, e, context);
+        if (s !== null)
+          add({ kind: "history", id: `ev-${e.seq}`, title: "event", text: s });
+      }
+    else
+      for (const h of seenHistory(log, lens))
+        add({ kind: "history", id: h.id, title: "event", text: h.text });
     const holders = gm
       ? [...v.entities.values()]
           .filter(

@@ -11,7 +11,8 @@ import { Argument, Command, Flag } from "effect/cli";
 import {
   cryptoRng,
   guarded,
-  partyRerollView,
+  partyRerollOf,
+  reasonOf,
   requireModule,
   type Shown,
   waitsForSetup,
@@ -56,21 +57,24 @@ export const oracle = Command.make(
           }),
         );
         const warnings: Warning[] = [];
-        const shows = yield* partyRerollView(store);
         const first = r.plan.rolls[0];
+        // a GM-only roll as the GM's own output reads it; else as the party reads its sight log
+        // with this roll in it (ADR 0007)
         const of =
-          first &&
-          rerollOf(
-            before.dice.lines,
-            before.events.lines,
-            {
-              ...first,
-              seq: r.seq,
-            },
-            shows,
-            { party: (yield* store.config).party, sides: { who: first.who } },
-          );
-        if (of)
+          first === undefined
+            ? null
+            : first.gm === true
+              ? rerollOf(
+                  before.dice.lines,
+                  before.events.lines,
+                  { ...first, seq: r.seq },
+                  () => true,
+                )
+              : yield* partyRerollOf(store, first.id, (earlier) => [
+                  first.reason,
+                  reasonOf(before.dice.lines, earlier),
+                ]);
+        if (of && first)
           warnings.push({
             code: "REROLL",
             message: `${first.id} asks the oracle the same question as ${of.of} ${rerollBetween(of)}. Never ask again for a better answer: narrate the first.`,

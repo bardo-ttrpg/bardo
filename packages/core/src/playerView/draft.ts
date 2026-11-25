@@ -28,7 +28,7 @@ export function playerDraft(
       : [
           {
             s,
-            summary: resolveNames(s.sight.line, (id) => namer.display(id).name),
+            summary: resolveNames(s.sight.line, namer),
           },
         ],
   );
@@ -39,7 +39,7 @@ export function playerDraft(
       s.sight.names.flatMap((n) => (n.kind === "npc" ? [n.id] : [])),
     ),
   );
-  const names = (t: string) => resolveNames(t, (id) => namer.display(id).name);
+  const names = (t: string) => resolveNames(t, namer);
   const rolls = log.flatMap((s) =>
     s.seq > input.since && !undone.has(s.seq)
       ? (s.sight.dice ?? []).map((d) => d)

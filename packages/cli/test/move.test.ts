@@ -112,7 +112,9 @@ describe("move", () => {
       "dark-cellar",
     );
     expect(r.code).toBe(0);
-    expect(r.stdout).toMatch(/a hooded pilgrim moved to a dark cellar/);
+    // the party saw her leave, not where to (docs/perception.md, "Replies")
+    expect(r.stdout).toMatch(/a hooded pilgrim leaves\./);
+    expect(r.stdout).not.toMatch(/cellar/i);
     const leaks = (s: string) => /sister ide|smugglers/i.test(s);
     for (const args of [
       ["move", "hooded-pilgrim", "--to", "lantern-inn", "--json"],

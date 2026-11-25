@@ -33,6 +33,7 @@ import {
   SESSION_ZERO_PATH,
   type StoryParse,
   seenSince,
+  seenStalls,
   sessionZeroIssues,
   setupRecordIssues,
   sha256Hex,
@@ -57,8 +58,8 @@ import {
   gmMark,
   open,
   openUnrecovered,
-  partyRerollView,
-  partyShows,
+  partySeen,
+  partySightLog,
   run,
 } from "./shared.ts";
 
@@ -137,7 +138,7 @@ const campaignReport = (store: Store, gm: boolean) =>
       ...(gm
         ? {}
         : {
-            view: yield* partyRerollView(store),
+            seen: yield* partySeen(store),
             party: yield* partyOf(store),
           }),
     } satisfies CheckInput);
@@ -324,9 +325,11 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     const { config, map, st, calendar, events } = loaded.success;
     // a player view counts only the events it sees, from the latest of them that touched the
     // quest or thread: a hidden one neither moves a stall count nor starts one
-    const sees = gm ? () => true : yield* partyShows(store);
-    const eventsSince = seenSince(events.lines, sees);
-    const touched = lastTouches(events.lines, sees);
+    // the party's from its sight log alone (playerView/stall.ts)
+    const stalls = gm ? null : seenStalls(yield* partySightLog(store));
+    const eventsSince =
+      stalls?.eventsSince ?? seenSince(events.lines, () => true);
+    const touched = stalls ?? lastTouches(events.lines, () => true);
     const issues = questIssues(quests, {
       setUp: phase !== "setup",
       eventsSince,

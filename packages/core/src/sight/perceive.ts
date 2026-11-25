@@ -269,11 +269,16 @@ function sightOf(
     wentOn(e, lens.viewers)
       ? [...new Set(placesOf(e))].filter((id) => kindOf(id) === "place")
       : [];
-  const keys = weighed.map((d) => ({
-    id: d.id,
-    key: keyOf(d, e, real),
-  }));
+  const keys = weighed.map((d) => {
+    const key = keyOf(d, e, real);
+    return {
+      id: d.id,
+      key: key.key,
+      ...(key.blind ? { blind: true as const } : {}),
+    };
+  });
   const held = shown === null && !unrecorded ? [] : heldSeen(e, real, context);
+  const touched = shown === null || shown.standIn ? null : touchOf(e);
   const own =
     shown === null || shown.standIn
       ? []
@@ -289,6 +294,7 @@ function sightOf(
     rolls: shown === null || shown.standIn ? [] : [...e.rolls],
     ...(keys.length ? { keys } : {}),
     ...(held.length ? { held } : {}),
+    ...(touched === null ? {} : { touches: touched }),
     ...(isStoryEvent(e) ? {} : { bookkeeping: true as const }),
     ...(spec?.handChange ? { handChange: true as const } : {}),
     ...(unrecorded ? { parts: true as const } : {}),
@@ -297,6 +303,27 @@ function sightOf(
 }
 
 const str = (x: unknown) => (typeof x === "string" ? x : null);
+
+/** The quest actions that move a quest (commands/quest.ts lastTouches). */
+const QUEST_MOVES = new Set(["add", "step", "done-step", "clue", "deadline"]);
+
+/** The quest or thread an event moves, as a stall count reads it (commands/quest.ts lastTouches). */
+function touchOf(e: EventLine): NonNullable<Sight["touches"]> | null {
+  const { action, quest, thread } = e.data;
+  if (
+    e.command === "quest" &&
+    typeof quest === "string" &&
+    typeof action === "string" &&
+    QUEST_MOVES.has(action)
+  )
+    return { kind: "quest", id: quest };
+  if (
+    (e.command === "thread" || e.command === "clue") &&
+    typeof thread === "string"
+  )
+    return { kind: "thread", id: thread };
+  return null;
+}
 
 /**
  * A roll's people as its line shows them to `lens` (history.ts rollShows), their names left to
@@ -328,7 +355,11 @@ function sidesShown(lens: Lens, e: EventLine) {
  * or, for a forced roll or one about no party character, its dice, sides and label but never the
  * GM's reason.
  */
-function keyOf(r: RollLine, e: EventLine, lens: Lens): string {
+function keyOf(
+  r: RollLine,
+  e: EventLine,
+  lens: Lens,
+): { readonly key: string; readonly blind: boolean } {
   const sides = e.data;
   const shown = sidesShown(lens, e);
   const label =
@@ -348,8 +379,14 @@ function keyOf(r: RollLine, e: EventLine, lens: Lens): string {
           : r.who;
   const table = r.table === undefined ? "" : `table:${r.table}|`;
   if (!blind)
-    return `${who ?? ""}|${r.check ?? ""}|${table}${r.reason === null ? `expr:${r.expr}` : `why:${reasonPart(lens.tokenize(r.reason))}`}${label}`;
-  return `${who ?? ""}|${r.check ?? ""}|${table}expr:${r.expr}|sides:${shown.who ?? ""},${shown.vs ?? ""},${shown.target ?? ""}${label}`;
+    return {
+      key: `${who ?? ""}|${r.check ?? ""}|${table}${r.reason === null ? `expr:${r.expr}` : `why:${reasonPart(lens.tokenize(r.reason))}`}${label}`,
+      blind: false,
+    };
+  return {
+    key: `${who ?? ""}|${r.check ?? ""}|${table}expr:${r.expr}|sides:${shown.who ?? ""},${shown.vs ?? ""},${shown.target ?? ""}${label}`,
+    blind: true,
+  };
 }
 
 /**
@@ -488,8 +525,32 @@ export const sightLog = (
 ): SeenEvent[] =>
   events.flatMap((e) => {
     const sight = sightFor(e, viewer, party, legacy);
-    return sight === null ? [] : [{ seq: e.seq, id: e.id, ts: e.ts, sight }];
+    return sight === null
+      ? []
+      : [{ seq: e.seq, id: e.id, ts: e.ts, minute: e.minute, sight }];
   });
+
+/**
+ * The sight log of the player view `lens` reads (its viewer's: the party's, or one character's):
+ * the only input of a player view (playerView/). Old events get theirs from what they recorded
+ * (legacySights), read in that view with `claims`, the knowledge of its viewers.
+ */
+export function sightLogOf(
+  lens: Lens,
+  log: {
+    readonly events: readonly EventLine[];
+    readonly dice: readonly DiceLine[];
+    readonly claims?: readonly Claim[];
+  },
+): SeenEvent[] {
+  let built: EventContext | undefined;
+  const context = () => {
+    built ??= eventContext(log.events, log.claims ?? []);
+    return built;
+  };
+  const legacy = legacyPerceiver(lens, context, log);
+  return sightLog(log.events, viewerOfLens(lens), lens.party, legacy);
+}
 
 /**
  * The sights of an event that stored none (written before Bardo stored sights), from what it

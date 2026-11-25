@@ -22,11 +22,13 @@ export interface Namer {
     readonly name: string;
   };
   readonly redact: (text: string) => string;
+  /** A name written in text, by its entity and stamp (sight.ts nameToken), as the view reads it now. */
+  readonly textName: (id: string, stamp: string) => string;
 }
 
 /** A line of a sight as the view reads it now: its names resolved, its text redacted. */
 export const readLine = (line: string, namer: Namer) =>
-  namer.redact(resolveNames(line, (id) => namer.display(id).name));
+  namer.redact(resolveNames(line, namer));
 
 interface Flag {
   readonly code: "REROLL";
@@ -133,6 +135,7 @@ export function readSight(s: Sight, namer: Namer) {
     keys: (s.keys ?? []).map((k) => ({
       id: k.id,
       key: readKey(k.key, (t) => readLine(t, namer), seenReasonKey),
+      blind: k.blind === true,
     })),
     held: (s.held ?? []).map((h) => ({ ...h, holder: name(h.holder) })),
     bookkeeping: s.bookkeeping === true,

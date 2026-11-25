@@ -28,7 +28,8 @@ import {
   guarded,
   many,
   opt,
-  partyRerollView,
+  partyRerollOf,
+  reasonOf,
   type Shown,
   waitsForSetup,
 } from "./shared.ts";
@@ -304,21 +305,24 @@ const tableRoll = Command.make(
           }),
         );
         const warnings: Warning[] = [];
-        const shows = yield* partyRerollView(store);
         const first = r.plan.rolls[0];
+        // a GM-only roll as the GM's own output reads it; else as the party reads its sight log
+        // with this roll in it (ADR 0007)
         const of =
-          first &&
-          rerollOf(
-            before.dice.lines,
-            before.events.lines,
-            {
-              ...first,
-              seq: r.seq,
-            },
-            shows,
-            { party: config.party, sides: { who: first.who } },
-          );
-        if (of)
+          first === undefined
+            ? null
+            : first.gm === true
+              ? rerollOf(
+                  before.dice.lines,
+                  before.events.lines,
+                  { ...first, seq: r.seq },
+                  () => true,
+                )
+              : yield* partyRerollOf(store, first.id, (earlier) => [
+                  first.reason,
+                  reasonOf(before.dice.lines, earlier),
+                ]);
+        if (of && first)
           warnings.push({
             code: "REROLL",
             message: of.unreasoned

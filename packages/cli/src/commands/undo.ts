@@ -57,7 +57,7 @@ export const undo = Command.make("undo", {}, () =>
           );
         }),
       );
-      const { events } = yield* store.logs;
+      const { events, dice } = yield* store.logs;
       const lensed = yield* viewLens(store, { kind: "party" }, "optional");
       // who is near a restored file is decided as people stand now, routines included
       const { clock } = parseEngine(yield* store.state) ?? defaultEngine;
@@ -66,7 +66,13 @@ export const undo = Command.make("undo", {}, () =>
         ...lensed,
         entities: standingAt(lensed.entities, calendar, clock),
       };
-      const data = undoView(r.plan.output, view, events.lines, prior);
+      const data = undoView(
+        r.plan.output,
+        view,
+        events.lines,
+        prior,
+        dice.lines,
+      );
       return {
         command: r.plan.command,
         revision: r.seq,

@@ -113,3 +113,22 @@ export const seenRerollBetween = (r: SeenReroll) =>
     : r.reverted === "another"
       ? "after only putting back what another check did"
       : "with nothing happening in between";
+
+/**
+ * What a command's reply warns of a roll it made (`id`), as the view reads its sight log with
+ * that roll in it: the earlier roll it repeats and what came between, and whether the view keyed
+ * them without a reason it does not read (`blind`), so the GM's --reason could not part them.
+ * Null: no repeat, or a roll the view does not weigh (it saw no line of it).
+ */
+export function seenRerollOf(
+  log: readonly SeenEvent[],
+  id: string,
+  read: (text: string) => string,
+): (SeenReroll & { readonly blind: boolean }) | null {
+  const found = seenRerolls(log, read).get(id);
+  if (found === undefined) return null;
+  const blind = log.some((s) =>
+    (s.sight.keys ?? []).some((k) => k.id === id && k.blind === true),
+  );
+  return { ...found, blind };
+}

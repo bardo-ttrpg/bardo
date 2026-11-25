@@ -85,7 +85,7 @@ const die = (who: string, reason: string, label?: string): DiceLine =>
     reason,
     check: null,
     ...(label === undefined ? {} : { label }),
-  }) as DiceLine;
+  }) as unknown as DiceLine;
 
 /** Events in front of the party whose text names the hidden woman, with their dice. */
 const NAMING: readonly ((n: string) => [EventLine, DiceLine[]])[] = [
@@ -220,7 +220,10 @@ describe("a sight holds no hidden name", () => {
       events: [e],
       dice,
     }).by.wren;
-    expect(sight?.line).toBe(`${nameToken("veiled")} lights a candle.`);
+    // the token carries the stamp of the name it stands for, never the name
+    expect(sight?.line).toBe(
+      `${nameToken("veiled", nameStamp(name))} lights a candle.`,
+    );
     const before = makeLens(
       { kind: "character", id: "wren" },
       {

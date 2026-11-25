@@ -45,6 +45,19 @@ const sources = (dir: string): string[] =>
 describe("the player views read sights alone", () => {
   it("the scan finds the player-view modules", () => {
     expect(sources(FOLDER).length).toBeGreaterThanOrEqual(2);
+    // every player view moved so far is scanned
+    expect(sources(FOLDER).map((f) => relative(FOLDER, f))).toEqual(
+      expect.arrayContaining([
+        "beliefs.ts",
+        "draft.ts",
+        "history.ts",
+        "known.ts",
+        "reply.ts",
+        "rerolls.ts",
+        "stall.ts",
+        "undo.ts",
+      ]),
+    );
   });
 
   it("no player-view module imports the event log, the store, entity files or a GM module", () => {

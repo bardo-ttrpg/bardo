@@ -30,7 +30,8 @@ import {
   guarded,
   lookupRule,
   opt,
-  partyRerollView,
+  partyRerollOf,
+  reasonOf,
   type Shown,
   waitsForSetup,
 } from "./shared.ts";
@@ -230,31 +231,27 @@ export const roll = Command.make(
           }),
         );
         const warnings: Warning[] = [];
-        const shows = yield* partyRerollView(store);
         // a target the party's line does not name: --target cannot part two rolls about them
         const unnamed =
-          targetId !== null && (shows.sides?.(r.seq)?.target ?? null) === null;
+          targetId !== null &&
+          !rollPerceives(r.plan.data, config.party, targetId);
         for (const draft of r.plan.rolls.filter(
           (d) => d.effect === undefined,
         )) {
-          const of = rerollOf(
-            before.dice.lines,
-            before.events.lines,
-            {
-              ...draft,
-              seq: r.seq,
-            },
-            shows,
-            {
-              party: config.party,
-              sides: {
-                who,
-                vs,
-                target: targetId,
-                ...(input.force ? { forced: true } : {}),
-              },
-            },
-          );
+          // a GM-only roll as the GM's own output reads it; else as the party reads its sight
+          // log with this roll in it (ADR 0007)
+          const of =
+            draft.gm === true
+              ? rerollOf(
+                  before.dice.lines,
+                  before.events.lines,
+                  { ...draft, seq: r.seq },
+                  () => true,
+                )
+              : yield* partyRerollOf(store, draft.id, (first) => [
+                  draft.reason,
+                  reasonOf(before.dice.lines, first),
+                ]);
           if (of)
             warnings.push({
               code: "REROLL",
@@ -319,7 +316,11 @@ export const roll = Command.make(
         const about =
           lens.kind === "gm"
             ? (target?.header.name ?? null)
-            : (shows.sides?.(r.seq)?.target ?? null);
+            : targetId !== null &&
+                typeof r.plan.data.targetName === "string" &&
+                rollPerceives(r.plan.data, config.party, targetId)
+              ? lens.redact(r.plan.data.targetName)
+              : null;
         const aboutData = about === null ? {} : { target: about };
         const data = known.length
           ? { ...shown, ...aboutData, gmView: known.map(gmViewOf) }

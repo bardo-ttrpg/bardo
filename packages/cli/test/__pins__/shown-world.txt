@@ -251,7 +251,7 @@ exit 0
 
 $ bardo move hollis --to square
 exit 0
-Hollis moved to Millbrook Square (4 min). It is now Restday 14 Sowing, year 412, 00:04 (Spring).
+Hollis leaves. Time passed: 4m, to Restday 14 Sowing, year 412, 00:04 (Spring)
 
 $ bardo world routine hollis --resume
 exit 0

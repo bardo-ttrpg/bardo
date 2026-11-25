@@ -3,23 +3,28 @@ import {
   believedCounter,
   CALENDAR_PATH,
   type Claim,
+  type DiceLine,
   type EventLine,
-  eventContext,
   heldHistory,
   isModuleOn,
   isValidId,
   knewBefore,
   type Lens,
   moduleOffRefusal,
+  PARTY_VIEWER,
   type Plan,
-  type PlayerRerollView,
   parseRuleFile,
   type Rng,
+  type RollLine,
   type RuleLookup,
   readCalendar,
-  rerollView,
+  readLine,
   rulePath,
+  seenRerollOf,
+  seesEvent,
   setupGate,
+  sightLogOf,
+  storedSight,
   type ViewSpec,
   type Warning,
 } from "@bardo/core";
@@ -318,32 +323,95 @@ export const beliefsBefore = (store: Store, lens: Lens, seq: number) =>
  * Whether the party's view shows each event (rerollView): what a player view judges "something
  * happened" by. Without a party lens it shows none, so nothing hidden can part or count.
  */
-export const partyShows = (store: Store) =>
+/** The party's sight of event `seq`, as stored with it; null when it saw nothing of it. */
+export const partySightOf = (store: Store, seq: number) =>
   Effect.gen(function* () {
-    const party = yield* viewLens(store, { kind: "party" }, "optional");
-    const logs = yield* Effect.result(store.logs);
-    if (party === null || logs._tag === "Failure")
-      return (_: EventLine) => false;
-    const view = rerollView(
-      party.lens,
-      eventContext(logs.success.events.lines, party.claims as readonly Claim[]),
-    );
-    return view.gm ? (_: EventLine) => true : view.shows;
+    const { events } = yield* store.logs;
+    const config = yield* store.config;
+    const e = events.lines.find((x) => x.seq === seq);
+    return e === undefined
+      ? null
+      : (storedSight(e, PARTY_VIEWER, config.party) ?? null);
   });
 
 /**
- * How the party's view reads the log for re-rolls (rerollView): the events it shows, and a roll's
- * reason, label and counters as it reads them. Without a party lens it shows none.
+ * A reply that shows the party only what it saw of the event the command made (seenReply): the
+ * line it read, or that it saw nothing; and the clock, which everyone lives through.
  */
-export const partyRerollView = (store: Store) =>
+export interface UnseenReply {
+  readonly seen: false;
+  readonly line: string | null;
+  readonly clock: { readonly text: string };
+}
+export const unseenText = (d: UnseenReply) =>
+  d.line ??
+  `No party member saw it, so the party's view shows nothing of it (the --gm reply shows it, never to the player). It is now ${d.clock.text}.`;
+
+/**
+ * The party's sight log and how its view reads what it holds (readLine): what a player view of
+ * the whole log reads (check's re-rolls). An empty log without a party lens or a log.
+ */
+export const partySeen = (store: Store) =>
+  Effect.gen(function* () {
+    const party = yield* viewLens(store, { kind: "party" }, "optional");
+    const log = yield* partySightLog(store);
+    return {
+      log,
+      read: (t: string) => (party === null ? t : readLine(t, party.lens)),
+    };
+  });
+
+/** The party's sight log (sightLogOf); empty without a party lens or a log. */
+export const partySightLog = (store: Store) =>
   Effect.gen(function* () {
     const party = yield* viewLens(store, { kind: "party" }, "optional");
     const logs = yield* Effect.result(store.logs);
-    const none: PlayerRerollView = { gm: false, shows: () => false };
-    if (party === null || logs._tag === "Failure") return none;
-    const view = rerollView(
-      party.lens,
-      eventContext(logs.success.events.lines, party.claims as readonly Claim[]),
-    );
-    return view.gm ? none : view;
+    if (party === null || logs._tag === "Failure") return [];
+    return sightLogOf(party.lens, {
+      events: logs.success.events.lines,
+      dice: logs.success.dice.lines,
+      claims: party.claims as readonly Claim[],
+    });
+  });
+
+/**
+ * What a command's reply warns of roll `id` it made, as the party reads its sight log with it
+ * (playerView/rerolls.ts seenRerollOf): the roll it repeats, and `unreasoned` when the party keys
+ * them without a reason it does not read while the GM gave one (`reasons`: the GM's own reasons
+ * for the two rolls, the new one's as typed). Null: no repeat the party reads.
+ */
+export const partyRerollOf = (
+  store: Store,
+  id: string,
+  reasons: (of: string) => readonly (string | null)[],
+) =>
+  Effect.gen(function* () {
+    const party = yield* viewLens(store, { kind: "party" }, "optional");
+    const logs = yield* Effect.result(store.logs);
+    if (party === null || logs._tag === "Failure") return null;
+    const log = sightLogOf(party.lens, {
+      events: logs.success.events.lines,
+      dice: logs.success.dice.lines,
+      claims: party.claims as readonly Claim[],
+    });
+    const of = seenRerollOf(log, id, (t) => readLine(t, party.lens));
+    if (of === null) return null;
+    const unreasoned = of.blind && reasons(of.of).some((r) => r !== null);
+    return {
+      of: of.of,
+      reverted: of.reverted,
+      ...(unreasoned ? { unreasoned: true as const } : {}),
+    };
+  });
+
+/** The GM's reason for roll `id` in the dice log (null: none, or no such roll). */
+export const reasonOf = (dice: readonly DiceLine[], id: string) =>
+  dice.find((d): d is RollLine => d.type === "roll" && d.id === id)?.reason ??
+  null;
+
+/** Whether the party's view saw an event, from its sight log (playerView/undo.ts seesEvent). */
+export const partyShows = (store: Store) =>
+  Effect.gen(function* () {
+    const sees = seesEvent(yield* partySightLog(store));
+    return (e: EventLine) => sees(e.seq);
   });

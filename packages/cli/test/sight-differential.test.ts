@@ -1,24 +1,42 @@
 // While the player views move onto sights (ADR 0007), the view each builds from the viewer's
 // sights must print what the old view, built from the GM's events, printed. This plays random
 // plays and the transcripts' kinds of event, and after every step compares, for the party and
-// each character, history and history --rolls built the new way (from the stored sights) and the
-// old way (from the same log with no sights). A difference must follow docs/perception.md and be
+// each character, each moved view built the new way (from the stored sights) and the old way
+// (from the same log with no sights): history and history --rolls, how undo's reply and
+// refusals name each event, what the events the view saw name, the brief's and search's
+// history, check's stall counts, and the counters the view believes. A difference must follow docs/perception.md and be
 // listed in the report.
 import { cpSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  believedCounter,
   type Claim,
   type DiceLine,
   type Entity,
   type EventLine,
+  eventContext,
+  eventFor,
+  heldHistory,
   historyView,
-  historyViewBefore,
+  lastTouches,
+  lineNames,
   makeLens,
+  namedInLog,
   parseConfig,
   parseDiceLine,
   parseEntityFile,
   parseEventLine,
   parseKnowledge,
+  seenCounters,
+  seenHistory,
+  seenSince,
+  seenSinceLines,
+  seenStalls,
+  seesEvent,
+  shownEvent,
+  sightLogOf,
+  undoneAsSeen,
+  undoneSeqs,
 } from "@bardo/core";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -105,17 +123,91 @@ function compare(dir: string, step: string) {
       entities: w.entities,
       claims,
     });
+    const who = `${spec.kind === "party" ? "party" : spec.id}`;
+    // undo's reply and refusals: how the view names each event it could undo
+    const old = eventContext(strip(w.events), claims);
+    const log = sightLogOf(lens, { events: w.events, dice: w.dice, claims });
+    const sees = seesEvent(log);
+    for (const e of w.events) {
+      const was = shownEvent(lens, strip([e])[0] ?? e, old);
+      expect(
+        undoneAsSeen(log, e.seq, lens),
+        `${step}: ${who} undo of ${e.seq}`,
+      ).toEqual(
+        was === null ? null : { command: was.command, summary: was.summary },
+      );
+      expect(sees(e.seq), `${step}: ${who} sees ${e.seq}`).toBe(
+        eventFor(lens, strip([e])[0] ?? e, old) !== null,
+      );
+    }
+    // what the events the view saw name (scene, the sheets, search, the recap's check), and the
+    // brief's and search's history
+    const bare = strip(w.events);
+    const undone = undoneSeqs(bare);
+    const named = new Set<string>();
+    const since: string[] = [];
+    const found: { id: string; text: string }[] = [];
+    for (const e of bare) {
+      const line = shownEvent(lens, e, old);
+      if (line !== null && !undone.has(e.seq))
+        found.push({ id: `ev-${e.seq}`, text: line.summary });
+      if (e.undoes !== null || undone.has(e.seq) || line === null) continue;
+      for (const id of lineNames(e, line, lens.viewers)) named.add(id);
+      since.push(`ev-${e.seq} ${line.command}: ${line.summary}`);
+    }
+    expect([...namedInLog(log)].sort(), `${step}: ${who} named`).toEqual(
+      [...named].sort(),
+    );
+    expect(seenSinceLines(log, 0, lens), `${step}: ${who} brief`).toEqual(
+      since.reverse().slice(0, 40),
+    );
+    expect(seenHistory(log, lens), `${step}: ${who} search`).toEqual(found);
+    // the counters the view believes (item 3: proven equal to the old store, views/held.ts): every
+    // party character's, and every thing's one of them carries, that the view saw change
+    const believed = seenCounters(log);
+    const held = heldHistory(bare);
+    for (const [k, v] of believed) {
+      const [holder = "", key = ""] = k.split("#");
+      const h = w.entities.get(holder)?.header;
+      if (h === undefined) continue;
+      const ours =
+        w.config.party.includes(holder) ||
+        (typeof h.at === "string" && w.config.party.includes(h.at));
+      if (!ours) continue;
+      const truth = Object.hasOwn(h.counters, key)
+        ? (h.counters[key] ?? null)
+        : null;
+      expect(v, `${step}: ${who} believes ${k}`).toBe(
+        believedCounter(held, holder, key, truth),
+      );
+    }
+    // check's stall counts
+    const stalls = seenStalls(log);
+    const shows = (e: EventLine) => eventFor(lens, e, old) !== null;
+    const counted = seenSince(bare, shows);
+    const touches = lastTouches(bare, shows);
+    for (const e of bare) {
+      expect(stalls.eventsSince(e.seq), `${step}: ${who} since ${e.seq}`).toBe(
+        counted(e.seq),
+      );
+      const { quest, thread } = e.data;
+      if (typeof quest === "string")
+        expect(stalls.quest(quest), `${step}: ${who} ${quest}`).toEqual(
+          touches.quest(quest),
+        );
+      if (typeof thread === "string")
+        expect(stalls.thread(thread), `${step}: ${who} ${thread}`).toEqual(
+          touches.thread(thread),
+        );
+    }
     for (const rolls of [false, true]) {
       const opts = { limit: 1000, rolls, lens, claims };
       const now = historyView(w.events, w.dice as DiceLine[], opts);
-      const was = historyViewBefore(
-        strip(w.events),
-        w.dice as DiceLine[],
-        opts,
-      );
+      // old-log against new-log: the same log with no sights reads each event as an old one
+      const was = historyView(strip(w.events), w.dice as DiceLine[], opts);
       expect(
         JSON.stringify(now),
-        `${step}: ${spec.kind === "party" ? "party" : spec.id} ${rolls ? "--rolls" : ""}`,
+        `${step}: ${who} ${rolls ? "--rolls" : ""}`,
       ).toBe(JSON.stringify(was));
     }
   }
@@ -153,6 +245,8 @@ const STEPS: readonly (readonly string[])[] = [
   ["condition", "hollis", "add", "drunk"],
   ["condition", "wren", "remove", "dazed"],
   ["counter", "wren", "hp", "-1", "--reason", "a cut"],
+  ["counter", "tamsin", "hp", "+1"],
+  ["roll", "--check", "struggle", "--who", "wren", "--vs", "hollis", "--gm"],
   ["counter", "hollis", "hp", "-1", "--reason", "a cut"],
   ["set", "hollis", "mood=grim", "--reason", "news"],
   ["time", "advance", "15m", "--reason", "they wait"],
@@ -169,6 +263,9 @@ const STEPS: readonly (readonly string[])[] = [
     "hooded-pilgrim:key=hidden",
   ],
   ["tell", "hollis", "wren", "--about", "hooded-pilgrim", "--reason", "drink"],
+  ["thread", "add", "The bell was stolen."],
+  ["thread", "add", "Hollis waters the ale.", "--gm"],
+  ["quest", "step", "q0", "Ask the miller"],
   ["undo"],
 ];
 

@@ -2,7 +2,12 @@ import type { CampaignConfig } from "../campaign/config.ts";
 import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
 import { groupAt, isRecord, isStringArray } from "../guards.ts";
-import { type Claim, knowsName, knowsSecret } from "../knowledge/knowledge.ts";
+import {
+  type Claim,
+  knowsName,
+  knowsSecret,
+  nameStamp,
+} from "../knowledge/knowledge.ts";
 import { CORE, MODULES } from "../modules/modules.ts";
 import { nameToken, outsideTokens } from "../sight/sight.ts";
 import { escapeRe, stripControl } from "../text.ts";
@@ -68,6 +73,12 @@ export interface Lens {
    * share reads as `redact` reads it. The identity for the GM.
    */
   readonly tokenize: (text: string) => string;
+  /**
+   * How a name tokenize wrote as a token reads now (sight/sight.ts nameToken): the name itself
+   * once the view learns it, its entity's shown-as until then, as the entity was when the name was
+   * written, whatever has since taken its id; `[hidden]` when nothing tells what it was.
+   */
+  readonly textName: (id: string, stamp: string) => string;
 }
 
 /** How `Lens.redact` treats a text that is not campaign prose. */
@@ -433,6 +444,11 @@ export function makeLens(
       hides: () => false,
       fixedWordHits: () => [],
       tokenize: (t) => t,
+      textName: (id, stamp) =>
+        [
+          world.entities.get(id)?.header.name ?? "",
+          ...(world.retired ?? []).flatMap((p) => (p.id === id ? p.names : [])),
+        ].find((n) => nameStamp(n) === stamp) ?? id,
     };
   const viewers = spec.kind === "party" ? world.config.party : [spec.id];
   const nameKey = (n: string) => key(n.trim());
@@ -615,9 +631,19 @@ export function makeLens(
       base(part, (t) => {
         const id = tokenOf.get(t);
         if (id === undefined) return null;
-        return id === null ? resolve(t) : nameToken(id);
+        return id === null ? resolve(t) : nameToken(id, nameStamp(t));
       }),
     );
+  const textName = (id: string, stamp: string) => {
+    const p = all.findLast(
+      (q) => q.id === id && q.names.some((n) => nameStamp(n) === stamp),
+    );
+    const name = p?.names.find((n) => nameStamp(n) === stamp);
+    if (p === undefined || name === undefined) return HIDDEN;
+    return p.shownAs === undefined || lifted(p)
+      ? redact(name)
+      : redact(hideSecrets(p.shownAs));
+  };
   const display = (
     id: string,
     header?: Pick<EntityHeader, "name" | "shownAs">,
@@ -663,6 +689,7 @@ export function makeLens(
             (m) => [m.index, m.index + m[0].length] as const,
           ),
     tokenize,
+    textName,
   };
 }
 

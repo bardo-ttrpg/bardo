@@ -4,8 +4,6 @@ import type { Claim } from "../knowledge/knowledge.ts";
 import {
   type DiceLine,
   type EventLine,
-  forcedRollSeqs,
-  type RerollView,
   type RollLine,
   rerollBetween,
   rerollsOf,
@@ -16,15 +14,14 @@ import {
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf } from "../log/registry.ts";
 import { playerHistory } from "../playerView/history.ts";
-import { legacyPerceiver, sightLog, viewerOfLens } from "../sight/perceive.ts";
-import { resolveNames, type Sight, storedSight } from "../sight/sight.ts";
+import { sightLogOf } from "../sight/perceive.ts";
 import {
   believedCounter,
   type HeldHistory,
   heldHistory,
   knewBefore,
 } from "../views/held.ts";
-import { HIDDEN, type Lens } from "../views/lens.ts";
+import type { Lens } from "../views/lens.ts";
 import { type Beliefs, beliefsOf, believedBefore } from "./set.ts";
 
 /** The log a view reads one event against: every event by number, and the view's beliefs. */
@@ -92,23 +89,6 @@ export interface ShownEvent {
   readonly known?: readonly string[];
 }
 
-/** A stored sight as `lens` reads it: its names resolved as the view knows them now. */
-export const shownOfSight = (
-  s: Sight,
-  lens: Lens,
-  line: string,
-): ShownEvent => {
-  const known = s.names.map((n) => n.id);
-  return {
-    command: s.command,
-    summary: lens.redact(resolveNames(line, (id) => lens.display(id).name)),
-    standIn: false,
-    names: [],
-    unnamed: [],
-    known,
-  };
-};
-
 /** Whether `lens` may see event `e`, and the summary it sees. Null: hidden. */
 export const eventFor = (
   lens: Lens,
@@ -137,11 +117,6 @@ export function shownEvent(
       names: [],
       unnamed: [],
     };
-  const stored = storedSight(e, viewerOfLens(lens), lens.party);
-  if (stored !== undefined)
-    return stored === null || stored.line === null
-      ? null
-      : shownOfSight(stored, lens, stored.line);
   const seen = (id: unknown) =>
     typeof id === "string" && lens.viewers.includes(id);
   const witnessed = (w: unknown) => Array.isArray(w) && w.some(seen);
@@ -199,30 +174,6 @@ export function shownEvent(
   };
 }
 
-/**
- * How `lens` reads the log wherever it judges whether something happened (re-rolls, stall
- * counts, undo): a player view by the events it shows (eventFor), never by a list of what hides one.
- */
-export const rerollView = (lens: Lens, context: EventContext): RerollView =>
-  lens.kind === "gm"
-    ? { gm: true }
-    : {
-        gm: false,
-        shows: (e) => eventFor(lens, e, context) !== null,
-        party: lens.party,
-        redact: (t) => lens.redact(t),
-        sides: (seq) => {
-          const e = context.bySeq.get(seq);
-          return e === undefined ? null : rollShows(lens, e);
-        },
-        // a counter from the value the party believed, as its lines word it (a party character's
-        // own, or a thing one of them carries); a secret one reads none
-        counterBefore: (holder, key, truth, seq) =>
-          lens.hides(holder, key)
-            ? "hidden"
-            : believedCounter(context.held, holder, key, truth, seq),
-      };
-
 /** Whom a roll is about, as its event's line names them to `lens` (rollShows): on the event's own roll. */
 export const aboutOf = (
   lens: Lens,
@@ -260,27 +211,20 @@ export function historyView(
   },
 ) {
   const { lens } = opts;
-  if (lens.kind !== "gm") {
-    let built: EventContext | undefined;
-    const context = () => {
-      built ??= eventContext(events, opts.claims ?? []);
-      return built;
-    };
-    const legacy = legacyPerceiver(lens, context, { events, dice });
+  if (lens.kind !== "gm")
     return playerHistory(
-      sightLog(events, viewerOfLens(lens), lens.party, legacy),
+      sightLogOf(lens, { events, dice, claims: opts.claims ?? [] }),
       lens,
       { limit: opts.limit, rolls: opts.rolls, view: lens.view },
     );
-  }
-  return historyViewBefore(events, dice, opts);
+  return gmHistoryView(events, dice, opts);
 }
 
 /**
- * History as every view read it before sights (the GM's view still does): kept while the player
- * views move onto sights, so the differential test can compare the two.
+ * The GM's history: the truth, read from the events themselves. Every player view's is built from
+ * its sight log alone (playerView/history.ts).
  */
-export function historyViewBefore(
+function gmHistoryView(
   events: readonly EventLine[],
   dice: readonly DiceLine[],
   opts: {
@@ -295,7 +239,7 @@ export function historyViewBefore(
   const undone = undoneSeqs(events);
   const voided = voidedRolls(dice);
   const context = eventContext(events, opts.claims ?? []);
-  const found = rerollsOf(dice, events, rerollView(lens, context));
+  const found = rerollsOf(dice, events, { gm: true });
   const rerolls = new Map([...found].map(([id, r]) => [id, r.of]));
   const warnings: Warning[] = [];
   const flag = (roll: string, of: string, seq: number) => {
@@ -306,32 +250,16 @@ export function historyViewBefore(
     });
   };
   if (opts.rolls) {
-    const rolls = dice.filter(
-      (d): d is RollLine =>
-        d.type === "roll" &&
-        (lens.kind === "gm" ||
-          (d.gm !== true && d.who !== null && lens.viewers.includes(d.who))),
-    );
-    const forced = forcedRollSeqs(events);
+    const rolls = dice.filter((d): d is RollLine => d.type === "roll");
     const shown = rolls.slice(-opts.limit).map((r) => ({
       ...aboutOf(lens, r, context),
       id: r.id,
       seq: r.seq,
       ts: r.ts,
       expr: r.expr,
-      total:
-        lens.kind !== "gm" &&
-        (r.secretStat === true ||
-          r.terms.some(
-            (t) =>
-              t.kind === "stat" && r.who !== null && lens.hides(r.who, t.name),
-          ))
-          ? HIDDEN
-          : r.total,
+      total: r.total,
       who: r.who,
-      ...(lens.kind !== "gm" && forced.has(r.seq)
-        ? { reason: null, forced: true }
-        : { reason: r.reason === null ? null : lens.redact(r.reason) }),
+      reason: r.reason,
       ...(r.label === undefined ? {} : { label: lens.redact(r.label) }),
       check: r.check,
       ...(r.gm ? { gm: true } : {}),

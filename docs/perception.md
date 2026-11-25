@@ -45,6 +45,7 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 - A person, place or thing is named by its **shown-as** until the viewer learns its name: "a veiled woman".
 - A line names a person only if a viewer perceived them at that event. Otherwise the line reads `someone` in their place (a roller, an opponent, a winner), or leaves them out (whom a roll is about, an effect's holder).
 - Learning a name later changes **how** a named person reads (Wren learns Sister Ide's name, and every line that named "a veiled woman" now reads "Sister Ide"). It never changes **whether** a line names them: a line that named no one still names no one.
+- A sight holds no hidden name: a name the viewer had not learned at the event, wherever Bardo or the campaign wrote it in the line (a roll's `about <name>`, a fight's start line, a record), is kept as a token of its entity and the stamp of that name, and reads as the view knows that entity when it reads it, even after another entity takes the id.
 - An id never reveals a hidden name. Where an id would (`ID_REVEALS_NAME`), the view shows the shown-as in its place.
 - A hidden person's shown-as makes no one known: the view cannot tell two people shown alike apart.
 - What a line names is what the view comes to know of. A line that leaves someone out makes them known to no one.
@@ -126,6 +127,8 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 
 - What a command prints is a player view: the party's sight of the event it made. It never names, counts or quotes what no party character perceived.
   - A roll's reply names its roller, opponent, target and each effect's holder only as the party's line does, reads `someone` in their place, and leaves out the GM's `--reason` and `--mod-reason` where the party's line does.
+  - A move or journey no party character went on replies with the party's line of it alone (`Hollis leaves.`, `Time passed: …`), or with nothing but the clock: never where to, by what way, or why.
+  - A reply's re-roll warning is the party's: a roll the party saw no line of repeats nothing in its reply (a GM-only roll's reply is the GM's).
 - The GM's full feedback comes with `--gm`:
   - the `--gm` views show the truth: `bardo history --gm` shows the event as the GM made it, and `bardo scene --gm`, `bardo fight --gm` and `bardo check --gm`;
   - `time advance`, `move`, `travel` and `fight turn` with `--gm` reply as the GM's view, GM-only consequences that fired included;

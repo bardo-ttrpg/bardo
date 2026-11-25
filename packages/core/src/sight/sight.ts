@@ -36,6 +36,11 @@ export interface Sight {
   readonly handChange?: true;
   /** An old event that shows nothing but parts rolls in every view, as it did then. */
   readonly parts?: true;
+  /**
+   * The quest or thread its line shows moving (a quest's add, steps, clues and deadline; a
+   * thread's add, close and reopen, a found clue that moved it): where a stall count starts.
+   */
+  readonly touches?: { readonly kind: "quest" | "thread"; readonly id: string };
   /** The viewer's own rolls in it, as its views list them (history --rolls, the draft). */
   readonly dice?: readonly SightDie[];
 }
@@ -43,6 +48,8 @@ export interface Sight {
 export interface SightKey {
   readonly id: string;
   readonly key: string;
+  /** Keyed without the roll's reason, which the view does not read (a forced roll, one about no party character). */
+  readonly blind?: true;
 }
 
 export interface SightHeld {
@@ -116,19 +123,32 @@ export interface StoredSights {
 
 const OPEN = "";
 const CLOSE = "";
-const TOKEN = /([a-z0-9][a-z0-9-]{0,99})/g;
+const TOKEN = /\uE000([a-z0-9][a-z0-9-]{0,99})(?:~([0-9a-f]{16}))?\uE001/g;
 
-/** The token a sight's line names an entity by. */
-export const nameToken = (id: string) => `${OPEN}${id}${CLOSE}`;
+/**
+ * The token a sight's line names an entity by. One that stands for a name written in text
+ * (Lens.tokenize) carries the stamp of that name (knowledge nameStamp), so it reads as that
+ * entity did then, even when a later entity takes its id.
+ */
+export const nameToken = (id: string, stamp?: string) =>
+  `${OPEN}${id}${stamp === undefined ? "" : `~${stamp}`}${CLOSE}`;
 
-/** A line with every name token read as `name` names its entity. */
-export const resolveNames = (line: string, name: (id: string) => string) =>
-  line.replace(TOKEN, (_, id: string) => name(id));
+/** How a view reads name tokens: an entity by id, and a name written in text by its stamp. */
+export interface TokenNamer {
+  readonly display: (id: string) => { readonly name: string };
+  readonly textName: (id: string, stamp: string) => string;
+}
+
+/** A line with every name token read as `namer` names it now. */
+export const resolveNames = (line: string, namer: TokenNamer) =>
+  line.replace(TOKEN, (_, id: string, stamp: string | undefined) =>
+    stamp === undefined ? namer.display(id).name : namer.textName(id, stamp),
+  );
 
 /** `text` with `f` applied to each stretch of it outside its name tokens. */
 export const outsideTokens = (text: string, f: (part: string) => string) =>
   text
-    .split(/(\uE000[a-z0-9][a-z0-9-]{0,99}\uE001)/)
+    .split(/(\uE000[a-z0-9][a-z0-9-]{0,99}(?:~[0-9a-f]{16})?\uE001)/)
     .map((part, i) => (i % 2 === 1 ? part : f(part)))
     .join("");
 
@@ -193,5 +213,7 @@ export interface SeenEvent {
   readonly seq: number;
   readonly id: string;
   readonly ts: string;
+  /** The clock's minute it happened at: everyone lives through the one clock. */
+  readonly minute: number;
   readonly sight: Sight;
 }

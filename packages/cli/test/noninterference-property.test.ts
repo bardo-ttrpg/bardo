@@ -497,11 +497,12 @@ class Run {
           ? []
           : [x.header.name, ...(x.header.aliases ?? [])],
       );
+      // an id, or a name token of one (with the stamp of the name it stands for)
       const idRe =
         unnamed.length === 0
           ? null
           : new RegExp(
-              `(?<![a-z0-9-])(${unnamed.sort((a, b) => b.length - a.length).join("|")})(?![a-z0-9-])`,
+              `\uE000(${unnamed.sort((a, b) => b.length - a.length).join("|")})(?:~[0-9a-f]{16})?\uE001|(?<![a-z0-9-])(${unnamed.join("|")})(?![a-z0-9-])`,
               "g",
             );
       const raw = (x: Sight) => {
@@ -509,8 +510,12 @@ class Run {
         return JSON.parse(
           idRe === null
             ? json
-            : json.replace(idRe, (id) =>
-                JSON.stringify(`<${lens.display(id).name}>`).slice(1, -1),
+            : json.replace(
+                idRe,
+                (_, token: string | undefined, bare: string | undefined) =>
+                  JSON.stringify(
+                    `<${lens.display(token ?? bare ?? "").name}>`,
+                  ).slice(1, -1),
               ),
         ) as unknown;
       };

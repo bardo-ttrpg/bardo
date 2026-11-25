@@ -34,8 +34,10 @@ import {
 } from "../log/events.ts";
 import { isModuleOn, unknownModules } from "../modules/enabled.ts";
 import { NEWLY_RESERVED } from "../modules/modules.ts";
+import { seenRerolls } from "../playerView/rerolls.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
+import type { SeenEvent } from "../sight/sight.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import { parsePlaySession, playSessionPath } from "../story/sessions.ts";
 import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
@@ -121,6 +123,15 @@ export interface CheckInput {
   readonly party?: readonly string[];
   /** The party's whole view of the log for re-rolls (rerollView), in place of `shows`. */
   readonly view?: PlayerRerollView;
+  /**
+   * A player's report from the party's sight log (ADR 0007), in place of `view` and `shows`: its
+   * re-rolls are those the party reads (playerView/rerolls.ts seenRerolls), `read` naming and
+   * redacting what the log holds as the party's view does.
+   */
+  readonly seen?: {
+    readonly log: readonly SeenEvent[];
+    readonly read: (text: string) => string;
+  };
 }
 
 export interface CheckReport {
@@ -748,16 +759,24 @@ export function checkCampaign(input: CheckInput): CheckReport {
         ".bardo/dice.jsonl",
       );
   const voided = voidedRolls(input.dice.lines);
-  const rerolls = rerollsOf(
-    input.dice.lines,
-    input.events.lines,
-    input.gm === true
-      ? { gm: true }
-      : {
-          ...(input.view ?? { gm: false, shows: input.shows ?? (() => false) }),
-          ...(input.party ? { party: input.party } : {}),
-        },
-  );
+  const rerolls: ReadonlyMap<
+    string,
+    Pick<Reroll, "of" | "reverted">
+  > = input.gm !== true && input.seen !== undefined
+    ? seenRerolls(input.seen.log, input.seen.read)
+    : rerollsOf(
+        input.dice.lines,
+        input.events.lines,
+        input.gm === true
+          ? { gm: true }
+          : {
+              ...(input.view ?? {
+                gm: false,
+                shows: input.shows ?? (() => false),
+              }),
+              ...(input.party ? { party: input.party } : {}),
+            },
+      );
   // the GM's: two rolls a label alone parts (review m10-fixes-9 P3-3)
   const labelled =
     input.gm === true

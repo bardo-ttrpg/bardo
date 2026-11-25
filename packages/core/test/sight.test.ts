@@ -291,9 +291,7 @@ describe("perceive", () => {
     expect(s?.names).toEqual([{ id: "ide", kind: "npc" }]);
     const world = { config, entities, claims: [] };
     const party = makeLens({ kind: "party" }, world);
-    expect(resolveNames(s?.line ?? "", (id) => party.display(id).name)).toBe(
-      "a veiled woman arrives.",
-    );
+    expect(resolveNames(s?.line ?? "", party)).toBe("a veiled woman arrives.");
     // and it reads as today's line does
     expect(shownEvent(party, e, eventContext([e], []))?.summary).toBe(
       "a veiled woman arrives.",

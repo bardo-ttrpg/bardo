@@ -10,9 +10,11 @@ import { type Refusal, refuse } from "../errors.ts";
 import { isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
-import type { EventLine } from "../log/events.ts";
+import type { DiceLine, EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
+import { undoneAsSeen } from "../playerView/undo.ts";
 import { stripGmOnly } from "../secrets.ts";
+import { sightLogOf } from "../sight/perceive.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import { GM_TABLE } from "../tables/table.ts";
 import type { Lens, Shown } from "../views/lens.ts";
@@ -94,13 +96,24 @@ export function undoView(
   view: UndoViewing | null,
   events: readonly EventLine[],
   prior: ReadonlyMap<string, string | null>,
+  dice: readonly DiceLine[] = [],
 ) {
   const near = view ? nearViewers(view) : () => true;
   const target = events.find((e) => e.seq === o.undid);
   const line =
-    view && target
-      ? shownEvent(view.lens, target, eventContext(events, view.claims ?? []))
-      : null;
+    view === null || target === undefined
+      ? null
+      : view.lens.kind === "gm"
+        ? shownEvent(view.lens, target, eventContext(events, []))
+        : undoneAsSeen(
+            sightLogOf(view.lens, {
+              events,
+              dice,
+              claims: view.claims ?? [],
+            }),
+            o.undid,
+            view.lens,
+          );
   const shown = line?.summary ?? null;
   const gmOnly = shown === null && view?.lens.kind !== "gm";
   const gmEnds =
