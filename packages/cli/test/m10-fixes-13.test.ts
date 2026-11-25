@@ -389,3 +389,61 @@ describe("P2-1: a roll names whom it is about, as the view knows them", () => {
     expect(h).toMatch(/hollis rolled 1d20 about Vask = \d+ \[forced\]\n?$/);
   }, 120_000);
 });
+
+describe("P3-1: the put-back rule reads a thing a party character carries as the party believed it", () => {
+  /** Wren carries a lamp with oil 5; a GM-only drain takes it to 4, then a drain the party sees. */
+  const drained = async () => {
+    const dir = example();
+    await ok(dir, "add", "thing", "Lamp", "--id", "lamp", "--at", "wren");
+    await ok(
+      dir,
+      "rules",
+      "add",
+      "drain",
+      "--roll",
+      "1d20+10",
+      "--band",
+      "12+:hit",
+      "--band=-11:miss",
+      "--effect",
+      "hit: target oil -1",
+    );
+    await ok(dir, "rules", "approve", "drain");
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "session", "start");
+    await ok(dir, "counter", "lamp", "oil", "=5");
+    dice.n = 3;
+    await ok(dir, "roll", ...DRAIN, "--gm", "--reason", "the dark drinks it");
+    await ok(dir, "roll", ...DRAIN, "--reason", "the wind");
+    expect(await last(dir)).toMatch(/Lamp oil 5 to 3/);
+    return dir;
+  };
+  const DRAIN = ["--check", "drain", "--who", "hollis", "--target", "lamp"];
+  const again = async (dir: string) => {
+    dice.n = 5;
+    await ok(dir, "roll", ...DRAIN, "--reason", "the wind");
+  };
+  it("set back to the truth's value, it puts back nothing the party saw (r4, TO=4)", async () => {
+    const dir = await drained();
+    await ok(dir, "counter", "lamp", "oil", "=4", "--reason", "refilled");
+    expect(await last(dir)).toMatch(/Lamp: oil 3 to 4/);
+    await again(dir);
+    expect(await last(dir)).not.toMatch(/REROLL/);
+    expect(await text(dir, "check")).not.toMatch(/REROLL/);
+    // the GM's view: 3 to 4 put back what the drain did in the truth
+    expect(await last(dir, "--gm")).toMatch(/\[REROLL of r-\d+\]$/m);
+  }, 60_000);
+  it("set back to what the party believed, it puts back what the party saw (r4, TO=5)", async () => {
+    const dir = await drained();
+    await ok(dir, "counter", "lamp", "oil", "=5", "--reason", "refilled");
+    await again(dir);
+    expect(await last(dir)).toMatch(/\[REROLL of r-\d+\]$/m);
+    expect(await text(dir, "history")).toMatch(
+      /repeats r-\d+ after only putting back what the first roll did/,
+    );
+    // the GM's view: 3 to 5 put back what the GM-only drain did, not the seen one
+    expect(await text(dir, "history", "--gm")).toMatch(
+      /after only putting back what another check did/,
+    );
+  }, 60_000);
+});

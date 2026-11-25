@@ -235,13 +235,12 @@ export const rerollView = (lens: Lens, context: EventContext): RerollView =>
           const e = context.bySeq.get(seq);
           return e === undefined ? null : rollTarget(lens, e, context);
         },
-        // a party character's counter from the value the party believed; a secret one reads none
+        // a counter from the value the party believed, as its lines word it (a party character's
+        // own, or a thing one of them carries); a secret one reads none
         counterBefore: (holder, key, truth, seq) =>
           lens.hides(holder, key)
             ? "hidden"
-            : lens.party.includes(holder)
-              ? believedCounter(context.held, holder, key, truth, seq)
-              : truth,
+            : believedCounter(context.held, holder, key, truth, seq),
       };
 
 /** Whom a roll is about, as its event's line names them to `lens` (rollTarget): on the event's own roll. */
