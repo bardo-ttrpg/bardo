@@ -311,6 +311,22 @@ const gmReasonOut = (
   return out;
 };
 
+/**
+ * A forced roll's line: its reason is the GM's note whoever the roll is about, so the view reads
+ * `[forced]` in its place (the reason closes the line, as the roll writes it).
+ */
+const forcedOut = (
+  s: PlayerSummary<unknown>,
+  line: string,
+  ...about: unknown[]
+): string => {
+  const { reason } = s.e.data as Data;
+  const why = typeof reason === "string" && reason !== "" ? ` (${reason})` : "";
+  const bare =
+    why !== "" && line.endsWith(why) ? line.slice(0, -why.length) : line;
+  return `${gmReasonOut(s, bare, ...about)} [forced]`;
+};
+
 /** Dice and numbers only: what rolling a stat needs (no named stat, no success pool, no check). */
 const RAW_DICE =
   /^\s*(?:\d{0,3}d\d{1,4}(?:k[hl]\d{1,3})?|\d{1,4})(?:\s*[+-]\s*(?:\d{0,3}d\d{1,4}(?:k[hl]\d{1,3})?|\d{1,4}))*\s*$/i;
@@ -355,8 +371,15 @@ const gainedIn = (fx: Readonly<Record<string, unknown>>) =>
  */
 function checkSeen(s: PlayerSummary<RollData>): string {
   const fx = s.e.data.effects;
+  const forced = s.e.data.forced === true;
   if (!isRecord(fx) || typeof fx.head !== "string")
-    return gmReasonOut(s, s.e.summary, s.data.who, s.data.vs, s.data.target);
+    return (forced ? forcedOut : gmReasonOut)(
+      s,
+      s.e.summary,
+      s.data.who,
+      s.data.vs,
+      s.data.target,
+    );
   const lines = effectWords(fx, {
     name: nameIn(s),
     counterBefore: s.counterBefore,
@@ -364,8 +387,11 @@ function checkSeen(s: PlayerSummary<RollData>): string {
   });
   const reason = s.e.data.reason;
   const about = [s.data.who, s.data.vs, s.data.target];
-  const why =
-    typeof reason === "string" && aboutParty(s, ...about) ? ` (${reason})` : "";
+  const why = forced
+    ? " [forced]"
+    : typeof reason === "string" && aboutParty(s, ...about)
+      ? ` (${reason})`
+      : "";
   // and what a defeat it made ended, as the view saw it end: what the view knew of before, or a
   // condition this same line shows it gain (review m10-fixes-9 P3-1)
   const gained = gainedIn(fx);

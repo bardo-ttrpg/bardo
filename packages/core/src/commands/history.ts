@@ -4,6 +4,7 @@ import type { Claim } from "../knowledge/knowledge.ts";
 import {
   type DiceLine,
   type EventLine,
+  forcedRollSeqs,
   type RerollView,
   type RollLine,
   rerollBetween,
@@ -188,6 +189,7 @@ export function historyView(
         (lens.kind === "gm" ||
           (d.gm !== true && d.who !== null && lens.viewers.includes(d.who))),
     );
+    const forced = forcedRollSeqs(events);
     const shown = rolls.slice(-opts.limit).map((r) => ({
       id: r.id,
       seq: r.seq,
@@ -203,7 +205,9 @@ export function historyView(
           ? HIDDEN
           : r.total,
       who: r.who,
-      reason: r.reason === null ? null : lens.redact(r.reason),
+      ...(lens.kind !== "gm" && forced.has(r.seq)
+        ? { reason: null, forced: true }
+        : { reason: r.reason === null ? null : lens.redact(r.reason) }),
       ...(r.label === undefined ? {} : { label: lens.redact(r.label) }),
       check: r.check,
       ...(r.gm ? { gm: true } : {}),

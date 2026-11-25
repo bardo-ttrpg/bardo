@@ -288,6 +288,43 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
         "<T>",
       ],
     },
+    {
+      name: "an NPC's forced roll in front of the party about a far party character",
+      seen: true,
+      before: [
+        ["move", "wren", "--to", "square", "--force", "--reason", "cut"],
+      ],
+      args: [
+        "roll",
+        "1d6",
+        "--who",
+        "hollis",
+        "--target",
+        "wren",
+        "--force",
+        "--reason",
+        "<T>",
+      ],
+    },
+    {
+      name: "an NPC's forced check whose effects reach a far party character",
+      seen: true,
+      before: [
+        ["move", "wren", "--to", "square", "--force", "--reason", "cut"],
+      ],
+      args: [
+        "roll",
+        "--check",
+        "curse",
+        "--who",
+        "hollis",
+        "--target",
+        "wren",
+        "--force",
+        "--reason",
+        "<T>",
+      ],
+    },
   ],
   "roll --mod-reason": [
     {
@@ -675,6 +712,19 @@ beforeAll(async () => {
     "Bluff someone.",
   ]);
   await must(base, ["rules", "approve", "bluff"]);
+  await must(base, [
+    "rules",
+    "add",
+    "curse",
+    "--roll",
+    "1d20+10",
+    "--band",
+    "12+:hit",
+    "--band=-11:miss",
+    "--effect",
+    "hit: target stress +1",
+  ]);
+  await must(base, ["rules", "approve", "curse"]);
   await must(base, [
     "table",
     "add",

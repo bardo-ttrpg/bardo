@@ -3,6 +3,7 @@ import { eventId } from "../knowledge/knowledge.ts";
 import {
   type DiceLine,
   type EventLine,
+  forcedRollSeqs,
   type RollLine,
   undoneSeqs,
   voidedRolls,
@@ -209,6 +210,8 @@ export interface SessionDraft {
     readonly total: number | string;
     readonly band: string | null;
     readonly reason: string | null;
+    /** Made with --force: its reason is the GM's, so a player view reads [forced]. */
+    readonly forced?: true;
     readonly label?: string;
   }[];
   readonly draftVisited: readonly Shown[];
@@ -292,6 +295,7 @@ export function sessionDraft(
       (lens.kind === "gm" ||
         (d.gm !== true && d.who !== null && lens.viewers.includes(d.who))),
   );
+  const forced = forcedRollSeqs(input.events);
   const draft: SessionDraft = {
     view: lens.view,
     sessionNo: input.sessionNo,
@@ -307,7 +311,9 @@ export function sessionDraft(
       expr: r.expr,
       total: lens.kind !== "gm" && r.secretStat === true ? HIDDEN : r.total,
       band: r.band ?? null,
-      reason: r.reason,
+      ...(lens.kind !== "gm" && forced.has(r.seq)
+        ? { reason: null, forced: true }
+        : { reason: r.reason }),
       ...(r.label === undefined ? {} : { label: r.label }),
     })),
     draftVisited: visited.map((id) => lens.display(id)),

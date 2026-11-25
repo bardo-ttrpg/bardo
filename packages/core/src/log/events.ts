@@ -211,6 +211,14 @@ export function parseLog<T>(
 export const undoneSeqs = (events: readonly EventLine[]) =>
   new Set(events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])));
 
+/** The rolls made with `--force`, by their event: the reason of each is the GM's note. */
+export const forcedRollSeqs = (events: readonly EventLine[]) =>
+  new Set(
+    events.flatMap((e) =>
+      e.command === "roll" && e.data.forced === true ? [e.seq] : [],
+    ),
+  );
+
 /** The event `undo` would reverse: the latest undoable one not yet undone. */
 export function undoTarget(events: readonly EventLine[]): EventLine | null {
   const undone = undoneSeqs(events);

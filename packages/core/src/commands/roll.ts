@@ -823,7 +823,7 @@ export function decideRoll(
         ...(input.gm ? { gm: true } : {}),
         ...modData,
         ...(targetId !== null ? { target: targetId } : {}),
-        ...(force && fx ? { forced: true } : {}),
+        ...(force ? { forced: true } : {}),
         ...seenData,
         ...(fx?.data ?? {}),
       },
@@ -880,9 +880,10 @@ export function decideRoll(
       ...(input.gm ? { gm: true } : {}),
       ...modData,
       ...(targetId !== null ? { target: targetId } : {}),
-      ...(force && fx ? { forced: true } : {}),
-      // forced out of the target's reach: seen only by those who perceive the roller
-      ...(far ? { forced: true, far: true } : {}),
+      // a forced roll's reason is the GM's note; forced out of the target's reach (`far`), it is
+      // seen only by those who perceive the roller
+      ...(force ? { forced: true } : {}),
+      ...(far ? { far: true } : {}),
       ...seenData,
       ...(fx?.data ?? {}),
     },
