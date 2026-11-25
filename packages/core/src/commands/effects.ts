@@ -8,6 +8,7 @@ import {
 } from "../dice/expr.ts";
 import { type EntityHeader, MAX_CONDITIONS } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { roundsRefusal } from "../fight/roundsHolder.ts";
 import {
   DEFEATED,
   defeatAfter,
@@ -34,6 +35,7 @@ import {
   type Timer,
   type Told,
 } from "../state.ts";
+import type { CalendarDef } from "../time/calendar.ts";
 import { parseDuration } from "../time/duration.ts";
 import {
   defeatIn,
@@ -68,6 +70,9 @@ export interface EffectWorld {
   readonly minutesPerDay: number;
   /** The party, whose characters' counters the party sees. */
   readonly party?: readonly string[];
+  /** Who is where: what decides whether a holder takes part in the running fight (fight/roundsHolder.ts). */
+  readonly entities?: ReadonlyMap<string, Entity>;
+  readonly calendar?: CalendarDef | null;
   /** A --gm check: it may not take anyone out of the running fight, which every view shows. */
   readonly gm?: boolean;
 }
@@ -189,15 +194,19 @@ function bandRefusal(
             `The check's effect “${effectText(e)}” lasts rounds of a fight, and the combat module is off.`,
             "Switch it on with bardo module on combat.",
           );
-        if (
-          !world.engine.fight ||
-          !inFight(world.engine.fight).some((c) => c.id === id)
-        )
-          return refuse(
-            "NO_FIGHT",
-            `The check's effect “${effectText(e)}” lasts rounds of a fight its holder is in, and none is running.`,
-            "Roll it in a fight its holder is in (bardo fight start, or bardo fight join).",
-          );
+        const no = roundsRefusal(
+          holder,
+          {
+            fight: world.engine.fight,
+            clock: world.engine.clock,
+            entities: world.entities ?? new Map([[id, holder]]),
+            calendar: world.calendar ?? null,
+            party: world.party ?? [],
+          },
+          `The check's effect “${effectText(e)}”`,
+          "Roll it in a fight its holder takes part in (bardo fight start).",
+        );
+        if (no !== null) return no;
       }
       if (a.duration?.kind === "clock") {
         const d = parseDuration(a.duration.text, world.minutesPerDay);

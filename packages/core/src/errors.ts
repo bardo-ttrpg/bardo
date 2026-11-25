@@ -176,7 +176,10 @@ export const ERROR_CODES = {
     "refusal",
     "A --gm check may not take anyone out of the running fight: every view of the fight would show it. Roll it without --gm. Nothing was rolled.",
   ],
-  NOT_IN_FIGHT: ["refusal", "That combatant is not in the fight."],
+  NOT_IN_FIGHT: [
+    "refusal",
+    "That combatant is not in the fight, or a duration in rounds names a holder that takes no part in it.",
+  ],
   ALREADY_IN_FIGHT: ["refusal", "That combatant is already in the fight."],
   UNKNOWN_COUNTER: [
     "refusal",

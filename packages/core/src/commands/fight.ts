@@ -8,7 +8,6 @@ import {
 } from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { type FightSight, sightedCount } from "../fight/firstSight.ts";
 import {
   aggregateDamage,
   type FightCheck,
@@ -30,6 +29,7 @@ import {
   oneSideLeft,
   standingSide,
 } from "../fight/tracker.ts";
+import type { ViewCount } from "../fight/viewCount.ts";
 import { elementAt, isRecord } from "../guards.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import type { Rng } from "../rng.ts";
@@ -206,8 +206,8 @@ export function fightView(
   o: FightOutput,
   /** Whether the view knew of a condition just before this event, for the ones that ended. */
   knew?: (holder: string, condition: string) => boolean,
-  /** A player view's first sight of the fight, from which it counts rounds and turns (fight/firstSight.ts). */
-  sight: FightSight | null = null,
+  /** A player view's count of the fight, as it was shown it (fight/viewCount.ts); the truth when null. */
+  count: ViewCount | null = null,
 ) {
   const recorded = new Set(
     o.order.filter((c) => c.secretInit).map((c) => c.id),
@@ -215,7 +215,7 @@ export function fightView(
   const secretInit = (id: string) =>
     lens.kind !== "gm" &&
     (recorded.has(id) || secretStats(entities.get(id)).length > 0);
-  const counted = sightedCount(o, lens.kind === "gm" ? null : sight);
+  const counted = lens.kind === "gm" || count === null ? o : count;
   return {
     action: o.action,
     round: counted.round,

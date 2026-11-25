@@ -1013,7 +1013,12 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
 // whose effect lasts rounds); it may be started in both twins, the second alone running unseen
 // rounds, and Wren may walk in on it there (the twins' views count it from her first sight); a far
 // NPC's journey against the first twin's `time advance` of its length; an NPC's labelled plain
-// rolls and table rolls in front of the party. A fight is ended before a step of the party's own
+// rolls and table rolls in front of the party. Review m10-fixes-9 adds durations in rounds on the
+// place where Wren stands and on the lamp she carries, whose replies must read alike (a place or a
+// thing takes part in a fight held where it is), and pins Wren walking out of a fight both twins
+// have, the second alone running a round while she is away, and an undo of a turn she watched
+// after walking in: the party's views count only the rounds and turns they were shown. A fight
+// is ended before a step of the party's own
 // fight, an undo, or anything that would show the second twin's alone to the party.
 type Twin = "a" | "b";
 const UNSEEN_PLACES = {
@@ -1041,11 +1046,19 @@ const unseenStep = fc.oneof(
   fc.constant({ kind: "npc-give" as const }),
   fc.constant({ kind: "far-move" as const }),
   fc.constant({ kind: "walk-or-wait" as const }),
-  fc.constant({ kind: "wren-in" as const }),
-  fc.constant({ kind: "wren-back" as const }),
+  // walking in and out, the more often for fights both twins have (m10-fixes-9 P3-6)
+  { weight: 2, arbitrary: fc.constant({ kind: "wren-in" as const }) },
+  { weight: 2, arbitrary: fc.constant({ kind: "wren-back" as const }) },
   fc.constant({ kind: "npc-roll-label" as const }),
   fc.constant({ kind: "npc-table" as const }),
+  fc.constant({ kind: "rounds-place" as const }),
+  fc.constant({ kind: "rounds-thing" as const }),
 );
+/**
+ * Unseen-detail steps that are the same command in both twins and whose replies must read alike:
+ * a duration in rounds on Wren's place and on her lamp (m10-fixes-9 P2-3).
+ */
+const SAME_REPLY = new Set<string>(["rounds-place", "rounds-thing"]);
 /**
  * Steps only the pinned plays take: Bram, in the far fight, takes a condition lasting rounds, and
  * leaves the fight (m10-fixes-9 decision 1). Random plays could start them in one twin alone.
@@ -1126,6 +1139,18 @@ const unseenArgs = (
       return t === "a"
         ? ["time", "advance", "10m"]
         : ["move", "ula", "--to", where("ula") === "weir" ? "hweir" : "weir"];
+    // a duration in rounds on the place Wren stands at, and on the lamp she carries
+    case "rounds-place":
+      return [
+        "condition",
+        where("wren") ?? "lantern-inn",
+        "add",
+        "smoky",
+        "--for",
+        "1r",
+      ];
+    case "rounds-thing":
+      return ["condition", "lamp", "add", "flickering", "--for", "1r"];
     // Wren walks in where the far fight is, and back (P2-2)
     case "wren-in":
       return [
@@ -1429,6 +1454,8 @@ const unseenSetup = async (r: Run, t: Twin) => {
     `heat=${t === "a" ? 2 : 9}`,
   );
   await must("set", "orla", "pow=20", "--gm");
+  // Wren's lamp: a thing that takes part in a fight she is in, or one held where she stands
+  await must("add", "thing", "Tin Lamp", "--id", "lamp", "--at", "wren");
   // the charm Orla carries, and Ivo, who walks between two far places as far from his own
   await must("add", "thing", "Bone Charm", "--id", "charm", "--at", "orla");
   await must(
@@ -1684,23 +1711,28 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         !(m.unseen.kind === "wren-in" && moorChanged)
       ) {
         const codes: number[] = [];
+        const replies: string[] = [];
         for (const [r, t] of [
           [a, "a"],
           [b, "b"],
         ] as const) {
           dice.n = 100 + i;
-          codes.push(
-            (
-              await r.run(`u${i}`, [
-                ...unseenArgs(m.unseen, t, m.v, (id) => whereIn(r.dir, id)),
-                ...json,
-              ])
-            ).code,
-          );
+          const ran = await r.run(`u${i}`, [
+            ...unseenArgs(m.unseen, t, m.v, (id) => whereIn(r.dir, id)),
+            ...json,
+          ]);
+          codes.push(ran.code);
+          replies.push(r.norm(ran.stdout + ran.stderr));
         }
         tally.story++;
-        unseenTally.tried++;
-        if (codes.every((c) => c === 0)) unseenTally.took++;
+        if (SAME_REPLY.has(m.unseen.kind)) {
+          const what = `step ${i}: ${m.unseen.kind}`;
+          expect(codes[1], what).toBe(codes[0]);
+          expect(replies[1], what).toBe(replies[0]);
+        } else unseenTally.tried++;
+        if (SAME_REPLY.has(m.unseen.kind)) {
+          // a refusal there is the rule, not a step the twins failed to take
+        } else if (codes.every((c) => c === 0)) unseenTally.took++;
         // a step one twin alone took has changed Orla or Bram there
         else if (
           codes.some((c) => c === 0) &&
@@ -1967,6 +1999,48 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       unseen("npc-table"),
       withV(unseen("npc-table"), 1),
       seenStep(UNDO),
+    ],
+  ],
+  // m10-fixes-9 P2-1: the fight in both twins; Wren walks in, watches a turn and walks out; the
+  // second twin alone runs a round while she is away; she walks back in, and the party's views
+  // count only the turns they were shown; a duration in rounds on the moor and on her lamp, a seen
+  // turn that ends them, and the end
+  [
+    [
+      withFight(seenStep(JAB), running(0, true)),
+      unseen("wren-in"),
+      withFight(seenStep(cond("tamsin", "add", "prone")), running(0, true)),
+      unseen("wren-back"),
+      withFight(seenStep(cond("tamsin", "add", "prone")), running(1, true)),
+      unseen("wren-in"),
+      unseen("rounds-place"),
+      unseen("rounds-thing"),
+      withFight(seenStep(cond("tamsin", "add", "prone")), running(0, true)),
+      seenStep({ kind: "fight", action: "end" }),
+    ],
+  ],
+  // m10-fixes-9 P2-2: play 12's first three steps, then an undo, which takes back the turn Wren
+  // watched after walking in: the undone line keeps the count it was shown with
+  [
+    [
+      withFight(seenStep(JAB), running(2, true)),
+      unseen("wren-in"),
+      withFight(seenStep(cond("tamsin", "add", "prone")), running(1, true)),
+      seenStep(UNDO),
+    ],
+  ],
+  // m10-fixes-9 P2-3: durations in rounds on the inn and on Wren's lamp in the party's own fight;
+  // then, with a fight far off in the second twin alone, refused alike
+  [
+    [
+      seenStep({ kind: "fight", action: "start" }),
+      unseen("rounds-place"),
+      unseen("rounds-thing"),
+      seenStep({ kind: "fight", action: "turn" }),
+      seenStep({ kind: "fight", action: "end" }),
+      withFight(seenStep(TIME), running(1)),
+      unseen("rounds-place"),
+      unseen("rounds-thing"),
     ],
   ],
 ];

@@ -267,3 +267,248 @@ describe("the guide says what a reason shows", () => {
     expect(guide).toContain("join [--side] [--reason] [--force --reason]");
   });
 });
+
+/** Orla and a scarred man at the old mill, far from the party at the inn; rounds of 1m, unless not. */
+const mill = async (clock = true) => {
+  const dir = example();
+  await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+  await ok(
+    dir,
+    "add",
+    "npc",
+    "Vask",
+    "--id",
+    "scar",
+    "--at",
+    "old-mill",
+    "--shown-as",
+    "a scarred man",
+  );
+  if (clock) await ok(dir, "fight", "settings", "--round", "1m");
+  await bardoIn(dir, "setup", "done");
+  await ok(dir, "session", "start");
+  return dir;
+};
+const cut = (dir: string, to: string) =>
+  ok(dir, "move", "wren", "--to", to, "--force", "--reason", "scene cut");
+
+describe("P2: a player view counts only the rounds and turns it was shown", () => {
+  it("rounds that ran while the viewer was away do not count (the review's f1-away-rounds.sh)", async () => {
+    const twin = async (away: boolean) => {
+      const dir = await mill();
+      await cut(dir, "old-mill");
+      await ok(dir, "fight", "start", "orla", "scar", "--order", "orla,scar");
+      await ok(dir, "fight", "turn");
+      await cut(dir, "square");
+      // three rounds unseen in one twin, the same three minutes passed in the other
+      if (away) for (let i = 0; i < 6; i++) await ok(dir, "fight", "turn");
+      else for (let i = 0; i < 3; i++) await ok(dir, "time", "advance", "1m");
+      await cut(dir, "old-mill");
+      return dir;
+    };
+    const [a, b] = [await twin(true), await twin(false)];
+    await expectAlike(a, b);
+    expect(await text(a, "fight")).toMatch(/^Round 1: a scarred man's turn\./);
+    const fa = await ok(a, "fight");
+    expect([fa.data.round, fa.data.turns]).toEqual([1, 1]);
+    const [ta, tb] = [
+      await text(a, "fight", "turn"),
+      await text(b, "fight", "turn"),
+    ];
+    expect(norm(ta)).toBe(norm(tb));
+    const [ea, eb] = [
+      await text(a, "fight", "end"),
+      await text(b, "fight", "end"),
+    ];
+    expect(norm(ea)).toBe(norm(eb));
+    await expectAlike(a, b);
+    expect(await text(a, "history", "-n", "2")).toMatch(
+      /Round 2: Orla's turn[^\n]*\n\d+ fight: Fight ended after 2 round\(s\), 2 turn\(s\)/,
+    );
+    // the GM keeps the fight's own count
+    expect(await text(a, "history", "--gm", "-n", "1")).toMatch(
+      /Fight ended after 5 round\(s\), 8 turn\(s\)/,
+    );
+  }, 180_000);
+  it("an undone event keeps the count it was shown with, and gives no sight (the review's f3-undone-sight.sh)", async () => {
+    const twin = async (farTurns: number) => {
+      const dir = await mill(false);
+      await ok(dir, "fight", "start", "orla", "scar", "--order", "orla,scar");
+      for (let i = 0; i < farTurns; i++) await ok(dir, "fight", "turn");
+      await cut(dir, "old-mill");
+      await ok(dir, "fight", "turn");
+      await ok(dir, "fight", "end");
+      return dir;
+    };
+    const [a, b] = [await twin(4), await twin(0)];
+    await expectAlike(a, b);
+    const read = await text(a, "history", "-n", "2");
+    expect(read).toMatch(/Round 1: a scarred man's turn/);
+    expect(read).toMatch(/Fight ended after 1 round\(s\), 1 turn\(s\)/);
+    for (const step of [0, 1]) {
+      const [ua, ub] = [await text(a, "undo"), await text(b, "undo")];
+      expect(norm(ua), `undo ${step}`).toBe(norm(ub));
+      await expectAlike(a, b);
+    }
+    // nothing rewrote a line the party had read: each reads as it did, marked undone
+    const after = await text(a, "history", "-n", "4");
+    expect(after).toMatch(/Round 1: a scarred man's turn[^\n]*\[undone\]/);
+    expect(after).toMatch(
+      /Fight ended after 1 round\(s\), 1 turn\(s\)[^\n]*\[undone\]/,
+    );
+    expect(after).toMatch(
+      /Undid event \d+: Fight ended after 1 round\(s\), 1 turn\(s\)/,
+    );
+    expect(after).not.toMatch(/Round 3|3 round/);
+    // the fight runs on, and the party, still there, counts it from its first round again
+    expect(await text(a, "fight")).toMatch(/^Round 1: /);
+  }, 180_000);
+  it("a turn the view saw and the GM undid gives no sight to the next one", async () => {
+    const dir = example();
+    await bardoIn(dir, "setup", "done");
+    await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
+    await ok(dir, "fight", "turn");
+    await ok(dir, "fight", "turn");
+    expect(await text(dir, "history", "-n", "1")).toMatch(
+      /Round 2: Wren's turn/,
+    );
+    await ok(dir, "undo");
+    await ok(dir, "fight", "turn");
+    expect(await text(dir, "history", "-n", "1")).toMatch(
+      /Round 2: Wren's turn/,
+    );
+    await ok(dir, "fight", "end");
+    expect(await text(dir, "history", "-n", "1")).toMatch(
+      /Fight ended after 2 round\(s\), 2 turn\(s\)/,
+    );
+  });
+});
+
+describe("P2-3: a duration in rounds needs a fight its holder takes part in", () => {
+  /** The party's own fight at the inn: Wren against Hollis; the brass key in Wren's hands. */
+  const innFight = async () => {
+    const dir = await millFolk();
+    await ok(
+      dir,
+      "add",
+      "thing",
+      "Pewter Cup",
+      "--id",
+      "cup",
+      "--at",
+      "lantern-inn",
+    );
+    await ok(
+      dir,
+      "give",
+      "brass-key",
+      "--to",
+      "wren",
+      "--force",
+      "--reason",
+      "found it",
+    );
+    await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
+    return dir;
+  };
+  it("a place takes part in a fight held there, a thing in one where it lies or its carrier fights (the review's c1-rounds-place.sh)", async () => {
+    const dir = await innFight();
+    await ok(dir, "condition", "lantern-inn", "add", "on-fire", "--for", "3r");
+    await ok(dir, "condition", "brass-key", "add", "glowing", "--for", "2r");
+    await ok(dir, "condition", "cup", "add", "rattling", "--for", "1r");
+    // the fight's end ends them, as every condition lasting its rounds
+    await ok(dir, "fight", "end");
+    const end = await text(dir, "history", "--gm", "-n", "1");
+    expect(end).toMatch(/The Lantern Inn is no longer on-fire/);
+    expect(end).toMatch(/Brass Key is no longer glowing/);
+    expect(end).toMatch(/Pewter Cup is no longer rattling/);
+  });
+  it("a holder the party's fight does not involve is refused, with a hint that can be followed", async () => {
+    const dir = await innFight();
+    const place = await refused(
+      dir,
+      "condition",
+      "old-mill",
+      "add",
+      "burning",
+      "--for",
+      "2r",
+    );
+    expect(place.error.code).toBe("NOT_IN_FIGHT");
+    expect(place.error.message).toMatch(
+      /“old-mill” takes no part in the running fight/,
+    );
+    expect(place.error.hint).toMatch(/clock duration/);
+    // a thing lying far off, carried by no one in it
+    await ok(
+      dir,
+      "add",
+      "thing",
+      "Old Rope",
+      "--id",
+      "rope",
+      "--at",
+      "old-mill",
+    );
+    const thing = await refused(
+      dir,
+      "condition",
+      "rope",
+      "add",
+      "frayed",
+      "--for",
+      "2r",
+    );
+    expect(thing.error.code).toBe("NOT_IN_FIGHT");
+    expect(thing.error.hint).toMatch(/clock duration/);
+    // Hollis stands there but is out of it: the hint brings him in
+    await ok(dir, "fight", "leave", "hollis");
+    await ok(dir, "fight", "join", "tamsin");
+    const person = await refused(
+      dir,
+      "condition",
+      "hollis",
+      "add",
+      "dazed",
+      "--for",
+      "2r",
+    );
+    expect(person.error.code).toBe("NOT_IN_FIGHT");
+    expect(person.error.hint).toMatch(/bardo fight join hollis/);
+    await ok(dir, "fight", "join", "hollis");
+    await ok(dir, "condition", "hollis", "add", "dazed", "--for", "2r");
+  });
+  it("where the party's views show no fight, the refusal reads alike whether none runs or one runs far off", async () => {
+    const twin = async (far: boolean) => {
+      const dir = await millFolk();
+      if (far)
+        await ok(dir, "fight", "start", "orla", "vask", "--order", "orla,vask");
+      return dir;
+    };
+    const [a, b] = [await twin(true), await twin(false)];
+    for (const holder of ["lantern-inn", "wren", "hollis"]) {
+      const [ra, rb] = [
+        await refused(a, "condition", holder, "add", "dazed", "--for", "1r"),
+        await refused(b, "condition", holder, "add", "dazed", "--for", "1r"),
+      ];
+      expect(ra.error.code).toBe("NO_FIGHT");
+      expect(ra).toEqual(rb);
+    }
+    await expectAlike(a, b);
+  }, 60_000);
+});
+
+describe("the guide says the count and the holder rules", () => {
+  it("what a player view counts, and who takes part in a fight", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "The party's views count a fight's rounds and turns from what they were shown alone",
+    );
+    expect(guide).toContain(
+      "a character or NPC in it, a place where someone in it stands, or a thing lying at such a place or carried by someone in it",
+    );
+    expect(guide).toContain(
+      "it refuses `NO_FIGHT` in the same words whether none runs or one runs out of their sight",
+    );
+  });
+});

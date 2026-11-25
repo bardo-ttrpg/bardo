@@ -7,12 +7,8 @@ import {
   validKey,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
-import {
-  DEFEATED,
-  defeatAfter,
-  inFight,
-  oneSideLeft,
-} from "../fight/tracker.ts";
+import { roundsRefusal } from "../fight/roundsHolder.ts";
+import { DEFEATED, defeatAfter, oneSideLeft } from "../fight/tracker.ts";
 import { conditionWords } from "../log/heldText.ts";
 import { durationText, parseDurationText } from "../rules/effects.ts";
 import { MAX_CLOCK_MINUTES, MAX_TIMERS, type Timer } from "../state.ts";
@@ -352,11 +348,11 @@ export interface ConditionWorld {
  * whose start ends it. A refusal for a duration that cannot be kept.
  */
 export function timerFor(
-  holder: string,
+  holder: Entity,
   condition: string,
   text: string,
   ctx: CommitContext,
-  world: { readonly combatOn?: boolean; readonly minutesPerDay?: number },
+  world: Omit<ConditionWorld, "entity">,
 ): Timer | Refusal {
   const d = parseDurationText(text.trim().toLowerCase());
   if (d === null)
@@ -372,20 +368,29 @@ export function timerFor(
         "A duration in rounds counts the rounds of a fight, and the combat module is off.",
         "Switch it on with bardo module on combat, or give a clock duration (10m).",
       );
-    // the rounds of a fight its holder is not in are none of theirs: a fight elsewhere changes
-    // nothing (review m10-fixes-8 P2-1)
-    if (!engine.fight || !inFight(engine.fight).some((c) => c.id === holder))
-      return refuse(
-        "NO_FIGHT",
-        "A duration in rounds counts the rounds of a fight its holder is in, and none is running.",
-        "Give a clock duration (10m), or put them in the fight first (bardo fight start, or bardo fight join).",
-      );
-    return { holder, condition, round: engine.fight.round + d.rounds };
+    // the rounds of a fight its holder takes no part in are none of theirs: a fight elsewhere
+    // changes nothing (review m10-fixes-8 P2-1, m10-fixes-9 P2-3)
+    const no = roundsRefusal(
+      holder,
+      { fight: engine.fight, clock: engine.clock, ...world },
+      "A duration in rounds",
+      "Give a clock duration (10m), or start the fight first (bardo fight start).",
+    );
+    if (no !== null || !engine.fight) return no ?? refuse("NO_FIGHT");
+    return {
+      holder: holder.header.id,
+      condition,
+      round: engine.fight.round + d.rounds,
+    };
   }
   const p = parseDuration(d.text, world.minutesPerDay);
   if (!p.ok || engine.clock + p.minutes > MAX_CLOCK_MINUTES)
     return refuse("BAD_DURATION", "That duration is too long.");
-  return { holder, condition, minute: engine.clock + p.minutes };
+  return {
+    holder: holder.header.id,
+    condition,
+    minute: engine.clock + p.minutes,
+  };
 }
 
 /**
@@ -424,7 +429,7 @@ export function decideCondition(
   const engine = engineOf(ctx);
   const id = e.header.id;
   const timer =
-    forText === null ? null : timerFor(id, name, forText, ctx, world);
+    forText === null ? null : timerFor(e, name, forText, ctx, world);
   if (timer !== null && "_tag" in timer) return timer;
   const end = timer === null ? null : endOf(timer);
   const truthBefore = truthLayer(e.header.conditions, engine.timers, id, name);

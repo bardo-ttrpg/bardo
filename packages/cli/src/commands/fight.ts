@@ -11,19 +11,19 @@ import {
   type FightSettingsOutput,
   type FightView,
   fightEffectsOf,
+  fightLog,
   fightSeenBy,
   fightSettings,
-  fightSight,
   fightStatus,
   fightView,
   type Lens,
   oneSideLeft,
   parseEngine,
-  seenFightSight,
   seenOf,
+  seenViewCount,
   sidesOf,
-  sightLog,
   standingAt,
+  viewCount,
   voidedRolls,
 } from "@bardo/core";
 import { Effect } from "effect";
@@ -86,13 +86,13 @@ const fightCommitted = (
     const { map } = yield* store.entities;
     const { knew } = yield* beliefsBefore(store, lens, r.seq);
     const { events } = yield* store.logs;
-    // the reply counts the fight as the view's history does: from its first sight, if any; a
-    // fight the view never saw is the GM's, and its replies are the GM's to read
-    const sight = fightSight(sightLog(events.lines), lens.viewers, r.seq);
+    // the reply counts the fight as the view's history does: the rounds and turns it was shown;
+    // a fight the view was shown none of is the GM's, and its replies are the GM's to read
+    const count = viewCount(fightLog(events.lines), lens.viewers, r.seq);
     return {
       command: r.plan.command,
       revision: r.seq,
-      data: fightView(lens, map, r.plan.output, knew, sight),
+      data: fightView(lens, map, r.plan.output, knew, count),
       warnings: r.plan.warnings,
       text: (v) => [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
     } satisfies Shown<FightView>;
@@ -477,7 +477,7 @@ export const fight = Command.make("fight", { gm: gmFlag }, (input) =>
         map,
         { action: "status", ...fightStatus(engine.fight) },
         undefined,
-        seenFightSight(events.lines, lens.viewers, engine.fight),
+        seenViewCount(events.lines, lens.viewers),
       );
       return {
         command: "fight",

@@ -343,7 +343,7 @@ describe("P2-3: fight join is an arrival, refused NOT_HERE as fight start is", (
       "A newcomer joins where someone still in the fight stands, or `fight join` refuses `NOT_HERE` as `fight start` does",
     );
     expect(guide).toContain(
-      "its holder in that fight; otherwise it refuses `NO_FIGHT`, as when no fight runs",
+      "a holder that takes part in that fight, as for `condition --for 2r`",
     );
   });
 });

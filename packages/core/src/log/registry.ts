@@ -1,6 +1,6 @@
 import type { Scalar } from "../entity/entityFile.ts";
-import { type FightSight, sightedCount } from "../fight/firstSight.ts";
 import { fightEndText } from "../fight/tally.ts";
+import type { ViewCount } from "../fight/viewCount.ts";
 import { isRecord } from "../guards.ts";
 import type { Lens } from "../views/lens.ts";
 import type { EventLine } from "./events.ts";
@@ -50,10 +50,10 @@ export interface PlayerSummary<D> {
     toldTo?: readonly string[],
   ) => boolean;
   /**
-   * Of a fight's event: where the view first perceived that fight (fight/firstSight.ts), from
-   * which it counts the fight's rounds and turns; null when it never did.
+   * Of a fight's event: the fight's rounds and turns as the view was shown them, up to this event
+   * (fight/viewCount.ts); null when it was shown none of the fight.
    */
-  readonly fightSight: () => FightSight | null;
+  readonly fightCount: () => ViewCount | null;
   /** What the player views believed a party character's counter held before this event; `truth` when they knew of no --gm change. */
   readonly counterBefore: (
     holder: string,
@@ -210,18 +210,15 @@ const timePassed = (s: PlayerSummary<Data>): StandIn | null =>
     ? { command: "time", summary: `${s.data.passed}${endedSeen(s)}`, names: [] }
     : null;
 /**
- * A fight's turn: to those who see it, its round as they count it, from their first sight of the
- * fight (review m10-fixes-8 P2-2); to the rest, the time it ran (timePassed).
+ * A fight's turn: to those who see it, its round as they count it, from the rounds they were
+ * shown (review m10-fixes-9 P2-1); to the rest, the time it ran (timePassed).
  */
 const turnSeen = (s: PlayerSummary<Data>) => {
   if (!s.witnessed(s.data.witnesses)) return timePassed(s);
   const line = withEnded(s);
-  if (typeof s.data.round !== "number") return line;
-  const { round } = sightedCount(
-    { round: s.data.round, turns: 0 },
-    s.fightSight(),
-  );
-  return line.replace(/^Round \d+:/, `Round ${round}:`);
+  const count = s.fightCount();
+  if (typeof s.data.round !== "number" || count === null) return line;
+  return line.replace(/^Round \d+:/, `Round ${count.round}:`);
 };
 /** Names as a sentence's subject: "A", "A and B", "A, B and C". */
 const listed = (names: readonly string[]) =>
@@ -421,14 +418,11 @@ function fightEnd(s: PlayerSummary<Data>): string | null {
   if (!s.witnessed(s.data.witnesses)) return null;
   const d = s.data;
   if (!Array.isArray(d.checks)) return s.e.summary;
-  // the rounds and turns since the view first saw the fight (review m10-fixes-8 P2-2)
-  const counted = sightedCount(
-    {
-      round: typeof d.rounds === "number" ? d.rounds : 0,
-      turns: typeof d.turns === "number" ? d.turns : 0,
-    },
-    s.fightSight(),
-  );
+  // the rounds and turns the view was shown (review m10-fixes-9 P2-1)
+  const counted = s.fightCount() ?? {
+    round: typeof d.rounds === "number" ? d.rounds : 0,
+    turns: typeof d.turns === "number" ? d.turns : 0,
+  };
   const text = fightEndText(
     {
       rounds: counted.round,
