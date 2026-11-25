@@ -77,6 +77,7 @@ export const effectLines = (fx: EffectsView): string[] => [
     return `${head}: ${a.who.name} ${a.counter} ${a.before ?? "unset"} -> ${a.after}${dice}${a.after <= 0 ? " (0 or below)" : ""}.`;
   }),
   ...fx.defeated.map((d) => `${d.name} is defeated and out of the fight.`),
+  ...fx.ended.map((e) => `${e.who.name} is no longer ${e.condition}.`),
 ];
 
 export const roll = Command.make(

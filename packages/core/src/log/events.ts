@@ -343,6 +343,8 @@ export function rerollsOf(
   probe: string | null = null,
   /** The probe's sides, as its event will record them. */
   probeSides: RollSides | null = null,
+  /** False: the GM's key leaves the label out (labelledRepeatsOf). */
+  labels = true,
 ): Map<string, Reroll> {
   const { parting: story, putBack } = partingEvents(events, view);
   // a player view weighs a roll by no one (the GM's open dice, as ever) and the rolls of the events
@@ -377,7 +379,17 @@ export function rerollsOf(
       r.id === probe && probeSides !== null
         ? probeSides
         : ((bySeq.get(r.seq)?.data as RollSides | undefined) ?? { who: r.who });
-    const k = view.gm ? rollKey(r) : shownKey(r, sides, view.party);
+    const k = view.gm
+      ? labels
+        ? rollKey(r)
+        : rollKey({
+            who: r.who,
+            reason: r.reason,
+            expr: r.expr,
+            check: r.check,
+            ...(r.table === undefined ? {} : { table: r.table }),
+          })
+      : shownKey(r, sides, view.party);
     const prev = last.get(k);
     // the view left out a reason the GM gave one of them
     const unreasoned =
@@ -402,6 +414,28 @@ export function rerollsOf(
     last.set(k, r);
   }
   return out;
+}
+
+/**
+ * The GM's re-rolls a label alone parts: two rolls alike in all but their `--label`, with nothing
+ * between them. A label marks a separate roll for every view, but a label the party never reads
+ * (a --gm roll's) must not hide a peek from the GM (review m10-fixes-9 P3-3).
+ */
+export function labelledRepeatsOf(
+  dice: readonly DiceLine[],
+  events: readonly EventLine[],
+): Map<string, Reroll> {
+  const keyed = rerollsOf(dice, events, { gm: true });
+  const labels = new Map(
+    dice.flatMap((d) => (d.type === "roll" ? [[d.id, d.label]] : [])),
+  );
+  return new Map(
+    [...rerollsOf(dice, events, { gm: true }, null, null, false)].filter(
+      ([id, r]) =>
+        !keyed.has(id) &&
+        reasonKey(labels.get(id) ?? "") !== reasonKey(labels.get(r.of) ?? ""),
+    ),
+  );
 }
 
 /**

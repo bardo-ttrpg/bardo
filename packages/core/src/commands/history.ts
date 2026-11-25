@@ -204,6 +204,7 @@ export function historyView(
           : r.total,
       who: r.who,
       reason: r.reason === null ? null : lens.redact(r.reason),
+      ...(r.label === undefined ? {} : { label: lens.redact(r.label) }),
       check: r.check,
       ...(r.gm ? { gm: true } : {}),
       ...(r.table === undefined ? {} : { tableId: r.table }),

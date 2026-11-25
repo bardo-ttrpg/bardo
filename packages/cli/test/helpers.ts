@@ -1,6 +1,10 @@
 // Test helpers: run `bardo` in-process (fast, for property tests) or as a real process (for
 // locks, crashes and concurrency, which need separate processes).
-import { spawn, spawnSync } from "node:child_process";
+import {
+  type SpawnSyncOptionsWithStringEncoding,
+  spawn,
+  spawnSync,
+} from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -112,6 +116,23 @@ export function bardoIn(dir: string, ...args: string[]): Promise<Ran> {
   queue = next.catch(() => undefined);
   return next;
 }
+
+/** How long one spawned bin may run in a test before it is killed: a hang fails, never waits. */
+export const SPAWN_TIMEOUT = 20_000;
+
+/**
+ * spawnSync with a timeout: a synchronous spawn blocks the worker, so vitest's own timeout cannot
+ * fire while it waits. A child that outlives `ms` is killed (SIGTERM), and `error` says ETIMEDOUT.
+ */
+export const spawnBounded = (
+  command: string,
+  args: readonly string[],
+  options: Omit<
+    SpawnSyncOptionsWithStringEncoding,
+    "encoding" | "timeout"
+  > = {},
+  ms = SPAWN_TIMEOUT,
+) => spawnSync(command, args, { ...options, encoding: "utf8", timeout: ms });
 
 /** Runs the built bin as a separate process. */
 export function bardoBin(

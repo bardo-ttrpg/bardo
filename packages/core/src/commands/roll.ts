@@ -17,7 +17,14 @@ import {
   type TieRule,
 } from "../rules/rule.ts";
 import type { CalendarDef } from "../time/calendar.ts";
-import { endedData, endedSummary, endedWitnessed } from "../time/timers.ts";
+import {
+  type EndedSeen,
+  type EndedView,
+  endedData,
+  endedSummary,
+  endedView,
+  endedWitnessed,
+} from "../time/timers.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import { presentAt, together } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
@@ -53,6 +60,8 @@ export interface EffectsOutput {
   readonly defeated: readonly string[];
   /** Who saw the check: its sides and whoever was where they were; none for --gm. */
   readonly seen: readonly string[];
+  /** The durations in rounds a defeat it made ended, and who saw them end. */
+  readonly ended?: readonly EndedSeen[];
 }
 
 /** One roll's output; an opposed check has both sides' rolls and the winner. */
@@ -116,6 +125,8 @@ export interface EffectsView {
   readonly applied: readonly AppliedView[];
   readonly rolls: readonly ShownRoll[];
   readonly defeated: readonly Shown[];
+  /** What a defeat it made ended, of what the view knew of or saw this check give. */
+  readonly ended: EndedView;
 }
 type Shown = ReturnType<Lens["display"]>;
 
@@ -169,6 +180,22 @@ export function effectsView(
           .map((r) => shownRoll(lens, r))
       : [],
     defeated: saw ? o.defeated.map((id) => lens.display(id)) : [],
+    ended: saw
+      ? endedView(
+          o.ended ?? [],
+          lens,
+          (h, c) =>
+            !knew ||
+            knew(h, c) ||
+            o.applied.some(
+              (a) =>
+                a.kind === "condition" &&
+                a.op === "add" &&
+                a.who === h &&
+                a.condition === c,
+            ),
+        )
+      : [],
   };
 }
 
@@ -512,6 +539,26 @@ export function decideRoll(
       "REASON_REQUIRED",
       'roll --force puts the target out of reach aside, so it needs --reason "<why>".',
     );
+  // a plain roll about someone follows a check's reach rule: the target is where the roller is,
+  // or the GM forces it, and then it is the GM's alone (review m10-fixes-9 P3-2)
+  let far = false;
+  const reach = world.effects;
+  if (rule === null && target !== null && world.roller !== null && reach) {
+    const standing = standingAt(
+      reach.entities,
+      reach.calendar,
+      reach.engine.clock,
+    );
+    far =
+      target.header.id !== world.roller.header.id &&
+      !together(world.roller, target, standing);
+    if (far && !force)
+      return refuse(
+        "NOT_TOGETHER",
+        `${target.header.name} is not where ${world.roller.header.name} is, so a roll about them cannot be made from there.`,
+        'Move them together first, or use --force --reason "<why>" for story fiat.',
+      );
+  }
   const names = statNames(expr);
   const stats = statsOf(names, world.roller);
   if (isRefusal(stats)) return stats;
@@ -615,7 +662,11 @@ export function decideRoll(
       ? []
       : [
           ...new Set(
-            [world.roller, opposed?.opponent ?? null, target].flatMap((e) =>
+            [
+              world.roller,
+              opposed?.opponent ?? null,
+              far ? null : target,
+            ].flatMap((e) =>
               e
                 ? presentAt(
                     e,
@@ -649,6 +700,15 @@ export function decideRoll(
     head: string,
   ) => {
     if (applied === null || !effectWorld) return null;
+    // the durations in rounds a defeat ended, and who saw them end
+    const ended = endedWitnessed(
+      applied.ended,
+      effectWorld.entities,
+      applied.changes,
+      effectWorld.calendar,
+      effectWorld.engine.clock,
+      effectWorld.party ?? [],
+    );
     const output: EffectsOutput = {
       band,
       self: sides.self?.header.id ?? null,
@@ -657,6 +717,7 @@ export function decideRoll(
       rolls: applied.rolls,
       defeated: applied.defeated,
       seen,
+      ...(ended.length ? { ended } : {}),
     };
     const diceOf = (a: AppliedEffect) => {
       const r =
@@ -671,15 +732,6 @@ export function decideRoll(
         (id) => `${nameOf(id)} is defeated and out of the fight`,
       ),
     ];
-    // the durations in rounds a defeat ended, and who saw them end
-    const ended = endedWitnessed(
-      applied.ended,
-      effectWorld.entities,
-      applied.changes,
-      effectWorld.calendar,
-      effectWorld.engine.clock,
-      effectWorld.party ?? [],
-    );
     return {
       output,
       text: `${lines.length ? `; ${lines.join("; ")}` : ""}${endedSummary(ended, nameOf)}`,
@@ -829,6 +881,8 @@ export function decideRoll(
       ...modData,
       ...(targetId !== null ? { target: targetId } : {}),
       ...(force && fx ? { forced: true } : {}),
+      // forced out of the target's reach: seen only by those who perceive the roller
+      ...(far ? { forced: true, far: true } : {}),
       ...seenData,
       ...(fx?.data ?? {}),
     },

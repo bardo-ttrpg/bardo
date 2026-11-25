@@ -1,11 +1,10 @@
 // The README's quick start runs verbatim against the built bin: every command in its sh blocks,
 // in order, from a fresh folder, each exiting 0 (review m6 P2-2).
-import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { BIN, cleanup, hasBin, tempDir } from "./helpers.ts";
+import { BIN, cleanup, hasBin, spawnBounded, tempDir } from "./helpers.ts";
 
 const README = fileURLToPath(new URL("../../../README.md", import.meta.url));
 const made: string[] = [];
@@ -48,16 +47,22 @@ describe.skipIf(!hasBin() || process.platform === "win32")(
         );
         chmodSync(join(bin, "bardo"), 0o755);
         const script = ["set -e", ...lines].join("\n");
-        const began = Date.now();
-        const r = spawnSync("sh", ["-c", script], {
-          cwd: root,
-          encoding: "utf8",
-          env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
-        });
+        // killed before vitest's own timeout, which cannot fire while a spawn blocks
+        const r = spawnBounded(
+          "sh",
+          ["-c", script],
+          {
+            cwd: root,
+            env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+          },
+          README_TIMEOUT - 5_000,
+        );
+        expect(
+          r.error,
+          "the quick start did not finish in time",
+        ).toBeUndefined();
         expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
         expect(r.stdout).toMatch(/Recorded ev-\d+ at The Lantern Inn/);
-        // the timeout leaves room: the quick start takes well under a third of it
-        expect(Date.now() - began).toBeLessThan(README_TIMEOUT / 3);
       },
       README_TIMEOUT,
     );

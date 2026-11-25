@@ -235,7 +235,7 @@ const draftText = (d: SessionDraft) => {
     "Rolls",
     d.draftRolls.map(
       (r) =>
-        `${r.id} ${r.who ?? "GM"} ${r.expr} = ${r.total}${r.band ? ` (${r.band})` : ""}${r.reason ? `: ${r.reason}` : ""}`,
+        `${r.id} ${r.who ?? "GM"} ${r.expr} = ${r.total}${r.band ? ` (${r.band})` : ""}${r.label ? ` — ${r.label}` : ""}${r.reason ? `: ${r.reason}` : ""}`,
     ),
   );
   list(

@@ -209,6 +209,7 @@ export interface SessionDraft {
     readonly total: number | string;
     readonly band: string | null;
     readonly reason: string | null;
+    readonly label?: string;
   }[];
   readonly draftVisited: readonly Shown[];
   readonly draftMet: readonly Shown[];
@@ -307,6 +308,7 @@ export function sessionDraft(
       total: lens.kind !== "gm" && r.secretStat === true ? HIDDEN : r.total,
       band: r.band ?? null,
       reason: r.reason,
+      ...(r.label === undefined ? {} : { label: r.label }),
     })),
     draftVisited: visited.map((id) => lens.display(id)),
     draftMet: met.map((id) => lens.display(id)),

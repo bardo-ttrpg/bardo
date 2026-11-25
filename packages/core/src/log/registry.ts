@@ -335,6 +335,20 @@ interface QuestData {
   readonly gm: unknown;
 }
 
+/** The conditions a check's effects added, as `<holder>#<condition>`: its line shows each. */
+const gainedIn = (fx: Readonly<Record<string, unknown>>) =>
+  new Set(
+    (Array.isArray(fx.applied) ? fx.applied : []).flatMap((a) =>
+      isRecord(a) &&
+      a.kind === "condition" &&
+      a.op === "add" &&
+      typeof a.who === "string" &&
+      typeof a.condition === "string"
+        ? [`${a.who}#${a.condition}`]
+        : [],
+    ),
+  );
+
 /**
  * A check as a player view sees it: its effects worded by the belief rule (heldText.ts), from
  * `effects.head`, the summary before them; one without effects as it is.
@@ -352,8 +366,10 @@ function checkSeen(s: PlayerSummary<RollData>): string {
   const about = [s.data.who, s.data.vs, s.data.target];
   const why =
     typeof reason === "string" && aboutParty(s, ...about) ? ` (${reason})` : "";
-  // and what a defeat it made ended, as the view saw it end
-  return `${gmReasonOut(s, fx.head, ...about)}${lines.length ? `; ${lines.join("; ")}` : ""}${endedWords(s.e.data.ended, (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w), nameIn(s))}${why}`;
+  // and what a defeat it made ended, as the view saw it end: what the view knew of before, or a
+  // condition this same line shows it gain (review m10-fixes-9 P3-1)
+  const gained = gainedIn(fx);
+  return `${gmReasonOut(s, fx.head, ...about)}${lines.length ? `; ${lines.join("; ")}` : ""}${endedWords(s.e.data.ended, (h, c, w, told) => (s.knew(h, c, told) || gained.has(`${h}#${c}`)) && s.witnessed(w), nameIn(s))}${why}`;
 }
 
 /**
@@ -867,12 +883,13 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       gm: d.gm,
     }),
     // A GM-only roll (--gm) shows to no player view, whoever rolled it or was its target. A
-    // check shows to its sides and to those who stood where they were (`seen`).
+    // check shows to its sides and to those who stood where they were (`seen`). A plain roll
+    // forced out of its target's reach (`far`) is the GM's to the target's views.
     player: (s) =>
       s.data.gm !== true &&
       (s.seen(s.data.who) ||
         s.seen(s.data.vs) ||
-        s.seen(s.data.target) ||
+        (s.e.data.far !== true && s.seen(s.data.target)) ||
         s.witnessed(s.e.data.seen))
         ? checkSeen(s)
         : null,

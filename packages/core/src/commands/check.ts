@@ -24,7 +24,9 @@ import {
   type DiceLine,
   type EventLine,
   expectedHashes,
+  labelledRepeatsOf,
   type ParsedLog,
+  type Reroll,
   rerollBetween,
   rerollsOf,
   voidedRolls,
@@ -754,6 +756,11 @@ export function checkCampaign(input: CheckInput): CheckReport {
           ...(input.party ? { party: input.party } : {}),
         },
   );
+  // the GM's: two rolls a label alone parts (review m10-fixes-9 P3-3)
+  const labelled =
+    input.gm === true
+      ? labelledRepeatsOf(input.dice.lines, input.events.lines)
+      : new Map<string, Reroll>();
   // The party's counts, like its warnings, leave GM-only rolls out: they never learn one happened.
   let rolls = 0;
   let voidedSeen = 0;
@@ -773,6 +780,13 @@ export function checkCampaign(input: CheckInput): CheckReport {
       warn(
         "REROLL",
         `Roll ${d.id} repeats ${of.of} ${rerollBetween(of)}.`,
+        ".bardo/dice.jsonl",
+      );
+    const tagged = labelled.get(d.id);
+    if (tagged)
+      warn(
+        "LABELLED_REPEAT",
+        `Roll ${d.id} repeats ${tagged.of} ${rerollBetween(tagged)}, but for its label: make sure they are separate rolls.`,
         ".bardo/dice.jsonl",
       );
   }

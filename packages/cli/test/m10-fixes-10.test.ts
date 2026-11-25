@@ -512,3 +512,196 @@ describe("the guide says the count and the holder rules", () => {
     );
   });
 });
+
+describe("P3-1: a check that gives a duration in rounds and defeats its holder", () => {
+  it("shows the gain and its end in the line, the reply and the scene (the review's r3-gain-and-fall.sh)", async () => {
+    for (const order of [
+      ["hit: target gains dazed for 3r", "hit: target hp -50"],
+      ["hit: target hp -50", "hit: target gains dazed for 3r"],
+    ]) {
+      const dir = example();
+      await ok(dir, "fight", "settings", "--defeat", "hp<=0");
+      await ok(
+        dir,
+        "rules",
+        "add",
+        "fell",
+        "--roll",
+        "1d20+10",
+        "--band",
+        "12+:hit",
+        "--band=-11:miss",
+        ...order.flatMap((e) => ["--effect", e]),
+      );
+      await ok(dir, "rules", "approve", "fell");
+      await bardoIn(dir, "setup", "done");
+      await ok(dir, "fight", "start", "wren", "tamsin", "hollis");
+      const reply = await text(
+        dir,
+        "roll",
+        "--check",
+        "fell",
+        "--who",
+        "hollis",
+        "--target",
+        "wren",
+      );
+      expect(reply).toMatch(/Wren is now dazed \(for 3r\)/);
+      expect(reply).toMatch(/Wren is no longer dazed\./);
+      for (const view of [[], ["--as", "wren"], ["--as", "tamsin"]]) {
+        const line = await text(dir, "history", "-n", "1", ...view);
+        expect(line).toMatch(/Wren is now dazed \(3r\)/);
+        expect(line).toMatch(
+          /Wren is defeated and out of the fight; Wren is no longer dazed/,
+        );
+      }
+      expect(await text(dir, "scene")).toMatch(
+        /Wren \[wren\][^\n]*\[defeated\]/,
+      );
+      expect(await text(dir, "scene")).not.toMatch(/Wren \[wren\][^\n]*dazed/);
+    }
+  });
+});
+
+describe("P3-2: --target on a plain roll follows a check's reach rule", () => {
+  it("a far roll about a party character refuses NOT_TOGETHER and records nothing (the review's l1-target-far.sh)", async () => {
+    const dir = await millFolk();
+    const before = await text(dir, "history", "--gm", "-n", "300");
+    const r = await refused(
+      dir,
+      "roll",
+      "1d20",
+      "--who",
+      "orla",
+      "--target",
+      "wren",
+      "--reason",
+      "does the curse find Wren",
+    );
+    expect(r.error.code).toBe("NOT_TOGETHER");
+    expect(r.error.hint).toMatch(/--force --reason/);
+    expect(await text(dir, "history", "--gm", "-n", "300")).toBe(before);
+    const f = await refused(
+      dir,
+      "roll",
+      "1d20",
+      "--who",
+      "orla",
+      "--target",
+      "wren",
+      "--force",
+    );
+    expect(f.error.code).toBe("REASON_REQUIRED");
+  });
+  it("forced, it is the GM's: no player view shows it, and it makes no one known", async () => {
+    const a = await millFolk();
+    const b = await millFolk();
+    await ok(
+      a,
+      "roll",
+      "1d20",
+      "--who",
+      "orla",
+      "--target",
+      "wren",
+      "--force",
+      "--reason",
+      "does the curse find Wren",
+    );
+    await expectAlike(a, b);
+    expect(await text(a, "history", "--gm", "-n", "1")).toMatch(
+      /orla rolled 1d20/,
+    );
+  }, 60_000);
+  it("a roll about someone beside the roller is shown as before", async () => {
+    const dir = await millFolk();
+    await ok(
+      dir,
+      "roll",
+      "1d20",
+      "--who",
+      "hollis",
+      "--target",
+      "wren",
+      "--reason",
+      "does Hollis notice Wren",
+    );
+    expect(await text(dir, "history", "-n", "1", "--as", "wren")).toMatch(
+      /hollis rolled 1d20 = \d+ \(does Hollis notice Wren\)/i,
+    );
+  });
+  it("the guide says so", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      'on a plain roll, as for a check\'s target, the target must be where the roller is (`NOT_TOGETHER`) unless `--force --reason "<why>"`, and a forced one is yours: no player view shows it)',
+    );
+  });
+});
+
+describe("P3-3: a roll's label shows everywhere the roll does, and never hides a re-roll from the GM", () => {
+  it("history --rolls and the draft's Rolls show the label", async () => {
+    const dir = await millFolk();
+    await ok(
+      dir,
+      "roll",
+      "1d6",
+      "--who",
+      "wren",
+      "--reason",
+      "swing",
+      "--label",
+      "second swing",
+    );
+    expect(await text(dir, "history", "--rolls", "-n", "1")).toMatch(
+      /^r-\d+ wren 1d6 = \d+ — second swing \(swing\)$/m,
+    );
+    const rolls = await ok(dir, "history", "--rolls", "-n", "1");
+    expect(JSON.stringify(rolls.data)).toContain('"label":"second swing"');
+    expect(await text(dir, "session", "draft")).toMatch(
+      /^- r-\d+ wren 1d6 = \d+ — second swing: swing$/m,
+    );
+  });
+  it("check --gm lists a pair that differs only in its label as a labelled repeat (the review's l2-label-key.sh)", async () => {
+    const dir = await millFolk();
+    await ok(
+      dir,
+      "roll",
+      "1d6",
+      "--who",
+      "wren",
+      "--reason",
+      "swing",
+      "--gm",
+      "--label",
+      "peek",
+    );
+    await ok(dir, "roll", "1d6", "--who", "wren", "--reason", "swing");
+    const gm = await ok(dir, "check", "--gm");
+    expect(JSON.stringify(gm.data)).toMatch(/"rerolls":0/);
+    expect(await text(dir, "check", "--gm")).toMatch(/LABELLED_REPEAT/);
+    // the party's check and the plain pair are as before
+    expect(await text(dir, "check")).not.toMatch(/LABELLED_REPEAT/);
+    const plain = await millFolk();
+    await ok(
+      plain,
+      "roll",
+      "1d6",
+      "--who",
+      "wren",
+      "--reason",
+      "swing",
+      "--gm",
+    );
+    await ok(plain, "roll", "1d6", "--who", "wren", "--reason", "swing");
+    expect(JSON.stringify((await ok(plain, "check", "--gm")).data)).toMatch(
+      /"rerolls":1/,
+    );
+    expect(await text(plain, "check", "--gm")).not.toMatch(/LABELLED_REPEAT/);
+  });
+  it("the guide's --label row says so", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "`bardo check --gm` still lists two rolls alike but for their labels, as a labelled repeat",
+    );
+  });
+});
