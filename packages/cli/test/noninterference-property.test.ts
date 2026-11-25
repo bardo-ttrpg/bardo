@@ -1021,7 +1021,10 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
 // is ended before a step of the party's own
 // fight, an undo, or anything that would show the second twin's alone to the party. Review
 // m10-fixes-10 pins Wren's lamp leaving that fight in her hands, as she walks back from it and
-// after she has joined it and left, before the second twin alone runs a round.
+// after she has joined it and left, before the second twin alone runs a round. Review
+// m10-fixes-11 adds Hollis's forced rolls and checks about party characters, whose reasons are
+// the GM's, two in a row, and Bram leaving the fight both twins have and joining it again behind
+// Orla, which the party must not read as a round it could not see pass.
 type Twin = "a" | "b";
 const UNSEEN_PLACES = {
   a: { start: "fen", away: "sanctum" },
@@ -1055,6 +1058,11 @@ const unseenStep = fc.oneof(
   fc.constant({ kind: "npc-table" as const }),
   fc.constant({ kind: "rounds-place" as const }),
   fc.constant({ kind: "rounds-thing" as const }),
+  // m10-fixes-11 P2-1 and P3-1: forced rolls about a party character, whose reasons are the GM's,
+  // and Bram leaving the far fight both twins have and joining it again behind Orla
+  fc.constant({ kind: "forced-roll" as const }),
+  fc.constant({ kind: "forced-check" as const }),
+  fc.constant({ kind: "bram-behind" as const }),
 );
 /**
  * Unseen-detail steps that are the same command in both twins and whose replies must read alike:
@@ -1071,7 +1079,8 @@ type PinnedUnseen = {
     | "bram-leaves"
     | "far-turn"
     | "wren-joins"
-    | "wren-leaves";
+    | "wren-leaves"
+    | "orsk-joins";
 };
 type UnseenStep =
   | (typeof unseenStep extends fc.Arbitrary<infer U> ? U : never)
@@ -1163,6 +1172,46 @@ const unseenArgs = (
       ];
     case "rounds-thing":
       return ["condition", "lamp", "add", "flickering", "--for", "1r"];
+    // Hollis's forced roll about far-off or nearby party characters: the reason is the GM's
+    case "forced-roll":
+      return [
+        "roll",
+        "1d6",
+        "--who",
+        "hollis",
+        "--target",
+        "wren",
+        "--force",
+        "--reason",
+        why(t, "scrying", v),
+      ];
+    case "forced-check":
+      return [
+        "roll",
+        "--check",
+        "jab",
+        "--who",
+        "hollis",
+        "--target",
+        "tamsin",
+        "--force",
+        "--reason",
+        why(t, "curse", v),
+      ];
+    // after `fight leave bram` (unseenPlay): Bram joins the far fight again, behind the last
+    // one in it (behind)
+    case "bram-behind":
+      return ["fight", "join", "bram", "--after", "orla"];
+    // Orsk joins the far fight both twins have from wherever he is, by the GM's fiat
+    case "orsk-joins":
+      return [
+        "fight",
+        "join",
+        "scar",
+        "--force",
+        "--reason",
+        why(t, "oath", v),
+      ];
     // Wren walks in where the far fight is, and back (P2-2)
     case "wren-in":
       return [
@@ -1631,6 +1680,19 @@ const stateOf = (dir: string) =>
 /** Whether the far fight (Orla's and Bram's) runs in a twin. */
 const farIn = (dir: string) =>
   stateOf(dir).fight?.order.some((c) => c.id === "orla") === true;
+/** Whether Bram is still in the far fight in a twin. */
+const bramIn = (dir: string) =>
+  stateOf(dir).fight?.order.find((c) => c.id === "bram")?.left === null;
+/** Bram joining the far fight again behind the last one still in it but him. */
+const behind = (dir: string) => [
+  "fight",
+  "join",
+  "bram",
+  "--after",
+  stateOf(dir)
+    .fight?.order.filter((c) => c.id !== "bram" && c.left === null)
+    .at(-1)?.id ?? "orla",
+];
 /** Where someone stands, by their file. */
 const whereIn = (dir: string, id: string) =>
   /\nat: ([a-z0-9_-]+)\n/.exec(
@@ -1720,7 +1782,12 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         );
       } else if (
         stillUnseen(a.dir, m.unseen.kind) &&
-        !(m.unseen.kind === "wren-in" && moorChanged)
+        !(m.unseen.kind === "wren-in" && moorChanged) &&
+        // Bram rejoins only a far fight both twins have, and only from in it
+        !(
+          m.unseen.kind === "bram-behind" &&
+          !(farIn(a.dir) && farIn(b.dir) && bramIn(a.dir) && bramIn(b.dir))
+        )
       ) {
         const codes: number[] = [];
         const replies: string[] = [];
@@ -1728,9 +1795,13 @@ const unseenPlay = async (play: readonly Mixed[]) => {
           [a, "a"],
           [b, "b"],
         ] as const) {
+          if (m.unseen.kind === "bram-behind")
+            await r.must(`u${i}`, "fight", "leave", "bram");
           dice.n = 100 + i;
           const ran = await r.run(`u${i}`, [
-            ...unseenArgs(m.unseen, t, m.v, (id) => whereIn(r.dir, id)),
+            ...(m.unseen.kind === "bram-behind"
+              ? behind(r.dir)
+              : unseenArgs(m.unseen, t, m.v, (id) => whereIn(r.dir, id))),
             ...json,
           ]);
           codes.push(ran.code);
@@ -2081,6 +2152,38 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       unseen("wren-back"),
       withFight(seenStep(cond("tamsin", "add", "prone")), running(1, true)),
       seenStep(TIME),
+    ],
+  ],
+  // m10-fixes-11 P2-1 (z5-forced-reroll-key.sh): Hollis's forced rolls and checks about Wren and
+  // Tamsin, twice each; the first twin's reasons match, the second's differ, and no player view
+  // shows either, so their re-roll marks read alike
+  [
+    [
+      unseen("forced-roll"),
+      withV(unseen("forced-roll"), 1),
+      unseen("forced-check"),
+      withV(unseen("forced-check"), 1),
+    ],
+  ],
+  // m10-fixes-11 P3-1 (z7-round-rejoin.sh): Orsk joins the fight both twins have, Bram, Orla and
+  // a scarred man; Wren walks in, joins and leaves it at Bram's turn, and walks back; the turn
+  // passes to Orla, the second twin alone runs two whole rounds, and Bram leaves and joins again
+  // behind the scarred man, whose turn comes next; Wren walks in again to his turn in the same
+  // order in both, which she cannot tell from a fight that ran no round
+  [
+    [
+      withFight(seenStep(JAB), running(0, true)),
+      unseen("orsk-joins"),
+      unseen("wren-in"),
+      unseen("wren-joins"),
+      unseen("wren-leaves"),
+      unseen("wren-back"),
+      unseen("far-turn"),
+      withFight(seenStep(cond("tamsin", "add", "prone")), running(3, true)),
+      unseen("bram-behind"),
+      unseen("far-turn"),
+      unseen("wren-in"),
+      unseen("far-turn"),
     ],
   ],
 ];
