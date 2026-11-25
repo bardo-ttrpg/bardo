@@ -353,6 +353,15 @@ describe("P2-1: a duration in rounds ends when its holder stops taking part in t
     await farTurns(a, b, 4);
     await expectAlike(a, b);
   }, 120_000);
+  it("a thing carried off on a journey: its light ends in the journey", async () => {
+    const dir = await walkIn();
+    await ok(dir, "travel", "wren", "--to", "ford");
+    expect(await last(dir, "--as", "wren")).toMatch(
+      /; Lamp is no longer glowing$/,
+    );
+    expect(roundsOf(dir, "lamp")).toEqual([]);
+    expect(roundsOf(dir, "old-mill")).toHaveLength(1);
+  }, 60_000);
   it("a thing whose carrier left the fight takes part while it is at the fight's place, and stops when carried off (the review's k2b-leaver-lamp.sh)", async () => {
     const [a, b] = [await innFight(), await innFight()];
     for (const dir of [a, b]) {
