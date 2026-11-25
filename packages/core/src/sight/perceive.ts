@@ -1,4 +1,5 @@
 import type { CampaignConfig } from "../campaign/config.ts";
+import { fightStatus, secretStats } from "../commands/fight.ts";
 import {
   type EventContext,
   eventContext,
@@ -6,13 +7,30 @@ import {
   shownEvent,
 } from "../commands/history.ts";
 import { lineNames, wentOn } from "../commands/named.ts";
+import {
+  believedHeld,
+  playerSheetValues,
+  type SceneTiming,
+} from "../commands/scene.ts";
+import { believedFacts, type factHistory } from "../commands/set.ts";
+import { quantityOf } from "../entity/entityFile.ts";
 import { isRefusal } from "../errors.ts";
-import type { Claim } from "../knowledge/knowledge.ts";
+import { DEFEATED } from "../fight/tracker.ts";
+import { seenViewCount, viewCount } from "../fight/viewCount.ts";
+import { type Claim, visibleClaims } from "../knowledge/knowledge.ts";
 import type { DiceLine, EventLine, RollLine } from "../log/events.ts";
 import type { HeldChange } from "../log/heldChanges.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf, isStoryEvent } from "../log/registry.ts";
-import { believedCounter, knewBefore } from "../views/held.ts";
+import { stripGmOnly } from "../secrets.ts";
+import type { EngineState } from "../state.ts";
+import { shownConditions } from "../time/masks.ts";
+import {
+  believedCounter,
+  believedCounters,
+  type HeldHistory,
+  knewBefore,
+} from "../views/held.ts";
 import {
   HIDDEN,
   type Lens,
@@ -20,11 +38,17 @@ import {
   type ViewSpec,
 } from "../views/lens.ts";
 import { lensFor, lensViewers } from "../views/viewLens.ts";
+import { fightSeenBy } from "../world/perception.ts";
 import type { Entity } from "../world.ts";
 import {
   namePart,
   nameToken,
   PARTY_VIEWER,
+  type PresentFight,
+  type PresentHeld,
+  type PresentRef,
+  type PresentScene,
+  type PresentSight,
   reasonPart,
   type SeenEvent,
   type Sight,
@@ -256,6 +280,14 @@ function sightOf(
   const unrecorded = shown === null && spec?.unrecorded?.(e.data) === true;
   // news of a condition reaches the view's beliefs even where it read no line of the event
   const conditions = conditionNews(e, real, context);
+  // a fight event's line counts the fight as the view was shown it, as the log stood then
+  const fight =
+    e.command === "fight" &&
+    shown !== null &&
+    !shown.standIn &&
+    e.data.action !== "settings"
+      ? viewCount(context.fights, real.viewers, e.seq)
+      : null;
   if (
     shown === null &&
     weighed.length === 0 &&
@@ -309,6 +341,7 @@ function sightOf(
     ...(unrecorded ? { parts: true as const } : {}),
     ...(own.length ? { dice: own.map((d) => dieOf(d, e, real)) } : {}),
     ...(conditions.length ? { conditions } : {}),
+    ...(fight === null ? {} : { fight }),
   };
 }
 
@@ -316,9 +349,10 @@ function sightOf(
  * What event `e` told the view of conditions (Sight.conditions): its entries in the log's
  * condition history (views/held.ts heldHistory: the changes in the party's world, then what the
  * event's meetings showed, then what learn --condition told), each that one of the view's
- * characters had, with those characters. A meeting that shows someone else without a condition
- * the view did not believe they had is no news to it: the history names every condition the log
- * ever gave them there, and the view knows nothing of those it never saw.
+ * characters had, with those characters. That someone else is without a condition the view did
+ * not believe they had is no news to it, whether a meeting shows it or a change it never knew of
+ * ends: the history names every condition the log ever gave them, and the view knows nothing of
+ * those it never saw.
  */
 function conditionNews(
   e: EventLine,
@@ -335,7 +369,7 @@ function conditionNews(
       if (!by.length) continue;
       const self = lens.viewers.includes(c.holder);
       const end = c.toldEnd === true && !told.some((w) => by.includes(w));
-      const news = self || c.observed !== true || c.after || (held && !end);
+      const news = self || c.after || (held && !end);
       if (!end) {
         held = c.after;
         told = c.told === true ? by : [];
@@ -659,3 +693,184 @@ export const sawGoOut = (
     return s !== null && s.line !== null && s.names.some((n) => n.id === id);
   };
 };
+
+/** What a player view's scene is perceived in: the campaign as it stands now, people where they stand. */
+export interface PresentWorld {
+  readonly config: CampaignConfig;
+  /** Each where they stand now, routines included (world/routines.ts standingAt). */
+  readonly entities: ReadonlyMap<string, Entity>;
+  /** The view's characters' knowledge claims. */
+  readonly claims: readonly Claim[];
+  readonly facts: ReturnType<typeof factHistory>;
+  readonly held: HeldHistory;
+  readonly timing: SceneTiming;
+}
+
+/**
+ * What the player view `lens` perceives of the present (PresentSight), worked out when the view
+ * is read: the places where its characters stand, with their exits, people and things; and for
+ * one character's view, its sheet and what it knows. How long a condition has left is the
+ * party's world's time where the view has the latest news of it, or the time learn --condition
+ * told it (commands/scene.ts believedHeld).
+ */
+export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
+  const { config, entities } = world;
+  const ref = (e: Entity): PresentRef => ({
+    id: e.header.id,
+    kind: e.header.kind,
+    ...(quantityOf(e.header) > 1 ? { stackSize: quantityOf(e.header) } : {}),
+  });
+  const text = (body: string) => lens.tokenize(stripGmOnly(body).trim());
+  const held = (e: Entity): PresentHeld => {
+    const b = believedHeld(e, lens.viewers, world.timing, world.held);
+    const left = b.conditions.flatMap((c) => {
+      const t = b.left.get(c);
+      return t === undefined ? [] : [{ condition: c, left: t }];
+    });
+    return {
+      ...(lens.viewers.includes(e.header.id)
+        ? {
+            own: shownConditions(
+              e.header.id,
+              e.header.conditions,
+              world.timing.engine.masks,
+            ),
+          }
+        : {}),
+      ...(left.length ? { left } : {}),
+    };
+  };
+  const byId = (a: Entity, b: Entity) => (a.header.id < b.header.id ? -1 : 1);
+  const [viewer] = lens.viewers;
+  const me =
+    lens.kind === "character" && viewer !== undefined
+      ? entities.get(viewer)
+      : undefined;
+  const scene = (placeId: string | null): PresentScene => {
+    const place = placeId === null ? undefined : entities.get(placeId);
+    const here =
+      placeId === null
+        ? []
+        : [...entities.values()]
+            .sort(byId)
+            .filter((e) => e.header.at === placeId);
+    return {
+      place: place ? { ...ref(place), text: text(place.body) } : null,
+      exits: (place?.header.exits ?? []).map((x) => {
+        const to = entities.get(x.to);
+        return to
+          ? { ...ref(to), minutes: x.minutes }
+          : { id: x.to, kind: "place", minutes: x.minutes };
+      }),
+      present: here
+        .filter(
+          (e) =>
+            (e.header.kind === "character" || e.header.kind === "npc") &&
+            e.header.id !== me?.header.id,
+        )
+        .map((e) => ({ ...ref(e), text: text(e.body), ...held(e) })),
+      things: here.filter((e) => e.header.kind === "thing").map(ref),
+    };
+  };
+  const party = config.party.map((id) => {
+    const at = entities.get(id)?.header.at ?? null;
+    return { id, at: at !== null && lens.knows(at) ? at : null };
+  });
+  if (!me) {
+    const places = [
+      ...new Set(
+        config.party.flatMap((id) => {
+          const at = entities.get(id)?.header.at;
+          return at ? [at] : [];
+        }),
+      ),
+    ];
+    return { party, scenes: places.map(scene) };
+  }
+  const id = me.header.id;
+  const sheetValues = playerSheetValues(me, entities, lens);
+  return {
+    party,
+    scenes: [scene(me.header.at)],
+    sheet: {
+      id,
+      facts: sheetValues(believedFacts(me, [id], world.facts, world.claims)),
+      // a party character's counters as the party believes them: never a --gm change (views/held.ts)
+      counters: sheetValues(
+        config.party.includes(id)
+          ? believedCounters(me, world.held)
+          : me.header.counters,
+      ),
+      carrying: [...entities.values()]
+        .filter((e) => e.header.kind === "thing" && e.header.at === id)
+        .sort(byId)
+        .map(ref),
+      ...held(me),
+    },
+    knowledge: visibleClaims(world.claims, { kind: "player", id })
+      .map(({ claim }) => ({
+        id: claim.id,
+        text: claim.asserts ?? "",
+        mode: claim.mode,
+        distrusted: claim.state === "distrusted",
+      }))
+      .filter((k) => k.text !== ""),
+  };
+}
+
+/**
+ * The running fight as the player view `lens` perceives it now (PresentFight); null when no fight
+ * runs, or none it perceives (world/perception.ts fightSeenBy): one it sees nothing of is no
+ * fight to it.
+ */
+export function perceiveFight(
+  world: {
+    readonly config: CampaignConfig;
+    /** Each where they stand now, routines included. */
+    readonly entities: ReadonlyMap<string, Entity>;
+    readonly engine: EngineState;
+    readonly events: readonly EventLine[];
+  },
+  lens: Lens,
+): PresentFight | null {
+  const f = world.engine.fight;
+  if (!f || !fightSeenBy(lens.viewers, f, world.entities, world.config.party))
+    return null;
+  const status = fightStatus(f);
+  const count = seenViewCount(world.events, lens.viewers);
+  const events = world.events;
+  const sawOut = sawGoOut(
+    events,
+    f.started,
+    viewerOfLens(lens),
+    lens.party,
+    legacyPerceiver(lens, () => eventContext(events, []), {
+      events,
+      dice: [],
+    }),
+  );
+  const recorded = new Set(
+    status.order.filter((c) => c.secretInit).map((c) => c.id),
+  );
+  const secretInit = (id: string) =>
+    recorded.has(id) || secretStats(world.entities.get(id)).length > 0;
+  return {
+    round: count.round,
+    turns: count.turns,
+    current: status.current,
+    order: status.order.map(({ secretInit: _s, ...seen }) => {
+      // one the view did not see go reads as it last saw them: still in the fight
+      const { reason: _gone, ...still } = seen;
+      const c = !seen.in && !sawOut(seen.id) ? { ...still, in: true } : seen;
+      // why someone outside the party left is the GM's note, unless Bardo's own defeat took them out
+      const { reason: _why, ...open } = c;
+      const note =
+        "reason" in c && typeof c.reason === "string" && c.reason !== DEFEATED;
+      return {
+        ...(lens.party.includes(c.id) || !note ? c : open),
+        init: c.init !== null && secretInit(c.id) ? HIDDEN : c.init,
+      };
+    }),
+    ...(status.standing === undefined ? {} : { standing: status.standing }),
+  };
+}

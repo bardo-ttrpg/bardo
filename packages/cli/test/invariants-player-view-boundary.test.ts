@@ -54,6 +54,7 @@ describe("the player views read sights alone", () => {
         "known.ts",
         "reply.ts",
         "rerolls.ts",
+        "scene.ts",
         "stall.ts",
         "undo.ts",
       ]),

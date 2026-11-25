@@ -151,7 +151,8 @@ describe("conditions from before this rule", () => {
     await ok(dir, "condition", "hollis", "add", "drunk");
     await ok(dir, "condition", "wren", "add", "tired");
     const log = join(dir, ".bardo/events.jsonl");
-    // as main wrote them: the holder alone witnessed it, and no `had`
+    // as main wrote them: the holder alone witnessed it, no `had`, and no sights, which main
+    // never stored
     writeFileSync(
       log,
       read(dir, ".bardo/events.jsonl")
@@ -161,8 +162,9 @@ describe("conditions from before this rule", () => {
           const e = JSON.parse(l);
           if (e.command !== "condition") return l;
           const { had: _had, ...data } = e.data;
+          const { sights: _sights, ...old } = e;
           return JSON.stringify({
-            ...e,
+            ...old,
             data: { ...data, witnesses: [data.id] },
           });
         })

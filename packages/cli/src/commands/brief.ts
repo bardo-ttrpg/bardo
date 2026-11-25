@@ -14,7 +14,6 @@ import {
   eventContext,
   eventFor,
   factHistory,
-  fightSeenBy,
   fightStatus,
   fightView,
   formatDuration,
@@ -35,7 +34,9 @@ import {
   modulesOn,
   parseEngine,
   perceivedBy,
+  perceiveFight,
   placeOf,
+  playerFight,
   questLine,
   questList,
   readSessionZero,
@@ -46,7 +47,6 @@ import {
   search,
   seenHistory,
   seenSinceLines,
-  seenViewCount,
   shownEvent,
   sightLogOf,
   standingAt,
@@ -215,23 +215,26 @@ export const brief = Command.make(
           );
         }
         sections.push({ title: "Now", lines: now, priority: 1 });
-        if (
-          engine.fight &&
-          isModuleOn(config, "combat") &&
-          (gm ||
-            fightSeenBy(lens.viewers, engine.fight, standing, config.party))
-        )
+        // a player view's fight is its sight of the present, as bardo fight shows it (ADR 0007)
+        const fight =
+          !engine.fight || !isModuleOn(config, "combat")
+            ? null
+            : gm
+              ? fightView(lens, v.entities, {
+                  action: "status",
+                  ...fightStatus(engine.fight),
+                })
+              : (() => {
+                  const seen = perceiveFight(
+                    { config, entities: standing, engine, events: v.events },
+                    lens,
+                  );
+                  return seen === null ? null : playerFight(seen, lens);
+                })();
+        if (fight !== null)
           sections.push({
             title: "The fight",
-            lines: fightLines(
-              fightView(
-                lens,
-                v.entities,
-                { action: "status", ...fightStatus(engine.fight) },
-                undefined,
-                seenViewCount(v.events, lens.viewers),
-              ),
-            ),
+            lines: fightLines(fight),
             priority: 2,
           });
         const recap = lastRecapped(v.sessions);

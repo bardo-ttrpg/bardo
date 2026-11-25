@@ -11,17 +11,27 @@ import { join } from "node:path";
 import {
   believedConditions,
   believedCounter,
+  CALENDAR_PATH,
   type Claim,
   type DiceLine,
+  defaultEngine,
   type Entity,
   type EventLine,
   eventContext,
   eventFor,
+  factHistory,
+  fightLog,
+  fightSeenBy,
+  fightStatus,
+  fightView,
   heldHistory,
   historyView,
+  isModuleOn,
   lastTouches,
+  legacyPerceiver,
   lineNames,
   makeLens,
+  minutesPerDay,
   namedInLog,
   parseConfig,
   parseDiceLine,
@@ -29,18 +39,30 @@ import {
   parseEntityFile,
   parseEventLine,
   parseKnowledge,
+  perceiveFight,
+  perceivePresent,
+  playerFight,
+  playerScene,
+  readCalendar,
+  redactStrings,
+  sawGoOut,
+  sceneView,
   seenConditions,
   seenCounters,
   seenHistory,
   seenSince,
   seenSinceLines,
   seenStalls,
+  seenViewCount,
   seesEvent,
   shownConditions,
   shownEvent,
   sightLogOf,
+  standingAt,
   undoneAsSeen,
   undoneSeqs,
+  viewCount,
+  viewerOfLens,
 } from "@bardo/core";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -103,15 +125,28 @@ function load(dir: string) {
     const k = parseKnowledge(read(`knowledge/${id}.md`));
     return k.ok ? [...k.claims] : [];
   };
+  const calendar = readCalendar(
+    isModuleOn(c.config, "calendar") ? read(CALENDAR_PATH) || null : null,
+  ).calendar;
   let engine: ReturnType<typeof parseEngine> = null;
   try {
     engine = parseEngine(JSON.parse(read(".bardo/state.json")));
   } catch {}
-  return { events, dice: rolls, config: c.config, entities, claimsOf, engine };
+  return {
+    events,
+    dice: rolls,
+    config: c.config,
+    entities,
+    claimsOf,
+    engine,
+    calendar,
+  };
 }
 
 /** How many believed conditions the comparison read: a play that met none proves nothing of them. */
 const conditionChecks = { n: 0 };
+/** How many running fights a view saw: a play with none proves nothing of the fight view. */
+const fightChecks = { n: 0 };
 
 const strip = (events: readonly EventLine[]): EventLine[] =>
   events.map(({ sights: _, ...e }) => e);
@@ -212,6 +247,77 @@ function compare(dir: string, step: string) {
       ).toEqual([...was.told].sort());
       conditionChecks.n += now.conditions.length;
     }
+    // scene, scene --as and the sheet: from the sight of the present and the sight log, against
+    // the old scene from the GM's world
+    const sceneWorld = {
+      config: w.config,
+      entities: standingAt(w.entities, w.calendar, w.engine?.clock ?? 0),
+      claims,
+      facts: factHistory(bare),
+      held,
+      timing: {
+        engine: w.engine ?? defaultEngine,
+        minutesPerDay: minutesPerDay(w.calendar),
+      },
+    };
+    expect(
+      JSON.stringify(
+        playerScene(
+          perceivePresent(sceneWorld, lens),
+          log,
+          { view: lens.view, members: lens.viewers },
+          { ...lens, redactView: (x) => redactStrings(lens, x) },
+        ),
+      ),
+      `${step}: ${who} scene`,
+    ).toBe(JSON.stringify(sceneView(sceneWorld, lens)));
+    // the fight: each fight line's count as the view was shown it, as the log stood then; and
+    // bardo fight (and the brief's fight) from the sight of the present, against the old view
+    const fights = fightLog(bare);
+    for (const s of log)
+      if (s.sight.fight !== undefined)
+        expect(s.sight.fight, `${step}: ${who} count at ${s.seq}`).toEqual(
+          viewCount(fights, viewers, s.seq),
+        );
+    const engine = w.engine ?? defaultEngine;
+    const f = engine.fight;
+    const present = perceiveFight(
+      {
+        config: w.config,
+        entities: sceneWorld.entities,
+        engine,
+        events: w.events,
+      },
+      lens,
+    );
+    const seesFight =
+      f !== null &&
+      fightSeenBy(viewers, f, sceneWorld.entities, w.config.party);
+    expect(present !== null, `${step}: ${who} sees the fight`).toBe(seesFight);
+    if (f !== null && present !== null) {
+      fightChecks.n++;
+      const old = fightView(
+        lens,
+        w.entities,
+        { action: "status", ...fightStatus(f) },
+        undefined,
+        seenViewCount(w.events, viewers),
+        sawGoOut(
+          w.events,
+          f.started,
+          viewerOfLens(lens),
+          lens.party,
+          legacyPerceiver(lens, () => eventContext(w.events, []), {
+            events: w.events,
+            dice: [],
+          }),
+        ),
+      );
+      expect(
+        JSON.stringify(playerFight(present, lens)),
+        `${step}: ${who} fight`,
+      ).toBe(JSON.stringify(old));
+    }
     // check's stall counts
     const stalls = seenStalls(log);
     const shows = (e: EventLine) => eventFor(lens, e, old) !== null;
@@ -304,6 +410,22 @@ const STEPS: readonly (readonly string[])[] = [
   ["move", "hollis", "--to", "square"],
   ["condition", "hollis", "add", "wary", "--for", "5m"],
   ["condition", "wren", "add", "hidden", "--for", "5m"],
+  ["add", "npc", "Orla", "--id", "orla", "--at", "old-mill"],
+  ["add", "npc", "Vask", "--id", "vask", "--at", "old-mill"],
+  ["fight", "start", "orla", "vask", "--order", "orla,vask"],
+  ["fight", "turn", "--note", "far"],
+  ["fight", "leave", "vask", "--reason", "fled"],
+  ["fight", "end"],
+  ["move", "hollis", "--to", "lantern-inn"],
+  ["fight", "start", "wren", "hollis", "--order", "wren,hollis"],
+  ["fight", "turn"],
+  ["move", "wren", "--to", "square"],
+  ["fight", "turn"],
+  ["fight", "leave", "hollis", "--reason", "a secret wound"],
+  ["move", "wren", "--to", "lantern-inn"],
+  ["fight", "join", "hollis"],
+  ["fight", "turn"],
+  ["fight", "end"],
   ["thread", "add", "The bell was stolen."],
   ["thread", "add", "Hollis waters the ale.", "--gm"],
   ["quest", "step", "q0", "Ask the miller"],
@@ -321,11 +443,13 @@ describe("the player views from sights print what the old views printed", () => 
     cpSync(copyExample(), dir, { recursive: true });
     await bardoIn(dir, "setup", "done");
     conditionChecks.n = 0;
+    fightChecks.n = 0;
     for (const args of STEPS) {
       await bardoIn(dir, ...args);
       compare(dir, args.join(" "));
     }
     expect(conditionChecks.n).toBeGreaterThan(0);
+    expect(fightChecks.n).toBeGreaterThan(0);
   }, 300_000);
 
   it("on random plays", async () => {

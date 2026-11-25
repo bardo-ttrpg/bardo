@@ -22,9 +22,10 @@ import {
   legacyPerceiver,
   oneSideLeft,
   parseEngine,
+  perceiveFight,
+  playerFight,
   sawGoOut,
   seenOf,
-  seenViewCount,
   sidesOf,
   standingAt,
   viewCount,
@@ -45,6 +46,7 @@ import {
   many,
   opt,
   partyReply,
+  partySightOf,
   replyGmFlag,
   requireModule,
   type Shown,
@@ -55,7 +57,22 @@ import {
 } from "./shared.ts";
 import { clockGmFlag, endedLines, firedLines } from "./time.ts";
 
-export const fightLines = (v: FightView) => {
+/** What fightLines reads of a fight: the GM's FightView, or a player view's (playerFight). */
+export type FightStatusView = Pick<
+  FightView,
+  "round" | "current" | "standing"
+> & {
+  readonly order: readonly {
+    readonly id?: string | undefined;
+    readonly name: string;
+    readonly init: number | string | null;
+    readonly in: boolean;
+    readonly reason?: string | null;
+    readonly side?: string;
+  }[];
+};
+
+export const fightLines = (v: FightStatusView) => {
   const sides = [...new Set(v.order.flatMap((c) => (c.side ? [c.side] : [])))];
   return [
     `Round ${v.round}${v.current ? `: ${v.current.name}'s turn` : ": whoever had the turn has left; bardo fight turn passes it on"}.`,
@@ -138,7 +155,11 @@ const fightCommitted = (
     // the reply is the party's sight of the event (docs/perception.md, "Replies"): a fight it
     // does not see replies with only what it read in its place, or nothing; --gm in full
     const seen = yield* partyReply(store, lens, r.seq, r.plan.command);
-    const count = viewCount(fightLog(events.lines), lens.viewers, r.seq);
+    // its count is the one the party's sight of it holds: the fight as the party was shown it
+    const count =
+      lens.kind === "gm"
+        ? null
+        : ((yield* partySightOf(store, r.seq))?.fight ?? null);
     return {
       command: r.plan.command,
       revision: r.seq,
@@ -527,31 +548,34 @@ export const fight = Command.make("fight", { gm: gmFlag }, (input) =>
       const { map } = yield* store.entities;
       const { calendar } = yield* calendarOf(store);
       const config = yield* store.config;
-      // a fight none of the view perceives is none to it (core world/perception.ts)
-      if (
-        !engine.fight ||
-        (lens.kind !== "gm" &&
-          !fightSeenBy(
-            lens.viewers,
-            engine.fight,
-            standingAt(map, calendar, engine.clock),
-            config.party,
-          ))
-      )
+      const { events } = yield* store.logs;
+      // a player view's fight is its sight of the present (ADR 0007): a fight none of the view
+      // perceives is none to it (core world/perception.ts)
+      const seen =
+        lens.kind === "gm"
+          ? null
+          : perceiveFight(
+              {
+                config,
+                entities: standingAt(map, calendar, engine.clock),
+                engine,
+                events: events.lines,
+              },
+              lens,
+            );
+      if (!engine.fight || (lens.kind !== "gm" && seen === null))
         return yield* bardoError(
           "NO_FIGHT",
           undefined,
           "Start one with bardo fight start <ids...>.",
         );
-      const { events } = yield* store.logs;
-      const data = fightView(
-        lens,
-        map,
-        { action: "status", ...fightStatus(engine.fight) },
-        undefined,
-        seenViewCount(events.lines, lens.viewers),
-        sawOutIn(events.lines, lens, engine.fight.started),
-      );
+      const data: FightStatusView =
+        seen === null
+          ? fightView(lens, map, {
+              action: "status",
+              ...fightStatus(engine.fight),
+            })
+          : playerFight(seen, lens);
       return {
         command: "fight",
         revision: st.revision,
@@ -559,7 +583,7 @@ export const fight = Command.make("fight", { gm: gmFlag }, (input) =>
         // one side standing: the guide says `bardo fight` warns it
         warnings: oneSideLeft(engine.fight),
         text: (v) => fightLines(v).join("\n"),
-      } satisfies Shown<FightView>;
+      } satisfies Shown<FightStatusView>;
     }),
   ),
 ).pipe(

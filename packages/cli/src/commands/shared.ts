@@ -430,6 +430,22 @@ export const partySeen = (store: Store) =>
     };
   });
 
+/** The sight log of the player view `lens` (sightLogOf), its characters' `claims` read for old events; empty without a log. */
+export const sightLogFor = (
+  store: Store,
+  lens: Lens,
+  claims: readonly Claim[],
+) =>
+  Effect.gen(function* () {
+    const logs = yield* Effect.result(store.logs);
+    if (logs._tag === "Failure") return [];
+    return sightLogOf(lens, {
+      events: logs.success.events.lines,
+      dice: logs.success.dice.lines,
+      claims,
+    });
+  });
+
 /** The party's sight log (sightLogOf); empty without a party lens or a log. */
 export const partySightLog = (store: Store) =>
   Effect.gen(function* () {

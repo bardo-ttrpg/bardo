@@ -1161,6 +1161,18 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
 // forced checks with effects at someone far, a hidden-name NPC or one never met, and by someone
 // far at a party character, and the party learning that hidden name later.
 type Twin = "a" | "b";
+/** The command a step's arguments run: `fight turn`, `move`, `time advance`. */
+const SUBCOMMANDS = new Set([
+  "fight",
+  "time",
+  "quest",
+  "thread",
+  "clue",
+  "table",
+  "world",
+]);
+const commandOf = (args: readonly string[]) =>
+  SUBCOMMANDS.has(args[0] ?? "") ? args.slice(0, 2).join(" ") : (args[0] ?? "");
 const UNSEEN_PLACES = {
   a: { start: "fen", away: "sanctum" },
   // Orsk's starts are the twins' own places: the moor, where Orla and Bram are, reads alike
@@ -2093,6 +2105,7 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       ) {
         const codes: number[] = [];
         const replies: string[] = [];
+        const commands: string[] = [];
         for (const [r, t] of [
           [a, "a"],
           [b, "b"],
@@ -2100,14 +2113,16 @@ const unseenPlay = async (play: readonly Mixed[]) => {
           if (m.unseen.kind === "bram-behind")
             await r.must(`u${i}`, "fight", "leave", "bram");
           dice.n = 100 + i;
-          const ran = await r.run(`u${i}`, [
+          const args = [
             ...(m.unseen.kind === "bram-behind"
               ? behind(r.dir)
               : unseenArgs(m.unseen, t, m.v, (id) => whereIn(r.dir, id))),
             ...json,
-          ]);
+          ];
+          const ran = await r.run(`u${i}`, args);
           codes.push(ran.code);
           replies.push(r.norm(ran.stdout + ran.stderr));
+          commands.push(commandOf(args));
         }
         tally.story++;
         const what = `step ${i}: ${m.unseen.kind}`;
@@ -2115,9 +2130,11 @@ const unseenPlay = async (play: readonly Mixed[]) => {
           expect(codes[1], what).toBe(codes[0]);
           expect(replies[1], what).toBe(replies[0]);
         } else unseenTally.tried++;
-        // a reply is a player view (docs/perception.md, "Replies"): a step both twins took reads
-        // alike in both, though what the GM typed differs in what no party member perceives
-        if (codes.every((c) => c === 0)) {
+        // a reply is a player view (docs/perception.md, "Replies"): a step both twins took with
+        // the same command reads alike in both, though what the GM typed differs in what no party
+        // member perceives (a step that is another command in each, a walk against a wait, is
+        // another reply to what the GM typed)
+        if (codes.every((c) => c === 0) && commands[0] === commands[1]) {
           expect(replies[1], `${what} (reply)`).toBe(replies[0]);
           unseenTally.replies++;
         }

@@ -49,6 +49,8 @@ export interface Sight {
    * heldHistory, the same rule). A view's belief of conditions is the fold of these.
    */
   readonly conditions?: readonly SightCondition[];
+  /** Of a fight's start, turn, join, leave or end: the view's count of that fight as its line was written. */
+  readonly fight?: { readonly round: number; readonly turns: number };
 }
 
 /** One piece of news of a condition: a change, or what was seen or told of it then. */
@@ -238,4 +240,82 @@ export interface SeenEvent {
   /** The clock's minute it happened at: everyone lives through the one clock. */
   readonly minute: number;
   readonly sight: Sight;
+}
+
+/**
+ * What one viewer perceives of the present (docs/perception.md, "Presence"): where its
+ * characters stand, and at each such place the place, its exits, the people and the things there
+ * (routines included), each as the viewer perceives them; for one character's view, its sheet
+ * too. Only perceive.ts makes one, when a view is read: the present is no event, so it is never
+ * stored. Entities are ids, and texts hold name tokens, resolved as the view names them.
+ */
+export interface PresentSight {
+  readonly party: readonly {
+    readonly id: string;
+    /** Where they stand, when the view knows that place; else null. */
+    readonly at: string | null;
+  }[];
+  readonly scenes: readonly PresentScene[];
+  readonly sheet?: PresentSheet;
+  readonly knowledge?: readonly {
+    readonly id: string;
+    readonly text: string;
+    readonly mode: string;
+    readonly distrusted: boolean;
+  }[];
+}
+
+export interface PresentRef {
+  readonly id: string;
+  readonly kind: string;
+  /** A stack of things: how many (absent for one). */
+  readonly stackSize?: number;
+}
+
+/** What a viewer perceives of someone's conditions now, beside what its sights told it. */
+export interface PresentHeld {
+  /** One of the view's own characters: the conditions they have now in the party's world. */
+  readonly own?: readonly string[];
+  /** How long each condition the view has the latest news of has left. */
+  readonly left?: readonly {
+    readonly condition: string;
+    readonly left: string;
+  }[];
+}
+
+export interface PresentScene {
+  readonly place: (PresentRef & { readonly text: string }) | null;
+  readonly exits: readonly (PresentRef & { readonly minutes: number | null })[];
+  readonly present: readonly (PresentRef &
+    PresentHeld & { readonly text: string })[];
+  readonly things: readonly PresentRef[];
+}
+
+/** One character's sheet, as that character reads it: its facts and counters as it believes them. */
+export interface PresentSheet extends PresentHeld {
+  readonly id: string;
+  readonly facts: Readonly<Record<string, string | number | boolean>>;
+  readonly counters: Readonly<Record<string, string | number | boolean>>;
+  readonly carrying: readonly PresentRef[];
+}
+
+/**
+ * The running fight as a player view perceives it now (perceive.ts perceiveFight): its round and
+ * turns as the view was shown them, whose turn it is, and the order as the view last saw each
+ * combatant: one it did not see go reads as still in, an initiative a secret stat made is
+ * hidden, and why someone outside the party left is not said unless Bardo's own defeat took them.
+ */
+export interface PresentFight {
+  readonly round: number;
+  readonly turns: number;
+  readonly current: string | null;
+  readonly order: readonly {
+    readonly id: string;
+    readonly init: number | "[hidden]" | null;
+    readonly in: boolean;
+    readonly reason?: string | null;
+    readonly side?: string;
+  }[];
+  /** The side still standing alone, when one is. */
+  readonly standing?: string;
 }

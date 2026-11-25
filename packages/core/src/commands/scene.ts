@@ -85,7 +85,7 @@ const toldTimer = (
  * their scene: the time learn --condition told one of them while that is their latest news of it,
  * else the party's world's (time/masks.ts) where they saw the latest change.
  */
-const believedHeld = (
+export const believedHeld = (
   e: Entity,
   viewers: readonly string[],
   timing: SceneTiming | undefined,
@@ -321,6 +321,38 @@ function placeScene(
   };
 }
 
+/**
+ * A sheet's facts or counters as a player view reads them: none of the character's own secret
+ * keys, a value too short to hide anywhere it stands hidden, the rest redacted.
+ */
+export const playerSheetValues = (
+  me: Entity,
+  entities: ReadonlyMap<string, Entity>,
+  lens: Lens,
+) => {
+  const norm = (v: Scalar) => String(v).trim().normalize("NFC").toLowerCase();
+  const short = new Set(
+    [...entities.values()]
+      .flatMap((e) => Object.values(e.header.secret))
+      .filter((v) => secretFit(v) === "short")
+      .map(norm),
+  );
+  return (o: Readonly<Record<string, Scalar>>) =>
+    redactKeys(
+      lens,
+      Object.fromEntries(
+        Object.entries(o)
+          .filter(([k]) => !Object.hasOwn(me.header.secret, k))
+          .map(([k, v]) => [
+            k,
+            typeof v !== "boolean" && short.has(norm(v))
+              ? HIDDEN
+              : lens.redactValue(v),
+          ]),
+      ),
+    );
+};
+
 /** The scene through `lens` (views/viewLens.ts builds it, and refuses a view first). */
 export function sceneView(
   world: {
@@ -380,29 +412,10 @@ export function sceneView(
     });
   }
   const id = me.header.id;
-  const norm = (v: Scalar) => String(v).trim().normalize("NFC").toLowerCase();
-  const short = new Set(
-    [...entities.values()]
-      .flatMap((e) => Object.values(e.header.secret))
-      .filter((v) => secretFit(v) === "short")
-      .map(norm),
-  );
   const sheetValues = (o: Readonly<Record<string, Scalar>>) =>
     lens.view === "gm"
       ? values(lens, o)
-      : redactKeys(
-          lens,
-          Object.fromEntries(
-            Object.entries(o)
-              .filter(([k]) => !Object.hasOwn(me.header.secret, k))
-              .map(([k, v]) => [
-                k,
-                typeof v !== "boolean" && short.has(norm(v))
-                  ? HIDDEN
-                  : lens.redactValue(v),
-              ]),
-          ),
-        );
+      : playerSheetValues(me, entities, lens)(o);
   const carrying = [...entities.values()]
     .filter((e) => e.header.kind === "thing" && e.header.at === id)
     .sort(byId)
