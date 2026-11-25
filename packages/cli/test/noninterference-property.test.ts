@@ -1026,7 +1026,9 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
 // the GM's, two in a row, and Bram leaving the fight both twins have and joining it again behind
 // Orla, which the party must not read as a round it could not see pass. Review m10-fixes-12 adds
 // forced rolls whose targets differ between the twins where the party cannot tell them apart:
-// two people it never met, and two hidden ones beside it shown alike.
+// two people it never met, and two hidden ones beside it shown alike. Review m10-fixes-13 adds
+// forced checks with effects at someone far, a hidden-name NPC or one never met, and by someone
+// far at a party character, and the party learning that hidden name later.
 type Twin = "a" | "b";
 const UNSEEN_PLACES = {
   a: { start: "fen", away: "sanctum" },
@@ -1069,18 +1071,31 @@ const unseenStep = fc.oneof(
   // can tell them apart: two people the party never met, or two hidden ones shown alike
   fc.constant({ kind: "forced-far" as const }),
   fc.constant({ kind: "forced-hooded" as const }),
+  // m10-fixes-13 P1-1 and P2-1: a forced roll or check about the far veiled woman (a hidden name)
+  // or Ansel (never met), a far one of them at Tamsin, and the party learning her name
+  fc.constant({ kind: "forced-veiled" as const }),
+  fc.constant({ kind: "forced-far-check" as const }),
+  fc.constant({ kind: "far-roller" as const }),
+  fc.constant({ kind: "learn-veiled" as const }),
 );
 /**
  * Unseen-detail steps that are the same command in both twins and whose replies must read alike:
  * a duration in rounds on Wren's place and on her lamp (m10-fixes-9 P2-3).
  */
-const SAME_REPLY = new Set<string>(["rounds-place", "rounds-thing"]);
+const SAME_REPLY = new Set<string>([
+  "rounds-place",
+  "rounds-thing",
+  "learn-veiled",
+]);
 /**
  * Steps only the pinned plays take: Bram, in the far fight, takes a condition lasting rounds, and
  * leaves the fight (m10-fixes-9 decision 1). Random plays could start them in one twin alone.
  */
 type PinnedUnseen = {
-  readonly kind:
+  readonly kind: // the veiled woman comes to the inn, Hollis rolls about her there, and she goes back
+    | "veiled-here"
+    | "veiled-roll"
+    | "veiled-away"
     | "bram-dazed"
     | "bram-leaves"
     | "far-turn"
@@ -1230,6 +1245,86 @@ const unseenArgs = (
         "--force",
         "--reason",
         why(t, "curse", v),
+      ];
+    // Hollis's forced roll, or check with effects, about the veiled woman, far at the tor, or in
+    // the second twin's first notes Ansel there, whom the party never meets: no line names either
+    case "forced-veiled":
+      return [
+        "roll",
+        "1d6",
+        "--who",
+        "hollis",
+        "--target",
+        t === "b" && v === 0 ? "ansel" : "veiled",
+        "--force",
+        "--reason",
+        why(t, "veil", v),
+      ];
+    case "forced-far-check":
+      return [
+        "roll",
+        "--check",
+        "jab",
+        "--who",
+        "hollis",
+        "--target",
+        t === "b" && v === 0 ? "ansel" : "veiled",
+        "--force",
+        "--reason",
+        why(t, "hex", v),
+      ];
+    // one of them, far at the tor, casts at Tamsin: the party reads someone
+    case "far-roller":
+      return [
+        "roll",
+        "--check",
+        "jab",
+        "--who",
+        t === "b" && v === 0 ? "veiled" : "ansel",
+        "--target",
+        "tamsin",
+        "--force",
+        "--reason",
+        why(t, "curse", v),
+      ];
+    case "learn-veiled":
+      return [
+        "learn",
+        "wren",
+        "The veiled woman is Sister Maud.",
+        "--name",
+        "veiled",
+      ];
+    case "veiled-here":
+      return [
+        "move",
+        "veiled",
+        "--to",
+        "lantern-inn",
+        "--force",
+        "--reason",
+        "a visit",
+      ];
+    case "veiled-roll":
+      return [
+        "roll",
+        "1d6",
+        "--who",
+        "hollis",
+        "--target",
+        "veiled",
+        "--reason",
+        "does he know her",
+      ];
+    case "veiled-away":
+      return [
+        "move",
+        "veiled",
+        "--to",
+        "tor",
+        "--force",
+        "--reason",
+        "she goes home",
       ];
     // after `fight leave bram` (unseenPlay): Bram joins the far fight again, behind the last
     // one in it (behind)
@@ -1568,6 +1663,26 @@ const unseenSetup = async (r: Run, t: Twin) => {
   await must("add", "place", "High Weir", "--id", "hweir", "--exit", "weir:10");
   await must("add", "place", "Low Weir", "--id", "weir", "--exit", "hweir:10");
   await must("add", "npc", "Ula", "--id", "ula", "--at", "weir");
+  // at a far tor, Sister Maud, shown as a veiled woman, and Ansel, neither ever met
+  await must("add", "place", "Grey Tor", "--id", "tor", "--exit", "ford:10");
+  for (const [name, id, shown] of [
+    ["Sister Maud", "veiled", "a veiled woman"],
+    ["Ansel", "ansel", null],
+  ] as const)
+    await must(
+      "add",
+      "npc",
+      name,
+      "--id",
+      id,
+      "--at",
+      "tor",
+      ...(shown === null ? [] : ["--shown-as", shown]),
+      "--counter",
+      "hp=30",
+      "--counter",
+      "pow=20",
+    );
   // a second hidden NPC at the inn, shown as the pilgrim is
   await must(
     "add",
@@ -1674,6 +1789,10 @@ const UNSEEN_VIEWS = (): string[][] => [
     "blow",
     "omen",
     "round",
+    "maud",
+    "veiled",
+    "ansel",
+    "someone",
   ].map((w) => ["search", w]),
 ];
 
@@ -2222,6 +2341,29 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       unseen("forced-hooded"),
       withV(unseen("forced-hooded"), 1),
       unseen("forced-roll"),
+      seenStep({ kind: "session", action: "end" }),
+    ],
+  ],
+  // m10-fixes-13 P1-1 and P2-1 (r15b, r10, r13, r16): the veiled woman visits the inn, where
+  // Hollis rolls about her, and goes back to the tor; forced rolls and checks about her or, in the
+  // second twin, about Ansel, whom the party never met; checks by one of them at Tamsin; then the
+  // party learns her name, and it all comes again
+  [
+    [
+      seenStep({ kind: "session", action: "start" }),
+      unseen("veiled-here"),
+      unseen("veiled-roll"),
+      unseen("veiled-away"),
+      unseen("forced-veiled"),
+      unseen("forced-far-check"),
+      withV(unseen("forced-far-check"), 1),
+      unseen("far-roller"),
+      withV(unseen("far-roller"), 1),
+      unseen("learn-veiled"),
+      unseen("forced-veiled"),
+      withV(unseen("forced-far-check"), 1),
+      unseen("forced-far-check"),
+      unseen("far-roller"),
       seenStep({ kind: "session", action: "end" }),
     ],
   ],
