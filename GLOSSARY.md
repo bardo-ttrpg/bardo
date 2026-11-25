@@ -77,6 +77,14 @@ _Avoid_: summary, log
 The short account of the campaign the agent reads at the start of a session instead of the whole campaign: the limits, where things stand now and what happened lately.
 _Avoid_: summary, context dump
 
+**Sight**:
+What one viewer (the party, or one party character) perceived of one event, in that viewer's terms: who and what they saw, named as they know them, and nothing only the GM knows. Every player view is built from its viewer's sights.
+_Avoid_: record (that is `bardo record`), perception, observation
+
+**Sight log**:
+A viewer's sights, event by event: everything that viewer has perceived of the campaign, from which its beliefs follow.
+_Avoid_: player log, view log
+
 **Misconception**:
 Something a character believes that the truth says otherwise. Only the GM sees which beliefs are misconceptions.
 _Avoid_: lie, false claim
