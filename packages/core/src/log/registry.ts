@@ -810,10 +810,12 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     // a part split off keeps what its holders knew of the stack
     writes: ["things", "knowledge"],
     parse: any,
+    // and the durations in rounds a thing given away from the fight held, ended in it
     player: (s) =>
       s.witnessed(s.data.witnesses)
-        ? gmReasonOut(s, s.e.summary, s.data.from, s.data.to)
+        ? gmReasonOut(s, withEnded(s), s.data.from, s.data.to)
         : null,
+    held: endedChanges,
     // a part split off a stack, unless it joined a stack already there
     derives: (d) => {
       const from = str(d.thing);

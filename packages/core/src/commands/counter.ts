@@ -7,7 +7,7 @@ import {
   validKey,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
-import { roundsRefusal } from "../fight/roundsHolder.ts";
+import { dueOutOfFight, roundsRefusal } from "../fight/roundsHolder.ts";
 import { DEFEATED, defeatAfter, oneSideLeft } from "../fight/tracker.ts";
 import { conditionWords } from "../log/heldText.ts";
 import { durationText, parseDurationText } from "../rules/effects.ts";
@@ -28,7 +28,6 @@ import {
   endedSummary,
   endedWitnessed,
   endTimed,
-  roundsHeldBy,
 } from "../time/timers.ts";
 import { partyHolder } from "../views/held.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
@@ -260,10 +259,20 @@ export function decideCounter(
     ? defeatIn(engine, e.header.id, DEFEATED)
     : { timers: engine.timers ?? [], masks: engine.masks ?? [] };
   const entities = world.entities ?? new Map([[e.header.id, e]]);
+  const part = {
+    entities,
+    calendar: world.calendar ?? null,
+    clock: engine.clock,
+  };
+  const left = { ...fallen, told: engine.told ?? [] };
   const done = defeated
     ? endTimed(
-        { ...fallen, told: engine.told ?? [] },
-        roundsHeldBy(new Set([e.header.id])),
+        left,
+        dueOutOfFight(
+          left,
+          { ...part, fight: engine.fight },
+          { ...part, fight: out.fight },
+        ),
         entities,
         [change],
       )

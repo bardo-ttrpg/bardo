@@ -1,6 +1,8 @@
 import { type Refusal, refuse } from "../errors.ts";
-import type { Fight } from "../state.ts";
+import type { EngineState, Fight } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
+import type { Ends } from "../time/masks.ts";
+import { roundsHeldBy } from "../time/timers.ts";
 import { carrierOf, fightSeenBy, placeOf } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { Entity } from "../world.ts";
@@ -41,6 +43,60 @@ export function takesPart(
   if (carrier !== null && fighters.has(carrier)) return true;
   const at = placeOf(holder, standing);
   return at !== null && places.has(at);
+}
+
+/** A fight and the world around it, as an event finds it or leaves it. */
+export interface FightPart {
+  readonly fight: Fight | null;
+  readonly entities: ReadonlyMap<string, Entity>;
+  readonly calendar: CalendarDef | null;
+  readonly clock: number;
+}
+
+/**
+ * The holders an event takes out of the running fight: each holds a duration in rounds, took
+ * part in the fight before the event (takesPart) and takes none after it, whatever its kind: a
+ * person who leaves or is defeated, a thing carried away from the fight's place or whose carrier
+ * leaves, a place no one in the fight stands at any more. A duration in rounds belongs to the
+ * fight, so every one of theirs ends in that event (time/timers.ts roundsHeldBy).
+ */
+export function outOfFight(
+  engine: Pick<EngineState, "timers" | "masks" | "told">,
+  before: FightPart,
+  after: FightPart,
+): ReadonlySet<string> {
+  const out = new Set<string>();
+  const fight = before.fight;
+  if (fight === null) return out;
+  const holders = new Set(
+    [...(engine.timers ?? []), ...(engine.masks ?? []), ...(engine.told ?? [])]
+      .filter((t) => t.round !== undefined)
+      .map((t) => t.holder),
+  );
+  if (holders.size === 0) return out;
+  const was = standingAt(before.entities, before.calendar, before.clock);
+  const now = standingAt(after.entities, after.calendar, after.clock);
+  for (const id of holders) {
+    const then = was.get(id);
+    if (!then || !takesPart(fight, then, was)) continue;
+    const e = now.get(id);
+    if (!after.fight || !e || !takesPart(after.fight, e, now)) out.add(id);
+  }
+  return out;
+}
+
+/**
+ * Due, among timers, masks and told times, for the durations in rounds of the holders an event
+ * takes out of the fight (outOfFight), and for what `also` makes due.
+ */
+export function dueOutOfFight(
+  engine: Pick<EngineState, "timers" | "masks" | "told">,
+  before: FightPart,
+  after: FightPart,
+  also: (t: Ends & { readonly holder: string }) => boolean = () => false,
+): (t: Ends & { readonly holder: string }) => boolean {
+  const out = roundsHeldBy(outOfFight(engine, before, after));
+  return (t) => also(t) || out(t);
 }
 
 /**

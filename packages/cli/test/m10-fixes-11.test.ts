@@ -2,6 +2,7 @@
 // the GM's note, whoever it is about; a thing's or place's duration in rounds ends when it stops
 // taking part in the fight; a view's round number goes up when the order comes round again; a
 // time advance's reason is the GM's note.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -246,6 +247,253 @@ describe("P1-1: the reason given with --force on a roll is always the GM's note"
     const guide = await text(example(), "guide");
     expect(guide).toContain(
       'unless `--force --reason "<why>"`. The reason of any forced roll or check is yours, whoever it is about: no player view shows it, and those who see the roll read `[forced]`',
+    );
+  });
+});
+
+const stateOf = (dir: string) =>
+  JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8")) as {
+    clock: number;
+    timers?: { holder: string; condition: string; round?: number }[];
+  };
+/** The second twin's fight runs `n` turns no party member sees; the first passes the same minutes. */
+const farTurns = async (a: string, b: string, n: number) => {
+  for (let k = 0; k < n; k++) {
+    const before = stateOf(b).clock;
+    await ok(b, "fight", "turn");
+    const spent = stateOf(b).clock - before;
+    if (spent > 0) await ok(a, "time", "advance", `${spent}m`);
+  }
+};
+const roundsOf = (dir: string, holder: string) =>
+  (stateOf(dir).timers ?? []).filter(
+    (t) => t.holder === holder && t.round !== undefined,
+  );
+
+/** Wren walks in on Orla's fight with a scarred man at the old mill, her lamp in hand (k2-away-timers.sh). */
+const walkIn = async () => {
+  const dir = example();
+  await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+  await ok(
+    dir,
+    "add",
+    "npc",
+    "Vask",
+    "--id",
+    "scar",
+    "--at",
+    "old-mill",
+    "--shown-as",
+    "a scarred man",
+  );
+  await ok(dir, "add", "thing", "Lamp", "--id", "lamp", "--at", "wren");
+  await ok(dir, "fight", "settings", "--round", "1m");
+  await bardoIn(dir, "setup", "done");
+  await ok(dir, "session", "start");
+  await ok(
+    dir,
+    "move",
+    "wren",
+    "--to",
+    "old-mill",
+    "--force",
+    "--reason",
+    "in",
+  );
+  await ok(dir, "fight", "start", "orla", "scar");
+  await ok(dir, "condition", "orla", "add", "dazed", "--for", "2r");
+  await ok(dir, "condition", "old-mill", "add", "smoky", "--for", "2r");
+  await ok(dir, "condition", "lamp", "add", "glowing", "--for", "2r");
+  return dir;
+};
+/** Wren, Hollis and Vask fight at the inn, Wren's lamp lit and Wren dazed for 3 rounds (k2b-leaver-lamp.sh). */
+const innFight = async () => {
+  const dir = example();
+  await ok(dir, "add", "npc", "Vask", "--id", "vask", "--at", "lantern-inn");
+  await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+  await ok(dir, "add", "thing", "Lamp", "--id", "lamp", "--at", "wren");
+  await ok(dir, "fight", "settings", "--round", "1m");
+  await bardoIn(dir, "setup", "done");
+  await ok(dir, "session", "start");
+  await ok(
+    dir,
+    "fight",
+    "start",
+    "wren",
+    "hollis",
+    "vask",
+    "--order",
+    "wren,hollis,vask",
+  );
+  await ok(dir, "condition", "lamp", "add", "lit", "--for", "3r");
+  await ok(dir, "condition", "wren", "add", "dazed", "--for", "3r");
+  return dir;
+};
+
+describe("P2-1: a duration in rounds ends when its holder stops taking part in the fight, whatever its kind", () => {
+  it("a thing carried away from the fight's place: its light ends in the walk, and the far rounds after it end nothing (the review's k2-away-timers.sh)", async () => {
+    const [a, b] = [await walkIn(), await walkIn()];
+    for (const dir of [a, b])
+      await ok(
+        dir,
+        "move",
+        "wren",
+        "--to",
+        "square",
+        "--force",
+        "--reason",
+        "out",
+      );
+    for (const v of [[], ["--as", "wren"], ["--gm"]])
+      expect(await last(a, ...v)).toMatch(/; Lamp is no longer glowing$/);
+    expect(roundsOf(a, "lamp")).toEqual([]);
+    // the fight's place and those in it keep theirs
+    expect(roundsOf(a, "old-mill")).toHaveLength(1);
+    expect(roundsOf(a, "orla")).toHaveLength(1);
+    await farTurns(a, b, 4);
+    await expectAlike(a, b);
+  }, 120_000);
+  it("a thing whose carrier left the fight takes part while it is at the fight's place, and stops when carried off (the review's k2b-leaver-lamp.sh)", async () => {
+    const [a, b] = [await innFight(), await innFight()];
+    for (const dir of [a, b]) {
+      expect((await ok(dir, "fight", "leave", "wren")).data).toBeDefined();
+      expect(await last(dir)).toMatch(
+        /Wren left the fight; Wren is no longer dazed$/,
+      );
+      expect(roundsOf(dir, "lamp")).toHaveLength(1);
+      await ok(
+        dir,
+        "move",
+        "wren",
+        "tamsin",
+        "--to",
+        "square",
+        "--force",
+        "--reason",
+        "cut",
+      );
+      expect(await last(dir)).toMatch(/; Lamp is no longer lit$/);
+    }
+    await farTurns(a, b, 8);
+    await expectAlike(a, b);
+  }, 120_000);
+  it("a place whose last combatant leaves it: by walking off, and by leaving the fight", async () => {
+    const walk = await innFight();
+    await ok(walk, "condition", "lantern-inn", "add", "smoky", "--for", "3r");
+    await ok(
+      walk,
+      "move",
+      "wren",
+      "hollis",
+      "vask",
+      "--to",
+      "square",
+      "--force",
+      "--reason",
+      "the fight spills out",
+    );
+    // Tamsin, who stays, sees the smoke clear; the lamp goes with Wren into the fight
+    expect(await last(walk, "--as", "tamsin")).toMatch(
+      /Wren, Hollis and Vask leave\. The Lantern Inn is no longer smoky\.$/,
+    );
+    expect(await last(walk, "--gm")).toMatch(
+      /; The Lantern Inn is no longer smoky$/,
+    );
+    expect(roundsOf(walk, "lamp")).toHaveLength(1);
+    const leave = await innFight();
+    await ok(leave, "condition", "lantern-inn", "add", "smoky", "--for", "3r");
+    await ok(leave, "fight", "leave", "hollis");
+    await ok(leave, "fight", "leave", "vask");
+    expect(roundsOf(leave, "lantern-inn")).toHaveLength(1);
+    await ok(leave, "fight", "leave", "wren");
+    expect(await last(leave, "--as", "tamsin")).toMatch(
+      /Wren left the fight; .*The Lantern Inn is no longer smoky/,
+    );
+    expect(roundsOf(leave, "lantern-inn")).toEqual([]);
+  }, 60_000);
+  it("a place whose last combatant is defeated, by hand and by a check's effects", async () => {
+    for (const how of ["counter", "check"] as const) {
+      const dir = await innFight();
+      await ok(dir, "fight", "settings", "--defeat", "hp<=0");
+      await ok(
+        dir,
+        "rules",
+        "add",
+        "smite",
+        "--roll",
+        "1d6",
+        "--band",
+        "4+:hit",
+        "--band=-3:graze",
+        "--effect",
+        "hit: target hp -20",
+        "--effect",
+        "graze: target hp -20",
+      );
+      await ok(dir, "rules", "approve", "smite");
+      await ok(dir, "condition", "lantern-inn", "add", "smoky", "--for", "3r");
+      await ok(dir, "fight", "leave", "hollis");
+      await ok(dir, "fight", "leave", "vask");
+      if (how === "counter") await ok(dir, "counter", "wren", "hp", "=0");
+      else
+        await ok(
+          dir,
+          "roll",
+          "--check",
+          "smite",
+          "--who",
+          "hollis",
+          "--target",
+          "wren",
+          "--reason",
+          "a blow",
+        );
+      expect(await last(dir, "--as", "tamsin"), how).toMatch(
+        /Wren is defeated and out of the fight.*; The Lantern Inn is no longer smoky/,
+      );
+      expect(roundsOf(dir, "lantern-inn"), how).toEqual([]);
+    }
+  }, 60_000);
+  it("a thing given away from the fight: handed to a bystander there, it takes part; given far off, it stops", async () => {
+    const dir = await innFight();
+    await ok(dir, "give", "lamp", "--to", "tamsin");
+    expect(roundsOf(dir, "lamp")).toHaveLength(1);
+    await ok(
+      dir,
+      "give",
+      "lamp",
+      "--to",
+      "orla",
+      "--force",
+      "--reason",
+      "fiat",
+    );
+    expect(await last(dir, "--gm")).toMatch(/; Lamp is no longer lit$/);
+    expect(roundsOf(dir, "lamp")).toEqual([]);
+  }, 60_000);
+  it("undo of the event that took the holder out brings its duration back", async () => {
+    const dir = await walkIn();
+    const before = stateOf(dir).timers;
+    const scene = await text(dir, "scene", "--as", "wren");
+    await ok(
+      dir,
+      "move",
+      "wren",
+      "--to",
+      "square",
+      "--force",
+      "--reason",
+      "out",
+    );
+    expect(roundsOf(dir, "lamp")).toEqual([]);
+    await ok(dir, "undo");
+    expect(stateOf(dir).timers).toEqual(before);
+    expect(await text(dir, "scene", "--as", "wren")).toBe(scene);
+  }, 60_000);
+  it("the guide says so", async () => {
+    const guide = await text(example(), "guide");
+    expect(guide).toContain(
+      "A duration in rounds belongs to the fight: it ends with its rounds, with the fight, or in the event that takes its holder out of it (a person leaves the fight or is defeated; a thing leaves the fight's place and no one in the fight carries it; no one in the fight stands at a place any more), which says so to those who see the holder.",
     );
   });
 });

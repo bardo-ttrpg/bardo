@@ -4,8 +4,13 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
-import { roundsRefusal, takesPart } from "../src/fight/roundsHolder.ts";
-import type { Fight } from "../src/state.ts";
+import {
+  type FightPart,
+  outOfFight,
+  roundsRefusal,
+  takesPart,
+} from "../src/fight/roundsHolder.ts";
+import type { Fight, Timer } from "../src/state.ts";
 import type { Entity } from "../src/world.ts";
 
 const ent = (kind: string, id: string, at: string | null): Entity => {
@@ -123,5 +128,112 @@ describe("roundsRefusal", () => {
     );
     expect(r?.code).toBe("NOT_IN_FIGHT");
     expect(r?.message).toMatch(/“rope” takes no part in the running fight/);
+  });
+});
+
+describe("outOfFight (review m10-fixes-10 P2-1)", () => {
+  const ids = WORLD.map((e) => e.header.id);
+  const timers = (holders: readonly string[]): Timer[] =>
+    holders.map((holder) => ({ holder, condition: "lit", round: 3 }));
+  const part = (
+    fight: Fight | null,
+    moves: Readonly<Record<string, string | null>> = {},
+  ): FightPart => ({
+    fight,
+    calendar: null,
+    clock: 0,
+    entities: new Map(
+      WORLD.map((e) => [
+        e.header.id,
+        Object.hasOwn(moves, e.header.id)
+          ? { ...e, header: { ...e.header, at: moves[e.header.id] ?? null } }
+          : e,
+      ]),
+    ),
+  });
+  const f = fightOf("wren", "hollis");
+  it("a thing carried off from the fight's place, by someone not in it", () => {
+    const e = { timers: timers(["key", "cup", "inn"]) };
+    // Wren leaves the fight but stays: her key still lies where the fight is
+    const left: Fight = {
+      ...f,
+      order: [
+        { id: "wren", init: null, left: { reason: null } },
+        { id: "hollis", init: null, left: null },
+      ],
+    };
+    expect([...outOfFight(e, part(f), part(left))]).toEqual([]);
+    // then walks off with it
+    expect([...outOfFight(e, part(f), part(left, { wren: "mill" }))]).toEqual([
+      "key",
+    ]);
+    // walking off still in the fight, she carries it in
+    expect([...outOfFight(e, part(f), part(f, { wren: "mill" }))]).toEqual([]);
+  });
+  it("a place no one in the fight stands at any more, and a person who left", () => {
+    const e = { timers: timers(["inn", "hollis", "cup"]) };
+    const gone = part(f, { wren: "mill", hollis: "mill" });
+    expect([...outOfFight(e, part(f), gone)].sort()).toEqual(["cup", "inn"]);
+    const none: Fight = {
+      ...f,
+      order: f.order.map((c) => ({ ...c, left: { reason: null } })),
+    };
+    expect([...outOfFight(e, part(f), part(none))].sort()).toEqual(
+      ["cup", "hollis", "inn"].sort(),
+    );
+  });
+  it("a holder is out exactly when it took part before and takes none after, in every layer (property)", () => {
+    const places = [null, "inn", "mill"] as const;
+    fc.assert(
+      fc.property(
+        fc.subarray(["wren", "tamsin", "hollis", "ghost"], { minLength: 1 }),
+        fc.subarray(["wren", "tamsin", "hollis", "ghost"]),
+        fc.dictionary(
+          fc.constantFrom("wren", "tamsin", "hollis", "ghost", "cup", "key"),
+          fc.constantFrom(...places),
+        ),
+        fc.subarray(ids, { minLength: 1 }),
+        fc.constantFrom("timers", "masks", "told"),
+        (fighters, leavers, moves, holders, layer) => {
+          const before = fightOf(...fighters);
+          const after: Fight = {
+            ...before,
+            order: before.order.map((c) =>
+              leavers.includes(c.id) ? { ...c, left: { reason: null } } : c,
+            ),
+          };
+          const held = timers(holders);
+          const engine =
+            layer === "timers"
+              ? { timers: held }
+              : layer === "masks"
+                ? { masks: held.map((t) => ({ ...t, held: true })) }
+                : { told: held.map((t) => ({ ...t, learners: ["wren"] })) };
+          const [b, a] = [part(before), part(after, moves)];
+          const out = outOfFight(engine, b, a);
+          for (const id of holders) {
+            const was = takesPart(
+              before,
+              b.entities.get(id) as Entity,
+              b.entities,
+            );
+            const now = takesPart(
+              after,
+              a.entities.get(id) as Entity,
+              a.entities,
+            );
+            expect(out.has(id), id).toBe(was && !now);
+          }
+          for (const id of out) expect(holders).toContain(id);
+        },
+      ),
+    );
+  });
+  it("a timer on the clock is no business of it, nor is a fight that has ended", () => {
+    const e = { timers: [{ holder: "cup", condition: "lit", minute: 9 }] };
+    expect([...outOfFight(e, part(f), part(f, { cup: "mill" }))]).toEqual([]);
+    expect([
+      ...outOfFight({ timers: timers(["cup"]) }, part(null), part(null)),
+    ]).toEqual([]);
   });
 });

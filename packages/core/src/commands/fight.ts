@@ -8,6 +8,7 @@ import {
 } from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { dueOutOfFight } from "../fight/roundsHolder.ts";
 import {
   aggregateDamage,
   type FightCheck,
@@ -50,8 +51,8 @@ import {
   endedWitnessed,
   endsBy,
   endTimed,
+  entitiesAfter,
   metOnArrival,
-  roundsHeldBy,
 } from "../time/timers.ts";
 import { HIDDEN, type Lens, redactKeys } from "../views/lens.ts";
 import { fightPerceivers, placeOf } from "../world/perception.ts";
@@ -603,9 +604,21 @@ export function decideFightTurn(
     ({ changes, fired, schedule } = passed);
     warnings.push(...passed.warnings);
   }
+  // a routine that walks someone off in the round takes them, and what they carry, out of it
+  const calendar = world.calendar ?? null;
   const roundEnded = endTimed(
     engine,
-    endsBy(to, newRound ? next.round : undefined),
+    dueOutOfFight(
+      engine,
+      { fight: f, entities: world.entities, calendar, clock: engine.clock },
+      {
+        fight: next,
+        entities: entitiesAfter(world.entities, changes),
+        calendar,
+        clock: to,
+      },
+      endsBy(to, newRound ? next.round : undefined),
+    ),
     world.entities,
     changes,
   );
@@ -803,10 +816,16 @@ export function decideFightLeave(
   if (!inFight(f).some((c) => c.id === input.id))
     return refuse("NOT_IN_FIGHT", `“${input.id}” is not in the fight.`);
   const next = leaveFight(f, input.id, input.reason);
-  // the durations in rounds the leaver holds end with their part in the fight
+  // the durations in rounds the leaver holds end with their part in the fight, and so do those
+  // of a place no one in it stands at any more, or a thing no longer at the fight or carried in it
+  const part = {
+    entities: world.entities,
+    calendar: world.calendar ?? null,
+    clock: engine.clock,
+  };
   const done = endTimed(
     engine,
-    roundsHeldBy(new Set([input.id])),
+    dueOutOfFight(engine, { ...part, fight: f }, { ...part, fight: next }),
     world.entities,
     [],
   );

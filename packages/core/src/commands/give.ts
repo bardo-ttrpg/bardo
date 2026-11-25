@@ -7,6 +7,7 @@ import {
   serializeEntityFile,
 } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { dueOutOfFight } from "../fight/roundsHolder.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
@@ -17,11 +18,26 @@ import {
   secretFact,
 } from "../knowledge/knowledge.ts";
 import type { CalendarDef } from "../time/calendar.ts";
+import {
+  type EndedSeen,
+  endedData,
+  endedSummary,
+  endedView,
+  endedWitnessed,
+  endTimed,
+  entitiesAfter,
+} from "../time/timers.ts";
 import type { Lens } from "../views/lens.ts";
 import { perceiversOfAny, placeOf, together } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
-import { type FileWrite, type Plan, plan, validLine } from "./plan.ts";
+import {
+  engineOf,
+  type FileWrite,
+  type Plan,
+  plan,
+  validLine,
+} from "./plan.ts";
 import { knowledgeWrite } from "./record.ts";
 import { believedFacts, type Seen } from "./set.ts";
 
@@ -49,6 +65,8 @@ export interface GiveOutput {
   readonly merged: boolean;
   readonly forced: boolean;
   readonly witnesses: readonly string[];
+  /** The durations in rounds that ended as the thing left the fight, and who saw each end. */
+  readonly ended?: readonly EndedSeen[];
 }
 
 const isPerson = (e: Entity | undefined) =>
@@ -328,9 +346,38 @@ export function decideGive(
       : `${count} × ${t.header.name}`;
   const why = input.reason ? ` (${input.reason})` : "";
   const toName = to.header.name;
+  // given away from the fight, a thing's durations in rounds end in the give (outOfFight)
+  const engine = engineOf(ctx);
+  const part = {
+    fight: engine.fight,
+    calendar: world.calendar ?? null,
+    clock: ctx.minute,
+  };
+  const out = dueOutOfFight(
+    engine,
+    { ...part, entities: world.entities },
+    { ...part, entities: entitiesAfter(world.entities, changes) },
+  );
+  const timed = endTimed(engine, out, world.entities, changes);
+  const ended = endedWitnessed(
+    timed.ended,
+    world.entities,
+    timed.changes,
+    world.calendar ?? null,
+    ctx.minute,
+    world.party ?? [],
+  );
+  const shown = `${what} went to ${toName}${input.force ? " [forced]" : ""}${why}`;
+  const stops =
+    JSON.stringify([timed.timers, timed.masks, timed.told]) !==
+    JSON.stringify([
+      engine.timers ?? [],
+      engine.masks ?? [],
+      engine.told ?? [],
+    ]);
   return plan({
     command: "give",
-    summary: `${what} went to ${toName}${input.force ? " [forced]" : ""}${why}`,
+    summary: `${shown}${endedSummary(ended, (id) => world.entities.get(id)?.header.name ?? id)}`,
     data: {
       thing: t.header.id,
       id,
@@ -339,8 +386,19 @@ export function decideGive(
       merged,
       reason: input.reason,
       witnesses,
+      ...(ended.length ? { ended: endedData(ended), shown } : {}),
     },
-    changes,
+    changes: timed.changes,
+    ...(stops
+      ? {
+          state: {
+            ...engine,
+            timers: timed.timers,
+            masks: timed.masks,
+            told: timed.told,
+          },
+        }
+      : {}),
     output: {
       id,
       from,
@@ -351,14 +409,21 @@ export function decideGive(
       merged,
       forced: input.force,
       witnesses,
+      ...(ended.length ? { ended } : {}),
     },
   });
 }
 
 /** A give as the view may see it: every entity named as the view knows it. */
-export function giveView(o: GiveOutput, lens: Lens) {
+export function giveView(
+  o: GiveOutput,
+  lens: Lens,
+  knew?: (holder: string, condition: string) => boolean,
+) {
   const name = (id: string | null) => (id === null ? null : lens.display(id));
+  const ended = o.ended?.length ? endedView(o.ended, lens, knew) : [];
   return {
+    ...(ended.length ? { ended } : {}),
     thing: lens.display(o.id),
     givenFrom: name(o.from),
     givenTo: lens.display(o.to),

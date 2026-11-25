@@ -1,5 +1,6 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { dueOutOfFight } from "../fight/roundsHolder.ts";
 import { isRecord } from "../guards.ts";
 import {
   type Consequence,
@@ -24,6 +25,7 @@ import {
   endedWitnessed,
   endsBy,
   endTimed,
+  entitiesAfter,
   metOnArrival,
 } from "../time/timers.ts";
 import type { Lens } from "../views/lens.ts";
@@ -216,7 +218,24 @@ export function decideTimeAdvance(
     ctx,
   );
   if (isRefusal(passed)) return passed;
-  const timed = endTimed(engine, endsBy(to), world.entities, passed.changes);
+  // a routine that walks someone off takes them, and what they carry, out of the fight
+  const due = dueOutOfFight(
+    engine,
+    {
+      fight: engine.fight,
+      entities: world.entities,
+      calendar: world.calendar,
+      clock: engine.clock,
+    },
+    {
+      fight: engine.fight,
+      entities: entitiesAfter(world.entities, passed.changes),
+      calendar: world.calendar,
+      clock: to,
+    },
+    endsBy(to),
+  );
+  const timed = endTimed(engine, due, world.entities, passed.changes);
   const ended = endedWitnessed(
     timed.ended,
     world.entities,

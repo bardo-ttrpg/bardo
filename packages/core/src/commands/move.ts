@@ -1,7 +1,8 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { serializeEntityFile } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { MAX_CLOCK_MINUTES } from "../state.ts";
+import { dueOutOfFight } from "../fight/roundsHolder.ts";
+import { type Fight, MAX_CLOCK_MINUTES } from "../state.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration } from "../time/duration.ts";
@@ -14,6 +15,7 @@ import {
   endedWitnessed,
   endsBy,
   endTimed,
+  entitiesAfter,
   metOnArrival,
 } from "../time/timers.ts";
 import { planRoute } from "../travel/route.ts";
@@ -236,6 +238,12 @@ const sightsOf = (
   return sights.filter((x) => x.by.length > 0);
 };
 
+/** The fight and the clock a move or a journey starts from. */
+const partOf = (
+  engine: { readonly fight: Fight | null; readonly clock: number },
+  world: Pick<MoveWorld, "calendar">,
+) => ({ fight: engine.fight, calendar: world.calendar, clock: engine.clock });
+
 const names = (movers: readonly Entity[]) =>
   movers.map((m) => m.header.name).join(", ");
 const nameOf = (entities: ReadonlyMap<string, Entity>, id: string) =>
@@ -322,10 +330,19 @@ export function decideMove(
           : null;
   const passed = passTime(engine, reach, { ...world, where }, ctx);
   if (isRefusal(passed)) return passed;
-  const timed = endTimed(engine, endsBy(reach), world.entities, [
-    ...arrive(movers, input.to),
-    ...passed.changes,
-  ]);
+  const moved = [...arrive(movers, input.to), ...passed.changes];
+  // what the move takes out of the fight ends its durations in rounds in it (outOfFight)
+  const due = dueOutOfFight(
+    engine,
+    { ...partOf(engine, world), entities: world.entities },
+    {
+      ...partOf(engine, world),
+      entities: entitiesAfter(world.entities, moved),
+      clock: reach,
+    },
+    endsBy(reach),
+  );
+  const timed = endTimed(engine, due, world.entities, moved);
   const ended = endedWitnessed(
     timed.ended,
     world.entities,
@@ -487,10 +504,18 @@ export function decideTravel(
   const where = underway(world.entities, world.calendar, ids, legs);
   const passed = passTime(engine, leave, { ...world, where }, ctx);
   if (isRefusal(passed)) return passed;
-  const timed = endTimed(engine, endsBy(leave), world.entities, [
-    ...arrive(movers, input.to),
-    ...passed.changes,
-  ]);
+  const moved = [...arrive(movers, input.to), ...passed.changes];
+  const due = dueOutOfFight(
+    engine,
+    { ...partOf(engine, world), entities: world.entities },
+    {
+      ...partOf(engine, world),
+      entities: entitiesAfter(world.entities, moved),
+      clock: leave,
+    },
+    endsBy(leave),
+  );
+  const timed = endTimed(engine, due, world.entities, moved);
   const ended = endedWitnessed(
     timed.ended,
     world.entities,

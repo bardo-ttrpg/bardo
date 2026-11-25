@@ -1019,7 +1019,9 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
 // have, the second alone running a round while she is away, and an undo of a turn she watched
 // after walking in: the party's views count only the rounds and turns they were shown. A fight
 // is ended before a step of the party's own
-// fight, an undo, or anything that would show the second twin's alone to the party.
+// fight, an undo, or anything that would show the second twin's alone to the party. Review
+// m10-fixes-10 pins Wren's lamp leaving that fight in her hands, as she walks back from it and
+// after she has joined it and left, before the second twin alone runs a round.
 type Twin = "a" | "b";
 const UNSEEN_PLACES = {
   a: { start: "fen", away: "sanctum" },
@@ -1064,7 +1066,12 @@ const SAME_REPLY = new Set<string>(["rounds-place", "rounds-thing"]);
  * leaves the fight (m10-fixes-9 decision 1). Random plays could start them in one twin alone.
  */
 type PinnedUnseen = {
-  readonly kind: "bram-dazed" | "bram-leaves" | "far-turn";
+  readonly kind:
+    | "bram-dazed"
+    | "bram-leaves"
+    | "far-turn"
+    | "wren-joins"
+    | "wren-leaves";
 };
 type UnseenStep =
   | (typeof unseenStep extends fc.Arbitrary<infer U> ? U : never)
@@ -1131,6 +1138,11 @@ const unseenArgs = (
       return ["condition", "bram", "add", "dazed", "--for", "2r"];
     case "bram-leaves":
       return ["fight", "leave", "bram"];
+    // Wren, walked in, joins the fight both twins have and leaves it (m10-fixes-10 P2-1)
+    case "wren-joins":
+      return ["fight", "join", "wren"];
+    case "wren-leaves":
+      return ["fight", "leave", "wren"];
     // the turn Bram had passes on in both twins, so each is Orla's
     case "far-turn":
       return ["fight", "turn"];
@@ -2041,6 +2053,34 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       withFight(seenStep(TIME), running(1)),
       unseen("rounds-place"),
       unseen("rounds-thing"),
+    ],
+  ],
+  // m10-fixes-10 P2-1 (k2-away-timers.sh): Wren walks in on the fight both twins have, and her
+  // lamp flickers for a round there; she walks back, which ends it, and the second twin alone
+  // runs a round while she is away: the far round ends nothing she sees
+  [
+    [
+      withFight(seenStep(JAB), running(0, true)),
+      unseen("wren-in"),
+      unseen("rounds-thing"),
+      unseen("wren-back"),
+      withFight(seenStep(cond("tamsin", "add", "prone")), running(1, true)),
+      seenStep(TIME),
+    ],
+  ],
+  // m10-fixes-10 P2-1 (k2b-leaver-lamp.sh): Wren walks in, joins that fight, her lamp flickers
+  // for a round, and she leaves it, the lamp still at the fight's place; she walks back, and the
+  // second twin alone runs a round while she is away
+  [
+    [
+      withFight(seenStep(JAB), running(0, true)),
+      unseen("wren-in"),
+      unseen("wren-joins"),
+      unseen("rounds-thing"),
+      unseen("wren-leaves"),
+      unseen("wren-back"),
+      withFight(seenStep(cond("tamsin", "add", "prone")), running(1, true)),
+      seenStep(TIME),
     ],
   ],
 ];

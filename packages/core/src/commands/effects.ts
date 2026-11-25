@@ -8,7 +8,7 @@ import {
 } from "../dice/expr.ts";
 import { type EntityHeader, MAX_CONDITIONS } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { roundsRefusal } from "../fight/roundsHolder.ts";
+import { dueOutOfFight, roundsRefusal } from "../fight/roundsHolder.ts";
 import {
   DEFEATED,
   defeatAfter,
@@ -47,12 +47,7 @@ import {
   withMask,
   withTimer,
 } from "../time/masks.ts";
-import {
-  type Ended,
-  endTimed,
-  roundsHeldBy,
-  withHeaderEdits,
-} from "../time/timers.ts";
+import { type Ended, endTimed, withHeaderEdits } from "../time/timers.ts";
 import { partyHolder } from "../views/held.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
@@ -515,10 +510,20 @@ export function applyEffects(
     ids,
     (h) => headers.get(h.id) ?? null,
   );
+  const left = { timers, masks, told: world.engine.told ?? [] };
+  const part = {
+    entities: world.entities,
+    calendar: world.calendar ?? null,
+    clock: world.engine.clock,
+  };
   const fallen = defeat.defeated.length
     ? endTimed(
-        { timers, masks, told: world.engine.told ?? [] },
-        roundsHeldBy(new Set(defeat.defeated)),
+        left,
+        dueOutOfFight(
+          left,
+          { ...part, fight: world.engine.fight },
+          { ...part, fight: defeat.fight },
+        ),
         world.entities,
         edited,
       )
