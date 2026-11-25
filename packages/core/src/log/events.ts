@@ -348,7 +348,7 @@ export interface PlayerRerollView {
   readonly redact?: (text: string) => string;
   /**
    * The value before of a counter change in event `seq` as the view reads it (the party's
-   * belief, not the truth a GM-only check left), or null where it reads no value (a secret
+   * belief, not the truth a GM-only check left), or "hidden" where it reads no value (a secret
    * counter): such a change by hand puts nothing back that the view could see.
    */
   readonly counterBefore?: (
