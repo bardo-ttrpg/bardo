@@ -16,7 +16,7 @@ Recorded ev-5 (GM only) at The Lantern Inn. Witnesses: none.
 
 $ bardo undo
 exit 0
-Undid event 5 (a GM-only event, hidden from the party).
+Undid event 5 (an event hidden from the party).
 
 $ bardo record The thief hides. --gm --json
 exit 0
@@ -40,7 +40,7 @@ Recorded ev-11 at a nameless crossing. Witnesses: none.
 
 $ bardo undo
 exit 0
-Undid event 11 (record, hidden from the party). Restored: sessions/<date>.md.
+Undid event 11 (an event hidden from the party).
 
 $ bardo record Water rises. --at silverbriar --json
 exit 0
@@ -52,7 +52,7 @@ Recorded ev-14 at Millbrook Square. Witnesses: none.
 
 $ bardo undo
 exit 0
-Undid event 14 (record, hidden from the party). Restored: sessions/<date>.md.
+Undid event 14 (an event hidden from the party).
 
 $ bardo record A cart passes. --at square --json
 exit 0
@@ -64,7 +64,7 @@ wren learned (observed) [k_8740a053e919a51a4468efd2]: The bell is cracked.
 
 $ bardo undo
 exit 0
-Undid event 17 (learn, hidden from the party). Restored: knowledge of Wren.
+Undid event 17 (learn: Wren learned something.). Restored: knowledge of Wren.
 
 $ bardo learn wren The bell is cracked. --json
 exit 0
@@ -76,7 +76,7 @@ tamsin learned (told) [k_77a3a4c109ab471fbe7461e4]: Hollis owes money.
 
 $ bardo undo
 exit 0
-Undid event 20 (learn, hidden from the party). Restored: knowledge of Tamsin.
+Undid event 20 (learn: Tamsin learned something.). Restored: knowledge of Tamsin.
 
 $ bardo learn tamsin Hollis owes money. --from hooded-pilgrim --json
 exit 0
@@ -88,7 +88,7 @@ wren learned (observed) [k_1c4fc3dced6fbbdbe55c1048]: She is Sister Ide.
 
 $ bardo undo
 exit 0
-Undid event 23 (learn, hidden from the party). Restored: knowledge of Wren.
+Undid event 23 (learn: Wren learned something.). Restored: knowledge of Wren.
 
 $ bardo learn wren She is Sister Ide. --name hooded-pilgrim --json
 exit 0
@@ -114,7 +114,7 @@ wren forgot k_f74df10c5b350d81e325d5e8.
 
 $ bardo undo
 exit 0
-Undid event 26 (learn, hidden from the party). Restored: knowledge of Wren.
+Undid event 26 (learn: Wren forgot something.). Restored: knowledge of Wren.
 
 $ bardo learn wren --forget k_f74df10c5b350d81e325d5e8 --json
 exit 0

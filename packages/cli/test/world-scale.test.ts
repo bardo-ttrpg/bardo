@@ -47,7 +47,8 @@ describe("a seeded world at scale", () => {
       regions += 12;
       const files = (r.json?.data as { files: number } | undefined)?.files;
       expect(files).toBeLessThanOrEqual(200);
-      const c = await bardoIn(dir, "check", "--json");
+      // the GM's count: a player view counts only the entities the party knows of
+      const c = await bardoIn(dir, "check", "--gm", "--json");
       entities =
         (c.json?.data as { counts: { entities: number } } | undefined)?.counts
           .entities ?? 0;

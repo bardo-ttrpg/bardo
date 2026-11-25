@@ -1,9 +1,8 @@
 // Review r2 item 9: JSON mode is read from argv the same way the parser reads the flag, so a
 // usage error is a JSON envelope for every spelling of --json the parser accepts.
-import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { jsonMode } from "../src/argv.ts";
-import { BIN, hasBin } from "./helpers.ts";
+import { BIN, hasBin, spawnBounded } from "./helpers.ts";
 
 describe("jsonMode", () => {
   it("accepts every boolean spelling the parser accepts", () => {
@@ -30,9 +29,7 @@ describe("jsonMode", () => {
 describe.skipIf(!hasBin())("usage errors", () => {
   it("are JSON envelopes for --json=true as for --json", () => {
     for (const flag of ["--json", "--json=true", "--json=yes"]) {
-      const r = spawnSync(process.execPath, [BIN, "roll", flag], {
-        encoding: "utf8",
-      });
+      const r = spawnBounded(process.execPath, [BIN, "roll", flag]);
       expect(r.status, flag).toBe(1);
       expect(JSON.parse(r.stdout), flag).toMatchObject({
         ok: false,

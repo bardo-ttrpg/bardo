@@ -1,40 +1,66 @@
 import {
+  beliefWithoutTruthWarnings,
   type CheckInput,
   type CheckReport,
+  CLUES_DIR,
+  type Claim,
   checkCampaign,
   decideAccept,
   defaultEngine,
   ERROR_CODES,
+  type EventLine,
+  eventContext,
   GM_TABLE,
-  gmFreeSince,
   isCurrentGuide,
   isRecord,
+  knownEntities,
+  lastTouches,
   modulesOn,
   NOTES_HEADING,
   openMainQuest,
   PACK_PATH,
+  parseClue,
   parseConfig,
   parseDiceLine,
   parseEngine,
   parseEventLine,
   parseLog,
   parseQuests,
+  parseThread,
   plan,
   QUESTS_PATH,
   questIssues,
   SESSION_ZERO_PATH,
+  type StoryParse,
+  seenSince,
   sessionZeroIssues,
   setupRecordIssues,
   sha256Hex,
+  standingAt,
+  stateEditedAt,
+  THREADS_DIR,
   TRACKED_FOLDERS,
+  storyIssues as threadIssues,
+  UNDO_KEEP,
+  type UndoBlob,
+  type Warning,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 import { type BardoError, bardoError, ReportedError } from "../errors.ts";
+import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
 import { GUIDE_PATH, guideBody, readGuideFile } from "../templates/guide.ts";
-import { calendarOf, gmMark, open, openUnrecovered, run } from "./shared.ts";
+import {
+  calendarOf,
+  gmMark,
+  open,
+  openUnrecovered,
+  partyRerollView,
+  partyShows,
+  run,
+} from "./shared.ts";
 
 /**
  * check's report: checkCampaign over what can be read, with errors first for what makes every
@@ -43,6 +69,13 @@ import { calendarOf, gmMark, open, openUnrecovered, run } from "./shared.ts";
  * and files, never what lies outside. When a folder or a log could not be read, the party view
  * also lacks the protections they carry, so the party report holds those errors alone.
  */
+
+/** The party, as bardo.json names it; none when it does not read (check reports that itself). */
+const partyOf = (store: Store) =>
+  Effect.map(Effect.result(store.config), (c) =>
+    c._tag === "Success" ? c.success.party : [],
+  );
+
 const campaignReport = (store: Store, gm: boolean) =>
   Effect.gen(function* (): Effect.fn.Return<CheckReport, BardoError> {
     const refused: { code: string; message: string }[] = [];
@@ -101,17 +134,104 @@ const campaignReport = (store: Store, gm: boolean) =>
       dice,
       packText,
       gm,
+      ...(gm
+        ? {}
+        : {
+            view: yield* partyRerollView(store),
+            party: yield* partyOf(store),
+          }),
     } satisfies CheckInput);
     const story = yield* storyIssues(store, files, gm);
+    const state = yield* stateIssues(store, events.lines);
     return {
       ...report,
+      counts: gm ? report.counts : yield* partyCounts(store, report.counts),
       errors: [...refused, ...report.errors, ...story.errors],
       warnings: [
         ...report.warnings,
         ...story.warnings,
+        ...state,
         ...(yield* guideIssues(store, configText)),
       ],
     };
+  });
+
+/** How many of the latest events' undo images check reads for STATE_EDITED: each may be large. */
+const STATE_CHECK_EVENTS = 25;
+
+/**
+ * STATE_EDITED when .bardo/state.json changed outside Bardo, as the undo images of the latest
+ * STATE_CHECK_EVENTS events show it (stateEditedAt): what makes undo refuse, and what
+ * INTERNAL_STATE's hint sends the agent here to find (review m10-fixes-5 P3-2). None while a
+ * stopped command's journal waits (PENDING_RECOVERY), whose state the next command rewrites.
+ */
+const stateIssues = (store: Store, events: readonly EventLine[]) =>
+  Effect.gen(function* () {
+    // a stopped command's journal is not yet in the log: its state is Bardo's, not a hand edit
+    if ((yield* store.journalIssue) !== null) return [];
+    const st = yield* Effect.result(store.state);
+    const engine = st._tag === "Success" ? parseEngine(st.success) : null;
+    if (engine === null || events.length === 0) return [];
+    const last = Math.max(...events.map((e) => e.seq));
+    const read = new Map<number, UndoBlob | null>();
+    for (const e of events) {
+      const seq = e.undoes ?? e.seq;
+      if (
+        seq <= last - Math.min(UNDO_KEEP, STATE_CHECK_EVENTS) ||
+        read.has(seq)
+      )
+        continue;
+      const blob = yield* Effect.result(store.undoBlob(seq));
+      read.set(seq, blob._tag === "Success" ? blob.success : null);
+    }
+    const at = stateEditedAt(events, (seq) => read.get(seq) ?? null, engine);
+    return at === null
+      ? []
+      : [
+          {
+            code: "STATE_EDITED",
+            message: `This file was changed outside Bardo ${at.before === null ? "after the last event" : `before event ${at.before}`}: it is not the state the event log says Bardo left. Put back what was there (from a copy or version control); until then undo may refuse (UNDO_CONFLICT), and a command may refuse with INTERNAL_STATE.`,
+            path: ".bardo/state.json",
+          },
+        ];
+  });
+
+/**
+ * The counts a player view of check prints: the entities the party knows of and the claims its
+ * members hold, never how many there are in all, which a hidden add or an NPC's knowledge would
+ * move (review m10, noninterference). Without a party lens neither count is shown.
+ */
+const partyCounts = (store: Store, counts: CheckReport["counts"]) => {
+  const { entities: _all, claims: _held, ...rest } = counts;
+  // check reports a campaign that does not read: then neither count is shown
+  return Effect.result(knownCounts(store)).pipe(
+    Effect.map((r) =>
+      r._tag === "Success" && r.success ? { ...r.success, ...rest } : rest,
+    ),
+  );
+};
+
+const knownCounts = (store: Store) =>
+  Effect.gen(function* () {
+    const party = yield* viewLens(store, { kind: "party" }, "optional");
+    const logs = yield* Effect.result(store.logs);
+    if (party === null || logs._tag === "Failure") return null;
+    const { clock } = parseEngine(yield* store.state) ?? defaultEngine;
+    const { calendar } = yield* calendarOf(store);
+    const claims = (party.claims as readonly Claim[]).filter(
+      (c) => party.lens.viewers.includes(c.holder) && !c.gmOnly,
+    );
+    const events = logs.success.events.lines;
+    const known = knownEntities(
+      {
+        entities: standingAt(party.entities, calendar, clock),
+        events,
+        context: eventContext(events, claims),
+        claims,
+      },
+      party.lens,
+    );
+    return { entities: known.size, claims: claims.length };
   });
 
 /**
@@ -202,9 +322,15 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     );
     if (loaded._tag === "Failure") return none;
     const { config, map, st, calendar, events } = loaded.success;
+    // a player view counts only the events it sees, from the latest of them that touched the
+    // quest or thread: a hidden one neither moves a stall count nor starts one
+    const sees = gm ? () => true : yield* partyShows(store);
+    const eventsSince = seenSince(events.lines, sees);
+    const touched = lastTouches(events.lines, sees);
     const issues = questIssues(quests, {
       setUp: phase !== "setup",
-      eventsSince: gmFreeSince(events.lines),
+      eventsSince,
+      touched: touched.quest,
       engine: parseEngine(st) ?? defaultEngine,
       calendar,
       config,
@@ -212,9 +338,41 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     })
       .filter((i) => gm || !i.secret)
       .map(({ code, message, path }) => ({ code, message, path }));
+    const parsedFiles = <T>(
+      folder: string,
+      parse: (t: string) => StoryParse<T>,
+    ) =>
+      files.flatMap((f) => {
+        if (!f.path.startsWith(`${folder}/`)) return [];
+        const p = parse(f.text);
+        return p.ok ? [p.value] : [];
+      });
+    const story = threadIssues({
+      threads: parsedFiles(THREADS_DIR, parseThread),
+      clues: parsedFiles(CLUES_DIR, parseClue),
+      quests,
+      entities: map,
+      eventsSince,
+      touched: touched.thread,
+      engine: parseEngine(st) ?? defaultEngine,
+      calendar,
+    })
+      .filter((i) => gm || !i.secret)
+      .map(({ code, message, path }) => ({ code, message, path }));
+    // the GM's alone: whether an entity has a fact is the truth's
+    const beliefs: Warning[] = [];
+    if (gm)
+      for (const e of map.values()) {
+        if (e.header.kind !== "character" && e.header.kind !== "npc") continue;
+        const k = yield* Effect.result(store.knowledge(e.header.id));
+        if (k._tag === "Success")
+          beliefs.push(
+            ...beliefWithoutTruthWarnings(e.header.id, k.success.claims, map),
+          );
+      }
     return {
       errors: [...records, ...zero.errors],
-      warnings: [...zero.warnings, ...issues],
+      warnings: [...zero.warnings, ...issues, ...story, ...beliefs],
     };
   });
 

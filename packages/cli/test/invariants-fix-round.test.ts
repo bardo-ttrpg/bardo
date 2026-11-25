@@ -48,7 +48,7 @@ describe("dataRanges: marks that do not pair up leave the source of the text unk
 });
 
 describe("undo names an entity it removes as the party knows it, from the file as it was", () => {
-  it("an added NPC hidden behind shown_as is restored away as its shown_as, no id, no path, no name", async () => {
+  it("an added NPC hidden behind shown_as is restored away with nothing named: no id, no path, no name", async () => {
     const dir = fresh();
     const add = await bardoIn(
       dir,
@@ -66,7 +66,8 @@ describe("undo names an entity it removes as the party knows it, from the file a
     expect(r.json, r.stdout + r.stderr).toMatchObject({ ok: true });
     const files = (r.json as unknown as { data: { files: unknown[] } }).data
       .files;
-    expect(files).toEqual([{ name: "a gaunt stranger" }]);
+    // an add is not in the party's view: undo names no file of it (review m10-fixes-4 P2-1)
+    expect(files).toEqual([]);
     expect(JSON.stringify(r.json)).not.toMatch(/marrow/i);
     const text = await bardoIn(
       dir,
@@ -80,7 +81,9 @@ describe("undo names an entity it removes as the party knows it, from the file a
     );
     expect(text.code).toBe(0);
     const undone = await bardoIn(dir, "undo");
-    expect(undone.stdout).toContain("Restored: a gaunt stranger.");
+    expect(undone.stdout).toMatch(
+      /^Undid event \d+ \(an event hidden from the party\)\.\n$/,
+    );
     expect(undone.stdout).not.toMatch(/marrow/i);
   });
 });

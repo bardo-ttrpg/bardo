@@ -1,6 +1,5 @@
 // Review m5-format #1 to #3 and #8, from the reviewer's reproductions. Each runs the command as
 // the party would and looks at every byte it prints.
-import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   readFileSync,
@@ -11,7 +10,13 @@ import {
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { budget } from "../../core/test/timing.ts";
-import { bardoIn, cleanup, copyExample, ENTRY } from "./helpers.ts";
+import {
+  bardoIn,
+  cleanup,
+  copyExample,
+  ENTRY,
+  spawnBounded,
+} from "./helpers.ts";
 
 // Built from char codes, because Biome rewrites an escape for an invisible character into the
 // character itself.
@@ -167,11 +172,12 @@ describe("re-review P2-2: a 60 kB line of blanks in GM text and in a rule", () =
       ["scene", "--gm", "--json"],
     ]) {
       const t = Date.now();
-      const r = spawnSync(
-        process.execPath,
-        [ENTRY, "--campaign", dir, ...args],
-        { encoding: "utf8" },
-      );
+      const r = spawnBounded(process.execPath, [
+        ENTRY,
+        "--campaign",
+        dir,
+        ...args,
+      ]);
       expect(r.status, args.join(" ")).toBe(0);
       expect(r.stdout.length, args.join(" ")).toBeGreaterThan(60_000);
       expect(Date.now() - t, args.join(" ")).toBeLessThan(budget(2000));

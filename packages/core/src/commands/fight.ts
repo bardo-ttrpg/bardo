@@ -8,6 +8,7 @@ import {
 } from "../campaign/config.ts";
 import { canonicalExpr, parseExpr, rollExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { dueOutOfFight } from "../fight/roundsHolder.ts";
 import {
   aggregateDamage,
   type FightCheck,
@@ -20,6 +21,7 @@ import {
 } from "../fight/tally.ts";
 import {
   currentOf,
+  DEFEATED,
   inFight,
   joinFight,
   leaveFight,
@@ -28,8 +30,10 @@ import {
   oneSideLeft,
   standingSide,
 } from "../fight/tracker.ts";
+import type { ViewCount } from "../fight/viewCount.ts";
 import { elementAt, isRecord } from "../guards.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
+import { rollPerceives } from "../log/perceived.ts";
 import type { Rng } from "../rng.ts";
 import {
   type Combatant,
@@ -48,9 +52,11 @@ import {
   endedWitnessed,
   endsBy,
   endTimed,
+  entitiesAfter,
   metOnArrival,
 } from "../time/timers.ts";
 import { HIDDEN, type Lens, redactKeys } from "../views/lens.ts";
+import { fightPerceivers, placeOf } from "../world/perception.ts";
 import { routineWhere, standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import type { AppliedEffect } from "./effects.ts";
@@ -65,7 +71,7 @@ import {
 } from "./plan.ts";
 import { partyPlace } from "./record.ts";
 import { addsSecretStat, rollIdFor, statsOf } from "./stats.ts";
-import { firedData, firedView } from "./time.ts";
+import { type FiredView, firedData, firedView, passedData } from "./time.ts";
 
 export interface FightWorld {
   readonly config: CampaignConfig;
@@ -141,6 +147,7 @@ export type FightOutput = FightStatus &
         readonly action: "leave";
         readonly id: string;
         readonly reason: string | null;
+        readonly ended?: readonly EndedSeen[];
       }
     | {
         readonly action: "end";
@@ -201,6 +208,8 @@ export function fightView(
   o: FightOutput,
   /** Whether the view knew of a condition just before this event, for the ones that ended. */
   knew?: (holder: string, condition: string) => boolean,
+  /** A player view's count of the fight, as it was shown it (fight/viewCount.ts); the truth when null. */
+  count: ViewCount | null = null,
 ) {
   const recorded = new Set(
     o.order.filter((c) => c.secretInit).map((c) => c.id),
@@ -208,17 +217,27 @@ export function fightView(
   const secretInit = (id: string) =>
     lens.kind !== "gm" &&
     (recorded.has(id) || secretStats(entities.get(id)).length > 0);
+  const counted = lens.kind === "gm" || count === null ? o : count;
   return {
     action: o.action,
-    round: o.round,
-    turns: o.turns,
+    round: counted.round,
+    turns: counted.turns,
     current: o.current === null ? null : lens.display(o.current),
-    order: o.order.map(({ secretInit: _s, ...c }) => ({
-      ...c,
-      ...lens.display(c.id),
-      id: lens.display(c.id).id,
-      init: c.init !== null && secretInit(c.id) ? HIDDEN : c.init,
-    })),
+    order: o.order.map(({ secretInit: _s, ...c }) => {
+      // why someone outside the party left is the GM's note, unless Bardo's own defeat took them
+      // out (review m10-fixes-6)
+      const { reason: _why, ...open } = c;
+      const note =
+        "reason" in c && typeof c.reason === "string" && c.reason !== DEFEATED;
+      return {
+        ...(lens.kind === "gm" || lens.party.includes(c.id) || !note
+          ? c
+          : open),
+        ...lens.display(c.id),
+        id: lens.display(c.id).id,
+        init: c.init !== null && secretInit(c.id) ? HIDDEN : c.init,
+      };
+    }),
     ...("id" in o ? { who: lens.display(o.id) } : {}),
     ...("rolls" in o
       ? {
@@ -241,7 +260,7 @@ export function fightView(
     ...("minutes" in o && o.minutes !== undefined
       ? { minutes: o.minutes }
       : {}),
-    ...("fired" in o && o.fired?.length ? firedView(lens, o.fired) : {}),
+    ...shownFired(o, lens),
     ...shownEnded(o, lens, knew),
     ...damageField(o, lens),
     ...("checks" in o
@@ -253,6 +272,13 @@ export function fightView(
   };
 }
 export type FightView = ReturnType<typeof fightView>;
+
+/** What fired with a new round, only when the view saw something fire. */
+const shownFired = (o: FightOutput, lens: Lens): Partial<FiredView> => {
+  if (!("fired" in o) || !o.fired?.length) return {};
+  const v = firedView(lens, o.fired);
+  return v.fired.length ? v : {};
+};
 
 /** The tally of the checks of a fight that the view saw (sawCheck). */
 const viewTally = (checks: readonly FightCheck[], lens: Lens) =>
@@ -267,6 +293,28 @@ const shownEnded = (
     "ended" in o && o.ended?.length ? endedView(o.ended, lens, knew) : [];
   return ended.length ? { ended } : {};
 };
+
+/**
+ * Who sees a fight event: the combatants it names (`named`), and whoever perceives someone still
+ * in the fight at `minute` (world/perception.ts): a party member who stands at its place sees it
+ * as its fight view shows it.
+ */
+const fightWitnesses = (
+  world: FightWorld,
+  fight: Fight,
+  minute: number,
+  named: readonly string[],
+) =>
+  [
+    ...new Set([
+      ...named,
+      ...fightPerceivers(
+        fight,
+        standingAt(world.entities, world.calendar ?? null, minute),
+        world.config.party,
+      ),
+    ]),
+  ].sort();
 
 export function decideFightStart(
   input: {
@@ -286,7 +334,7 @@ export function decideFightStart(
   if (engine.fight)
     return refuse(
       "FIGHT_ACTIVE",
-      `A fight started at event ${engine.fight.started} is still running.`,
+      "A fight is already running.",
       "End it with bardo fight end, or bring newcomers in with bardo fight join.",
     );
   const sideOf = new Map<string, string>();
@@ -354,13 +402,16 @@ export function decideFightStart(
       world.calendar ?? null,
       engine.clock,
     );
-    const placeOf = (id: string) => standing.get(id)?.header.at ?? null;
+    const where = (id: string) => {
+      const e = standing.get(id);
+      return e ? placeOf(e, standing) : null;
+    };
     const party = partyPlace(world.config, standing);
     const here =
       party !== null && ids.some((id) => world.config.party.includes(id))
         ? party
-        : placeOf(elementAt(ids, 0));
-    const away = ids.filter((id) => here === null || placeOf(id) !== here);
+        : where(elementAt(ids, 0));
+    const away = ids.filter((id) => here === null || where(id) !== here);
     if (away.length) {
       const show =
         world.display ?? ((id: string) => ({ name: nameOf(world, id) }));
@@ -463,7 +514,7 @@ export function decideFightStart(
             )
             .join(" vs ")}. `
         : ""
-    }Round 1: ${nameOf(world, first)}'s turn`,
+    }Round 1: ${nameOf(world, first)}'s turn${!force && reason !== null ? ` (${reason})` : ""}`,
     data: {
       action: "start",
       combatants: ordered.map((c) => c.id),
@@ -478,8 +529,14 @@ export function decideFightStart(
           }
         : {}),
       initiative: input.initiative,
-      witnesses: ordered.map((c) => c.id),
-      ...(force ? { forced: true, reason } : {}),
+      witnesses: fightWitnesses(
+        world,
+        fight,
+        engine.clock,
+        ordered.map((c) => c.id),
+      ),
+      ...(force ? { forced: true } : {}),
+      ...(reason !== null ? { reason } : {}),
     },
     rolls,
     state: { ...engine, fight },
@@ -548,9 +605,21 @@ export function decideFightTurn(
     ({ changes, fired, schedule } = passed);
     warnings.push(...passed.warnings);
   }
+  // a routine that walks someone off in the round takes them, and what they carry, out of it
+  const calendar = world.calendar ?? null;
   const roundEnded = endTimed(
     engine,
-    endsBy(to, newRound ? next.round : undefined),
+    dueOutOfFight(
+      engine,
+      { fight: f, entities: world.entities, calendar, clock: engine.clock },
+      {
+        fight: next,
+        entities: entitiesAfter(world.entities, changes),
+        calendar,
+        clock: to,
+      },
+      endsBy(to, newRound ? next.round : undefined),
+    ),
     world.entities,
     changes,
   );
@@ -560,6 +629,7 @@ export function decideFightTurn(
     roundEnded.changes,
     world.calendar ?? null,
     to,
+    world.config.party,
   );
   const met = minutes
     ? metOnArrival(
@@ -585,8 +655,19 @@ export function decideFightTurn(
       round: next.round,
       who,
       note: input.note,
-      witnesses: inFight(next).map((c) => c.id),
-      ...(minutes ? { minutes, fired: firedData(fired) } : {}),
+      witnesses: fightWitnesses(
+        world,
+        next,
+        to,
+        inFight(next).map((c) => c.id),
+      ),
+      ...(minutes
+        ? {
+            minutes,
+            ...passedData(minutes, to, world.calendar ?? null),
+            fired: firedData(fired),
+          }
+        : {}),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),
     },
@@ -598,6 +679,7 @@ export function decideFightTurn(
       fight: next,
       timers: roundEnded.timers,
       masks: roundEnded.masks,
+      told: roundEnded.told,
     },
     output: {
       action: "turn",
@@ -615,6 +697,8 @@ export function decideFightJoin(
     readonly id: string;
     readonly after: string | null;
     readonly side?: string | null;
+    readonly force?: boolean;
+    readonly reason?: string | null;
   },
   world: FightWorld,
   ctx: CommitContext,
@@ -629,6 +713,41 @@ export function decideFightJoin(
       "ALREADY_IN_FIGHT",
       `${nameOf(world, input.id)} is already in the fight.`,
     );
+  const force = input.force === true;
+  const reason = input.reason ?? null;
+  if (force && reason === null)
+    return refuse(
+      "REASON_REQUIRED",
+      'fight join --force skips the presence check, so it needs --reason "<why>".',
+    );
+  if (reason !== null && !validLine(reason, 200))
+    return refuse(
+      "BAD_TEXT",
+      "--reason must be one line of up to 200 characters.",
+    );
+  // a join is an arrival: the newcomer stands where someone still in the fight stands, as
+  // fight start asks of its combatants (review m10-fixes-8 P2-3)
+  if (!force) {
+    const standing = standingAt(
+      world.entities,
+      world.calendar ?? null,
+      engine.clock,
+    );
+    const where = (id: string) => {
+      const e = standing.get(id);
+      return e ? placeOf(e, standing) : null;
+    };
+    const at = where(input.id);
+    if (at === null || !inFight(f).some((c) => where(c.id) === at)) {
+      const show =
+        world.display ?? ((id: string) => ({ name: nameOf(world, id) }));
+      return refuse(
+        "NOT_HERE",
+        `${show(input.id).name} is not here.`,
+        'Move them first, or fight join --force --reason "<why>" for story fiat.',
+      );
+    }
+  }
   if (input.after !== null && !inFight(f).some((c) => c.id === input.after))
     return refuse(
       "NOT_IN_FIGHT",
@@ -666,12 +785,19 @@ export function decideFightJoin(
         };
   return plan({
     command: "fight",
-    summary: `${nameOf(world, input.id)} joined the fight${input.after ? ` after ${nameOf(world, input.after)}` : ""}`,
+    summary: `${force ? `[forced: ${reason}] ` : ""}${nameOf(world, input.id)} joined the fight${input.after ? ` after ${nameOf(world, input.after)}` : ""}${!force && reason !== null ? ` (${reason})` : ""}`,
     data: {
       action: "join",
       id: input.id,
       after: input.after,
-      witnesses: inFight(next).map((c) => c.id),
+      ...(force ? { forced: true } : {}),
+      ...(reason !== null ? { reason } : {}),
+      witnesses: fightWitnesses(
+        world,
+        next,
+        engine.clock,
+        inFight(next).map((c) => c.id),
+      ),
     },
     state: { ...engine, fight: next },
     output: { action: "join", id: input.id, ...fightStatus(next) },
@@ -691,21 +817,57 @@ export function decideFightLeave(
   if (!inFight(f).some((c) => c.id === input.id))
     return refuse("NOT_IN_FIGHT", `“${input.id}” is not in the fight.`);
   const next = leaveFight(f, input.id, input.reason);
+  // the durations in rounds the leaver holds end with their part in the fight, and so do those
+  // of a place no one in it stands at any more, or a thing no longer at the fight or carried in it
+  const part = {
+    entities: world.entities,
+    calendar: world.calendar ?? null,
+    clock: engine.clock,
+  };
+  const done = endTimed(
+    engine,
+    dueOutOfFight(engine, { ...part, fight: f }, { ...part, fight: next }),
+    world.entities,
+    [],
+  );
+  const ended = endedWitnessed(
+    done.ended,
+    world.entities,
+    done.changes,
+    world.calendar ?? null,
+    engine.clock,
+    world.config.party,
+  );
+  const shown = `${nameOf(world, input.id)} left the fight${input.reason ? ` (${input.reason})` : ""}`;
   return plan({
     command: "fight",
-    summary: `${nameOf(world, input.id)} left the fight${input.reason ? ` (${input.reason})` : ""}`,
+    summary: `${shown}${endedSummary(ended, (id) => nameOf(world, id))}`,
     data: {
       action: "leave",
       id: input.id,
       reason: input.reason,
-      witnesses: inFight(f).map((c) => c.id),
+      witnesses: fightWitnesses(
+        world,
+        f,
+        engine.clock,
+        inFight(f).map((c) => c.id),
+      ),
+      ...(ended.length ? { ended: endedData(ended), shown } : {}),
     },
-    state: { ...engine, fight: next },
+    changes: done.changes,
+    state: {
+      ...engine,
+      fight: next,
+      timers: done.timers,
+      masks: done.masks,
+      told: done.told,
+    },
     output: {
       action: "leave",
       id: input.id,
       reason: input.reason,
       ...fightStatus(next),
+      ...(ended.length ? { ended } : {}),
     },
     warnings: oneSideLeft(next),
   });
@@ -733,6 +895,8 @@ export interface FightEffects {
   readonly applied: readonly AppliedEffect[];
   readonly sides: readonly string[];
   readonly seen?: readonly string[];
+  /** Its event's data: who perceived its people as it was made (log/perceived.ts). */
+  readonly data?: Readonly<Record<string, unknown>>;
 }
 
 /** An applied counter change as an event's data holds it; null when the line is not one. */
@@ -795,9 +959,26 @@ export const fightEffectsOf = (
         }),
         sides: sidesOf(e.data),
         ...seenOf(e.data),
+        data: e.data,
       },
     ];
   });
+};
+
+/**
+ * Who saw a hit: of those who saw its check, those who perceived both its dealer and its holder,
+ * since the tally names them (log/perceived.ts).
+ */
+const seenHit = (e: FightEffects, to: string) => {
+  const { data } = e;
+  if (data === undefined) return e.seen ? { seen: e.seen } : {};
+  return {
+    seen: (e.seen ?? e.sides).filter(
+      (w) =>
+        rollPerceives(data, [w], to) &&
+        rollPerceives(data, [w], e.self as string),
+    ),
+  };
 };
 
 /**
@@ -825,7 +1006,7 @@ export const hitsOf = (f: Fight, effects: readonly FightEffects[]): Hit[] => {
                 gm: e.gm,
                 secret: a.secret,
                 sides: e.sides,
-                ...(e.seen ? { seen: e.seen } : {}),
+                ...seenHit(e, a.who),
               },
             ]
           : [],
@@ -870,13 +1051,20 @@ export function decideFightEnd(
     }));
   const t = tally(checks);
   const hits = hitsOf(f, input.effects ?? []);
-  const done = endTimed(engine, endsBy(null, null), world.entities, []);
+  // every duration in rounds ends with the fight
+  const done = endTimed(
+    engine,
+    (t) => endsBy(null, null)(t) && "end",
+    world.entities,
+    [],
+  );
   const ended = endedWitnessed(
     done.ended,
     world.entities,
     done.changes,
     world.calendar ?? null,
     engine.clock,
+    world.config.party,
   );
   const text = fightEndText(
     { rounds: f.round, turns: f.turns, note: input.note, checks, hits },
@@ -893,12 +1081,23 @@ export function decideFightEnd(
       tally: t,
       checks,
       note: input.note,
-      witnesses: f.order.map((c) => c.id),
+      witnesses: fightWitnesses(
+        world,
+        f,
+        engine.clock,
+        f.order.map((c) => c.id),
+      ),
       ...(hits.length ? { hits } : {}),
       ...(ended.length ? { ended: endedData(ended) } : {}),
     },
     changes: done.changes,
-    state: { ...engine, fight: null, timers: done.timers, masks: done.masks },
+    state: {
+      ...engine,
+      fight: null,
+      timers: done.timers,
+      masks: done.masks,
+      told: done.told,
+    },
     output: {
       action: "end",
       ...fightStatus(f),

@@ -1,5 +1,7 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { dueOutOfFight } from "../fight/roundsHolder.ts";
+import { isRecord } from "../guards.ts";
 import {
   type Consequence,
   type EngineState,
@@ -9,7 +11,12 @@ import { QUESTS_PATH, type Quest, serializeQuests } from "../story/quests.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration, parseDuration } from "../time/duration.ts";
-import { type Fired, passTime, pendingRefusal } from "../time/schedule.ts";
+import {
+  byDue,
+  type Fired,
+  passTime,
+  pendingRefusal,
+} from "../time/schedule.ts";
 import {
   type EndedSeen,
   endedData,
@@ -18,6 +25,7 @@ import {
   endedWitnessed,
   endsBy,
   endTimed,
+  entitiesAfter,
   metOnArrival,
 } from "../time/timers.ts";
 import type { Lens } from "../views/lens.ts";
@@ -42,25 +50,36 @@ export interface ScheduleOutput {
   readonly at: string | null;
   readonly gm: boolean;
   readonly text?: string;
+  /** How many are pending: in all, and those not GM-only, the only ones a player view counts. */
   readonly pending: number;
+  readonly openPending: number;
 }
 export interface CancelOutput {
   readonly cancelled: string;
   readonly gm: boolean;
   readonly pending: number;
+  readonly openPending: number;
 }
 
-/** What fired, as the view may see it: GM-only ones left out (only counted), names as known. */
+/**
+ * What fired, as the view may see it, names as known. A player view gets only the public ones,
+ * and nothing that counts or marks the GM-only ones; their own ids (g1, g2) and caps keep the
+ * public ones' ids, order and timing as they would be without them. The GM view gets every
+ * one, the GM-only ones marked.
+ */
 export function firedView(lens: Lens, fired: readonly Fired[]) {
-  const shown = fired
-    .filter((f) => !f.gm)
-    .map((f) => ({
-      id: f.id,
-      text: f.text,
-      place: f.place === null ? null : lens.display(f.place),
-      witnesses: f.witnesses.map((w) => lens.display(w)),
-    }));
-  return { fired: shown, gmFired: fired.length - shown.length };
+  const gm = lens.kind === "gm";
+  return {
+    fired: fired
+      .filter((f) => gm || !f.gm)
+      .map((f) => ({
+        id: f.id,
+        text: f.text,
+        place: f.place === null ? null : lens.display(f.place),
+        witnesses: f.witnesses.map((w) => lens.display(w)),
+        ...(gm && f.gm ? { gm: true } : {}),
+      })),
+  };
 }
 export type FiredView = ReturnType<typeof firedView>;
 
@@ -83,11 +102,29 @@ export const timeAdvanceView = (
 };
 export type TimeAdvanceView = ReturnType<typeof timeAdvanceView>;
 
+/** A count of what is pending as the view may see it: a player view never counts GM-only ones. */
+const pendingSeen = (
+  o: { readonly pending: number; readonly openPending: number },
+  lens: Lens,
+) => (lens.kind === "gm" ? o.pending : o.openPending);
+
 /** A scheduled consequence as the view may see it: its place named as the view knows it. */
-export const scheduledView = (o: ScheduleOutput, lens: Lens) => ({
-  ...o,
-  at: o.at === null ? null : lens.display(o.at),
+export const scheduledView = (o: ScheduleOutput, lens: Lens) => {
+  const { openPending: _, ...rest } = o;
+  return {
+    ...rest,
+    at: o.at === null ? null : lens.display(o.at),
+    pending: pendingSeen(o, lens),
+  };
+};
+
+/** A cancel as the view may see it. */
+export const cancelView = (o: CancelOutput, lens: Lens) => ({
+  cancelled: o.cancelled,
+  gm: o.gm,
+  pending: pendingSeen(o, lens),
 });
+export type CancelView = ReturnType<typeof cancelView>;
 export type ScheduledView = ReturnType<typeof scheduledView>;
 
 export interface TimeWorld {
@@ -115,6 +152,48 @@ export const firedData = (fired: readonly Fired[]) =>
     witnesses: f.witnesses,
   }));
 
+/** The GM-only consequences an event's data says fired in it (time, move, travel, a fight round). */
+export const gmFiredOf = (
+  data: unknown,
+): { id: string; text: string; place: string | null }[] => {
+  const fired = isRecord(data) ? data.fired : undefined;
+  return Array.isArray(fired)
+    ? fired.flatMap((f) =>
+        isRecord(f) &&
+        f.gm === true &&
+        typeof f.id === "string" &&
+        typeof f.text === "string"
+          ? [
+              {
+                id: f.id,
+                text: f.text,
+                place: typeof f.place === "string" ? f.place : null,
+              },
+            ]
+          : [],
+      )
+    : [];
+};
+
+/**
+ * What passing `minutes` of the clock to minute `to` reads as, with no reason: `time advance`'s
+ * line, and the line a player view reads for an event that ran the clock where it saw nothing of
+ * it (registry timePassed), so the two are one to that view.
+ */
+export const passedText = (
+  minutes: number,
+  to: number,
+  calendar: CalendarDef | null,
+) =>
+  `Time passed: ${formatDuration(minutes, minutesPerDay(calendar))}, to ${clockView(to, calendar).text}`;
+
+/** `passed` for an event's data when it ran the clock (registry timePassed); nothing when it did not. */
+export const passedData = (
+  minutes: number,
+  to: number,
+  calendar: CalendarDef | null,
+) => (minutes > 0 ? { passed: passedText(minutes, to, calendar) } : {});
+
 export function decideTimeAdvance(
   input: { readonly duration: string; readonly reason: string | null },
   world: TimeWorld,
@@ -139,13 +218,31 @@ export function decideTimeAdvance(
     ctx,
   );
   if (isRefusal(passed)) return passed;
-  const timed = endTimed(engine, endsBy(to), world.entities, passed.changes);
+  // a routine that walks someone off takes them, and what they carry, out of the fight
+  const due = dueOutOfFight(
+    engine,
+    {
+      fight: engine.fight,
+      entities: world.entities,
+      calendar: world.calendar,
+      clock: engine.clock,
+    },
+    {
+      fight: engine.fight,
+      entities: entitiesAfter(world.entities, passed.changes),
+      calendar: world.calendar,
+      clock: to,
+    },
+    endsBy(to),
+  );
+  const timed = endTimed(engine, due, world.entities, passed.changes);
   const ended = endedWitnessed(
     timed.ended,
     world.entities,
     timed.changes,
     world.calendar,
     to,
+    world.config.party,
   );
   const met = metOnArrival(
     world.entities,
@@ -160,7 +257,7 @@ export function decideTimeAdvance(
   const from = clockView(engine.clock, world.calendar);
   const now = clockView(to, world.calendar);
   const nameOf = (id: string) => world.entities.get(id)?.header.name ?? id;
-  const shown = `Time passed: ${span}, to ${now.text}${input.reason ? ` (${input.reason})` : ""}`;
+  const shown = `${passedText(d.minutes, to, world.calendar)}${input.reason ? ` (${input.reason})` : ""}`;
   return plan({
     command: "time",
     summary: `${shown}${endedSummary(ended, nameOf)}`,
@@ -181,6 +278,7 @@ export function decideTimeAdvance(
       schedule: passed.schedule,
       timers: timed.timers,
       masks: timed.masks,
+      told: timed.told,
     },
     output: {
       from,
@@ -224,13 +322,14 @@ export function decideSchedule(
     if (e.header.kind !== "place")
       return refuse("NOT_A_PLACE", `“${input.at}” is not a place.`);
   }
-  const full = pendingRefusal(engine.schedule.pending);
+  const full = pendingRefusal(engine.schedule.pending, input.gm);
   if (full) return full;
   const due = engine.clock + d.minutes;
   if (due > MAX_CLOCK_MINUTES)
     return refuse("BAD_DURATION", "That is too far ahead.");
+  const { next, nextGm = 1 } = engine.schedule;
   const c: Consequence = {
-    id: `c${engine.schedule.next}`,
+    id: input.gm ? `g${nextGm}` : `c${next}`,
     text: input.text,
     due,
     at: input.at,
@@ -251,7 +350,10 @@ export function decideSchedule(
     state: {
       ...engine,
       schedule: {
-        next: engine.schedule.next + 1,
+        next: input.gm ? next : next + 1,
+        ...(input.gm || nextGm > 1
+          ? { nextGm: nextGm + (input.gm ? 1 : 0) }
+          : {}),
         pending: [...engine.schedule.pending, c],
       },
     },
@@ -263,26 +365,31 @@ export function decideSchedule(
       gm: c.gm,
       ...(c.gm ? {} : { text: c.text }),
       pending: engine.schedule.pending.length + 1,
+      openPending:
+        engine.schedule.pending.filter((p) => !p.gm).length + (c.gm ? 0 : 1),
     },
   });
 }
 
 /**
  * Cancels a pending consequence. When it is a quest's deadline, the quest lets go of it in the
- * same event (so check does not call it passed), and undo restores both.
+ * same event (so check does not call it passed), and undo restores both. Without --gm (`gm`), a
+ * GM-only one, or any g id, is refused as an unknown id is: the party's reply never tells that
+ * one is pending (review m10-fixes-3 P3-3).
  */
 export function decideCancel(
   id: string,
   ctx: CommitContext,
-  quests: readonly Quest[] = [],
+  quests: readonly Quest[],
+  gm: boolean,
 ): Plan<CancelOutput> | Refusal {
   const engine = engineOf(ctx);
   const c = engine.schedule.pending.find((p) => p.id === id);
-  if (!c)
+  if (!c || (!gm && (c.gm || id.startsWith("g"))))
     return refuse(
       "UNKNOWN_CONSEQUENCE",
       `No pending consequence has the id “${id}”.`,
-      "List them with bardo time schedule --list --gm.",
+      "List them with bardo time schedule --list; a GM-only one, with --list --gm, is cancelled with --cancel <id> --gm.",
     );
   const held = quests.some((q) => q.deadline === id);
   return plan({
@@ -312,6 +419,8 @@ export function decideCancel(
       cancelled: c.id,
       gm: c.gm,
       pending: engine.schedule.pending.length - 1,
+      openPending:
+        engine.schedule.pending.filter((p) => !p.gm).length - (c.gm ? 0 : 1),
     },
   });
 }
@@ -324,9 +433,7 @@ export function scheduleView(
 ) {
   return [...engine.schedule.pending]
     .filter((c) => gm || !c.gm)
-    .sort(
-      (a, b) => a.due - b.due || Number(a.id.slice(1)) - Number(b.id.slice(1)),
-    )
+    .sort(byDue)
     .map((c) => ({
       id: c.id,
       text: c.text,

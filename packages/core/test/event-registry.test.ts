@@ -23,6 +23,11 @@ const M8_WORDS =
 const M9_WORDS =
   "effects effect applied amount lasts defeated target mod modreason modifiers cost ended timeleft damage self side standing dealt taken setvalue gmview";
 
+// The words M10 (threads, clues, telling, play sessions, the brief and search) added: compound keys, and the
+// fixed values player text prints (command names, kinds, statuses), reserved since (review m10 P2-5).
+const M10_WORDS =
+  "thread clue open closed found entity storytext gmonly partyfound cluefinder threadid threadtext threadstatus threadabout threadquest threadoutcome threadclues threadlist clueid cluetext pointsto clueat foundby cluelist tell distrust doubted toldby toldto overheardby partyheard toldtext toldclaims doubtedclaims doubtedteller session running sessionno sessiontitle sessionrecap sessionlist sessionrunning gmrecapkept sinceevent draftevents draftrolls draftvisited draftmet storychanges cluesfound brief search wordcap briefwords briefsections briefsection brieflines omittedlines searchhits hittitle hitsnippet hitmatched unnamed quest history table main personal failed abandoned completed upgrade guide module setup add set give record learn undo accept repair";
+
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
     expect([...PROTOCOL_WORDS].sort()).toEqual(
@@ -31,6 +36,7 @@ describe("protocol words", () => {
         ...M7_WORDS.split(" "),
         ...M8_WORDS.split(" "),
         ...M9_WORDS.split(" "),
+        ...M10_WORDS.split(" "),
       ].sort(),
     );
   });
@@ -163,5 +169,73 @@ describe("what consumers ask the registry instead of an event's command (review 
   it("names the events that change facts and the ones that take people places", () => {
     expect(having((k) => k.facts !== undefined)).toEqual(["set/*"]);
     expect(having((k) => k.visits === true)).toEqual(["move/*", "travel/*"]);
+  });
+});
+
+describe("M10 fixes: reserved words", () => {
+  it("reserve every fixed value player text prints: event commands, search kinds, quest kinds and statuses, thread statuses", async () => {
+    const { SEARCH_KINDS } = await import("../src/commands/brief.ts");
+    const { QUEST_KINDS } = await import("../src/story/quests.ts");
+    const { questStatusLabel } = await import("../src/commands/quest.ts");
+    const fixed = [
+      ...new Set(EVENT_SPECS.map((s) => s.command)),
+      ...SEARCH_KINDS,
+      ...QUEST_KINDS,
+      "quest",
+      ...(["open", "done", "failed", "abandoned"] as const).map(
+        questStatusLabel,
+      ),
+      "open",
+      "closed",
+      "event",
+      "running",
+      "doubted",
+      "unnamed",
+    ];
+    expect(fixed.filter((w) => !PROTOCOL_WORDS.has(w))).toEqual([]);
+  });
+  it("reserve every word of the session summaries party history prints (review m10-fixes P3-1)", async () => {
+    const { sessionSummary } = await import("../src/commands/playSession.ts");
+    for (const s of [
+      sessionSummary("start", 3, "Xqz"),
+      sessionSummary("start", 3, null),
+      sessionSummary("end", 3, "Xqz"),
+    ]) {
+      const words = (s.toLowerCase().match(/[a-z]+/g) ?? []).filter(
+        (w) => w !== "xqz",
+      );
+      expect(
+        words.filter((w) => !PROTOCOL_WORDS.has(w)),
+        s,
+      ).toEqual([]);
+    }
+  });
+  it("NEWLY_RESERVED holds no word main already reserved (review m10-fixes P3-2)", async () => {
+    const { NEWLY_RESERVED } = await import("../src/modules/modules.ts");
+    const main = new Set(
+      [PINNED_WORDS, M7_WORDS, M8_WORDS, M9_WORDS].flatMap((w) => w.split(" ")),
+    );
+    expect(NEWLY_RESERVED.filter((w) => main.has(w))).toEqual([]);
+  });
+  it("reserve no key only GM views print, and no plain word as a key", () => {
+    for (const w of [
+      "truth",
+      "misconceptions",
+      "gmrecap",
+      "unseenevents",
+      "finder",
+      "teller",
+      "listener",
+      "overheard",
+      "recap",
+      "visited",
+      "met",
+      "sessions",
+      "threads",
+      "clues",
+      "title",
+      "done",
+    ])
+      expect(PROTOCOL_WORDS.has(w), w).toBe(false);
   });
 });

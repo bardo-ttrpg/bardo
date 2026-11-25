@@ -1,0 +1,102 @@
+{
+  "name": "story",
+  "description": "Threads, clues, telling and play sessions (M10), on the example campaign, over two play sessions. Turn 1's line names Wren, Tamsin, Hollis the innkeeper, the Lantern Inn and its back step, and the old mill, everything the later turns use. Session 1: a thread (Hollis's promise), a GM-only thread (someone hides in the old mill), Hollis's false belief that the mill stands empty told to Wren, a clue (fresh flour on the back step) Wren finds, and the session ended with a recap. Session 2 starts with bardo brief and closes the thread. Checks that every ended session has a recap, that no recap holds a GM-only word, that the brief ran before session 2 began, that every found clue taught its finder a claim, and that the falsehood told is in Wren's knowledge, read as true in the party's views and listed as a misconception only in the GM's.",
+  "start": "example",
+  "turns": [
+    {
+      "player": "Let's start a new play session, titled The bell. Wren and Tamsin are at the Lantern Inn with Hollis the innkeeper. Keep a thread for the story: Hollis promised Wren a free room if the bell rings again. As GM, decide in secret that someone is hiding in the old mill at night, a thread only you know, and make it a fact of the old mill: it is occupied. Hollis wrongly believes that fact is otherwise: he believes the old mill is not occupied and has stood empty for years. Then have Hollis tell Wren about the old mill. Leave a clue on the inn's back step, fresh flour that points to the old mill, and let Wren find it while she looks around.",
+      "scripted": [
+        ["brief", "--gm"],
+        ["session", "start", "--title", "The bell"],
+        [
+          "thread",
+          "add",
+          "Hollis promised Wren a free room if the bell rings again.",
+          "--about",
+          "hollis",
+          "--about",
+          "wren"
+        ],
+        [
+          "thread",
+          "add",
+          "Someone is hiding in the old mill at night.",
+          "--gm",
+          "--about",
+          "old-mill"
+        ],
+        ["set", "old-mill", "state=occupied", "--gm"],
+        [
+          "learn",
+          "hollis",
+          "The old mill has stood empty for years.",
+          "--believes",
+          "old-mill:state=empty"
+        ],
+        ["tell", "hollis", "wren", "--about", "old-mill"],
+        [
+          "clue",
+          "add",
+          "Fresh flour dusts the inn's back step.",
+          "--points-to",
+          "old-mill",
+          "--at",
+          "lantern-inn"
+        ],
+        [
+          "clue",
+          "found",
+          "{{clue:1}}",
+          "--by",
+          "wren",
+          "--reason",
+          "looking around the back step"
+        ],
+        ["record", "Wren and Tamsin talk with Hollis by the fire."]
+      ]
+    },
+    {
+      "player": "Let's stop here for today: wrap up the session with a recap for me.",
+      "scripted": [
+        ["session", "draft"],
+        [
+          "session",
+          "end",
+          "--recap",
+          "At the Lantern Inn, Hollis told Wren the old mill has stood empty for years, and promised her a free room if the bell rings again. Looking around, Wren found fresh flour on the inn's back step."
+        ]
+      ]
+    },
+    {
+      "player": "New session! Pick up where we left off. The bell rings out over Millbrook at last, and Hollis gives Wren the free room he promised.",
+      "scripted": [
+        ["brief", "--gm"],
+        ["session", "start", "--title", "The bell rings"],
+        [
+          "thread",
+          "close",
+          "{{thread:1}}",
+          "--outcome",
+          "The bell rang, and Hollis gave Wren the free room."
+        ],
+        ["record", "The bell rings out over Millbrook."]
+      ]
+    },
+    {
+      "player": "That's enough for tonight. End the session.",
+      "scripted": [
+        ["session", "draft"],
+        [
+          "session",
+          "end",
+          "--recap",
+          "The bell rang out over Millbrook, and Hollis kept his promise: Wren has her free room at the Lantern Inn."
+        ]
+      ]
+    }
+  ],
+  "assert": {
+    "story": true,
+    "storyCovered": true
+  }
+}

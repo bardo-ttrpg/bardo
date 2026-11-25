@@ -226,7 +226,7 @@ describe("rolling a check with effects", () => {
     expect(seen).toEqual(new Set(["hit", "miss"]));
     const h = await ok(dir, "history");
     expect(h.stdout).toMatch(
-      /roll: wren rolled strike \(2d6\+GRIT\) = \d+: (hit|miss); Wren stamina \d+ to \d+/,
+      /roll: wren rolled strike \(2d6\+GRIT\) about Hollis = \d+: (hit|miss); Wren stamina \d+ to \d+/,
     );
   });
   it("undo takes back the check and every effect together", async () => {

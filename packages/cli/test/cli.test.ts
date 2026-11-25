@@ -1,5 +1,4 @@
 // The commands end to end, in-process, against temp copies of the example campaign.
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -24,6 +23,7 @@ import {
   copyExample,
   EXAMPLE,
   snapshot,
+  spawnBounded,
   tempDir,
 } from "./helpers.ts";
 
@@ -1110,7 +1110,7 @@ describe("check --fix", () => {
     const dir = campaign();
     expect((await bardoIn(dir, "roll", "1d6", "--reason", "a")).code).toBe(0);
     const bardo = join(dir, ".bardo");
-    const dead = spawnSync(process.execPath, ["-e", "0"]).pid as number;
+    const dead = spawnBounded(process.execPath, ["-e", "0"]).pid as number;
     const here = hostname();
     const guards = {
       "lock.steal-00000000000000a1": { pid: dead, host: here, ts: Date.now() },

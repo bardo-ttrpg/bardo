@@ -47,6 +47,12 @@ export const learn = Command.make(
       ),
       Flag.optional,
     ),
+    believes: Flag.String("believes").pipe(
+      Flag.withDescription(
+        "They come to believe this fact holds this value, true or not, as <entity>:<key>=<value>",
+      ),
+      Flag.optional,
+    ),
     forget: Flag.String("forget").pipe(
       Flag.withDescription("Forget the claim with this id"),
       Flag.optional,
@@ -60,12 +66,14 @@ export const learn = Command.make(
         const entities = new Map<string, Entity>();
         const owner = opt(input.secret)?.split(":")[0] ?? null;
         const holder = opt(input.condition)?.split(":")[0] ?? null;
+        const believed = opt(input.believes)?.split(":")[0] ?? null;
         for (const id of [
           input.who,
           opt(input.from),
           opt(input.name),
           owner === "" ? null : owner,
           holder === "" ? null : holder,
+          believed === "" ? null : believed,
         ]) {
           if (id === null || entities.has(id)) continue;
           const e = yield* store.entity(id);
@@ -83,6 +91,7 @@ export const learn = Command.make(
           secret: opt(input.secret),
           quest: opt(input.quest),
           condition: opt(input.condition),
+          believes: opt(input.believes),
         };
         const held =
           li.condition === null

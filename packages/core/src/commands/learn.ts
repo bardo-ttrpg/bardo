@@ -15,7 +15,14 @@ import {
   serializeKnowledge,
 } from "../knowledge/knowledge.ts";
 import { toldClaimId } from "../knowledge/telling.ts";
+import {
+  type EngineState,
+  MAX_TOLD,
+  MAX_TOLD_LEARNERS,
+  type Told,
+} from "../state.ts";
 import type { Quest } from "../story/quests.ts";
+import { timerOf } from "../time/timers.ts";
 import {
   HIDDEN,
   makeLens,
@@ -23,7 +30,7 @@ import {
   secretToken,
 } from "../views/lens.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
-import { type Noop, type Plan, plan, validLine } from "./plan.ts";
+import { engineOf, type Noop, type Plan, plan, validLine } from "./plan.ts";
 import { knowledgeWrite } from "./record.ts";
 
 export interface LearnInput {
@@ -38,6 +45,11 @@ export interface LearnInput {
   readonly quest?: string | null;
   /** `<holder>:<condition>`: they learn whether the holder has that condition now. */
   readonly condition?: string | null;
+  /**
+   * `<entity>:<key>=<value>`: they come to believe the fact holds that value, true or not. Only
+   * the GM's misconceptions read the value; the claim is the sentence.
+   */
+  readonly believes?: string | null;
 }
 
 const isPerson = (e: Entity | undefined) =>
@@ -126,11 +138,12 @@ export function decideLearn(
       input.name !== null ||
       input.secret !== null ||
       (input.quest ?? null) !== null ||
-      (input.condition ?? null) !== null
+      (input.condition ?? null) !== null ||
+      (input.believes ?? null) !== null
     )
       return refuse(
         "USAGE",
-        "--forget takes no fact, --from, --name, --secret, --quest or --condition.",
+        "--forget takes no fact, --from, --name, --secret, --quest, --condition or --believes.",
       );
     const target = world.knowledge.claims.find((c) => c.id === input.forget);
     if (!target || target.state === "forgotten")
@@ -191,6 +204,35 @@ export function decideLearn(
     about = { kind: "fact", id: secretFact(owner, key) };
     valued = nameStamp(String(known));
     secretValue = value;
+  }
+  let believed: string | undefined;
+  let believing: { owner: string; key: string } | null = null;
+  const believes = input.believes ?? null;
+  if (believes !== null) {
+    if (
+      input.name !== null ||
+      input.secret !== null ||
+      (input.quest ?? null) !== null ||
+      (input.condition ?? null) !== null
+    )
+      return refuse(
+        "USAGE",
+        "--believes takes no --name, --secret, --quest or --condition.",
+      );
+    const m = /^([^:=]+):([^=]+)=(.+)$/.exec(believes);
+    const owner = m?.[1]?.trim() ?? "";
+    const key = m?.[2]?.trim().toLowerCase() ?? "";
+    const value = m?.[3]?.trim() ?? "";
+    if (!m || owner === "" || key === "" || value === "")
+      return refuse(
+        "USAGE",
+        "--believes takes <entity>:<key>=<value>, such as vask:loyalty=loyal.",
+      );
+    if (!world.entities.has(owner))
+      return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);
+    about = { kind: "fact", id: secretFact(owner, key) };
+    believed = nameStamp(value);
+    believing = { owner, key };
   }
   const condText = input.condition ?? null;
   let told: { holder: string; name: string; held: boolean } | null = null;
@@ -281,6 +323,10 @@ export function decideLearn(
         (c.about.kind === "fact" &&
           c.about.id === about.id &&
           c.valued === valued)) &&
+      (believed === undefined ||
+        (c.about.kind === "fact" &&
+          c.about.id === about.id &&
+          c.believed === believed)) &&
       (quest === null || (c.about.kind === "quest" && c.about.id === quest)),
   );
   // a condition told again is news when they believe otherwise of it now
@@ -325,9 +371,12 @@ export function decideLearn(
     secret: false,
     ...(named === undefined ? {} : { named }),
     ...(valued === undefined ? {} : { valued }),
+    ...(believed === undefined ? {} : { believed }),
   };
   const write = already ? null : knowledgeWrite(world.knowledge, [claim]);
   if (write !== null && "_tag" in write) return write;
+  const engine = told === null ? null : toldState(ctx, told, input.who);
+  if (engine !== null && "_tag" in engine) return engine;
   const warnings: Warning[] =
     secretValue !== undefined &&
     stillHidden(
@@ -343,6 +392,13 @@ export function decideLearn(
           },
         ]
       : [];
+  // the same tip on every belief, whatever the truth holds: the reply never tells whether the
+  // entity has a fact there (check --gm and scene --gm --as do)
+  if (believing)
+    warnings.push({
+      code: "BELIEF_TIP",
+      message: `For a lie, the truth must be set too: bardo set ${believing.owner} ${believing.key}=<the truth> --gm. bardo check --gm warns BELIEF_WITHOUT_TRUTH for a belief with no truth to hold it against, and bardo scene --gm --as <who> lists misconceptions.`,
+    });
   return plan({
     command: "learn",
     summary: `${input.who} learned${input.from ? ` from ${input.from}` : ""}: ${input.fact}`,
@@ -356,6 +412,7 @@ export function decideLearn(
       ...(told === null ? {} : { condition: told }),
     },
     changes: write === null ? [] : [write],
+    ...(engine ?? {}),
     warnings,
     output: {
       event: ev,
@@ -370,6 +427,81 @@ export function decideLearn(
       ...(condText === null ? {} : { condition: condText }),
     },
   });
+}
+
+/**
+ * The engine after learn --condition: the learner leaves any time they were told of it before,
+ * and is told the time it has left when the truth's has one (state.ts Told). Nothing when that
+ * changes nothing; a refusal when the told times are full, so none is ever dropped.
+ */
+function toldState(
+  ctx: CommitContext,
+  told: {
+    readonly holder: string;
+    readonly name: string;
+    readonly held: boolean;
+  },
+  who: string,
+): { state?: EngineState } | Refusal {
+  const engine = engineOf(ctx);
+  const same = (t: Told) =>
+    t.holder === told.holder && t.condition === told.name;
+  const timer = told.held
+    ? timerOf(engine.timers, told.holder, told.name)
+    : null;
+  const end =
+    timer === null
+      ? null
+      : timer.round !== undefined
+        ? { round: timer.round }
+        : { minute: timer.minute };
+  const sameEnd = (t: Told) =>
+    end !== null &&
+    (end.round !== undefined ? t.round === end.round : t.minute === end.minute);
+  const before = engine.told ?? [];
+  const left = before
+    .map((t) =>
+      same(t) ? { ...t, learners: t.learners.filter((l) => l !== who) } : t,
+    )
+    .filter((t) => t.learners.length > 0);
+  const at = left.findIndex((t) => same(t) && sameEnd(t));
+  const full = (what: string) =>
+    refuse(
+      "TOO_LARGE",
+      `${what} Nothing was changed.`,
+      `Tell them without --condition (bardo learn ${who} "<sentence>"), or once a told time has run out.`,
+    );
+  if (
+    end !== null &&
+    at >= 0 &&
+    (left[at]?.learners.length ?? 0) >= MAX_TOLD_LEARNERS
+  )
+    return full(
+      `At most ${MAX_TOLD_LEARNERS} characters can hold the time learn --condition told them of one condition (${told.holder}:${told.name}).`,
+    );
+  if (end !== null && at < 0 && left.length >= MAX_TOLD)
+    return full(
+      `At most ${MAX_TOLD} times told by learn --condition are kept at once.`,
+    );
+  const next: Told[] =
+    end === null
+      ? left
+      : at >= 0
+        ? left.map((t, i) =>
+            i === at ? { ...t, learners: [...t.learners, who].sort() } : t,
+          )
+        : [
+            ...left,
+            {
+              holder: told.holder,
+              condition: told.name,
+              learners: [who],
+              ...end,
+            },
+          ];
+  return JSON.stringify(next) === JSON.stringify(before)
+    ? {}
+    : { state: { ...engine, told: next } };
 }
 
 /** Whether a party learner's view would still hide the secret value it just learned. */

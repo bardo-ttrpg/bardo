@@ -14,7 +14,7 @@ warning DANGLING_EXIT: The exit to “gate” leads nowhere yet. Add that place 
 
 $ bardo undo
 exit 0
-Undid event 2 (add, hidden from the party). Restored: The Yard.
+Undid event 2 (an event hidden from the party).
 
 $ bardo add place The Yard --exit gate:3 --json
 exit 0
@@ -26,7 +26,7 @@ Added place gate (places/gate.md).
 
 $ bardo undo
 exit 0
-Undid event 5 (add, hidden from the party). Restored: The Gate.
+Undid event 5 (an event hidden from the party).
 
 $ bardo add place The Gate --id gate --json
 exit 0
@@ -38,7 +38,7 @@ Added character ash (characters/ash.md) at the-yard.
 
 $ bardo undo
 exit 0
-Undid event 8 (add, hidden from the party). Restored: bardo.json.
+Undid event 8 (an event hidden from the party).
 
 $ bardo add character Ash --at the-yard --fact wits=2 --counter hp=5 --json
 exit 0
@@ -50,7 +50,7 @@ Added npc masked-guard (npcs/masked-guard.md) at the-yard, shown as “a masked 
 
 $ bardo undo
 exit 0
-Undid event 11 (add, hidden from the party). Restored: a masked guard.
+Undid event 11 (an event hidden from the party).
 
 $ bardo add npc Mara Vell --at the-yard --shown-as a masked guard --secret oath=crown --gm-text She is the heir. --text A guard in a mask. --json
 exit 0
@@ -62,7 +62,7 @@ Added thing rope (things/rope.md) at ash.
 
 $ bardo undo
 exit 0
-Undid event 14 (add, hidden from the party). Restored: Rope.
+Undid event 14 (an event hidden from the party).
 
 $ bardo add thing Rope --at ash --json
 exit 0

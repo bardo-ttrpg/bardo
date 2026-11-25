@@ -105,9 +105,10 @@ describe("a campaign made before modules", () => {
       data: { undid: 2 },
     });
     expect(config(dir).bardo).toBe(2);
+    // the upgrade is Bardo's bookkeeping, not in the party's view: its undo names nothing
     expect((await bardoIn(dir, "undo", "--json")).json).toMatchObject({
       ok: true,
-      data: { undid: 1, command: "upgrade" },
+      data: { undid: 1, command: null, hidden: true },
     });
     expect(readFileSync(join(dir, "bardo.json"), "utf8")).toBe(original);
     await bardoIn(dir, "record", "Again.");

@@ -21,7 +21,7 @@ World seeded: 2 region(s), 21 new place(s), 1 road(s) to your places, 2 routine(
 
 $ bardo undo
 exit 0
-Undid event 2 (world, hidden from the party). Restored: bardo.json, Hollis, a hooded pilgrim, Biziwick, Bourdriwick, Drindvouholt, Droudrirmidale, Drourvouwick, Irndraistead, Ithzithdrihave, Krarndouhaven, Krarndourndaih, The Lantern Inn, Milmouholt, Mindtouwick, Moulzoutoudale, Ourndraihaven, Tairndahaven, Taithdrouthdro, Tithkrastead, Toundmidrouhol, Zindmouholt, Zournistead, Zouthkrahaven, Zoutirzouwick, rules/world/geography.md, rules/world/history.md, rules/world/markets.md, rules/world/pack.json.
+Undid event 2 (an event hidden from the party).
 
 $ bardo world seed --seed c0ffee00 --regions 2 --join lantern-inn --routines --json
 exit 0
@@ -231,7 +231,7 @@ Routine set for Hollis: home The Lantern Inn; 08:00-18:00 square.
 
 $ bardo undo
 exit 0
-Undid event 5 (world, hidden from the party). Restored: Hollis.
+Undid event 5 (an event hidden from the party).
 
 $ bardo world routine hollis --home lantern-inn --slot 08:00-18:00 square --json
 exit 0
@@ -243,7 +243,7 @@ Routine set for a hooded pilgrim: home a nameless crossing.
 
 $ bardo undo
 exit 0
-Undid event 8 (world, hidden from the party). Restored: a hooded pilgrim.
+Undid event 8 (an event hidden from the party).
 
 $ bardo world routine hooded-pilgrim --home silverbriar --json
 exit 0
@@ -259,7 +259,7 @@ Hollis keeps to their routine again.
 
 $ bardo undo
 exit 0
-Undid event 12 (world, hidden from the party).
+Undid event 12 (an event hidden from the party).
 
 $ bardo world routine hollis --resume --json
 exit 0
@@ -271,7 +271,7 @@ The world pack is now neutral (rules/world/pack.json); it keeps grain, ore, timb
 
 $ bardo undo
 exit 0
-Undid event 15 (world, hidden from the party). Restored: rules/world/pack.json.
+Undid event 15 (an event hidden from the party).
 
 $ bardo world pack use neutral --json
 exit 0

@@ -503,13 +503,14 @@ describe("the P3s of review m9-fixes-2", () => {
       "sethp",
       "--who",
       "wren",
+      // a party character's counter, which the party's view shows (an NPC's is the GM's)
       "--target",
-      "hollis",
+      "tamsin",
       "--reason",
       "set",
     ];
     await ok(dir, ...seth);
-    await ok(dir, "counter", "hollis", "hp", "=6");
+    await ok(dir, "counter", "tamsin", "hp", "=10");
     const again = await ok(dir, ...listen);
     expect(again.stdout + again.stderr).toContain(
       "after only putting back what another check did",
@@ -523,7 +524,7 @@ describe("the P3s of review m9-fixes-2", () => {
     const dir2 = fresh();
     await rule(dir2, "sethp", "hit: target hp =3");
     await ok(dir2, ...seth);
-    await ok(dir2, "counter", "hollis", "hp", "=6");
+    await ok(dir2, "counter", "tamsin", "hp", "=10");
     const re = await ok(dir2, ...seth);
     expect(re.stdout + re.stderr).toContain(
       "after only putting back what the first roll did",

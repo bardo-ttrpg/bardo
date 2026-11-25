@@ -11,6 +11,8 @@ import {
   type FightSettingsOutput,
   type FightView,
   fightEffectsOf,
+  fightLog,
+  fightSeenBy,
   fightSettings,
   fightStatus,
   fightView,
@@ -18,7 +20,10 @@ import {
   oneSideLeft,
   parseEngine,
   seenOf,
+  seenViewCount,
   sidesOf,
+  standingAt,
+  viewCount,
   voidedRolls,
 } from "@bardo/core";
 import { Effect } from "effect";
@@ -29,6 +34,7 @@ import {
   beliefsBefore,
   calendarOf,
   cryptoRng,
+  gmFlag,
   guarded,
   many,
   opt,
@@ -37,16 +43,16 @@ import {
   splitList,
   waitsForSetup,
 } from "./shared.ts";
-import { endedLines, firedLines } from "./time.ts";
+import { clockGmFlag, endedLines, firedLines } from "./time.ts";
 
-const fightLines = (v: FightView) => {
+export const fightLines = (v: FightView) => {
   const sides = [...new Set(v.order.flatMap((c) => (c.side ? [c.side] : [])))];
   return [
     `Round ${v.round}${v.current ? `: ${v.current.name}'s turn` : ": whoever had the turn has left; bardo fight turn passes it on"}.`,
     `Order: ${v.order
       .map(
         (c) =>
-          `${c.name}${c.init === null ? "" : ` (${c.init})`}${c.in ? "" : ` [out${c.reason ? `: ${c.reason}` : ""}]`}`,
+          `${c.name}${c.init === null ? "" : ` (${c.init})`}${c.in ? "" : ` [out${"reason" in c && c.reason ? `: ${c.reason}` : ""}]`}`,
       )
       .join(", ")}`,
     ...(sides.length
@@ -79,10 +85,14 @@ const fightCommitted = (
   Effect.gen(function* () {
     const { map } = yield* store.entities;
     const { knew } = yield* beliefsBefore(store, lens, r.seq);
+    const { events } = yield* store.logs;
+    // the reply counts the fight as the view's history does: the rounds and turns it was shown;
+    // a fight the view was shown none of is the GM's, and its replies are the GM's to read
+    const count = viewCount(fightLog(events.lines), lens.viewers, r.seq);
     return {
       command: r.plan.command,
       revision: r.seq,
-      data: fightView(lens, map, r.plan.output, knew),
+      data: fightView(lens, map, r.plan.output, knew, count),
       warnings: r.plan.warnings,
       text: (v) => [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
     } satisfies Shown<FightView>;
@@ -167,12 +177,15 @@ const fightTurn = Command.make(
   "turn",
   {
     note: Flag.String("note").pipe(
-      Flag.withDescription("What happened on the turn that ends"),
+      Flag.withDescription(
+        "What happened on the turn that ends: everyone who sees the fight reads it",
+      ),
       Flag.optional,
     ),
+    gm: clockGmFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gm, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -191,8 +204,8 @@ const fightTurn = Command.make(
           ...(v.minutes
             ? [`${v.minutes} minute(s) pass on the clock with the new round.`]
             : []),
-          ...(v.fired
-            ? firedLines({ fired: v.fired, gmFired: v.gmFired ?? 0 })
+          ...("fired" in v && v.fired?.length
+            ? firedLines({ fired: v.fired })
             : []),
           ...endedLines(v),
         ]);
@@ -220,6 +233,16 @@ const fightJoin = Command.make(
       ),
       Flag.optional,
     ),
+    force: Flag.Boolean("force").pipe(
+      Flag.withDescription(
+        "Bring them in although they are not where the fight is (story fiat); needs --reason",
+      ),
+      Flag.withDefault(false),
+    ),
+    reason: Flag.String("reason").pipe(
+      Flag.withDescription("Why (required with --force)"),
+      Flag.optional,
+    ),
   },
   (input) =>
     guarded(false, (view) =>
@@ -229,10 +252,22 @@ const fightJoin = Command.make(
         yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
         const r = yield* store.commit((ctx) =>
           decideFightJoin(
-            { id: input.id, after: opt(input.after), side: opt(input.side) },
-            { config, entities: map },
+            {
+              id: input.id,
+              after: opt(input.after),
+              side: opt(input.side),
+              force: input.force,
+              reason: opt(input.reason),
+            },
+            {
+              config,
+              entities: map,
+              calendar,
+              display: (id) => lens.display(id),
+            },
             ctx,
           ),
         );
@@ -262,15 +297,17 @@ const fightLeave = Command.make(
         yield* waitsForSetup(store, "fight");
         const config = yield* store.config;
         const { map } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
         const r = yield* store.commit((ctx) =>
           decideFightLeave(
             { id: input.id, reason: opt(input.reason) },
-            { config, entities: map },
+            { config, entities: map, calendar },
             ctx,
           ),
         );
         return yield* fightCommitted(store, lens, r, (v) => [
           `${v.who?.name ?? "Someone"} leaves the fight.`,
+          ...endedLines(v),
         ]);
       }),
     ),
@@ -282,7 +319,9 @@ const fightEnd = Command.make(
   "end",
   {
     note: Flag.String("note").pipe(
-      Flag.withDescription("How it ended"),
+      Flag.withDescription(
+        "How it ended: everyone who sees the fight reads it",
+      ),
       Flag.optional,
     ),
   },
@@ -411,24 +450,40 @@ const fightSettingsCommand = Command.make(
   ),
 );
 
-export const fight = Command.make("fight", {}, () =>
-  guarded(false, (view) =>
+export const fight = Command.make("fight", { gm: gmFlag }, (input) =>
+  guarded(input.gm, (view) =>
     Effect.gen(function* () {
       const { store, lens } = yield* view;
       yield* requireModule(store, "combat");
       const st = yield* store.state;
       const engine = parseEngine(st) ?? defaultEngine;
-      if (!engine.fight)
+      const { map } = yield* store.entities;
+      const { calendar } = yield* calendarOf(store);
+      const config = yield* store.config;
+      // a fight none of the view perceives is none to it (core world/perception.ts)
+      if (
+        !engine.fight ||
+        (lens.kind !== "gm" &&
+          !fightSeenBy(
+            lens.viewers,
+            engine.fight,
+            standingAt(map, calendar, engine.clock),
+            config.party,
+          ))
+      )
         return yield* bardoError(
           "NO_FIGHT",
           undefined,
           "Start one with bardo fight start <ids...>.",
         );
-      const { map } = yield* store.entities;
-      const data = fightView(lens, map, {
-        action: "status",
-        ...fightStatus(engine.fight),
-      });
+      const { events } = yield* store.logs;
+      const data = fightView(
+        lens,
+        map,
+        { action: "status", ...fightStatus(engine.fight) },
+        undefined,
+        seenViewCount(events.lines, lens.viewers),
+      );
       return {
         command: "fight",
         revision: st.revision,

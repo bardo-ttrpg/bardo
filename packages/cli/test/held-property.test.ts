@@ -59,6 +59,8 @@ const step = fc.oneof(
   }),
   fc.constant({ kind: "frail" as const }),
   fc.constant({ kind: "time" as const }),
+  // a shorter wait, which a told time can end inside of (review m10-fixes-4 P2-2)
+  fc.constant({ kind: "wait" as const }),
   fc.constantFrom(
     { kind: "travel" as const, to: "square" },
     { kind: "travel" as const, to: "lantern-inn" },
@@ -93,29 +95,71 @@ interface Entry {
     holder: string;
     condition: string;
     held: boolean;
-    /** The party members who learned it: both, or none, but for learn. */
+    /** The party members who learned it: both, or none, but for learn and a told time's end. */
     by: readonly string[];
+    /** Seen or told, not changed: an arrival, learn --condition, a told time's end. */
+    observed?: true;
+    /** What learn --condition told. */
+    told?: true;
+    /** The end of a told time: news to a view only while that time is its latest news. */
+    toldEnd?: true;
   }[];
   readonly place: string;
   readonly fight: null | { readonly checks: number };
 }
 
+type Touch = Entry["touches"][number];
+const touchKey = (t: { holder: string; condition: string }) =>
+  `${t.holder}#${t.condition}`;
+/** Whether a told time's end is news to `viewers`: that time is their latest news of it. */
+const toldCounts = (
+  last: Touch | undefined,
+  end: Touch,
+  viewers: readonly string[],
+) =>
+  last?.told === true &&
+  last.by.some((b) => viewers.includes(b) && end.by.includes(b));
+/**
+ * Whether `member`'s latest news of a condition is a told time no change has followed: a meeting
+ * leaves them that news.
+ */
+const toldStill = (
+  stack: readonly Entry[],
+  member: string,
+  holder: string,
+  condition: string,
+) => {
+  const list = stack
+    .flatMap((e) => e.touches)
+    .filter((t) => t.holder === holder && t.condition === condition);
+  const i = list.findLastIndex((t) => t.by.includes(member));
+  return (
+    i >= 0 &&
+    list[i]?.told === true &&
+    list.slice(i + 1).every((t) => t.observed === true)
+  );
+};
+
 /** What `viewers` (the party, or one character) believe of each person's conditions. */
 const fold = (stack: readonly Entry[], viewers: readonly string[] = PARTY) => {
   const known = new Map<string, Set<string>>();
+  const last = new Map<string, Touch>();
   for (const e of stack)
     for (const t of e.touches) {
       if (!t.by.some((b) => viewers.includes(b))) continue;
+      if (t.toldEnd && !toldCounts(last.get(touchKey(t)), t, viewers)) continue;
+      last.set(touchKey(t), t);
       const s = known.get(t.holder) ?? new Set<string>();
       if (t.held) s.add(t.condition);
       else s.delete(t.condition);
       known.set(t.holder, s);
     }
-  const last = stack.at(-1);
+  const top = stack.at(-1);
   return {
     known,
-    place: last?.place ?? "lantern-inn",
-    fight: last ? last.fight : null,
+    last,
+    place: top?.place ?? "lantern-inn",
+    fight: top ? top.fight : null,
   };
 };
 
@@ -284,6 +328,8 @@ describe("counters and conditions in random play follow the visibility rule", ()
                   return ["counter", "hollis", "hp", "=1"];
                 case "time":
                   return ["time", "advance", "15m"];
+                case "wait":
+                  return ["time", "advance", "5m"];
                 case "travel":
                   return ["travel", "wren", "tamsin", "--to", s.to];
                 case "fight":
@@ -350,6 +396,8 @@ describe("counters and conditions in random play follow the visibility rule", ()
                     condition: s.name,
                     held: truthOf(s.holder).includes(s.name),
                     by: [s.who],
+                    observed: true,
+                    told: true,
                   });
                 const fx = d.effects as
                   | {
@@ -387,33 +435,62 @@ describe("counters and conditions in random play follow the visibility rule", ()
                       by: by(seen(id)),
                     });
                 }
-                for (const x of (Array.isArray(d.ended) ? d.ended : []) as {
+                const ended = (Array.isArray(d.ended) ? d.ended : []) as {
                   holder: string;
                   condition: string;
-                }[]) {
+                  told?: boolean;
+                  witnesses?: string[];
+                }[];
+                // each view hears of an end it knew of and saw, or of a told time that was its
+                // latest news; the end of one told time, where the view had later news, it does not
+                const allowed = new Map<string, Set<string>>();
+                const endTouches = ended.map((x): Touch => {
                   const seen = seenAt(x.holder);
-                  const views = ["party", ...PARTY].filter(
-                    (v) =>
-                      !(
-                        seen &&
-                        fold(stack, v === "party" ? PARTY : [v])
-                          .known.get(x.holder)
-                          ?.has(x.condition)
-                      ),
-                  );
+                  return x.told
+                    ? {
+                        holder: x.holder,
+                        condition: x.condition,
+                        held: false,
+                        by: (x.witnesses ?? []).filter((w) =>
+                          PARTY.includes(w),
+                        ),
+                        observed: true,
+                        toldEnd: true,
+                      }
+                    : {
+                        holder: x.holder,
+                        condition: x.condition,
+                        held: false,
+                        by: by(seen),
+                      };
+                });
+                for (const t of endTouches) {
+                  const ok = allowed.get(touchKey(t)) ?? new Set<string>();
+                  for (const v of ["party", ...PARTY]) {
+                    const viewers = v === "party" ? PARTY : [v];
+                    const f = fold(stack, viewers);
+                    if (!t.by.some((b) => viewers.includes(b))) continue;
+                    if (!f.known.get(t.holder)?.has(t.condition)) continue;
+                    if (
+                      t.toldEnd &&
+                      !toldCounts(f.last.get(touchKey(t)), t, viewers)
+                    )
+                      continue;
+                    ok.add(v);
+                  }
+                  allowed.set(touchKey(t), ok);
+                }
+                for (const [key, ok] of allowed) {
+                  const [holder = "", condition = ""] = key.split("#");
+                  const views = ["party", ...PARTY].filter((v) => !ok.has(v));
                   if (views.length)
                     forbiddenEnds.push({
                       seq: ev.seq,
-                      text: `${NAMES[x.holder] ?? x.holder} is no longer ${x.condition}`,
+                      text: `${NAMES[holder] ?? holder} is no longer ${condition}`,
                       views,
                     });
-                  touches.push({
-                    holder: x.holder,
-                    condition: x.condition,
-                    held: false,
-                    by: by(seen),
-                  });
                 }
+                touches.push(...endTouches);
                 // arriving where someone is, the party sees their conditions as they are
                 if (ev.command === "travel" && place !== model.place)
                   for (const holder of ["hollis", "vask", "mira"])
@@ -424,7 +501,10 @@ describe("counters and conditions in random play follow the visibility rule", ()
                           holder,
                           condition,
                           held: now.includes(condition),
-                          by: PARTY,
+                          by: PARTY.filter(
+                            (p) => !toldStill(stack, p, holder, condition),
+                          ),
+                          observed: true,
                         });
                     }
                 let fight = model.fight;
@@ -574,8 +654,36 @@ describe("counters and conditions in random play follow the visibility rule", ()
         },
       ),
       {
-        numRuns: Number(process.env.HELD_RUNS ?? 12),
+        numRuns: Number(process.env.HELD_RUNS ?? 12) + 2,
         examples: [
+          // review m10-fixes-4 P2-2: Tamsin is told a --gm daze's time, then Wren a later, longer
+          // one. The party's latest news is Wren's, so the end of Tamsin's told time (minute 10)
+          // ends the daze for Tamsin alone: the party and Wren still see it, until minute 15
+          [
+            [
+              { kind: "gm", rule: "jab" },
+              { kind: "learn", who: "tamsin", holder: "wren", name: "dazed" },
+              { kind: "wait" },
+              { kind: "gm", rule: "jab" },
+              { kind: "learn", who: "wren", holder: "wren", name: "dazed" },
+              { kind: "wait" },
+              { kind: "wait" },
+            ],
+            0,
+            false,
+          ],
+          // learn --condition reveals a --gm timed condition with its time left: the learner's
+          // belief ends when that time runs out (seed 1447519616)
+          [
+            [
+              { kind: "gm", rule: "jab" },
+              { kind: "learn", who: "wren", holder: "wren", name: "dazed" },
+              { kind: "time" },
+              { kind: "gm", rule: "jab" },
+            ],
+            0,
+            false,
+          ],
           // the tally leaves a --gm check out, and a check of NPCs elsewhere
           [
             [

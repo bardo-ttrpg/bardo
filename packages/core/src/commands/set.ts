@@ -15,7 +15,6 @@ import {
   type Ref,
   secretFact,
 } from "../knowledge/knowledge.ts";
-import { witnessesOf } from "../knowledge/witnesses.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import {
   type Believed,
@@ -26,7 +25,7 @@ import { eventSpecOf } from "../log/registry.ts";
 import { utf8Length } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { type Lens, MIN_REDACTED, secretFit } from "../views/lens.ts";
-import { standingAt } from "../world/whereabouts.ts";
+import { presentAt } from "../world/perception.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { parseAssignments } from "./add.ts";
 import {
@@ -68,53 +67,6 @@ export interface SetOutput {
   readonly present: readonly string[];
   readonly gm: boolean;
   readonly reason: string | null;
-}
-
-/**
- * Where an entity is as people stand (`standing`, routines included): its place, or its
- * carrier's. The entity is read from `standing`, never from its file: an NPC on a routine stands
- * where the routine has them (review m9-fixes-2 P2-5).
- */
-export function placeOfEntity(
-  entity: Entity,
-  standing: ReadonlyMap<string, Entity>,
-): string | null {
-  const e = standing.get(entity.header.id) ?? entity;
-  if (e.header.kind === "place") return e.header.id;
-  const at = e.header.at;
-  if (at === null) return null;
-  const where = standing.get(at);
-  if (where?.header.kind === "place") return at;
-  // a thing carried by someone: where its carrier is
-  const carrierAt = where?.header.at ?? null;
-  return carrierAt !== null && standing.get(carrierAt)?.header.kind === "place"
-    ? carrierAt
-    : null;
-}
-
-/**
- * Who sees a change to `e` happen: everyone at its place as people stand at `minute`, and the
- * entity itself when it is a person; nobody where it is in no place but itself.
- */
-export function presentAt(
-  e: Entity,
-  entities: ReadonlyMap<string, Entity>,
-  calendar: CalendarDef | null,
-  minute: number,
-): string[] {
-  const standing = standingAt(entities, calendar, minute);
-  const seen = witnessesOf(standing, {
-    place: placeOfEntity(e, standing),
-    gm: false,
-    who: null,
-  });
-  const present = "_tag" in seen ? [] : [...seen.holders];
-  if (
-    (e.header.kind === "character" || e.header.kind === "npc") &&
-    !present.includes(e.header.id)
-  )
-    present.push(e.header.id);
-  return present.sort();
 }
 
 const listed = (items: readonly string[]) =>
@@ -199,25 +151,17 @@ export function decideSet(
   for (const k of reveal)
     if (!has(h.secret, k))
       return refuse("UNKNOWN_SECRET", `“${h.id}” has no secret “${k}”.`);
-  const standing = standingAt(
-    world.entities,
-    world.calendar ?? null,
-    ctx.minute,
-  );
-  // Who would see an open change: whoever is at the entity's place, and a person themself.
-  const place = placeOfEntity(e, standing);
-  const seen = input.gm
-    ? { holders: [] }
-    : witnessesOf(standing, { place, gm: false, who: null });
-  // nobody is anywhere (an entity in no place) sees nothing, rather than refusing
-  const present = "_tag" in seen ? [] : [...seen.holders];
-  if (
-    !input.gm &&
-    (h.kind === "character" || h.kind === "npc") &&
-    !present.includes(h.id)
-  )
-    present.push(h.id);
-  present.sort();
+  // Who would see an open change: whoever is at the entity's place, and a person themself
+  // (presentAt); nobody with --gm.
+  const present = input.gm
+    ? []
+    : presentAt(
+        e,
+        world.entities,
+        world.calendar ?? null,
+        ctx.minute,
+        world.party ?? [],
+      );
   const holders = [...new Set([...(world.party ?? []), ...present])];
   const beliefs: Beliefs = {
     facts: world.facts ?? new Map(),

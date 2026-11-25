@@ -110,7 +110,8 @@ describe("fight", () => {
       /fight: Fight started: /,
       /fight: Round \d: \w+'s turn \(Wren feints\)/,
       /condition: Tamsin is now winded/,
-      /fight: Hollis left the fight \(fled\)/,
+      // why an NPC left is the GM's note: a witness line has only what those there perceive
+      /fight: Hollis left the fight$/m,
       /fight: Fight ended after \d round\(s\), 3 turn\(s\); no checks/,
     ])
       expect(h.stdout).toMatch(re);

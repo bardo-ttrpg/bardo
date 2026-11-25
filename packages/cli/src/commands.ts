@@ -1,5 +1,6 @@
 import { Command } from "effect/cli";
 import { add } from "./commands/add.ts";
+import { brief, searchCommand } from "./commands/brief.ts";
 import { check } from "./commands/check.ts";
 import { condition, counter } from "./commands/counter.ts";
 import { fight } from "./commands/fight.ts";
@@ -16,10 +17,13 @@ import { record } from "./commands/record.ts";
 import { roll } from "./commands/roll.ts";
 import { rules } from "./commands/rules.ts";
 import { scene } from "./commands/scene.ts";
+import { session } from "./commands/session.ts";
 import { give, set } from "./commands/set.ts";
 import { setup } from "./commands/setup.ts";
 import { bardo } from "./commands/shared.ts";
+import { clue, thread } from "./commands/story.ts";
 import { table } from "./commands/table.ts";
+import { distrust, tell } from "./commands/tell.ts";
 import { time } from "./commands/time.ts";
 import { undo } from "./commands/undo.ts";
 import { world } from "./commands/world.ts";
@@ -27,10 +31,15 @@ import { world } from "./commands/world.ts";
 export const command = bardo.pipe(
   Command.withSubcommands([
     init,
+    brief,
+    searchCommand,
     setup,
+    session,
     module,
     guide,
     quest,
+    thread,
+    clue,
     add,
     scene,
     roll,
@@ -47,6 +56,8 @@ export const command = bardo.pipe(
     give,
     record,
     learn,
+    tell,
+    distrust,
     name,
     check,
     history,

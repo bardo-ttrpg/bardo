@@ -17,8 +17,13 @@ export interface Consequence {
   readonly made: number;
 }
 
+/**
+ * `next` numbers the public consequences (c1, c2); `nextGm` the GM-only ones (g1, g2), absent
+ * until the first. A campaign made before numbered both with `next`, and keeps those ids.
+ */
 export interface Schedule {
   readonly next: number;
+  readonly nextGm?: number;
   readonly pending: readonly Consequence[];
 }
 
@@ -76,6 +81,25 @@ export type Mask = {
 
 export const MAX_MASKS = 64;
 
+/**
+ * What learn --condition told of a timed condition: its time left, which the learners now know.
+ * Their belief ends when it runs out, as a condition they saw ends on its own time, whatever a
+ * later --gm change does to the truth; a change of it they witness first takes them off.
+ */
+export type Told = {
+  readonly holder: string;
+  readonly condition: string;
+  readonly learners: readonly string[];
+} & (
+  | { readonly minute: number; readonly round?: undefined }
+  | { readonly round: number; readonly minute?: undefined }
+);
+
+/** At most this many told times are kept at once; learn --condition refuses one more (TOO_LARGE). */
+export const MAX_TOLD = 64;
+/** At most this many learners share one told time; learn --condition refuses one more (TOO_LARGE). */
+export const MAX_TOLD_LEARNERS = 32;
+
 export interface EngineState {
   readonly clock: number;
   readonly fight: Fight | null;
@@ -84,6 +108,8 @@ export interface EngineState {
   readonly timers?: readonly Timer[];
   /** The conditions a --gm change left otherwise than the party's world has them. */
   readonly masks?: readonly Mask[];
+  /** The timed conditions learn --condition told of, until their told time runs out. */
+  readonly told?: readonly Told[];
 }
 
 export const EMPTY_SCHEDULE: Schedule = { next: 1, pending: [] };
@@ -131,6 +157,31 @@ function parseMask(x: unknown): Mask | null {
   return null;
 }
 
+function parseTold(x: unknown): Told | null {
+  if (
+    !isObj(x) ||
+    typeof x.holder !== "string" ||
+    !isValidId(x.holder) ||
+    typeof x.condition !== "string" ||
+    !CONDITION_NAME.test(x.condition) ||
+    !Array.isArray(x.learners) ||
+    x.learners.length === 0 ||
+    x.learners.length > MAX_TOLD_LEARNERS ||
+    !x.learners.every((l) => typeof l === "string" && isValidId(l))
+  )
+    return null;
+  const base = {
+    holder: x.holder,
+    condition: x.condition,
+    learners: x.learners as string[],
+  };
+  if (nat(x.minute, MAX_CLOCK_MINUTES) && x.round === undefined)
+    return { ...base, minute: x.minute };
+  if (nat(x.round) && x.round >= 1 && x.minute === undefined)
+    return { ...base, round: x.round };
+  return null;
+}
+
 const isObj = isRecord;
 const isInt = (x: unknown): x is number => Number.isSafeInteger(x);
 const nat = (x: unknown, max = Number.MAX_SAFE_INTEGER): x is number =>
@@ -143,11 +194,15 @@ const line = (x: unknown, max: number): x is string =>
   !LINE_CONTROL.test(x) &&
   !COMMENT_MARK.test(x);
 
+/** A consequence's id: c<N>, or g<N> for a GM-only one. */
+export const CONSEQUENCE_ID = /^[cg][1-9]\d{0,8}$/;
+
 function parseConsequence(x: unknown): Consequence | null {
   if (!isObj(x)) return null;
   if (
     typeof x.id !== "string" ||
-    !/^c[1-9]\d{0,8}$/.test(x.id) ||
+    !CONSEQUENCE_ID.test(x.id) ||
+    (x.id.startsWith("g") && x.gm !== true) ||
     !line(x.text, 500) ||
     !nat(x.due, MAX_CLOCK_MINUTES) ||
     !(x.at === null || (typeof x.at === "string" && isValidId(x.at))) ||
@@ -232,6 +287,7 @@ export function parseEngine(o: unknown): EngineState | null {
   if (o.schedule !== undefined) {
     const s = o.schedule;
     if (!isObj(s) || !nat(s.next) || s.next < 1) return null;
+    if (s.nextGm !== undefined && (!nat(s.nextGm) || s.nextGm < 2)) return null;
     if (!Array.isArray(s.pending) || s.pending.length > 64) return null;
     const pending: Consequence[] = [];
     for (const c of s.pending) {
@@ -240,7 +296,11 @@ export function parseEngine(o: unknown): EngineState | null {
       pending.push(p);
     }
     if (new Set(pending.map((c) => c.id)).size !== pending.length) return null;
-    schedule = { next: s.next, pending };
+    schedule = {
+      next: s.next,
+      ...(nat(s.nextGm) ? { nextGm: s.nextGm } : {}),
+      pending,
+    };
   }
   const timers: Timer[] = [];
   if (o.timers !== undefined) {
@@ -270,12 +330,22 @@ export function parseEngine(o: unknown): EngineState | null {
     )
       return null;
   }
+  const told: Told[] = [];
+  if (o.told !== undefined) {
+    if (!Array.isArray(o.told) || o.told.length > MAX_TOLD) return null;
+    for (const t of o.told) {
+      const p = parseTold(t);
+      if (!p) return null;
+      told.push(p);
+    }
+  }
   return {
     clock: o.clock,
     fight,
     schedule,
     ...(timers.length ? { timers } : {}),
     ...(masks.length ? { masks } : {}),
+    ...(told.length ? { told } : {}),
   };
 }
 
@@ -285,6 +355,7 @@ export type EngineFields = {
   readonly schedule?: Schedule;
   readonly timers?: readonly Timer[];
   readonly masks?: readonly Mask[];
+  readonly told?: readonly Told[];
 };
 
 /** The canonical JSON of the engine part: the clock, then the fight and schedule if any. */
@@ -292,12 +363,27 @@ export function engineFields(e: EngineState): EngineFields {
   return {
     clock: e.clock,
     ...(e.fight ? { fight: e.fight } : {}),
-    ...(e.schedule.next !== 1 || e.schedule.pending.length
+    ...(e.schedule.next !== 1 ||
+    e.schedule.nextGm !== undefined ||
+    e.schedule.pending.length
       ? { schedule: e.schedule }
       : {}),
     ...(e.timers?.length ? { timers: e.timers } : {}),
     ...(e.masks?.length ? { masks: e.masks } : {}),
+    ...(e.told?.length ? { told: e.told } : {}),
   };
+}
+
+/**
+ * Whether state.json would read back as this engine, unchanged: the store writes no state that
+ * fails it, so no command can leave a campaign that every later command refuses (review
+ * m10-fixes-3 P1-1).
+ */
+export function readableEngine(e: EngineState): boolean {
+  const fields = engineFields(e);
+  const text = JSON.stringify(fields);
+  const back = parseEngine(JSON.parse(text));
+  return back !== null && JSON.stringify(engineFields(back)) === text;
 }
 
 /** A hash of the engine state, as undo images record it. */
@@ -312,6 +398,7 @@ const KNOWN = new Set([
   "schedule",
   "timers",
   "masks",
+  "told",
 ]);
 
 /**

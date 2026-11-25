@@ -158,7 +158,8 @@ describe("rules-10", () => {
       /fight: Fight started: /,
       /fight: Round \d: [\w ]+'s turn \(Wren grapples\)/,
       /condition: Tamsin is now winded/,
-      /fight: Hollis left the fight \(fled into the cellar\)/,
+      // why an NPC left is the GM's note: a witness line has only what those there perceive
+      /fight: Hollis left the fight$/m,
       /fight: Fight ended after \d round\(s\), 3 turn\(s\); 2 checks: /,
     ])
       expect(history).toMatch(re);
@@ -200,7 +201,7 @@ describe("rules-10", () => {
     expect(trip.data.fired).toEqual([
       expect.objectContaining({ text: "The mill wheel groans to a halt." }),
     ]);
-    expect(trip.data.gmFired).toBe(1);
+    expect(trip.data).not.toHaveProperty("gmFired");
     expect(JSON.stringify(trip)).not.toContain(GM_MARK);
     for (const view of [
       ["history", "-n", "50"],

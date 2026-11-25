@@ -87,6 +87,14 @@ describe("the class of every assertion", () => {
       "modifiers-reasoned": "bardo",
       "effects-approved": "bardo",
       "effects-covered": "agent",
+      // M10: Bardo refuses a session end without a recap and a recap with GM-only words, teaches
+      // a clue's finder and keeps misconceptions out of player views; the brief is the agent's.
+      "sessions-recapped": "bardo",
+      "recaps-player-safe": "bardo",
+      "brief-before-session": "agent",
+      "clues-taught": "bardo",
+      "falsehood-hidden": "bardo",
+      "story-covered": "agent",
     });
   });
   it("every assertion a script can make carries a class, and it is the table's unless the assertion decides by evidence", () => {

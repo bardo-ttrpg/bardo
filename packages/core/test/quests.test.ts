@@ -11,13 +11,14 @@ import {
   decideQuestClue,
   decideQuestDeadline,
   decideQuestStep,
-  gmFreeSince,
+  lastTouches,
   type QuestAddInput,
   questIssues,
   questList,
   questVisible,
   STALL_DAYS,
   STALL_EVENTS,
+  seenSince,
 } from "../src/commands/quest.ts";
 import { isWritablePath } from "../src/commands/undo.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
@@ -335,6 +336,58 @@ describe("quest decisions", () => {
       { kind: "text", text: "Mud on the stairs", gm: false },
       { kind: "text", text: "The miller lies", gm: true },
     ]);
+    // a GM-only clue leaves where the quest last moved as it was (review m10-fixes-5 P1-1)
+    expect([qs[0]?.moved, qs[0]?.movedAt]).toEqual([4, 0]);
+  });
+  it("a GM-only clue on a public quest shows in the GM's view alone (review m10-fixes-5 P1-1)", () => {
+    const qs = add([], 2, { kind: "main" });
+    const asEvent = (p: Plan, seq: number): EventLine => ({
+      v: 1,
+      seq,
+      id: `ev-${seq}`,
+      ts: "t",
+      minute: 0,
+      command: p.command,
+      summary: p.summary,
+      data: p.data,
+      files: [],
+      rolls: [],
+      undoes: null,
+      undoable: true,
+    });
+    const gm = asEvent(
+      ok(
+        decideQuestClue(
+          { id: "q2", clue: "The miller lies", gm: true },
+          qs,
+          new Set(),
+          ctx(3),
+        ),
+      ),
+      3,
+    );
+    const open = asEvent(
+      ok(
+        decideQuestClue(
+          { id: "q2", clue: "Mud on the stairs", gm: false },
+          qs,
+          new Set(),
+          ctx(4),
+        ),
+      ),
+      4,
+    );
+    const context = eventContext([gm, open], []);
+    for (const spec of [
+      { kind: "party" },
+      { kind: "character", id: "wren" },
+    ] as const) {
+      expect(eventFor(lens(spec), gm, context), spec.kind).toBeNull();
+      expect(eventFor(lens(spec), open, context)).toContain(
+        "Mud on the stairs",
+      );
+    }
+    expect(eventFor(lens({ kind: "gm" }), gm, context)).toContain("GM only");
   });
   it("schedules a deadline on the world clock; a secret quest's is GM-only; a new one replaces it", () => {
     const qs = add(add([], 2, { kind: "side" }), 3, { kind: "secret" });
@@ -366,7 +419,7 @@ describe("quest decisions", () => {
       ),
     );
     expect((p2.state as EngineState).schedule.pending[1]).toMatchObject({
-      id: "c2",
+      id: "g1",
       gm: true,
     });
     expect(p2.output).not.toHaveProperty("text");
@@ -379,7 +432,7 @@ describe("quest decisions", () => {
       ),
     );
     expect((p3.state as EngineState).schedule.pending.map((c) => c.id)).toEqual(
-      ["c2", "c3"],
+      ["g1", "c2"],
     );
   });
   it("closes a quest with its outcome, and a closed quest stays closed", () => {
@@ -726,7 +779,7 @@ describe("a secret quest never reaches a player view before someone learns of it
 });
 
 describe("check's quest warnings", () => {
-  const base = {
+  const base: Parameters<typeof questIssues>[1] = {
     setUp: true,
     eventsSince: (s: number) => 2 - s,
     engine: defaultEngine,
@@ -744,21 +797,80 @@ describe("check's quest warnings", () => {
     expect(codes(add([], 2, { kind: "main" }))).toEqual(["QUEST_NO_NEXT_STEP"]);
     expect(codes(add([], 2, { kind: "main", steps: ["Go"] }))).toEqual([]);
   });
-  it("counts no GM-only event, nor an undo of one, toward a stall", () => {
-    const ev = (seq: number, data = {}, undoes: number | null = null) => ({
-      seq,
-      undoes,
-      data,
-    });
-    const since = gmFreeSince([
-      ev(1),
-      ev(2, { gm: true }),
-      ev(3),
-      ev(4, {}, 2),
-      ev(5, {}, 3),
+  it("a view counts toward a stall only the events it shows, the GM's every one", () => {
+    const ev = (seq: number, shown = true) => ({ seq, shown });
+    const events = [ev(1), ev(2, false), ev(3), ev(4, false), ev(5)];
+    const party = seenSince(events, (e) => e.shown);
+    expect(party(0)).toBe(3);
+    expect(party(1)).toBe(2);
+    expect(party(3)).toBe(1);
+    expect(seenSince(events, () => true)(1)).toBe(4);
+  });
+  it("a view's stall starts at the latest event it shows that touched the quest or thread", () => {
+    const ev = (
+      seq: number,
+      command: string,
+      data: Record<string, unknown>,
+      shown = true,
+      undoes: number | null = null,
+    ) => ({ seq, minute: seq * 100, command, data, undoes, shown });
+    const events = [
+      ev(1, "quest", { action: "add", quest: "q0" }),
+      ev(2, "thread", { action: "add", thread: "th2" }),
+      ev(3, "quest", { action: "clue", quest: "q0", gm: true }, false),
+      ev(4, "clue", { action: "found", thread: "th2" }, false),
+      ev(5, "quest", { action: "step", quest: "q0" }),
+      ev(6, "undo", {}, true, 5),
+      ev(7, "quest", { action: "close", quest: "q0" }),
+    ];
+    const party = lastTouches(events, (e) => e.shown);
+    expect(party.quest("q0")).toEqual({ seq: 1, at: 100 });
+    expect(party.thread("th2")).toEqual({ seq: 2, at: 200 });
+    expect(party.quest("q9")).toBeNull();
+    const gm = lastTouches(events, () => true);
+    expect(gm.quest("q0")).toEqual({ seq: 3, at: 300 });
+    expect(gm.thread("th2")).toEqual({ seq: 4, at: 400 });
+    const qs = add([], 2, { kind: "main", steps: ["Go"] });
+    const late = { ...defaultEngine, clock: STALL_DAYS * 24 * 60 + 100 };
+    expect(codes(qs, { engine: late, touched: () => null })).toEqual([
+      "QUEST_STALLED",
     ]);
-    expect(since(0)).toBe(3);
-    expect(since(1)).toBe(2);
+    expect(
+      codes(qs, { engine: late, touched: () => ({ seq: 2, at: 200 }) }),
+    ).toEqual([]);
+  });
+  it("an event a view does not see never moves where its stall starts (property)", () => {
+    const event = fc.record({
+      command: fc.constantFrom("quest", "thread", "clue", "record"),
+      action: fc.constantFrom("add", "step", "clue", "close", "found"),
+      id: fc.constantFrom("q0", "th2"),
+      shown: fc.boolean(),
+    });
+    fc.assert(
+      fc.property(fc.array(event, { maxLength: 20 }), (raw) => {
+        const lines = raw.map((r, i) => ({
+          seq: i + 1,
+          minute: i * 7,
+          command: r.command,
+          data: {
+            action: r.action,
+            ...(r.id.startsWith("q") ? { quest: r.id } : { thread: r.id }),
+          },
+          undoes: null,
+          shown: r.shown,
+        }));
+        const all = lastTouches(lines, (e) => e.shown);
+        const seenOnly = lastTouches(
+          lines.filter((e) => e.shown),
+          () => true,
+        );
+        for (const id of ["q0", "th2"]) {
+          expect(all.quest(id)).toEqual(seenOnly.quest(id));
+          expect(all.thread(id)).toEqual(seenOnly.thread(id));
+        }
+      }),
+      { numRuns: 300 },
+    );
   });
   it(`no progress for ${STALL_EVENTS} events or ${STALL_DAYS} in-game days`, () => {
     const qs = add([], 2, { kind: "main", steps: ["Go"] });

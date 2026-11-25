@@ -12,11 +12,13 @@ import { isSha256, type Sha256 } from "../hash.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import type { EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
+import { stripGmOnly } from "../secrets.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import { GM_TABLE } from "../tables/table.ts";
 import type { Lens, Shown } from "../views/lens.ts";
+import { perceivedBy } from "../world/perception.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { eventContext, eventFor } from "./history.ts";
+import { eventContext, shownEvent } from "./history.ts";
 import {
   engineOf,
   type FileWrite,
@@ -82,9 +84,10 @@ export function restoredFile(
  * when it does not show it at all), and the restored files named through restoredFile: a path
  * holds an id, and an id can give a hidden name away (review r3 F5). A player view hears only of
  * files near its viewers (nearViewers): a file elsewhere would tell whom the event touched where
- * no party member saw it (review m9-effects). Of a GM-only event (`--gm`) a view that does not
- * show it learns no command, file or roll: which command, which files and how many rolls would
- * tell what it was (a question, a twist, a GM-only table, a count).
+ * no party member saw it (review m9-effects). Of an event a player view does not show it learns
+ * no command, file or roll, whatever hid it (a --gm command, an add, a secret set, a clue not
+ * found): which command, which files and how many rolls would tell what it was (review
+ * m10-fixes-4 P2-1).
  */
 export function undoView(
   o: UndoOutput,
@@ -94,17 +97,19 @@ export function undoView(
 ) {
   const near = view ? nearViewers(view) : () => true;
   const target = events.find((e) => e.seq === o.undid);
-  const shown =
+  const line =
     view && target
-      ? eventFor(view.lens, target, eventContext(events, view.claims ?? []))
+      ? shownEvent(view.lens, target, eventContext(events, view.claims ?? []))
       : null;
-  const gmOnly = shown === null && target?.data.gm === true;
+  const shown = line?.summary ?? null;
+  const gmOnly = shown === null && view?.lens.kind !== "gm";
   const gmEnds =
     view && view.lens.kind !== "gm" && target ? gmEndsOf(target) : () => false;
   const { before, ...rest } = o;
   return {
     ...rest,
-    command: gmOnly ? null : o.command,
+    // a line that stands in for an event names the command it reads as, never the event's own
+    command: gmOnly ? null : (line?.command ?? o.command),
     files: gmOnly
       ? []
       : o.files
@@ -113,13 +118,54 @@ export function undoView(
             (path) =>
               !gmEnds(path, prior.get(path) ?? null, before?.[path] ?? null),
           )
-          .map((path) => restoredFile(path, view, prior.get(path) ?? null)),
+          .filter(
+            (path) =>
+              !view ||
+              view.lens.kind === "gm" ||
+              !prior.has(path) ||
+              before === undefined ||
+              !Object.hasOwn(before, path) ||
+              !gmJournalOnly(
+                path,
+                prior.get(path) ?? null,
+                before[path] ?? null,
+              ),
+          )
+          .map((path) =>
+            // a thread's or clue's path holds its id: of an event the view did not see, it would
+            // tell that one exists
+            shown === null && /^story\/(?:threads|clues)\//.test(path)
+              ? { name: "a story file" }
+              : restoredFile(path, view, prior.get(path) ?? null),
+          ),
     voided: gmOnly ? [] : o.voided,
     summary: shown,
     hidden: shown === null,
   };
 }
 export type UndoView = ReturnType<typeof undoView>;
+
+/**
+ * Whether undo changes a session journal (sessions/<date>.md) only in its GM-only part: a GM-only
+ * consequence that fired, which writes there and nowhere a player view reads. Undo of the same
+ * event without it restores no journal, so a player view must not hear of it either (review
+ * m10-fixes-2, noninterference).
+ */
+function gmJournalOnly(
+  path: string,
+  now: string | null,
+  restored: string | null,
+) {
+  if (!/^sessions\/\d{4}-\d{2}-\d{2}\.md$/.test(path)) return false;
+  const shown = (text: string | null) =>
+    text === null
+      ? ""
+      : stripGmOnly(text)
+          .split("\n")
+          .filter((l) => l.startsWith("- "))
+          .join("\n");
+  return shown(now) === shown(restored);
+}
 
 /**
  * Whether undo restores an entity file only from GM-only ends (time/masks.ts) of an event that
@@ -142,7 +188,10 @@ function gmEndsOf(target: EventLine) {
   // a holder an end the party sees wrote too: that file is named, as it would be without the --gm change
   const seen = new Set(
     ended.flatMap((x) =>
-      isRecord(x) && x.gm !== true && typeof x.holder === "string"
+      isRecord(x) &&
+      x.gm !== true &&
+      x.told !== true &&
+      typeof x.holder === "string"
         ? [x.holder]
         : [],
     ),
@@ -183,16 +232,16 @@ function gmEndsOf(target: EventLine) {
  */
 const nearViewers = ({ lens, entities }: UndoViewing) => {
   if (lens.kind === "gm") return () => true;
-  const places = new Set(
-    lens.viewers.flatMap((v) => {
-      const at = entities.get(v)?.header.at;
-      return at ? [at] : [];
-    }),
-  );
-  const near = (h: EntityHeader | undefined) =>
-    h !== undefined &&
-    (lens.viewers.includes(h.id) ||
-      (h.at !== null && (lens.viewers.includes(h.at) || places.has(h.at))));
+  // as the header stands (now, or before the undo), among everyone else as they stand now
+  const near = (h: EntityHeader | undefined) => {
+    if (h === undefined) return false;
+    if (lens.viewers.includes(h.id)) return true;
+    const e = entities.get(h.id);
+    const as: Entity = { path: e?.path ?? "", body: e?.body ?? "", header: h };
+    const standing =
+      e?.header === h ? entities : new Map(entities).set(h.id, as);
+    return perceivedBy(lens.viewers, as, standing, lens.party);
+  };
   return (path: string, prior: string | null) => {
     if (path.startsWith("knowledge/")) {
       const holder = path.slice("knowledge/".length, -".md".length);
@@ -254,6 +303,48 @@ export const refuseAgentFile = (path: string): Refusal =>
     `${path} is named like a file a coding agent loads as instructions (${AGENT_FILE_STEMS_TEXT}), so Bardo reads it but will not write it.`,
     "Rename the file and its id by hand (for example to claude-2, and fix every at: and exit that names it), then run bardo check.",
   );
+
+/**
+ * Where .bardo/state.json changed outside Bardo, as far as the undo images still kept can tell
+ * (each records the state its event started from and the one it left; an undo leaves the state
+ * the event it took back started from): before event `before`, whose start was not the state the
+ * log had left, or after the last event (`before` null), when the file is not the state that left.
+ * Null: no such change, or none the images can show. Undo refuses on the same test, and a hand edit
+ * that a later command carried on is found here too (review m10-fixes-5 P3-2).
+ */
+export function stateEditedAt(
+  events: readonly EventLine[],
+  blob: (seq: number) => UndoBlob | null,
+  engine: Parameters<typeof engineHash>[0],
+): { readonly before: number | null } | null {
+  const hashOf = (fields: Readonly<Record<string, unknown>>) => {
+    const e = parseEngine(fields);
+    return e === null ? null : engineHash(e);
+  };
+  let known: string | null = null;
+  for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
+    if (e.undoes !== null) {
+      const target = blob(e.undoes);
+      if (target === null) known = null;
+      else if (target.state) known = hashOf(target.state.before);
+      continue;
+    }
+    // an event undo cannot take back (accept, repair, the guide's write) changes no state
+    if (!e.undoable) continue;
+    const own = blob(e.seq);
+    if (own === null) {
+      known = null;
+      continue;
+    }
+    if (!own.state) continue;
+    if (known !== null && hashOf(own.state.before) !== known)
+      return { before: e.seq };
+    known = own.state.after;
+  }
+  return known !== null && known !== engineHash(engine)
+    ? { before: null }
+    : null;
+}
 
 /** Parses an undo image, refusing (null) any path a command may not write. */
 export function parseUndoBlob(text: string): UndoBlob | null {
@@ -320,6 +411,8 @@ export function decideUndo(
     readonly currentHash: (path: string) => string | null;
     /** The GM-only tables' paths, which the refusal never names: undo answers in the party view. */
     readonly gmTablePaths?: ReadonlySet<string>;
+    /** Whether the party's view shows an event (rerollView): the refusal names nothing of one it does not. */
+    readonly shows: (e: EventLine) => boolean;
   },
   ctx: CommitContext,
 ): Plan<UndoOutput> | Refusal {
@@ -342,10 +435,10 @@ export function decideUndo(
   if (blob.state && engineHash(engine) !== blob.state.after)
     changed.push(".bardo/state.json");
   if (changed.length)
-    return target.data.gm === true
+    return !world.shows(target)
       ? refuse(
           "UNDO_CONFLICT",
-          `A file that event ${target.seq}, a GM-only event, wrote has changed since.`,
+          `A file that event ${target.seq}, an event hidden from the party, wrote has changed since.`,
           "Run bardo check --gm, which names it, then fix the file by hand or accept it.",
         )
       : refuse(

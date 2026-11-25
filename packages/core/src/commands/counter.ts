@@ -7,6 +7,7 @@ import {
   validKey,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
+import { dueOutOfFight, roundsRefusal } from "../fight/roundsHolder.ts";
 import { DEFEATED, defeatAfter, oneSideLeft } from "../fight/tracker.ts";
 import { conditionWords } from "../log/heldText.ts";
 import { durationText, parseDurationText } from "../rules/effects.ts";
@@ -22,11 +23,19 @@ import {
   withMask,
   withTimer,
 } from "../time/masks.ts";
+import {
+  type EndedSeen,
+  endedData,
+  endedSummary,
+  endedView,
+  endedWitnessed,
+  endTimed,
+} from "../time/timers.ts";
 import { partyHolder } from "../views/held.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
+import { presentAt } from "../world/perception.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { engineOf, type Plan, plan, validLine } from "./plan.ts";
-import { presentAt } from "./set.ts";
 
 export const MAX_COUNTER = 1_000_000_000;
 
@@ -50,6 +59,8 @@ export interface CounterOutput {
   readonly present: readonly string[];
   /** The campaign's defeat rule took them out of the running fight (combat.defeat). */
   readonly defeated?: true;
+  /** The durations in rounds that defeat ended, and who saw each end. */
+  readonly ended?: readonly EndedSeen[];
 }
 
 /**
@@ -65,9 +76,12 @@ export function counterView(
   o: CounterOutput,
   lens: Lens,
   before: number | null = o.before,
+  /** Whether the view knew of a condition just before this event, for the ones that ended. */
+  knew?: (holder: string, condition: string) => boolean,
 ) {
   const who = lens.display(o.id);
-  const { present, ...rest } = o;
+  const { present, ended: endedSeen, ...rest } = o;
+  const ended = endedSeen?.length ? endedView(endedSeen, lens, knew) : [];
   const player = lens.kind !== "gm";
   const values: {
     before?: Hidden | number | null;
@@ -93,6 +107,7 @@ export function counterView(
     ...shown,
     ...values,
     ...(defeated ? { defeated: true as const } : {}),
+    ...(ended.length ? { ended } : {}),
     id: who.id,
     name: who.name,
   };
@@ -150,11 +165,18 @@ const presentOf = (
   world: {
     readonly entities?: ReadonlyMap<string, Entity>;
     readonly calendar?: CalendarDef | null;
+    readonly party?: readonly string[];
   },
   minute: number,
 ) =>
   world.entities
-    ? presentAt(e, world.entities, world.calendar ?? null, minute)
+    ? presentAt(
+        e,
+        world.entities,
+        world.calendar ?? null,
+        minute,
+        world.party ?? [],
+      )
     : isPerson(e)
       ? [e.header.id]
       : [];
@@ -231,20 +253,56 @@ export function decideCounter(
   const warnings: Warning[] = [];
   const why = input.reason ? ` (${input.reason})` : "";
   if (defeated) warnings.push(...oneSideLeft(out.fight));
-  const present = defeated ? presentOf(e, world, ctx.minute) : [];
+  // those there see it change, by how much (counterSeen), and see the defeat it causes
+  const present = presentOf(e, world, ctx.minute);
   // a thing a party character carries is theirs to see, as their own counters are
   const holder = partyHolder(
     e.header.id,
     world.entities ?? new Map([[e.header.id, e]]),
     world.party ?? [],
   );
+  const change = { path: e.path, content: serializeEntityFile(header, e.body) };
+  // a defeat takes its holder out of the fight, and their durations in rounds end with it
+  const fallen = defeated
+    ? defeatIn(engine, e.header.id, DEFEATED)
+    : { timers: engine.timers ?? [], masks: engine.masks ?? [] };
+  const entities = world.entities ?? new Map([[e.header.id, e]]);
+  const part = {
+    entities,
+    calendar: world.calendar ?? null,
+    clock: engine.clock,
+  };
+  const left = { ...fallen, told: engine.told ?? [] };
+  const done = defeated
+    ? endTimed(
+        left,
+        dueOutOfFight(
+          left,
+          { ...part, fight: engine.fight },
+          { ...part, fight: out.fight },
+        ),
+        entities,
+        [change],
+      )
+    : null;
+  const ended = done
+    ? endedWitnessed(
+        done.ended,
+        entities,
+        done.changes,
+        world.calendar ?? null,
+        engine.clock,
+        world.party ?? [],
+      )
+    : [];
+  const shown = `${
+    secret
+      ? `${e.header.name}: the secret counter ${name} changed${why}`
+      : `${e.header.name}: ${name} ${before === null ? "set" : before} to ${after}${why}`
+  }${defeated ? `; ${e.header.name} is defeated and out of the fight` : ""}`;
   return plan({
     command: "counter",
-    summary: `${
-      secret
-        ? `${e.header.name}: the secret counter ${name} changed${why}`
-        : `${e.header.name}: ${name} ${before === null ? "set" : before} to ${after}${why}`
-    }${defeated ? `; ${e.header.name} is defeated and out of the fight` : ""}`,
+    summary: `${shown}${endedSummary(ended, (id) => entities.get(id)?.header.name ?? id)}`,
     data: {
       id: e.header.id,
       name,
@@ -254,16 +312,20 @@ export function decideCounter(
       witnesses: isPerson(e) ? [e.header.id] : holder !== null ? [holder] : [],
       ...(sign === "=" ? { set: true } : {}),
       ...(secret ? { secret: true } : {}),
-      ...(defeated ? { defeated: true, present } : {}),
+      present,
+      ...(defeated ? { defeated: true } : {}),
+      ...(ended.length ? { ended: endedData(ended), shown } : {}),
     },
-    changes: [{ path: e.path, content: serializeEntityFile(header, e.body) }],
-    ...(defeated
+    changes: done ? done.changes : [change],
+    ...(done
       ? {
           state: {
             ...engine,
             fight: out.fight,
             // the party's world sees the defeat too, whatever a --gm change did
-            ...defeatIn(engine, e.header.id, DEFEATED),
+            timers: done.timers,
+            masks: done.masks,
+            told: done.told,
           },
         }
       : {}),
@@ -280,6 +342,7 @@ export function decideCounter(
       party: holder !== null,
       present,
       ...(defeated ? { defeated: true as const } : {}),
+      ...(ended.length ? { ended } : {}),
     },
     warnings,
   });
@@ -291,6 +354,8 @@ export interface ConditionWorld {
   /** Who is where, for who sees the change: those at the holder's place; the holder alone when absent. */
   readonly entities?: ReadonlyMap<string, Entity>;
   readonly calendar?: CalendarDef | null;
+  /** The party: a thing one of them carries is seen by those where they stand (presentAt). */
+  readonly party?: readonly string[];
   /** Whether the combat module is on: a duration in rounds needs it. */
   readonly combatOn?: boolean;
   readonly minutesPerDay?: number;
@@ -301,11 +366,11 @@ export interface ConditionWorld {
  * whose start ends it. A refusal for a duration that cannot be kept.
  */
 export function timerFor(
-  holder: string,
+  holder: Entity,
   condition: string,
   text: string,
   ctx: CommitContext,
-  world: { readonly combatOn?: boolean; readonly minutesPerDay?: number },
+  world: Omit<ConditionWorld, "entity">,
 ): Timer | Refusal {
   const d = parseDurationText(text.trim().toLowerCase());
   if (d === null)
@@ -321,18 +386,29 @@ export function timerFor(
         "A duration in rounds counts the rounds of a fight, and the combat module is off.",
         "Switch it on with bardo module on combat, or give a clock duration (10m).",
       );
-    if (!engine.fight)
-      return refuse(
-        "NO_FIGHT",
-        "A duration in rounds counts the rounds of a fight, and no fight is running.",
-        "Give a clock duration (10m), or start the fight first.",
-      );
-    return { holder, condition, round: engine.fight.round + d.rounds };
+    // the rounds of a fight its holder takes no part in are none of theirs: a fight elsewhere
+    // changes nothing (review m10-fixes-8 P2-1, m10-fixes-9 P2-3)
+    const no = roundsRefusal(
+      holder,
+      { fight: engine.fight, clock: engine.clock, ...world },
+      "A duration in rounds",
+      "Give a clock duration (10m), or start the fight first (bardo fight start).",
+    );
+    if (no !== null || !engine.fight) return no ?? refuse("NO_FIGHT");
+    return {
+      holder: holder.header.id,
+      condition,
+      round: engine.fight.round + d.rounds,
+    };
   }
   const p = parseDuration(d.text, world.minutesPerDay);
   if (!p.ok || engine.clock + p.minutes > MAX_CLOCK_MINUTES)
     return refuse("BAD_DURATION", "That duration is too long.");
-  return { holder, condition, minute: engine.clock + p.minutes };
+  return {
+    holder: holder.header.id,
+    condition,
+    minute: engine.clock + p.minutes,
+  };
 }
 
 /**
@@ -371,7 +447,7 @@ export function decideCondition(
   const engine = engineOf(ctx);
   const id = e.header.id;
   const timer =
-    forText === null ? null : timerFor(id, name, forText, ctx, world);
+    forText === null ? null : timerFor(e, name, forText, ctx, world);
   if (timer !== null && "_tag" in timer) return timer;
   const end = timer === null ? null : endOf(timer);
   const truthBefore = truthLayer(e.header.conditions, engine.timers, id, name);

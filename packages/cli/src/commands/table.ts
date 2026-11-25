@@ -22,11 +22,13 @@ import { Argument, Command, Flag } from "effect/cli";
 import { bardoError, fromRefusal } from "../errors.ts";
 import type { Store } from "../store.ts";
 import {
+  calendarOf,
   cryptoRng,
   gmFlag,
   guarded,
   many,
   opt,
+  partyRerollView,
   type Shown,
   waitsForSetup,
 } from "./shared.ts";
@@ -269,6 +271,10 @@ const tableRoll = Command.make(
             );
         }
         const before = yield* store.logs;
+        const roller = who === null ? null : yield* store.entity(who);
+        const { map } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
+        const config = yield* store.config;
         const r = yield* store.commit((ctx) =>
           Effect.gen(function* () {
             return decideTableRoll(
@@ -279,24 +285,45 @@ const tableRoll = Command.make(
                 reason: opt(input.reason),
                 gm: input.gm,
               },
-              { files: yield* tableFiles(store) },
+              {
+                files: yield* tableFiles(store),
+                ...(roller
+                  ? {
+                      present: {
+                        roller,
+                        entities: map,
+                        calendar,
+                        party: config.party,
+                      },
+                    }
+                  : {}),
+              },
               ctx,
               cryptoRng,
             );
           }),
         );
         const warnings: Warning[] = [];
+        const shows = yield* partyRerollView(store);
         const first = r.plan.rolls[0];
         const of =
           first &&
-          rerollOf(before.dice.lines, before.events.lines, {
-            ...first,
-            seq: r.seq,
-          });
+          rerollOf(
+            before.dice.lines,
+            before.events.lines,
+            {
+              ...first,
+              seq: r.seq,
+            },
+            shows,
+            { party: config.party, sides: { who: first.who } },
+          );
         if (of)
           warnings.push({
             code: "REROLL",
-            message: `${first.id} repeats ${of.of} ${rerollBetween(of)}. Narrate the first result.`,
+            message: of.unreasoned
+              ? `${first.id} repeats ${of.of} ${rerollBetween(of)}, as the party sees them: your --reason on a roll about no party character is no part of what they see. If these are two separate rolls, bardo record what the first one gave before you roll again.`
+              : `${first.id} repeats ${of.of} ${rerollBetween(of)}. Narrate the first result.`,
           });
         return {
           command: r.plan.command,

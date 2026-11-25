@@ -15,6 +15,7 @@ import {
   type QuestChangeOutput,
   type QuestView,
   questList,
+  questStatusLabel,
   questView,
   refuse,
 } from "@bardo/core";
@@ -35,6 +36,7 @@ import {
   run,
   viewSpec,
 } from "./shared.ts";
+import { cluesOf } from "./storyFiles.ts";
 
 /** The campaign's quests: none when story/quests.md does not exist yet. */
 export const questsOf = (store: Store) =>
@@ -82,7 +84,7 @@ const changedText = (o: QuestChangeOutput) => {
             ? `gained a clue${o.text ? `: ${o.text}` : ""}`
             : o.action === "deadline"
               ? `has deadline ${o.questDeadline}${o.text ? ` in ${o.text}` : ""}`
-              : `is ${o.status}${o.text ? `: ${o.text}` : ""}${o.questDeadline ? `${o.text && !/[.!?]$/.test(o.text) ? "." : ""} Its deadline ${o.questDeadline} is cancelled` : ""}`;
+              : `is ${o.status === undefined ? "" : questStatusLabel(o.status)}${o.text ? `: ${o.text}` : ""}${o.questDeadline ? `${o.text && !/[.!?]$/.test(o.text) ? "." : ""} Its deadline ${o.questDeadline} is cancelled` : ""}`;
   const sentence = `${head} ${what}`;
   const tail =
     o.kind === "secret"
@@ -330,7 +332,12 @@ export const questsInView = (
       lens,
       revision: st.revision,
       quests,
-      world: { claims: claims as readonly Claim[], engine, calendar },
+      world: {
+        claims: claims as readonly Claim[],
+        engine,
+        calendar,
+        clues: yield* cluesOf(store),
+      },
     };
   });
 
@@ -339,7 +346,7 @@ const kindLabel = (v: QuestView) =>
 
 export const questText = (v: QuestView) => {
   const out = [
-    `${v.id} [${kindLabel(v)}, ${v.status}] ${v.questTitle}`,
+    `${v.id} [${kindLabel(v)}, ${questStatusLabel(v.status)}] ${v.questTitle}`,
     `  Goal: ${v.questGoal}`,
   ];
   if (v.questStakes) out.push(`  Stakes: ${v.questStakes}`);

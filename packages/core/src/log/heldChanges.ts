@@ -1,5 +1,6 @@
 import { DEFEATED } from "../fight/tracker.ts";
 import { isRecord } from "../guards.ts";
+import { rollPerceives } from "./perceived.ts";
 
 /**
  * One change an event made to what someone holds: a counter's value, or whether they have a
@@ -35,6 +36,11 @@ export type HeldChange =
       readonly observed?: true;
       /** Told by learn --condition: the witness keeps it across meetings until the party's world changes it. */
       readonly told?: true;
+      /**
+       * The end of a time learn --condition told (its witnesses are its learners): news to a view
+       * only while that told time is the view's latest news of it (views/held.ts conditionBelief).
+       */
+      readonly toldEnd?: true;
     }
   | {
       /** Whether the holder is in the running fight: a check's defeat takes them out, fight join brings them in. */
@@ -108,12 +114,17 @@ export function rollEventChanges(d: Data): HeldChange[] {
   const fx = d.effects;
   if (!isRecord(fx)) return [];
   const gm = d.gm === true;
-  const witnesses = gm ? [] : ids(d.seen);
+  const seen = gm ? [] : ids(d.seen);
+  // of those who saw the check, those who perceived the holder: an effect on someone none of a
+  // view's viewers perceived is no change it saw (log/perceived.ts)
+  const witnessesOf = (holder: string) =>
+    seen.filter((w) => rollPerceives(d, [w], holder));
   const out: HeldChange[] = [];
   for (const a of Array.isArray(fx.applied) ? fx.applied : []) {
     if (!isRecord(a)) continue;
     const holder = str(a.who);
     if (holder === null) continue;
+    const witnesses = witnessesOf(holder);
     if (a.kind === "counter" && typeof a.counter === "string")
       out.push({
         kind: "counter",
@@ -148,7 +159,7 @@ export function rollEventChanges(d: Data): HeldChange[] {
         key: DEFEATED,
         before: false,
         after: true,
-        witnesses,
+        witnesses: witnessesOf(holder),
       },
       { kind: "fight", holder, key: "in", before: true, after: false },
     );
@@ -172,6 +183,18 @@ export function endedChanges(d: Data): HeldChange[] {
     const key = str(x.condition);
     if (holder === null || key === null) return [];
     const base = { kind: "condition" as const, holder, key };
+    // the time learn --condition told ran out: news to its learners, no change of the truth
+    if (x.told === true)
+      return [
+        {
+          ...base,
+          before: false,
+          after: false,
+          witnesses: ids(x.witnesses),
+          observed: true as const,
+          toldEnd: true as const,
+        },
+      ];
     // an end in the party's world alone leaves the truth as it was
     if (x.shown === true)
       return [

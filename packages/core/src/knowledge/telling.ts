@@ -9,6 +9,12 @@ export interface VoicedClaim {
 }
 
 const TOLD = "told";
+/**
+ * What told claims' ids name a teller by: its id, or for a teller hidden behind a shown_as (whose
+ * id the views would not otherwise show) a neutral tag made from it.
+ */
+export const tellerTag = (id: string, hidden: boolean) =>
+  hidden ? `x${sha256Hex(id).slice(0, 12)}` : id;
 export const toldPrefix = (teller: string) => `${TOLD}.${teller}.`;
 export const toldClaimId = (
   teller: string,
@@ -32,9 +38,12 @@ export function toldClaims(input: {
   readonly eventId: string;
   readonly at: number;
   readonly existing: readonly Claim[];
+  /** What the told claims' ids name the teller by (default its id): neutral for a hidden teller. */
+  readonly tag?: string;
 }): Claim[] {
   const { teller, listener, eventId, at } = input;
-  const prefix = toldPrefix(teller);
+  const tag = input.tag ?? teller;
+  const prefix = toldPrefix(tag);
   const held = input.existing.filter(
     (c) =>
       c.holder === listener &&
@@ -50,7 +59,7 @@ export function toldClaims(input: {
       listener,
       eventId,
       at,
-      toldClaimId(teller, eventId, claim.id),
+      toldClaimId(tag, eventId, claim.id),
     );
     if (!made.ok || ids.has(made.claim.id)) continue;
     if ([...held, ...out].some((c) => sameTelling(c, made.claim))) continue;

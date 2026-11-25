@@ -1,7 +1,8 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { serializeEntityFile } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { MAX_CLOCK_MINUTES } from "../state.ts";
+import { dueOutOfFight } from "../fight/roundsHolder.ts";
+import { type Fight, MAX_CLOCK_MINUTES } from "../state.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration } from "../time/duration.ts";
@@ -14,14 +15,17 @@ import {
   endedWitnessed,
   endsBy,
   endTimed,
+  entitiesAfter,
   metOnArrival,
 } from "../time/timers.ts";
 import { planRoute } from "../travel/route.ts";
 import type { Lens, Shown } from "../views/lens.ts";
+import { peopleAt } from "../world/perception.ts";
 import {
   effectivePlace,
   followsRoutine,
   routineWhere,
+  standingAt,
 } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import {
@@ -31,7 +35,7 @@ import {
   plan,
   validLine,
 } from "./plan.ts";
-import { firedData, firedView } from "./time.ts";
+import { firedData, firedView, passedData } from "./time.ts";
 
 interface Moved {
   readonly movers: readonly string[];
@@ -200,6 +204,46 @@ function underway(
   };
 }
 
+/**
+ * What the people not among the movers see of a move (a player view's witness line, registry
+ * movedSeen): those where some movers set out, as they leave, see those movers leave; those where
+ * they arrive, as they come, see them all arrive. Grouped by place, each with who saw it. A party
+ * member among them makes it an event the party's view shows (review m10-fixes-5 P2-1), and
+ * nothing else of the move: not where the movers came from or went (review m10-fixes-6 P1-1).
+ */
+const sightsOf = (
+  entities: ReadonlyMap<string, Entity>,
+  calendar: CalendarDef | null,
+  movers: ReadonlyMap<string, string | null>,
+  leave: number,
+  reach: { readonly at: string; readonly minute: number },
+): { by: string[]; movers: string[]; leaves: boolean }[] => {
+  const watching = (place: string, minute: number) =>
+    peopleAt(place, standingAt(entities, calendar, minute)).filter(
+      (id) => !movers.has(id),
+    );
+  const starts = [...new Set(movers.values())].filter(
+    (p): p is string => p !== null,
+  );
+  const sights = starts.map((at) => ({
+    by: watching(at, leave),
+    movers: [...movers].filter(([, p]) => p === at).map(([id]) => id),
+    leaves: true,
+  }));
+  sights.push({
+    by: watching(reach.at, reach.minute),
+    movers: [...movers.keys()],
+    leaves: false,
+  });
+  return sights.filter((x) => x.by.length > 0);
+};
+
+/** The fight and the clock a move or a journey starts from. */
+const partOf = (
+  engine: { readonly fight: Fight | null; readonly clock: number },
+  world: Pick<MoveWorld, "calendar">,
+) => ({ fight: engine.fight, calendar: world.calendar, clock: engine.clock });
+
 const names = (movers: readonly Entity[]) =>
   movers.map((m) => m.header.name).join(", ");
 const nameOf = (entities: ReadonlyMap<string, Entity>, id: string) =>
@@ -286,16 +330,26 @@ export function decideMove(
           : null;
   const passed = passTime(engine, reach, { ...world, where }, ctx);
   if (isRefusal(passed)) return passed;
-  const timed = endTimed(engine, endsBy(reach), world.entities, [
-    ...arrive(movers, input.to),
-    ...passed.changes,
-  ]);
+  const moved = [...arrive(movers, input.to), ...passed.changes];
+  // what the move takes out of the fight ends its durations in rounds in it (outOfFight)
+  const due = dueOutOfFight(
+    engine,
+    { ...partOf(engine, world), entities: world.entities },
+    {
+      ...partOf(engine, world),
+      entities: entitiesAfter(world.entities, moved),
+      clock: reach,
+    },
+    endsBy(reach),
+  );
+  const timed = endTimed(engine, due, world.entities, moved);
   const ended = endedWitnessed(
     timed.ended,
     world.entities,
     timed.changes,
     world.calendar,
     reach,
+    world.config.party,
   );
   const met = metOnArrival(
     world.entities,
@@ -318,9 +372,17 @@ export function decideMove(
       from,
       to: input.to,
       minutes,
+      ...passedData(minutes, reach, world.calendar),
       forced: input.force,
       reason: input.reason,
       witnesses: [...ids],
+      sights: sightsOf(
+        world.entities,
+        world.calendar,
+        new Map(Object.entries(from)),
+        engine.clock,
+        { at: input.to, minute: reach },
+      ),
       fired: firedData(passed.fired),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),
@@ -332,6 +394,7 @@ export function decideMove(
       schedule: passed.schedule,
       timers: timed.timers,
       masks: timed.masks,
+      told: timed.told,
     },
     output: {
       movers: [...ids],
@@ -441,16 +504,25 @@ export function decideTravel(
   const where = underway(world.entities, world.calendar, ids, legs);
   const passed = passTime(engine, leave, { ...world, where }, ctx);
   if (isRefusal(passed)) return passed;
-  const timed = endTimed(engine, endsBy(leave), world.entities, [
-    ...arrive(movers, input.to),
-    ...passed.changes,
-  ]);
+  const moved = [...arrive(movers, input.to), ...passed.changes];
+  const due = dueOutOfFight(
+    engine,
+    { ...partOf(engine, world), entities: world.entities },
+    {
+      ...partOf(engine, world),
+      entities: entitiesAfter(world.entities, moved),
+      clock: leave,
+    },
+    endsBy(leave),
+  );
+  const timed = endTimed(engine, due, world.entities, moved);
   const ended = endedWitnessed(
     timed.ended,
     world.entities,
     timed.changes,
     world.calendar,
     leave,
+    world.config.party,
   );
   const met = metOnArrival(
     world.entities,
@@ -487,7 +559,15 @@ export function decideTravel(
         reach: l.reach,
       })),
       minutes: total,
+      ...passedData(total, leave, world.calendar),
       witnesses: [...ids],
+      sights: sightsOf(
+        world.entities,
+        world.calendar,
+        new Map([...ids].map((id) => [id, startPlace.header.id])),
+        engine.clock,
+        { at: input.to, minute: leave },
+      ),
       fired: firedData(passed.fired),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),
@@ -499,6 +579,7 @@ export function decideTravel(
       schedule: passed.schedule,
       timers: timed.timers,
       masks: timed.masks,
+      told: timed.told,
     },
     output: {
       movers: [...ids],

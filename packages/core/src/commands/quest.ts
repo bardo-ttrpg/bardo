@@ -19,6 +19,7 @@ import {
   serializeQuests,
   validQuestText,
 } from "../story/quests.ts";
+import type { StoryClue } from "../story/threads.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration } from "../time/duration.ts";
@@ -291,7 +292,9 @@ export function decideQuestClue(
     partyClaims.has(input.clue) && !input.gm
       ? { kind: "claim", claim: input.clue }
       : { kind: "text", text: input.clue, gm: input.gm };
-  const q = moved({ ...found, clues: [...found.clues, clue] }, ctx);
+  // a GM-only clue moves the quest in no file a player view reads its stall from
+  const withClue = { ...found, clues: [...found.clues, clue] };
+  const q = input.gm ? withClue : moved(withClue, ctx);
   return plan({
     command: "quest",
     summary: `Quest ${q.id}: clue${clue.kind === "claim" ? ` (claim ${clue.claim})` : input.gm ? " (GM only)" : `: ${input.clue}`}`,
@@ -405,7 +408,7 @@ export function decideQuestClose(
   };
   return plan({
     command: "quest",
-    summary: `Quest ${q.id} ${status}: ${input.outcome}${pending ? ` (deadline ${pending.id} cancelled)` : ""}`,
+    summary: `Quest ${q.id} ${questStatusLabel(status)}: ${input.outcome}${pending ? ` (deadline ${pending.id} cancelled)` : ""}`,
     data: eventData(q, "close", {
       status,
       ...(pending ? { cancelled: pending.id } : {}),
@@ -493,6 +496,32 @@ export interface QuestWorld {
   readonly claims: readonly Claim[];
   readonly engine: EngineState;
   readonly calendar: CalendarDef | null;
+  /** The campaign's clues (story/clues/): those that point to a quest are its clues too. */
+  readonly clues?: readonly StoryClue[];
+}
+
+/**
+ * The clue lines a quest view adds to the quest file's own: the clues that point to the quest,
+ * for the GM all of them, for a player view those one of its viewers found whose link is not
+ * the GM's alone.
+ */
+export function questClueLines(
+  questId: string,
+  lens: Lens,
+  clues: readonly StoryClue[],
+): string[] {
+  const gm = lens.kind === "gm";
+  return clues
+    .filter((c) => c.points?.kind === "quest" && c.points.id === questId)
+    .flatMap((c) =>
+      gm
+        ? [
+            `${c.text} (${c.id}${c.gm ? ", GM only" : ""}${c.found.length ? `, found by ${c.found.map((f) => f.who).join(", ")}` : ", not found"})`,
+          ]
+        : !c.gm && c.found.some((f) => lens.viewers.includes(f.who))
+          ? [c.text]
+          : [],
+    );
 }
 
 /** One quest as `lens` sees it; null when the view may not see it at all. */
@@ -548,7 +577,7 @@ export function questView(
     })),
     nextStep: nextStep(q)?.text ?? null,
     questOutcome: q.outcome,
-    questClues: clues,
+    questClues: [...clues, ...questClueLines(q.id, lens, world.clues ?? [])],
     questDeadline: deadline,
   };
   return redactStrings(lens, view);
@@ -572,28 +601,88 @@ export function questList(
     });
 }
 
+/**
+ * A quest's status as player text prints it: a reserved word (PROTOCOL_WORDS), so a secret value
+ * never turns it into [hidden]. "done" stays a hideable value: a done quest reads "completed".
+ */
+export const questStatusLabel = (s: QuestStatus): string =>
+  s === "done" ? "completed" : s;
+
 /** The quest line a scene shows: one line, with the next step. */
 export const questLine = (v: QuestView) =>
   `${v.kind === "main" ? "Main quest" : `${v.kind[0]?.toUpperCase()}${v.kind.slice(1)} quest`} ${v.id}: ${v.questTitle}${v.nextStep ? ` (next: ${v.nextStep})` : " (no next step)"}${v.questDeadline ? ` [deadline in ${v.questDeadline.in}]` : ""}`;
 
 /**
- * How many events came after event `seq`: a GM-only one (`--gm`), and an undo of one, are left
- * out, so no view's count tells that one happened (review m9-fixes-2, noninterference).
+ * How many events came after event `seq` that a view `sees`: the GM's every one, a player view's
+ * those it shows (rerollView), so no hidden event (a secret quest's, an add, a --gm one, an undo
+ * of one) moves its count (review m10).
  */
-export function gmFreeSince(
-  events: readonly {
-    readonly seq: number;
-    readonly undoes: number | null;
-    readonly data: Readonly<Record<string, unknown>>;
-  }[],
+export function seenSince<E extends { readonly seq: number }>(
+  events: readonly E[],
+  sees: (e: E) => boolean,
 ): (seq: number) => number {
-  const gm = new Set(
-    events.filter((e) => e.data.gm === true).map((e) => e.seq),
-  );
-  const counted = events.filter(
-    (e) => !gm.has(e.seq) && !(e.undoes !== null && gm.has(e.undoes)),
-  );
+  const counted = events.filter(sees);
   return (seq) => counted.filter((e) => e.seq > seq).length;
+}
+
+/** Where a stall count starts: the touching event, and the clock when it happened. */
+export interface Touch {
+  readonly seq: number;
+  readonly at: number;
+}
+
+/** The quest actions that move a quest (those whose decision calls `moved`). */
+const QUEST_MOVES = new Set(["add", "step", "done-step", "clue", "deadline"]);
+
+/**
+ * The latest event a view `sees` that touched each quest and each thread, no undo having taken it
+ * back: where the view's stall count of it starts. A quest is touched by its add, steps, clues and
+ * deadline; a thread by its add, close and reopen, and by a found clue that moved it. An event the
+ * view does not see touches nothing there, so a --gm clue or a find no party member saw leaves the
+ * party's count as it was (review m10-fixes-5 P1-1, P2-2). Null: no event the view sees touched
+ * it, and the file's own start stands (a quest written before the log).
+ */
+export function lastTouches<
+  E extends {
+    readonly seq: number;
+    readonly minute: number;
+    readonly command: string;
+    readonly data: Readonly<Record<string, unknown>>;
+    readonly undoes: number | null;
+  },
+>(
+  events: readonly E[],
+  sees: (e: E) => boolean,
+): {
+  readonly quest: (id: string) => Touch | null;
+  readonly thread: (id: string) => Touch | null;
+} {
+  const undone = new Set(
+    events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])),
+  );
+  const quests = new Map<string, Touch>();
+  const threads = new Map<string, Touch>();
+  for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
+    if (e.undoes !== null || undone.has(e.seq) || !sees(e)) continue;
+    const touch = { seq: e.seq, at: e.minute };
+    const { action, quest, thread } = e.data;
+    if (
+      e.command === "quest" &&
+      typeof quest === "string" &&
+      typeof action === "string" &&
+      QUEST_MOVES.has(action)
+    )
+      quests.set(quest, touch);
+    if (
+      (e.command === "thread" || e.command === "clue") &&
+      typeof thread === "string"
+    )
+      threads.set(thread, touch);
+  }
+  return {
+    quest: (id) => quests.get(id) ?? null,
+    thread: (id) => threads.get(id) ?? null,
+  };
 }
 
 /** Events or in-game days without progress after which check calls an open quest stalled. */
@@ -617,8 +706,10 @@ export function questIssues(
   quests: readonly Quest[],
   world: {
     readonly setUp: boolean;
-    /** How many events came after event `seq`, GM-only ones left out (gmFreeSince). */
+    /** How many events the view shows came after event `seq` (seenSince). */
     readonly eventsSince: (seq: number) => number;
+    /** The latest event the view shows that touched a quest (lastTouches); the file's start when absent or null. */
+    readonly touched?: (id: string) => Touch | null;
     readonly engine: EngineState;
     readonly calendar: CalendarDef | null;
     readonly config: CampaignConfig;
@@ -670,8 +761,9 @@ export function questIssues(
         "QUEST_NO_NEXT_STEP",
         `Quest ${q.id} is open but has no step left to take: add the next step (bardo quest step ${q.id} "<step>") or close it with its outcome.`,
       );
-    const events = world.eventsSince(q.moved);
-    const days = Math.floor((world.engine.clock - q.movedAt) / day);
+    const start = world.touched?.(q.id) ?? { seq: q.moved, at: q.movedAt };
+    const events = world.eventsSince(start.seq);
+    const days = Math.floor((world.engine.clock - start.at) / day);
     if (events >= STALL_EVENTS || days >= STALL_DAYS)
       issue(
         q,

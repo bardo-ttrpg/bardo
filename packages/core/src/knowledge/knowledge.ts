@@ -50,6 +50,12 @@ export interface Claim {
   readonly named?: string;
   /** For a claim about a secret (`about` is the fact `entity#key`): the stamp of its value. */
   readonly valued?: string;
+  /**
+   * For a claim about a fact: the stamp of the value its holder believes it holds, true or not
+   * (learn --believes, or told by someone who believed it). Only the GM's misconceptions read
+   * it: it never shows or unlocks anything in a player view.
+   */
+  readonly believed?: string;
 }
 
 /**
@@ -117,7 +123,9 @@ export function validateClaim(c: Claim): ClaimIssue[] {
     (c.named !== undefined &&
       (c.about.kind !== "name" || !STAMP.test(c.named))) ||
     (c.valued !== undefined &&
-      (c.about.kind !== "fact" || !STAMP.test(c.valued)))
+      (c.about.kind !== "fact" || !STAMP.test(c.valued))) ||
+    (c.believed !== undefined &&
+      (c.about.kind !== "fact" || !STAMP.test(c.believed)))
   )
     out.add("BAD_ABOUT");
   if (!MODES.includes(c.mode)) out.add("BAD_MODE");
@@ -183,6 +191,7 @@ export function serializeClaimLine(c: Claim): string {
     parts.push(`about:${refKey(c.about)}`);
   if (c.named !== undefined) parts.push(`nm:${c.named}`);
   if (c.valued !== undefined) parts.push(`sv:${c.valued}`);
+  if (c.believed !== undefined) parts.push(`bv:${c.believed}`);
   if (!(c.source.kind === "event" && c.source.ref === ev))
     parts.push(`src:${c.source.kind}:${c.source.ref}`);
   if (c.sourceRevision !== c.at) parts.push(`rev:${c.sourceRevision}`);
@@ -234,6 +243,7 @@ function parseClaimLine(line: string, holder: string): Claim | null {
   let auto = false;
   let named: string | undefined;
   let valued: string | undefined;
+  let believed: string | undefined;
   const seen = new Set<string>();
   for (const tok of tokens.slice(3)) {
     const key = tok.includes(":") ? tok.slice(0, tok.indexOf(":")) : tok;
@@ -255,6 +265,8 @@ function parseClaimLine(line: string, holder: string): Claim | null {
       named = val;
     } else if (key === "sv") {
       valued = val;
+    } else if (key === "bv") {
+      believed = val;
     } else if (key === "src") {
       const [k, ...rest] = val.split(":");
       if (!isMember(SOURCES, k)) return null;
@@ -286,6 +298,7 @@ function parseClaimLine(line: string, holder: string): Claim | null {
     secret,
     ...(named === undefined ? {} : { named }),
     ...(valued === undefined ? {} : { valued }),
+    ...(believed === undefined ? {} : { believed }),
   };
   return validateClaim(claim).length === 0 ? claim : null;
 }
@@ -341,6 +354,11 @@ export type TellRefusal =
   | "SELF"
   | "BAD_CLAIM";
 
+const believedOf = (c: Claim): { believed?: string } => {
+  const b = believedStamp(c);
+  return b === undefined ? {} : { believed: b };
+};
+
 export function tell(
   claim: Claim,
   listener: string,
@@ -371,6 +389,9 @@ export function tell(
     at,
     secret: false,
     ...(claim.named === undefined ? {} : { named: claim.named }),
+    // what the teller believed the fact holds goes with it: the GM's misconceptions follow it,
+    // and no player view reads it (the value stamp, which unlocks a secret, stays the teller's)
+    ...believedOf(claim),
   };
   return validateClaim(out).length > 0
     ? { ok: false, code: "BAD_CLAIM" }
@@ -422,6 +443,10 @@ export function resolveTopics(
   }
   return out;
 }
+
+/** The stamp of the value a claim about a fact says it holds: believed, else the value learned. */
+export const believedStamp = (c: Claim): string | undefined =>
+  c.about.kind === "fact" ? (c.believed ?? c.valued) : undefined;
 
 export function misconceptions(
   claims: readonly Claim[],

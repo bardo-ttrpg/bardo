@@ -1,7 +1,7 @@
 // Regression tests for the M2 review (m2-codex.md F2, F7, F8, F9) and playtest finding 11.
 // The process tests run the real bin; every child is awaited or killed by its timeout, so none
 // is left behind.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,7 @@ import {
   copyExample,
   ENTRY,
   lines,
+  spawnBounded,
 } from "./helpers.ts";
 
 const made: string[] = [];
@@ -48,7 +49,7 @@ const handApprove = (dir: string) => {
   const hashed = lines
     .filter((l, i) => !(i > 0 && i < end && /^(status|approved_hash):/.test(l)))
     .join("\n");
-  const hash = spawnSync(process.execPath, [
+  const hash = spawnBounded(process.execPath, [
     "-e",
     `process.stdout.write(require("node:crypto").createHash("sha256").update(${JSON.stringify(hashed)}).digest("hex"))`,
   ]).stdout.toString();
@@ -168,11 +169,12 @@ describe("each mover arrives on their own leg's time (review m2 F7)", () => {
     const fired = m.data.fired as { witnesses: { id?: string }[] }[];
     expect(fired).toHaveLength(1);
     expect(fired[0]?.witnesses.map((w) => w.id)).toEqual(["wren"]);
+    // the fire, which only Wren saw; both see the public consequence scheduled
     const h = await bardoIn(dir, "history", "--as", "wren");
-    expect(h.stdout).toMatch(/The mill bell rings/);
-    expect(
-      (await bardoIn(dir, "history", "--as", "tamsin")).stdout,
-    ).not.toMatch(/The mill bell rings/);
+    expect(h.stdout).toMatch(/\bc1: The mill bell rings/);
+    const t = (await bardoIn(dir, "history", "--as", "tamsin")).stdout;
+    expect(t).not.toMatch(/\bc1: The mill bell rings/);
+    expect(t).toMatch(/Scheduled c1 for .*: The mill bell rings/);
   });
 });
 
@@ -214,7 +216,7 @@ describe("a calendar far past year 2,000,000 does not hang (review m2 F9)", () =
         `---\nbardo: place\nid: chain-${n}\nname: "Chain ${n}"\nexits:\n  - ${n < 6 ? `chain-${n + 1}` : "ford"}: 100000\n---\n\nRoad.\n`,
       );
     expect(bardoBin(dir, ["check", "--accept"]).code).toBe(0);
-    const r = spawnSync(
+    const r = spawnBounded(
       process.execPath,
       [
         ENTRY,
@@ -228,7 +230,8 @@ describe("a calendar far past year 2,000,000 does not hang (review m2 F9)", () =
         "slow",
         "--json",
       ],
-      { encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL" },
+      { killSignal: "SIGKILL" },
+      15_000,
     );
     expect(r.signal, "the command hung and was killed").toBeNull();
     const out = JSON.parse(r.stdout.trim());

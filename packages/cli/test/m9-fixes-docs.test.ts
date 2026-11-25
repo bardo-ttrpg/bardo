@@ -35,7 +35,9 @@ describe("the guide's claims", () => {
     expect(g).toMatch(/keeps what the party last knew/);
     expect(g).toMatch(/`GM_DEFEAT`/);
     expect(g).toMatch(/An NPC's or a thing's counters are yours/);
-    expect(g).toMatch(/learns a condition only when one of them is where/);
+    expect(g).toMatch(
+      /learns a condition only when one of them perceives its holder/,
+    );
   });
   it("says a hand change that puts back a check's effects does not part a re-roll", () => {
     expect(g).toMatch(

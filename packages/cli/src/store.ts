@@ -60,11 +60,13 @@ import {
   parseUndoBlob,
   protectedOf,
   type Refusal,
+  readableEngine,
   refuseAgentFile,
   SESSION_ZERO_PATH,
   SETUP_STATE_KEY,
   type Sha256,
   sessionPath,
+  settleTold,
   setupGate,
   setupPhase,
   sha256Hex,
@@ -1320,7 +1322,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       upgraded: boolean,
     ): Effect.Effect<Committed<O>, BardoError> =>
       Effect.gen(function* () {
-        const plan: Plan<O> = upgraded
+        const upgradedPlan: Plan<O> = upgraded
           ? {
               ...decided,
               changes: decided.changes.map((c) =>
@@ -1330,6 +1332,14 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               ),
             }
           : decided;
+        // a learner who witnesses a change of what learn --condition told them leaves its told time
+        const plan = settleTold(upgradedPlan, ctx.state);
+        if (plan.state && !readableEngine(plan.state))
+          return yield* bardoError(
+            "INTERNAL_STATE",
+            "The command would write a .bardo/state.json that Bardo could not read back. Nothing was changed.",
+            "This is a hand edit of .bardo/state.json or a Bardo bug. Run bardo check: STATE_EDITED says the file was edited, so put back what was there (from a copy or version control); without it, report it at https://github.com/bardo-ttrpg/bardo/issues. Running the command again with other input will not help.",
+          );
         const spec = eventSpecOf(plan);
         if (spec === null)
           return yield* bardoError(
@@ -1482,6 +1492,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             ...(r.effect === undefined ? {} : { effect: r.effect }),
             ...(r.mod === undefined ? {} : { mod: r.mod }),
             ...(r.modReason === undefined ? {} : { modReason: r.modReason }),
+            ...(r.label === undefined ? {} : { label: r.label }),
           })),
           ...plan.voids.map((id) => ({
             v: LOG_VERSION,

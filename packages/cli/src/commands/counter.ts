@@ -28,6 +28,7 @@ import {
   opt,
   type Shown,
 } from "./shared.ts";
+import { endedLines } from "./time.ts";
 
 const entityArg = Argument.String("id").pipe(
   Argument.withDescription("The character, NPC, place or thing"),
@@ -77,11 +78,16 @@ export const counter = Command.make(
           ),
         );
         const o = r.plan.output;
-        const { counterBefore } = yield* beliefsBefore(store, lens, r.seq);
+        const { counterBefore, knew } = yield* beliefsBefore(
+          store,
+          lens,
+          r.seq,
+        );
         const shown = counterView(
           o,
           lens,
           counterBefore(o.id, o.counter, o.before),
+          knew,
         );
         // one fixed pointer for the GM, whatever the change did: it tells the player nothing
         const gm = lens.kind !== "gm" && !o.party;
@@ -100,7 +106,11 @@ export const counter = Command.make(
                 : !gm
                   ? `${d.name}: ${d.counter} ${d.before} -> ${d.after} (a secret counter: its value is not shown; bardo scene --gm --as ${id} shows it, never to the player)`
                   : `${d.name}: ${d.counter} ${typeof d.delta === "number" ? `${d.delta >= 0 ? "+" : ""}${d.delta}` : d.setValue ? "set" : "changed"}`
-            }.${d.defeated ? ` ${d.name} is defeated and out of the fight.` : ""}${gm ? `\n${gmLineOf(id)}` : ""}`,
+            }.${d.defeated ? ` ${d.name} is defeated and out of the fight.` : ""}${endedLines(
+              d,
+            )
+              .map((l) => `\n${l}`)
+              .join("")}${gm ? `\n${gmLineOf(id)}` : ""}`,
         } satisfies Shown<CounterView & { gmView?: string[] }>;
       }),
     ),
@@ -152,6 +162,7 @@ export const condition = Command.make(
                 minutesPerDay: minutesPerDay(calendar),
                 entities: map,
                 calendar,
+                party: config.party,
               },
               ctx,
             ),

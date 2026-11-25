@@ -553,7 +553,7 @@ const arbFired = fc.record({
 });
 
 describe("firedView and the time views", () => {
-  it("leaves GM-only consequences out, counting them, and names places and witnesses as known", () => {
+  it("leaves GM-only consequences out, without a count, and names places and witnesses as known", () => {
     const v = firedView(party, [
       firedOf(),
       firedOf({ id: "c2", gm: true, text: "GM secret." }),
@@ -570,8 +570,16 @@ describe("firedView and the time views", () => {
           ],
         },
       ],
-      gmFired: 1,
     });
+    // the GM view lists every one, the GM-only ones marked
+    expect(
+      firedView(gm, [firedOf(), firedOf({ id: "c2", gm: true })]).fired.map(
+        (f) => [f.id, f.gm ?? false],
+      ),
+    ).toEqual([
+      ["c1", false],
+      ["c2", true],
+    ]);
   });
   it("time advance replaces what fired by what the view may see, in place", () => {
     const o = {
@@ -590,9 +598,8 @@ describe("firedView and the time views", () => {
       "duration",
       "reason",
       "fired",
-      "gmFired",
     ]);
-    expect(v).toMatchObject({ fired: [], gmFired: 1 });
+    expect(v).toMatchObject({ fired: [] });
   });
   it("a scheduled consequence names its place as the view knows it", () => {
     const o = {
@@ -602,7 +609,8 @@ describe("firedView and the time views", () => {
       at: "crossing",
       gm: false,
       text: "Rain.",
-      pending: 1,
+      pending: 2,
+      openPending: 1,
     };
     expect(scheduledView(o, party).at).toEqual({ name: "a nameless crossing" });
     expect(scheduledView(o, gm).at).toEqual({
@@ -610,6 +618,10 @@ describe("firedView and the time views", () => {
       name: "Silverbriar",
     });
     expect(scheduledView({ ...o, at: null }, party).at).toBeNull();
+    // a player view counts only what it may see pending
+    expect(scheduledView(o, party).pending).toBe(1);
+    expect(scheduledView(o, gm).pending).toBe(2);
+    expect("openPending" in scheduledView(o, party)).toBe(false);
   });
   it("a world line names its place and who is there as the view knows them", () => {
     const l = {
@@ -627,11 +639,17 @@ describe("firedView and the time views", () => {
       present: [{ name: "a hooded pilgrim" }, { id: "tamsin", name: "Tamsin" }],
     });
   });
-  it("property: no GM-only consequence and no hidden name reaches a party view", () => {
+  it("property: no GM-only consequence, nor a trace of one, and no hidden name reaches a party view", () => {
     fc.assert(
       fc.property(fc.array(arbFired, { maxLength: 6 }), (fired) => {
         const v = firedView(party, fired);
-        expect(v.gmFired).toBe(fired.filter((f) => f.gm).length);
+        // the view reads as if the GM-only ones never were
+        expect(v).toEqual(
+          firedView(
+            party,
+            fired.filter((f) => !f.gm),
+          ),
+        );
         expect(v.fired.map((f) => f.id)).toEqual(
           fired.filter((f) => !f.gm).map((f) => f.id),
         );
@@ -662,7 +680,6 @@ describe("moveView and travelView", () => {
       to: { name: "a nameless crossing" },
       clock,
       fired: [],
-      gmFired: 1,
       minutes: 4,
       forced: false,
       reason: null,
@@ -691,7 +708,6 @@ describe("moveView and travelView", () => {
       "clock",
       "legs",
       "fired",
-      "gmFired",
       "minutes",
       "by",
       "factor",
@@ -833,30 +849,65 @@ describe("restoredFile and undoView", () => {
       undoes: null,
       undoable: true,
     };
-    // a record nobody in the party witnessed: hidden, its files named as the view knows them
+    // an event the view does not show, whatever hid it (a record nobody in the party witnessed,
+    // a GM-only one): no command, file or roll, which would tell what it was (review m8 P3-2,
+    // P3-D; m10-fixes-4 P2-1)
     const unseen = { ...event, data: { ...event.data, gm: false } };
-    const v = undoView(o, viewing, [unseen], new Map());
-    expect(v).toMatchObject({ summary: null, hidden: true });
-    expect(v.files.map((f) => f.name)).toEqual([
-      "sessions/2026-11-20.md",
-      "knowledge of a hooded pilgrim",
-    ]);
-    expect(undoView(o, null, [unseen], new Map()).files).toEqual([
-      { name: "a file" },
-      { name: "a file" },
-    ]);
-    // a GM-only event: no command, file or roll, which would tell what it was (review m8 P3-2, P3-D)
-    const gm = undoView({ ...o, voided: ["r-2"] }, viewing, [event], new Map());
-    expect(gm).toMatchObject({
-      hidden: true,
-      command: null,
-      files: [],
-      voided: [],
-    });
+    const hidden = { hidden: true, command: null, files: [], voided: [] };
+    for (const e of [unseen, event]) {
+      const v = undoView({ ...o, voided: ["r-2"] }, viewing, [e], new Map());
+      expect(v).toMatchObject({ ...hidden, summary: null });
+      expect(
+        undoView({ ...o, voided: ["r-2"] }, null, [e], new Map()),
+      ).toMatchObject(hidden);
+    }
+    // the GM's view names it
     expect(
-      undoView({ ...o, voided: ["r-2"] }, null, [event], new Map()),
-    ).toMatchObject({ command: null, files: [], voided: [] });
-    expect(v.command).toBe("record");
+      undoView(o, { lens: gm, entities }, [event], new Map()),
+    ).toMatchObject({
+      command: "record",
+      hidden: false,
+    });
+  });
+  it("names a session journal only when its player part changes: a GM-only fire leaves no trace", () => {
+    const path = "sessions/2026-11-20.md";
+    const head = "# Session 2026-11-20\n";
+    const gmPart = "\n## GM only\n\n- Smugglers raid <!-- ev-2 c1 -->\n";
+    const o = {
+      undid: 2,
+      command: "time",
+      summary: "Time passed: 1h",
+      files: [path],
+      voided: [],
+      seq: 3,
+    };
+    const event: EventLine = {
+      v: 1,
+      seq: 2,
+      id: "ev-2",
+      ts: "2026-11-20T00:00:00.000Z",
+      minute: 0,
+      command: "time",
+      summary: "Time passed: 1h",
+      data: { action: "advance", fired: [] },
+      files: [],
+      rolls: [],
+      undoes: null,
+      undoable: true,
+    };
+    const undo = (before: string | null, now: string, lens = party) =>
+      undoView(
+        { ...o, before: { [path]: before } },
+        { lens, entities },
+        [event],
+        new Map([[path, now]]),
+      ).files.map((f) => f.name);
+    expect(undo(null, `${head}${gmPart}`)).toEqual([]);
+    expect(undo(head, `${head}${gmPart}`)).toEqual([]);
+    expect(undo(null, `${head}${gmPart}`, gm)).toEqual([path]);
+    expect(
+      undo(head, `${head}\n- A bell rings <!-- ev-2 c2 -->\n${gmPart}`),
+    ).toEqual([path]);
   });
   it("property: a restored file never names a hidden entity to the party", () => {
     fc.assert(

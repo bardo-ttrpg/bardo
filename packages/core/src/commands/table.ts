@@ -25,8 +25,10 @@ import {
   tableRefs,
   worstRolls,
 } from "../tables/table.ts";
-import type { CommitContext } from "../world.ts";
-import { type Plan, plan, validLine, validProse } from "./plan.ts";
+import type { CalendarDef } from "../time/calendar.ts";
+import { presentAt } from "../world/perception.ts";
+import type { CommitContext, Entity } from "../world.ts";
+import { engineOf, type Plan, plan, validLine, validProse } from "./plan.ts";
 import { rollIdFor } from "./roll.ts";
 
 /** tables/<id>.md as the CLI read it: its text and parse, or null when there is none. */
@@ -371,7 +373,19 @@ export function tableCountLimit(
 
 export function decideTableRoll(
   input: TableRollInput,
-  world: { readonly files: TableFiles },
+  world: {
+    readonly files: TableFiles;
+    /**
+     * Where the roller stands, for who saw it: someone's roll is seen by its roller's perceivers
+     * (world/perception.ts), as a plain roll is. Absent: no one is recorded.
+     */
+    readonly present?: {
+      readonly roller: Entity;
+      readonly entities: ReadonlyMap<string, Entity>;
+      readonly calendar: CalendarDef | null;
+      readonly party: readonly string[];
+    };
+  },
   ctx: CommitContext,
   rng: Rng,
 ): Plan<TableRollOutput> | Refusal {
@@ -437,6 +451,21 @@ export function decideTableRoll(
       reason: input.reason,
       results,
       ...(input.gm ? { gm: true } : {}),
+      // someone's roll in front of the party is theirs to see, and to weigh for re-rolls (review
+      // m10-fixes-8 P3-2); a --gm one nobody saw
+      ...(world.present
+        ? {
+            seen: input.gm
+              ? []
+              : presentAt(
+                  world.present.roller,
+                  world.present.entities,
+                  world.present.calendar,
+                  engineOf(ctx).clock,
+                  world.present.party,
+                ),
+          }
+        : {}),
     },
     rolls: r.rolls,
     output: {

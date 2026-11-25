@@ -130,7 +130,7 @@ export const ERROR_CODES = {
   ],
   TOO_MANY_PENDING: [
     "refusal",
-    "At most 20 scheduled consequences can be pending. Cancel one first.",
+    "At most 20 scheduled consequences can be pending, and 20 GM-only ones besides. Cancel one first.",
   ],
   UNKNOWN_CONSEQUENCE: ["refusal", "No pending consequence has this id."],
   NO_EXIT: [
@@ -153,7 +153,7 @@ export const ERROR_CODES = {
   ],
   NOT_HERE: [
     "refusal",
-    "A combatant is not at the fight's place. Move them first, or use fight start --force --reason for story fiat.",
+    "A combatant is not at the fight's place, or a newcomer to fight join is not where someone in the fight stands. Move them first, or use fight start or fight join --force --reason for story fiat.",
   ],
   FIGHT_ACTIVE: [
     "refusal",
@@ -176,7 +176,10 @@ export const ERROR_CODES = {
     "refusal",
     "A --gm check may not take anyone out of the running fight: every view of the fight would show it. Roll it without --gm. Nothing was rolled.",
   ],
-  NOT_IN_FIGHT: ["refusal", "That combatant is not in the fight."],
+  NOT_IN_FIGHT: [
+    "refusal",
+    "That combatant is not in the fight, or a duration in rounds names a holder that takes no part in it.",
+  ],
   ALREADY_IN_FIGHT: ["refusal", "That combatant is already in the fight."],
   UNKNOWN_COUNTER: [
     "refusal",
@@ -302,7 +305,34 @@ export const ERROR_CODES = {
     "refusal",
     "AGENTS.md has hand edits outside its ## Your notes section, so Bardo will not write it again or switch modules it would no longer describe. Move your own text under ## Your notes, or pass --force: Bardo writes the guide again and keeps a copy of the old file in .bardo/guide-before-force-<event>.md.",
   ],
+  UNKNOWN_THREAD: ["refusal", "No thread has this id."],
+  THREAD_CLOSED: [
+    "refusal",
+    "The thread is closed already. Reopen it (bardo thread reopen <id>) if the story takes it up again.",
+  ],
+  THREAD_OPEN: ["refusal", "The thread is open already."],
+  UNKNOWN_CLUE: ["refusal", "No clue has this id."],
+  SESSION_ACTIVE: [
+    "refusal",
+    'A play session is running already. End it with bardo session end --recap "…" first.',
+  ],
+  NO_SESSION: [
+    "refusal",
+    "No play session is running. Start one with bardo session start.",
+  ],
+  RECAP_REQUIRED: [
+    "usage",
+    'A play session end needs a text for the player, in your own words: bardo session end --recap "…" (or --recap-file). bardo session draft prints what happened, to summarise.',
+  ],
+  RECAP_LEAK: [
+    "refusal",
+    "The recap (or a session's title) is player-facing, and it gives away what only the GM knows: a secret, a name the party has not learned or of someone or somewhere it has not met, a GM fact value, or a run of words copied from the GM's prose. The refusal names them and is for the GM alone, never the player: rewrite them, or keep them in --gm-recap.",
+  ],
   INTERNAL: ["internal", "Bardo hit an unexpected error. Please report it."],
+  INTERNAL_STATE: [
+    "internal",
+    "The command would have written a .bardo/state.json Bardo could not read back: a hand edit of that file, or Bardo's fault (a bug). Nothing was changed. Run bardo check: STATE_EDITED names a hand edit, to put back; without it, report it. Another input will not help.",
+  ],
 } as const satisfies Record<string, readonly [ErrorKind, string]>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
@@ -337,4 +367,15 @@ export interface Warning {
   readonly code: string;
   readonly message: string;
   readonly path?: string;
+  /** Shown only in the GM view, or only in a player view; unmarked, in every view. */
+  readonly view?: "gm" | "player";
 }
+
+/** The warnings a view shows, unmarked: a player view never sees one marked for the GM. */
+export const warningsSeen = (
+  warnings: readonly Warning[],
+  gm: boolean,
+): Warning[] =>
+  warnings.flatMap(({ view, ...w }) =>
+    view === undefined || view === (gm ? "gm" : "player") ? [w] : [],
+  );

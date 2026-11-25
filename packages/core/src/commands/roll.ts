@@ -7,6 +7,7 @@ import {
   statNames,
 } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { SOMEONE } from "../log/perceived.ts";
 import type { Rng } from "../rng.ts";
 import { parseModifier } from "../rules/effects.ts";
 import { resolveCheck, resolveOpposed, type Winner } from "../rules/resolve.ts";
@@ -17,7 +18,16 @@ import {
   type TieRule,
 } from "../rules/rule.ts";
 import type { CalendarDef } from "../time/calendar.ts";
+import {
+  type EndedSeen,
+  type EndedView,
+  endedData,
+  endedSummary,
+  endedView,
+  endedWitnessed,
+} from "../time/timers.ts";
 import { HIDDEN, type Hidden, type Lens } from "../views/lens.ts";
+import { presentAt, together } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import {
@@ -33,7 +43,8 @@ import {
   type Sides,
 } from "./effects.ts";
 import { type Plan, plan, type RollDraft, validLine } from "./plan.ts";
-import { placeOfEntity, presentAt } from "./set.ts";
+import { leakRefusal } from "./playSession.ts";
+import type { RecapLeak } from "./recap.ts";
 import { addsSecretStat, rollIdFor, statsOf } from "./stats.ts";
 
 export { addsSecretStat, MAX_STAT, rollIdFor, statsOf } from "./stats.ts";
@@ -50,6 +61,8 @@ export interface EffectsOutput {
   readonly defeated: readonly string[];
   /** Who saw the check: its sides and whoever was where they were; none for --gm. */
   readonly seen: readonly string[];
+  /** The durations in rounds a defeat it made ended, and who saw them end. */
+  readonly ended?: readonly EndedSeen[];
 }
 
 /** One roll's output; an opposed check has both sides' rolls and the winner. */
@@ -63,6 +76,7 @@ export interface OpposedRollOutput {
   readonly who: string | null;
   readonly vs: string;
   readonly reason: string | null;
+  readonly label?: string;
   readonly attacker: RollDraft;
   readonly defender: RollDraft;
   readonly winner: Winner;
@@ -112,14 +126,16 @@ export interface EffectsView {
   readonly applied: readonly AppliedView[];
   readonly rolls: readonly ShownRoll[];
   readonly defeated: readonly Shown[];
+  /** What a defeat it made ended, of what the view knew of or saw this check give. */
+  readonly ended: EndedView;
 }
 type Shown = ReturnType<Lens["display"]>;
 
 /**
  * A check's effects as the view may see them (the belief rule for counters and conditions): all
  * of them for the GM; for a player view, none unless one of its viewers saw the check, and then
- * each as appliedView words it, a party character's counter from the value the party believed
- * (`counterBefore`, before this check).
+ * each on someone one of its viewers perceived at it (`perceives`), as appliedView words it, a
+ * party character's counter from the value the party believed (`counterBefore`, before this check).
  */
 export function effectsView(
   o: EffectsOutput,
@@ -131,40 +147,69 @@ export function effectsView(
   ) => number | null = (_h, _c, truth) => truth,
   /** Whether the view believed the holder had the condition before this check; absent: the truth. */
   knew?: (holder: string, condition: string) => boolean,
+  /** Whether one of the view's viewers perceived this person at the check (rollPerceives); absent: all. */
+  perceives: (id: string) => boolean = () => true,
 ): EffectsView {
+  const seen = (id: string) => lens.kind === "gm" || perceives(id);
   const saw =
     lens.kind === "gm" || o.seen.some((w) => lens.viewers.includes(w));
   const now = new Map<string, number | null>();
   const held = new Map<string, boolean>();
   const applied = saw
-    ? o.applied.map((a) => {
-        if (a.kind !== "counter") {
-          if (lens.kind === "gm" || !knew) return appliedView(a, lens);
-          // changed as the view saw it: never "still" for what a change it did not see did
-          const k = `${a.who}#${a.condition}`;
-          const was = held.get(k) ?? knew(a.who, a.condition);
-          held.set(k, a.op === "add");
-          return appliedView({ ...a, changed: was !== (a.op === "add") }, lens);
-        }
-        const k = `${a.who}#${a.counter}`;
-        const before = now.has(k)
-          ? (now.get(k) ?? null)
-          : counterBefore(a.who, a.counter, a.before);
-        now.set(k, a.after);
-        return appliedView(a, lens, before);
-      })
+    ? o.applied
+        .filter((a) => seen(a.who))
+        .map((a) => {
+          if (a.kind !== "counter") {
+            if (lens.kind === "gm" || !knew) return appliedView(a, lens);
+            // changed as the view saw it: never "still" for what a change it did not see did
+            const k = `${a.who}#${a.condition}`;
+            const was = held.get(k) ?? knew(a.who, a.condition);
+            held.set(k, a.op === "add");
+            return appliedView(
+              { ...a, changed: was !== (a.op === "add") },
+              lens,
+            );
+          }
+          const k = `${a.who}#${a.counter}`;
+          const before = now.has(k)
+            ? (now.get(k) ?? null)
+            : counterBefore(a.who, a.counter, a.before);
+          now.set(k, a.after);
+          return appliedView(a, lens, before);
+        })
     : [];
   return {
     band: o.band,
-    self: o.self === null || !saw ? null : lens.display(o.self),
-    target: o.target === null || !saw ? null : lens.display(o.target),
+    self:
+      o.self === null || !saw || !seen(o.self) ? null : lens.display(o.self),
+    target:
+      o.target === null || !saw || !seen(o.target)
+        ? null
+        : lens.display(o.target),
     applied,
     rolls: saw
       ? o.rolls
           .filter((r) => lens.kind === "gm" || r.gm !== true)
           .map((r) => shownRoll(lens, r))
       : [],
-    defeated: saw ? o.defeated.map((id) => lens.display(id)) : [],
+    defeated: saw ? o.defeated.filter(seen).map((id) => lens.display(id)) : [],
+    ended: saw
+      ? endedView(
+          o.ended ?? [],
+          lens,
+          (h, c) =>
+            !knew ||
+            knew(h, c) ||
+            o.applied.some(
+              (a) =>
+                seen(a.who) &&
+                a.kind === "condition" &&
+                a.op === "add" &&
+                a.who === h &&
+                a.condition === c,
+            ),
+        )
+      : [],
   };
 }
 
@@ -192,29 +237,41 @@ export type OpposedRollView = Omit<
 export type SingleRollView = ShownRoll & { readonly effects?: EffectsView };
 export type RollView = SingleRollView | OpposedRollView;
 
-/** What a roll shows: each side's roll, and the effects, as the view may see them. */
+/**
+ * What a roll shows: each side's roll, and the effects, as the view may see them. A roller or an
+ * opponent none of its viewers perceived at it (`perceives`) reads `someone`.
+ */
 export const rollView = (
   o: RollOutput,
   lens: Lens,
   counterBefore?: Parameters<typeof effectsView>[2],
   knew?: Parameters<typeof effectsView>[3],
+  perceives: (id: string) => boolean = () => true,
 ): RollView => {
   const effects =
     o.effects === undefined
       ? {}
-      : { effects: effectsView(o.effects, lens, counterBefore, knew) };
+      : {
+          effects: effectsView(o.effects, lens, counterBefore, knew, perceives),
+        };
+  const side = <W extends string | null>(id: W): W | typeof SOMEONE =>
+    id === null || lens.kind === "gm" || perceives(id) ? id : SOMEONE;
+  const by = <R extends { readonly who: string | null }>(r: R): R =>
+    side(r.who) === r.who ? r : { ...r, who: SOMEONE };
   if ("attacker" in o) {
     const { effects: _x, ...opposed } = o;
     return {
       ...opposed,
-      attacker: shownRoll(lens, o.attacker),
-      defender: shownRoll(lens, o.defender),
+      who: side(o.who),
+      vs: side(o.vs),
+      attacker: by(shownRoll(lens, o.attacker)),
+      defender: by(shownRoll(lens, o.defender)),
       ...effects,
     };
   }
-  if (o.effects === undefined) return shownRoll(lens, o);
+  if (o.effects === undefined) return by(shownRoll(lens, o));
   const { effects: _e, ...single } = o;
-  return { ...shownRoll(lens, single), ...effects };
+  return { ...by(shownRoll(lens, single)), ...effects };
 };
 
 export interface RollInput {
@@ -225,8 +282,10 @@ export interface RollInput {
   readonly vs?: string | null;
   /** A GM-only roll (bardo roll --gm): no player view shows it or its total. */
   readonly gm?: boolean;
-  /** Who the check's `target` effects land on (--target). */
+  /** Whom the roll is about (--target): a check's `target` effects land on them. */
   readonly target?: string | null;
+  /** A short public label (--label): every view that shows the roll shows it, and it keys the roll. */
+  readonly label?: string | null;
   /** A situational modifier (--mod, such as "+2") and why (--mod-reason). */
   readonly mod?: string | null;
   readonly modReason?: string | null;
@@ -251,7 +310,12 @@ export interface RollWorld {
   };
   readonly rule: (check: string) => RuleLookup;
   readonly recorded: ReadonlySet<string>;
+  /** What a public text gives away that only the GM knows (recapChecker), for --label. */
+  readonly leaks?: (text: string) => RecapLeak | null;
 }
+
+/** The longest public label a roll takes. */
+export const MAX_LABEL = 60;
 
 const ISSUE_TEXT: Record<string, string> = {
   TOO_LONG: "The expression is longer than 64 characters.",
@@ -412,16 +476,6 @@ function modifierOf(
 const modText = (mod: number, reason: string | null) =>
   reason === null ? "" : ` (${mod >= 0 ? "+" : ""}${mod} ${reason})`;
 
-/** Where an entity is (its place, or its carrier's), as people stand at `minute`. */
-const placeOfAt = (
-  e: Entity,
-  world: NonNullable<RollWorld["effects"]>,
-): string | null =>
-  placeOfEntity(
-    e,
-    standingAt(world.entities, world.calendar, world.engine.clock),
-  );
-
 export function decideRoll(
   input: RollInput,
   world: RollWorld,
@@ -436,11 +490,17 @@ export function decideRoll(
       "--reason must be one line of up to 200 characters.",
     );
   const targetId = input.target ?? null;
-  if (targetId !== null && asked.check === null)
-    return refuse(
-      "USAGE",
-      "--target needs --check: a rule's effects land on it.",
-    );
+  const label = input.label ?? null;
+  if (label !== null) {
+    if (label.trim() === "" || !validLine(label, MAX_LABEL))
+      return refuse(
+        "BAD_TEXT",
+        `--label must be one line of up to ${MAX_LABEL} characters.`,
+      );
+    // the label is the party's to read: the recap's leak check guards it (review m10-fixes-8 P3-1)
+    const leak = world.leaks?.(label) ?? null;
+    if (leak) return leakRefusal("The --label", leak);
+  }
   let rolling: Rolling;
   if (asked.check === null)
     rolling = { rule: null, expr: asked.given, vs: null };
@@ -505,6 +565,26 @@ export function decideRoll(
       "REASON_REQUIRED",
       'roll --force puts the target out of reach aside, so it needs --reason "<why>".',
     );
+  // a plain roll about someone follows a check's reach rule: the target is where the roller is,
+  // or the GM forces it, and then it is the GM's alone (review m10-fixes-9 P3-2)
+  let far = false;
+  const reach = world.effects;
+  if (rule === null && target !== null && world.roller !== null && reach) {
+    const standing = standingAt(
+      reach.entities,
+      reach.calendar,
+      reach.engine.clock,
+    );
+    far =
+      target.header.id !== world.roller.header.id &&
+      !together(world.roller, target, standing);
+    if (far && !force)
+      return refuse(
+        "NOT_TOGETHER",
+        `${target.header.name} is not where ${world.roller.header.name} is, so a roll about them cannot be made from there.`,
+        'Move them together first, or use --force --reason "<why>" for story fiat.',
+      );
+  }
   const names = statNames(expr);
   const stats = statsOf(names, world.roller);
   if (isRefusal(stats)) return stats;
@@ -528,12 +608,17 @@ export function decideRoll(
     if (!effectWorld)
       return refuse("INTERNAL", "A check with effects needs the world.");
     if (namesTarget(rule) && world.roller !== null && !force) {
-      const here = placeOfAt(world.roller, effectWorld);
+      const roller = world.roller;
+      const standing = standingAt(
+        effectWorld.entities,
+        effectWorld.calendar,
+        effectWorld.engine.clock,
+      );
       const away = [rollerWins.target, otherWins?.target ?? null].filter(
         (t): t is Entity =>
           t !== null &&
-          t.header.id !== world.roller?.header.id &&
-          (here === null || placeOfAt(t, effectWorld) !== here),
+          t.header.id !== roller.header.id &&
+          !together(roller, t, standing),
       );
       const [first] = away;
       if (first)
@@ -585,29 +670,64 @@ export function decideRoll(
     ),
     ...(input.gm ? { gm: true } : {}),
     ...(withMod ? modData : {}),
+    ...(label === null ? {} : { label }),
   });
   const why = input.reason ? ` (${input.reason})` : "";
+  const labelled = label === null ? "" : ` — ${label}`;
+  // whom it is about, by name: a player view's line keeps it only where one of its viewers
+  // perceived them as it was made (log/perceived.ts)
+  const about = target === null ? "" : ` about ${target.header.name}`;
+  // the dice a check's effects roll belong to it: a separate check's are separate too
+  const ofThis = (rolls: readonly RollDraft[]): RollDraft[] =>
+    label === null ? [...rolls] : rolls.map((r) => ({ ...r, label }));
   const nameOf = (id: string) =>
     effectWorld?.entities.get(id)?.header.name ?? id;
-  // Who saw the check: its sides, and whoever was where they were; nobody saw a --gm one.
+  // Who saw the roll (a check, or someone's plain roll): its sides, and whoever perceived them
+  // (world/perception.ts); nobody saw a --gm one. A roll by no one is the GM's open dice.
+  const recordsSeen =
+    (rule !== null || world.roller !== null) && effectWorld !== undefined;
   const seen =
-    rule === null || !effectWorld || input.gm
+    !recordsSeen || !effectWorld || input.gm
       ? []
       : [
           ...new Set(
-            [world.roller, opposed?.opponent ?? null, target].flatMap((e) =>
+            [
+              world.roller,
+              opposed?.opponent ?? null,
+              far ? null : target,
+            ].flatMap((e) =>
               e
                 ? presentAt(
                     e,
                     effectWorld.entities,
                     effectWorld.calendar,
                     effectWorld.engine.clock,
+                    effectWorld.party ?? [],
                   )
                 : [],
             ),
           ),
         ].sort();
-  const seenData = rule !== null && effectWorld ? { seen } : {};
+  // who perceived each person the roll involves as it was made: a player view's line names only
+  // those one of its viewers perceived (log/perceived.ts)
+  const seenBy = (e: Entity | null | undefined) =>
+    !e || !effectWorld || input.gm
+      ? []
+      : presentAt(
+          e,
+          effectWorld.entities,
+          effectWorld.calendar,
+          effectWorld.engine.clock,
+          effectWorld.party ?? [],
+        );
+  const seenData = {
+    ...(recordsSeen ? { seen } : {}),
+    ...(world.roller ? { whoSeen: seenBy(world.roller) } : {}),
+    ...(opposed ? { vsSeen: seenBy(opposed.opponent) } : {}),
+    ...(target === null
+      ? {}
+      : { targetName: target.header.name, targetSeen: seenBy(target) }),
+  };
   const applyFor = (
     band: string | null,
     sides: Sides,
@@ -628,6 +748,15 @@ export function decideRoll(
     head: string,
   ) => {
     if (applied === null || !effectWorld) return null;
+    // the durations in rounds a defeat ended, and who saw them end
+    const ended = endedWitnessed(
+      applied.ended,
+      effectWorld.entities,
+      applied.changes,
+      effectWorld.calendar,
+      effectWorld.engine.clock,
+      effectWorld.party ?? [],
+    );
     const output: EffectsOutput = {
       band,
       self: sides.self?.header.id ?? null,
@@ -636,6 +765,7 @@ export function decideRoll(
       rolls: applied.rolls,
       defeated: applied.defeated,
       seen,
+      ...(ended.length ? { ended } : {}),
     };
     const diceOf = (a: AppliedEffect) => {
       const r =
@@ -652,8 +782,9 @@ export function decideRoll(
     ];
     return {
       output,
-      text: lines.length ? `; ${lines.join("; ")}` : "",
+      text: `${lines.length ? `; ${lines.join("; ")}` : ""}${endedSummary(ended, nameOf)}`,
       data: {
+        ...(ended.length ? { ended: endedData(ended) } : {}),
         effects: {
           band,
           self: output.self,
@@ -672,6 +803,7 @@ export function decideRoll(
           fight: applied.fight,
           timers: applied.timers,
           masks: applied.masks,
+          told: applied.told,
         },
         warnings: applied.warnings,
       },
@@ -717,7 +849,7 @@ export function decideRoll(
         : o.winner === "defender"
           ? (o.defender.band ?? null)
           : null;
-    const head = `${input.gm ? "GM-only: " : ""}${input.who} vs ${other}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${modText(modifier.mod, modifier.reason)}`;
+    const head = `${input.gm ? "GM-only: " : ""}${input.who} vs ${other}${about}: ${opposedRule.id} ${addsSecretStat(names, world.roller) ? "?" : a.total} to ${addsSecretStat(names, world.opponent ?? null) ? "?" : d.total}, ${winner === null ? "stalemate" : `${winner} wins`}${modText(modifier.mod, modifier.reason)}${labelled}`;
     const fx = effectsParts(applyFor(band, sides, 2), band, sides, head);
     return plan({
       command: "roll",
@@ -739,11 +871,11 @@ export function decideRoll(
         ...(input.gm ? { gm: true } : {}),
         ...modData,
         ...(targetId !== null ? { target: targetId } : {}),
-        ...(force && fx ? { forced: true } : {}),
+        ...(force ? { forced: true } : {}),
         ...seenData,
         ...(fx?.data ?? {}),
       },
-      rolls: [a, d, ...(fx?.plan.rolls ?? [])],
+      rolls: [a, d, ...ofThis(fx?.plan.rolls ?? [])],
       ...(fx ? { changes: fx.plan.changes, state: fx.plan.state } : {}),
       output: {
         check: opposedRule.id,
@@ -751,6 +883,7 @@ export function decideRoll(
         who: input.who,
         vs: other,
         reason: input.reason,
+        ...(label === null ? {} : { label }),
         attacker: a,
         defender: d,
         winner: o.winner,
@@ -773,7 +906,7 @@ export function decideRoll(
     true,
   );
   const band = draft.band ?? null;
-  const head = `${input.gm ? "GM-only: " : ""}${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}${draft.naturalBand && rule ? ` (a natural ${rule.naturals[draft.naturalBand]})` : ""}` : ""}${modText(modifier.mod, modifier.reason)}`;
+  const head = `${input.gm ? "GM-only: " : ""}${input.who ?? "GM"} rolled ${rule ? `${rule.id} (${draft.expr})` : draft.expr}${about} = ${addsSecretStat(names, world.roller) ? "? (a secret stat)" : draft.total}${band ? `: ${band}${draft.naturalBand && rule ? ` (a natural ${rule.naturals[draft.naturalBand]})` : ""}` : ""}${modText(modifier.mod, modifier.reason)}${labelled}`;
   const fx = effectsParts(
     applyFor(band, rollerWins, 1),
     band,
@@ -795,11 +928,14 @@ export function decideRoll(
       ...(input.gm ? { gm: true } : {}),
       ...modData,
       ...(targetId !== null ? { target: targetId } : {}),
-      ...(force && fx ? { forced: true } : {}),
+      // a forced roll's reason is the GM's note; forced out of the target's reach (`far`), it is
+      // seen only by those who perceive the roller
+      ...(force ? { forced: true } : {}),
+      ...(far ? { far: true } : {}),
       ...seenData,
       ...(fx?.data ?? {}),
     },
-    rolls: [draft, ...(fx?.plan.rolls ?? [])],
+    rolls: [draft, ...ofThis(fx?.plan.rolls ?? [])],
     ...(fx ? { changes: fx.plan.changes, state: fx.plan.state } : {}),
     output: { ...draft, band, ...(fx ? { effects: fx.output } : {}) },
     warnings: [...warnings, ...(fx?.plan.warnings ?? [])],

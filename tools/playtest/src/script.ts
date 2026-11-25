@@ -82,6 +82,14 @@ export interface AssertConfig {
    * sides, a round length and a defeat.
    */
   readonly effectsCovered?: boolean;
+  /**
+   * Threads, clues, telling and play sessions (M10): every ended session has a recap, no recap
+   * holds a GM-only word, the brief ran before every session after the first, every found clue
+   * taught its finder a claim, and a falsehood told is in the listener's knowledge, flagged as a
+   * misconception only in the GM view. With `storyCovered`, the script's story goals were played.
+   */
+  readonly story?: boolean;
+  readonly storyCovered?: boolean;
 }
 
 export interface Script {
@@ -118,6 +126,8 @@ const ASSERT_KEYS = new Set([
   "tablesCovered",
   "effects",
   "effectsCovered",
+  "story",
+  "storyCovered",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */

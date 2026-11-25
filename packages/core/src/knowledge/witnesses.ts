@@ -1,4 +1,5 @@
 import { type Refusal, refuse } from "../errors.ts";
+import { peopleAt } from "../world/perception.ts";
 import type { Entity } from "../world.ts";
 
 export const MAX_RECORD_WITNESSES = 32;
@@ -32,10 +33,7 @@ export function witnessesOf(
   } else if (input.gm) holders = [];
   else {
     if (input.place === null) return refuse("PLACE_REQUIRED");
-    holders = [...entities.values()]
-      .filter((e) => isPerson(e) && e.header.at === input.place)
-      .map((e) => e.header.id)
-      .sort();
+    holders = peopleAt(input.place, entities);
   }
   if (holders.length > MAX_RECORD_WITNESSES)
     return refuse("TOO_MANY_WITNESSES");

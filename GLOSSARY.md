@@ -54,8 +54,32 @@ One stage on the way to a quest's goal, done or not yet done.
 _Avoid_: objective, milestone
 
 **Outcome**:
-How a quest ended: done, failed or abandoned.
+How a quest ended: done, failed or abandoned. A thread ends with an outcome too, in a sentence.
 _Avoid_: result, resolution
+
+**Thread**:
+An open question, a promise or a piece of foreshadowing in the story that is not a quest: something the story may pick up later. It stays open until the story settles it.
+_Avoid_: plot hook, subplot, loose end
+
+**Clue**:
+Something the party may find that is evidence of something else: a thread, a quest, a person or a fact. A clue counts for the party once one of them finds it.
+_Avoid_: hint, lead
+
+**Play session**:
+One sitting of play, numbered from 1, from its start to its end. Session zero comes before them and is not one.
+_Avoid_: episode, chapter
+
+**Recap**:
+What happened in a play session, told for the player in the agent's words, with nothing only the GM knows.
+_Avoid_: summary, log
+
+**Brief**:
+The short account of the campaign the agent reads at the start of a session instead of the whole campaign: the limits, where things stand now and what happened lately.
+_Avoid_: summary, context dump
+
+**Misconception**:
+Something a character believes that the truth says otherwise. Only the GM sees which beliefs are misconceptions.
+_Avoid_: lie, false claim
 
 ## Modules
 

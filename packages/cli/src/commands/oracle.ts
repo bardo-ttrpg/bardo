@@ -11,6 +11,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import {
   cryptoRng,
   guarded,
+  partyRerollView,
   requireModule,
   type Shown,
   waitsForSetup,
@@ -55,13 +56,20 @@ export const oracle = Command.make(
           }),
         );
         const warnings: Warning[] = [];
+        const shows = yield* partyRerollView(store);
         const first = r.plan.rolls[0];
         const of =
           first &&
-          rerollOf(before.dice.lines, before.events.lines, {
-            ...first,
-            seq: r.seq,
-          });
+          rerollOf(
+            before.dice.lines,
+            before.events.lines,
+            {
+              ...first,
+              seq: r.seq,
+            },
+            shows,
+            { party: (yield* store.config).party, sides: { who: first.who } },
+          );
         if (of)
           warnings.push({
             code: "REROLL",

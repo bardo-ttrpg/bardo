@@ -90,9 +90,17 @@ describe("tables through the CLI", () => {
     const near = picks.filter((p) => p.pickText.includes("wolves"));
     expect(wolves).toHaveLength(near.length);
     expect(log.filter((l) => l.table === "place")).toHaveLength(near.length);
-    // Undo voids every roll of the event, and rolling again is flagged as a re-roll.
+    // Undo voids every roll of the event, and rolling again is flagged as a re-roll. A table
+    // rolled for no party character is not in the party's view: undo names none of its rolls.
     const u = await ok(dir, "undo");
-    expect(u.stdout).toContain(`Voided: ${log.map((l) => l.id).join(", ")}`);
+    expect(u.stdout).toMatch(
+      /^Undid event \d+ \(an event hidden from the party\)\.\n$/,
+    );
+    expect(
+      diceLog(dir)
+        .filter((l) => l.type === "void")
+        .map((l) => l.id),
+    ).toEqual(log.map((l) => l.id));
     const again = await ok(
       dir,
       "table",

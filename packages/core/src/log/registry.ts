@@ -1,5 +1,6 @@
 import type { Scalar } from "../entity/entityFile.ts";
 import { fightEndText } from "../fight/tally.ts";
+import type { ViewCount } from "../fight/viewCount.ts";
 import { isRecord } from "../guards.ts";
 import type { Lens } from "../views/lens.ts";
 import type { EventLine } from "./events.ts";
@@ -14,6 +15,7 @@ import {
   rollEventChanges,
 } from "./heldChanges.ts";
 import { conditionWords, effectWords, endedWords } from "./heldText.ts";
+import { rollPerceives, SOMEONE } from "./perceived.ts";
 
 /**
  * How an event kind stands while session zero is not finished:
@@ -38,8 +40,21 @@ export interface PlayerSummary<D> {
   readonly shown: (seq: number | null) => string | null;
   /** The value the view believed a fact of `id` held before this event changed it (believedBefore). */
   readonly before: (id: string, c: FactChange) => Scalar | null;
-  /** Whether the view believed `holder` had `condition` just before this event (views/held.ts). */
-  readonly knew: (holder: string, condition: string) => boolean;
+  /**
+   * Whether the view believed `holder` had `condition` just before this event (views/held.ts
+   * knewBefore); of the end of a told time (`toldTo`, its learners), also that the time was its
+   * latest news of it.
+   */
+  readonly knew: (
+    holder: string,
+    condition: string,
+    toldTo?: readonly string[],
+  ) => boolean;
+  /**
+   * Of a fight's event: the fight's rounds and turns as the view was shown them, up to this event
+   * (fight/viewCount.ts); null when it was shown none of the fight.
+   */
+  readonly fightCount: () => ViewCount | null;
   /** What the player views believed a party character's counter held before this event; `truth` when they knew of no --gm change. */
   readonly counterBefore: (
     holder: string,
@@ -66,8 +81,16 @@ export interface EventSpec<D = Data> {
   readonly writes: readonly string[] | "*";
   /** Its data, typed; null when a line's data is not of this kind (a hand-edited or damaged line). */
   readonly parse: (data: Data) => D | null;
-  /** The summary a player view sees, before redaction; null when the view does not see it. */
-  readonly player: (s: PlayerSummary<D>) => string | null;
+  /**
+   * The summary a player view sees, before redaction; null when the view does not see it. A
+   * StandIn when the view perceives something of the event but not its cause.
+   */
+  readonly player: (s: PlayerSummary<D>) => string | StandIn | null;
+  /**
+   * The ids its data names (named.ts namedIn) that the view's line does not: the view comes to
+   * know none of them from it. Default none.
+   */
+  readonly unnamed?: (s: PlayerSummary<D>) => readonly string[];
   /**
    * False for bookkeeping that is not something happening in the story (a roll, an undo, an
    * upgrade): a roll repeated across it still counts as a re-roll. Default true.
@@ -111,6 +134,25 @@ export interface EventSpec<D = Data> {
   readonly handChange?: true;
   /** What the party members who arrived somewhere in it saw there (`data.met`, metOnArrival). */
   readonly meets?: true;
+  /**
+   * Its data was written before Bardo recorded who saw such an event (a counter naming no one
+   * present, a move or a journey no one watching): a player view cannot tell whether a party
+   * member saw it, so it parts two rolls in every view, as it did then, and shows in none.
+   */
+  readonly unrecorded?: (data: Data) => boolean;
+}
+
+/**
+ * The line a player view shows for an event whose cause it does not perceive (a far fight's round
+ * or an NPC's journey that ran the clock, someone seen leaving, a defeat by hand): every field is
+ * built from what the view perceives alone, so it never carries the event's own command, kind or
+ * ids (review m10-fixes-8 P1-1). `names` are the entities the line names, all of which the view
+ * perceives: what it may come to know of from the line.
+ */
+export interface StandIn {
+  readonly command: string;
+  readonly summary: string;
+  readonly names: readonly string[];
 }
 
 /** An entity made out of another: `to` starts as a copy of `from`. */
@@ -140,6 +182,8 @@ const actions = <D = Data>(
   );
 
 const hidden = () => null;
+const notGm = ({ e, data }: PlayerSummary<Data>) =>
+  data.gm === false ? e.summary : null;
 const summary = ({ e }: PlayerSummary<unknown>) => e.summary;
 const ifWitnessed = ({ e, data, witnessed }: PlayerSummary<Data>) =>
   witnessed(data.witnesses) ? e.summary : null;
@@ -151,10 +195,157 @@ const nameIn = (s: PlayerSummary<unknown>) => (id: string) =>
  */
 const withEnded = (s: PlayerSummary<Data>): string =>
   typeof s.data.shown === "string"
-    ? `${s.data.shown}${endedWords(s.data.ended, (h, c, w) => s.knew(h, c) && s.witnessed(w), nameIn(s))}`
+    ? `${s.data.shown}${endedWords(s.data.ended, (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w), nameIn(s))}`
     : s.e.summary;
-const witnessedEnded = (s: PlayerSummary<Data>) =>
-  s.witnessed(s.data.witnesses) ? withEnded(s) : null;
+/** The conditions the view knew of and saw end in the event, as `; <holder> is no longer <c>`; "" for none. */
+const endedSeen = (s: PlayerSummary<Data>) =>
+  endedWords(
+    s.data.ended,
+    (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w),
+    nameIn(s),
+  );
+/**
+ * A time advance as a player view sees it: the time passed and what the view saw end, never the
+ * GM's `--reason`, which is the GM's note, so one with a reason reads as one without and as a
+ * stand-in (timePassed) does (review m10-fixes-10 P3-3). The reason closes the line it shows in.
+ */
+const advanced = (s: PlayerSummary<Data>): string => {
+  const { reason } = s.data;
+  const why = typeof reason === "string" && reason !== "" ? ` (${reason})` : "";
+  const cut = (line: string) =>
+    why !== "" && line.endsWith(why) ? line.slice(0, -why.length) : line;
+  return typeof s.data.shown === "string"
+    ? `${cut(s.data.shown)}${endedSeen(s)}`
+    : cut(s.e.summary);
+};
+/**
+ * The clock an event the view saw nothing of ran on (an NPC's journey, a far fight's round): the
+ * party lives through it as it lives through the GM passing time, so its views read it exactly
+ * as `time advance` of the same span reads (`data.passed`, time.ts passedText): command `time`,
+ * the span and the clock, what ended in front of them, and no reason (review m10-fixes-8 P1-1).
+ * Null when it spent no time, and for an event written before Bardo recorded `passed`.
+ */
+const timePassed = (s: PlayerSummary<Data>): StandIn | null =>
+  typeof s.data.passed === "string"
+    ? { command: "time", summary: `${s.data.passed}${endedSeen(s)}`, names: [] }
+    : null;
+/**
+ * A fight's turn: to those who see it, its round as they count it, from the rounds they were
+ * shown (review m10-fixes-9 P2-1); to the rest, the time it ran (timePassed).
+ */
+const turnSeen = (s: PlayerSummary<Data>) => {
+  if (!s.witnessed(s.data.witnesses)) return timePassed(s);
+  const line = withEnded(s);
+  const count = s.fightCount();
+  if (typeof s.data.round !== "number" || count === null) return line;
+  return line.replace(/^Round \d+:/, `Round ${count.round}:`);
+};
+/** Names as a sentence's subject: "A", "A and B", "A, B and C". */
+const listed = (names: readonly string[]) =>
+  names.length < 2
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+/** What one party member saw of a move: some of the movers leave where they stand, or arrive there. */
+interface Sight {
+  readonly by: readonly string[];
+  readonly movers: readonly string[];
+  readonly leaves: boolean;
+}
+const isSight = (x: unknown): x is Sight =>
+  isRecord(x) &&
+  isIds(x.by) &&
+  isIds(x.movers) &&
+  (x.movers as unknown[]).length > 0 &&
+  typeof x.leaves === "boolean";
+/**
+ * A move or a journey: to those who went, the whole of it; to those who saw some of them set out
+ * from where they stand or arrive there (`sights`), a witness line alone: "<names> leaves." or
+ * "<names> arrives.", as the view knows them, and the conditions it saw end meanwhile. It names
+ * no other place, no leg and no reason (review m10-fixes-6 P1-1), and reads `move` whether it
+ * was a move or a journey, naming only the movers the view saw. When it ran the clock, the time
+ * passed follows as `time advance` words it (`passedText`): every clock movement a player view
+ * shows reads alike.
+ */
+function movedSeen(s: PlayerSummary<Data>): string | StandIn | null {
+  if (s.witnessed(s.data.witnesses)) return withEnded(s);
+  const seen = (Array.isArray(s.data.sights) ? s.data.sights : []).filter(
+    (x): x is Sight => isSight(x) && s.witnessed(x.by),
+  );
+  // an event older than the record of who watched shows to none, as it did then
+  if (seen.length === 0)
+    return Array.isArray(s.data.sights) ? timePassed(s) : null;
+  const name = nameIn(s);
+  const names = [...new Set(seen.flatMap((x) => x.movers))];
+  const lines = seen.map((x) => {
+    const one = x.movers.length === 1;
+    const verb = x.leaves
+      ? one
+        ? "leaves"
+        : "leave"
+      : one
+        ? "arrives"
+        : "arrive";
+    return `${listed(x.movers.map(name))} ${verb}.`;
+  });
+  const ended = endedSeen(s);
+  const seenLines = [...new Set(lines)].join(" ");
+  // the clock it ran is announced as every clock movement is: as time advance words it
+  return {
+    command: "move",
+    summary:
+      typeof s.data.passed === "string"
+        ? `${seenLines} ${s.data.passed}${ended}`
+        : `${seenLines}${ended ? ` ${ended.slice(2)}.` : ""}`,
+    names,
+  };
+}
+
+/** Whether any of these people is one of the party's characters: an event about the party. */
+const aboutParty = (s: PlayerSummary<unknown>, ...ids: unknown[]) =>
+  ids.some((id) => typeof id === "string" && s.lens.party.includes(id));
+/**
+ * A line without the GM's `--reason`, when the event is about no party character: the reason is
+ * the GM's note, never something those there perceive. The line names it as ` (<reason>)`, or
+ * as `[forced: <reason>]` for story fiat, which reads `[forced]`, as a forced give does.
+ */
+const gmReasonOut = (
+  s: PlayerSummary<unknown>,
+  line: string,
+  ...about: unknown[]
+): string => {
+  if (aboutParty(s, ...about)) return line;
+  const { reason, mod, modReason } = s.e.data as Data;
+  let out =
+    typeof reason === "string" && reason !== ""
+      ? line
+          .split(`[forced: ${reason}]`)
+          .join("[forced]")
+          .split(` (${reason})`)
+          .join("")
+      : line;
+  // a situational modifier keeps its amount, which the totals show, but not the GM's reason for it
+  if (typeof mod === "number" && typeof modReason === "string") {
+    const amount = `${mod >= 0 ? "+" : ""}${mod}`;
+    out = out.split(` (${amount} ${modReason})`).join(` (${amount})`);
+  }
+  return out;
+};
+
+/**
+ * A forced roll's line: its reason is the GM's note whoever the roll is about, so the view reads
+ * `[forced]` in its place (the reason closes the line, as the roll writes it).
+ */
+const forcedOut = (
+  s: PlayerSummary<unknown>,
+  line: string,
+  ...about: unknown[]
+): string => {
+  const { reason } = s.e.data as Data;
+  const why = typeof reason === "string" && reason !== "" ? ` (${reason})` : "";
+  const bare =
+    why !== "" && line.endsWith(why) ? line.slice(0, -why.length) : line;
+  return `${gmReasonOut(s, bare, ...about)} [forced]`;
+};
 
 /** Dice and numbers only: what rolling a stat needs (no named stat, no success pool, no check). */
 const RAW_DICE =
@@ -177,43 +368,173 @@ interface RecordData {
 interface QuestData {
   readonly kind: unknown;
   readonly owner: unknown;
+  readonly gm: unknown;
 }
+
+/** The conditions a check's effects added, as `<holder>#<condition>`: its line shows each. */
+const gainedIn = (fx: Readonly<Record<string, unknown>>) =>
+  new Set(
+    (Array.isArray(fx.applied) ? fx.applied : []).flatMap((a) =>
+      isRecord(a) &&
+      a.kind === "condition" &&
+      a.op === "add" &&
+      typeof a.who === "string" &&
+      typeof a.condition === "string"
+        ? [`${a.who}#${a.condition}`]
+        : [],
+    ),
+  );
+
+/**
+ * Whom a roll's line names to the view: a person (its roller, opponent, target, an effect's
+ * holder) only when one of its viewers perceived them as the roll was made (rollPerceives).
+ */
+const perceives = (s: PlayerSummary<unknown>) => (id: unknown) =>
+  typeof id === "string" && rollPerceives(s.e.data, s.lens.viewers, id);
+
+/**
+ * A roll's line without the people the view did not perceive at it: whom it is about (` about
+ * <name>` right after its dice, or after its sides) is left out, and a roller or an opponent
+ * reads `someone`, as its winner does.
+ */
+const sidesOut = (s: PlayerSummary<RollData>, line: string): string => {
+  const { targetName, winner } = s.e.data;
+  const { who, vs, target } = s.data;
+  const sees = perceives(s);
+  let out =
+    typeof targetName === "string" &&
+    typeof target === "string" &&
+    !sees(target)
+      ? line.replace(` about ${targetName}`, () => "")
+      : line;
+  const hidden = (id: unknown): id is string =>
+    typeof id === "string" && !sees(id);
+  const roller = hidden(who) ? SOMEONE : who;
+  if (hidden(who) && out.startsWith(`${who} `))
+    out = `${SOMEONE}${out.slice(who.length)}`;
+  if (hidden(vs))
+    out = out.replace(
+      `${String(roller)} vs ${vs}`,
+      () => `${String(roller)} vs ${SOMEONE}`,
+    );
+  const won = winner === "attacker" ? who : winner === "defender" ? vs : null;
+  if (typeof vs === "string" && hidden(won))
+    out = out.replace(`, ${won} wins`, () => `, ${SOMEONE} wins`);
+  return out;
+};
+
+/** A check's effects without those on someone the view did not perceive at it: it reads none of them. */
+const perceivedEffects = (
+  s: PlayerSummary<RollData>,
+  fx: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> => {
+  const sees = perceives(s);
+  return {
+    ...fx,
+    applied: (Array.isArray(fx.applied) ? fx.applied : []).filter(
+      (a) => isRecord(a) && sees(a.who),
+    ),
+    defeated: (Array.isArray(fx.defeated) ? fx.defeated : []).filter(sees),
+  };
+};
+
+/**
+ * The people of a roll its line does not name: a roller or an opponent the view did not perceive
+ * at it, and a target it did not perceive. A hidden target it perceived is named only as an
+ * effect's holder: its shown-as as whom the roll is about names no one, since the view cannot
+ * tell it from another's.
+ */
+const unnamedSides = (s: PlayerSummary<RollData>): readonly string[] => {
+  const sees = perceives(s);
+  const { who, vs, target: t } = s.data;
+  const out = [who, vs].filter(
+    (id): id is string => typeof id === "string" && !sees(id),
+  );
+  if (typeof t !== "string" || t === who || t === vs) return out;
+  if (!sees(t)) return [...out, t];
+  if (s.lens.display(t).id !== undefined) return out;
+  const fx = s.e.data.effects;
+  const held =
+    isRecord(fx) && Array.isArray(fx.applied)
+      ? fx.applied.some((a) => isRecord(a) && a.who === t)
+      : false;
+  return held ? out : [...out, t];
+};
 
 /**
  * A check as a player view sees it: its effects worded by the belief rule (heldText.ts), from
- * `effects.head`, the summary before them; one without effects as it is.
+ * `effects.head`, the summary before them; one without effects as it is. Its people are named as
+ * sidesOut says, and an effect on someone the view did not perceive shows no line.
  */
 function checkSeen(s: PlayerSummary<RollData>): string {
   const fx = s.e.data.effects;
-  if (!isRecord(fx) || typeof fx.head !== "string") return s.e.summary;
-  const lines = effectWords(fx, {
+  const forced = s.e.data.forced === true;
+  if (!isRecord(fx) || typeof fx.head !== "string")
+    return (forced ? forcedOut : gmReasonOut)(
+      s,
+      sidesOut(s, s.e.summary),
+      s.data.who,
+      s.data.vs,
+      s.data.target,
+    );
+  const shown = perceivedEffects(s, fx);
+  const lines = effectWords(shown, {
     name: nameIn(s),
     counterBefore: s.counterBefore,
     knew: s.knew,
   });
   const reason = s.e.data.reason;
-  return `${fx.head}${lines.length ? `; ${lines.join("; ")}` : ""}${typeof reason === "string" ? ` (${reason})` : ""}`;
+  const about = [s.data.who, s.data.vs, s.data.target];
+  const why = forced
+    ? " [forced]"
+    : typeof reason === "string" && aboutParty(s, ...about)
+      ? ` (${reason})`
+      : "";
+  // and what a defeat it made ended, as the view saw it end: what the view knew of before, or a
+  // condition this same line shows it gain (review m10-fixes-9 P3-1)
+  const gained = gainedIn(shown);
+  return `${gmReasonOut(s, sidesOut(s, fx.head), ...about)}${lines.length ? `; ${lines.join("; ")}` : ""}${endedWords(s.e.data.ended, (h, c, w, told) => (s.knew(h, c, told) || gained.has(`${h}#${c}`)) && s.witnessed(w), nameIn(s))}${why}`;
 }
 
 /**
- * A counter change as a player view sees it: by those who saw it (a party character's own), from
- * the value the party believed (a --gm change is not theirs); elsewhere only the defeat it caused,
- * to those who were there.
+ * A counter change as a player view sees it: by those whose counter it is (a party character's
+ * own, or a thing one of them carries), from the value the party believed (a --gm change is not
+ * theirs). An NPC's or another thing's counters are the GM's: a change by hand shows no line, not
+ * even to those there, but that it took its holder out of the fight in front of them (review
+ * m10-fixes-6 P1-2).
  */
-function counterSeen(s: PlayerSummary<Data>): string | null {
-  const { e, data } = s;
+function counterSeen(s: PlayerSummary<Data>): string | StandIn | null {
+  const line = counterLine(s);
+  // the durations in rounds a defeat ended, as the view saw them end
+  const ended = endedSeen(s);
+  if (line === null || ended === "") return line;
+  return typeof line === "string"
+    ? `${line}${ended}`
+    : { ...line, summary: `${line.summary}${ended}` };
+}
+function counterLine(s: PlayerSummary<Data>): string | StandIn | null {
+  const { data } = s;
+  const e = {
+    ...s.e,
+    summary: typeof data.shown === "string" ? data.shown : s.e.summary,
+  };
   const id = str(data.id);
   const key = str(data.name);
   if (id === null || key === null) return ifWitnessed(s);
+  const name = nameIn(s)(id);
+  // the fall is seen, the counter that caused it is not
   if (!s.witnessed(data.witnesses))
     return data.defeated === true && s.witnessed(data.present)
-      ? `${nameIn(s)(id)} is defeated and out of the fight`
+      ? {
+          command: "fight",
+          summary: `${name} is defeated and out of the fight`,
+          names: [id],
+        }
       : null;
   const truth = typeof data.before === "number" ? data.before : null;
   const before = s.counterBefore(id, key, truth);
   if (data.secret === true || before === truth) return e.summary;
   const reason = typeof data.reason === "string" ? ` (${data.reason})` : "";
-  const name = nameIn(s)(id);
   return `${name}: ${key} ${before === null ? "set" : before} to ${String(data.after)}${reason}${data.defeated === true ? `; ${name} is defeated and out of the fight` : ""}`;
 }
 
@@ -237,10 +558,15 @@ function fightEnd(s: PlayerSummary<Data>): string | null {
   if (!s.witnessed(s.data.witnesses)) return null;
   const d = s.data;
   if (!Array.isArray(d.checks)) return s.e.summary;
+  // the rounds and turns the view was shown (review m10-fixes-9 P2-1)
+  const counted = s.fightCount() ?? {
+    round: typeof d.rounds === "number" ? d.rounds : 0,
+    turns: typeof d.turns === "number" ? d.turns : 0,
+  };
   const text = fightEndText(
     {
-      rounds: typeof d.rounds === "number" ? d.rounds : 0,
-      turns: typeof d.turns === "number" ? d.turns : 0,
+      rounds: counted.round,
+      turns: counted.turns,
       note: str(d.note),
       checks: d.checks.filter(isWitnessed),
       hits: (Array.isArray(d.hits) ? d.hits : []).filter(isHit),
@@ -248,7 +574,7 @@ function fightEnd(s: PlayerSummary<Data>): string | null {
     s.lens.viewers,
     nameIn(s),
   );
-  return `${text}${endedWords(d.ended, (h, c, w) => s.knew(h, c) && s.witnessed(w), nameIn(s))}`;
+  return `${text}${endedWords(d.ended, (h, c, w, told) => s.knew(h, c, told) && s.witnessed(w), nameIn(s))}`;
 }
 
 const isIds = (x: unknown) =>
@@ -342,16 +668,51 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       module: "core",
       gate: "build",
       writes: ["quests"],
-      parse: (d) => ({ kind: d.kind, owner: d.owner }),
+      parse: (d) => ({ kind: d.kind, owner: d.owner, gm: d.gm }),
+      // a --gm clue is the GM's, whatever quest it is on (review m10-fixes-5 P1-1)
       player: ({ e, data, seen }) =>
-        data.kind === "main" ||
-        data.kind === "side" ||
-        (data.kind === "personal" && seen(data.owner))
+        data.gm !== true &&
+        (data.kind === "main" ||
+          data.kind === "side" ||
+          (data.kind === "personal" && seen(data.owner)))
           ? e.summary
           : null,
     },
     // A deadline schedules what the world will do, like time schedule, so it waits.
     { deadline: { gate: "play" } },
+  ),
+  // Threads: a GM-only one (--gm) shows to no player view, its close and reopen neither.
+  ...actions<Data>(
+    ["add", "close", "reopen"],
+    {
+      command: "thread",
+      module: "core",
+      gate: "build",
+      writes: ["threads"],
+      parse: any,
+      player: ({ e, data }) => (data.gm !== true ? e.summary : null),
+    },
+    { close: { gate: "play" }, reopen: { gate: "play" } },
+  ),
+  // Clues: no player view sees one before a character in it finds it.
+  ...actions<Data>(
+    ["add", "found"],
+    {
+      command: "clue",
+      module: "core",
+      gate: "build",
+      writes: ["clues"],
+      parse: any,
+      player: hidden,
+    },
+    {
+      found: {
+        gate: "play",
+        // the finder's knowledge, and the thread a clue the party may link points to
+        writes: ["clues", "knowledge", "threads"],
+        player: ({ e, data, seen }) => (seen(data.by) ? e.summary : null),
+      },
+    },
   ),
   kind({
     command: "add",
@@ -398,10 +759,11 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       gate: "play",
       writes: PASSING,
       parse: any,
-      player: witnessedEnded,
+      player: movedSeen,
       visits: true,
       held: endedChanges,
       meets: true,
+      unrecorded: (d) => !Array.isArray(d.sights),
     }),
   ),
   ...actions(
@@ -414,7 +776,12 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       parse: any,
       player: hidden,
     },
-    { advance: { player: withEnded, held: endedChanges, meets: true } },
+    {
+      advance: { player: advanced, held: endedChanges, meets: true },
+      // a public consequence is the party's, as its list (time schedule --list) is; a GM-only one is not
+      schedule: { player: notGm },
+      cancel: { player: notGm },
+    },
   ),
   ...actions(
     ["start", "turn", "join", "leave", "end", "settings"],
@@ -429,10 +796,36 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     {
       // A new round may run the clock (combat.round): what passing time writes, and conditions ending.
       // Bringing back a combatant a check took out, then the same check again, is a re-roll.
-      join: { held: joinEventChanges, handChange: true },
+      join: {
+        held: joinEventChanges,
+        handChange: true,
+        player: (s) =>
+          s.witnessed(s.data.witnesses)
+            ? gmReasonOut(s, s.e.summary, s.data.id)
+            : null,
+      },
+      start: {
+        player: (s) =>
+          s.witnessed(s.data.witnesses)
+            ? gmReasonOut(
+                s,
+                s.e.summary,
+                ...(Array.isArray(s.data.combatants) ? s.data.combatants : []),
+              )
+            : null,
+      },
+      // the durations in rounds the leaver held end with it, in the files it writes
+      leave: {
+        writes: ENTITIES,
+        player: (s) =>
+          s.witnessed(s.data.witnesses)
+            ? gmReasonOut(s, withEnded(s), s.data.id)
+            : null,
+        held: endedChanges,
+      },
       turn: {
         writes: PASSING,
-        player: witnessedEnded,
+        player: turnSeen,
         held: endedChanges,
         meets: true,
       },
@@ -457,8 +850,9 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     writes: ENTITIES,
     parse: any,
     player: counterSeen,
-    held: counterEventChanges,
+    held: (d) => [...counterEventChanges(d), ...endedChanges(d)],
     handChange: true,
+    unrecorded: (d) => !Array.isArray(d.present),
   }),
   kind<Data>({
     command: "condition",
@@ -514,7 +908,12 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     // a part split off keeps what its holders knew of the stack
     writes: ["things", "knowledge"],
     parse: any,
-    player: ifWitnessed,
+    // and the durations in rounds a thing given away from the fight held, ended in it
+    player: (s) =>
+      s.witnessed(s.data.witnesses)
+        ? gmReasonOut(s, withEnded(s), s.data.from, s.data.to)
+        : null,
+    held: endedChanges,
     // a part split off a stack, unless it joined a stack already there
     derives: (d) => {
       const from = str(d.thing);
@@ -541,10 +940,51 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     gate: "play",
     writes: ["knowledge"],
     parse: any,
-    player: ({ e, data, lens, seen }) =>
-      lens.kind === "character" && seen(data.who) ? e.summary : null,
+    // The learner's own view reads what they learned. A view of several characters that holds
+    // the learner (the party's) sees only that they learned or forgot something: it is private
+    // learning, and still something happening to the party (review m10-fixes-5 P2-1).
+    player: (s) =>
+      !s.seen(s.data.who)
+        ? null
+        : s.lens.kind === "character"
+          ? s.e.summary
+          : `${nameIn(s)(String(s.data.who))} ${typeof s.data.forget === "string" ? "forgot" : "learned"} something.`,
     // --condition: the learner is told whether its holder has it
     held: learnEventChanges,
+  }),
+  // Play sessions: every player view sees one start and end, and the recap, which is theirs.
+  ...actions<Data>(["start", "end"], {
+    command: "session",
+    module: "core",
+    gate: "play",
+    writes: ["play-sessions"],
+    parse: any,
+    player: summary,
+    story: false,
+  }),
+  // A teller passes on what they believe: the listener and everyone there who can hear learn it.
+  kind<Data>({
+    command: "tell",
+    action: "*",
+    module: "core",
+    gate: "play",
+    writes: ["knowledge"],
+    parse: any,
+    // the teller hears their own telling
+    player: (s) =>
+      s.seen(s.data.teller) || s.witnessed(s.data.witnesses)
+        ? gmReasonOut(s, s.e.summary, s.data.teller, s.data.listener)
+        : null,
+  }),
+  // The holder doubts a claim, or all a teller told them: their own views show it.
+  kind<Data>({
+    command: "distrust",
+    action: "*",
+    module: "core",
+    gate: "play",
+    writes: ["knowledge"],
+    parse: any,
+    player: ({ e, data, seen }) => (seen(data.holder) ? e.summary : null),
   }),
   kind<RollData>({
     command: "roll",
@@ -569,17 +1009,19 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       gm: d.gm,
     }),
     // A GM-only roll (--gm) shows to no player view, whoever rolled it or was its target. A
-    // check shows to its sides and to those who stood where they were (`seen`).
+    // check shows to its sides and to those who stood where they were (`seen`). A plain roll
+    // forced out of its target's reach (`far`) is the GM's to the target's views.
     player: (s) =>
       s.data.gm !== true &&
       (s.seen(s.data.who) ||
         s.seen(s.data.vs) ||
-        s.seen(s.data.target) ||
+        (s.e.data.far !== true && s.seen(s.data.target)) ||
         s.witnessed(s.e.data.seen))
         ? checkSeen(s)
         : null,
+    unnamed: unnamedSides,
     story: false,
-    held: rollEventChanges,
+    held: (d) => [...rollEventChanges(d), ...endedChanges(d)],
   }),
   ...actions<Data>(
     ["add", "roll"],
@@ -597,9 +1039,12 @@ export const EVENT_SPECS: readonly EventSpec[] = [
         gate: "creation",
         creation: (d, party) => d.gm !== true && mine(party)(d.who),
         writes: [],
-        // Like a roll: a GM-only one shows to no player view; another to the party when a party character rolled it.
-        player: ({ e, data, seen }) =>
-          data.gm !== true && seen(data.who) ? e.summary : null,
+        // Like a roll: a GM-only one shows to no player view; another to those who saw it (`seen`:
+        // its roller and who perceived them), without the GM's reason when it is about no party character.
+        player: (s) =>
+          s.data.gm !== true && (s.seen(s.data.who) || s.witnessed(s.data.seen))
+            ? gmReasonOut(s, s.e.summary, s.data.who)
+            : null,
         story: false,
       },
     },

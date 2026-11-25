@@ -249,7 +249,14 @@ describe("history views (review r2 items 2 and 7)", () => {
   it("the party sees what a party member witnessed or rolled, redacted", () => {
     const v = view({ kind: "party" });
     expect(v.data.view).toBe("party");
-    expect((v.data.events ?? []).map((e) => e.seq)).toEqual([1, 4, 7, 8, 11]);
+    // a party member's private learn: the party sees that it happened, never what (review
+    // m10-fixes-5 P2-1)
+    expect((v.data.events ?? []).map((e) => e.seq)).toEqual([
+      1, 4, 6, 7, 8, 11,
+    ]);
+    expect((v.data.events ?? []).find((e) => e.seq === 6)?.summary).toBe(
+      "Wren learned something.",
+    );
     const text = JSON.stringify(v);
     for (const hidden of [
       "GM_SENTINEL",

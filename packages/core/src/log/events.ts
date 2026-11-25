@@ -52,6 +52,8 @@ export interface RollLine {
   readonly effect?: string;
   readonly mod?: number;
   readonly modReason?: string;
+  /** A public label (roll --label): shown wherever the roll is, and part of what makes it a separate roll. */
+  readonly label?: string;
 }
 
 export interface VoidLine {
@@ -166,6 +168,7 @@ export function parseDiceLine(text: string): DiceLine | null {
   if (!(o.effect === undefined || isStr(o.effect))) return null;
   if (!(o.mod === undefined || isInt(o.mod))) return null;
   if (!(o.modReason === undefined || isStr(o.modReason))) return null;
+  if (!(o.label === undefined || isStr(o.label))) return null;
   return {
     ...o,
     v: LOG_VERSION,
@@ -208,6 +211,14 @@ export function parseLog<T>(
 export const undoneSeqs = (events: readonly EventLine[]) =>
   new Set(events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])));
 
+/** The rolls made with `--force`, by their event: the reason of each is the GM's note. */
+export const forcedRollSeqs = (events: readonly EventLine[]) =>
+  new Set(
+    events.flatMap((e) =>
+      e.command === "roll" && e.data.forced === true ? [e.seq] : [],
+    ),
+  );
+
 /** The event `undo` would reverse: the latest undoable one not yet undone. */
 export function undoTarget(events: readonly EventLine[]): EventLine | null {
   const undone = undoneSeqs(events);
@@ -243,24 +254,100 @@ export const reasonKey = (s: string) =>
 
 export const sameReason = (a: string, b: string) =>
   reasonKey(a) === reasonKey(b);
+/** A roll's public label as a key part: every view that shows the roll shows it. */
+const labelKey = (r: Pick<RollLine, "label">) =>
+  r.label === undefined ? "" : `|label:${reasonKey(r.label)}`;
+
 /**
- * What makes two rolls the same roll: who, the check or table, and the reason (or the dice, with
- * none). Whether a roll is GM-only is no part of it: peeking with --gm, then rolling for the party,
- * is a re-roll.
+ * What makes two rolls the same roll: who, the check or table, the reason (or the dice, with
+ * none) and the label. Whether a roll is GM-only is no part of it: peeking with --gm, then rolling
+ * for the party, is a re-roll.
  */
 const rollKey = (
-  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table">,
+  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table" | "label">,
 ) =>
-  `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${reasonKey(r.reason)}`}`;
+  `${r.who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}${r.reason === null ? `expr:${r.expr}` : `why:${reasonKey(r.reason)}`}${labelKey(r)}`;
+
+/** The people an event of rolls is about: who rolled, against whom, at whom; and whether it was forced. */
+export interface RollSides {
+  readonly who: unknown;
+  readonly vs?: unknown;
+  readonly target?: unknown;
+  /** Made with --force: its reason is the GM's, and no player view shows it (forcedRollSeqs). */
+  readonly forced?: unknown;
+}
+
+/** A roll's people as a player view's line shows them (history.ts rollShows). */
+export interface ShownSides {
+  /** Who rolled and against whom: as the view reads them, or `someone`; null: none. */
+  readonly who: string | null;
+  readonly vs: string | null;
+  /** Whom it is about, as the line names them; null where it names no one. */
+  readonly target: string | null;
+}
+
+/**
+ * The key of a roll as a player view sees it, from what that view shows of it alone: its people
+ * as its line shows them (`shown`; absent: by id), so two lines that read alike key alike. A
+ * forced roll (review m10-fixes-11 P2-1), and with `party` a roll by someone whose event is about
+ * no party character (review m10-fixes-7 P2-1), key on who, the check or table, the dice, the
+ * sides and the public label, never on the GM's reason, which that view does not show (`blind`).
+ * Any other roll keys on who, its reason and label as the view reads them, their hidden names
+ * redacted.
+ */
+const shownKey = (
+  r: Pick<RollLine, "who" | "reason" | "expr" | "check" | "table" | "label">,
+  sides: RollSides,
+  party: readonly string[] | undefined,
+  redact: (text: string) => string = (t) => t,
+  shown: ShownSides | null = null,
+): { readonly key: string; readonly blind: boolean } => {
+  const label = r.label === undefined ? {} : { label: redact(r.label) };
+  const about = [sides.who, sides.vs, sides.target];
+  const blind =
+    sides.forced === true ||
+    (party !== undefined &&
+      r.who !== null &&
+      !about.some((id) => typeof id === "string" && party.includes(id)));
+  const id = (x: unknown) => (typeof x === "string" ? x : "");
+  // this roll's own roller as the line shows them: an opposed check's defender rolls too
+  const who =
+    shown === null || r.who === null
+      ? r.who
+      : r.who === sides.who
+        ? shown.who
+        : r.who === sides.vs
+          ? shown.vs
+          : r.who;
+  if (!blind)
+    return {
+      key: rollKey({
+        ...r,
+        who,
+        reason: r.reason === null ? null : redact(r.reason),
+        ...label,
+      }),
+      blind,
+    };
+  const [w, vs, target] =
+    shown === null
+      ? [id(sides.who), id(sides.vs), id(sides.target)]
+      : [shown.who ?? "", shown.vs ?? "", shown.target ?? ""];
+  return {
+    key: `${who ?? ""}|${r.check ?? ""}|${r.table === undefined ? "" : `table:${r.table}|`}expr:${r.expr}|sides:${w},${vs},${target}${labelKey(label)}`,
+    blind,
+  };
+};
 
 /**
  * A roll that repeats an earlier one: which, and what came in between: nothing, or only changes
  * by hand putting back what a check did (`reverted`: what the first roll did, or what another
- * check did).
+ * check did). `unreasoned`: the view keyed them without the GM's reason, which it does not show.
  */
 export interface Reroll {
   readonly of: string;
   readonly reverted: "first" | "another" | false;
+  readonly unreasoned?: true;
 }
 
 /** How a REROLL message says what came between the two rolls, truly whichever check was put back. */
@@ -272,6 +359,37 @@ export const rerollBetween = (r: Reroll) =>
       : "with nothing happening in between";
 
 /**
+ * How a view reads the log for re-rolls: the GM's sees every event; a player view's sees only
+ * those it `shows` (history.ts eventFor), so an event it does not show is nothing happening in
+ * between, whatever made it hidden (review m10-fixes-4 P2-1).
+ */
+export type RerollView = { readonly gm: true } | PlayerRerollView;
+export interface PlayerRerollView {
+  readonly gm: false;
+  readonly shows: (e: EventLine) => boolean;
+  /** The party, whose views never show the GM's reason on a roll about no party character. */
+  readonly party?: readonly string[];
+  /** How the view reads a roll's reason and label: their hidden names redacted (Lens.redact). */
+  readonly redact?: (text: string) => string;
+  /**
+   * The people of the roll of event `seq` as its line shows them to the view (history.ts
+   * rollShows). Absent, or null for an event it cannot read: their ids.
+   */
+  readonly sides?: (seq: number) => ShownSides | null;
+  /**
+   * The value before of a counter change in event `seq` as the view reads it (the party's
+   * belief, not the truth a GM-only check left), or "hidden" where it reads no value (a secret
+   * counter): such a change by hand puts nothing back that the view could see.
+   */
+  readonly counterBefore?: (
+    holder: string,
+    key: string,
+    truth: number | null,
+    seq: number,
+  ) => number | null | "hidden";
+}
+
+/**
  * Map from a roll id to the id of the earlier roll it repeats, as a view sees the log. The GM sees
  * every pair. The party's view leaves GM-only rolls out entirely, so it never learns that one
  * happened: to the party, a roll after a GM-only one is a first roll.
@@ -279,7 +397,7 @@ export const rerollBetween = (r: Reroll) =>
 export function findRerolls(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
-  view: { readonly gm: boolean },
+  view: RerollView,
 ): Map<string, string> {
   return new Map(
     [...rerollsOf(dice, events, view)].map(([id, r]) => [id, r.of]),
@@ -290,16 +408,32 @@ export function findRerolls(
 export function rerollsOf(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
-  view: { readonly gm: boolean },
+  view: RerollView,
+  /** A roll not yet in the log (rerollOf's probe), judged whatever the view shows. */
+  probe: string | null = null,
+  /** The probe's sides, as its event will record them. */
+  probeSides: RollSides | null = null,
+  /** False: the GM's key leaves the label out (labelledRepeatsOf). */
+  labels = true,
 ): Map<string, Reroll> {
   const { parting: story, putBack } = partingEvents(events, view);
+  // a player view weighs a roll by no one (the GM's open dice, as ever) and the rolls of the events
+  // it shows: an NPC's roll it never saw is none of its own (review m10-fixes-6, unseen detail)
+  const shown = view.gm
+    ? null
+    : new Set(events.filter((e) => view.shows(e)).map((e) => e.seq));
   const rolls = dice
     .filter(
-      (d): d is RollLine => d.type === "roll" && (view.gm || d.gm !== true),
+      (d): d is RollLine =>
+        d.type === "roll" &&
+        (view.gm ||
+          (d.gm !== true &&
+            (d.who === null || d.id === probe || shown?.has(d.seq) === true))),
     )
     .sort((a, b) => a.seq - b.seq);
   const out = new Map<string, Reroll>();
   const last = new Map<string, RollLine>();
+  const bySeq = new Map(events.map((e) => [e.seq, e]));
   let s = 0;
   const sorted = [...story].sort((a, b) => a - b);
   for (const r of rolls) {
@@ -311,8 +445,36 @@ export function rerollsOf(
       last.clear();
       s++;
     }
-    const k = rollKey(r);
+    const sides =
+      r.id === probe && probeSides !== null
+        ? probeSides
+        : ((bySeq.get(r.seq)?.data as RollSides | undefined) ?? { who: r.who });
+    const seen = view.gm
+      ? null
+      : shownKey(
+          r,
+          sides,
+          view.party,
+          view.redact,
+          view.sides?.(r.seq) ?? null,
+        );
+    const k =
+      seen?.key ??
+      (labels
+        ? rollKey(r)
+        : rollKey({
+            who: r.who,
+            reason: r.reason,
+            expr: r.expr,
+            check: r.check,
+            ...(r.table === undefined ? {} : { table: r.table }),
+          }));
     const prev = last.get(k);
+    // the view left out a reason the GM gave one of them
+    const unreasoned =
+      prev !== undefined &&
+      seen?.blind === true &&
+      (r.reason !== null || prev.reason !== null);
     // The rolls of one event (a table rolled three times, the oracle's two dice) never repeat each
     // other: a later event's roll repeats the first of them.
     if (prev?.seq === r.seq) continue;
@@ -325,6 +487,7 @@ export function rerollsOf(
           : between.length
             ? "another"
             : false,
+        ...(unreasoned ? { unreasoned: true as const } : {}),
       });
     }
     last.set(k, r);
@@ -333,15 +496,40 @@ export function rerollsOf(
 }
 
 /**
+ * The GM's re-rolls a label alone parts: two rolls alike in all but their `--label`, with nothing
+ * between them. A label marks a separate roll for every view, but a label the party never reads
+ * (a --gm roll's) must not hide a peek from the GM (review m10-fixes-9 P3-3).
+ */
+export function labelledRepeatsOf(
+  dice: readonly DiceLine[],
+  events: readonly EventLine[],
+): Map<string, Reroll> {
+  const keyed = rerollsOf(dice, events, { gm: true });
+  const labels = new Map(
+    dice.flatMap((d) => (d.type === "roll" ? [[d.id, d.label]] : [])),
+  );
+  return new Map(
+    [...rerollsOf(dice, events, { gm: true }, null, null, false)].filter(
+      ([id, r]) =>
+        !keyed.has(id) &&
+        reasonKey(labels.get(id) ?? "") !== reasonKey(labels.get(r.of) ?? ""),
+    ),
+  );
+}
+
+/**
  * The events that part a roll from the same roll made again: every story event no undo took
  * back, but a change by hand (EventSpec.handChange) that puts a counter or a condition back as it
  * was before a check's effect changed it, since the last parting event. A check, a hand fix of
- * what it did, and the same check again is still a re-roll (review m9-effects P2-3). The view's
- * checks are those it may see: a party view's leave GM-only ones out.
+ * what it did, and the same check again is still a re-roll (review m9-effects P2-3). A player
+ * view reads only the events it shows: one it does not show neither parts two rolls nor changed
+ * anything it held. But an event written before Bardo recorded who saw its kind
+ * (EventSpec.unrecorded) reads as it did then: where the log cannot tell, no re-roll is flagged
+ * (review m10-fixes-6 P3-2).
  */
 function partingEvents(
   events: readonly EventLine[],
-  view: { readonly gm: boolean },
+  view: RerollView,
 ): {
   parting: number[];
   /** Each hand change that put something back, and the events whose change it put back. */
@@ -357,24 +545,33 @@ function partingEvents(
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
     if (e.undoes !== null || undone.has(e.seq)) continue;
     const spec = eventSpecOf(e);
-    // a party view reads conditions in the party's world: no --gm change, and the rest as it had them
-    const held = (spec?.held?.(e.data) ?? []).flatMap((c): HeldChange[] =>
-      view.gm || c.kind !== "condition"
-        ? [c]
-        : c.gm
-          ? []
-          : [{ ...c, ...(c.seen ?? {}) }],
-    );
+    // an event older than the record of who saw it parts the rolls in every view, as it did then
+    if (!view.gm && !view.shows(e) && spec?.unrecorded?.(e.data) !== true)
+      continue;
+    // a party view reads conditions in the party's world (no --gm change, and the rest as it had
+    // them), and counters by the values it reads: none of a secret one
+    const held = (spec?.held?.(e.data) ?? []).flatMap((c): HeldChange[] => {
+      if (view.gm) return [c];
+      if (c.kind === "counter") {
+        const was = view.counterBefore?.(c.holder, c.key, c.before, e.seq);
+        return was === undefined
+          ? [c]
+          : was === "hidden"
+            ? []
+            : [{ ...c, before: was }];
+      }
+      if (c.kind !== "condition") return [c];
+      return c.gm ? [] : [{ ...c, ...(c.seen ?? {}) }];
+    });
     if (!isStoryEvent(e)) {
-      if (view.gm || e.data.gm !== true)
-        for (const c of held) {
-          const k = keyOf(c);
-          const was = before.get(k) ?? new Map<string, Set<number>>();
-          const by = was.get(String(c.before)) ?? new Set<number>();
-          by.add(e.seq);
-          was.set(String(c.before), by);
-          before.set(k, was);
-        }
+      for (const c of held) {
+        const k = keyOf(c);
+        const was = before.get(k) ?? new Map<string, Set<number>>();
+        const by = was.get(String(c.before)) ?? new Set<number>();
+        by.add(e.seq);
+        was.set(String(c.before), by);
+        before.set(k, was);
+      }
       continue;
     }
     const of = new Set<number>();
@@ -393,12 +590,19 @@ function partingEvents(
   return { parting: out, putBack };
 }
 
-/** Would a new roll repeat one already in the log, as its own output (the GM's for a GM-only roll) sees it? */
+/**
+ * Would a new roll repeat one already in the log, as its own output sees it: the GM's for a
+ * GM-only roll, else the party's, which `shows` the events it sees, or reads the log as a whole
+ * player view does (RerollView)?
+ */
 export function rerollOf(
   dice: readonly DiceLine[],
   events: readonly EventLine[],
   draft: Pick<RollLine, "who" | "reason" | "expr" | "check" | "seq" | "id"> &
-    Pick<Partial<RollLine>, "gm" | "table">,
+    Pick<Partial<RollLine>, "gm" | "table" | "label">,
+  shows: ((e: EventLine) => boolean) | PlayerRerollView,
+  /** The party, and the sides the new roll's event will record: what a player view keys it on. */
+  party?: { readonly party: readonly string[]; readonly sides: RollSides },
 ): Reroll | null {
   const probe: RollLine = {
     ...draft,
@@ -410,9 +614,20 @@ export function rerollOf(
     total: 0,
   };
   return (
-    rerollsOf([...dice, probe], events, { gm: draft.gm === true }).get(
+    rerollsOf(
+      [...dice, probe],
+      events,
+      draft.gm === true
+        ? { gm: true }
+        : {
+            ...(typeof shows === "function"
+              ? { gm: false as const, shows }
+              : shows),
+            ...(party ? { party: party.party } : {}),
+          },
       draft.id,
-    ) ?? null
+      party?.sides ?? null,
+    ).get(draft.id) ?? null
   );
 }
 

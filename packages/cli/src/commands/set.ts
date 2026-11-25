@@ -15,6 +15,7 @@ import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
 import {
+  beliefsBefore,
   calendarOf,
   guarded,
   many,
@@ -22,6 +23,7 @@ import {
   type Shown,
   waitsForSetup,
 } from "./shared.ts";
+import { endedLines } from "./time.ts";
 
 const setText = (d: SetView) => {
   const open = d.factChanges.filter((c) => !c.secret);
@@ -153,6 +155,7 @@ const giveText = (d: GiveView) => {
     d.witnesses.length
       ? `Seen by: ${d.witnesses.map((w) => w.name).join(", ")}.`
       : "Nobody was there to see it.",
+    ...endedLines(d),
   ].join("\n");
 };
 
@@ -220,10 +223,11 @@ export const give = Command.make(
             ),
           { events: true },
         );
+        const { knew } = yield* beliefsBefore(store, lens, r.seq);
         return {
           command: "give",
           revision: r.seq,
-          data: giveView(r.plan.output, lens),
+          data: giveView(r.plan.output, lens, knew),
           warnings: r.plan.warnings,
           text: giveText,
         } satisfies Shown<GiveView>;

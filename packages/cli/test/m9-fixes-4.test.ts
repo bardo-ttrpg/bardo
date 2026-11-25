@@ -269,7 +269,7 @@ describe("a learned condition survives meetings until the party's world changes 
   });
   it("the guide says so", () => {
     expect(agentsGuide("X")).toMatch(
-      /That character keeps it until a change to it in the party's views: one they see, or one their next meeting with the holder shows \(a `--gm` change is never one\)/,
+      /That character keeps it until a change to it in the party's views: one they see, one their next meeting with the holder shows \(a `--gm` change is never one\), or the end of the time they were told/,
     );
   });
 });

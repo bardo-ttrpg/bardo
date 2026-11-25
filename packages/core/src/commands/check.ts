@@ -24,16 +24,28 @@ import {
   type DiceLine,
   type EventLine,
   expectedHashes,
+  labelledRepeatsOf,
   type ParsedLog,
+  type PlayerRerollView,
+  type Reroll,
   rerollBetween,
   rerollsOf,
   voidedRolls,
 } from "../log/events.ts";
 import { isModuleOn, unknownModules } from "../modules/enabled.ts";
+import { NEWLY_RESERVED } from "../modules/modules.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
+import { parsePlaySession, playSessionPath } from "../story/sessions.ts";
 import { parseSessionZero, SESSION_ZERO_PATH } from "../story/sessionZero.ts";
+import {
+  cluePath,
+  GM_STORY,
+  parseClue,
+  parseThread,
+  threadPath,
+} from "../story/threads.ts";
 import {
   crossTableIssues,
   GM_TABLE,
@@ -80,6 +92,8 @@ import {
   tableCountLimit,
 } from "./table.ts";
 
+const NEWLY_RESERVED_SET: ReadonlySet<string> = new Set(NEWLY_RESERVED);
+
 export interface Issue {
   readonly code: string;
   readonly message: string;
@@ -98,6 +112,15 @@ export interface CheckInput {
   readonly packText?: string | null;
   /** The GM's report: a player's leaves GM-only rolls out of its warnings. */
   readonly gm?: boolean;
+  /**
+   * A player's report: the events the party's view shows (rerollView), the only ones that part
+   * two rolls in it. Without it, none does.
+   */
+  readonly shows?: (e: EventLine) => boolean;
+  /** The party, whose views key a roll about no party character without the GM's reason. */
+  readonly party?: readonly string[];
+  /** The party's whole view of the log for re-rolls (rerollView), in place of `shows`. */
+  readonly view?: PlayerRerollView;
 }
 
 export interface CheckReport {
@@ -122,6 +145,9 @@ export const TRACKED_FOLDERS = [
   "rules",
   "rules/world",
   "story",
+  "story/threads",
+  "story/clues",
+  "story/sessions",
   "tables",
 ] as const;
 
@@ -133,7 +159,7 @@ export const isTrackedPath = (path: string) =>
   ) ||
   /^rules\/(?:world\/)?[^/]+\.md$/.test(path) ||
   /^tables\/[^/]+\.md$/.test(path) ||
-  /^story\/[^/]+\.md$/.test(path);
+  /^story\/(?:threads\/|clues\/|sessions\/)?[^/]+\.md$/.test(path);
 
 const at = (text: string, re: RegExp) => {
   const i = text
@@ -265,11 +291,16 @@ export function checkCampaign(input: CheckInput): CheckReport {
     }
     let tooShort = false;
     let unsearchable = false;
+    let nowUnhideable = false;
     let inProse = 0;
     for (const value of Object.values(h.secret)) {
       const fit = secretFit(value);
       if (fit === "short") tooShort = true;
-      if (fit === "unsearchable") unsearchable = true;
+      if (fit === "unsearchable") {
+        if (NEWLY_RESERVED_SET.has(String(value).trim().toLowerCase()))
+          nowUnhideable = true;
+        else unsearchable = true;
+      }
       const token = secretToken(value);
       if (token === null) continue;
       const n = proseLine({ ...e, text: text(e) }, (l) => hasWord(l, token));
@@ -285,6 +316,12 @@ export function checkCampaign(input: CheckInput): CheckReport {
       err(
         "SECRET_TOO_SHORT",
         "A secret: value is a single character, which player views cannot hide (it would match ordinary text). Use a longer value or move it into the GM-only section.",
+        e.path,
+      );
+    if (nowUnhideable)
+      warn(
+        "SECRET_NOW_UNHIDEABLE",
+        "A secret: value is a word this Bardo now prints in player views (an event's command, a quest's kind or status, a search result's kind, and the like), which the Bardo that made it did not: player views hid it before and no longer hide it where it appears, only the secret field itself. Change it to a more distinctive value.",
         e.path,
       );
     if (unsearchable)
@@ -494,6 +531,39 @@ export function checkCampaign(input: CheckInput): CheckReport {
         SESSION_ZERO_PATH,
       );
   }
+  for (const f of files) {
+    const story = /^story\/(threads|clues)\/([^/]+)\.md$/.exec(f.path);
+    if (!story) continue;
+    const p = story[1] === "threads" ? parseThread(f.text) : parseClue(f.text);
+    if (!p.ok)
+      err(
+        "BAD_FILE",
+        `The ${story[1] === "threads" ? "thread" : "clue"} does not read (${p.issues.join(", ")}).`,
+        f.path,
+      );
+    else if (p.value.id !== story[2])
+      warn(
+        "ID_MISMATCH",
+        "The file name does not match its id; Bardo reads it by its file name.",
+        f.path,
+      );
+  }
+  for (const f of files) {
+    if (!/^story\/sessions\/[^/]+\.md$/.test(f.path)) continue;
+    const p = parsePlaySession(f.text);
+    if (!p.ok)
+      err(
+        "BAD_FILE",
+        `The play session does not read (${p.issues.join(", ")}).`,
+        f.path,
+      );
+    else if (playSessionPath(p.value.no) !== f.path)
+      warn(
+        "ID_MISMATCH",
+        "The file name does not match its session number; Bardo reads it by its file name.",
+        f.path,
+      );
+  }
   const questsText = textOf(QUESTS_PATH);
   if (questsText !== null) {
     const q = parseQuests(questsText);
@@ -678,9 +748,21 @@ export function checkCampaign(input: CheckInput): CheckReport {
         ".bardo/dice.jsonl",
       );
   const voided = voidedRolls(input.dice.lines);
-  const rerolls = rerollsOf(input.dice.lines, input.events.lines, {
-    gm: input.gm === true,
-  });
+  const rerolls = rerollsOf(
+    input.dice.lines,
+    input.events.lines,
+    input.gm === true
+      ? { gm: true }
+      : {
+          ...(input.view ?? { gm: false, shows: input.shows ?? (() => false) }),
+          ...(input.party ? { party: input.party } : {}),
+        },
+  );
+  // the GM's: two rolls a label alone parts (review m10-fixes-9 P3-3)
+  const labelled =
+    input.gm === true
+      ? labelledRepeatsOf(input.dice.lines, input.events.lines)
+      : new Map<string, Reroll>();
   // The party's counts, like its warnings, leave GM-only rolls out: they never learn one happened.
   let rolls = 0;
   let voidedSeen = 0;
@@ -700,6 +782,13 @@ export function checkCampaign(input: CheckInput): CheckReport {
       warn(
         "REROLL",
         `Roll ${d.id} repeats ${of.of} ${rerollBetween(of)}.`,
+        ".bardo/dice.jsonl",
+      );
+    const tagged = labelled.get(d.id);
+    if (tagged)
+      warn(
+        "LABELLED_REPEAT",
+        `Roll ${d.id} repeats ${tagged.of} ${rerollBetween(tagged)}, but for its label: make sure they are separate rolls.`,
         ".bardo/dice.jsonl",
       );
   }
@@ -728,7 +817,27 @@ export function checkCampaign(input: CheckInput): CheckReport {
       warn("HAND_EDIT", "This file was deleted outside Bardo.", path);
     }
 
-  // The party view names a GM-only table's file only as GM_TABLE; check --gm gives the path.
+  // A GM-only thread or clue: its file says so, or the log made it with --gm.
+  const gmStoryPaths = new Set([
+    ...files.flatMap((f) => {
+      if (!/^story\/(threads|clues)\//.test(f.path)) return [];
+      const p = f.path.startsWith("story/threads/")
+        ? parseThread(f.text)
+        : parseClue(f.text);
+      return !p.ok || p.value.gm ? [f.path] : [];
+    }),
+    ...input.events.lines.flatMap((e) =>
+      e.data.gm !== true
+        ? []
+        : e.command === "thread" && typeof e.data.thread === "string"
+          ? [threadPath(e.data.thread)]
+          : e.command === "clue" && typeof e.data.clue === "string"
+            ? [cluePath(e.data.clue)]
+            : [],
+    ),
+  ]);
+  // The party view names a GM-only table's file only as GM_TABLE, a GM-only thread's or clue's
+  // (or one that does not read) as GM_STORY; check --gm gives the path.
   const shown = (i: Issue): Issue =>
     input.gm !== true && i.path !== undefined && gmTablePaths.has(i.path)
       ? {
@@ -736,7 +845,14 @@ export function checkCampaign(input: CheckInput): CheckReport {
           message: `${i.message} (bardo check --gm names the file.)`,
           path: GM_TABLE,
         }
-      : i;
+      : input.gm !== true && i.path !== undefined && gmStoryPaths.has(i.path)
+        ? {
+            ...i,
+            message:
+              "A GM-only story file has an issue: bardo check --gm names it.",
+            path: GM_STORY,
+          }
+        : i;
   return {
     errors: errors.map(shown),
     warnings: warnings.map(shown),

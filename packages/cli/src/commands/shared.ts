@@ -2,17 +2,22 @@ import { randomInt } from "node:crypto";
 import {
   believedCounter,
   CALENDAR_PATH,
-  conditionBelief,
+  type Claim,
+  type EventLine,
+  eventContext,
   heldHistory,
   isModuleOn,
   isValidId,
+  knewBefore,
   type Lens,
   moduleOffRefusal,
   type Plan,
+  type PlayerRerollView,
   parseRuleFile,
   type Rng,
   type RuleLookup,
   readCalendar,
+  rerollView,
   rulePath,
   setupGate,
   type ViewSpec,
@@ -303,9 +308,42 @@ export const beliefsBefore = (store: Store, lens: Lens, seq: number) =>
     const held = heldHistory(events.lines);
     return {
       held,
-      knew: (holder: string, condition: string) =>
-        conditionBelief(held, holder, condition, lens.viewers, false, seq).held,
+      knew: knewBefore(held, lens.viewers, seq),
       counterBefore: (holder: string, counter: string, truth: number | null) =>
         believedCounter(held, holder, counter, truth, seq),
     };
+  });
+
+/**
+ * Whether the party's view shows each event (rerollView): what a player view judges "something
+ * happened" by. Without a party lens it shows none, so nothing hidden can part or count.
+ */
+export const partyShows = (store: Store) =>
+  Effect.gen(function* () {
+    const party = yield* viewLens(store, { kind: "party" }, "optional");
+    const logs = yield* Effect.result(store.logs);
+    if (party === null || logs._tag === "Failure")
+      return (_: EventLine) => false;
+    const view = rerollView(
+      party.lens,
+      eventContext(logs.success.events.lines, party.claims as readonly Claim[]),
+    );
+    return view.gm ? (_: EventLine) => true : view.shows;
+  });
+
+/**
+ * How the party's view reads the log for re-rolls (rerollView): the events it shows, and a roll's
+ * reason, label and counters as it reads them. Without a party lens it shows none.
+ */
+export const partyRerollView = (store: Store) =>
+  Effect.gen(function* () {
+    const party = yield* viewLens(store, { kind: "party" }, "optional");
+    const logs = yield* Effect.result(store.logs);
+    const none: PlayerRerollView = { gm: false, shows: () => false };
+    if (party === null || logs._tag === "Failure") return none;
+    const view = rerollView(
+      party.lens,
+      eventContext(logs.success.events.lines, party.claims as readonly Claim[]),
+    );
+    return view.gm ? none : view;
   });

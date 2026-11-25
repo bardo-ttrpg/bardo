@@ -110,7 +110,7 @@ describe("time", () => {
     const gmList = await bardoIn(dir, "time", "schedule", "--list", "--gm");
     expect(gmList.stdout).toMatch(/^GM VIEW \(spoilers\)/);
     expect(gmList.stdout).toContain("GMMARK-SCHED");
-    expect((await json(dir, "time", "schedule", "--cancel", "c3")).ok).toBe(
+    expect((await json(dir, "time", "schedule", "--cancel", "c2")).ok).toBe(
       true,
     );
     expect(await json(dir, "time", "schedule", "--cancel", "c9")).toMatchObject(
@@ -119,7 +119,8 @@ describe("time", () => {
     const adv = await bardoIn(dir, "time", "advance", "2h");
     expect(adv.code).toBe(0);
     expect(adv.stdout).toMatch(/Fired c1 at Millbrook Square: The chapel bell/);
-    expect(adv.stdout).toMatch(/1 GM-only consequence/);
+    // the party's reply says nothing of the GM-only one that fired (review m10-fixes P1-1)
+    expect(adv.stdout).not.toMatch(/GM-only|gmFired/);
     expect(adv.stdout).not.toContain("GMMARK-SCHED");
     const advJson = JSON.stringify(
       (await bardoIn(dir, "history", "--json")).json,

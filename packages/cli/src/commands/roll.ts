@@ -13,6 +13,7 @@ import {
   recordedApprovals,
   rerollBetween,
   rerollOf,
+  rollPerceives,
   rollView,
   type ShownRoll,
   type ShownTerm,
@@ -21,6 +22,7 @@ import {
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
+import { leakCheck } from "./session.ts";
 import {
   beliefsBefore,
   calendarOf,
@@ -28,9 +30,11 @@ import {
   guarded,
   lookupRule,
   opt,
+  partyRerollView,
   type Shown,
   waitsForSetup,
 } from "./shared.ts";
+import { endedWhy } from "./time.ts";
 
 /** A die's faces: a face a reroll replaced shows as ~1, a face that explodedAt as 6!. */
 const facesText = (t: Extract<ShownTerm, { kind: "dice" }>) => {
@@ -56,8 +60,8 @@ const modLine = (d: ShownRoll) =>
   d.modReason === undefined || d.mod === undefined
     ? ""
     : ` ${d.mod >= 0 ? "+" : ""}${d.mod} (${d.modReason})`;
-const rollLine = (d: ShownRoll, who: string) =>
-  `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")}${modLine(d)} = ${d.total}${d.band ? ` (${d.band}${d.naturalBand ? `, natural ${d.naturalBand} face` : ""})` : ""}`;
+const rollLine = (d: ShownRoll, who: string, about?: string) =>
+  `${d.id}: ${who} rolls ${d.terms.map(termText).join(" ").replace(/^\+/, "")}${about ? ` about ${about}` : ""}${modLine(d)} = ${d.total}${d.band ? ` (${d.band}${d.naturalBand ? `, natural ${d.naturalBand} face` : ""})` : ""}`;
 
 /** The lines a check's effects add to its output: one per effect, then who was defeated. */
 export const effectLines = (fx: EffectsView): string[] => [
@@ -75,6 +79,9 @@ export const effectLines = (fx: EffectsView): string[] => [
     return `${head}: ${a.who.name} ${a.counter} ${a.before ?? "unset"} -> ${a.after}${dice}${a.after <= 0 ? " (0 or below)" : ""}.`;
   }),
   ...fx.defeated.map((d) => `${d.name} is defeated and out of the fight.`),
+  ...fx.ended.map(
+    (e) => `${e.who.name} is no longer ${e.condition} (${endedWhy(e)}).`,
+  ),
 ];
 
 export const roll = Command.make(
@@ -114,7 +121,13 @@ export const roll = Command.make(
     ),
     target: Flag.String("target").pipe(
       Flag.withDescription(
-        "Who the check's target effects land on (with --vs, the opponent unless this says otherwise)",
+        "Whom the roll is about; a check's target effects land on them (with --vs, the opponent unless this says otherwise)",
+      ),
+      Flag.optional,
+    ),
+    label: Flag.String("label").pipe(
+      Flag.withDescription(
+        'A short public label the party sees with the roll, such as "second attack": it marks a separate roll',
       ),
       Flag.optional,
     ),
@@ -171,6 +184,8 @@ export const roll = Command.make(
         const { map } = yield* store.entities;
         const { calendar } = yield* calendarOf(store);
         const before = yield* store.logs;
+        const label = opt(input.label);
+        const leaks = label === null ? undefined : yield* leakCheck(store);
         const r = yield* store.commit((ctx) =>
           Effect.gen(function* () {
             const rule =
@@ -185,6 +200,7 @@ export const roll = Command.make(
                 vs,
                 gm: input.gm,
                 target: targetId,
+                label,
                 mod: opt(input.mod),
                 modReason: opt(input.modReason),
                 force: input.force,
@@ -195,6 +211,7 @@ export const roll = Command.make(
                 target,
                 rule: () => rule,
                 recorded: recordedApprovals(events.lines),
+                ...(leaks ? { leaks } : {}),
                 effects: {
                   engine: engineOf(ctx),
                   combatOn: isModuleOn(config, "combat"),
@@ -213,26 +230,56 @@ export const roll = Command.make(
           }),
         );
         const warnings: Warning[] = [];
+        const shows = yield* partyRerollView(store);
+        // a target the party's line does not name: --target cannot part two rolls about them
+        const unnamed =
+          targetId !== null && (shows.sides?.(r.seq)?.target ?? null) === null;
         for (const draft of r.plan.rolls.filter(
           (d) => d.effect === undefined,
         )) {
-          const of = rerollOf(before.dice.lines, before.events.lines, {
-            ...draft,
-            seq: r.seq,
-          });
+          const of = rerollOf(
+            before.dice.lines,
+            before.events.lines,
+            {
+              ...draft,
+              seq: r.seq,
+            },
+            shows,
+            {
+              party: config.party,
+              sides: {
+                who,
+                vs,
+                target: targetId,
+                ...(input.force ? { forced: true } : {}),
+              },
+            },
+          );
           if (of)
             warnings.push({
               code: "REROLL",
-              message: `${draft.id} repeats ${of.of} ${rerollBetween(of)}. Narrate the first result.`,
+              message: of.unreasoned
+                ? `${draft.id} repeats ${of.of} ${rerollBetween(of)}, as the party sees them: your --reason on a forced roll, or on a roll about no party character, is no part of what they see. If these are two separate actions, say so where the party sees it: ${unnamed ? `give the roll a --label "<what it is>" (no party member perceives whom it is about, so --target does not part it)` : `give the roll --target <whom it is about> or a --label "<what it is>"`}, or bardo record what the first did before you roll again.`
+                : `${draft.id} repeats ${of.of} ${rerollBetween(of)}. Narrate the first result.`,
             });
         }
-        const why = (d: ShownRoll) => (d.reason ? ` (${d.reason})` : "");
+        const why = (d: ShownRoll) =>
+          `${d.reason ? ` (${d.reason})` : ""}${label === null ? "" : ` — ${label}`}`;
         const { counterBefore, knew } = yield* beliefsBefore(
           store,
           lens,
           r.seq,
         );
-        const shown = rollView(r.plan.output, lens, counterBefore, knew);
+        // its people as the view's line names them: only those one of its viewers perceived
+        const perceives = (id: string) =>
+          lens.kind === "gm" || rollPerceives(r.plan.data, lens.viewers, id);
+        const shown = rollView(
+          r.plan.output,
+          lens,
+          counterBefore,
+          knew,
+          perceives,
+        );
         // for each side that is not the party's, one fixed pointer for the GM, whether the check
         // hit or missed: what its effects did to an NPC's or a thing's counters is the GM's alone
         const gmSides =
@@ -252,13 +299,19 @@ export const roll = Command.make(
         const known = [
           ...new Set(
             gmSides.map((id) =>
-              saw ? (lens.display(id).id ?? "<id>") : "<id>",
+              saw && perceives(id) ? (lens.display(id).id ?? "<id>") : "<id>",
             ),
           ),
         ];
+        // whom it is about, as the view's line names them
+        const about =
+          lens.kind === "gm"
+            ? (target?.header.name ?? null)
+            : (shows.sides?.(r.seq)?.target ?? null);
+        const aboutData = about === null ? {} : { target: about };
         const data = known.length
-          ? { ...shown, gmView: known.map(gmViewOf) }
-          : shown;
+          ? { ...shown, ...aboutData, gmView: known.map(gmViewOf) }
+          : { ...shown, ...aboutData };
         return {
           command: r.plan.command,
           revision: r.seq,
@@ -278,16 +331,16 @@ export const roll = Command.make(
               const b = d.defender;
               const winner = String(d.winner);
               return [
-                `${d.check}: ${rollLine(a, String(d.who))}; ${rollLine(b, String(d.vs))}. ${winner === "stalemate" ? `Stalemate${d.effects ? ": no band's effects apply" : ""}` : `${winner === "attacker" ? d.who : d.vs} wins`}${why(a)}`,
+                `${d.check}: ${rollLine(a, String(d.who), d.target)}; ${rollLine(b, String(d.vs))}. ${winner === "stalemate" ? `Stalemate${d.effects ? ": no band's effects apply" : ""}` : `${winner === "attacker" ? d.who : d.vs} wins`}${why(a)}`,
                 ...fx,
               ].join("\n");
             }
             return [
-              `${d.check ? `${d.check}: ` : ""}${rollLine(d, d.who ?? "GM")}${why(d)}`,
+              `${d.check ? `${d.check}: ` : ""}${rollLine(d, d.who ?? "GM", d.target)}${why(d)}`,
               ...fx,
             ].join("\n");
           },
-        } satisfies Shown<RollView & { gmView?: string[] }>;
+        } satisfies Shown<RollView & { target?: string; gmView?: string[] }>;
       }),
     ),
 ).pipe(

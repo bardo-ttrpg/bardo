@@ -31,6 +31,9 @@ Your agent tells the story. Bardo takes care of everything else:
 - Deadlines on the world clock: the threat happens on time whether or not the party arrives, and closing the quest cancels it.
 - Every scene shows each open quest's next step; `bardo quest list` answers "what are we doing?" without spoilers.
 - Warns the agent when there is no main quest, a quest has no next step, a quest has stalled, or a deadline is close.
+- Threads keep the story's open questions, promises and foreshadowing that are not quests, and the agent closes each one with what came of it. Threads only the GM knows stay hidden.
+- Clues the party may find, each tied to what it is evidence of. The party sees a clue once a character finds it, and what it points to only once they know that.
+- People pass on what they believe, true or not: when an NPC tells the party a rumour or a lie, everyone there hears it, and it reads just like the truth. A character can doubt what they were told. Only the GM's view says which beliefs are wrong.
 
 **Any game, your rules**
 
@@ -97,6 +100,9 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Memory you can trust**
 
+- A short brief for the agent at the start of every session: the player's limits first, then where everyone is, the fight, the last recap, the open quests and threads and what happened lately. The agent reads this brief instead of the whole campaign, so even a long campaign fits.
+- Search across everything the party may see: people, places, history, knowledge, quests, threads, clues, tables and rules. A search the player can see looks only at what the party knows: the people and places it has met, and what it saw.
+- Numbered play sessions, each ending with a recap the agent writes for the player. As a safety net, Bardo refuses a recap that holds a secret, a name the party has not learned or the GM's own words.
 - A full history of what happened, newest last, as the party knows it or as the GM does.
 - Undo the latest move: its files, the clock, the fight, the schedule and how long conditions last go back; its rolls stay in the log, marked void, so undo is never a free re-roll.
 - `bardo check` tells whether the campaign is sound, adopts your own hand edits and repairs a log line cut short by a crash.
@@ -227,7 +233,7 @@ A campaign is a folder of Markdown files you can open and read:
 - `tables/`: the campaign's random tables, one Markdown file each.
 - `knowledge/`: what each character knows.
 - `sessions/`: one log per day of play.
-- `story/`: the session zero answers (`session-zero.md`) and the quests (`quests.md`).
+- `story/`: the session zero answers (`session-zero.md`), the quests (`quests.md`), and one file for each thread (`threads/`), clue (`clues/`) and play session with its recap (`sessions/`).
 - `.bardo/`: Bardo's own history, dice log and undo images. Do not edit it.
 
 Put the folder in git or a backup tool and it is your save game. After you edit a file by hand, run `bardo check`. It lists problems, and `bardo check --accept` adopts your edit.

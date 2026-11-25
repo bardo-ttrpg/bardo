@@ -42,7 +42,7 @@ export const history = Command.make(
             ? v.rolls
                 .map(
                   (r) =>
-                    `${r.id} ${r.who ?? "GM"} ${r.expr}${"modReason" in r && r.mod !== undefined ? ` ${r.mod >= 0 ? "+" : ""}${r.mod} (${r.modReason})` : ""} = ${r.total}${r.reason ? ` (${r.reason})` : " (no reason)"}${"effect" in r ? ` [effect of ${r.check}: ${r.effect}]` : ""}${r.voided ? " [voided]" : ""}${r.rerollOf ? ` [re-roll of ${r.rerollOf}]` : ""}`,
+                    `${r.id} ${r.who ?? "GM"} ${r.expr}${"target" in r && r.target ? ` about ${r.target}` : ""}${"modReason" in r && r.mod !== undefined ? ` ${r.mod >= 0 ? "+" : ""}${r.mod} (${r.modReason})` : ""} = ${r.total}${"label" in r && r.label ? ` — ${r.label}` : ""}${"forced" in r && r.forced ? " [forced]" : r.reason ? ` (${r.reason})` : " (no reason)"}${"effect" in r ? ` [effect of ${r.check}: ${r.effect}]` : ""}${r.voided ? " [voided]" : ""}${r.rerollOf ? ` [re-roll of ${r.rerollOf}]` : ""}`,
                 )
                 .join("\n") || "No rolls yet."
             : v.events

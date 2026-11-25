@@ -20,10 +20,15 @@ GLOBAL FLAGS
 
 SUBCOMMANDS
   init         Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md and the folders
+  brief        Your brief: limits, now, the fight, the last recap, quests, threads and what happened, capped in words; --gm adds what the party does not know
+  search       Search what the view may see: entities, history, knowledge, quests, threads, clues, tables and rules
   setup        Session zero: the next setup question to ask the player; --all lists every question and answer
+  session      Play sessions: the numbered sessions and their recaps; start, draft, end
   module       The modules: which are on, and what each is good for; on|off <id>... switches them
   guide        This campaign's guide (AGENTS.md) for the core and the modules that are on; --write writes it again
   quest        Quests: what the story drives toward; add, step, clue, deadline, close, list, show
+  thread       Threads: open questions, promises and foreshadowing; add, close, reopen, list, show
+  clue         Clues: what the party found and what it points to (--gm: every clue and its link); add, found
   add          Add a character, NPC, place or thing
   scene        Show where the party is, as the party knows it; --as <character> for one character, --gm for everything
   roll         Roll dice fairly and log the roll with its reason, or an approved check with --check
@@ -40,6 +45,8 @@ SUBCOMMANDS
   give         Hand a thing over, or put it down at a place; --count splits a stack; witnesses learn it
   record       Record what happened; everyone present learns it
   learn        One character learns (or forgets) one thing, privately
+  tell         A character or NPC tells another beside them what they believe about something, true or not; everyone there hears it
+  distrust     A character or NPC doubts a claim, or everything one teller told them
   name         GM only: suggest names from the world pack's peoples, by place, status and family
   check        Check the campaign; --accept adopts hand edits; --gm shows real paths for repairs
   history      Show what happened, newest last, as the party knows it; --as <character>, --gm; --rolls lists the dice log
