@@ -471,6 +471,85 @@ describe("P2-1: a duration in rounds ends when its holder stops taking part in t
     expect(await last(dir, "--gm")).toMatch(/; Lamp is no longer lit$/);
     expect(roundsOf(dir, "lamp")).toEqual([]);
   }, 60_000);
+  it("a thing given by story fiat to someone far off: those who see it there see its time end", async () => {
+    const dir = await innFight();
+    await ok(
+      dir,
+      "move",
+      "tamsin",
+      "--to",
+      "square",
+      "--force",
+      "--reason",
+      "cut",
+    );
+    await ok(
+      dir,
+      "give",
+      "lamp",
+      "--to",
+      "tamsin",
+      "--force",
+      "--reason",
+      "fiat",
+    );
+    expect(await last(dir, "--as", "tamsin")).toMatch(
+      /Lamp went to Tamsin \[forced\] \(fiat\); Lamp is no longer lit$/,
+    );
+    const reply = await ok(dir, "undo");
+    expect(reply.data).toBeDefined();
+    expect(roundsOf(dir, "lamp")).toHaveLength(1);
+  }, 60_000);
+  it("a routine that walks the last combatants off in a time advance, or in a round, takes the place out", async () => {
+    for (const how of ["time", "round"] as const) {
+      const dir = example();
+      await ok(
+        dir,
+        "add",
+        "npc",
+        "Vask",
+        "--id",
+        "vask",
+        "--at",
+        "lantern-inn",
+      );
+      for (const id of ["hollis", "vask"])
+        await ok(
+          dir,
+          "world",
+          "routine",
+          id,
+          "--home",
+          "square",
+          "--slot",
+          "00:00-00:05 lantern-inn",
+        );
+      if (how === "round") await ok(dir, "fight", "settings", "--round", "5m");
+      await bardoIn(dir, "setup", "done");
+      await ok(dir, "session", "start");
+      await ok(
+        dir,
+        "fight",
+        "start",
+        "hollis",
+        "vask",
+        "--order",
+        "hollis,vask",
+      );
+      await ok(dir, "condition", "lantern-inn", "add", "smoky", "--for", "3r");
+      if (how === "time") await ok(dir, "time", "advance", "10m");
+      else {
+        await ok(dir, "fight", "turn");
+        expect(roundsOf(dir, "lantern-inn"), how).toHaveLength(1);
+        // round 2 runs the clock to 00:05, when both walk to the square
+        await ok(dir, "fight", "turn");
+      }
+      expect(await last(dir, "--as", "wren"), how).toMatch(
+        /; The Lantern Inn is no longer smoky$/,
+      );
+      expect(roundsOf(dir, "lantern-inn"), how).toEqual([]);
+    }
+  }, 60_000);
   it("undo of the event that took the holder out brings its duration back", async () => {
     const dir = await walkIn();
     const before = stateOf(dir).timers;
