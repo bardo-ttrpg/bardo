@@ -39,6 +39,7 @@ export function playerDraft(
       s.sight.names.flatMap((n) => (n.kind === "npc" ? [n.id] : [])),
     ),
   );
+  const names = (t: string) => resolveNames(t, (id) => namer.display(id).name);
   const rolls = log.flatMap((s) =>
     s.seq > input.since && !undone.has(s.seq)
       ? (s.sight.dice ?? []).map((d) => d)
@@ -57,13 +58,13 @@ export function playerDraft(
       id: r.id,
       who: r.who,
       expr: r.expr,
-      ...(r.target === undefined ? {} : { target: r.target }),
+      ...(r.target === undefined ? {} : { target: names(r.target) }),
       total: r.total,
       band: r.band,
       ...(r.forced
         ? { reason: null, forced: true as const }
-        : { reason: r.reason }),
-      ...(r.label === undefined ? {} : { label: r.label }),
+        : { reason: r.reason === null ? null : names(r.reason) }),
+      ...(r.label === undefined ? {} : { label: names(r.label) }),
     })),
     draftVisited: visited.map((id) => namer.display(id)),
     draftMet: met.map((id) => namer.display(id)),

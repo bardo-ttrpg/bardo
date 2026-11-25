@@ -68,12 +68,12 @@ function parting(log: readonly SeenEvent[]) {
 
 /**
  * Each roll the viewer weighs that repeats an earlier one, by id, as it reads its sight log
- * alone: rolls keyed as their lines show them (`redact` reads their names as the view knows
- * them), parted by what the viewer saw happen in between.
+ * alone: rolls keyed as their lines show them (`read` reads their names as the view knows
+ * them, and redacts their text), parted by what the viewer saw happen in between.
  */
 export function seenRerolls(
   log: readonly SeenEvent[],
-  redact: (text: string) => string,
+  read: (text: string) => string,
 ): Map<string, SeenReroll> {
   const sorted = [...log].sort((a, b) => a.seq - b.seq);
   const { parting: story, putBack } = parting(sorted);
@@ -86,7 +86,7 @@ export function seenRerolls(
         last.clear();
         s++;
       }
-      const key = readKey(k.key, redact, seenReasonKey);
+      const key = readKey(k.key, read, seenReasonKey);
       const prev = last.get(key);
       // the rolls of one event never repeat each other
       if (prev?.seq === seq) continue;

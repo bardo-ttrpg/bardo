@@ -125,6 +125,13 @@ export const nameToken = (id: string) => `${OPEN}${id}${CLOSE}`;
 export const resolveNames = (line: string, name: (id: string) => string) =>
   line.replace(TOKEN, (_, id: string) => name(id));
 
+/** `text` with `f` applied to each stretch of it outside its name tokens. */
+export const outsideTokens = (text: string, f: (part: string) => string) =>
+  text
+    .split(/(\uE000[a-z0-9][a-z0-9-]{0,99}\uE001)/)
+    .map((part, i) => (i % 2 === 1 ? part : f(part)))
+    .join("");
+
 /** Text from outside Bardo, with anything that would read as a name token taken out. */
 export const withoutTokens = (text: string) =>
   text.replaceAll(OPEN, "").replaceAll(CLOSE, "");

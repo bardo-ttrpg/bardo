@@ -13,7 +13,7 @@ Now, when an event is decided, one function in core (`perceive`) works out what 
 
 ## Consequences
 
-- Each new event line carries `sights`: one per viewer (the party, and each party character) who perceived anything of it. A sight never holds GM free text or a GM-only value. The entities Bardo names in it are ids (name tokens); a name inside text it keeps (a roll's `about <name>`, campaign text) is redacted when the view is read, as before.
+- Each new event line carries `sights`: one per viewer (the party, and each party character) who perceived anything of it. A sight never holds GM free text or a GM-only value. The entities Bardo names in it are ids (name tokens), and so is every name the viewer had not learned at the event inside the text it keeps (a roll's `about <name>`, a fight's start line, campaign text): a sight holds no hidden name. Secret values in that text are still hidden when the view is read.
 - Names are resolved when a view is read, so learning a name later changes how a line reads, never whether it names someone. So two viewers' sights may differ in an id behind a shown-as the viewer cannot tell apart; the direct noninterference property compares sights as each viewer reads them.
 - A line reads as it was written: a later undo of an earlier event does not reword it.
 - Undo is an event with its own sights, built from the sights of the event it undid.

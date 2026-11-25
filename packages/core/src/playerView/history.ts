@@ -47,8 +47,9 @@ export function playerHistory(
     readonly view: "party" | "character" | "gm";
   },
 ) {
+  const read = (t: string) => readLine(t, namer);
   const undone = undoneIn(log);
-  const found = seenRerolls(log, namer.redact);
+  const found = seenRerolls(log, (t) => readLine(t, namer));
   const warnings: Flag[] = [];
   const flag = (roll: string, of: string, seq: number) => {
     const r = found.get(roll);
@@ -62,7 +63,7 @@ export function playerHistory(
       (s.sight.dice ?? []).map((d) => ({ d, s })),
     );
     const shown = rolls.slice(-opts.limit).map(({ d, s }) => ({
-      ...(d.target === undefined ? {} : { target: namer.redact(d.target) }),
+      ...(d.target === undefined ? {} : { target: read(d.target) }),
       id: d.id,
       seq: s.seq,
       ts: s.ts,
@@ -71,15 +72,15 @@ export function playerHistory(
       who: d.who,
       ...(d.forced
         ? { reason: null, forced: true }
-        : { reason: d.reason === null ? null : namer.redact(d.reason) }),
-      ...(d.label === undefined ? {} : { label: namer.redact(d.label) }),
+        : { reason: d.reason === null ? null : read(d.reason) }),
+      ...(d.label === undefined ? {} : { label: read(d.label) }),
       check: d.check,
       ...(d.table === undefined ? {} : { tableId: d.table }),
-      ...(d.entry === undefined ? {} : { pickText: namer.redact(d.entry) }),
-      ...(d.effect === undefined ? {} : { effect: namer.redact(d.effect) }),
+      ...(d.entry === undefined ? {} : { pickText: read(d.entry) }),
+      ...(d.effect === undefined ? {} : { effect: read(d.effect) }),
       ...(d.mod === undefined || d.modReason === undefined
         ? {}
-        : { mod: d.mod, modReason: namer.redact(d.modReason) }),
+        : { mod: d.mod, modReason: read(d.modReason) }),
       voided: undone.has(s.seq),
       rerollOf: found.get(d.id)?.of ?? null,
     }));
@@ -121,6 +122,7 @@ export function playerHistory(
  */
 export function readSight(s: Sight, namer: Namer) {
   const name = (id: string) => namer.display(id).name;
+  const read = (t: string) => readLine(t, namer);
   return {
     command: s.command,
     line: s.line === null ? null : readLine(s.line, namer),
@@ -130,7 +132,7 @@ export function readSight(s: Sight, namer: Namer) {
     undoes: s.undoes ?? null,
     keys: (s.keys ?? []).map((k) => ({
       id: k.id,
-      key: readKey(k.key, namer.redact, seenReasonKey),
+      key: readKey(k.key, (t) => readLine(t, namer), seenReasonKey),
     })),
     held: (s.held ?? []).map((h) => ({ ...h, holder: name(h.holder) })),
     bookkeeping: s.bookkeeping === true,
@@ -139,14 +141,12 @@ export function readSight(s: Sight, namer: Namer) {
     dice: (s.dice ?? []).map((d) => ({
       ...d,
       who: name(d.who),
-      ...(d.target === undefined ? {} : { target: namer.redact(d.target) }),
-      reason: d.reason === null ? null : namer.redact(d.reason),
-      ...(d.label === undefined ? {} : { label: namer.redact(d.label) }),
-      ...(d.entry === undefined ? {} : { entry: namer.redact(d.entry) }),
-      ...(d.effect === undefined ? {} : { effect: namer.redact(d.effect) }),
-      ...(d.modReason === undefined
-        ? {}
-        : { modReason: namer.redact(d.modReason) }),
+      ...(d.target === undefined ? {} : { target: read(d.target) }),
+      reason: d.reason === null ? null : read(d.reason),
+      ...(d.label === undefined ? {} : { label: read(d.label) }),
+      ...(d.entry === undefined ? {} : { entry: read(d.entry) }),
+      ...(d.effect === undefined ? {} : { effect: read(d.effect) }),
+      ...(d.modReason === undefined ? {} : { modReason: read(d.modReason) }),
     })),
   };
 }

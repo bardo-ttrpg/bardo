@@ -67,9 +67,10 @@ export const viewerOfLens = (lens: Lens): SightViewer =>
   lens.kind === "party" ? PARTY_VIEWER : (lens.viewers[0] ?? PARTY_VIEWER);
 
 /**
- * A lens that names every entity by its name token and redacts nothing: what a sight is written
- * with, so names are resolved as the view knows them when it is read, and nothing a view learns
- * later is frozen into a line.
+ * A lens that names every entity by its name token, and writes every name the view has not
+ * learned inside text as its token too (Lens.tokenize), redacting nothing else: what a sight is
+ * written with, so it holds no hidden name, names are resolved as the view knows them when it is
+ * read, and nothing a view learns later is frozen into a line.
  */
 const tokenLens = (lens: Lens): Lens => ({
   ...lens,
@@ -79,8 +80,8 @@ const tokenLens = (lens: Lens): Lens => ({
       ? { name: nameToken(id) }
       : { id: shown.id, name: nameToken(id) };
   },
-  redact: (t) => t,
-  redactValue: (v) => v,
+  redact: (t) => lens.tokenize(t),
+  redactValue: (v) => (typeof v === "string" ? lens.tokenize(v) : v),
 });
 
 const ids = (x: unknown): string[] =>
@@ -206,7 +207,8 @@ function perceiving(
     const v = view(viewer);
     let out: Sight | null = null;
     if (v !== null && e.undoes !== null) {
-      // an undo is seen as the event it undid was, and only by those who saw something of it
+      // an undo is seen as the event it undid was, and only by those who saw something of it; a
+      // name the viewer learned in that event and unlearns with it is a token again
       const undone = bySeq.get(e.undoes);
       const was =
         undone === undefined || depth > 8
@@ -221,7 +223,7 @@ function perceiving(
               line:
                 was.line === null
                   ? null
-                  : `Undid event ${e.undoes}: ${was.line}`,
+                  : `Undid event ${e.undoes}: ${v.real.tokenize(was.line)}`,
               names: [],
               rolls: [...e.rolls],
               undoes: e.undoes,
@@ -315,7 +317,7 @@ function sidesShown(lens: Lens, e: EventLine) {
     typeof target === "string" &&
     typeof targetName === "string" &&
     rollPerceives(e.data, lens.viewers, target)
-      ? namePart(targetName)
+      ? namePart(lens.tokenize(targetName))
       : null;
   return { who: side(who), vs: side(vs), target: about };
 }
@@ -329,7 +331,8 @@ function sidesShown(lens: Lens, e: EventLine) {
 function keyOf(r: RollLine, e: EventLine, lens: Lens): string {
   const sides = e.data;
   const shown = sidesShown(lens, e);
-  const label = r.label === undefined ? "" : `|label:${reasonPart(r.label)}`;
+  const label =
+    r.label === undefined ? "" : `|label:${reasonPart(lens.tokenize(r.label))}`;
   const about = [sides.who, sides.vs, sides.target];
   const blind =
     sides.forced === true ||
@@ -345,7 +348,7 @@ function keyOf(r: RollLine, e: EventLine, lens: Lens): string {
           : r.who;
   const table = r.table === undefined ? "" : `table:${r.table}|`;
   if (!blind)
-    return `${who ?? ""}|${r.check ?? ""}|${table}${r.reason === null ? `expr:${r.expr}` : `why:${reasonPart(r.reason)}`}${label}`;
+    return `${who ?? ""}|${r.check ?? ""}|${table}${r.reason === null ? `expr:${r.expr}` : `why:${reasonPart(lens.tokenize(r.reason))}`}${label}`;
   return `${who ?? ""}|${r.check ?? ""}|${table}expr:${r.expr}|sides:${shown.who ?? ""},${shown.vs ?? ""},${shown.target ?? ""}${label}`;
 }
 
@@ -423,23 +426,24 @@ function dieOf(r: RollLine, e: EventLine, lens: Lens): SightDie {
     );
   const target = e.data.roll === r.id ? sidesShown(lens, e).target : null;
   const forced = e.command === "roll" && e.data.forced === true;
+  const text = (t: string) => lens.tokenize(t);
   return {
     id: r.id,
     who: r.who ?? "",
     expr: r.expr,
     total: hidden ? HIDDEN : r.total,
     band: r.band ?? null,
-    reason: forced ? null : r.reason,
+    reason: forced || r.reason === null ? null : text(r.reason),
     ...(forced ? { forced: true as const } : {}),
-    ...(r.label === undefined ? {} : { label: r.label }),
+    ...(r.label === undefined ? {} : { label: text(r.label) }),
     check: r.check,
     ...(r.table === undefined ? {} : { table: r.table }),
-    ...(r.entry === undefined ? {} : { entry: r.entry }),
-    ...(r.effect === undefined ? {} : { effect: r.effect }),
+    ...(r.entry === undefined ? {} : { entry: text(r.entry) }),
+    ...(r.effect === undefined ? {} : { effect: text(r.effect) }),
     ...(r.mod === undefined || r.modReason === undefined
       ? {}
-      : { mod: r.mod, modReason: r.modReason }),
-    ...(target === null ? {} : { target: str(e.data.targetName) ?? "" }),
+      : { mod: r.mod, modReason: text(r.modReason) }),
+    ...(target === null ? {} : { target: text(str(e.data.targetName) ?? "") }),
   };
 }
 

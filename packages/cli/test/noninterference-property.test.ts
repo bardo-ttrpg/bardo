@@ -390,6 +390,8 @@ interface Ev {
 class Run {
   readonly dir = copyExample();
   readonly labels = new Map<number, string>();
+  /** The last event whose sights were checked for hidden names (sightLogs). */
+  namesChecked = 0;
   /** The events undo would take back, latest last, by name. */
   readonly stack: string[] = [];
   #seen = 0;
@@ -441,7 +443,10 @@ class Run {
 
   /**
    * What each viewer perceived, event by event, as stored with the events (ADR 0007): the party's
-   * and each character's sight log, normalized as the views are. Counts what it read in `sights`.
+   * and each character's sight log, raw but for the ids of entities the viewer cannot name, which
+   * read as it names them (people it cannot tell apart read alike), and then as the views read
+   * it. Counts what it read in `sights`. Each event made since the last call must hold no real
+   * name its viewer had not learned (the knowledge now is the knowledge at those events).
    */
   sightLogs() {
     const all = lines(join(this.dir, ".bardo/events.jsonl")) as (Ev & {
@@ -486,6 +491,36 @@ class Run {
           retired,
         },
       );
+      const unnamed = [...entities.keys()].filter((id) => !lens.knows(id));
+      const hiddenNames = [...entities.values()].flatMap((x) =>
+        lens.knows(x.header.id)
+          ? []
+          : [x.header.name, ...(x.header.aliases ?? [])],
+      );
+      const idRe =
+        unnamed.length === 0
+          ? null
+          : new RegExp(
+              `(?<![a-z0-9-])(${unnamed.sort((a, b) => b.length - a.length).join("|")})(?![a-z0-9-])`,
+              "g",
+            );
+      const raw = (x: Sight) => {
+        const json = JSON.stringify(x);
+        return JSON.parse(
+          idRe === null
+            ? json
+            : json.replace(idRe, (id) =>
+                JSON.stringify(`<${lens.display(id).name}>`).slice(1, -1),
+              ),
+        ) as unknown;
+      };
+      for (const e of all) {
+        const sight = e.sights?.by[viewer];
+        if (e.seq <= this.namesChecked || sight === undefined) continue;
+        const json = JSON.stringify(sight).toLowerCase();
+        for (const n of hiddenNames)
+          expect(json, `${viewer} at ${e.seq}`).not.toContain(n.toLowerCase());
+      }
       const log = all.flatMap((e) => {
         const sight = e.sights?.by[viewer];
         return sight === undefined
@@ -493,6 +528,7 @@ class Run {
           : [
               {
                 event: this.labels.get(e.seq) ?? `?${e.seq}`,
+                raw: raw(sight),
                 sight: readSight(sight, lens),
               },
             ];
@@ -500,6 +536,7 @@ class Run {
       sights.read += log.length;
       out.push(`${viewer}\n${this.norm(JSON.stringify(log))}`);
     }
+    this.namesChecked = all.at(-1)?.seq ?? 0;
     return out;
   }
 
