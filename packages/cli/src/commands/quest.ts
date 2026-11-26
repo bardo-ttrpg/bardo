@@ -25,6 +25,7 @@ import { type BardoError, bardoError, fromRefusal } from "../errors.ts";
 import { lensOf, lensSource } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { Committed, Store } from "../store.ts";
+import { clocksSeen, clockText } from "./clock.ts";
 import {
   asFlag,
   calendarOf,
@@ -441,11 +442,24 @@ const questShow = Command.make(
             `No quest has the id “${input.id}”.`,
             "bardo quest list shows the quests.",
           );
+        // the clocks attached to it, in the views that see both
+        const questClocks = (yield* clocksSeen(
+          store,
+          yield* viewSpec(input),
+        )).clocks.filter((c) => c.clockQuest === input.id);
         return {
           command: "quest",
           revision,
           warnings: [],
-          ...erased(v, (d) => gmMark(lens.view, questText(d))),
+          ...erased(questClocks.length ? { ...v, questClocks } : v, (d) =>
+            gmMark(
+              lens.view,
+              [
+                questText(d),
+                ...questClocks.map((c) => `Clock ${clockText(c)}`),
+              ].join("\n"),
+            ),
+          ),
         } satisfies Success;
       }),
       { gm: input.gm },

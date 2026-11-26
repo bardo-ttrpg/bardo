@@ -303,6 +303,23 @@ const SWEEP: Readonly<Record<string, Case>> = {
     args: ["faction", "leave", "the-sickle", "tamsin"],
   },
   "profile --gm": { kind: "view", args: ["profile", "hollis", "--gm"] },
+  "clock --gm": { kind: "view", args: ["clock", "--gm"] },
+  "clock show --gm": {
+    kind: "view",
+    args: ["clock", "show", "harvest", "--gm"],
+  },
+  "clock add --gm": {
+    kind: "hidden",
+    args: ["clock", "add", "The sickle moon", "4", "--gm", "--every", "1d"],
+  },
+  "clock tick --gm": {
+    kind: "hidden",
+    args: ["clock", "tick", "harvest", "--gm"],
+  },
+  "clock tick --gm-reply": {
+    kind: "reply",
+    args: ["clock", "tick", "harvest", "--reason", "a sickle"],
+  },
   "undo --gm-reply": {
     kind: "reply",
     before: [["record", "The cultist sharpens a sickle."]],
@@ -342,6 +359,8 @@ const VIEWS: readonly (readonly string[])[] = [
   ["faction", "show", "the-sickle"],
   ["bond", "hollis"],
   ["bond", "tamsin"],
+  ["clock"],
+  ["clock", "show", "harvest"],
 ];
 
 const norm = (s: string) =>
@@ -379,6 +398,9 @@ const play = async (between: readonly (readonly string[])[]) => {
   await must(dir, ["module", "on", "factions"]);
   await must(dir, ["add", "faction", "The Sickle", "--id", "the-sickle"]);
   await must(dir, ["faction", "join", "the-sickle", "tamsin"]);
+  // no --every: a public clock's next tick the party sees shows what a --gm tick did, as a
+  // counter's does
+  await must(dir, ["clock", "add", "The harvest", "6", "--id", "harvest"]);
   await must(dir, [
     "table",
     "add",

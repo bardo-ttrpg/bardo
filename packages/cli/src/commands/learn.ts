@@ -1,8 +1,10 @@
 import {
   conditionBelief,
   decideLearn,
+  defaultEngine,
   type Entity,
   heldHistory,
+  parseEngine,
   retiredOf,
 } from "@bardo/core";
 import { Effect } from "effect";
@@ -112,6 +114,10 @@ export const learn = Command.make(
             ? null
             : heldHistory((yield* store.logs).events.lines);
         const quests = li.quest === null ? [] : yield* questsOf(store);
+        const clocks =
+          li.secret === null
+            ? []
+            : ((parseEngine(yield* store.state) ?? defaultEngine).clocks ?? []);
         const view =
           li.secret === null
             ? undefined
@@ -127,6 +133,7 @@ export const learn = Command.make(
               entities,
               knowledge: k,
               quests,
+              clocks,
               ...(view ? { view } : {}),
               ...(held
                 ? {

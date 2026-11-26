@@ -22,6 +22,7 @@ import {
   MAX_TOLD_LEARNERS,
   type Told,
 } from "../state.ts";
+import { PROGRESS_KEY, type ProgressClock } from "../story/clocks.ts";
 import type { Quest } from "../story/quests.ts";
 import { timerOf } from "../time/timers.ts";
 import {
@@ -127,6 +128,8 @@ export function decideLearn(
       readonly entities: ReadonlyMap<string, Entity>;
       readonly retired: readonly Protected[];
     };
+    /** The progress clocks, for --secret <clock>:progress. */
+    readonly clocks?: readonly ProgressClock[];
     /** For --condition: whether the learner believes the holder has it now (conditionBelief). */
     readonly believes?: (holder: string, condition: string) => boolean;
   },
@@ -202,16 +205,25 @@ export function decideLearn(
     if (at < 1 || key === "")
       return refuse("USAGE", "--secret takes <entity>:<key>.");
     const header = world.entities.get(owner)?.header;
-    if (header === undefined)
+    // a public progress clock's value is a fact of the clock (<clock>:progress); a GM clock is
+    // no player view's, and nobody learns it
+    const clock =
+      header === undefined && key === PROGRESS_KEY
+        ? (world.clocks ?? []).find((c) => c.id === owner && c.gm !== true)
+        : undefined;
+    if (header === undefined && clock === undefined)
       return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);
-    const value = Object.hasOwn(header.secret, key)
-      ? header.secret[key]
-      : undefined;
+    const value =
+      header !== undefined && Object.hasOwn(header.secret, key)
+        ? header.secret[key]
+        : undefined;
     // An open fact is learned the same way: being told of it, after a change it did not see.
     const open =
-      value === undefined && Object.hasOwn(header.facts, key)
-        ? header.facts[key]
-        : undefined;
+      clock !== undefined
+        ? clock.value
+        : value === undefined && header && Object.hasOwn(header.facts, key)
+          ? header.facts[key]
+          : undefined;
     const known = value ?? open;
     if (known === undefined)
       return refuse("UNKNOWN_SECRET", `“${owner}” has no secret “${key}”.`);

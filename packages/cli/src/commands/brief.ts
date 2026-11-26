@@ -71,6 +71,7 @@ import { bardoError } from "../errors.ts";
 import { lensOf, lensSource } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
+import { clocksSeen, clockText } from "./clock.ts";
 import { fightLines } from "./fight.ts";
 import { peopleView } from "./people.ts";
 import { questsOf } from "./quest.ts";
@@ -327,6 +328,17 @@ export const brief = Command.make(
             { open: true },
           ).map(questLine),
           priority: 4,
+        });
+        // the progress clocks the view knows of, near full first
+        const clocks = [...(yield* clocksSeen(store, v.spec)).clocks].sort(
+          (a, b) =>
+            b.clockValue / b.clockSegments - a.clockValue / a.clockSegments ||
+            (a.clockId < b.clockId ? -1 : 1),
+        );
+        sections.push({
+          title: "Clocks",
+          lines: clocks.map(clockText),
+          priority: 5,
         });
         sections.push({
           title: "Open threads",
@@ -646,6 +658,8 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
         title: t.threadText,
         text: [t.threadOutcome ?? "", ...t.threadClues].join(" "),
       });
+    for (const c of (yield* clocksSeen(store, v.spec)).clocks)
+      add({ kind: "clock", id: c.clockId, title: c.clockName, text: "" });
     for (const c of clueList(lens, story))
       add({
         kind: "clue",

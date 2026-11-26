@@ -74,6 +74,12 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "faction show": VIEW,
   "faction join": SECRET_REPLY,
   "faction leave": SECRET_REPLY,
+  // M11: progress clocks: --gm makes a GM clock, or a tick nobody sees
+  clock: VIEW,
+  "clock show": VIEW,
+  "clock add": SECRET,
+  "clock tick": SECRET_REPLY,
+  "clock remove": NONE,
   record: SECRET_REPLY,
   // changes with no secret form: --gm is not accepted, --gm-reply is the GM's full reply
   "time advance": REPLY,

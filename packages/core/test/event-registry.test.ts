@@ -31,7 +31,7 @@ const M10_WORDS =
 // The words M11 (profiles, bonds, factions and progress clocks) added: compound keys, and the
 // fixed values player text prints (command names, the attitudes), reserved since.
 const M11_WORDS =
-  "profile bond bonds toward attitude hostile unfriendly wary neutral friendly loyal devoted faction factions member members rank reputation towardname bondline bondunchanged profilenotes memberof memberline memberunchanged factionlist factionid factionname factionmembers factionbonds factionreputation";
+  "profile bond bonds toward attitude hostile unfriendly wary neutral friendly loyal devoted faction factions member members rank reputation towardname bondline bondunchanged profilenotes memberof memberline memberunchanged factionlist factionid factionname factionmembers factionbonds factionreputation full clocklist clockid clockname clockvalue clocksegments clockfull clockevery clockquest clockthread clockfaction clockline clockticks questclocks threadclocks factionclocks";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
@@ -175,6 +175,8 @@ describe("what consumers ask the registry instead of an event's command (review 
   it("names the events that change facts and the ones that take people places", () => {
     expect(having((k) => k.facts !== undefined)).toEqual([
       "bond/*",
+      "clock/add",
+      "clock/tick",
       "faction/join",
       "faction/leave",
       "set/*",

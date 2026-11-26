@@ -18,6 +18,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
 import type { Success } from "../output.ts";
 import type { Store } from "../store.ts";
+import { clocksSeen, clockText } from "./clock.ts";
 import { type PeopleView, peopleView } from "./people.ts";
 import {
   asFlag,
@@ -185,12 +186,23 @@ const show = Command.make(
             `No faction the view knows of has the id “${input.id}”.`,
             "bardo faction lists them.",
           );
+        // the clocks attached to it, in the views that see both
+        const factionClocks = (yield* clocksSeen(
+          store,
+          yield* viewSpec(input),
+        )).clocks.filter((c) => c.clockFaction === input.id);
         return {
           command: "faction",
           revision: (yield* store.state).revision,
-          data: f,
+          data: factionClocks.length ? { ...f, factionClocks } : f,
           warnings: [],
-          text: gmMark(v.lens.view, factionText(f)),
+          text: gmMark(
+            v.lens.view,
+            [
+              factionText(f),
+              ...factionClocks.map((c) => `Clock ${clockText(c)}`),
+            ].join("\n"),
+          ),
         } satisfies Success;
       }),
       { gm: input.gm },

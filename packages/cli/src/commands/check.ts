@@ -5,6 +5,7 @@ import {
   CLUES_DIR,
   type Claim,
   checkCampaign,
+  clockWarnings,
   decideAccept,
   defaultEngine,
   ERROR_CODES,
@@ -15,6 +16,7 @@ import {
   isRecord,
   knownEntities,
   lastTouches,
+  minutesPerDay,
   modulesOn,
   NOTES_HEADING,
   openMainQuest,
@@ -363,7 +365,18 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
             ...beliefWithoutTruthWarnings(e.header.id, k.success.claims, map),
           );
       }
-    if (gm) beliefs.push(...profileWarnings(map, events.lines));
+    if (gm) {
+      beliefs.push(...profileWarnings(map, events.lines));
+      beliefs.push(
+        ...clockWarnings(parseEngine(st) ?? defaultEngine, {
+          events: events.lines,
+          quests,
+          threads: parsedFiles(THREADS_DIR, parseThread),
+          entities: map,
+          minutesPerDay: minutesPerDay(calendar),
+        }),
+      );
+    }
     return {
       errors: [...records, ...zero.errors],
       warnings: [...zero.warnings, ...issues, ...story, ...beliefs],

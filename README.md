@@ -19,10 +19,17 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Only what your game needs**
 
-- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, fights with a turn order, and an oracle for solo play.
+- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, fights with a turn order, the world's factions, and an oracle for solo play.
 - Session zero lists each module with what it is good for; you can switch one on or off at any time (`bardo module on world`), and switching one off keeps its files.
 - The agent's guide covers only the core and the modules that are on, and keeps your own notes when Bardo writes it again.
 - Campaigns made before modules keep everything they had, and Bardo upgrades them by itself. A module added later starts off.
+
+**People, factions and clocks**
+
+- Each person can have a profile the agent plays them by: personality, motive, goal, fear and voice. It is the GM's alone; your own character's is yours to read.
+- Bonds: how someone feels about someone, from hostile to devoted, with a short note. You see a bond change when you are there to see it, and learn the rest the way you learn anything else.
+- Factions (a module): guilds, cults and houses, who belongs to which, spies included, what each thinks of the party, and what they are working toward. A spy looks like anyone else until you find them out.
+- Progress clocks: a count of segments toward something, like a ritual or a rival's plan. A clock can count down with time ("the ritual completes in 6 days"), and a GM clock stays hidden.
 
 **A story with a purpose**
 

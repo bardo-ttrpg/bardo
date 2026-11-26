@@ -2,8 +2,10 @@ import {
   type DistrustOutput,
   decideDistrust,
   decideTell,
+  defaultEngine,
   type EventLine,
   type Lens,
+  parseEngine,
   standingAt,
   type TellOutput,
   undoneSeqs,
@@ -106,6 +108,8 @@ export const tell = Command.make(
           id: q.id,
           title: q.title,
         }));
+        const clocks =
+          (parseEngine(yield* store.state) ?? defaultEngine).clocks ?? [];
         const r = yield* store.commitWitnessed(({ ctx, knowledge }) =>
           decideTell(
             {
@@ -120,6 +124,7 @@ export const tell = Command.make(
               entities: standingAt(map, calendar, ctx.minute),
               knowledge,
               quests,
+              clocks,
             },
             ctx,
           ),

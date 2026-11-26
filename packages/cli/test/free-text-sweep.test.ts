@@ -189,6 +189,17 @@ const NO_FREE_TEXT: readonly string[] = [
   "faction join <member>",
   "faction leave <faction>",
   "faction leave <member>",
+  "clock --as",
+  "clock show <id>",
+  "clock show --as",
+  "clock add --id",
+  "clock add --quest",
+  "clock add --faction",
+  "clock add --thread",
+  "clock add --every",
+  "clock tick <id>",
+  "clock tick <n>",
+  "clock remove <id>",
 ];
 
 /** Text the party may read by design, each with why. Some are also swept, in their GM-only form. */
@@ -256,6 +267,8 @@ const PUBLIC: Readonly<Record<string, string>> = {
     "a bond's note, seen with the bond by those who see it change; a --gm one is swept",
   "faction join --rank":
     "a member's rank, seen by those who see them join; a spy's is swept",
+  "clock add <name>":
+    "a public clock's name is the party's; a GM clock's is swept",
 };
 
 interface Case {
@@ -507,6 +520,20 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
         ["add", "faction", "The Red Hand", "--id", "red-hand"],
       ],
       args: ["faction", "join", "red-hand", "hollis", "--gm", "--rank", "<T>"],
+    },
+  ],
+  "clock add <name>": [
+    {
+      name: "a GM clock",
+      args: ["clock", "add", "<T>", "4", "--gm", "--id", "gmclock"],
+    },
+  ],
+  "clock tick --reason": [
+    {
+      name: "a public clock's tick",
+      seen: true,
+      before: [["clock", "add", "The harvest", "4", "--id", "harvest"]],
+      args: ["clock", "tick", "harvest", "--reason", "<T>"],
     },
   ],
   "set --reason": [

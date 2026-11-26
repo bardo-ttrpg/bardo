@@ -122,6 +122,12 @@ export function decideTell(
       readonly id: string;
       readonly title: string;
     }[];
+    /** The progress clocks, for --about a public clock (its value is a fact of it). */
+    readonly clocks?: readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly gm?: true;
+    }[];
   },
   ctx: CommitContext,
 ): Plan<TellOutput> | Noop<TellOutput> | Refusal {
@@ -144,11 +150,14 @@ export function decideTell(
     return refuse("USAGE", "Nobody tells themselves.");
   const subject = world.entities.get(input.about);
   const quest = (world.quests ?? []).find((q) => q.id === input.about);
-  if (!subject && !quest)
+  const clock = (world.clocks ?? []).find(
+    (c) => c.id === input.about && c.gm !== true,
+  );
+  if (!subject && !quest && !clock)
     return refuse(
       "UNKNOWN_ENTITY",
       `Nothing has the id “${input.about}”.`,
-      "--about takes an entity or a quest.",
+      "--about takes an entity, a quest or a progress clock.",
     );
   if (input.reason !== null && !validLine(input.reason))
     return refuse(
@@ -182,7 +191,9 @@ export function decideTell(
       ]
     : quest
       ? [quest.title]
-      : [];
+      : clock
+        ? [clock.name]
+        : [];
   const voiced = voicedClaims(
     world.knowledge(input.teller).claims,
     input.teller,

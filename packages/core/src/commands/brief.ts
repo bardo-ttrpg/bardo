@@ -98,6 +98,7 @@ export const SEARCH_KINDS = [
   "table",
   "rule",
   "session",
+  "clock",
 ] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 export const MAX_SEARCH_RESULTS = 50;

@@ -1,7 +1,9 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { isValidId, slugify } from "../campaign/path.ts";
-import { type Refusal, refuse } from "../errors.ts";
+import { type Refusal, refuse, type Warning } from "../errors.ts";
+import type { EventLine } from "../log/events.ts";
 import type { FactChange } from "../log/factChanges.ts";
+import type { EngineState } from "../state.ts";
 import {
   clockLine,
   clockValue,
@@ -361,4 +363,61 @@ export function tickClocks(
     };
   });
   return { ticked, clocks: after };
+}
+
+/** How long a clock may stand full, with nothing done about it, before check asks (CLOCK_STALE): days. */
+export const CLOCK_STALE_DAYS = 7;
+
+/**
+ * The GM's warnings about clocks, for `check --gm` alone: a clock full for CLOCK_STALE_DAYS of
+ * game time or more with no clock command on it since it filled (CLOCK_STALE), and a clock
+ * attached to a quest, faction or thread that is gone (CLOCK_DETACHED).
+ */
+export function clockWarnings(
+  engine: EngineState,
+  world: {
+    readonly events: readonly EventLine[];
+    readonly quests: readonly { readonly id: string }[];
+    readonly threads: readonly { readonly id: string }[];
+    readonly entities: ReadonlyMap<string, Entity>;
+    readonly minutesPerDay: number;
+  },
+): Warning[] {
+  const out: Warning[] = [];
+  for (const c of engine.clocks ?? []) {
+    if (
+      c.filled !== undefined &&
+      c.filledAt !== undefined &&
+      engine.clock - c.filledAt >= CLOCK_STALE_DAYS * world.minutesPerDay &&
+      !world.events.some(
+        (e) =>
+          e.seq > (c.filled ?? 0) &&
+          e.undoes === null &&
+          e.command === "clock" &&
+          e.data.id === c.id,
+      )
+    )
+      out.push({
+        code: "CLOCK_STALE",
+        message: `Clock ${c.id} (${c.name}) has been full for ${CLOCK_STALE_DAYS} days or more and nothing was done: let what it counted toward happen, tick it back, or remove it.`,
+      });
+    const gone = [
+      c.quest !== undefined && !world.quests.some((q) => q.id === c.quest)
+        ? `quest ${c.quest}`
+        : null,
+      c.thread !== undefined && !world.threads.some((t) => t.id === c.thread)
+        ? `thread ${c.thread}`
+        : null,
+      c.faction !== undefined &&
+      world.entities.get(c.faction)?.header.kind !== "faction"
+        ? `faction ${c.faction}`
+        : null,
+    ].filter((x): x is string => x !== null);
+    if (gone.length)
+      out.push({
+        code: "CLOCK_DETACHED",
+        message: `Clock ${c.id} is attached to ${gone.join(" and ")}, which is gone: remove the clock, or add it again attached to what it belongs to.`,
+      });
+  }
+  return out;
 }

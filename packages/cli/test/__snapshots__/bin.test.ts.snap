@@ -45,6 +45,7 @@ SUBCOMMANDS
   profile      A person's profile: personality, motive, goal, fear, voice; the GM's (a party character's is the party's)
   bond         A bond: how someone feels about someone (hostile to devoted); whoever is there sees it change. Without an attitude: their bonds
   faction      The factions the view knows of, and what each thinks of the party (factions module)
+  clock        The progress clocks the view knows of, near full first; add, tick, show, remove
   give         Hand a thing over, or put it down at a place; --count splits a stack; witnesses learn it
   record       Record what happened; everyone present learns it
   learn        One character learns (or forgets) one thing, privately

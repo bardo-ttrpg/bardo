@@ -85,6 +85,7 @@ export const NEWLY_RESERVED: readonly string[] = [
   "members",
   "rank",
   "reputation",
+  "full",
 ];
 
 const words = (...lines: readonly string[]) =>
@@ -159,6 +160,9 @@ export const CORE: ModuleSpec = {
     "brief search wordcap briefwords briefsections briefsection brieflines omittedlines searchhits hittitle hitsnippet hitmatched unnamed",
     // M11: profiles and bonds (their plain words are in NEWLY_RESERVED)
     "towardname bondline bondunchanged profilenotes memberof memberline memberunchanged",
+    // M11: progress clocks
+    "clocklist clockid clockname clockvalue clocksegments clockfull clockevery clockquest",
+    "clockthread clockfaction clockline clockticks questclocks threadclocks factionclocks",
     // M10 fixes: the fixed values player text prints. History names each event's command, search
     // each result's kind, and quest views each quest's kind and status.
     ...NEWLY_RESERVED,

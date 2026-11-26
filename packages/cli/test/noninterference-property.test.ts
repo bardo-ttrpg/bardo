@@ -248,6 +248,10 @@ const gmStory = fc.constantFrom(
   { kind: "spy" as const },
   { kind: "spyfar" as const },
   { kind: "repute" as const },
+  // M11: a GM clock with a deadline that ticks as time passes, and a tick of one (a --gm tick of
+  // a public clock is left out, as counters are: the next tick the party sees shows it)
+  { kind: "gmclock" as const },
+  { kind: "gmuntick" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -409,6 +413,9 @@ const VIEWS = (): string[][] => [
   ["faction", "show", "red-hand"],
   ["faction", "show", "red-hand", "--as", "tamsin"],
   ["bond", "red-hand"],
+  ["clock"],
+  ["clock", "--as", "wren"],
+  ["search", "the", "--kind", "clock"],
 ];
 
 interface Ev {
@@ -595,6 +602,29 @@ const setup = async (r: Run, mixed: boolean) => {
   await must("add", "faction", "The Red Hand", "--id", "red-hand");
   await must("faction", "join", "red-hand", "tamsin");
   await must("bond", "red-hand", "party", "wary");
+  // M11: a public countdown and a GM clock both runs share, which the second's GM ticks back
+  await must(
+    "clock",
+    "add",
+    "The harvest",
+    "6",
+    "--id",
+    "harvest",
+    "--every",
+    "30m",
+  );
+  if (mixed)
+    await must(
+      "clock",
+      "add",
+      "The plan",
+      "8",
+      "--id",
+      "plan",
+      "--gm",
+      "--every",
+      "15m",
+    );
   await must("fight", "settings", "--round", "1m", "--defeat", "hp<=0");
   for (const name of ["Vask", "Mira"])
     await must(
@@ -754,6 +784,16 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   spy: ["faction", "join", "red-hand", "hollis", "--gm", "--rank", "fence"],
   spyfar: ["faction", "join", "red-hand", "vask", "--gm"],
   repute: ["bond", "red-hand", "party", "devoted", "--gm"],
+  gmclock: [
+    "clock",
+    "add",
+    `The ${GM_WORDS} floods`,
+    "5",
+    "--gm",
+    "--every",
+    "20m",
+  ],
+  gmuntick: ["clock", "tick", "plan", "-1", "--gm"],
   profile: [
     "profile",
     "hollis",
@@ -1147,6 +1187,19 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain(TIME),
       after({ kind: "move", who: "hollis", to: "square" }, { kind: "spyfar" }),
       plain({ kind: "move", who: "hollis", to: "lantern-inn" }),
+      plain(UNDO),
+    ],
+  ],
+  // M11: GM clocks tick through the GM side of the schedule as time passes, beside the
+  // party's countdown: no player view shows, counts or defers anything for them
+  [
+    [
+      after(JAB, { kind: "gmclock" }, { kind: "gmclock" }, { kind: "gmclock" }),
+      after({ kind: "time", span: "40m" }, { kind: "gmuntick" }),
+      plain({ kind: "travel", to: "square" }),
+      plain({ kind: "fight", action: "start" }),
+      plain({ kind: "fight", action: "turn" }),
+      plain({ kind: "fight", action: "end" }),
       plain(UNDO),
     ],
   ],

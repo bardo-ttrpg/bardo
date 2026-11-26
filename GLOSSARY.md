@@ -103,6 +103,36 @@ _Avoid_: system, plugin, feature, add-on
 The tabletop RPG a campaign plays and its rules, published or homebrew.
 _Avoid_: system (in the sense of a rules system), ruleset
 
+## People
+
+**Profile**:
+How the GM plays a person or a faction: their personality, motive, goal, fear and voice, or a faction's goal, resources and methods. It is the GM's, not something the party knows; a player character's profile is the player's own notes.
+_Avoid_: personality sheet, character card
+
+**Bond**:
+How one person or faction feels about another, or about the whole party, with a short note. A bond runs one way: how Wren feels about Ide may differ from how Ide feels about Wren.
+_Avoid_: relationship score, disposition
+
+**Attitude**:
+Where a bond stands on its fixed scale: hostile, unfriendly, wary, neutral, friendly, loyal or devoted.
+_Avoid_: mood, opinion
+
+**Faction**:
+A group in the world that acts as one: a guild, a cult, a noble house, a crown. A faction is the world's and stands nowhere; it is not a side in a fight.
+_Avoid_: side, team, party
+
+**Member**:
+A person who belongs to a faction, with a rank or without. A secret member is a spy: the party takes them for someone who belongs to no one until it learns otherwise.
+_Avoid_: agent, affiliate
+
+**Reputation**:
+What a faction thinks of a character or of the whole party: its bond toward them. Word of it gets around.
+_Avoid_: standing, fame, renown
+
+**Progress clock**:
+A count of segments, from 2 to 12, toward something that will happen when it is full, such as a ritual or a rival's plan. It fills by hand, or by itself as time passes; a GM clock is the GM's alone.
+_Avoid_: timer, countdown (a countdown is one use of a clock), tracker
+
 ## Play
 
 **Player**:
