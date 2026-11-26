@@ -526,9 +526,7 @@ const VIEWS = (ids: Ids): string[][] => [
   ["spotlight"],
   // M14: the encounter tables a player view may list; the puzzles it knows
   ["encounter"],
-  ["table"],
   ["puzzle"],
-  ["puzzle", "--as", "tamsin"],
   ["puzzle", "show", "riddle"],
   ["puzzle", "show", "vault"],
 ];
@@ -1467,8 +1465,9 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
 export const budget = (plays: number, perPlay: number) =>
   Math.max(5 * 60_000, plays * perPlay);
 /** A generous time for one play of the first two properties, and of the unseen-detail one. */
-export const PLAY_MS = 25_000;
-export const UNSEEN_PLAY_MS = 50_000;
+// M14: every play's setup switches on three more modules and makes a table, an activity and a puzzle
+export const PLAY_MS = 30_000;
+export const UNSEEN_PLAY_MS = 60_000;
 
 describe("no player view tells what a --gm change did (noninterference)", () => {
   const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);

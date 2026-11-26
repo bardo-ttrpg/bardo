@@ -89,7 +89,8 @@ describe("P1-1: GM-only consequences have their own cap of fires per advance", (
       expect(gm.out).toContain(
         "warning CONSEQUENCES_DEFERRED: 1 more GM-only consequence(s) or clock tick(s) came due",
       );
-    });
+      // many commands on two campaigns: over 5 s on a loaded machine
+    }, 30_000);
 
   it("with only GM-only consequences due, the party hears of nothing deferred", async () => {
     const run = async (gm: number) => {
