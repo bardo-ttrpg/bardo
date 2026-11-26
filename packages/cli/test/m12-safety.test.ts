@@ -159,9 +159,11 @@ describe("limits are a list", () => {
         },
       ),
     );
+    // a file that does not read still names the limits that do, for the views to show
     expect(parseLimits("# Limits\n- line 1: x\n")).toEqual({
       ok: false,
       issues: ["BAD_HEADER"],
+      limits: [{ id: 1, kind: "line", text: "x" }],
     });
     expect(answerAsLine(null)).toBeNull();
   });
@@ -273,5 +275,190 @@ describe("check's line net", () => {
         .length,
     ).toBe(1);
     expect(lineWarnings([], [{ what: "x", text: "children" }])).toEqual([]);
+  });
+});
+
+describe("the limits answer joins the list (review m12 P1-2)", () => {
+  it("on a new campaign, setup answer limits heads scene, brief and setup, and the list holds it", async () => {
+    const dir = await fresh();
+    const r = await bardoIn(
+      dir,
+      "setup",
+      "answer",
+      "limits",
+      "no spiders, no harm to children",
+    );
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.stdout).toContain("line 1: no spiders, no harm to children");
+    for (const view of [["scene"], ["brief"], ["setup"]]) {
+      const out = (await bardoIn(dir, ...view)).stdout;
+      const at = out.indexOf("line 1: no spiders, no harm to children");
+      expect(at, view.join(" ")).toBeGreaterThanOrEqual(0);
+      expect(out.slice(0, at), view.join(" ")).not.toMatch(/\n.*\n.*\n.*\n/);
+    }
+    expect((await bardoIn(dir, "limits", "--json")).json?.data).toEqual({
+      limitList: [
+        { id: 1, kind: "line", text: "no spiders, no harm to children" },
+      ],
+      limitsFromAnswer: false,
+    });
+    // undo takes the answer and its limit back together
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
+    expect((await bardoIn(dir, "limits", "--json")).json?.data).toEqual({
+      limitList: [],
+      limitsFromAnswer: false,
+    });
+  });
+
+  it("an answer joins a list that has limits already, once; a new answer joins too; none adds nothing", async () => {
+    const dir = await fresh();
+    await bardoIn(dir, "limits", "add", "veil", "torture");
+    await bardoIn(dir, "setup", "answer", "limits", "no rats");
+    await bardoIn(dir, "setup", "answer", "limits", "--you-decide");
+    await bardoIn(dir, "setup", "answer", "limits", "no rats");
+    await bardoIn(dir, "setup", "answer", "limits", "None");
+    const list = parseLimits(
+      readFileSync(join(dir, "story/limits.md"), "utf8"),
+    );
+    expect(
+      list.ok && list.limits.map((l) => `${l.kind} ${l.id}: ${l.text}`),
+    ).toEqual([
+      "veil 1: torture",
+      "line 2: no rats",
+      "line 3: The GM keeps to common limits: no sexual content, no harm to children, no cruelty in detail.",
+    ]);
+  });
+
+  it("every answer leaves the list holding it or saying why not (property)", async () => {
+    const words = fc.constantFrom(
+      "spiders",
+      "rats",
+      "fire",
+      "drowning",
+      "gore",
+    );
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(
+          fc.oneof(
+            fc.record({ kind: fc.constant("answer" as const), text: words }),
+            fc.record({ kind: fc.constant("add" as const), text: words }),
+            fc.constant({ kind: "remove" as const }),
+          ),
+          { minLength: 1, maxLength: 5 },
+        ),
+        async (steps) => {
+          const dir = await fresh();
+          for (const s of steps) {
+            if (s.kind === "remove") {
+              await bardoIn(dir, "limits", "remove", "1");
+              continue;
+            }
+            const r =
+              s.kind === "answer"
+                ? await bardoIn(dir, "setup", "answer", "limits", s.text)
+                : await bardoIn(dir, "limits", "add", "line", s.text);
+            expect(r.code, r.stdout + r.stderr).toBe(0);
+            if (s.kind === "answer" && !r.stdout.startsWith("Unchanged"))
+              expect((await bardoIn(dir, "scene")).stdout).toContain(
+                `: ${s.text}`,
+              );
+          }
+        },
+      ),
+      { numRuns: 6 },
+    );
+  }, 120_000);
+});
+
+describe("an unreadable limits or players file (review m12 P2-1)", () => {
+  it("one bad item: check errors and --accept refuses; scene and brief show what reads and say the file does not; limits add says how to fix it", async () => {
+    const dir = example();
+    await bardoIn(dir, "limits", "add", "line", "spiders");
+    writeFileSync(
+      join(dir, "story/limits.md"),
+      "# Limits\n<!-- bardo:limits v1 -->\n- line 1: spiders\n- veil three: romance\n",
+    );
+    const check = await bardoIn(dir, "check", "--json");
+    expect(check.code).toBe(2);
+    expect(check.stdout).toContain("BAD_FILE");
+    expect(check.stdout).toContain(
+      "story/limits.md cannot be read (BAD_LIMIT)",
+    );
+    const accept = await bardoIn(dir, "check", "--accept", "--json");
+    expect(accept.stdout).toContain("CHECK_FAILED");
+    for (const view of [["scene"], ["brief"], ["setup"]]) {
+      const out = (await bardoIn(dir, ...view)).stdout;
+      expect(out, view.join(" ")).toContain("line 1: spiders");
+      expect(out, view.join(" ")).toContain(
+        "story/limits.md cannot be read, so these may not be all the limits",
+      );
+    }
+    const add = await bardoIn(dir, "limits", "add", "line", "gore", "--json");
+    expect(add.stdout).toContain("BAD_FILE");
+    expect(add.stdout).toContain("- veil <n>: <text>");
+    // fixed by hand as it says: the safety edits work again
+    writeFileSync(
+      join(dir, "story/limits.md"),
+      "# Limits\n<!-- bardo:limits v1 -->\n- line 1: spiders\n- veil 2: romance\n",
+    );
+    expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
+    expect((await bardoIn(dir, "limits", "add", "line", "gore")).code).toBe(0);
+    expect((await bardoIn(dir, "scene")).stdout).toContain(
+      "line 1: spiders; veil 2: romance; line 3: gore",
+    );
+  });
+
+  it("a limits file of the table's own notes: check names it, every view says so, and moving it aside brings the answer back", async () => {
+    const dir = await fresh();
+    await bardoIn(dir, "setup", "answer", "limits", "no spiders");
+    writeFileSync(
+      join(dir, "story/limits.md"),
+      "# Limits\n\nNotes from our first night: no spiders, romance off-screen.\n",
+    );
+    const check = await bardoIn(dir, "check");
+    expect(check.stdout).toContain("BAD_HEADER");
+    expect(check.stdout).toContain("move them to another file");
+    for (const view of [["scene"], ["brief"]])
+      expect((await bardoIn(dir, ...view)).stdout).toContain(
+        "story/limits.md cannot be read",
+      );
+    const add = await bardoIn(
+      dir,
+      "limits",
+      "add",
+      "veil",
+      "romance",
+      "--json",
+    );
+    expect(add.stdout).toContain("move them to another file");
+    const { renameSync } = await import("node:fs");
+    renameSync(join(dir, "story/limits.md"), join(dir, "notes.md"));
+    expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
+    expect((await bardoIn(dir, "scene")).stdout).toContain(
+      "line 1: no spiders",
+    );
+    expect((await bardoIn(dir, "limits", "add", "veil", "romance")).code).toBe(
+      0,
+    );
+  });
+
+  it("a players file that does not read: check errors and --accept does not adopt it", async () => {
+    const dir = example();
+    await bardoIn(dir, "module", "on", "players");
+    await bardoIn(dir, "player", "add", "Mara", "--plays", "wren");
+    writeFileSync(
+      join(dir, "story/players.md"),
+      readFileSync(join(dir, "story/players.md"), "utf8").replace(
+        "(plays wren)",
+        "(plays)",
+      ),
+    );
+    const check = await bardoIn(dir, "check", "--json");
+    expect(check.code).toBe(2);
+    expect(check.stdout).toContain("story/players.md cannot be read");
+    expect(
+      (await bardoIn(dir, "check", "--accept", "--json")).stdout,
+    ).toContain("CHECK_FAILED");
   });
 });

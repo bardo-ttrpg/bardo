@@ -34,6 +34,7 @@ import {
 } from "../log/events.ts";
 import { isModuleOn, unknownModules } from "../modules/enabled.ts";
 import { NEWLY_RESERVED } from "../modules/modules.ts";
+import { PLAYERS_PATH, parsePlayers } from "../players/players.ts";
 import { seenRerolls } from "../playerView/rerolls.ts";
 import {
   GROWTH_ISSUE_TEXT,
@@ -42,6 +43,7 @@ import {
   ruleKindOf,
 } from "../rules/growth.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
+import { LIMITS_PATH, limitsIssueText, parseLimits } from "../safety/limits.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import type { SeenEvent } from "../sight/sight.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
@@ -637,6 +639,23 @@ export function checkCampaign(input: CheckInput): CheckReport {
         "BAD_FILE",
         `The quests do not read (${q.issues.join(", ")}).`,
         QUESTS_PATH,
+      );
+  }
+  // the table's limits and players: a file Bardo cannot read is an error, so check --accept never
+  // adopts one (review m12 P2-1)
+  const limitsText = textOf(LIMITS_PATH);
+  if (limitsText !== null) {
+    const l = parseLimits(limitsText);
+    if (!l.ok) err("BAD_FILE", limitsIssueText(l.issues), LIMITS_PATH);
+  }
+  const playersText = textOf(PLAYERS_PATH);
+  if (playersText !== null) {
+    const p = parsePlayers(playersText);
+    if (!p.ok)
+      err(
+        "BAD_FILE",
+        `${PLAYERS_PATH} cannot be read (${p.issues.join(", ")}): each player is one line such as - ana: Ana (plays wren, tamsin), below the marker line Bardo wrote. Fix it by hand, then run bardo check --accept.`,
+        PLAYERS_PATH,
       );
   }
   const calendarDef = world.calendar;

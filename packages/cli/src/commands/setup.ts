@@ -4,6 +4,8 @@ import {
   decideSetupAsk,
   decideSetupDone,
   isRefusal,
+  LIMITS_QUESTION,
+  limitText,
   MODULES_QUESTION,
   moduleLines,
   readSessionZero,
@@ -25,7 +27,7 @@ import {
   tablesCopiedLine,
 } from "./module.ts";
 import { hasOpenMainQuest } from "./quest.ts";
-import { limitsShown } from "./safety.ts";
+import { limitsRead, limitsShown } from "./safety.ts";
 import { open, run } from "./shared.ts";
 import { tableFiles } from "./table.ts";
 
@@ -184,6 +186,9 @@ const setupAnswer = Command.make(
                   },
                   sz,
                   yield* store.config,
+                  input.id === LIMITS_QUESTION
+                    ? yield* limitsRead(store)
+                    : null,
                 );
               }),
         );
@@ -198,6 +203,11 @@ const setupAnswer = Command.make(
               : `Recorded ${d.questionId} (${d.questionText}): ${d.answerState === "you-decide" ? `left to the GM${d.answerText === null ? "" : `, who chose: ${d.answerText}`}` : d.answerText}`,
             ...("tablesCopied" in d && Array.isArray(d.tablesCopied)
               ? tablesCopiedLine(d.tablesCopied)
+              : []),
+            ...("limitAdded" in d && d.limitAdded
+              ? [
+                  `The limits list now holds it as ${limitText(d.limitAdded)}, which every session shows first. If it names more than one, split it with the player: bardo limits add line|veil "<a few words>" for each, then bardo limits remove ${d.limitAdded.id}.`,
+                ]
               : []),
             ...guideKeptLine(d.guideKept),
             d.nextQuestion

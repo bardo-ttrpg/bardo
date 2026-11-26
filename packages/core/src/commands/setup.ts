@@ -1,5 +1,5 @@
 import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
-import { type Refusal, refuse } from "../errors.ts";
+import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { EVENT_SPECS, eventSpecOf } from "../log/registry.ts";
 import {
@@ -9,6 +9,14 @@ import {
   withModules,
 } from "../modules/enabled.ts";
 import { PLAYERS } from "../players/players.ts";
+import {
+  LIMITS_PATH,
+  type Limit,
+  type Limits,
+  limitsWithAnswer,
+  MAX_LIMITS,
+  serializeLimits,
+} from "../safety/limits.ts";
 import {
   type Answer,
   answerOf,
@@ -177,12 +185,17 @@ export interface SetupAnswerOutput {
     readonly questionText: string;
   } | null;
   readonly status: SessionZero["status"];
+  /** The limits answer, as it joined the list. */
+  readonly limitAdded?: Limit;
 }
 
 const nextOf = (sz: SessionZero) => {
   const n = nextQuestion(sz);
   return n ? { questionId: n.id, questionText: n.title } : null;
 };
+
+/** The question whose answer joins the limits list. */
+export const LIMITS_QUESTION = "limits";
 
 /** The question whose answer may say how many people play (`--players`). */
 export const PARTY_QUESTION = "party";
@@ -197,6 +210,8 @@ export function decideSetupAnswer(
   },
   sz: SessionZero,
   config: CampaignConfig | null = null,
+  /** The limits as they stand, for the limits answer to join (a refusal: the file is unreadable). */
+  limits: Limits | Refusal | null = null,
 ): Plan<SetupAnswerOutput> | Noop<SetupAnswerOutput> | Refusal {
   const players = input.players ?? null;
   if (players !== null && input.id !== PARTY_QUESTION)
@@ -259,6 +274,28 @@ export function decideSetupAnswer(
   };
   if (q.state === answer.state && q.text === answer.text && seated === null)
     return { noop: true, output };
+  // the limits answer joins the list, which every view shows first
+  const joined =
+    q.id === LIMITS_QUESTION && limits !== null && !isRefusal(limits)
+      ? limitsWithAnswer(limits, answer)
+      : null;
+  const warnings: Warning[] =
+    q.id === LIMITS_QUESTION && limits !== null && isRefusal(limits)
+      ? [
+          {
+            code: "LIMITS_UNREADABLE",
+            message: `${LIMITS_PATH} cannot be read, so the answer is not in the list: run bardo check, fix the file as it says, then bardo setup answer limits again.`,
+          },
+        ]
+      : joined?.full
+        ? [
+            {
+              code: "TOO_LARGE",
+              message: `The list holds ${MAX_LIMITS} limits, so the answer is not in it: remove one (bardo limits remove <id>), then bardo setup answer limits again.`,
+            },
+          ]
+        : [];
+  const limitAdded = joined?.added ?? null;
   return plan({
     command: "setup",
     summary:
@@ -272,14 +309,19 @@ export function decideSetupAnswer(
       replaced: q.state !== "open",
       ...(players === null ? {} : { players }),
       ...(seated === null ? {} : { modules: modulesOn(seated) }),
+      ...(limitAdded === null ? {} : { limit: limitAdded }),
     },
     changes: [
       { path: SESSION_ZERO_PATH, content: serializeSessionZero(after) },
       ...(seated === null
         ? []
         : [{ path: "bardo.json", content: serializeConfig(seated) }]),
+      ...(limitAdded === null || joined === null
+        ? []
+        : [{ path: LIMITS_PATH, content: serializeLimits(joined.list) }]),
     ],
-    output,
+    warnings,
+    output: { ...output, ...(limitAdded === null ? {} : { limitAdded }) },
   });
 }
 

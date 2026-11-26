@@ -745,8 +745,9 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       command: "setup",
       module: "core",
       gate: "build",
-      // The modules answer switches the modules it names on in the same event, with their files.
-      writes: ["session-zero", "config", "table"],
+      // The modules answer switches the modules it names on in the same event, with their files;
+      // the limits answer joins the limits list.
+      writes: ["session-zero", "config", "table", "limits"],
       parse: any,
       player: summary,
     },

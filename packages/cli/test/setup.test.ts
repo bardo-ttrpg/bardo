@@ -412,19 +412,23 @@ describe("the answers in every session", () => {
       "limits",
       "Lines: spiders. Veils: torture.",
     );
-    // M12: a new campaign keeps its limits as a list, which the agent fills from the answer
+    // M12: the answer joins the limits list as one line; the agent splits it with the player
+    expect((await bardoIn(dir, "scene")).stdout).toContain(
+      "Limits (lines and veils, always): line 1: Lines: spiders. Veils: torture.",
+    );
     await bardoIn(dir, "limits", "add", "line", "spiders");
     await bardoIn(dir, "limits", "add", "veil", "torture");
+    await bardoIn(dir, "limits", "remove", "1");
     for (const view of [[], ["--gm"], ["--as", "ash"]]) {
       const r = await bardoIn(dir, "scene", ...view);
       expect(r.stdout).toContain(
-        "Limits (lines and veils, always): line 1: spiders; veil 2: torture",
+        "Limits (lines and veils, always): line 2: spiders; veil 3: torture",
       );
       expect(r.stdout).toContain("Session zero is not finished");
       const j = await bardoIn(dir, "scene", ...view, "--json");
       expect(j.json).toMatchObject({
         data: {
-          limitsText: "line 1: spiders; veil 2: torture",
+          limitsText: "line 2: spiders; veil 3: torture",
           setupPending: true,
         },
       });
