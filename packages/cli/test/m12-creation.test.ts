@@ -225,6 +225,43 @@ describe("bardo create", () => {
     ).toContain("NOT_PLACEABLE");
   });
 
+  it("the placing's reply and --json are the party's sight, never a --gm value (review m12 P2-2)", async () => {
+    const dir = withRule();
+    let id = "";
+    let g = 0;
+    let w = 0;
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      await bardoIn(dir, "create", `an${n}`, `An${n}`, "--at", "lantern-inn");
+      const h = sheet(dir, `an${n}`);
+      g = Number(h?.facts.grit);
+      w = Number(h?.facts.wits);
+      id = `an${n}`;
+      if (g !== w) break;
+    }
+    expect(g).not.toBe(w);
+    expect((await bardoIn(dir, "set", id, "grit=99", "--gm")).code).toBe(0);
+    const args = [
+      "create",
+      id,
+      "--assign",
+      `grit=${w}`,
+      "--assign",
+      `wits=${g}`,
+    ];
+    const r = await bardoIn(dir, ...args);
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).not.toContain("99");
+    const party = `${id.replace("an", "An")}: grit ${g} to ${w}, wits ${w} to ${g}`;
+    expect(r.stdout).toContain(party);
+    expect((await bardoIn(dir, "history")).stdout).toContain(party);
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
+    const j = await bardoIn(dir, ...args, "--json");
+    expect(j.json?.ok, j.stdout).toBe(true);
+    expect(j.stdout).not.toContain("99");
+    expect(j.stdout).not.toContain("factBefore");
+    expect(j.json?.data).toEqual({ placeLine: party });
+  });
+
   it("refuses NO_CREATION_RULE without a rule, and add character works as before", async () => {
     const dir = copyShippedExample();
     made.push(join(dir, ".."));

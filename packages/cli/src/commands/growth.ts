@@ -8,6 +8,7 @@ import {
   decideXp,
   factHistory,
   isModuleOn,
+  type Lens,
   type MadeStat,
   PARTY_VIEWER,
   parseAdvancement,
@@ -171,6 +172,36 @@ export const xp = Command.make(
   ),
 );
 
+/**
+ * An event's reply: the party's stored sight of it, as every player view reads it (the GM's whole
+ * line with --gm-reply); null when no party member perceived it.
+ */
+const sightLine = (store: Store, lens: Lens, seq: number, command: string) =>
+  Effect.gen(function* () {
+    const config = yield* store.config;
+    const { events } = yield* store.logs;
+    const e = events.lines.find((x) => x.seq === seq);
+    if (lens.kind === "gm") return e?.summary ?? null;
+    return seenBondReply(
+      e === undefined
+        ? null
+        : (storedSight(e, PARTY_VIEWER, config.party) ?? null),
+      lens,
+      command,
+    );
+  });
+
+const unseenShown = (store: Store, command: string, seq: number, gm?: string) =>
+  Effect.gen(function* () {
+    return anyShown({
+      command,
+      revision: seq,
+      data: { seen: false, line: null, clock: yield* clockNow(store) },
+      warnings: [],
+      text: (d) => unseenText(d, gm),
+    } satisfies Shown<UnseenReply>);
+  });
+
 export const advance = Command.make(
   "advance",
   { id: who, reason: reasonFlag, gmReply: gmReplyFlag },
@@ -206,31 +237,8 @@ export const advance = Command.make(
             ),
           { events: true },
         );
-        // the reply is the party's sight of the advance; the GM's is the whole of it
-        const { events } = yield* store.logs;
-        const e = events.lines.find((x) => x.seq === r.seq);
-        const line =
-          lens.kind === "gm"
-            ? (e?.summary ?? null)
-            : seenBondReply(
-                e === undefined
-                  ? null
-                  : (storedSight(e, PARTY_VIEWER, config.party) ?? null),
-                lens,
-                "advance",
-              );
-        if (line === null)
-          return anyShown({
-            command: "advance",
-            revision: r.seq,
-            data: {
-              seen: false,
-              line: null,
-              clock: yield* clockNow(store),
-            },
-            warnings: [],
-            text: (d) => unseenText(d),
-          } satisfies Shown<UnseenReply>);
+        const line = yield* sightLine(store, lens, r.seq, "advance");
+        if (line === null) return yield* unseenShown(store, "advance", r.seq);
         const o = r.plan.output;
         return anyShown({
           command: "advance",
@@ -287,74 +295,95 @@ export const create = Command.make(
     ),
   },
   (input) =>
-    run(
-      Effect.gen(function* () {
-        const store = yield* open;
-        const config = yield* store.config;
-        const { map, paths } = yield* store.entities;
-        if (Option.isNone(input.name)) {
-          const r = yield* store.commitWitnessed(
-            ({ ctx, knowledge, events }) =>
-              decidePlace(
-                { id: input.id, assign: input.assign },
-                {
-                  entities: map,
-                  events,
-                  party: config.party,
-                  beliefs: {
-                    facts: factHistory(events),
-                    claims: config.party.flatMap((p) => knowledge(p).claims),
+    Option.isNone(input.name)
+      ? guarded(false, (view) =>
+          Effect.gen(function* () {
+            const { store, lens } = yield* view;
+            const config = yield* store.config;
+            const { map } = yield* store.entities;
+            const r = yield* store.commitWitnessed(
+              ({ ctx, knowledge, events }) =>
+                decidePlace(
+                  { id: input.id, assign: input.assign },
+                  {
+                    entities: map,
+                    events,
+                    party: config.party,
+                    beliefs: {
+                      facts: factHistory(events),
+                      claims: config.party.flatMap((p) => knowledge(p).claims),
+                    },
                   },
+                  ctx,
+                ),
+              { events: true },
+            );
+            // the party's sight of the placing, as advance's: the summary is the GM's (review m12 P2-2)
+            const line = yield* sightLine(store, lens, r.seq, "create");
+            if (line === null)
+              return yield* unseenShown(
+                store,
+                "create",
+                r.seq,
+                "bardo history --gm shows it",
+              );
+            return anyShown({
+              command: "create",
+              revision: r.seq,
+              data: { placeLine: line },
+              warnings: r.plan.warnings,
+              text: (d) => `${d.placeLine}.`,
+            } satisfies Shown<{ placeLine: string }>);
+          }),
+        )
+      : run(
+          Effect.gen(function* () {
+            const store = yield* open;
+            const config = yield* store.config;
+            const { map, paths } = yield* store.entities;
+            const name = Option.getOrElse(input.name, () => "");
+            const rule = yield* creationRule(store, opt(input.byRule));
+            if (rule === null)
+              return yield* bardoError(
+                "NO_CREATION_RULE",
+                opt(input.byRule) === null
+                  ? "This campaign has no creation rule to make a character by."
+                  : `No creation rule has the id “${opt(input.byRule)}”.`,
+                "Write one from the player's rulebook, in your own words (rules/<id>.md with bardo: creation), then bardo check --accept. Or make the character by hand: bardo add character.",
+              );
+            const r = yield* store.commit((ctx) =>
+              decideCreate(
+                {
+                  id: input.id,
+                  name,
+                  at: opt(input.at) ?? undefined,
+                  text: opt(input.text) ?? undefined,
+                  assign: input.assign,
                 },
+                { config, entities: map, paths, rule },
                 ctx,
+                cryptoRng,
               ),
-            { events: true },
-          );
-          return committed(r, `${r.plan.summary}.`);
-        }
-        const rule = yield* creationRule(store, opt(input.byRule));
-        if (rule === null)
-          return yield* bardoError(
-            "NO_CREATION_RULE",
-            opt(input.byRule) === null
-              ? "This campaign has no creation rule to make a character by."
-              : `No creation rule has the id “${opt(input.byRule)}”.`,
-            "Write one from the player's rulebook, in your own words (rules/<id>.md with bardo: creation), then bardo check --accept. Or make the character by hand: bardo add character.",
-          );
-        const name = input.name.value;
-        const r = yield* store.commit((ctx) =>
-          decideCreate(
-            {
-              id: input.id,
-              name,
-              at: opt(input.at) ?? undefined,
-              text: opt(input.text) ?? undefined,
-              assign: input.assign,
-            },
-            { config, entities: map, paths, rule },
-            ctx,
-            cryptoRng,
-          ),
-        );
-        const o = r.plan.output;
-        return committed(
-          r,
-          [
-            `Made ${o.name} [${o.id}] by the rule ${o.rule}:`,
-            ...o.madeStats.map((m) => `  ${statLine(m)}`),
-            ...(o.pointsBudget === null
-              ? []
-              : [`Points: ${o.pointsSpent} of ${o.pointsBudget} spent.`]),
-            "Show the player these rolls and values.",
-            ...(o.placeable
-              ? [
-                  `The rule lets the player place the rolled values: ask where each goes, then bardo create ${o.id} --assign <stat>=<value> ...`,
-                ]
-              : []),
-          ].join("\n"),
-        );
-      }),
-    ),
+            );
+            const o = r.plan.output;
+            return committed(
+              r,
+              [
+                `Made ${o.name} [${o.id}] by the rule ${o.rule}:`,
+                ...o.madeStats.map((m) => `  ${statLine(m)}`),
+                ...(o.pointsBudget === null
+                  ? []
+                  : [`Points: ${o.pointsSpent} of ${o.pointsBudget} spent.`]),
+                "Show the player these rolls and values.",
+                ...(o.placeable
+                  ? [
+                      `The rule lets the player place the rolled values: ask where each goes, then bardo create ${o.id} --assign <stat>=<value> ...`,
+                    ]
+                  : []),
+              ].join("\n"),
+            );
+          }),
+        ),
 ).pipe(
   Command.withDescription(
     "Make a party character by the campaign's creation rule: Bardo rolls or checks the point buy",
