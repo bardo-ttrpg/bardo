@@ -196,7 +196,13 @@ describe("knowledge file format", () => {
         state: fc.constantFrom("active", "distrusted", "forgotten"),
         asserts: fc.option(sentence, { nil: undefined }),
         source: fc.record({
-          kind: fc.constantFrom("event", "character", "file", "observation"),
+          kind: fc.constantFrom(
+            "event",
+            "character",
+            "file",
+            "observation",
+            "handout",
+          ),
           ref: name,
         }),
         sourceRevision: fc.nat({ max: 10_000 }),

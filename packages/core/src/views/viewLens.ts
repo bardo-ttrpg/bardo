@@ -4,6 +4,7 @@ import { type Refusal, refuse } from "../errors.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import type { EventLine } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
+import { isHandoutClaim } from "../players/players.ts";
 import type { Entity } from "../world.ts";
 import {
   type Lens,
@@ -36,6 +37,20 @@ export function lensViewers(
         ? [spec.id]
         : [];
   return viewers.filter((id) => entities.has(id));
+}
+
+/**
+ * The knowledge a view reads: its viewers' claims. The party's view leaves out what a handout
+ * taught one player's characters, which is that player's alone.
+ */
+export function viewClaims(
+  spec: ViewSpec,
+  config: CampaignConfig,
+  entities: ReadonlyMap<string, Entity>,
+  claimsOf: (id: string) => readonly Claim[],
+): Claim[] {
+  const all = lensViewers(spec, config, entities).flatMap(claimsOf);
+  return spec.kind === "party" ? all.filter((c) => !isHandoutClaim(c)) : all;
 }
 
 /**

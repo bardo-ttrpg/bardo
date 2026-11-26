@@ -29,7 +29,8 @@ export type Mode =
   | "historical";
 export type ClaimState = "active" | "distrusted" | "forgotten";
 export type SourceRef = {
-  readonly kind: "event" | "character" | "file" | "observation";
+  /** `handout`: a handout taught it (its ref `<player>.<n>`), which is that player's alone. */
+  readonly kind: "event" | "character" | "file" | "observation" | "handout";
   readonly ref: string;
 };
 
@@ -98,7 +99,13 @@ const REFS: readonly RefKind[] = [
   "name",
   "quest",
 ];
-const SOURCES = ["event", "character", "file", "observation"] as const;
+const SOURCES = [
+  "event",
+  "character",
+  "file",
+  "observation",
+  "handout",
+] as const;
 export const MAX_ASSERTS = 500;
 
 /** A sentence that can be stored in a knowledge or session line. */

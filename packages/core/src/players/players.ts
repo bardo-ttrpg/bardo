@@ -256,6 +256,14 @@ export function decidePlayerRemove(
   });
 }
 
+/**
+ * Whether a handout taught this claim. A handout is one player's: their characters' own views
+ * read it, the party's view (the shared screen) does not (review m12 P3-C).
+ */
+export function isHandoutClaim(c: Claim): boolean {
+  return c.source.kind === "handout";
+}
+
 /** The handout's text as it reads in the claim it teaches: one line, cut to a claim's length. */
 export const handoutClaimText = (text: string) => {
   const one = text.replace(/\s+/g, " ").trim();
@@ -342,6 +350,7 @@ export function decideHandout(
     );
   const ev = eventId(ctx.seq);
   const asserts = handoutClaimText(text);
+  const path = handoutPath(p.id, n);
   const writes: FileWrite[] = [];
   const claims: string[] = [];
   for (const holder of p.plays) {
@@ -354,7 +363,8 @@ export function decideHandout(
       aware: true,
       state: "active",
       asserts,
-      source: { kind: "event", ref: ev },
+      // the handout taught it: the party's view leaves it out (isHandoutClaim)
+      source: { kind: "handout", ref: `${p.id}.${n}` },
       sourceRevision: ctx.seq,
       at: ctx.seq,
       time: ctx.minute,
@@ -365,7 +375,6 @@ export function decideHandout(
     writes.push(w);
     claims.push(claim.id);
   }
-  const path = handoutPath(p.id, n);
   const names = andList(charNames(p.plays, world.entities));
   return plan({
     command: "handout",

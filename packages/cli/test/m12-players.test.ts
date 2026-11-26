@@ -292,6 +292,13 @@ describe("handouts", () => {
       ["search", "smugglers", "--for", "wren"],
       ["scene", "--as", "wren"],
       ["brief", "--for", "wren"],
+      // the party's view is the shared screen: a handout is one player's (review m12 P3-C)
+      ["search", "smugglers"],
+      ["search", "smugglers", "--json"],
+      ["search", "passage", "--kind", "knowledge"],
+      ["scene"],
+      ["scene", "--json"],
+      ["brief", "--long"],
     ]) {
       const out = (await bardoIn(dir, ...v)).stdout;
       expect(out, v.join(" ")).not.toContain("smugglers");
@@ -299,6 +306,9 @@ describe("handouts", () => {
     expect((await bardoIn(dir, "history", "--as", "wren")).stdout).toContain(
       "Tamsin got a handout.",
     );
+    expect(
+      (await bardoIn(dir, "search", "smugglers", "--for", "tamsin")).stdout,
+    ).toContain("smugglers");
     // the stored sights hold the text only for Tamsin
     const last = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
       .trim()
