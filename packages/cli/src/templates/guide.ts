@@ -413,6 +413,24 @@ const MODULE_GUIDES: Readonly<Record<string, ModuleGuide>> = {
     ],
     plays: "`downtime`, ",
   },
+  puzzles: {
+    sections: [
+      `## Puzzles
+
+- A puzzle is a riddle, a lock, a cipher: \`bardo puzzle add <id> "<the riddle, as the party meets it>" --solution "<answer>"\`. The solution is yours alone: no player view, reply or history line holds it, so never say it aloud until they have it. Several answers that all count go split by \`|\` (\`--solution "a clock|the sundial"\`). \`--gm\` keeps a puzzle you are preparing out of every player view, its hints too, until \`bardo puzzle reveal <id>\` brings it before the party.
+- Give hints one at a time, when the table is stuck: \`bardo puzzle hint add <id> "<hint>"\`. They are numbered in order and the party's once given.
+- Log every answer the players try: \`bardo puzzle attempt <id> "<answer>" [--by <character>]\`. Bardo compares it with the solution in lower case, without accents, punctuation, extra spaces or a leading a, an or the, so "The Clock!" is "clock" and "clocks" is not; the reply says only solved or not. When an answer is right in spirit but not in letter, mark it yourself: \`bardo puzzle solve <id> [--reason "<why>"]\`.
+- A puzzle can complete a quest step when it is solved (\`--quest <id> --step <n>\` on \`puzzle add\`; not on a GM-only puzzle, whose solving the party must not read in a quest) and point to a clue (\`--clue <id>\`, a link for you). \`bardo puzzle\` lists what the view knows, \`bardo puzzle show <id>\` one puzzle and its hints, and \`--gm\` every puzzle with its solution (never show it to the player).`,
+    ],
+    rows: [
+      `| \`bardo puzzle [--as <character> \\| --gm]\` / \`bardo puzzle show <id>\` | The puzzles the view knows, their hints and attempts; \`--gm\` every one, with its solution. |`,
+      `| \`bardo puzzle add <id> "<text>" --solution "<answer>" [--quest <id> --step <n>] [--clue <id>] [--gm]\` / \`bardo puzzle reveal <id>\` | A puzzle; its solution is the GM's alone. |`,
+      `| \`bardo puzzle hint add <id> "<hint>"\` | Give the next hint, numbered in order. |`,
+      `| \`bardo puzzle attempt <id> "<answer>" [--by <character>]\` / \`bardo puzzle solve <id> [--reason]\` | Try an answer (logged; the reply says only solved or not), or mark it solved. |`,
+    ],
+    plays: "`puzzle attempt`, `puzzle solve`, ",
+    builds: "`puzzle add`, `puzzle hint add`, ",
+  },
 };
 
 const commandTable = (m: On) =>
@@ -544,6 +562,7 @@ const reference = (m: On) =>
       "oracle",
       "encounters",
       "downtime",
+      "puzzles",
     ),
     style,
     commandTable(m),

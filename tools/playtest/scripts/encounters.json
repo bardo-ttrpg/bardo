@@ -1,0 +1,120 @@
+{
+  "name": "encounters",
+  "description": "Encounters, downtime and puzzles (M14), on the example campaign. Turn 1's line names Wren, Tamsin, the Lantern Inn, Millbrook Ford, the old mill, the notice rule and the three modules, everything the later turns use. The party travels from the inn to the ford and an encounter is rolled for the road; Wren spends a week training at the mill (a weekly activity on the notice check, costing seven rations); a riddle carved over the mill door is answered wrongly, a hint is given, and Tamsin solves it. Checks that every encounter die is logged, the downtime ran the clock by its span, and the riddle's solution is in no party view but the players' own answer.",
+  "start": "example",
+  "turns": [
+    {
+      "player": "Let's play with encounters on the road, downtime between scenes and puzzles: switch on those three modules. Wren and Tamsin will leave the Lantern Inn for Millbrook Ford by the old mill, and Wren will later train there using the notice rule. Write an encounter table for Millbrook's roads, in your own words: a d6, with a carter, a stray goat, a peddler, a patrol of the reeve's men, a fox and nothing at all.",
+      "scripted": [
+        ["module", "on", "encounters"],
+        ["module", "on", "downtime"],
+        ["module", "on", "puzzles"],
+        [
+          "encounter",
+          "add",
+          "millbrook-roads",
+          "--name",
+          "Millbrook's roads",
+          "--dice",
+          "1d6",
+          "--entry",
+          "1: a carter with a load of flour",
+          "--entry",
+          "2: a stray goat in the lane",
+          "--entry",
+          "3: a peddler with ribbons and gossip",
+          "--entry",
+          "4: two of the reeve's men on patrol",
+          "--entry",
+          "5: a fox slipping across the path",
+          "--entry",
+          "6: nothing but the wind",
+          "--chance",
+          "20"
+        ]
+      ]
+    },
+    {
+      "player": "We set out from the inn for the ford. Roll for an encounter on the way, and tell us what we meet.",
+      "scripted": [
+        ["travel", "wren", "tamsin", "--to", "ford", "--gm-reply"],
+        [
+          "encounter",
+          "roll",
+          "--at",
+          "ford",
+          "--reason",
+          "on the road to the ford"
+        ]
+      ]
+    },
+    {
+      "player": "Wren wants to train at the old mill for a week. Show me the notice rule first: training will roll it at the end of the week.",
+      "scripted": [["rules", "show", "notice"]]
+    },
+    {
+      "player": "Yes, use the notice rule.",
+      "approves": ["notice"],
+      "scripted": [["rules", "approve", "notice"]]
+    },
+    {
+      "player": "Wren trains with the miller's lad for a week, eating a ration a day from her twenty. Spend the week.",
+      "writes": {
+        "rules/training.md": "---\nbardo: activity\nid: training\nname: \"Training with the miller's lad\"\ncheck: notice\nevery: week\ncost:\n  - self rations -7\nresults:\n  - success: self skill +1\n  - clue: self skill +1\n  - nothing: self gains frustrated for 1d\n---\n\nA week of drills behind the old mill: a ration a day, and a notice roll at the week's end to see what stuck.\n"
+      },
+      "scripted": [
+        ["check", "--accept"],
+        ["counter", "wren", "rations", "=20"],
+        ["counter", "wren", "skill", "=0"],
+        ["move", "wren", "--to", "old-mill"],
+        [
+          "downtime",
+          "wren",
+          "training",
+          "--for",
+          "1w",
+          "--reason",
+          "drills with the miller's lad"
+        ]
+      ]
+    },
+    {
+      "player": "Over the mill door a riddle is carved: what answers when you call but never speaks first? Make it a puzzle. Wren guesses: a ghost.",
+      "scripted": [
+        [
+          "puzzle",
+          "add",
+          "mill-door",
+          "What answers when you call, but never speaks first?",
+          "--solution",
+          "an echo|echoes"
+        ],
+        ["puzzle", "attempt", "mill-door", "a ghost", "--by", "wren"]
+      ]
+    },
+    {
+      "player": "We're stuck. Give us a hint. Then Tamsin shouts into the mill and says: an echo!",
+      "scripted": [
+        [
+          "puzzle",
+          "hint",
+          "add",
+          "mill-door",
+          "Try shouting into the empty mill."
+        ],
+        ["puzzle", "attempt", "mill-door", "An echo!", "--by", "tamsin"]
+      ]
+    },
+    {
+      "player": "What happened today?",
+      "scripted": [["history", "-n", "20"], ["puzzle"]]
+    }
+  ],
+  "assert": {
+    "encounters": true,
+    "minEvents": {
+      "downtime": 1,
+      "puzzle": 4
+    }
+  }
+}

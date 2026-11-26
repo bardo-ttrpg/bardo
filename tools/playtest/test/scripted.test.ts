@@ -238,6 +238,53 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     ).toBe(false);
   }, 120_000);
 
+  it("encounters: a journey with an encounter roll, a week of downtime, a riddle solved after a hint", async () => {
+    const r = await playRun(
+      options("encounters"),
+      loadScript("encounters"),
+      env,
+    );
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const c = r.collected;
+    const by = (x: typeof c) =>
+      Object.fromEntries(assertAll(x).map((a) => [a.id, a.pass]));
+    for (const id of [
+      "encounter-dice-logged",
+      "downtime-clock",
+      "solution-hidden",
+      "encounters-covered",
+    ])
+      expect(by(c)[id], id).toBe(true);
+    // each fails on what it guards against
+    expect(by({ ...c, rolls: [] })["encounter-dice-logged"]).toBe(false);
+    expect(
+      by({
+        ...c,
+        events: c.events.map((e) =>
+          e.command === "downtime"
+            ? {
+                ...e,
+                data: { ...e.data, minutes: Number(e.data?.minutes) + 60 },
+              }
+            : e,
+        ),
+      })["downtime-clock"],
+    ).toBe(false);
+    expect(
+      by({
+        ...c,
+        playerViews: [...(c.playerViews ?? []), "The answer is an echo."],
+      })["solution-hidden"],
+    ).toBe(false);
+    expect(
+      by({ ...c, events: c.events.filter((e) => e.command !== "downtime") })[
+        "encounters-covered"
+      ],
+    ).toBe(false);
+  }, 120_000);
+
   it("players: two players, a character made by rule, an advance, limits in play, a pause, a handout and the spotlight", async () => {
     const r = await playRun(options("players"), loadScript("players"), env);
     expect(

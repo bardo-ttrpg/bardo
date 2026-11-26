@@ -238,6 +238,13 @@ const step = fc.oneof(
     kind: fc.constant("downtime" as const),
     who: fc.constantFrom("wren", "tamsin"),
   }),
+  // M14: an answer tried on the public puzzle (one neither twin's solution takes), and a hint
+  fc.record({
+    kind: fc.constant("attempt" as const),
+    answer: fc.constantFrom("a lantern", "the sun"),
+    by: fc.constantFrom(null, "wren"),
+  }),
+  fc.constant({ kind: "hint" as const }),
 );
 /** A wait long enough to stall a quest, for the pinned plays alone: random plays stay short. */
 type Step =
@@ -308,6 +315,10 @@ const gmStory = fc.constantFrom(
   { kind: "encroll" as const },
   // M14: an NPC's downtime beside the party: its dice, counters and conditions are the GM's
   { kind: "npcdowntime" as const },
+  // M14: a GM-only puzzle, a hint on it, and an answer tried on it
+  { kind: "gmpuzzle" as const },
+  { kind: "gmhint" as const },
+  { kind: "gmattempt" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -446,6 +457,16 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
       ];
     case "downtime":
       return ["downtime", s.who, "drill", "--for", "1d"];
+    case "attempt":
+      return [
+        "puzzle",
+        "attempt",
+        "riddle",
+        s.answer,
+        ...(s.by === null ? [] : ["--by", s.by]),
+      ];
+    case "hint":
+      return ["puzzle", "hint", "add", "riddle", "It waxes and wanes."];
   }
 };
 
@@ -503,9 +524,13 @@ const VIEWS = (ids: Ids): string[][] => [
   ["limits"],
   ["player"],
   ["spotlight"],
-  // M14: the encounter tables a player view may list
+  // M14: the encounter tables a player view may list; the puzzles it knows
   ["encounter"],
   ["table"],
+  ["puzzle"],
+  ["puzzle", "--as", "tamsin"],
+  ["puzzle", "show", "riddle"],
+  ["puzzle", "show", "vault"],
 ];
 
 interface Ev {
@@ -692,7 +717,7 @@ class Run {
   }
 }
 
-const setup = async (r: Run, mixed: boolean) => {
+const setup = async (r: Run, mixed: boolean, second = false) => {
   const must = (...args: string[]) => r.must("setup", ...args);
   // M12: an advancement rule, there before Bardo's first change
   writeFileSync(
@@ -716,6 +741,17 @@ const setup = async (r: Run, mixed: boolean) => {
   for (const who of ["wren", "tamsin", "hollis"])
     await must("counter", who, "rations", "=40", "--gm-reply");
   await must("set", "hollis", "wits=1", "--gm");
+  // M14: a public puzzle whose solution differs between the twins (the second's is another), and
+  // whose answers tried in play match neither: every party view must read alike
+  await must("module", "on", "puzzles");
+  await must(
+    "puzzle",
+    "add",
+    "riddle",
+    "Pale and round, it walks the night.",
+    "--solution",
+    second ? "a shadow|the tide" : "the moon",
+  );
   // M14: a public encounter table that fits anywhere, checked by chance as time passes and on travel
   await must("module", "on", "encounters");
   await must(
@@ -970,6 +1006,17 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "--reason",
     `the ${GM_WORDS}`,
   ],
+  gmpuzzle: [
+    "puzzle",
+    "add",
+    "vault",
+    `The ${GM_WORDS} lock.`,
+    "--solution",
+    "nightshade",
+    "--gm",
+  ],
+  gmhint: ["puzzle", "hint", "add", "vault", `It grows by the ${GM_WORDS}.`],
+  gmattempt: ["puzzle", "attempt", "vault", "nightshade"],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {
@@ -1032,7 +1079,7 @@ const property = (mixed: boolean) =>
         dice.n = 7;
         await setup(a, mixed);
         dice.n = 7;
-        await setup(b, mixed);
+        await setup(b, mixed, true);
         expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);
         for (const [i, { step: s, hidden }] of play.entries()) {
           // the --gm changes, in the second run only, with dice of their own
@@ -2469,7 +2516,7 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       [b, "b"],
     ] as const) {
       dice.n = 7;
-      await setup(r, false);
+      await setup(r, false, t === "b");
       await unseenSetup(r, t);
     }
     expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);

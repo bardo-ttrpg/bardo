@@ -68,6 +68,16 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "encounter roll": SECRET,
   // an NPC's downtime is the GM's by itself; a party character's has no secret form
   downtime: REPLY,
+  // a puzzle's solution is always the GM's; --gm keeps a whole puzzle back until reveal
+  puzzle: VIEW,
+  "puzzle list": VIEW,
+  "puzzle show": VIEW,
+  "puzzle add": SECRET,
+  "puzzle reveal": NONE,
+  "puzzle hint": NONE,
+  "puzzle hint add": NONE,
+  "puzzle attempt": NONE,
+  "puzzle solve": NONE,
   "time schedule": SECRET,
   roll: SECRET_REPLY,
   "table roll": SECRET_REPLY,

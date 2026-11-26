@@ -1,6 +1,6 @@
 // M14 part 1: encounter tables, rolled by hand or checked as time passes and on each leg of
 // travel. A check is the GM's alone: its dice are GM-only and no party view tells a hit from a miss.
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {

@@ -650,6 +650,33 @@ const advanceCounters = (d: Data): HeldChange[] =>
       )
     : [];
 
+/** A puzzle's event as a player view reads it: the party's, but a GM-only puzzle's; never its solution. */
+function puzzleSeen(s: PlayerSummary<Data>): string | null {
+  const { data } = s;
+  const id = str(data.puzzle);
+  if (id === null || data.gm === true || !s.witnessed(data.witnesses))
+    return null;
+  const fact = (key: string) =>
+    factChangesOf(data).find((c) => c.key === key)?.after ?? null;
+  switch (data.action) {
+    case "add":
+    case "reveal":
+      return `Puzzle ${id}: ${String(fact("text") ?? "")}`;
+    case "hint": {
+      const n = typeof data.n === "number" ? data.n : 0;
+      return `Puzzle ${id}, hint ${n}: ${String(fact(`hint.${n}`) ?? "")}`;
+    }
+    case "attempt": {
+      const by = str(data.by);
+      return `${by === null ? "The party" : nameIn(s)(by)} tried “${str(data.answer) ?? ""}” on puzzle ${id}: ${data.solved === true ? "solved" : "not solved"}`;
+    }
+    case "solve":
+      return `Puzzle ${id} solved`;
+    default:
+      return null;
+  }
+}
+
 /**
  * What a downtime changed, as a check's effects are read (rollEventChanges): each result on the
  * one who did it, seen by those who stood with them; an NPC's (gm) by nobody.
@@ -1145,6 +1172,32 @@ export const EVENT_SPECS: readonly EventSpec[] = [
               )
             : null,
       },
+    },
+  ),
+  // M14: puzzles. What the party knows of one is facts of it (`puzzle:<id>#...`, witnessed by the
+  // party); a GM-only puzzle's events are in no player view. Writing a puzzle, revealing it and
+  // giving a hint prepare the story and build; an answer tried and a solve play.
+  ...actions<Data>(
+    ["add", "reveal", "hint", "attempt", "solve"],
+    {
+      command: "puzzle",
+      module: "puzzles",
+      gate: "build",
+      writes: [],
+      parse: any,
+      facts: factChangesOf,
+      player: puzzleSeen,
+    },
+    {
+      add: { story: false },
+      reveal: { story: false },
+      attempt: {
+        gate: "play",
+        writes: ["quests"],
+        actors: (d) => idList(d.by),
+      },
+      solve: { gate: "play", writes: ["quests"] },
+      "*": { gate: "play", writes: ["quests"] },
     },
   ),
   // M14: downtime, one event: the clock runs its span and each period's check is rolled, its cost

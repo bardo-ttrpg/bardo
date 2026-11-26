@@ -20,6 +20,7 @@ import { name } from "./commands/name.ts";
 import { oracle } from "./commands/oracle.ts";
 import { handout, player, spotlight } from "./commands/players.ts";
 import { profile } from "./commands/profile.ts";
+import { puzzle } from "./commands/puzzle.ts";
 import { quest } from "./commands/quest.ts";
 import { record } from "./commands/record.ts";
 import { roll } from "./commands/roll.ts";
@@ -61,6 +62,7 @@ export const command = bardo.pipe(
     oracle,
     encounter,
     downtime,
+    puzzle,
     time,
     move,
     travel,

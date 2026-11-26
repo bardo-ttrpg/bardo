@@ -75,6 +75,7 @@ describe("the module registry", () => {
       // M14
       "encounters",
       "downtime",
+      "puzzles",
     ]);
     for (const m of MODULES) {
       expect(m.name.length).toBeGreaterThan(2);

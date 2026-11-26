@@ -315,4 +315,28 @@ export const MODULES: readonly ModuleSpec[] = [
     errors: ["UNKNOWN_ACTIVITY"],
     words: words("downtime activity activityname doers every periods"),
   },
+  {
+    id: "puzzles",
+    name: "Puzzles",
+    goodFor:
+      "Good for riddles, locks and ciphers: a puzzle with its solution kept from the players, hints given in order, every answer they try logged and checked, and a quest step it can complete when solved.",
+    commands: [
+      "puzzle",
+      "puzzle add",
+      "puzzle list",
+      "puzzle show",
+      "puzzle reveal",
+      "puzzle hint add",
+      "puzzle attempt",
+      "puzzle solve",
+    ],
+    events: ["puzzle/*"],
+    views: [],
+    guide: "puzzles",
+    errors: ["UNKNOWN_PUZZLE", "PUZZLE_EXISTS", "PUZZLE_SOLVED"],
+    words: words(
+      "puzzle puzzles puzzleid puzzletext puzzlestatus puzzlehints puzzleattempts puzzlelist",
+      "puzzleaction puzzleanswer puzzlesolution solvednow hintno hinttext solved attempt solve reveal",
+    ),
+  },
 ];

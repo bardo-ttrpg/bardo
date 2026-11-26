@@ -209,6 +209,10 @@ _Avoid_: rest, montage, between-adventures phase
 What characters do in downtime, as a rule file states it: the check rolled each day or week, what each period costs, and what each outcome does.
 _Avoid_: downtime action, project
 
+**Puzzle**:
+A riddle, a lock or a cipher the party must solve, with a solution only the GM sees, hints given in order and every answer the players try.
+_Avoid_: riddle (one kind of puzzle), challenge
+
 **Oracle**:
 A yes-or-no question put to the dice at chosen odds when nobody at the table knows the answer; it answers yes, no, or either with an "and" or a "but".
 _Avoid_: fate roll, GM emulator

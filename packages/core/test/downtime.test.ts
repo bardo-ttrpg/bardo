@@ -86,7 +86,12 @@ const ctx: CommitContext = {
 const counting = (inner: Rng) => {
   let n = 0;
   return {
-    rng: { int: (m: number) => (n++, inner.int(m)) } as Rng,
+    rng: {
+      int: (m: number) => {
+        n++;
+        return inner.int(m);
+      },
+    } as Rng,
     draws: () => n,
   };
 };

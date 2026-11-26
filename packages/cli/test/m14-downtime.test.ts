@@ -57,10 +57,10 @@ const campaign = async () => {
 const clockOf = async (dir: string) =>
   String(
     (
-      (await ok(dir, "time", "--json")).json?.data as {
-        clock: { text: string };
-      }
-    ).clock.text,
+      (await ok(dir, "time", "--json")).json?.data as
+        | { clock?: { text?: string } }
+        | undefined
+    )?.clock?.text,
   );
 const wren = (dir: string) =>
   readFileSync(join(dir, "characters/wren.md"), "utf8");
@@ -89,7 +89,9 @@ describe("downtime", () => {
       "with the sergeant",
       "--json",
     );
-    expect((r.json?.data as { downtimeLine: string }).downtimeLine).toMatch(
+    expect(
+      (r.json?.data as { downtimeLine?: string } | undefined)?.downtimeLine,
+    ).toMatch(
       /^Wren spent the time on training \(with the sergeant\): notice \d+ \w+, \d+ \w+; supplies 5 to 1/,
     );
     expect(await clockOf(dir)).not.toBe(before);

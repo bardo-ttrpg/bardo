@@ -127,6 +127,18 @@ const NO_FREE_TEXT: readonly string[] = [
   "encounter add --weather",
   "encounter roll --at",
   "downtime --for",
+  "puzzle show <id>",
+  "puzzle show --as",
+  "puzzle list --as",
+  "puzzle --as",
+  "puzzle add <id>",
+  "puzzle add --quest",
+  "puzzle add --clue",
+  "puzzle reveal <id>",
+  "puzzle hint add <id>",
+  "puzzle attempt <id>",
+  "puzzle attempt --by",
+  "puzzle solve <id>",
   "downtime --with",
   "downtime <who>",
   "downtime <activity>",
@@ -279,6 +291,10 @@ const PUBLIC: Readonly<Record<string, string>> = {
     "a table without --gm is the table's; --gm is gm-sweep's",
   "table add --text": "a table without --gm is the table's; --gm is gm-sweep's",
   "oracle <question>": "the question is the table's, unless --gm (gm-sweep)",
+  "puzzle add <text>":
+    "the riddle as the party meets it; a --gm puzzle's is gm-sweep's",
+  "puzzle hint add <text>": "a hint, the party's once given",
+  "puzzle attempt <answer>": "what the players said aloud",
   "encounter add --name":
     "a table without --gm is the table's; --gm is gm-sweep's",
   "encounter add --entry":
@@ -417,6 +433,20 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
   // M14: a roll by no one is the GM's open dice, its reason the table's (as table roll without
   // --who); a GM-only one's reason is the GM's
   // an NPC's downtime is the GM's; a party character's reason is the party's (about them)
+  // M14: a puzzle's solution, the GM's always, and the reason a puzzle counts as solved
+  "puzzle add --solution": [
+    {
+      name: "a public puzzle's solution",
+      args: ["puzzle", "add", "door", "What has a face?", "--solution", "<T>"],
+    },
+  ],
+  "puzzle solve --reason": [
+    {
+      name: "a public puzzle marked solved",
+      before: [["puzzle", "add", "gate", "A lock.", "--solution", "key"]],
+      args: ["puzzle", "solve", "gate", "--reason", "<T>"],
+    },
+  ],
   "downtime --reason": [
     {
       name: "an NPC's downtime",
@@ -938,6 +968,7 @@ beforeAll(async () => {
   ]);
   await must(base, ["module", "on", "encounters"]);
   await must(base, ["module", "on", "downtime"]);
+  await must(base, ["module", "on", "puzzles"]);
   writeFileSync(
     join(base, "rules/drill.md"),
     "---\nbardo: activity\nid: drill\ncheck: bluff\nevery: day\nresults:\n  - win: self knack =1\n---\n",

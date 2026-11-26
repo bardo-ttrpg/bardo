@@ -429,6 +429,8 @@ describe("the setup gate", () => {
     // M12: character creation by rule builds, as add character does; seating the players too
     "create",
     "player",
+    // M14: writing a puzzle, revealing it and giving a hint build; an answer and a solve play
+    "puzzle",
   ];
   const PLAY = [
     "roll",
@@ -447,12 +449,22 @@ describe("the setup gate", () => {
     // M12: advancement plays, and so does a handout
     "advance",
     "handout",
+    // M14: downtime is time passing in the story
+    "downtime",
   ];
   it("refuses exactly the commands that play while in setup", () => {
     expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());
     for (const c of BUILD)
       expect(
-        setupGate(c, world(), c === "fight" ? { action: "settings" } : {}),
+        setupGate(
+          c,
+          world(),
+          c === "fight"
+            ? { action: "settings" }
+            : c === "puzzle"
+              ? { action: "add" }
+              : {},
+        ),
         c,
       ).toBeNull();
     for (const c of PLAY) {
@@ -695,6 +707,12 @@ describe("M14: the setup gate for encounters, downtime and puzzles", () => {
   // builds; an answer tried and a puzzle solved happen in play.
   const GATES: Readonly<Record<string, string>> = {
     "downtime/*": "play",
+    "puzzle/add": "build",
+    "puzzle/reveal": "build",
+    "puzzle/hint": "build",
+    "puzzle/attempt": "play",
+    "puzzle/solve": "play",
+    "puzzle/*": "play",
   };
   it("pins each kind's side", () => {
     for (const [key, gate] of Object.entries(GATES)) {

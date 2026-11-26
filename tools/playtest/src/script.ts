@@ -108,6 +108,12 @@ export interface AssertConfig {
    * and the script's goals were played.
    */
   readonly players?: boolean;
+  /**
+   * Encounters, downtime and puzzles (M14): every encounter roll's and check's dice are logged,
+   * each downtime moved the clock by its span, a puzzle's solution is in no party view but the
+   * players' own answer, and the script's goals were played.
+   */
+  readonly encounters?: boolean;
 }
 
 export interface Script {
@@ -148,6 +154,7 @@ const ASSERT_KEYS = new Set([
   "storyCovered",
   "people",
   "players",
+  "encounters",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */

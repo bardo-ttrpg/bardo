@@ -153,6 +153,25 @@ const SWEEP: Readonly<Record<string, Case>> = {
     args: ["encounter", "roll", "--gm"],
   },
   "encounter --gm": { kind: "view", args: ["encounter", "--gm"] },
+  // M14: a GM-only puzzle, and the GM's views of the puzzles with their solutions
+  "puzzle add --gm": {
+    kind: "hidden",
+    args: [
+      "puzzle",
+      "add",
+      "sickle",
+      "The sickle's riddle.",
+      "--solution",
+      "harvest",
+      "--gm",
+    ],
+  },
+  "puzzle --gm": { kind: "view", args: ["puzzle", "--gm"] },
+  "puzzle list --gm": { kind: "view", args: ["puzzle", "list", "--gm"] },
+  "puzzle show --gm": {
+    kind: "view",
+    args: ["puzzle", "show", "bellpuzzle", "--gm"],
+  },
   // M14: a party character's downtime, the GM's whole reply
   "downtime --gm-reply": {
     kind: "reply",
@@ -444,6 +463,16 @@ const play = async (between: readonly (readonly string[])[]) => {
   );
   await must(dir, ["module", "on", "oracle"]);
   await must(dir, ["module", "on", "factions"]);
+  // M14: a public puzzle
+  await must(dir, ["module", "on", "puzzles"]);
+  await must(dir, [
+    "puzzle",
+    "add",
+    "bellpuzzle",
+    "What rings without a bell?",
+    "--solution",
+    "an echo",
+  ]);
   // M14: a downtime activity on a rule of the campaign's
   await must(dir, ["module", "on", "downtime"]);
   writeFileSync(

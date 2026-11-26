@@ -36,7 +36,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Only what your game needs**
 
-- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, fights with a turn order, the world's factions, the players at your table, an oracle for solo play, encounters on the road, and downtime between adventures.
+- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, fights with a turn order, the world's factions, the players at your table, an oracle for solo play, encounters on the road, downtime between adventures, and puzzles.
 - Session zero lists each module with what it is good for; you can switch one on or off at any time (`bardo module on world`), and switching one off keeps its files.
 - The agent's guide covers only the core and the modules that are on, and keeps your own notes when Bardo writes it again.
 - Campaigns made before modules keep everything they had, and Bardo upgrades them by itself. A module added later starts off.
@@ -94,6 +94,11 @@ Your agent tells the story. Bardo takes care of everything else:
 
 - A week of training, crafting or rest is one step: the clock runs, the activity's check is rolled each day or week, its cost is paid and its results applied, as the activity's rule says. Undo takes all of it back.
 - Several characters can spend the same time together; an NPC's downtime is the GM's alone.
+
+**Puzzles**
+
+- Riddles, locks and ciphers with their solution kept from the players: hints given in order, every answer they try logged and checked (case, accents, punctuation and a leading "the" aside), and the reply says only whether it is solved.
+- The GM can mark an answer right in spirit as solved, and a solved puzzle can complete a quest step.
 
 **Secrets that stay secret**
 
