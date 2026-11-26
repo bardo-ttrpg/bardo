@@ -484,6 +484,7 @@ const VIEWS = (ids: Ids): string[][] => [
 interface Ev {
   readonly seq: number;
   readonly undoes: number | null;
+  readonly undoable?: boolean;
 }
 
 /** One of the two runs: its campaign, and a name for each of its events that both runs share. */
@@ -507,7 +508,8 @@ class Run {
     for (const e of all.slice(this.#seen)) {
       this.labels.set(e.seq, e.undoes === null ? label : `undo-${label}`);
       if (e.undoes !== null) this.stack.pop();
-      else this.stack.push(label);
+      // undo never takes back a pause or its resume (M12): they are not on the stack
+      else if (e.undoable !== false) this.stack.push(label);
     }
     this.#seen = all.length;
     return r;
