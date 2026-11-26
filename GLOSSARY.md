@@ -133,11 +133,41 @@ _Avoid_: standing, fame, renown
 A count of segments, from 2 to 12, toward something that will happen when it is full, such as a ritual or a rival's plan. It fills by hand, or by itself as time passes; a GM clock is the GM's alone.
 _Avoid_: timer, countdown (a countdown is one use of a clock), tracker
 
+## Safety
+
+**Line**:
+Something that never appears in the story, in any form, whatever the rules or the dice say.
+_Avoid_: hard limit, ban
+
+**Veil**:
+Something that may happen in the story but only off-screen: it can be mentioned, never shown.
+_Avoid_: soft limit, fade
+
+**Pause**:
+A stop anyone at the table may call at any moment, without saying why. Nothing moves on until the table chooses to go on, after rewinding, skipping past it or adding a limit.
+_Avoid_: X-card (one way to call it), break
+
 ## Play
 
 **Player**:
-A real person at the table. A player plays one or more characters; the agent is never a player.
+A real person at the table. A player plays one or more characters; the agent is never a player. A player's name belongs to the table, never to the story.
 _Avoid_: user, PC
+
+**Spotlight**:
+How much of a play session each player's characters have had: what they did that the party saw. The quiet player should get the next moment.
+_Avoid_: screen time, turn
+
+**Handout**:
+Something given to one player alone, such as a letter, a map or a secret: only that player's characters learn what it says; everyone else sees only that it was given.
+_Avoid_: note, private message
+
+**Experience**:
+What a character earns by playing, counted by the campaign's rules, until it is enough for the next level.
+_Avoid_: XP points, score
+
+**Advancement**:
+A character growing to the next level once their experience reaches it, gaining what the campaign's rules give for that level.
+_Avoid_: level-up, promotion
 
 **Effect**:
 What an outcome of a check does, as the rule states it: a change to a counter, a condition and how long it lasts, or a cost.
