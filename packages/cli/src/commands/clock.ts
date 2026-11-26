@@ -362,10 +362,13 @@ const remove = Command.make("remove", { id: idArg }, (input) =>
       );
       const c = r.plan.output;
       // a GM clock's name is the GM's: the reply echoes only the id typed
-      return committed(
-        r,
-        c.gm ? `Removed clock ${c.id}.` : `Clock removed: ${c.name}.`,
-      );
+      return {
+        ...committed(
+          r,
+          c.gm ? `Removed clock ${c.id}.` : `Clock removed: ${c.name}.`,
+        ),
+        data: c.gm ? { clockId: c.id } : { clockId: c.id, clockName: c.name },
+      };
     }),
   ),
 ).pipe(Command.withDescription("Remove a progress clock"));

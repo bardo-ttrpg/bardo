@@ -226,10 +226,13 @@ export const brief = Command.make(
               here: present.map((e) => ({
                 id: e.header.id,
                 conditions: e.header.conditions,
-                bonds: towardParty(
-                  bondsIn(e.header.facts, config.party),
-                  config.party,
-                ),
+                ...(() => {
+                  const bonds = towardParty(
+                    bondsIn(e.header.facts, config.party),
+                    config.party,
+                  );
+                  return bonds.length ? { bonds } : {};
+                })(),
               })),
             }
           : playerNow(
@@ -260,7 +263,7 @@ export const brief = Command.make(
         }
         for (const h of seen.here)
           now.push(
-            `Here: ${name(h.id)}${h.conditions.length ? ` [${h.conditions.join(", ")}]` : ""}${h.bonds.length ? `, ${h.bonds.map((b) => bondText(b, (t) => (t === PARTY_KEY ? "the party" : name(t)))).join("; ")}` : ""}`,
+            `Here: ${name(h.id)}${h.conditions.length ? ` [${h.conditions.join(", ")}]` : ""}${h.bonds?.length ? `, ${h.bonds.map((b) => bondText(b, (t) => (t === PARTY_KEY ? "the party" : name(t)))).join("; ")}` : ""}`,
           );
         // what the factions the view knows think of the party: its reputation
         if (isModuleOn(config, FACTIONS)) {

@@ -700,9 +700,7 @@ export function decideFightTurn(
       action: "turn",
       ...fightStatus(next),
       note: input.note,
-      ...(minutes
-        ? { minutes, fired, ...(ticked.length ? { ticked } : {}) }
-        : {}),
+      ...(minutes ? { minutes, fired } : {}),
       ...(ended.length ? { ended } : {}),
     },
     warnings: [...warnings, ...oneSideLeft(next)],

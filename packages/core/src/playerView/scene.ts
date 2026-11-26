@@ -180,7 +180,10 @@ export function playerNow(
       .map(([id, h]) => ({
         id,
         conditions: conditionsOf(id, h.own).conditions,
-        bonds: towardParty(bondsIn(h.bonds ?? {}, party), party),
+        ...(() => {
+          const bonds = towardParty(bondsIn(h.bonds ?? {}, party), party);
+          return bonds.length ? { bonds } : {};
+        })(),
       })),
   };
 }

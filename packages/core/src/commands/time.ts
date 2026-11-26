@@ -291,7 +291,6 @@ export function decideTimeAdvance(
       duration: span,
       reason: input.reason,
       fired: passed.fired,
-      ...(passed.ticked.length ? { ticked: passed.ticked } : {}),
       ...(ended.length ? { ended } : {}),
     },
     warnings: passed.warnings,
