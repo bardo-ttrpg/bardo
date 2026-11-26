@@ -81,7 +81,6 @@ import {
   settleTold,
   setupGate,
   setupPhase,
-  sha256Hex,
   specWrites,
   stateObject,
   stateText,
@@ -104,11 +103,14 @@ import {
   isUnder,
   linkCount,
   readBounded,
+  readsAsLink,
+  realPathOf,
   release as releaseStaged,
   removeTemp,
   resolved,
   stage,
 } from "./files.ts";
+import { sha256Hex } from "./hash.ts";
 import { guideBody } from "./templates/guide.ts";
 
 const isEntityPath = (rel: string) =>
@@ -254,29 +256,36 @@ const STEADY_FILES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The logs last parsed in this process, by file: a command parses only what was appended since
- * (core readLog), and a few campaigns at most are kept.
+ * What this process last parsed of a file, by its path: a log (core readLog parses only what was
+ * appended since) or a knowledge file (parsed again only when its text changed). Each result is
+ * frozen, so every reader shares it. A few campaigns' files are kept.
  */
-const LOGS_KEPT = 8;
-const parsedLogs = new Map<string, LogRead<unknown>>();
-function parsedLog<T>(
+const PARSES_KEPT = 64;
+const parses = new Map<string, unknown>();
+function kept<T>(file: string, make: (prev: T | undefined) => T): T {
+  const v = make(parses.get(file) as T | undefined);
+  parses.delete(file);
+  parses.set(file, v);
+  for (const old of parses.keys()) {
+    if (parses.size <= PARSES_KEPT) break;
+    parses.delete(old);
+  }
+  return v;
+}
+const parsedLog = <T>(
   file: string,
   text: string,
   parse: (line: string) => T | null,
-): LogRead<T> {
-  const r = readLog(
-    (parsedLogs.get(file) as LogRead<T> | undefined) ?? null,
-    text,
-    parse,
-  );
-  parsedLogs.delete(file);
-  parsedLogs.set(file, r as LogRead<unknown>);
-  for (const old of parsedLogs.keys()) {
-    if (parsedLogs.size <= LOGS_KEPT) break;
-    parsedLogs.delete(old);
-  }
-  return r;
-}
+): LogRead<T> =>
+  kept<LogRead<T>>(file, (prev) => readLog(prev ?? null, text, parse));
+const parsedKnowledge = (file: string, text: string): KnowledgeParse =>
+  kept<{ readonly text: string; readonly parse: KnowledgeParse }>(
+    file,
+    (prev) =>
+      prev?.text === text
+        ? prev
+        : { text, parse: deepFreeze(parseKnowledge(text)) },
+  ).parse;
 
 const isTag = (e: unknown, ...tags: string[]) => {
   const reason = isRecord(e) ? e.reason : undefined;
@@ -580,7 +589,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         for (const id of c.config.party) {
           const text = yield* textOf(knowledgePath(id));
           const k =
-            text === null ? null : parsedKnowledge(knowledgePath(id), text);
+            text === null
+              ? null
+              : parsedKnowledge(abs(knowledgePath(id)), text);
           claims.set(id, k?.ok ? k.claims : []);
         }
         const events = [...before, event];
@@ -724,18 +735,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return (yield* entities).map.get(id) ?? null;
       });
 
-    const knowledgeParses = new Map<
-      string,
-      { readonly text: string; readonly parse: KnowledgeParse }
-    >();
-    const parsedKnowledge = (rel: string, text: string) => {
-      const known = knowledgeParses.get(rel);
-      if (known?.text === text) return known.parse;
-      const parse = deepFreeze(parseKnowledge(text));
-      knowledgeParses.set(rel, { text, parse });
-      return parse;
-    };
-
     const knowledge = (holder: string) =>
       Effect.gen(function* () {
         const rel = knowledgePath(holder);
@@ -747,7 +746,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             text: null,
             claims: [],
           } satisfies Knowledge;
-        const k = parsedKnowledge(rel, text);
+        const k = parsedKnowledge(abs(rel), text);
         if (!k.ok)
           return yield* bardoError(
             "BAD_FILE",
@@ -824,32 +823,33 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       | { readonly kind: "blocked"; readonly at: string };
     let realRoot: string | null = null;
     const contained = (rel: string) =>
-      Effect.gen(function* (): Effect.fn.Return<Containment, BardoError> {
-        if (realRoot === null)
-          realRoot = yield* fs.realPath(root).pipe(Effect.mapError(internal));
-        const top = realRoot;
-        const inside = (p: string) => p === top || p.startsWith(top + path.sep);
-        const segs = rel.split("/");
-        for (let i = 1; i <= segs.length; i++) {
-          const p = path.join(root, ...segs.slice(0, i));
-          const r = yield* Effect.result(fs.realPath(p));
-          if (r._tag === "Success") {
-            if (!inside(r.success)) return { kind: "outside" };
-            if (
-              i < segs.length &&
-              (yield* Effect.try({
-                try: () => isNonFile(p),
-                catch: internal,
-              })) === false
-            )
-              return { kind: "blocked", at: segs.slice(0, i).join("/") };
-            continue;
+      Effect.try({
+        try: (): Containment => {
+          if (realRoot === null) {
+            const r = realPathOf(root);
+            if (r === "missing" || r === "unresolved")
+              throw new Error(
+                `The campaign folder ${root} cannot be resolved.`,
+              );
+            realRoot = r;
           }
-          if (!isTag(r.failure, "NotFound")) return { kind: "outside" };
-          const link = yield* Effect.result(fs.readLink(p));
-          return { kind: link._tag === "Failure" ? "inside" : "outside" };
-        }
-        return { kind: "inside" };
+          const top = realRoot;
+          const inside = (p: string) =>
+            p === top || p.startsWith(top + path.sep);
+          const segs = rel.split("/");
+          for (let i = 1; i <= segs.length; i++) {
+            const p = path.join(root, ...segs.slice(0, i));
+            const r = realPathOf(p);
+            if (r === "unresolved") return { kind: "outside" };
+            if (r === "missing")
+              return { kind: readsAsLink(p) ? "outside" : "inside" };
+            if (!inside(r)) return { kind: "outside" };
+            if (i < segs.length && !isNonFile(p))
+              return { kind: "blocked", at: segs.slice(0, i).join("/") };
+          }
+          return { kind: "inside" };
+        },
+        catch: internal,
       });
     const mustContain = (rel: string) =>
       Effect.gen(function* () {
