@@ -45,3 +45,21 @@ export function seenEventReply(
     return { full: false, line: readLine(sight.line, namer) };
   return { full: true, names: new Set(sight.names.map((n) => n.id)) };
 }
+
+/**
+ * Of the consequences that fired in an event, those its reply may show a player view
+ * (docs/perception.md, "Replies"), from the view's sight of it alone: only those its line shows,
+ * each with only the witnesses its sight names. A consequence that fired far off is the GM's.
+ */
+export const seenFired = <
+  F extends { readonly id: string; readonly witnesses: readonly string[] },
+>(
+  sight: Sight | null,
+  fired: readonly F[],
+): F[] => {
+  const shown = new Set(sight?.fired ?? []);
+  const names = new Set((sight?.names ?? []).map((n) => n.id));
+  return fired
+    .filter((f) => shown.has(f.id))
+    .map((f) => ({ ...f, witnesses: f.witnesses.filter((w) => names.has(w)) }));
+};

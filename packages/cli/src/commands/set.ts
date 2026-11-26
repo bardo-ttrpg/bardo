@@ -268,7 +268,15 @@ export const give = Command.make(
           data:
             seen.unseen ??
             giveView(
-              { ...o, witnesses: namedIn(o.witnesses, seen.names) },
+              {
+                ...o,
+                // the far giver of a forced give is not the party's to know
+                from:
+                  o.from === null
+                    ? null
+                    : (namedIn([o.from], seen.names)[0] ?? null),
+                witnesses: namedIn(o.witnesses, seen.names),
+              },
               lens,
               knew,
             ),

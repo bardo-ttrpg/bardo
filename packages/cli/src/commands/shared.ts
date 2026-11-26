@@ -7,6 +7,7 @@ import {
   type DiceLine,
   defaultEngine,
   type EventLine,
+  type Fired,
   heldHistory,
   isModuleOn,
   isValidId,
@@ -24,6 +25,7 @@ import {
   readLine,
   rulePath,
   seenEventReply,
+  seenFired,
   seenRerollOf,
   seesEvent,
   setupGate,
@@ -343,6 +345,17 @@ export const partySightOf = (store: Store, seq: number) =>
     return e === undefined
       ? null
       : (storedSight(e, PARTY_VIEWER, config.party) ?? null);
+  });
+
+/**
+ * What fired in event `seq` that its reply may show `lens` (core seenFired): the GM's view all of
+ * it; a player view only what the party's sight of the event shows, with the witnesses it names.
+ */
+export const seenFiredIn = (store: Store, lens: Lens, seq: number) =>
+  Effect.gen(function* () {
+    const sight = lens.kind === "gm" ? null : yield* partySightOf(store, seq);
+    return (fired: readonly Fired[]): readonly Fired[] =>
+      lens.kind === "gm" ? fired : seenFired(sight, fired);
   });
 
 /**

@@ -1,0 +1,358 @@
+// Review m10b-sight-log round 1 (docs/perception.md). P2-1: a sight's names hold only what its
+// viewer perceived at the event, so a far bystander or a far giver or teller is known to no one.
+// P2-2: the replies of time advance, move and travel list only the firings the party's sight
+// shows, with the witnesses it names, and never the GM's reason.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) cleanup(d);
+});
+const example = async (...adds: string[][]) => {
+  const dir = copyExample();
+  made.push(join(dir, ".."));
+  for (const a of adds) await must(dir, "add", ...a);
+  await must(dir, "setup", "done");
+  return dir;
+};
+const must = async (dir: string, ...args: string[]) => {
+  const r = await bardoIn(dir, ...args);
+  expect(r.code, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
+  return r.stdout + r.stderr;
+};
+const json = async (dir: string, ...args: string[]) => {
+  const r = await bardoIn(dir, ...args, "--json");
+  expect(r.json?.ok, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(true);
+  return JSON.stringify(r.json?.data);
+};
+type StoredSight = { line: string | null; names: { id: string }[] };
+/** The stored sights of the log's last event, by viewer. */
+const lastSights = (dir: string): Record<string, StoredSight> => {
+  const lines = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+    .split("\n")
+    .filter((l) => l.trim());
+  const e = JSON.parse(lines.at(-1) ?? "{}");
+  return e.sights?.by ?? {};
+};
+const namesOf = (s: StoredSight | undefined) =>
+  (s?.names ?? []).map((n) => n.id).sort();
+const VIEWS = [
+  ["search", "ula"],
+  ["search", "vask"],
+  ["session", "draft"],
+  ["check"],
+  ["history", "-n", "50"],
+  ["brief", "--long"],
+];
+const views = async (dir: string) => {
+  const out: string[] = [];
+  for (const v of VIEWS) {
+    out.push((await bardoIn(dir, ...v)).stdout);
+    out.push((await bardoIn(dir, ...v, "--json")).stdout);
+  }
+  return out.map((s) =>
+    s.replace(/"ts":"[^"]*"/g, "").replace(/"revision":\d+/g, ""),
+  );
+};
+
+describe("P2-1: a far bystander, giver or teller is known to no one", () => {
+  it("twins: Ula beside Vask at the mill, or at the ford; a forced give of his ring to Bram (r22)", async () => {
+    const twin = async (ula: string) => {
+      const dir = await example(
+        ["npc", "Bram", "--id", "bram", "--at", "lantern-inn"],
+        ["npc", "Vask", "--id", "vask", "--at", "old-mill"],
+        ["npc", "Ula", "--id", "ula", "--at", ula],
+        ["thing", "Silver Ring", "--id", "ring", "--at", "vask"],
+      );
+      await must(dir, "session", "start");
+      const reply = await must(
+        dir,
+        "give",
+        "ring",
+        "--to",
+        "bram",
+        "--force",
+        "--reason",
+        "a messenger brings it",
+      );
+      const sights = lastSights(dir);
+      for (const viewer of [":party", "wren", "tamsin"])
+        expect(namesOf(sights[viewer]), viewer).not.toContain("ula");
+      return { reply, views: await views(dir) };
+    };
+    const a = await twin("old-mill");
+    const b = await twin("ford");
+    expect(a.reply).not.toMatch(/Ula|Vask/);
+    expect(b.reply).toBe(a.reply);
+    for (const [i, v] of a.views.entries())
+      expect(b.views[i], `view ${i}`).toBe(v);
+    expect(a.views.join("\n")).not.toMatch(/Ula|Vask/);
+  }, 60_000);
+
+  it("twins: the ring is carried by Vask or by Ula, both far; the reply and its --json read alike (r6)", async () => {
+    const twin = async (carrier: string) => {
+      const dir = await example(
+        ["npc", "Bram", "--id", "bram", "--at", "lantern-inn"],
+        ["npc", "Vask", "--id", "vask", "--at", "old-mill"],
+        ["npc", "Ula", "--id", "ula", "--at", "old-mill"],
+        ["thing", "Silver Ring", "--id", "ring", "--at", carrier],
+      );
+      const args = [
+        "give",
+        "ring",
+        "--to",
+        "bram",
+        "--force",
+        "--reason",
+        "a messenger brings it",
+      ];
+      const data = await json(dir, ...args);
+      await must(dir, "undo");
+      const text = await must(dir, ...args);
+      return { data, text, views: await views(dir) };
+    };
+    const a = await twin("vask");
+    const b = await twin("ula");
+    expect(a.data).not.toMatch(/vask|ula/i);
+    expect(a.text).not.toMatch(/Vask|Ula/);
+    expect(b.data).toBe(a.data);
+    expect(b.text).toBe(a.text);
+    for (const [i, v] of a.views.entries())
+      expect(b.views[i], `view ${i}`).toBe(v);
+  }, 60_000);
+
+  it("the GM's give reply still names the far giver and every witness", async () => {
+    const dir = await example(
+      ["npc", "Bram", "--id", "bram", "--at", "lantern-inn"],
+      ["npc", "Vask", "--id", "vask", "--at", "old-mill"],
+      ["npc", "Ula", "--id", "ula", "--at", "old-mill"],
+      ["thing", "Silver Ring", "--id", "ring", "--at", "vask"],
+    );
+    const data = await json(
+      dir,
+      "give",
+      "ring",
+      "--to",
+      "bram",
+      "--force",
+      "--reason",
+      "a messenger brings it",
+      "--gm",
+    );
+    expect(data).toContain('"givenFrom":{"id":"vask"');
+    expect(data).toContain('"id":"ula"');
+  }, 60_000);
+
+  describe("events in front of the party whose data names someone far (r13)", () => {
+    const far = () =>
+      example(
+        ["npc", "Vask", "--id", "vask", "--at", "old-mill"],
+        ["npc", "Ula", "--id", "ula", "--at", "old-mill"],
+        ["thing", "Copper Cup", "--id", "cup", "--at", "wren"],
+      );
+    it("a) learn --from a far teller: no viewer comes to know the teller", async () => {
+      const dir = await far();
+      await must(dir, "learn", "wren", "The mill is cursed", "--from", "vask");
+      const sights = lastSights(dir);
+      expect(namesOf(sights[":party"])).toEqual(["wren"]);
+      expect(namesOf(sights.wren)).toEqual(["wren"]);
+      expect(await must(dir, "session", "draft")).not.toMatch(/Vask/);
+    }, 60_000);
+    it("b) a forced give to a far NPC: the bystander beside him is known to no one", async () => {
+      const dir = await far();
+      const reply = await must(
+        dir,
+        "give",
+        "cup",
+        "--to",
+        "vask",
+        "--force",
+        "--reason",
+        "a raven carries it",
+      );
+      expect(reply).not.toMatch(/Ula/);
+      const sights = lastSights(dir);
+      for (const viewer of [":party", "wren", "tamsin"]) {
+        expect(namesOf(sights[viewer]), viewer).not.toContain("ula");
+        expect(namesOf(sights[viewer]), viewer).toContain("vask");
+      }
+      expect(await must(dir, "search", "ula")).not.toMatch(/entity ula/);
+      expect(await must(dir, "session", "draft")).not.toMatch(/Ula/);
+    }, 60_000);
+    it("c) a forced fight start with a far NPC, and his leave: the bystander is known to no one", async () => {
+      const dir = await far();
+      await must(
+        dir,
+        "fight",
+        "start",
+        "wren",
+        "vask",
+        "--order",
+        "wren,vask",
+        "--force",
+        "--reason",
+        "arrows from afar",
+      );
+      for (const viewer of [":party", "wren", "tamsin"])
+        expect(namesOf(lastSights(dir)[viewer]), viewer).not.toContain("ula");
+      await must(dir, "fight", "leave", "vask");
+      for (const viewer of [":party", "wren", "tamsin"])
+        expect(namesOf(lastSights(dir)[viewer]), viewer).not.toContain("ula");
+      expect(await must(dir, "search", "ula")).not.toMatch(/entity ula/);
+    }, 60_000);
+  });
+
+  it("those who stood with the party still are: a give in front of it names Hollis in Seen by", async () => {
+    const dir = await example([
+      "thing",
+      "Copper Cup",
+      "--id",
+      "cup",
+      "--at",
+      "wren",
+    ]);
+    const reply = await must(dir, "give", "cup", "--to", "tamsin");
+    expect(reply).toMatch(/Seen by: .*Hollis/);
+    expect(namesOf(lastSights(dir)[":party"])).toContain("hollis");
+  }, 60_000);
+});
+
+describe("P2-2: a reply lists only the firings the party's sight shows (r15, r20, r6)", () => {
+  const mill = (who = "vask") =>
+    example(
+      ["npc", who === "vask" ? "Vask" : "Ula", "--id", who, "--at", "old-mill"],
+      [
+        "npc",
+        "Old Kettle",
+        "--id",
+        "stranger",
+        "--at",
+        "old-mill",
+        "--shown-as",
+        "a grey stranger",
+      ],
+    );
+  it("time advance: no far firing, its witnesses or the GM's reason, text or --json; --gm-reply shows them", async () => {
+    const dir = await mill();
+    await must(
+      dir,
+      "time",
+      "schedule",
+      "The mill wheel cracks",
+      "--in",
+      "2m",
+      "--at",
+      "old-mill",
+    );
+    const args = ["time", "advance", "20m", "--reason", "ZQ they rest"];
+    const data = await json(dir, ...args);
+    expect(data).not.toMatch(/ZQ|vask|stranger|kettle|wheel|"c1"/i);
+    expect(data).not.toContain('"reason"');
+    await must(dir, "undo");
+    const text = await must(dir, ...args);
+    expect(text).not.toMatch(/Fired|Vask|stranger|kettle|ZQ|wheel/i);
+    await must(dir, "undo");
+    const gm = await must(dir, ...args, "--gm");
+    expect(gm).toMatch(/Fired c1 at The Old Mill: The mill wheel cracks/);
+    expect(gm).toMatch(/Vask/);
+    await must(dir, "undo");
+    expect(await json(dir, ...args, "--gm")).toContain(
+      '"reason":"ZQ they rest"',
+    );
+  }, 60_000);
+
+  it("the party's own move and travel: no far firing", async () => {
+    const dir = await mill();
+    await must(
+      dir,
+      "time",
+      "schedule",
+      "The mill wheel cracks",
+      "--in",
+      "2m",
+      "--at",
+      "old-mill",
+    );
+    const moved = await must(dir, "move", "wren", "tamsin", "--to", "square");
+    expect(moved).not.toMatch(/Fired|Vask|wheel/i);
+    await must(dir, "undo");
+    const data = await json(dir, "travel", "wren", "tamsin", "--to", "square");
+    expect(data).not.toMatch(/vask|wheel|"c1"/i);
+  }, 60_000);
+
+  it("two firings, at the inn and at the mill: only the inn's, with those who stood there (r20)", async () => {
+    const dir = await mill();
+    await must(dir, "time", "schedule", "The bell tolls", "--in", "1m");
+    await must(
+      dir,
+      "time",
+      "schedule",
+      "The mill wheel cracks",
+      "--in",
+      "2m",
+      "--at",
+      "old-mill",
+    );
+    const text = await must(dir, "time", "advance", "5m");
+    expect(text).toMatch(
+      /Fired c1 at The Lantern Inn: The bell tolls Witnesses: .*Hollis/,
+    );
+    expect(text).toMatch(/Witnesses: .*Wren/);
+    expect(text).not.toMatch(/c2|wheel|Vask|stranger|kettle/i);
+  }, 60_000);
+
+  it("a round of the party's fight that runs the clock: no far firing", async () => {
+    const dir = await mill();
+    await must(
+      dir,
+      "fight",
+      "start",
+      "wren",
+      "hollis",
+      "--order",
+      "wren,hollis",
+    );
+    await must(
+      dir,
+      "time",
+      "schedule",
+      "The mill wheel cracks",
+      "--in",
+      "1m",
+      "--at",
+      "old-mill",
+    );
+    let out = "";
+    for (let k = 0; k < 3; k++) out += await must(dir, "fight", "turn");
+    expect(out).not.toMatch(/Fired|Vask|wheel/i);
+    expect(JSON.stringify(await json(dir, "fight", "turn"))).not.toMatch(
+      /vask|wheel/i,
+    );
+  }, 60_000);
+
+  it("twins: Vask or Ula stands at the mill when it fires; the replies read alike", async () => {
+    const twin = async (who: string) => {
+      const dir = await mill(who);
+      await must(
+        dir,
+        "time",
+        "schedule",
+        "The mill wheel cracks",
+        "--in",
+        "2m",
+        "--at",
+        "old-mill",
+      );
+      const data = await json(dir, "time", "advance", "20m");
+      await must(dir, "undo");
+      return { data, text: await must(dir, "time", "advance", "20m") };
+    };
+    const a = await twin("vask");
+    const b = await twin("ula");
+    expect(b.data).toBe(a.data);
+    expect(b.text).toBe(a.text);
+  }, 60_000);
+});

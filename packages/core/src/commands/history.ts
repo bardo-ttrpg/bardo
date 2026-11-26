@@ -186,11 +186,20 @@ export const aboutOf = (
   return target === null ? {} : { target };
 };
 
-function firedOf(e: EventLine) {
+/** The scheduled consequences an event fired, as its data recorded them. */
+export function firedOf(e: EventLine) {
   const f = e.data.fired;
   if (!Array.isArray(f)) return [];
   return f.filter(
-    (x): x is { id: string; text: string; gm: boolean; witnesses: unknown } =>
+    (
+      x,
+    ): x is {
+      id: string;
+      text: string;
+      gm: boolean;
+      witnesses: unknown;
+      place?: unknown;
+    } =>
       typeof x === "object" &&
       x !== null &&
       typeof x.id === "string" &&

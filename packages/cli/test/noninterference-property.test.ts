@@ -1220,6 +1220,15 @@ const unseenStep = fc.oneof(
   fc.constant({ kind: "forced-far-check" as const }),
   fc.constant({ kind: "far-roller" as const }),
   fc.constant({ kind: "learn-veiled" as const }),
+  // m10b-fixes-1 P2-1 (r22, r6, r13): events in front of the party with someone far at their
+  // other end, beside whom Pell stands in the first twin alone; the ring's far giver differs
+  fc.constant({ kind: "ring-to-hollis" as const }),
+  fc.constant({ kind: "cup-to-far" as const }),
+  fc.constant({ kind: "far-fight-start" as const }),
+  // and P2-2 (r15, r20): consequences that fire at the tor, where Pell stands in the first twin
+  // alone, and at the inn, on the next steps that run the clock
+  fc.constant({ kind: "tor-bell" as const }),
+  fc.constant({ kind: "inn-bell" as const }),
 );
 /**
  * Unseen-detail steps that are the same command in both twins and whose replies must read alike:
@@ -1229,6 +1238,10 @@ const SAME_REPLY = new Set<string>([
   "rounds-place",
   "rounds-thing",
   "learn-veiled",
+  "cup-to-far",
+  "far-fight-start",
+  "tor-bell",
+  "inn-bell",
 ]);
 /**
  * Steps only the pinned plays take: Bram, in the far fight, takes a condition lasting rounds, and
@@ -1430,6 +1443,53 @@ const unseenArgs = (
         "--reason",
         why(t, "curse", v),
       ];
+    // the ring Ansel (first twin) or Pell (second) carries, both far, forced into Hollis's hands
+    case "ring-to-hollis":
+      return [
+        "give",
+        "ring",
+        "--to",
+        "hollis",
+        "--force",
+        "--reason",
+        why(t, "ring", v),
+      ];
+    // Tamsin's cup, forced to Ansel at the tor
+    case "cup-to-far":
+      return [
+        "give",
+        "cup",
+        "--to",
+        "ansel",
+        "--force",
+        "--reason",
+        "a raven carries it",
+      ];
+    // a fight between Tamsin and Ansel, far at the tor, by the GM's fiat; Ansel then leaves it
+    case "far-fight-start":
+      return [
+        "fight",
+        "start",
+        "tamsin",
+        "ansel",
+        "--order",
+        "tamsin,ansel",
+        "--force",
+        "--reason",
+        "arrows from afar",
+      ];
+    case "tor-bell":
+      return [
+        "time",
+        "schedule",
+        "The tor bell rings",
+        "--in",
+        "1m",
+        "--at",
+        "tor",
+      ];
+    case "inn-bell":
+      return ["time", "schedule", "The inn bell rings", "--in", "1m"];
     case "learn-veiled":
       return [
         "learn",
@@ -1826,6 +1886,27 @@ const unseenSetup = async (r: Run, t: Twin) => {
       "--counter",
       "pow=20",
     );
+  // Pell, never met, stands at the tor in the first twin and at the mire in the second; the ring
+  // is Ansel's in the first and Pell's in the second; Tamsin carries a cup (m10b-fixes-1)
+  await must(
+    "add",
+    "npc",
+    "Pell",
+    "--id",
+    "pell",
+    "--at",
+    t === "a" ? "tor" : "mire",
+  );
+  await must(
+    "add",
+    "thing",
+    "Silver Ring",
+    "--id",
+    "ring",
+    "--at",
+    t === "a" ? "ansel" : "pell",
+  );
+  await must("add", "thing", "Copper Cup", "--id", "cup", "--at", "tamsin");
   // a second hidden NPC at the inn, shown as the pilgrim is
   await must(
     "add",
@@ -1936,6 +2017,9 @@ const UNSEEN_VIEWS = (): string[][] => [
     "veiled",
     "ansel",
     "someone",
+    "pell",
+    "ring",
+    "bell",
   ].map((w) => ["search", w]),
 ];
 
@@ -2101,6 +2185,12 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         !(
           m.unseen.kind === "bram-behind" &&
           !(farIn(a.dir) && farIn(b.dir) && bramIn(a.dir) && bramIn(b.dir))
+        ) &&
+        // a fight with Ansel begins only where none runs in either twin
+        !(
+          m.unseen.kind === "far-fight-start" &&
+          (stateOf(a.dir).fight !== undefined ||
+            stateOf(b.dir).fight !== undefined)
         )
       ) {
         const codes: number[] = [];
@@ -2130,6 +2220,23 @@ const unseenPlay = async (play: readonly Mixed[]) => {
           expect(codes[1], what).toBe(codes[0]);
           expect(replies[1], what).toBe(replies[0]);
         } else unseenTally.tried++;
+        // Ansel leaves the fight he was forced into, Pell still at the tor in the first twin
+        // alone, and the fight ends: both replies read alike too
+        if (m.unseen.kind === "far-fight-start" && codes.every((c) => c === 0))
+          for (const end of [
+            ["fight", "leave", "ansel", ...json],
+            ["fight", "end", ...json],
+          ]) {
+            const [ra, rb] = [
+              await a.run(`u${i}`, end),
+              await b.run(`u${i}`, end),
+            ];
+            expect(rb.code, `${what}: ${end.join(" ")}`).toBe(ra.code);
+            expect(
+              b.norm(rb.stdout + rb.stderr),
+              `${what}: ${end.join(" ")}`,
+            ).toBe(a.norm(ra.stdout + ra.stderr));
+          }
         // a reply is a player view (docs/perception.md, "Replies"): a step both twins took with
         // the same command reads alike in both, though what the GM typed differs in what no party
         // member perceives (a step that is another command in each, a walk against a wait, is
@@ -2527,6 +2634,37 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       unseen("forced-far-check"),
       unseen("far-roller"),
       seenStep({ kind: "session", action: "end" }),
+    ],
+  ],
+  // m10b-fixes-1 P2-1 (r22, r6, r13): the ring forced from Ansel or Pell, far, into Hollis's
+  // hands; Tamsin's cup forced to Ansel, beside whom Pell stands in the first twin alone; a fight
+  // forced on Tamsin and Ansel there, which he leaves
+  [
+    [
+      seenStep({ kind: "session", action: "start" }),
+      unseen("ring-to-hollis"),
+      unseen("cup-to-far"),
+      unseen("far-fight-start"),
+      seenStep({ kind: "session", action: "end" }),
+      seenStep(UNDO),
+    ],
+  ],
+  // m10b-fixes-1 P2-2 (r15, r20): a bell at the tor, where Pell stands in the first twin alone,
+  // fires as time passes, as the party travels, and in a round of the party's fight, beside one
+  // at the inn
+  [
+    [
+      unseen("tor-bell"),
+      seenStep(TIME),
+      unseen("tor-bell"),
+      unseen("inn-bell"),
+      seenStep({ kind: "travel", to: "square" }),
+      seenStep({ kind: "travel", to: "lantern-inn" }),
+      unseen("tor-bell"),
+      seenStep({ kind: "fight", action: "start" }),
+      seenStep({ kind: "fight", action: "turn" }),
+      seenStep({ kind: "fight", action: "turn" }),
+      seenStep({ kind: "fight", action: "end" }),
     ],
   ],
   // m10-fixes-11 P3-1 (z7-round-rejoin.sh): Orsk joins the fight both twins have, Bram, Orla and

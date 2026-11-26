@@ -12,6 +12,7 @@ import {
   type FightOutput,
   type FightSettingsOutput,
   type FightView,
+  type Fired,
   fightEffectsOf,
   fightLog,
   fightSeenBy,
@@ -50,6 +51,7 @@ import {
   replyGmFlag,
   requireModule,
   type Shown,
+  seenFiredIn,
   splitList,
   type UnseenReply,
   unseenText,
@@ -141,6 +143,13 @@ const fightStartAt = (events: readonly EventLine[], upTo: number) => {
   );
 };
 
+/** A fight's output with only what fired that its reply may show (seenFiredIn). */
+const shownFired = (
+  o: FightOutput,
+  shown: (fired: readonly Fired[]) => readonly Fired[],
+): FightOutput =>
+  "fired" in o && o.fired !== undefined ? { ...o, fired: shown(o.fired) } : o;
+
 const fightCommitted = (
   store: Store,
   lens: Lens,
@@ -155,6 +164,7 @@ const fightCommitted = (
     // the reply is the party's sight of the event (docs/perception.md, "Replies"): a fight it
     // does not see replies with only what it read in its place, or nothing; --gm in full
     const seen = yield* partyReply(store, lens, r.seq, r.plan.command);
+    const shown = yield* seenFiredIn(store, lens, r.seq);
     // its count is the one the party's sight of it holds: the fight as the party was shown it
     const count =
       lens.kind === "gm"
@@ -168,7 +178,7 @@ const fightCommitted = (
         fightView(
           lens,
           map,
-          r.plan.output,
+          shownFired(r.plan.output, shown),
           knew,
           count,
           sawOutIn(events.lines, lens, fightStartAt(events.lines, r.seq)),

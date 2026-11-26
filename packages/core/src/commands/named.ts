@@ -58,6 +58,25 @@ export const namedIn = (
       ];
 
 /**
+ * The ids an event names only as a witness, or, outside a move or journey, as where something
+ * came from (a give's giver, a learn's teller): a view knows them from it only if it perceived
+ * them there (sight/perceive.ts).
+ */
+export const bystandersIn = (e: EventLine): ReadonlySet<string> => {
+  const giver = eventSpecOf(e)?.visits !== true;
+  const about = new Set(
+    NAMING_KEYS.filter(
+      (k) => k !== "witnesses" && (k !== "from" || !giver),
+    ).flatMap((k) => ids(e.data[k])),
+  );
+  return new Set(
+    [...ids(e.data.witnesses), ...(giver ? ids(e.data.from) : [])].filter(
+      (id) => !about.has(id),
+    ),
+  );
+};
+
+/**
  * The entities a view may come to know of from an event's line: a stand-in's own names, or what
  * the event names (namedIn) but those its line leaves out (ShownEvent.unnamed).
  */

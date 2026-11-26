@@ -3,10 +3,11 @@ import { fightStatus, secretStats } from "../commands/fight.ts";
 import {
   type EventContext,
   eventContext,
+  firedOf,
   type ShownEvent,
   shownEvent,
 } from "../commands/history.ts";
-import { lineNames, wentOn } from "../commands/named.ts";
+import { bystandersIn, lineNames, wentOn } from "../commands/named.ts";
 import {
   believedHeld,
   playerSheetValues,
@@ -29,6 +30,7 @@ import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf, isStoryEvent } from "../log/registry.ts";
 import { stripGmOnly } from "../secrets.ts";
 import type { EngineState } from "../state.ts";
+import type { CalendarDef } from "../time/calendar.ts";
 import { shownConditions } from "../time/masks.ts";
 import {
   believedCounter,
@@ -43,7 +45,8 @@ import {
   type ViewSpec,
 } from "../views/lens.ts";
 import { lensFor, lensViewers } from "../views/viewLens.ts";
-import { fightSeenBy } from "../world/perception.ts";
+import { fightSeenBy, perceivedBy } from "../world/perception.ts";
+import { standingAt } from "../world/whereabouts.ts";
 import type { Entity } from "../world.ts";
 import {
   namePart,
@@ -64,12 +67,13 @@ import {
   type SightViewer,
   type StoredSights,
   storedSight,
+  tokenIds,
 } from "./sight.ts";
 
 /**
  * The world an event is perceived in. When the event is decided: the campaign as the event leaves
  * it, and the log up to and including it. When an old event without sights is read: the campaign
- * as it stands, and the whole log (legacySights).
+ * as it stands, and the whole log (legacyPerceiver).
  */
 export interface PerceiveWorld {
   readonly config: CampaignConfig;
@@ -80,6 +84,8 @@ export interface PerceiveWorld {
   readonly events: readonly EventLine[];
   /** The dice log: the rolls of the events, at least. */
   readonly dice: readonly DiceLine[];
+  /** The calendar, for where routines stand people at the event's minute. */
+  readonly calendar?: CalendarDef | null;
 }
 
 /** The viewers an event has sights for: the party, and each party character. */
@@ -172,7 +178,15 @@ export function perceiver(world: PerceiveWorld): Perceiver {
     viewing.set(viewer, v);
     return v;
   };
-  return perceiving(view, world);
+  const stood = new Map<number, ReadonlyMap<string, Entity>>();
+  const standing = (minute: number) => {
+    const known = stood.get(minute);
+    if (known) return known;
+    const at = standingAt(world.entities, world.calendar ?? null, minute);
+    stood.set(minute, at);
+    return at;
+  };
+  return perceiving(view, { ...world, standing });
 }
 
 /** A viewer's lens (`lens` writes the line; `real` decides what it hides) and its log. */
@@ -183,9 +197,12 @@ interface Viewing {
 }
 
 /**
- * The sights of old events, for the one player view `lens` reads them in, with its own log
- * (`context`): their lines as that view reads them now, as they read before Bardo stored
- * sights (legacySights).
+ * The sights of old events (written before Bardo stored sights), for the one player view `lens`
+ * reads them in, with its own log (`context`): from what each recorded then, with the safest
+ * reading. Where it recorded who saw it, that decides; where it did not (log/registry.ts
+ * EventSpec.unrecorded), it shows in no player view; it names only what its line shows and the
+ * view's own characters, since where anyone stood then is not at hand. The log is never
+ * rewritten: these are worked out each time the event is read.
  */
 export function legacyPerceiver(
   lens: Lens,
@@ -198,7 +215,7 @@ export function legacyPerceiver(
 ): Perceiver {
   const viewer = viewerOfLens(lens);
   const v: Viewing = {
-    lens,
+    lens: tokenLens(lens),
     real: lens,
     get context() {
       return context();
@@ -219,6 +236,12 @@ function perceiving(
     readonly dice: readonly DiceLine[];
     readonly entities: ReadonlyMap<string, Entity>;
     readonly config: { readonly party: readonly string[] };
+    /**
+     * Where people stood at a minute, routines included, in the world the event was decided in;
+     * absent for an old event read in the world as it stands now, which is not where anyone
+     * stood then.
+     */
+    readonly standing?: (minute: number) => ReadonlyMap<string, Entity>;
   },
 ): Perceiver {
   const bySeq = new Map(world.events.map((e) => [e.seq, e]));
@@ -262,7 +285,7 @@ function perceiving(
             };
     } else if (v !== null) {
       const shown = shownEvent(v.lens, e, v.context);
-      out = sightOf(e, shown, v, world.entities, diceOf(e.seq));
+      out = sightOf(e, shown, v, world, diceOf(e.seq));
     }
     made.set(key, out);
     return out;
@@ -274,10 +297,15 @@ function sightOf(
   e: EventLine,
   shown: ShownEvent | null,
   v: Viewing,
-  entities: ReadonlyMap<string, Entity>,
+  world: {
+    readonly entities: ReadonlyMap<string, Entity>;
+    readonly config: { readonly party: readonly string[] };
+    readonly standing?: (minute: number) => ReadonlyMap<string, Entity>;
+  },
   dice: readonly RollLine[],
 ): Sight | null {
   const { lens, real, context } = v;
+  const { entities } = world;
   const spec = eventSpecOf(e);
   // the GM's open dice count in every view, and an old event that cannot tell who saw it parts rolls in each
   const weighed = dice.filter(
@@ -307,13 +335,30 @@ function sightOf(
   )
     return null;
   const kindOf = (id: string) => entities.get(id)?.header.kind ?? null;
+  // what fired in front of the view: every one there then stood with one of its characters
+  const fired =
+    shown === null
+      ? []
+      : firedOf(e).filter(
+          (f) =>
+            !f.gm &&
+            Array.isArray(f.witnesses) &&
+            f.witnesses.some((w) => lens.viewers.includes(w)),
+        );
+  const there = new Set(
+    fired.flatMap((f) => [
+      ...(Array.isArray(f.witnesses)
+        ? f.witnesses.filter((w): w is string => typeof w === "string")
+        : []),
+      ...(typeof f.place === "string" ? [f.place] : []),
+    ]),
+  );
   const names =
     shown === null
       ? []
-      : [...new Set(lineNames(e, shown, lens.viewers))].map((id) => ({
-          id,
-          kind: kindOf(id),
-        }));
+      : [...new Set([...lineNames(e, shown, lens.viewers), ...there])]
+          .filter(perceivedAt(e, shown, lens.viewers, world, there))
+          .map((id) => ({ id, kind: kindOf(id) }));
   const visits =
     shown !== null &&
     !shown.standIn &&
@@ -356,8 +401,45 @@ function sightOf(
     ...(taught.learned.length ? { learned: taught.learned } : {}),
     ...(taught.forgets.length ? { forgets: taught.forgets } : {}),
     ...(fight === null ? {} : { fight }),
+    ...(fired.length ? { fired: fired.map((f) => f.id) } : {}),
   };
 }
+
+/**
+ * Whether the view's characters perceived `id` at event `e` (docs/perception.md, "Names"), for an
+ * id the event names only as a witness or as where something came from (a giver, a teller): it is
+ * one of them, its line shows it, it stood where a consequence fired in front of them, or, in the
+ * world the event was decided in, they perceived it then (world/perception.ts: where one of them
+ * stands, or a thing they carry or that lies there). An old event, read in the world as it stands
+ * now, keeps only the first three: the safest reading. So a witness at the far end of a forced
+ * give or fight start, or a far giver or teller, is known to no one. What the event is about (who
+ * acts, on whom, what, where to) is its line's, and EventSpec.unnamed says what that leaves out.
+ */
+const perceivedAt = (
+  e: EventLine,
+  shown: ShownEvent,
+  viewers: readonly string[],
+  world: {
+    readonly entities: ReadonlyMap<string, Entity>;
+    readonly config: { readonly party: readonly string[] };
+    readonly standing?: (minute: number) => ReadonlyMap<string, Entity>;
+  },
+  there: ReadonlySet<string>,
+) => {
+  const bystanders = bystandersIn(e);
+  const shows = tokenIds(shown.summary);
+  return (id: string): boolean => {
+    if (!bystanders.has(id) || viewers.includes(id)) return true;
+    if (there.has(id) || shows.has(id)) return true;
+    const standing = world.standing?.(e.minute);
+    const subject = standing?.get(id) ?? world.entities.get(id);
+    return (
+      standing !== undefined &&
+      subject !== undefined &&
+      perceivedBy(viewers, subject, standing, world.config.party)
+    );
+  };
+};
 
 /**
  * What event `e` told the view of open facts (Sight.facts; commands/set.ts beliefOf): each open
@@ -679,7 +761,7 @@ export function perceive(e: EventLine, world: PerceiveWorld): StoredSights {
 
 /**
  * The sight `viewer` has of `e`: the stored one, or for an event that stored none, the one its
- * record gives with the safest reading (legacySights), worked out in the world as it stands.
+ * record gives with the safest reading (legacyPerceiver), worked out in the world as it stands.
  */
 export const sightFor = (
   e: EventLine,
@@ -712,7 +794,7 @@ export const sightLog = (
 /**
  * The sight log of the player view `lens` reads (its viewer's: the party's, or one character's):
  * the only input of a player view (playerView/). Old events get theirs from what they recorded
- * (legacySights), read in that view with `claims`, the knowledge of its viewers.
+ * (legacyPerceiver), read in that view with `claims`, the knowledge of its viewers.
  */
 export function sightLogOf(
   lens: Lens,
@@ -730,15 +812,6 @@ export function sightLogOf(
   const legacy = legacyPerceiver(lens, context, log);
   return sightLog(log.events, viewerOfLens(lens), lens.party, legacy);
 }
-
-/**
- * The sights of an event that stored none (written before Bardo stored sights), from what it
- * recorded then, with the safest reading: where it recorded who saw it, that decides; where it
- * did not (log/registry.ts EventSpec.unrecorded), it shows in no player view. The log is never
- * rewritten: these are worked out each time the event is read.
- */
-export const legacySights = (world: PerceiveWorld): Perceiver =>
-  perceiver(world);
 
 /** Whether an event took `id` out of the running fight: a leave, or a defeat by a check or by hand. */
 const tookOut = (e: EventLine, id: string) => {

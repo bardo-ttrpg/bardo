@@ -27,6 +27,7 @@ import {
   guarded,
   opt,
   type Shown,
+  seenFiredIn,
   waitsForSetup,
 } from "./shared.ts";
 import {
@@ -132,10 +133,15 @@ const timeAdvance = Command.make(
           ),
         );
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
+        const shown = yield* seenFiredIn(store, lens, r.seq);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: timeAdvanceView(r.plan.output, lens, knew),
+          data: timeAdvanceView(
+            { ...r.plan.output, fired: shown(r.plan.output.fired) },
+            lens,
+            knew,
+          ),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
             [

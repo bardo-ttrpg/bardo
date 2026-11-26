@@ -19,6 +19,7 @@ import {
   opt,
   partySightOf,
   type Shown,
+  seenFiredIn,
   splitList,
   type UnseenReply,
   unseenText,
@@ -107,10 +108,17 @@ export const move = Command.make(
         );
         const seen = yield* unseenMove(lens, store, r);
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
+        const shown = yield* seenFiredIn(store, lens, r.seq);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: seen ?? moveView(r.plan.output, lens, knew),
+          data:
+            seen ??
+            moveView(
+              { ...r.plan.output, fired: shown(r.plan.output.fired) },
+              lens,
+              knew,
+            ),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
             isUnseen(d)
@@ -166,10 +174,17 @@ export const travel = Command.make(
         );
         const seen = yield* unseenMove(lens, store, r);
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
+        const shown = yield* seenFiredIn(store, lens, r.seq);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: seen ?? travelView(r.plan.output, lens, knew),
+          data:
+            seen ??
+            travelView(
+              { ...r.plan.output, fired: shown(r.plan.output.fired) },
+              lens,
+              knew,
+            ),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) => {
             if (isUnseen(d)) return unseenText(d);

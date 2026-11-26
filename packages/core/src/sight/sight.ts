@@ -65,6 +65,8 @@ export interface Sight {
   readonly forgets?: readonly string[];
   /** Of a fight's start, turn, join, leave or end: the view's count of that fight as its line was written. */
   readonly fight?: { readonly round: number; readonly turns: number };
+  /** The scheduled consequences that fired in front of the viewer, as its line shows them, by id. */
+  readonly fired?: readonly string[];
 }
 
 /** One piece of news of an open fact: what a change it saw wrote, or the value it was told. */
@@ -192,6 +194,10 @@ export const resolveNames = (line: string, namer: TokenNamer) =>
     stamp === undefined ? namer.display(id).name : namer.textName(id, stamp),
   );
 
+/** The entities a line's name tokens stand for. */
+export const tokenIds = (line: string): ReadonlySet<string> =>
+  new Set([...line.matchAll(TOKEN)].map((m) => m[1] ?? ""));
+
 /** `text` with `f` applied to each stretch of it outside its name tokens. */
 export const outsideTokens = (text: string, f: (part: string) => string) =>
   text
@@ -238,7 +244,7 @@ const sameParty = (a: readonly string[], b: readonly string[]) =>
  * The sight `viewer` has of `e` as stored with it; undefined when the event stored none for this
  * viewer in a campaign whose party is `party` (an event older than sights, a character who joined
  * the party later, a party view of another party): it is then read as an old event
- * (perceive.ts legacySights).
+ * (perceive.ts legacyPerceiver).
  */
 export function storedSight(
   e: { readonly sights?: StoredSights },

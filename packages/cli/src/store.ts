@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import {
+  CALENDAR_PATH,
   type Claim,
   type CommitContext,
   checkUndoBlob,
@@ -64,6 +65,7 @@ import {
   protectedOf,
   type Refusal,
   readableEngine,
+  readCalendar,
   refuseAgentFile,
   retiredOf,
   SESSION_ZERO_PATH,
@@ -511,9 +513,15 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           claims.set(id, k?.ok ? k.claims : []);
         }
         const events = [...before, event];
+        const calendar = readCalendar(
+          isModuleOn(c.config, "calendar")
+            ? yield* textOf(CALENDAR_PATH)
+            : null,
+        ).calendar;
         return {
           config: c.config,
           entities,
+          calendar,
           claimsOf: (id: string) => claims.get(id) ?? [],
           retired: retiredOf(events),
           events,
