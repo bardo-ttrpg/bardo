@@ -1994,9 +1994,9 @@ function peopleCovered(c: Collected) {
 
 /** The commands a paused game still runs (core safety/pause.ts runsWhilePaused). */
 const runsPaused = (e: EventLine) =>
-  e.command === "undo" ||
-  e.command === "limits" ||
-  e.command === "pause" ||
+  ["undo", "limits", "pause", "accept", "repair", "guide", "upgrade"].includes(
+    e.command,
+  ) ||
   (e.command === "setup" &&
     e.data?.action === "answer" &&
     e.data?.question === "limits");

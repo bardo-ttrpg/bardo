@@ -34,15 +34,29 @@ export function pauseOf(events: readonly EventLine[]): Pause | null {
 }
 
 /**
- * Whether a change may run while paused: undo, the limits, pause and resume, and the limits
- * answer of session zero (a safety edit is always possible).
+ * The events a paused game still records: undo, the limits, pause and resume, and the files'
+ * own bookkeeping, which changes nothing in the game (adopting a hand edit, repairing a torn
+ * log, writing the guide again, a format upgrade).
+ */
+const KEEPS_RUNNING: ReadonlySet<string> = new Set([
+  "undo",
+  "limits",
+  "pause",
+  "accept",
+  "repair",
+  "guide",
+  "upgrade",
+]);
+
+/**
+ * Whether a change may run while paused: those above, and the limits answer of session zero (a
+ * safety edit is always possible).
  */
 export function runsWhilePaused(
   command: string,
   data: Readonly<Record<string, unknown>>,
 ): boolean {
-  if (command === "undo" || command === "limits" || command === "pause")
-    return true;
+  if (KEEPS_RUNNING.has(command)) return true;
   return (
     command === "setup" &&
     data.action === "answer" &&

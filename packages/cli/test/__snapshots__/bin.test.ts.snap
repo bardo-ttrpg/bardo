@@ -23,6 +23,9 @@ SUBCOMMANDS
   brief        Your brief: limits, now, the fight, the last recap, quests, threads and what happened, capped in words; --gm adds what the party does not know
   search       Search what the view may see: entities, history, knowledge, quests, threads, clues, tables and rules
   setup        Session zero: the next setup question to ask the player; --all lists every question and answer
+  limits       The table's limits: lines that never appear and veils kept off-screen
+  pause        A safety stop anyone at the table may call: the game pauses until bardo resume
+  resume       End a safety stop: the game goes on
   session      Play sessions: the numbered sessions and their recaps; start, draft, end
   module       The modules: which are on, and what each is good for; on|off <id>... switches them
   guide        This campaign's guide (AGENTS.md) for the core and the modules that are on; --write writes it again
@@ -30,6 +33,7 @@ SUBCOMMANDS
   thread       Threads: open questions, promises and foreshadowing; add, close, reopen, list, show
   clue         Clues: what the party found and what it points to (--gm: every clue and its link); add, found
   add          Add a character, NPC, place, thing or faction (--gm: a faction the party has not heard of)
+  create       Make a party character by the campaign's creation rule: Bardo rolls or checks the point buy
   scene        Show where the party is, as the party knows it; --as <character> for one character, --gm for everything
   roll         Roll dice fairly and log the roll with its reason, or an approved check with --check
   rules        Named checks: add a draft, approve it after the player says yes, list, show
@@ -41,6 +45,8 @@ SUBCOMMANDS
   fight        Track a fight: start, turn, join, leave, end; alone it shows the fight
   counter      Change a counter (hp, stress, ammo): +n, -n or =n; reports when it reaches 0 or below
   condition    Add or remove a condition (prone, frightened); --for gives it a duration
+  xp           Add experience by the campaign's advancement rule (a counter change)
+  advance      Apply the next level of the advancement rule, once its threshold is met
   set          Set, change, unset or reveal facts of an entity; whoever is there sees the open changes
   profile      A person's profile: personality, motive, goal, fear, voice; the GM's (a party character's is the party's)
   bond         A bond: how someone feels about someone (hostile to devoted); whoever is there sees it change. Without an attitude: their bonds
@@ -48,6 +54,9 @@ SUBCOMMANDS
   clock        The progress clocks the view knows of, near full first; add, tick, show, remove
   give         Hand a thing over, or put it down at a place; --count splits a stack; witnesses learn it
   record       Record what happened; everyone present learns it
+  player       The players at the table and the characters each plays
+  spotlight    Who has had the spotlight this session, and who has had the least
+  handout      Write a handout for one player alone: their characters learn it
   learn        One character learns (or forgets) one thing, privately
   tell         A character or NPC tells another beside them what they believe about something, true or not; everyone there hears it
   distrust     A character or NPC doubts a claim, or everything one teller told them

@@ -657,7 +657,7 @@ describe("M12: the setup gate for safety, growth and the players", () => {
       expect(spec?.gate, key).toBe(gate);
     }
   });
-  it("runs only undo, the limits, pause and resume, and the limits answer while paused", async () => {
+  it("runs only undo, the limits, pause and resume, the files' bookkeeping and the limits answer while paused", async () => {
     const { runsWhilePaused } = await import("../src/safety/pause.ts");
     const allowed = EVENT_SPECS.filter((k) =>
       runsWhilePaused(k.command, { action: k.action }),
@@ -671,6 +671,12 @@ describe("M12: the setup gate for safety, growth and the players", () => {
         "pause/resume",
         "pause/*",
         "undo/*",
+        // the files' own bookkeeping changes nothing in the game
+        "accept/*",
+        "repair/*",
+        "guide/write",
+        "guide/*",
+        "upgrade/*",
       ].sort(),
     );
     expect(
