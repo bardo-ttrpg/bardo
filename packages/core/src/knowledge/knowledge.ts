@@ -163,6 +163,13 @@ export function validateClaim(c: Claim): ClaimIssue[] {
 
 export const refKey = (r: Ref) => `${r.kind}:${r.id}`;
 
+/**
+ * Whether a handout taught this claim. A handout is one player's: their characters' own views
+ * read it, the party's view (the shared screen) does not (review m12 P3-C).
+ */
+export const isHandoutClaim = (c: Pick<Claim, "source">) =>
+  c.source.kind === "handout";
+
 export const knowledgePath = (holder: string) => {
   if (!NAME.test(holder)) throw new Error("BAD_HOLDER");
   return `knowledge/${holder}.md`;

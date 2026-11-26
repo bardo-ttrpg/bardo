@@ -27,6 +27,7 @@ import {
 import { MAX_RULE_FILE_BYTES, parseRuleFile } from "../rules/rule.ts";
 import {
   LIMITS_PATH,
+  limitsIssueText,
   MAX_LIMITS_FILE_BYTES,
   parseLimits,
 } from "../safety/limits.ts";
@@ -418,6 +419,24 @@ export const FILE_KINDS: readonly FileKind[] = [
 ];
 
 /** The kind a campaign path is of, as reads see it; null for a file Bardo does not manage. */
+/**
+ * What is wrong with the table's limits or players file, and how to fix it by hand; null when it
+ * reads, or for any other file. check reports it as an error, so --accept never adopts it.
+ */
+export function tableFileIssue(path: string, text: string): string | null {
+  if (path === LIMITS_PATH) {
+    const l = parseLimits(text);
+    return l.ok ? null : limitsIssueText(l.issues);
+  }
+  if (path === PLAYERS_PATH) {
+    const p = parsePlayers(text);
+    return p.ok
+      ? null
+      : `${PLAYERS_PATH} cannot be read (${p.issues.join(", ")}): each player is one line such as - ana: Ana (plays wren, tamsin), below the marker line Bardo wrote. Fix it by hand, then run bardo check --accept.`;
+  }
+  return null;
+}
+
 export const fileKindOf = (path: string): FileKind | null =>
   FILE_KINDS.find((k) => k.holds(path)) ?? null;
 

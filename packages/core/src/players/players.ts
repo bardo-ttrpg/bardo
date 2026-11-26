@@ -256,14 +256,6 @@ export function decidePlayerRemove(
   });
 }
 
-/**
- * Whether a handout taught this claim. A handout is one player's: their characters' own views
- * read it, the party's view (the shared screen) does not (review m12 P3-C).
- */
-export function isHandoutClaim(c: Claim): boolean {
-  return c.source.kind === "handout";
-}
-
 /** The handout's text as it reads in the claim it teaches: one line, cut to a claim's length. */
 export const handoutClaimText = (text: string) => {
   const one = text.replace(/\s+/g, " ").trim();

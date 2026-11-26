@@ -1,10 +1,9 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { parseEntityFile } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
-import type { Claim } from "../knowledge/knowledge.ts";
+import { type Claim, isHandoutClaim } from "../knowledge/knowledge.ts";
 import type { EventLine } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
-import { isHandoutClaim } from "../players/players.ts";
 import type { Entity } from "../world.ts";
 import {
   type Lens,
