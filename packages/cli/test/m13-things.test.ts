@@ -294,6 +294,23 @@ describe("equipment, value and a thing's history", () => {
     expect(sheet.stdout).toContain("value 9m");
   });
 
+  it("an older campaign's value fact that is no whole number is a plain fact, never a value", async () => {
+    const dir = campaign();
+    await ok(
+      dir,
+      "add",
+      "thing",
+      "Relic",
+      "--at",
+      "wren",
+      "--fact",
+      "value=priceless",
+    );
+    const sheet = await ok(dir, "scene", "--as", "wren");
+    expect(sheet.stdout).toContain("Carrying: Relic [relic]");
+    expect(sheet.stdout).not.toContain("value");
+  });
+
   it("bardo thing lists who held it and where it went, as the view saw it", async () => {
     const dir = campaign();
     await ok(
