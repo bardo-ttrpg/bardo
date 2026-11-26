@@ -301,7 +301,7 @@ const gmRecap = (mixed: boolean) =>
     ? `Hollis hides the ${GM_WORDS} from the party; nightshade grows there.`
     : "Nothing more happened.";
 
-const argsOf = (s: Step, second = false): string[] => {
+const argsOf = (s: Step, ids: Ids, second = false): string[] => {
   switch (s.kind) {
     case "check":
       return [
@@ -421,8 +421,8 @@ const argsOf = (s: Step, second = false): string[] => {
   }
 };
 
-/** Every player and character view. */
-const VIEWS = (): string[][] => [
+/** Every player and character view, of one run (its own ids). */
+const VIEWS = (ids: Ids): string[][] => [
   ["scene"],
   ["scene", "--as", "wren"],
   ["scene", "--as", "tamsin"],
@@ -485,6 +485,11 @@ interface Ev {
 /** One of the two runs: its campaign, and a name for each of its events that both runs share. */
 class Run {
   readonly dir = copyExample();
+  /**
+   * The ids its setup gave its story material: the run's own, never a global, so a property that
+   * ran past its time and still runs cannot write another run's (the M12 NI40 run).
+   */
+  readonly ids: Ids = { thread: "", clue: "", gmClue: "" };
   readonly labels = new Map<number, string>();
   /** The last event whose sights were checked for hidden names (sightLogs). */
   namesChecked = 0;
@@ -641,7 +646,7 @@ class Run {
     return out;
   }
 
-  async views(views: readonly string[][] = VIEWS()) {
+  async views(views: readonly string[][] = VIEWS(this.ids)) {
     const out: string[] = [];
     for (const v of views)
       for (const j of [[], ["--json"]]) {
@@ -749,14 +754,14 @@ const setup = async (r: Run, mixed: boolean) => {
   await rule("cure", "hit: target loses dazed", "hit: target loses cursed");
   // M10: a thread the party knows, a clue pointing to it, and one whose link is the GM's
   const made = async (
-    key: keyof typeof ids,
+    key: keyof Ids,
     field: string,
     ...args: string[]
   ) => {
     const out = await r.run("setup", [...args, "--json"]);
     expect(out.code, out.stdout).toBe(0);
     const data = out.json?.data as Record<string, unknown> | undefined;
-    ids[key] = String(data?.[field]);
+    r.ids[key] = String(data?.[field]);
   };
   await made(
     "thread",
@@ -774,7 +779,7 @@ const setup = async (r: Run, mixed: boolean) => {
     "add",
     "A tally of debts chalked behind the bar.",
     "--points-to",
-    ids.thread,
+    r.ids.thread,
   );
   await made(
     "gmClue",
@@ -795,8 +800,12 @@ const setup = async (r: Run, mixed: boolean) => {
       );
 };
 
-/** The ids setup gives the story material it makes (the same in both runs). */
-const ids = { thread: "", clue: "", gmClue: "" };
+/** The ids setup gives the story material it makes (the same in both runs: setup checks it). */
+interface Ids {
+  thread: string;
+  clue: string;
+  gmClue: string;
+}
 /** Words only the GM's story material holds. */
 const GM_WORDS = "smugglers tunnel beneath chapel";
 
@@ -882,7 +891,7 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   nearxp: ["xp", "hollis", "3", "--reason", `the ${GM_WORDS}`],
 };
 
-const gmArgs = (g: GmChange): string[] => {
+const gmArgs = (g: GmChange, ids: Ids): string[] => {
   if (g.kind === "condition")
     return [
       "roll",
@@ -943,11 +952,12 @@ const property = (mixed: boolean) =>
         await setup(a, mixed);
         dice.n = 7;
         await setup(b, mixed);
+        expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);
         for (const [i, { step: s, hidden }] of play.entries()) {
           // the --gm changes, in the second run only, with dice of their own
           for (const [k, g] of hidden.entries()) {
             dice.n = 9_000 + k;
-            const ran = await b.run(`gm-${i}-${k}`, gmArgs(g));
+            const ran = await b.run(`gm-${i}-${k}`, gmArgs(g, b.ids));
             if (ran.code === 0) {
               tally.hidden++;
               if (g.kind !== "condition") tally.story++;
@@ -960,11 +970,11 @@ const property = (mixed: boolean) =>
               await b.run(`ungm-${i}`, ["undo"]);
           }
           const json = i % 2 === 0 ? ["--json"] : [];
-          const args = [...argsOf(s), ...json];
+          const args = [...argsOf(s, a.ids), ...json];
           dice.n = 100 + i;
           const ra = await a.run(label, args);
           dice.n = 100 + i;
-          const rb = await b.run(label, [...argsOf(s, true), ...json]);
+          const rb = await b.run(label, [...argsOf(s, b.ids, true), ...json]);
           const what = `step ${i}: ${args.join(" ")}`;
           expect(rb.code, what).toBe(ra.code);
           expect(b.norm(rb.stdout + rb.stderr), what).toBe(
@@ -2239,8 +2249,8 @@ type Mixed = (
 };
 
 /** The views this property compares: the first's, and searches for its own words. */
-const UNSEEN_VIEWS = (): string[][] => [
-  ...VIEWS(),
+const UNSEEN_VIEWS = (ids: Ids): string[][] => [
+  ...VIEWS(ids),
   ...[
     "fen",
     "moor",
@@ -2381,6 +2391,7 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       await setup(r, false);
       await unseenSetup(r, t);
     }
+    expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);
     let keep = false;
     // the second twin's own changes to Orla and Bram stay at the moor: once one is made, a walk
     // in there would show the party a difference that is no longer unseen
@@ -2417,7 +2428,7 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       }
       const json = i % 2 === 0 ? ["--json"] : [];
       if (m.step) {
-        const args = [...argsOf(m.step), ...json];
+        const args = [...argsOf(m.step, a.ids), ...json];
         dice.n = 100 + i;
         const ra = await a.run(label, args);
         dice.n = 100 + i;
@@ -2546,11 +2557,14 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         }
         keep = f.keep;
       }
-      const what = `step ${i}: ${m.step ? argsOf(m.step).join(" ") : m.unseen.kind}${farIn(b.dir) ? " (a far fight runs)" : ""}`;
+      const what = `step ${i}: ${m.step ? argsOf(m.step, a.ids).join(" ") : m.unseen.kind}${farIn(b.dir) ? " (a far fight runs)" : ""}`;
       const [sa, sb] = [a.sightLogs(), b.sightLogs()];
       for (const [j, v] of sa.entries()) expect(sb[j], what).toBe(v);
       const [va, vb] = sights.views
-        ? [await a.views(UNSEEN_VIEWS()), await b.views(UNSEEN_VIEWS())]
+        ? [
+            await a.views(UNSEEN_VIEWS(a.ids)),
+            await b.views(UNSEEN_VIEWS(b.ids)),
+          ]
         : [[], []];
       for (const [j, v] of va.entries()) expect(vb[j], what).toBe(v);
     }
