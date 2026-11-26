@@ -40,6 +40,7 @@ import {
   type Knowledge,
   knowledgePath,
   LOG_VERSION,
+  type LogRead,
   type LogRepair,
   logRepair,
   MAX_ENTITIES,
@@ -59,7 +60,6 @@ import {
   parseEntityFile,
   parseEventLine,
   parseKnowledge,
-  parseLog,
   parseUndoBlob,
   pauseGate,
   perceive,
@@ -67,6 +67,7 @@ import {
   type Refusal,
   readableEngine,
   readCalendar,
+  readLog,
   refuseAgentFile,
   retiredOf,
   SESSION_ZERO_PATH,
@@ -242,6 +243,31 @@ const LOCK = ".bardo/lock";
 const STATE = ".bardo/state.json";
 const EVENTS = ".bardo/events.jsonl";
 const DICE = ".bardo/dice.jsonl";
+
+/**
+ * The logs last parsed in this process, by file: a command parses only what was appended since
+ * (core readLog), and a few campaigns at most are kept.
+ */
+const LOGS_KEPT = 8;
+const parsedLogs = new Map<string, LogRead<unknown>>();
+function parsedLog<T>(
+  file: string,
+  text: string,
+  parse: (line: string) => T | null,
+): LogRead<T> {
+  const r = readLog(
+    (parsedLogs.get(file) as LogRead<T> | undefined) ?? null,
+    text,
+    parse,
+  );
+  parsedLogs.delete(file);
+  parsedLogs.set(file, r as LogRead<unknown>);
+  for (const old of parsedLogs.keys()) {
+    if (parsedLogs.size <= LOGS_KEPT) break;
+    parsedLogs.delete(old);
+  }
+  return r;
+}
 
 const isTag = (e: unknown, ...tags: string[]) => {
   const reason = isRecord(e) ? e.reason : undefined;
@@ -685,13 +711,14 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         } satisfies Knowledge;
       });
 
+    const eventLog = Effect.gen(function* () {
+      const text = (yield* readRaw(EVENTS)) ?? "";
+      return parsedLog(abs(EVENTS), text, parseEventLine);
+    });
     const logs = Effect.gen(function* () {
-      const e = (yield* readRaw(EVENTS)) ?? "";
+      const events = yield* eventLog;
       const d = (yield* readRaw(DICE)) ?? "";
-      return {
-        events: parseLog(e, parseEventLine),
-        dice: parseLog(d, parseDiceLine),
-      };
+      return { events, dice: parsedLog(abs(DICE), d, parseDiceLine) };
     });
 
     /**
@@ -700,10 +727,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
      */
     const setupWorld = Effect.gen(function* () {
       const sessionZeroText = yield* readRaw(SESSION_ZERO_PATH);
-      const events = parseLog(
-        (yield* readRaw(EVENTS)) ?? "",
-        parseEventLine,
-      ).lines;
+      const events = (yield* eventLog).lines;
       const cfg = yield* Effect.result(config);
       const st = yield* Effect.result(state);
       const logPhase = setupPhase(events, sessionZeroText);
@@ -942,10 +966,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }).pipe(Effect.mapError(internal));
 
     const tailSeq = Effect.gen(function* () {
-      const { lines } = parseLog(
-        (yield* readRaw(EVENTS)) ?? "",
-        parseEventLine,
-      );
+      const { lines } = yield* eventLog;
       return lines.reduce((m, e) => Math.max(m, e.seq), 0);
     });
 
@@ -1138,11 +1159,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           const after = w.content === null ? null : sha256Hex(w.content);
           if (cur !== after && cur !== w.before) conflicts.push(w.path);
         }
-        const raw = (yield* readRaw(EVENTS)) ?? "";
-        const tail = parseLog(raw, parseEventLine).lines.reduce(
-          (m, e) => Math.max(m, e.seq),
-          0,
-        );
+        const log = yield* eventLog;
+        const raw = log.text;
+        const tail = log.lines.reduce((m, e) => Math.max(m, e.seq), 0);
         if (tail >= j.seq && !raw.split("\n").includes(j.event))
           conflicts.push(EVENTS);
         if (conflicts.length)
@@ -1291,7 +1310,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       const out: { path: string; text: string; repair: LogRepair }[] = [];
       for (const l of LOGS) {
         const text = (yield* readRaw(l.path)) ?? "";
-        const repair = logRepair(text, l.parse);
+        const repair = parsedLog(abs(l.path), text, l.parse).bad.length
+          ? logRepair(text, l.parse)
+          : null;
         if (repair) out.push({ path: l.path, text, repair });
       }
       return out;
