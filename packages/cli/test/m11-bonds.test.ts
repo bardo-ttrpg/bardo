@@ -82,18 +82,97 @@ describe("bardo bond", () => {
       "Wren: wary of Hollis (owes him 30 coins).\n",
     );
     expect((await ok(dir, "search", "coins")).stdout).toContain("entity wren");
-    // a step moves the true attitude, and the scale ends at devoted
-    await ok(dir, "bond", "hollis", "wren", "+2");
-    expect((await ok(dir, "bond", "hollis", "wren")).stdout).toContain(
+    // a step moves the true attitude, and the scale ends at devoted: a step is the GM's alone
+    // (review m11 P2-2), so the party keeps what it saw
+    await ok(dir, "bond", "hollis", "wren", "+2", "--gm");
+    expect((await ok(dir, "bond", "hollis", "wren", "--gm")).stdout).toContain(
       "devoted to Wren",
     );
-    expect((await ok(dir, "bond", "hollis", "wren", "+1")).stdout).toContain(
-      "Unchanged",
-    );
-    await ok(dir, "undo");
     expect((await ok(dir, "bond", "hollis", "wren")).stdout).toContain(
       "friendly to Wren",
     );
+    expect(
+      (await ok(dir, "bond", "hollis", "wren", "+1", "--gm")).stdout,
+    ).toContain("Unchanged");
+    await ok(dir, "undo");
+    expect((await ok(dir, "bond", "hollis", "wren", "--gm")).stdout).toContain(
+      "friendly to Wren",
+    );
+  }, 60_000);
+
+  it("a step is the GM's alone: a public one is refused whatever the truth, and the party reads a named attitude (review m11 P2-2)", async () => {
+    const twin = async (secret: boolean) => {
+      const dir = campaign();
+      await ok(dir, "module", "on", "factions");
+      await ok(dir, "add", "faction", "The Red Hand", "--id", "red-hand");
+      if (secret) {
+        await ok(dir, "bond", "hollis", "wren", "hostile", "--gm");
+        await ok(dir, "bond", "red-hand", "party", "devoted", "--gm");
+        await ok(dir, "bond", "wren", "hollis", "devoted", "--gm");
+      }
+      const out: string[] = [];
+      for (const args of [
+        ["bond", "hollis", "wren", "+1", "--reason", "he warms"],
+        ["bond", "red-hand", "party", "+1"],
+        ["bond", "wren", "hollis", "+1"],
+        ["bond", "wren", "hollis", "-1", "--note", "owes him"],
+      ])
+        for (const json of [[], ["--json"]]) {
+          const r = await bardoIn(dir, ...args, ...json);
+          out.push(`$ ${args.join(" ")}\n${r.code}\n${r.stdout}${r.stderr}`);
+        }
+      for (const args of [
+        ["bond", "hollis", "wren", "friendly", "--reason", "he warms"],
+        ["bond", "red-hand", "party", "neutral"],
+      ]) {
+        const r = await bardoIn(dir, ...args, "--json");
+        out.push(
+          `$ ${args.join(" ")}\n${r.code}\n${r.stdout.replace(/"revision":\d+/g, "")}`,
+        );
+      }
+      return [...out, ...(await views(dir))].map((x) =>
+        x
+          .replace(/ev-\d+/g, "ev-#")
+          .replace(/"seq":\d+/g, "")
+          .replace(/"ts":"[^"]*"/g, "")
+          // check counts every event, as the noninterference test's normalization reads it
+          .replace(/"events":\d+/g, "")
+          .replace(/events \d+/g, "events #")
+          .replace(/^\d+ /gm, "# "),
+      );
+    };
+    const [a, b] = [await twin(true), await twin(false)];
+    for (const [i, v] of b.entries()) expect(a[i]).toBe(v);
+    const r = await bardoIn(
+      campaign(),
+      "bond",
+      "hollis",
+      "wren",
+      "+1",
+      "--json",
+    );
+    expect(r.code).not.toBe(0);
+    expect(r.json?.error).toMatchObject({ code: "BAD_ATTITUDE" });
+    expect(
+      String((r.json?.error as { hint?: unknown } | undefined)?.hint),
+    ).toContain("bardo bond hollis wren friendly");
+  }, 90_000);
+
+  it("a --gm step past the scale's end records nothing and says so (review m11 P2-2)", async () => {
+    const dir = campaign();
+    await ok(dir, "bond", "hollis", "wren", "hostile", "--gm");
+    const events = () =>
+      readFileSync(join(dir, ".bardo/events.jsonl"), "utf8").split("\n").length;
+    const n = events();
+    const r = await ok(dir, "bond", "hollis", "wren", "-1", "--gm");
+    expect(r.stdout).toContain("end of the scale");
+    expect(r.stdout).toContain("records nothing");
+    expect(events()).toBe(n);
+    // a step that stops at the end changes what it can, and says where it stopped
+    await ok(dir, "bond", "hollis", "wren", "wary", "--gm");
+    const past = await ok(dir, "bond", "hollis", "wren", "-3", "--gm");
+    expect(past.stdout).toContain("hostile");
+    expect(past.stdout).toContain("end of the scale");
   }, 60_000);
 
   it("an NPC's reason is the GM's, and toward the party is named the party", async () => {

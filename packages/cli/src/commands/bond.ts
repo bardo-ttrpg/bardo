@@ -44,7 +44,7 @@ const show = (input: {
       const store = yield* open;
       const v = yield* peopleView(store, yield* viewSpec(input));
       const { lens } = v;
-      if (!v.entities.has(input.holder))
+      if (!v.knowsOf(input.holder))
         return yield* bardoError(
           "UNKNOWN_ENTITY",
           `Nothing has the id “${input.holder}”.`,
@@ -181,16 +181,27 @@ export const bond = Command.make(
                   : (storedSight(e, PARTY_VIEWER, party) ?? null),
                 lens,
               );
+        // a --gm step stops at the scale's end: the GM's reply says so (review m11 P2-2)
+        const atEnd = lens.kind === "gm" && o.atEnd;
         const data:
           | UnseenReply
-          | { bondLine: string | null; bondUnchanged: boolean } =
+          | {
+              bondLine: string | null;
+              bondUnchanged: boolean;
+              bondAtEnd?: true;
+            } =
           lens.kind !== "gm" && !partySaw
             ? {
                 seen: false,
                 line: null,
                 clock: yield* clockNow(store),
               }
-            : { bondLine: line, bondUnchanged: line === null };
+            : {
+                bondLine: line,
+                bondUnchanged: line === null,
+                ...(atEnd ? { bondAtEnd: true as const } : {}),
+              };
+        const end = atEnd ? "The step stopped at the end of the scale." : null;
         return {
           command: "bond",
           revision: r.seq,
@@ -201,9 +212,11 @@ export const bond = Command.make(
               ? unseenText(d as UnseenReply)
               : d.bondUnchanged
                 ? lens.kind === "gm"
-                  ? "Unchanged: the bond already holds that."
+                  ? end === null
+                    ? "Unchanged: the bond already holds that."
+                    : "Unchanged: the bond is already at the end of the scale, and a step past it records nothing."
                   : "Unchanged as far as the party knows: nothing they see of this bond changed. It may still have changed the truth: bardo history --gm shows it (never to the player)."
-                : `${d.bondLine ?? "No change the party sees."}${input.gm ? "\nNobody saw it (--gm): every view keeps what it knew." : ""}`,
+                : `${d.bondLine ?? "No change the party sees."}${end === null ? "" : `\n${end}`}${input.gm ? "\nNobody saw it (--gm): every view keeps what it knew." : ""}`,
         } satisfies Shown<typeof data>;
       }),
     );

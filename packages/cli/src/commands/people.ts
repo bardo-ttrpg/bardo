@@ -56,6 +56,11 @@ export const peopleView = (store: Store, spec: ViewSpec) =>
           },
           lens,
         ).known;
+    // a faction is there for a player view once it has heard of it, as faction show reads it: one
+    // it never heard of reads as an id nothing has, named by the id the GM typed (review m11 P2-1)
+    const knowsOf = (id: string) =>
+      map.has(id) &&
+      (gm || map.get(id)?.header.kind !== "faction" || known.has(id));
     const facts = (id: string) => {
       const e = map.get(id);
       if (e === undefined || hide.has(id)) return {};
@@ -71,19 +76,24 @@ export const peopleView = (store: Store, spec: ViewSpec) =>
       gm,
       hide,
       known,
+      knowsOf,
       /** A known faction, or none while the module is off. */
       factions: [...map.values()]
         .filter(
           (e) =>
             e.header.kind === "faction" &&
             !hide.has(e.header.id) &&
-            known.has(e.header.id),
+            knowsOf(e.header.id),
         )
         .sort((a, b) => (a.header.id < b.header.id ? -1 : 1)),
       bondsOf: (id: string) => bondsIn(facts(id), config.party, hide),
       membershipsOf: (id: string) => membershipsIn(facts(id), hide),
       name: (id: string) =>
-        id === PARTY_KEY ? "the party" : lens.display(id).name,
+        id === PARTY_KEY
+          ? "the party"
+          : map.has(id) && !knowsOf(id)
+            ? id
+            : lens.display(id).name,
     };
   });
 export type PeopleView = Effect.Success<ReturnType<typeof peopleView>>;

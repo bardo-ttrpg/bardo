@@ -189,12 +189,12 @@ const step = fc.oneof(
     clue: fc.constantFrom("open", "gm"),
     by: fc.constantFrom("wren", "tamsin", "hollis"),
   }),
-  // M11: a bond changed in front of the party (an attitude word, never a step: a step moves
-  // the truth, which a public change then shows, as a counter's change does)
+  // M11: a bond changed in front of the party, by the attitude it names; a public step moves
+  // the truth, so it is refused in both runs alike, whatever the truth (review m11 P2-2)
   fc.record({
     kind: fc.constant("bond" as const),
     holder: fc.constantFrom("hollis", "wren"),
-    attitude: fc.constantFrom("friendly", "wary"),
+    attitude: fc.constantFrom("friendly", "wary", "+1"),
   }),
   // a public consequence, due soon like the GM's: its id, its fire and any deferral are the
   // party's (review m10-fixes-2 P1-1, P2-1)
@@ -244,6 +244,9 @@ const gmStory = fc.constantFrom(
   // M11: bonds only the GM knows of, beside the party and far off
   { kind: "bondgm" as const },
   { kind: "bondfar" as const },
+  // M11: --gm steps of a bond beside the party and of a reputation (review m11 P2-2)
+  { kind: "bondstep" as const },
+  { kind: "reputestep" as const },
   // M11: a spy (a secret member) beside the party, a far one, and a secret reputation
   { kind: "spy" as const },
   { kind: "spyfar" as const },
@@ -252,6 +255,12 @@ const gmStory = fc.constantFrom(
   // a public clock is left out, as counters are: the next tick the party sees shows it)
   { kind: "gmclock" as const },
   { kind: "gmuntick" as const },
+  // a faction only the GM knows of, the bonds it holds and that are held toward it, and its
+  // secret member: no player view names it or tells it from an id nothing has (review m11 P2-1)
+  { kind: "pale" as const },
+  { kind: "palerepute" as const },
+  { kind: "palebond" as const },
+  { kind: "palemember" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -416,6 +425,13 @@ const VIEWS = (): string[][] => [
   ["clock"],
   ["clock", "--as", "wren"],
   ["search", "the", "--kind", "clock"],
+  // a faction only the GM knows of reads as an id nothing has (review m11 P2-1)
+  ["bond", "pale"],
+  ["bond", "pale", "--as", "wren"],
+  ["bond", "wren", "pale"],
+  ["bond", "hollis", "pale"],
+  ["faction", "show", "pale"],
+  ["search", "pale court"],
 ];
 
 interface Ev {
@@ -781,6 +797,8 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     `He fears the ${GM_WORDS}.`,
   ],
   bondfar: ["bond", "vask", "mira", "devoted", "--gm"],
+  bondstep: ["bond", "hollis", "wren", "-2", "--gm"],
+  reputestep: ["bond", "red-hand", "party", "+3", "--gm"],
   spy: ["faction", "join", "red-hand", "hollis", "--gm", "--rank", "fence"],
   spyfar: ["faction", "join", "red-hand", "vask", "--gm"],
   repute: ["bond", "red-hand", "party", "devoted", "--gm"],
@@ -794,6 +812,10 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "20m",
   ],
   gmuntick: ["clock", "tick", "plan", "-1", "--gm"],
+  pale: ["add", "faction", "The Pale Court", "--id", "pale", "--gm"],
+  palerepute: ["bond", "pale", "party", "hostile", "--gm"],
+  palebond: ["bond", "hollis", "pale", "devoted", "--gm"],
+  palemember: ["faction", "join", "pale", "hollis", "--gm", "--rank", "envoy"],
   profile: [
     "profile",
     "hollis",
@@ -1179,6 +1201,20 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain(UNDO),
     ],
   ],
+  // M11: --gm steps, then public steps the party would read the truth from: refused alike in
+  // both runs, and the attitude named in front of the party reads alike (review m11 P2-2)
+  [
+    [
+      after(TIME, { kind: "bondstep" }, { kind: "reputestep" }),
+      plain({ kind: "bond", holder: "hollis", attitude: "+1" }),
+      after(
+        { kind: "bond", holder: "wren", attitude: "+1" },
+        { kind: "bondstep" },
+      ),
+      plain({ kind: "bond", holder: "hollis", attitude: "friendly" }),
+      plain(UNDO),
+    ],
+  ],
   // M11: a spy and a secret reputation read in every player view as no member and the
   // reputation the party last heard
   [
@@ -1200,6 +1236,22 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain({ kind: "fight", action: "start" }),
       plain({ kind: "fight", action: "turn" }),
       plain({ kind: "fight", action: "end" }),
+      plain(UNDO),
+    ],
+  ],
+  // M11: a faction only the GM knows of, its bonds and its secret member, beside the party:
+  // every player view reads its id as one nothing has (review m11 P2-1)
+  [
+    [
+      after(
+        JAB,
+        { kind: "pale" },
+        { kind: "palerepute" },
+        { kind: "palebond" },
+        { kind: "palemember" },
+      ),
+      plain({ kind: "bond", holder: "hollis", attitude: "friendly" }),
+      plain(TIME),
       plain(UNDO),
     ],
   ],

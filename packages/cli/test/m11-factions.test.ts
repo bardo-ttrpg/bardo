@@ -104,6 +104,57 @@ describe("factions", () => {
     expect((await ok(dir, "faction")).stdout).toContain("The Pale Court");
   }, 60_000);
 
+  it("bond reads a --gm faction as a view that never heard of it reads a missing one (review m11 P2-1)", async () => {
+    const twin = async (gm: boolean) => {
+      const dir = await campaign();
+      await ok(dir, "setup", "done");
+      if (gm) {
+        await ok(
+          dir,
+          "add",
+          "faction",
+          "The Pale Court",
+          "--id",
+          "pale",
+          "--gm",
+        );
+        await ok(dir, "bond", "pale", "party", "hostile", "--gm");
+        await ok(dir, "bond", "pale", "hollis", "loyal", "--gm");
+        await ok(dir, "bond", "hollis", "pale", "devoted", "--gm");
+        await ok(dir, "faction", "join", "pale", "hollis", "--gm");
+      }
+      const out: string[] = [];
+      for (const v of [
+        ["bond", "pale"],
+        ["bond", "pale", "--as", "wren"],
+        ["bond", "pale", "hollis"],
+        ["bond", "wren", "pale"],
+        ["bond", "hollis", "pale"],
+        ["bond", "hollis"],
+      ])
+        for (const json of [[], ["--json"]]) {
+          const r = await bardoIn(dir, ...v, ...json);
+          out.push(
+            `$ ${v.join(" ")} ${json.join("")}\n${r.code}\n${(r.stdout + r.stderr).replace(/"revision":\d+/g, "")}`,
+          );
+        }
+      await ok(dir, "module", "off", "factions");
+      for (const v of [
+        ["bond", "pale"],
+        ["bond", "wren", "pale"],
+      ]) {
+        const r = await bardoIn(dir, ...v, "--json");
+        out.push(
+          `$ off ${v.join(" ")}\n${r.code}\n${r.stdout.replace(/"revision":\d+/g, "")}`,
+        );
+      }
+      return out;
+    };
+    const [a, b] = [await twin(true), await twin(false)];
+    for (const [i, v] of b.entries()) expect(a[i]).toBe(v);
+    expect(a.join("\n")).not.toContain("Pale Court");
+  }, 90_000);
+
   it("a member who joins in front of the party; a spy reads as no member until revealed", async () => {
     const dir = await campaign();
     await ok(dir, "add", "faction", "The Red Hand", "--id", "red-hand");

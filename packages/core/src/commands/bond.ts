@@ -50,6 +50,8 @@ export interface BondOutput {
   readonly present: readonly string[];
   readonly gm: boolean;
   readonly reason: string | null;
+  /** A step went past the end of the scale: the attitude stopped there. */
+  readonly atEnd: boolean;
 }
 
 /** Whether an entity kind holds bonds and is someone a bond is toward. */
@@ -131,6 +133,7 @@ export function decideBond(
   const truth = (k: string) =>
     Object.hasOwn(h.facts, k) ? (h.facts[k] ?? null) : null;
   let attitude: Attitude | null = null;
+  let atEnd = false;
   if (input.attitude !== null) {
     const a = input.attitude.trim().toLowerCase();
     const step = /^[+-][1-6]$/.test(a) ? Number(a) : null;
@@ -139,11 +142,22 @@ export function decideBond(
         "BAD_ATTITUDE",
         `The attitude is one of ${ATTITUDES.join(", ")}, or a step such as +1 or -1.`,
       );
+    // a step moves the truth, so the party would read where the bond truly stood: a public change
+    // names the attitude it shows, and every public step is refused, whatever the truth
+    // (review m11 P2-2)
+    if (step !== null && !input.gm)
+      return refuse(
+        "BAD_ATTITUDE",
+        "A step (+1, -1) moves the bond from where it truly stands: it is for a --gm change alone.",
+        `Name the attitude the party sees (bardo bond ${h.id} ${input.toward} friendly), or add --gm to step it unseen.`,
+      );
     const now = truth(aKey);
-    attitude =
-      step === null
-        ? (a as Attitude)
-        : attitudeAt(attitudeValue(isAttitude(now) ? now : "neutral") + step);
+    if (step === null) attitude = a as Attitude;
+    else {
+      const to = attitudeValue(isAttitude(now) ? now : "neutral") + step;
+      attitude = attitudeAt(to);
+      atEnd = attitudeValue(attitude) !== to;
+    }
   }
   const present = input.gm
     ? []
@@ -196,6 +210,7 @@ export function decideBond(
     present,
     gm: input.gm,
     reason: input.reason,
+    atEnd,
   };
   if (changes.length === 0) return { noop: true, output };
   const header: EntityHeader = { ...h, facts };
