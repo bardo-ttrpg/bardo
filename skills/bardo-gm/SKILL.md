@@ -236,23 +236,23 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo session end --recap "<text>"` / `--recap-file <file>` `[--gm-recap "<text>"]` | End the session with a recap for the player. |
 | `bardo session [--gm]` | The play sessions and their recaps. |
 | `bardo scene [--as <character> \| --gm [--as <id>]]` | Where the party is and what is there, as the party knows it. |
-| `bardo roll <dice> [--who] [--target <id>] [--label "<text>"] [--reason] [--gm]` | One fair roll, logged with its reason; `--target` says whom it is about, `--label` is a public label that marks a separate roll (`bardo check --gm` still lists two rolls alike but for their labels, as a labelled repeat: `LABELLED_REPEAT`); `--gm` keeps it from every player view. |
-| `bardo roll --check <rule> --who <id> [--vs <id>] [--target <id> [--force]] [--mod=<+n> --mod-reason "<why>"] [--label "<text>"] [--reason]` | An approved check: its roll, with the roller's stats, and its band; its effects applied to the roller and the target; `--label` as for a plain roll. |
+| `bardo roll <dice> [--who] [--target <id>] [--label "<text>"] [--reason] [--gm] [--gm-reply]` | One fair roll, logged with its reason; `--target` says whom it is about, `--label` is a public label that marks a separate roll (`bardo check --gm` still lists two rolls alike but for their labels, as a labelled repeat: `LABELLED_REPEAT`); `--gm` keeps it from every player view. |
+| `bardo roll --check <rule> --who <id> [--vs <id>] [--target <id> [--force]] [--mod=<+n> --mod-reason "<why>"] [--label "<text>"] [--reason] [--gm-reply]` | An approved check: its roll, with the roller's stats, and its band; its effects applied to the roller and the target; `--label` as for a plain roll. |
 | `bardo rules add <id> --roll <dice> [--band "10+:hit"]... [--tie] [--natural-top <face>] [--natural-bottom <face>] [--modifiers=-2..+2] [--effect "<band>: <who> <what>"]... [--text]` | Draft a named check, with what its outcomes do. |
 | `bardo rules approve <id>` | Approve it, only after the player said yes to the exact rule shown. |
 | `bardo rules list` / `bardo rules show <id> [--gm]` | The checks and their status; one check as the player may see it. |
 | `bardo table [--gm]` / `bardo table show <id> [--gm]` | The campaign's tables; one table's entries. |
 | `bardo table add <id> --name "<name>" --entry "<entry>"... [--dice <dice>] [--gm] [--text]` / `--from starter:<name>` | Write a table, or copy a starter table into the campaign. |
-| `bardo table roll <id> [--reason] [--who <id>] [--count <n>] [--gm]` | Roll on a table: every die and the entry it gives are logged. |
+| `bardo table roll <id> [--reason] [--who <id>] [--count <n>] [--gm] [--gm-reply]` | Roll on a table: every die and the entry it gives are logged. |
 | `bardo time` / `bardo time advance <duration> [--reason] [--gm-reply]` | The time; let time pass (`--gm-reply`: also what fired far off or GM-only). |
 | `bardo time schedule "<text>" --in <duration> [--at <place>] [--gm]` | Something the world will do; `--list`, `--cancel <id>`. |
 | `bardo move <ids...> --to <place> [--force --reason] [--gm-reply]` | Move along one exit; the clock runs for the leg. |
 | `bardo travel <ids...> --to <place> [--by <mode>] [--gm-reply]` | Travel by the shortest route; the clock runs for every leg. |
 | `bardo counter <id> <name> <+n\|-n\|=n> [--reason]` | Change a counter (hp, stress, ammo); reports 0 or below. |
 | `bardo condition <id> add\|remove <name> [--for <duration>]` | Add or remove a condition; `--for 10m` or `--for 2r` (its holder in the running fight) makes it end by itself. |
-| `bardo set <id> key=value... [--secret] [--unset <key>]... [--reveal <key>]... [--gm] [--reason]` | Set, change, unset or reveal facts after creation; whoever is there sees the open changes. |
+| `bardo set <id> key=value... [--secret] [--unset <key>]... [--reveal <key>]... [--gm] [--reason] [--gm-reply]` | Set, change, unset or reveal facts after creation; whoever is there sees the open changes. |
 | `bardo give <thing> --to <id> [--count <n>] [--force --reason]` | Hand a thing over or put it down at a place; `--count` splits a stack; witnesses learn it. |
-| `bardo record "<text>" [--who a,b] [--gm] [--at <place>]` | Something happened; witnesses learn it. |
+| `bardo record "<text>" [--who a,b] [--gm] [--at <place>] [--gm-reply]` | Something happened; witnesses learn it. |
 | `bardo name --gm [--at <place>] [--people <id>] [--status <s>] [--family <name>] [--parent <name>] [--count <n>]` | GM only: names for a new NPC or character, from the pack's peoples. |
 | `bardo learn <who> "<fact>" [--from <teller>] [--name <id>] [--secret <id>:<key>] [--believes <id>:<key>=<value>] [--quest <id>] [--condition <id>:<name>] [--forget <claimId>]` | One character learns or forgets one thing, a name, a secret, a belief (true or not), a quest or whether someone has a condition. |
 | `bardo tell <teller> <listener> --about <id> [--topic <key>]... [--reason]` | Someone passes on what they believe, true or not; everyone there hears it. |

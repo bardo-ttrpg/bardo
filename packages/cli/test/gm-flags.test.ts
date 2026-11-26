@@ -3,9 +3,12 @@
 // --gm-reply, and it changes nothing anyone sees. Read-only views keep --gm as their GM view.
 // This lists every command's GM flags, so neither meaning can drift onto the other's commands.
 import { join } from "node:path";
+import { EXIT_CODES } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { command } from "../src/commands.ts";
-import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { agentsGuide } from "../src/templates/guide.ts";
+import { GM_REPLY_HINT, takesGmReply, usageMessage } from "../src/usage.ts";
+import { bardoBin, bardoIn, cleanup, copyExample } from "./helpers.ts";
 
 interface Node {
   buildHelpDoc(path: string[]): {
@@ -147,11 +150,12 @@ describe("--gm and --gm-reply mean one thing each (review m10b P3-3)", () => {
     });
 });
 
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) cleanup(d);
+});
+
 describe("--gm on a change with no secret form is refused; --gm-reply changes nothing anyone sees", () => {
-  const made: string[] = [];
-  afterAll(() => {
-    for (const d of made) cleanup(d);
-  });
   it("condition and counter in front of the party: --gm refused, --gm-reply public", async () => {
     const dir = copyExample();
     made.push(join(dir, ".."));
@@ -187,4 +191,44 @@ describe("--gm on a change with no secret form is refused; --gm-reply changes no
       /condition: Wren is now tired/,
     );
   }, 60_000);
+});
+
+describe("known issues C and D (M10b leftovers)", () => {
+  it("C: an old --gm on a change with no secret form points to --gm-reply", () => {
+    const dir = copyExample();
+    made.push(join(dir, ".."));
+    for (const args of [
+      ["time", "advance", "1m", "--gm"],
+      ["move", "wren", "--to", "square", "--gm"],
+      ["counter", "wren", "hp", "-1", "--gm"],
+      ["fight", "turn", "--gm"],
+    ]) {
+      const r = bardoBin(dir, [...args, "--json"]);
+      expect(r.code, args.join(" ")).toBe(EXIT_CODES.usage);
+      const error = (r.json?.error ?? {}) as {
+        code?: string;
+        message?: string;
+      };
+      expect(error.code).toBe("USAGE");
+      expect(error.message, args.join(" ")).toContain(GM_REPLY_HINT);
+      expect(bardoBin(dir, args).stderr).toContain("use --gm-reply");
+    }
+    // a command without --gm-reply gets no such hint, and one with a secret --gm takes it
+    const add = bardoBin(dir, ["add", "npc", "Ula", "--gm", "--json"]);
+    expect(add.stdout).not.toContain("--gm-reply");
+    expect(usageMessage([], true)).not.toContain("--gm-reply");
+    expect(takesGmReply(command, ["bardo", "time", "advance"])).toBe(true);
+    expect(takesGmReply(command, ["bardo", "add"])).toBe(false);
+  }, 60_000);
+  it("D: the guide's command rows of every change with a secret --gm list [--gm-reply]", () => {
+    const guide = agentsGuide("X");
+    for (const [name, want] of Object.entries(FLAGS)) {
+      if (want.gm !== "secret" || !want.reply) continue;
+      const rows = guide
+        .split("\n")
+        .filter((l) => l.startsWith(`| \`bardo ${name} `));
+      expect(rows.length, name).toBeGreaterThan(0);
+      for (const row of rows) expect(row, name).toContain("[--gm-reply]");
+    }
+  });
 });

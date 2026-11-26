@@ -51,6 +51,7 @@ const expected = (text: string, value: string) =>
  */
 export const usageMessage = (
   errors: readonly CliError.NonShowHelpErrors[],
+  takesGmReply = false,
 ): string => {
   const flags = errors.filter((e) => e._tag === "UnrecognizedOption");
   const offered = [...new Set(flags.flatMap((e) => e.suggestions))];
@@ -59,5 +60,40 @@ export const usageMessage = (
       ? `Unrecognized flag.${suggestions(offered)}`
       : describe(e),
   );
-  return stripControl([...new Set(messages)].join(" "));
+  const oldGm =
+    takesGmReply &&
+    flags.some((e) => e.option === "--gm" || e.option.startsWith("--gm="));
+  return stripControl(
+    [...new Set(messages), ...(oldGm ? [GM_REPLY_HINT] : [])].join(" "),
+  );
 };
+
+/**
+ * What an old `--gm` on a change with no secret form is told (known issue C): the flag that shows
+ * the GM's whole reply is `--gm-reply`, and older guides still say `--gm`.
+ */
+export const GM_REPLY_HINT =
+  "This command takes no --gm: use --gm-reply for the GM's whole reply, which changes nothing anyone sees.";
+
+interface CommandNode {
+  readonly name: string;
+  buildHelpDoc(path: string[]): { flags: readonly { name: string }[] };
+  readonly subcommands: readonly {
+    readonly commands: readonly CommandNode[];
+  }[];
+}
+
+/** Whether the command at `path` (the root's name first, as effect/cli reports it) takes --gm-reply. */
+export function takesGmReply(root: unknown, path: readonly string[]): boolean {
+  let node = root as CommandNode;
+  for (const name of path.slice(1)) {
+    const next = node.subcommands
+      .flatMap((g) => g.commands)
+      .find((c) => c.name === name);
+    if (next === undefined) return false;
+    node = next;
+  }
+  return node
+    .buildHelpDoc(path.slice(1))
+    .flags.some((f) => f.name === "gm-reply");
+}
