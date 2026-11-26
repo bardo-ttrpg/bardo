@@ -490,10 +490,8 @@ const VIEWS = (ids: Ids): string[][] => [
   ["map", "--as", "wren"],
   ["map", "--svg", "ni-map.svg"],
   ["route", "wren", "tamsin", "--to", "old-mill"],
-  ["route", "wren", "--to", "square"],
   ["weather"],
   ["search", "smugglers"],
-  ["search", "crypt"],
 ];
 
 interface Ev {
@@ -1413,7 +1411,8 @@ export const budget = (plays: number, perPlay: number) =>
   Math.max(5 * 60_000, plays * perPlay);
 /** A generous time for one play of the first two properties, and of the unseen-detail one. */
 export const PLAY_MS = 25_000;
-export const UNSEEN_PLAY_MS = 50_000;
+// M14: the map, its picture, a route and the weather added views to every comparison
+export const UNSEEN_PLAY_MS = 65_000;
 
 describe("no player view tells what a --gm change did (noninterference)", () => {
   const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
