@@ -9,6 +9,7 @@ import {
   type DiceLine,
   decideGuide,
   decideUpgrade,
+  deepFreeze,
   ENTITY_FOLDERS,
   type EngineState,
   type Entity,
@@ -26,6 +27,7 @@ import {
   guideBackupPath,
   guideEdited,
   guideGap,
+  hasLine,
   isAgentFilePath,
   isModuleOn,
   isRecord,
@@ -38,6 +40,7 @@ import {
   isValidId,
   isWritablePath,
   type Knowledge,
+  type KnowledgeParse,
   knowledgePath,
   LOG_VERSION,
   type LogRead,
@@ -243,6 +246,12 @@ const LOCK = ".bardo/lock";
 const STATE = ".bardo/state.json";
 const EVENTS = ".bardo/events.jsonl";
 const DICE = ".bardo/dice.jsonl";
+const STEADY_FILES: ReadonlySet<string> = new Set([
+  "bardo.json",
+  STATE,
+  EVENTS,
+  DICE,
+]);
 
 /**
  * The logs last parsed in this process, by file: a command parses only what was appended since
@@ -439,9 +448,27 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       return decode(r.bytes);
     };
     const utf8 = new TextDecoder();
+    // Bardo's own files and bardo.json, and the folders' listings, are read once while nothing
+    // can change them: before the lock, then again once under it. The store's writes forget them.
+    const steady = new Map<string, string | null>();
+    const steadyListings = new Map<string, readonly string[]>();
+    const forget = (rel: string) => {
+      steady.delete(rel);
+      steadyListings.delete(rel.slice(0, Math.max(0, rel.lastIndexOf("/"))));
+    };
+    const forgetAll = () => {
+      steady.clear();
+      steadyListings.clear();
+    };
     const readRaw = (rel: string) =>
       Effect.try({
-        try: () => readCapped(rel, (b) => utf8.decode(b)),
+        try: () => {
+          const kept = steady.get(rel);
+          if (kept !== undefined) return kept;
+          const text = readCapped(rel, (b) => utf8.decode(b));
+          if (STEADY_FILES.has(rel)) steady.set(rel, text);
+          return text;
+        },
         catch: internal,
       });
 
@@ -457,6 +484,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     /** A folder's Markdown names, after checking the folder does not lead out of the campaign. */
     const listRaw = (folder: string) =>
+      Effect.suspend(() => {
+        const kept = steadyListings.get(folder);
+        return kept === undefined
+          ? listFolder(folder).pipe(
+              Effect.tap((names) =>
+                Effect.sync(() => steadyListings.set(folder, names)),
+              ),
+            )
+          : Effect.succeed([...kept]);
+      });
+    const listFolder = (folder: string) =>
       Effect.gen(function* () {
         const real = yield* Effect.try({
           try: () => resolved(abs(folder)),
@@ -541,7 +579,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const claims = new Map<string, readonly Claim[]>();
         for (const id of c.config.party) {
           const text = yield* textOf(knowledgePath(id));
-          const k = text === null ? null : parseKnowledge(text);
+          const k =
+            text === null ? null : parsedKnowledge(knowledgePath(id), text);
           claims.set(id, k?.ok ? k.claims : []);
         }
         const events = [...before, event];
@@ -685,6 +724,18 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return (yield* entities).map.get(id) ?? null;
       });
 
+    const knowledgeParses = new Map<
+      string,
+      { readonly text: string; readonly parse: KnowledgeParse }
+    >();
+    const parsedKnowledge = (rel: string, text: string) => {
+      const known = knowledgeParses.get(rel);
+      if (known?.text === text) return known.parse;
+      const parse = deepFreeze(parseKnowledge(text));
+      knowledgeParses.set(rel, { text, parse });
+      return parse;
+    };
+
     const knowledge = (holder: string) =>
       Effect.gen(function* () {
         const rel = knowledgePath(holder);
@@ -696,7 +747,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             text: null,
             claims: [],
           } satisfies Knowledge;
-        const k = parseKnowledge(text);
+        const k = parsedKnowledge(rel, text);
         if (!k.ok)
           return yield* bardoError(
             "BAD_FILE",
@@ -898,6 +949,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const writeAtomic = (rel: string, content: string) =>
       Effect.gen(function* () {
         texts.delete(rel);
+        forget(rel);
         yield* mustContain(rel);
         yield* ensureDir(rel);
         const staged = yield* Effect.try({
@@ -926,6 +978,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const remove = (rel: string) =>
       Effect.gen(function* () {
         texts.delete(rel);
+        forget(rel);
         yield* mustContain(rel);
         yield* retryBusy(fs.remove(abs(rel))).pipe(
           Effect.catchIf(
@@ -951,12 +1004,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const appendNew = (rel: string, wanted: readonly string[]) =>
       Effect.gen(function* () {
         const text = (yield* readRaw(rel)) ?? "";
-        const have = new Set(text.split("\n"));
-        const add = wanted.filter((l) => !have.has(l));
+        const add = wanted.filter((l) => !hasLine(text, l));
         if (!add.length) return;
         yield* mustContain(rel);
         yield* ensureDir(rel);
         const prefix = text !== "" && !text.endsWith("\n") ? "\n" : "";
+        forget(rel);
         const refused = yield* Effect.try({
           try: () =>
             appendTo(abs(rel), prefix + add.map((l) => `${l}\n`).join("")),
@@ -1140,9 +1193,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       body: (token: string) => Effect.Effect<A, E, R>,
     ) =>
       Effect.acquireUseRelease(
-        acquire.pipe(Effect.tap(() => fault("lock").pipe(Effect.orDie))),
+        acquire.pipe(
+          Effect.tap(() => Effect.sync(forgetAll)),
+          Effect.tap(() => fault("lock").pipe(Effect.orDie)),
+        ),
         body,
-        (token) => release(token),
+        (token) => release(token).pipe(Effect.ensuring(Effect.sync(forgetAll))),
       );
     // While the upgrade of a format-1 campaign commits, its steps are named upgrade-<step>, so a
     // test can stop it there without stopping the command's own commit at <step>.

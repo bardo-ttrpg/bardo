@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   type EventLine,
+  hasLine,
   type LogRead,
   parseDiceLine,
   parseEventLine,
@@ -196,5 +197,23 @@ describe("readLog", () => {
     expect(() => {
       (b.lines[0] as { data: Record<string, unknown> }).data.text = "y";
     }).toThrow(TypeError);
+  });
+});
+
+describe("hasLine", () => {
+  it("finds a line exactly when splitting the text at newlines does (property)", () => {
+    const piece = fc.constantFrom("a", "ab", "b", "\n", "");
+    fc.assert(
+      fc.property(
+        fc.array(piece, { maxLength: 12 }).map((xs) => xs.join("")),
+        fc
+          .array(fc.constantFrom("a", "b"), { maxLength: 3 })
+          .map((xs) => xs.join("")),
+        (text, line) => {
+          expect(hasLine(text, line)).toBe(text.split("\n").includes(line));
+        },
+      ),
+      { numRuns: 1000 },
+    );
   });
 });

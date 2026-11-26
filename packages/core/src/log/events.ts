@@ -1,5 +1,5 @@
 import type { RolledTerm } from "../dice/expr.ts";
-import { isArrayOf, isRecord } from "../guards.ts";
+import { deepFreeze, isArrayOf, isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
 import { isStoredSights, type StoredSights } from "../sight/sight.ts";
 import { isProtected, type Protected } from "../views/lens.ts";
@@ -225,14 +225,6 @@ export interface LogRead<T> extends ParsedLog<T> {
   readonly settledRows: number;
 }
 
-const deepFreeze = <T>(x: T): T => {
-  if (typeof x === "object" && x !== null && !Object.isFrozen(x)) {
-    Object.freeze(x);
-    for (const v of Object.values(x)) deepFreeze(v);
-  }
-  return x;
-};
-
 /**
  * `parseLog(text, parse)`, parsing only what follows `prev`'s last whole line when `text` extends
  * it (the logs are append-only), and the whole text otherwise (a repair, a hand edit).
@@ -275,6 +267,22 @@ export function readLog<T>(
     settledBad: settled.bad,
     settledRows: settled.row,
   });
+}
+
+/** Whether `line` (no newline in it) is one of the lines of `text`, as `text.split("\n")` has them. */
+export function hasLine(text: string, line: string): boolean {
+  for (let i = text.indexOf(line); i !== -1; ) {
+    const end = i + line.length;
+    if (
+      (i === 0 || text[i - 1] === "\n") &&
+      (end === text.length || text[end] === "\n")
+    )
+      return true;
+    const next = text.indexOf(line, i + 1);
+    if (next <= i) return false;
+    i = next;
+  }
+  return false;
 }
 
 /** Seqs of events that a later undo reversed. */
