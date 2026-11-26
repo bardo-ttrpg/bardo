@@ -53,6 +53,15 @@ SUBCOMMANDS
   faction      The factions the view knows of, and what each thinks of the party (factions module)
   clock        The progress clocks the view knows of, near full first; add, tick, show, remove
   give         Hand a thing over, or put it down at a place; --count splits a stack; witnesses learn it
+  equip        Wear a thing the character carries, or hold it ready (--slot names where)
+  unequip      Put away a thing the character wears or holds ready
+  thing        A thing's history as the view saw it: who held it and where it went
+  item         The tables item roll can roll (the items module)
+  purse        A character's purse, by currency, as the view knows it (the economy module)
+  pay          Pay money from one purse to another (both in one event, as give moves a thing)
+  buy          Buy goods at a market's price (or --price), paying from the purse; the goods join the buyer's stack
+  sell         Sell goods at a market's price (or --price), paid into the purse
+  market       The markets the view knows and their prices: today where it stands, as last seen elsewhere (the economy module)
   record       Record what happened; everyone present learns it
   player       The players at the table and the characters each plays
   spotlight    Who has had the spotlight this session, and who has had the least
