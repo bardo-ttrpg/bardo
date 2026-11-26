@@ -244,10 +244,10 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo table [--gm]` / `bardo table show <id> [--gm]` | The campaign's tables; one table's entries. |
 | `bardo table add <id> --name "<name>" --entry "<entry>"... [--dice <dice>] [--gm] [--text]` / `--from starter:<name>` | Write a table, or copy a starter table into the campaign. |
 | `bardo table roll <id> [--reason] [--who <id>] [--count <n>] [--gm]` | Roll on a table: every die and the entry it gives are logged. |
-| `bardo time` / `bardo time advance <duration> [--reason] [--gm]` | The time; let time pass (`--gm`: also what GM-only fired). |
+| `bardo time` / `bardo time advance <duration> [--reason] [--gm-reply]` | The time; let time pass (`--gm-reply`: also what fired far off or GM-only). |
 | `bardo time schedule "<text>" --in <duration> [--at <place>] [--gm]` | Something the world will do; `--list`, `--cancel <id>`. |
-| `bardo move <ids...> --to <place> [--force --reason] [--gm]` | Move along one exit; the clock runs for the leg. |
-| `bardo travel <ids...> --to <place> [--by <mode>] [--gm]` | Travel by the shortest route; the clock runs for every leg. |
+| `bardo move <ids...> --to <place> [--force --reason] [--gm-reply]` | Move along one exit; the clock runs for the leg. |
+| `bardo travel <ids...> --to <place> [--by <mode>] [--gm-reply]` | Travel by the shortest route; the clock runs for every leg. |
 | `bardo counter <id> <name> <+n\|-n\|=n> [--reason]` | Change a counter (hp, stress, ammo); reports 0 or below. |
 | `bardo condition <id> add\|remove <name> [--for <duration>]` | Add or remove a condition; `--for 10m` or `--for 2r` (its holder in the running fight) makes it end by itself. |
 | `bardo set <id> key=value... [--secret] [--unset <key>]... [--reveal <key>]... [--gm] [--reason]` | Set, change, unset or reveal facts after creation; whoever is there sees the open changes. |
@@ -265,7 +265,7 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo world seed [--regions <n>] [--seed <hex>] [--join <place>]... [--routines]` | Fill the world's blanks from its seed, only when the player wants a generated world. |
 | `bardo world pack use default\|neutral` | Copy a built-in world pack into `rules/world/pack.json`. |
 | `bardo world routine <npc> --home <place> --slot "<from>-<to> <place> [weekdays]"...` / `--resume` | Give an NPC a daily routine; let a pinned NPC keep to it again. |
-| `bardo fight start <ids...> [--side <name>:<ids>]... [--order\|--initiative]` / `turn [--note] [--gm]\|join [--side] [--reason] [--force --reason]\|leave\|end [--note]` / `bardo fight [--gm]` | Track a fight's turn order, sides and rounds; the tally at the end. |
+| `bardo fight start <ids...> [--side <name>:<ids>]... [--order\|--initiative]` / `turn [--note] [--gm-reply]\|join [--side] [--reason] [--force --reason]\|leave\|end [--note]` / `bardo fight [--gm]` | Track a fight's turn order, sides and rounds; the tally at the end. |
 | `bardo fight settings [--rule <id\|none>] [--round <6s\|none>] [--defeat <"hp<=0"\|none>]` | Show or set how fights go: the combat rule, a round's length on the clock, the defeat rule. |
 | `bardo oracle "<question>" --odds certain\|likely\|even\|unlikely\|impossible [--gm]` | Ask a yes-or-no question nobody at the table knows the answer to; logged like a roll. |
 

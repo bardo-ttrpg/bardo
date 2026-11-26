@@ -126,7 +126,9 @@ describe("init", () => {
     expect(rules).toMatch(
       /`--gm` only when you need hidden material to adjudicate/,
     );
-    expect(rules).toMatch(/never quote `--gm` output to the player/);
+    expect(rules).toMatch(
+      /never quote `--gm` or `--gm-reply` output to the player/,
+    );
     expect(rules.split("\n").filter((l) => /^\d\./.test(l))).toHaveLength(5);
   });
   // Review r3 F5: the guide explains where ids come from and keeps a chosen one neutral.
