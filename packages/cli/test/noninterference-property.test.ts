@@ -210,9 +210,13 @@ const step = fc.oneof(
     kind: fc.constant("xp" as const),
     who: fc.constantFrom("wren", "tamsin"),
   }),
+  // a party character's advance: whether an NPC can advance reads its experience, which is the
+  // GM's (nearxp changes it), and what it shows those there is then the truth, as a counter's next
+  // change is; so an NPC's advance is no public step, as a --gm tick of a public clock is left
+  // out of the twins (M11). A far NPC's is a GM insertion (faradvance).
   fc.record({
     kind: fc.constant("advance" as const),
-    who: fc.constantFrom("wren", "tamsin", "hollis"),
+    who: fc.constantFrom("wren", "tamsin"),
   }),
   fc.record({
     kind: fc.constant("pause" as const),

@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:fc583cb163cddce235d228900b4e28757922cf78828d98e916ef606a0bf8b06e -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:f619b81a4f0fde8b50ccd7a7e3e34af5dbcdc716908b9ae5da036dd212049551 -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -144,7 +144,7 @@ Bardo holds no rulebook text. Write the campaign's rules for how characters grow
   ```
 
   `experience` and `level` name the counters (default `xp` and `level`); a character with no level counter stands one below the first level listed. Each level is one more than the last, at more experience than the last (at most 30). A level gives 1 to 12 gains, separated by `;`: `counter <name> +n|-n|=n` (counter maxima such as `hp_max` too), `stat <name> +n|-n|=n` (a number fact), and `ability <key> "<name>"`, kept as the fact `ability.<key>`. `spend: true` takes the threshold off the experience at each advance; without it experience is a running total.
-- `bardo xp <character> <n> --reason "<why>"` adds experience as the rules give it. It is a counter change, so it shows as any counter does: a party character's to the party, an NPC's to you alone. `bardo advance <character>` applies the next level once its threshold is met, as one event, and says exactly what changed; short of it, `NOT_ENOUGH_XP` says how much is left, and at the top `TOP_LEVEL`. `bardo undo` takes either back. A party character's experience, level and abilities are the party's; an NPC's counters (experience, level, the counters a level gives) are yours, and its stats and abilities show to those with it, as facts do. Without an advancement rule, both refuse `NO_ADVANCEMENT_RULE`.
+- `bardo xp <character> <n> --reason "<why>"` adds experience as the rules give it. It is a counter change, so it shows as any counter does: a party character's to the party, an NPC's to you alone. `bardo advance <character>` applies the next level once its threshold is met, as one event, and says exactly what changed; short of it, `NOT_ENOUGH_XP` says how much is left, and at the top `TOP_LEVEL`. An NPC's experience is yours, so its refusals are yours too: never show them to the player. `bardo undo` takes either back. A party character's experience, level and abilities are the party's; an NPC's counters (experience, level, the counters a level gives) are yours, and its stats and abilities show to those with it, as facts do. Without an advancement rule, both refuse `NO_ADVANCEMENT_RULE`.
 - A creation rule, in `rules/<id>.md`:
 
   ```
