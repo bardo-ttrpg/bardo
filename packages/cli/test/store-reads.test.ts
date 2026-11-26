@@ -50,7 +50,7 @@ const readsDuring = async (dir: string, f: () => Promise<unknown>) => {
       const rel = at.slice(dir.length + 1);
       counts.set(rel, (counts.get(rel) ?? 0) + 1);
     }
-    return open(p, flags, mode);
+    return open(p, flags as fs.OpenMode, mode);
   }) as typeof open);
   try {
     await f();

@@ -257,35 +257,42 @@ const STEADY_FILES: ReadonlySet<string> = new Set([
 
 /**
  * What this process last parsed of a file, by its path: a log (core readLog parses only what was
- * appended since) or a knowledge file (parsed again only when its text changed). Each result is
- * frozen, so every reader shares it. A few campaigns' files are kept.
+ * appended since), a knowledge file or an entity file (parsed again only when its text changed).
+ * Each result is frozen, so every reader shares it. A few campaigns' files are kept.
  */
-const PARSES_KEPT = 64;
-const parses = new Map<string, unknown>();
-function kept<T>(file: string, make: (prev: T | undefined) => T): T {
-  const v = make(parses.get(file) as T | undefined);
-  parses.delete(file);
-  parses.set(file, v);
-  for (const old of parses.keys()) {
-    if (parses.size <= PARSES_KEPT) break;
-    parses.delete(old);
-  }
-  return v;
-}
+const keeper = (limit: number) => {
+  const parses = new Map<string, unknown>();
+  return <T>(file: string, make: (prev: T | undefined) => T): T => {
+    const v = make(parses.get(file) as T | undefined);
+    parses.delete(file);
+    parses.set(file, v);
+    for (const old of parses.keys()) {
+      if (parses.size <= limit) break;
+      parses.delete(old);
+    }
+    return v;
+  };
+};
+const keptFile = keeper(64);
+const keptEntity = keeper(4 * MAX_ENTITIES);
 const parsedLog = <T>(
   file: string,
   text: string,
   parse: (line: string) => T | null,
 ): LogRead<T> =>
-  kept<LogRead<T>>(file, (prev) => readLog(prev ?? null, text, parse));
+  keptFile<LogRead<T>>(file, (prev) => readLog(prev ?? null, text, parse));
+/** `parse` of `text`, again only when the text of `file` changed since it was last parsed. */
+const parsedText = <T>(
+  kept: ReturnType<typeof keeper>,
+  file: string,
+  text: string,
+  parse: (text: string) => T,
+): T =>
+  kept<{ readonly text: string; readonly parsed: T }>(file, (prev) =>
+    prev?.text === text ? prev : { text, parsed: deepFreeze(parse(text)) },
+  ).parsed;
 const parsedKnowledge = (file: string, text: string): KnowledgeParse =>
-  kept<{ readonly text: string; readonly parse: KnowledgeParse }>(
-    file,
-    (prev) =>
-      prev?.text === text
-        ? prev
-        : { text, parse: deepFreeze(parseKnowledge(text)) },
-  ).parse;
+  parsedText(keptFile, file, text, parseKnowledge);
 
 const isTag = (e: unknown, ...tags: string[]) => {
   const reason = isRecord(e) ? e.reason : undefined;
@@ -340,9 +347,6 @@ const engineOf = (s: State): EngineState => {
 };
 
 /** What the entity reader found at a path: the file's text and hash, or no file. */
-type EntityRead =
-  | { readonly kind: "file"; readonly text: string; readonly hash: Sha256 }
-  | { readonly kind: "absent" };
 
 export const locateCampaign = (explicit: string | null, cwd: string) =>
   Effect.gen(function* () {
@@ -416,9 +420,10 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const now = options.now ?? (() => new Date());
     const fault = options.fault ?? (() => Effect.void);
     const abs = (rel: string) => path.join(root, ...rel.split("/"));
-    const reads = new Map<string, Sha256 | null>();
+    /** What the command read of each file it may write, compared again under the lock. */
+    const reads = new Map<string, string | null>();
     const listings = new Map<string, string>();
-    const texts = new Map<string, EntityRead>();
+    const texts = new Map<string, string | null>();
 
     /**
      * The file's text through `decode`, or null when there is none. A file over a parser's cap
@@ -486,8 +491,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (!isSafePath(rel))
           return yield* bardoError("INTERNAL", `Unsafe path ${rel}.`);
         const text = yield* readRaw(rel);
-        if (!reads.has(rel))
-          reads.set(rel, text === null ? null : sha256Hex(text));
+        if (!reads.has(rel)) reads.set(rel, text);
         return text;
       });
 
@@ -576,9 +580,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 return text === null ? null : read(rel, text);
               }
               const r = readEntityFile(rel);
-              if (r.kind === "absent") return null;
-              const known = parsed.get(rel);
-              return known?.hash === r.hash ? known.entity : read(rel, r.text);
+              return r === null ? null : parsedEntity(rel, r, read);
             },
             catch: () => null,
           }).pipe(Effect.orElseSucceed(() => null));
@@ -654,18 +656,18 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     // Synchronous node:fs on purpose: with a seeded world (2,000 files) the cost was per-file
     // overhead in the Effect file system, so entity folders are read in one pass.
-    const readEntityFile = (rel: string): EntityRead => {
+    const readEntityFile = (rel: string): string | null => {
       const cached = texts.get(rel);
       if (cached !== undefined) return cached;
       const text = readCapped(rel, (b) => b.toString("utf8"));
-      const r: EntityRead =
-        text === null
-          ? { kind: "absent" }
-          : { kind: "file", text, hash: sha256Hex(text) };
-      texts.set(rel, r);
-      return r;
+      texts.set(rel, text);
+      return text;
     };
-    const parsed = new Map<string, { hash: Sha256; entity: Entity | null }>();
+    const parsedEntity = (
+      rel: string,
+      text: string,
+      read: (rel: string, text: string) => Entity | null,
+    ) => parsedText(keptEntity, abs(rel), text, (t) => read(rel, t));
 
     const entities = Effect.gen(function* () {
       const map = new Map<string, Entity>();
@@ -689,17 +691,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               if (!isSafePath(rel))
                 throw bardoError("INTERNAL", `Unsafe path ${rel}.`);
               const r = readEntityFile(rel);
-              if (!reads.has(rel))
-                reads.set(rel, r.kind === "file" ? r.hash : null);
-              if (r.kind === "absent") continue;
-              const known = parsed.get(rel);
-              const entity =
-                known?.hash === r.hash
-                  ? known.entity
-                  : folder === SHARED_FOLDER
-                    ? sharedEntity(rel, r.text)
-                    : parseEntity(rel, r.text);
-              parsed.set(rel, { hash: r.hash, entity });
+              if (!reads.has(rel)) reads.set(rel, r);
+              if (r === null) continue;
+              const entity = parsedEntity(
+                rel,
+                r,
+                folder === SHARED_FOLDER ? sharedEntity : parseEntity,
+              );
               if (!entity) continue;
               const dup = map.get(entity.header.id);
               if (dup && folder === SHARED_FOLDER) continue;
@@ -1580,9 +1578,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const writes: JournalWrite[] = [];
         for (const c of plan.changes) {
           const before = yield* readRaw(c.path);
+          if (before !== (reads.get(c.path) ?? null))
+            return yield* stale(c.path);
           const beforeHash = before === null ? null : sha256Hex(before);
-          const expected = reads.get(c.path) ?? null;
-          if (beforeHash !== expected) return yield* stale(c.path);
           const written = contentOf(c);
           const afterHash = written === null ? null : sha256Hex(written);
           files.push({
@@ -1863,17 +1861,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const text = yield* readRaw("bardo.json");
         const up = text === null ? null : decideUpgrade(text);
         if (up === null || text === null) return false;
-        if (!reads.has("bardo.json")) reads.set("bardo.json", sha256Hex(text));
+        if (!reads.has("bardo.json")) reads.set("bardo.json", text);
         upgrading = true;
-        const done = yield* writePlan(up, st, seq, ctx, token, false).pipe(
+        yield* writePlan(up, st, seq, ctx, token, false).pipe(
           Effect.ensuring(
             Effect.sync(() => {
               upgrading = false;
             }),
           ),
         );
-        const after = done.event.files.find((f) => f.path === "bardo.json");
-        reads.set("bardo.json", after?.after ?? null);
+        reads.set("bardo.json", yield* readRaw("bardo.json"));
         return true;
       });
 
@@ -1896,11 +1893,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             yield* ownFilesSound;
             const leftover = yield* pendingJournal;
             if (leftover) yield* recoverJournal(leftover, token);
-            for (const [rel, hash] of reads) {
-              const text = yield* readRaw(rel);
-              if ((text === null ? null : sha256Hex(text)) !== hash)
-                return yield* stale(rel);
-            }
+            for (const [rel, seen] of reads)
+              if ((yield* readRaw(rel)) !== seen) return yield* stale(rel);
             for (const [folder, names] of listings)
               if ((yield* listRaw(folder)).join("/") !== names)
                 return yield* stale(`The folder ${folder}/`);
