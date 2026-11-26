@@ -9,6 +9,11 @@ import {
   MAX_KNOWLEDGE_FILE_BYTES,
   parseKnowledge,
 } from "../knowledge/knowledge.ts";
+import {
+  parseAdvancement,
+  parseCreation,
+  ruleKindOf,
+} from "../rules/growth.ts";
 import { MAX_RULE_FILE_BYTES, parseRuleFile } from "../rules/rule.ts";
 import {
   LIMITS_PATH,
@@ -231,6 +236,20 @@ export const FILE_KINDS: readonly FileKind[] = [
     writable: idIn("rules"),
     cap: { bytes: MAX_RULE_FILE_BYTES, parsed: true },
     validate: (path, content) => {
+      const kind = ruleKindOf(content);
+      if (kind === "advancement" || kind === "creation") {
+        const g =
+          kind === "advancement"
+            ? parseAdvancement(content)
+            : parseCreation(content);
+        if (!g.ok)
+          return g.issue === "TOO_LARGE"
+            ? refuse("TOO_LARGE", `${path} would be larger than 64 KB.`)
+            : bad(path, `[${g.issue}]`);
+        return g.rule.id === path.slice("rules/".length, -".md".length)
+          ? null
+          : bad(path, "its id does not match its name");
+      }
       const r = parseRuleFile(content);
       if (!r.ok)
         return r.issue === "TOO_LARGE"

@@ -44,7 +44,9 @@ export function runsWhilePaused(
   if (command === "undo" || command === "limits" || command === "pause")
     return true;
   return (
-    command === "setup" && data.action === "answer" && data.question === "limits"
+    command === "setup" &&
+    data.action === "answer" &&
+    data.question === "limits"
   );
 }
 

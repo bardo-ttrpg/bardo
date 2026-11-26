@@ -31,7 +31,7 @@
 // condition (prone) that no --gm change touches. Counters are left out: the next change the party
 // sees of a counter shows what a hidden change did to it (the guide says so). The mixed runs'
 // --gm checks change a counter only the GM sees (mark) beside their conditions.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Entity,
@@ -203,6 +203,14 @@ const step = fc.oneof(
     limit: fc.constantFrom("line" as const, "veil" as const),
   }),
   fc.record({
+    kind: fc.constant("xp" as const),
+    who: fc.constantFrom("wren", "tamsin"),
+  }),
+  fc.record({
+    kind: fc.constant("advance" as const),
+    who: fc.constantFrom("wren", "tamsin", "hollis"),
+  }),
+  fc.record({
     kind: fc.constant("pause" as const),
     action: fc.constantFrom("pause" as const, "resume" as const),
   }),
@@ -271,6 +279,11 @@ const gmStory = fc.constantFrom(
   { kind: "palerepute" as const },
   { kind: "palebond" as const },
   { kind: "palemember" as const },
+  // M12: an NPC's experience and advance, beside the party and far off: their counters are the
+  // GM's, and a far one's facts too
+  { kind: "farxp" as const },
+  { kind: "faradvance" as const },
+  { kind: "nearxp" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -391,6 +404,10 @@ const argsOf = (s: Step, second = false): string[] => {
       return ["time", "schedule", "The bell tolls.", "--in", s.delay];
     case "limit":
       return ["limits", "add", s.limit, "drowning"];
+    case "xp":
+      return ["xp", s.who, "2", "--reason", "a deed"];
+    case "advance":
+      return ["advance", s.who];
     case "pause":
       return s.action === "pause"
         ? ["pause", "--reason", "the GM's own note"]
@@ -631,6 +648,11 @@ class Run {
 
 const setup = async (r: Run, mixed: boolean) => {
   const must = (...args: string[]) => r.must("setup", ...args);
+  // M12: an advancement rule, there before Bardo's first change
+  writeFileSync(
+    join(r.dir, "rules/growth.md"),
+    "---\nbardo: advancement\nid: growth\nlevels:\n  - 2 at 3: counter hp +1; stat grit +1; ability knack\n  - 3 at 30: counter hp +1\n---\n",
+  );
   // M11: a faction the party knows of, which Tamsin belongs to
   await must("module", "on", "factions");
   await must("add", "faction", "The Red Hand", "--id", "red-hand");
@@ -843,6 +865,9 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "A cult whisper.",
   ],
   wetsand: ["clue", "add", "Wet sand on the mill steps.", "--at", "old-mill"],
+  farxp: ["xp", "vask", "20", "--reason", `the ${GM_WORDS}`],
+  faradvance: ["advance", "vask", "--reason", `the ${GM_WORDS}`],
+  nearxp: ["xp", "hollis", "3", "--reason", `the ${GM_WORDS}`],
 };
 
 const gmArgs = (g: GmChange): string[] => {

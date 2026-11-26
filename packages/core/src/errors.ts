@@ -106,6 +106,18 @@ export const ERROR_CODES = {
     "The game is paused (a safety stop): nothing changes until bardo resume, but undo, the limits and the read-only views.",
   ],
   UNKNOWN_LIMIT: ["refusal", "No limit has this id (bardo limits lists them)."],
+  NO_ADVANCEMENT_RULE: [
+    "refusal",
+    "The campaign has no advancement rule. Write one from the player's rulebook, in your own words (rules/<id>.md, bardo: advancement), then run bardo check --accept.",
+  ],
+  NOT_ENOUGH_XP: [
+    "refusal",
+    "The character's experience has not reached the next level's threshold. The message says how much is left.",
+  ],
+  TOP_LEVEL: [
+    "refusal",
+    "The character is at the highest level the advancement rule gives.",
+  ],
   PROFILE_GM_ONLY: [
     "refusal",
     "An NPC's or a faction's profile is the GM's: show it with --gm, and never show that output to the player.",

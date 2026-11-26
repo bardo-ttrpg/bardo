@@ -35,7 +35,7 @@ const M11_WORDS =
 
 // The words M12 (safety, advancement, creation by rule, and the players module) added.
 const M12_WORDS =
-  "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused pausedat";
+  "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused pausedat advanceline";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
@@ -179,6 +179,8 @@ describe("what consumers ask the registry instead of an event's command (review 
   });
   it("names the events that change facts and the ones that take people places", () => {
     expect(having((k) => k.facts !== undefined)).toEqual([
+      // M12: an advance changes stats and abilities, which are facts
+      "advance/*",
       "bond/*",
       "clock/add",
       "clock/tick",

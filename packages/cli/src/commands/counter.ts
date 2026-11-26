@@ -1,7 +1,9 @@
+import type { Lens } from "@bardo/core";
 import {
   believedConditions,
   type ConditionOutput,
   type ConditionView,
+  type CounterOutput,
   type CounterView,
   combatSettings,
   conditionView,
@@ -16,6 +18,7 @@ import {
   heldHistory,
   isModuleOn,
   minutesPerDay,
+  type Plan,
   parseEngine,
   perceiveHeld,
   seenConditions,
@@ -23,6 +26,7 @@ import {
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
+import type { Store } from "../store.ts";
 import {
   anyShown,
   beliefsBefore,
@@ -41,6 +45,73 @@ import { endedLines } from "./time.ts";
 const entityArg = Argument.String("id").pipe(
   Argument.withDescription("The character, NPC, place or thing"),
 );
+
+/** A counter change's reply: the party's sight of it, or the GM's whole reply. */
+export const counterReply = (
+  store: Store,
+  lens: Lens,
+  r: { readonly plan: Plan<CounterOutput>; readonly seq: number },
+) =>
+  Effect.gen(function* () {
+    const o = r.plan.output;
+    const { counterBefore, knew } = yield* beliefsBefore(store, lens, r.seq);
+    const shown = counterView(
+      o,
+      lens,
+      counterBefore(o.id, o.counter, o.before),
+      knew,
+    );
+    // one fixed pointer for the GM, whatever the change did: it tells the player nothing
+    const gm = lens.kind !== "gm" && !o.party;
+    const id = lens.display(o.id).id ?? "<id>";
+    // the reply is the party's sight of the change (docs/perception.md, "Replies"): an NPC's
+    // or a thing's counter shows it nothing (but a defeat it saw), only the fixed pointer
+    const seen = yield* partyReply(store, lens, r.seq, "counter");
+    if (seen.unseen) {
+      const unseen = {
+        ...seen.unseen,
+        ...(gm ? { gmView: [gmViewOf(id)] } : {}),
+      };
+      return anyShown({
+        command: r.plan.command,
+        revision: r.seq,
+        data: unseen,
+        // a defeat the party saw in its fight: that fight's state is its to read
+        warnings:
+          unseen.line === null
+            ? []
+            : r.plan.warnings.filter((w) => w.code === "ONE_SIDE_LEFT"),
+        text: (d) =>
+          [
+            d.line ??
+              (gm
+                ? `The party's view shows nothing of it. It is now ${d.clock.text}.`
+                : unseenText(d)),
+            ...(gm ? [gmLineOf(id)] : []),
+          ].join("\n"),
+      } satisfies Shown<UnseenReply & { gmView?: string[] }>);
+    }
+    // the same shape as a check's: a list, one for each side that is not the party's
+    const data = gm ? { ...shown, gmView: [gmViewOf(id)] } : shown;
+    return anyShown({
+      command: r.plan.command,
+      revision: r.seq,
+      data,
+      warnings: [...r.plan.warnings, ...counterWarnings(data)],
+      text: (d) =>
+        `${
+          typeof d.after === "number"
+            ? `${d.name}: ${d.counter} ${d.before ?? "unset"} -> ${d.after}${d.atOrBelowZero === true ? " (0 or below: apply what the rules say)" : ""}`
+            : !gm
+              ? `${d.name}: ${d.counter} ${d.before} -> ${d.after} (a secret counter: its value is not shown; bardo scene --gm --as ${id} shows it, never to the player)`
+              : `${d.name}: ${d.counter} ${typeof d.delta === "number" ? `${d.delta >= 0 ? "+" : ""}${d.delta}` : d.setValue ? "set" : "changed"}`
+        }.${d.defeated ? ` ${d.name} is defeated and out of the fight.` : ""}${endedLines(
+          d,
+        )
+          .map((l) => `\n${l}`)
+          .join("")}${gm ? `\n${gmLineOf(id)}` : ""}`,
+    } satisfies Shown<CounterView & { gmView?: string[] }>);
+  });
 
 export const counter = Command.make(
   "counter",
@@ -86,68 +157,7 @@ export const counter = Command.make(
             ctx,
           ),
         );
-        const o = r.plan.output;
-        const { counterBefore, knew } = yield* beliefsBefore(
-          store,
-          lens,
-          r.seq,
-        );
-        const shown = counterView(
-          o,
-          lens,
-          counterBefore(o.id, o.counter, o.before),
-          knew,
-        );
-        // one fixed pointer for the GM, whatever the change did: it tells the player nothing
-        const gm = lens.kind !== "gm" && !o.party;
-        const id = lens.display(o.id).id ?? "<id>";
-        // the reply is the party's sight of the change (docs/perception.md, "Replies"): an NPC's
-        // or a thing's counter shows it nothing (but a defeat it saw), only the fixed pointer
-        const seen = yield* partyReply(store, lens, r.seq, "counter");
-        if (seen.unseen) {
-          const unseen = {
-            ...seen.unseen,
-            ...(gm ? { gmView: [gmViewOf(id)] } : {}),
-          };
-          return anyShown({
-            command: r.plan.command,
-            revision: r.seq,
-            data: unseen,
-            // a defeat the party saw in its fight: that fight's state is its to read
-            warnings:
-              unseen.line === null
-                ? []
-                : r.plan.warnings.filter((w) => w.code === "ONE_SIDE_LEFT"),
-            text: (d) =>
-              [
-                d.line ??
-                  (gm
-                    ? `The party's view shows nothing of it. It is now ${d.clock.text}.`
-                    : unseenText(d)),
-                ...(gm ? [gmLineOf(id)] : []),
-              ].join("\n"),
-          } satisfies Shown<UnseenReply & { gmView?: string[] }>);
-        }
-        // the same shape as a check's: a list, one for each side that is not the party's
-        const data = gm ? { ...shown, gmView: [gmViewOf(id)] } : shown;
-        return anyShown({
-          command: r.plan.command,
-          revision: r.seq,
-          data,
-          warnings: [...r.plan.warnings, ...counterWarnings(data)],
-          text: (d) =>
-            `${
-              typeof d.after === "number"
-                ? `${d.name}: ${d.counter} ${d.before ?? "unset"} -> ${d.after}${d.atOrBelowZero === true ? " (0 or below: apply what the rules say)" : ""}`
-                : !gm
-                  ? `${d.name}: ${d.counter} ${d.before} -> ${d.after} (a secret counter: its value is not shown; bardo scene --gm --as ${id} shows it, never to the player)`
-                  : `${d.name}: ${d.counter} ${typeof d.delta === "number" ? `${d.delta >= 0 ? "+" : ""}${d.delta}` : d.setValue ? "set" : "changed"}`
-            }.${d.defeated ? ` ${d.name} is defeated and out of the fight.` : ""}${endedLines(
-              d,
-            )
-              .map((l) => `\n${l}`)
-              .join("")}${gm ? `\n${gmLineOf(id)}` : ""}`,
-        } satisfies Shown<CounterView & { gmView?: string[] }>);
+        return yield* counterReply(store, lens, r);
       }),
     ),
 ).pipe(

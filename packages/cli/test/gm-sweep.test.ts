@@ -9,7 +9,7 @@
 // After it, every player view must read the same in both runs, event and roll numbers aside: the
 // second roll is a re-roll in both, the party's stall counts are alike, and nothing the GM made
 // shows. A command that gains --gm later fails the first test until it is added here.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { command } from "../src/commands.ts";
@@ -173,6 +173,16 @@ const SWEEP: Readonly<Record<string, Case>> = {
   "counter --gm-reply": {
     kind: "reply",
     args: ["counter", "hollis", "hp", "=3"],
+  },
+  // M12: experience is a counter change; an advance changes counters and facts
+  "xp --gm-reply": {
+    kind: "reply",
+    args: ["xp", "hollis", "3"],
+  },
+  "advance --gm-reply": {
+    kind: "reply",
+    before: [["xp", "hollis", "3"]],
+    args: ["advance", "hollis"],
   },
   "condition --gm-reply": {
     kind: "reply",
@@ -399,6 +409,11 @@ const play = async (between: readonly (readonly string[])[]) => {
   const dir = copyExample();
   made.push(join(dir, ".."));
   dice.n = 1;
+  // M12: an advancement rule, there before Bardo's first change
+  writeFileSync(
+    join(dir, "rules/growth.md"),
+    "---\nbardo: advancement\nid: growth\nlevels:\n  - 2 at 3: counter hp +1; stat grit +1\n---\n",
+  );
   await must(dir, ["module", "on", "oracle"]);
   await must(dir, ["module", "on", "factions"]);
   await must(dir, ["add", "faction", "The Sickle", "--id", "the-sickle"]);

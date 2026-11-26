@@ -134,6 +134,10 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "limits remove": NONE,
   pause: NONE,
   resume: NONE,
+  // M12: experience is a counter change, and an advance changes counters and facts: no secret
+  // form, and --gm-reply is the GM's whole reply
+  xp: REPLY,
+  advance: REPLY,
 };
 
 const described = (d: unknown) => JSON.stringify(d ?? "");

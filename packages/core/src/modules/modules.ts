@@ -170,6 +170,8 @@ export const CORE: ModuleSpec = {
     "clockthread clockfaction clockline clockticks questclocks threadclocks factionclocks",
     // M12: the limits and the safety stop
     "limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused pausedat",
+    // M12: advancement
+    "advanceline",
     // M10 fixes: the fixed values player text prints. History names each event's command, search
     // each result's kind, and quest views each quest's kind and status.
     ...NEWLY_RESERVED,

@@ -115,7 +115,11 @@ const add = Command.make(
         );
         return committed(
           r,
-          changed(r.plan.output.limitChanged, "add", r.plan.output.limitAnswerKept),
+          changed(
+            r.plan.output.limitChanged,
+            "add",
+            r.plan.output.limitAnswerKept,
+          ),
         );
       }),
     ),
@@ -140,7 +144,10 @@ const remove = Command.make(
         const r = yield* store.commit(() =>
           decideLimitRemove({ id: input.id }, now),
         );
-        return committed(r, changed(r.plan.output.limitChanged, "remove", false));
+        return committed(
+          r,
+          changed(r.plan.output.limitChanged, "remove", false),
+        );
       }),
     ),
 ).pipe(Command.withDescription("Remove a limit, by its id"));

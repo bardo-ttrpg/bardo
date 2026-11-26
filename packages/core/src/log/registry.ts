@@ -6,7 +6,12 @@ import { bondLine, bondReasonPublic, memberLine } from "../playerView/bonds.ts";
 import { clockLine, clockValue } from "../story/clocks.ts";
 import type { Lens } from "../views/lens.ts";
 import type { EventLine } from "./events.ts";
-import { type FactChange, factChangesOf, openSummary } from "./factChanges.ts";
+import {
+  changeText,
+  type FactChange,
+  factChangesOf,
+  openSummary,
+} from "./factChanges.ts";
 import {
   conditionEventChanges,
   counterEventChanges,
@@ -611,6 +616,54 @@ const isHit = (
   typeof x.amount === "number" &&
   typeof x.secret === "boolean";
 
+/** The counters an advance changed: a party character's alone, which are the party's. */
+const advanceCounters = (d: Data): HeldChange[] =>
+  d.party === true && typeof d.id === "string" && Array.isArray(d.counters)
+    ? d.counters.flatMap((c): HeldChange[] =>
+        isRecord(c) && typeof c.name === "string" && typeof c.after === "number"
+          ? [
+              {
+                kind: "counter",
+                holder: d.id as string,
+                key: c.name,
+                before: typeof c.before === "number" ? c.before : null,
+                after: c.after,
+                gm: false,
+              },
+            ]
+          : [],
+      )
+    : [];
+
+/**
+ * An advance as a player view sees it: a party character's level and counters from what the view
+ * believed, with the reason; an NPC's counters are the GM's, so only the facts those there saw.
+ */
+function advanceSeen(s: PlayerSummary<Data>): string | null {
+  const { data } = s;
+  const id = str(data.id);
+  if (id === null || !s.witnessed(data.witnesses)) return null;
+  const party = data.party === true;
+  const parts: string[] = [];
+  if (party)
+    for (const c of advanceCounters(data)) {
+      const before = s.counterBefore(id, c.key, c.before as number | null);
+      parts.push(`${c.key} ${before === null ? "set" : before} to ${c.after}`);
+    }
+  const facts = factChangesOf(data)
+    .filter((c) => !c.secret)
+    .map((c) => ({ ...c, before: s.before(id, c) }))
+    .filter((c) => c.before !== c.after);
+  for (const c of facts) parts.push(changeText(c.key, c.before, c.after));
+  if (parts.length === 0) return null;
+  const name = nameIn(s)(id);
+  const reason =
+    party && typeof data.reason === "string" ? ` (${data.reason})` : "";
+  return party
+    ? `${name} reached level ${String(data.level)}: ${parts.join("; ")}${reason}`
+    : `${name}: ${parts.join("; ")}`;
+}
+
 export const EVENT_SPECS: readonly EventSpec[] = [
   kind({
     command: "init",
@@ -899,6 +952,19 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     player: conditionSeen,
     held: conditionEventChanges,
     handChange: true,
+  }),
+  // An advance by the campaign's rule: a party character's level and counters are the party's,
+  // an NPC's the GM's; its facts (stats, abilities) show to those there, as a set's.
+  kind<Data>({
+    command: "advance",
+    action: "*",
+    module: "core",
+    gate: "play",
+    writes: ENTITIES,
+    parse: any,
+    facts: factChangesOf,
+    held: advanceCounters,
+    player: advanceSeen,
   }),
   kind<Data>({
     command: "set",
