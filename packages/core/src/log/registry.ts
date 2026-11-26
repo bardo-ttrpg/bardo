@@ -617,7 +617,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     action: "*",
     module: "core",
     gate: "build",
-    writes: ["config", "session-zero"],
+    writes: ["config", "session-zero", "limits"],
     parse: any,
     player: summary,
     story: false,
@@ -669,6 +669,31 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     },
     { answer: { guide: "switch" } },
   ),
+  // The table's limits are public: every view reads each change. They change at any time.
+  ...actions(["add", "remove"], {
+    command: "limits",
+    module: "core",
+    gate: "build",
+    writes: ["limits"],
+    parse: any,
+    player: summary,
+    story: false,
+  }),
+  // A safety stop and its end: every view reads that the game paused, never the GM's reason.
+  ...actions<Data>(["pause", "resume"], {
+    command: "pause",
+    module: "core",
+    gate: "build",
+    writes: [],
+    parse: any,
+    player: ({ data }) =>
+      data.action === "resume"
+        ? "The game resumes."
+        : data.action === "pause"
+          ? "The game is paused: a safety stop."
+          : null,
+    story: false,
+  }),
   ...actions<QuestData>(
     ["add", "step", "done-step", "clue", "deadline", "close"],
     {

@@ -196,6 +196,16 @@ const step = fc.oneof(
     holder: fc.constantFrom("hollis", "wren"),
     attitude: fc.constantFrom("friendly", "wary", "+1"),
   }),
+  // M12: a limit added in play, and a safety stop or its end (a paused game refuses the steps
+  // after it in both runs alike)
+  fc.record({
+    kind: fc.constant("limit" as const),
+    limit: fc.constantFrom("line" as const, "veil" as const),
+  }),
+  fc.record({
+    kind: fc.constant("pause" as const),
+    action: fc.constantFrom("pause" as const, "resume" as const),
+  }),
   // a public consequence, due soon like the GM's: its id, its fire and any deferral are the
   // party's (review m10-fixes-2 P1-1, P2-1)
   fc.record({
@@ -379,6 +389,12 @@ const argsOf = (s: Step, second = false): string[] => {
       ];
     case "schedule":
       return ["time", "schedule", "The bell tolls.", "--in", s.delay];
+    case "limit":
+      return ["limits", "add", s.limit, "drowning"];
+    case "pause":
+      return s.action === "pause"
+        ? ["pause", "--reason", "the GM's own note"]
+        : ["resume"];
   }
 };
 
@@ -432,6 +448,8 @@ const VIEWS = (): string[][] => [
   ["bond", "hollis", "pale"],
   ["faction", "show", "pale"],
   ["search", "pale court"],
+  // M12: the limits, which are the table's
+  ["limits"],
 ];
 
 interface Ev {

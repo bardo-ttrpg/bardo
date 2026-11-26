@@ -78,6 +78,8 @@ export * from "./rules/bands.ts";
 export * from "./rules/effects.ts";
 export * from "./rules/resolve.ts";
 export * from "./rules/rule.ts";
+export * from "./safety/limits.ts";
+export * from "./safety/pause.ts";
 export * from "./secrets.ts";
 export * from "./sight/perceive.ts";
 export * from "./sight/sight.ts";

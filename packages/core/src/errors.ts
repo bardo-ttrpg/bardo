@@ -101,6 +101,11 @@ export const ERROR_CODES = {
     "usage",
     "An attitude is one of hostile, unfriendly, wary, neutral, friendly, loyal or devoted (-3 to +3), or a step such as +1 or -1.",
   ],
+  PAUSED: [
+    "refusal",
+    "The game is paused (a safety stop): nothing changes until bardo resume, but undo, the limits and the read-only views.",
+  ],
+  UNKNOWN_LIMIT: ["refusal", "No limit has this id (bardo limits lists them)."],
   PROFILE_GM_ONLY: [
     "refusal",
     "An NPC's or a faction's profile is the GM's: show it with --gm, and never show that output to the player.",

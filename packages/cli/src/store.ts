@@ -61,6 +61,7 @@ import {
   parseKnowledge,
   parseLog,
   parseUndoBlob,
+  pauseGate,
   perceive,
   protectedOf,
   type Refusal,
@@ -1455,6 +1456,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const gate = yield* setupWorld;
         const waiting = setupGate(plan.command, gate, plan.data);
         if (waiting) return yield* fromRefusal(waiting);
+        const paused = pauseGate(plan.command, plan.data, gate.events);
+        if (paused) return yield* fromRefusal(paused);
         const mirror = nextMirror(
           gate.mirror,
           gate.logPhase,

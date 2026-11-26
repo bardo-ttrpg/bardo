@@ -20,6 +20,7 @@ import { quest } from "./commands/quest.ts";
 import { record } from "./commands/record.ts";
 import { roll } from "./commands/roll.ts";
 import { rules } from "./commands/rules.ts";
+import { limits, pause, resume } from "./commands/safety.ts";
 import { scene } from "./commands/scene.ts";
 import { session } from "./commands/session.ts";
 import { give, set } from "./commands/set.ts";
@@ -38,6 +39,9 @@ export const command = bardo.pipe(
     brief,
     searchCommand,
     setup,
+    limits,
+    pause,
+    resume,
     session,
     module,
     guide,

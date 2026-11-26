@@ -33,6 +33,10 @@ const M10_WORDS =
 const M11_WORDS =
   "profile bond bonds toward attitude hostile unfriendly wary neutral friendly loyal devoted faction factions member members rank reputation towardname bondline bondunchanged profilenotes memberof memberline memberunchanged factionlist factionid factionname factionmembers factionbonds factionreputation full clocklist clockid clockname clockvalue clocksegments clockfull clockevery clockquest clockthread clockfaction clockline clockticks questclocks threadclocks factionclocks";
 
+// The words M12 (safety, advancement, creation by rule, and the players module) added.
+const M12_WORDS =
+  "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused pausedat";
+
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
     expect([...PROTOCOL_WORDS].sort()).toEqual(
@@ -43,6 +47,7 @@ describe("protocol words", () => {
         ...M9_WORDS.split(" "),
         ...M10_WORDS.split(" "),
         ...M11_WORDS.split(" "),
+        ...M12_WORDS.split(" "),
       ].sort(),
     );
   });

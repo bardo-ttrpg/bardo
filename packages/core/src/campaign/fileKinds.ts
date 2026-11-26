@@ -10,6 +10,11 @@ import {
   parseKnowledge,
 } from "../knowledge/knowledge.ts";
 import { MAX_RULE_FILE_BYTES, parseRuleFile } from "../rules/rule.ts";
+import {
+  LIMITS_PATH,
+  MAX_LIMITS_FILE_BYTES,
+  parseLimits,
+} from "../safety/limits.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import {
   MAX_PLAY_SESSION_BYTES,
@@ -302,6 +307,18 @@ export const FILE_KINDS: readonly FileKind[] = [
       ? refuse("TOO_LARGE", `${p} would be larger than 64 KB.`)
       : bad(p, z.issues.join(", "));
   }),
+  exact(
+    "limits",
+    LIMITS_PATH,
+    { bytes: MAX_LIMITS_FILE_BYTES, parsed: true },
+    (p, t) => {
+      const l = parseLimits(t);
+      if (l.ok) return null;
+      return l.issues.includes("TOO_LARGE")
+        ? refuse("TOO_LARGE", `${p} would be larger than 32 KB.`)
+        : bad(p, l.issues.join(", "));
+    },
+  ),
   exact("quests", QUESTS_PATH, DEFAULT_CAP, (p, t) => {
     const q = parseQuests(t);
     if (q.ok) return null;

@@ -1,5 +1,4 @@
 import {
-  answerOf,
   BRIEF_WORDS,
   type BriefSection,
   believedFacts,
@@ -26,11 +25,9 @@ import {
   heldHistory,
   hiddenFactions,
   isModuleOn,
-  isRefusal,
   knownSets,
   LONG_BRIEF_WORDS,
   lastRecapped,
-  limitsOf,
   MAX_SEARCH_TEXT,
   minutesPerDay,
   misconceptionsOf,
@@ -47,7 +44,6 @@ import {
   profileLine,
   questLine,
   questList,
-  readSessionZero,
   runningSession,
   SEARCH_KINDS,
   type SearchDoc,
@@ -75,6 +71,7 @@ import { clocksSeen, clockText } from "./clock.ts";
 import { fightLines } from "./fight.ts";
 import { peopleView } from "./people.ts";
 import { questsOf } from "./quest.ts";
+import { limitsShown, PAUSED_LINE, pausedNow } from "./safety.ts";
 import { sessionsOf } from "./session.ts";
 import {
   calendarOf,
@@ -164,14 +161,15 @@ export const brief = Command.make(
         const viewers =
           v.spec.kind === "character" ? [v.spec.id] : config.party;
         const sections: BriefSection[] = [];
-        const zero = readSessionZero(v.gate.sessionZeroText, v.gate.phase);
-        const limits = isRefusal(zero)
-          ? null
-          : limitsOf(answerOf(zero, "limits"));
-        if (limits)
+        const limits = yield* limitsShown(store);
+        const paused = yield* pausedNow(store);
+        if (limits || paused)
           sections.push({
             title: "Limits (lines and veils, always)",
-            lines: [limits],
+            lines: [
+              ...(paused ? [PAUSED_LINE] : []),
+              ...(limits ? [limits] : []),
+            ],
             priority: 0,
           });
         // now: the time, where the party is, the party, the people there

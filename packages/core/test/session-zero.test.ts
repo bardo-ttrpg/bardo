@@ -423,6 +423,9 @@ describe("the setup gate", () => {
     "faction",
     // M11: adding, showing and removing a clock builds; ticking it plays (below)
     "clock",
+    // M12: the limits and the safety stop run everywhere: a safety edit is always possible
+    "limits",
+    "pause",
   ];
   const PLAY = [
     "roll",

@@ -86,6 +86,11 @@ export const NEWLY_RESERVED: readonly string[] = [
   "rank",
   "reputation",
   "full",
+  // M12: the limits and the safety stop
+  "limits",
+  "veil",
+  "pause",
+  "remove",
 ];
 
 const words = (...lines: readonly string[]) =>
@@ -163,6 +168,8 @@ export const CORE: ModuleSpec = {
     // M11: progress clocks
     "clocklist clockid clockname clockvalue clocksegments clockfull clockevery clockquest",
     "clockthread clockfaction clockline clockticks questclocks threadclocks factionclocks",
+    // M12: the limits and the safety stop
+    "limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused pausedat",
     // M10 fixes: the fixed values player text prints. History names each event's command, search
     // each result's kind, and quest views each quest's kind and status.
     ...NEWLY_RESERVED,

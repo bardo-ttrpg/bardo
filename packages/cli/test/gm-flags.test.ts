@@ -128,6 +128,12 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "world pack": NONE,
   "world pack use": NONE,
   "world routine": NONE,
+  // M12: the limits and the safety stop are the table's: public, with no secret form
+  limits: NONE,
+  "limits add": NONE,
+  "limits remove": NONE,
+  pause: NONE,
+  resume: NONE,
 };
 
 const described = (d: unknown) => JSON.stringify(d ?? "");

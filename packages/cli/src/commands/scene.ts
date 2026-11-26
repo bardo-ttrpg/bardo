@@ -1,5 +1,4 @@
 import {
-  answerOf,
   bondText,
   defaultEngine,
   FACTIONS,
@@ -10,7 +9,6 @@ import {
   isModuleOn,
   isRefusal,
   joinLines,
-  limitsOf,
   minutesPerDay,
   PARTY_KEY,
   parseEngine,
@@ -36,6 +34,7 @@ import { lensOf, lensSource } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import { peopleView } from "./people.ts";
 import { questsOf } from "./quest.ts";
+import { limitsShown, PAUSED_LINE, pausedNow } from "./safety.ts";
 import {
   asFlag,
   gmFlag,
@@ -63,6 +62,7 @@ const facts = (o: Record<string, unknown>) =>
 type SceneShown = SceneView & {
   readonly world?: readonly WorldLineView[];
   readonly limitsText?: string;
+  readonly pausedAt?: number;
   readonly setupPending?: true;
   readonly openQuests?: readonly QuestView[];
 };
@@ -105,6 +105,7 @@ function sceneText(v: SceneShown): string {
   const ref = (r: { id?: string; name: string; stackSize?: number }) =>
     `${r.stackSize === undefined ? "" : `${r.stackSize} × `}${r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name}`;
   const out: string[] = [];
+  if (v.pausedAt !== undefined) out.push(PAUSED_LINE);
   if (v.setupPending)
     out.push(
       "Session zero is not finished: play waits. Run bardo setup and ask the player its next question.",
@@ -267,9 +268,8 @@ export const scene = Command.make(
               )
             : [];
         const zero = readSessionZero(gate.sessionZeroText, gate.phase);
-        const limits = isRefusal(zero)
-          ? null
-          : limitsOf(answerOf(zero, "limits"));
+        const limits = yield* limitsShown(store);
+        const paused = yield* pausedNow(store);
         // what the factions the view knows think of the sheet's character and of the party
         const own = v.sheet;
         const sheet: Pick<SceneView, "sheet"> | Record<string, never> =
@@ -303,6 +303,7 @@ export const scene = Command.make(
               })
             : {};
         const shown: SceneShown = {
+          ...(paused === null ? {} : { pausedAt: paused.seq }),
           ...(gate.phase === "setup" ? { setupPending: true as const } : {}),
           ...(limits === null ? {} : { limitsText: limits }),
           ...v,

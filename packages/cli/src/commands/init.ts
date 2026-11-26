@@ -1,5 +1,6 @@
 import {
   defaultConfig,
+  LIMITS_PATH,
   MAX_CAMPAIGN_NAME,
   modulesOn,
   newSessionZero,
@@ -7,6 +8,7 @@ import {
   QUESTS_PATH,
   SESSION_ZERO_PATH,
   serializeConfig,
+  serializeLimits,
   serializeSessionZero,
   validCampaignName,
 } from "@bardo/core";
@@ -81,7 +83,7 @@ export const init = Command.make(
               "Run bardo init in an empty folder, or move that file out of the way first.",
             );
         }
-        for (const planted of [SESSION_ZERO_PATH, QUESTS_PATH])
+        for (const planted of [SESSION_ZERO_PATH, QUESTS_PATH, LIMITS_PATH])
           if (
             yield* fs
               .exists(path.join(dir, ...planted.split("/")))
@@ -134,6 +136,7 @@ export const init = Command.make(
                   path: SESSION_ZERO_PATH,
                   content: serializeSessionZero(newSessionZero()),
                 },
+                { path: LIMITS_PATH, content: serializeLimits([]) },
               ],
               adopt: [],
               rolls: [],
@@ -146,6 +149,7 @@ export const init = Command.make(
                 files: [
                   "bardo.json",
                   SESSION_ZERO_PATH,
+                  LIMITS_PATH,
                   "README.md",
                   "AGENTS.md",
                   "CLAUDE.md",

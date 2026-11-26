@@ -24,6 +24,7 @@ import {
   tablesCopiedLine,
 } from "./module.ts";
 import { hasOpenMainQuest } from "./quest.ts";
+import { limitsShown } from "./safety.ts";
 import { open, run } from "./shared.ts";
 import { tableFiles } from "./table.ts";
 
@@ -100,7 +101,10 @@ const setupShow = (all: boolean) =>
         revision: (yield* store.state).revision,
         warnings: [],
         ...erased(
-          setupView(sz, all, phase !== "legacy", main, modules),
+          {
+            ...setupView(sz, all, phase !== "legacy", main, modules),
+            limitsText: yield* limitsShown(store),
+          },
           setupText,
         ),
       } satisfies Success;
