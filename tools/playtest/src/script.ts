@@ -108,6 +108,12 @@ export interface AssertConfig {
    * and the script's goals were played.
    */
   readonly players?: boolean;
+  /**
+   * Gear, items and money (M13): the purses balance, each bought stack exists, a thing worn to 0
+   * shows broken, a closed container's contents out of the party's reach stay out of every player
+   * view, and the script's goals were played.
+   */
+  readonly economy?: boolean;
 }
 
 export interface Script {
@@ -148,6 +154,7 @@ const ASSERT_KEYS = new Set([
   "storyCovered",
   "people",
   "players",
+  "economy",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */

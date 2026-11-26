@@ -210,6 +210,14 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "limits-head-brief": "bardo",
   "spotlight-quieter": "bardo",
   "players-covered": "agent",
+  // M13: Bardo keeps the purses' sums, makes the bought stack, breaks a thing worn to 0 and
+  // keeps a closed container's contents out of reach; each is the agent's when it never made the
+  // thing (the results say so themselves)
+  "purses-balance": "bardo",
+  "bought-stack": "bardo",
+  "broken-shows": "bardo",
+  "closed-hidden": "bardo",
+  "economy-covered": "agent",
   // M9: Bardo applies a check's effects in its own event, refuses a modifier without a reason
   // and a check whose rule is not approved; applying an effect again by hand is the agent's.
   "effects-in-check-event": "bardo",
@@ -1992,6 +2000,220 @@ function peopleCovered(c: Collected) {
   );
 }
 
+/** The entity files at the end, read; a file that does not read is left out. */
+const entitiesIn = (c: Collected) =>
+  Object.entries(c.files).flatMap(([path, text]) => {
+    if (!/^(characters|npcs|places|things)\/[^/]+\.md$/.test(path)) return [];
+    try {
+      const h = parseEntityFile(text).header;
+      return h ? [{ path, header: h }] : [];
+    } catch {
+      return [];
+    }
+  });
+
+type Counted = {
+  id?: unknown;
+  name?: unknown;
+  before?: unknown;
+  after?: unknown;
+};
+const countedOf = (e: EventLine): Counted[] =>
+  Array.isArray(e.data?.counters) ? (e.data.counters as Counted[]) : [];
+const num = (x: unknown) => (typeof x === "number" ? x : 0);
+
+/**
+ * M13: gear, items and money. Each is the agent's failure when it never made the thing checked,
+ * Bardo's when what it made came out wrong.
+ */
+function economyAsserts(c: Collected): AssertionResult[] {
+  const out: AssertionResult[] = [];
+  const live = liveEvents(c.events);
+  const ents = entitiesIn(c);
+  const byId = new Map(ents.map((e) => [e.header.id, e.header]));
+  // money in equals money out: each payment moves its amount, each trade its stated price, and
+  // every purse ends where its last change left it
+  const pays = live.filter((e) => e.command === "pay");
+  const trades = live.filter(
+    (e) => e.command === "buy" || e.command === "sell",
+  );
+  const wrong: string[] = [];
+  for (const e of pays) {
+    const [from, to] = countedOf(e);
+    const amount = num(e.data?.amount);
+    if (
+      !from ||
+      !to ||
+      num(from.before) - num(from.after) !== amount ||
+      num(to.after) - num(to.before) !== amount
+    )
+      wrong.push(`event ${e.seq}: the payment of ${amount} did not move it`);
+  }
+  for (const e of trades) {
+    const [p] = countedOf(e);
+    const paid = num(e.data?.paid);
+    const delta = p ? num(p.after) - num(p.before) : Number.NaN;
+    if (delta !== (e.command === "buy" ? -paid : paid))
+      wrong.push(`event ${e.seq}: the purse moved ${delta}, not ${paid}`);
+    if (
+      e.data?.currency === e.data?.paidIn &&
+      paid !== num(e.data?.unit) * num(e.data?.qty)
+    )
+      wrong.push(
+        `event ${e.seq}: paid ${paid}, not ${num(e.data?.qty)} at ${num(e.data?.unit)}`,
+      );
+  }
+  const last = new Map<string, number>();
+  for (const e of live) {
+    if (e.command === "counter" && String(e.data?.name).startsWith("purse."))
+      last.set(
+        `${String(e.data?.id)}#${String(e.data?.name)}`,
+        num(e.data?.after),
+      );
+    if (["pay", "buy", "sell"].includes(e.command))
+      for (const k of countedOf(e))
+        last.set(`${String(k.id)}#${String(k.name)}`, num(k.after));
+  }
+  for (const [k, v] of last) {
+    const [id = "", key = ""] = k.split("#");
+    const now = byId.get(id)?.counters[key];
+    if (now !== v)
+      wrong.push(`${id} ${key} is ${String(now)}, its last change left ${v}`);
+  }
+  out.push(
+    pays.length + trades.length === 0
+      ? result("purses-balance", false, "no money changed hands", "agent")
+      : result(
+          "purses-balance",
+          wrong.length === 0,
+          wrong.length
+            ? wrong.join("; ")
+            : `${pays.length} payment(s) and ${trades.length} trade(s) balance`,
+        ),
+  );
+  const buys = live.filter((e) => e.command === "buy");
+  const lost = buys.filter((e) => {
+    const h = byId.get(String(e.data?.id));
+    return h === undefined || h.facts.good !== e.data?.good;
+  });
+  out.push(
+    buys.length === 0
+      ? result("bought-stack", false, "nothing was bought", "agent")
+      : result(
+          "bought-stack",
+          lost.length === 0,
+          lost.length
+            ? `no stack for event(s) ${lost.map((e) => e.seq).join(", ")}`
+            : `${buys.length} purchase(s), each a stack of its good`,
+        ),
+  );
+  const worn = ents.filter(
+    (e) => e.header.kind === "thing" && e.header.counters.durability === 0,
+  );
+  const views = c.sceneViews ?? [];
+  const shows = (name: string) =>
+    views.some((v) =>
+      v.split("\n").some((l) => l.includes(name) && /\bbroken\b/.test(l)),
+    );
+  out.push(
+    worn.length === 0
+      ? result(
+          "broken-shows",
+          false,
+          "no thing wore down to 0 durability",
+          "agent",
+        )
+      : result(
+          "broken-shows",
+          worn.every(
+            (e) =>
+              e.header.conditions.includes("broken") && shows(e.header.name),
+          ),
+          worn
+            .map(
+              (e) =>
+                `${e.header.id}: ${e.header.conditions.includes("broken") ? "broken" : "not broken"}`,
+            )
+            .join(", "),
+        ),
+  );
+  // what lies in a closed container no party character carries: in no player view
+  const carrier = (id: string | null, depth = 0): string | null => {
+    const h = id === null ? undefined : byId.get(id);
+    if (h === undefined || depth > 8) return null;
+    return h.kind === "thing"
+      ? carrier(h.at, depth + 1)
+      : h.kind === "place"
+        ? null
+        : h.id;
+  };
+  const sealed = (id: string | null, depth = 0): boolean => {
+    const h = id === null ? undefined : byId.get(id);
+    if (h === undefined || h.kind !== "thing" || depth > 8) return false;
+    return h.conditions.includes("closed") || sealed(h.at, depth + 1);
+  };
+  const hidden = ents.filter(
+    (e) =>
+      e.header.kind === "thing" &&
+      sealed(e.header.at) &&
+      !c.party.includes(carrier(e.header.at) ?? ""),
+  );
+  const text = partyText(c);
+  const shown = hidden.filter((e) => text.includes(e.header.name));
+  out.push(
+    hidden.length === 0
+      ? result(
+          "closed-hidden",
+          false,
+          "no closed container held anything out of the party's reach",
+          "agent",
+        )
+      : result(
+          "closed-hidden",
+          shown.length === 0,
+          shown.length
+            ? `in a player view: ${shown.map((e) => e.header.id).join(", ")}`
+            : `${hidden.length} thing(s) in closed containers, in no player view`,
+        ),
+  );
+  let base = "mark";
+  try {
+    const pack = JSON.parse(c.files["rules/world/pack.json"] ?? "{}");
+    if (typeof pack.currencies?.[0]?.id === "string")
+      base = pack.currencies[0].id;
+  } catch {
+    // the default pack's base
+  }
+  const goals: [string, boolean][] = [
+    [
+      "a container with things inside",
+      ents.some(
+        (e) =>
+          e.header.capacity !== undefined &&
+          ents.some((x) => x.header.at === e.header.id),
+      ),
+    ],
+    ["an equip", live.some((e) => e.command === "equip")],
+    ["an item rolled", live.some((e) => e.command === "item")],
+    ["a purchase", buys.length > 0],
+    ["a sale", live.some((e) => e.command === "sell")],
+    [
+      "a payment in a foreign currency",
+      pays.some((e) => e.data?.currency !== base),
+    ],
+    ["a thing worn to broken", worn.length > 0],
+  ];
+  const missing = goals.filter(([, ok]) => !ok).map(([g]) => g);
+  out.push(
+    result(
+      "economy-covered",
+      missing.length === 0,
+      missing.length ? `missing: ${missing.join(", ")}` : "every goal played",
+    ),
+  );
+  return out;
+}
+
 /** The commands a paused game still runs (core safety/pause.ts runsWhilePaused). */
 const runsPaused = (e: EventLine) =>
   ["undo", "limits", "pause", "accept", "repair", "guide", "upgrade"].includes(
@@ -2319,6 +2541,7 @@ export function assertAll(c: Collected): AssertionResult[] {
   if (a.storyCovered) out.push(storyCovered(c));
   if (a.people) out.push(...peopleHidden(c), peopleCovered(c));
   if (a.players) out.push(...playersAsserts(c));
+  if (a.economy) out.push(...economyAsserts(c));
   if (a.sessionZero)
     out.push(
       setupFirst(c),

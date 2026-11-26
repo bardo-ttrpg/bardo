@@ -238,6 +238,51 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     ).toBe(false);
   }, 120_000);
 
+  it("economy: a backpack, a sword equipped and worn to broken, an item rolled, a market trade and a foreign payment", async () => {
+    const r = await playRun(options("economy"), loadScript("economy"), env);
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const c = r.collected;
+    const by = (x: typeof c) =>
+      Object.fromEntries(assertAll(x).map((a) => [a.id, a.pass]));
+    for (const id of [
+      "purses-balance",
+      "bought-stack",
+      "broken-shows",
+      "closed-hidden",
+      "economy-covered",
+    ])
+      expect(by(c)[id], id).toBe(true);
+    // each fails on what it guards against: a purse off its last change, the ledger shown, the
+    // sword not broken in the views
+    const wren = "characters/wren.md";
+    expect(
+      by({
+        ...c,
+        files: {
+          ...c.files,
+          [wren]: (c.files[wren] ?? "").replace(
+            /purse\.mark: \d+/,
+            "purse.mark: 1",
+          ),
+        },
+      })["purses-balance"],
+    ).toBe(false);
+    expect(
+      by({
+        ...c,
+        playerViews: [...(c.playerViews ?? []), "Smugglers' Ledger"],
+      })["closed-hidden"],
+    ).toBe(false);
+    expect(
+      by({
+        ...c,
+        sceneViews: (c.sceneViews ?? []).map((v) => v.replace(/broken/g, "")),
+      })["broken-shows"],
+    ).toBe(false);
+  }, 120_000);
+
   it("players: two players, a character made by rule, an advance, limits in play, a pause, a handout and the spotlight", async () => {
     const r = await playRun(options("players"), loadScript("players"), env);
     expect(

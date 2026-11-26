@@ -315,10 +315,17 @@ export function checkCampaign(input: CheckInput): CheckReport {
       else if (
         !(
           k === "place" ||
-          (h.kind === "thing" && (k === "character" || k === "npc"))
+          (h.kind === "thing" &&
+            (k === "character" ||
+              k === "npc" ||
+              entities.get(h.at)?.header.capacity !== undefined))
         )
       )
-        err("BAD_LOCATION", `Its at: names a ${k}${line}.`, e.path);
+        err(
+          "BAD_LOCATION",
+          `Its at: names a ${k}${k === "thing" ? " that is no container (it has no capacity:)" : ""}${line}.`,
+          e.path,
+        );
     }
     for (const x of h.exits) {
       const k = kindOf(x.to);

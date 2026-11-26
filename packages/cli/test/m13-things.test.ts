@@ -1,5 +1,5 @@
 // M13 part 1: containers, equipment, a thing's value and its history (core).
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEntityFile, serializeEntityFile } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
@@ -95,6 +95,20 @@ describe("containers", () => {
       parseEntityFile(readFileSync(join(dir, "things/rope.md"), "utf8")).header
         ?.at,
     ).toBe("backpack");
+    // a thing in a container is sound; one in a thing that is no container is as it always was
+    expect((await bardoIn(dir, "check", "--json")).stdout).not.toContain(
+      "BAD_LOCATION",
+    );
+    writeFileSync(
+      join(dir, "things/torch.md"),
+      readFileSync(join(dir, "things/torch.md"), "utf8").replace(
+        "at: wren",
+        "at: rope",
+      ),
+    );
+    const bad = await bardoIn(dir, "check", "--json");
+    expect(bad.stdout).toContain("BAD_LOCATION");
+    expect(bad.stdout).toContain("no container");
   });
 
   it("nests at most four containers deep, and never inside itself", async () => {
