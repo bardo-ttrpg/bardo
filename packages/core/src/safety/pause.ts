@@ -78,15 +78,14 @@ export function pauseGate(
   if (p === null) return null;
   return refuse(
     "PAUSED",
-    `The game is paused (a safety stop, event ${p.seq}): nothing changes until bardo resume.`,
+    "The game is paused (a safety stop): nothing changes until bardo resume.",
     PAUSE_HINT,
   );
 }
 
+/** What a pause or resume replies: whether the game is paused now, and no event number (which counts events no player saw). */
 export interface PauseOutput {
   readonly gamePaused: boolean;
-  /** The event that paused the game. */
-  readonly pausedAt: number | null;
 }
 
 export function decidePause(
@@ -100,8 +99,7 @@ export function decidePause(
       "--reason must be one line of up to 200 characters.",
     );
   const p = pauseOf(events);
-  if (p !== null)
-    return { noop: true, output: { gamePaused: true, pausedAt: p.seq } };
+  if (p !== null) return { noop: true, output: { gamePaused: true } };
   return plan({
     command: "pause",
     summary: `The game is paused: a safety stop${input.reason ? ` (${input.reason})` : ""}`,
@@ -110,7 +108,7 @@ export function decidePause(
       ...(input.reason === null ? {} : { reason: input.reason }),
     },
     undoable: false,
-    output: { gamePaused: true, pausedAt: ctx.seq },
+    output: { gamePaused: true },
   });
 }
 
@@ -118,13 +116,12 @@ export function decideResume(
   events: readonly EventLine[],
 ): Plan<PauseOutput> | Noop<PauseOutput> {
   const p = pauseOf(events);
-  if (p === null)
-    return { noop: true, output: { gamePaused: false, pausedAt: null } };
+  if (p === null) return { noop: true, output: { gamePaused: false } };
   return plan({
     command: "pause",
     summary: "The game resumes",
     data: { action: "resume", from: p.seq },
     undoable: false,
-    output: { gamePaused: false, pausedAt: p.seq },
+    output: { gamePaused: false },
   });
 }

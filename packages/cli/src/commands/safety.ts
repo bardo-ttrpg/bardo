@@ -198,7 +198,7 @@ export const pause = Command.make(
             revision: r.seq,
             data: r.output,
             warnings: [],
-            text: `The game is already paused (event ${r.output.pausedAt}). ${PAUSE_HINT}`,
+            text: `The game is already paused. ${PAUSE_HINT}`,
           } satisfies Success;
         return committed(r, STOP_TEXT);
       }),

@@ -62,7 +62,7 @@ const facts = (o: Record<string, unknown>) =>
 type SceneShown = SceneView & {
   readonly world?: readonly WorldLineView[];
   readonly limitsText?: string;
-  readonly pausedAt?: number;
+  readonly gamePaused?: true;
   readonly setupPending?: true;
   readonly openQuests?: readonly QuestView[];
 };
@@ -105,7 +105,7 @@ function sceneText(v: SceneShown): string {
   const ref = (r: { id?: string; name: string; stackSize?: number }) =>
     `${r.stackSize === undefined ? "" : `${r.stackSize} × `}${r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name}`;
   const out: string[] = [];
-  if (v.pausedAt !== undefined) out.push(PAUSED_LINE);
+  if (v.gamePaused) out.push(PAUSED_LINE);
   if (v.setupPending)
     out.push(
       "Session zero is not finished: play waits. Run bardo setup and ask the player its next question.",
@@ -303,7 +303,7 @@ export const scene = Command.make(
               })
             : {};
         const shown: SceneShown = {
-          ...(paused === null ? {} : { pausedAt: paused.seq }),
+          ...(paused === null ? {} : { gamePaused: true as const }),
           ...(gate.phase === "setup" ? { setupPending: true as const } : {}),
           ...(limits === null ? {} : { limitsText: limits }),
           ...v,
