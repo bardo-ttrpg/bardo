@@ -204,13 +204,15 @@ export function decideLearn(
     const key = input.secret.slice(at + 1).toLowerCase();
     if (at < 1 || key === "")
       return refuse("USAGE", "--secret takes <entity>:<key>.");
-    const header = world.entities.get(owner)?.header;
     // a public progress clock's value is a fact of the clock (<clock>:progress); a GM clock is
-    // no player view's, and nobody learns it
+    // no player view's, and nobody learns it. progress is a key no entity holds, so it reaches
+    // the clock even where an older campaign's entity shares the clock's id (review m11 P2-4)
     const clock =
-      header === undefined && key === PROGRESS_KEY
+      key === PROGRESS_KEY
         ? (world.clocks ?? []).find((c) => c.id === owner && c.gm !== true)
         : undefined;
+    const header =
+      clock === undefined ? world.entities.get(owner)?.header : undefined;
     if (header === undefined && clock === undefined)
       return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);
     const value =

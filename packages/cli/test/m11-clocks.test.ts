@@ -1,6 +1,6 @@
 // M11 part 4: progress clocks. A public clock's value is the party's, but a --gm tick; a GM clock
 // is no player view's at all; --every runs a countdown through the schedule's caps.
-import { rmSync } from "node:fs";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -233,10 +233,148 @@ describe("progress clocks", () => {
     expect(
       ((r.json?.warnings ?? []) as { code: string }[]).map((w) => w.code),
     ).toContain("CONSEQUENCES_DEFERRED");
+    // the warning counts clocks too, in words that say so (review m11 P3-4)
+    expect(
+      ((r.json?.warnings ?? []) as { message: string }[]).map((w) => w.message),
+    ).toContain(
+      "1 more scheduled consequence(s) or clock tick(s) came due; at most 3 fire per advance, so the rest fire first on the next one.",
+    );
     expect((await ok(dir, "clock")).stdout.match(/1\/4/g)).toHaveLength(3);
     await ok(dir, "time", "advance", "1m");
     expect((await ok(dir, "clock")).stdout.match(/1\/4/g)).toHaveLength(4);
   }, 90_000);
+
+  it("clock ids and entity ids are one space, in both orders (review m11 P2-4)", async () => {
+    const dir = campaign();
+    await ok(dir, "module", "on", "factions");
+    // clock add refuses an id an entity holds, and its default id steps past one
+    expect(await code(dir, "clock", "add", "Wren", "4", "--id", "wren")).toBe(
+      "ID_TAKEN",
+    );
+    const wren = await ok(dir, "clock", "add", "Wren", "4", "--json");
+    expect((wren.json?.data as { id?: string } | undefined)?.id).toBe("wren-2");
+    await ok(dir, "add", "faction", "The Red Hand");
+    const hand = await ok(dir, "clock", "add", "The Red Hand", "4", "--json");
+    expect((hand.json?.data as { id?: string } | undefined)?.id).toBe(
+      "the-red-hand-2",
+    );
+    await ok(dir, "clock", "tick", "wren-2", "2");
+    for (const v of [
+      ["scene", "--as", "wren"],
+      ["scene", "--as", "wren", "--gm"],
+    ])
+      expect((await ok(dir, ...v)).stdout, v.join(" ")).not.toMatch(/progress/);
+    // add, of any kind, refuses an id a clock holds, a GM clock's too, in the words it uses for
+    // an entity's
+    await ok(dir, "clock", "add", "Harvest", "6", "--id", "harvest");
+    await ok(dir, "clock", "add", "The plan", "4", "--id", "plan", "--gm");
+    const taken = await bardoIn(
+      dir,
+      "add",
+      "npc",
+      "Ann",
+      "--id",
+      "hollis",
+      "--json",
+    );
+    for (const [kind, ...more] of [
+      ["npc", "--at", "lantern-inn"],
+      ["place"],
+      ["thing", "--at", "lantern-inn"],
+      ["faction"],
+    ] as const)
+      for (const id of ["harvest", "plan"]) {
+        const r = await bardoIn(
+          dir,
+          "add",
+          kind,
+          "Ann",
+          "--id",
+          id,
+          ...more,
+          "--json",
+        );
+        expect(r.json?.error, `${kind} ${id}`).toEqual({
+          ...(taken.json?.error as object),
+          message: `The id “${id}” is taken.`,
+        });
+      }
+    // the id a name makes is refused too
+    expect(
+      await code(dir, "add", "npc", "Harvest", "--at", "lantern-inn"),
+    ).toBe("ID_TAKEN");
+    // learn and tell reach the clock and the entity, each by its own id
+    await ok(
+      dir,
+      "learn",
+      "tamsin",
+      "The harvest is near.",
+      "--secret",
+      "harvest:progress",
+    );
+    await ok(
+      dir,
+      "learn",
+      "tamsin",
+      "She has the key.",
+      "--secret",
+      "hooded-pilgrim:carries",
+    );
+    await ok(dir, "tell", "tamsin", "wren", "--about", "harvest");
+    expect(await code(dir, "set", "hollis", "progress=1")).not.toBeUndefined();
+  }, 90_000);
+
+  it("world seed makes no place with a clock's id (review m11 P2-4)", async () => {
+    const seed = ["world", "seed", "--seed", "0123abcd", "--regions", "1"];
+    const first = campaign();
+    const before = new Set(readdirSync(join(first, "places")));
+    await ok(first, ...seed);
+    const place = readdirSync(join(first, "places"))
+      .find((f) => !before.has(f))
+      ?.replace(/\.md$/, "");
+    expect(place).toBeTruthy();
+    const dir = campaign();
+    await ok(dir, "clock", "add", "Omen", "4", "--id", String(place), "--gm");
+    const r = await bardoIn(dir, ...seed, "--json");
+    expect(r.json?.error).toMatchObject({ code: "WORLD_CONFLICT" });
+    expect(
+      String((r.json?.error as { message?: string } | undefined)?.message),
+    ).toContain(`${place} is a clock's id`);
+  }, 90_000);
+
+  it("an older campaign's entity that shares a clock's id: check --gm names it, and each keeps to its own (review m11 P2-4)", async () => {
+    const dir = campaign();
+    await ok(dir, "clock", "add", "Harvest", "6", "--id", "harvest");
+    await ok(dir, "clock", "tick", "harvest", "2");
+    writeFileSync(
+      join(dir, "npcs/harvest.md"),
+      '---\nbardo: npc\nid: harvest\nname: "Harvest"\nat: lantern-inn\nfacts:\n  mood: "calm"\n---\nA farmhand.\n',
+    );
+    await ok(dir, "check", "--accept");
+    const gm = (await bardoIn(dir, "check", "--gm")).stdout;
+    expect(gm).toContain("warning CLOCK_ID_CLASH");
+    expect(gm).toContain("harvest");
+    expect((await bardoIn(dir, "check")).stdout).not.toContain(
+      "CLOCK_ID_CLASH",
+    );
+    // the key a clock alone holds reaches the clock; the entity's facts never read it
+    await ok(
+      dir,
+      "learn",
+      "tamsin",
+      "The harvest is near.",
+      "--secret",
+      "harvest:progress",
+    );
+    for (const v of [
+      ["scene", "--gm"],
+      ["brief", "--gm", "--long"],
+      ["search", "harvest", "--gm"],
+    ])
+      expect((await ok(dir, ...v)).stdout, v.join(" ")).not.toMatch(
+        /progress[=:] ?2/,
+      );
+  }, 60_000);
 
   it("check --gm names a clock whose faction is gone", async () => {
     const dir = campaign();

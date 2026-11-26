@@ -32,7 +32,7 @@ import {
   shownAsHoldsOtherName,
 } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { type Plan, plan, validLine, validProse } from "./plan.ts";
+import { engineOf, type Plan, plan, validLine, validProse } from "./plan.ts";
 
 export interface AddInput {
   readonly kind: EntityKind;
@@ -273,6 +273,14 @@ export function decideAdd(
       "Pass --id <id>.",
     );
   if (world.entities.has(id))
+    return refuse(
+      "ID_TAKEN",
+      `The id “${id}” is taken.`,
+      "Pass --id <other-id>.",
+    );
+  // a clock's value is the fact <id>#progress, so an entity never takes a clock's id; the words
+  // are an entity's, so a GM clock's id reads as any taken one (review m11 P2-4)
+  if ((engineOf(ctx).clocks ?? []).some((c) => c.id === id))
     return refuse(
       "ID_TAKEN",
       `The id “${id}” is taken.`,

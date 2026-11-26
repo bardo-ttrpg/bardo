@@ -120,7 +120,10 @@ export function decideClockAdd(
       );
     every = d.minutes;
   }
+  // a clock's value is the fact <id>#progress, so a clock and an entity never share an id
+  // (review m11 P2-4)
   const taken = new Set(clocks.map((c) => c.id));
+  const held = (x: string) => taken.has(x) || world.entities.has(x);
   let id: string;
   if (input.id !== null) {
     if (!isValidId(input.id))
@@ -130,11 +133,17 @@ export function decideClockAdd(
         "CLOCK_EXISTS",
         `A clock already has the id “${input.id}”.`,
       );
+    if (world.entities.has(input.id))
+      return refuse(
+        "ID_TAKEN",
+        `The id “${input.id}” is taken.`,
+        "Pass --id <other-id>.",
+      );
     id = input.id;
   } else {
     const base = (slugify(input.name) ?? `clock${ctx.seq}`).slice(0, 56);
     id = base;
-    for (let n = 2; taken.has(id) || !isValidId(id); n++) id = `${base}-${n}`;
+    for (let n = 2; held(id) || !isValidId(id); n++) id = `${base}-${n}`;
   }
   const made: ProgressClock = {
     id,
@@ -371,7 +380,8 @@ export const CLOCK_STALE_DAYS = 7;
 /**
  * The GM's warnings about clocks, for `check --gm` alone: a clock full for CLOCK_STALE_DAYS of
  * game time or more with no clock command on it since it filled (CLOCK_STALE), and a clock
- * attached to a quest, faction or thread that is gone (CLOCK_DETACHED).
+ * attached to a quest, faction or thread that is gone (CLOCK_DETACHED), and a clock whose id an
+ * entity holds too (CLOCK_ID_CLASH).
  */
 export function clockWarnings(
   engine: EngineState,
@@ -385,6 +395,12 @@ export function clockWarnings(
 ): Warning[] {
   const out: Warning[] = [];
   for (const c of engine.clocks ?? []) {
+    // made before ids were one space, or by a hand-made file since (review m11 P2-4)
+    if (world.entities.has(c.id))
+      out.push({
+        code: "CLOCK_ID_CLASH",
+        message: `Clock ${c.id} (${c.name}) shares its id with an entity: learn --secret ${c.id}:progress reaches the clock, and tell --about ${c.id} the entity. Give the entity another id in its file (and every reference to it), then run bardo check --accept.`,
+      });
     if (
       c.filled !== undefined &&
       c.filledAt !== undefined &&

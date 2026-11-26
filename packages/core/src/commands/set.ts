@@ -23,6 +23,7 @@ import {
   openSummary,
 } from "../log/factChanges.ts";
 import { eventSpecOf } from "../log/registry.ts";
+import { PROGRESS_KEY } from "../story/clocks.ts";
 import { utf8Length } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { type Lens, MIN_REDACTED, secretFit } from "../views/lens.ts";
@@ -491,6 +492,9 @@ export function believedFacts(
   for (const [k, seen] of history) {
     if (!k.startsWith(prefix) || seen.length === 0) continue;
     const key = k.slice(prefix.length);
+    // progress is a clock's value, never an entity's fact: an older campaign's entity that shares
+    // a clock's id never reads it (review m11 P2-4)
+    if (key === PROGRESS_KEY) continue;
     const value = believedValue(
       e.header.id,
       key,

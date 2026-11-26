@@ -6,6 +6,7 @@ import {
   decideRoutine,
   decideWorldSeed,
   defaultEngine,
+  engineOf,
   GEOGRAPHY_PATH,
   gmReport,
   isRefusal,
@@ -218,7 +219,7 @@ const worldSeed = Command.make(
           d.files === 0
             ? "Nothing to fill: the world already holds everything this seed makes."
             : `World seeded: ${d.regions} region(s), ${d.places} new place(s)${d.joined ? `, ${d.joined} road(s) to your places` : ""}${d.routines ? `, ${d.routines} routine(s)` : ""}${d.skipped ? ` (${d.skipped} NPC(s) skipped: no place with exits)` : ""}; ${d.files} file(s) written. bardo world --gm lists it (never show that to the player).`;
-        const r = yield* store.commitProbed(() => {
+        const r = yield* store.commitProbed((ctx) => {
           const d = decideWorldSeed(
             {
               seed: opt(input.seed),
@@ -238,6 +239,7 @@ const worldSeed = Command.make(
               geography: w.world.geography,
               history: w.world.history,
               markets: w.world.markets,
+              clocks: (engineOf(ctx).clocks ?? []).map((c) => c.id),
             },
           );
           return isRefusal(d) || d.changes.length > 0
