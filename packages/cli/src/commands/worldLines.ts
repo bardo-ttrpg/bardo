@@ -1,5 +1,6 @@
 import {
   CALENDAR_PATH,
+  DEFAULT_PACK,
   type Entity,
   GEOGRAPHY_PATH,
   HISTORY_PATH,
@@ -7,6 +8,7 @@ import {
   type Lens,
   MARKETS_PATH,
   PACK_PATH,
+  parsePack,
   placeOf,
   readWorld,
   type WorldData,
@@ -82,3 +84,14 @@ export const worldLinesAt = (
         const l = worldLine(w.world, standing, p, minute);
         return l ? [worldLineView(lens, l)] : [];
       });
+
+/**
+ * The world pack the campaign's money and goods come from: its pack file when it reads, whether
+ * the world module is on or not (a pack keeps its currencies with it off), else the built-in one.
+ */
+export const packOf = (store: Store) =>
+  Effect.gen(function* () {
+    const text = yield* store.readRaw(PACK_PATH);
+    const parsed = text === null ? null : parsePack(text);
+    return parsed?.ok ? parsed.pack : DEFAULT_PACK;
+  });

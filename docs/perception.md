@@ -22,10 +22,14 @@ Who perceives what is decided as people stand at the event's minute, routines in
 - A **thing lying at a place**: those there.
 - A **thing a party character carries** (in hand, or inside something they hold): those where that character stands, and the character.
 - A **thing anyone else carries**, at any depth: that carrier alone. Nobody sees into an NPC's pack.
-- A **thing inside something lying at a place**, or in no place: nobody.
+- A **container** is a thing with a capacity. It is **closed** while it has the condition `closed` (`bardo condition chest add closed`; `remove closed` opens it). A **thing inside a closed container**, at any depth: its carrier alone, or nobody when the container lies at a place. Opening it is a condition change those there see, and from then on they perceive what it holds.
+- A **thing inside open containers lying at a place**: those there.
+- A **thing inside something else lying at a place** (a thing with no capacity holding others, as an older campaign nested them by hand), or in no place: nobody.
 - Passing through a place in the middle of a journey is not being there.
 
 Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `condition amulet add glowing` reaches Hollis alone; no party view shows it.
+
+Example: Wren's backpack is closed, with a letter inside. Tamsin, beside her, perceives the backpack but not the letter; Wren's own sheet lists it. A give into or out of a container is seen by those who perceive where the thing was and the container, as any give is.
 
 ## Events in front of a viewer, and out of sight
 
@@ -74,6 +78,11 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
   - `record` text, to its witnesses;
   - `learn` facts and beliefs, in the learner's own view.
 - Public text is still redacted: a hidden name in it reads as its shown-as, and a secret value as `[hidden]`, until the view learns it.
+
+## Things a character carries
+
+- A sheet lists what its character carries, with what lies inside each container they perceive (a closed one's too: they carry it), what is equipped and in which slot, each thing's conditions as the view believes them, and a thing's **value** only as the view knows it: an open `value` fact it saw set, or a secret value one of its characters learned. A `--gm` value is a secret change, as any fact's.
+- `bardo thing <id>` lists the lines of the events the view saw that name the thing: who held it and where it went, as it read them then. A thing the view never saw and does not perceive reads as an id nothing has.
 
 ## Counters, conditions and facts
 

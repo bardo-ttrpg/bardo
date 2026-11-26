@@ -1,8 +1,14 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { quantityOf, type Scalar } from "../entity/entityFile.ts";
+import {
+  contentsOf,
+  MAX_NESTING,
+  thingValue,
+  VALUE_KEY,
+} from "../entity/inventory.ts";
 import { profileLine } from "../entity/profile.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
-import { visibleClaims } from "../knowledge/knowledge.ts";
+import { knowsSecret, visibleClaims } from "../knowledge/knowledge.ts";
 import {
   type Attitude,
   bondsIn,
@@ -29,6 +35,7 @@ import {
   secretFit,
   type ViewSpec,
 } from "../views/lens.ts";
+import { perceivedBy } from "../world/perception.ts";
 import type { Entity } from "../world.ts";
 import { hiddenFactions } from "./faction.ts";
 import { believedFacts, type factHistory } from "./set.ts";
@@ -214,6 +221,14 @@ export interface SceneRef {
   readonly kind: string;
   /** A stack of things: how many (absent for one). */
   readonly stackSize?: number;
+  /** Of a thing: what lies in it that the view perceives. */
+  readonly contents?: readonly SceneRef[];
+  /** Of a thing on a sheet: worn or held ready, in this slot (true: none). */
+  readonly equipped?: string | true;
+  /** Of a thing on a sheet: its value, in the base currency's smallest coin, as the view knows it. */
+  readonly value?: number;
+  /** Of a thing on a sheet: its conditions, as the view believes them. */
+  readonly conditions?: readonly string[];
 }
 
 export interface PlaceScene {
@@ -339,6 +354,41 @@ const refOf =
     ...(quantityOf(e.header) > 1 ? { stackSize: quantityOf(e.header) } : {}),
   });
 
+/** What lies in a thing that the view perceives (all of it, for the GM's), each with what lies in it. */
+const insideOf = (
+  e: Entity,
+  entities: ReadonlyMap<string, Entity>,
+  lens: Lens,
+  party: readonly string[],
+): Entity[] =>
+  e.header.kind !== "thing"
+    ? []
+    : contentsOf(e.header.id, entities).filter(
+        (x) =>
+          lens.view === "gm" || perceivedBy(lens.viewers, x, entities, party),
+      );
+
+const thingRefOf =
+  (
+    lens: Lens,
+    entities: ReadonlyMap<string, Entity>,
+    party: readonly string[],
+  ) =>
+  (e: Entity, depth = 0): SceneRef => {
+    const inside =
+      depth < MAX_NESTING ? insideOf(e, entities, lens, party) : [];
+    return {
+      ...refOf(lens)(e),
+      ...(inside.length
+        ? {
+            contents: inside.map((x) =>
+              thingRefOf(lens, entities, party)(x, depth + 1),
+            ),
+          }
+        : {}),
+    };
+  };
+
 function placeScene(
   placeId: string | null,
   entities: ReadonlyMap<string, Entity>,
@@ -394,7 +444,9 @@ function placeScene(
           : {}),
         ...heldOf(e, lens, timing, history, party),
       })),
-    things: here.filter((e) => e.header.kind === "thing").map(ref),
+    things: here
+      .filter((e) => e.header.kind === "thing")
+      .map((e) => thingRefOf(lens, entities, party)(e)),
   };
 }
 
@@ -507,10 +559,36 @@ export function sceneView(
     lens.view === "gm"
       ? values(lens, o)
       : playerSheetValues(me, entities, lens)(o);
+  // what the character carries: worn, its value and its conditions as the view knows them
+  const carried = (e: Entity, depth = 0): SceneRef => {
+    const inside =
+      depth < MAX_NESTING ? insideOf(e, entities, lens, config.party) : [];
+    const value = thingValue(
+      e,
+      lens.view === "gm",
+      () => believedFacts(e, lens.viewers, world.facts ?? new Map(), claims),
+      (v) =>
+        lens.viewers.some((w) =>
+          knowsSecret(claims, w, e.header.id, VALUE_KEY, String(v)),
+        ),
+    );
+    const { conditions } = heldOf(e, lens, world.timing, history, config.party);
+    return {
+      ...ref(e),
+      ...(inside.length
+        ? { contents: inside.map((x) => carried(x, depth + 1)) }
+        : {}),
+      ...(e.header.equipped !== undefined
+        ? { equipped: e.header.equipped }
+        : {}),
+      ...(value === undefined ? {} : { value }),
+      ...(conditions?.length ? { conditions } : {}),
+    };
+  };
   const carrying = [...entities.values()]
     .filter((e) => e.header.kind === "thing" && e.header.at === id)
     .sort(byId)
-    .map(ref);
+    .map((e) => carried(e));
   const believed = believedFacts(me, [id], world.facts ?? new Map(), claims);
   // The GM view's sheet is the truth; where the character believes otherwise, it says so
   // (review m7 P3-2). null: they do not know the fact at all.

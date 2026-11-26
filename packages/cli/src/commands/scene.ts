@@ -1,5 +1,8 @@
 import {
+  amountText,
+  baseCurrencyOf,
   bondText,
+  type Currency,
   defaultEngine,
   FACTIONS,
   factHistory,
@@ -22,6 +25,7 @@ import {
   readSessionZero,
   redactStrings,
   type SceneBond,
+  type SceneRef,
   type SceneView,
   SESSION_ZERO_PATH,
   sceneView,
@@ -46,6 +50,7 @@ import {
 } from "./shared.ts";
 import {
   loadWorld,
+  packOf,
   placesOf,
   worldLinesAt,
   worldLineText,
@@ -101,9 +106,30 @@ export const bondsLine = (bonds: readonly SceneBond[]) =>
     )
     .join("; ");
 
-function sceneText(v: SceneShown): string {
+/** A thing as a scene or sheet line shows it: worn, its value and conditions, and what lies in it. */
+export const thingLine = (
+  r: SceneRef,
+  base: Currency,
+  ref: (r: SceneRef) => string,
+): string => {
+  const gear = [
+    ...(r.equipped === undefined
+      ? []
+      : [r.equipped === true ? "equipped" : `equipped: ${r.equipped}`]),
+    ...(r.value === undefined ? [] : [`value ${amountText(r.value, base)}`]),
+    ...(r.conditions ?? []),
+  ];
+  const inside = r.contents?.length
+    ? [`holding: ${r.contents.map((x) => thingLine(x, base, ref)).join(", ")}`]
+    : [];
+  const all = [...gear, ...inside];
+  return `${ref(r)}${all.length ? ` (${all.join("; ")})` : ""}`;
+};
+
+function sceneText(v: SceneShown, base: Currency): string {
   const ref = (r: { id?: string; name: string; stackSize?: number }) =>
     `${r.stackSize === undefined ? "" : `${r.stackSize} × `}${r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name}`;
+  const thingText = (r: SceneRef) => thingLine(r, base, ref);
   const out: string[] = [];
   if (v.gamePaused) out.push(PAUSED_LINE);
   if (v.setupPending)
@@ -130,7 +156,12 @@ function sceneText(v: SceneShown): string {
         `Conditions: ${heldText(v.sheet) || "none"}${partySeesText(v.sheet)}`,
       );
     if (v.sheet.carrying.length)
-      out.push(`Carrying: ${v.sheet.carrying.map(ref).join(", ")}`);
+      out.push(`Carrying: ${v.sheet.carrying.map(thingText).join(", ")}`);
+    const worn = v.sheet.carrying.filter((c) => c.equipped !== undefined);
+    if (worn.length)
+      out.push(
+        `Equipped: ${worn.map((c) => `${ref(c)}${c.equipped === true ? "" : ` (${c.equipped})`}`).join(", ")}`,
+      );
     if (v.sheet.bonds?.length) out.push(`Bonds: ${bondsLine(v.sheet.bonds)}`);
     if (v.sheet.memberOf?.length)
       out.push(
@@ -173,7 +204,8 @@ function sceneText(v: SceneShown): string {
       if (p.gmText) out.push(`  GM only: ${joinLines(p.gmText)}`);
       if (p.secret) out.push(`  Secret: ${facts(p.secret)}`);
     }
-    if (s.things.length) out.push(`Things: ${s.things.map(ref).join(", ")}`);
+    if (s.things.length)
+      out.push(`Things: ${s.things.map(thingText).join(", ")}`);
   }
   if (v.world?.length) out.push("", ...v.world.map(worldLineText));
   if (v.openQuests?.length)
@@ -214,6 +246,7 @@ export const scene = Command.make(
         const engine = parseEngine(st) ?? defaultEngine;
         const { clock } = engine;
         const w = yield* loadWorld(store, store.readRaw, { history: false });
+        const base = baseCurrencyOf(yield* packOf(store));
         const { lens, config, entities, claims } = yield* lensOf(read);
         const standing = standingAt(entities, w.world.calendar, clock);
         const gate = yield* store.setupWorld;
@@ -335,7 +368,7 @@ export const scene = Command.make(
                 ]
               : []),
           ],
-          ...erased<SceneShown>(shown, sceneText),
+          ...erased<SceneShown>(shown, (d) => sceneText(d, base)),
         } satisfies Success;
       }),
       { gm: input.gm },

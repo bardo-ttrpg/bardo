@@ -222,6 +222,16 @@ const step = fc.oneof(
     kind: fc.constant("pause" as const),
     action: fc.constantFrom("pause" as const, "resume" as const),
   }),
+  // M13: Wren's knife, worn or put away, and in and out of her open satchel
+  fc.record({
+    kind: fc.constant("gear" as const),
+    action: fc.constantFrom(
+      "equip" as const,
+      "unequip" as const,
+      "into" as const,
+      "out" as const,
+    ),
+  }),
   // a public consequence, due soon like the GM's: its id, its fire and any deferral are the
   // party's (review m10-fixes-2 P1-1, P2-1)
   fc.record({
@@ -292,6 +302,10 @@ const gmStory = fc.constantFrom(
   { kind: "farxp" as const },
   { kind: "faradvance" as const },
   { kind: "nearxp" as const },
+  // M13: a thing put in the closed chest at the inn, which only its carrier would see (nobody's,
+  // it lies at a place), and a value of Wren's knife only the GM knows
+  { kind: "boxed" as const },
+  { kind: "knifevalue" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -422,6 +436,14 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
       return s.action === "pause"
         ? ["pause", "--reason", "the GM's own note"]
         : ["resume"];
+    case "gear":
+      return s.action === "equip"
+        ? ["equip", "wren", "knife", "--slot", "hand"]
+        : s.action === "unequip"
+          ? ["unequip", "wren", "knife"]
+          : s.action === "into"
+            ? ["give", "knife", "--into", "satchel"]
+            : ["give", "knife", "--out-of", "satchel"];
   }
 };
 
@@ -479,6 +501,9 @@ const VIEWS = (ids: Ids): string[][] => [
   ["limits"],
   ["player"],
   ["spotlight"],
+  // M13: a thing's history, and what lies in the closed chest
+  ["thing", "knife", "--as", "tamsin"],
+  ["thing", "tunnel-map"],
 ];
 
 interface Ev {
@@ -704,6 +729,32 @@ const setup = async (r: Run, mixed: boolean) => {
       "--every",
       "15m",
     );
+  // M13: a closed chest at the inn, and Wren's open satchel and knife
+  await must(
+    "add",
+    "thing",
+    "Chest",
+    "--id",
+    "chest",
+    "--at",
+    "lantern-inn",
+    "--capacity",
+    "4",
+  );
+  await must("condition", "chest", "add", "closed");
+  await must(
+    "add",
+    "thing",
+    "Satchel",
+    "--id",
+    "satchel",
+    "--at",
+    "wren",
+    "--capacity",
+    "3",
+  );
+  await must("add", "thing", "Knife", "--id", "knife", "--at", "wren");
+  await must("set", "knife", "value=12");
   await must("fight", "settings", "--round", "1m", "--defeat", "hp<=0");
   for (const name of ["Vask", "Mira"])
     await must(
@@ -891,6 +942,16 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   farxp: ["xp", "vask", "20", "--reason", `the ${GM_WORDS}`],
   faradvance: ["advance", "vask", "--reason", `the ${GM_WORDS}`],
   nearxp: ["xp", "hollis", "3", "--reason", `the ${GM_WORDS}`],
+  boxed: [
+    "add",
+    "thing",
+    `Map of the ${GM_WORDS}`,
+    "--id",
+    "tunnel-map",
+    "--at",
+    "chest",
+  ],
+  knifevalue: ["set", "knife", "value=90", "--gm"],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {

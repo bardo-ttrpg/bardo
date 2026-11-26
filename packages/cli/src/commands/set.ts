@@ -7,6 +7,7 @@ import {
   factHistory,
   type GiveView,
   giveGateData,
+  giveTarget,
   giveView,
   type SetView,
   setView,
@@ -186,7 +187,7 @@ const giveText = (d: GiveView) => {
       ? `, joining ${named(d.thing)} (${d.stackNow} now)`
       : `, as ${named(d.thing)}`;
   return [
-    `${what} went to ${d.givenTo.name}${how}${d.forced ? " [forced]" : ""}.`,
+    `${what} went ${d.intoContainer ? "into" : "to"} ${d.givenTo.name}${how}${d.forced ? " [forced]" : ""}.`,
     d.witnesses.length
       ? `Seen by: ${d.witnesses.map((w) => w.name).join(", ")}.`
       : "Nobody was there to see it.",
@@ -201,7 +202,20 @@ export const give = Command.make(
       Argument.withDescription("The thing that changes hands"),
     ),
     to: Flag.String("to").pipe(
-      Flag.withDescription("Who receives it, or the place it is put down at"),
+      Flag.withDescription(
+        "Who receives it, or the place it is put down at (with --out-of: default where the container is)",
+      ),
+      Flag.optional,
+    ),
+    into: Flag.String("into").pipe(
+      Flag.withDescription(
+        "Put it into this container (a thing with a capacity)",
+      ),
+      Flag.optional,
+    ),
+    outOf: Flag.String("out-of").pipe(
+      Flag.withDescription("Take it out of this container"),
+      Flag.optional,
     ),
     count: Flag.Int("count").pipe(
       Flag.withDescription("How many of a stack (default: all of it)"),
@@ -231,18 +245,23 @@ export const give = Command.make(
             "USAGE",
             "--count takes a whole number from 1.",
           );
+        const where = {
+          thing: input.thing,
+          to: opt(input.to),
+          into: opt(input.into),
+          outOf: opt(input.outOf),
+        };
         yield* waitsForSetup(
           store,
           "give",
-          giveGateData(input.thing, input.to, input.force, map),
+          giveGateData(input.thing, giveTarget(where, map), input.force, map),
         );
         const { party } = yield* store.config;
         const r = yield* store.commitWitnessed(
           ({ ctx, knowledge, events }) =>
             decideGive(
               {
-                thing: input.thing,
-                to: input.to,
+                ...where,
                 count,
                 force: input.force,
                 reason: opt(input.reason),

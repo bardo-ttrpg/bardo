@@ -26,6 +26,8 @@ export interface People {
   readonly parent?: string;
   /** Status → its name forms, such as "{given} {family}". The first status is the default. */
   readonly forms: Readonly<Record<string, readonly string[]>>;
+  /** The currency this people uses (the economy module), by its id in the pack's currencies. */
+  readonly currency?: string;
 }
 
 export const NAME_PLACEHOLDERS = [

@@ -214,6 +214,20 @@ const NO_FREE_TEXT: readonly string[] = [
   "player remove <name>",
   "handout <player>",
   "handout --file",
+  // M13: containers, equipment and a thing's history name ids and slots
+  "give --into",
+  "give --out-of",
+  "equip <character>",
+  "equip <thing>",
+  "equip --slot",
+  "unequip <character>",
+  "unequip <thing>",
+  "thing <id>",
+  "thing --as",
+  // M13: the items module names a table and where the item goes
+  "item roll <table>",
+  "item roll --to",
+  "item roll --at",
 ];
 
 /** Text the party may read by design, each with why. Some are also swept, in their GM-only form. */
@@ -471,6 +485,17 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
       name: "the end of a far fight",
       before: [["fight", "start", "orla", "vask", "--order", "orla,vask"]],
       args: ["fight", "end", "--note", "<T>"],
+    },
+  ],
+  "item roll --reason": [
+    {
+      name: "an NPC's item roll in front of the party: the item shows, the reason does not",
+      seen: true,
+      before: [
+        ["module", "on", "items"],
+        ["table", "add", "loot", "--from", "starter:items-gear"],
+      ],
+      args: ["item", "roll", "loot", "--to", "hollis", "--reason", "<T>"],
     },
   ],
   "xp --reason": [

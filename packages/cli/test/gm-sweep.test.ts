@@ -170,6 +170,36 @@ const SWEEP: Readonly<Record<string, Case>> = {
     before: [["add", "thing", "Sickle", "--id", "sickle", "--at", "wren"]],
     args: ["give", "sickle", "--to", "hollis"],
   },
+  "equip --gm-reply": {
+    kind: "reply",
+    before: [["add", "thing", "Club", "--id", "club", "--at", "hollis"]],
+    args: ["equip", "hollis", "club", "--slot", "hand"],
+  },
+  "unequip --gm-reply": {
+    kind: "reply",
+    before: [
+      ["add", "thing", "Club", "--id", "club", "--at", "hollis"],
+      ["equip", "hollis", "club"],
+    ],
+    args: ["unequip", "hollis", "club"],
+  },
+  "item roll --gm": {
+    kind: "hidden",
+    args: [
+      "item",
+      "roll",
+      "loot",
+      "--at",
+      "old-mill",
+      "--gm",
+      "--reason",
+      "peek",
+    ],
+  },
+  "item roll --gm-reply": {
+    kind: "reply",
+    args: ["item", "roll", "loot", "--to", "hollis", "--reason", "loot"],
+  },
   "counter --gm-reply": {
     kind: "reply",
     args: ["counter", "hollis", "hp", "=3"],
@@ -210,6 +240,7 @@ const SWEEP: Readonly<Record<string, Case>> = {
     args: ["fight"],
   },
   "brief --gm": { kind: "view", args: ["brief", "--gm"] },
+  "thing --gm": { kind: "view", args: ["thing", "brass-key", "--gm"] },
   "search --gm": { kind: "view", args: ["search", "sickle", "--gm"] },
   "session --gm": { kind: "view", args: ["session", "--gm"] },
   "session draft --gm": { kind: "view", args: ["session", "draft", "--gm"] },
@@ -416,6 +447,9 @@ const play = async (between: readonly (readonly string[])[]) => {
   );
   await must(dir, ["module", "on", "oracle"]);
   await must(dir, ["module", "on", "factions"]);
+  // M13: the items module, with Bardo's gear table
+  await must(dir, ["module", "on", "items"]);
+  await must(dir, ["table", "add", "loot", "--from", "starter:items-gear"]);
   await must(dir, ["add", "faction", "The Sickle", "--id", "the-sickle"]);
   await must(dir, ["faction", "join", "the-sickle", "tamsin"]);
   // no --every: a public clock's next tick the party sees shows what a --gm tick did, as a

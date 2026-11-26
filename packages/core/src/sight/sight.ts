@@ -396,6 +396,12 @@ export interface PresentRef {
   readonly kind: string;
   /** A stack of things: how many (absent for one). */
   readonly stackSize?: number;
+  /** Of a thing: what lies in it that the view perceives (a closed one's, only its carrier). */
+  readonly contents?: readonly PresentRef[];
+  /** Of a thing the view's character carries: worn or held ready, in this slot (true: none). */
+  readonly equipped?: string | true;
+  /** Of a thing the view's character carries: its value as the view believes it. */
+  readonly value?: number;
 }
 
 /** What a viewer perceives of someone's conditions now, beside what its sights told it. */

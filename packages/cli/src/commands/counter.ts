@@ -105,7 +105,7 @@ export const counterReply = (
             : !gm
               ? `${d.name}: ${d.counter} ${d.before} -> ${d.after} (a secret counter: its value is not shown; bardo scene --gm --as ${id} shows it, never to the player)`
               : `${d.name}: ${d.counter} ${typeof d.delta === "number" ? `${d.delta >= 0 ? "+" : ""}${d.delta}` : d.setValue ? "set" : "changed"}`
-        }.${d.defeated ? ` ${d.name} is defeated and out of the fight.` : ""}${endedLines(
+        }.${d.defeated ? ` ${d.name} is defeated and out of the fight.` : ""}${d.broke ? ` ${d.name} is now broken.` : d.mended ? ` ${d.name} is no longer broken.` : ""}${endedLines(
           d,
         )
           .map((l) => `\n${l}`)
@@ -153,6 +153,7 @@ export const counter = Command.make(
               party: config.party,
               entities: map,
               calendar,
+              items: isModuleOn(config, "items"),
             },
             ctx,
           ),

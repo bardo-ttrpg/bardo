@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:f619b81a4f0fde8b50ccd7a7e3e34af5dbcdc716908b9ae5da036dd212049551 -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:0456b0a260f8667cd8e3b29b3ab3eeae15804b9a34e3edfc7eb0686dc8ba3f83 -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -364,6 +364,14 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `NO_CREATION_RULE` | 2 | The campaign has no creation rule (or not the one named). Write one from the player's rulebook, in your own words (rules/<id>.md, bardo: creation), or make the character by hand with bardo add character. |
 | `BAD_POINT_BUY` | 2 | The point buy breaks the creation rule: a stat outside its bounds, or more points than the budget. The message says which. |
 | `NOT_PLACEABLE` | 2 | Rolled values are placed only on a character made by a creation rule that allows it, and each value goes to one rolled stat, once. |
+| `NOT_A_CONTAINER` | 2 | That thing is no container: a container is a thing with a capacity (capacity: <n> in its file, or bardo add thing --capacity <n>). |
+| `CONTAINER_CLOSED` | 2 | The container is closed. Open it first: bardo condition <container> remove closed. |
+| `CONTAINER_FULL` | 2 | The container is full: its contents, a stack by its count, would be more than its capacity. |
+| `CONTAINER_LOOP` | 2 | A thing cannot go inside itself or a thing inside it, and things nest at most 4 containers deep. |
+| `NOT_INSIDE` | 2 | The thing is not inside that container. |
+| `NOT_CARRIED` | 2 | The character does not carry that thing in hand (not inside a container): give it to them first. |
+| `SLOT_TAKEN` | 2 | Another thing is equipped in that slot. Unequip it first: bardo unequip <character> <thing>. |
+| `NOT_EQUIPPED` | 2 | That thing is not equipped. |
 | `PROFILE_GM_ONLY` | 2 | An NPC's or a faction's profile is the GM's: show it with --gm, and never show that output to the player. |
 | `BAD_PROFILE` | 2 | The entity file holds a profile: block that this Bardo cannot read (an older campaign's own line), so Bardo will not write over it. Rename or remove that block by hand, then run bardo check --accept. |
 | `BAD_LOCATION` | 2 | A thing can be at a place or held by a character or NPC; others only at a place. |

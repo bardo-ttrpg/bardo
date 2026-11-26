@@ -11,6 +11,7 @@ import { advance, create, xp } from "./commands/growth.ts";
 import { guide } from "./commands/guide.ts";
 import { history } from "./commands/history.ts";
 import { init } from "./commands/init.ts";
+import { equip, item, thing, unequip } from "./commands/items.ts";
 import { learn } from "./commands/learn.ts";
 import { module } from "./commands/module.ts";
 import { move, travel } from "./commands/move.ts";
@@ -71,6 +72,10 @@ export const command = bardo.pipe(
     faction,
     clock,
     give,
+    equip,
+    unequip,
+    thing,
+    item,
     record,
     player,
     spotlight,

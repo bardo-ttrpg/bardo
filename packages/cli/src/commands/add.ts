@@ -53,6 +53,12 @@ export const add = Command.make(
       ),
       Flag.optional,
     ),
+    capacity: Flag.Int("capacity").pipe(
+      Flag.withDescription(
+        "A thing only: it is a container that holds this many things (a stack counts by its count)",
+      ),
+      Flag.optional,
+    ),
   },
   (input) =>
     run(
@@ -75,6 +81,7 @@ export const add = Command.make(
               text: opt(input.text) ?? undefined,
               gmText: opt(input.gmText) ?? undefined,
               quantity: opt(input.quantity) ?? undefined,
+              capacity: opt(input.capacity) ?? undefined,
               gm: input.gm,
             },
             { config, entities: map, paths },

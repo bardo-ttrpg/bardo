@@ -113,6 +113,7 @@ export const DEFAULT_PACK: WorldPack = {
   peoples: {
     lowland: {
       name: "Lowland folk",
+      currency: "mark",
       sound: {
         onsets: ["b", "d", "g", "l", "m", "n", "r", "s", "t", "v", "th", ""],
         vowels: ["a", "e", "i", "o"],
@@ -145,6 +146,7 @@ export const DEFAULT_PACK: WorldPack = {
     },
     hill: {
       name: "Hill folk",
+      currency: "ring",
       sound: {
         onsets: ["b", "d", "g", "k", "br", "dr", "gr", "th"],
         vowels: ["a", "o", "u"],
@@ -164,6 +166,7 @@ export const DEFAULT_PACK: WorldPack = {
     },
     coast: {
       name: "Coast folk",
+      currency: "pearl",
       sound: {
         onsets: ["l", "m", "n", "s", "sh", "v", "y", ""],
         vowels: ["a", "e", "i", "ae", "ia"],
@@ -272,6 +275,36 @@ export const DEFAULT_PACK: WorldPack = {
     ],
     seasons: SEASONS,
   },
+  // Bardo's own money, written for it: marks in the lowlands, rings in the hills, pearls on the coast
+  currencies: [
+    {
+      id: "mark",
+      name: "Marks",
+      coins: [
+        { id: "b", name: "bit", worth: 1 },
+        { id: "g", name: "groat", worth: 10 },
+        { id: "m", name: "mark", worth: 100 },
+      ],
+    },
+    {
+      id: "ring",
+      name: "Hill rings",
+      coins: [
+        { id: "c", name: "chip", worth: 1 },
+        { id: "r", name: "ring", worth: 20 },
+      ],
+      rate: [4, 5],
+    },
+    {
+      id: "pearl",
+      name: "Coast pearls",
+      coins: [
+        { id: "s", name: "shell", worth: 1 },
+        { id: "p", name: "pearl", worth: 50 },
+      ],
+      rate: [2, 1],
+    },
+  ],
 };
 
 const NUMBERS = [
@@ -445,6 +478,22 @@ export const NEUTRAL_PACK: WorldPack = {
     weekdays: NUMBERS.slice(0, 8).map((n) => `Weekday ${n}`),
     seasons: SEASONS,
   },
+  currencies: [
+    {
+      id: "credit",
+      name: "Credits",
+      coins: [
+        { id: "u", name: "unit", worth: 1 },
+        { id: "cr", name: "credit", worth: 100 },
+      ],
+    },
+    {
+      id: "token",
+      name: "Tokens",
+      coins: [{ id: "t", name: "token", worth: 1 }],
+      rate: [1, 25],
+    },
+  ],
 };
 
 export const BUILT_IN_PACKS: Readonly<Record<string, WorldPack>> = {

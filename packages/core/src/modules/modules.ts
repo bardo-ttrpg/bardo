@@ -93,6 +93,21 @@ export const NEWLY_RESERVED: readonly string[] = [
   "remove",
   "create",
   "placeable",
+  // M13: gear, items and money (event command names, the rarity scale, the broken condition)
+  "equip",
+  "unequip",
+  "equipped",
+  "contents",
+  "item",
+  "common",
+  "uncommon",
+  "rare",
+  "very",
+  "legendary",
+  "broken",
+  "pay",
+  "buy",
+  "sell",
 ];
 
 const words = (...lines: readonly string[]) =>
@@ -174,6 +189,8 @@ export const CORE: ModuleSpec = {
     "limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused",
     // M12: advancement and creation by rule
     "advanceline madestats pointsspent pointsbudget creationhint",
+    // M13: containers, equipment and a thing's history
+    "intocontainer equipline thingname thingid thingnow thinglines",
     // M10 fixes: the fixed values player text prints. History names each event's command, search
     // each result's kind, and quest views each quest's kind and status.
     ...NEWLY_RESERVED,
@@ -269,6 +286,41 @@ export const MODULES: readonly ModuleSpec[] = [
     words: words(
       "player players spotlight handout playeraction playername playerid playscharacters",
       "playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno",
+    ),
+  },
+  {
+    id: "items",
+    name: "Items",
+    goodFor:
+      "Good for loot and gear that matters: rarity, durability that wears down to broken, and items rolled from tables (bardo item roll).",
+    commands: ["item", "item roll"],
+    events: ["item/*"],
+    views: ["counter and rule effects: durability wears down to broken"],
+    guide: "items",
+    errors: ["BAD_ITEM_ENTRY"],
+    words: words("itemline"),
+  },
+  {
+    id: "economy",
+    name: "Economy",
+    goodFor:
+      "Good when money matters: the setting's currencies and their coins, a purse for each character, paying, and buying and selling at a market's prices (bardo buy, bardo sell).",
+    commands: ["purse", "pay", "buy", "sell", "market"],
+    events: ["pay/*", "buy/*", "sell/*"],
+    views: ["purse", "market"],
+    guide: "economy",
+    errors: [
+      "UNKNOWN_CURRENCY",
+      "BAD_AMOUNT",
+      "NOT_ENOUGH_MONEY",
+      "NO_MARKET",
+      "NOT_SOLD_HERE",
+      "PRICE_REQUIRED",
+    ],
+    words: words(
+      "purseof purseknown purselines currencyid currencyname purseamount pursetext payline tradeline",
+      "marketlist marketid marketname marketcurrency marketgoods marketgood marketprice marketwhen marketnow",
+      "quoteto quotestages quotebuy quotesell quotetransport quotemargin",
     ),
   },
   {

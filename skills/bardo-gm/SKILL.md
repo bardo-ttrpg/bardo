@@ -408,6 +408,21 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `NOT_PLACEABLE` | 2 | Rolled values are placed only on a character made by a creation rule that allows it, and each value goes to one rolled stat, once. |
 | `UNKNOWN_PLAYER` | 2 | No player has this name (bardo player lists them). |
 | `PLAYER_EXISTS` | 2 | A player of that name is at the table already, or that character is played by another player. |
+| `NOT_A_CONTAINER` | 2 | That thing is no container: a container is a thing with a capacity (capacity: <n> in its file, or bardo add thing --capacity <n>). |
+| `CONTAINER_CLOSED` | 2 | The container is closed. Open it first: bardo condition <container> remove closed. |
+| `CONTAINER_FULL` | 2 | The container is full: its contents, a stack by its count, would be more than its capacity. |
+| `CONTAINER_LOOP` | 2 | A thing cannot go inside itself or a thing inside it, and things nest at most 4 containers deep. |
+| `NOT_INSIDE` | 2 | The thing is not inside that container. |
+| `NOT_CARRIED` | 2 | The character does not carry that thing in hand (not inside a container): give it to them first. |
+| `SLOT_TAKEN` | 2 | Another thing is equipped in that slot. Unequip it first: bardo unequip <character> <thing>. |
+| `NOT_EQUIPPED` | 2 | That thing is not equipped. |
+| `BAD_ITEM_ENTRY` | 2 | The table's entry does not describe an item: <name>; rarity: <word>; value: <n>; durability: <n>, every part but the name optional. |
+| `UNKNOWN_CURRENCY` | 2 | The world pack names no currency with that id (bardo purse lists the currencies). |
+| `BAD_AMOUNT` | 1 | An amount is a whole number of the currency's smallest coin (30), or coins by their ids (2s6p). |
+| `NOT_ENOUGH_MONEY` | 2 | The purse holds less than the price in that currency. The message says how much is missing. |
+| `NO_MARKET` | 2 | There is no market there: a market is a settlement of the seeded world (rules/world/markets.md). Without one, give the price with --price. |
+| `NOT_SOLD_HERE` | 2 | The market has none of that good: a hamlet or a village sells only what it produces. |
+| `PRICE_REQUIRED` | 1 | Without a market price (the world module off, or a thing that is no good of the pack), give the price with --price <amount>. |
 | `PROFILE_GM_ONLY` | 2 | An NPC's or a faction's profile is the GM's: show it with --gm, and never show that output to the player. |
 | `BAD_PROFILE` | 2 | The entity file holds a profile: block that this Bardo cannot read (an older campaign's own line), so Bardo will not write over it. Rename or remove that block by hand, then run bardo check --accept. |
 | `BAD_LOCATION` | 2 | A thing can be at a place or held by a character or NPC; others only at a place. |

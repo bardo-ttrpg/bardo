@@ -6,6 +6,15 @@ import {
   quantityOf,
   serializeEntityFile,
 } from "../entity/entityFile.ts";
+import {
+  containersOf,
+  depthBelow,
+  isClosed,
+  isContainer,
+  MAX_NESTING,
+  usedOf,
+  within,
+} from "../entity/inventory.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
 import { dueOutOfFight } from "../fight/roundsHolder.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
@@ -28,7 +37,12 @@ import {
   entitiesAfter,
 } from "../time/timers.ts";
 import type { Lens } from "../views/lens.ts";
-import { perceiversOfAny, placeOf, together } from "../world/perception.ts";
+import {
+  carrierOf,
+  perceiversOfAny,
+  placeOf,
+  together,
+} from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import {
@@ -43,7 +57,12 @@ import { believedFacts, type Seen } from "./set.ts";
 
 export interface GiveInput {
   readonly thing: string;
-  readonly to: string;
+  /** Who receives it, or the place it is put down at; with `outOf`, null for where the container is. */
+  readonly to: string | null;
+  /** Put it into this container (a thing with a capacity), instead of `to`. */
+  readonly into?: string | null;
+  /** Take it out of this container, to `to` or to whoever or wherever holds the container. */
+  readonly outOf?: string | null;
   /** How many of a stack change hands; null for the whole thing. */
   readonly count: number | null;
   readonly force: boolean;
@@ -67,6 +86,8 @@ export interface GiveOutput {
   readonly witnesses: readonly string[];
   /** The durations in rounds that ended as the thing left the fight, and who saw each end. */
   readonly ended?: readonly EndedSeen[];
+  /** It went into a container (`to`). */
+  readonly into?: true;
 }
 
 const isPerson = (e: Entity | undefined) =>
@@ -137,14 +158,41 @@ export function splitId(
  */
 export function giveGateData(
   thing: string,
-  to: string,
+  to: string | null,
   forced: boolean,
   entities: ReadonlyMap<string, Entity>,
 ) {
-  const from = entities.get(thing)?.header.at ?? null;
+  const t = entities.get(thing);
+  const direct = t?.header.at ?? null;
+  // a thing in a container is held by whoever holds the container, or lies where it lies
+  const holderOf = (id: string | null): string | null => {
+    const e = id === null ? undefined : entities.get(id);
+    if (e === undefined || e.header.kind !== "thing") return id;
+    return carrierOf(e, entities) ?? placeOf(e, entities) ?? e.header.at;
+  };
+  const from = holderOf(direct);
   const fromKind =
     from === null ? null : (entities.get(from)?.header.kind ?? null);
-  return { from, fromKind, to, forced };
+  const toHolder = holderOf(to);
+  return {
+    from: direct,
+    fromKind,
+    ...(from !== direct ? { fromHolder: from } : {}),
+    to,
+    ...(toHolder !== to ? { toHolder } : {}),
+    forced,
+  };
+}
+
+/** Where a give puts the thing: `to`, the container it goes into, or where the one it comes out of is. */
+export function giveTarget(
+  input: Pick<GiveInput, "thing" | "to" | "into" | "outOf">,
+  entities: ReadonlyMap<string, Entity>,
+): string | null {
+  if (input.into) return input.into;
+  if (input.outOf && input.to === null)
+    return entities.get(input.outOf)?.header.at ?? null;
+  return input.to;
 }
 
 /**
@@ -228,12 +276,72 @@ export function decideGive(
       "USAGE",
       `“${input.thing}” is not a thing: bardo give hands over things. Move people with bardo move.`,
     );
-  const to = standing.get(input.to);
-  if (!to) return refuse("UNKNOWN_ENTITY", `Nothing has the id “${input.to}”.`);
-  if (!isPerson(to) && to.header.kind !== "place")
+  const into = input.into ?? null;
+  const outOf = input.outOf ?? null;
+  if (into !== null && (input.to !== null || outOf !== null))
+    return refuse(
+      "USAGE",
+      "--into names where the thing goes: give it no --to or --out-of.",
+    );
+  if (into === null && outOf === null && input.to === null)
+    return refuse("USAGE", "Say where it goes: --to, --into or --out-of.");
+  if (outOf !== null) {
+    const box = standing.get(outOf);
+    if (!box) return refuse("UNKNOWN_ENTITY", `Nothing has the id “${outOf}”.`);
+    if (t.header.at !== outOf)
+      return refuse(
+        "NOT_INSIDE",
+        `${t.header.id} is not inside ${outOf}.`,
+        `bardo thing ${t.header.id} --gm shows where it is.`,
+      );
+    if (isClosed(box))
+      return refuse(
+        "CONTAINER_CLOSED",
+        `${outOf} is closed.`,
+        `Open it first: bardo condition ${outOf} remove closed`,
+      );
+  }
+  const toId = giveTarget(input, standing);
+  if (toId === null)
+    return refuse(
+      "BAD_LOCATION",
+      `${outOf ?? input.thing} lies nowhere: say where the thing goes with --to.`,
+    );
+  const to = standing.get(toId);
+  if (!to) return refuse("UNKNOWN_ENTITY", `Nothing has the id “${toId}”.`);
+  if (into !== null) {
+    if (!isContainer(to))
+      return refuse(
+        "NOT_A_CONTAINER",
+        `${into} is no container: a container is a thing with a capacity.`,
+        "Give it one by hand (capacity: <n> in its file), or add it with bardo add thing --capacity <n>.",
+      );
+    if (isClosed(to))
+      return refuse(
+        "CONTAINER_CLOSED",
+        `${into} is closed.`,
+        `Open it first: bardo condition ${into} remove closed`,
+      );
+    if (within(to, t.header.id, standing))
+      return refuse(
+        "CONTAINER_LOOP",
+        `${into} is ${into === t.header.id ? "the thing itself" : `inside ${t.header.id}`}: a thing cannot go inside itself.`,
+      );
+    if (
+      containersOf(to, standing).length + 1 + depthBelow(t, standing) >
+      MAX_NESTING
+    )
+      return refuse(
+        "CONTAINER_LOOP",
+        `Things nest at most ${MAX_NESTING} containers deep.`,
+      );
+  } else if (!isPerson(to) && to.header.kind !== "place")
     return refuse(
       "BAD_LOCATION",
       "A thing goes to a character, an NPC or a place.",
+      isContainer(to)
+        ? `To put it inside, use --into ${to.header.id}.`
+        : undefined,
     );
   if (input.reason !== null && !validLine(input.reason, 200))
     return refuse(
@@ -248,6 +356,15 @@ export function decideGive(
     return refuse(
       "USAGE",
       `--count takes 1 to ${have}: ${t.header.id} is ${have === 1 ? "a single thing" : `a stack of ${have}`}.`,
+    );
+  if (
+    into !== null &&
+    t.header.at !== into &&
+    usedOf(into, standing) + count > (to.header.capacity ?? 0)
+  )
+    return refuse(
+      "CONTAINER_FULL",
+      `${into} holds ${to.header.capacity ?? 0}, and ${usedOf(into, standing)} are in it already.`,
     );
   if (t.header.at === to.header.id)
     return refuse("ALREADY_THERE", `${t.header.id} is already there.`);
@@ -265,7 +382,11 @@ export function decideGive(
     return e && e.header.kind !== "thing" ? e : undefined;
   };
   const witnesses = perceiversOfAny(
-    [holderOf(from) ?? holderOf(placeOf(t, standing)), to],
+    [
+      holderOf(carrierOf(t, standing) ?? from) ??
+        holderOf(placeOf(t, standing)),
+      to,
+    ],
     standing,
     world.party ?? [],
   );
@@ -273,10 +394,12 @@ export function decideGive(
   let id = t.header.id;
   let merged = false;
   let stackNow: number | null = null;
+  // a thing that changes hands is no longer worn: what is left of a split stack still is
+  const { equipped: _worn, ...unworn } = t.header;
   if (count === have) {
     changes.push({
       path: t.path,
-      content: serializeEntityFile({ ...t.header, at: input.to }, t.body),
+      content: serializeEntityFile({ ...unworn, at: toId }, t.body),
     });
   } else {
     changes.push({
@@ -291,7 +414,7 @@ export function decideGive(
     const stacks = [...world.entities.values()].filter(
       (x) =>
         x.header.kind === "thing" &&
-        x.header.at === input.to &&
+        x.header.at === toId &&
         x.header.id !== t.header.id &&
         sameStack(x, t) &&
         believedAlike(x, t, viewers, world.facts ?? new Map(), claims),
@@ -323,7 +446,7 @@ export function decideGive(
       changes.push({
         path: `things/${next}.md`,
         content: serializeEntityFile(
-          { ...t.header, id: next, at: input.to, quantity: count },
+          { ...unworn, id: next, at: toId, quantity: count },
           t.body,
         ),
       });
@@ -367,7 +490,7 @@ export function decideGive(
     ctx.minute,
     world.party ?? [],
   );
-  const shown = `${what} went to ${toName}${input.force ? " [forced]" : ""}${why}`;
+  const shown = `${what} went ${into !== null ? "into" : "to"} ${toName}${outOf !== null ? ` out of ${standing.get(outOf)?.header.name ?? outOf}` : ""}${input.force ? " [forced]" : ""}${why}`;
   const stops =
     JSON.stringify([timed.timers, timed.masks, timed.told]) !==
     JSON.stringify([
@@ -381,7 +504,9 @@ export function decideGive(
     data: {
       thing: t.header.id,
       id,
-      ...giveGateData(t.header.id, input.to, input.force, world.entities),
+      ...giveGateData(t.header.id, toId, input.force, world.entities),
+      ...(into !== null ? { into } : {}),
+      ...(outOf !== null ? { outOf } : {}),
       count,
       merged,
       reason: input.reason,
@@ -402,7 +527,7 @@ export function decideGive(
     output: {
       id,
       from,
-      to: input.to,
+      to: toId,
       quantity: count,
       stackNow,
       splitFrom: count === have ? null : t.header.id,
@@ -410,6 +535,7 @@ export function decideGive(
       forced: input.force,
       witnesses,
       ...(ended.length ? { ended } : {}),
+      ...(into !== null ? { into: true as const } : {}),
     },
   });
 }
@@ -433,6 +559,7 @@ export function giveView(
     joinedStack: o.merged,
     forced: o.forced,
     witnesses: o.witnesses.map((w) => lens.display(w)),
+    ...(o.into ? { intoContainer: true as const } : {}),
   };
 }
 export type GiveView = ReturnType<typeof giveView>;

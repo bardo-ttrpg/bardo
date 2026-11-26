@@ -37,6 +37,10 @@ const M11_WORDS =
 const M12_WORDS =
   "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused advanceline create placeable madestats pointsspent pointsbudget creationhint player players spotlight handout playeraction playername playerid playscharacters playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno";
 
+// The words M13 (containers, equipment, items and the economy) added.
+const M13_WORDS =
+  "equip unequip equipped contents item common uncommon rare very legendary broken pay buy sell intocontainer equipline thingname thingid thingnow thinglines itemline purseof purseknown purselines currencyid currencyname purseamount pursetext payline tradeline marketlist marketid marketname marketcurrency marketgoods marketgood marketprice marketwhen marketnow quoteto quotestages quotebuy quotesell quotetransport quotemargin";
+
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
     expect([...PROTOCOL_WORDS].sort()).toEqual(
@@ -48,6 +52,7 @@ describe("protocol words", () => {
         ...M10_WORDS.split(" "),
         ...M11_WORDS.split(" "),
         ...M12_WORDS.split(" "),
+        ...M13_WORDS.split(" "),
       ].sort(),
     );
   });

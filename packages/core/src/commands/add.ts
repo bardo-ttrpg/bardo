@@ -12,6 +12,7 @@ import {
   type Exit,
   folderFor,
   isManagedKey,
+  MAX_CAPACITY,
   MAX_ENTITIES,
   MAX_ENTITY_FILE_BYTES,
   MAX_EXITS,
@@ -20,6 +21,12 @@ import {
   serializeEntityFile,
   validKey,
 } from "../entity/entityFile.ts";
+import {
+  containersOf,
+  isContainer,
+  MAX_NESTING,
+  usedOf,
+} from "../entity/inventory.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { isModuleOn, moduleOffRefusal } from "../modules/enabled.ts";
 import { gmSection } from "../secrets.ts";
@@ -48,6 +55,8 @@ export interface AddInput {
   readonly gmText?: string | undefined;
   /** A thing only: how many there are, when more than one. */
   readonly quantity?: number | undefined;
+  /** A thing only: it is a container that holds this many (inventory.ts). */
+  readonly capacity?: number | undefined;
   /** A faction only: one the party has not heard of. */
   readonly gm?: boolean;
 }
@@ -329,8 +338,30 @@ export function decideAdd(
     const ok =
       target.header.kind === "place" ||
       (input.kind === "thing" &&
-        (target.header.kind === "character" || target.header.kind === "npc"));
-    if (!ok) return refuse("BAD_LOCATION");
+        (target.header.kind === "character" ||
+          target.header.kind === "npc" ||
+          isContainer(target)));
+    if (!ok)
+      return refuse(
+        "BAD_LOCATION",
+        undefined,
+        target.header.kind === "thing"
+          ? `${target.header.id} is no container: give it a capacity first.`
+          : undefined,
+      );
+    if (isContainer(target)) {
+      const used = usedOf(target.header.id, world.entities);
+      if (used + (input.quantity ?? 1) > (target.header.capacity ?? 0))
+        return refuse(
+          "CONTAINER_FULL",
+          `${target.header.id} holds ${target.header.capacity}, and ${used} are in it already.`,
+        );
+      if (containersOf(target, world.entities).length + 1 > MAX_NESTING)
+        return refuse(
+          "CONTAINER_LOOP",
+          `Things nest at most ${MAX_NESTING} containers deep.`,
+        );
+    }
     at = input.at;
   }
   if ((input.exits ?? []).length > MAX_EXITS)
@@ -382,6 +413,19 @@ export function decideAdd(
         `--quantity takes a whole number from 1 to ${MAX_QUANTITY}.`,
       );
   }
+  if (input.capacity !== undefined) {
+    if (input.kind !== "thing")
+      return refuse("USAGE", "Only a thing has a --capacity.");
+    if (
+      !Number.isSafeInteger(input.capacity) ||
+      input.capacity < 1 ||
+      input.capacity > MAX_CAPACITY
+    )
+      return refuse(
+        "USAGE",
+        `--capacity takes a whole number from 1 to ${MAX_CAPACITY}.`,
+      );
+  }
   for (const t of [input.text, input.gmText])
     if (t !== undefined && !validProse(t))
       return refuse(
@@ -400,6 +444,7 @@ export function decideAdd(
     ...(input.quantity !== undefined && input.quantity > 1
       ? { quantity: input.quantity }
       : {}),
+    ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
     exits,
     facts,
     counters,

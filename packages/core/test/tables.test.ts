@@ -395,6 +395,9 @@ describe("the starter tables", () => {
       "npc-trait",
       "complication",
       "place-detail",
+      // M13: the items module's, whose entries each describe an item
+      "items-trinkets",
+      "items-gear",
     ]);
     for (const name of STARTER_NAMES) {
       const t = table(starterTableText(name) ?? "");

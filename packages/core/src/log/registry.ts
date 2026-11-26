@@ -1,4 +1,5 @@
 import type { Scalar } from "../entity/entityFile.ts";
+import { BROKEN } from "../entity/inventory.ts";
 import { fightEndText } from "../fight/tally.ts";
 import type { ViewCount } from "../fight/viewCount.ts";
 import { isRecord } from "../guards.ts";
@@ -550,6 +551,13 @@ function counterLine(s: PlayerSummary<Data>): string | StandIn | null {
   const key = str(data.name);
   if (id === null || key === null) return ifWitnessed(s);
   const name = nameIn(s)(id);
+  // a thing worn down to broken, or mended, is a condition those there see (the items module)
+  const wore =
+    data.broke === true
+      ? `${name} is now ${BROKEN}`
+      : data.mended === true
+        ? `${name} is no longer ${BROKEN}`
+        : null;
   // the fall is seen, the counter that caused it is not
   if (!s.witnessed(data.witnesses))
     return data.defeated === true && s.witnessed(data.present)
@@ -558,12 +566,14 @@ function counterLine(s: PlayerSummary<Data>): string | StandIn | null {
           summary: `${name} is defeated and out of the fight`,
           names: [id],
         }
-      : null;
+      : wore !== null && s.witnessed(data.present)
+        ? { command: "condition", summary: wore, names: [id] }
+        : null;
   const truth = typeof data.before === "number" ? data.before : null;
   const before = s.counterBefore(id, key, truth);
   if (data.secret === true || before === truth) return e.summary;
   const reason = typeof data.reason === "string" ? ` (${data.reason})` : "";
-  return `${name}: ${key} ${before === null ? "set" : before} to ${String(data.after)}${reason}${data.defeated === true ? `; ${name} is defeated and out of the fight` : ""}`;
+  return `${name}: ${key} ${before === null ? "set" : before} to ${String(data.after)}${reason}${data.defeated === true ? `; ${name} is defeated and out of the fight` : ""}${wore === null ? "" : `; ${wore}`}`;
 }
 
 /**
@@ -1233,10 +1243,11 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     // Character creation: a starting thing given to a party character, not by force. A starting
     // thing lies at a place or is a party character's already; never an NPC's. One lying nowhere
     // needs --force, which is not creation: it is added --at the character instead.
+    // Into or out of a container, the one who holds it, or where it lies, stands for it.
     creation: (d, party) =>
-      mine(party)(d.to) &&
+      mine(party)(d.toHolder ?? d.to) &&
       d.forced !== true &&
-      (d.fromKind === "place" || mine(party)(d.from)),
+      (d.fromKind === "place" || mine(party)(d.fromHolder ?? d.from)),
     // a part split off keeps what its holders knew of the stack
     writes: ["things", "knowledge"],
     parse: any,
@@ -1254,6 +1265,31 @@ export const EVENT_SPECS: readonly EventSpec[] = [
         ? { from, to }
         : null;
     },
+  }),
+  // A thing worn or held ready, or put away: those who perceive its wearer see it.
+  ...actions<Data>(["equip", "unequip"], {
+    command: "equip",
+    module: "core",
+    gate: "play",
+    writes: ["things"],
+    parse: any,
+    player: ifWitnessed,
+    actors: (d) => idList(d.who),
+  }),
+  // An item rolled on a table and made (the items module): a --gm one shows to no player view;
+  // another to those who perceive the new thing, who learn its rarity and value.
+  ...actions<Data>(["roll"], {
+    command: "item",
+    module: "items",
+    gate: "play",
+    writes: ["things"],
+    parse: any,
+    facts: factChangesOf,
+    player: (s) =>
+      s.data.gm !== true && s.witnessed(s.data.witnesses)
+        ? gmReasonOut(s, s.e.summary, s.data.who)
+        : null,
+    actors: (d) => idList(d.who),
   }),
   kind<RecordData>({
     command: "record",

@@ -224,3 +224,69 @@ describe("the perception rule (property)", () => {
     );
   });
 });
+
+describe("M13: containers", () => {
+  const box = (
+    id: string,
+    at: string,
+    capacity: number | null,
+    closed = false,
+  ): Entity => {
+    const { header, body } = parseEntityFile(
+      `---\nbardo: thing\nid: ${id}\nname: "${id}"\nat: ${at}\n${capacity === null ? "" : `capacity: ${capacity}\n`}${closed ? "conditions:\n  - closed\n" : ""}---\n`,
+    );
+    if (!header) throw new Error(id);
+    return { path: `things/${id}.md`, header, body };
+  };
+  const w = world(
+    ...base(),
+    box("pack", "wren", 6, true),
+    ent("thing", "letter", "pack"),
+    box("satchel", "tamsin", 6),
+    box("pouch", "satchel", 2, true),
+    ent("thing", "ring", "pouch"),
+    ent("thing", "map", "satchel"),
+    box("chest", "inn", 10),
+    ent("thing", "cup", "chest"),
+    box("crate", "inn", 10, true),
+    ent("thing", "gold", "crate"),
+    box("sack", "hollis", 4),
+    ent("thing", "coin", "sack"),
+  );
+  const who = (id: string) => perceivers(get(w, id), w, PARTY);
+  it("a closed container's contents: its carrier alone, at any depth", () => {
+    expect(who("letter")).toEqual(["wren"]);
+    expect(who("ring")).toEqual(["tamsin"]);
+    expect(who("coin")).toEqual(["hollis"]);
+  });
+  it("an open container's contents: as the container's own", () => {
+    expect(who("map")).toEqual(["hollis", "tamsin", "wren"]);
+    expect(who("cup")).toEqual(["hollis", "tamsin", "wren"]);
+  });
+  it("a closed container lying at a place: nobody perceives what it holds", () => {
+    expect(who("gold")).toEqual([]);
+    expect(who("crate")).toEqual(["hollis", "tamsin", "wren"]);
+  });
+  it("property: a thing in a closed container is perceived by its carrier alone, or nobody", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom("wren", "hollis", "inn"),
+        fc.integer({ min: 1, max: 4 }),
+        fc.integer({ min: 0, max: 3 }),
+        (holder, depth, closedAt) => {
+          const chain: Entity[] = [];
+          let at: string = holder;
+          for (let i = 0; i < depth; i++) {
+            chain.push(
+              box(`b${i}`, at, 9, i === Math.min(closedAt, depth - 1)),
+            );
+            at = `b${i}`;
+          }
+          const ww = world(...base(), ...chain, ent("thing", "x", at));
+          const seen = perceivers(get(ww, "x"), ww, PARTY);
+          expect(seen).toEqual(holder === "inn" ? [] : [holder]);
+        },
+      ),
+    );
+  });
+});

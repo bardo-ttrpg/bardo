@@ -15,7 +15,9 @@ import {
   eventContext,
   GM_TABLE,
   isCurrentGuide,
+  isModuleOn,
   isRecord,
+  itemWarnings,
   knownEntities,
   lastTouches,
   limitsNotices,
@@ -375,6 +377,7 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
       }
     if (gm) {
       beliefs.push(...profileWarnings(map, events.lines));
+      if (isModuleOn(config, "items")) beliefs.push(...itemWarnings(map));
       beliefs.push(
         ...clockWarnings(parseEngine(st) ?? defaultEngine, {
           events: events.lines,
