@@ -24,6 +24,7 @@ import {
 import { isWritablePath } from "../src/commands/undo.ts";
 import { isRefusal, type Refusal } from "../src/errors.ts";
 import type { EventLine } from "../src/log/events.ts";
+import { EVENT_SPECS } from "../src/log/registry.ts";
 import {
   MAX_ANSWER,
   newSessionZero,
@@ -416,6 +417,12 @@ describe("the setup gate", () => {
     // M10: adding a thread or a clue builds; closing, reopening and finding play (below)
     "thread",
     "clue",
+    // M11: profiles, bonds (starting relationships), factions and their members
+    "profile",
+    "bond",
+    "faction",
+    // M11: adding, showing and removing a clock builds; ticking it plays (below)
+    "clock",
   ];
   const PLAY = [
     "roll",
@@ -585,5 +592,30 @@ describe("the phase mirrored in state.json (re-review P2-R1)", () => {
     ).toEqual(["LOG_BEHIND_STATE"]);
     expect(setupRecordIssues("done", "done", 4, 4)).toEqual([]);
     expect(setupRecordIssues("legacy", null, 4, 4)).toEqual([]);
+  });
+});
+
+describe("M11: the setup gate for people, factions and clocks", () => {
+  // Building: what the GM sets up before the first scene (a person's profile, the bonds the
+  // party starts with, the factions and who belongs to them, the clocks and their deadlines).
+  // Play: a clock's tick is something happening in the story.
+  const GATES: Readonly<Record<string, string>> = {
+    "profile/*": "build",
+    "bond/*": "build",
+    "faction/add": "build",
+    "faction/join": "build",
+    "faction/leave": "build",
+    "clock/add": "build",
+    "clock/remove": "build",
+    "clock/tick": "play",
+  };
+  it("pins each kind's side", () => {
+    for (const [key, gate] of Object.entries(GATES)) {
+      const [command = "", action = ""] = key.split("/");
+      const spec = EVENT_SPECS.find(
+        (k) => k.command === command && k.action === action,
+      );
+      expect(spec?.gate, key).toBe(gate);
+    }
   });
 });

@@ -410,7 +410,11 @@ export interface PresentScene {
   readonly place: (PresentRef & { readonly text: string }) | null;
   readonly exits: readonly (PresentRef & { readonly minutes: number | null })[];
   readonly present: readonly (PresentRef &
-    PresentHeld & { readonly text: string })[];
+    PresentHeld & {
+      readonly text: string;
+      /** Their bond facts as the view believes them (relationship.*), a note tokenized. */
+      readonly bonds?: Readonly<Record<string, string | number | boolean>>;
+    })[];
   readonly things: readonly PresentRef[];
 }
 
@@ -420,6 +424,8 @@ export interface PresentSheet extends PresentHeld {
   readonly facts: Readonly<Record<string, string | number | boolean>>;
   readonly counters: Readonly<Record<string, string | number | boolean>>;
   readonly carrying: readonly PresentRef[];
+  /** A party character's own profile: how the player plays them, the party's to read (tokenized). */
+  readonly profile?: Readonly<Record<string, string>>;
 }
 
 /**

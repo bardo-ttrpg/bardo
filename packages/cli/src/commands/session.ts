@@ -99,7 +99,14 @@ export const leakCheck = (store: Store) =>
         context,
         claims: party,
         facts: factHistory(events.lines),
-        schedule: engine.schedule.pending,
+        // a clock's name is the party's when the clock is public, the GM's when it is a GM clock
+        schedule: [
+          ...engine.schedule.pending,
+          ...(engine.clocks ?? []).map((c) => ({
+            gm: c.gm === true,
+            text: c.name,
+          })),
+        ],
         sessions: yield* sessionsOf(store),
       },
       lens,

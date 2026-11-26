@@ -175,6 +175,31 @@ const NO_FREE_TEXT: readonly string[] = [
   "world routine --home",
   "world routine --slot",
   "world routine <npc>",
+  // M11: profiles, bonds and factions name ids, attitudes and fields
+  "profile <id>",
+  "profile --clear",
+  "bond <holder>",
+  "bond <toward>",
+  "bond <attitude>",
+  "bond --as",
+  "faction --as",
+  "faction show <id>",
+  "faction show --as",
+  "faction join <faction>",
+  "faction join <member>",
+  "faction leave <faction>",
+  "faction leave <member>",
+  "clock --as",
+  "clock show <id>",
+  "clock show --as",
+  "clock add --id",
+  "clock add --quest",
+  "clock add --faction",
+  "clock add --thread",
+  "clock add --every",
+  "clock tick <id>",
+  "clock tick <n>",
+  "clock remove <id>",
 ];
 
 /** Text the party may read by design, each with why. Some are also swept, in their GM-only form. */
@@ -238,6 +263,12 @@ const PUBLIC: Readonly<Record<string, string>> = {
     "what the learner comes to know, in their own view; an NPC's is swept",
   "learn --believes":
     "what the learner comes to believe, in their own view; an NPC's is swept",
+  "bond --note":
+    "a bond's note, seen with the bond by those who see it change; a --gm one is swept",
+  "faction join --rank":
+    "a member's rank, seen by those who see them join; a spy's is swept",
+  "clock add <name>":
+    "a public clock's name is the party's; a GM clock's is swept",
 };
 
 interface Case {
@@ -424,6 +455,85 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
     {
       name: "an NPC's counter in front of the party",
       args: ["counter", "hollis", "hp", "-1", "--reason", "<T>"],
+    },
+  ],
+  "profile --personality": [
+    {
+      name: "an NPC's profile, which is the GM's",
+      args: ["profile", "hollis", "--personality", "<T>"],
+    },
+  ],
+  "profile --motive": [
+    {
+      name: "an NPC's profile, which is the GM's",
+      args: ["profile", "hollis", "--motive", "<T>"],
+    },
+  ],
+  "profile --goal": [
+    {
+      name: "an NPC's profile, which is the GM's",
+      args: ["profile", "hollis", "--goal", "<T>"],
+    },
+  ],
+  "profile --fear": [
+    {
+      name: "an NPC's profile, which is the GM's",
+      args: ["profile", "hollis", "--fear", "<T>"],
+    },
+  ],
+  "profile --voice": [
+    {
+      name: "an NPC's profile, which is the GM's",
+      args: ["profile", "hollis", "--voice", "<T>"],
+    },
+  ],
+  "profile --resources": [
+    {
+      name: "an NPC's profile, which is the GM's",
+      args: ["profile", "hollis", "--resources", "<T>"],
+    },
+  ],
+  "profile --methods": [
+    {
+      name: "an NPC's profile, which is the GM's",
+      args: ["profile", "hollis", "--methods", "<T>"],
+    },
+  ],
+  "bond --reason": [
+    {
+      name: "an NPC's bond in front of the party",
+      seen: true,
+      args: ["bond", "hollis", "hooded-pilgrim", "wary", "--reason", "<T>"],
+    },
+  ],
+  "bond --note": [
+    {
+      name: "a --gm bond's note beside the party",
+      args: ["bond", "hollis", "wren", "wary", "--gm", "--note", "<T>"],
+    },
+  ],
+  "faction join --rank": [
+    {
+      name: "a spy's rank",
+      before: [
+        ["module", "on", "factions"],
+        ["add", "faction", "The Red Hand", "--id", "red-hand"],
+      ],
+      args: ["faction", "join", "red-hand", "hollis", "--gm", "--rank", "<T>"],
+    },
+  ],
+  "clock add <name>": [
+    {
+      name: "a GM clock",
+      args: ["clock", "add", "<T>", "4", "--gm", "--id", "gmclock"],
+    },
+  ],
+  "clock tick --reason": [
+    {
+      name: "a public clock's tick",
+      seen: true,
+      before: [["clock", "add", "The harvest", "4", "--id", "harvest"]],
+      args: ["clock", "tick", "harvest", "--reason", "<T>"],
     },
   ],
   "set --reason": [

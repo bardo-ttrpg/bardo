@@ -3,6 +3,7 @@ import {
   believedCounter,
   CALENDAR_PATH,
   type Claim,
+  clockLine,
   clockView,
   type DiceLine,
   defaultEngine,
@@ -27,10 +28,12 @@ import {
   seenEventReply,
   seenFired,
   seenRerollOf,
+  seenTicks,
   seesEvent,
   setupGate,
   sightLogOf,
   storedSight,
+  tickedOf,
   type ViewSpec,
   type Warning,
 } from "@bardo/core";
@@ -515,3 +518,37 @@ export const partyShows = (store: Store) =>
     const sees = seesEvent(yield* partySightLog(store));
     return (e: EventLine) => sees(e.seq);
   });
+
+/**
+ * The lines of the progress clocks event `seq` ticked that its reply may show `lens`: the GM's
+ * view every one, as it ticked; a player view those its party's sight of the event has news of,
+ * from the value it believed (playerView/clockView.ts seenTicks).
+ */
+export const tickLinesIn = (store: Store, lens: Lens, seq: number) =>
+  Effect.gen(function* () {
+    const { events } = yield* store.logs;
+    const e = events.lines.find((x) => x.seq === seq);
+    if (e === undefined) return [] as string[];
+    const ticked = tickedOf(e.data);
+    if (lens.kind === "gm")
+      return ticked.map(
+        (t) =>
+          `Clock ${clockLine(t.name, t.before, t.after, t.segments) ?? t.name}${t.gm ? " [GM only]" : ""}`,
+      );
+    const byId = new Map(ticked.map((t) => [t.id, t]));
+    return seenTicks(yield* partySightLog(store), seq).flatMap((t) => {
+      const k = byId.get(t.id);
+      const line =
+        k === undefined || k.gm
+          ? null
+          : clockLine(lens.redact(k.name), t.before, t.after, k.segments);
+      return line === null ? [] : [`Clock ${line}`];
+    });
+  });
+
+/** A reply's view with the lines of the clocks its event ticked (tickLinesIn). */
+export type Ticks<V> = V & { readonly clockTicks?: readonly string[] };
+export const withTicks = <V extends object>(
+  v: V,
+  lines: readonly string[],
+): Ticks<V> => (lines.length ? { ...v, clockTicks: lines } : v);

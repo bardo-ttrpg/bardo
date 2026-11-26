@@ -60,6 +60,7 @@ import { HIDDEN, type Lens, redactKeys } from "../views/lens.ts";
 import { fightPerceivers, placeOf } from "../world/perception.ts";
 import { routineWhere, standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
+import type { Ticked } from "./clock.ts";
 import type { AppliedEffect } from "./effects.ts";
 import {
   engineOf,
@@ -591,6 +592,8 @@ export function decideFightTurn(
   let changes: FileWrite[] = [];
   let fired: Fired[] = [];
   let schedule = engine.schedule;
+  let ticked: Ticked[] = [];
+  let clocks = engine.clocks;
   const warnings: Warning[] = [];
   if (minutes > 0) {
     if (!world.knowledge)
@@ -611,7 +614,8 @@ export function decideFightTurn(
       ctx,
     );
     if (isRefusal(passed)) return passed;
-    ({ changes, fired, schedule } = passed);
+    ({ changes, fired, schedule, ticked } = passed);
+    clocks = passed.clocks ?? clocks;
     warnings.push(...passed.warnings);
   }
   // a routine that walks someone off in the round takes them, and what they carry, out of it
@@ -675,6 +679,7 @@ export function decideFightTurn(
             minutes,
             ...passedData(minutes, to, world.calendar ?? null),
             fired: firedData(fired),
+            ...(ticked.length ? { ticked } : {}),
           }
         : {}),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
@@ -685,6 +690,7 @@ export function decideFightTurn(
       ...engine,
       clock: to,
       schedule,
+      ...(clocks ? { clocks } : {}),
       fight: next,
       timers: roundEnded.timers,
       masks: roundEnded.masks,

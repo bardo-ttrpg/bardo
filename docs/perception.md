@@ -86,6 +86,18 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 - A **`--gm` change** of any of these reaches no player view. The party keeps the value it last saw until a change it sees.
 - **Meetings on arrival.** When a viewer comes to perceive someone or something it did not before (it arrives, or they arrive), it meets them: it learns what conditions they have now, not how long they last. It meets no thing an NPC carries and nothing inside a box.
 
+## People, factions and clocks
+
+- A **profile** is the GM's: no player view shows an NPC's or a faction's. A party character's profile is the party's to read, its text alone.
+- A **bond** (`relationship.<toward>` on its holder), a **membership** (`relationship.<faction>.member` on its member) and a **progress clock's value** (`<clock>#progress`) are facts, under the rule for facts: those who perceive the holder learn a change; `--gm` teaches nobody, and the party keeps what it last saw; `learn --secret` passes the value on, `learn --believes` makes a misconception, and `tell` passes on what the teller was told as it passes any fact.
+- A secret member reads in every player view exactly as someone who is no member, until a party character learns it.
+- A **faction** stands nowhere: it is never present and witnesses nothing. A change to a bond a faction holds is heard of by the party (word gets around), but a `--gm` one.
+- A bond change the party sees names its attitude: a step (`+1`, `-1`) moves the bond from where it truly stands, so it is a `--gm` change alone, and a public one is refused whatever the truth. A `--gm` step past the end of the scale records nothing.
+- A party character's own bonds are the party's, but a `--gm` change. A bond's reason shows when it is held by or toward a party character, or toward the party; an NPC's reason is the GM's.
+- A **public clock** shows its name and value; its ticks show to the party, but a `--gm` tick. The next tick the party sees after a `--gm` one shows the true value, as a counter's next change does, and so does a tick made by time passing (`--every`): a `--gm` tick of a public countdown shows at its next tick. A secret speed-up is a GM clock of its own. A **GM clock** is no player view's: no line, no count, no deferral warning, no reply.
+- A change to a value a view believed already, from a change it saw, is no news: its sight holds none, so it reads as if the change never was (a set or a bond that differs only from a truth the view never saw).
+- With the factions module off, factions and every bond and membership toward one are hidden from the views that show bonds; their files are kept, and they come back when it is switched on. History keeps its lines.
+
 ## The one clock
 
 - There is one clock, and everyone lives through it.

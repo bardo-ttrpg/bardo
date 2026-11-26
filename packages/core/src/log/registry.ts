@@ -2,6 +2,8 @@ import type { Scalar } from "../entity/entityFile.ts";
 import { fightEndText } from "../fight/tally.ts";
 import type { ViewCount } from "../fight/viewCount.ts";
 import { isRecord } from "../guards.ts";
+import { bondLine, bondReasonPublic, memberLine } from "../playerView/bonds.ts";
+import { clockLine, clockValue } from "../story/clocks.ts";
 import type { Lens } from "../views/lens.ts";
 import type { EventLine } from "./events.ts";
 import { type FactChange, factChangesOf, openSummary } from "./factChanges.ts";
@@ -164,7 +166,13 @@ export interface DerivedEntity {
 const str = (x: unknown) => (typeof x === "string" ? x : null);
 const any = (d: Data): Data => d;
 
-const ENTITIES = ["characters", "npcs", "places", "things"] as const;
+const ENTITIES = [
+  "characters",
+  "npcs",
+  "places",
+  "things",
+  "factions",
+] as const;
 /** What the clock passing writes: arrivals, witnesses' knowledge, the session log, a fired deadline's quest. */
 const PASSING = [...ENTITIES, "knowledge", "session-log", "quests"] as const;
 
@@ -891,6 +899,157 @@ export const EVENT_SPECS: readonly EventSpec[] = [
               .map((c) => ({ ...c, before: before(data.id as string, c) }))
               .filter((c) => c.secret || c.before !== c.after),
           )
+        : null,
+  }),
+  // A bond is a fact of its holder: only its open changes, to those who saw them, each from what
+  // the view believed (as a set's); its reason when it is held by or toward the party's.
+  kind<Data>({
+    command: "bond",
+    action: "*",
+    module: "core",
+    gate: "build",
+    writes: [...ENTITIES],
+    parse: any,
+    facts: factChangesOf,
+    player: ({ data, witnessed, before, lens }) => {
+      if (!witnessed(data.witnesses) || typeof data.id !== "string")
+        return null;
+      const id = data.id;
+      const toward = typeof data.toward === "string" ? data.toward : null;
+      return bondLine(
+        lens.display(id).name,
+        toward === null ? "the party" : lens.display(toward).name,
+        factChangesOf(data).map((c) => ({ ...c, before: before(id, c) })),
+        typeof data.reason === "string" &&
+          bondReasonPublic(id, toward, lens.party)
+          ? data.reason
+          : null,
+      );
+    },
+  }),
+  // Factions (the factions module). A faction added without --gm is one the party has heard of;
+  // a membership is a fact of its member, shown as a set's is, from what the view believed.
+  ...actions<Data>(
+    ["add", "join", "leave"],
+    {
+      command: "faction",
+      module: "factions",
+      gate: "build",
+      writes: [...ENTITIES],
+      parse: any,
+      player: hidden,
+    },
+    {
+      add: {
+        writes: ["factions"],
+        player: ({ data, lens }) =>
+          data.gm !== true && typeof data.id === "string"
+            ? `${lens.display(data.id).name} is a faction the party has heard of`
+            : null,
+      },
+      ...Object.fromEntries(
+        (["join", "leave"] as const).map((action) => [
+          action,
+          {
+            facts: factChangesOf,
+            player: ({
+              data,
+              witnessed,
+              before,
+              lens,
+            }: PlayerSummary<Data>) => {
+              if (
+                !witnessed(data.witnesses) ||
+                typeof data.id !== "string" ||
+                typeof data.faction !== "string"
+              )
+                return null;
+              const id = data.id;
+              const c = factChangesOf(data)[0];
+              return c === undefined
+                ? null
+                : memberLine(
+                    lens.display(id).name,
+                    lens.display(data.faction).name,
+                    before(id, c),
+                    c.after,
+                  );
+            },
+          },
+        ]),
+      ),
+    },
+  ),
+  // Progress clocks, kept in the engine state. A clock's value is a fact of the clock: a public
+  // clock's changes but a --gm one show to the party, from the value it believed; a GM clock is no
+  // player view's at all.
+  ...actions<Data>(
+    ["add", "tick", "remove"],
+    {
+      command: "clock",
+      module: "core",
+      gate: "build",
+      writes: [],
+      parse: any,
+      player: hidden,
+    },
+    {
+      add: {
+        story: false,
+        facts: factChangesOf,
+        player: ({ data }) =>
+          data.gm === false &&
+          typeof data.name === "string" &&
+          typeof data.segments === "number"
+            ? `Clock ${data.name}: ${clockValue(0, data.segments)}`
+            : null,
+      },
+      tick: {
+        gate: "play",
+        facts: factChangesOf,
+        player: ({ data, witnessed, before }) => {
+          const c = factChangesOf(data)[0];
+          if (
+            c === undefined ||
+            !witnessed(data.witnesses) ||
+            typeof data.id !== "string" ||
+            typeof data.name !== "string" ||
+            typeof data.segments !== "number" ||
+            typeof c.after !== "number"
+          )
+            return null;
+          const was = before(data.id, c);
+          return clockLine(
+            data.name,
+            typeof was === "number" ? was : null,
+            c.after,
+            data.segments,
+          );
+        },
+      },
+      remove: {
+        story: false,
+        player: ({ data }) =>
+          data.gm === false && typeof data.name === "string"
+            ? `Clock removed: ${data.name}`
+            : null,
+      },
+    },
+  ),
+  // A profile is the GM's: a party character's is the party's to read, every other no player
+  // view's. It is not something happening in the story.
+  kind<Data>({
+    command: "profile",
+    action: "*",
+    module: "core",
+    gate: "build",
+    writes: [...ENTITIES],
+    parse: any,
+    story: false,
+    // its fields' names are no word a player view prints (a secret may be "goal")
+    player: ({ data, lens }) =>
+      data.party === true && typeof data.id === "string"
+        ? `${lens.display(data.id).name}'s profile changed`
         : null,
   }),
   kind<Data>({

@@ -15,6 +15,7 @@ import {
   kindForFolder,
   MAX_ENTITIES,
   parseEntityFile,
+  SHARED_FOLDER,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { isMember } from "../guards.ts";
@@ -141,6 +142,7 @@ export const TRACKED_FOLDERS = [
   "npcs",
   "places",
   "things",
+  "factions",
   "knowledge",
   "sessions",
   "rules",
@@ -219,7 +221,12 @@ export function checkCampaign(input: CheckInput): CheckReport {
   const entities = new Map<string, Entity>();
   const texts = new Map<string, string>();
   const text = (e: Entity) => texts.get(e.header.id) ?? "";
-  for (const f of files) {
+  // factions/ last: the other folders keep an id a file there shares (SHARED_FOLDER)
+  const shared = (path: string) => path.startsWith(`${SHARED_FOLDER}/`);
+  const ordered = [...files].sort(
+    (a, b) => Number(shared(a.path)) - Number(shared(b.path)),
+  );
+  for (const f of ordered) {
     const [folder = ""] = f.path.split("/");
     const kind = kindForFolder(folder);
     if (!kind) continue;
@@ -228,7 +235,19 @@ export function checkCampaign(input: CheckInput): CheckReport {
       if (!header) {
         warn(
           "NOT_AN_ENTITY",
-          "This file has no bardo: header, so Bardo ignores it.",
+          folder === "factions"
+            ? "This file has no bardo: header, so Bardo ignores it. factions/ is where the factions module keeps its factions: move it elsewhere."
+            : "This file has no bardo: header, so Bardo ignores it.",
+          f.path,
+        );
+        continue;
+      }
+      // a campaign from before the factions module may hold a factions/ folder of its own, which
+      // Bardo never read: a file of another kind there is skipped, with a notice
+      if (header.kind !== kind && folder === SHARED_FOLDER) {
+        warn(
+          "FACTIONS_FOLDER",
+          `factions/ is where the factions module keeps its factions, and this is ${header.kind === "npc" ? "an NPC" : `a ${header.kind}`}, so Bardo skips it: move it to ${folderFor(header.kind)}/ to use it.`,
           f.path,
         );
         continue;
@@ -248,14 +267,26 @@ export function checkCampaign(input: CheckInput): CheckReport {
           f.path,
         );
       const dup = entities.get(header.id);
-      if (dup)
+      if (dup && folder === SHARED_FOLDER)
+        warn(
+          "FACTIONS_FOLDER",
+          `Its id is also used by ${dup.path}, so Bardo skips this file: give it another id.`,
+          f.path,
+        );
+      else if (dup)
         err("DUPLICATE_ID", `Its id is also used by ${dup.path}.`, f.path);
       else {
         entities.set(header.id, { path: f.path, header, body });
         texts.set(header.id, f.text);
       }
     } catch (e) {
-      if (e instanceof EntityFileError)
+      if (e instanceof EntityFileError && folder === SHARED_FOLDER)
+        warn(
+          "FACTIONS_FOLDER",
+          `factions/ is where the factions module keeps its factions, and this file does not read as one (${e.message}${e.line ? `, line ${e.line}` : ""} [${e.code}]), so Bardo skips it.`,
+          f.path,
+        );
+      else if (e instanceof EntityFileError)
         err(
           "BAD_FILE",
           `${e.message}${e.line ? ` (line ${e.line})` : ""} [${e.code}]`,

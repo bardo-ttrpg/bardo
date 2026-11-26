@@ -21,6 +21,7 @@ import {
   validKey,
 } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { isModuleOn, moduleOffRefusal } from "../modules/enabled.ts";
 import { gmSection } from "../secrets.ts";
 import { hasControl, utf8Length } from "../text.ts";
 import {
@@ -31,7 +32,7 @@ import {
   shownAsHoldsOtherName,
 } from "../views/lens.ts";
 import type { CommitContext, Entity } from "../world.ts";
-import { type Plan, plan, validLine, validProse } from "./plan.ts";
+import { engineOf, type Plan, plan, validLine, validProse } from "./plan.ts";
 
 export interface AddInput {
   readonly kind: EntityKind;
@@ -47,6 +48,8 @@ export interface AddInput {
   readonly gmText?: string | undefined;
   /** A thing only: how many there are, when more than one. */
   readonly quantity?: number | undefined;
+  /** A faction only: one the party has not heard of. */
+  readonly gm?: boolean;
 }
 
 export interface AddWorld {
@@ -275,6 +278,14 @@ export function decideAdd(
       `The id “${id}” is taken.`,
       "Pass --id <other-id>.",
     );
+  // a clock's value is the fact <id>#progress, so an entity never takes a clock's id; the words
+  // are an entity's, so a GM clock's id reads as any taken one (review m11 P2-4)
+  if ((engineOf(ctx).clocks ?? []).some((c) => c.id === id))
+    return refuse(
+      "ID_TAKEN",
+      `The id “${id}” is taken.`,
+      "Pass --id <other-id>.",
+    );
   const path = `${folderFor(input.kind)}/${id}.md`;
   if (world.paths.has(path))
     return refuse(
@@ -294,7 +305,19 @@ export function decideAdd(
 
   const warnings: Warning[] = [];
   let at: string | null = null;
+  if (input.kind === "faction" && !isModuleOn(world.config, "factions"))
+    return moduleOffRefusal("factions");
+  if (input.gm === true && input.kind !== "faction")
+    return refuse(
+      "USAGE",
+      "Only a faction is added with --gm: one the party has not heard of.",
+    );
   if (input.at !== undefined) {
+    if (input.kind === "faction")
+      return refuse(
+        "BAD_LOCATION",
+        "A faction stands nowhere: it has no --at.",
+      );
     if (input.kind === "place")
       return refuse(
         "BAD_LOCATION",
@@ -401,10 +424,13 @@ export function decideAdd(
       content: serializeConfig({ ...world.config, party }),
     });
   }
+  const faction = input.kind === "faction";
   return plan({
-    command: "add",
+    command: faction ? "faction" : "add",
     summary: `Added ${input.kind} ${id}${at ? ` at ${at}` : ""}`,
-    data: { kind: input.kind, id, at },
+    data: faction
+      ? { action: "add", kind: input.kind, id, at, gm: input.gm === true }
+      : { kind: input.kind, id, at },
     changes,
     output: {
       kind: input.kind,

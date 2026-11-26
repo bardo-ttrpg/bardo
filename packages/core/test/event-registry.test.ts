@@ -28,6 +28,11 @@ const M9_WORDS =
 const M10_WORDS =
   "thread clue open closed found entity storytext gmonly partyfound cluefinder threadid threadtext threadstatus threadabout threadquest threadoutcome threadclues threadlist clueid cluetext pointsto clueat foundby cluelist tell distrust doubted toldby toldto overheardby partyheard toldtext toldclaims doubtedclaims doubtedteller session running sessionno sessiontitle sessionrecap sessionlist sessionrunning gmrecapkept sinceevent draftevents draftrolls draftvisited draftmet storychanges cluesfound brief search wordcap briefwords briefsections briefsection brieflines omittedlines searchhits hittitle hitsnippet hitmatched unnamed quest history table main personal failed abandoned completed upgrade guide module setup add set give record learn undo accept repair";
 
+// The words M11 (profiles, bonds, factions and progress clocks) added: compound keys, and the
+// fixed values player text prints (command names, the attitudes), reserved since.
+const M11_WORDS =
+  "profile bond bonds toward attitude hostile unfriendly wary neutral friendly loyal devoted faction factions member members rank reputation towardname bondline bondunchanged profilenotes memberof memberline memberunchanged factionlist factionid factionname factionmembers factionbonds factionreputation full clocklist clockid clockname clockvalue clocksegments clockfull clockevery clockquest clockthread clockfaction clockline clockticks questclocks threadclocks factionclocks";
+
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
     expect([...PROTOCOL_WORDS].sort()).toEqual(
@@ -37,6 +42,7 @@ describe("protocol words", () => {
         ...M8_WORDS.split(" "),
         ...M9_WORDS.split(" "),
         ...M10_WORDS.split(" "),
+        ...M11_WORDS.split(" "),
       ].sort(),
     );
   });
@@ -167,7 +173,14 @@ describe("what consumers ask the registry instead of an event's command (review 
     ]);
   });
   it("names the events that change facts and the ones that take people places", () => {
-    expect(having((k) => k.facts !== undefined)).toEqual(["set/*"]);
+    expect(having((k) => k.facts !== undefined)).toEqual([
+      "bond/*",
+      "clock/add",
+      "clock/tick",
+      "faction/join",
+      "faction/leave",
+      "set/*",
+    ]);
     expect(having((k) => k.visits === true)).toEqual(["move/*", "travel/*"]);
   });
 });

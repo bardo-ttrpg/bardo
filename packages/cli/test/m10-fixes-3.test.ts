@@ -87,7 +87,7 @@ describe("P1-1: GM-only consequences have their own cap of fires per advance", (
       expect(gm.out).not.toMatch(/Fired g4/);
       expect(gm.out).toMatch(/Fired c1( at [^:]+)?: The bell tolls 1/);
       expect(gm.out).toContain(
-        "warning CONSEQUENCES_DEFERRED: 1 more GM-only consequence(s) came due",
+        "warning CONSEQUENCES_DEFERRED: 1 more GM-only consequence(s) or clock tick(s) came due",
       );
     });
 

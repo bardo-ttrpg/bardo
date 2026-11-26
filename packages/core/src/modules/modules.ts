@@ -66,6 +66,26 @@ export const NEWLY_RESERVED: readonly string[] = [
   "undo",
   "accept",
   "repair",
+  // M11: profiles, bonds and factions (a profile's field names are printed only in GM views)
+  "profile",
+  "bond",
+  "bonds",
+  "toward",
+  "attitude",
+  "hostile",
+  "unfriendly",
+  "wary",
+  "neutral",
+  "friendly",
+  "loyal",
+  "devoted",
+  "faction",
+  "factions",
+  "member",
+  "members",
+  "rank",
+  "reputation",
+  "full",
 ];
 
 const words = (...lines: readonly string[]) =>
@@ -138,6 +158,11 @@ export const CORE: ModuleSpec = {
     "draftevents draftrolls draftvisited draftmet storychanges cluesfound",
     // M10: the brief and search
     "brief search wordcap briefwords briefsections briefsection brieflines omittedlines searchhits hittitle hitsnippet hitmatched unnamed",
+    // M11: profiles and bonds (their plain words are in NEWLY_RESERVED)
+    "towardname bondline bondunchanged profilenotes memberof memberline memberunchanged",
+    // M11: progress clocks
+    "clocklist clockid clockname clockvalue clocksegments clockfull clockevery clockquest",
+    "clockthread clockfaction clockline clockticks questclocks threadclocks factionclocks",
     // M10 fixes: the fixed values player text prints. History names each event's command, search
     // each result's kind, and quest views each quest's kind and status.
     ...NEWLY_RESERVED,
@@ -199,6 +224,25 @@ export const MODULES: readonly ModuleSpec[] = [
     ],
     words: words(
       "fight start turn turns round current order left join leave end note tally tallytext",
+    ),
+  },
+  {
+    id: "factions",
+    name: "Factions",
+    goodFor:
+      "Good for intrigue and politics: the world's factions, who belongs to which (spies too), what each thinks of the party and of the others, and what they are working toward.",
+    commands: ["faction", "faction join", "faction leave", "faction show"],
+    events: ["faction/*"],
+    views: [
+      "scene, the sheets and the brief: memberships and reputation",
+      "bond: bonds held by or toward a faction",
+      "search: factions",
+    ],
+    guide: "factions",
+    errors: ["UNKNOWN_FACTION", "NOT_A_MEMBER"],
+    words: words(
+      "faction factions member members rank reputation factionlist factionid factionname",
+      "memberof factionmembers factionbonds factionreputation",
     ),
   },
   {

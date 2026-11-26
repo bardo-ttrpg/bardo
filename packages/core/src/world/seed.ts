@@ -165,6 +165,8 @@ export interface SeedState {
   readonly geography: GeographyDoc | null;
   readonly history: readonly HistoryEvent[] | null;
   readonly markets: readonly EconomyProfile[] | null;
+  /** The progress clocks' ids: a place never takes one (review m11 P2-4). */
+  readonly clocks?: readonly string[];
 }
 
 export interface SeedInput {
@@ -303,6 +305,10 @@ export function decideWorldSeed(
     }
     if (world.paths.has(path)) {
       conflicts.push(`${path} already exists`);
+      continue;
+    }
+    if (world.clocks?.includes(p.id)) {
+      conflicts.push(`${p.id} is a clock's id`);
       continue;
     }
     const exits = exitsFor(p.id, routes)

@@ -13,8 +13,9 @@ import {
   playerSheetValues,
   type SceneTiming,
 } from "../commands/scene.ts";
-import { believedFacts, type factHistory } from "../commands/set.ts";
+import { beliefOf, believedFacts, type factHistory } from "../commands/set.ts";
 import { quantityOf } from "../entity/entityFile.ts";
+import { PROFILE_FIELDS } from "../entity/profile.ts";
 import { isRefusal } from "../errors.ts";
 import { DEFEATED } from "../fight/tracker.ts";
 import { seenViewCount, viewCount } from "../fight/viewCount.ts";
@@ -28,6 +29,7 @@ import type { DiceLine, EventLine, RollLine } from "../log/events.ts";
 import type { HeldChange } from "../log/heldChanges.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf, isStoryEvent } from "../log/registry.ts";
+import { BOND_PREFIX } from "../playerView/bonds.ts";
 import { stripGmOnly } from "../secrets.ts";
 import type { EngineState } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
@@ -460,6 +462,26 @@ function factNews(
         c.witnesses.some((w) => lens.viewers.includes(w))
       ) {
         const [holder = "", key = ""] = splitFact(k);
+        // a change to the value the view believed already, from a change it saw (no claim it
+        // may forget), is no news: the view reads exactly as if the change never was (a set or
+        // a bond that differs only from a truth it never saw)
+        const all = beliefOf(
+          holder,
+          key,
+          lens.viewers,
+          context.beliefs,
+          e.seq,
+          c.before,
+        );
+        const seen = beliefOf(
+          holder,
+          key,
+          lens.viewers,
+          { facts: context.beliefs.facts, claims: [] },
+          e.seq,
+          c.before,
+        );
+        if (all.at === seen.at && all.value === c.after) continue;
         out.push({ holder, key, after: c.after });
       }
   for (const c of context.beliefs.claims) {
@@ -915,6 +937,17 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
   });
   const text = (body: string) => lens.tokenize(stripGmOnly(body).trim());
   const held = (e: Entity) => perceiveHeld(world, lens, e);
+  // a person's bonds as the view believes them, as every fact (believedFacts)
+  const bondFacts = (e: Entity) =>
+    Object.fromEntries(
+      Object.entries(
+        believedFacts(e, lens.viewers, world.facts, world.claims),
+      ).flatMap(([k, v]) =>
+        k.startsWith(BOND_PREFIX)
+          ? [[k, typeof v === "string" ? lens.tokenize(v) : v]]
+          : [],
+      ),
+    );
   const byId = (a: Entity, b: Entity) => (a.header.id < b.header.id ? -1 : 1);
   const [viewer] = lens.viewers;
   const me =
@@ -943,7 +976,15 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
             (e.header.kind === "character" || e.header.kind === "npc") &&
             e.header.id !== me?.header.id,
         )
-        .map((e) => ({ ...ref(e), text: text(e.body), ...held(e) })),
+        .map((e) => {
+          const bonds = bondFacts(e);
+          return {
+            ...ref(e),
+            text: text(e.body),
+            ...(Object.keys(bonds).length ? { bonds } : {}),
+            ...held(e),
+          };
+        }),
       things: here.filter((e) => e.header.kind === "thing").map(ref),
     };
   };
@@ -995,6 +1036,16 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
         .filter((e) => e.header.kind === "thing" && e.header.at === id)
         .sort(byId)
         .map(ref),
+      ...(config.party.includes(id) && me.header.profile
+        ? {
+            profile: Object.fromEntries(
+              PROFILE_FIELDS.flatMap((k) => {
+                const v = me.header.profile?.[k];
+                return v === undefined ? [] : [[k, lens.tokenize(v)]];
+              }),
+            ),
+          }
+        : {}),
       ...held(me),
     },
     knowledge: visibleClaims(world.claims, { kind: "player", id })

@@ -189,6 +189,13 @@ const step = fc.oneof(
     clue: fc.constantFrom("open", "gm"),
     by: fc.constantFrom("wren", "tamsin", "hollis"),
   }),
+  // M11: a bond changed in front of the party, by the attitude it names; a public step moves
+  // the truth, so it is refused in both runs alike, whatever the truth (review m11 P2-2)
+  fc.record({
+    kind: fc.constant("bond" as const),
+    holder: fc.constantFrom("hollis", "wren"),
+    attitude: fc.constantFrom("friendly", "wary", "+1"),
+  }),
   // a public consequence, due soon like the GM's: its id, its fire and any deferral are the
   // party's (review m10-fixes-2 P1-1, P2-1)
   fc.record({
@@ -232,6 +239,28 @@ const gmStory = fc.constantFrom(
   { kind: "wetsand" as const },
   // a GM-only clue on the party's public quest (review m10-fixes-5 P1-1)
   { kind: "questclue" as const },
+  // M11: an NPC's profile, which is the GM's
+  { kind: "profile" as const },
+  // M11: bonds only the GM knows of, beside the party and far off
+  { kind: "bondgm" as const },
+  { kind: "bondfar" as const },
+  // M11: --gm steps of a bond beside the party and of a reputation (review m11 P2-2)
+  { kind: "bondstep" as const },
+  { kind: "reputestep" as const },
+  // M11: a spy (a secret member) beside the party, a far one, and a secret reputation
+  { kind: "spy" as const },
+  { kind: "spyfar" as const },
+  { kind: "repute" as const },
+  // M11: a GM clock with a deadline that ticks as time passes, and a tick of one (a --gm tick of
+  // a public clock is left out, as counters are: the next tick the party sees shows it)
+  { kind: "gmclock" as const },
+  { kind: "gmuntick" as const },
+  // a faction only the GM knows of, the bonds it holds and that are held toward it, and its
+  // secret member: no player view names it or tells it from an id nothing has (review m11 P2-1)
+  { kind: "pale" as const },
+  { kind: "palerepute" as const },
+  { kind: "palebond" as const },
+  { kind: "palemember" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -299,6 +328,10 @@ const argsOf = (s: Step, second = false): string[] => {
       ];
     case "set":
       return ["set", s.holder, `mood=${s.value}`];
+    case "bond":
+      return s.holder === "hollis"
+        ? ["bond", "hollis", "wren", s.attitude, "--reason", "the inn"]
+        : ["bond", "wren", "hollis", s.attitude, "--reason", "his ale"];
     case "time":
       return ["time", "advance", s.span];
     case "wait":
@@ -379,6 +412,26 @@ const VIEWS = (): string[][] => [
   ["thread", "show", ids.thread],
   ["quest", "show", "q0"],
   ["brief", "--long"],
+  // M11: bonds, as each view believes them
+  ["bond", "hollis"],
+  ["bond", "hollis", "--as", "tamsin"],
+  ["bond", "vask"],
+  ["bond", "wren"],
+  ["search", "hostile"],
+  ["faction"],
+  ["faction", "show", "red-hand"],
+  ["faction", "show", "red-hand", "--as", "tamsin"],
+  ["bond", "red-hand"],
+  ["clock"],
+  ["clock", "--as", "wren"],
+  ["search", "the", "--kind", "clock"],
+  // a faction only the GM knows of reads as an id nothing has (review m11 P2-1)
+  ["bond", "pale"],
+  ["bond", "pale", "--as", "wren"],
+  ["bond", "wren", "pale"],
+  ["bond", "hollis", "pale"],
+  ["faction", "show", "pale"],
+  ["search", "pale court"],
 ];
 
 interface Ev {
@@ -560,6 +613,34 @@ class Run {
 
 const setup = async (r: Run, mixed: boolean) => {
   const must = (...args: string[]) => r.must("setup", ...args);
+  // M11: a faction the party knows of, which Tamsin belongs to
+  await must("module", "on", "factions");
+  await must("add", "faction", "The Red Hand", "--id", "red-hand");
+  await must("faction", "join", "red-hand", "tamsin");
+  await must("bond", "red-hand", "party", "wary");
+  // M11: a public countdown and a GM clock both runs share, which the second's GM ticks back
+  await must(
+    "clock",
+    "add",
+    "The harvest",
+    "6",
+    "--id",
+    "harvest",
+    "--every",
+    "30m",
+  );
+  if (mixed)
+    await must(
+      "clock",
+      "add",
+      "The plan",
+      "8",
+      "--id",
+      "plan",
+      "--gm",
+      "--every",
+      "15m",
+    );
   await must("fight", "settings", "--round", "1m", "--defeat", "hp<=0");
   for (const name of ["Vask", "Mira"])
     await must(
@@ -706,6 +787,43 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   ],
   hush: ["set", "hollis", "--secret", "ledger=forty"],
   questclue: ["quest", "clue", "q0", `The ${GM_WORDS} hides the bell.`, "--gm"],
+  bondgm: [
+    "bond",
+    "hollis",
+    "wren",
+    "hostile",
+    "--gm",
+    "--note",
+    `He fears the ${GM_WORDS}.`,
+  ],
+  bondfar: ["bond", "vask", "mira", "devoted", "--gm"],
+  bondstep: ["bond", "hollis", "wren", "-2", "--gm"],
+  reputestep: ["bond", "red-hand", "party", "+3", "--gm"],
+  spy: ["faction", "join", "red-hand", "hollis", "--gm", "--rank", "fence"],
+  spyfar: ["faction", "join", "red-hand", "vask", "--gm"],
+  repute: ["bond", "red-hand", "party", "devoted", "--gm"],
+  gmclock: [
+    "clock",
+    "add",
+    `The ${GM_WORDS} floods`,
+    "5",
+    "--gm",
+    "--every",
+    "20m",
+  ],
+  gmuntick: ["clock", "tick", "plan", "-1", "--gm"],
+  pale: ["add", "faction", "The Pale Court", "--id", "pale", "--gm"],
+  palerepute: ["bond", "pale", "party", "hostile", "--gm"],
+  palebond: ["bond", "hollis", "pale", "devoted", "--gm"],
+  palemember: ["faction", "join", "pale", "hollis", "--gm", "--rank", "envoy"],
+  profile: [
+    "profile",
+    "hollis",
+    "--motive",
+    `Keep the ${GM_WORDS} hidden.`,
+    "--voice",
+    "A cult whisper.",
+  ],
   wetsand: ["clue", "add", "Wet sand on the mill steps.", "--at", "old-mill"],
 };
 
@@ -1067,6 +1185,82 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       ),
       plain({ kind: "wait" }),
       after({ kind: "wait" }, { kind: "questclue" }),
+      plain(UNDO),
+    ],
+  ],
+  // M11: a --gm bond beside the party, then the same bond changed in front of it: the party
+  // reads it from what it believed, and a change to what it believed reads as none
+  [
+    [
+      plain({ kind: "bond", holder: "hollis", attitude: "friendly" }),
+      after(TIME, { kind: "bondgm" }, { kind: "bondfar" }),
+      plain({ kind: "bond", holder: "hollis", attitude: "friendly" }),
+      plain({ kind: "bond", holder: "hollis", attitude: "wary" }),
+      after(TIME, { kind: "bondgm" }),
+      plain({ kind: "bond", holder: "wren", attitude: "wary" }),
+      plain(UNDO),
+    ],
+  ],
+  // M11: --gm steps, then public steps the party would read the truth from: refused alike in
+  // both runs, and the attitude named in front of the party reads alike (review m11 P2-2)
+  [
+    [
+      after(TIME, { kind: "bondstep" }, { kind: "reputestep" }),
+      plain({ kind: "bond", holder: "hollis", attitude: "+1" }),
+      after(
+        { kind: "bond", holder: "wren", attitude: "+1" },
+        { kind: "bondstep" },
+      ),
+      plain({ kind: "bond", holder: "hollis", attitude: "friendly" }),
+      plain(UNDO),
+    ],
+  ],
+  // M11: a spy and a secret reputation read in every player view as no member and the
+  // reputation the party last heard
+  [
+    [
+      after(JAB, { kind: "spy" }, { kind: "repute" }),
+      plain(TIME),
+      after({ kind: "move", who: "hollis", to: "square" }, { kind: "spyfar" }),
+      plain({ kind: "move", who: "hollis", to: "lantern-inn" }),
+      plain(UNDO),
+    ],
+  ],
+  // M11: GM clocks tick through the GM side of the schedule as time passes, beside the
+  // party's countdown: no player view shows, counts or defers anything for them
+  [
+    [
+      after(JAB, { kind: "gmclock" }, { kind: "gmclock" }, { kind: "gmclock" }),
+      after({ kind: "time", span: "40m" }, { kind: "gmuntick" }),
+      plain({ kind: "travel", to: "square" }),
+      plain({ kind: "fight", action: "start" }),
+      plain({ kind: "fight", action: "turn" }),
+      plain({ kind: "fight", action: "end" }),
+      plain(UNDO),
+    ],
+  ],
+  // M11: a faction only the GM knows of, its bonds and its secret member, beside the party:
+  // every player view reads its id as one nothing has (review m11 P2-1)
+  [
+    [
+      after(
+        JAB,
+        { kind: "pale" },
+        { kind: "palerepute" },
+        { kind: "palebond" },
+        { kind: "palemember" },
+      ),
+      plain({ kind: "bond", holder: "hollis", attitude: "friendly" }),
+      plain(TIME),
+      plain(UNDO),
+    ],
+  ],
+  // M11: an NPC's profile is the GM's: no view shows it, counts it or matches its words
+  [
+    [
+      after(JAB, { kind: "profile" }),
+      plain(TIME),
+      after(TIME, { kind: "profile" }),
       plain(UNDO),
     ],
   ],

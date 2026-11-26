@@ -56,6 +56,7 @@ describe("the class of every assertion", () => {
       "clock-advanced": "agent",
       "world-seeded": "agent",
       "pack-changed": "agent",
+      "people-covered": "agent",
       "npc-routine": "agent",
       travelled: "agent",
       "rules-drafted": "agent",

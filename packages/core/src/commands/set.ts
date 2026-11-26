@@ -1,6 +1,7 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import {
   type EntityHeader,
+  isManagedKey,
   MAX_ENTITY_FILE_BYTES,
   type Scalar,
   serializeEntityFile,
@@ -22,12 +23,14 @@ import {
   openSummary,
 } from "../log/factChanges.ts";
 import { eventSpecOf } from "../log/registry.ts";
+import { PROGRESS_KEY } from "../story/clocks.ts";
 import { utf8Length } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { type Lens, MIN_REDACTED, secretFit } from "../views/lens.ts";
 import { presentAt } from "../world/perception.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { parseAssignments } from "./add.ts";
+import { tickChange, tickedOf } from "./clock.ts";
 import {
   type FileWrite,
   type Noop,
@@ -120,6 +123,12 @@ export function decideSet(
   for (const k of [...unset, ...reveal])
     if (!validKey(k))
       return refuse("USAGE", `“${k}” is not a valid fact name.`);
+    else if (isManagedKey(k))
+      return refuse(
+        "USAGE",
+        `“${k}” is reserved for Bardo${k.startsWith("relationship.") ? ": change a bond with bardo bond" : ""}.`,
+      );
+
   const twice = all.find((k, i) => all.indexOf(k) !== i);
   if (twice !== undefined)
     return refuse("USAGE", `The fact “${twice}” is named twice.`);
@@ -334,6 +343,15 @@ export function factHistory(
         if (k.startsWith(`${made.from}#`))
           out.set(`${made.to}#${k.slice(made.from.length + 1)}`, [...list]);
     }
+    const add = (id: string, c: FactChange, witnesses: readonly string[]) => {
+      if (c.secret) return;
+      const k = `${id}#${c.key}`;
+      const list = out.get(k) ?? [];
+      list.push({ seq: e.seq, before: c.before, after: c.after, witnesses });
+      out.set(k, list);
+    };
+    // the progress clocks the clock passing ticked (commands/clock.ts): each a fact of its clock
+    for (const t of tickedOf(e.data)) add(t.id, tickChange(t), t.witnesses);
     const facts = spec.facts;
     if (!facts) continue;
     const id = e.data.id;
@@ -342,13 +360,7 @@ export function factHistory(
     const witnesses = Array.isArray(w)
       ? w.filter((x): x is string => typeof x === "string")
       : [];
-    for (const c of facts(e.data)) {
-      if (c.secret) continue;
-      const k = `${id}#${c.key}`;
-      const list = out.get(k) ?? [];
-      list.push({ seq: e.seq, before: c.before, after: c.after, witnesses });
-      out.set(k, list);
-    }
+    for (const c of facts(e.data)) add(id, c, witnesses);
   }
   return out;
 }
@@ -372,7 +384,7 @@ export interface Belief {
  * the first change, else `fallback` (the value when no earlier change is in the log). The
  * viewers together believe what the one of them who knows of the latest change believes.
  */
-function beliefOf(
+export function beliefOf(
   entityId: string,
   key: string,
   viewers: readonly string[],
@@ -480,6 +492,9 @@ export function believedFacts(
   for (const [k, seen] of history) {
     if (!k.startsWith(prefix) || seen.length === 0) continue;
     const key = k.slice(prefix.length);
+    // progress is a clock's value, never an entity's fact: an older campaign's entity that shares
+    // a clock's id never reads it (review m11 P2-4)
+    if (key === PROGRESS_KEY) continue;
     const value = believedValue(
       e.header.id,
       key,

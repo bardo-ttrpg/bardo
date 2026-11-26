@@ -1,6 +1,6 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import type { Scalar } from "../entity/entityFile.ts";
-import { CONDITION } from "../entity/entityFile.ts";
+import { CONDITION, isManagedKey } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
@@ -15,12 +15,14 @@ import {
   serializeKnowledge,
 } from "../knowledge/knowledge.ts";
 import { toldClaimId } from "../knowledge/telling.ts";
+import { PARTY_KEY, parseBondKey } from "../playerView/bonds.ts";
 import {
   type EngineState,
   MAX_TOLD,
   MAX_TOLD_LEARNERS,
   type Told,
 } from "../state.ts";
+import { PROGRESS_KEY, type ProgressClock } from "../story/clocks.ts";
 import type { Quest } from "../story/quests.ts";
 import { timerOf } from "../time/timers.ts";
 import {
@@ -30,8 +32,21 @@ import {
   secretToken,
 } from "../views/lens.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
+import { PARTY_WORD } from "./bond.ts";
 import { engineOf, type Noop, type Plan, plan, validLine } from "./plan.ts";
 import { knowledgeWrite } from "./record.ts";
+
+/** The command that sets a fact's truth unseen: a bond's is bardo bond, any other bardo set. */
+const truthCommand = (owner: string, key: string) => {
+  const bond = parseBondKey(key);
+  if (bond === null) return `bardo set ${owner} ${key}=<the truth> --gm`;
+  const toward = bond.toward === PARTY_KEY ? PARTY_WORD : bond.toward;
+  return bond.part === "member"
+    ? `bardo faction join ${toward} ${owner} --gm`
+    : bond.part === "note"
+      ? `bardo bond ${owner} ${toward} --note "<the truth>" --gm`
+      : `bardo bond ${owner} ${toward} <the truth> --gm`;
+};
 
 export interface LearnInput {
   readonly who: string;
@@ -113,6 +128,8 @@ export function decideLearn(
       readonly entities: ReadonlyMap<string, Entity>;
       readonly retired: readonly Protected[];
     };
+    /** The progress clocks, for --secret <clock>:progress. */
+    readonly clocks?: readonly ProgressClock[];
     /** For --condition: whether the learner believes the holder has it now (conditionBelief). */
     readonly believes?: (holder: string, condition: string) => boolean;
   },
@@ -187,17 +204,28 @@ export function decideLearn(
     const key = input.secret.slice(at + 1).toLowerCase();
     if (at < 1 || key === "")
       return refuse("USAGE", "--secret takes <entity>:<key>.");
-    const header = world.entities.get(owner)?.header;
-    if (header === undefined)
+    // a public progress clock's value is a fact of the clock (<clock>:progress); a GM clock is
+    // no player view's, and nobody learns it. progress is a key no entity holds, so it reaches
+    // the clock even where an older campaign's entity shares the clock's id (review m11 P2-4)
+    const clock =
+      key === PROGRESS_KEY
+        ? (world.clocks ?? []).find((c) => c.id === owner && c.gm !== true)
+        : undefined;
+    const header =
+      clock === undefined ? world.entities.get(owner)?.header : undefined;
+    if (header === undefined && clock === undefined)
       return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);
-    const value = Object.hasOwn(header.secret, key)
-      ? header.secret[key]
-      : undefined;
+    const value =
+      header !== undefined && Object.hasOwn(header.secret, key)
+        ? header.secret[key]
+        : undefined;
     // An open fact is learned the same way: being told of it, after a change it did not see.
     const open =
-      value === undefined && Object.hasOwn(header.facts, key)
-        ? header.facts[key]
-        : undefined;
+      clock !== undefined
+        ? clock.value
+        : value === undefined && header && Object.hasOwn(header.facts, key)
+          ? header.facts[key]
+          : undefined;
     const known = value ?? open;
     if (known === undefined)
       return refuse("UNKNOWN_SECRET", `“${owner}” has no secret “${key}”.`);
@@ -227,6 +255,13 @@ export function decideLearn(
       return refuse(
         "USAGE",
         "--believes takes <entity>:<key>=<value>, such as vask:loyalty=loyal.",
+      );
+    // no entity holds a key Bardo manages, so no truth stands behind such a belief and no
+    // command could set one: refused from the key alone (review m11-fixes-1 P3-6)
+    if (isManagedKey(key) && parseBondKey(key) === null)
+      return refuse(
+        "USAGE",
+        `“${key}” is reserved for Bardo and cannot be a fact, so no one can believe it.`,
       );
     if (!world.entities.has(owner))
       return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);
@@ -397,7 +432,7 @@ export function decideLearn(
   if (believing)
     warnings.push({
       code: "BELIEF_TIP",
-      message: `For a lie, the truth must be set too: bardo set ${believing.owner} ${believing.key}=<the truth> --gm. bardo check --gm warns BELIEF_WITHOUT_TRUTH for a belief with no truth to hold it against, and bardo scene --gm --as <who> lists misconceptions.`,
+      message: `For a lie, the truth must be set too: ${truthCommand(believing.owner, believing.key)}. bardo check --gm warns BELIEF_WITHOUT_TRUTH for a belief with no truth to hold it against, and bardo scene --gm --as <who> lists misconceptions.`,
     });
   return plan({
     command: "learn",

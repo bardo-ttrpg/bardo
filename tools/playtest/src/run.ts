@@ -496,7 +496,14 @@ export async function playRun(
   } catch {
     // check reports it
   }
-  for (const args of [["scene"], ...members.map((m) => ["scene", "--as", m])])
+  for (const args of [
+    ["scene"],
+    ...members.map((m) => ["scene", "--as", m]),
+    // M11: the other player views of people, factions and clocks
+    ["brief", "--long"],
+    ["clock"],
+    ["faction"],
+  ])
     sceneViews.push((await bardo(args)).stdout);
   // the GM's view of each, for the misconceptions only the GM sees (never the player's)
   const gmSceneViews: string[] = [];

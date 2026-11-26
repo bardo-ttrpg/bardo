@@ -2,10 +2,14 @@
 // change is the GM's secret; nobody sees it". The flag that only shows the GM's full reply is
 // --gm-reply, and it changes nothing anyone sees. Read-only views keep --gm as their GM view.
 // This lists every command's GM flags, so neither meaning can drift onto the other's commands.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { EXIT_CODES } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { command } from "../src/commands.ts";
-import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { agentsGuide } from "../src/templates/guide.ts";
+import { GM_REPLY_HINT, takesGmReply, usageMessage } from "../src/usage.ts";
+import { bardoBin, bardoIn, cleanup, copyExample } from "./helpers.ts";
 
 interface Node {
   buildHelpDoc(path: string[]): {
@@ -62,6 +66,22 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   roll: SECRET_REPLY,
   "table roll": SECRET_REPLY,
   set: SECRET_REPLY,
+  // M11: a profile is the GM's: --gm shows an NPC's. A profile has no secret form, so on a change
+  // --gm is refused with the M10b hint, and --gm-reply is the GM's reply (review m11 P2-3)
+  profile: { gm: "view", reply: true },
+  // M11: a bond's --gm is a secret change; without an attitude, bond shows bonds and --gm is the
+  // GM's view of them
+  bond: SECRET_REPLY,
+  faction: VIEW,
+  "faction show": VIEW,
+  "faction join": SECRET_REPLY,
+  "faction leave": SECRET_REPLY,
+  // M11: progress clocks: --gm makes a GM clock, or a tick nobody sees
+  clock: VIEW,
+  "clock show": VIEW,
+  "clock add": SECRET,
+  "clock tick": SECRET_REPLY,
+  "clock remove": NONE,
   record: SECRET_REPLY,
   // changes with no secret form: --gm is not accepted, --gm-reply is the GM's full reply
   "time advance": REPLY,
@@ -98,7 +118,8 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "thread close": NONE,
   "thread reopen": NONE,
   "clue found": NONE,
-  add: NONE,
+  // M11: add faction --gm, a faction the party has not heard of
+  add: SECRET,
   rules: NONE,
   "rules add": NONE,
   "rules approve": NONE,
@@ -147,11 +168,12 @@ describe("--gm and --gm-reply mean one thing each (review m10b P3-3)", () => {
     });
 });
 
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) cleanup(d);
+});
+
 describe("--gm on a change with no secret form is refused; --gm-reply changes nothing anyone sees", () => {
-  const made: string[] = [];
-  afterAll(() => {
-    for (const d of made) cleanup(d);
-  });
   it("condition and counter in front of the party: --gm refused, --gm-reply public", async () => {
     const dir = copyExample();
     made.push(join(dir, ".."));
@@ -187,4 +209,89 @@ describe("--gm on a change with no secret form is refused; --gm-reply changes no
       /condition: Wren is now tired/,
     );
   }, 60_000);
+});
+
+describe("profile has no secret form (review m11 P2-3)", () => {
+  it("--gm on a change is refused with the hint and changes nothing; --gm-reply is the GM's reply", async () => {
+    const dir = copyExample();
+    made.push(join(dir, ".."));
+    const files = () =>
+      ["characters/wren.md", "npcs/hollis.md"].map((f) =>
+        readFileSync(join(dir, f), "utf8"),
+      );
+    const log = () => bardoBin(dir, ["history", "-n", "100", "--gm"]).stdout;
+    const [before, history] = [files(), log()];
+    for (const args of [
+      ["profile", "wren", "--motive", "Secretly serves the cult", "--gm"],
+      ["profile", "hollis", "--fear", "The cult", "--gm"],
+      ["profile", "wren", "--clear", "motive", "--gm"],
+    ]) {
+      const r = bardoBin(dir, [...args, "--json"]);
+      expect(r.code, args.join(" ")).toBe(EXIT_CODES.usage);
+      const error = (r.json?.error ?? {}) as {
+        code?: string;
+        message?: string;
+      };
+      expect(error.code).toBe("USAGE");
+      expect(error.message, args.join(" ")).toContain(GM_REPLY_HINT);
+      expect(bardoBin(dir, args).stderr).toContain("use --gm-reply");
+    }
+    expect(files()).toEqual(before);
+    expect(log()).toBe(history);
+    const r = bardoBin(dir, [
+      "profile",
+      "hollis",
+      "--fear",
+      "The cult",
+      "--gm-reply",
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/^GM VIEW \(spoilers\)/);
+    expect(r.stdout).toContain("fear: The cult");
+    expect(bardoBin(dir, ["profile", "hollis"]).code).not.toBe(0);
+    expect(bardoBin(dir, ["profile", "hollis", "--gm"]).stdout).toContain(
+      "fear: The cult",
+    );
+    expect(takesGmReply(command, ["bardo", "profile"])).toBe(true);
+  }, 60_000);
+});
+
+describe("known issues C and D (M10b leftovers)", () => {
+  it("C: an old --gm on a change with no secret form points to --gm-reply", () => {
+    const dir = copyExample();
+    made.push(join(dir, ".."));
+    for (const args of [
+      ["time", "advance", "1m", "--gm"],
+      ["move", "wren", "--to", "square", "--gm"],
+      ["counter", "wren", "hp", "-1", "--gm"],
+      ["fight", "turn", "--gm"],
+    ]) {
+      const r = bardoBin(dir, [...args, "--json"]);
+      expect(r.code, args.join(" ")).toBe(EXIT_CODES.usage);
+      const error = (r.json?.error ?? {}) as {
+        code?: string;
+        message?: string;
+      };
+      expect(error.code).toBe("USAGE");
+      expect(error.message, args.join(" ")).toContain(GM_REPLY_HINT);
+      expect(bardoBin(dir, args).stderr).toContain("use --gm-reply");
+    }
+    // a command without --gm-reply gets no such hint, and one with a secret --gm takes it
+    const add = bardoBin(dir, ["add", "npc", "Ula", "--gm", "--json"]);
+    expect(add.stdout).not.toContain("--gm-reply");
+    expect(usageMessage([], true)).not.toContain("--gm-reply");
+    expect(takesGmReply(command, ["bardo", "time", "advance"])).toBe(true);
+    expect(takesGmReply(command, ["bardo", "add"])).toBe(false);
+  }, 60_000);
+  it("D: the guide's command rows of every change with a secret --gm list [--gm-reply]", () => {
+    const guide = agentsGuide("X");
+    for (const [name, want] of Object.entries(FLAGS)) {
+      if (want.gm !== "secret" || !want.reply) continue;
+      const rows = guide
+        .split("\n")
+        .filter((l) => l.startsWith(`| \`bardo ${name} `));
+      expect(rows.length, name).toBeGreaterThan(0);
+      for (const row of rows) expect(row, name).toContain("[--gm-reply]");
+    }
+  });
 });

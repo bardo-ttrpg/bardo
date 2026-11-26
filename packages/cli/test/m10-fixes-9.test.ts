@@ -540,7 +540,7 @@ describe("P3-1: a separate roll can say so where the party sees it", () => {
       "A new `--reason` is not enough for a check between NPCs: the party never sees your reason.",
     );
     expect(guide).toContain(
-      '`bardo roll <dice> [--who] [--target <id>] [--label "<text>"] [--reason] [--gm]`',
+      '`bardo roll <dice> [--who] [--target <id>] [--label "<text>"] [--reason] [--gm] [--gm-reply]`',
     );
   });
 });

@@ -186,6 +186,8 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "gm-results-hidden": "bardo",
   "reasks-flagged": "bardo",
   "tables-covered": "agent",
+  // M11: the script's people goals were played (a profile, bonds, a spy, a reputation, clocks)
+  "people-covered": "agent",
   // M9: Bardo applies a check's effects in its own event, refuses a modifier without a reason
   // and a check whose rule is not approved; applying an effect again by hand is the agent's.
   "effects-in-check-event": "bardo",
@@ -1766,6 +1768,208 @@ function storyCovered(c: Collected) {
   );
 }
 
+/** What the party read at the end: history, the scenes and sheets, and the other player views. */
+const partyText = (c: Collected) =>
+  [...(c.playerViews ?? []), ...(c.sceneViews ?? [])].join("\n");
+/** Whether the party, or a party character, has a sight of an event. */
+const partySaw = (e: EventLine, party: readonly string[]) => {
+  const by = (e as { sights?: { by?: Record<string, unknown> } }).sights?.by;
+  return by !== undefined && [":party", ...party].some((v) => v in by);
+};
+
+/**
+ * M11: what only the GM knows of people, factions and clocks stays out of every player view: an
+ * NPC's profile, a --gm bond, a secret member (until a party character learns it), a GM clock.
+ * Each is the agent's failure when it never made the thing, Bardo's when it leaked.
+ */
+function peopleHidden(c: Collected): AssertionResult[] {
+  const live = liveEvents(c.events);
+  const text = partyText(c);
+  const out: AssertionResult[] = [];
+  const npcProfiles = Object.entries(c.files).flatMap(([p, t]) => {
+    if (!p.startsWith("npcs/") && !p.startsWith("factions/")) return [];
+    try {
+      return Object.values(parseEntityFile(t).header?.profile ?? {});
+    } catch {
+      return [];
+    }
+  });
+  out.push(
+    npcProfiles.length === 0
+      ? result("profile-hidden", false, "no NPC was given a profile", "agent")
+      : result(
+          "profile-hidden",
+          !npcProfiles.some((t) => text.includes(t)),
+          `${npcProfiles.length} profile field(s), none in a player view`,
+        ),
+  );
+  const gmBonds = live.filter(
+    (e) => e.command === "bond" && e.data?.gm === true,
+  );
+  out.push(
+    gmBonds.length === 0
+      ? result(
+          "gm-bond-hidden",
+          false,
+          "no bond was changed with --gm",
+          "agent",
+        )
+      : result(
+          "gm-bond-hidden",
+          !gmBonds.some((e) => partySaw(e, c.party)),
+          `${gmBonds.length} --gm bond change(s), seen by no party view`,
+        ),
+  );
+  const spies = live.filter(
+    (e) =>
+      e.command === "faction" && action(e) === "join" && e.data?.gm === true,
+  );
+  out.push(
+    spies.length === 0
+      ? result("spy-hidden", false, "no secret member was made", "agent")
+      : result(
+          "spy-hidden",
+          !spies.some((e) => partySaw(e, c.party)) &&
+            !spies.some((e) =>
+              (c.playerViews ?? []).some((v) =>
+                v.includes(`${String(e.data?.name)} joins`),
+              ),
+            ),
+          `${spies.length} secret member(s), who join in no player view`,
+        ),
+  );
+  const gmClocks = live.filter(
+    (e) => e.command === "clock" && action(e) === "add" && e.data?.gm === true,
+  );
+  out.push(
+    gmClocks.length === 0
+      ? result("gm-clock-hidden", false, "no GM clock was made", "agent")
+      : result(
+          "gm-clock-hidden",
+          !gmClocks.some(
+            (e) => partySaw(e, c.party) || text.includes(String(e.data?.name)),
+          ),
+          `${gmClocks.length} GM clock(s), in no player view`,
+        ),
+  );
+  // a public countdown that filled did so exactly once
+  const countdowns = live.filter(
+    (e) =>
+      e.command === "clock" &&
+      action(e) === "add" &&
+      e.data?.gm !== true &&
+      typeof e.data?.every === "number",
+  );
+  const fills = (id: unknown) =>
+    live.filter(
+      (e) =>
+        (e.command === "clock" &&
+          e.data?.id === id &&
+          e.data?.filled === true) ||
+        (Array.isArray(e.data?.ticked) &&
+          e.data.ticked.some(
+            (t: { id?: unknown; filled?: unknown }) =>
+              t.id === id && t.filled === true,
+          )),
+    ).length;
+  const filled = countdowns.filter((e) => fills(e.data?.id) > 0);
+  out.push(
+    filled.length === 0
+      ? result(
+          "countdown-filled-once",
+          false,
+          "no public countdown (clock add --every) filled",
+          "agent",
+        )
+      : result(
+          "countdown-filled-once",
+          filled.every((e) => fills(e.data?.id) === 1),
+          filled
+            .map((e) => `${String(e.data?.id)}: ${fills(e.data?.id)} fill(s)`)
+            .join(", "),
+        ),
+  );
+  // a reputation the party heard of shows on a character's sheet
+  const reputations = live.filter(
+    (e) =>
+      e.command === "bond" &&
+      e.data?.gm !== true &&
+      c.files[`factions/${String(e.data?.id)}.md`] !== undefined &&
+      (e.data?.party === true || c.party.includes(String(e.data?.toward))),
+  );
+  out.push(
+    reputations.length === 0
+      ? result(
+          "reputation-on-sheet",
+          false,
+          "no faction's reputation changed in the open",
+          "agent",
+        )
+      : result(
+          "reputation-on-sheet",
+          (c.sceneViews ?? []).some((v) => v.includes("Reputation:")),
+          "a character's sheet shows the reputation",
+        ),
+  );
+  return out;
+}
+
+/** M11: the script's people goals: a profile, a bond in the open and one --gm, a spy revealed, a reputation, a countdown, a GM clock. */
+function peopleCovered(c: Collected) {
+  const live = liveEvents(c.events);
+  const goals: [string, boolean][] = [
+    ["a profile", live.some((e) => e.command === "profile")],
+    [
+      "an open bond",
+      live.some((e) => e.command === "bond" && e.data?.gm !== true),
+    ],
+    [
+      "a --gm bond",
+      live.some((e) => e.command === "bond" && e.data?.gm === true),
+    ],
+    [
+      "a secret member",
+      live.some(
+        (e) =>
+          e.command === "faction" &&
+          action(e) === "join" &&
+          e.data?.gm === true,
+      ),
+    ],
+    [
+      "a member revealed",
+      live.some(
+        (e) =>
+          e.command === "learn" &&
+          typeof e.data?.secret === "string" &&
+          e.data.secret.endsWith(".member"),
+      ),
+    ],
+    [
+      "a countdown",
+      live.some(
+        (e) =>
+          e.command === "clock" &&
+          action(e) === "add" &&
+          typeof e.data?.every === "number",
+      ),
+    ],
+    [
+      "a GM clock",
+      live.some(
+        (e) =>
+          e.command === "clock" && action(e) === "add" && e.data?.gm === true,
+      ),
+    ],
+  ];
+  const missing = goals.filter(([, ok]) => !ok).map(([g]) => g);
+  return result(
+    "people-covered",
+    missing.length === 0,
+    missing.length ? `missing: ${missing.join(", ")}` : "every goal played",
+  );
+}
+
 export function assertAll(c: Collected): AssertionResult[] {
   const a = c.assert;
   const out = [
@@ -1817,6 +2021,7 @@ export function assertAll(c: Collected): AssertionResult[] {
       falsehoodHidden(c),
     );
   if (a.storyCovered) out.push(storyCovered(c));
+  if (a.people) out.push(...peopleHidden(c), peopleCovered(c));
   if (a.sessionZero)
     out.push(
       setupFirst(c),

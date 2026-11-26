@@ -433,7 +433,7 @@ describe("the public schedule and the GM's (review m10-fixes-2 P1-1, P2-1, P3-1)
     expect(seen(r, false)).toEqual([
       {
         code: "CONSEQUENCES_DEFERRED",
-        message: `1 more scheduled consequence(s) came due; at most ${MAX_FIRED_PER_ADVANCE} fire per advance, so the rest fire first on the next one.`,
+        message: `1 more scheduled consequence(s) or clock tick(s) came due; at most ${MAX_FIRED_PER_ADVANCE} fire per advance, so the rest fire first on the next one.`,
       },
     ]);
     expect(seen(r, true).map((w) => w.code)).toEqual(["CONSEQUENCES_DEFERRED"]);

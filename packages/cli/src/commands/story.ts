@@ -19,6 +19,7 @@ import { type BardoError, bardoError } from "../errors.ts";
 import { lensOf, lensSource } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
+import { clocksSeen, clockText } from "./clock.ts";
 import { questsOf } from "./quest.ts";
 import {
   asFlag,
@@ -287,11 +288,24 @@ const threadShow = Command.make(
             `No thread has the id “${input.id}”.`,
             "bardo thread lists the open threads.",
           );
+        // the clocks attached to it, in the views that see both
+        const threadClocks = (yield* clocksSeen(
+          store,
+          yield* viewSpec(input),
+        )).clocks.filter((c) => c.clockThread === input.id);
         return {
           command: "thread",
           revision,
           warnings: [],
-          ...erased(v, (d) => gmMark(lens.view, threadText(d))),
+          ...erased(threadClocks.length ? { ...v, threadClocks } : v, (d) =>
+            gmMark(
+              lens.view,
+              [
+                threadText(d),
+                ...threadClocks.map((c) => `Clock ${clockText(c)}`),
+              ].join("\n"),
+            ),
+          ),
         } satisfies Success;
       }),
       { gm: input.gm },

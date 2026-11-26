@@ -48,7 +48,7 @@ export const SETUP_QUESTIONS: readonly SetupQuestion[] = [
     id: "modules",
     title: "Modules",
     why: "Bardo has a core every game gets and optional modules (bardo setup lists each with what it is good for). The game needs the ones that fit it, and no more.",
-    ask: "Bardo can also run a generated world, a calendar of the setting's own, or fights with a turn order. From the game we chose, I suggest these: (your suggestion). Shall I switch those on?",
+    ask: "Bardo can also run a generated world, a calendar of the setting's own, fights with a turn order, an oracle, or the world's factions and their schemes. From the game we chose, I suggest these: (your suggestion). Shall I switch those on?",
     youDecide:
       "The GM picks the modules the game and its rulebook need, switches them on and tells the player which.",
   },

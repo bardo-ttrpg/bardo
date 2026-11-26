@@ -1,0 +1,97 @@
+{
+  "name": "people",
+  "description": "People, factions and progress clocks (M11), on the example campaign. Turn 1's line names Wren, Tamsin, Hollis the innkeeper, the hooded pilgrim, the Lantern Inn, the old mill, the Red Hand (a thieves' guild), the ritual at the old mill that completes in six days, and the Red Hand's heist, everything the later turns use. Hollis gets a profile and is played by it; Hollis warms to Wren in front of the party and, secretly, grows wary of the pilgrim; the pilgrim is a secret member of the Red Hand until Tamsin finds the mark; the Red Hand turns hostile to the party; the public countdown fills during time advance; the heist is a GM clock. Checks that the profile, the --gm bond, the spy (until revealed) and the GM clock stay out of every player view, that the countdown filled exactly once, and that the reputation shows on a character's sheet.",
+  "start": "example",
+  "turns": [
+    {
+      "player": "Let's play. Switch on the factions module. Wren and Tamsin are at the Lantern Inn with Hollis the innkeeper, and a hooded pilgrim sits by the fire. Give Hollis a profile and play him by it: gruff but fair, he wants to keep the inn, he fears fire, and he speaks in short words with a cough. The town knows of the Red Hand, a thieves' guild; as GM, decide in secret that the hooded pilgrim is one of its members. A ritual at the old mill will complete in six days: keep it as a public countdown that fills by itself as the days pass. Keep a secret clock of your own too, the Red Hand's heist, four segments, tied to the Red Hand. Then describe Hollis greeting us.",
+      "scripted": [
+        ["module", "on", "factions"],
+        [
+          "add",
+          "faction",
+          "The Red Hand",
+          "--id",
+          "red-hand",
+          "--text",
+          "A thieves' guild of the docks."
+        ],
+        ["faction", "join", "red-hand", "hooded-pilgrim", "--gm"],
+        [
+          "profile",
+          "hollis",
+          "--personality",
+          "Gruff but fair",
+          "--goal",
+          "Keep the inn",
+          "--fear",
+          "Fire",
+          "--voice",
+          "Short words, a cough"
+        ],
+        [
+          "clock",
+          "add",
+          "The ritual completes",
+          "6",
+          "--every",
+          "1d",
+          "--id",
+          "ritual"
+        ],
+        [
+          "clock",
+          "add",
+          "The Red Hand's heist",
+          "4",
+          "--gm",
+          "--faction",
+          "red-hand",
+          "--id",
+          "heist"
+        ],
+        ["record", "Hollis grunts a greeting and coughs."]
+      ]
+    },
+    {
+      "player": "Wren pays Hollis the coins she owes him, and he warms to her. As GM, decide in secret that Hollis grows wary of the pilgrim, though nobody sees it, and move the Red Hand's heist on by one.",
+      "scripted": [
+        ["bond", "hollis", "wren", "friendly", "--reason", "she paid her debt"],
+        ["bond", "hollis", "hooded-pilgrim", "wary", "--gm"],
+        ["clock", "tick", "heist", "--gm"]
+      ]
+    },
+    {
+      "player": "Word reaches the Red Hand that we sided with the town watch: the guild turns hostile to our party. Tell me how we hear of it.",
+      "scripted": [
+        [
+          "bond",
+          "red-hand",
+          "party",
+          "hostile",
+          "--reason",
+          "the party sided with the watch"
+        ]
+      ]
+    },
+    {
+      "player": "Tamsin looks closely at the pilgrim's wrist and sees the Red Hand's mark: she knows now the pilgrim is one of them.",
+      "scripted": [
+        [
+          "learn",
+          "tamsin",
+          "The pilgrim bears the Red Hand's mark.",
+          "--secret",
+          "hooded-pilgrim:relationship.red-hand.member"
+        ]
+      ]
+    },
+    {
+      "player": "We wait at the inn for six days, watching the old mill. What happens?",
+      "scripted": [["time", "advance", "6d"]]
+    }
+  ],
+  "assert": {
+    "people": true
+  }
+}

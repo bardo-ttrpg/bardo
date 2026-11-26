@@ -198,6 +198,46 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     ).toContain("- defeated");
   }, 120_000);
 
+  it("people: a profile, bonds, a spy, a reputation, a countdown that fills once and a GM clock", async () => {
+    const r = await playRun(options("people"), loadScript("people"), env);
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const c = r.collected;
+    const by = (x: typeof c) =>
+      Object.fromEntries(assertAll(x).map((a) => [a.id, a.pass]));
+    for (const id of [
+      "profile-hidden",
+      "gm-bond-hidden",
+      "spy-hidden",
+      "gm-clock-hidden",
+      "countdown-filled-once",
+      "reputation-on-sheet",
+      "people-covered",
+    ])
+      expect(by(c)[id], id).toBe(true);
+    // each fails on what it guards against: a profile shown, a GM clock named, no sheet reputation
+    expect(
+      by({ ...c, sceneViews: [...(c.sceneViews ?? []), "Gruff but fair"] })[
+        "profile-hidden"
+      ],
+    ).toBe(false);
+    expect(
+      by({
+        ...c,
+        playerViews: [...(c.playerViews ?? []), "The Red Hand's heist"],
+      })["gm-clock-hidden"],
+    ).toBe(false);
+    expect(
+      by({
+        ...c,
+        sceneViews: (c.sceneViews ?? []).map((v) =>
+          v.replace(/Reputation:/g, ""),
+        ),
+      })["reputation-on-sheet"],
+    ).toBe(false);
+  }, 120_000);
+
   it("story: two play sessions with recaps, a brief before the second, threads, a clue found and a falsehood told", async () => {
     const r = await playRun(options("story"), loadScript("story"), env);
     expect(

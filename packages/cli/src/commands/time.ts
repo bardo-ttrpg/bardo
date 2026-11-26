@@ -28,6 +28,7 @@ import {
   opt,
   type Shown,
   seenFiredIn,
+  tickLinesIn,
   waitsForSetup,
 } from "./shared.ts";
 import {
@@ -135,22 +136,27 @@ const timeAdvance = Command.make(
         );
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
         const shown = yield* seenFiredIn(store, lens, r.seq);
+        const clockTicks = yield* tickLinesIn(store, lens, r.seq);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: timeAdvanceView(
-            { ...r.plan.output, fired: shown(r.plan.output.fired) },
-            lens,
-            knew,
-          ),
+          data: {
+            ...timeAdvanceView(
+              { ...r.plan.output, fired: shown(r.plan.output.fired) },
+              lens,
+              knew,
+            ),
+            ...(clockTicks.length ? { clockTicks } : {}),
+          },
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
             [
               `Time passes (${d.duration}). It is now ${d.to.text}.`,
               ...firedLines(d),
+              ...(d.clockTicks ?? []),
               ...endedLines(d),
             ].join("\n"),
-        } satisfies Shown<TimeAdvanceView>;
+        } satisfies Shown<TimeAdvanceView & { clockTicks?: string[] }>;
       }),
     ),
 ).pipe(

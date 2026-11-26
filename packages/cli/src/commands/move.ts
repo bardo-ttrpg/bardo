@@ -21,9 +21,12 @@ import {
   type Shown,
   seenFiredIn,
   splitList,
+  type Ticks,
+  tickLinesIn,
   type UnseenReply,
   unseenText,
   waitsForSetup,
+  withTicks,
 } from "./shared.ts";
 import { clockGmReplyFlag, endedLines, firedLines } from "./time.ts";
 
@@ -114,10 +117,13 @@ export const move = Command.make(
           revision: r.seq,
           data:
             seen ??
-            moveView(
-              { ...r.plan.output, fired: shown(r.plan.output.fired) },
-              lens,
-              knew,
+            withTicks(
+              moveView(
+                { ...r.plan.output, fired: shown(r.plan.output.fired) },
+                lens,
+                knew,
+              ),
+              yield* tickLinesIn(store, lens, r.seq),
             ),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
@@ -126,9 +132,10 @@ export const move = Command.make(
               : [
                   `${d.movers.map((m) => m.name).join(", ")} moved to ${d.to.name}${d.minutes ? ` (${d.minutes} min)` : ""}${d.forced ? ` [forced: ${d.reason}]` : ""}. It is now ${d.clock.text}.`,
                   ...firedLines(d),
+                  ...(d.clockTicks ?? []),
                   ...endedLines(d),
                 ].join("\n"),
-        } satisfies Shown<MoveView | UnseenReply>;
+        } satisfies Shown<Ticks<MoveView> | UnseenReply>;
       }),
     ),
 ).pipe(
@@ -180,10 +187,13 @@ export const travel = Command.make(
           revision: r.seq,
           data:
             seen ??
-            travelView(
-              { ...r.plan.output, fired: shown(r.plan.output.fired) },
-              lens,
-              knew,
+            withTicks(
+              travelView(
+                { ...r.plan.output, fired: shown(r.plan.output.fired) },
+                lens,
+                knew,
+              ),
+              yield* tickLinesIn(store, lens, r.seq),
             ),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) => {
@@ -196,10 +206,11 @@ export const travel = Command.make(
                   `  leg ${n + 1}: ${l.from.name} to ${l.to.name}, ${l.minutes} min (arrive ${l.arrive.text})`,
               ),
               ...firedLines(d),
+              ...(d.clockTicks ?? []),
               ...endedLines(d),
             ].join("\n");
           },
-        } satisfies Shown<TravelView | UnseenReply>;
+        } satisfies Shown<Ticks<TravelView> | UnseenReply>;
       }),
     ),
 ).pipe(

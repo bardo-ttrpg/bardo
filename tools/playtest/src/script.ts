@@ -90,6 +90,12 @@ export interface AssertConfig {
    */
   readonly story?: boolean;
   readonly storyCovered?: boolean;
+  /**
+   * People, factions and clocks (M11): an NPC's profile, a --gm bond, a secret member and a GM
+   * clock stay out of every player view; a public countdown fills exactly once; a reputation
+   * shows on a character's sheet; and the script's goals were played.
+   */
+  readonly people?: boolean;
 }
 
 export interface Script {
@@ -128,6 +134,7 @@ const ASSERT_KEYS = new Set([
   "effectsCovered",
   "story",
   "storyCovered",
+  "people",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */

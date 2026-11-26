@@ -199,6 +199,7 @@ export const FILE_KINDS: readonly FileKind[] = [
   entityKind("npcs"),
   entityKind("places"),
   entityKind("things"),
+  entityKind("factions"),
   {
     id: "knowledge",
     module: "core",
