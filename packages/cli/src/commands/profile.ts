@@ -162,7 +162,12 @@ export const profile = Command.make(
           ),
         );
         const o = "noop" in r ? r.output : r.plan.output;
-        const d = shown(o, gm);
+        // the party's reply names the holder as the party knows it: a faction it never heard of
+        // by the id the GM typed, as bond names it (review m11-fixes-1 P2-1)
+        const name = gm
+          ? o.name
+          : (yield* peopleView(store, { kind: "party" })).name(o.id);
+        const d = shown({ ...o, name }, gm);
         return {
           command: "profile",
           revision: r.seq,

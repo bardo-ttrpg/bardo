@@ -159,6 +159,48 @@ describe("bardo profile", () => {
     );
   }, 60_000);
 
+  it("a change to a faction the party never heard of names it by its id, in text and --json (review m11-fixes-1 P2-1)", async () => {
+    const dir = await campaign();
+    await bardoIn(dir, "module", "on", "factions");
+    await bardoIn(
+      dir,
+      "add",
+      "faction",
+      "The Pale Court",
+      "--id",
+      "pale",
+      "--gm",
+    );
+    const changes = [
+      ["--goal", "Rule the hills"],
+      ["--goal", "Rule the hills"],
+      ["--clear", "goal"],
+      ["--clear", "goal"],
+    ];
+    for (const change of changes) {
+      const text = await bardoIn(dir, "profile", "pale", ...change);
+      expect(text.code, text.stderr).toBe(0);
+      expect(text.stdout).not.toContain("Pale Court");
+      expect(text.stdout).toMatch(/pale's profile/);
+      const json = await bardoIn(dir, "profile", "pale", ...change, "--json");
+      expect(json.stdout).not.toContain("Pale Court");
+      expect(json.json?.data).toMatchObject({ id: "pale", name: "pale" });
+    }
+    const gm = await bardoIn(
+      dir,
+      "profile",
+      "pale",
+      "--goal",
+      "Hold the ford",
+      "--gm-reply",
+    );
+    expect(gm.stdout).toContain("The Pale Court's profile: goal changed.");
+    // once the party has heard of it, the reply names it as the party knows it
+    await bardoIn(dir, "faction", "join", "pale", "hollis");
+    const known = await bardoIn(dir, "profile", "pale", "--fear", "Light");
+    expect(known.stdout).toContain("The Pale Court's profile changed.");
+  }, 60_000);
+
   it("a party character's profile is the party's to read", async () => {
     const dir = await campaign();
     expect(
