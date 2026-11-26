@@ -186,7 +186,11 @@ export const advance = Command.make(
         const r = yield* store.commitWitnessed(
           ({ ctx, knowledge, events }) =>
             decideAdvance(
-              { id: input.id, reason: opt(input.reason) },
+              {
+                id: input.id,
+                reason: opt(input.reason),
+                gm: lens.kind === "gm",
+              },
               {
                 entity,
                 rule,

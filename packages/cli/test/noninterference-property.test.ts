@@ -94,6 +94,13 @@ const truths = (dir: string) =>
         ),
       )?.[1] ?? "",
   ).join("|");
+/** Hollis's experience in the truth. */
+const hollisXp = (dir: string) =>
+  Number(
+    /\n {2}xp: (\d+)\n/.exec(
+      readFileSync(join(dir, "npcs/hollis.md"), "utf8"),
+    )?.[1] ?? 0,
+  );
 /** What the --gm changes touch. */
 const HIDDEN = ["cursed", "dazed", "hexed", "stunned"] as const;
 const GM_OPS = ["gains", "gains for 10m", "gains for 1r", "loses"] as const;
@@ -210,13 +217,12 @@ const step = fc.oneof(
     kind: fc.constant("xp" as const),
     who: fc.constantFrom("wren", "tamsin"),
   }),
-  // a party character's advance: whether an NPC can advance reads its experience, which is the
-  // GM's (nearxp changes it), and what it shows those there is then the truth, as a counter's next
-  // change is; so an NPC's advance is no public step, as a --gm tick of a public clock is left
-  // out of the twins (M11). A far NPC's is a GM insertion (faradvance).
+  // an NPC's advance beside the party (hollis) refuses in both twins, whatever experience the
+  // GM's nearxp gave it, and its refusal must hold none of it (review m12 P3-A). A far NPC's is
+  // a GM insertion (faradvance).
   fc.record({
     kind: fc.constant("advance" as const),
-    who: fc.constantFrom("wren", "tamsin"),
+    who: fc.constantFrom("wren", "tamsin", "hollis"),
   }),
   fc.record({
     kind: fc.constant("pause" as const),
@@ -890,7 +896,7 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   wetsand: ["clue", "add", "Wet sand on the mill steps.", "--at", "old-mill"],
   farxp: ["xp", "vask", "20", "--reason", `the ${GM_WORDS}`],
   faradvance: ["advance", "vask", "--reason", `the ${GM_WORDS}`],
-  nearxp: ["xp", "hollis", "3", "--reason", `the ${GM_WORDS}`],
+  nearxp: ["xp", "hollis", "1", "--reason", `the ${GM_WORDS}`],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {
@@ -959,6 +965,9 @@ const property = (mixed: boolean) =>
           // the --gm changes, in the second run only, with dice of their own
           for (const [k, g] of hidden.entries()) {
             dice.n = 9_000 + k;
+            // Hollis's experience stays below his first level's 3: whether he advances would
+            // tell, which is the next change a counter shows, not a leak (only his values are)
+            if (g.kind === "nearxp" && hollisXp(b.dir) + 1 >= 3) continue;
             const ran = await b.run(`gm-${i}-${k}`, gmArgs(g, b.ids));
             if (ran.code === 0) {
               tally.hidden++;
@@ -1329,6 +1338,19 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain(TIME),
       after(TIME, { kind: "profile" }),
       plain(UNDO),
+    ],
+  ], // M12: an NPC's advance refusal holds none of the experience the GM gave it, nor its level
+  // (review m12 P3-A)
+  [
+    [
+      after(
+        { kind: "advance", who: "hollis" },
+        { kind: "nearxp" },
+        { kind: "nearxp" },
+      ),
+      plain({ kind: "advance", who: "hollis" }),
+      plain(UNDO),
+      after({ kind: "advance", who: "hollis" }, { kind: "nearxp" }),
     ],
   ],
 ];
