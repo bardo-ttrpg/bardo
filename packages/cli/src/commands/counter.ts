@@ -17,6 +17,8 @@ import {
   isModuleOn,
   minutesPerDay,
   parseEngine,
+  perceiveHeld,
+  seenConditions,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -29,6 +31,7 @@ import {
   guarded,
   opt,
   partyReply,
+  partySightLog,
   type Shown,
   type UnseenReply,
   unseenText,
@@ -207,18 +210,32 @@ export const condition = Command.make(
             "A condition change is always an event.",
           );
         const r = probed;
-        // the holder's conditions as the view believes them, this change and all
+        // the holder's conditions as the view believes them, this change and all: for a player
+        // view, the fold of the party's sights with what it perceives of the holder now (ADR 0007)
         const now = yield* store.entity(input.id);
         const { events } = yield* store.logs;
-        const { masks } = parseEngine(yield* store.state) ?? defaultEngine;
-        const known = now
-          ? believedConditions(
-              now,
-              lens.viewers,
-              heldHistory(events.lines),
-              masks,
-            ).conditions
-          : [];
+        const engine = parseEngine(yield* store.state) ?? defaultEngine;
+        const held = heldHistory(events.lines);
+        const known =
+          now === null
+            ? []
+            : lens.kind === "gm"
+              ? believedConditions(now, lens.viewers, held, engine.masks)
+                  .conditions
+              : seenConditions(yield* partySightLog(store), lens.viewers)(
+                  now.header.id,
+                  perceiveHeld(
+                    {
+                      held,
+                      timing: {
+                        engine,
+                        minutesPerDay: minutesPerDay(calendar),
+                      },
+                    },
+                    lens,
+                    now,
+                  ).own,
+                ).conditions;
         const want = input.op === "add";
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
         const was = knew(r.plan.output.id, r.plan.output.condition);

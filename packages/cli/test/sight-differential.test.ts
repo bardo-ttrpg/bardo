@@ -11,6 +11,7 @@ import { join } from "node:path";
 import {
   believedConditions,
   believedCounter,
+  believedCounters,
   CALENDAR_PATH,
   type Claim,
   type DiceLine,
@@ -39,9 +40,12 @@ import {
   parseEntityFile,
   parseEventLine,
   parseKnowledge,
+  perceivedBy,
   perceiveFight,
   perceivePresent,
+  placeOf,
   playerFight,
+  playerNow,
   playerScene,
   readCalendar,
   redactStrings,
@@ -271,6 +275,47 @@ function compare(dir: string, step: string) {
       ),
       `${step}: ${who} scene`,
     ).toBe(JSON.stringify(sceneView(sceneWorld, lens)));
+    // the brief's Now (review m10b P3-4): each of the view's characters, where they stand, their
+    // counters and conditions as the view believes them, and the people here, from the sight of
+    // the present and the sight log, against the old reading of the GM's world
+    const standing = sceneWorld.entities;
+    const hidden = (id: string, counters: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(counters).map(([k, c]) => [
+          k,
+          lens.hides(id, k) ? "[hidden]" : c,
+        ]),
+      );
+    expect(
+      playerNow(perceivePresent(sceneWorld, lens), log, viewers),
+      `${step}: ${who} brief now`,
+    ).toEqual({
+      party: viewers.flatMap((id) => {
+        const e = standing.get(id);
+        return e
+          ? [
+              {
+                id,
+                at: placeOf(e, standing),
+                counters: hidden(id, believedCounters(e, held)),
+                conditions: believedConditions(e, viewers, held, masks)
+                  .conditions,
+              },
+            ]
+          : [];
+      }),
+      here: [...standing.values()]
+        .filter(
+          (e) =>
+            e.header.kind === "npc" &&
+            perceivedBy(viewers, e, standing, w.config.party),
+        )
+        .sort((a, b) => (a.header.id < b.header.id ? -1 : 1))
+        .map((e) => ({
+          id: e.header.id,
+          conditions: believedConditions(e, viewers, held, masks).conditions,
+        })),
+    });
     // the fight: each fight line's count as the view was shown it, as the log stood then; and
     // bardo fight (and the brief's fight) from the sight of the present, against the old view
     const fights = fightLog(bare);

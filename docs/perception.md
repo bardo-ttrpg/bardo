@@ -2,7 +2,7 @@
 
 Bardo keeps one truth, the GM's, and gives each player view only what its characters perceived. This document is the rule for that. Every player view (history, scene, the sheets, search, the brief, the session draft, the fight view, the player's `check`, quests, threads, clues, tables, the oracle, and every command's reply) follows it.
 
-When an event is decided, Bardo works out once what each viewer perceived of it: the event's **sights**. A player view is built from its viewer's sights alone (ADR 0007). So the rules below are rules for that one step, not for each view.
+When an event is decided, Bardo works out once what each viewer perceived of it: the event's **sights**. A player view is built from its viewer's sights (ADR 0007). So the rules below are rules for that one step, not for each view. Most player views are pure functions of sights; the sight of the present (scene, the sheets, the fight, the brief's "Now") is worked out from the world when the view is read, and a full reply is the GM's output gated by the party's sight. ADR 0007, "The boundary today", lists which is which.
 
 The examples use the test campaign's people: Wren and Tamsin are the party; Hollis is an NPC at the inn; Orla and Bram are NPCs far off at the moor; Sister Ide is an NPC shown as "a veiled woman" until her name is learned.
 

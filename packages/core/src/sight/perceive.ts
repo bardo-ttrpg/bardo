@@ -871,6 +871,35 @@ export interface PresentWorld {
 }
 
 /**
+ * What the player view `lens` perceives of someone's conditions now, beside what its sights told
+ * it (PresentHeld): for one of its own characters, the conditions they have in the party's world;
+ * and the time left on each condition it has the latest news of.
+ */
+export function perceiveHeld(
+  world: Pick<PresentWorld, "timing" | "held">,
+  lens: Lens,
+  e: Entity,
+): PresentHeld {
+  const b = believedHeld(e, lens.viewers, world.timing, world.held);
+  const left = b.conditions.flatMap((c) => {
+    const t = b.left.get(c);
+    return t === undefined ? [] : [{ condition: c, left: t }];
+  });
+  return {
+    ...(lens.viewers.includes(e.header.id)
+      ? {
+          own: shownConditions(
+            e.header.id,
+            e.header.conditions,
+            world.timing.engine.masks,
+          ),
+        }
+      : {}),
+    ...(left.length ? { left } : {}),
+  };
+}
+
+/**
  * What the player view `lens` perceives of the present (PresentSight), worked out when the view
  * is read: the places where its characters stand, with their exits, people and things; and for
  * one character's view, its sheet and what it knows. How long a condition has left is the
@@ -885,25 +914,7 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
     ...(quantityOf(e.header) > 1 ? { stackSize: quantityOf(e.header) } : {}),
   });
   const text = (body: string) => lens.tokenize(stripGmOnly(body).trim());
-  const held = (e: Entity): PresentHeld => {
-    const b = believedHeld(e, lens.viewers, world.timing, world.held);
-    const left = b.conditions.flatMap((c) => {
-      const t = b.left.get(c);
-      return t === undefined ? [] : [{ condition: c, left: t }];
-    });
-    return {
-      ...(lens.viewers.includes(e.header.id)
-        ? {
-            own: shownConditions(
-              e.header.id,
-              e.header.conditions,
-              world.timing.engine.masks,
-            ),
-          }
-        : {}),
-      ...(left.length ? { left } : {}),
-    };
-  };
+  const held = (e: Entity) => perceiveHeld(world, lens, e);
   const byId = (a: Entity, b: Entity) => (a.header.id < b.header.id ? -1 : 1);
   const [viewer] = lens.viewers;
   const me =
@@ -937,8 +948,23 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
     };
   };
   const party = config.party.map((id) => {
-    const at = entities.get(id)?.header.at ?? null;
-    return { id, at: at !== null && lens.knows(at) ? at : null };
+    const e = entities.get(id);
+    const at = e?.header.at ?? null;
+    return {
+      id,
+      at: at !== null && lens.knows(at) ? at : null,
+      ...(e === undefined
+        ? {}
+        : {
+            counters: Object.fromEntries(
+              Object.entries(believedCounters(e, world.held)).map(([k, c]) => [
+                k,
+                lens.hides(id, k) ? HIDDEN : c,
+              ]),
+            ),
+            ...held(e),
+          }),
+    };
   });
   if (!me) {
     const places = [

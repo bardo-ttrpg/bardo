@@ -371,11 +371,13 @@ export interface SeenEvent {
  * stored. Entities are ids, and texts hold name tokens, resolved as the view names them.
  */
 export interface PresentSight {
-  readonly party: readonly {
+  readonly party: readonly (PresentHeld & {
     readonly id: string;
     /** Where they stand, when the view knows that place; else null. */
     readonly at: string | null;
-  }[];
+    /** Their counters as the party believes them (never a --gm change), a secret one hidden. */
+    readonly counters?: Readonly<Record<string, string | number | boolean>>;
+  })[];
   readonly scenes: readonly PresentScene[];
   readonly sheet?: PresentSheet;
   readonly knowledge?: readonly {

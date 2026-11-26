@@ -2,7 +2,7 @@
 
 Every player view used to start from the GM's full event and hide what it must: history, `--as`, search, the brief, the session draft, replies, undo lines, the re-roll mark, fight counts and stall counts each did their own hiding, in about a dozen places. M10 took fifteen review rounds, and each found a new leak, because a new field or a new view could slip past one of them, and each patch added code where the next leak could hide.
 
-Now, when an event is decided, one function in core (`perceive`) works out what each viewer perceived of it, in that viewer's terms: its **sights**. They are stored with the event. Every player view is a pure function of its viewer's sights (and the campaign's public settings: the clock, the modules, the calendar), and the code that builds player views cannot import events, the store, entity files or GM modules; a lint rule enforces that. Noninterference then holds by construction: two runs that give a viewer the same sights give it the same views. The rules for what a viewer perceives are in `docs/perception.md`.
+Now, when an event is decided, one function in core (`perceive`) works out what each viewer perceived of it, in that viewer's terms: its **sights**. They are stored with the event. The player views are built from their viewer's sights (and the campaign's public settings: the clock, the modules, the calendar), and the code that builds them (`packages/core/src/playerView/`) cannot import events, the store, entity files or GM modules; a test enforces that. Where a view is a pure function of sights, noninterference holds by construction: two runs that give a viewer the same sights give it the same views. "The boundary today", below, says which views are, and which are guarded by the twin properties instead. The rules for what a viewer perceives are in `docs/perception.md`.
 
 ## Considered options
 
@@ -21,3 +21,22 @@ Now, when an event is decided, one function in core (`perceive`) works out what 
 - A viewer's beliefs are folds over its sights: re-roll keys, places visited, people met, counters, conditions (each sight carries the condition news its viewer had: changes witnessed, meetings, what it was told), stall counts and fight counts. Open facts and names learned are still read from the change history and the knowledge store; properties prove their folds over sights (`facts`, `learned`, `forgets`) equal.
 - The present is no event: what a viewer perceives now (where its characters stand, the place, its exits, the people and things there, its sheet, the running fight) is a sight of the present, worked out by `perceive` when a view is read and never stored. Scene, the sheets and the fight view render it with the beliefs folded from the sight log.
 - Logs written before this change are never rewritten.
+
+## The boundary today
+
+**Pure functions of sights** (`playerView/`, behind the import rule), from the viewer's sight log, the sight of the present (below) and a namer:
+
+- history: its events, `--rolls`, `--json`, the undone marks and the REROLL warnings;
+- the player's session draft; the recap's leak check's party texts;
+- search's history matches and the entities a view knows from what it saw (scene, the sheets, search);
+- the brief's "Since the session began" and its "Now" (where the view's characters stand, their counters and conditions, the people there);
+- undo's reply and refusals; check's stall counts and REROLL warnings; the re-roll probes of the roll, table and oracle replies;
+- the beliefs folded from sights: re-roll keys, counters, conditions (and the condition reply's `Conditions:` list), stall counts; facts and names are proven equal to their folds, not read from them;
+- scene, `scene --as`, the sheet, `bardo fight` and the brief's fight, which render the sight of the present with the folds;
+- which of an event's replies is full and which is the unseen reply, the witnesses and giver a full one names, and the firings it lists.
+
+**Built from the present** (`perceivePresent`, `perceiveFight` in `sight/perceive.ts`): the sight of the present is worked out from the whole world when a view is read. What it keeps is guarded by the twin properties and the differential test, not by the import rule.
+
+**Gated, not built**: the full reply of a change the party perceived (`give`, `set`, `record`, `tell`, `distrust`, `learn`, `counter`, `condition`, the fight commands, `time advance`, `move`, `travel`, `roll`, `table roll`) is the GM's plan output, shown through the party's lens once its stored sight says the party read the event's own line, with its witnesses, giver and firings filtered by that sight. The twin properties compare those replies; the import rule cannot. At runtime the namer a player view gets is the whole lens, which a cast could reach past.
+
+`--gm` views and `--gm-reply` replies are the GM's and outside the boundary. What is left to move is listed for M15 in the private known issues.

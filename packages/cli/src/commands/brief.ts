@@ -2,15 +2,12 @@ import {
   answerOf,
   BRIEF_WORDS,
   type BriefSection,
-  believedConditions,
-  believedCounters,
   briefText,
   type Claim,
   clockView,
   clueList,
   composeBrief,
   defaultEngine,
-  type Entity,
   eventContext,
   eventFor,
   factHistory,
@@ -35,8 +32,10 @@ import {
   parseEngine,
   perceivedBy,
   perceiveFight,
+  perceivePresent,
   placeOf,
   playerFight,
+  playerNow,
   questLine,
   questList,
   readSessionZero,
@@ -182,25 +181,6 @@ export const brief = Command.make(
           ),
         ];
         const name = (id: string) => lens.display(id).name;
-        const conditionsOf = (e: Entity) =>
-          gm
-            ? e.header.conditions
-            : believedConditions(e, lens.viewers, held, engine.masks)
-                .conditions;
-        for (const id of viewers) {
-          const e = standing.get(id);
-          if (!e) continue;
-          const counters = Object.fromEntries(
-            Object.entries(
-              gm ? e.header.counters : believedCounters(e, held),
-            ).map(([k, c]) => [k, lens.hides(id, k) ? HIDDEN : c]),
-          );
-          const cs = conditionsOf(e);
-          const at = placeOf(e, standing);
-          now.push(
-            `${name(id)}${at ? ` at ${name(at)}` : " (nowhere)"}${Object.keys(counters).length ? `: ${kv(counters)}` : ""}${cs.length ? ` [${cs.join(", ")}]` : ""}`,
-          );
-        }
         const present = [...standing.values()]
           .filter(
             (e) =>
@@ -208,12 +188,62 @@ export const brief = Command.make(
               perceivedBy(viewers, e, standing, config.party),
           )
           .sort((a, b) => (a.header.id < b.header.id ? -1 : 1));
-        for (const e of present) {
-          const cs = conditionsOf(e);
+        // a player view's "Now" is its sight of the present and the beliefs its sights fold to
+        // (ADR 0007); the GM's is the truth
+        const seen = gm
+          ? {
+              party: viewers.flatMap((id) => {
+                const e = standing.get(id);
+                return e
+                  ? [
+                      {
+                        id,
+                        at: placeOf(e, standing),
+                        counters: Object.fromEntries(
+                          Object.entries(e.header.counters).map(([k, c]) => [
+                            k,
+                            lens.hides(id, k) ? HIDDEN : c,
+                          ]),
+                        ),
+                        conditions: e.header.conditions,
+                      },
+                    ]
+                  : [];
+              }),
+              here: present.map((e) => ({
+                id: e.header.id,
+                conditions: e.header.conditions,
+              })),
+            }
+          : playerNow(
+              perceivePresent(
+                {
+                  config,
+                  entities: standing,
+                  claims: v.claims,
+                  facts: factHistory(v.gate.events),
+                  held,
+                  timing: { engine, minutesPerDay: minutesPerDay(calendar) },
+                },
+                lens,
+              ),
+              sightLogOf(lens, {
+                events: v.events,
+                dice: v.dice,
+                claims: v.claims,
+              }),
+              viewers,
+            );
+        for (const p of seen.party) {
+          const cs = p.conditions;
           now.push(
-            `Here: ${name(e.header.id)}${cs.length ? ` [${cs.join(", ")}]` : ""}`,
+            `${name(p.id)}${p.at ? ` at ${name(p.at)}` : " (nowhere)"}${Object.keys(p.counters).length ? `: ${kv(p.counters)}` : ""}${cs.length ? ` [${cs.join(", ")}]` : ""}`,
           );
         }
+        for (const h of seen.here)
+          now.push(
+            `Here: ${name(h.id)}${h.conditions.length ? ` [${h.conditions.join(", ")}]` : ""}`,
+          );
         sections.push({ title: "Now", lines: now, priority: 1 });
         // a player view's fight is its sight of the present, as bardo fight shows it (ADR 0007)
         const fight =

@@ -93,3 +93,35 @@ export function playerScene(
     knowledge: present.knowledge ?? [],
   });
 }
+
+/**
+ * The brief's "Now" of a player view, from the sight of the present and its sight log alone: each
+ * of `members` with where they stand, their counters and their conditions as the view believes
+ * them (seenConditions), and the people outside the party where they stand, with theirs.
+ */
+export function playerNow(
+  present: PresentSight,
+  log: readonly SeenEvent[],
+  members: readonly string[],
+) {
+  const conditionsOf = seenConditions(log, members);
+  const here = new Map<string, PresentHeld>();
+  for (const s of present.scenes)
+    for (const p of s.present) if (p.kind === "npc") here.set(p.id, p);
+  return {
+    party: present.party
+      .filter((p) => members.includes(p.id) && p.counters !== undefined)
+      .map((p) => ({
+        id: p.id,
+        at: p.at,
+        counters: p.counters ?? {},
+        conditions: conditionsOf(p.id, p.own).conditions,
+      })),
+    here: [...here]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([id, h]) => ({
+        id,
+        conditions: conditionsOf(id, h.own).conditions,
+      })),
+  };
+}
