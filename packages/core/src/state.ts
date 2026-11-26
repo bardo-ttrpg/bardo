@@ -1,6 +1,7 @@
 import { isValidId } from "./campaign/path.ts";
 import { isRecord } from "./guards.ts";
 import { sha256Hex } from "./hash.ts";
+import { MAX_CLOCKS, type ProgressClock, parseClock } from "./story/clocks.ts";
 import { COMMENT_MARK, LINE_CONTROL } from "./text.ts";
 
 /** The furthest the world clock may run, in minutes since the campaign's start. */
@@ -110,6 +111,8 @@ export interface EngineState {
   readonly masks?: readonly Mask[];
   /** The timed conditions learn --condition told of, until their told time runs out. */
   readonly told?: readonly Told[];
+  /** The progress clocks (story/clocks.ts). */
+  readonly clocks?: readonly ProgressClock[];
 }
 
 export const EMPTY_SCHEDULE: Schedule = { next: 1, pending: [] };
@@ -339,6 +342,16 @@ export function parseEngine(o: unknown): EngineState | null {
       told.push(p);
     }
   }
+  const clocks: ProgressClock[] = [];
+  if (o.clocks !== undefined) {
+    if (!Array.isArray(o.clocks) || o.clocks.length > MAX_CLOCKS) return null;
+    for (const c of o.clocks) {
+      const p = parseClock(c);
+      if (!p) return null;
+      clocks.push(p);
+    }
+    if (new Set(clocks.map((c) => c.id)).size !== clocks.length) return null;
+  }
   return {
     clock: o.clock,
     fight,
@@ -346,6 +359,7 @@ export function parseEngine(o: unknown): EngineState | null {
     ...(timers.length ? { timers } : {}),
     ...(masks.length ? { masks } : {}),
     ...(told.length ? { told } : {}),
+    ...(clocks.length ? { clocks } : {}),
   };
 }
 
@@ -356,6 +370,7 @@ export type EngineFields = {
   readonly timers?: readonly Timer[];
   readonly masks?: readonly Mask[];
   readonly told?: readonly Told[];
+  readonly clocks?: readonly ProgressClock[];
 };
 
 /** The canonical JSON of the engine part: the clock, then the fight and schedule if any. */
@@ -371,6 +386,7 @@ export function engineFields(e: EngineState): EngineFields {
     ...(e.timers?.length ? { timers: e.timers } : {}),
     ...(e.masks?.length ? { masks: e.masks } : {}),
     ...(e.told?.length ? { told: e.told } : {}),
+    ...(e.clocks?.length ? { clocks: e.clocks } : {}),
   };
 }
 
@@ -399,6 +415,7 @@ const KNOWN = new Set([
   "timers",
   "masks",
   "told",
+  "clocks",
 ]);
 
 /**

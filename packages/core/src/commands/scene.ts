@@ -1,7 +1,16 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { quantityOf, type Scalar } from "../entity/entityFile.ts";
+import { profileLine } from "../entity/profile.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import { visibleClaims } from "../knowledge/knowledge.ts";
+import {
+  type Attitude,
+  bondsIn,
+  membershipsIn,
+  PARTY_KEY,
+  withoutBonds,
+} from "../playerView/bonds.ts";
+import { PRESENT_BONDS } from "../playerView/scene.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
 import type { EngineState, Timer } from "../state.ts";
 import { shownTimer } from "../time/masks.ts";
@@ -21,6 +30,7 @@ import {
   type ViewSpec,
 } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
+import { hiddenFactions } from "./faction.ts";
 import { believedFacts, type factHistory } from "./set.ts";
 import {
   beliefsWithoutTruth,
@@ -183,6 +193,21 @@ const heldOf = (
   return { conditions, ...(left.length ? { timeLeft: left } : {}), ...sees };
 };
 
+/** A faction someone is a member of, as a scene shows it. */
+export interface SceneMembership {
+  readonly faction: string;
+  readonly factionName: string;
+  readonly rank: string | null;
+}
+
+/** One bond as a scene shows it, its toward named as the view knows it. */
+export interface SceneBond {
+  readonly toward: string;
+  readonly towardName: string;
+  readonly attitude: Attitude | null;
+  readonly note?: string;
+}
+
 export interface SceneRef {
   readonly id?: string;
   readonly name: string;
@@ -205,6 +230,10 @@ export interface PlaceScene {
       readonly secret?: Record<string, Scalar>;
       readonly text?: string;
       readonly gmText?: string;
+      /** The GM view's: their profile, as one capped line. */
+      readonly profile?: string;
+      /** Their bonds, toward the party first, capped (PRESENT_BONDS). */
+      readonly bonds?: readonly SceneBond[];
     })[];
   readonly things: readonly (SceneRef & { readonly holder?: string })[];
 }
@@ -224,6 +253,18 @@ export interface SceneView {
     readonly facts: Record<string, Scalar>;
     readonly counters: Record<string, Scalar>;
     readonly carrying: readonly SceneRef[];
+    readonly bonds?: readonly SceneBond[];
+    readonly memberOf?: readonly SceneMembership[];
+    /** Of a character's sheet: what the factions the view knows think of them and the party. */
+    readonly reputation?: readonly {
+      readonly faction: string;
+      readonly factionName: string;
+      readonly bonds: readonly SceneBond[];
+    }[];
+    /** The GM view's: their profile. */
+    readonly profile?: Readonly<Record<string, string>>;
+    /** A party character's own, in a player view: their profile's text, field by field. */
+    readonly profileNotes?: readonly string[];
   };
   readonly knowledge?: readonly {
     readonly id: string;
@@ -241,6 +282,8 @@ export interface SceneView {
   }[];
 }
 
+/** How long the one line of a present person's profile is, in scene --gm and brief --gm. */
+export const PRESENT_PROFILE = 160;
 const strip = (text: string) => stripGmOnly(text).trim();
 const gmPart = (body: string) => {
   const gm = gmOnlyProse(body);
@@ -253,6 +296,35 @@ const values = (lens: Lens, o: Readonly<Record<string, Scalar>>) =>
       Object.entries(o).map(([k, v]) => [k, lens.redactValue(v)]),
     ),
   );
+/** The GM view's bonds of `e`: the truth, toward the party first, `max` of them. */
+const gmBonds = (
+  e: Entity,
+  lens: Lens,
+  party: readonly string[],
+  hide: ReadonlySet<string>,
+  max = Number.POSITIVE_INFINITY,
+): { bonds?: SceneBond[]; memberOf?: SceneMembership[] } => {
+  const memberOf = membershipsIn(e.header.facts, hide).map((m) => ({
+    faction: m.faction,
+    factionName: lens.display(m.faction).name,
+    rank: m.rank,
+  }));
+  const bonds = bondsIn(e.header.facts, party, hide)
+    .slice(0, max)
+    .map((b) => ({
+      toward: b.toward,
+      towardName:
+        b.toward === PARTY_KEY ? "the party" : lens.display(b.toward).name,
+      attitude: b.attitude,
+      ...(b.note === undefined ? {} : { note: b.note }),
+    }));
+  return {
+    ...(bonds.length ? { bonds } : {}),
+    ...(memberOf.length && max === Number.POSITIVE_INFINITY
+      ? { memberOf }
+      : {}),
+  };
+};
 const byId = (a: Entity, b: Entity) => (a.header.id < b.header.id ? -1 : 1);
 
 const refOf =
@@ -275,6 +347,7 @@ function placeScene(
   history: HeldHistory,
   party: readonly string[],
   timing?: SceneTiming,
+  hide: ReadonlySet<string> = new Set(),
 ): PlaceScene {
   const ref = refOf(lens);
   const gm = lens.kind === "gm";
@@ -315,6 +388,10 @@ function placeScene(
         text: strip(e.body),
         ...(gm ? gmPart(e.body) : {}),
         ...secretOf(e),
+        ...(gm ? gmBonds(e, lens, party, hide, PRESENT_BONDS) : {}),
+        ...(gm && e.header.profile && profileLine(e.header.profile)
+          ? { profile: profileLine(e.header.profile, PRESENT_PROFILE) }
+          : {}),
         ...heldOf(e, lens, timing, history, party),
       })),
     things: here.filter((e) => e.header.kind === "thing").map(ref),
@@ -407,6 +484,7 @@ export function sceneView(
           history,
           config.party,
           world.timing,
+          hiddenFactions(config, entities),
         ),
       ),
     });
@@ -450,12 +528,18 @@ export function sceneView(
         history,
         config.party,
         world.timing,
+        hiddenFactions(config, entities),
       ),
     ],
     sheet: {
       id,
       name: me.header.name,
-      facts: sheetValues(lens.view === "gm" ? me.header.facts : believed),
+      facts: withoutBonds(
+        sheetValues(lens.view === "gm" ? me.header.facts : believed),
+      ),
+      ...(lens.view === "gm"
+        ? gmBonds(me, lens, config.party, hiddenFactions(config, entities))
+        : {}),
       // A party character's counters as the party believes them: never a --gm change (views/held.ts).
       counters: sheetValues(
         lens.view !== "gm" && config.party.includes(id)
@@ -463,6 +547,9 @@ export function sceneView(
           : me.header.counters,
       ),
       carrying,
+      ...(me.header.profile && lens.view === "gm"
+        ? { profile: { ...me.header.profile } }
+        : {}),
       ...(Object.keys(belief).length ? { sheetBelief: belief } : {}),
       ...heldOf(me, lens, world.timing, history, config.party),
     },

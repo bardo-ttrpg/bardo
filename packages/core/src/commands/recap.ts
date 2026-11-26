@@ -246,6 +246,10 @@ export function recapSources(
   for (const e of world.entities.values()) {
     const h = e.header;
     prose.push(gmOnlyProse(e.body));
+    // a profile is the GM's, but a party character's, which is the party's to read
+    (lens.party.includes(h.id) ? party : prose).push(
+      ...Object.values(h.profile ?? {}),
+    );
     const met = world.known.has(h.id);
     const believed = believedFacts(e, lens.viewers, world.facts, world.claims);
     for (const [k, v] of Object.entries(h.facts)) {

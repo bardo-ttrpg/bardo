@@ -65,6 +65,15 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   roll: SECRET_REPLY,
   "table roll": SECRET_REPLY,
   set: SECRET_REPLY,
+  // M11: a profile is the GM's: --gm shows an NPC's
+  profile: VIEW,
+  // M11: a bond's --gm is a secret change; without an attitude, bond shows bonds and --gm is the
+  // GM's view of them
+  bond: SECRET_REPLY,
+  faction: VIEW,
+  "faction show": VIEW,
+  "faction join": SECRET_REPLY,
+  "faction leave": SECRET_REPLY,
   record: SECRET_REPLY,
   // changes with no secret form: --gm is not accepted, --gm-reply is the GM's full reply
   "time advance": REPLY,
@@ -101,7 +110,8 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "thread close": NONE,
   "thread reopen": NONE,
   "clue found": NONE,
-  add: NONE,
+  // M11: add faction --gm, a faction the party has not heard of
+  add: SECRET,
   rules: NONE,
   "rules add": NONE,
   "rules approve": NONE,

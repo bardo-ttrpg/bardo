@@ -21,6 +21,7 @@ import {
   validKey,
 } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
+import { isModuleOn, moduleOffRefusal } from "../modules/enabled.ts";
 import { gmSection } from "../secrets.ts";
 import { hasControl, utf8Length } from "../text.ts";
 import {
@@ -47,6 +48,8 @@ export interface AddInput {
   readonly gmText?: string | undefined;
   /** A thing only: how many there are, when more than one. */
   readonly quantity?: number | undefined;
+  /** A faction only: one the party has not heard of. */
+  readonly gm?: boolean;
 }
 
 export interface AddWorld {
@@ -294,7 +297,19 @@ export function decideAdd(
 
   const warnings: Warning[] = [];
   let at: string | null = null;
+  if (input.kind === "faction" && !isModuleOn(world.config, "factions"))
+    return moduleOffRefusal("factions");
+  if (input.gm === true && input.kind !== "faction")
+    return refuse(
+      "USAGE",
+      "Only a faction is added with --gm: one the party has not heard of.",
+    );
   if (input.at !== undefined) {
+    if (input.kind === "faction")
+      return refuse(
+        "BAD_LOCATION",
+        "A faction stands nowhere: it has no --at.",
+      );
     if (input.kind === "place")
       return refuse(
         "BAD_LOCATION",
@@ -401,10 +416,13 @@ export function decideAdd(
       content: serializeConfig({ ...world.config, party }),
     });
   }
+  const faction = input.kind === "faction";
   return plan({
-    command: "add",
+    command: faction ? "faction" : "add",
     summary: `Added ${input.kind} ${id}${at ? ` at ${at}` : ""}`,
-    data: { kind: input.kind, id, at },
+    data: faction
+      ? { action: "add", kind: input.kind, id, at, gm: input.gm === true }
+      : { kind: input.kind, id, at },
     changes,
     output: {
       kind: input.kind,

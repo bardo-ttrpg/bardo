@@ -141,6 +141,7 @@ export const TRACKED_FOLDERS = [
   "npcs",
   "places",
   "things",
+  "factions",
   "knowledge",
   "sessions",
   "rules",
@@ -228,12 +229,22 @@ export function checkCampaign(input: CheckInput): CheckReport {
       if (!header) {
         warn(
           "NOT_AN_ENTITY",
-          "This file has no bardo: header, so Bardo ignores it.",
+          folder === "factions"
+            ? "This file has no bardo: header, so Bardo ignores it. factions/ is where the factions module keeps its factions: move it elsewhere."
+            : "This file has no bardo: header, so Bardo ignores it.",
           f.path,
         );
         continue;
       }
-      if (header.kind !== kind)
+      // a campaign from before the factions module may hold a factions/ folder of its own: a
+      // file of another kind there reads as it always did, with a notice
+      if (header.kind !== kind && folder === "factions")
+        warn(
+          "FACTIONS_FOLDER",
+          `factions/ is where the factions module keeps its factions, and this is a ${header.kind}: move it to ${folderFor(header.kind)}/ (fix every at: and exit that names it).`,
+          f.path,
+        );
+      else if (header.kind !== kind)
         err(
           "WRONG_FOLDER",
           `A ${header.kind} belongs in ${folderFor(header.kind)}/.`,

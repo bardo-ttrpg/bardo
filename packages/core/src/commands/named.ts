@@ -8,6 +8,8 @@ const NAMING_KEYS = [
   "target",
   "vs",
   "id",
+  "toward",
+  "faction",
   "teller",
   "listener",
   "holder",

@@ -1,4 +1,5 @@
 import type { CampaignConfig } from "../campaign/config.ts";
+import { type Ticked, tickClocks } from "../commands/clock.ts";
 import type { FileWrite } from "../commands/plan.ts";
 import { knowledgeWrite } from "../commands/record.ts";
 import { appendSessionLine, sessionPath } from "../commands/session.ts";
@@ -7,6 +8,7 @@ import { claimId } from "../knowledge/claimsFromEvents.ts";
 import { type Claim, eventId, type Ref } from "../knowledge/knowledge.ts";
 import { MAX_RECORD_WITNESSES } from "../knowledge/witnesses.ts";
 import type { Consequence, EngineState } from "../state.ts";
+import type { ProgressClock } from "../story/clocks.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 
 /**
@@ -39,14 +41,51 @@ export interface Deferred {
 export function dueBy(
   pending: readonly Consequence[],
   to: number,
-): { fire: Consequence[]; keep: Consequence[]; deferred: Deferred } {
-  const due = pending.filter((c) => c.due <= to).sort(byDue);
-  const open = due.filter((c) => !c.gm);
-  const gm = due.filter((c) => c.gm);
-  const fire = [
+  clocks: readonly ProgressClock[] = [],
+): {
+  fire: Consequence[];
+  keep: Consequence[];
+  deferred: Deferred;
+  /** The progress clocks whose --every spans tick now (one item each, in the caps). */
+  tick: ReadonlySet<string>;
+} {
+  // a clock with --every whose span ended is one more item due, in the schedule of its kind: a
+  // GM clock's in the GM's, a public one's in the public one's
+  type Item =
+    | { readonly due: number; readonly made: number; readonly c: Consequence }
+    | {
+        readonly due: number;
+        readonly made: number;
+        readonly k: ProgressClock;
+      };
+  const items: Item[] = [
+    ...pending
+      .filter((c) => c.due <= to)
+      .map((c) => ({ due: c.due, made: c.made, c })),
+    ...clocks
+      .filter(
+        (k) =>
+          k.every !== undefined &&
+          k.next !== undefined &&
+          k.next <= to &&
+          k.value < k.segments,
+      )
+      .map((k) => ({ due: k.next ?? 0, made: k.made, k })),
+  ].sort((a, b) =>
+    "c" in a && "c" in b
+      ? byDue(a.c, b.c)
+      : a.due - b.due ||
+        a.made - b.made ||
+        ("c" in a ? -1 : "c" in b ? 1 : a.k.id < b.k.id ? -1 : 1),
+  );
+  const gmOf = (i: Item) => ("c" in i ? i.c.gm : i.k.gm === true);
+  const open = items.filter((i) => !gmOf(i));
+  const gm = items.filter(gmOf);
+  const picked = [
     ...open.slice(0, MAX_FIRED_PER_ADVANCE),
     ...gm.slice(0, MAX_FIRED_PER_ADVANCE),
-  ].sort(byDue);
+  ];
+  const fire = picked.flatMap((i) => ("c" in i ? [i.c] : [])).sort(byDue);
   const fired = new Set(fire.map((c) => c.id));
   return {
     fire,
@@ -55,6 +94,7 @@ export function dueBy(
       open: Math.max(0, open.length - MAX_FIRED_PER_ADVANCE),
       gm: Math.max(0, gm.length - MAX_FIRED_PER_ADVANCE),
     },
+    tick: new Set(picked.flatMap((i) => ("k" in i ? [i.k.id] : []))),
   };
 }
 
@@ -259,14 +299,30 @@ export function passTime(
       fired: Fired[];
       schedule: EngineState["schedule"];
       warnings: Warning[];
+      /** The progress clocks that ticked, and the clocks after (absent when there are none). */
+      ticked: Ticked[];
+      clocks?: readonly ProgressClock[];
     }
   | Refusal {
-  const { fire, keep, deferred } = dueBy(engine.schedule.pending, to);
+  const { fire, keep, deferred, tick } = dueBy(
+    engine.schedule.pending,
+    to,
+    engine.clocks ?? [],
+  );
   const r = fireConsequences(fire, engine.clock, world, ctx);
   if (isRefusal(r)) return r;
+  const clocks = tickClocks(
+    engine.clocks ?? [],
+    tick,
+    to,
+    world.config.party,
+    ctx,
+  );
   return {
     ...r,
     schedule: { ...engine.schedule, pending: keep },
     warnings: deferredWarnings(deferred),
+    ticked: clocks.ticked,
+    ...(engine.clocks?.length ? { clocks: clocks.clocks } : {}),
   };
 }

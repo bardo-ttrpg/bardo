@@ -7,7 +7,7 @@ export const add = Command.make(
   "add",
   {
     kind: Argument.Literals("kind", ENTITY_KINDS).pipe(
-      Argument.withDescription("character, npc, place or thing"),
+      Argument.withDescription("character, npc, place, thing or faction"),
     ),
     name: Argument.String("name").pipe(
       Argument.withDescription("Its name, in quotes"),
@@ -41,6 +41,12 @@ export const add = Command.make(
       Flag.withDescription("Prose under ## GM only"),
       Flag.optional,
     ),
+    gm: Flag.Boolean("gm").pipe(
+      Flag.withDescription(
+        "A faction only: one the party has not heard of (no player view shows it until they learn it)",
+      ),
+      Flag.withDefault(false),
+    ),
     quantity: Flag.Int("quantity").pipe(
       Flag.withDescription(
         "A thing only: how many (a stack, such as 3 torches)",
@@ -69,6 +75,7 @@ export const add = Command.make(
               text: opt(input.text) ?? undefined,
               gmText: opt(input.gmText) ?? undefined,
               quantity: opt(input.quantity) ?? undefined,
+              gm: input.gm,
             },
             { config, entities: map, paths },
             ctx,
@@ -85,4 +92,8 @@ export const add = Command.make(
         );
       }),
     ),
-).pipe(Command.withDescription("Add a character, NPC, place or thing"));
+).pipe(
+  Command.withDescription(
+    "Add a character, NPC, place, thing or faction (--gm: a faction the party has not heard of)",
+  ),
+);

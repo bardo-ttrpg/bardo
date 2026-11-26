@@ -416,6 +416,10 @@ describe("the setup gate", () => {
     // M10: adding a thread or a clue builds; closing, reopening and finding play (below)
     "thread",
     "clue",
+    // M11: profiles, bonds (starting relationships), factions and their members
+    "profile",
+    "bond",
+    "faction",
   ];
   const PLAY = [
     "roll",

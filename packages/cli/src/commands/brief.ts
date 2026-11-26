@@ -2,14 +2,19 @@ import {
   answerOf,
   BRIEF_WORDS,
   type BriefSection,
+  believedFacts,
+  bondsIn,
+  bondText,
   briefText,
   type Claim,
   clockView,
   clueList,
   composeBrief,
   defaultEngine,
+  type Entity,
   eventContext,
   eventFor,
+  FACTIONS,
   factHistory,
   fightStatus,
   fightView,
@@ -19,6 +24,7 @@ import {
   HIDDEN,
   hasWord,
   heldHistory,
+  hiddenFactions,
   isModuleOn,
   isRefusal,
   knownSets,
@@ -29,6 +35,8 @@ import {
   minutesPerDay,
   misconceptionsOf,
   modulesOn,
+  PARTY_KEY,
+  PRESENT_PROFILE,
   parseEngine,
   perceivedBy,
   perceiveFight,
@@ -36,6 +44,7 @@ import {
   placeOf,
   playerFight,
   playerNow,
+  profileLine,
   questLine,
   questList,
   readSessionZero,
@@ -44,6 +53,7 @@ import {
   type SearchDoc,
   type SearchKind,
   search,
+  seenBondFacts,
   seenHistory,
   seenSinceLines,
   shownEvent,
@@ -52,6 +62,7 @@ import {
   stripForPlayer,
   stripGmOnly,
   threadList,
+  towardParty,
   undoneSeqs,
 } from "@bardo/core";
 import { Effect, type Option } from "effect";
@@ -61,6 +72,7 @@ import { lensOf, lensSource } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
 import { fightLines } from "./fight.ts";
+import { peopleView } from "./people.ts";
 import { questsOf } from "./quest.ts";
 import { sessionsOf } from "./session.ts";
 import {
@@ -213,6 +225,10 @@ export const brief = Command.make(
               here: present.map((e) => ({
                 id: e.header.id,
                 conditions: e.header.conditions,
+                bonds: towardParty(
+                  bondsIn(e.header.facts, config.party),
+                  config.party,
+                ),
               })),
             }
           : playerNow(
@@ -233,6 +249,7 @@ export const brief = Command.make(
                 claims: v.claims,
               }),
               viewers,
+              config.party,
             );
         for (const p of seen.party) {
           const cs = p.conditions;
@@ -242,8 +259,24 @@ export const brief = Command.make(
         }
         for (const h of seen.here)
           now.push(
-            `Here: ${name(h.id)}${h.conditions.length ? ` [${h.conditions.join(", ")}]` : ""}`,
+            `Here: ${name(h.id)}${h.conditions.length ? ` [${h.conditions.join(", ")}]` : ""}${h.bonds.length ? `, ${h.bonds.map((b) => bondText(b, (t) => (t === PARTY_KEY ? "the party" : name(t)))).join("; ")}` : ""}`,
           );
+        // what the factions the view knows think of the party: its reputation
+        if (isModuleOn(config, FACTIONS)) {
+          const people = yield* peopleView(store, v.spec);
+          for (const f of people.factions) {
+            const rep = people
+              .bondsOf(f.header.id)
+              .filter(
+                (b) =>
+                  b.toward === PARTY_KEY || config.party.includes(b.toward),
+              );
+            if (rep.length)
+              now.push(
+                `Reputation: ${people.name(f.header.id)} is ${rep.map((b) => bondText(b, people.name)).join("; ")}`,
+              );
+          }
+        }
         sections.push({ title: "Now", lines: now, priority: 1 });
         // a player view's fight is its sight of the present, as bardo fight shows it (ADR 0007)
         const fight =
@@ -351,8 +384,9 @@ export const brief = Command.make(
               .slice(0, 3)
               .map((c) => c.asserts);
             const notes = gmOnlyProse(e.body).replace(/\s+/g, " ").trim();
+            const plays = profileLine(e.header.profile, PRESENT_PROFILE);
             people.push(
-              `${name(e.header.id)}${profile ? `: ${profile}` : ""}${notes ? `. GM notes: ${notes}` : ""}${known.length ? `. Knows: ${known.join(" ")}` : ""}`,
+              `${name(e.header.id)}${profile ? `: ${profile}` : ""}${plays ? `. Profile: ${plays}` : ""}${notes ? `. GM notes: ${notes}` : ""}${known.length ? `. Knows: ${known.join(" ")}` : ""}`,
             );
             for (const m of misconceptionsOf(
               e.header.id,
@@ -523,8 +557,23 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
       },
       lens,
     );
+    const history = factHistory(v.events);
+    const hide = hiddenFactions(v.config, v.entities);
+    const named = (t: string) =>
+      t === PARTY_KEY ? "the party" : lens.display(t).name;
+    // a person's bonds, as the view believes them; a profile, the GM's alone
+    const bondWords = (e: Entity) =>
+      bondsIn(
+        gm
+          ? e.header.facts
+          : seenBondFacts(log, e.header.id, believedFacts(e, [], history, [])),
+        [],
+        hide,
+      )
+        .map((b) => bondText(b, named))
+        .join("; ");
     for (const e of v.entities.values()) {
-      if (!known.has(e.header.id)) continue;
+      if (!known.has(e.header.id) || hide.has(e.header.id)) continue;
       const shown = lens.display(e.header.id);
       add({
         kind: "entity",
@@ -535,7 +584,14 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
           ? ""
           : [
               gm ? e.body : stripGmOnly(e.body),
-              ...(gm ? [kv(e.header.facts), kv(e.header.secret)] : []),
+              bondWords(e),
+              ...(gm
+                ? [
+                    kv(e.header.facts),
+                    kv(e.header.secret),
+                    profileLine(e.header.profile, Number.POSITIVE_INFINITY),
+                  ]
+                : []),
             ].join(" "),
       });
     }

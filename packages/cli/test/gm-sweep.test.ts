@@ -252,6 +252,57 @@ const SWEEP: Readonly<Record<string, Case>> = {
     ],
     args: ["table", "roll", "bells", "--who", "hollis", "--reason", "a sickle"],
   },
+  // M11: profiles, bonds and factions
+  "add --gm": {
+    kind: "hidden",
+    args: ["add", "faction", "The Reapers", "--id", "reapers", "--gm"],
+  },
+  "bond --gm": {
+    kind: "hidden",
+    args: [
+      "bond",
+      "hollis",
+      "wren",
+      "hostile",
+      "--gm",
+      "--note",
+      "a sickle grudge",
+    ],
+  },
+  "bond --gm-reply": {
+    kind: "reply",
+    args: ["bond", "hollis", "wren", "wary", "--reason", "a sickle"],
+  },
+  "faction --gm": { kind: "view", args: ["faction", "--gm"] },
+  "faction show --gm": {
+    kind: "view",
+    args: ["faction", "show", "the-sickle", "--gm"],
+  },
+  "faction join --gm": {
+    kind: "hidden",
+    args: [
+      "faction",
+      "join",
+      "the-sickle",
+      "hollis",
+      "--gm",
+      "--rank",
+      "reaper",
+    ],
+  },
+  "faction join --gm-reply": {
+    kind: "reply",
+    args: ["faction", "join", "the-sickle", "hollis"],
+  },
+  "faction leave --gm": {
+    kind: "hidden",
+    args: ["faction", "leave", "the-sickle", "tamsin", "--gm"],
+  },
+  "faction leave --gm-reply": {
+    kind: "reply",
+    args: ["faction", "leave", "the-sickle", "tamsin"],
+  },
+  "profile --gm": { kind: "view", args: ["profile", "hollis", "--gm"] },
   "undo --gm-reply": {
     kind: "reply",
     before: [["record", "The cultist sharpens a sickle."]],
@@ -287,6 +338,10 @@ const VIEWS: readonly (readonly string[])[] = [
   ["world"],
   ["search", "sickle"],
   ["search", "bell"],
+  ["faction"],
+  ["faction", "show", "the-sickle"],
+  ["bond", "hollis"],
+  ["bond", "tamsin"],
 ];
 
 const norm = (s: string) =>
@@ -321,6 +376,9 @@ const play = async (between: readonly (readonly string[])[]) => {
   made.push(join(dir, ".."));
   dice.n = 1;
   await must(dir, ["module", "on", "oracle"]);
+  await must(dir, ["module", "on", "factions"]);
+  await must(dir, ["add", "faction", "The Sickle", "--id", "the-sickle"]);
+  await must(dir, ["faction", "join", "the-sickle", "tamsin"]);
   await must(dir, [
     "table",
     "add",

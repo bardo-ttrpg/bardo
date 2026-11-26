@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:dad9b67030c532f2f889da2ed4be1cbb22b54e43e240b3a8c5edfcfe034afe91 -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:99777bfb98aab8f7e105a0a419e52250fbdc11e9ef127e186f5529bacbe6369d -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -233,6 +233,8 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo counter <id> <name> <+n\|-n\|=n> [--reason]` | Change a counter (hp, stress, ammo); reports 0 or below. |
 | `bardo condition <id> add\|remove <name> [--for <duration>]` | Add or remove a condition; `--for 10m` or `--for 2r` (its holder in the running fight) makes it end by itself. |
 | `bardo set <id> key=value... [--secret] [--unset <key>]... [--reveal <key>]... [--gm] [--reason] [--gm-reply]` | Set, change, unset or reveal facts after creation; whoever is there sees the open changes. |
+| `bardo bond <holder> <toward\|party> <attitude\|+n\|-n> [--note "<note>"] [--clear-note] [--reason] [--gm] [--gm-reply]` / `bardo bond <holder> [<toward>] [--as <character> \| --gm]` | How someone feels about someone, hostile to devoted; whoever is there sees it change. Their bonds as the view knows them. |
+| `bardo profile <id> [--personality] [--motive] [--goal] [--fear] [--voice] [--resources] [--methods] [--clear <field>]...` / `bardo profile <id> [--gm]` | How you play someone: an NPC's or a faction's is yours alone (`--gm` shows it); a party character's is the party's. |
 | `bardo give <thing> --to <id> [--count <n>] [--force --reason]` | Hand a thing over or put it down at a place; `--count` splits a stack; witnesses learn it. |
 | `bardo record "<text>" [--who a,b] [--gm] [--at <place>] [--gm-reply]` | Something happened; witnesses learn it. |
 | `bardo name --gm [--at <place>] [--people <id>] [--status <s>] [--family <name>] [--parent <name>] [--count <n>]` | GM only: names for a new NPC or character, from the pack's peoples. |
@@ -273,6 +275,9 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `UNKNOWN_ENTITY` | 2 | No character, NPC, place or thing has this id. |
 | `NOT_A_PLACE` | 2 | That id is not a place. |
 | `NOT_A_CHARACTER` | 2 | That id is not a character or NPC. |
+| `BAD_ATTITUDE` | 1 | An attitude is one of hostile, unfriendly, wary, neutral, friendly, loyal or devoted (-3 to +3), or a step such as +1 or -1. |
+| `PROFILE_GM_ONLY` | 2 | An NPC's profile is the GM's: show it with --gm, and never show that output to the player. |
+| `BAD_PROFILE` | 2 | The entity file holds a profile: block that this Bardo cannot read (an older campaign's own line), so Bardo will not write over it. Rename or remove that block by hand, then run bardo check --accept. |
 | `BAD_LOCATION` | 2 | A thing can be at a place or held by a character or NPC; others only at a place. |
 | `PLACE_REQUIRED` | 2 | Bardo cannot tell where this happens. Pass --at <place> or --who. |
 | `TOO_MANY_WITNESSES` | 2 | More than 32 witnesses. Name them with --who. |

@@ -73,6 +73,42 @@ export const ERROR_CODES = {
   UNKNOWN_ENTITY: ["refusal", "No character, NPC, place or thing has this id."],
   NOT_A_PLACE: ["refusal", "That id is not a place."],
   NOT_A_CHARACTER: ["refusal", "That id is not a character or NPC."],
+  UNKNOWN_FACTION: [
+    "refusal",
+    "No faction has this id (bardo faction lists them).",
+  ],
+  NOT_A_MEMBER: [
+    "refusal",
+    "They are no member of that faction, so they cannot leave it.",
+  ],
+  BAD_CLOCK: [
+    "usage",
+    "A progress clock has 2 to 12 segments, and a campaign keeps at most 100 clocks.",
+  ],
+  CLOCK_EXISTS: [
+    "refusal",
+    "A clock already has this id. Pass --id <other-id>.",
+  ],
+  UNKNOWN_CLOCK: [
+    "refusal",
+    "No progress clock has this id (bardo clock lists them).",
+  ],
+  CLOCK_FULL: [
+    "refusal",
+    "The clock is full: a tick cannot fill it again. Tick it back (a negative tick) or remove it.",
+  ],
+  BAD_ATTITUDE: [
+    "usage",
+    "An attitude is one of hostile, unfriendly, wary, neutral, friendly, loyal or devoted (-3 to +3), or a step such as +1 or -1.",
+  ],
+  PROFILE_GM_ONLY: [
+    "refusal",
+    "An NPC's profile is the GM's: show it with --gm, and never show that output to the player.",
+  ],
+  BAD_PROFILE: [
+    "refusal",
+    "The entity file holds a profile: block that this Bardo cannot read (an older campaign's own line), so Bardo will not write over it. Rename or remove that block by hand, then run bardo check --accept.",
+  ],
   BAD_LOCATION: [
     "refusal",
     "A thing can be at a place or held by a character or NPC; others only at a place.",

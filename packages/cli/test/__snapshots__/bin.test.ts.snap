@@ -29,7 +29,7 @@ SUBCOMMANDS
   quest        Quests: what the story drives toward; add, step, clue, deadline, close, list, show
   thread       Threads: open questions, promises and foreshadowing; add, close, reopen, list, show
   clue         Clues: what the party found and what it points to (--gm: every clue and its link); add, found
-  add          Add a character, NPC, place or thing
+  add          Add a character, NPC, place, thing or faction (--gm: a faction the party has not heard of)
   scene        Show where the party is, as the party knows it; --as <character> for one character, --gm for everything
   roll         Roll dice fairly and log the roll with its reason, or an approved check with --check
   rules        Named checks: add a draft, approve it after the player says yes, list, show
@@ -42,6 +42,9 @@ SUBCOMMANDS
   counter      Change a counter (hp, stress, ammo): +n, -n or =n; reports when it reaches 0 or below
   condition    Add or remove a condition (prone, frightened); --for gives it a duration
   set          Set, change, unset or reveal facts of an entity; whoever is there sees the open changes
+  profile      A person's profile: personality, motive, goal, fear, voice; the GM's (a party character's is the party's)
+  bond         A bond: how someone feels about someone (hostile to devoted); whoever is there sees it change. Without an attitude: their bonds
+  faction      The factions the view knows of, and what each thinks of the party (factions module)
   give         Hand a thing over, or put it down at a place; --count splits a stack; witnesses learn it
   record       Record what happened; everyone present learns it
   learn        One character learns (or forgets) one thing, privately

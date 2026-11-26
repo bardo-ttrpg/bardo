@@ -6,6 +6,13 @@ import type {
   SeenEvent,
 } from "../sight/sight.ts";
 import { seenConditions } from "./beliefs.ts";
+import {
+  type BondView,
+  bondsIn,
+  membershipsIn,
+  PARTY_KEY,
+  withoutBonds,
+} from "./bonds.ts";
 import { type Namer, readLine } from "./history.ts";
 
 /** How a scene names and redacts: the view's Namer, and the output's last pass over every string. */
@@ -18,7 +25,14 @@ export interface SceneNamer extends Namer {
 export interface SceneFor {
   readonly view: "party" | "character" | "gm";
   readonly members: readonly string[];
+  /** The campaign's party, whose bonds come first. */
+  readonly party?: readonly string[];
+  /** The factions it hides (the factions module is off): no bond or membership toward one shows. */
+  readonly hide?: readonly string[];
 }
+
+/** How many of a present person's bonds a scene shows, toward the party first. */
+export const PRESENT_BONDS = 4;
 
 /**
  * A player view's scene, from the sight of the present and its sight log alone
@@ -34,10 +48,18 @@ export function playerScene(
   namer: SceneNamer,
 ) {
   const conditionsOf = seenConditions(log, view.members);
+  const hide = new Set(view.hide ?? []);
   const ref = (r: PresentRef) => ({
     ...namer.display(r.id),
     kind: r.kind,
     ...(r.stackSize === undefined ? {} : { stackSize: r.stackSize }),
+  });
+  const readBond = (b: BondView) => ({
+    toward: b.toward,
+    towardName:
+      b.toward === PARTY_KEY ? "the party" : namer.display(b.toward).name,
+    attitude: b.attitude,
+    ...(b.note === undefined ? {} : { note: readLine(b.note, namer) }),
   });
   const held = (id: string, h: PresentHeld) => {
     const b = conditionsOf(id, h.own);
@@ -57,11 +79,17 @@ export function playerScene(
         ? null
         : { ...ref(s.place), text: readLine(s.place.text, namer) },
     exits: s.exits.map((x) => ({ ...ref(x), minutes: x.minutes })),
-    present: s.present.map((p) => ({
-      ...ref(p),
-      text: readLine(p.text, namer),
-      ...held(p.id, p),
-    })),
+    present: s.present.map((p) => {
+      const bonds = bondsIn(p.bonds ?? {}, view.party ?? [], hide)
+        .slice(0, PRESENT_BONDS)
+        .map((b) => readBond(b));
+      return {
+        ...ref(p),
+        text: readLine(p.text, namer),
+        ...(bonds.length ? { bonds } : {}),
+        ...held(p.id, p),
+      };
+    }),
     things: s.things.map(ref),
   });
   const party = present.party.map((p) => ({
@@ -85,9 +113,32 @@ export function playerScene(
     sheet: {
       id: sheet.id,
       name: namer.display(sheet.id).name,
-      facts: sheet.facts,
+      facts: withoutBonds(sheet.facts),
       counters: sheet.counters,
+      ...(() => {
+        const bonds = bondsIn(sheet.facts, view.party ?? [], hide).map(
+          readBond,
+        );
+        const memberOf = membershipsIn(sheet.facts, hide).map((m) => ({
+          faction: m.faction,
+          factionName: namer.display(m.faction).name,
+          rank: m.rank === null ? null : readLine(m.rank, namer),
+        }));
+        return {
+          ...(bonds.length ? { bonds } : {}),
+          ...(memberOf.length ? { memberOf } : {}),
+        };
+      })(),
       carrying: sheet.carrying.map(ref),
+      // a party character's own profile, its fields' text alone: a field's name is no word
+      // a player view prints (a secret may be "goal")
+      ...(sheet.profile === undefined
+        ? {}
+        : {
+            profileNotes: Object.values(sheet.profile).map((v) =>
+              readLine(v, namer),
+            ),
+          }),
       ...held(sheet.id, sheet),
     },
     knowledge: present.knowledge ?? [],
@@ -99,13 +150,20 @@ export function playerScene(
  * of `members` with where they stand, their counters and their conditions as the view believes
  * them (seenConditions), and the people outside the party where they stand, with theirs.
  */
+/** Of a person's bonds, those toward the party or one of `party`. */
+export const towardParty = (
+  bonds: readonly BondView[],
+  party: readonly string[],
+) => bonds.filter((b) => b.toward === PARTY_KEY || party.includes(b.toward));
+
 export function playerNow(
   present: PresentSight,
   log: readonly SeenEvent[],
   members: readonly string[],
+  party: readonly string[] = members,
 ) {
   const conditionsOf = seenConditions(log, members);
-  const here = new Map<string, PresentHeld>();
+  const here = new Map<string, PresentScene["present"][number]>();
   for (const s of present.scenes)
     for (const p of s.present) if (p.kind === "npc") here.set(p.id, p);
   return {
@@ -122,6 +180,7 @@ export function playerNow(
       .map(([id, h]) => ({
         id,
         conditions: conditionsOf(id, h.own).conditions,
+        bonds: towardParty(bondsIn(h.bonds ?? {}, party), party),
       })),
   };
 }

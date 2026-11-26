@@ -251,6 +251,8 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo counter <id> <name> <+n\|-n\|=n> [--reason]` | Change a counter (hp, stress, ammo); reports 0 or below. |
 | `bardo condition <id> add\|remove <name> [--for <duration>]` | Add or remove a condition; `--for 10m` or `--for 2r` (its holder in the running fight) makes it end by itself. |
 | `bardo set <id> key=value... [--secret] [--unset <key>]... [--reveal <key>]... [--gm] [--reason] [--gm-reply]` | Set, change, unset or reveal facts after creation; whoever is there sees the open changes. |
+| `bardo bond <holder> <toward\|party> <attitude\|+n\|-n> [--note "<note>"] [--clear-note] [--reason] [--gm] [--gm-reply]` / `bardo bond <holder> [<toward>] [--as <character> \| --gm]` | How someone feels about someone, hostile to devoted; whoever is there sees it change. Their bonds as the view knows them. |
+| `bardo profile <id> [--personality] [--motive] [--goal] [--fear] [--voice] [--resources] [--methods] [--clear <field>]...` / `bardo profile <id> [--gm]` | How you play someone: an NPC's or a faction's is yours alone (`--gm` shows it); a party character's is the party's. |
 | `bardo give <thing> --to <id> [--count <n>] [--force --reason]` | Hand a thing over or put it down at a place; `--count` splits a stack; witnesses learn it. |
 | `bardo record "<text>" [--who a,b] [--gm] [--at <place>] [--gm-reply]` | Something happened; witnesses learn it. |
 | `bardo name --gm [--at <place>] [--people <id>] [--status <s>] [--family <name>] [--parent <name>] [--count <n>]` | GM only: names for a new NPC or character, from the pack's peoples. |
@@ -267,6 +269,10 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo world routine <npc> --home <place> --slot "<from>-<to> <place> [weekdays]"...` / `--resume` | Give an NPC a daily routine; let a pinned NPC keep to it again. |
 | `bardo fight start <ids...> [--side <name>:<ids>]... [--order\|--initiative]` / `turn [--note] [--gm-reply]\|join [--side] [--reason] [--force --reason]\|leave\|end [--note]` / `bardo fight [--gm]` | Track a fight's turn order, sides and rounds; the tally at the end. |
 | `bardo fight settings [--rule <id\|none>] [--round <6s\|none>] [--defeat <"hp<=0"\|none>]` | Show or set how fights go: the combat rule, a round's length on the clock, the defeat rule. |
+| `bardo add faction "<name>" [--id <id>] [--gm]` | A faction: the world's, standing nowhere (`--gm`: one the party has not heard of). |
+| `bardo faction [--as <character> \| --gm]` / `bardo faction show <id>` | The factions the view knows of and their reputation; one with its members and bonds. |
+| `bardo faction join <faction> <member> [--rank "<rank>"] [--gm] [--gm-reply]` | Someone joins a faction; whoever is with them sees it; `--gm` makes a secret member (a spy). |
+| `bardo faction leave <faction> <member> [--gm] [--gm-reply]` | Someone leaves a faction; `--gm`: nobody sees it. |
 | `bardo oracle "<question>" --odds certain\|likely\|even\|unlikely\|impossible [--gm]` | Ask a yes-or-no question nobody at the table knows the answer to; logged like a roll. |
 
 ## Errors
@@ -292,6 +298,11 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `UNKNOWN_ENTITY` | 2 | No character, NPC, place or thing has this id. |
 | `NOT_A_PLACE` | 2 | That id is not a place. |
 | `NOT_A_CHARACTER` | 2 | That id is not a character or NPC. |
+| `UNKNOWN_FACTION` | 2 | No faction has this id (bardo faction lists them). |
+| `NOT_A_MEMBER` | 2 | They are no member of that faction, so they cannot leave it. |
+| `BAD_ATTITUDE` | 1 | An attitude is one of hostile, unfriendly, wary, neutral, friendly, loyal or devoted (-3 to +3), or a step such as +1 or -1. |
+| `PROFILE_GM_ONLY` | 2 | An NPC's profile is the GM's: show it with --gm, and never show that output to the player. |
+| `BAD_PROFILE` | 2 | The entity file holds a profile: block that this Bardo cannot read (an older campaign's own line), so Bardo will not write over it. Rename or remove that block by hand, then run bardo check --accept. |
 | `BAD_LOCATION` | 2 | A thing can be at a place or held by a character or NPC; others only at a place. |
 | `PLACE_REQUIRED` | 2 | Bardo cannot tell where this happens. Pass --at <place> or --who. |
 | `TOO_MANY_WITNESSES` | 2 | More than 32 witnesses. Name them with --who. |

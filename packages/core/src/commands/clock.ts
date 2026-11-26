@@ -1,0 +1,364 @@
+import type { CampaignConfig } from "../campaign/config.ts";
+import { isValidId, slugify } from "../campaign/path.ts";
+import { type Refusal, refuse } from "../errors.ts";
+import type { FactChange } from "../log/factChanges.ts";
+import {
+  clockLine,
+  clockValue,
+  MAX_CLOCKS,
+  MAX_SEGMENTS,
+  MIN_SEGMENTS,
+  PROGRESS_KEY,
+  type ProgressClock,
+  validClockName,
+} from "../story/clocks.ts";
+import type { CalendarDef } from "../time/calendar.ts";
+import { minutesPerDay } from "../time/calendar.ts";
+import { formatDuration, parseDuration } from "../time/duration.ts";
+import type { CommitContext, Entity, Knowledge } from "../world.ts";
+import { engineOf, type Noop, type Plan, plan, validLine } from "./plan.ts";
+import { type Beliefs, believedAt, type Seen } from "./set.ts";
+
+export interface ClockWorld {
+  readonly config: CampaignConfig;
+  readonly entities: ReadonlyMap<string, Entity>;
+  readonly calendar: CalendarDef | null;
+  readonly quests: readonly { readonly id: string }[];
+  readonly threads: readonly { readonly id: string }[];
+  readonly facts?: ReadonlyMap<string, readonly Seen[]>;
+  readonly knowledge?: (holder: string) => Knowledge;
+}
+
+/** Who sees a clock's change: the party, for a public clock's change without --gm; else nobody. */
+const seers = (c: ProgressClock, gm: boolean, party: readonly string[]) =>
+  c.gm || gm ? [] : [...party];
+
+/** The change of a clock's value as a fact (`<id>#progress`), with what the party believed. */
+const progressChange = (
+  c: ProgressClock,
+  after: number,
+  world: ClockWorld,
+  seq: number,
+): FactChange => {
+  const party = world.config.party;
+  const beliefs: Beliefs = {
+    facts: world.facts ?? new Map(),
+    claims: party.flatMap((x) => world.knowledge?.(x).claims ?? []),
+  };
+  return {
+    key: PROGRESS_KEY,
+    before: c.value,
+    after,
+    secret: false,
+    believed: believedAt(c.id, PROGRESS_KEY, party, beliefs, seq, c.value),
+  };
+};
+
+export interface ClockAddInput {
+  readonly name: string;
+  readonly segments: number;
+  readonly id: string | null;
+  readonly quest: string | null;
+  readonly faction: string | null;
+  readonly thread: string | null;
+  readonly every: string | null;
+  readonly gm: boolean;
+}
+
+/** `bardo clock add`: a clock of 2 to 12 segments, public unless --gm, attached or not. */
+export function decideClockAdd(
+  input: ClockAddInput,
+  world: ClockWorld,
+  ctx: CommitContext,
+): Plan<ProgressClock> | Refusal {
+  const engine = engineOf(ctx);
+  const clocks = engine.clocks ?? [];
+  if (!validClockName(input.name) || !validLine(input.name, 200))
+    return refuse(
+      "BAD_TEXT",
+      "A clock's name is one line of up to 200 characters.",
+    );
+  if (
+    !Number.isSafeInteger(input.segments) ||
+    input.segments < MIN_SEGMENTS ||
+    input.segments > MAX_SEGMENTS
+  )
+    return refuse(
+      "BAD_CLOCK",
+      `A clock has ${MIN_SEGMENTS} to ${MAX_SEGMENTS} segments.`,
+    );
+  if (clocks.length >= MAX_CLOCKS)
+    return refuse(
+      "BAD_CLOCK",
+      `A campaign keeps at most ${MAX_CLOCKS} clocks.`,
+      "Remove one first: bardo clock remove <id>.",
+    );
+  if (input.quest !== null && !world.quests.some((q) => q.id === input.quest))
+    return refuse("UNKNOWN_QUEST", `No quest has the id “${input.quest}”.`);
+  if (
+    input.thread !== null &&
+    !world.threads.some((t) => t.id === input.thread)
+  )
+    return refuse("UNKNOWN_THREAD", `No thread has the id “${input.thread}”.`);
+  if (
+    input.faction !== null &&
+    world.entities.get(input.faction)?.header.kind !== "faction"
+  )
+    return refuse(
+      "UNKNOWN_FACTION",
+      `No faction has the id “${input.faction}”.`,
+    );
+  let every: number | null = null;
+  if (input.every !== null) {
+    const d = parseDuration(input.every, minutesPerDay(world.calendar));
+    if (!d.ok || d.minutes < 1)
+      return refuse(
+        "BAD_DURATION",
+        "--every takes a span on the clock, such as 1d or 6h.",
+      );
+    every = d.minutes;
+  }
+  const taken = new Set(clocks.map((c) => c.id));
+  let id: string;
+  if (input.id !== null) {
+    if (!isValidId(input.id))
+      return refuse("BAD_ID", `“${input.id}” cannot be an id.`);
+    if (taken.has(input.id))
+      return refuse(
+        "CLOCK_EXISTS",
+        `A clock already has the id “${input.id}”.`,
+      );
+    id = input.id;
+  } else {
+    const base = (slugify(input.name) ?? `clock${ctx.seq}`).slice(0, 56);
+    id = base;
+    for (let n = 2; taken.has(id) || !isValidId(id); n++) id = `${base}-${n}`;
+  }
+  const made: ProgressClock = {
+    id,
+    name: input.name,
+    segments: input.segments,
+    value: 0,
+    made: ctx.seq,
+    ...(input.gm ? { gm: true as const } : {}),
+    ...(every === null ? {} : { every, next: engine.clock + every }),
+    ...(input.quest === null ? {} : { quest: input.quest }),
+    ...(input.faction === null ? {} : { faction: input.faction }),
+    ...(input.thread === null ? {} : { thread: input.thread }),
+  };
+  const day = minutesPerDay(world.calendar);
+  return plan({
+    command: "clock",
+    summary: `Clock ${input.name}: ${clockValue(0, input.segments)}${every === null ? "" : `, a segment every ${formatDuration(every, day)}`}${input.gm ? " [GM]" : ""}`,
+    data: {
+      action: "add",
+      id,
+      name: input.name,
+      segments: input.segments,
+      gm: input.gm,
+      ...(every === null ? {} : { every }),
+      changes: [
+        {
+          key: PROGRESS_KEY,
+          before: null,
+          after: 0,
+          secret: false,
+        } satisfies FactChange,
+      ],
+      witnesses: input.gm ? [] : [...world.config.party],
+    },
+    state: { ...engine, clocks: [...clocks, made] },
+    output: made,
+  });
+}
+
+export interface ClockTickOutput {
+  readonly clock: ProgressClock;
+  readonly before: number;
+  readonly filled: boolean;
+}
+
+/**
+ * `bardo clock tick`: n segments (negative ones take it back). Ticking a full clock refuses; the
+ * tick that fills it records the fill, once. A --gm tick, and any tick of a GM clock, teaches
+ * nobody: the party keeps the value it last saw.
+ */
+export function decideClockTick(
+  input: {
+    readonly id: string;
+    readonly n: number;
+    readonly reason: string | null;
+    readonly gm: boolean;
+  },
+  world: ClockWorld,
+  ctx: CommitContext,
+): Plan<ClockTickOutput> | Noop<ClockTickOutput> | Refusal {
+  const engine = engineOf(ctx);
+  const clocks = engine.clocks ?? [];
+  const c = clocks.find((x) => x.id === input.id);
+  if (!c) return refuse("UNKNOWN_CLOCK", `No clock has the id “${input.id}”.`);
+  if (
+    !Number.isSafeInteger(input.n) ||
+    input.n === 0 ||
+    Math.abs(input.n) > MAX_SEGMENTS
+  )
+    return refuse(
+      "USAGE",
+      "A tick is a whole number of segments, such as 1, 2 or -1.",
+    );
+  if (input.reason !== null && !validLine(input.reason, 200))
+    return refuse(
+      "BAD_TEXT",
+      "--reason must be one line of up to 200 characters.",
+    );
+  if (input.n > 0 && c.value >= c.segments)
+    return refuse(
+      "CLOCK_FULL",
+      `${c.name} is full (${c.value}/${c.segments}).`,
+      "Tick it back with a negative tick (bardo clock tick <id> -1), or remove it.",
+    );
+  const after = Math.max(0, Math.min(c.segments, c.value + input.n));
+  if (after === c.value)
+    return { noop: true, output: { clock: c, before: c.value, filled: false } };
+  const filled = after === c.segments;
+  const { filled: _f, filledAt: _a, ...open } = c;
+  const next: ProgressClock = {
+    ...(filled ? { ...c, filled: ctx.seq, filledAt: ctx.minute } : open),
+    value: after,
+    // a clock taken back below full counts its next span from now
+    ...(!filled && c.filled !== undefined && c.every !== undefined
+      ? { next: ctx.minute + c.every }
+      : {}),
+  };
+  const change = progressChange(c, after, world, ctx.seq);
+  return plan({
+    command: "clock",
+    summary: `${clockLine(c.name, c.value, after, c.segments) ?? c.name}${input.gm || c.gm ? " [GM]" : ""}${input.reason ? ` (${input.reason})` : ""}`,
+    data: {
+      action: "tick",
+      id: c.id,
+      name: c.name,
+      segments: c.segments,
+      n: input.n,
+      gm: input.gm,
+      ...(c.gm ? { clockGm: true } : {}),
+      ...(filled ? { filled: true } : {}),
+      reason: input.reason,
+      changes: [change],
+      witnesses: seers(c, input.gm, world.config.party),
+    },
+    state: {
+      ...engine,
+      clocks: clocks.map((x) => (x.id === c.id ? next : x)),
+    },
+    output: { clock: next, before: c.value, filled },
+  });
+}
+
+/** `bardo clock remove`. */
+export function decideClockRemove(
+  input: { readonly id: string },
+  _world: ClockWorld,
+  ctx: CommitContext,
+): Plan<ProgressClock> | Refusal {
+  const engine = engineOf(ctx);
+  const clocks = engine.clocks ?? [];
+  const c = clocks.find((x) => x.id === input.id);
+  if (!c) return refuse("UNKNOWN_CLOCK", `No clock has the id “${input.id}”.`);
+  return plan({
+    command: "clock",
+    summary: `Clock removed: ${c.name}${c.gm ? " [GM]" : ""}`,
+    data: { action: "remove", id: c.id, name: c.name, gm: c.gm === true },
+    state: { ...engine, clocks: clocks.filter((x) => x.id !== c.id) },
+    output: c,
+  });
+}
+
+/** One clock that ticked as time passed, as the event that passed it records it. */
+export interface Ticked {
+  readonly id: string;
+  readonly name: string;
+  readonly segments: number;
+  readonly gm: boolean;
+  readonly before: number;
+  readonly after: number;
+  readonly filled?: true;
+  /** The party, for a public clock; nobody for a GM clock. */
+  readonly witnesses: readonly string[];
+}
+
+/** The clocks an event ticked, as its data holds them; [] for one that ticked none. */
+export function tickedOf(data: Readonly<Record<string, unknown>>): Ticked[] {
+  const t = data.ticked;
+  if (!Array.isArray(t)) return [];
+  return t.filter(
+    (x): x is Ticked =>
+      typeof x === "object" &&
+      x !== null &&
+      typeof x.id === "string" &&
+      typeof x.name === "string" &&
+      typeof x.segments === "number" &&
+      typeof x.before === "number" &&
+      typeof x.after === "number" &&
+      typeof x.gm === "boolean" &&
+      Array.isArray(x.witnesses),
+  );
+}
+
+/** A tick's change as a fact, for the belief rule (factHistory). */
+export const tickChange = (t: Ticked): FactChange => ({
+  key: PROGRESS_KEY,
+  before: t.before,
+  after: t.after,
+  secret: false,
+});
+
+/**
+ * The clocks that tick as the clock runs to `to`, of those `pick` lets through (the caps of the
+ * schedule they go through): each one segment for every span of its --every that ends by then,
+ * up to full. Returns what ticked and the clocks after.
+ */
+export function tickClocks(
+  clocks: readonly ProgressClock[],
+  pick: ReadonlySet<string>,
+  to: number,
+  party: readonly string[],
+  ctx: CommitContext,
+): { ticked: Ticked[]; clocks: ProgressClock[] } {
+  const ticked: Ticked[] = [];
+  const after = clocks.map((c) => {
+    if (
+      !pick.has(c.id) ||
+      c.every === undefined ||
+      c.next === undefined ||
+      c.next > to ||
+      c.value >= c.segments
+    )
+      return c;
+    const spans = Math.floor((to - c.next) / c.every) + 1;
+    const value = Math.min(c.segments, c.value + spans);
+    const filled = value === c.segments;
+    ticked.push({
+      id: c.id,
+      name: c.name,
+      segments: c.segments,
+      gm: c.gm === true,
+      before: c.value,
+      after: value,
+      ...(filled ? { filled: true as const } : {}),
+      witnesses: c.gm ? [] : [...party],
+    });
+    return {
+      ...c,
+      value,
+      next: c.next + spans * c.every,
+      ...(filled
+        ? {
+            filled: ctx.seq,
+            filledAt: Math.min(to, c.next + (value - c.value - 1) * c.every),
+          }
+        : {}),
+    };
+  });
+  return { ticked, clocks: after };
+}

@@ -50,9 +50,12 @@ import {
   type Shown,
   seenFiredIn,
   splitList,
+  type Ticks,
+  tickLinesIn,
   type UnseenReply,
   unseenText,
   waitsForSetup,
+  withTicks,
 } from "./shared.ts";
 import { clockGmReplyFlag, endedLines, firedLines } from "./time.ts";
 
@@ -172,21 +175,28 @@ const fightCommitted = (
       revision: r.seq,
       data:
         seen.unseen ??
-        fightView(
-          lens,
-          map,
-          shownFired(r.plan.output, shown),
-          knew,
-          count,
-          sawOutIn(events.lines, lens, fightStartAt(events.lines, r.seq)),
+        withTicks(
+          fightView(
+            lens,
+            map,
+            shownFired(r.plan.output, shown),
+            knew,
+            count,
+            sawOutIn(events.lines, lens, fightStartAt(events.lines, r.seq)),
+          ),
+          yield* tickLinesIn(store, lens, r.seq),
         ),
       // an unseen reply shows nothing but the clock: no warning of what it did either
       warnings: seen.unseen ? [] : r.plan.warnings,
       text: (v) =>
         isUnseen(v)
           ? unseenText(v)
-          : [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
-    } satisfies Shown<FightView | UnseenReply>;
+          : [
+              ...head(v),
+              ...(v.clockTicks ?? []),
+              ...(status ? fightLines(v) : []),
+            ].join("\n"),
+    } satisfies Shown<Ticks<FightView> | UnseenReply>;
   });
 
 const fightStart = Command.make(

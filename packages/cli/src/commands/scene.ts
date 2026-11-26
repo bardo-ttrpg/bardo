@@ -1,22 +1,29 @@
 import {
   answerOf,
+  bondText,
   defaultEngine,
+  FACTIONS,
   factHistory,
   type Held,
   heldHistory,
+  hiddenFactions,
+  isModuleOn,
   isRefusal,
   joinLines,
   limitsOf,
   minutesPerDay,
+  PARTY_KEY,
   parseEngine,
   perceivePresent,
   playerScene,
+  profileLine,
   QUESTS_PATH,
   type QuestView,
   questLine,
   questList,
   readSessionZero,
   redactStrings,
+  type SceneBond,
   type SceneView,
   SESSION_ZERO_PATH,
   sceneView,
@@ -27,6 +34,7 @@ import { Effect } from "effect";
 import { Command } from "effect/cli";
 import { lensOf, lensSource } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
+import { peopleView } from "./people.ts";
 import { questsOf } from "./quest.ts";
 import {
   asFlag,
@@ -78,6 +86,21 @@ const partySeesText = (h: Held) =>
         .join(", ")})`
     : "";
 
+/** Bonds as one line: `wary of Hollis (owes him 30 coins); friendly to the party`. */
+export const bondsLine = (bonds: readonly SceneBond[]) =>
+  bonds
+    .map((b) =>
+      bondText(
+        {
+          toward: b.toward,
+          attitude: b.attitude,
+          ...(b.note === undefined ? {} : { note: b.note }),
+        },
+        () => b.towardName,
+      ),
+    )
+    .join("; ");
+
 function sceneText(v: SceneShown): string {
   const ref = (r: { id?: string; name: string; stackSize?: number }) =>
     `${r.stackSize === undefined ? "" : `${r.stackSize} × `}${r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name}`;
@@ -107,6 +130,19 @@ function sceneText(v: SceneShown): string {
       );
     if (v.sheet.carrying.length)
       out.push(`Carrying: ${v.sheet.carrying.map(ref).join(", ")}`);
+    if (v.sheet.bonds?.length) out.push(`Bonds: ${bondsLine(v.sheet.bonds)}`);
+    if (v.sheet.memberOf?.length)
+      out.push(
+        `Member of: ${v.sheet.memberOf.map((m) => `${m.factionName}${m.rank ? ` (${m.rank})` : ""}`).join(", ")}`,
+      );
+    if (v.sheet.reputation?.length)
+      out.push(
+        `Reputation: ${v.sheet.reputation.map((r) => `${r.factionName} is ${bondsLine(r.bonds)}`).join("; ")}`,
+      );
+    if (v.sheet.profile)
+      out.push(`Profile: ${profileLine(v.sheet.profile, Infinity)}`);
+    if (v.sheet.profileNotes?.length)
+      out.push(`Profile: ${v.sheet.profileNotes.join("; ")}`);
   } else
     out.push(
       `${v.view === "gm" ? "GM view" : "Party view (player-safe)"}. Party: ${v.party.map((p) => `${p.name} [${p.id}]${p.at ? ` at ${p.at}` : " (nowhere)"}`).join(", ") || "none"}`,
@@ -131,6 +167,8 @@ function sceneText(v: SceneShown): string {
       out.push(
         `Here: ${ref(p)} (${p.kind})${p.conditions?.length ? ` [${heldText(p)}]` : ""}${partySeesText(p)}${p.text ? ` — ${p.text.replace(/\n+/g, " ")}` : ""}`,
       );
+      if (p.bonds?.length) out.push(`  Bonds: ${bondsLine(p.bonds)}`);
+      if (p.profile) out.push(`  Profile: ${p.profile}`);
       if (p.gmText) out.push(`  GM only: ${joinLines(p.gmText)}`);
       if (p.secret) out.push(`  Secret: ${facts(p.secret)}`);
     }
@@ -196,7 +234,12 @@ export const scene = Command.make(
             : playerScene(
                 perceivePresent(sceneWorld, lens),
                 yield* sightLogFor(store, lens, claims),
-                { view: lens.view, members: lens.viewers },
+                {
+                  view: lens.view,
+                  members: lens.viewers,
+                  party: config.party,
+                  hide: [...hiddenFactions(config, entities)],
+                },
                 { ...lens, redactView: (x) => redactStrings(lens, x) },
               );
         const world = worldLinesAt(
@@ -227,10 +270,43 @@ export const scene = Command.make(
         const limits = isRefusal(zero)
           ? null
           : limitsOf(answerOf(zero, "limits"));
+        // what the factions the view knows think of the sheet's character and of the party
+        const own = v.sheet;
+        const sheet: Pick<SceneView, "sheet"> | Record<string, never> =
+          own && isModuleOn(config, FACTIONS)
+            ? yield* Effect.gen(function* () {
+                const people = yield* peopleView(store, spec);
+                const me = own.id;
+                const reputation = people.factions.flatMap((f) => {
+                  const bonds = people
+                    .bondsOf(f.header.id)
+                    .filter((b) => b.toward === PARTY_KEY || b.toward === me)
+                    .map((b) => ({
+                      toward: b.toward,
+                      towardName: people.name(b.toward),
+                      attitude: b.attitude,
+                      ...(b.note === undefined ? {} : { note: b.note }),
+                    }));
+                  return bonds.length
+                    ? [
+                        {
+                          faction: f.header.id,
+                          factionName: people.name(f.header.id),
+                          bonds,
+                        },
+                      ]
+                    : [];
+                });
+                return reputation.length
+                  ? { sheet: { ...own, reputation } }
+                  : {};
+              })
+            : {};
         const shown: SceneShown = {
           ...(gate.phase === "setup" ? { setupPending: true as const } : {}),
           ...(limits === null ? {} : { limitsText: limits }),
           ...v,
+          ...sheet,
           ...(world.length ? { world } : {}),
           ...(known.length ? { openQuests: known } : {}),
         };

@@ -1,8 +1,11 @@
 import { Command } from "effect/cli";
 import { add } from "./commands/add.ts";
+import { bond } from "./commands/bond.ts";
 import { brief, searchCommand } from "./commands/brief.ts";
 import { check } from "./commands/check.ts";
+import { clock } from "./commands/clock.ts";
 import { condition, counter } from "./commands/counter.ts";
+import { faction } from "./commands/faction.ts";
 import { fight } from "./commands/fight.ts";
 import { guide } from "./commands/guide.ts";
 import { history } from "./commands/history.ts";
@@ -12,6 +15,7 @@ import { module } from "./commands/module.ts";
 import { move, travel } from "./commands/move.ts";
 import { name } from "./commands/name.ts";
 import { oracle } from "./commands/oracle.ts";
+import { profile } from "./commands/profile.ts";
 import { quest } from "./commands/quest.ts";
 import { record } from "./commands/record.ts";
 import { roll } from "./commands/roll.ts";
@@ -53,6 +57,10 @@ export const command = bardo.pipe(
     counter,
     condition,
     set,
+    profile,
+    bond,
+    faction,
+    clock,
     give,
     record,
     learn,

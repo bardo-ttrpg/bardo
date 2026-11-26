@@ -189,6 +189,13 @@ const step = fc.oneof(
     clue: fc.constantFrom("open", "gm"),
     by: fc.constantFrom("wren", "tamsin", "hollis"),
   }),
+  // M11: a bond changed in front of the party (an attitude word, never a step: a step moves
+  // the truth, which a public change then shows, as a counter's change does)
+  fc.record({
+    kind: fc.constant("bond" as const),
+    holder: fc.constantFrom("hollis", "wren"),
+    attitude: fc.constantFrom("friendly", "wary"),
+  }),
   // a public consequence, due soon like the GM's: its id, its fire and any deferral are the
   // party's (review m10-fixes-2 P1-1, P2-1)
   fc.record({
@@ -232,6 +239,15 @@ const gmStory = fc.constantFrom(
   { kind: "wetsand" as const },
   // a GM-only clue on the party's public quest (review m10-fixes-5 P1-1)
   { kind: "questclue" as const },
+  // M11: an NPC's profile, which is the GM's
+  { kind: "profile" as const },
+  // M11: bonds only the GM knows of, beside the party and far off
+  { kind: "bondgm" as const },
+  { kind: "bondfar" as const },
+  // M11: a spy (a secret member) beside the party, a far one, and a secret reputation
+  { kind: "spy" as const },
+  { kind: "spyfar" as const },
+  { kind: "repute" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -299,6 +315,10 @@ const argsOf = (s: Step, second = false): string[] => {
       ];
     case "set":
       return ["set", s.holder, `mood=${s.value}`];
+    case "bond":
+      return s.holder === "hollis"
+        ? ["bond", "hollis", "wren", s.attitude, "--reason", "the inn"]
+        : ["bond", "wren", "hollis", s.attitude, "--reason", "his ale"];
     case "time":
       return ["time", "advance", s.span];
     case "wait":
@@ -379,6 +399,16 @@ const VIEWS = (): string[][] => [
   ["thread", "show", ids.thread],
   ["quest", "show", "q0"],
   ["brief", "--long"],
+  // M11: bonds, as each view believes them
+  ["bond", "hollis"],
+  ["bond", "hollis", "--as", "tamsin"],
+  ["bond", "vask"],
+  ["bond", "wren"],
+  ["search", "hostile"],
+  ["faction"],
+  ["faction", "show", "red-hand"],
+  ["faction", "show", "red-hand", "--as", "tamsin"],
+  ["bond", "red-hand"],
 ];
 
 interface Ev {
@@ -560,6 +590,11 @@ class Run {
 
 const setup = async (r: Run, mixed: boolean) => {
   const must = (...args: string[]) => r.must("setup", ...args);
+  // M11: a faction the party knows of, which Tamsin belongs to
+  await must("module", "on", "factions");
+  await must("add", "faction", "The Red Hand", "--id", "red-hand");
+  await must("faction", "join", "red-hand", "tamsin");
+  await must("bond", "red-hand", "party", "wary");
   await must("fight", "settings", "--round", "1m", "--defeat", "hp<=0");
   for (const name of ["Vask", "Mira"])
     await must(
@@ -706,6 +741,27 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   ],
   hush: ["set", "hollis", "--secret", "ledger=forty"],
   questclue: ["quest", "clue", "q0", `The ${GM_WORDS} hides the bell.`, "--gm"],
+  bondgm: [
+    "bond",
+    "hollis",
+    "wren",
+    "hostile",
+    "--gm",
+    "--note",
+    `He fears the ${GM_WORDS}.`,
+  ],
+  bondfar: ["bond", "vask", "mira", "devoted", "--gm"],
+  spy: ["faction", "join", "red-hand", "hollis", "--gm", "--rank", "fence"],
+  spyfar: ["faction", "join", "red-hand", "vask", "--gm"],
+  repute: ["bond", "red-hand", "party", "devoted", "--gm"],
+  profile: [
+    "profile",
+    "hollis",
+    "--motive",
+    `Keep the ${GM_WORDS} hidden.`,
+    "--voice",
+    "A cult whisper.",
+  ],
   wetsand: ["clue", "add", "Wet sand on the mill steps.", "--at", "old-mill"],
 };
 
@@ -1067,6 +1123,39 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       ),
       plain({ kind: "wait" }),
       after({ kind: "wait" }, { kind: "questclue" }),
+      plain(UNDO),
+    ],
+  ],
+  // M11: a --gm bond beside the party, then the same bond changed in front of it: the party
+  // reads it from what it believed, and a change to what it believed reads as none
+  [
+    [
+      plain({ kind: "bond", holder: "hollis", attitude: "friendly" }),
+      after(TIME, { kind: "bondgm" }, { kind: "bondfar" }),
+      plain({ kind: "bond", holder: "hollis", attitude: "friendly" }),
+      plain({ kind: "bond", holder: "hollis", attitude: "wary" }),
+      after(TIME, { kind: "bondgm" }),
+      plain({ kind: "bond", holder: "wren", attitude: "wary" }),
+      plain(UNDO),
+    ],
+  ],
+  // M11: a spy and a secret reputation read in every player view as no member and the
+  // reputation the party last heard
+  [
+    [
+      after(JAB, { kind: "spy" }, { kind: "repute" }),
+      plain(TIME),
+      after({ kind: "move", who: "hollis", to: "square" }, { kind: "spyfar" }),
+      plain({ kind: "move", who: "hollis", to: "lantern-inn" }),
+      plain(UNDO),
+    ],
+  ],
+  // M11: an NPC's profile is the GM's: no view shows it, counts it or matches its words
+  [
+    [
+      after(JAB, { kind: "profile" }),
+      plain(TIME),
+      after(TIME, { kind: "profile" }),
       plain(UNDO),
     ],
   ],

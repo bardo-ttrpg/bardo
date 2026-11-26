@@ -15,6 +15,7 @@ import {
   serializeKnowledge,
 } from "../knowledge/knowledge.ts";
 import { toldClaimId } from "../knowledge/telling.ts";
+import { PARTY_KEY, parseBondKey } from "../playerView/bonds.ts";
 import {
   type EngineState,
   MAX_TOLD,
@@ -30,8 +31,21 @@ import {
   secretToken,
 } from "../views/lens.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
+import { PARTY_WORD } from "./bond.ts";
 import { engineOf, type Noop, type Plan, plan, validLine } from "./plan.ts";
 import { knowledgeWrite } from "./record.ts";
+
+/** The command that sets a fact's truth unseen: a bond's is bardo bond, any other bardo set. */
+const truthCommand = (owner: string, key: string) => {
+  const bond = parseBondKey(key);
+  if (bond === null) return `bardo set ${owner} ${key}=<the truth> --gm`;
+  const toward = bond.toward === PARTY_KEY ? PARTY_WORD : bond.toward;
+  return bond.part === "member"
+    ? `bardo faction join ${toward} ${owner} --gm`
+    : bond.part === "note"
+      ? `bardo bond ${owner} ${toward} --note "<the truth>" --gm`
+      : `bardo bond ${owner} ${toward} <the truth> --gm`;
+};
 
 export interface LearnInput {
   readonly who: string;
@@ -397,7 +411,7 @@ export function decideLearn(
   if (believing)
     warnings.push({
       code: "BELIEF_TIP",
-      message: `For a lie, the truth must be set too: bardo set ${believing.owner} ${believing.key}=<the truth> --gm. bardo check --gm warns BELIEF_WITHOUT_TRUTH for a belief with no truth to hold it against, and bardo scene --gm --as <who> lists misconceptions.`,
+      message: `For a lie, the truth must be set too: ${truthCommand(believing.owner, believing.key)}. bardo check --gm warns BELIEF_WITHOUT_TRUTH for a belief with no truth to hold it against, and bardo scene --gm --as <who> lists misconceptions.`,
     });
   return plan({
     command: "learn",

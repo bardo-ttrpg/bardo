@@ -1,0 +1,120 @@
+import { isValidId } from "../campaign/path.ts";
+import { isRecord } from "../guards.ts";
+import { LINE_CONTROL } from "../text.ts";
+import { isQuestId } from "./quests.ts";
+import { isThreadId } from "./threads.ts";
+
+/**
+ * Progress clocks: a count of filled segments toward something (a ritual, a rival's plan, a
+ * deadline). Kept in the engine state (.bardo/state.json) with the schedule, so undo restores
+ * them. A clock's value is a fact of the clock (`<id>#progress`), under the belief rule every
+ * fact follows: a public clock's changes are the party's to see, but a --gm one; a GM clock's
+ * are no player view's.
+ */
+export interface ProgressClock {
+  readonly id: string;
+  readonly name: string;
+  readonly segments: number;
+  readonly value: number;
+  /** The event that made it. */
+  readonly made: number;
+  /** The GM's alone: no player view shows it, counts it or lets it change anything. */
+  readonly gm?: true;
+  /** It ticks one segment for each span of this many minutes that passes, from `next`. */
+  readonly every?: number;
+  /** When its next span ends. */
+  readonly next?: number;
+  readonly quest?: string;
+  readonly faction?: string;
+  readonly thread?: string;
+  /** The event that filled it, and the minute; absent while it is not full. */
+  readonly filled?: number;
+  readonly filledAt?: number;
+}
+
+/** The fact a clock's value is, as the belief rule keys it: `<id>#progress`. */
+export const PROGRESS_KEY = "progress";
+export const MIN_SEGMENTS = 2;
+export const MAX_SEGMENTS = 12;
+/** How many clocks a campaign keeps. */
+export const MAX_CLOCKS = 100;
+export const MAX_CLOCK_NAME = 200;
+
+export const validClockName = (s: string) =>
+  s.trim() !== "" &&
+  s === s.trim() &&
+  s.length <= MAX_CLOCK_NAME &&
+  !LINE_CONTROL.test(s);
+
+const nat = (x: unknown): x is number =>
+  typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
+
+/** One clock of a state.json; null when it is not one. */
+export function parseClock(x: unknown): ProgressClock | null {
+  if (!isRecord(x)) return null;
+  const { id, name, segments, value, made } = x;
+  if (
+    typeof id !== "string" ||
+    !isValidId(id) ||
+    typeof name !== "string" ||
+    !validClockName(name) ||
+    !nat(segments) ||
+    segments < MIN_SEGMENTS ||
+    segments > MAX_SEGMENTS ||
+    !nat(value) ||
+    value > segments ||
+    !nat(made)
+  )
+    return null;
+  const opt = (k: string, ok: (v: unknown) => boolean) =>
+    x[k] === undefined ? true : ok(x[k]);
+  if (
+    !opt("gm", (v) => v === true) ||
+    !opt("every", (v) => nat(v) && v > 0) ||
+    !opt("next", nat) ||
+    (x.every === undefined) !== (x.next === undefined) ||
+    !opt("quest", (v) => typeof v === "string" && isQuestId(v)) ||
+    !opt("faction", (v) => typeof v === "string" && isValidId(v)) ||
+    !opt("thread", (v) => typeof v === "string" && isThreadId(v)) ||
+    !opt("filled", nat) ||
+    !opt("filledAt", nat) ||
+    (x.filled === undefined) !== (x.filledAt === undefined) ||
+    (x.filled !== undefined && value !== segments)
+  )
+    return null;
+  const pick = <K extends keyof ProgressClock>(k: K) =>
+    x[k] === undefined ? {} : { [k]: x[k] };
+  return {
+    id,
+    name,
+    segments,
+    value,
+    made,
+    ...pick("gm"),
+    ...pick("every"),
+    ...pick("next"),
+    ...pick("quest"),
+    ...pick("faction"),
+    ...pick("thread"),
+    ...pick("filled"),
+    ...pick("filledAt"),
+  } as ProgressClock;
+}
+
+/** A clock's value in words: `3/6`, `6/6 (full)`. */
+export const clockValue = (value: number, segments: number) =>
+  `${value}/${segments}${value >= segments ? " (full)" : ""}`;
+
+/**
+ * A clock's change as a line, from the value the view believed: `The ritual: 2/6 to 3/6`, or
+ * `The ritual: 5/6 to 6/6 (full)`. Null when it reads as no change.
+ */
+export function clockLine(
+  name: string,
+  before: number | null,
+  after: number,
+  segments: number,
+): string | null {
+  if (before === after) return null;
+  return `${name}: ${before === null ? "" : `${before}/${segments} to `}${clockValue(after, segments)}`;
+}

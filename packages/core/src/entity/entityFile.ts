@@ -1,5 +1,11 @@
 import { isValidId } from "../campaign/path.ts";
 import { groupAt, isMember, isStringArray } from "../guards.ts";
+import {
+  ATTITUDES,
+  isAttitude,
+  MAX_BOND_NOTE,
+  parseBondKey,
+} from "../playerView/bonds.ts";
 import { hasControl, utf8Length } from "../text.ts";
 import {
   formatSlot,
@@ -7,13 +13,20 @@ import {
   type RoutineSlotText,
   type RoutineText,
 } from "../world/routineText.ts";
+import {
+  isProfileField,
+  PROFILE_FIELDS,
+  type Profile,
+  profileFieldError,
+} from "./profile.ts";
 export type Scalar = string | number | boolean;
-export type EntityKind = "character" | "npc" | "place" | "thing";
+export type EntityKind = "character" | "npc" | "place" | "thing" | "faction";
 export const ENTITY_KINDS: readonly EntityKind[] = [
   "character",
   "npc",
   "place",
   "thing",
+  "faction",
 ];
 
 export interface Exit {
@@ -33,6 +46,13 @@ export type EntityHeader = {
   quantity?: number;
   exits: Exit[];
   routine?: RoutineText;
+  /** How the GM plays them (a party character's: how the player plays them): profile.ts. */
+  profile?: Profile;
+  /**
+   * A `profile:` block an older Bardo kept as an unknown line, which is not a profile this one
+   * reads: kept as it is (in `extra`), and `bardo profile` will not write over it.
+   */
+  unreadProfile?: true;
   facts: Record<string, Scalar>;
   counters: Record<string, number>;
   conditions: string[];
@@ -75,6 +95,9 @@ const MAX_MINUTES = 100_000;
 const reserved =
   /^(check|location|holder|owner|inventory|status|mechanics|rule|awareness|knowledge|time|communication|dialogue|relationship|investigation|progress)(\.|$)/;
 export const isManagedKey = (key: string) => reserved.test(key);
+/** The kinds that have a profile (profile.ts). */
+export const hasProfile = (kind: EntityKind) =>
+  kind === "character" || kind === "npc" || kind === "faction";
 
 export const validKey = (key: string) => /^[a-z][a-z0-9_.-]{0,79}$/.test(key);
 const bare = /^[a-z][a-z0-9_.-]{0,79}$/;
@@ -161,8 +184,45 @@ export function parseEntityFile(text: string): {
     | "exits"
     | "conditions"
     | "routine"
+    | "profile"
     | "extra"
     | null = null;
+  let profileBlock: { raw: string; line: number }[] | null = null;
+  // a profile: block is read whole when it ends: a block that is not a profile is an older
+  // Bardo's unknown line, kept as it was
+  const endProfile = () => {
+    if (profileBlock === null) return;
+    const [head, ...rows] = profileBlock;
+    profileBlock = null;
+    const profile: Record<string, string> = {};
+    let readable = rows.length > 0;
+    for (const r of rows) {
+      const m = /^ {2}([a-z]+): (.*)$/.exec(r.raw);
+      const field = m?.[1] ?? "";
+      if (!m || !isProfileField(field) || Object.hasOwn(profile, field)) {
+        readable = false;
+        break;
+      }
+      let value: unknown;
+      try {
+        value = JSON.parse((m[2] ?? "").trim());
+      } catch {
+        value = undefined;
+      }
+      if (typeof value !== "string") {
+        readable = false;
+        break;
+      }
+      const bad = profileFieldError(value);
+      if (bad !== null) fail("BAD_PROFILE", `profile ${field}: ${bad}`, r.line);
+      profile[field] = value;
+    }
+    if (readable) header.profile = profile;
+    else {
+      header.unreadProfile = true;
+      header.extra.push(...[head, ...rows].flatMap((r) => (r ? [r.raw] : [])));
+    }
+  };
   let routineHome: string | null = null;
   const routineSlots: RoutineSlotText[] = [];
   for (const [index, rawLine] of headLines.entries()) {
@@ -173,6 +233,10 @@ export function parseEntityFile(text: string): {
       if (field) refuseInvisible(field, line);
       if (block === "secret" && rawLine.startsWith("  "))
         refuseInvisible("A secret: value", line);
+    }
+    if (block === "profile" && rawLine.startsWith(" ")) {
+      profileBlock?.push({ raw: rawLine, line });
+      continue;
     }
     if (block === "extra" && rawLine.startsWith(" ")) {
       header.extra.push(rawLine);
@@ -243,6 +307,7 @@ export function parseEntityFile(text: string): {
         block === "exits" ||
         block === "conditions" ||
         block === "routine" ||
+        block === "profile" ||
         block === "extra" ||
         !m
       )
@@ -265,13 +330,23 @@ export function parseEntityFile(text: string): {
     if (!top) fail("BAD_LINE", "This line is not understood.", line);
     const key = groupAt(top, 1);
     const value = (top[2] ?? "").trim();
+    endProfile();
     block = null;
     switch (key) {
+      case "profile":
+        if (value !== "" || header.profile !== undefined) {
+          header.extra.push(rawLine);
+          block = "extra";
+          break;
+        }
+        profileBlock = [{ raw: rawLine, line }];
+        block = "profile";
+        break;
       case "bardo":
         if (!isMember(ENTITY_KINDS, value))
           fail(
             "BAD_KIND",
-            "bardo must be character, npc, place or thing.",
+            "bardo must be character, npc, place, thing or faction.",
             line,
           );
         header.kind = value;
@@ -410,13 +485,29 @@ export function parseEntityFile(text: string): {
         block = "extra";
     }
   }
+  endProfile();
   if (!kindSeen)
     fail("MISSING_KIND", "The header needs a line like  bardo: npc");
   if (!header.id) fail("MISSING_ID", "The header needs a line like  id: ide");
   if (!header.name) header.name = header.id;
-  for (const key of Object.keys(header.facts))
-    if (isManagedKey(key))
+  for (const [key, value] of Object.entries(header.facts)) {
+    if (!isManagedKey(key)) continue;
+    const bond = parseBondKey(key);
+    if (bond === null)
       fail("MANAGED_KEY", "A fact uses a key that Bardo manages.");
+    if (
+      bond.part === "attitude"
+        ? !isAttitude(value)
+        : bond.part === "note"
+          ? typeof value !== "string" || value.length > MAX_BOND_NOTE
+          : value !== true &&
+            (typeof value !== "string" || value.length > MAX_BOND_NOTE)
+    )
+      fail(
+        "BAD_VALUE",
+        `${key} must be ${bond.part === "attitude" ? `an attitude (${ATTITUDES.join(", ")})` : bond.part === "note" ? "a quoted note" : "true or a quoted rank"}.`,
+      );
+  }
   if (header.routine !== undefined) {
     if (routineHome === null)
       fail("BAD_ROUTINE", "A routine needs a line like  home: place-id");
@@ -426,11 +517,15 @@ export function parseEntityFile(text: string): {
     fail("BAD_ROUTINE", "Only NPCs have a routine or pinned:.");
   if (header.kind !== "place" && header.exits.length > 0)
     fail("BAD_EXITS", "Only places have exits.");
+  if (header.profile !== undefined && !hasProfile(header.kind))
+    fail("BAD_PROFILE", "Only characters, NPCs and factions have a profile:.");
   if (header.quantity !== undefined && header.kind !== "thing")
     fail("BAD_VALUE", "Only things have a quantity:.");
   if (header.quantity === 1) delete header.quantity;
   if (header.kind === "place" && header.at !== null)
     fail("BAD_REFERENCE", "A place has no at: line.");
+  if (header.kind === "faction" && header.at !== null)
+    fail("BAD_REFERENCE", "A faction stands nowhere: it has no at: line.");
   return { header, body };
 }
 
@@ -465,6 +560,16 @@ export function serializeEntityFile(
     lines.push("routine:", `  home: ${header.routine.home}`);
     for (const s of header.routine.slots) lines.push(`  - ${formatSlot(s)}`);
   }
+  if (header.profile) {
+    const fields = PROFILE_FIELDS.filter(
+      (f) => header.profile?.[f] !== undefined,
+    );
+    if (fields.length) {
+      lines.push("profile:");
+      for (const f of fields)
+        lines.push(`  ${f}: ${JSON.stringify(header.profile[f])}`);
+    }
+  }
   const block = (name: string, values: Record<string, Scalar>) => {
     const keys = Object.keys(values).sort();
     if (!keys.length) return;
@@ -489,6 +594,7 @@ const folders: Record<EntityKind, string> = {
   npc: "npcs",
   place: "places",
   thing: "things",
+  faction: "factions",
 };
 export const folderFor = (kind: EntityKind) => folders[kind];
 export const ENTITY_FOLDERS = Object.values(folders);

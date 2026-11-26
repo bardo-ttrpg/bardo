@@ -28,6 +28,7 @@ import {
   parseQuests,
   parseThread,
   plan,
+  profileWarnings,
   QUESTS_PATH,
   questIssues,
   SESSION_ZERO_PATH,
@@ -362,6 +363,7 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
             ...beliefWithoutTruthWarnings(e.header.id, k.success.claims, map),
           );
       }
+    if (gm) beliefs.push(...profileWarnings(map, events.lines));
     return {
       errors: [...records, ...zero.errors],
       warnings: [...zero.warnings, ...issues, ...story, ...beliefs],

@@ -15,6 +15,7 @@ import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf } from "../log/registry.ts";
 import { playerHistory } from "../playerView/history.ts";
 import { sightLogOf } from "../sight/perceive.ts";
+import { clockLine } from "../story/clocks.ts";
 import {
   believedCounter,
   type HeldHistory,
@@ -22,6 +23,7 @@ import {
   knewBefore,
 } from "../views/held.ts";
 import type { Lens } from "../views/lens.ts";
+import { tickChange, tickedOf } from "./clock.ts";
 import { type Beliefs, beliefsOf, believedBefore } from "./set.ts";
 
 /** The log a view reads one event against: every event by number, and the view's beliefs. */
@@ -112,6 +114,10 @@ export function shownEvent(
       summary: [
         e.summary,
         ...fired.map((f) => `${f.id}${f.gm ? " [GM]" : ""}: ${f.text}`),
+        ...tickedOf(e.data).map(
+          (t) =>
+            `${clockLine(t.name, t.before, t.after, t.segments) ?? t.name}${t.gm ? " [GM]" : ""}`,
+        ),
       ].join(" | "),
       standIn: false,
       names: [],
@@ -151,9 +157,32 @@ export function shownEvent(
   const shownFired = fired
     .filter((f) => !f.gm && witnessed(f.witnesses))
     .map((f) => `${f.id}: ${f.text}`);
+  // the progress clocks the clock passing ticked, as the view believed them before (a public
+  // clock's; a GM clock's is no player view's)
+  const shownTicks = tickedOf(e.data)
+    .filter((t) => !t.gm && witnessed(t.witnesses))
+    .flatMap(
+      (t) =>
+        clockLine(
+          t.name,
+          believedBefore(
+            context.beliefs,
+            lens.viewers,
+            t.id,
+            tickChange(t),
+            e.seq,
+          ) as number | null,
+          t.after,
+          t.segments,
+        ) ?? [],
+    );
   const line =
     typeof summary === "string" ? summary : (summary?.summary ?? null);
-  const parts = [...(line === null ? [] : [line]), ...shownFired];
+  const parts = [
+    ...(line === null ? [] : [line]),
+    ...shownFired,
+    ...shownTicks,
+  ];
   if (parts.length === 0) return null;
   // what fired alone, of an event the view saw nothing else of, is time passing to it
   const standIn =

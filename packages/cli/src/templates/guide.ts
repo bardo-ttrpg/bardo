@@ -267,6 +267,24 @@ const MODULE_GUIDES: Readonly<Record<string, ModuleGuide>> = {
     ],
     plays: "`fight`, ",
   },
+  factions: {
+    sections: [
+      `## Factions
+
+- A faction is the world's: a guild, a cult, a house, a crown. Add one with \`bardo add faction "<name>"\` when it matters to the story; \`--gm\` adds one the party has not heard of, which no player view shows until they learn of it (\`bardo learn <character> "<what they heard>" --name <faction>\`). A faction stands nowhere: it has no place, is never present and witnesses nothing.
+- Give it a profile as you would a person: \`bardo profile <faction> --goal "<what it works toward>" --resources "<what it has>" --methods "<how it acts>"\`. It is yours alone.
+- Membership: \`bardo faction join <faction> <member> [--rank "<rank>"]\` and \`bardo faction leave <faction> <member>\`. Whoever is with the member sees it. A spy is a secret member: \`bardo faction join <faction> <member> --gm\`. Every player view reads a spy exactly as someone who is no member, until a character learns it: \`bardo learn <character> "<how they found out>" --secret <member>:relationship.<faction>.member\`.
+- Reputation is a faction's bond toward a character, or toward the whole party (\`party\`): \`bardo bond <faction> party hostile --reason "<why>"\`. A faction stands nowhere, so word gets around: a change without \`--gm\` is known to the party at once (tell them how they hear of it), and one with \`--gm\` is the faction's secret until they learn it. Bonds between factions are the same: \`bardo bond <faction> <faction> unfriendly\`.
+- \`bardo faction\` lists the factions the party knows of and their reputation; \`bardo faction show <id>\` one with its members, reputation and bonds (\`--gm\`: the truth and its profile, never to the player).`,
+    ],
+    rows: [
+      `| \`bardo add faction "<name>" [--id <id>] [--gm]\` | A faction: the world's, standing nowhere (\`--gm\`: one the party has not heard of). |`,
+      `| \`bardo faction [--as <character> \\| --gm]\` / \`bardo faction show <id>\` | The factions the view knows of and their reputation; one with its members and bonds. |`,
+      `| \`bardo faction join <faction> <member> [--rank "<rank>"] [--gm] [--gm-reply]\` | Someone joins a faction; whoever is with them sees it; \`--gm\` makes a secret member (a spy). |`,
+      `| \`bardo faction leave <faction> <member> [--gm] [--gm-reply]\` | Someone leaves a faction; \`--gm\`: nobody sees it. |`,
+    ],
+    plays: "",
+  },
   oracle: {
     sections: [
       `## The oracle
@@ -332,6 +350,8 @@ Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir
     `| \`bardo counter <id> <name> <+n\\|-n\\|=n> [--reason]\` | Change a counter (hp, stress, ammo); reports 0 or below. |`,
     `| \`bardo condition <id> add\\|remove <name> [--for <duration>]\` | Add or remove a condition; \`--for 10m\` or \`--for 2r\` (its holder in the running fight) makes it end by itself. |`,
     `| \`bardo set <id> key=value... [--secret] [--unset <key>]... [--reveal <key>]... [--gm] [--reason] [--gm-reply]\` | Set, change, unset or reveal facts after creation; whoever is there sees the open changes. |`,
+    `| \`bardo bond <holder> <toward\\|party> <attitude\\|+n\\|-n> [--note "<note>"] [--clear-note] [--reason] [--gm] [--gm-reply]\` / \`bardo bond <holder> [<toward>] [--as <character> \\| --gm]\` | How someone feels about someone, hostile to devoted; whoever is there sees it change. Their bonds as the view knows them. |`,
+    `| \`bardo profile <id> [--personality] [--motive] [--goal] [--fear] [--voice] [--resources] [--methods] [--clear <field>]...\` / \`bardo profile <id> [--gm]\` | How you play someone: an NPC's or a faction's is yours alone (\`--gm\` shows it); a party character's is the party's. |`,
     `| \`bardo give <thing> --to <id> [--count <n>] [--force --reason]\` | Hand a thing over or put it down at a place; \`--count\` splits a stack; witnesses learn it. |`,
     `| \`bardo record "<text>" [--who a,b] [--gm] [--at <place>] [--gm-reply]\` | Something happened; witnesses learn it. |`,
     `| \`bardo name --gm [--at <place>] [--people <id>] [--status <s>] [--family <name>] [--parent <name>] [--count <n>]\` | GM only: names for a new NPC or character, from the pack's peoples. |`,
