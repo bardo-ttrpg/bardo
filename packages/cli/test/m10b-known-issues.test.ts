@@ -81,7 +81,30 @@ const hurts = async (dir: string) => {
 };
 
 describe("known issue 2: an old check names its sides to those who saw it", () => {
-  it("main recorded `seen` on every check: an unforced one names its roller and target there", async () => {
+  // a check with no reason cannot have been forced (a forced one needs a reason): review m10b P3-2
+  it("main recorded `seen` on every check: one that cannot have been forced names its roller and target there", async () => {
+    const dir = example();
+    await ok(dir, "rules", "approve", "struggle");
+    await ok(dir, "setup", "done");
+    await ok(
+      dir,
+      "roll",
+      "--check",
+      "struggle",
+      "--who",
+      "hollis",
+      "--vs",
+      "hooded-pilgrim",
+    );
+    const before = await text(dir, "history");
+    expect(before).toMatch(/hollis vs hooded-pilgrim/);
+    asMainWrote(dir);
+    // read as main's log, the line still names both sides
+    const after = await text(dir, "history");
+    expect(after).toMatch(/hollis vs hooded-pilgrim/);
+    expect(after).not.toContain("someone");
+  });
+  it("one with a reason, which may have been forced, names no one but a viewer, and never the GM's reason", async () => {
     const dir = example();
     await ok(dir, "rules", "approve", "struggle");
     await ok(dir, "setup", "done");
@@ -97,13 +120,9 @@ describe("known issue 2: an old check names its sides to those who saw it", () =
       "--reason",
       "an old feud",
     );
-    const before = await text(dir, "history");
-    expect(before).toMatch(/hollis vs hooded-pilgrim/);
     asMainWrote(dir);
-    // read as main's log, the line still names both sides, and never the GM's reason
     const after = await text(dir, "history");
-    expect(after).toMatch(/hollis vs hooded-pilgrim/);
-    expect(after).not.toContain("someone");
+    expect(after).toMatch(/someone vs someone/);
     expect(after).not.toContain("old feud");
   });
   it("a forced old check, whose sides may have stood apart, names no one but a viewer", async () => {

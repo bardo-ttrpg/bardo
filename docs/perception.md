@@ -152,7 +152,8 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 - An event written before Bardo stored sights gets them on read, from what it recorded then (who saw it, `seen`, `witnesses`, `forced`, `sights`), with the safest reading:
   - where it recorded who saw it, that decides;
   - where it did not, it shows in no player view, and it parts rolls in every view, as it did then;
-  - an old check that recorded `seen` but not who perceived each side names those sides to the viewers in `seen`;
+  - an old check that recorded `seen` but not who perceived each side names those sides to the viewers in `seen` only when it cannot have been forced: no `forced` and no reason, which a forced check needs (main before M10 left `forced` off a forced check without effects);
+  - one that may have been forced names no one but a viewer: `someone vs someone: glare 11 to 19, someone wins`;
   - a forced old check with effects shows `[forced]`, never its reason.
 - No log is ever rewritten.
 

@@ -386,3 +386,108 @@ describe("P3-1: a damaged stored sight is a damaged line (r10)", () => {
     expect(check.stdout + check.stderr).toMatch(/BAD_LOG/);
   }, 60_000);
 });
+
+/**
+ * The log as main before M10 (94c6b4b) wrote it: no sights, a roll recording only who saw it
+ * (`seen`), and `forced` only on a forced check with effects.
+ */
+const asPreM10Wrote = (dir: string) => {
+  const file = join(dir, ".bardo/events.jsonl");
+  const out = readFileSync(file, "utf8")
+    .split("\n")
+    .filter((l) => l.trim())
+    .map((l) => {
+      const { sights: _, ...e } = JSON.parse(l);
+      if (e.command === "roll") {
+        delete e.data.whoSeen;
+        delete e.data.vsSeen;
+        delete e.data.targetSeen;
+        if (e.data.effects === undefined) delete e.data.forced;
+      }
+      return JSON.stringify(e);
+    });
+  writeFileSync(file, `${out.join("\n")}\n`);
+};
+
+describe("P3-2: an old check that may have been forced keeps the safe reading (r12)", () => {
+  const glare = async () => {
+    const dir = await example([
+      "npc",
+      "Vask",
+      "--id",
+      "vask",
+      "--at",
+      "old-mill",
+    ]);
+    await must(
+      dir,
+      "rules",
+      "add",
+      "glare",
+      "--roll",
+      "1d20",
+      "--band",
+      "11+:win",
+      "--band=-10:lose",
+      "--tie",
+      "attacker",
+    );
+    await must(dir, "rules", "approve", "glare");
+    return dir;
+  };
+  it("Hollis's forced glare at far Vask, with no effects, in main-before-M10's format: someone vs someone", async () => {
+    const dir = await glare();
+    await must(
+      dir,
+      "roll",
+      "--check",
+      "glare",
+      "--who",
+      "hollis",
+      "--vs",
+      "vask",
+      "--force",
+      "--reason",
+      "ZQ b",
+    );
+    await must(
+      dir,
+      "roll",
+      "--check",
+      "glare",
+      "--who",
+      "hollis",
+      "--target",
+      "vask",
+      "--force",
+      "--reason",
+      "ZQ a",
+    );
+    asPreM10Wrote(dir);
+    const e = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8");
+    expect(e).not.toMatch(/"forced"|whoSeen|"sights"/);
+    const h = await must(dir, "history");
+    expect(h).toMatch(/someone vs someone: glare \d+ to \d+, someone wins/);
+    expect(h).not.toMatch(/vask|ZQ/i);
+    expect(await must(dir, "search", "vask")).not.toMatch(/entity vask/);
+    expect(await must(dir, "session", "draft")).not.toMatch(/Vask/);
+    expect(await must(dir, "history", "--as", "wren")).not.toMatch(/vask/i);
+  }, 60_000);
+  it("one with no reason, which cannot have been forced, still names its sides to those who saw it", async () => {
+    const dir = await glare();
+    await must(
+      dir,
+      "roll",
+      "--check",
+      "glare",
+      "--who",
+      "hollis",
+      "--vs",
+      "hooded-pilgrim",
+    );
+    asPreM10Wrote(dir);
+    expect(await must(dir, "history")).toMatch(
+      /hollis vs a hooded pilgrim|hollis vs hooded-pilgrim|Hollis vs a hooded pilgrim/,
+    );
+  }, 60_000);
+});
