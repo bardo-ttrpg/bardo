@@ -3,9 +3,12 @@ import {
   type CreationRule,
   combatSettings,
   decideAdvance,
+  decideCreate,
+  decidePlace,
   decideXp,
   factHistory,
   isModuleOn,
+  type MadeStat,
   PARTY_VIEWER,
   parseAdvancement,
   parseCreation,
@@ -13,7 +16,7 @@ import {
   seenBondReply,
   storedSight,
 } from "@bardo/core";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
 import type { Store } from "../store.ts";
@@ -22,9 +25,14 @@ import {
   anyShown,
   calendarOf,
   clockNow,
+  committed,
+  cryptoRng,
   gmReplyFlag,
   guarded,
+  many,
+  open,
   opt,
+  run,
   type Shown,
   type UnseenReply,
   unseenText,
@@ -237,3 +245,126 @@ export const advance = Command.make(
     "Apply the next level of the advancement rule, once its threshold is met",
   ),
 );
+
+const statLine = (m: MadeStat) =>
+  m.expr !== undefined
+    ? `${m.name} ${m.expr} = ${m.value}`
+    : `${m.name} ${m.value} (bought for ${m.cost ?? 0})`;
+
+export const create = Command.make(
+  "create",
+  {
+    id: Argument.String("id").pipe(
+      Argument.withDescription("The new character's id"),
+    ),
+    name: Argument.String("name").pipe(
+      Argument.withDescription(
+        "Their name, in quotes (leave it out to place rolled values on a character already made)",
+      ),
+      Argument.optional,
+    ),
+    byRule: Flag.String("by-rule").pipe(
+      Flag.withDescription(
+        "The creation rule (default: the campaign's only one)",
+      ),
+      Flag.optional,
+    ),
+    assign: many(
+      "assign",
+      "stat=value: a bought stat's value, or where a rolled value goes (repeatable)",
+    ),
+    at: Flag.String("at").pipe(
+      Flag.withDescription("Where they start (a place id)"),
+      Flag.optional,
+    ),
+    text: Flag.String("text").pipe(
+      Flag.withDescription("A description the players may see"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        const config = yield* store.config;
+        const { map, paths } = yield* store.entities;
+        if (Option.isNone(input.name)) {
+          const r = yield* store.commitWitnessed(
+            ({ ctx, knowledge, events }) =>
+              decidePlace(
+                { id: input.id, assign: input.assign },
+                {
+                  entities: map,
+                  events,
+                  party: config.party,
+                  beliefs: {
+                    facts: factHistory(events),
+                    claims: config.party.flatMap((p) => knowledge(p).claims),
+                  },
+                },
+                ctx,
+              ),
+            { events: true },
+          );
+          return committed(r, `${r.plan.summary}.`);
+        }
+        const rule = yield* creationRule(store, opt(input.byRule));
+        if (rule === null)
+          return yield* bardoError(
+            "NO_CREATION_RULE",
+            opt(input.byRule) === null
+              ? "This campaign has no creation rule to make a character by."
+              : `No creation rule has the id “${opt(input.byRule)}”.`,
+            "Write one from the player's rulebook, in your own words (rules/<id>.md with bardo: creation), then bardo check --accept. Or make the character by hand: bardo add character.",
+          );
+        const name = input.name.value;
+        const r = yield* store.commit((ctx) =>
+          decideCreate(
+            {
+              id: input.id,
+              name,
+              at: opt(input.at) ?? undefined,
+              text: opt(input.text) ?? undefined,
+              assign: input.assign,
+            },
+            { config, entities: map, paths, rule },
+            ctx,
+            cryptoRng,
+          ),
+        );
+        const o = r.plan.output;
+        return committed(
+          r,
+          [
+            `Made ${o.name} [${o.id}] by the rule ${o.rule}:`,
+            ...o.madeStats.map((m) => `  ${statLine(m)}`),
+            ...(o.pointsBudget === null
+              ? []
+              : [`Points: ${o.pointsSpent} of ${o.pointsBudget} spent.`]),
+            "Show the player these rolls and values.",
+            ...(o.placeable
+              ? [
+                  `The rule lets the player place the rolled values: ask where each goes, then bardo create ${o.id} --assign <stat>=<value> ...`,
+                ]
+              : []),
+          ].join("\n"),
+        );
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Make a party character by the campaign's creation rule: Bardo rolls or checks the point buy",
+  ),
+);
+
+/** The ids of the campaign's creation rules, for session zero's characters question. */
+export const creationRuleIds = (store: Store) =>
+  growthRules<CreationRule>(store, "creation", parseCreation).pipe(
+    Effect.map((all) => all.map((r) => r.id)),
+  );
+
+/** What session zero's characters question adds when the campaign has a creation rule. */
+export const creationHintOf = (ids: readonly string[]) =>
+  ids.length === 0
+    ? null
+    : `This campaign has a creation rule (${ids.join(", ")}): make each character by it with bardo create <id> "<name>"${ids.length > 1 ? " --by-rule <rule>" : ""}, show the player the rolls, and let them place rolled values where the rule allows.`;

@@ -205,6 +205,10 @@ const NO_FREE_TEXT: readonly string[] = [
   "xp <character>",
   "xp <n>",
   "advance <character>",
+  "create <id>",
+  "create --by-rule",
+  "create --assign",
+  "create --at",
 ];
 
 /** Text the party may read by design, each with why. Some are also swept, in their GM-only form. */
@@ -274,6 +278,8 @@ const PUBLIC: Readonly<Record<string, string>> = {
     "a member's rank, seen by those who see them join; a spy's is swept",
   "clock add <name>":
     "a public clock's name is the party's; a GM clock's is swept",
+  "create <name>": "a party character's name, which the party knows",
+  "create --text": "the description players may see, as add --text",
   "limits add <text>":
     "a limit is the table's: every view shows it first, by design",
 };

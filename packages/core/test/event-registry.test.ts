@@ -35,7 +35,7 @@ const M11_WORDS =
 
 // The words M12 (safety, advancement, creation by rule, and the players module) added.
 const M12_WORDS =
-  "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused pausedat advanceline";
+  "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused pausedat advanceline create placeable madestats pointsspent pointsbudget creationhint";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
@@ -184,6 +184,8 @@ describe("what consumers ask the registry instead of an event's command (review 
       "bond/*",
       "clock/add",
       "clock/tick",
+      // M12: placing rolled values changes the stats, which are facts
+      "create/assign",
       "faction/join",
       "faction/leave",
       "set/*",

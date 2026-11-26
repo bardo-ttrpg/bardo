@@ -447,6 +447,8 @@ export function setupView(
   recorded = true,
   mainQuest = false,
   modules: readonly ModuleLine[] = [],
+  /** What the characters question adds when the campaign has a creation rule. */
+  creationHint: string | null = null,
 ) {
   const next = nextQuestion(sz);
   const help = next ? builtInQuestion(next.id) : undefined;
@@ -470,6 +472,9 @@ export function setupView(
                   "The GM decides and tells the player what they chose.",
               }),
           ...(next.id === MODULES_QUESTION ? { moduleChoices: modules } : {}),
+          ...(next.id === "characters" && creationHint !== null
+            ? { creationHint }
+            : {}),
         }
       : null,
     limitsText: limitsOf(limits),

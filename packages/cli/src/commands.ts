@@ -7,7 +7,7 @@ import { clock } from "./commands/clock.ts";
 import { condition, counter } from "./commands/counter.ts";
 import { faction } from "./commands/faction.ts";
 import { fight } from "./commands/fight.ts";
-import { advance, xp } from "./commands/growth.ts";
+import { advance, create, xp } from "./commands/growth.ts";
 import { guide } from "./commands/guide.ts";
 import { history } from "./commands/history.ts";
 import { init } from "./commands/init.ts";
@@ -50,6 +50,7 @@ export const command = bardo.pipe(
     thread,
     clue,
     add,
+    create,
     scene,
     roll,
     rules,

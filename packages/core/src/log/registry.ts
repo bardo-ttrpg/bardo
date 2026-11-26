@@ -953,6 +953,35 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     held: conditionEventChanges,
     handChange: true,
   }),
+  // Character creation by the campaign's rule: a party character's making is the party's. The
+  // placing of its rolled values is a change of its facts, seen as a set's.
+  ...actions<Data>(
+    ["make", "assign"],
+    {
+      command: "create",
+      module: "core",
+      gate: "build",
+      writes: [...ENTITIES, "config", "knowledge"],
+      parse: any,
+      player: summary,
+    },
+    {
+      assign: {
+        facts: factChangesOf,
+        player: ({ data, witnessed, before }) =>
+          witnessed(data.witnesses) &&
+          typeof data.name === "string" &&
+          typeof data.id === "string"
+            ? openSummary(
+                data.name,
+                factChangesOf(data)
+                  .map((c) => ({ ...c, before: before(data.id as string, c) }))
+                  .filter((c) => c.before !== c.after),
+              )
+            : null,
+      },
+    },
+  ),
   // An advance by the campaign's rule: a party character's level and counters are the party's,
   // an NPC's the GM's; its facts (stats, abilities) show to those there, as a set's.
   kind<Data>({

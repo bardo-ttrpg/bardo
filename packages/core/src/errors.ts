@@ -118,6 +118,18 @@ export const ERROR_CODES = {
     "refusal",
     "The character is at the highest level the advancement rule gives.",
   ],
+  NO_CREATION_RULE: [
+    "refusal",
+    "The campaign has no creation rule (or not the one named). Write one from the player's rulebook, in your own words (rules/<id>.md, bardo: creation), or make the character by hand with bardo add character.",
+  ],
+  BAD_POINT_BUY: [
+    "refusal",
+    "The point buy breaks the creation rule: a stat outside its bounds, or more points than the budget. The message says which.",
+  ],
+  NOT_PLACEABLE: [
+    "refusal",
+    "Rolled values are placed only on a character made by a creation rule that allows it, and each value goes to one rolled stat, once.",
+  ],
   PROFILE_GM_ONLY: [
     "refusal",
     "An NPC's or a faction's profile is the GM's: show it with --gm, and never show that output to the player.",

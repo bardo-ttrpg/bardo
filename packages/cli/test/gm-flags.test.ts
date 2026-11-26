@@ -138,6 +138,8 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   // form, and --gm-reply is the GM's whole reply
   xp: REPLY,
   advance: REPLY,
+  // M12: a party character made by rule: the party's, with no secret form
+  create: NONE,
 };
 
 const described = (d: unknown) => JSON.stringify(d ?? "");

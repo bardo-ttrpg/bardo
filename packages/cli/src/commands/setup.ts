@@ -16,6 +16,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { bardoError, fromRefusal } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
+import { creationHintOf, creationRuleIds } from "./growth.ts";
 import {
   guideForce,
   guideKeptBy,
@@ -68,6 +69,9 @@ export function setupText(v: SetupView): string {
       ...(n.whyAsk ? [`Why: ${n.whyAsk}`] : []),
       `Ask it in your own words, for example: "${n.askAs}"`,
       `If the player says "you decide": ${n.ifYouDecide}`,
+      ...("creationHint" in n && typeof n.creationHint === "string"
+        ? [n.creationHint]
+        : []),
       ...("moduleChoices" in n && n.moduleChoices
         ? [
             "The modules (the core is always on):",
@@ -102,7 +106,14 @@ const setupShow = (all: boolean) =>
         warnings: [],
         ...erased(
           {
-            ...setupView(sz, all, phase !== "legacy", main, modules),
+            ...setupView(
+              sz,
+              all,
+              phase !== "legacy",
+              main,
+              modules,
+              creationHintOf(yield* creationRuleIds(store)),
+            ),
             limitsText: yield* limitsShown(store),
           },
           setupText,
