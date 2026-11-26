@@ -325,3 +325,31 @@ describe("handouts", () => {
     ).toContain("UNKNOWN_PLAYER");
   });
 });
+
+describe("the sheet's knowledge order (found by the M12 noninterference run)", () => {
+  it("lists what one event taught by its words, never by claim id, in a player view", async () => {
+    const { playerClaimOrder } = await import("@bardo/core");
+    const claim = (id: string, asserts: string, at: number) => ({
+      claim: { id, asserts, at } as unknown as import("@bardo/core").Claim,
+    });
+    const a = [
+      claim("k_aa", "The inn bell rings", 5),
+      claim("k_bb", "The bell tolls.", 5),
+      claim("k_00", "Earlier", 2),
+    ];
+    const b = [
+      claim("k_bb", "The inn bell rings", 5),
+      claim("k_aa", "The bell tolls.", 5),
+      claim("k_00", "Earlier", 2),
+    ];
+    const words = (l: typeof a) =>
+      playerClaimOrder(l, true).map((c) => c.claim.asserts);
+    expect(words(a)).toEqual(words(b));
+    expect(words(a)).toEqual([
+      "Earlier",
+      "The bell tolls.",
+      "The inn bell rings",
+    ]);
+    expect(playerClaimOrder(a, false)).toEqual(a);
+  });
+});
