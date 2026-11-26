@@ -130,6 +130,14 @@ export const ERROR_CODES = {
     "refusal",
     "Rolled values are placed only on a character made by a creation rule that allows it, and each value goes to one rolled stat, once.",
   ],
+  UNKNOWN_PLAYER: [
+    "refusal",
+    "No player has this name (bardo player lists them).",
+  ],
+  PLAYER_EXISTS: [
+    "refusal",
+    "A player of that name is at the table already, or that character is played by another player.",
+  ],
   PROFILE_GM_ONLY: [
     "refusal",
     "An NPC's or a faction's profile is the GM's: show it with --gm, and never show that output to the player.",

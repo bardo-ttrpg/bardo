@@ -147,6 +147,11 @@ export interface EventSpec<D = Data> {
    * member saw it, so it parts two rolls in every view, as it did then, and shows in none.
    */
   readonly unrecorded?: (data: Data) => boolean;
+  /**
+   * The characters it names as acting (a roll's roller and opponent, who moved, a giver, a
+   * teller): what the spotlight counts, of those its viewer perceived.
+   */
+  readonly actors?: (data: Data) => readonly string[];
 }
 
 /**
@@ -170,6 +175,16 @@ export interface DerivedEntity {
 
 const str = (x: unknown) => (typeof x === "string" ? x : null);
 const any = (d: Data): Data => d;
+/** Names as a sentence lists them: `Wren`, `Wren and Tamsin`, `Wren, Tamsin and Ide`. */
+const andNames = (xs: readonly string[]) =>
+  xs.length <= 1
+    ? (xs[0] ?? "")
+    : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
+/** The ids among `x`: one id, or a list of them. */
+const idList = (x: unknown): string[] =>
+  (Array.isArray(x) ? x : [x]).filter(
+    (v): v is string => typeof v === "string",
+  );
 
 const ENTITIES = [
   "characters",
@@ -722,6 +737,42 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     },
     { answer: { guide: "switch" } },
   ),
+  // The players module: a player's name is table information, never the fiction's, so a view of
+  // the story reads only that someone joined or left, playing which characters.
+  ...actions<Data>(["add", "remove"], {
+    command: "player",
+    module: "players",
+    gate: "build",
+    writes: ["players"],
+    parse: any,
+    story: false,
+    player: (s) => {
+      const names = andNames(idList(s.data.plays).map(nameIn(s)));
+      if (names === "") return null;
+      return s.data.action === "remove"
+        ? `A player left the table (played ${names}).`
+        : `A player joined the table, playing ${names}.`;
+    },
+  }),
+  // A handout: every view reads that the player's characters got one; only their own views (a
+  // character's) read its text, which they now know.
+  kind<Data>({
+    command: "handout",
+    action: "*",
+    module: "players",
+    gate: "play",
+    writes: ["handouts", "knowledge"],
+    parse: any,
+    player: (s) => {
+      const chars = idList(s.data.characters);
+      const names = andNames(chars.map(nameIn(s)));
+      if (names === "") return null;
+      const own = s.lens.kind === "character" && chars.some((c) => s.seen(c));
+      return own && typeof s.data.text === "string"
+        ? `${names} got a handout: ${s.data.text}`
+        : `${names} got a handout.`;
+    },
+  }),
   // The table's limits are public: every view reads each change. They change at any time.
   ...actions(["add", "remove"], {
     command: "limits",
@@ -846,6 +897,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       writes: PASSING,
       parse: any,
       player: movedSeen,
+      actors: (d) => idList(d.movers),
       visits: true,
       held: endedChanges,
       meets: true,
@@ -1175,6 +1227,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
   kind<Data>({
     command: "give",
     action: "*",
+    actors: (d) => idList(d.from),
     module: "core",
     gate: "creation",
     // Character creation: a starting thing given to a party character, not by force. A starting
@@ -1245,6 +1298,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
   kind<Data>({
     command: "tell",
     action: "*",
+    actors: (d) => idList(d.teller),
     module: "core",
     gate: "play",
     writes: ["knowledge"],
@@ -1268,6 +1322,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
   kind<RollData>({
     command: "roll",
     action: "*",
+    actors: (d) => idList([d.who, d.vs]),
     module: "core",
     gate: "creation",
     // A plain roll of raw dice, by nobody or a party character, with no check and nobody opposed.
@@ -1324,6 +1379,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
           s.data.gm !== true && (s.seen(s.data.who) || s.witnessed(s.data.seen))
             ? gmReasonOut(s, s.e.summary, s.data.who)
             : null,
+        actors: (d) => idList(d.who),
         story: false,
       },
     },

@@ -257,6 +257,21 @@ export const MODULES: readonly ModuleSpec[] = [
     ),
   },
   {
+    id: "players",
+    name: "Players",
+    goodFor:
+      "Good when more than one person plays: who plays which characters, a spotlight that names who has had the least of the session, and handouts for one player alone.",
+    commands: ["player", "player add", "player remove", "spotlight", "handout"],
+    events: ["player/*", "handout/*"],
+    views: ["brief: the spotlight"],
+    guide: "players",
+    errors: ["UNKNOWN_PLAYER", "PLAYER_EXISTS"],
+    words: words(
+      "player players spotlight handout playeraction playername playerid playscharacters",
+      "playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno",
+    ),
+  },
+  {
     id: "oracle",
     name: "Oracle",
     goodFor:

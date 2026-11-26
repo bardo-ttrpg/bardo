@@ -140,6 +140,12 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   advance: REPLY,
   // M12: a party character made by rule: the party's, with no secret form
   create: NONE,
+  // M12: the players module is the table's: nothing in it is secret
+  player: NONE,
+  "player add": NONE,
+  "player remove": NONE,
+  spotlight: NONE,
+  handout: NONE,
 };
 
 const described = (d: unknown) => JSON.stringify(d ?? "");

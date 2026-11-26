@@ -2,7 +2,13 @@ import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { EVENT_SPECS, eventSpecOf } from "../log/registry.ts";
-import { MODULE_IDS, withModules } from "../modules/enabled.ts";
+import {
+  isModuleOn,
+  MODULE_IDS,
+  modulesOn,
+  withModules,
+} from "../modules/enabled.ts";
+import { PLAYERS } from "../players/players.ts";
 import {
   type Answer,
   answerOf,
@@ -178,14 +184,39 @@ const nextOf = (sz: SessionZero) => {
   return n ? { questionId: n.id, questionText: n.title } : null;
 };
 
+/** The question whose answer may say how many people play (`--players`). */
+export const PARTY_QUESTION = "party";
+
 export function decideSetupAnswer(
   input: {
     readonly id: string;
     readonly answer: string | null;
     readonly youDecide: boolean;
+    /** How many people play, said with the party answer: more than one switches the players module on. */
+    readonly players?: number | null;
   },
   sz: SessionZero,
+  config: CampaignConfig | null = null,
 ): Plan<SetupAnswerOutput> | Noop<SetupAnswerOutput> | Refusal {
+  const players = input.players ?? null;
+  if (players !== null && input.id !== PARTY_QUESTION)
+    return refuse(
+      "USAGE",
+      `--players goes with the ${PARTY_QUESTION} answer: how many people play.`,
+    );
+  if (
+    players !== null &&
+    (!Number.isSafeInteger(players) || players < 1 || players > 12)
+  )
+    return refuse("USAGE", "--players is how many people play: 1 to 12.");
+  // more than one person plays: the players module comes on with the answer (ADR 0004)
+  const seated =
+    players !== null &&
+    players > 1 &&
+    config !== null &&
+    !isModuleOn(config, PLAYERS)
+      ? withModules(config, [...modulesOn(config), PLAYERS])
+      : null;
   if (input.youDecide === (input.answer !== null))
     return refuse(
       "USAGE",
@@ -226,7 +257,7 @@ export function decideSetupAnswer(
     nextQuestion: nextOf(after),
     status: sz.status,
   };
-  if (q.state === answer.state && q.text === answer.text)
+  if (q.state === answer.state && q.text === answer.text && seated === null)
     return { noop: true, output };
   return plan({
     command: "setup",
@@ -239,9 +270,14 @@ export function decideSetupAnswer(
       question: q.id,
       state: answer.state,
       replaced: q.state !== "open",
+      ...(players === null ? {} : { players }),
+      ...(seated === null ? {} : { modules: modulesOn(seated) }),
     },
     changes: [
       { path: SESSION_ZERO_PATH, content: serializeSessionZero(after) },
+      ...(seated === null
+        ? []
+        : [{ path: "bardo.json", content: serializeConfig(seated) }]),
     ],
     output,
   });

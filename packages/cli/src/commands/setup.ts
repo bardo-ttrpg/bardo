@@ -11,7 +11,7 @@ import {
   type SetupView,
   setupView,
 } from "@bardo/core";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError, fromRefusal } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
@@ -138,6 +138,12 @@ const setupAnswer = Command.make(
       Flag.withDescription("The player left this question to the GM"),
       Flag.withDefault(false),
     ),
+    players: Flag.Int("players").pipe(
+      Flag.withDescription(
+        "With the party answer: how many people play (more than one switches the players module on)",
+      ),
+      Flag.optional,
+    ),
     force: guideForce,
   },
   (input) =>
@@ -168,14 +174,18 @@ const setupAnswer = Command.make(
                   },
                 );
               })
-            : decideSetupAnswer(
-                {
-                  id: input.id,
-                  answer: input.answer[0] ?? null,
-                  youDecide: input.youDecide,
-                },
-                sz,
-              ),
+            : Effect.gen(function* () {
+                return decideSetupAnswer(
+                  {
+                    id: input.id,
+                    answer: input.answer[0] ?? null,
+                    youDecide: input.youDecide,
+                    players: Option.getOrNull(input.players),
+                  },
+                  sz,
+                  yield* store.config,
+                );
+              }),
         );
         const o = {
           ...("noop" in r ? r.output : r.plan.output),

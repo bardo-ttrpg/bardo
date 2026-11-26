@@ -10,6 +10,16 @@ import {
   parseKnowledge,
 } from "../knowledge/knowledge.ts";
 import {
+  HANDOUTS_DIR,
+  isHandoutPath,
+  MAX_HANDOUT_FILE_BYTES,
+  MAX_PLAYERS_FILE_BYTES,
+  PLAYERS,
+  PLAYERS_PATH,
+  parseHandout,
+  parsePlayers,
+} from "../players/players.ts";
+import {
   parseAdvancement,
   parseCreation,
   ruleKindOf,
@@ -338,6 +348,30 @@ export const FILE_KINDS: readonly FileKind[] = [
         : bad(p, l.issues.join(", "));
     },
   ),
+  exact(
+    "players",
+    PLAYERS_PATH,
+    { bytes: MAX_PLAYERS_FILE_BYTES, parsed: true },
+    (p, t) => {
+      const l = parsePlayers(t);
+      if (l.ok) return null;
+      return l.issues.includes("TOO_LARGE")
+        ? refuse("TOO_LARGE", `${p} would be larger than 16 KB.`)
+        : bad(p, l.issues.join(", "));
+    },
+    PLAYERS,
+  ),
+  {
+    id: "handouts",
+    module: PLAYERS,
+    holds: (p) => p.startsWith(`${HANDOUTS_DIR}/`) && p.endsWith(".md"),
+    writable: isHandoutPath,
+    cap: { bytes: MAX_HANDOUT_FILE_BYTES, parsed: false },
+    validate: (path, content) =>
+      parseHandout(content) === null
+        ? bad(path, "it is not a handout Bardo wrote")
+        : null,
+  },
   exact("quests", QUESTS_PATH, DEFAULT_CAP, (p, t) => {
     const q = parseQuests(t);
     if (q.ok) return null;

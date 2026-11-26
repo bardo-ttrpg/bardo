@@ -33,6 +33,7 @@ import {
   misconceptionsOf,
   modulesOn,
   PARTY_KEY,
+  PLAYERS,
   PRESENT_PROFILE,
   parseEngine,
   perceivedBy,
@@ -54,6 +55,7 @@ import {
   seenSinceLines,
   shownEvent,
   sightLogOf,
+  spotlightText,
   standingAt,
   stripForPlayer,
   stripGmOnly,
@@ -70,6 +72,7 @@ import type { Store } from "../store.ts";
 import { clocksSeen, clockText } from "./clock.ts";
 import { fightLines } from "./fight.ts";
 import { peopleView } from "./people.ts";
+import { spotlightNow } from "./players.ts";
 import { questsOf } from "./quest.ts";
 import { limitsShown, PAUSED_LINE, pausedNow } from "./safety.ts";
 import { sessionsOf } from "./session.ts";
@@ -172,6 +175,16 @@ export const brief = Command.make(
             ],
             priority: 0,
           });
+        // the players module: who has had the spotlight, from the party's sight log alone
+        if (isModuleOn(config, PLAYERS)) {
+          const spot = yield* Effect.result(spotlightNow(store));
+          if (spot._tag === "Success" && spot.success.spotlightLines.length > 1)
+            sections.push({
+              title: "Spotlight",
+              lines: spotlightText(spot.success),
+              priority: 1,
+            });
+        }
         // now: the time, where the party is, the party, the people there
         const now: string[] = [];
         if (v.gate.phase === "setup")

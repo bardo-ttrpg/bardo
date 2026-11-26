@@ -385,6 +385,12 @@ function sightOf(
           (d) =>
             d.gm !== true && d.who !== null && lens.viewers.includes(d.who),
         );
+  const acted =
+    shown === null || shown.standIn
+      ? []
+      : [...new Set(spec?.actors?.(e.data) ?? [])].filter((id) =>
+          real.viewers.includes(id),
+        );
   return {
     command: shown?.command ?? e.command,
     line: shown?.summary ?? null,
@@ -398,6 +404,7 @@ function sightOf(
     ...(spec?.handChange ? { handChange: true as const } : {}),
     ...(unrecorded ? { parts: true as const } : {}),
     ...(own.length ? { dice: own.map((d) => dieOf(d, e, real)) } : {}),
+    ...(acted.length ? { actors: acted } : {}),
     ...(conditions.length ? { conditions } : {}),
     ...(facts.length ? { facts } : {}),
     ...(taught.learned.length ? { learned: taught.learned } : {}),

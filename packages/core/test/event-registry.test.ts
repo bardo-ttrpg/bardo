@@ -35,7 +35,7 @@ const M11_WORDS =
 
 // The words M12 (safety, advancement, creation by rule, and the players module) added.
 const M12_WORDS =
-  "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused pausedat advanceline create placeable madestats pointsspent pointsbudget creationhint";
+  "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused pausedat advanceline create placeable madestats pointsspent pointsbudget creationhint player players spotlight handout playeraction playername playerid playscharacters playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {

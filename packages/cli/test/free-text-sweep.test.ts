@@ -209,6 +209,11 @@ const NO_FREE_TEXT: readonly string[] = [
   "create --by-rule",
   "create --assign",
   "create --at",
+  // M12: the players module names players, characters and files
+  "player add --plays",
+  "player remove <name>",
+  "handout <player>",
+  "handout --file",
 ];
 
 /** Text the party may read by design, each with why. Some are also swept, in their GM-only form. */
@@ -278,6 +283,10 @@ const PUBLIC: Readonly<Record<string, string>> = {
     "a member's rank, seen by those who see them join; a spy's is swept",
   "clock add <name>":
     "a public clock's name is the party's; a GM clock's is swept",
+  "player add <name>":
+    "a player's name is table information: the table's views show it, never the story's",
+  "handout <text>":
+    "what that player's characters now know, in their own views; every other view reads only that a handout was given",
   "create <name>": "a party character's name, which the party knows",
   "create --text": "the description players may see, as add --text",
   "limits add <text>":

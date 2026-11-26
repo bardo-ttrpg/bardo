@@ -203,6 +203,10 @@ const step = fc.oneof(
     limit: fc.constantFrom("line" as const, "veil" as const),
   }),
   fc.record({
+    kind: fc.constant("handout" as const),
+    player: fc.constantFrom("ana", "bo"),
+  }),
+  fc.record({
     kind: fc.constant("xp" as const),
     who: fc.constantFrom("wren", "tamsin"),
   }),
@@ -404,6 +408,8 @@ const argsOf = (s: Step, second = false): string[] => {
       return ["time", "schedule", "The bell tolls.", "--in", s.delay];
     case "limit":
       return ["limits", "add", s.limit, "drowning"];
+    case "handout":
+      return ["handout", s.player, "A note slipped under the door."];
     case "xp":
       return ["xp", s.who, "2", "--reason", "a deed"];
     case "advance":
@@ -465,8 +471,10 @@ const VIEWS = (): string[][] => [
   ["bond", "hollis", "pale"],
   ["faction", "show", "pale"],
   ["search", "pale court"],
-  // M12: the limits, which are the table's
+  // M12: the limits, which are the table's; the players, the spotlight
   ["limits"],
+  ["player"],
+  ["spotlight"],
 ];
 
 interface Ev {
@@ -655,6 +663,10 @@ const setup = async (r: Run, mixed: boolean) => {
   );
   // M11: a faction the party knows of, which Tamsin belongs to
   await must("module", "on", "factions");
+  // M12: two players at the table
+  await must("module", "on", "players");
+  await must("player", "add", "Ana", "--plays", "wren");
+  await must("player", "add", "Bo", "--plays", "tamsin");
   await must("add", "faction", "The Red Hand", "--id", "red-hand");
   await must("faction", "join", "red-hand", "tamsin");
   await must("bond", "red-hand", "party", "wary");

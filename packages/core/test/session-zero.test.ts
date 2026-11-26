@@ -426,8 +426,9 @@ describe("the setup gate", () => {
     // M12: the limits and the safety stop run everywhere: a safety edit is always possible
     "limits",
     "pause",
-    // M12: character creation by rule builds, as add character does
+    // M12: character creation by rule builds, as add character does; seating the players too
     "create",
+    "player",
   ];
   const PLAY = [
     "roll",
@@ -443,8 +444,9 @@ describe("the setup gate", () => {
     "tell",
     "distrust",
     "session",
-    // M12: advancement plays
+    // M12: advancement plays, and so does a handout
     "advance",
+    "handout",
   ];
   it("refuses exactly the commands that play while in setup", () => {
     expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());
