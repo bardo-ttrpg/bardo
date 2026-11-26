@@ -2,7 +2,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import {
+  bardoIn,
+  cleanup,
+  copyExample,
+  copyShippedExample,
+} from "./helpers.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -314,4 +319,51 @@ describe("factions", () => {
     expect((await ok(dir, "scene", "--gm")).stdout).toBeTruthy();
     await ok(dir, "time", "advance", "1m");
   }, 60_000);
+
+  it("an older campaign's factions/ folder never fails a command: only a faction's file there reads (review m11 P3-1)", async () => {
+    const dir = copyShippedExample();
+    made.push(join(dir, ".."));
+    mkdirSync(join(dir, "factions"));
+    // an old copy of an NPC's file, an NPC kept there, and a file that does not parse
+    writeFileSync(
+      join(dir, "factions/hollis.md"),
+      readFileSync(join(dir, "npcs/hollis.md"), "utf8"),
+    );
+    writeFileSync(
+      join(dir, "factions/orla.md"),
+      '---\nbardo: npc\nid: orla\nname: "Orla"\nat: lantern-inn\n---\nA guild woman.\n',
+    );
+    writeFileSync(
+      join(dir, "factions/broken.md"),
+      "---\nbardo: npc\nid: broken\nat: [\n---\n",
+    );
+    const check = await bardoIn(dir, "check");
+    expect(check.code, check.stdout).toBe(0);
+    expect(check.stdout).not.toContain("DUPLICATE_ID");
+    expect(check.stdout).not.toContain("BAD_FILE");
+    for (const f of ["hollis", "orla", "broken"])
+      expect(check.stdout).toMatch(
+        new RegExp(
+          `warning FACTIONS_FOLDER.*factions/${f}\\.md|factions/${f}\\.md.*\\n?.*FACTIONS_FOLDER`,
+        ),
+      );
+    for (const args of [
+      ["scene"],
+      ["scene", "--gm"],
+      ["setup", "done"],
+      ["roll", "1d6", "--reason", "x"],
+    ])
+      await ok(dir, ...args);
+    // what main read is all that is read: Orla is nobody, and Hollis is the one in npcs/
+    expect((await ok(dir, "scene", "--gm")).stdout).not.toContain("Orla");
+    expect(await code(dir, "bond", "orla", "--gm")).toBe("UNKNOWN_ENTITY");
+    await ok(dir, "module", "on", "factions");
+    await ok(dir, "add", "faction", "The Red Hand", "--id", "red-hand");
+    expect((await ok(dir, "faction", "--gm")).stdout).toContain("The Red Hand");
+    expect((await ok(dir, "scene", "--gm")).stdout).not.toContain("Orla");
+    await ok(dir, "set", "hollis", "mood=calm");
+    expect(readFileSync(join(dir, "npcs/hollis.md"), "utf8")).toContain(
+      'mood: "calm"',
+    );
+  }, 90_000);
 });

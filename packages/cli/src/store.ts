@@ -70,6 +70,7 @@ import {
   retiredOf,
   SESSION_ZERO_PATH,
   SETUP_STATE_KEY,
+  SHARED_FOLDER,
   type Sha256,
   sessionPath,
   settleTold,
@@ -487,19 +488,23 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             paths.add(`${folder}/${name}`);
         for (const rel of written.keys()) if (isEntityPath(rel)) paths.add(rel);
         const entities = new Map<string, Entity>();
-        for (const rel of [...paths].sort()) {
+        // factions/ last, read as the store reads it (SHARED_FOLDER)
+        const shared = (rel: string) => rel.startsWith(`${SHARED_FOLDER}/`);
+        const ordered = [...paths]
+          .sort()
+          .sort((a, b) => Number(shared(a)) - Number(shared(b)));
+        for (const rel of ordered) {
+          const read = shared(rel) ? sharedEntity : parseEntity;
           const entity = yield* Effect.try({
             try: (): Entity | null => {
               if (written.has(rel)) {
                 const text = written.get(rel) ?? null;
-                return text === null ? null : parseEntity(rel, text);
+                return text === null ? null : read(rel, text);
               }
               const r = readEntityFile(rel);
               if (r.kind === "absent") return null;
               const known = parsed.get(rel);
-              return known?.hash === r.hash
-                ? known.entity
-                : parseEntity(rel, r.text);
+              return known?.hash === r.hash ? known.entity : read(rel, r.text);
             },
             catch: () => null,
           }).pipe(Effect.orElseSucceed(() => null));
@@ -560,6 +565,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }
     };
 
+    /** A file of factions/ as an entity: a faction's alone, and never a failure (SHARED_FOLDER). */
+    const sharedEntity = (rel: string, text: string): Entity | null => {
+      try {
+        const e = parseEntity(rel, text);
+        return e?.header.kind === "faction" ? e : null;
+      } catch {
+        return null;
+      }
+    };
+
     // Synchronous node:fs on purpose: with a seeded world (2,000 files) the cost was per-file
     // overhead in the Effect file system, so entity folders are read in one pass.
     const readEntityFile = (rel: string): EntityRead => {
@@ -604,10 +619,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               const entity =
                 known?.hash === r.hash
                   ? known.entity
-                  : parseEntity(rel, r.text);
+                  : folder === SHARED_FOLDER
+                    ? sharedEntity(rel, r.text)
+                    : parseEntity(rel, r.text);
               parsed.set(rel, { hash: r.hash, entity });
               if (!entity) continue;
               const dup = map.get(entity.header.id);
+              if (dup && folder === SHARED_FOLDER) continue;
               if (dup)
                 throw bardoError(
                   "BAD_FILE",
@@ -626,6 +644,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       Effect.gen(function* () {
         if (!isValidId(id)) return null;
         for (const folder of ENTITY_FOLDERS) {
+          // factions/ is read with the rest, which keep an id it shares (SHARED_FOLDER)
+          if (folder === SHARED_FOLDER) continue;
           const rel = `${folder}/${id}.md`;
           const text = yield* read(rel);
           if (text === null) continue;

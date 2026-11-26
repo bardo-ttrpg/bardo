@@ -227,17 +227,19 @@ export function fireConsequences(
 }
 
 const LATER = `at most ${MAX_FIRED_PER_ADVANCE} fire per advance, so the rest fire first on the next one.`;
+/** What a deferral counts: consequences, and the clocks that tick as time passes (review m11 P3-4). */
+const ITEMS = "consequence(s) or clock tick(s)";
 
 /**
- * The deferral warnings: a player view hears only of the public consequences left for later, the
- * GM view of both schedules'.
+ * The deferral warnings: a player view hears only of the public consequences and clock ticks left
+ * for later, the GM view of both schedules'.
  */
 export const deferredWarnings = (d: Deferred): Warning[] => [
   ...(d.open
     ? [
         {
           code: "CONSEQUENCES_DEFERRED",
-          message: `${d.open} more scheduled consequence(s) came due; ${LATER}`,
+          message: `${d.open} more scheduled ${ITEMS} came due; ${LATER}`,
           view: "player" as const,
         },
       ]
@@ -247,8 +249,8 @@ export const deferredWarnings = (d: Deferred): Warning[] => [
         {
           code: "CONSEQUENCES_DEFERRED",
           message: [
-            d.open ? `${d.open} more scheduled consequence(s)` : "",
-            d.gm ? `${d.gm} more GM-only consequence(s)` : "",
+            d.open ? `${d.open} more scheduled ${ITEMS}` : "",
+            d.gm ? `${d.gm} more GM-only ${ITEMS}` : "",
           ]
             .filter(Boolean)
             .join(" and ")
