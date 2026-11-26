@@ -2,7 +2,7 @@
 // viewer perceived at the event, so a far bystander or a far giver or teller is known to no one.
 // P2-2: the replies of time advance, move and travel list only the firings the party's sight
 // shows, with the witnesses it names, and never the GM's reason.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -354,5 +354,35 @@ describe("P2-2: a reply lists only the firings the party's sight shows (r15, r20
     const b = await twin("ula");
     expect(b.data).toBe(a.data);
     expect(b.text).toBe(a.text);
+  }, 60_000);
+});
+
+describe("P3-1: a damaged stored sight is a damaged line (r10)", () => {
+  it("check reports it, and scene, history and check end without INTERNAL", async () => {
+    const dir = await example();
+    await must(dir, "session", "start");
+    await must(dir, "condition", "wren", "add", "tired");
+    await must(dir, "roll", "1d20", "--who", "wren", "--reason", "a try");
+    const file = join(dir, ".bardo/events.jsonl");
+    const lines = readFileSync(file, "utf8")
+      .split("\n")
+      .filter((l) => l.trim());
+    const at = lines.findIndex((l) => JSON.parse(l).command === "condition");
+    const e = JSON.parse(lines[at] ?? "{}");
+    e.sights.by[":party"] = {
+      ...e.sights.by[":party"],
+      conditions: 5,
+      keys: "x",
+    };
+    lines[at] = JSON.stringify(e);
+    writeFileSync(file, `${lines.join("\n")}\n`);
+    for (const view of [["scene"], ["history"], ["check"], ["brief"]]) {
+      const r = await bardoIn(dir, ...view);
+      expect(r.stdout + r.stderr, view.join(" ")).not.toMatch(
+        /INTERNAL|Unexpected error/,
+      );
+    }
+    const check = await bardoIn(dir, "check");
+    expect(check.stdout + check.stderr).toMatch(/BAD_LOG/);
   }, 60_000);
 });

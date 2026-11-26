@@ -214,17 +214,109 @@ const isName = (x: unknown): x is SightName =>
   typeof x.id === "string" &&
   (x.kind === null || typeof x.kind === "string");
 
+const isStr = (x: unknown): x is string => typeof x === "string";
+const isNum = (x: unknown): x is number =>
+  typeof x === "number" && Number.isFinite(x);
+const isCount = (x: unknown): x is number =>
+  Number.isSafeInteger(x) && (x as number) >= 0;
+const isStrOrNull = (x: unknown) => x === null || isStr(x);
+/** An optional field: absent, or what `guard` takes. */
+const opt = (x: unknown, guard: (v: unknown) => boolean) =>
+  x === undefined || guard(x);
+/** An optional mark: absent, or true. */
+const mark = (x: unknown) => x === undefined || x === true;
+const list = (x: unknown, guard: (v: unknown) => boolean) =>
+  x === undefined || (Array.isArray(x) && x.every(guard));
+
+const isKey = (x: unknown) =>
+  isRecord(x) && isStr(x.id) && isStr(x.key) && mark(x.blind);
+
+const HELD_KINDS = ["counter", "condition", "fight"];
+const isHeldValue = (x: unknown) =>
+  x === null || typeof x === "boolean" || isNum(x);
+const isHeld = (x: unknown) =>
+  isRecord(x) &&
+  HELD_KINDS.includes(x.kind as string) &&
+  isStr(x.holder) &&
+  isStr(x.key) &&
+  isHeldValue(x.before) &&
+  isHeldValue(x.after);
+
+const isDie = (x: unknown) =>
+  isRecord(x) &&
+  isStr(x.id) &&
+  isStr(x.who) &&
+  isStr(x.expr) &&
+  (isNum(x.total) || x.total === "[hidden]") &&
+  isStrOrNull(x.band) &&
+  isStrOrNull(x.reason) &&
+  mark(x.forced) &&
+  opt(x.label, isStr) &&
+  isStrOrNull(x.check) &&
+  opt(x.table, isStr) &&
+  opt(x.entry, isStr) &&
+  opt(x.effect, isStr) &&
+  opt(x.mod, isNum) &&
+  opt(x.modReason, isStr) &&
+  opt(x.target, isStr);
+
+const isCondition = (x: unknown) =>
+  isRecord(x) &&
+  isStr(x.holder) &&
+  isStr(x.key) &&
+  typeof x.before === "boolean" &&
+  typeof x.after === "boolean" &&
+  isStringArray(x.by) &&
+  mark(x.observed) &&
+  mark(x.told) &&
+  mark(x.toldEnd);
+
+const isFact = (x: unknown) =>
+  isRecord(x) &&
+  isStr(x.holder) &&
+  isStr(x.key) &&
+  (x.after === null ||
+    isStr(x.after) ||
+    isNum(x.after) ||
+    typeof x.after === "boolean") &&
+  opt(x.claim, isStr);
+
+const isLearned = (x: unknown) =>
+  isRecord(x) && isStr(x.id) && isStr(x.claim) && isStr(x.stamp);
+
+const isTouch = (x: unknown) =>
+  isRecord(x) && (x.kind === "quest" || x.kind === "thread") && isStr(x.id);
+
+const isFightCount = (x: unknown) =>
+  isRecord(x) && isCount(x.round) && isCount(x.turns);
+
+/**
+ * Whether `x` is a sound sight, every field of it: a damaged one makes its event line a damaged
+ * line (log/events.ts parseEventLine), which check reports, rather than a view that breaks on it.
+ */
 export function isSight(x: unknown): x is Sight {
   return (
     isRecord(x) &&
-    typeof x.command === "string" &&
-    (typeof x.line === "string" || x.line === null) &&
+    isStr(x.command) &&
+    isStrOrNull(x.line) &&
     Array.isArray(x.names) &&
     x.names.every(isName) &&
-    (x.visits === undefined || isStringArray(x.visits)) &&
+    list(x.visits, isStr) &&
     isStringArray(x.rolls) &&
-    (x.undoes === undefined ||
-      (Number.isSafeInteger(x.undoes) && (x.undoes as number) > 0))
+    opt(x.undoes, (u) => Number.isSafeInteger(u) && (u as number) > 0) &&
+    list(x.keys, isKey) &&
+    list(x.held, isHeld) &&
+    mark(x.bookkeeping) &&
+    mark(x.handChange) &&
+    mark(x.parts) &&
+    opt(x.touches, isTouch) &&
+    list(x.dice, isDie) &&
+    list(x.conditions, isCondition) &&
+    list(x.facts, isFact) &&
+    list(x.learned, isLearned) &&
+    list(x.forgets, isStr) &&
+    opt(x.fight, isFightCount) &&
+    list(x.fired, isStr)
   );
 }
 
