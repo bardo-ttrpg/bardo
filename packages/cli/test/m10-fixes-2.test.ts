@@ -71,7 +71,7 @@ describe("P1-1: a GM-only consequence that fires", () => {
         expect(b.out).not.toMatch(/gmFired|GM-only consequence|Smugglers/);
         // the GM's form of the same reply lists it
         if (!json) {
-          const gm = await twin(true, [...args, "--gm"], false);
+          const gm = await twin(true, [...args, "--gm-reply"], false);
           expect(gm.out, name).toMatch(
             /Fired g1 \[GM only\]( at [^:]+)?: Smugglers raid the inn cellar/,
           );

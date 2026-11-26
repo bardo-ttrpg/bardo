@@ -25,8 +25,10 @@ import {
   rerollOf,
   undoTarget,
 } from "../src/log/events.ts";
+import { seenRerollOf, seenRerolls } from "../src/playerView/rerolls.ts";
 import { scriptedRng } from "../src/rng.ts";
 import { parseRuleFile } from "../src/rules/rule.ts";
+import { reasonPart, type SeenEvent, type Sight } from "../src/sight/sight.ts";
 import { idRevealsName } from "../src/views/lens.ts";
 import type { CommitContext, Entity, Knowledge } from "../src/world.ts";
 import { sceneAs, written } from "./helpers.ts";
@@ -659,7 +661,7 @@ describe("re-rolls and undo targets", () => {
       ev(6, "roll"),
       ev(7, "roll"),
     ];
-    expect([...findRerolls(dice, events, { gm: true })]).toEqual([
+    expect([...findRerolls(dice, events)]).toEqual([
       ["r-2", "r-1"],
       ["r-6", "r-4"],
     ]);
@@ -670,45 +672,67 @@ describe("re-rolls and undo targets", () => {
       ev(3, "undo", { undoes: 2 }),
       ev(4, "roll"),
     ];
-    expect([
-      ...findRerolls([roll(1, "x"), roll(4, "x")], events2, { gm: true }),
-    ]).toEqual([["r-4", "r-1"]]);
+    expect([...findRerolls([roll(1, "x"), roll(4, "x")], events2)]).toEqual([
+      ["r-4", "r-1"],
+    ]);
     expect([
       ...findRerolls(
         [roll(1, "x", "wren"), roll(2, "x", "tamsin")],
         [ev(1, "roll"), ev(2, "roll")],
-        { gm: true },
       ),
     ]).toEqual([]);
   });
+  // A player view reads its re-rolls from its sight log (playerView/rerolls.ts): these were
+  // findRerolls and rerollOf with a player view's `shows`, re-expressed as the sights that view
+  // has: an event it does not show is one it has no sight of.
+  const sightOf = (
+    seq: number,
+    sight: Partial<Sight> & Pick<Sight, "command">,
+  ): SeenEvent => ({
+    seq,
+    id: `ev-${seq}`,
+    ts: "",
+    minute: 0,
+    sight: { line: `${sight.command} ${seq}`, names: [], rolls: [], ...sight },
+  });
+  const rolled = (seq: number, reason: string) =>
+    sightOf(seq, {
+      command: "roll",
+      rolls: [`r-${seq}`],
+      keys: [{ id: `r-${seq}`, key: `wren||why:${reasonPart(reason)}` }],
+      bookkeeping: true,
+    });
+  const read = (t: string) => t;
   it("a player view is parted only by an event it shows (review m10-fixes-4 P2-1)", () => {
     const events = [ev(1, "roll"), ev(2, "add"), ev(3, "roll")];
     const dice = [roll(1, "x"), roll(3, "x")];
-    const butTheAdd = (e: EventLine) => e.seq !== 2;
-    expect([...findRerolls(dice, events, { gm: true })]).toEqual([]);
-    expect([
-      ...findRerolls(dice, events, { gm: false, shows: () => true }),
-    ]).toEqual([]);
-    expect([
-      ...findRerolls(dice, events, { gm: false, shows: butTheAdd }),
-    ]).toEqual([["r-3", "r-1"]]);
+    expect([...findRerolls(dice, events)]).toEqual([]);
+    // a view that shows the add: it parts the rolls
+    const all = [
+      rolled(1, "x"),
+      sightOf(2, { command: "add" }),
+      rolled(3, "x"),
+    ];
+    expect([...seenRerolls(all, read)]).toEqual([]);
+    // a view that does not show the add: no sight of it, and nothing in between
+    const butTheAdd = [rolled(1, "x"), rolled(3, "x")];
+    expect(
+      [...seenRerolls(butTheAdd, read)].map(([id, r]) => [id, r.of]),
+    ).toEqual([["r-3", "r-1"]]);
+    expect(seenRerollOf(butTheAdd, "r-3", read)).toEqual({
+      of: "r-1",
+      reverted: false,
+      blind: false,
+    });
+    // the GM's own roll reads every event
     const draft = { who: "wren", reason: "x", expr: "1d20", check: null };
     expect(
-      rerollOf(
-        [roll(1, "x")],
-        [ev(1, "roll"), ev(2, "add")],
-        { ...draft, seq: 3, id: "r-3" },
-        butTheAdd,
-      ),
-    ).toEqual({ of: "r-1", reverted: false });
-    // the GM's own roll reads every event
-    expect(
-      rerollOf(
-        [roll(1, "x")],
-        [ev(1, "roll"), ev(2, "add")],
-        { ...draft, seq: 3, id: "r-3", gm: true },
-        butTheAdd,
-      ),
+      rerollOf([roll(1, "x")], [ev(1, "roll"), ev(2, "add")], {
+        ...draft,
+        seq: 3,
+        id: "r-3",
+        gm: true,
+      }),
     ).toBe(null);
   });
   it("a GM-only roll and a party roll of the same thing flag each other for the GM, never for the party", () => {
@@ -717,64 +741,49 @@ describe("re-rolls and undo targets", () => {
       gm: true,
     });
     const events = [ev(1, "roll"), ev(2, "roll"), ev(3, "roll")];
-    const all = { gm: true } as const;
-    const party = { gm: false, shows: () => true } as const;
+    // the party has no sight of a GM-only roll
+    const party = (...seqs: number[]) =>
+      [
+        ...seenRerolls(
+          seqs.map((n) => rolled(n, "x")),
+          read,
+        ),
+      ].map(([id, r]) => [id, r.of]);
     // GM, then party: the GM sees the re-roll; to the party it is a first roll.
-    expect([...findRerolls([gm(1, "x"), roll(2, "x")], events, all)]).toEqual([
+    expect([...findRerolls([gm(1, "x"), roll(2, "x")], events)]).toEqual([
       ["r-2", "r-1"],
     ]);
-    expect([...findRerolls([gm(1, "x"), roll(2, "x")], events, party)]).toEqual(
-      [],
-    );
+    expect(party(2)).toEqual([]);
     // party, then GM: the GM sees it; the party never sees the GM's roll.
-    expect([...findRerolls([roll(1, "x"), gm(2, "x")], events, all)]).toEqual([
+    expect([...findRerolls([roll(1, "x"), gm(2, "x")], events)]).toEqual([
       ["r-2", "r-1"],
     ]);
-    expect([...findRerolls([roll(1, "x"), gm(2, "x")], events, party)]).toEqual(
-      [],
-    );
+    expect(party(1)).toEqual([]);
     // party, GM, party: the party sees its second roll repeat its first.
     const three = [roll(1, "x"), gm(2, "x"), roll(3, "x")];
-    expect([...findRerolls(three, events, all)]).toEqual([
+    expect([...findRerolls(three, events)]).toEqual([
       ["r-2", "r-1"],
       ["r-3", "r-2"],
     ]);
-    expect([...findRerolls(three, events, party)]).toEqual([["r-3", "r-1"]]);
+    expect(party(1, 3)).toEqual([["r-3", "r-1"]]);
     // A new roll's own output is the GM's view when it is GM-only, the party's otherwise.
+    expect(seenRerollOf([rolled(2, "x")], "r-2", read)).toBe(null);
     const draft = { who: "wren", reason: "x", expr: "1d20", check: null };
     expect(
-      rerollOf(
-        [gm(1, "x")],
-        [ev(1, "roll")],
-        { ...draft, seq: 2, id: "r-2" },
-        () => true,
-      ),
-    ).toBe(null);
-    expect(
-      rerollOf(
-        [roll(1, "x")],
-        [ev(1, "roll")],
-        {
-          ...draft,
-          seq: 2,
-          id: "r-2",
-          gm: true,
-        },
-        () => true,
-      ),
+      rerollOf([roll(1, "x")], [ev(1, "roll")], {
+        ...draft,
+        seq: 2,
+        id: "r-2",
+        gm: true,
+      }),
     ).toEqual({ of: "r-1", reverted: false });
     expect(
-      rerollOf(
-        [gm(1, "x")],
-        [ev(1, "roll")],
-        {
-          ...draft,
-          seq: 2,
-          id: "r-2",
-          gm: true,
-        },
-        () => true,
-      ),
+      rerollOf([gm(1, "x")], [ev(1, "roll")], {
+        ...draft,
+        seq: 2,
+        id: "r-2",
+        gm: true,
+      }),
     ).toEqual({ of: "r-1", reverted: false });
   });
   it("undo walks back past undone events and refuses a changed file", () => {

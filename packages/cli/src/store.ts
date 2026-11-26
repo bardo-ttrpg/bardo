@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import {
+  CALENDAR_PATH,
+  type Claim,
   type CommitContext,
   checkUndoBlob,
   contentOf,
@@ -48,6 +50,7 @@ import {
   NOTES_HEADING,
   type Noop,
   nextMirror,
+  type PerceiveWorld,
   type Plan,
   type Protected,
   parseConfig,
@@ -58,10 +61,13 @@ import {
   parseKnowledge,
   parseLog,
   parseUndoBlob,
+  perceive,
   protectedOf,
   type Refusal,
   readableEngine,
+  readCalendar,
   refuseAgentFile,
+  retiredOf,
   SESSION_ZERO_PATH,
   SETUP_STATE_KEY,
   type Sha256,
@@ -454,6 +460,74 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           }),
         ),
       );
+
+    /**
+     * The world event `event` is perceived in as it is decided (core perceive): the campaign as
+     * the plan leaves it, read without counting among the command's reads, and the log up to and
+     * including the event. Null when bardo.json does not parse (then nothing can be perceived).
+     */
+    const sightWorld = (
+      changes: Plan<unknown>["changes"],
+      before: readonly EventLine[],
+      event: EventLine,
+      dice: readonly DiceLine[],
+    ) =>
+      Effect.gen(function* () {
+        const written = new Map(changes.map((c) => [c.path, contentOf(c)]));
+        const textOf = (rel: string) =>
+          written.has(rel)
+            ? Effect.succeed(written.get(rel) ?? null)
+            : readRaw(rel);
+        const configText = yield* textOf("bardo.json");
+        const c = configText === null ? null : parseConfig(configText);
+        if (c === null || !c.ok) return null;
+        const paths = new Set<string>();
+        for (const folder of ENTITY_FOLDERS)
+          for (const name of yield* listRaw(folder))
+            paths.add(`${folder}/${name}`);
+        for (const rel of written.keys()) if (isEntityPath(rel)) paths.add(rel);
+        const entities = new Map<string, Entity>();
+        for (const rel of [...paths].sort()) {
+          const entity = yield* Effect.try({
+            try: (): Entity | null => {
+              if (written.has(rel)) {
+                const text = written.get(rel) ?? null;
+                return text === null ? null : parseEntity(rel, text);
+              }
+              const r = readEntityFile(rel);
+              if (r.kind === "absent") return null;
+              const known = parsed.get(rel);
+              return known?.hash === r.hash
+                ? known.entity
+                : parseEntity(rel, r.text);
+            },
+            catch: () => null,
+          }).pipe(Effect.orElseSucceed(() => null));
+          if (entity && !entities.has(entity.header.id))
+            entities.set(entity.header.id, entity);
+        }
+        const claims = new Map<string, readonly Claim[]>();
+        for (const id of c.config.party) {
+          const text = yield* textOf(knowledgePath(id));
+          const k = text === null ? null : parseKnowledge(text);
+          claims.set(id, k?.ok ? k.claims : []);
+        }
+        const events = [...before, event];
+        const calendar = readCalendar(
+          isModuleOn(c.config, "calendar")
+            ? yield* textOf(CALENDAR_PATH)
+            : null,
+        ).calendar;
+        return {
+          config: c.config,
+          entities,
+          calendar,
+          claimsOf: (id: string) => claims.get(id) ?? [],
+          retired: retiredOf(events),
+          events,
+          dice,
+        } satisfies PerceiveWorld;
+      });
 
     const config = Effect.gen(function* () {
       const text = yield* read("bardo.json");
@@ -1452,7 +1526,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             note(rel, text);
           }
         }
-        const event: EventLine = {
+        const unseen: EventLine = {
           v: LOG_VERSION,
           seq,
           id: `ev-${seq}`,
@@ -1502,6 +1576,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             ts: ctx.ts,
           })),
         ];
+        const seenIn = yield* sightWorld(
+          plan.changes,
+          gate.events,
+          unseen,
+          dice,
+        );
+        const event: EventLine =
+          seenIn === null
+            ? unseen
+            : { ...unseen, sights: perceive(unseen, seenIn) };
         const journal: Journal = {
           v: 2,
           seq,

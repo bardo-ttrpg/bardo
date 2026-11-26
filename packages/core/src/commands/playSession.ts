@@ -9,6 +9,14 @@ import {
   voidedRolls,
 } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
+import { playerDraft } from "../playerView/draft.ts";
+import { seesEvent } from "../playerView/undo.ts";
+import {
+  legacyPerceiver,
+  sightLog,
+  sightLogOf,
+  viewerOfLens,
+} from "../sight/perceive.ts";
 import {
   MAX_PLAY_SESSIONS,
   type PlaySession,
@@ -247,6 +255,24 @@ export function sessionDraft(
   context: EventContext,
   partyLens: Lens,
 ): SessionDraft {
+  if (lens.kind !== "gm")
+    return redactStrings(
+      lens,
+      playerDraft(
+        sightLog(
+          input.events,
+          viewerOfLens(lens),
+          lens.party,
+          legacyPerceiver(lens, () => context, {
+            events: input.events,
+            dice: input.dice,
+            entities: input.entities,
+          }),
+        ),
+        lens,
+        { since: input.since, sessionNo: input.sessionNo, view: lens.view },
+      ),
+    );
   const undone = undoneSeqs(input.events);
   const voided = voidedRolls(input.dice);
   const inRange = input.events.filter(
@@ -254,8 +280,11 @@ export function sessionDraft(
   );
   const seen: { e: EventLine; line: ShownEvent }[] = [];
   const unseen: DraftEvent[] = [];
+  // which events the party saw, from its sight log (ADR 0007)
+  const partySees = seesEvent(
+    sightLogOf(partyLens, { events: input.events, dice: input.dice }),
+  );
   for (const e of inRange) {
-    const party = shownEvent(partyLens, e, context);
     const mine: ShownEvent | null =
       lens.kind === "gm"
         ? {
@@ -266,7 +295,7 @@ export function sessionDraft(
             unnamed: [],
           }
         : shownEvent(lens, e, context);
-    if (lens.kind === "gm" && party === null)
+    if (lens.kind === "gm" && !partySees(e.seq))
       unseen.push({ seq: e.seq, command: e.command, summary: e.summary });
     else if (mine !== null) seen.push({ e, line: mine });
   }

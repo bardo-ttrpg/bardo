@@ -112,7 +112,9 @@ describe("move", () => {
       "dark-cellar",
     );
     expect(r.code).toBe(0);
-    expect(r.stdout).toMatch(/a hooded pilgrim moved to a dark cellar/);
+    // the party saw her leave, not where to (docs/perception.md, "Replies")
+    expect(r.stdout).toMatch(/a hooded pilgrim leaves\./);
+    expect(r.stdout).not.toMatch(/cellar/i);
     const leaks = (s: string) => /sister ide|smugglers/i.test(s);
     for (const args of [
       ["move", "hooded-pilgrim", "--to", "lantern-inn", "--json"],
@@ -171,8 +173,23 @@ describe("travel", () => {
       ["Millbrook Square", "The Old Mill", 8],
       ["The Old Mill", "Millbrook Ford", 10],
     ]);
-    // they reach the mill at minute 10, so at 8 they were on the road: only who was there saw it
-    expect(r.data.fired).toEqual([
+    // they reach the mill at minute 10, so at 8 they were on the road: only who was there saw it,
+    // and the party's reply shows nothing of it (review m10b P2-2); the GM's shows it fired
+    expect(r.data.fired).toEqual([]);
+    expect(atOf(dir, "characters/wren.md")).toBe("ford");
+    await json(dir, "undo");
+    const gm = await json(
+      dir,
+      "travel",
+      "wren",
+      "tamsin",
+      "--to",
+      "ford",
+      "--by",
+      "horse",
+      "--gm-reply",
+    );
+    expect(gm.data.fired).toEqual([
       expect.objectContaining({ id: "c1", witnesses: [] }),
     ]);
     expect(atOf(dir, "characters/wren.md")).toBe("ford");

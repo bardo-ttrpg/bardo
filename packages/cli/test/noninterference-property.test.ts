@@ -31,8 +31,19 @@
 // condition (prone) that no --gm change touches. Counters are left out: the next change the party
 // sees of a counter shows what a hidden change did to it (the guide says so). The mixed runs'
 // --gm checks change a counter only the GM sees (mark) beside their conditions.
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  type Entity,
+  type EventLine,
+  makeLens,
+  parseConfig,
+  parseEntityFile,
+  parseKnowledge,
+  readSight,
+  retiredOf,
+  type Sight,
+} from "@bardo/core";
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { bardoIn, cleanup, copyExample, lines } from "./helpers.ts";
@@ -58,6 +69,11 @@ const someone = fc.oneof(
 );
 /** How many --gm changes the second runs made, and after how many steps their truths differed. */
 const tally = { hidden: 0, diverged: 0, story: 0, fired: 0 };
+/**
+ * The direct property (ADR 0007): how many sights the twins' logs held where they were compared,
+ * and whether the plays compare the views too or the sights alone.
+ */
+const sights = { read: 0, views: true };
 /** How many GM-only consequences fired in a run. */
 const gmFires = (dir: string) =>
   (lines(join(dir, ".bardo/events.jsonl")) as { data?: { fired?: unknown } }[])
@@ -374,6 +390,8 @@ interface Ev {
 class Run {
   readonly dir = copyExample();
   readonly labels = new Map<number, string>();
+  /** The last event whose sights were checked for hidden names (sightLogs). */
+  namesChecked = 0;
   /** The events undo would take back, latest last, by name. */
   readonly stack: string[] = [];
   #seen = 0;
@@ -421,6 +439,110 @@ class Run {
         /\bevents \d+, rolls \d+, voided \d+/g,
         "events #, rolls #, voided #",
       );
+  }
+
+  /**
+   * What each viewer perceived, event by event, as stored with the events (ADR 0007): the party's
+   * and each character's sight log, raw but for the ids of entities the viewer cannot name, which
+   * read as it names them (people it cannot tell apart read alike), and then as the views read
+   * it. Counts what it read in `sights`. Each event made since the last call must hold no real
+   * name its viewer had not learned (the knowledge now is the knowledge at those events).
+   */
+  sightLogs() {
+    const all = lines(join(this.dir, ".bardo/events.jsonl")) as (Ev & {
+      sights?: { by: Record<string, Sight> };
+    })[];
+    const config = parseConfig(
+      readFileSync(join(this.dir, "bardo.json"), "utf8"),
+    );
+    if (!config.ok) throw new Error("bardo.json");
+    const entities = new Map<string, Entity>();
+    for (const folder of ["characters", "npcs", "places", "things"])
+      for (const n of readdirSync(join(this.dir, folder)).filter((f) =>
+        f.endsWith(".md"),
+      )) {
+        const { header, body } = parseEntityFile(
+          readFileSync(join(this.dir, folder, n), "utf8"),
+        );
+        if (header)
+          entities.set(header.id, { path: `${folder}/${n}`, header, body });
+      }
+    const claimsOf = (id: string) => {
+      const file = join(this.dir, "knowledge", `${id}.md`);
+      const k = existsSync(file)
+        ? parseKnowledge(readFileSync(file, "utf8"))
+        : null;
+      return k?.ok ? [...k.claims] : [];
+    };
+    const retired = retiredOf(all as unknown as EventLine[]);
+    const out: string[] = [];
+    for (const viewer of [":party", "wren", "tamsin"]) {
+      // as the viewer names what it perceived now: people it cannot tell apart read alike
+      const lens = makeLens(
+        viewer === ":party"
+          ? { kind: "party" }
+          : { kind: "character", id: viewer },
+        {
+          config: config.config,
+          entities,
+          claims: (viewer === ":party" ? ["wren", "tamsin"] : [viewer]).flatMap(
+            claimsOf,
+          ),
+          retired,
+        },
+      );
+      const unnamed = [...entities.keys()].filter((id) => !lens.knows(id));
+      const hiddenNames = [...entities.values()].flatMap((x) =>
+        lens.knows(x.header.id)
+          ? []
+          : [x.header.name, ...(x.header.aliases ?? [])],
+      );
+      // an id, or a name token of one (with the stamp of the name it stands for)
+      const idRe =
+        unnamed.length === 0
+          ? null
+          : new RegExp(
+              `\uE000(${unnamed.sort((a, b) => b.length - a.length).join("|")})(?:~[0-9a-f]{16})?\uE001|(?<![a-z0-9-])(${unnamed.join("|")})(?![a-z0-9-])`,
+              "g",
+            );
+      const raw = (x: Sight) => {
+        const json = JSON.stringify(x);
+        return JSON.parse(
+          idRe === null
+            ? json
+            : json.replace(
+                idRe,
+                (_, token: string | undefined, bare: string | undefined) =>
+                  JSON.stringify(
+                    `<${lens.display(token ?? bare ?? "").name}>`,
+                  ).slice(1, -1),
+              ),
+        ) as unknown;
+      };
+      for (const e of all) {
+        const sight = e.sights?.by[viewer];
+        if (e.seq <= this.namesChecked || sight === undefined) continue;
+        const json = JSON.stringify(sight).toLowerCase();
+        for (const n of hiddenNames)
+          expect(json, `${viewer} at ${e.seq}`).not.toContain(n.toLowerCase());
+      }
+      const log = all.flatMap((e) => {
+        const sight = e.sights?.by[viewer];
+        return sight === undefined
+          ? []
+          : [
+              {
+                event: this.labels.get(e.seq) ?? `?${e.seq}`,
+                raw: raw(sight),
+                sight: readSight(sight, lens),
+              },
+            ];
+      });
+      sights.read += log.length;
+      out.push(`${viewer}\n${this.norm(JSON.stringify(log))}`);
+    }
+    this.namesChecked = all.at(-1)?.seq ?? 0;
+    return out;
   }
 
   async views(views: readonly string[][] = VIEWS()) {
@@ -675,7 +797,12 @@ const property = (mixed: boolean) =>
           expect(b.norm(rb.stdout + rb.stderr), what).toBe(
             a.norm(ra.stdout + ra.stderr),
           );
-          const [va, vb] = [await a.views(), await b.views()];
+          // what each viewer perceived is the same in both, event by event
+          const [sa, sb] = [a.sightLogs(), b.sightLogs()];
+          for (const [j, v] of sa.entries()) expect(sb[j], what).toBe(v);
+          const [va, vb] = sights.views
+            ? [await a.views(), await b.views()]
+            : [[], []];
           for (const [j, v] of va.entries()) expect(vb[j], what).toBe(v);
           // the comparison is worth something only where the truths differ
           if (truths(a.dir) !== truths(b.dir)) tally.diverged++;
@@ -962,6 +1089,7 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
     "--gm checks that only add and remove conditions (property)",
     async () => {
       tally.hidden = tally.diverged = tally.story = tally.fired = 0;
+      sights.read = 0;
       // fast-check counts the examples among numRuns: every pinned play runs, then `runs` random ones
       await fc.assert(property(false), {
         numRuns: runs + EXAMPLES.length,
@@ -971,6 +1099,7 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
       expect(tally.story).toBeGreaterThan(0);
       expect(tally.diverged).toBeGreaterThan(0);
       expect(tally.fired).toBeGreaterThanOrEqual(5);
+      expect(sights.read).toBeGreaterThan(0);
     },
     budget(runs + EXAMPLES.length, PLAY_MS),
   );
@@ -978,12 +1107,14 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
     "--gm checks that also change a counter only the GM sees (property)",
     async () => {
       tally.hidden = tally.diverged = tally.story = 0;
+      sights.read = 0;
       await fc.assert(property(true), {
         numRuns: Math.ceil(runs / 2) + EXAMPLES.length,
         examples: EXAMPLES,
       });
       expect(tally.hidden).toBeGreaterThan(0);
       expect(tally.diverged).toBeGreaterThan(0);
+      expect(sights.read).toBeGreaterThan(0);
     },
     budget(Math.ceil(runs / 2) + EXAMPLES.length, PLAY_MS),
   );
@@ -996,8 +1127,8 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
 // thing an NPC carries or that lies far off; NPC-on-NPC events at other places, and places the
 // party has never heard of (the second twin's own insertions). Every player view the property
 // above compares must read the same in both, text and --json, with only event numbers, revisions
-// and sequence numbers normalized. The replies of the steps that differ are the GM's and are not
-// compared; the views after them are.
+// and sequence numbers normalized. The replies of the steps that differ are player views too
+// (m10b-sight-log): a step both twins took replies alike in both, and so do the views after it.
 //
 // Review m10-fixes-7 adds: a thing an NPC carries, with timed conditions, later given to the
 // party; an NPC who arrives carrying one; a fight far off (the second twin's alone, started after a
@@ -1030,6 +1161,18 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
 // forced checks with effects at someone far, a hidden-name NPC or one never met, and by someone
 // far at a party character, and the party learning that hidden name later.
 type Twin = "a" | "b";
+/** The command a step's arguments run: `fight turn`, `move`, `time advance`. */
+const SUBCOMMANDS = new Set([
+  "fight",
+  "time",
+  "quest",
+  "thread",
+  "clue",
+  "table",
+  "world",
+]);
+const commandOf = (args: readonly string[]) =>
+  SUBCOMMANDS.has(args[0] ?? "") ? args.slice(0, 2).join(" ") : (args[0] ?? "");
 const UNSEEN_PLACES = {
   a: { start: "fen", away: "sanctum" },
   // Orsk's starts are the twins' own places: the moor, where Orla and Bram are, reads alike
@@ -1077,6 +1220,15 @@ const unseenStep = fc.oneof(
   fc.constant({ kind: "forced-far-check" as const }),
   fc.constant({ kind: "far-roller" as const }),
   fc.constant({ kind: "learn-veiled" as const }),
+  // m10b-fixes-1 P2-1 (r22, r6, r13): events in front of the party with someone far at their
+  // other end, beside whom Pell stands in the first twin alone; the ring's far giver differs
+  fc.constant({ kind: "ring-to-hollis" as const }),
+  fc.constant({ kind: "cup-to-far" as const }),
+  fc.constant({ kind: "far-fight-start" as const }),
+  // and P2-2 (r15, r20): consequences that fire at the tor, where Pell stands in the first twin
+  // alone, and at the inn, on the next steps that run the clock
+  fc.constant({ kind: "tor-bell" as const }),
+  fc.constant({ kind: "inn-bell" as const }),
 );
 /**
  * Unseen-detail steps that are the same command in both twins and whose replies must read alike:
@@ -1086,6 +1238,10 @@ const SAME_REPLY = new Set<string>([
   "rounds-place",
   "rounds-thing",
   "learn-veiled",
+  "cup-to-far",
+  "far-fight-start",
+  "tor-bell",
+  "inn-bell",
 ]);
 /**
  * Steps only the pinned plays take: Bram, in the far fight, takes a condition lasting rounds, and
@@ -1287,6 +1443,53 @@ const unseenArgs = (
         "--reason",
         why(t, "curse", v),
       ];
+    // the ring Ansel (first twin) or Pell (second) carries, both far, forced into Hollis's hands
+    case "ring-to-hollis":
+      return [
+        "give",
+        "ring",
+        "--to",
+        "hollis",
+        "--force",
+        "--reason",
+        why(t, "ring", v),
+      ];
+    // Tamsin's cup, forced to Ansel at the tor
+    case "cup-to-far":
+      return [
+        "give",
+        "cup",
+        "--to",
+        "ansel",
+        "--force",
+        "--reason",
+        "a raven carries it",
+      ];
+    // a fight between Tamsin and Ansel, far at the tor, by the GM's fiat; Ansel then leaves it
+    case "far-fight-start":
+      return [
+        "fight",
+        "start",
+        "tamsin",
+        "ansel",
+        "--order",
+        "tamsin,ansel",
+        "--force",
+        "--reason",
+        "arrows from afar",
+      ];
+    case "tor-bell":
+      return [
+        "time",
+        "schedule",
+        "The tor bell rings",
+        "--in",
+        "1m",
+        "--at",
+        "tor",
+      ];
+    case "inn-bell":
+      return ["time", "schedule", "The inn bell rings", "--in", "1m"];
     case "learn-veiled":
       return [
         "learn",
@@ -1683,6 +1886,27 @@ const unseenSetup = async (r: Run, t: Twin) => {
       "--counter",
       "pow=20",
     );
+  // Pell, never met, stands at the tor in the first twin and at the mire in the second; the ring
+  // is Ansel's in the first and Pell's in the second; Tamsin carries a cup (m10b-fixes-1)
+  await must(
+    "add",
+    "npc",
+    "Pell",
+    "--id",
+    "pell",
+    "--at",
+    t === "a" ? "tor" : "mire",
+  );
+  await must(
+    "add",
+    "thing",
+    "Silver Ring",
+    "--id",
+    "ring",
+    "--at",
+    t === "a" ? "ansel" : "pell",
+  );
+  await must("add", "thing", "Copper Cup", "--id", "cup", "--at", "tamsin");
   // a second hidden NPC at the inn, shown as the pilgrim is
   await must(
     "add",
@@ -1793,6 +2017,9 @@ const UNSEEN_VIEWS = (): string[][] => [
     "veiled",
     "ansel",
     "someone",
+    "pell",
+    "ring",
+    "bell",
   ].map((w) => ["search", w]),
 ];
 
@@ -1835,7 +2062,14 @@ const unseenProperty = () =>
   );
 
 /** How many unseen steps ran, and how many of them both twins took, the far fights begun and their unseen rounds. */
-const unseenTally = { tried: 0, took: 0, fights: 0, rounds: 0, walkIns: 0 };
+const unseenTally = {
+  tried: 0,
+  took: 0,
+  fights: 0,
+  rounds: 0,
+  walkIns: 0,
+  replies: 0,
+};
 const stateOf = (dir: string) =>
   JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8")) as {
     clock?: number;
@@ -1951,10 +2185,17 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         !(
           m.unseen.kind === "bram-behind" &&
           !(farIn(a.dir) && farIn(b.dir) && bramIn(a.dir) && bramIn(b.dir))
+        ) &&
+        // a fight with Ansel begins only where none runs in either twin
+        !(
+          m.unseen.kind === "far-fight-start" &&
+          (stateOf(a.dir).fight !== undefined ||
+            stateOf(b.dir).fight !== undefined)
         )
       ) {
         const codes: number[] = [];
         const replies: string[] = [];
+        const commands: string[] = [];
         for (const [r, t] of [
           [a, "a"],
           [b, "b"],
@@ -1962,21 +2203,48 @@ const unseenPlay = async (play: readonly Mixed[]) => {
           if (m.unseen.kind === "bram-behind")
             await r.must(`u${i}`, "fight", "leave", "bram");
           dice.n = 100 + i;
-          const ran = await r.run(`u${i}`, [
+          const args = [
             ...(m.unseen.kind === "bram-behind"
               ? behind(r.dir)
               : unseenArgs(m.unseen, t, m.v, (id) => whereIn(r.dir, id))),
             ...json,
-          ]);
+          ];
+          const ran = await r.run(`u${i}`, args);
           codes.push(ran.code);
           replies.push(r.norm(ran.stdout + ran.stderr));
+          commands.push(commandOf(args));
         }
         tally.story++;
+        const what = `step ${i}: ${m.unseen.kind}`;
         if (SAME_REPLY.has(m.unseen.kind)) {
-          const what = `step ${i}: ${m.unseen.kind}`;
           expect(codes[1], what).toBe(codes[0]);
           expect(replies[1], what).toBe(replies[0]);
         } else unseenTally.tried++;
+        // Ansel leaves the fight he was forced into, Pell still at the tor in the first twin
+        // alone, and the fight ends: both replies read alike too
+        if (m.unseen.kind === "far-fight-start" && codes.every((c) => c === 0))
+          for (const end of [
+            ["fight", "leave", "ansel", ...json],
+            ["fight", "end", ...json],
+          ]) {
+            const [ra, rb] = [
+              await a.run(`u${i}`, end),
+              await b.run(`u${i}`, end),
+            ];
+            expect(rb.code, `${what}: ${end.join(" ")}`).toBe(ra.code);
+            expect(
+              b.norm(rb.stdout + rb.stderr),
+              `${what}: ${end.join(" ")}`,
+            ).toBe(a.norm(ra.stdout + ra.stderr));
+          }
+        // a reply is a player view (docs/perception.md, "Replies"): a step both twins took with
+        // the same command reads alike in both, though what the GM typed differs in what no party
+        // member perceives (a step that is another command in each, a walk against a wait, is
+        // another reply to what the GM typed)
+        if (codes.every((c) => c === 0) && commands[0] === commands[1]) {
+          expect(replies[1], `${what} (reply)`).toBe(replies[0]);
+          unseenTally.replies++;
+        }
         if (SAME_REPLY.has(m.unseen.kind)) {
           // a refusal there is the rule, not a step the twins failed to take
         } else if (codes.every((c) => c === 0)) unseenTally.took++;
@@ -2030,10 +2298,11 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         keep = f.keep;
       }
       const what = `step ${i}: ${m.step ? argsOf(m.step).join(" ") : m.unseen.kind}${farIn(b.dir) ? " (a far fight runs)" : ""}`;
-      const [va, vb] = [
-        await a.views(UNSEEN_VIEWS()),
-        await b.views(UNSEEN_VIEWS()),
-      ];
+      const [sa, sb] = [a.sightLogs(), b.sightLogs()];
+      for (const [j, v] of sa.entries()) expect(sb[j], what).toBe(v);
+      const [va, vb] = sights.views
+        ? [await a.views(UNSEEN_VIEWS()), await b.views(UNSEEN_VIEWS())]
+        : [[], []];
       for (const [j, v] of va.entries()) expect(vb[j], what).toBe(v);
     }
   } finally {
@@ -2367,6 +2636,37 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       seenStep({ kind: "session", action: "end" }),
     ],
   ],
+  // m10b-fixes-1 P2-1 (r22, r6, r13): the ring forced from Ansel or Pell, far, into Hollis's
+  // hands; Tamsin's cup forced to Ansel, beside whom Pell stands in the first twin alone; a fight
+  // forced on Tamsin and Ansel there, which he leaves
+  [
+    [
+      seenStep({ kind: "session", action: "start" }),
+      unseen("ring-to-hollis"),
+      unseen("cup-to-far"),
+      unseen("far-fight-start"),
+      seenStep({ kind: "session", action: "end" }),
+      seenStep(UNDO),
+    ],
+  ],
+  // m10b-fixes-1 P2-2 (r15, r20): a bell at the tor, where Pell stands in the first twin alone,
+  // fires as time passes, as the party travels, and in a round of the party's fight, beside one
+  // at the inn
+  [
+    [
+      unseen("tor-bell"),
+      seenStep(TIME),
+      unseen("tor-bell"),
+      unseen("inn-bell"),
+      seenStep({ kind: "travel", to: "square" }),
+      seenStep({ kind: "travel", to: "lantern-inn" }),
+      unseen("tor-bell"),
+      seenStep({ kind: "fight", action: "start" }),
+      seenStep({ kind: "fight", action: "turn" }),
+      seenStep({ kind: "fight", action: "turn" }),
+      seenStep({ kind: "fight", action: "end" }),
+    ],
+  ],
   // m10-fixes-11 P3-1 (z7-round-rejoin.sh): Orsk joins the fight both twins have, Bram, Orla and
   // a scarred man; Wren walks in, joins and leaves it at Bram's turn, and walks back; the turn
   // passes to Orla, the second twin alone runs two whole rounds, and Bram leaves and joins again
@@ -2396,8 +2696,9 @@ describe("no player view tells what no party member perceived (unseen-detail non
     "twins that differ only in unseen details read alike in every player view (property)",
     async () => {
       tally.hidden = tally.story = 0;
+      sights.read = 0;
       unseenTally.tried = unseenTally.took = unseenTally.fights = 0;
-      unseenTally.rounds = unseenTally.walkIns = 0;
+      unseenTally.rounds = unseenTally.walkIns = unseenTally.replies = 0;
       await fc.assert(unseenProperty(), {
         numRuns: runs + UNSEEN_EXAMPLES.length,
         examples: UNSEEN_EXAMPLES.map(([p]) => [
@@ -2411,6 +2712,7 @@ describe("no player view tells what no party member perceived (unseen-detail non
       });
       expect(tally.story).toBeGreaterThan(0);
       expect(tally.hidden).toBeGreaterThan(0);
+      expect(sights.read).toBeGreaterThan(0);
       // a play that refused every unseen step would compare nothing worth comparing
       expect(unseenTally.took).toBeGreaterThanOrEqual(
         Math.ceil(unseenTally.tried * UNSEEN_TOOK_AT_LEAST),
@@ -2420,7 +2722,49 @@ describe("no player view tells what no party member perceived (unseen-detail non
       // and run rounds no party member sees, and Wren walks in on one (m10-fixes-8 P3-3)
       expect(unseenTally.rounds).toBeGreaterThanOrEqual(4);
       expect(unseenTally.walkIns).toBeGreaterThanOrEqual(1);
+      expect(unseenTally.replies).toBeGreaterThanOrEqual(1);
     },
     budget(runs + UNSEEN_EXAMPLES.length, UNSEEN_PLAY_MS),
+  );
+});
+
+// ADR 0007: every player view is built from its viewer's sights alone, so twins that give every
+// viewer the same sights read alike by construction. The plays above also compare the sights at
+// every step; this property plays the same twins (the --gm ones and the unseen-detail ones) and
+// compares only the sights, for the party and each character, after every step, so it runs more
+// plays in the same time. Each play must compare some sights, so it cannot pass empty.
+describe("twins give every viewer the same sights (direct noninterference)", () => {
+  const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
+  it(
+    "--gm twins and unseen-detail twins: equal sights for every viewer after every step (property)",
+    async () => {
+      sights.views = false;
+      try {
+        sights.read = 0;
+        await fc.assert(property(true), {
+          numRuns: runs + EXAMPLES.length,
+          examples: EXAMPLES,
+        });
+        expect(sights.read).toBeGreaterThan(0);
+        const gm = sights.read;
+        sights.read = 0;
+        await fc.assert(unseenProperty(), {
+          numRuns: runs + UNSEEN_EXAMPLES.length,
+          examples: UNSEEN_EXAMPLES.map(([p]) => [
+            p.map((m) => ({
+              what: m.step ? { step: m.step } : { unseen: m.unseen },
+              hidden: m.hidden,
+              v: m.v ?? 0,
+              fight: m.fight ?? null,
+            })),
+          ]) as never,
+        });
+        expect(sights.read).toBeGreaterThan(0);
+        expect(gm).toBeGreaterThan(0);
+      } finally {
+        sights.views = true;
+      }
+    },
+    budget(2 * runs + EXAMPLES.length + UNSEEN_EXAMPLES.length, PLAY_MS),
   );
 });

@@ -5,11 +5,16 @@ import { viewLens } from "../lens.ts";
 import {
   calendarOf,
   committed,
+  gmMark,
+  gmReplyFlag,
   many,
+  namedIn,
   open,
   opt,
+  partyReply,
   run,
   splitList,
+  unseenText,
   waitsForSetup,
 } from "./shared.ts";
 
@@ -31,6 +36,7 @@ export const record = Command.make(
       Flag.withDescription("Where it happened (default: the party's place)"),
       Flag.optional,
     ),
+    gmReply: gmReplyFlag,
   },
   (input) =>
     run(
@@ -51,14 +57,34 @@ export const record = Command.make(
         );
         const { lens } = yield* viewLens(
           store,
-          { kind: "party" },
+          input.gmReply ? { kind: "gm" } : { kind: "party" },
           "fail-closed",
         );
-        const data = recordView(r.plan.output, lens);
+        // the reply is the party's sight of the record (docs/perception.md, "Replies"): one no
+        // party member witnessed shows it nothing but the clock, and a witness the party did not
+        // perceive is not named; a --gm record, which nobody witnesses, replies as the GM's, and
+        // --gm-reply replies in full
+        const o = r.plan.output;
+        const seen = o.gm
+          ? null
+          : yield* partyReply(store, lens, r.seq, "record");
+        if (seen?.unseen)
+          return {
+            ...committed(r, unseenText(seen.unseen)),
+            data: seen.unseen,
+            warnings: [],
+          };
+        const data = recordView(
+          { ...o, witnesses: namedIn(o.witnesses, seen?.names ?? null) },
+          lens,
+        );
         return {
           ...committed(
             r,
-            `Recorded ${data.event}${data.gm ? " (GM only)" : ""}${data.place ? ` at ${data.place.name}` : ""}. Witnesses: ${data.witnesses.map((w) => w.name).join(", ") || "none"}.`,
+            gmMark(
+              input.gmReply ? "gm" : "party",
+              `Recorded ${data.event}${data.gm ? " (GM only)" : ""}${data.place ? ` at ${data.place.name}` : ""}. Witnesses: ${data.witnesses.map((w) => w.name).join(", ") || "none"}.`,
+            ),
           ),
           data,
         };

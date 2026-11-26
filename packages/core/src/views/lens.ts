@@ -2,8 +2,14 @@ import type { CampaignConfig } from "../campaign/config.ts";
 import { slugify } from "../campaign/path.ts";
 import type { EntityHeader, Scalar } from "../entity/entityFile.ts";
 import { groupAt, isRecord, isStringArray } from "../guards.ts";
-import { type Claim, knowsName, knowsSecret } from "../knowledge/knowledge.ts";
+import {
+  type Claim,
+  knowsName,
+  knowsSecret,
+  nameStamp,
+} from "../knowledge/knowledge.ts";
 import { CORE, MODULES } from "../modules/modules.ts";
+import { nameToken, outsideTokens } from "../sight/sight.ts";
 import { escapeRe, stripControl } from "../text.ts";
 import type { Entity } from "../world.ts";
 
@@ -60,6 +66,19 @@ export interface Lens {
   readonly fixedWordHits: (
     text: string,
   ) => readonly (readonly [number, number])[];
+  /**
+   * Text with every name the view has not learned written as its entity's name token
+   * (sight/sight.ts nameToken), and nothing else changed: what a sight holds, so it holds no
+   * hidden name and a name learned later renames it when it is read. A name two hidden entities
+   * share reads as `redact` reads it. The identity for the GM.
+   */
+  readonly tokenize: (text: string) => string;
+  /**
+   * How a name tokenize wrote as a token reads now (sight/sight.ts nameToken): the name itself
+   * once the view learns it, its entity's shown-as until then, as the entity was when the name was
+   * written, whatever has since taken its id; `[hidden]` when nothing tells what it was.
+   */
+  readonly textName: (id: string, stamp: string) => string;
 }
 
 /** How `Lens.redact` treats a text that is not campaign prose. */
@@ -171,7 +190,7 @@ function replacer(
   if (terms.size === 0)
     return (
       text: string,
-      _get?: (term: string) => string,
+      _get?: (term: string) => string | null,
       _opts?: ReplaceOptions,
     ) => text.normalize("NFC");
   const sorted = [...terms.keys()].sort((a, b) => b.length - a.length);
@@ -195,7 +214,7 @@ function replacer(
   };
   return (
     input: string,
-    get?: (term: string) => string,
+    get?: (term: string) => string | null,
     opts: ReplaceOptions = {},
   ) => {
     const text = input.normalize("NFC");
@@ -214,8 +233,10 @@ function replacer(
       if (opts.bookkeeping && inBookkeeping(text, at, word)) continue;
       if (at > 0 && key(text.slice(at - 1, at + word.length + 1)) === HIDDEN)
         continue;
-      let rep =
-        (t === undefined ? undefined : get ? get(t) : terms.get(t)) ?? HIDDEN;
+      const got = t === undefined ? undefined : get ? get(t) : terms.get(t);
+      // null: the term stays as it is written
+      if (got === null) continue;
+      let rep = got ?? HIDDEN;
       let head = text.slice(last, at);
       const art = ARTICLE_BEFORE.exec(head);
       if (art && STARTS_WITH_ARTICLE.test(rep)) {
@@ -422,6 +443,12 @@ export function makeLens(
       redactValue: (v) => v,
       hides: () => false,
       fixedWordHits: () => [],
+      tokenize: (t) => t,
+      textName: (id, stamp) =>
+        [
+          world.entities.get(id)?.header.name ?? "",
+          ...(world.retired ?? []).flatMap((p) => (p.id === id ? p.names : [])),
+        ].find((n) => nameStamp(n) === stamp) ?? id,
     };
   const viewers = spec.kind === "party" ? world.config.party : [spec.id];
   const nameKey = (n: string) => key(n.trim());
@@ -472,6 +499,7 @@ export function makeLens(
   const hideSecrets = replacer(secrets);
   const terms = new Map(secrets);
   const kinds = new Map<string, string>();
+  const tokenOf = new Map<string, string | null>();
   for (const p of all) {
     if (p.shownAs === undefined || lifted(p)) continue;
     const shown = hideSecrets(p.shownAs);
@@ -486,6 +514,11 @@ export function makeLens(
       if (nameKey(n) !== "" && !secrets.has(nameKey(n))) {
         terms.set(nameKey(n), shown);
         kinds.set(nameKey(n), world.entities.get(p.id)?.header.kind ?? "");
+        const was = tokenOf.get(nameKey(n));
+        tokenOf.set(
+          nameKey(n),
+          was === undefined || was === p.id ? p.id : null,
+        );
       }
   }
   const keeps = new Map<string, Keep[]>();
@@ -593,6 +626,24 @@ export function makeLens(
       out = base(out, resolve, opts);
     return termsIn(out, opts).length ? base(out, () => HIDDEN, opts) : out;
   };
+  const tokenize = (text: string) =>
+    outsideTokens(text, (part) =>
+      base(part, (t) => {
+        const id = tokenOf.get(t);
+        if (id === undefined) return null;
+        return id === null ? resolve(t) : nameToken(id, nameStamp(t));
+      }),
+    );
+  const textName = (id: string, stamp: string) => {
+    const p = all.findLast(
+      (q) => q.id === id && q.names.some((n) => nameStamp(n) === stamp),
+    );
+    const name = p?.names.find((n) => nameStamp(n) === stamp);
+    if (p === undefined || name === undefined) return HIDDEN;
+    return p.shownAs === undefined || lifted(p)
+      ? redact(name)
+      : redact(hideSecrets(p.shownAs));
+  };
   const display = (
     id: string,
     header?: Pick<EntityHeader, "name" | "shownAs">,
@@ -637,6 +688,8 @@ export function makeLens(
         : [...text.matchAll(fixedRe)].map(
             (m) => [m.index, m.index + m[0].length] as const,
           ),
+    tokenize,
+    textName,
   };
 }
 

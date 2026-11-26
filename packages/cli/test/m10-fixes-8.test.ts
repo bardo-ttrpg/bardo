@@ -415,7 +415,16 @@ describe("P2-2: an NPC's plain roll written before who saw it was recorded", () 
     const file = join(dir, ".bardo/events.jsonl");
     writeFileSync(
       file,
-      readFileSync(file, "utf8").replace(/,"seen":\[[^\]]*\]/g, ""),
+      readFileSync(file, "utf8")
+        .replace(/,"seen":\[[^\]]*\]/g, "")
+        // and no sights, which that log never stored
+        .split("\n")
+        .map((l) => {
+          if (!l.trim()) return l;
+          const { sights: _, ...e } = JSON.parse(l);
+          return JSON.stringify(e);
+        })
+        .join("\n"),
     );
     expect(await text(dir, "check")).toContain("rerolls 0");
     expect(await text(dir, "history")).not.toContain("hooded-pilgrim rolled");

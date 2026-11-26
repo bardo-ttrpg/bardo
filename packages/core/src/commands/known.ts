@@ -1,10 +1,12 @@
 import type { Claim } from "../knowledge/knowledge.ts";
-import { type EventLine, undoneSeqs } from "../log/events.ts";
+import type { DiceLine, EventLine } from "../log/events.ts";
+import { namedInLog } from "../playerView/known.ts";
+import { sightLogOf } from "../sight/perceive.ts";
+import type { SeenEvent } from "../sight/sight.ts";
 import type { Lens } from "../views/lens.ts";
 import { perceivedBy, placeOf } from "../world/perception.ts";
 import type { Entity } from "../world.ts";
-import { type EventContext, shownEvent } from "./history.ts";
-import { lineNames } from "./named.ts";
+import type { EventContext } from "./history.ts";
 
 /**
  * The entities a player view knows of, by the rule scene and the sheets follow: the viewers
@@ -39,6 +41,9 @@ export interface KnownWorld {
   /** The entities as they stand now (routines placed: standingAt). */
   readonly entities: ReadonlyMap<string, Entity>;
   readonly events: readonly EventLine[];
+  readonly dice?: readonly DiceLine[];
+  /** The view's sight log, when the caller has it already (sightLogOf). */
+  readonly log?: readonly SeenEvent[];
   readonly context: EventContext;
   /** The view's viewers' claims. */
   readonly claims: readonly Claim[];
@@ -68,13 +73,16 @@ function knownness(world: KnownWorld, lens: Lens) {
     if (perceivedBy(lens.viewers, e, entities, lens.party)) add(e.header.id);
   /** What a claim a viewer holds is about. */
   const told = new Set<string>();
-  const undone = undoneSeqs(world.events);
-  for (const e of world.events) {
-    if (e.undoes !== null || undone.has(e.seq)) continue;
-    const line = shownEvent(lens, e, world.context);
-    if (line === null) continue;
-    for (const id of lineNames(e, line, lens.viewers)) add(id);
-  }
+  // what the events the view saw name, from its sight log
+  for (const id of namedInLog(
+    world.log ??
+      sightLogOf(lens, {
+        events: world.events,
+        dice: world.dice ?? [],
+        claims: world.claims,
+      }),
+  ))
+    add(id);
   for (const c of world.claims) {
     if (
       !lens.viewers.includes(c.holder) ||

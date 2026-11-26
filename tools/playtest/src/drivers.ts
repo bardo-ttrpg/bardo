@@ -470,10 +470,10 @@ const brokenLines = (stdout: string) =>
     }).length;
 
 const BARDO_WORD = /(?:^|[\s/;&|('"`])bardo(?=[\s'"`;&|)]|$)/;
-const GM_FLAG = /(?:^|\s)--gm(?=[\s'"`]|$)/;
+const GM_FLAG = /(?:^|\s)--gm(?:-reply)?(?=[\s'"`]|$)/;
 /**
  * Whether a shell command prints Bardo's player-safe output: it runs `bardo` in some part (split
- * on ; && || | and newlines) that does not carry `--gm`. A part that merely mentions the word
+ * on ; && || | and newlines) that carries neither `--gm` nor `--gm-reply` (the GM's full reply). A part that merely mentions the word
  * (`cat bardo.json`) does not count; one that might, does (fail closed).
  */
 export const printsToPlayer = (command: string): boolean =>

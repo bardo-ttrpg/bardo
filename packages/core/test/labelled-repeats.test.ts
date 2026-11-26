@@ -44,7 +44,7 @@ describe("labelledRepeatsOf", () => {
   it("lists a --gm peek and a public roll that differ only in a label", () => {
     const events = [event(1, "roll"), event(2, "roll")];
     const dice = [roll(1, "peek", true), roll(2, null, false)];
-    expect(rerollsOf(dice, events, { gm: true }).size).toBe(0);
+    expect(rerollsOf(dice, events).size).toBe(0);
     expect([...labelledRepeatsOf(dice, events)]).toEqual([
       ["r-2", { of: "r-1", reverted: false }],
     ]);
@@ -68,9 +68,9 @@ describe("labelledRepeatsOf", () => {
           const dice = steps.flatMap((s, i) =>
             s.kind === "roll" ? [roll(i + 1, s.label, s.gm)] : [],
           );
-          const keyed = rerollsOf(dice, events, { gm: true });
+          const keyed = rerollsOf(dice, events);
           const labelled = labelledRepeatsOf(dice, events);
-          const free = rerollsOf(dice, events, { gm: true }, null, null, false);
+          const free = rerollsOf(dice, events, false);
           for (const id of labelled.keys()) expect(keyed.has(id)).toBe(false);
           for (const id of free.keys())
             expect(keyed.has(id) || labelled.has(id), id).toBe(true);

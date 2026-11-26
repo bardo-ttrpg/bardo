@@ -1,23 +1,31 @@
 import {
   decideMove,
   decideTravel,
+  type Lens,
   type MoveView,
   moveView,
+  seenMoveReply,
   type TravelView,
   travelView,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import type { Store } from "../store.ts";
 import {
   beliefsBefore,
   calendarOf,
   guarded,
+  isUnseen,
   opt,
+  partySightOf,
   type Shown,
+  seenFiredIn,
   splitList,
+  type UnseenReply,
+  unseenText,
   waitsForSetup,
 } from "./shared.ts";
-import { clockGmFlag, endedLines, firedLines } from "./time.ts";
+import { clockGmReplyFlag, endedLines, firedLines } from "./time.ts";
 
 const moversArg = Argument.String("ids").pipe(
   Argument.withDescription("Who moves: character or NPC ids"),
@@ -26,6 +34,33 @@ const moversArg = Argument.String("ids").pipe(
 const toFlag = Flag.String("to").pipe(
   Flag.withDescription("The place they go to (an id)"),
 );
+
+/**
+ * A move's or journey's reply in the party's view, when the party did not see it in full (no
+ * party member went on it): only the line the party read of it (`Hollis leaves.`, time passing),
+ * never where anyone went, by what way, or why (docs/perception.md, "Replies"). Null: the party
+ * saw it in full, or the view is the GM's, and the reply is the whole move.
+ */
+const unseenMove = (
+  lens: Lens,
+  store: Store,
+  r: {
+    readonly seq: number;
+    readonly plan: {
+      readonly output: { readonly clock: { readonly text: string } };
+    };
+  },
+) =>
+  Effect.gen(function* () {
+    if (lens.kind === "gm") return null;
+    const reply = seenMoveReply(yield* partySightOf(store, r.seq), lens);
+    if (reply.full) return null;
+    return {
+      seen: false,
+      line: reply.line,
+      clock: r.plan.output.clock,
+    } satisfies UnseenReply;
+  });
 
 export const move = Command.make(
   "move",
@@ -42,10 +77,10 @@ export const move = Command.make(
       Flag.withDescription("Why (required with --force)"),
       Flag.optional,
     ),
-    gm: clockGmFlag,
+    gmReply: clockGmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* waitsForSetup(store, "move");
@@ -71,19 +106,29 @@ export const move = Command.make(
             ctx,
           ),
         );
+        const seen = yield* unseenMove(lens, store, r);
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
+        const shown = yield* seenFiredIn(store, lens, r.seq);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: moveView(r.plan.output, lens, knew),
+          data:
+            seen ??
+            moveView(
+              { ...r.plan.output, fired: shown(r.plan.output.fired) },
+              lens,
+              knew,
+            ),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
-            [
-              `${d.movers.map((m) => m.name).join(", ")} moved to ${d.to.name}${d.minutes ? ` (${d.minutes} min)` : ""}${d.forced ? ` [forced: ${d.reason}]` : ""}. It is now ${d.clock.text}.`,
-              ...firedLines(d),
-              ...endedLines(d),
-            ].join("\n"),
-        } satisfies Shown<MoveView>;
+            isUnseen(d)
+              ? unseenText(d)
+              : [
+                  `${d.movers.map((m) => m.name).join(", ")} moved to ${d.to.name}${d.minutes ? ` (${d.minutes} min)` : ""}${d.forced ? ` [forced: ${d.reason}]` : ""}. It is now ${d.clock.text}.`,
+                  ...firedLines(d),
+                  ...endedLines(d),
+                ].join("\n"),
+        } satisfies Shown<MoveView | UnseenReply>;
       }),
     ),
 ).pipe(
@@ -103,10 +148,10 @@ export const travel = Command.make(
       ),
       Flag.optional,
     ),
-    gm: clockGmFlag,
+    gmReply: clockGmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* waitsForSetup(store, "travel");
@@ -127,13 +172,22 @@ export const travel = Command.make(
             ctx,
           ),
         );
+        const seen = yield* unseenMove(lens, store, r);
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
+        const shown = yield* seenFiredIn(store, lens, r.seq);
         return {
           command: r.plan.command,
           revision: r.seq,
-          data: travelView(r.plan.output, lens, knew),
+          data:
+            seen ??
+            travelView(
+              { ...r.plan.output, fired: shown(r.plan.output.fired) },
+              lens,
+              knew,
+            ),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) => {
+            if (isUnseen(d)) return unseenText(d);
             const legs = d.legs ?? [];
             return [
               `${d.movers.map((m) => m.name).join(", ")} travelled to ${d.to.name}${d.by ? ` by ${d.by}` : ""}: ${legs.length} leg(s), ${d.minutes} min. It is now ${d.clock.text}.`,
@@ -145,7 +199,7 @@ export const travel = Command.make(
               ...endedLines(d),
             ].join("\n");
           },
-        } satisfies Shown<TravelView>;
+        } satisfies Shown<TravelView | UnseenReply>;
       }),
     ),
 ).pipe(

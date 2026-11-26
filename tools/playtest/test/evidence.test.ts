@@ -270,6 +270,8 @@ describe("what Bardo printed to the agent, read from each turn's event stream", 
     for (const no of [
       "bardo history --gm",
       "bardo history --gm --rolls -n 5",
+      "bardo condition wren add tired --gm-reply",
+      "bardo time advance 1h --gm-reply --json",
       "/usr/bin/zsh -lc 'bardo history --gm'",
       "cat bardo.json",
       "ls",

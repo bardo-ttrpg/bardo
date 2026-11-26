@@ -7,23 +7,27 @@ import {
   decideFightStart,
   decideFightTurn,
   defaultEngine,
+  type EventLine,
+  eventContext,
   type FightOutput,
   type FightSettingsOutput,
   type FightView,
+  type Fired,
   fightEffectsOf,
-  fightLog,
-  fightSeenBy,
   fightSettings,
   fightStatus,
   fightView,
   type Lens,
+  legacyPerceiver,
   oneSideLeft,
   parseEngine,
+  perceiveFight,
+  playerFight,
+  sawGoOut,
   seenOf,
-  seenViewCount,
   sidesOf,
   standingAt,
-  viewCount,
+  viewerOfLens,
   voidedRolls,
 } from "@bardo/core";
 import { Effect } from "effect";
@@ -35,17 +39,39 @@ import {
   calendarOf,
   cryptoRng,
   gmFlag,
+  gmReplyFlag,
   guarded,
+  isUnseen,
   many,
   opt,
+  partyReply,
+  partySightOf,
   requireModule,
   type Shown,
+  seenFiredIn,
   splitList,
+  type UnseenReply,
+  unseenText,
   waitsForSetup,
 } from "./shared.ts";
-import { clockGmFlag, endedLines, firedLines } from "./time.ts";
+import { clockGmReplyFlag, endedLines, firedLines } from "./time.ts";
 
-export const fightLines = (v: FightView) => {
+/** What fightLines reads of a fight: the GM's FightView, or a player view's (playerFight). */
+export type FightStatusView = Pick<
+  FightView,
+  "round" | "current" | "standing"
+> & {
+  readonly order: readonly {
+    readonly id?: string | undefined;
+    readonly name: string;
+    readonly init: number | string | null;
+    readonly in: boolean;
+    readonly reason?: string | null;
+    readonly side?: string;
+  }[];
+};
+
+export const fightLines = (v: FightStatusView) => {
   const sides = [...new Set(v.order.flatMap((c) => (c.side ? [c.side] : [])))];
   return [
     `Round ${v.round}${v.current ? `: ${v.current.name}'s turn` : ": whoever had the turn has left; bardo fight turn passes it on"}.`,
@@ -75,6 +101,52 @@ export const fightLines = (v: FightView) => {
       : []),
   ];
 };
+/**
+ * Whether a player view saw each combatant go out of the fight that began at `started`, from its
+ * sights (core sawGoOut): one it did not see go reads, in the fight's order, as it last saw them.
+ */
+const sawOutIn = (
+  events: readonly EventLine[],
+  lens: Lens,
+  started: number | null,
+): ((id: string) => boolean) | undefined =>
+  lens.kind === "gm" || started === null
+    ? undefined
+    : sawGoOut(
+        events,
+        started,
+        viewerOfLens(lens),
+        lens.party,
+        legacyPerceiver(lens, () => eventContext(events, []), {
+          events,
+          dice: [],
+        }),
+      );
+
+/** The event the fight running at `upTo` began with; null when none runs. */
+const fightStartAt = (events: readonly EventLine[], upTo: number) => {
+  const undone = new Set(
+    events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])),
+  );
+  return (
+    events.findLast(
+      (e) =>
+        e.seq <= upTo &&
+        e.command === "fight" &&
+        e.data.action === "start" &&
+        e.undoes === null &&
+        !undone.has(e.seq),
+    )?.seq ?? null
+  );
+};
+
+/** A fight's output with only what fired that its reply may show (seenFiredIn). */
+const shownFired = (
+  o: FightOutput,
+  shown: (fired: readonly Fired[]) => readonly Fired[],
+): FightOutput =>
+  "fired" in o && o.fired !== undefined ? { ...o, fired: shown(o.fired) } : o;
+
 const fightCommitted = (
   store: Store,
   lens: Lens,
@@ -86,16 +158,35 @@ const fightCommitted = (
     const { map } = yield* store.entities;
     const { knew } = yield* beliefsBefore(store, lens, r.seq);
     const { events } = yield* store.logs;
-    // the reply counts the fight as the view's history does: the rounds and turns it was shown;
-    // a fight the view was shown none of is the GM's, and its replies are the GM's to read
-    const count = viewCount(fightLog(events.lines), lens.viewers, r.seq);
+    // the reply is the party's sight of the event (docs/perception.md, "Replies"): a fight it
+    // does not see replies with only what it read in its place, or nothing; --gm in full
+    const seen = yield* partyReply(store, lens, r.seq, r.plan.command);
+    const shown = yield* seenFiredIn(store, lens, r.seq);
+    // its count is the one the party's sight of it holds: the fight as the party was shown it
+    const count =
+      lens.kind === "gm"
+        ? null
+        : ((yield* partySightOf(store, r.seq))?.fight ?? null);
     return {
       command: r.plan.command,
       revision: r.seq,
-      data: fightView(lens, map, r.plan.output, knew, count),
-      warnings: r.plan.warnings,
-      text: (v) => [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
-    } satisfies Shown<FightView>;
+      data:
+        seen.unseen ??
+        fightView(
+          lens,
+          map,
+          shownFired(r.plan.output, shown),
+          knew,
+          count,
+          sawOutIn(events.lines, lens, fightStartAt(events.lines, r.seq)),
+        ),
+      // an unseen reply shows nothing but the clock: no warning of what it did either
+      warnings: seen.unseen ? [] : r.plan.warnings,
+      text: (v) =>
+        isUnseen(v)
+          ? unseenText(v)
+          : [...head(v), ...(status ? fightLines(v) : [])].join("\n"),
+    } satisfies Shown<FightView | UnseenReply>;
   });
 
 const fightStart = Command.make(
@@ -131,9 +222,10 @@ const fightStart = Command.make(
       Flag.withDescription("Why (required with --force)"),
       Flag.optional,
     ),
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -182,10 +274,10 @@ const fightTurn = Command.make(
       ),
       Flag.optional,
     ),
-    gm: clockGmFlag,
+    gmReply: clockGmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -243,9 +335,10 @@ const fightJoin = Command.make(
       Flag.withDescription("Why (required with --force)"),
       Flag.optional,
     ),
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -288,9 +381,10 @@ const fightLeave = Command.make(
       Flag.withDescription("Why: defeated, fled, surrendered"),
       Flag.optional,
     ),
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -324,9 +418,10 @@ const fightEnd = Command.make(
       ),
       Flag.optional,
     ),
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -460,30 +555,34 @@ export const fight = Command.make("fight", { gm: gmFlag }, (input) =>
       const { map } = yield* store.entities;
       const { calendar } = yield* calendarOf(store);
       const config = yield* store.config;
-      // a fight none of the view perceives is none to it (core world/perception.ts)
-      if (
-        !engine.fight ||
-        (lens.kind !== "gm" &&
-          !fightSeenBy(
-            lens.viewers,
-            engine.fight,
-            standingAt(map, calendar, engine.clock),
-            config.party,
-          ))
-      )
+      const { events } = yield* store.logs;
+      // a player view's fight is its sight of the present (ADR 0007): a fight none of the view
+      // perceives is none to it (core world/perception.ts)
+      const seen =
+        lens.kind === "gm"
+          ? null
+          : perceiveFight(
+              {
+                config,
+                entities: standingAt(map, calendar, engine.clock),
+                engine,
+                events: events.lines,
+              },
+              lens,
+            );
+      if (!engine.fight || (lens.kind !== "gm" && seen === null))
         return yield* bardoError(
           "NO_FIGHT",
           undefined,
           "Start one with bardo fight start <ids...>.",
         );
-      const { events } = yield* store.logs;
-      const data = fightView(
-        lens,
-        map,
-        { action: "status", ...fightStatus(engine.fight) },
-        undefined,
-        seenViewCount(events.lines, lens.viewers),
-      );
+      const data: FightStatusView =
+        seen === null
+          ? fightView(lens, map, {
+              action: "status",
+              ...fightStatus(engine.fight),
+            })
+          : playerFight(seen, lens);
       return {
         command: "fight",
         revision: st.revision,
@@ -491,7 +590,7 @@ export const fight = Command.make("fight", { gm: gmFlag }, (input) =>
         // one side standing: the guide says `bardo fight` warns it
         warnings: oneSideLeft(engine.fight),
         text: (v) => fightLines(v).join("\n"),
-      } satisfies Shown<FightView>;
+      } satisfies Shown<FightStatusView>;
     }),
   ),
 ).pipe(

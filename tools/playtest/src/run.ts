@@ -369,7 +369,12 @@ export async function playRun(
         const r = await bardo(args, false);
         ms += r.ms;
         lines.push(`$ bardo ${args.join(" ")}\n${r.stdout}${r.stderr}`);
-        if (!args.includes("--gm") && r.stdout.trim()) texts.push(r.stdout);
+        if (
+          !args.includes("--gm") &&
+          !args.includes("--gm-reply") &&
+          r.stdout.trim()
+        )
+          texts.push(r.stdout);
         if (r.code !== 0 && exitCode === 0) {
           exitCode = r.code;
           error = `bardo ${args.join(" ")}: ${(r.stdout + r.stderr).slice(0, 300)}`;

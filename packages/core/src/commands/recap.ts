@@ -21,7 +21,9 @@
  */
 import type { Claim } from "../knowledge/knowledge.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
+import { seenHistory } from "../playerView/known.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
+import { sightLogOf } from "../sight/perceive.ts";
 import { skeleton } from "../skeleton.ts";
 import type { Quest } from "../story/quests.ts";
 import type { PlaySession } from "../story/sessions.ts";
@@ -262,9 +264,23 @@ export function recapSources(
   }
   for (const c of world.schedule) (c.gm ? prose : party).push(c.text);
   const undone = undoneSeqs(world.events);
+  // what the party read of each event, from its sight log (ADR 0007)
+  const read = new Map(
+    seenHistory(
+      sightLogOf(lens, {
+        events: world.events,
+        dice: [],
+        claims: world.claims,
+      }),
+      lens,
+    ).map((h) => [h.id, h.text]),
+  );
   for (const e of world.events) {
     if (undone.has(e.seq) || e.undoes !== null) continue;
-    const shown = eventFor(lens, e, world.context);
+    const shown =
+      lens.kind === "gm"
+        ? eventFor(lens, e, world.context)
+        : (read.get(`ev-${e.seq}`) ?? null);
     if (shown !== null) party.push(shown);
     else if (typeof e.data.text === "string") prose.push(e.data.text);
   }

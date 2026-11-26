@@ -81,7 +81,7 @@ describe("P1-1: GM-only consequences have their own cap of fires per advance", (
           if (open === 4) expect(b.out).toContain("CONSEQUENCES_DEFERRED");
           else expect(b.out).not.toContain("CONSEQUENCES_DEFERRED");
         }
-      const gm = await twin(1, 4, [...args, "--gm"], false);
+      const gm = await twin(1, 4, [...args, "--gm-reply"], false);
       expect(gm.out).toMatch(/Fired g1 \[GM only\]/);
       expect(gm.out).toMatch(/Fired g3 \[GM only\]/);
       expect(gm.out).not.toMatch(/Fired g4/);
@@ -237,13 +237,13 @@ describe("P3-1: TOO_MANY_PENDING counts each schedule on its own", () => {
 });
 
 describe("P3-6: the guide says when to look for a GM-only fire mid-session", () => {
-  it("adds --gm to every clock-moving command while a GM-only consequence is pending, fight turn's row included", async () => {
+  it("adds --gm-reply to every clock-moving command while a GM-only consequence is pending, fight turn's row included", async () => {
     const guide = await text(example(), "guide");
     expect(guide).toContain(
-      "While a GM-only consequence is pending (`bardo time schedule --list --gm` lists them), add `--gm` to every `time advance`, `move`, `travel` and `fight turn`",
+      "While a GM-only consequence is pending (`bardo time schedule --list --gm` lists them), add `--gm-reply` to every `time advance`, `move`, `travel` and `fight turn`",
     );
     expect(guide).toContain(
-      "`turn [--note] [--gm]\\|join [--side] [--reason] [--force --reason]\\|leave\\|end [--note]`",
+      "`turn [--note] [--gm-reply]\\|join [--side] [--reason] [--force --reason]\\|leave\\|end [--note]`",
     );
     expect(guide).toContain("their ids are `g1`, `g2`");
     expect(guide).toContain(

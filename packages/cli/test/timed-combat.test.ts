@@ -137,7 +137,11 @@ describe("a fight with sides, a round length and a defeat rule", () => {
     expect(JSON.parse(read(dir, ".bardo/state.json")).fight.carry).toBe(30);
     // the defeat rule, through counter
     const c = await ok(dir, "counter", "hollis", "hp", "-6", "--json");
-    expect(c.json?.data).toMatchObject({ defeated: true });
+    // the party sees the defeat, not the counter (docs/perception.md, "Replies")
+    expect(c.json?.data).toMatchObject({
+      seen: false,
+      line: "Hollis is defeated and out of the fight",
+    });
     expect(JSON.stringify(c.json?.warnings)).toContain("ONE_SIDE_LEFT");
     expect(read(dir, "npcs/hollis.md")).toContain("- defeated");
     const f = await ok(dir, "fight");

@@ -126,7 +126,9 @@ describe("init", () => {
     expect(rules).toMatch(
       /`--gm` only when you need hidden material to adjudicate/,
     );
-    expect(rules).toMatch(/never quote `--gm` output to the player/);
+    expect(rules).toMatch(
+      /never quote `--gm` or `--gm-reply` output to the player/,
+    );
     expect(rules.split("\n").filter((l) => /^\d\./.test(l))).toHaveLength(5);
   });
   // Review r3 F5: the guide explains where ids come from and keeps a chosen one neutral.
@@ -929,18 +931,24 @@ describe("undo", () => {
           const dir = campaign();
           mkdirSync(join(dir, "sessions"), { recursive: true });
           const before: Record<string, string>[] = [];
+          // whether a step made an event: the log grew (a no-op, such as learning what one knows
+          // already, makes none; its reply need not say so, as a player view may not)
+          const logged = () =>
+            existsSync(join(dir, ".bardo/events.jsonl"))
+              ? readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+                  .trim()
+                  .split("\n")
+                  .filter(Boolean).length
+              : 0;
           for (const step of seq) {
             const snap = snapshot(dir);
+            const n = logged();
             const r = await bardoIn(dir, ...step, "--json");
             const undoable =
               r.code === 0 &&
               r.json?.revision !== undefined &&
               !String(step[0]).startsWith("check");
-            const changed =
-              r.code === 0 &&
-              !(r.json as { warnings?: { code: string }[] }).warnings?.some(
-                (w) => w.code === "ALREADY_KNOWN",
-              );
+            const changed = r.code === 0 && logged() > n;
             if (undoable && changed) before.push(snap);
           }
           undone += before.length;

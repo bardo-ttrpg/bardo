@@ -247,8 +247,20 @@ describe("a roll's total", () => {
     ...extra,
   });
   const totalIn = (d: DiceLine, l = party) =>
+    // a roll is listed with the event it was rolled in (a player view reads its sight of it)
     (
-      historyView([], [d], { limit: 10, rolls: true, lens: l }).data as {
+      historyView(
+        [
+          ev(
+            1,
+            "roll",
+            { roll: d.id, who: "wren", expr: "1d6+wits" },
+            { rolls: [d.id] },
+          ),
+        ],
+        [d],
+        { limit: 10, rolls: true, lens: l },
+      ).data as {
         rolls: { total: unknown }[];
       }
     ).rolls[0]?.total;

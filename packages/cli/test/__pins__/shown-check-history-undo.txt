@@ -35,7 +35,7 @@ Recorded ev-2 at The Lantern Inn. Witnesses: Hollis, a hooded pilgrim, Tamsin, W
 
 $ bardo counter hooded-pilgrim ward -1
 exit 0
-a hooded pilgrim: ward changed.
+The party's view shows nothing of it. It is now Restday 14 Sowing, year 412, 00:00 (Spring).
 An NPC's or a thing's counters are the GM's: bardo scene --gm --as <id> shows them, and any at 0 or below, never to the player.
 
 $ bardo roll d6+HP --who wren --reason Grit

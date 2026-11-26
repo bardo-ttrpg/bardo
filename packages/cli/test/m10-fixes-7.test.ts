@@ -554,6 +554,8 @@ describe("P3-2: a log written before this branch makes no re-roll main did not f
       .filter((l) => l.trim())
       .map((l) => {
         const e = JSON.parse(l);
+        // main stored no sights: each event is read from what it recorded (legacySights)
+        delete e.sights;
         if (e.command === "counter" && e.data.defeated !== true)
           delete e.data.present;
         if (e.command === "move" || e.command === "travel") {

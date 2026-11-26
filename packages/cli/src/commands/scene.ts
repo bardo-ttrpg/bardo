@@ -9,11 +9,14 @@ import {
   limitsOf,
   minutesPerDay,
   parseEngine,
+  perceivePresent,
+  playerScene,
   QUESTS_PATH,
   type QuestView,
   questLine,
   questList,
   readSessionZero,
+  redactStrings,
   type SceneView,
   SESSION_ZERO_PATH,
   sceneView,
@@ -25,7 +28,15 @@ import { Command } from "effect/cli";
 import { lensOf, lensSource } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import { questsOf } from "./quest.ts";
-import { asFlag, gmFlag, gmMark, open, run, viewSpec } from "./shared.ts";
+import {
+  asFlag,
+  gmFlag,
+  gmMark,
+  open,
+  run,
+  sightLogFor,
+  viewSpec,
+} from "./shared.ts";
 import {
   loadWorld,
   placesOf,
@@ -167,20 +178,27 @@ export const scene = Command.make(
         const { lens, config, entities, claims } = yield* lensOf(read);
         const standing = standingAt(entities, w.world.calendar, clock);
         const gate = yield* store.setupWorld;
-        const v = sceneView(
-          {
-            config,
-            entities: standing,
-            claims,
-            facts: factHistory(gate.events),
-            held: heldHistory(gate.events),
-            timing: {
-              engine,
-              minutesPerDay: minutesPerDay(w.world.calendar),
-            },
+        const sceneWorld = {
+          config,
+          entities: standing,
+          claims,
+          facts: factHistory(gate.events),
+          held: heldHistory(gate.events),
+          timing: {
+            engine,
+            minutesPerDay: minutesPerDay(w.world.calendar),
           },
-          lens,
-        );
+        };
+        // a player view's scene is its sight of the present and its sight log (ADR 0007)
+        const v: SceneView =
+          lens.view === "gm"
+            ? sceneView(sceneWorld, lens)
+            : playerScene(
+                perceivePresent(sceneWorld, lens),
+                yield* sightLogFor(store, lens, claims),
+                { view: lens.view, members: lens.viewers },
+                { ...lens, redactView: (x) => redactStrings(lens, x) },
+              );
         const world = worldLinesAt(
           w,
           standing,

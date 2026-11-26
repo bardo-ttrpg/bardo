@@ -33,6 +33,7 @@ import {
   SESSION_ZERO_PATH,
   type StoryParse,
   seenSince,
+  seenStalls,
   sessionZeroIssues,
   setupRecordIssues,
   sha256Hex,
@@ -57,8 +58,8 @@ import {
   gmMark,
   open,
   openUnrecovered,
-  partyRerollView,
-  partyShows,
+  partySeen,
+  partySightLog,
   run,
 } from "./shared.ts";
 
@@ -69,12 +70,6 @@ import {
  * and files, never what lies outside. When a folder or a log could not be read, the party view
  * also lacks the protections they carry, so the party report holds those errors alone.
  */
-
-/** The party, as bardo.json names it; none when it does not read (check reports that itself). */
-const partyOf = (store: Store) =>
-  Effect.map(Effect.result(store.config), (c) =>
-    c._tag === "Success" ? c.success.party : [],
-  );
 
 const campaignReport = (store: Store, gm: boolean) =>
   Effect.gen(function* (): Effect.fn.Return<CheckReport, BardoError> {
@@ -134,12 +129,7 @@ const campaignReport = (store: Store, gm: boolean) =>
       dice,
       packText,
       gm,
-      ...(gm
-        ? {}
-        : {
-            view: yield* partyRerollView(store),
-            party: yield* partyOf(store),
-          }),
+      ...(gm ? {} : { seen: yield* partySeen(store) }),
     } satisfies CheckInput);
     const story = yield* storyIssues(store, files, gm);
     const state = yield* stateIssues(store, events.lines);
@@ -324,9 +314,11 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     const { config, map, st, calendar, events } = loaded.success;
     // a player view counts only the events it sees, from the latest of them that touched the
     // quest or thread: a hidden one neither moves a stall count nor starts one
-    const sees = gm ? () => true : yield* partyShows(store);
-    const eventsSince = seenSince(events.lines, sees);
-    const touched = lastTouches(events.lines, sees);
+    // the party's from its sight log alone (playerView/stall.ts)
+    const stalls = gm ? null : seenStalls(yield* partySightLog(store));
+    const eventsSince =
+      stalls?.eventsSince ?? seenSince(events.lines, () => true);
+    const touched = stalls ?? lastTouches(events.lines, () => true);
     const issues = questIssues(quests, {
       setUp: phase !== "setup",
       eventsSince,

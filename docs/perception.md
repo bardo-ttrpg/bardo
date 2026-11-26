@@ -1,0 +1,169 @@
+# What a viewer perceives
+
+Bardo keeps one truth, the GM's, and gives each player view only what its characters perceived. This document is the rule for that. Every player view (history, scene, the sheets, search, the brief, the session draft, the fight view, the player's `check`, quests, threads, clues, tables, the oracle, and every command's reply) follows it.
+
+When an event is decided, Bardo works out once what each viewer perceived of it: the event's **sights**. A player view is built from its viewer's sights (ADR 0007). So the rules below are rules for that one step, not for each view. Most player views are pure functions of sights; the sight of the present (scene, the sheets, the fight, the brief's "Now") is worked out from the world when the view is read, and a full reply is the GM's output gated by the party's sight. ADR 0007, "The boundary today", lists which is which.
+
+The examples use the test campaign's people: Wren and Tamsin are the party; Hollis is an NPC at the inn; Orla and Bram are NPCs far off at the moor; Sister Ide is an NPC shown as "a veiled woman" until her name is learned.
+
+## Viewers
+
+- A **party character** is a viewer: `--as wren` is Wren's view.
+- The **party** is a viewer: it perceives whatever any party character perceives. `history`, `scene` and the brief without `--as` are the party's view.
+- A view's line names someone when one of its viewers perceived them, so the party's view can name a roller where Wren's view reads "someone" (Tamsin saw the roller, Wren did not).
+- The **GM** is not a viewer. Every `--gm` view shows the truth, as it does today, and no rule here limits it.
+
+## Presence
+
+Who perceives what is decided as people stand at the event's minute, routines included (`world/perception.ts`).
+
+- A **place**: those standing there.
+- A **person**: those where they stand, and themself.
+- A **thing lying at a place**: those there.
+- A **thing a party character carries** (in hand, or inside something they hold): those where that character stands, and the character.
+- A **thing anyone else carries**, at any depth: that carrier alone. Nobody sees into an NPC's pack.
+- A **thing inside something lying at a place**, or in no place: nobody.
+- Passing through a place in the middle of a journey is not being there.
+
+Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `condition amulet add glowing` reaches Hollis alone; no party view shows it.
+
+## Events in front of a viewer, and out of sight
+
+- A viewer sees an event when it perceives what the event is about: its actor, its subject, or the place where it happens, as the event kind says (below).
+- An event no viewer of a view perceived is not in that view at all: no line, no count, no name, no roll.
+- An event a viewer perceived only part of reads as a **witness line**, built from what the viewer perceived alone. It never reuses the GM's summary.
+  - Someone outside the party sets out from where a party member stands: `Orla leaves.`
+  - Someone arrives where a party member stands: `Orla arrives.`
+  - Several at once: `Orla and Bram leave.`, `Orla, Bram and Vask arrive.`
+  - A witness line names no origin, destination, route, leg, duration of the journey or `--reason`, and reads `move` whether it was a move or a journey.
+  - When the move ran the clock, the line goes on with the time passed, as `time advance` words it: `Orla leaves. Time passed: 4m, to …`.
+- Those who went on a move or journey read the whole of it. Only a place a viewer went to counts as visited.
+- A defeat by hand seen without its cause reads `fight: Hollis is defeated and out of the fight`.
+
+## Names
+
+- A person, place or thing is named by its **shown-as** until the viewer learns its name: "a veiled woman".
+- A line names a person only if a viewer perceived them at that event. Otherwise the line reads `someone` in their place (a roller, an opponent, a winner), or leaves them out (whom a roll is about, an effect's holder).
+- Learning a name later changes **how** a named person reads (Wren learns Sister Ide's name, and every line that named "a veiled woman" now reads "Sister Ide"). It never changes **whether** a line names them: a line that named no one still names no one.
+- A sight holds no hidden name: a name the viewer had not learned at the event, wherever Bardo or the campaign wrote it in the line (a roll's `about <name>`, a fight's start line, a record), is kept as a token of its entity and the stamp of that name, and reads as the view knows that entity when it reads it, even after another entity takes the id.
+- An id never reveals a hidden name. Where an id would (`ID_REVEALS_NAME`), the view shows the shown-as in its place.
+- A hidden person's shown-as makes no one known: the view cannot tell two people shown alike apart.
+- What a line names is what the view comes to know of. A line that leaves someone out makes them known to no one.
+- A sight names only whom its viewer perceived at the event. Someone the event records only as a witness, or as where something came from (a give's giver, a learn's teller), is named to a viewer only if one of its characters perceived them then: they stood where one of them stood at the event's minute, the line itself names them, or they stood where a consequence fired in front of them. So a witness at the far end of a forced give or fight start, a far giver and a far teller are known to no one: `Silver Ring went to Bram [forced]` makes Bram known, never Vask, who carried it at the mill, or Ula beside him.
+
+## The GM's free text
+
+- **The GM's notes** reach no player view:
+  - `--reason` on every command (a roll, a check, a move, a give, a tell, a counter, a set, a fight start, join or leave, a time advance, a clue found);
+  - `--mod-reason`: the modifier's amount shows, its reason does not;
+  - a forced reason: `[forced: <reason>]` reads `[forced]`;
+  - `time advance --reason`: every player view reads `Time passed: <span>, to <clock>`;
+  - `--gm` text of any kind: `--gm-text`, `--secret`, `--gm-recap`, `--gm` threads, unfound clues, secret quests.
+- **One exception, by design.** On an event about a party character, the GM's `--reason` is the party's to read: a party character's own check, move, give, or a fight start or join with one of them in it, shows the reason (`[forced: <why>]` for story fiat). A forced roll or check keeps its reason from every player view, whoever it is about.
+- **Public by design** (the `free-text-sweep` list): what the GM writes for the table. Each shows to every view that sees its event:
+  - the campaign's name, session-zero questions and answers;
+  - session titles and recaps (leak-checked);
+  - quests the party sees, their steps, deadlines, clues and outcomes;
+  - threads without `--gm`, their outcomes, and found clues;
+  - entity names (as shown-as until learned), `--shown-as`, `--text`, open facts;
+  - `roll --label` (leak-checked);
+  - rules, their bands and effects, which the player approves;
+  - tables without `--gm`, the oracle's questions without `--gm`;
+  - `time schedule` text without `--gm`;
+  - `fight turn --note` and `fight end --note`, to those who see the fight;
+  - `record` text, to its witnesses;
+  - `learn` facts and beliefs, in the learner's own view.
+- Public text is still redacted: a hidden name in it reads as its shown-as, and a secret value as `[hidden]`, until the view learns it.
+
+## Counters, conditions and facts
+
+- **A party character's own counters**, and those of a thing one of them carries, are the party's: the party sees every change to them but a `--gm` one, worded from the value it believed (`Wren: hp 6 to 4`).
+- **An NPC's counters**, or a thing's not held by the party, are the GM's: a change by hand shows no line, not even to those there. The one exception: a change that takes its holder out of the fight in front of a viewer reads `Hollis is defeated and out of the fight`, with no amount and no reason.
+- A **secret counter** shows that it changed, never its value.
+- A **condition** is learned only by a viewer who perceives its holder as it comes, goes, ends, or comes with a defeat. It is worded from what the viewer believed before: `is now dazed`, `is still dazed`, `is no longer dazed`, `is not dazed`.
+- An **end** of a timed condition shows to a viewer who knew of it and sees the holder when it ends.
+- A **fact** change (`bardo set`) shows to those who perceive its holder, from the value they believed; a change to what they believed already is none to them; a secret change shows to nobody.
+- A **`--gm` change** of any of these reaches no player view. The party keeps the value it last saw until a change it sees.
+- **Meetings on arrival.** When a viewer comes to perceive someone or something it did not before (it arrives, or they arrive), it meets them: it learns what conditions they have now, not how long they last. It meets no thing an NPC carries and nothing inside a box.
+
+## The one clock
+
+- There is one clock, and everyone lives through it.
+- Time a viewer lives through without seeing its cause (an NPC's journey, a far fight's round) reads exactly as a reasonless `time advance` of the same span: `time: Time passed: 16m, to …`, followed by what ended in front of them.
+- A forced move spends no time and shows nothing to those who did not see it.
+
+## Fights
+
+- A viewer sees a fight while it **takes part**: it is a combatant, or it perceives someone still in it.
+- A fight no viewer of a view sees is no fight in that view: `bardo fight` answers `NO_FIGHT`, the brief shows none, and no line shows its start, turns, joins, leaves or end. `bardo fight --gm` shows it.
+- **Round and turn counts** come from what the viewer was shown:
+  - its first round is 1, and its turns are the turn events it was shown;
+  - its round goes up when what it saw tells it a new round began: it saw the turn pass into a new round, or came back to find the turn with someone earlier in the order than the last turn it saw;
+  - whole rounds it did not see count for nothing;
+  - a line's count is read as the log stood when the line was written, so a later undo never rewrites a count it read.
+- A **duration in rounds** belongs to the fight. It ends with its rounds, with the fight, or in the event that takes its holder out of the fight (a person leaves or is defeated; a thing is no longer at a place where someone in the fight stands, nor carried by someone in it; no one in the fight stands at a place any more). Those who see the holder read the end.
+- A duration in rounds needs its holder to take part in a running fight the viewer sees; otherwise the refusal is the same whether no fight runs or one runs out of sight.
+- **The tally** at a fight's end counts the checks and hits the view saw: a hit counts as dealt and taken when the view perceived both its dealer and its holder, and as taken alone when it perceived only the holder (`Wren took 2 hp`).
+- **The order** shows a combatant as out of the fight only when the view saw them leave or fall; one it did not see go reads as it last saw them.
+
+## Rolls and checks
+
+- A roll by someone shows to those who perceive its roller, and to its sides. A `--gm` roll shows to none.
+- A roll by no one is the GM's open dice: it has no line in a player view's history, but every view weighs it for re-rolls, by its reason, which is the table's.
+- **Who is named**: a roll's line names its roller, its opponent, whom it is about (`about <name>`) and each effect's holder only in the views of characters who perceived them as the roll was made. Nothing the view knew before or learns later changes that.
+- An unperceived roller or opponent reads `someone`: `someone rolled curse (1d20+30) about Wren = 14: hit; Wren stress 0 to 1 [forced]`.
+- An **effect on a holder no viewer perceived** shows no line, makes them known to no one, and adds nothing to the view's beliefs.
+- **The re-roll key** is the line as the view shows it: who rolled as shown, the check or table, the dice, the sides as shown, the public label, and the reason only where the view shows it. A forced roll, and a roll about no party character, key without the reason.
+- What parts two rolls is an event the view saw happen. A change by hand that puts back, at the values the view believed, what a check did does not part them; a change to a secret counter always does.
+- A plain roll forced out of its target's reach (`far`) shows only to those who perceive its roller.
+
+## Undo
+
+- A viewer sees an undo only of an event it saw, and reads it as it saw that event: `Undid event 12: Orla leaves.`
+- An undo of an event the viewer did not see is nothing to it: no line, and it parts no rolls.
+- What the undo takes back of the viewer's beliefs is what that event's sights gave them.
+- A refusal or reply of `undo` shown to a player view names the undone event only as that view saw it, or as "an event hidden from the party".
+
+## Replies
+
+- What a command prints is a player view: the party's sight of the event it made. It never names, counts or quotes what no party character perceived.
+  - A roll's reply names its roller, opponent, target and each effect's holder only as the party's line does, reads `someone` in their place, and leaves out the GM's `--reason` and `--mod-reason` where the party's line does.
+  - A move or journey no party character went on replies with the party's line of it alone (`Hollis leaves.`, `Time passed: …`), or with nothing but the clock: never where to, by what way, or why.
+  - A reply's re-roll warning is the party's: a roll the party saw no line of repeats nothing in its reply (a GM-only roll's reply is the GM's).
+  - Any other event no party character perceived (a far fight's start, turn, join, leave or end; what an NPC learns, is told or doubts; an NPC's or a thing's counter; a set, give, record or condition away from the party) replies with the line the party read in its place (time passing, a defeat), or nothing but the clock: not even what the GM typed, and no warning about it. A no-op the party would not have seen replies the same way.
+  - A reply names a witness only if the party's line of the event names them, and a give's giver only if its line names them.
+  - The replies of `time advance`, `move`, `travel` and the fight commands list only the consequences that fired in front of the party (its line's `c1: The bell tolls`), with those who stood there; one that fired far off, and who witnessed it, is in no player reply. `time advance`'s reply never holds the GM's `--reason`.
+- The GM's full feedback:
+  - the `--gm` views show the truth: `bardo history --gm` shows the event as the GM made it, and `bardo scene --gm`, `bardo fight --gm` and `bardo check --gm`;
+  - on a command that changes something, `--gm` means only that the change is the GM's secret and nobody sees it (`roll`, `table roll`, `set`, `record`, `thread add`, `clue add`, `quest clue`, `table add`, `oracle`, `time schedule`); a change with no secret form takes no `--gm`;
+  - `--gm-reply` asks for the GM's whole reply, and changes nothing anyone sees: `move`, `travel`, `time advance` (every consequence that fired, far and GM-only ones included), `fight start`, `turn`, `join`, `leave` and `end`, `counter`, `condition`, `give`, `learn`, `tell`, `distrust`, `roll`, `table roll`, `set`, `record` and `undo`; `condition hollis add poisoned --gm-reply` in front of the party is a condition the party sees;
+  - a `--gm` event (a GM-only roll, thread or clue) replies as the GM's view.
+  - `test/gm-flags.test.ts` lists each command's flags.
+- A refusal names only what the GM typed (an id), never where a far person is or what they hold.
+
+## Story records
+
+- A quest shows to the party unless it is secret; a personal quest shows to its owner's views.
+- A thread without `--gm` shows to every party view; a `--gm` thread, its close and reopen, to none.
+- A clue shows only once a party character finds it, and what it points to only if the party knows that target.
+- A telling shows to the teller, the listener and everyone where the teller stands, with what was told; the GM's reason only when it is about a party character.
+- `learn` shows in full to the learner's own view; the party's view reads only that they learned or forgot something.
+- A recap is player-facing and refused when it holds GM-only words.
+
+## Old events
+
+- An event written before Bardo stored sights gets them on read, from what it recorded then (who saw it, `seen`, `witnesses`, `forced`, `sights`), with the safest reading:
+  - where it recorded who saw it, that decides;
+  - where it did not, it shows in no player view, and it parts rolls in every view, as it did then;
+  - an old check that recorded `seen` but not who perceived each side names those sides to the viewers in `seen` only when it cannot have been forced: no `forced` and no reason, which a forced check needs (main before M10 left `forced` off a forced check without effects);
+  - one that may have been forced names no one but a viewer: `someone vs someone: glare 11 to 19, someone wins`;
+  - a forced old check with effects shows `[forced]`, never its reason;
+  - someone it records only as a witness, or as a giver or teller, is named only when its line shows them or they are one of the view's characters: where anyone stood then is not at hand, so one who stood with the party then is no longer met through it.
+- No log is ever rewritten.
+
+## Accepted limits
+
+- After leaves and joins again that a viewer did not see, its round count can differ from the fight's by a round, ahead or behind: that is what it saw, not a fault.
+- An NPC's journey runs the one clock for everyone: unseen time reads as a reasonless `time advance`.
+- A party member's `--as` view can read "someone" where the party's view names the roller.
+- A seen departure carries the journey's minutes, though the viewer did not go.

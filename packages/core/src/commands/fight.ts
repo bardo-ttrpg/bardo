@@ -14,6 +14,7 @@ import {
   type FightCheck,
   fightEndText,
   type Hit,
+  hitsSeen,
   sawCheck,
   type Tally,
   tally,
@@ -177,14 +178,14 @@ const viewersOf = (lens: Lens) => (lens.kind === "gm" ? null : lens.viewers);
  */
 export function damageOf(hits: readonly Hit[], lens: Lens) {
   const viewers = viewersOf(lens);
-  return aggregateDamage(
-    hits.filter((h) => sawCheck(h, viewers) && (viewers === null || !h.secret)),
-    (id) => lens.display(id),
-  ).map((d) => ({
-    ...d,
-    dealt: redactKeys(lens, d.dealt),
-    taken: redactKeys(lens, d.taken),
-  }));
+  const { shown, tookOnly } = hitsSeen(hits, viewers);
+  return aggregateDamage(shown, (id) => lens.display(id), tookOnly).map(
+    (d) => ({
+      ...d,
+      dealt: redactKeys(lens, d.dealt),
+      taken: redactKeys(lens, d.taken),
+    }),
+  );
 }
 export type Damage = ReturnType<typeof damageOf>;
 
@@ -210,6 +211,8 @@ export function fightView(
   knew?: (holder: string, condition: string) => boolean,
   /** A player view's count of the fight, as it was shown it (fight/viewCount.ts); the truth when null. */
   count: ViewCount | null = null,
+  /** Whether the view saw this combatant go out of the fight (sight/perceive.ts sawGoOut); absent: yes. */
+  sawOut: (id: string) => boolean = () => true,
 ) {
   const recorded = new Set(
     o.order.filter((c) => c.secretInit).map((c) => c.id),
@@ -223,7 +226,13 @@ export function fightView(
     round: counted.round,
     turns: counted.turns,
     current: o.current === null ? null : lens.display(o.current),
-    order: o.order.map(({ secretInit: _s, ...c }) => {
+    order: o.order.map(({ secretInit: _s, ...seen }) => {
+      // one the view did not see go reads as it last saw them: still in the fight
+      const { reason: _gone, ...still } = seen;
+      const c =
+        lens.kind !== "gm" && !seen.in && !sawOut(seen.id)
+          ? { ...still, in: true }
+          : seen;
       // why someone outside the party left is the GM's note, unless Bardo's own defeat took them
       // out (review m10-fixes-6)
       const { reason: _why, ...open } = c;
@@ -972,12 +981,14 @@ export const fightEffectsOf = (
 const seenHit = (e: FightEffects, to: string) => {
   const { data } = e;
   if (data === undefined) return e.seen ? { seen: e.seen } : {};
+  const by = e.seen ?? e.sides;
   return {
-    seen: (e.seen ?? e.sides).filter(
+    seen: by.filter(
       (w) =>
         rollPerceives(data, [w], to) &&
         rollPerceives(data, [w], e.self as string),
     ),
+    holderSeen: by.filter((w) => rollPerceives(data, [w], to)),
   };
 };
 

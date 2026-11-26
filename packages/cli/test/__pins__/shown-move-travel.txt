@@ -5,7 +5,7 @@ Scheduled c1 in 2m (Restday 14 Sowing, year 412, 00:02 (Spring)).
 $ bardo time schedule The thief flees. --in 3m --gm
 exit 0
 Scheduled g1 (GM only) in 3m (Restday 14 Sowing, year 412, 00:03 (Spring)).
-When it fires, the party's replies stay silent about it: add --gm to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).
+When it fires, the party's replies stay silent about it: add --gm-reply to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).
 
 $ bardo move wren tamsin --to square
 exit 0
@@ -22,7 +22,7 @@ exit 0
 
 $ bardo move hooded-pilgrim --to square
 exit 0
-a hooded pilgrim moved to Millbrook Square (4 min). It is now Restday 14 Sowing, year 412, 00:08 (Spring).
+a hooded pilgrim arrives. Time passed: 4m, to Restday 14 Sowing, year 412, 00:08 (Spring)
 
 $ bardo undo
 exit 0
@@ -30,7 +30,7 @@ Undid event 7 (move: a hooded pilgrim arrives. Time passed: 4m, to Restday 14 So
 
 $ bardo move hooded-pilgrim --to square --json
 exit 0
-{"ok":true,"command":"move","revision":9,"data":{"movers":[{"name":"a hooded pilgrim"}],"to":{"id":"square","name":"Millbrook Square"},"clock":{"minute":8,"text":"Restday 14 Sowing, year 412, 00:08 (Spring)","day":1},"fired":[],"minutes":4,"forced":false,"reason":null},"warnings":[]}
+{"ok":true,"command":"move","revision":9,"data":{"seen":false,"line":"a hooded pilgrim arrives. Time passed: 4m, to Restday 14 Sowing, year 412, 00:08 (Spring)","clock":{"minute":8,"text":"Restday 14 Sowing, year 412, 00:08 (Spring)","day":1}},"warnings":[]}
 
 $ bardo move wren --to silverbriar
 exit 2
@@ -47,7 +47,7 @@ exit 2
 
 $ bardo move hollis --to ford --force --reason A dream
 exit 0
-Hollis moved to Millbrook Ford [forced: A dream]. It is now Restday 14 Sowing, year 412, 00:04 (Spring).
+No party member saw it, so the party's view shows nothing of it (--gm-reply shows it, never to the player). It is now Restday 14 Sowing, year 412, 00:04 (Spring).
 
 $ bardo undo
 exit 0
@@ -55,7 +55,7 @@ Undid event 11 (an event hidden from the party).
 
 $ bardo move hollis --to ford --force --reason A dream --json
 exit 0
-{"ok":true,"command":"move","revision":13,"data":{"movers":[{"id":"hollis","name":"Hollis"}],"to":{"id":"ford","name":"Millbrook Ford"},"clock":{"minute":4,"text":"Restday 14 Sowing, year 412, 00:04 (Spring)","day":1},"fired":[],"minutes":0,"forced":true,"reason":"A dream"},"warnings":[]}
+{"ok":true,"command":"move","revision":13,"data":{"seen":false,"line":null,"clock":{"minute":4,"text":"Restday 14 Sowing, year 412, 00:04 (Spring)","day":1}},"warnings":[]}
 
 $ bardo travel wren tamsin --to ford
 exit 0
@@ -86,9 +86,7 @@ exit 0
 
 $ bardo travel hooded-pilgrim --to old-mill
 exit 0
-a hooded pilgrim travelled to The Old Mill: 2 leg(s), 20 min. It is now Restday 14 Sowing, year 412, 01:10 (Spring).
-  leg 1: The Lantern Inn to Millbrook Square, 4 min (arrive Restday 14 Sowing, year 412, 00:54 (Spring))
-  leg 2: Millbrook Square to The Old Mill, 16 min (arrive Restday 14 Sowing, year 412, 01:10 (Spring))
+a hooded pilgrim arrives. Time passed: 20m, to Restday 14 Sowing, year 412, 01:10 (Spring)
 
 $ bardo undo
 exit 0
@@ -96,7 +94,7 @@ Undid event 20 (move: a hooded pilgrim arrives. Time passed: 20m, to Restday 14 
 
 $ bardo travel hooded-pilgrim --to old-mill --json
 exit 0
-{"ok":true,"command":"travel","revision":22,"data":{"movers":[{"name":"a hooded pilgrim"}],"to":{"id":"old-mill","name":"The Old Mill"},"clock":{"minute":70,"text":"Restday 14 Sowing, year 412, 01:10 (Spring)","day":1},"legs":[{"from":{"id":"lantern-inn","name":"The Lantern Inn"},"to":{"id":"square","name":"Millbrook Square"},"minutes":4,"arrive":{"minute":54,"text":"Restday 14 Sowing, year 412, 00:54 (Spring)","day":1}},{"from":{"id":"square","name":"Millbrook Square"},"to":{"id":"old-mill","name":"The Old Mill"},"minutes":16,"arrive":{"minute":70,"text":"Restday 14 Sowing, year 412, 01:10 (Spring)","day":1}}],"fired":[],"minutes":20,"by":null,"factor":1},"warnings":[]}
+{"ok":true,"command":"travel","revision":22,"data":{"seen":false,"line":"a hooded pilgrim arrives. Time passed: 20m, to Restday 14 Sowing, year 412, 01:10 (Spring)","clock":{"minute":70,"text":"Restday 14 Sowing, year 412, 01:10 (Spring)","day":1}},"warnings":[]}
 
 $ bardo move wren --to ford
 exit 0

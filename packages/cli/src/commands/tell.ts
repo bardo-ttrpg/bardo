@@ -3,6 +3,7 @@ import {
   decideDistrust,
   decideTell,
   type EventLine,
+  type Lens,
   standingAt,
   type TellOutput,
   undoneSeqs,
@@ -11,16 +12,49 @@ import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
+import type { Store } from "../store.ts";
 import { questsOf } from "./quest.ts";
 import {
   calendarOf,
+  clockNow,
+  gmMark,
+  gmReplyFlag,
   many,
   open,
   opt,
+  partyReply,
   run,
   splitList,
+  type UnseenReply,
+  unseenText,
   waitsForSetup,
 } from "./shared.ts";
+
+/**
+ * The unseen reply of a telling or doubting the party's view does not see (partyReply): a no-op
+ * (no event) when `unseenNoop` says the party would not have seen it.
+ */
+const unseenOf = (
+  store: Store,
+  lens: Lens,
+  r: { readonly seq: number } & (
+    | { readonly noop: true }
+    | { readonly plan: { readonly command: string } }
+  ),
+  unseenNoop: boolean,
+) =>
+  Effect.gen(function* () {
+    if (lens.kind === "gm") return null;
+    if ("noop" in r)
+      return unseenNoop
+        ? ({
+            seen: false,
+            line: null,
+            clock: yield* clockNow(store),
+          } satisfies UnseenReply)
+        : null;
+    return (yield* partyReply(store, lens, r.seq, r.plan.command)).unseen;
+  });
 
 const tellText = (
   o: TellOutput,
@@ -58,6 +92,7 @@ export const tell = Command.make(
       Flag.withDescription("Why they tell it"),
       Flag.optional,
     ),
+    gmReply: gmReplyFlag,
   },
   (input) =>
     run(
@@ -91,17 +126,30 @@ export const tell = Command.make(
         );
         const { lens } = yield* viewLens(
           store,
-          { kind: "party" },
+          input.gmReply ? { kind: "gm" } : { kind: "party" },
           "fail-closed",
         );
         const name = (id: string) => lens.display(id).name;
         const noop = "noop" in r;
         const o = noop ? r.output : r.plan.output;
+        const warnings = noop ? [...r.warnings] : [...r.plan.warnings];
+        // a telling no party member heard shows the party nothing but the clock, not even that
+        // it told nothing new (docs/perception.md, "Replies"); --gm-reply in full
+        const unseen = yield* unseenOf(store, lens, r, !o.partyHeard);
+        if (unseen !== null)
+          return {
+            command: "tell",
+            revision: r.seq,
+            warnings: [],
+            ...erased(unseen, (d) => unseenText(d)),
+          } satisfies Success;
         return {
           command: "tell",
           revision: r.seq,
-          warnings: noop ? [...r.warnings] : [...r.plan.warnings],
-          ...erased(o, (d) => tellText(d, name, noop)),
+          warnings,
+          ...erased(o, (d) =>
+            gmMark(input.gmReply ? "gm" : "party", tellText(d, name, noop)),
+          ),
         } satisfies Success;
       }),
     ),
@@ -144,6 +192,7 @@ export const distrust = Command.make(
         "A claim id they hold, or a teller: everything that one told them",
       ),
     ),
+    gmReply: gmReplyFlag,
   },
   (input) =>
     run(
@@ -168,11 +217,34 @@ export const distrust = Command.make(
         );
         const noop = "noop" in r;
         const o = noop ? r.output : r.plan.output;
+        const warnings = noop ? [...r.warnings] : [...r.plan.warnings];
+        const { party } = yield* store.config;
+        const { lens } = yield* viewLens(
+          store,
+          input.gmReply ? { kind: "gm" } : { kind: "party" },
+          "fail-closed",
+        );
+        // an NPC's doubts are its own: the party's view sees only a party character's
+        const unseen = yield* unseenOf(
+          store,
+          lens,
+          r,
+          !party.includes(input.holder),
+        );
+        if (unseen !== null)
+          return {
+            command: "distrust",
+            revision: r.seq,
+            warnings: [],
+            ...erased(unseen, (d) => unseenText(d)),
+          } satisfies Success;
         return {
           command: "distrust",
           revision: r.seq,
-          warnings: noop ? [...r.warnings] : [...r.plan.warnings],
-          ...erased(o, (d) => distrustText(d, noop)),
+          warnings,
+          ...erased(o, (d) =>
+            gmMark(input.gmReply ? "gm" : "party", distrustText(d, noop)),
+          ),
         } satisfies Success;
       }),
     ),

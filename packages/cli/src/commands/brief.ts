@@ -2,19 +2,15 @@ import {
   answerOf,
   BRIEF_WORDS,
   type BriefSection,
-  believedConditions,
-  believedCounters,
   briefText,
   type Claim,
   clockView,
   clueList,
   composeBrief,
   defaultEngine,
-  type Entity,
   eventContext,
   eventFor,
   factHistory,
-  fightSeenBy,
   fightStatus,
   fightView,
   formatDuration,
@@ -35,7 +31,11 @@ import {
   modulesOn,
   parseEngine,
   perceivedBy,
+  perceiveFight,
+  perceivePresent,
   placeOf,
+  playerFight,
+  playerNow,
   questLine,
   questList,
   readSessionZero,
@@ -44,8 +44,10 @@ import {
   type SearchDoc,
   type SearchKind,
   search,
-  seenViewCount,
+  seenHistory,
+  seenSinceLines,
   shownEvent,
+  sightLogOf,
   standingAt,
   stripForPlayer,
   stripGmOnly,
@@ -179,25 +181,6 @@ export const brief = Command.make(
           ),
         ];
         const name = (id: string) => lens.display(id).name;
-        const conditionsOf = (e: Entity) =>
-          gm
-            ? e.header.conditions
-            : believedConditions(e, lens.viewers, held, engine.masks)
-                .conditions;
-        for (const id of viewers) {
-          const e = standing.get(id);
-          if (!e) continue;
-          const counters = Object.fromEntries(
-            Object.entries(
-              gm ? e.header.counters : believedCounters(e, held),
-            ).map(([k, c]) => [k, lens.hides(id, k) ? HIDDEN : c]),
-          );
-          const cs = conditionsOf(e);
-          const at = placeOf(e, standing);
-          now.push(
-            `${name(id)}${at ? ` at ${name(at)}` : " (nowhere)"}${Object.keys(counters).length ? `: ${kv(counters)}` : ""}${cs.length ? ` [${cs.join(", ")}]` : ""}`,
-          );
-        }
         const present = [...standing.values()]
           .filter(
             (e) =>
@@ -205,30 +188,83 @@ export const brief = Command.make(
               perceivedBy(viewers, e, standing, config.party),
           )
           .sort((a, b) => (a.header.id < b.header.id ? -1 : 1));
-        for (const e of present) {
-          const cs = conditionsOf(e);
+        // a player view's "Now" is its sight of the present and the beliefs its sights fold to
+        // (ADR 0007); the GM's is the truth
+        const seen = gm
+          ? {
+              party: viewers.flatMap((id) => {
+                const e = standing.get(id);
+                return e
+                  ? [
+                      {
+                        id,
+                        at: placeOf(e, standing),
+                        counters: Object.fromEntries(
+                          Object.entries(e.header.counters).map(([k, c]) => [
+                            k,
+                            lens.hides(id, k) ? HIDDEN : c,
+                          ]),
+                        ),
+                        conditions: e.header.conditions,
+                      },
+                    ]
+                  : [];
+              }),
+              here: present.map((e) => ({
+                id: e.header.id,
+                conditions: e.header.conditions,
+              })),
+            }
+          : playerNow(
+              perceivePresent(
+                {
+                  config,
+                  entities: standing,
+                  claims: v.claims,
+                  facts: factHistory(v.gate.events),
+                  held,
+                  timing: { engine, minutesPerDay: minutesPerDay(calendar) },
+                },
+                lens,
+              ),
+              sightLogOf(lens, {
+                events: v.events,
+                dice: v.dice,
+                claims: v.claims,
+              }),
+              viewers,
+            );
+        for (const p of seen.party) {
+          const cs = p.conditions;
           now.push(
-            `Here: ${name(e.header.id)}${cs.length ? ` [${cs.join(", ")}]` : ""}`,
+            `${name(p.id)}${p.at ? ` at ${name(p.at)}` : " (nowhere)"}${Object.keys(p.counters).length ? `: ${kv(p.counters)}` : ""}${cs.length ? ` [${cs.join(", ")}]` : ""}`,
           );
         }
+        for (const h of seen.here)
+          now.push(
+            `Here: ${name(h.id)}${h.conditions.length ? ` [${h.conditions.join(", ")}]` : ""}`,
+          );
         sections.push({ title: "Now", lines: now, priority: 1 });
-        if (
-          engine.fight &&
-          isModuleOn(config, "combat") &&
-          (gm ||
-            fightSeenBy(lens.viewers, engine.fight, standing, config.party))
-        )
+        // a player view's fight is its sight of the present, as bardo fight shows it (ADR 0007)
+        const fight =
+          !engine.fight || !isModuleOn(config, "combat")
+            ? null
+            : gm
+              ? fightView(lens, v.entities, {
+                  action: "status",
+                  ...fightStatus(engine.fight),
+                })
+              : (() => {
+                  const seen = perceiveFight(
+                    { config, entities: standing, engine, events: v.events },
+                    lens,
+                  );
+                  return seen === null ? null : playerFight(seen, lens);
+                })();
+        if (fight !== null)
           sections.push({
             title: "The fight",
-            lines: fightLines(
-              fightView(
-                lens,
-                v.entities,
-                { action: "status", ...fightStatus(engine.fight) },
-                undefined,
-                seenViewCount(v.events, lens.viewers),
-              ),
-            ),
+            lines: fightLines(fight),
             priority: 2,
           });
         const recap = lastRecapped(v.sessions);
@@ -379,15 +415,27 @@ export const brief = Command.make(
         const context = eventContext(v.events, v.claims);
         sections.push({
           title: "Since the session began",
-          lines: sinceStart
-            .flatMap((e) => {
-              const s = shownEvent(lens, e, context);
-              return s === null
-                ? []
-                : [`ev-${e.seq} ${s.command}: ${s.summary}`];
-            })
-            .reverse()
-            .slice(0, 40),
+          // a player view's, from its sight log alone
+          lines:
+            lens.kind === "gm"
+              ? sinceStart
+                  .flatMap((e) => {
+                    const s = shownEvent(lens, e, context);
+                    return s === null
+                      ? []
+                      : [`ev-${e.seq} ${s.command}: ${s.summary}`];
+                  })
+                  .reverse()
+                  .slice(0, 40)
+              : seenSinceLines(
+                  sightLogOf(lens, {
+                    events: v.events,
+                    dice: v.dice,
+                    claims: v.claims,
+                  }),
+                  since,
+                  lens,
+                ),
           priority: 8,
         });
         const on = modulesOn(config);
@@ -456,10 +504,16 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
     );
     const threads = threadList(lens, story, { all: true });
     // a player view searches only the entities it knows of, as scene and the sheets show them
+    const log = sightLogOf(lens, {
+      events: v.events,
+      dice: v.dice,
+      claims: v.claims,
+    });
     const { known, nameOnly } = knownSets(
       {
         entities: standingAt(v.entities, v.calendar, v.engine.clock),
         events: v.events,
+        log,
         context,
         claims: v.claims,
         also: [
@@ -485,13 +539,17 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
             ].join(" "),
       });
     }
-    for (const e of v.events) {
-      if (undone.has(e.seq)) continue;
-      const s = eventFor(lens, e, context);
-      if (s !== null)
-        // a fixed title: the command's name would be one more word a secret could not hold
-        add({ kind: "history", id: `ev-${e.seq}`, title: "event", text: s });
-    }
+    // a fixed title: the command's name would be one more word a secret could not hold
+    if (lens.kind === "gm")
+      for (const e of v.events) {
+        if (undone.has(e.seq)) continue;
+        const s = eventFor(lens, e, context);
+        if (s !== null)
+          add({ kind: "history", id: `ev-${e.seq}`, title: "event", text: s });
+      }
+    else
+      for (const h of seenHistory(log, lens))
+        add({ kind: "history", id: h.id, title: "event", text: h.text });
     const holders = gm
       ? [...v.entities.values()]
           .filter(

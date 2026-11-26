@@ -29,7 +29,7 @@ Scheduled c3 in 7m (Restday 14 Sowing, year 412, 00:07 (Spring)) at a nameless c
 $ bardo time schedule The thief flees. --in 6m --gm
 exit 0
 Scheduled g1 (GM only) in 6m (Restday 14 Sowing, year 412, 00:06 (Spring)).
-When it fires, the party's replies stay silent about it: add --gm to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).
+When it fires, the party's replies stay silent about it: add --gm-reply to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).
 
 $ bardo time schedule Far off. --in 2h --at ford
 exit 0
@@ -77,7 +77,6 @@ exit 0
 Time passes (10m). It is now Restday 14 Sowing, year 412, 00:10 (Spring).
 Fired c1 at The Lantern Inn: The bell rings. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.
 Fired c2 at The Lantern Inn: The bell rings. Witnesses: Hollis, a hooded pilgrim, Tamsin, Wren.
-Fired c3 at a nameless crossing: Water rises. Witnesses: none.
 
 $ bardo undo
 exit 0
@@ -85,12 +84,11 @@ Undid event 12 (time: Time passed: 10m, to Restday 14 Sowing, year 412, 00:10 (S
 
 $ bardo time advance 10m --reason Waiting --json
 exit 0
-{"ok":true,"command":"time","revision":14,"data":{"from":{"minute":0,"text":"Restday 14 Sowing, year 412, 00:00 (Spring)","day":1},"to":{"minute":10,"text":"Restday 14 Sowing, year 412, 00:10 (Spring)","day":1},"minutes":10,"duration":"10m","reason":"Waiting","fired":[{"id":"c1","text":"The bell rings.","place":{"id":"lantern-inn","name":"The Lantern Inn"},"witnesses":[{"id":"hollis","name":"Hollis"},{"name":"a hooded pilgrim"},{"id":"tamsin","name":"Tamsin"},{"id":"wren","name":"Wren"}]},{"id":"c2","text":"The bell rings.","place":{"id":"lantern-inn","name":"The Lantern Inn"},"witnesses":[{"id":"hollis","name":"Hollis"},{"name":"a hooded pilgrim"},{"id":"tamsin","name":"Tamsin"},{"id":"wren","name":"Wren"}]},{"id":"c3","text":"Water rises.","place":{"name":"a nameless crossing"},"witnesses":[]}]},"warnings":[]}
+{"ok":true,"command":"time","revision":14,"data":{"from":{"minute":0,"text":"Restday 14 Sowing, year 412, 00:00 (Spring)","day":1},"to":{"minute":10,"text":"Restday 14 Sowing, year 412, 00:10 (Spring)","day":1},"minutes":10,"duration":"10m","fired":[{"id":"c1","text":"The bell rings.","place":{"id":"lantern-inn","name":"The Lantern Inn"},"witnesses":[{"id":"hollis","name":"Hollis"},{"name":"a hooded pilgrim"},{"id":"tamsin","name":"Tamsin"},{"id":"wren","name":"Wren"}]},{"id":"c2","text":"The bell rings.","place":{"id":"lantern-inn","name":"The Lantern Inn"},"witnesses":[{"id":"hollis","name":"Hollis"},{"name":"a hooded pilgrim"},{"id":"tamsin","name":"Tamsin"},{"id":"wren","name":"Wren"}]}]},"warnings":[]}
 
 $ bardo time advance 3h
 exit 0
 Time passes (3h). It is now Restday 14 Sowing, year 412, 03:10 (Spring).
-Fired c4 at Millbrook Ford: Far off. Witnesses: none.
 
 $ bardo undo
 exit 0
@@ -98,7 +96,7 @@ Undid event 15 (time: Time passed: 3h, to Restday 14 Sowing, year 412, 03:10 (Sp
 
 $ bardo time advance 3h --json
 exit 0
-{"ok":true,"command":"time","revision":17,"data":{"from":{"minute":10,"text":"Restday 14 Sowing, year 412, 00:10 (Spring)","day":1},"to":{"minute":190,"text":"Restday 14 Sowing, year 412, 03:10 (Spring)","day":1},"minutes":180,"duration":"3h","reason":null,"fired":[{"id":"c4","text":"Far off.","place":{"id":"ford","name":"Millbrook Ford"},"witnesses":[]}]},"warnings":[]}
+{"ok":true,"command":"time","revision":17,"data":{"from":{"minute":10,"text":"Restday 14 Sowing, year 412, 00:10 (Spring)","day":1},"to":{"minute":190,"text":"Restday 14 Sowing, year 412, 03:10 (Spring)","day":1},"minutes":180,"duration":"3h","fired":[]},"warnings":[]}
 
 $ bardo time
 exit 0

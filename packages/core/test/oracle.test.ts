@@ -295,7 +295,6 @@ describe("asking the oracle", () => {
         event(3, "record"),
         event(4, "oracle"),
       ],
-      { gm: true },
     );
     expect([...rerolls]).toEqual([["r-2", "r-1"]]);
   });

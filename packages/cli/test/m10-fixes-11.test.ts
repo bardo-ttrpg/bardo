@@ -745,7 +745,7 @@ describe("P3-3: the guide says a fight's notes are public, and calls a hidden re
     expect(guide).toContain(
       '`fight turn --note "<what happened>"` and `fight end --note` are not yours alone: everyone who sees the fight reads them, so write only what they saw happen.',
     );
-    expect(guide).toContain("`turn [--note] [--gm]\\|join");
+    expect(guide).toContain("`turn [--note] [--gm-reply]\\|join");
     expect(guide).toContain("\\|leave\\|end [--note]`");
     // a hidden --reason is never called a note
     expect(guide).not.toMatch(/your note/);

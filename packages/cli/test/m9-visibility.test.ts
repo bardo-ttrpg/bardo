@@ -151,7 +151,8 @@ describe("conditions from before this rule", () => {
     await ok(dir, "condition", "hollis", "add", "drunk");
     await ok(dir, "condition", "wren", "add", "tired");
     const log = join(dir, ".bardo/events.jsonl");
-    // as main wrote them: the holder alone witnessed it, and no `had`
+    // as main wrote them: the holder alone witnessed it, no `had`, and no sights, which main
+    // never stored
     writeFileSync(
       log,
       read(dir, ".bardo/events.jsonl")
@@ -161,8 +162,9 @@ describe("conditions from before this rule", () => {
           const e = JSON.parse(l);
           if (e.command !== "condition") return l;
           const { had: _had, ...data } = e.data;
+          const { sights: _sights, ...old } = e;
           return JSON.stringify({
-            ...e,
+            ...old,
             data: { ...data, witnesses: [data.id] },
           });
         })
@@ -432,12 +434,21 @@ describe("an NPC's counters are the GM's (P2-1)", () => {
       /Hollis hp 6 to \d/,
     );
   });
-  it("bardo counter on an NPC tells the party view the change, not the values", async () => {
+  it("bardo counter on an NPC tells the party view nothing of it, not the change nor the values", async () => {
     const dir = fresh();
     const r = await ok(dir, "counter", "hollis", "hp", "-2", "--json");
-    expect(r.json).toMatchObject({
-      data: { before: "[hidden]", after: "[hidden]", delta: -2 },
-    });
+    expect(r.json).toMatchObject({ data: { seen: false, line: null } });
+    expect(JSON.stringify(r.json?.data)).not.toMatch(/before|after|delta|-2/);
+    const gm = await ok(
+      dir,
+      "counter",
+      "hollis",
+      "hp",
+      "-2",
+      "--json",
+      "--gm-reply",
+    );
+    expect(gm.json).toMatchObject({ data: { delta: -2 } });
     const t = await ok(dir, "counter", "hollis", "hp", "-5");
     expect(t.stdout).not.toMatch(/-> ?-?\d/);
     expect(t.stdout).toContain("bardo scene --gm --as hollis");
