@@ -8,7 +8,6 @@
 import { type Noop, type Plan, plan, validLine } from "../commands/plan.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import type { EventLine } from "../log/events.ts";
-import type { CommitContext } from "../world.ts";
 
 export interface Pause {
   /** The event that paused the game. */
@@ -91,7 +90,6 @@ export interface PauseOutput {
 export function decidePause(
   input: { readonly reason: string | null },
   events: readonly EventLine[],
-  ctx: CommitContext,
 ): Plan<PauseOutput> | Noop<PauseOutput> | Refusal {
   if (input.reason !== null && !validLine(input.reason, 200))
     return refuse(

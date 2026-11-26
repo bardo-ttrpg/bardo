@@ -189,8 +189,8 @@ export const pause = Command.make(
       Effect.gen(function* () {
         const store = yield* open;
         const { events } = yield* store.setupWorld;
-        const r = yield* store.commit((ctx) =>
-          decidePause({ reason: opt(input.reason) }, events, ctx),
+        const r = yield* store.commit(() =>
+          decidePause({ reason: opt(input.reason) }, events),
         );
         if ("noop" in r)
           return {

@@ -753,11 +753,7 @@ const setup = async (r: Run, mixed: boolean) => {
   await rule("daze1r", "hit: target gains stunned for 1r");
   await rule("cure", "hit: target loses dazed", "hit: target loses cursed");
   // M10: a thread the party knows, a clue pointing to it, and one whose link is the GM's
-  const made = async (
-    key: keyof Ids,
-    field: string,
-    ...args: string[]
-  ) => {
+  const made = async (key: keyof Ids, field: string, ...args: string[]) => {
     const out = await r.run("setup", [...args, "--json"]);
     expect(out.code, out.stdout).toBe(0);
     const data = out.json?.data as Record<string, unknown> | undefined;
