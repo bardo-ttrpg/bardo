@@ -206,10 +206,15 @@ export const gmFlag = Flag.Boolean("gm").pipe(
   ),
   Flag.withDefault(false),
 );
-/** --gm on a command whose reply is otherwise the party's view of what it did. */
-export const replyGmFlag = Flag.Boolean("gm").pipe(
+/**
+ * --gm-reply on a command that changes something and whose reply is otherwise the party's view of
+ * what it did: the GM's full reply. It changes nothing anyone sees: the change is as public as it
+ * is without it. On a command that changes something, --gm means only "the change is the GM's
+ * secret; nobody sees it" (test/gm-flags.test.ts lists each command's flags).
+ */
+export const gmReplyFlag = Flag.Boolean("gm-reply").pipe(
   Flag.withDescription(
-    "GM view of the reply: all it did, also what no party member saw (never show it to the player)",
+    "GM view of the reply: all it did, also what no party member saw; it changes nothing anyone sees (never show it to the player)",
   ),
   Flag.withDefault(false),
 );
@@ -367,7 +372,7 @@ export interface UnseenReply {
   readonly line: string | null;
   readonly clock: { readonly text: string };
 }
-export const unseenText = (d: UnseenReply, gm = "the --gm reply shows it") =>
+export const unseenText = (d: UnseenReply, gm = "--gm-reply shows it") =>
   d.line ??
   `No party member saw it, so the party's view shows nothing of it (${gm}, never to the player). It is now ${d.clock.text}.`;
 export const isUnseen = (d: object): d is UnseenReply =>
@@ -387,9 +392,6 @@ export const namedIn = (
 const ADVICE = new Set(["BELIEF_TIP"]);
 export const adviceOnly = (warnings: readonly Warning[]) =>
   warnings.filter((w) => ADVICE.has(w.code));
-
-/** How the GM reads in full what a command whose --gm means "nobody sees it" did. */
-export const HISTORY_GM = "bardo history --gm shows it";
 
 /** The clock now, as a reply shows it. */
 export const clockNow = (store: Store) =>

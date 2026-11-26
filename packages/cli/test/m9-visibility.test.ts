@@ -439,7 +439,15 @@ describe("an NPC's counters are the GM's (P2-1)", () => {
     const r = await ok(dir, "counter", "hollis", "hp", "-2", "--json");
     expect(r.json).toMatchObject({ data: { seen: false, line: null } });
     expect(JSON.stringify(r.json?.data)).not.toMatch(/before|after|delta|-2/);
-    const gm = await ok(dir, "counter", "hollis", "hp", "-2", "--json", "--gm");
+    const gm = await ok(
+      dir,
+      "counter",
+      "hollis",
+      "hp",
+      "-2",
+      "--json",
+      "--gm-reply",
+    );
     expect(gm.json).toMatchObject({ data: { delta: -2 } });
     const t = await ok(dir, "counter", "hollis", "hp", "-5");
     expect(t.stdout).not.toMatch(/-> ?-?\d/);

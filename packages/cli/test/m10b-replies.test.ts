@@ -1,6 +1,6 @@
 // A command's reply is a player view (docs/perception.md, "Replies"): the party's sight of the
 // event it made. A move or journey the party did not go on replies with only the line the party
-// read of it, never where anyone went, by what way, or why; --gm replies as the GM's view.
+// read of it, never where anyone went, by what way, or why; --gm-reply replies as the GM's view.
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -88,7 +88,7 @@ describe("move's and travel's replies are the party's sight of them", () => {
     expect(out).not.toMatch(/Millbrook|square/i);
   }, 60_000);
 
-  it("a move the party goes on, and any move with --gm, replies in full as before", async () => {
+  it("a move the party goes on, and any move with --gm-reply, replies in full as before", async () => {
     const dir = await example();
     const own = await run(dir, "move", "wren", "--to", "square");
     expect(own).toContain("Wren moved to Millbrook Square (4 min).");
@@ -100,7 +100,7 @@ describe("move's and travel's replies are the party's sight of them", () => {
       "square",
       "--reason",
       "an errand",
-      "--gm",
+      "--gm-reply",
     );
     expect(gm).toContain("Hollis moved to Millbrook Square (4 min).");
   }, 60_000);
@@ -140,7 +140,7 @@ describe("undo's restored files are named only for changes the party saw", () =>
 
 // Every command's reply is the party's sight of the event it made (docs/perception.md, "Replies"):
 // an event no party member perceived replies with nothing but the clock, not even what the GM
-// typed; --gm replies in full.
+// typed; --gm-reply replies in full.
 const far = async () => {
   const dir = await example();
   for (const [name, id] of [
@@ -169,7 +169,7 @@ const quiet = (out: string, ...words: RegExp[]) => {
 };
 
 describe("a far fight's replies show the party nothing of it", () => {
-  it("start, turn, join, leave and end: no names, order, rounds or notes; --gm in full", async () => {
+  it("start, turn, join, leave and end: no names, order, rounds or notes; --gm-reply in full", async () => {
     const dir = await far();
     const steps = [
       ["fight", "start", "orla", "vask", "--initiative", "d20"],
@@ -187,10 +187,10 @@ describe("a far fight's replies show the party nothing of it", () => {
     expect(j.json?.data).toMatchObject({ seen: false, line: null });
     expect(JSON.stringify(j.json)).not.toMatch(/orla|vask/i);
     const gm = [
-      ["fight", "turn", "--gm"],
-      ["fight", "join", "bram", "--force", "--reason", "x", "--gm"],
-      ["fight", "leave", "vask", "--reason", "fled", "--gm"],
-      ["fight", "end", "--note", "a draw", "--gm"],
+      ["fight", "turn", "--gm-reply"],
+      ["fight", "join", "bram", "--force", "--reason", "x", "--gm-reply"],
+      ["fight", "leave", "vask", "--reason", "fled", "--gm-reply"],
+      ["fight", "end", "--note", "a draw", "--gm-reply"],
     ];
     expect(await run(dir, ...(gm[0] ?? []))).toContain("Round 1");
     expect(await run(dir, ...(gm[1] ?? []))).toContain("Bram joins the fight.");
@@ -229,9 +229,9 @@ describe("other replies of what no party member perceived", () => {
       await run(dir, "give", "knife", "--to", "vask", "--reason", "payment"),
       /Knife|Vask|Orla|payment|Seen by/i,
     );
-    expect(await run(dir, "give", "knife", "--to", "orla", "--gm")).toContain(
-      "Rusty Knife [knife] went to Orla.",
-    );
+    expect(
+      await run(dir, "give", "knife", "--to", "orla", "--gm-reply"),
+    ).toContain("Rusty Knife [knife] went to Orla.");
     // set --gm and record --gm still reply as the GM's: nobody sees those anyway
     expect(await run(dir, "record", "A plan", "--gm")).toContain("(GM only)");
   }, 90_000);
@@ -246,7 +246,7 @@ describe("other replies of what no party member perceived", () => {
       await run(dir, "learn", "orla", "the bell is cursed"),
       /orla|already|ALREADY_KNOWN|k_/i,
     );
-    const gm = await run(dir, "learn", "orla", "vask is a spy", "--gm");
+    const gm = await run(dir, "learn", "orla", "vask is a spy", "--gm-reply");
     expect(gm).toMatch(
       /orla learned \(observed\) \[k_[0-9a-f]+\]: vask is a spy/,
     );
@@ -264,22 +264,22 @@ describe("other replies of what no party member perceived", () => {
     );
   }, 90_000);
 
-  it("an NPC's counter, and a far condition: the fixed pointer, no value; --gm in full", async () => {
+  it("an NPC's counter, and a far condition: the fixed pointer, no value; --gm-reply in full", async () => {
     const dir = await far();
     for (const change of ["=5", "-1", "-10"]) {
       const out = await run(dir, "counter", "hollis", "hp", change);
       quiet(out, /Hollis: hp|-10|=5|-1\b|0 or below:/);
       expect(out).toContain("bardo scene --gm --as hollis");
     }
-    expect(await run(dir, "counter", "hollis", "hp", "-1", "--gm")).toContain(
-      "Hollis: hp -6 -> -7",
-    );
+    expect(
+      await run(dir, "counter", "hollis", "hp", "-1", "--gm-reply"),
+    ).toContain("Hollis: hp -6 -> -7");
     quiet(
       await run(dir, "condition", "orla", "add", "angry", "--for", "10m"),
       /Orla|angry|10m/i,
     );
     expect(
-      await run(dir, "condition", "orla", "add", "tired", "--gm"),
+      await run(dir, "condition", "orla", "add", "tired", "--gm-reply"),
     ).toContain("Orla");
     expect(await run(dir, "counter", "wren", "hp", "-1")).toContain(
       "Wren: hp 8 -> 7",

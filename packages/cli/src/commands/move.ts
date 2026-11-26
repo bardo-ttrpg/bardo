@@ -25,7 +25,7 @@ import {
   unseenText,
   waitsForSetup,
 } from "./shared.ts";
-import { clockGmFlag, endedLines, firedLines } from "./time.ts";
+import { clockGmReplyFlag, endedLines, firedLines } from "./time.ts";
 
 const moversArg = Argument.String("ids").pipe(
   Argument.withDescription("Who moves: character or NPC ids"),
@@ -77,10 +77,10 @@ export const move = Command.make(
       Flag.withDescription("Why (required with --force)"),
       Flag.optional,
     ),
-    gm: clockGmFlag,
+    gmReply: clockGmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* waitsForSetup(store, "move");
@@ -148,10 +148,10 @@ export const travel = Command.make(
       ),
       Flag.optional,
     ),
-    gm: clockGmFlag,
+    gmReply: clockGmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* waitsForSetup(store, "travel");

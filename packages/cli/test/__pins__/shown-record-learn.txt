@@ -36,7 +36,7 @@ exit 0
 
 $ bardo record Water rises. --at silverbriar
 exit 0
-No party member saw it, so the party's view shows nothing of it (bardo history --gm shows it, never to the player). It is now Restday 14 Sowing, year 412, 00:00 (Spring).
+No party member saw it, so the party's view shows nothing of it (--gm-reply shows it, never to the player). It is now Restday 14 Sowing, year 412, 00:00 (Spring).
 
 $ bardo undo
 exit 0
@@ -48,7 +48,7 @@ exit 0
 
 $ bardo record A cart passes. --at square
 exit 0
-No party member saw it, so the party's view shows nothing of it (bardo history --gm shows it, never to the player). It is now Restday 14 Sowing, year 412, 00:00 (Spring).
+No party member saw it, so the party's view shows nothing of it (--gm-reply shows it, never to the player). It is now Restday 14 Sowing, year 412, 00:00 (Spring).
 
 $ bardo undo
 exit 0

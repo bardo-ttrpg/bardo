@@ -15,10 +15,10 @@ import {
   clockNow,
   committed,
   gmMark,
+  gmReplyFlag,
   open,
   opt,
   partyReply,
-  replyGmFlag,
   run,
   unseenText,
   waitsForSetup,
@@ -70,7 +70,7 @@ export const learn = Command.make(
       Flag.withDescription("Forget the claim with this id"),
       Flag.optional,
     ),
-    gm: replyGmFlag,
+    gmReply: gmReplyFlag,
   },
   (input) =>
     run(
@@ -145,16 +145,16 @@ export const learn = Command.make(
           ),
         );
         // the reply is the party's sight of what was learned (docs/perception.md, "Replies"): an
-        // NPC's learning, and that they knew it already, show it nothing but the clock; --gm in full
+        // NPC's learning, and that they knew it already, show it nothing but the clock; --gm-reply in full
         const { party } = yield* store.config;
         const { lens } = yield* viewLens(
           store,
-          input.gm ? { kind: "gm" } : { kind: "party" },
+          input.gmReply ? { kind: "gm" } : { kind: "party" },
           "fail-closed",
         );
         const seen =
           "noop" in r
-            ? party.includes(input.who) || input.gm
+            ? party.includes(input.who) || input.gmReply
               ? null
               : {
                   seen: false as const,
@@ -170,7 +170,7 @@ export const learn = Command.make(
             warnings: adviceOnly("noop" in r ? r.warnings : r.plan.warnings),
             text: unseenText(seen),
           } satisfies Success;
-        const mark = (t: string) => gmMark(input.gm ? "gm" : "party", t);
+        const mark = (t: string) => gmMark(input.gmReply ? "gm" : "party", t);
         if ("noop" in r)
           return {
             command: "learn",

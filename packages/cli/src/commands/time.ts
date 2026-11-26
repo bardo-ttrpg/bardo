@@ -44,12 +44,13 @@ export const firedLines = (f: FiredView) =>
   );
 
 /**
- * The --gm flag of a command that moves the clock: its reply in the GM view, which also lists
- * the GM-only consequences that fired. The party's reply never mentions them.
+ * The --gm-reply flag of a command that moves the clock: its reply in the GM view, which also
+ * lists the consequences that fired far off and the GM-only ones. The party's reply lists only
+ * those its sight shows.
  */
-export const clockGmFlag = Flag.Boolean("gm").pipe(
+export const clockGmReplyFlag = Flag.Boolean("gm-reply").pipe(
   Flag.withDescription(
-    "GM view of the reply: it also lists the GM-only consequences that fired (never show it to the player)",
+    "GM view of the reply: it also lists the consequences that fired far off and the GM-only ones; it changes nothing anyone sees (never show it to the player)",
   ),
   Flag.withDefault(false),
 );
@@ -115,10 +116,10 @@ const timeAdvance = Command.make(
       Flag.withDescription("What fills the time"),
       Flag.optional,
     ),
-    gm: clockGmFlag,
+    gmReply: clockGmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* waitsForSetup(store, "time");
@@ -159,7 +160,7 @@ const timeAdvance = Command.make(
 );
 
 const GM_SCHEDULED =
-  "\nWhen it fires, the party's replies stay silent about it: add --gm to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).";
+  "\nWhen it fires, the party's replies stay silent about it: add --gm-reply to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).";
 
 const timeSchedule = Command.make(
   "schedule",

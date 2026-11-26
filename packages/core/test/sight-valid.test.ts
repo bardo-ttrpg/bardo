@@ -154,7 +154,10 @@ const FIELDS: [readonly (string | number)[], (v: unknown) => boolean][] = [
 
 /** FULL with the field at `path` set to `value` (a copy). */
 const damaged = (path: readonly (string | number)[], value: unknown) => {
-  const copy = structuredClone(FULL) as Record<string | number, unknown>;
+  const copy = JSON.parse(JSON.stringify(FULL)) as Record<
+    string | number,
+    unknown
+  >;
   let at: Record<string | number, unknown> = copy;
   for (const k of path.slice(0, -1))
     at = at[k] as Record<string | number, unknown>;

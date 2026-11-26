@@ -27,6 +27,7 @@ import {
   beliefsBefore,
   calendarOf,
   cryptoRng,
+  gmReplyFlag,
   guarded,
   lookupRule,
   opt,
@@ -120,6 +121,7 @@ export const roll = Command.make(
       ),
       Flag.withDefault(false),
     ),
+    gmReply: gmReplyFlag,
     target: Flag.String("target").pipe(
       Flag.withDescription(
         "Whom the roll is about; a check's target effects land on them (with --vs, the opponent unless this says otherwise)",
@@ -150,7 +152,7 @@ export const roll = Command.make(
     ),
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gm || input.gmReply, (view) =>
       Effect.gen(function* () {
         const who = opt(input.who);
         const check = opt(input.check);

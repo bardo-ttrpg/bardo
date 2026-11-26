@@ -39,8 +39,9 @@ interface Node {
 const gmCommands = (): string[] => {
   const out: string[] = [];
   const walk = (c: Node, path: string[]) => {
-    if (c.buildHelpDoc(path).flags.some((f) => f.name === "gm"))
-      out.push(path.join(" "));
+    const flags = c.buildHelpDoc(path).flags.map((f) => f.name);
+    for (const flag of ["gm", "gm-reply"])
+      if (flags.includes(flag)) out.push(`${path.join(" ")} --${flag}`);
     for (const g of c.subcommands)
       for (const s of g.commands) walk(s, [...path, s.name]);
   };
@@ -55,6 +56,8 @@ type Case =
       readonly args: readonly string[];
       /** What both runs make first, the same in each. */
       readonly before?: readonly (readonly string[])[];
+      /** The flag that asks for the GM's reply: --gm-reply, or --gm on the fight view. */
+      readonly flag?: "--gm";
     }
   | { readonly kind: "view"; readonly args: readonly string[] };
 
@@ -63,21 +66,27 @@ const THREAD = "Who silenced the bell?";
 let threadId = "";
 
 const SWEEP: Readonly<Record<string, Case>> = {
-  roll: { kind: "hidden", args: ["roll", "1d6", "--gm", "--reason", "peek"] },
-  record: {
+  "roll --gm": {
+    kind: "hidden",
+    args: ["roll", "1d6", "--gm", "--reason", "peek"],
+  },
+  "record --gm": {
     kind: "hidden",
     args: ["record", "The cultist sharpens a sickle.", "--gm"],
   },
-  set: { kind: "hidden", args: ["set", "hollis", "mood=sickly", "--gm"] },
-  "thread add": {
+  "set --gm": {
+    kind: "hidden",
+    args: ["set", "hollis", "mood=sickly", "--gm"],
+  },
+  "thread add --gm": {
     kind: "hidden",
     args: ["thread", "add", "The sickle cult returns.", "--gm"],
   },
-  "clue add": {
+  "clue add --gm": {
     kind: "hidden",
     args: ["clue", "add", "A sickle mark.", "--gm", "--at", "lantern-inn"],
   },
-  "time schedule": {
+  "time schedule --gm": {
     kind: "hidden",
     args: [
       "time",
@@ -88,7 +97,7 @@ const SWEEP: Readonly<Record<string, Case>> = {
       "--gm",
     ],
   },
-  "quest clue": {
+  "quest clue --gm": {
     kind: "hidden",
     args: [
       "quest",
@@ -98,7 +107,7 @@ const SWEEP: Readonly<Record<string, Case>> = {
       "--gm",
     ],
   },
-  "table add": {
+  "table add --gm": {
     kind: "hidden",
     args: [
       "table",
@@ -113,90 +122,141 @@ const SWEEP: Readonly<Record<string, Case>> = {
       "--gm",
     ],
   },
-  "table roll": { kind: "hidden", args: ["table", "roll", "omens", "--gm"] },
-  oracle: {
+  "table roll --gm": {
+    kind: "hidden",
+    args: ["table", "roll", "omens", "--gm"],
+  },
+  "oracle --gm": {
     kind: "hidden",
     args: ["oracle", "Is the sickle cult near?", "--odds", "even", "--gm"],
   },
-  "time advance": { kind: "reply", args: ["time", "advance", "1m"] },
-  move: { kind: "reply", args: ["move", "hollis", "--to", "square"] },
-  travel: {
+  "time advance --gm-reply": { kind: "reply", args: ["time", "advance", "1m"] },
+  "move --gm-reply": {
+    kind: "reply",
+    args: ["move", "hollis", "--to", "square"],
+  },
+  "travel --gm-reply": {
     kind: "reply",
     args: ["travel", "wren", "tamsin", "--to", "square"],
   },
-  "fight turn": {
+  "fight turn --gm-reply": {
     kind: "reply",
     before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
     args: ["fight", "turn"],
   },
-  // replies that are the party's view unless --gm asks for the whole of them (m10b-sight-log)
-  "fight start": {
+  // replies that are the party's view unless --gm-reply asks for the whole of them (m10b-sight-log;
+  // review m10b P3-3: on a command that changes something, --gm means only that nobody sees it)
+  "fight start --gm-reply": {
     kind: "reply",
     args: ["fight", "start", "wren", "hollis", "--order", "wren,hollis"],
   },
-  "fight join": {
+  "fight join --gm-reply": {
     kind: "reply",
     before: [["fight", "start", "wren", "--order", "wren"]],
     args: ["fight", "join", "hollis"],
   },
-  "fight leave": {
+  "fight leave --gm-reply": {
     kind: "reply",
     before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
     args: ["fight", "leave", "hollis", "--reason", "a sickle wound"],
   },
-  "fight end": {
+  "fight end --gm-reply": {
     kind: "reply",
     before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
     args: ["fight", "end"],
   },
-  give: {
+  "give --gm-reply": {
     kind: "reply",
     before: [["add", "thing", "Sickle", "--id", "sickle", "--at", "wren"]],
     args: ["give", "sickle", "--to", "hollis"],
   },
-  counter: { kind: "reply", args: ["counter", "hollis", "hp", "=3"] },
-  condition: {
+  "counter --gm-reply": {
+    kind: "reply",
+    args: ["counter", "hollis", "hp", "=3"],
+  },
+  "condition --gm-reply": {
     kind: "reply",
     args: ["condition", "hollis", "add", "sickly"],
   },
-  learn: { kind: "reply", args: ["learn", "hollis", "A sickle hangs here."] },
-  tell: {
+  "learn --gm-reply": {
+    kind: "reply",
+    args: ["learn", "hollis", "A sickle hangs here."],
+  },
+  "tell --gm-reply": {
     kind: "reply",
     args: ["tell", "hollis", "wren", "--about", "hollis"],
   },
-  distrust: {
+  "distrust --gm-reply": {
     kind: "reply",
     before: [["tell", "hollis", "wren", "--about", "hollis"]],
     args: ["distrust", "wren", "hollis"],
   },
   // the fight as the GM sees it, a far one among them (review m10-fixes-7 P1-2): a view, and so
   // the same in both twins but for the reply
-  fight: {
+  "fight --gm": {
     kind: "reply",
+    flag: "--gm",
     before: [["fight", "start", "wren", "hollis", "--order", "wren,hollis"]],
     args: ["fight"],
   },
-  brief: { kind: "view", args: ["brief", "--gm"] },
-  search: { kind: "view", args: ["search", "sickle", "--gm"] },
-  session: { kind: "view", args: ["session", "--gm"] },
-  "session draft": { kind: "view", args: ["session", "draft", "--gm"] },
-  quest: { kind: "view", args: ["quest", "--gm"] },
-  "quest list": { kind: "view", args: ["quest", "list", "--gm"] },
-  "quest show": { kind: "view", args: ["quest", "show", "q0", "--gm"] },
-  thread: { kind: "view", args: ["thread", "--gm"] },
-  "thread list": { kind: "view", args: ["thread", "list", "--gm"] },
-  "thread show": { kind: "view", args: ["thread", "show", "<thread>", "--gm"] },
-  clue: { kind: "view", args: ["clue", "--gm"] },
-  "clue list": { kind: "view", args: ["clue", "list", "--gm"] },
-  scene: { kind: "view", args: ["scene", "--gm"] },
-  "rules show": { kind: "view", args: ["rules", "show", "notice", "--gm"] },
-  table: { kind: "view", args: ["table", "--gm"] },
-  "table list": { kind: "view", args: ["table", "list", "--gm"] },
-  "table show": { kind: "view", args: ["table", "show", "omens", "--gm"] },
-  check: { kind: "view", args: ["check", "--gm"] },
-  history: { kind: "view", args: ["history", "--gm"] },
-  world: { kind: "view", args: ["world", "--gm"] },
-  name: { kind: "view", args: ["name", "--gm"] },
+  "brief --gm": { kind: "view", args: ["brief", "--gm"] },
+  "search --gm": { kind: "view", args: ["search", "sickle", "--gm"] },
+  "session --gm": { kind: "view", args: ["session", "--gm"] },
+  "session draft --gm": { kind: "view", args: ["session", "draft", "--gm"] },
+  "quest --gm": { kind: "view", args: ["quest", "--gm"] },
+  "quest list --gm": { kind: "view", args: ["quest", "list", "--gm"] },
+  "quest show --gm": { kind: "view", args: ["quest", "show", "q0", "--gm"] },
+  "thread --gm": { kind: "view", args: ["thread", "--gm"] },
+  "thread list --gm": { kind: "view", args: ["thread", "list", "--gm"] },
+  "thread show --gm": {
+    kind: "view",
+    args: ["thread", "show", "<thread>", "--gm"],
+  },
+  "clue --gm": { kind: "view", args: ["clue", "--gm"] },
+  "clue list --gm": { kind: "view", args: ["clue", "list", "--gm"] },
+  "scene --gm": { kind: "view", args: ["scene", "--gm"] },
+  "rules show --gm": {
+    kind: "view",
+    args: ["rules", "show", "notice", "--gm"],
+  },
+  "table --gm": { kind: "view", args: ["table", "--gm"] },
+  "table list --gm": { kind: "view", args: ["table", "list", "--gm"] },
+  "table show --gm": { kind: "view", args: ["table", "show", "omens", "--gm"] },
+  "check --gm": { kind: "view", args: ["check", "--gm"] },
+  "history --gm": { kind: "view", args: ["history", "--gm"] },
+  "world --gm": { kind: "view", args: ["world", "--gm"] },
+  "name --gm": { kind: "view", args: ["name", "--gm"] },
+  "set --gm-reply": { kind: "reply", args: ["set", "hollis", "mood=sickly"] },
+  "record --gm-reply": {
+    kind: "reply",
+    args: ["record", "The cultist sharpens a sickle."],
+  },
+  "roll --gm-reply": {
+    kind: "reply",
+    args: ["roll", "1d6", "--who", "hollis", "--reason", "a sickle"],
+  },
+  "table roll --gm-reply": {
+    kind: "reply",
+    before: [
+      [
+        "table",
+        "add",
+        "bells",
+        "--name",
+        "Bells",
+        "--entry",
+        "A toll.",
+        "--entry",
+        "Silence.",
+      ],
+    ],
+    args: ["table", "roll", "bells", "--who", "hollis", "--reason", "a sickle"],
+  },
+  "undo --gm-reply": {
+    kind: "reply",
+    before: [["record", "The cultist sharpens a sickle."]],
+    args: ["undo"],
+  },
 };
 
 /** Every player and character view, each in text and --json. */
@@ -307,8 +367,8 @@ const play = async (between: readonly (readonly string[])[]) => {
   return { out, wrote, dir };
 };
 
-describe("every --gm command, as twins: no player view tells it was made", () => {
-  it("the sweep names every command that takes --gm, and nothing else", () => {
+describe("every --gm and --gm-reply command, as twins: no player view tells it was made", () => {
+  it("the sweep names every command that takes --gm or --gm-reply, and nothing else", () => {
     expect(Object.keys(SWEEP).sort()).toEqual(gmCommands());
   });
   let plain: Awaited<ReturnType<typeof play>> | null = null;
@@ -317,14 +377,14 @@ describe("every --gm command, as twins: no player view tells it was made", () =>
     return plain;
   };
   for (const [name, c] of Object.entries(SWEEP))
-    it(`${name} --gm`, async () => {
+    it(name, async () => {
       const a =
         c.kind === "reply"
           ? await play([...(c.before ?? []), c.args])
           : await baseline();
       const b = await play(
         c.kind === "reply"
-          ? [...(c.before ?? []), [...c.args, "--gm"]]
+          ? [...(c.before ?? []), [...c.args, c.flag ?? "--gm-reply"]]
           : [c.args],
       );
       if (c.kind === "view") expect(b.wrote, "a view writes nothing").toBe(0);

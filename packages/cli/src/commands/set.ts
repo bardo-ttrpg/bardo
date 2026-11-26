@@ -18,14 +18,13 @@ import {
   beliefsBefore,
   calendarOf,
   clockNow,
+  gmReplyFlag,
   guarded,
-  HISTORY_GM,
   isUnseen,
   many,
   namedIn,
   opt,
   partyReply,
-  replyGmFlag,
   type Shown,
   type UnseenReply,
   unseenText,
@@ -87,9 +86,10 @@ export const set = Command.make(
       Flag.withDescription("Why it changes"),
       Flag.optional,
     ),
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(false, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         const entity = yield* store.entity(input.id);
@@ -159,7 +159,7 @@ export const set = Command.make(
           warnings: unseen ? [] : "noop" in r ? r.warnings : r.plan.warnings,
           text: (d) =>
             isUnseen(d)
-              ? unseenText(d, HISTORY_GM)
+              ? unseenText(d)
               : d.partySaw && d.factChanges.length === 0
                 ? unchangedForParty(d.name)
                 : "noop" in r
@@ -217,10 +217,10 @@ export const give = Command.make(
       Flag.withDescription("Why (needed with --force)"),
       Flag.optional,
     ),
-    gm: replyGmFlag,
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         const { map, paths } = yield* store.entities;

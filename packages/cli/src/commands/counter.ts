@@ -25,10 +25,10 @@ import {
   anyShown,
   beliefsBefore,
   calendarOf,
+  gmReplyFlag,
   guarded,
   opt,
   partyReply,
-  replyGmFlag,
   type Shown,
   type UnseenReply,
   unseenText,
@@ -53,10 +53,10 @@ export const counter = Command.make(
       Flag.withDescription("Why it changes (the rule or the event)"),
       Flag.optional,
     ),
-    gm: replyGmFlag,
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         const entity = yield* store.entity(input.id);
@@ -169,10 +169,10 @@ export const condition = Command.make(
       ),
       Flag.optional,
     ),
-    gm: replyGmFlag,
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         const entity = yield* store.entity(input.id);

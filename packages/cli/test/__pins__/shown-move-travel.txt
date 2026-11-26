@@ -5,7 +5,7 @@ Scheduled c1 in 2m (Restday 14 Sowing, year 412, 00:02 (Spring)).
 $ bardo time schedule The thief flees. --in 3m --gm
 exit 0
 Scheduled g1 (GM only) in 3m (Restday 14 Sowing, year 412, 00:03 (Spring)).
-When it fires, the party's replies stay silent about it: add --gm to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).
+When it fires, the party's replies stay silent about it: add --gm-reply to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).
 
 $ bardo move wren tamsin --to square
 exit 0
@@ -47,7 +47,7 @@ exit 2
 
 $ bardo move hollis --to ford --force --reason A dream
 exit 0
-No party member saw it, so the party's view shows nothing of it (the --gm reply shows it, never to the player). It is now Restday 14 Sowing, year 412, 00:04 (Spring).
+No party member saw it, so the party's view shows nothing of it (--gm-reply shows it, never to the player). It is now Restday 14 Sowing, year 412, 00:04 (Spring).
 
 $ bardo undo
 exit 0

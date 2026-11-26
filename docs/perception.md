@@ -49,6 +49,7 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 - An id never reveals a hidden name. Where an id would (`ID_REVEALS_NAME`), the view shows the shown-as in its place.
 - A hidden person's shown-as makes no one known: the view cannot tell two people shown alike apart.
 - What a line names is what the view comes to know of. A line that leaves someone out makes them known to no one.
+- A sight names only whom its viewer perceived at the event. Someone the event records only as a witness, or as where something came from (a give's giver, a learn's teller), is named to a viewer only if one of its characters perceived them then: they stood where one of them stood at the event's minute, the line itself names them, or they stood where a consequence fired in front of them. So a witness at the far end of a forced give or fight start, a far giver and a far teller are known to no one: `Silver Ring went to Bram [forced]` makes Bram known, never Vask, who carried it at the mill, or Ula beside him.
 
 ## The GM's free text
 
@@ -130,12 +131,14 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
   - A move or journey no party character went on replies with the party's line of it alone (`Hollis leaves.`, `Time passed: …`), or with nothing but the clock: never where to, by what way, or why.
   - A reply's re-roll warning is the party's: a roll the party saw no line of repeats nothing in its reply (a GM-only roll's reply is the GM's).
   - Any other event no party character perceived (a far fight's start, turn, join, leave or end; what an NPC learns, is told or doubts; an NPC's or a thing's counter; a set, give, record or condition away from the party) replies with the line the party read in its place (time passing, a defeat), or nothing but the clock: not even what the GM typed, and no warning about it. A no-op the party would not have seen replies the same way.
-  - A reply names a witness only if the party's line of the event names them.
-- The GM's full feedback comes with `--gm`:
+  - A reply names a witness only if the party's line of the event names them, and a give's giver only if its line names them.
+  - The replies of `time advance`, `move`, `travel` and the fight commands list only the consequences that fired in front of the party (its line's `c1: The bell tolls`), with those who stood there; one that fired far off, and who witnessed it, is in no player reply. `time advance`'s reply never holds the GM's `--reason`.
+- The GM's full feedback:
   - the `--gm` views show the truth: `bardo history --gm` shows the event as the GM made it, and `bardo scene --gm`, `bardo fight --gm` and `bardo check --gm`;
-  - `time advance`, `move`, `travel` and `fight turn` with `--gm` reply as the GM's view, GM-only consequences that fired included;
-  - `fight start`, `join`, `leave` and `end`, `give`, `counter`, `condition`, `learn`, `tell` and `distrust` with `--gm` reply in full; `set` and `record`, whose `--gm` means nobody sees the change, are read in full with `bardo history --gm`;
+  - on a command that changes something, `--gm` means only that the change is the GM's secret and nobody sees it (`roll`, `table roll`, `set`, `record`, `thread add`, `clue add`, `quest clue`, `table add`, `oracle`, `time schedule`); a change with no secret form takes no `--gm`;
+  - `--gm-reply` asks for the GM's whole reply, and changes nothing anyone sees: `move`, `travel`, `time advance` (every consequence that fired, far and GM-only ones included), `fight start`, `turn`, `join`, `leave` and `end`, `counter`, `condition`, `give`, `learn`, `tell`, `distrust`, `roll`, `table roll`, `set`, `record` and `undo`; `condition hollis add poisoned --gm-reply` in front of the party is a condition the party sees;
   - a `--gm` event (a GM-only roll, thread or clue) replies as the GM's view.
+  - `test/gm-flags.test.ts` lists each command's flags.
 - A refusal names only what the GM typed (an id), never where a far person is or what they hold.
 
 ## Story records
@@ -154,7 +157,8 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
   - where it did not, it shows in no player view, and it parts rolls in every view, as it did then;
   - an old check that recorded `seen` but not who perceived each side names those sides to the viewers in `seen` only when it cannot have been forced: no `forced` and no reason, which a forced check needs (main before M10 left `forced` off a forced check without effects);
   - one that may have been forced names no one but a viewer: `someone vs someone: glare 11 to 19, someone wins`;
-  - a forced old check with effects shows `[forced]`, never its reason.
+  - a forced old check with effects shows `[forced]`, never its reason;
+  - someone it records only as a witness, or as a giver or teller, is named only when its line shows them or they are one of the view's characters: where anyone stood then is not at hand, so one who stood with the party then is no longer met through it.
 - No log is ever rewritten.
 
 ## Accepted limits

@@ -14,8 +14,6 @@ import {
   type FightView,
   type Fired,
   fightEffectsOf,
-  fightLog,
-  fightSeenBy,
   fightSettings,
   fightStatus,
   fightView,
@@ -29,7 +27,6 @@ import {
   seenOf,
   sidesOf,
   standingAt,
-  viewCount,
   viewerOfLens,
   voidedRolls,
 } from "@bardo/core";
@@ -42,13 +39,13 @@ import {
   calendarOf,
   cryptoRng,
   gmFlag,
+  gmReplyFlag,
   guarded,
   isUnseen,
   many,
   opt,
   partyReply,
   partySightOf,
-  replyGmFlag,
   requireModule,
   type Shown,
   seenFiredIn,
@@ -57,7 +54,7 @@ import {
   unseenText,
   waitsForSetup,
 } from "./shared.ts";
-import { clockGmFlag, endedLines, firedLines } from "./time.ts";
+import { clockGmReplyFlag, endedLines, firedLines } from "./time.ts";
 
 /** What fightLines reads of a fight: the GM's FightView, or a player view's (playerFight). */
 export type FightStatusView = Pick<
@@ -225,10 +222,10 @@ const fightStart = Command.make(
       Flag.withDescription("Why (required with --force)"),
       Flag.optional,
     ),
-    gm: replyGmFlag,
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -277,10 +274,10 @@ const fightTurn = Command.make(
       ),
       Flag.optional,
     ),
-    gm: clockGmFlag,
+    gmReply: clockGmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -338,10 +335,10 @@ const fightJoin = Command.make(
       Flag.withDescription("Why (required with --force)"),
       Flag.optional,
     ),
-    gm: replyGmFlag,
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -384,10 +381,10 @@ const fightLeave = Command.make(
       Flag.withDescription("Why: defeated, fled, surrendered"),
       Flag.optional,
     ),
-    gm: replyGmFlag,
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");
@@ -421,10 +418,10 @@ const fightEnd = Command.make(
       ),
       Flag.optional,
     ),
-    gm: replyGmFlag,
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         yield* requireModule(store, "combat");

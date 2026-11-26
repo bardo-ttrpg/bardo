@@ -14,12 +14,19 @@ import { Effect } from "effect";
 import { Command } from "effect/cli";
 import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
-import { calendarOf, open, partyShows, run } from "./shared.ts";
+import {
+  calendarOf,
+  gmMark,
+  gmReplyFlag,
+  open,
+  partyShows,
+  run,
+} from "./shared.ts";
 
 const undoText = (d: UndoView) =>
   `Undid event ${d.undid} (${d.command === null ? "an event hidden from the party" : `${d.command}${d.summary === null ? ", hidden from the party" : `: ${d.summary}`}`}).${d.files.length ? ` Restored: ${d.files.map((f) => f.name).join(", ")}.` : ""}${d.voided.length ? ` Voided: ${d.voided.join(", ")}.` : ""}`;
 
-export const undo = Command.make("undo", {}, () =>
+export const undo = Command.make("undo", { gmReply: gmReplyFlag }, (input) =>
   run(
     Effect.gen(function* () {
       const store = yield* open;
@@ -58,7 +65,11 @@ export const undo = Command.make("undo", {}, () =>
         }),
       );
       const { events, dice } = yield* store.logs;
-      const lensed = yield* viewLens(store, { kind: "party" }, "optional");
+      const lensed = yield* viewLens(
+        store,
+        input.gmReply ? { kind: "gm" } : { kind: "party" },
+        "optional",
+      );
       // who is near a restored file is decided as people stand now, routines included
       const { clock } = parseEngine(yield* store.state) ?? defaultEngine;
       const { calendar } = yield* calendarOf(store);
@@ -77,7 +88,9 @@ export const undo = Command.make("undo", {}, () =>
         command: r.plan.command,
         revision: r.seq,
         warnings: r.plan.warnings,
-        ...erased(data, undoText),
+        ...erased(data, (d) =>
+          gmMark(input.gmReply ? "gm" : "party", undoText(d)),
+        ),
       } satisfies Success;
     }),
   ),

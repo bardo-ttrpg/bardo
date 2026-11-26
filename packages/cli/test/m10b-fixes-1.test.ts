@@ -140,7 +140,7 @@ describe("P2-1: a far bystander, giver or teller is known to no one", () => {
       "--force",
       "--reason",
       "a messenger brings it",
-      "--gm",
+      "--gm-reply",
     );
     expect(data).toContain('"givenFrom":{"id":"vask"');
     expect(data).toContain('"id":"ula"');
@@ -255,11 +255,11 @@ describe("P2-2: a reply lists only the firings the party's sight shows (r15, r20
     const text = await must(dir, ...args);
     expect(text).not.toMatch(/Fired|Vask|stranger|kettle|ZQ|wheel/i);
     await must(dir, "undo");
-    const gm = await must(dir, ...args, "--gm");
+    const gm = await must(dir, ...args, "--gm-reply");
     expect(gm).toMatch(/Fired c1 at The Old Mill: The mill wheel cracks/);
     expect(gm).toMatch(/Vask/);
     await must(dir, "undo");
-    expect(await json(dir, ...args, "--gm")).toContain(
+    expect(await json(dir, ...args, "--gm-reply")).toContain(
       '"reason":"ZQ they rest"',
     );
   }, 60_000);

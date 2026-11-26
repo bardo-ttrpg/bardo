@@ -187,7 +187,7 @@ describe("travel", () => {
       "ford",
       "--by",
       "horse",
-      "--gm",
+      "--gm-reply",
     );
     expect(gm.data.fired).toEqual([
       expect.objectContaining({ id: "c1", witnesses: [] }),

@@ -18,11 +18,11 @@ import {
   calendarOf,
   clockNow,
   gmMark,
+  gmReplyFlag,
   many,
   open,
   opt,
   partyReply,
-  replyGmFlag,
   run,
   splitList,
   type UnseenReply,
@@ -92,7 +92,7 @@ export const tell = Command.make(
       Flag.withDescription("Why they tell it"),
       Flag.optional,
     ),
-    gm: replyGmFlag,
+    gmReply: gmReplyFlag,
   },
   (input) =>
     run(
@@ -126,7 +126,7 @@ export const tell = Command.make(
         );
         const { lens } = yield* viewLens(
           store,
-          input.gm ? { kind: "gm" } : { kind: "party" },
+          input.gmReply ? { kind: "gm" } : { kind: "party" },
           "fail-closed",
         );
         const name = (id: string) => lens.display(id).name;
@@ -134,7 +134,7 @@ export const tell = Command.make(
         const o = noop ? r.output : r.plan.output;
         const warnings = noop ? [...r.warnings] : [...r.plan.warnings];
         // a telling no party member heard shows the party nothing but the clock, not even that
-        // it told nothing new (docs/perception.md, "Replies"); --gm in full
+        // it told nothing new (docs/perception.md, "Replies"); --gm-reply in full
         const unseen = yield* unseenOf(store, lens, r, !o.partyHeard);
         if (unseen !== null)
           return {
@@ -148,7 +148,7 @@ export const tell = Command.make(
           revision: r.seq,
           warnings,
           ...erased(o, (d) =>
-            gmMark(input.gm ? "gm" : "party", tellText(d, name, noop)),
+            gmMark(input.gmReply ? "gm" : "party", tellText(d, name, noop)),
           ),
         } satisfies Success;
       }),
@@ -192,7 +192,7 @@ export const distrust = Command.make(
         "A claim id they hold, or a teller: everything that one told them",
       ),
     ),
-    gm: replyGmFlag,
+    gmReply: gmReplyFlag,
   },
   (input) =>
     run(
@@ -221,7 +221,7 @@ export const distrust = Command.make(
         const { party } = yield* store.config;
         const { lens } = yield* viewLens(
           store,
-          input.gm ? { kind: "gm" } : { kind: "party" },
+          input.gmReply ? { kind: "gm" } : { kind: "party" },
           "fail-closed",
         );
         // an NPC's doubts are its own: the party's view sees only a party character's
@@ -243,7 +243,7 @@ export const distrust = Command.make(
           revision: r.seq,
           warnings,
           ...erased(o, (d) =>
-            gmMark(input.gm ? "gm" : "party", distrustText(d, noop)),
+            gmMark(input.gmReply ? "gm" : "party", distrustText(d, noop)),
           ),
         } satisfies Success;
       }),

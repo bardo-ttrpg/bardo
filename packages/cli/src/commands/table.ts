@@ -26,6 +26,7 @@ import {
   calendarOf,
   cryptoRng,
   gmFlag,
+  gmReplyFlag,
   guarded,
   many,
   opt,
@@ -251,9 +252,10 @@ const tableRoll = Command.make(
       ),
       Flag.withDefault(false),
     ),
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gm || input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store, lens } = yield* view;
         const who = opt(input.who);

@@ -29,7 +29,7 @@ Scheduled c3 in 7m (Restday 14 Sowing, year 412, 00:07 (Spring)) at a nameless c
 $ bardo time schedule The thief flees. --in 6m --gm
 exit 0
 Scheduled g1 (GM only) in 6m (Restday 14 Sowing, year 412, 00:06 (Spring)).
-When it fires, the party's replies stay silent about it: add --gm to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).
+When it fires, the party's replies stay silent about it: add --gm-reply to time advance, move, travel or fight turn to see it fire, or read bardo brief --gm (never show either to the player).
 
 $ bardo time schedule Far off. --in 2h --at ford
 exit 0
