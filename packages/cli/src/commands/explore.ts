@@ -462,7 +462,17 @@ const weatherSet = Command.make(
           kind: o.kind,
           text: o.text,
           travelPercent: o.travelPercent,
-          at: o.at === null ? null : o.at.map((id) => lens.display(id)),
+          // the party sees the sky where it stands: no other place the change named
+          at:
+            o.at === null
+              ? null
+              : o.at
+                  .filter(
+                    (id) =>
+                      lens.kind === "gm" ||
+                      config.party.some((c) => map.get(c)?.header.at === id),
+                  )
+                  .map((id) => lens.display(id)),
           clock: yield* clockNow(store),
           witnesses: o.witnesses
             .filter((id) => lens.kind === "gm" || config.party.includes(id))

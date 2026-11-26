@@ -189,6 +189,17 @@ describe("travel by road and weather", () => {
     );
     expect(forecast.stdout).toContain("a storm is blowing");
     expect(await code(dir, "weather", "set", "hail")).toBe("UNKNOWN_WEATHER");
+    // the party sees the sky where it stands: the reply names no other place the change named
+    const here = await ok(
+      dir,
+      "weather",
+      "set",
+      "fog",
+      "--at",
+      "lantern-inn,ford",
+    );
+    expect(here.stdout).toContain("The Lantern Inn");
+    expect(here.stdout).not.toContain("Ford");
   }, 60_000);
 
   it("the pack's travel factors are validated; an old pack without them uses the defaults", async () => {
