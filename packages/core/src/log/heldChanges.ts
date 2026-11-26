@@ -262,3 +262,29 @@ export function metOf(d: Data): MetData[] {
         ];
   });
 }
+
+/**
+ * What a journey spent of the party's supplies (travel/supplies.ts): its stock's counters, which
+ * those who went see, as they see a party character's. A stock that is not the party's (an NPC
+ * carries it) changes counters that are the GM's: no player view reads them.
+ */
+export function suppliesChanges(d: Data): HeldChange[] {
+  const s = d.supplies;
+  if (!isRecord(s) || s.party !== true) return [];
+  const holder = str(s.stock);
+  if (holder === null || !Array.isArray(s.counters)) return [];
+  return s.counters.flatMap((c): HeldChange[] =>
+    isRecord(c) && typeof c.counter === "string"
+      ? [
+          {
+            kind: "counter",
+            holder,
+            key: c.counter,
+            before: num(c.before),
+            after: num(c.after),
+            gm: false,
+          },
+        ]
+      : [],
+  );
+}

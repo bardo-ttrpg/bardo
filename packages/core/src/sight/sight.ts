@@ -61,6 +61,15 @@ export interface Sight {
     readonly claim: string;
     readonly stamp: string;
   }[];
+  /**
+   * The hidden ways and secret places it taught the viewer's characters (discover, tell): each
+   * claim, and what it is about (`link`: the exit `<from>.<to>`; `place`: the place's id).
+   */
+  readonly discovered?: readonly {
+    readonly kind: "link" | "place";
+    readonly id: string;
+    readonly claim: string;
+  }[];
   /** The claims of the viewer's characters it forgot (learn --forget). */
   readonly forgets?: readonly string[];
   /** Of a fight's start, turn, join, leave or end: the view's count of that fight as its line was written. */
@@ -286,6 +295,12 @@ const isFact = (x: unknown) =>
 const isLearned = (x: unknown) =>
   isRecord(x) && isStr(x.id) && isStr(x.claim) && isStr(x.stamp);
 
+const isDiscovered = (x: unknown) =>
+  isRecord(x) &&
+  (x.kind === "link" || x.kind === "place") &&
+  isStr(x.id) &&
+  isStr(x.claim);
+
 const isTouch = (x: unknown) =>
   isRecord(x) && (x.kind === "quest" || x.kind === "thread") && isStr(x.id);
 
@@ -316,6 +331,7 @@ export function isSight(x: unknown): x is Sight {
     list(x.conditions, isCondition) &&
     list(x.facts, isFact) &&
     list(x.learned, isLearned) &&
+    list(x.discovered, isDiscovered) &&
     list(x.forgets, isStr) &&
     opt(x.fight, isFightCount) &&
     list(x.fired, isStr) &&
@@ -382,6 +398,11 @@ export interface PresentSight {
     readonly counters?: Readonly<Record<string, string | number | boolean>>;
   })[];
   readonly scenes: readonly PresentScene[];
+  /** The party's supplies (rules/supplies.ts), as it believes its stock's counters, a secret one hidden. */
+  readonly supplies?: {
+    readonly stock: string;
+    readonly counters: Readonly<Record<string, number | string>>;
+  };
   readonly sheet?: PresentSheet;
   readonly knowledge?: readonly {
     readonly id: string;
@@ -411,7 +432,12 @@ export interface PresentHeld {
 
 export interface PresentScene {
   readonly place: (PresentRef & { readonly text: string }) | null;
-  readonly exits: readonly (PresentRef & { readonly minutes: number | null })[];
+  readonly exits: readonly (PresentRef & {
+    readonly minutes: number | null;
+    /** The kind of way (road, trail, river) and its crossing, when the exit names them. */
+    readonly way?: string;
+    readonly crossing?: string;
+  })[];
   readonly present: readonly (PresentRef &
     PresentHeld & {
       readonly text: string;

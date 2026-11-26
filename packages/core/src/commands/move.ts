@@ -1,8 +1,11 @@
 import type { CampaignConfig } from "../campaign/config.ts";
+import type { Exit, WayCrossing, WayKind } from "../entity/entityFile.ts";
 import { serializeEntityFile } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { dueOutOfFight } from "../fight/roundsHolder.ts";
-import { type Fight, MAX_CLOCK_MINUTES } from "../state.ts";
+import { isModuleOn } from "../modules/enabled.ts";
+import type { SuppliesRule } from "../rules/supplies.ts";
+import { type EngineState, type Fight, MAX_CLOCK_MINUTES } from "../state.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
 import { formatDuration } from "../time/duration.ts";
@@ -18,9 +21,22 @@ import {
   entitiesAfter,
   metOnArrival,
 } from "../time/timers.ts";
+import { type LegWeather, travelLeg } from "../travel/leg.ts";
 import { planRoute } from "../travel/route.ts";
+import { skyAt } from "../travel/sky.ts";
+import { type SupplySpend, spendSupplies } from "../travel/supplies.ts";
 import type { Lens, Shown } from "../views/lens.ts";
 import { peopleAt } from "../world/perception.ts";
+import type { WorldData } from "../world/view.ts";
+import {
+  exitsSeen,
+  graphSeen,
+  KNOWS_EVERY_WAY,
+  seesExit,
+  seesPlace,
+  type WayKnowledge,
+  wayKnowledge,
+} from "../world/ways.ts";
 import {
   effectivePlace,
   followsRoutine,
@@ -57,12 +73,18 @@ export interface TravelLeg {
   readonly minutes: number;
   readonly scaled: number;
   readonly arrive: ClockView;
+  /** With the exploration module: the kind of way, its crossing, and the weather it was travelled in. */
+  readonly kind?: WayKind;
+  readonly crossing?: WayCrossing;
+  readonly weather?: LegWeather;
 }
 export interface TravelOutput extends Moved {
   readonly from: string;
   readonly by: string | null;
   readonly factor: number;
   readonly legs: readonly TravelLeg[];
+  /** What it spent of the party's supplies (travel/supplies.ts). */
+  readonly supplies?: SupplySpend;
 }
 
 type Knew = (holder: string, condition: string) => boolean;
@@ -86,6 +108,9 @@ const movedView = (
           to: lens.display(l.to),
           minutes: l.scaled,
           arrive: l.arrive,
+          ...(l.kind ? { way: l.kind } : {}),
+          ...(l.crossing ? { crossing: l.crossing } : {}),
+          ...(l.weather ? { weather: l.weather } : {}),
         })),
       }
     : {}),
@@ -108,6 +133,16 @@ export const travelView = (o: TravelOutput, lens: Lens, knew?: Knew) => ({
   minutes: o.minutes,
   by: o.by,
   factor: o.factor,
+  // the party's own supplies are the party's to read; anyone else's counters, the GM's
+  ...(o.supplies && (o.supplies.party || lens.kind === "gm")
+    ? {
+        supplies: {
+          stock: lens.display(o.supplies.stock),
+          days: o.supplies.days.length,
+          counters: o.supplies.counters,
+        },
+      }
+    : {}),
 });
 export type TravelView = ReturnType<typeof travelView>;
 
@@ -118,6 +153,78 @@ export interface MoveWorld {
   readonly knowledge: (holder: string) => Knowledge;
   readonly session: string | null;
   readonly display?: (id: string) => Shown;
+  /**
+   * The reply is the GM's (--gm-reply): a hidden way a party mover has not discovered refuses
+   * with HIDDEN_WAY. In the party's view it reads as no such way at all (world/ways.ts).
+   */
+  readonly gmView?: boolean;
+  /** The world's weather and the pack's travel factors (travel/sky.ts, travel/leg.ts). */
+  readonly skies?: WorldData;
+  /** The campaign's supplies rule (rules/supplies.ts), which travel spends. */
+  readonly supplies?: SuppliesRule | null;
+}
+
+/** One leg's time (travel/leg.ts travelLeg), in this campaign: its kind, crossing and weather. */
+const legTime = (
+  world: Pick<MoveWorld, "config" | "skies">,
+  engine: EngineState,
+  from: string,
+  exit: Exit,
+  minute: number,
+) => {
+  const explores = isModuleOn(world.config, "exploration");
+  const sky =
+    explores && world.skies ? skyAt(world.skies, engine, from, minute) : null;
+  return travelLeg({
+    exit,
+    weather: sky ? { name: sky.name, travelPercent: sky.travelPercent } : null,
+    explores,
+    ...(world.skies?.pack.travel ? { tuning: world.skies.pack.travel } : {}),
+  });
+};
+
+/** What every party character among `movers` knows of hidden ways (NPCs may take any). */
+const moversKnow = (
+  movers: readonly Entity[],
+  world: Pick<MoveWorld, "config" | "knowledge">,
+): WayKnowledge => {
+  const party = movers.filter((m) => world.config.party.includes(m.header.id));
+  if (party.length === 0) return KNOWS_EVERY_WAY;
+  const each = party.map((m) =>
+    wayKnowledge(world.knowledge(m.header.id).claims, [m.header.id]),
+  );
+  return {
+    knowsWay: (from, to) => each.every((k) => k.knowsWay(from, to)),
+    knowsPlace: (id) => each.every((k) => k.knowsPlace(id)),
+  };
+};
+
+/** What the view the reply is for knows of hidden ways: the GM every one, the party its characters'. */
+const viewKnows = (
+  world: Pick<MoveWorld, "config" | "knowledge" | "gmView">,
+) =>
+  world.gmView
+    ? KNOWS_EVERY_WAY
+    : wayKnowledge(
+        world.config.party.flatMap((id) => world.knowledge(id).claims),
+        world.config.party,
+      );
+
+/** A secret place a party mover has not discovered: the party reads it as no place at all. */
+function hiddenDestination(
+  place: Entity,
+  know: WayKnowledge,
+  world: Pick<MoveWorld, "gmView">,
+): Refusal | null {
+  if (!seesPlace(new Map([[place.header.id, place]]), place.header.id, know))
+    return world.gmView
+      ? refuse(
+          "HIDDEN_WAY",
+          `${place.header.name} is a secret place a party character on the move has not discovered.`,
+          `bardo discover ${place.header.id} --by <character> after a check, bardo tell, or move --force --reason for story fiat.`,
+        )
+      : refuse("UNKNOWN_ENTITY", `No place has the id “${place.header.id}”.`);
+  return null;
 }
 
 const MAX_MOVERS = 32;
@@ -244,6 +351,27 @@ const partOf = (
   world: Pick<MoveWorld, "calendar">,
 ) => ({ fight: engine.fight, calendar: world.calendar, clock: engine.clock });
 
+/** What a leg of a journey's line says of its way and weather: ` (trail, ford, in rain)`. */
+export const legNote = (
+  l: Pick<TravelLeg, "kind" | "crossing" | "weather">,
+): string => {
+  const parts = [
+    ...(l.kind ? [l.kind] : []),
+    ...(l.crossing ? [l.crossing] : []),
+    ...(l.weather && l.weather.travelPercent < 100
+      ? [`in ${l.weather.name}`]
+      : []),
+  ];
+  return parts.length ? ` (${parts.join(", ")})` : "";
+};
+
+/** A leg's kind of way, crossing and weather, where it has them. */
+const wayOf = (l: Pick<TravelLeg, "kind" | "crossing" | "weather">) => ({
+  ...(l.kind ? { kind: l.kind } : {}),
+  ...(l.crossing ? { crossing: l.crossing } : {}),
+  ...(l.weather ? { weather: l.weather } : {}),
+});
+
 const names = (movers: readonly Entity[]) =>
   movers.map((m) => m.header.name).join(", ");
 const nameOf = (entities: ReadonlyMap<string, Entity>, id: string) =>
@@ -273,6 +401,12 @@ export function decideMove(
   if (isRefusal(movers)) return movers;
   const place = destination(input.to, world.entities);
   if (isRefusal(place)) return place;
+  const know = moversKnow(movers, world);
+  if (!input.force) {
+    const hidden = hiddenDestination(place, know, world);
+    if (hidden) return hidden;
+  }
+  const listing = viewKnows(world);
   const show = world.display ?? gmDisplay(world.entities);
   const warnings: Warning[] = [];
   let minutes = 0;
@@ -289,9 +423,20 @@ export function decideMove(
       );
     if (input.force) continue;
     const here = at === null ? undefined : world.entities.get(at);
-    const exit = here?.header.exits.find((x) => x.to === input.to);
+    const found = here?.header.exits.find((x) => x.to === input.to);
+    // a hidden way a party mover has not discovered is no way in the party's view
+    const exit =
+      found && here && seesExit(world.entities, here.header.id, found, know)
+        ? found
+        : undefined;
+    if (found && here && !exit && world.gmView)
+      return refuse(
+        "HIDDEN_WAY",
+        `The way from ${show(here.header.id).name} to ${show(input.to).name} is hidden, and a party character on the move has not discovered it.`,
+        `bardo discover ${input.to} --by <character> after a check, bardo tell, or move --force --reason for story fiat.`,
+      );
     if (here?.header.kind !== "place" || !exit) {
-      const listed = (here?.header.exits ?? [])
+      const listed = exitsSeen(world.entities, here, listing)
         .map((x) => {
           const s = show(x.to);
           return `${s.name}${s.id ? ` [${s.id}]` : ""}${x.minutes === null ? "" : ` (${x.minutes} min)`}`;
@@ -305,8 +450,11 @@ export function decideMove(
           : "They are not at a place: move --force --reason puts them somewhere.",
       );
     }
-    legOf[m.header.id] = exit.minutes ?? 0;
-    if (exit.minutes !== null) minutes = Math.max(minutes, exit.minutes);
+    const leg = Math.round(
+      legTime(world, engine0, here.header.id, exit, engine0.clock).minutes,
+    );
+    legOf[m.header.id] = leg;
+    if (exit.minutes !== null) minutes = Math.max(minutes, leg);
     else if (!warnings.some((w) => w.path === here.path))
       warnings.push({
         path: here.path,
@@ -413,22 +561,45 @@ export function decideMove(
   });
 }
 
-export function decideTravel(
+/** A journey planned (planJourney): who goes, from where, by which legs, in how long. */
+interface Journey {
+  readonly movers: readonly Entity[];
+  readonly startPlace: Entity;
+  readonly factor: number;
+  readonly legs: readonly (TravelLeg & {
+    readonly leave: number;
+    readonly reach: number;
+    /** Route's: no weather was known for this leg (fair assumed). */
+    readonly weatherUnknown?: true;
+  })[];
+  readonly leave: number;
+}
+
+/**
+ * Plans a journey by the shortest route the travellers know (travel and route): each leg timed by
+ * the one per-leg step (travel/leg.ts travelLeg), in the weather `weatherAt` gives for its start
+ * place as it starts (`unknown`: none known to the view, fair assumed).
+ */
+function planJourney(
   input: {
     readonly ids: readonly string[];
     readonly to: string;
     readonly by: string | null;
   },
   world: MoveWorld,
-  ctx: CommitContext,
-): Plan<TravelOutput> | Refusal {
+  engine: EngineState,
+  weatherAt?: (
+    leg: number,
+    from: string,
+    minute: number,
+  ) => LegWeather | null | "unknown",
+): Journey | Refusal {
   const movers = moversOf(input.ids, world.entities);
   if (isRefusal(movers)) return movers;
   const place = destination(input.to, world.entities);
   if (isRefusal(place)) return place;
   const show = world.display ?? gmDisplay(world.entities);
-  const engine0 = engineOf(ctx);
-  const starts = new Set(movers.map((m) => startOf(m, world, engine0.clock)));
+  const starts = new Set(movers.map((m) => startOf(m, world, engine.clock)));
   if (starts.size !== 1)
     return refuse(
       "NOT_TOGETHER",
@@ -456,12 +627,26 @@ export function decideTravel(
       );
     factor = f;
   }
-  const graph = new Map(
-    [...world.entities.values()]
-      .filter((e) => e.header.kind === "place")
-      .map((e) => [e.header.id, e.header.exits] as const),
-  );
+  const know = moversKnow(movers, world);
+  const hidden = hiddenDestination(place, know, world);
+  if (hidden) return hidden;
+  // the travellers go only by the ways every party character among them knows (world/ways.ts)
+  const graph = graphSeen(world.entities, know);
   const route = planRoute({ from: startPlace.header.id, to: input.to, graph });
+  if (
+    !route.ok &&
+    world.gmView &&
+    planRoute({
+      from: startPlace.header.id,
+      to: input.to,
+      graph: graphSeen(world.entities, KNOWS_EVERY_WAY),
+    }).ok
+  )
+    return refuse(
+      "HIDDEN_WAY",
+      `The only route from ${show(startPlace.header.id).name} to ${show(input.to).name} goes by a hidden way a party character among them has not discovered.`,
+      "bardo discover it after a check, bardo tell, or travel the NPCs alone.",
+    );
   if (!route.ok) {
     if (route.code === "ALREADY_THERE")
       return refuse(
@@ -482,11 +667,27 @@ export function decideTravel(
       `No route of exits leads from ${show(startPlace.header.id).name} to ${show(input.to).name} in 12 legs or fewer.`,
     );
   }
-  const engine = engineOf(ctx);
   let raw = 0;
   let leave = engine.clock;
-  const legs = route.legs.map((l) => {
-    raw += l.minutes;
+  const legs = route.legs.map((l, n) => {
+    const exit = graph.get(l.from)?.find((x) => x.to === l.to) ?? {
+      to: l.to,
+      minutes: l.minutes,
+    };
+    // each leg in the weather where it starts, as it starts (travel/leg.ts)
+    const sky = weatherAt?.(n, l.from, leave);
+    const time =
+      sky === undefined
+        ? legTime(world, engine, l.from, exit, leave)
+        : travelLeg({
+            exit,
+            weather: sky === "unknown" ? null : sky,
+            explores: isModuleOn(world.config, "exploration"),
+            ...(world.skies?.pack.travel
+              ? { tuning: world.skies.pack.travel }
+              : {}),
+          });
+    raw += time.minutes;
     const reach = engine.clock + Math.round(raw * factor);
     const leg = {
       from: l.from,
@@ -495,39 +696,164 @@ export function decideTravel(
       scaled: reach - leave,
       leave,
       reach,
+      arrive: clockView(reach, world.calendar),
+      ...(exit.kind ? { kind: exit.kind } : {}),
+      ...(exit.crossing ? { crossing: exit.crossing } : {}),
+      ...(time.weather ? { weather: time.weather } : {}),
+      ...(sky === "unknown" && isModuleOn(world.config, "exploration")
+        ? { weatherUnknown: true as const }
+        : {}),
     };
     leave = reach;
     return leg;
   });
+  return { movers, startPlace, factor, legs, leave };
+}
+
+export interface RouteOutput {
+  readonly movers: readonly string[];
+  readonly from: string;
+  readonly to: string;
+  readonly by: string | null;
+  readonly minutes: number;
+  readonly legs: readonly (TravelLeg & { readonly weatherUnknown?: true })[];
+}
+
+/**
+ * A journey planned and not made (`bardo route`): its legs and their times. The weather a view
+ * knows is where its travellers stand now, as they see it (`here`): the first leg is timed in it,
+ * every later one in fair weather, marked unknown. The GM's (`here` absent) times each leg in its
+ * own weather. Read-only.
+ */
+export function decideRoute(
+  input: {
+    readonly ids: readonly string[];
+    readonly to: string;
+    readonly by: string | null;
+  },
+  world: MoveWorld,
+  engine: EngineState,
+  here?: LegWeather | null,
+): RouteOutput | Refusal {
+  const j = planJourney(
+    input,
+    world,
+    engine,
+    here === undefined
+      ? undefined
+      : (n) => (n === 0 ? (here ?? null) : "unknown"),
+  );
+  if (isRefusal(j)) return j;
+  return {
+    movers: j.movers.map((m) => m.header.id),
+    from: j.startPlace.header.id,
+    to: input.to,
+    by: input.by,
+    minutes: j.leave - engine.clock,
+    legs: j.legs.map(({ leave: _l, reach: _r, ...l }) => l),
+  };
+}
+
+/** A route as the view names its places. */
+export const routeView = (o: RouteOutput, lens: Lens) => ({
+  movers: o.movers.map((m) => lens.display(m)),
+  from: lens.display(o.from),
+  to: lens.display(o.to),
+  by: o.by,
+  minutes: o.minutes,
+  legs: o.legs.map((l) => ({
+    from: lens.display(l.from),
+    to: lens.display(l.to),
+    minutes: l.scaled,
+    arrive: l.arrive,
+    ...(l.kind ? { way: l.kind } : {}),
+    ...(l.crossing ? { crossing: l.crossing } : {}),
+    ...(l.weather ? { weather: l.weather } : {}),
+    ...(l.weatherUnknown ? { weatherUnknown: true as const } : {}),
+  })),
+});
+export type RouteView = ReturnType<typeof routeView>;
+
+export function decideTravel(
+  input: {
+    readonly ids: readonly string[];
+    readonly to: string;
+    readonly by: string | null;
+  },
+  world: MoveWorld,
+  ctx: CommitContext,
+): Plan<TravelOutput> | Refusal {
+  const engine = engineOf(ctx);
+  const j = planJourney(input, world, engine);
+  if (isRefusal(j)) return j;
+  const { movers, startPlace, factor, legs } = j;
+  const leave = j.leave;
   const total = leave - engine.clock;
   if (leave > MAX_CLOCK_MINUTES)
     return refuse("BAD_DURATION", "The clock cannot run that far.");
   const ids = new Set(movers.map((m) => m.header.id));
-  const where = underway(world.entities, world.calendar, ids, legs);
-  const passed = passTime(engine, leave, { ...world, where }, ctx);
+  // the party's supplies, spent for each new day the journey touches (travel/supplies.ts)
+  const perDay = minutesPerDay(world.calendar);
+  const firstDay = Math.floor(engine.clock / perDay);
+  const supplies = spendSupplies({
+    rule: isModuleOn(world.config, "exploration")
+      ? (world.supplies ?? null)
+      : null,
+    standing: standingAt(world.entities, world.calendar, engine.clock),
+    movers: ids,
+    party: world.config.party,
+    supplied: engine.supplied,
+    firstDay,
+    lastDay: leave > engine.clock ? Math.floor((leave - 1) / perDay) : firstDay,
+  });
+  const stocked = supplies.stock;
+  const entities = stocked
+    ? new Map(world.entities).set(stocked.header.id, {
+        ...stocked,
+        header: {
+          ...stocked.header,
+          at: world.entities.get(stocked.header.id)?.header.at ?? null,
+        },
+      })
+    : world.entities;
+  const goers = movers.map((m) => entities.get(m.header.id) ?? m);
+  const where = underway(entities, world.calendar, ids, legs);
+  const passed = passTime(engine, leave, { ...world, entities, where }, ctx);
   if (isRefusal(passed)) return passed;
-  const moved = [...arrive(movers, input.to), ...passed.changes];
+  const stockWrite: FileWrite[] =
+    stocked && !ids.has(stocked.header.id)
+      ? [
+          {
+            path: stocked.path,
+            content: serializeEntityFile(
+              entities.get(stocked.header.id)?.header ?? stocked.header,
+              stocked.body,
+            ),
+          },
+        ]
+      : [];
+  const moved = [...stockWrite, ...arrive(goers, input.to), ...passed.changes];
   const due = dueOutOfFight(
     engine,
-    { ...partOf(engine, world), entities: world.entities },
+    { ...partOf(engine, world), entities },
     {
       ...partOf(engine, world),
-      entities: entitiesAfter(world.entities, moved),
+      entities: entitiesAfter(entities, moved),
       clock: leave,
     },
     endsBy(leave),
   );
-  const timed = endTimed(engine, due, world.entities, moved);
+  const timed = endTimed(engine, due, entities, moved);
   const ended = endedWitnessed(
     timed.ended,
-    world.entities,
+    entities,
     timed.changes,
     world.calendar,
     leave,
     world.config.party,
   );
   const met = metOnArrival(
-    world.entities,
+    entities,
     timed.changes,
     world.calendar,
     engine.clock,
@@ -540,10 +866,16 @@ export function decideTravel(
   const legText = legs
     .map(
       (l) =>
-        `${nameOf(world.entities, l.from)} to ${nameOf(world.entities, l.to)} ${span(l.scaled)}`,
+        `${nameOf(world.entities, l.from)} to ${nameOf(world.entities, l.to)} ${span(l.scaled)}${legNote(l)}`,
     )
     .join("; ");
-  const shown = `${names(movers)} travelled from ${nameOf(world.entities, startPlace.header.id)} to ${nameOf(world.entities, input.to)}${input.by ? ` by ${input.by}` : ""}, ${legs.length} leg(s), ${span(total)}: ${legText}`;
+  const spent = supplies.spent;
+  // the party's own supplies are the party's to read; anyone else's counters, the GM's
+  const spentText =
+    spent?.party === true
+      ? `; supplies: ${spent.counters.map((c) => `${c.counter} ${c.before} to ${c.after}`).join(", ")}`
+      : "";
+  const shown = `${names(movers)} travelled from ${nameOf(world.entities, startPlace.header.id)} to ${nameOf(world.entities, input.to)}${input.by ? ` by ${input.by}` : ""}, ${legs.length} leg(s), ${span(total)}: ${legText}${spentText}`;
   return plan({
     command: "travel",
     summary: `${shown}${endedSummary(ended, (id) => nameOf(world.entities, id))}`,
@@ -559,6 +891,7 @@ export function decideTravel(
         minutes: l.minutes,
         scaled: l.scaled,
         reach: l.reach,
+        ...wayOf(l),
       })),
       minutes: total,
       ...passedData(total, leave, world.calendar),
@@ -574,10 +907,14 @@ export function decideTravel(
       ...(passed.ticked.length ? { ticked: passed.ticked } : {}),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),
+      ...(spent ? { supplies: spent } : {}),
     },
     changes: timed.changes,
     state: {
       ...engine,
+      ...(supplies.supplied === undefined
+        ? {}
+        : { supplied: supplies.supplied }),
       clock: leave,
       schedule: passed.schedule,
       ...(passed.clocks ? { clocks: passed.clocks } : {}),
@@ -597,12 +934,14 @@ export function decideTravel(
         minutes: l.minutes,
         scaled: l.scaled,
         arrive: clockView(l.reach, world.calendar),
+        ...wayOf(l),
       })),
       minutes: total,
       clock: clockView(leave, world.calendar),
       fired: passed.fired,
       ...(ended.length ? { ended } : {}),
+      ...(spent ? { supplies: spent } : {}),
     },
-    warnings: passed.warnings,
+    warnings: [...passed.warnings, ...supplies.warnings],
   });
 }

@@ -14,7 +14,6 @@ import {
   festivalOn,
   festivalPercent,
   festivalsOfYear,
-  forecast,
   generateCalendar,
   generateRoutine,
   goodNames,
@@ -207,8 +206,21 @@ describe("world engine goldens: the default pack equals the old modules byte for
           ),
           g.weather,
         );
+        // the GM's forecast is weatherOn day by day (M14 deleted forecast, which was that loop)
         same(
-          forecast(regionIds[1] as string, "square", 100, 31, "mild", P),
+          {
+            ok: true,
+            days: Array.from({ length: 31 }, (_, i) => {
+              const r = weatherOn(
+                regionIds[1] as string,
+                "square",
+                100 + i,
+                "mild",
+                P,
+              );
+              return r.ok ? r.weather : r;
+            }),
+          },
           g.forecast,
         );
         same(

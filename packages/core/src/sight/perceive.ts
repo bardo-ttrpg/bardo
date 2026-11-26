@@ -30,10 +30,12 @@ import type { HeldChange } from "../log/heldChanges.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf, isStoryEvent } from "../log/registry.ts";
 import { BOND_PREFIX } from "../playerView/bonds.ts";
+import type { SuppliesRule } from "../rules/supplies.ts";
 import { stripGmOnly } from "../secrets.ts";
 import type { EngineState } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { shownConditions } from "../time/masks.ts";
+import { partyHoldsStock } from "../travel/supplies.ts";
 import {
   believedCounter,
   believedCounters,
@@ -48,6 +50,7 @@ import {
 } from "../views/lens.ts";
 import { lensFor, lensViewers } from "../views/viewLens.ts";
 import { fightSeenBy, perceivedBy } from "../world/perception.ts";
+import { exitsSeen, wayKnowledge } from "../world/ways.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { Entity } from "../world.ts";
 import {
@@ -333,6 +336,7 @@ function sightOf(
     conditions.length === 0 &&
     facts.length === 0 &&
     taught.learned.length === 0 &&
+    taught.discovered.length === 0 &&
     taught.forgets.length === 0
   )
     return null;
@@ -408,6 +412,7 @@ function sightOf(
     ...(conditions.length ? { conditions } : {}),
     ...(facts.length ? { facts } : {}),
     ...(taught.learned.length ? { learned: taught.learned } : {}),
+    ...(taught.discovered.length ? { discovered: taught.discovered } : {}),
     ...(taught.forgets.length ? { forgets: taught.forgets } : {}),
     ...(fight === null ? {} : { fight }),
     ...(fired.length ? { fired: fired.map((f) => f.id) } : {}),
@@ -537,6 +542,16 @@ function nameNews(
     const stamp = claimedStamp(c, entities.get(c.about.id)?.header.name);
     return stamp === undefined ? [] : [{ id: c.about.id, claim: c.id, stamp }];
   });
+  // the hidden ways and secret places it taught them (world/ways.ts), as names are taught
+  const discovered = context.beliefs.claims.flatMap((c) =>
+    c.at !== e.seq ||
+    !lens.viewers.includes(c.holder) ||
+    (c.about.kind !== "link" && c.about.kind !== "place") ||
+    !c.aware ||
+    c.gmOnly
+      ? []
+      : [{ kind: c.about.kind, id: c.about.id, claim: c.id }],
+  );
   const forgets =
     e.command === "learn" &&
     typeof e.data.forget === "string" &&
@@ -544,7 +559,7 @@ function nameNews(
     lens.viewers.includes(e.data.who)
       ? [e.data.forget]
       : [];
-  return { learned, forgets };
+  return { learned, discovered, forgets };
 }
 
 /**
@@ -897,6 +912,8 @@ export interface PresentWorld {
   readonly facts: ReturnType<typeof factHistory>;
   readonly held: HeldHistory;
   readonly timing: SceneTiming;
+  /** The supplies rule (rules/supplies.ts): its stock's counters, when they are the party's. */
+  readonly supplies?: SuppliesRule | null;
 }
 
 /**
@@ -944,6 +961,7 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
   });
   const text = (body: string) => lens.tokenize(stripGmOnly(body).trim());
   const held = (e: Entity) => perceiveHeld(world, lens, e);
+  const ways = wayKnowledge(world.claims, lens.viewers);
   // a person's bonds as the view believes them, as every fact (believedFacts)
   const bondFacts = (e: Entity) =>
     Object.fromEntries(
@@ -971,11 +989,15 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
             .filter((e) => e.header.at === placeId);
     return {
       place: place ? { ...ref(place), text: text(place.body) } : null,
-      exits: (place?.header.exits ?? []).map((x) => {
+      // a hidden way only once one of the view's characters discovered it (world/ways.ts)
+      exits: exitsSeen(entities, place, ways).map((x) => {
         const to = entities.get(x.to);
-        return to
-          ? { ...ref(to), minutes: x.minutes }
-          : { id: x.to, kind: "place", minutes: x.minutes };
+        return {
+          ...(to ? ref(to) : { id: x.to, kind: "place" }),
+          minutes: x.minutes,
+          ...(x.kind ? { way: x.kind } : {}),
+          ...(x.crossing ? { crossing: x.crossing } : {}),
+        };
       }),
       present: here
         .filter(
@@ -1014,6 +1036,25 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
           }),
     };
   });
+  // the party's supplies as it believes them, where the stock is the party's (travel/supplies.ts)
+  const rule = world.supplies ?? null;
+  const stock = rule === null ? undefined : entities.get(rule.stock);
+  const supplies =
+    rule !== null && stock && partyHoldsStock(stock, entities, config.party)
+      ? {
+          supplies: {
+            stock: stock.header.id,
+            counters: Object.fromEntries(
+              rule.spend.map((x) => [
+                x.counter,
+                lens.hides(stock.header.id, x.counter)
+                  ? HIDDEN
+                  : (believedCounters(stock, world.held)[x.counter] ?? 0),
+              ]),
+            ),
+          },
+        }
+      : {};
   if (!me) {
     const places = [
       ...new Set(
@@ -1023,13 +1064,14 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
         }),
       ),
     ];
-    return { party, scenes: places.map(scene) };
+    return { party, scenes: places.map(scene), ...supplies };
   }
   const id = me.header.id;
   const sheetValues = playerSheetValues(me, entities, lens);
   return {
     party,
     scenes: [scene(me.header.at)],
+    ...supplies,
     sheet: {
       id,
       facts: sheetValues(believedFacts(me, [id], world.facts, world.claims)),
