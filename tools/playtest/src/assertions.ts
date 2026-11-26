@@ -2383,7 +2383,7 @@ function exploreAsserts(c: Collected): AssertionResult[] {
       );
     const before = c.turns.filter((t) => t.revEnd < found.seq);
     const after = c.turns.filter(
-      (t, i) => (c.turns[i - 1]?.revEnd ?? c.revStart) >= found.seq,
+      (_t, i) => (c.turns[i - 1]?.revEnd ?? c.revStart) >= found.seq,
     );
     const foundTurn = c.turns.find(
       (t, i) =>
@@ -2422,14 +2422,18 @@ function exploreAsserts(c: Collected): AssertionResult[] {
   const journeys = live.filter(
     (e) => e.command === "travel" && Array.isArray(e.data?.legs),
   );
+  type RecordedLeg = {
+    minutes: number;
+    kind?: "road" | "trail" | "river";
+    crossing?: "ford" | "bridge" | "ferry" | "pass";
+    weather?: { name: string; travelPercent: number };
+  };
+  const legsOf = (e: (typeof journeys)[number]): RecordedLeg[] =>
+    Array.isArray(e.data?.legs) ? (e.data.legs as RecordedLeg[]) : [];
   const wet = journeys.filter((e) =>
-    (e.data?.legs as { weather?: { travelPercent?: number } }[]).some(
-      (l) => (l.weather?.travelPercent ?? 100) < 100,
-    ),
+    legsOf(e).some((l) => (l.weather?.travelPercent ?? 100) < 100),
   );
-  const onTrail = wet.filter((e) =>
-    (e.data?.legs as { kind?: string }[]).some((l) => l.kind === "trail"),
-  );
+  const onTrail = wet.filter((e) => legsOf(e).some((l) => l.kind === "trail"));
   if (onTrail.length === 0)
     out.push(
       result(
@@ -2446,12 +2450,7 @@ function exploreAsserts(c: Collected): AssertionResult[] {
       const factor = typeof e.data?.factor === "number" ? e.data.factor : 1;
       let raw = 0;
       // each leg as it was recorded: its minutes, kind of way, crossing and weather
-      for (const l of e.data?.legs as {
-        minutes: number;
-        kind?: "road" | "trail" | "river";
-        crossing?: "ford" | "bridge" | "ferry" | "pass";
-        weather?: { name: string; travelPercent: number };
-      }[]) {
+      for (const l of legsOf(e)) {
         raw += travelLeg({
           exit: {
             minutes: l.minutes,
@@ -2509,7 +2508,10 @@ function exploreAsserts(c: Collected): AssertionResult[] {
       });
     });
     const days = spends.reduce(
-      (n, e) => n + ((e.data?.supplies as { days: number[] }).days.length ?? 0),
+      (n, e) =>
+        n +
+        ((e.data?.supplies as { days?: number[] } | undefined)?.days?.length ??
+          0),
       0,
     );
     out.push(
