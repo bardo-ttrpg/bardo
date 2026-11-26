@@ -292,6 +292,12 @@ const gmStory = fc.constantFrom(
   { kind: "farxp" as const },
   { kind: "faradvance" as const },
   { kind: "nearxp" as const },
+  // M14: a secret place by the square and a way into it, a hidden way from the inn to the crypt
+  // (when there is one), and the crypt made secret: no party view, route or map shows them
+  { kind: "secretplace" as const },
+  { kind: "secretway" as const },
+  { kind: "hiddenway" as const },
+  { kind: "hidecrypt" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -479,6 +485,15 @@ const VIEWS = (ids: Ids): string[][] => [
   ["limits"],
   ["player"],
   ["spotlight"],
+  // M14: the map (its text and its picture), a planned route and the weather
+  ["map"],
+  ["map", "--as", "wren"],
+  ["map", "--svg", "ni-map.svg"],
+  ["route", "wren", "tamsin", "--to", "old-mill"],
+  ["route", "wren", "--to", "square"],
+  ["weather"],
+  ["search", "smugglers"],
+  ["search", "crypt"],
 ];
 
 interface Ev {
@@ -660,6 +675,10 @@ class Run {
         out.push(
           `$ ${[...v, ...j].join(" ")}\n${this.norm(r.stdout + r.stderr)}`,
         );
+        // M14: the map's picture is a player view too
+        const svg = v[0] === "map" ? v[v.indexOf("--svg") + 1] : undefined;
+        if (v.includes("--svg") && svg !== undefined)
+          out.push(readFileSync(join(this.dir, svg), "utf8"));
       }
     return out;
   }
@@ -672,6 +691,8 @@ const setup = async (r: Run, mixed: boolean) => {
     join(r.dir, "rules/growth.md"),
     "---\nbardo: advancement\nid: growth\nlevels:\n  - 2 at 3: counter hp +1; stat grit +1; ability knack\n  - 3 at 30: counter hp +1\n---\n",
   );
+  // M14: hidden ways, travel by road and weather, and the map
+  await must("module", "on", "exploration");
   // M11: a faction the party knows of, which Tamsin belongs to
   await must("module", "on", "factions");
   // M12: two players at the table
@@ -891,6 +912,37 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   farxp: ["xp", "vask", "20", "--reason", `the ${GM_WORDS}`],
   faradvance: ["advance", "vask", "--reason", `the ${GM_WORDS}`],
   nearxp: ["xp", "hollis", "3", "--reason", `the ${GM_WORDS}`],
+  secretplace: [
+    "add",
+    "place",
+    `The ${GM_WORDS}`,
+    "--id",
+    "smugglers",
+    "--gm",
+    "--exit",
+    "square:3",
+  ],
+  secretway: [
+    "exit",
+    "square",
+    "smugglers",
+    "--minutes",
+    "3",
+    "--kind",
+    "trail",
+    "--reason",
+    `the ${GM_WORDS}`,
+  ],
+  hiddenway: [
+    "exit",
+    "lantern-inn",
+    "sunken-crypt",
+    "--minutes",
+    "5",
+    "--gm",
+    "--both",
+  ],
+  hidecrypt: ["hide", "sunken-crypt"],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {
@@ -1328,6 +1380,25 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after(JAB, { kind: "profile" }),
       plain(TIME),
       after(TIME, { kind: "profile" }),
+      plain(UNDO),
+    ],
+  ],
+  // M14: a secret place by the square and a way into it, the crypt with a hidden way to the inn,
+  // and the crypt made secret: the party walks by them all and sees none
+  [
+    [
+      after(
+        { kind: "travel", to: "square" },
+        { kind: "secretplace" },
+        { kind: "secretway" },
+      ),
+      after(
+        { kind: "travel", to: "lantern-inn" },
+        { kind: "crypt" },
+        { kind: "hiddenway" },
+      ),
+      after(TIME, { kind: "hidecrypt" }),
+      plain({ kind: "travel", to: "old-mill" }),
       plain(UNDO),
     ],
   ],
@@ -2219,6 +2290,33 @@ const unseenSetup = async (r: Run, t: Twin) => {
     "--believes",
     "ember:warmth=warm",
   );
+  // M14: a far well both twins have, which the second alone makes secret; and, beside the party,
+  // the second's secret nook by the square with a way into it, and a hidden way from the inn to
+  // the far tor
+  await must(
+    "add",
+    "place",
+    "Sunken Well",
+    "--id",
+    "sunkwell",
+    "--exit",
+    "ford:30",
+  );
+  if (t === "b") {
+    await must("hide", "sunkwell");
+    await must(
+      "add",
+      "place",
+      "Smugglers Nook",
+      "--id",
+      "nook",
+      "--gm",
+      "--exit",
+      "square:3",
+    );
+    await must("exit", "square", "nook", "--minutes", "3");
+    await must("exit", "lantern-inn", "tor", "--minutes", "9", "--gm");
+  }
 };
 
 /**
@@ -2281,6 +2379,9 @@ const UNSEEN_VIEWS = (ids: Ids): string[][] => [
     "pell",
     "ring",
     "bell",
+    "nook",
+    "sunken",
+    "tor",
   ].map((w) => ["search", w]),
 ];
 

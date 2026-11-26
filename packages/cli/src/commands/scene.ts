@@ -169,8 +169,8 @@ function sceneText(v: SceneShown): string {
           .map((x) => {
             const words = [
               ...(x.minutes !== null ? [`${x.minutes} min`] : []),
-              ...(x.way ? [x.way] : []),
-              ...(x.crossing ? [x.crossing] : []),
+              ...(x.waykind ? [x.waykind] : []),
+              ...(x.waycrossing ? [x.waycrossing] : []),
             ].join(", ");
             return `${ref(x)}${words ? ` (${words})` : ""}${"hidden" in x && x.hidden ? " [hidden way]" : ""}`;
           })

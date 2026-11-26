@@ -1,5 +1,5 @@
 // M14 parts 2 and 3: travel by the kind of way and the weather, and supplies spent on the road.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
@@ -26,12 +26,12 @@ const code = async (dir: string, ...args: string[]) =>
       | { code?: string }
       | undefined
   )?.code;
-const clock = async (dir: string) =>
-  (
-    JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8")) as {
-      clock: number;
-    }
-  ).clock;
+const clock = async (dir: string) => {
+  const file = join(dir, ".bardo/state.json");
+  return existsSync(file)
+    ? (JSON.parse(readFileSync(file, "utf8")) as { clock: number }).clock
+    : 0;
+};
 const campaign = async (on = true) => {
   const dir = copyExample();
   made.push(join(dir, ".."));
@@ -104,6 +104,27 @@ describe("the per-leg step (travel/leg.ts)", () => {
     });
     expect(tuned.minutes).toBe(40);
   });
+});
+
+describe("an older campaign", () => {
+  it("a format-1 campaign travels as it did: no module, no weather, no supplies, the stored minutes", async () => {
+    const { copyShippedExample } = await import("./helpers.ts");
+    const dir = copyShippedExample();
+    made.push(join(dir, ".."));
+    const before = await clock(dir);
+    const r = await json(dir, "travel", "wren", "tamsin", "--to", "old-mill");
+    expect((await clock(dir)) - before).toBe(20);
+    expect(r.data.supplySpent).toBeUndefined();
+    expect(JSON.stringify(r.data.legs)).not.toMatch(/waykind|weather/);
+    const state = JSON.parse(
+      readFileSync(join(dir, ".bardo/state.json"), "utf8"),
+    );
+    expect(state.weather).toBeUndefined();
+    expect(state.supplied).toBeUndefined();
+    expect(
+      (await ok(dir, "route", "wren", "--to", "lantern-inn")).stdout,
+    ).toContain("2 leg(s), 20 min");
+  }, 60_000);
 });
 
 describe("travel by road and weather", () => {
@@ -232,7 +253,7 @@ describe("supplies", () => {
     const dir = await stocked(5);
     const first = await json(dir, "travel", "wren", "tamsin", "--to", "ford");
     expect(rations(dir)).toBe(4);
-    expect(first.data.supplies).toMatchObject({ days: 1 });
+    expect(first.data.supplySpent).toMatchObject({ supplyDays: 1 });
     await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
     expect(rations(dir)).toBe(4);
     await ok(dir, "time", "advance", "1d");

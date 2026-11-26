@@ -147,6 +147,7 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   route: VIEW,
   weather: VIEW,
   "weather set": REPLY,
+  map: VIEW,
   // M12: a party character made by rule: the party's, with no secret form
   create: NONE,
   // M12: the players module is the table's: nothing in it is secret

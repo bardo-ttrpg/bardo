@@ -73,6 +73,7 @@ export * from "./playerView/draft.ts";
 export * from "./playerView/fight.ts";
 export * from "./playerView/history.ts";
 export * from "./playerView/known.ts";
+export * from "./playerView/map.ts";
 export * from "./playerView/reply.ts";
 export * from "./playerView/rerolls.ts";
 export * from "./playerView/scene.ts";

@@ -98,6 +98,21 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 - A change to a value a view believed already, from a change it saw, is no news: its sight holds none, so it reads as if the change never was (a set or a bond that differs only from a truth the view never saw).
 - With the factions module off, factions and every bond and membership toward one are hidden from the views that show bonds; their files are kept, and they come back when it is switched on. History keeps its lines.
 
+## Hidden ways
+
+- A **hidden way** (an exit marked hidden) and every exit into a **secret place** are in no player view until one of the view's characters holds a live claim that discovered it: `link:<from>.<to>` for the exit, `place:<id>` for the place. Not in the scene's exits, the sheets, search, the brief, a route, a travel option or the map; the entities a view knows (commands/known.ts) leave them out too.
+- A **discovery** (`bardo discover`) teaches everyone standing where it is found, characters and NPCs, as claims. Its line shows to those there; the sight of each viewer whose characters learned something names what (`discovered`). `tell` passes a discovery on as it passes any claim, and the listener's views then show the way. A secret place is known once discovered; standing in one makes it no less secret to anyone else.
+- An exit's change (`bardo exit`) is seen by those standing where it leaves from; a hidden one's, or one into a secret place, by nobody. `hide` and `add place --gm` are seen by nobody. Hiding what the party has seen is refused: a view never loses what it saw.
+- `move` and `travel` take a party character only by ways every party character on the move has discovered. The party's refusal reads as if the way were not there (no exit, no route, no such place); the GM's (`--gm-reply`) is `HIDDEN_WAY`. NPCs may take any way.
+- Hidden flags in the files are read whether or not the exploration module is on: hiding is secrecy, and secrecy is the core's.
+
+## Travel, weather and supplies
+
+- The weather is seen by those who stand under it. A change of the weather (`bardo weather set`) shows to those at the places it changes; one where no party character stands is in no player view, route or reply, until they stand there.
+- `bardo route` plans by the weather the party can see: where it stands, now. Later legs read "weather ahead unknown" and are timed in fair weather. The travel reply shows each leg's weather as they lived it.
+- The party's **supplies** are counters of the stock the supplies rule names: a party character's, or a thing one of them carries, are the party's, under the rule for counters. A stock someone else carries changes counters that are the GM's: no player line, reply or warning shows them. That the party set out without its stock it knows.
+- **The map** (`bardo map`) is worked out from the present when it is read: the places the view knows, those its sight log says it has been to, and the exits it sees from each place it has been to or stands at, with the hidden ways its characters discovered. Its picture (`--svg`) is drawn from the same view and seeded from the campaign, so it holds nothing the text does not.
+
 ## The table
 
 - The **limits** (lines and veils) are the table's: every view shows them, first, and every view reads each change to them.

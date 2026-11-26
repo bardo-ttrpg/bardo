@@ -343,7 +343,7 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo move <ids...> --to <place> [--force --reason] [--gm-reply]` | Move along one exit; the clock runs for the leg. |
 | `bardo travel <ids...> --to <place> [--by <mode>] [--gm-reply]` | Travel by the shortest route; the clock runs for every leg. |
 | `bardo route <ids...> --to <place> [--by <mode>] [--gm]` | Plan a journey without making it: its legs and their times. |
-| `bardo exit <from> <to> [--minutes <n>] [--both] [--remove] [--kind road\|trail\|river] [--crossing ford\|bridge\|ferry\|pass] [--gm] [--reason] [--gm-reply]` | Add, change or remove an exit; those at either end see it (`--gm`: a hidden way). |
+| `bardo exit <from> <to> [--minutes <n>] [--both] [--remove] [--kind road\|trail\|river] [--crossing ford\|bridge\|ferry\|pass] [--gm] [--reason] [--gm-reply]` | Add, change or remove an exit; those where it leaves from see it (`--gm`: a hidden way). |
 | `bardo counter <id> <name> <+n\|-n\|=n> [--reason]` | Change a counter (hp, stress, ammo); reports 0 or below. |
 | `bardo condition <id> add\|remove <name> [--for <duration>]` | Add or remove a condition; `--for 10m` or `--for 2r` (its holder in the running fight) makes it end by itself. |
 | `bardo set <id> key=value... [--secret] [--unset <key>]... [--reveal <key>]... [--gm] [--reason] [--gm-reply]` | Set, change, unset or reveal facts after creation; whoever is there sees the open changes. |
@@ -454,7 +454,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `NOTHING_HIDDEN` | 2 | There is nothing hidden there to discover: the way or place is in plain sight, or they know it already. |
 | `PARTY_KNOWS` | 2 | The party has seen that way or place already, so it cannot be hidden from them now. Hide only what no party character has seen. |
 | `NOT_SVG` | 2 | bardo map --svg writes only a .svg file inside the campaign folder (not in .bardo/), and never over a file that is not an SVG. |
-| `UNKNOWN_WEATHER` | 2 | That weather is not one of the world pack's weather kinds (bardo world pack lists them). |
+| `UNKNOWN_WEATHER` | 2 | That weather is not one of the world pack's kinds of weather: the refusal lists them. |
 | `NOT_HERE` | 2 | A combatant is not at the fight's place, or a newcomer to fight join is not where someone in the fight stands. Move them first, or use fight start or fight join --force --reason for story fiat. |
 | `FIGHT_ACTIVE` | 2 | A fight is already running. End it first (bardo fight end). |
 | `NO_FIGHT` | 2 | No fight is running. |

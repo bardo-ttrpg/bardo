@@ -37,6 +37,12 @@ const PLAYER_VIEWS = [
   ["brief", "--long"],
   ["search", "cellar"],
   ["search", "vault"],
+  ["route", "wren", "--to", "square"],
+  ["route", "wren", "tamsin", "--to", "old-mill"],
+  ["map"],
+  ["map", "--as", "tamsin"],
+  ["map", "--svg", "twin.svg"],
+  ["weather"],
   ["session", "draft"],
 ];
 const views = async (dir: string) => {
@@ -52,6 +58,8 @@ const views = async (dir: string) => {
           .replace(/\bev-\d+/g, "ev-N")
           .replace(/^(\s*)\d+ (?=[a-z])/gm, "$1N "),
       );
+  // the map's picture, too (written by map --svg above)
+  out.push(readFileSync(join(dir, "twin.svg"), "utf8"));
   return out;
 };
 
@@ -208,6 +216,28 @@ describe("hidden ways and secret places", () => {
     await ok(b, "discover", "cellar", "--by", "wren");
     expect((await ok(b, "scene")).stdout).toContain("Cellar");
   }, 240_000);
+
+  it("check names a secret that is a word exploration now prints (a kind of way) as no longer hideable", async () => {
+    const dir = await campaign();
+    await ok(
+      dir,
+      "add",
+      "npc",
+      "Guide",
+      "--at",
+      "square",
+      "--text",
+      "x",
+      "--secret",
+      "s=trail",
+    );
+    const w = (
+      ((await ok(dir, "check", "--json")).json?.data ?? { warnings: [] }) as {
+        warnings: { code: string; path?: string }[];
+      }
+    ).warnings.filter((x) => x.path?.includes("guide"));
+    expect(w.map((x) => x.code)).toContain("SECRET_NOW_UNHIDEABLE");
+  }, 60_000);
 
   it("an older campaign's hidden: line on a thing stays an unknown line, as before", async () => {
     const dir = await campaign();

@@ -473,6 +473,19 @@ export function checkCampaign(input: CheckInput): CheckReport {
           `The file name does not match its id${at(f.text, /^id:/)}.`,
           f.path,
         );
+      // the stock the supplies are counters of: a thing or a character there is
+      if (
+        g.ok &&
+        "stock" in g.rule &&
+        kindOf(g.rule.stock) !== "thing" &&
+        kindOf(g.rule.stock) !== "character" &&
+        kindOf(g.rule.stock) !== "npc"
+      )
+        warn(
+          "UNKNOWN_REFERENCE",
+          `The supplies rule's stock names no thing or character${at(f.text, /^stock:/)}: no journey spends any.`,
+          f.path,
+        );
       if (kind === "supplies" && growthFiles.supplies++ === 1)
         err(
           "BAD_RULE",

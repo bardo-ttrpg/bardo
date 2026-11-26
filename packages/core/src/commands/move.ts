@@ -108,8 +108,8 @@ const movedView = (
           to: lens.display(l.to),
           minutes: l.scaled,
           arrive: l.arrive,
-          ...(l.kind ? { way: l.kind } : {}),
-          ...(l.crossing ? { crossing: l.crossing } : {}),
+          ...(l.kind ? { waykind: l.kind } : {}),
+          ...(l.crossing ? { waycrossing: l.crossing } : {}),
           ...(l.weather ? { weather: l.weather } : {}),
         })),
       }
@@ -136,9 +136,9 @@ export const travelView = (o: TravelOutput, lens: Lens, knew?: Knew) => ({
   // the party's own supplies are the party's to read; anyone else's counters, the GM's
   ...(o.supplies && (o.supplies.party || lens.kind === "gm")
     ? {
-        supplies: {
-          stock: lens.display(o.supplies.stock),
-          days: o.supplies.days.length,
+        supplySpent: {
+          supplyStock: lens.display(o.supplies.stock),
+          supplyDays: o.supplies.days.length,
           counters: o.supplies.counters,
         },
       }
@@ -766,8 +766,8 @@ export const routeView = (o: RouteOutput, lens: Lens) => ({
     to: lens.display(l.to),
     minutes: l.scaled,
     arrive: l.arrive,
-    ...(l.kind ? { way: l.kind } : {}),
-    ...(l.crossing ? { crossing: l.crossing } : {}),
+    ...(l.kind ? { waykind: l.kind } : {}),
+    ...(l.crossing ? { waycrossing: l.crossing } : {}),
     ...(l.weather ? { weather: l.weather } : {}),
     ...(l.weatherUnknown ? { weatherUnknown: true as const } : {}),
   })),

@@ -81,8 +81,8 @@ export function playerScene(
     exits: s.exits.map((x) => ({
       ...ref(x),
       minutes: x.minutes,
-      ...(x.way === undefined ? {} : { way: x.way }),
-      ...(x.crossing === undefined ? {} : { crossing: x.crossing }),
+      ...(x.way === undefined ? {} : { waykind: x.way }),
+      ...(x.crossing === undefined ? {} : { waycrossing: x.crossing }),
     })),
     present: s.present.map((p) => {
       const bonds = bondsIn(p.bonds ?? {}, view.party ?? [], hide)

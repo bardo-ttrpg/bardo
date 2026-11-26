@@ -477,3 +477,25 @@ export interface PresentFight {
   /** The side still standing alone, when one is. */
   readonly standing?: string;
 }
+
+/** What a view's map holds (playerView/map.ts reads it): ids only, resolved as the view names them. */
+export interface PresentMap {
+  readonly places: readonly {
+    readonly id: string;
+    /** One of the view's characters stands there. */
+    readonly here: boolean;
+    /** One of them has been there (its sight log), or stands there. */
+    readonly visited: boolean;
+    /** The GM's map: a secret place. */
+    readonly hidden?: true;
+  }[];
+  readonly ways: readonly {
+    readonly from: string;
+    readonly to: string;
+    readonly minutes: number | null;
+    readonly way?: string;
+    readonly crossing?: string;
+    /** The GM's map: a hidden way. */
+    readonly hidden?: true;
+  }[];
+}

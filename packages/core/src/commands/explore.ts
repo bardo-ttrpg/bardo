@@ -12,7 +12,7 @@ import { type Claim, eventId, type Ref } from "../knowledge/knowledge.ts";
 import { isModuleOn, moduleOffRefusal } from "../modules/enabled.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { peopleAt } from "../world/perception.ts";
-import { exitWords, wayId, wayKnowledge } from "../world/ways.ts";
+import { exitWords, isHiddenWay, wayId, wayKnowledge } from "../world/ways.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { type FileWrite, type Plan, plan, validLine } from "./plan.ts";
@@ -70,8 +70,8 @@ export interface ExitOutput {
 
 /**
  * Adds, changes or removes the exit from one place to another (and the way back, with --both).
- * A public exit's change is seen by everyone standing at either end; a hidden one (`--gm`, or an
- * exit already hidden) by nobody. Hiding an exit the party has seen is refused (PARTY_KNOWS):
+ * A public exit's change is seen by everyone standing where it leaves from; a hidden one (`--gm`,
+ * an exit already hidden, or one into a secret place) by nobody. Hiding an exit the party has seen is refused (PARTY_KNOWS):
  * what a view has seen it keeps.
  */
 export function decideExit(
@@ -161,7 +161,8 @@ export function decideExit(
       ...(crossing === undefined || crossing === "none" ? {} : { crossing }),
       ...(input.gm || was?.hidden ? { hidden: true as const } : {}),
     };
-    hidden ||= exit.hidden === true;
+    // an exit into a secret place is a hidden way too (world/ways.ts)
+    hidden ||= isHiddenWay(world.entities, exit);
     action ??= was ? "change" : "add";
     if (was) action = action === "add" ? "add" : "change";
     changes.push({
@@ -179,14 +180,14 @@ export function decideExit(
     made.push({ from: place.header.id, ...exit });
   }
   const standing = standingAt(world.entities, world.calendar, ctx.minute);
-  // a public way is seen by those at either end; a hidden one by nobody
+  // a public way is seen by those where it leaves from (both ends, with the way back); a hidden
+  // one by nobody
   const witnesses = hidden
     ? []
     : [
-        ...new Set([
-          ...peopleAt(from.header.id, standing),
-          ...peopleAt(to.header.id, standing),
-        ]),
+        ...new Set(
+          pairs.flatMap(([place]) => peopleAt(place.header.id, standing)),
+        ),
       ].sort();
   const verb =
     action === "remove"

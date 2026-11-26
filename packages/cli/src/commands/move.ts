@@ -150,14 +150,14 @@ export const move = Command.make(
 
 /** A leg's way and weather as the travel reply and route read them: `, trail, ford, in rain (travel 75%)`. */
 export const legWords = (l: {
-  readonly way?: string;
-  readonly crossing?: string;
+  readonly waykind?: string;
+  readonly waycrossing?: string;
   readonly weather?: { readonly name: string; readonly travelPercent: number };
   readonly weatherUnknown?: true;
 }) =>
   [
-    ...(l.way ? [l.way] : []),
-    ...(l.crossing ? [l.crossing] : []),
+    ...(l.waykind ? [l.waykind] : []),
+    ...(l.waycrossing ? [l.waycrossing] : []),
     ...(l.weather
       ? [`in ${l.weather.name} (travel ${l.weather.travelPercent}%)`]
       : []),
@@ -230,9 +230,9 @@ export const travel = Command.make(
                 (l, n) =>
                   `  leg ${n + 1}: ${l.from.name} to ${l.to.name}, ${l.minutes} min${legWords(l)} (arrive ${l.arrive.text})`,
               ),
-              ...(d.supplies
+              ...(d.supplySpent
                 ? [
-                    `Supplies (${d.supplies.stock.name}, ${d.supplies.days} day(s)): ${d.supplies.counters.map((c) => `${c.counter} ${c.before} to ${c.after}`).join(", ")}.`,
+                    `Supplies (${d.supplySpent.supplyStock.name}, ${d.supplySpent.supplyDays} day(s)): ${d.supplySpent.counters.map((c) => `${c.counter} ${c.before} to ${c.after}`).join(", ")}.`,
                   ]
                 : []),
               ...firedLines(d),

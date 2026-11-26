@@ -304,9 +304,8 @@ export const MODULES: readonly ModuleSpec[] = [
     ],
     words: words(
       "road trail river ford bridge ferry pass discover hide route map",
-      "waykind waycrossing wayweather wayslowed discovered discoveredways discoveredplaces",
-      "mapplaces mapways mapplace mapway maphere mapsvg weathertoday weatherdays weatherset",
-      "supplystock supplyspent supplyleft supplyshort supplylow supplydays",
+      "waykind waycrossing wayback weatherunknown weatherdays supplyspent supplystock supplydays",
+      "foundway foundplace learnedby mapplaces mapways maphere mapvisited mapsvg",
     ),
   },
   {

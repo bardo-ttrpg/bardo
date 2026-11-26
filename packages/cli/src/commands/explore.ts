@@ -32,6 +32,7 @@ import { viewLens } from "../lens.ts";
 import { legWords } from "./move.ts";
 import {
   calendarOf,
+  clockNow,
   gmFlag,
   gmMark,
   gmReplyFlag,
@@ -153,9 +154,14 @@ export const exit = Command.make(
             : (yield* partyReply(store, lens, r.seq, "exit")).unseen;
         const o = r.plan.output;
         const data = seen ?? {
-          ...o,
+          action: o.action,
           from: lens.display(o.from),
           to: lens.display(o.to),
+          minutes: o.exits[0]?.minutes ?? null,
+          ...(o.exits[0]?.kind ? { waykind: o.exits[0].kind } : {}),
+          ...(o.exits[0]?.crossing ? { waycrossing: o.exits[0].crossing } : {}),
+          ...(o.exits.length > 1 ? { wayBack: true as const } : {}),
+          hidden: o.hidden,
         };
         return {
           command: "exit",
@@ -165,7 +171,7 @@ export const exit = Command.make(
           text: (d) =>
             isUnseen(d)
               ? unseenText(d)
-              : `${d.action === "remove" ? "Removed" : d.action === "add" ? "Added" : "Changed"} the exit from ${d.from.name} to ${d.to.name}${o.exits.length > 1 ? " and back" : ""}${d.action !== "remove" && o.exits[0] && exitWords(o.exits[0]) ? ` (${exitWords(o.exits[0])})` : ""}${o.hidden ? ": a hidden way, which no player view shows until a character discovers it" : ""}.`,
+              : `${d.action === "remove" ? "Removed" : d.action === "add" ? "Added" : "Changed"} the exit from ${d.from.name} to ${d.to.name}${d.wayBack ? " and back" : ""}${d.action !== "remove" && o.exits[0] && exitWords(o.exits[0]) ? ` (${exitWords(o.exits[0])})` : ""}${d.hidden ? ": a hidden way, which no player view shows until a character discovers it" : ""}.`,
         } satisfies Shown<typeof data | UnseenReply>;
       }),
     ),
@@ -278,12 +284,13 @@ export const discover = Command.make(
           (id) => lens.kind === "gm" || config.party.includes(id),
         );
         const data = seen ?? {
-          ...o,
           by: o.by === null ? null : lens.display(o.by),
           at: lens.display(o.at),
           from: o.from === null ? null : lens.display(o.from),
           to: lens.display(o.to),
-          learners: learners.map((id) => lens.display(id)),
+          foundWay: o.way,
+          foundPlace: o.place,
+          learnedBy: learners.map((id) => lens.display(id)),
         };
         return {
           command: "discover",
@@ -293,7 +300,7 @@ export const discover = Command.make(
           text: (d) =>
             isUnseen(d)
               ? unseenText(d)
-              : `${d.by?.name ?? "The party"} found ${d.way && d.from ? `a hidden way from ${d.from.name} to ${d.to.name}` : `the secret place ${d.to.name}`}.${d.learners.length ? ` Learned by: ${d.learners.map((l) => l.name).join(", ")}.` : ""}`,
+              : `${d.by?.name ?? "The party"} found ${d.foundWay && d.from ? `a hidden way from ${d.from.name} to ${d.to.name}` : `the secret place ${d.to.name}`}.${d.learnedBy.length ? ` Learned by: ${d.learnedBy.map((l) => l.name).join(", ")}.` : ""}`,
         } satisfies Shown<typeof data | UnseenReply>;
       }),
     ),
@@ -452,8 +459,11 @@ const weatherSet = Command.make(
         const seen = (yield* partyReply(store, lens, r.seq, "weather")).unseen;
         const o = r.plan.output;
         const data = seen ?? {
-          ...o,
+          kind: o.kind,
+          text: o.text,
+          travelPercent: o.travelPercent,
           at: o.at === null ? null : o.at.map((id) => lens.display(id)),
+          clock: yield* clockNow(store),
           witnesses: o.witnesses
             .filter((id) => lens.kind === "gm" || config.party.includes(id))
             .map((id) => lens.display(id)),
@@ -529,7 +539,7 @@ export const weather = Command.make(
           view: gm ? "gm" : "party",
           places: places.map((p) => ({
             place: lens.display(p),
-            days: Array.from({ length: days ?? 1 }, (_, i) => {
+            weatherDays: Array.from({ length: days ?? 1 }, (_, i) => {
               const sky = skyAt(w.world, engine, p, engine.clock + i * perDay);
               return {
                 day: Math.floor(engine.clock / perDay) + i + 1,
@@ -548,7 +558,7 @@ export const weather = Command.make(
               ? "The party stands at no place."
               : d.places
                   .flatMap((p) =>
-                    p.days.map(
+                    p.weatherDays.map(
                       (x, i) =>
                         `${i === 0 ? `${p.place.name}: ` : `  day ${x.day}: `}${x.weather ? `${x.weather.text} (travel ${x.weather.travelPercent}%)` : "fair, as far as anyone knows (no world weather, none set)"}`,
                     ),

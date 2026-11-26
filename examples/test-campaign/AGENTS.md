@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:3995802c6dba7e0dd47f1872be62a01ced65be9c13cf7771feb6ba37fe0098a0 -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:db7cc23c4c496513a7369dbe513018177e1106df4f6b521a2e6696b0f0d4422a -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -301,7 +301,7 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo move <ids...> --to <place> [--force --reason] [--gm-reply]` | Move along one exit; the clock runs for the leg. |
 | `bardo travel <ids...> --to <place> [--by <mode>] [--gm-reply]` | Travel by the shortest route; the clock runs for every leg. |
 | `bardo route <ids...> --to <place> [--by <mode>] [--gm]` | Plan a journey without making it: its legs and their times. |
-| `bardo exit <from> <to> [--minutes <n>] [--both] [--remove] [--reason] [--gm-reply]` | Add, change or remove an exit; those at either end see it. |
+| `bardo exit <from> <to> [--minutes <n>] [--both] [--remove] [--reason] [--gm-reply]` | Add, change or remove an exit; those where it leaves from see it. |
 | `bardo counter <id> <name> <+n\|-n\|=n> [--reason]` | Change a counter (hp, stress, ammo); reports 0 or below. |
 | `bardo condition <id> add\|remove <name> [--for <duration>]` | Add or remove a condition; `--for 10m` or `--for 2r` (its holder in the running fight) makes it end by itself. |
 | `bardo set <id> key=value... [--secret] [--unset <key>]... [--reveal <key>]... [--gm] [--reason] [--gm-reply]` | Set, change, unset or reveal facts after creation; whoever is there sees the open changes. |

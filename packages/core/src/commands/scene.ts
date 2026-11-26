@@ -232,8 +232,8 @@ export interface PlaceScene {
     | null;
   readonly exits: readonly (SceneRef & {
     readonly minutes: number | null;
-    readonly way?: string;
-    readonly crossing?: string;
+    readonly waykind?: string;
+    readonly waycrossing?: string;
     /** The GM view's: a hidden way (world/ways.ts). */
     readonly hidden?: true;
   })[];
@@ -394,8 +394,8 @@ function placeScene(
       return {
         ...(to ? ref(to) : { ...lens.display(x.to), kind: "place" }),
         minutes: x.minutes,
-        ...(x.kind ? { way: x.kind } : {}),
-        ...(x.crossing ? { crossing: x.crossing } : {}),
+        ...(x.kind ? { waykind: x.kind } : {}),
+        ...(x.crossing ? { waycrossing: x.crossing } : {}),
         ...(gm && isHiddenWay(entities, x) ? { hidden: true as const } : {}),
       };
     }),
