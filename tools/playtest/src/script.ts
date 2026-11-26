@@ -18,6 +18,11 @@ export interface Turn {
   readonly approves?: Approves;
   /** The scripted GM's commands for this line: bardo arguments, without --campaign. */
   readonly scripted: readonly (readonly string[])[];
+  /**
+   * Files the scripted GM writes before its commands, by path in the campaign, as an agent
+   * writes a rule file from the rulebook in its own words: a `rules/<id>.md` path only.
+   */
+  readonly writes?: Readonly<Record<string, string>>;
 }
 
 export interface AssertConfig {
@@ -96,6 +101,13 @@ export interface AssertConfig {
    * shows on a character's sheet; and the script's goals were played.
    */
   readonly people?: boolean;
+  /**
+   * Players, safety and growth (M12): an advance changed exactly what the advancement rule
+   * gives, the paused game changed nothing but what a pause allows, a handout's text is in no
+   * other character's view, the limits head the brief, the spotlight names the quieter player,
+   * and the script's goals were played.
+   */
+  readonly players?: boolean;
 }
 
 export interface Script {
@@ -135,6 +147,7 @@ const ASSERT_KEYS = new Set([
   "story",
   "storyCovered",
   "people",
+  "players",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */
@@ -174,6 +187,17 @@ export function validateScript(s: unknown): string[] {
         out.push(
           `turns[${i}].approves: a list of rule ids, or "*" in a rulebook script`,
         );
+      if (
+        t?.writes !== undefined &&
+        (typeof t.writes !== "object" ||
+          t.writes === null ||
+          !Object.entries(t.writes).every(
+            ([path, text]) =>
+              /^rules\/[a-z][a-z0-9_-]{0,63}\.md$/.test(path) &&
+              typeof text === "string",
+          ))
+      )
+        out.push(`turns[${i}].writes: rules/<id>.md paths and their text`);
       if (
         Array.isArray(t?.scripted) &&
         t.scripted.some(

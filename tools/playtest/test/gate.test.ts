@@ -57,6 +57,13 @@ describe("the class of every assertion", () => {
       "world-seeded": "agent",
       "pack-changed": "agent",
       "people-covered": "agent",
+      // M12: players, safety and growth: Bardo's, but the goals
+      "advance-exact": "bardo",
+      "paused-refused": "bardo",
+      "handout-private": "bardo",
+      "limits-head-brief": "bardo",
+      "spotlight-quieter": "bardo",
+      "players-covered": "agent",
       "npc-routine": "agent",
       travelled: "agent",
       "rules-drafted": "agent",

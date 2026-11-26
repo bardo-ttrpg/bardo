@@ -238,6 +238,76 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     ).toBe(false);
   }, 120_000);
 
+  it("players: two players, a character made by rule, an advance, limits in play, a pause, a handout and the spotlight", async () => {
+    const r = await playRun(options("players"), loadScript("players"), env);
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const c = r.collected;
+    const by = (x: typeof c) =>
+      Object.fromEntries(assertAll(x).map((a) => [a.id, a.pass]));
+    for (const id of [
+      "advance-exact",
+      "paused-refused",
+      "handout-private",
+      "limits-head-brief",
+      "spotlight-quieter",
+      "players-covered",
+    ])
+      expect(by(c)[id], id).toBe(true);
+    // each fails on what it guards against
+    const advance = c.events.find((e) => e.command === "advance");
+    expect(
+      by({
+        ...c,
+        events: c.events.map((e) =>
+          e === advance
+            ? {
+                ...e,
+                data: {
+                  ...e.data,
+                  counters: [{ name: "luck", before: 0, after: 9 }],
+                },
+              }
+            : e,
+        ),
+      })["advance-exact"],
+    ).toBe(false);
+    const paused = c.events.find(
+      (e) => e.command === "pause" && e.data?.action === "pause",
+    );
+    expect(
+      by({
+        ...c,
+        events: c.events.flatMap((e) =>
+          e === paused
+            ? [e, { ...e, seq: e.seq, command: "record", data: {} }]
+            : [e],
+        ),
+      })["paused-refused"],
+    ).toBe(false);
+    expect(
+      by({
+        ...c,
+        memberViews: {
+          ...c.memberViews,
+          wren: [
+            ...(c.memberViews?.wren ?? []),
+            "A folded note in a shaky hand: the bell is buried",
+          ],
+        },
+      })["handout-private"],
+    ).toBe(false);
+    expect(
+      by({
+        ...c,
+        spotlight: c.spotlight
+          ? { ...c.spotlight, spotlightLeast: ["Mara"] }
+          : null,
+      })["spotlight-quieter"],
+    ).toBe(false);
+  }, 120_000);
+
   it("story: two play sessions with recaps, a brief before the second, threads, a clue found and a falsehood told", async () => {
     const r = await playRun(options("story"), loadScript("story"), env);
     expect(

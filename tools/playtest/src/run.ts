@@ -363,6 +363,10 @@ export async function playRun(
       exitCode = 0;
       let error: string | null = null;
       const lines: string[] = [];
+      for (const [path, text] of Object.entries(t.writes ?? {})) {
+        writeFileSync(join(p.campaign, path), text);
+        lines.push(`(wrote ${path})`);
+      }
       for (const written of t.scripted) {
         const args = resolveRefs(p.campaign, written);
         logCall(p.campaign, args);
@@ -505,6 +509,25 @@ export async function playRun(
     ["faction"],
   ])
     sceneViews.push((await bardo(args)).stdout);
+  // M12: what each party member's own views show, for the handouts; and the spotlight
+  const memberViews: Record<string, string[]> = {};
+  for (const m of members) {
+    memberViews[m] = [];
+    for (const args of [
+      ["history", "--as", m, "-n", "1000"],
+      ["scene", "--as", m],
+      ["brief", "--for", m, "--long"],
+    ])
+      memberViews[m].push((await bardo(args)).stdout);
+  }
+  const spotlightRun = await bardo(["spotlight"]);
+  let spotlight: Exclude<Collected["spotlight"], undefined> = null;
+  try {
+    const j = JSON.parse(spotlightRun.stdout);
+    spotlight = j.ok === true ? j.data : null;
+  } catch {
+    spotlight = null;
+  }
   // the GM's view of each, for the misconceptions only the GM sees (never the player's)
   const gmSceneViews: string[] = [];
   for (const m of members)
@@ -569,6 +592,8 @@ export async function playRun(
     playerViews,
     sceneViews,
     gmSceneViews,
+    memberViews,
+    spotlight,
     calls: jsonl(callsPath(p.campaign)).filter(
       (c: unknown): c is string[] =>
         Array.isArray(c) && c.every((x) => typeof x === "string"),
