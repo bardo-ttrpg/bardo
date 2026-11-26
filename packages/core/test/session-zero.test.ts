@@ -687,3 +687,68 @@ describe("M12: the setup gate for safety, growth and the players", () => {
     ).toBe(false);
   });
 });
+
+describe("M13: the setup gate for gear, items and money", () => {
+  // Building, and so open in setup: the currencies are the world pack's, written before play (no
+  // event); the starting gear is add thing --at a character or a container, and a give to a party
+  // character or into a container one of them carries, which is character creation (give's
+  // creation test reads the container's holder); a starting purse is a counter's first =n on a
+  // party character, under the counter's own creation rule.
+  // Play: equipping, rolling an item, paying, buying and selling are things happening in the story.
+  const GATES: Readonly<Record<string, string>> = {
+    "equip/equip": "play",
+    "equip/unequip": "play",
+    "item/roll": "play",
+    "pay/*": "play",
+    "buy/*": "play",
+    "sell/*": "play",
+  };
+  it("pins each kind's side", () => {
+    for (const [key, gate] of Object.entries(GATES)) {
+      const [command = "", action = ""] = key.split("/");
+      const spec = EVENT_SPECS.find(
+        (k) => k.command === command && k.action === action,
+      );
+      expect(spec?.gate, key).toBe(gate);
+    }
+  });
+  const inSetup = serializeSessionZero(newSessionZero());
+  const world = {
+    phase: "setup",
+    sessionZeroText: inSetup,
+    party: ["ash"],
+  } as const;
+  it("starting gear into a party character's pack, and a starting purse, are creation", () => {
+    expect(
+      setupGate("give", world, {
+        from: "camp",
+        fromKind: "place",
+        to: "pack",
+        toHolder: "ash",
+        forced: false,
+      }),
+    ).toBeNull();
+    expect(
+      setupGate("give", world, {
+        from: "camp",
+        fromKind: "place",
+        to: "pack",
+        forced: false,
+      })?.code,
+    ).toBe("SETUP_PENDING");
+    expect(
+      setupGate("counter", world, { id: "ash", name: "purse.mark", set: true }),
+    ).toBeNull();
+    for (const c of ["equip", "item", "pay", "buy", "sell"])
+      expect(
+        setupGate(
+          c,
+          world,
+          c === "item" || c === "equip"
+            ? { action: c === "item" ? "roll" : "equip" }
+            : {},
+        )?.code,
+        c,
+      ).toBe("SETUP_PENDING");
+  });
+});

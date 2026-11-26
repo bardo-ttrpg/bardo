@@ -84,6 +84,14 @@ Example: Wren's backpack is closed, with a letter inside. Tamsin, beside her, pe
 - A sheet lists what its character carries, with what lies inside each container they perceive (a closed one's too: they carry it), what is equipped and in which slot, each thing's conditions as the view believes them, and a thing's **value** only as the view knows it: an open `value` fact it saw set, or a secret value one of its characters learned. A `--gm` value is a secret change, as any fact's.
 - `bardo thing <id>` lists the lines of the events the view saw that name the thing: who held it and where it went, as it read them then. A thing the view never saw and does not perceive reads as an id nothing has.
 
+## Money
+
+- A **purse** is counters (`purse.<currency>`), under the rule for counters: a party character's are the party's, an NPC's the GM's. `bardo purse` of an NPC in a player view says it is not the party's to know, whatever it holds.
+- A **payment** (`pay`) is seen by those who perceive the payer or the payee. One of the two the view did not perceive reads `someone` (`someone paid Hollis 1g (Marks) [forced]`), and is made known to no one. Its `--reason` is the GM's, but where a party character pays or is paid.
+- A **trade** (`buy`, `sell`) is seen by those who perceive the trader. The goods' stack is a thing like any other; a stack sold whole lies in no place.
+- **Market prices** in a player view (`bardo market`) are those of the markets its characters stand at, today; and of the markets they went to (the visits of their sights) or were told of (a claim about the place), at the minute of that sight. The prices come from the world's public data at that minute; nothing the GM did since reaches them.
+- **Items rolled** (`item roll`) are seen by those who perceive the one who gets the item, or the place it lies at, who learn its rarity and value as facts; a `--gm` one by nobody. A thing worn to **broken** is a condition, seen by those who perceive the thing; an NPC's thing breaking in front of the party reads `Club is now broken`, with no counter, as a defeat does.
+
 ## Counters, conditions and facts
 
 - **A party character's own counters**, and those of a thing one of them carries, are the party's: the party sees every change to them but a `--gm` one, worded from the value it believed (`Wren: hp 6 to 4`).
