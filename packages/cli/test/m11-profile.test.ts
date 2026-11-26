@@ -113,6 +113,52 @@ describe("bardo profile", () => {
     expect(long.stdout + long.stderr).toContain("BAD_TEXT");
   }, 60_000);
 
+  it("a faction's refusal names a faction, and one the party never heard of reads as a missing id (review m11 P3-3)", async () => {
+    const twin = async (gm: boolean) => {
+      const dir = await campaign();
+      await bardoIn(dir, "module", "on", "factions");
+      expect(
+        (
+          await bardoIn(
+            dir,
+            "add",
+            "faction",
+            "The Red Hand",
+            "--id",
+            "red-hand",
+          )
+        ).code,
+      ).toBe(0);
+      if (gm) {
+        await bardoIn(
+          dir,
+          "add",
+          "faction",
+          "The Pale Court",
+          "--id",
+          "pale",
+          "--gm",
+        );
+        await bardoIn(dir, "profile", "pale", "--goal", "Rule the hills");
+      }
+      return dir;
+    };
+    const [a, b] = [await twin(true), await twin(false)];
+    const red = await bardoIn(a, "profile", "red-hand");
+    expect(red.stderr).toContain("A faction's profile is the GM's.");
+    for (const json of [[], ["--json"]]) {
+      const [ra, rb] = [
+        await bardoIn(a, "profile", "pale", ...json),
+        await bardoIn(b, "profile", "pale", ...json),
+      ];
+      expect(ra.code).toBe(rb.code);
+      expect(ra.stdout + ra.stderr).toBe(rb.stdout + rb.stderr);
+    }
+    expect((await bardoIn(a, "profile", "pale", "--gm")).stdout).toContain(
+      "Rule the hills",
+    );
+  }, 60_000);
+
   it("a party character's profile is the party's to read", async () => {
     const dir = await campaign();
     expect(

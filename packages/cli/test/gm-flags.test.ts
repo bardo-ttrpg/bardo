@@ -2,6 +2,7 @@
 // change is the GM's secret; nobody sees it". The flag that only shows the GM's full reply is
 // --gm-reply, and it changes nothing anyone sees. Read-only views keep --gm as their GM view.
 // This lists every command's GM flags, so neither meaning can drift onto the other's commands.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXIT_CODES } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
@@ -65,8 +66,9 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   roll: SECRET_REPLY,
   "table roll": SECRET_REPLY,
   set: SECRET_REPLY,
-  // M11: a profile is the GM's: --gm shows an NPC's
-  profile: VIEW,
+  // M11: a profile is the GM's: --gm shows an NPC's. A profile has no secret form, so on a change
+  // --gm is refused with the M10b hint, and --gm-reply is the GM's reply (review m11 P2-3)
+  profile: { gm: "view", reply: true },
   // M11: a bond's --gm is a secret change; without an attitude, bond shows bonds and --gm is the
   // GM's view of them
   bond: SECRET_REPLY,
@@ -206,6 +208,51 @@ describe("--gm on a change with no secret form is refused; --gm-reply changes no
     expect((await bardoIn(dir, "history")).stdout).toMatch(
       /condition: Wren is now tired/,
     );
+  }, 60_000);
+});
+
+describe("profile has no secret form (review m11 P2-3)", () => {
+  it("--gm on a change is refused with the hint and changes nothing; --gm-reply is the GM's reply", async () => {
+    const dir = copyExample();
+    made.push(join(dir, ".."));
+    const files = () =>
+      ["characters/wren.md", "npcs/hollis.md"].map((f) =>
+        readFileSync(join(dir, f), "utf8"),
+      );
+    const log = () => bardoBin(dir, ["history", "-n", "100", "--gm"]).stdout;
+    const [before, history] = [files(), log()];
+    for (const args of [
+      ["profile", "wren", "--motive", "Secretly serves the cult", "--gm"],
+      ["profile", "hollis", "--fear", "The cult", "--gm"],
+      ["profile", "wren", "--clear", "motive", "--gm"],
+    ]) {
+      const r = bardoBin(dir, [...args, "--json"]);
+      expect(r.code, args.join(" ")).toBe(EXIT_CODES.usage);
+      const error = (r.json?.error ?? {}) as {
+        code?: string;
+        message?: string;
+      };
+      expect(error.code).toBe("USAGE");
+      expect(error.message, args.join(" ")).toContain(GM_REPLY_HINT);
+      expect(bardoBin(dir, args).stderr).toContain("use --gm-reply");
+    }
+    expect(files()).toEqual(before);
+    expect(log()).toBe(history);
+    const r = bardoBin(dir, [
+      "profile",
+      "hollis",
+      "--fear",
+      "The cult",
+      "--gm-reply",
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/^GM VIEW \(spoilers\)/);
+    expect(r.stdout).toContain("fear: The cult");
+    expect(bardoBin(dir, ["profile", "hollis"]).code).not.toBe(0);
+    expect(bardoBin(dir, ["profile", "hollis", "--gm"]).stdout).toContain(
+      "fear: The cult",
+    );
+    expect(takesGmReply(command, ["bardo", "profile"])).toBe(true);
   }, 60_000);
 });
 

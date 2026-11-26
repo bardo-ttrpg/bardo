@@ -103,7 +103,7 @@ export const ERROR_CODES = {
   ],
   PROFILE_GM_ONLY: [
     "refusal",
-    "An NPC's profile is the GM's: show it with --gm, and never show that output to the player.",
+    "An NPC's or a faction's profile is the GM's: show it with --gm, and never show that output to the player.",
   ],
   BAD_PROFILE: [
     "refusal",

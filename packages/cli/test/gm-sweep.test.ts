@@ -303,6 +303,11 @@ const SWEEP: Readonly<Record<string, Case>> = {
     args: ["faction", "leave", "the-sickle", "tamsin"],
   },
   "profile --gm": { kind: "view", args: ["profile", "hollis", "--gm"] },
+  // a profile has no secret form: a change takes --gm-reply alone (review m11 P2-3)
+  "profile --gm-reply": {
+    kind: "reply",
+    args: ["profile", "hollis", "--fear", "a sickle"],
+  },
   "clock --gm": { kind: "view", args: ["clock", "--gm"] },
   "clock show --gm": {
     kind: "view",

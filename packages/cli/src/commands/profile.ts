@@ -10,7 +10,9 @@ import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
 import type { Success } from "../output.ts";
-import { gmMark, many, open, run } from "./shared.ts";
+import { GM_REPLY_HINT } from "../usage.ts";
+import { peopleView } from "./people.ts";
+import { gmMark, gmReplyFlag, many, open, run } from "./shared.ts";
 
 const FIELD_HELP: Readonly<Record<ProfileField, string>> = {
   personality: "How they are: their manner and temper",
@@ -65,13 +67,18 @@ export const profile = Command.make(
     clear: many("clear", "Remove a field (repeatable)"),
     gm: Flag.Boolean("gm").pipe(
       Flag.withDescription(
-        "GM view: show an NPC's profile, which is the GM's (never show it to the player)",
+        "GM view: show an NPC's or a faction's profile, which is the GM's (never show it to the player). Not on a change: a profile has no secret form",
       ),
       Flag.withDefault(false),
     ),
+    gmReply: gmReplyFlag,
   },
-  (input) =>
-    run(
+  (input) => {
+    const changing =
+      PROFILE_FIELDS.some((f) => Option.isSome(input[f])) ||
+      input.clear.length > 0;
+    const gm = changing ? input.gmReply : input.gm;
+    return run(
       Effect.gen(function* () {
         const store = yield* open;
         const entity = yield* store.entity(input.id);
@@ -82,16 +89,23 @@ export const profile = Command.make(
           if (Option.isSome(v)) set[f] = v.value;
         }
         const own = party.includes(input.id);
-        const full = input.gm || own;
-        const reading = Object.keys(set).length === 0 && !input.clear.length;
+        const reading = !changing;
+        // a profile has no secret form: an NPC's or a faction's is always the GM's, a party
+        // character's the party's, so a change takes no --gm (review m11 P2-3)
+        if (!reading && input.gm)
+          return yield* bardoError(
+            "USAGE",
+            `A profile has no secret form: an NPC's or a faction's is always the GM's, and a party character's is the party's. ${GM_REPLY_HINT}`,
+          );
+        const full = gm || own;
         const text = (v: Shown, changed: readonly string[]) =>
           gmMark(
-            input.gm ? "gm" : "party",
+            gm ? "gm" : "party",
             [
               reading
                 ? `${v.name} [${v.id}]: profile${v.party ? " (a party character's: the party's to read)" : " (GM only)"}`
                 : changed.length
-                  ? input.gm
+                  ? gm
                     ? `${v.name}'s profile: ${changed.join(", ")} changed.`
                     : `${v.name}'s profile changed.${v.party ? "" : " It is the GM's: no player view shows it (bardo profile <id> --gm does)."}`
                   : `Unchanged: ${v.name}'s profile already holds that.`,
@@ -99,17 +113,24 @@ export const profile = Command.make(
               ...(v.profileNotes ? v.profileNotes.map((t) => `  ${t}`) : []),
             ].join("\n"),
           );
-        if (reading && entity !== null && !full)
+        // a faction the view never heard of reads as an id nothing has, as faction show reads
+        // it (review m11 P3-3)
+        const unheard =
+          reading &&
+          !gm &&
+          entity?.header.kind === "faction" &&
+          !(yield* peopleView(store, { kind: "party" })).knowsOf(input.id);
+        if (reading && entity !== null && !full && !unheard)
           return yield* bardoError(
             "PROFILE_GM_ONLY",
-            "An NPC's profile is the GM's.",
+            `${entity.header.kind === "faction" ? "A faction's" : "An NPC's"} profile is the GM's.`,
             `Show it with bardo profile ${input.id} --gm, and never show that output to the player.`,
           );
         if (reading) {
-          if (entity === null || !hasProfile(entity.header.kind))
+          if (entity === null || unheard || !hasProfile(entity.header.kind))
             return yield* bardoError(
-              entity === null ? "UNKNOWN_ENTITY" : "NOT_A_CHARACTER",
-              entity === null
+              entity === null || unheard ? "UNKNOWN_ENTITY" : "NOT_A_CHARACTER",
+              entity === null || unheard
                 ? `Nothing has the id “${input.id}”.`
                 : `“${input.id}” is a ${entity.header.kind}: only characters, NPCs and factions have a profile.`,
             );
@@ -123,7 +144,7 @@ export const profile = Command.make(
               changed: [],
               party: own,
             },
-            input.gm,
+            gm,
           );
           return {
             command: "profile",
@@ -141,7 +162,7 @@ export const profile = Command.make(
           ),
         );
         const o = "noop" in r ? r.output : r.plan.output;
-        const d = shown(o, input.gm);
+        const d = shown(o, gm);
         return {
           command: "profile",
           revision: r.seq,
@@ -150,8 +171,9 @@ export const profile = Command.make(
           text: text(d, o.changed),
         } satisfies Success;
       }),
-      { gm: input.gm },
-    ),
+      { gm },
+    );
+  },
 ).pipe(
   Command.withDescription(
     "A person's profile: personality, motive, goal, fear, voice; the GM's (a party character's is the party's)",
