@@ -247,7 +247,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
       if (header.kind !== kind && folder === SHARED_FOLDER) {
         warn(
           "FACTIONS_FOLDER",
-          `factions/ is where the factions module keeps its factions, and this is a ${header.kind}, so Bardo skips it: move it to ${folderFor(header.kind)}/ to use it.`,
+          `factions/ is where the factions module keeps its factions, and this is ${header.kind === "npc" ? "an NPC" : `a ${header.kind}`}, so Bardo skips it: move it to ${folderFor(header.kind)}/ to use it.`,
           f.path,
         );
         continue;

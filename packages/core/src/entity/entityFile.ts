@@ -494,7 +494,10 @@ export function parseEntityFile(text: string): {
     if (!isManagedKey(key)) continue;
     const bond = parseBondKey(key);
     if (bond === null)
-      fail("MANAGED_KEY", "A fact uses a key that Bardo manages.");
+      fail(
+        "MANAGED_KEY",
+        `A fact uses the key “${key}”, which Bardo manages: rename that fact.`,
+      );
     if (
       bond.part === "attitude"
         ? !isAttitude(value)

@@ -1,6 +1,6 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import type { Scalar } from "../entity/entityFile.ts";
-import { CONDITION } from "../entity/entityFile.ts";
+import { CONDITION, isManagedKey } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
@@ -255,6 +255,13 @@ export function decideLearn(
       return refuse(
         "USAGE",
         "--believes takes <entity>:<key>=<value>, such as vask:loyalty=loyal.",
+      );
+    // no entity holds a key Bardo manages, so no truth stands behind such a belief and no
+    // command could set one: refused from the key alone (review m11-fixes-1 P3-6)
+    if (isManagedKey(key) && parseBondKey(key) === null)
+      return refuse(
+        "USAGE",
+        `“${key}” is reserved for Bardo and cannot be a fact, so no one can believe it.`,
       );
     if (!world.entities.has(owner))
       return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);
