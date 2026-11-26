@@ -19,6 +19,7 @@ import {
   parseHandout,
   parsePlayers,
 } from "../players/players.ts";
+import { parseActivity } from "../rules/activity.ts";
 import {
   parseAdvancement,
   parseCreation,
@@ -247,11 +248,17 @@ export const FILE_KINDS: readonly FileKind[] = [
     cap: { bytes: MAX_RULE_FILE_BYTES, parsed: true },
     validate: (path, content) => {
       const kind = ruleKindOf(content);
-      if (kind === "advancement" || kind === "creation") {
+      if (
+        kind === "advancement" ||
+        kind === "creation" ||
+        kind === "activity"
+      ) {
         const g =
           kind === "advancement"
             ? parseAdvancement(content)
-            : parseCreation(content);
+            : kind === "activity"
+              ? parseActivity(content)
+              : parseCreation(content);
         if (!g.ok)
           return g.issue === "TOO_LARGE"
             ? refuse("TOO_LARGE", `${path} would be larger than 64 KB.`)

@@ -138,6 +138,12 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 - What parts two rolls is an event the view saw happen. A change by hand that puts back, at the values the view believed, what a check did does not part them; a change to a secret counter always does.
 - A plain roll forced out of its target's reach (`far`) shows only to those who perceive its roller.
 
+## Encounters
+
+- An **encounter check** (each leg of `travel`, every few hours of `time advance`) is the GM's alone: its dice are GM-only, its table and what it found reach no player view, and the time event's line, rolls and reply read exactly as they would without it. `--gm-reply` shows it.
+- A check of a journey no party character went on is off screen: the GM's alone, as any check is.
+- `encounter roll` is a roll by no one, the GM's open dice, as `table roll` without `--who` is; without `--gm` it weighs only the tables a player view may show, so which table fits never depends on a GM-only one.
+
 ## Undo
 
 - A viewer sees an undo only of an event it saw, and reads it as it saw that event: `Undid event 12: Orla leaves.`

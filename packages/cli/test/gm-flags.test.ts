@@ -62,6 +62,12 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "clue add": SECRET,
   "table add": SECRET,
   oracle: SECRET,
+  // M14: an encounter roll is by no one, the GM's open dice, so its reply is whole without --gm-reply
+  encounter: VIEW,
+  "encounter add": SECRET,
+  "encounter roll": SECRET,
+  // an NPC's downtime is the GM's by itself; a party character's has no secret form
+  downtime: REPLY,
   "time schedule": SECRET,
   roll: SECRET_REPLY,
   "table roll": SECRET_REPLY,

@@ -116,6 +116,20 @@ const NO_FREE_TEXT: readonly string[] = [
   "table roll <id>",
   "table show <id>",
   "oracle --odds",
+  "encounter add --dice",
+  "encounter add --from",
+  "encounter add <id>",
+  "encounter add --terrain",
+  "encounter add --place",
+  "encounter add --region",
+  "encounter add --time",
+  "encounter add --season",
+  "encounter add --weather",
+  "encounter roll --at",
+  "downtime --for",
+  "downtime --with",
+  "downtime <who>",
+  "downtime <activity>",
   "time advance <duration>",
   "time schedule --in",
   "time schedule --at",
@@ -265,6 +279,12 @@ const PUBLIC: Readonly<Record<string, string>> = {
     "a table without --gm is the table's; --gm is gm-sweep's",
   "table add --text": "a table without --gm is the table's; --gm is gm-sweep's",
   "oracle <question>": "the question is the table's, unless --gm (gm-sweep)",
+  "encounter add --name":
+    "a table without --gm is the table's; --gm is gm-sweep's",
+  "encounter add --entry":
+    "a table without --gm is the table's; --gm is gm-sweep's",
+  "encounter add --text":
+    "a table without --gm is the table's; --gm is gm-sweep's",
   "time schedule <text>":
     "a public consequence is what those there see happen; --gm is gm-sweep's",
   "fight turn --note":
@@ -392,6 +412,21 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
         "--mod-reason",
         "<T>",
       ],
+    },
+  ],
+  // M14: a roll by no one is the GM's open dice, its reason the table's (as table roll without
+  // --who); a GM-only one's reason is the GM's
+  // an NPC's downtime is the GM's; a party character's reason is the party's (about them)
+  "downtime --reason": [
+    {
+      name: "an NPC's downtime",
+      args: ["downtime", "hollis", "drill", "--for", "1d", "--reason", "<T>"],
+    },
+  ],
+  "encounter roll --reason": [
+    {
+      name: "a GM-only encounter roll",
+      args: ["encounter", "roll", "--gm", "--reason", "<T>"],
     },
   ],
   "table roll --reason": [
@@ -900,6 +935,20 @@ beforeAll(async () => {
     "A crow.",
     "--entry",
     "A cold wind.",
+  ]);
+  await must(base, ["module", "on", "encounters"]);
+  await must(base, ["module", "on", "downtime"]);
+  writeFileSync(
+    join(base, "rules/drill.md"),
+    "---\nbardo: activity\nid: drill\ncheck: bluff\nevery: day\nresults:\n  - win: self knack =1\n---\n",
+  );
+  await must(base, ["check", "--accept"]);
+  await must(base, [
+    "encounter",
+    "add",
+    "road",
+    "--from",
+    "starter:encounter-road",
   ]);
   ids["<clue>"] = await idOf(
     base,

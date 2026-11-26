@@ -1,3 +1,8 @@
+import {
+  conditionCount,
+  type EncounterConditions,
+  serializeConditions,
+} from "../encounters/conditions.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import type { EventLine } from "../log/events.ts";
 import type { Rng } from "../rng.ts";
@@ -128,6 +133,8 @@ export interface TableAddInput {
   readonly text: string | null;
   /** `starter:<name>`: copy one of Bardo's starter tables. */
   readonly from: string | null;
+  /** An encounter table's conditions (bardo encounter add); absent for a plain table. */
+  readonly encounter?: EncounterConditions;
 }
 
 export interface TableAddOutput {
@@ -139,6 +146,8 @@ export interface TableAddOutput {
   readonly entryCount: number;
   readonly path: string;
   readonly starterFrom: string | null;
+  /** An encounter table: it fitsSituation where and when its conditions say (absent for a plain table). */
+  readonly encounter?: true;
 }
 
 export function decideTableAdd(
@@ -176,11 +185,15 @@ export function decideTableAdd(
       input.dice !== null ||
       input.name !== null ||
       input.text !== null ||
-      input.gm
+      input.gm ||
+      (input.encounter !== undefined &&
+        conditionCount(input.encounter) +
+          (input.encounter.chance === null ? 0 : 1) >
+          0)
     )
       return refuse(
         "USAGE",
-        "--from copies a starter table as it is: leave out --name, --entry, --dice, --text and --gm, then edit the copy and run bardo check --accept.",
+        "--from copies a starter table as it is: leave out --name, --entry, --dice, --text, --gm and the conditions, then edit the copy and run bardo check --accept.",
       );
     content = starterTableText(name, input.id) ?? "";
     starter = name;
@@ -255,6 +268,7 @@ export function decideTableAdd(
       table: t.id,
       ...(starter ? { from: starter } : {}),
       ...(t.gm ? { gm: true } : {}),
+      ...(t.encounter ? { encounter: true } : {}),
     },
     changes: [{ path: tablePath(t.id), content }],
     output: {
@@ -265,6 +279,7 @@ export function decideTableAdd(
       entryCount: t.entries.length,
       path: tablePath(t.id),
       starterFrom: starter,
+      ...(t.encounter ? { encounter: true as const } : {}),
     },
   });
 }
@@ -277,6 +292,7 @@ const serializeTableInput = (input: TableAddInput) =>
     `name: ${JSON.stringify(input.name)}`,
     ...(input.dice === null ? [] : [`dice: ${input.dice}`]),
     ...(input.gm ? ["gm: true"] : []),
+    ...(input.encounter ? serializeConditions(input.encounter) : []),
     "---",
     "",
     `# ${(input.name ?? input.id).replace(/^#+/, "")}`,

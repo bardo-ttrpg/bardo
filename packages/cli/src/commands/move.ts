@@ -1,19 +1,34 @@
 import {
   decideMove,
   decideTravel,
+  type EncounterView,
   type Lens,
+  legChecks,
   type MoveView,
   moveView,
+  type Plan,
+  type Refusal,
   seenMoveReply,
+  type TravelOutput,
   type TravelView,
   travelView,
+  type WithEncounters,
+  withEncounters,
+  withoutEncounters,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type { Store } from "../store.ts";
 import {
+  checksEncounters,
+  encounterLines,
+  encountersShown,
+  encounterWorld,
+} from "./encounter.ts";
+import {
   beliefsBefore,
   calendarOf,
+  cryptoRng,
   guarded,
   isUnseen,
   opt,
@@ -165,19 +180,35 @@ export const travel = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
-        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
-          decideTravel(
-            { ids: splitList(input.ids), to: input.to, by: opt(input.by) },
-            {
-              config,
-              entities: map,
-              calendar,
-              knowledge,
-              session,
-              display: (id) => lens.display(id),
-            },
-            ctx,
-          ),
+        const checks = (yield* checksEncounters(store))
+          ? yield* encounterWorld(store)
+          : null;
+        const r = yield* store.commitWitnessed(
+          ({ ctx, session, knowledge }) => {
+            const p: Plan<WithEncounters<TravelOutput>> | Refusal =
+              decideTravel(
+                { ids: splitList(input.ids), to: input.to, by: opt(input.by) },
+                {
+                  config,
+                  entities: map,
+                  calendar,
+                  knowledge,
+                  session,
+                  display: (id) => lens.display(id),
+                },
+                ctx,
+              );
+            // one check at the end of each leg (module encounters)
+            return checks
+              ? withEncounters(
+                  p,
+                  (d) => legChecks(d.data, config.party),
+                  checks,
+                  ctx,
+                  cryptoRng,
+                )
+              : p;
+          },
         );
         const seen = yield* unseenMove(lens, store, r);
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
@@ -188,11 +219,17 @@ export const travel = Command.make(
           data:
             seen ??
             withTicks(
-              travelView(
-                { ...r.plan.output, fired: shown(r.plan.output.fired) },
-                lens,
-                knew,
-              ),
+              {
+                ...travelView(
+                  {
+                    ...withoutEncounters(r.plan.output),
+                    fired: shown(r.plan.output.fired),
+                  },
+                  lens,
+                  knew,
+                ),
+                ...encountersShown(r.plan.output, lens, calendar),
+              },
               yield* tickLinesIn(store, lens, r.seq),
             ),
           warnings: [...r.plan.warnings, ...warnings],
@@ -208,9 +245,12 @@ export const travel = Command.make(
               ...firedLines(d),
               ...(d.clockTicks ?? []),
               ...endedLines(d),
+              ...encounterLines(d),
             ].join("\n");
           },
-        } satisfies Shown<Ticks<TravelView> | UnseenReply>;
+        } satisfies Shown<
+          Ticks<TravelView & { encounters?: EncounterView }> | UnseenReply
+        >;
       }),
     ),
 ).pipe(

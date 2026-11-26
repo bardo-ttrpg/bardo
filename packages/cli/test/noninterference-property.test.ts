@@ -228,6 +228,16 @@ const step = fc.oneof(
     kind: fc.constant("schedule" as const),
     delay: fc.constantFrom("1m" as const, "20m" as const),
   }),
+  // M14: an encounter roll by no one, the GM's open dice: which table fits never weighs a GM-only one
+  fc.record({
+    kind: fc.constant("encounter" as const),
+    reason: fc.constantFrom(null, "on the road"),
+  }),
+  // M14: a party character's day of downtime: the clock runs a day, its check rolls, its cost is paid
+  fc.record({
+    kind: fc.constant("downtime" as const),
+    who: fc.constantFrom("wren", "tamsin"),
+  }),
 );
 /** A wait long enough to stall a quest, for the pinned plays alone: random plays stay short. */
 type Step =
@@ -292,6 +302,12 @@ const gmStory = fc.constantFrom(
   { kind: "farxp" as const },
   { kind: "faradvance" as const },
   { kind: "nearxp" as const },
+  // M14: a GM-only encounter table that fits the party's place better than the public one, so
+  // the checks of time and travel pick it, and a GM-only encounter roll
+  { kind: "encgm" as const },
+  { kind: "encroll" as const },
+  // M14: an NPC's downtime beside the party: its dice, counters and conditions are the GM's
+  { kind: "npcdowntime" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -422,6 +438,14 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
       return s.action === "pause"
         ? ["pause", "--reason", "the GM's own note"]
         : ["resume"];
+    case "encounter":
+      return [
+        "encounter",
+        "roll",
+        ...(s.reason === null ? [] : ["--reason", s.reason]),
+      ];
+    case "downtime":
+      return ["downtime", s.who, "drill", "--for", "1d"];
   }
 };
 
@@ -479,6 +503,9 @@ const VIEWS = (ids: Ids): string[][] => [
   ["limits"],
   ["player"],
   ["spotlight"],
+  // M14: the encounter tables a player view may list
+  ["encounter"],
+  ["table"],
 ];
 
 interface Ev {
@@ -678,6 +705,32 @@ const setup = async (r: Run, mixed: boolean) => {
   await must("module", "on", "players");
   await must("player", "add", "Ana", "--plays", "wren");
   await must("player", "add", "Bo", "--plays", "tamsin");
+  // M14: a daily activity on the campaign's notice check, its cost a ration a day
+  writeFileSync(
+    join(r.dir, "rules/drill.md"),
+    "---\nbardo: activity\nid: drill\ncheck: notice\nevery: day\ncost:\n  - self rations -1\nresults:\n  - success: self knack =2\n  - clue: self gains focused for 1d\n  - nothing: self gains weary for 1h\n---\n",
+  );
+  await must("module", "on", "downtime");
+  await must("check", "--accept");
+  await must("rules", "approve", "notice");
+  for (const who of ["wren", "tamsin", "hollis"])
+    await must("counter", who, "rations", "=40", "--gm-reply");
+  await must("set", "hollis", "wits=1", "--gm");
+  // M14: a public encounter table that fits anywhere, checked by chance as time passes and on travel
+  await must("module", "on", "encounters");
+  await must(
+    "encounter",
+    "add",
+    "trail",
+    "--name",
+    "On the trail",
+    "--entry",
+    "a fallen tree",
+    "--entry",
+    "a stranger asking the way",
+    "--chance",
+    "50",
+  );
   await must("add", "faction", "The Red Hand", "--id", "red-hand");
   await must("faction", "join", "red-hand", "tamsin");
   await must("bond", "red-hand", "party", "wary");
@@ -891,6 +944,32 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   farxp: ["xp", "vask", "20", "--reason", `the ${GM_WORDS}`],
   faradvance: ["advance", "vask", "--reason", `the ${GM_WORDS}`],
   nearxp: ["xp", "hollis", "3", "--reason", `the ${GM_WORDS}`],
+  encgm: [
+    "encounter",
+    "add",
+    "ambush",
+    "--gm",
+    "--name",
+    `The ${GM_WORDS}`,
+    "--entry",
+    `cultists from the ${GM_WORDS}`,
+    "--entry",
+    "nightshade smoke",
+    "--time",
+    "morning,afternoon,evening,night",
+    "--chance",
+    "50",
+  ],
+  encroll: ["encounter", "roll", "--gm", "--reason", `the ${GM_WORDS}`],
+  npcdowntime: [
+    "downtime",
+    "hollis",
+    "drill",
+    "--for",
+    "1d",
+    "--reason",
+    `the ${GM_WORDS}`,
+  ],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {

@@ -223,7 +223,7 @@ const tableAdd = Command.make(
   ),
 );
 
-const pickLines = (p: PickView, depth = 0): string[] => [
+export const pickLines = (p: PickView, depth = 0): string[] => [
   `${"  ".repeat(depth)}${p.pickRoll}: ${p.tableId} ${p.pickTotal} → ${p.pickText}`,
   ...p.pickNested.flatMap((n) => pickLines(n, depth + 1)),
 ];

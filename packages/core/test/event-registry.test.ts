@@ -36,6 +36,8 @@ const M11_WORDS =
 // The words M12 (safety, advancement, creation by rule, and the players module) added.
 const M12_WORDS =
   "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused advanceline create placeable madestats pointsspent pointsbudget creationhint player players spotlight handout playeraction playername playerid playscharacters playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno";
+const M14_WORDS =
+  "chance encounter encounterat encounterlist encounters entry hit offscreen region terrain activity activityname doers downtime every periods";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
@@ -48,6 +50,7 @@ describe("protocol words", () => {
         ...M10_WORDS.split(" "),
         ...M11_WORDS.split(" "),
         ...M12_WORDS.split(" "),
+        ...M14_WORDS.split(" "),
       ].sort(),
     );
   });

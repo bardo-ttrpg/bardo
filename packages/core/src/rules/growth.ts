@@ -102,7 +102,7 @@ const ID = /^[a-z][a-z0-9_-]{0,63}$/;
 const ABILITY_KEY = /^[a-z][a-z0-9_-]{0,39}$/;
 const usable = (k: string) => validKey(k) && !isManagedKey(k);
 
-interface Header {
+export interface Header {
   readonly values: ReadonlyMap<string, { value: string; line: number }>;
   readonly blocks: ReadonlyMap<
     string,
@@ -112,9 +112,10 @@ interface Header {
 
 const BLOCKS = new Set(["levels", "stats", "counters", "facts"]);
 
-/** The header's `key: value` lines and its `key:` blocks of `  - ` items. */
-function headerOf(
+/** The header's `key: value` lines and its `key:` blocks of `  - ` items (the keys in `blockKeys`). */
+export function headerOf(
   text: string,
+  blockKeys: ReadonlySet<string> = BLOCKS,
 ): { ok: true; header: Header } | { ok: false; issue: string; line?: number } {
   if (utf8Length(text) > MAX_RULE_FILE_BYTES)
     return { ok: false, issue: "TOO_LARGE" };
@@ -141,7 +142,7 @@ function headerOf(
     const value = (m[2] ?? "").trim();
     if (values.has(key) || blocks.has(key))
       return { ok: false, issue: "DUPLICATE_KEY", line };
-    if (BLOCKS.has(key) && value === "") {
+    if (blockKeys.has(key) && value === "") {
       block = [];
       blocks.set(key, block);
     } else values.set(key, { value, line });

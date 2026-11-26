@@ -130,6 +130,34 @@ const SWEEP: Readonly<Record<string, Case>> = {
     kind: "hidden",
     args: ["oracle", "Is the sickle cult near?", "--odds", "even", "--gm"],
   },
+  // M14: a GM-only encounter table, and a GM-only roll on one
+  "encounter add --gm": {
+    kind: "hidden",
+    args: [
+      "encounter",
+      "add",
+      "reapers",
+      "--name",
+      "Reapers",
+      "--entry",
+      "A sickle cult patrol.",
+      "--entry",
+      "A reaper at the crossroads.",
+      "--chance",
+      "50",
+      "--gm",
+    ],
+  },
+  "encounter roll --gm": {
+    kind: "hidden",
+    args: ["encounter", "roll", "--gm"],
+  },
+  "encounter --gm": { kind: "view", args: ["encounter", "--gm"] },
+  // M14: a party character's downtime, the GM's whole reply
+  "downtime --gm-reply": {
+    kind: "reply",
+    args: ["downtime", "wren", "drill", "--for", "1d"],
+  },
   "time advance --gm-reply": { kind: "reply", args: ["time", "advance", "1m"] },
   "move --gm-reply": {
     kind: "reply",
@@ -416,6 +444,28 @@ const play = async (between: readonly (readonly string[])[]) => {
   );
   await must(dir, ["module", "on", "oracle"]);
   await must(dir, ["module", "on", "factions"]);
+  // M14: a downtime activity on a rule of the campaign's
+  await must(dir, ["module", "on", "downtime"]);
+  writeFileSync(
+    join(dir, "rules/drill.md"),
+    "---\nbardo: activity\nid: drill\ncheck: notice\nevery: day\nresults:\n  - success: self knack =1\n  - clue: self knack =1\n---\n",
+  );
+  await must(dir, ["check", "--accept"]);
+  await must(dir, ["rules", "approve", "notice"]);
+  // M14: a GM-only encounter table that fits anywhere, so a GM-only encounter roll has one
+  await must(dir, ["module", "on", "encounters"]);
+  await must(dir, [
+    "encounter",
+    "add",
+    "sickle-road",
+    "--name",
+    "The sickle road",
+    "--entry",
+    "A sickle on a post.",
+    "--entry",
+    "A cultist's lantern.",
+    "--gm",
+  ]);
   await must(dir, ["add", "faction", "The Sickle", "--id", "the-sickle"]);
   await must(dir, ["faction", "join", "the-sickle", "tamsin"]);
   // no --every: a public clock's next tick the party sees shows what a --gm tick did, as a

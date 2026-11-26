@@ -384,6 +384,35 @@ const MODULE_GUIDES: Readonly<Record<string, ModuleGuide>> = {
     ],
     plays: "`oracle`, ",
   },
+  encounters: {
+    sections: [
+      `## Encounters
+
+- An encounter table is a table with conditions: where and when it fits. Write it in your own words: \`bardo encounter add <id> --name "<name>" --dice 1d6 --entry "1-2: <text>" ... [--terrain forest,hills] [--place settlement] [--region <region id>] [--time morning|afternoon|evening|night|day] [--season <season>] [--weather rain,storm] [--chance <percent>] [--gm]\`, or copy a starter (\`--from starter:encounter-road\`, \`starter:encounter-night\`) and edit it. The conditions are header lines of \`tables/<id>.md\` (\`encounter: true\`, \`terrain: forest, hills\`, \`chance: 20\`), so \`bardo table show\` and \`table roll\` work on it as on any table. A place's terrain, kind and region come from the world map, else from the place's own open facts (\`bardo set <place> terrain=forest region=<id>\`); the season from the calendar; the weather from the world. A condition Bardo cannot read where the check is made never fits.
+- Of the tables that fit a place now, Bardo picks the one that gives the most conditions, then the first by id. \`bardo encounter roll [--at <place>] [--reason "<why>"]\` rolls it, its dice logged like any table roll (\`--gm\`: for you alone, and the GM-only tables are weighed too). \`bardo encounter\` lists the tables and their conditions; \`--gm\` also lists the last encounters the checks found.
+- With the module on, Bardo checks by chance: once at the end of each leg of \`travel\`, and at every 4 hours of the clock that \`time advance\` passes (6 checks at most, spread over a long span), at each place where a party character stands. The chance is the table's \`chance:\` (0 to 50), else its region's in the pack (\`"encounters": {"regions": {"<region id>": 25}}\` in \`rules/world/pack.json\`), else the pack's \`chance\`, else 15; the pack's \`hours\` (1 to 24) sets how often time passing checks. A journey of NPCs alone is checked too, off screen. A check is yours alone: its dice are GM-only and no party view tells a hit from a miss. Add \`--gm-reply\` to \`travel\` and \`time advance\` to read it: \`an encounter: <entry>\`. A hit makes nothing by itself: narrate it, add who it brings, or let it pass if the story is better without it.`,
+    ],
+    rows: [
+      `| \`bardo encounter [--gm]\` | The encounter tables and their conditions; \`--gm\` also the last encounters the checks found. |`,
+      `| \`bardo encounter add <id> --name "<name>" --entry "..." [--dice] [--terrain] [--place] [--region] [--time] [--season] [--weather] [--chance] [--gm]\` / \`--from starter:<name>\` | An encounter table: a table with where and when it fits, and its chance. |`,
+      `| \`bardo encounter roll [--at <place>] [--reason "<why>"] [--gm]\` | Roll the encounter table that fits the place now; logged like a table roll. |`,
+    ],
+    plays: "`encounter roll`, ",
+    builds: "`encounter add`, ",
+  },
+  downtime: {
+    sections: [
+      `## Downtime
+
+- Downtime is days or weeks the story skips over while a character trains, crafts, studies or recovers: \`bardo downtime <character> <activity> --for <span> [--with <character>...] [--reason "<what they do>"]\`. It is one event: the clock runs the whole span (what is scheduled on the way fires, as with \`time advance\`), the activity's check is rolled for each of them every period, its cost is paid and the results of the band it lands in are applied, in order, as the time ends. \`bardo undo\` takes all of it back. The span is whole periods (\`7d\` or \`2w\` for a weekly activity), at most 30 of them and 100 days. Several characters spending the same time on the same activity are one downtime with \`--with\`, so the clock runs once; for different activities at once, run the longest and record the rest.
+- An activity is a rules file in your own words, written from the game's rules: \`rules/<id>.md\` with a header \`bardo: activity\`, \`id\`, \`name\`, \`check: <rule id>\` (an approved check: its dice and bands decide each period; its own effects do not apply), \`every: day\` or \`week\`, \`cost:\` lines (\`  - self <counter> -<n>\`, paid every period) and \`results:\` lines in the form of a rule's effects, on \`self\` (\`  - success: self skill +1\`, \`  - failure: self gains tired for 1d\`). Write it, run \`bardo check --accept\`, and show it to the player before the first downtime. Every refusal comes before the first die: a part period, a draft check, a band the check lacks, or a cost they cannot pay for every period from what they have now (\`COST_UNPAID\`). A result may not change a counter a cost takes. A cost from the purse (\`purse -<n>\`) waits for the economy module.
+- A party character's downtime is the party's: the reply and history show each roll, its band and what changed. An NPC's is yours alone: every party view reads it as time passing. \`--gm-reply\` shows the whole of it.`,
+    ],
+    rows: [
+      `| \`bardo downtime <character> <activity> --for <span> [--with <character>...] [--reason "<what>"] [--gm-reply]\` | Spend days or weeks on an activity: the clock runs, its check is rolled each period, its cost paid and its results applied, as one event. |`,
+    ],
+    plays: "`downtime`, ",
+  },
 };
 
 const commandTable = (m: On) =>
@@ -513,6 +542,8 @@ const reference = (m: On) =>
       "factions",
       "players",
       "oracle",
+      "encounters",
+      "downtime",
     ),
     style,
     commandTable(m),

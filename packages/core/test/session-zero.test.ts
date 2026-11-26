@@ -687,3 +687,22 @@ describe("M12: the setup gate for safety, growth and the players", () => {
     ).toBe(false);
   });
 });
+
+describe("M14: the setup gate for encounters, downtime and puzzles", () => {
+  // An encounter table is written by table add and rolled by table roll (pinned above): writing
+  // one builds, a roll by no one plays. Downtime is time passing in the story, so it plays.
+  // Writing a puzzle, revealing it and writing its first hint is preparing the story, so it
+  // builds; an answer tried and a puzzle solved happen in play.
+  const GATES: Readonly<Record<string, string>> = {
+    "downtime/*": "play",
+  };
+  it("pins each kind's side", () => {
+    for (const [key, gate] of Object.entries(GATES)) {
+      const [command = "", action = ""] = key.split("/");
+      const spec = EVENT_SPECS.find(
+        (k) => k.command === command && k.action === action,
+      );
+      expect(spec?.gate, key).toBe(gate);
+    }
+  });
+});
