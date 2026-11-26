@@ -689,6 +689,50 @@ function advanceSeen(s: PlayerSummary<Data>): string | null {
     : `${name}: ${parts.join("; ")}`;
 }
 
+/** The purse counters a payment or a trade changed: a party character's alone, which are the party's. */
+const purseCounters = (d: Data): HeldChange[] =>
+  Array.isArray(d.counters)
+    ? d.counters.flatMap((c): HeldChange[] =>
+        isRecord(c) &&
+        typeof c.id === "string" &&
+        idList(d.party).includes(c.id) &&
+        typeof c.name === "string" &&
+        typeof c.after === "number"
+          ? [
+              {
+                kind: "counter",
+                holder: c.id,
+                key: c.name,
+                before: typeof c.before === "number" ? c.before : null,
+                after: c.after,
+                gm: false,
+              },
+            ]
+          : [],
+      )
+    : [];
+
+/**
+ * A payment as a player view sees it: those who perceive the payer or the payee see it, and each
+ * of the two they did not perceive reads `someone` (as a far giver is never named). The GM's
+ * reason shows only when a party character pays or is paid.
+ */
+function paySeen(s: PlayerSummary<Data>): string | null {
+  const { data } = s;
+  const from = str(data.from);
+  const to = str(data.to);
+  if (!s.witnessed(data.witnesses) || from === null || to === null) return null;
+  if (typeof data.money !== "string")
+    return gmReasonOut(s, s.e.summary, from, to);
+  const who = (id: string, seen: unknown) =>
+    s.witnessed(seen) ? nameIn(s)(id) : SOMEONE;
+  const reason =
+    typeof data.reason === "string" && aboutParty(s, from, to)
+      ? ` (${data.reason})`
+      : "";
+  return `${who(from, data.payerSeen)} paid ${who(to, data.payeeSeen)} ${data.money}${data.forced === true ? " [forced]" : ""}${reason}`;
+}
+
 export const EVENT_SPECS: readonly EventSpec[] = [
   kind({
     command: "init",
@@ -1291,6 +1335,36 @@ export const EVENT_SPECS: readonly EventSpec[] = [
         : null,
     actors: (d) => idList(d.who),
   }),
+  // Money and trade (the economy module): those who perceive the payer, the payee or the trader
+  // see it; a party character's purse is the party's, an NPC's the GM's.
+  kind<Data>({
+    command: "pay",
+    action: "*",
+    actors: (d) => idList(d.from),
+    module: "economy",
+    gate: "play",
+    writes: ["characters", "npcs"],
+    parse: any,
+    player: paySeen,
+    unnamed: (s) => [
+      ...(s.witnessed(s.data.payerSeen) ? [] : idList(s.data.from)),
+      ...(s.witnessed(s.data.payeeSeen) ? [] : idList(s.data.to)),
+    ],
+    held: purseCounters,
+  }),
+  ...["buy", "sell"].map((command) =>
+    kind<Data>({
+      command,
+      action: "*",
+      actors: (d) => idList(d.who),
+      module: "economy",
+      gate: "play",
+      writes: ENTITIES,
+      parse: any,
+      player: ifWitnessed,
+      held: purseCounters,
+    }),
+  ),
   kind<RecordData>({
     command: "record",
     action: "*",

@@ -145,6 +145,12 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   // M13: the items module: an item rolled with --gm is the GM's secret
   item: NONE,
   "item roll": SECRET_REPLY,
+  // M13: the economy module: purses are counters, with no secret form; the views take --gm
+  purse: VIEW,
+  pay: REPLY,
+  buy: REPLY,
+  sell: REPLY,
+  market: VIEW,
   // M12: a party character made by rule: the party's, with no secret form
   create: NONE,
   // M12: the players module is the table's: nothing in it is secret

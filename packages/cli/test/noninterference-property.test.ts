@@ -222,6 +222,17 @@ const step = fc.oneof(
     kind: fc.constant("pause" as const),
     action: fc.constantFrom("pause" as const, "resume" as const),
   }),
+  // M13: money between the party and to Hollis, and a trade at a given price (never an NPC
+  // paying: whether he can reads his purse, which is the GM's, as an NPC's advance is no step)
+  fc.record({
+    kind: fc.constant("money" as const),
+    action: fc.constantFrom(
+      "pay" as const,
+      "tip" as const,
+      "buy" as const,
+      "sell" as const,
+    ),
+  }),
   // M13: Wren's knife, worn or put away, and in and out of her open satchel
   fc.record({
     kind: fc.constant("gear" as const),
@@ -306,6 +317,11 @@ const gmStory = fc.constantFrom(
   // it lies at a place), and a value of Wren's knife only the GM knows
   { kind: "boxed" as const },
   { kind: "knifevalue" as const },
+  // M13: an NPC's purse beside the party and far off, a payment and a trade far off
+  { kind: "hollispurse" as const },
+  { kind: "farpurse" as const },
+  { kind: "farpay" as const },
+  { kind: "farbuy" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -436,6 +452,14 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
       return s.action === "pause"
         ? ["pause", "--reason", "the GM's own note"]
         : ["resume"];
+    case "money":
+      return s.action === "pay"
+        ? ["pay", "wren", "tamsin", "3", "mark"]
+        : s.action === "tip"
+          ? ["pay", "wren", "hollis", "1", "mark"]
+          : s.action === "buy"
+            ? ["buy", "wren", "ale", "--price", "2"]
+            : ["sell", "wren", "ale", "--price", "1"];
     case "gear":
       return s.action === "equip"
         ? ["equip", "wren", "knife", "--slot", "hand"]
@@ -504,6 +528,8 @@ const VIEWS = (ids: Ids): string[][] => [
   // M13: a thing's history, and what lies in the closed chest
   ["thing", "knife", "--as", "tamsin"],
   ["thing", "tunnel-map"],
+  ["purse", "wren"],
+  ["purse", "hollis"],
 ];
 
 interface Ev {
@@ -755,6 +781,11 @@ const setup = async (r: Run, mixed: boolean) => {
   );
   await must("add", "thing", "Knife", "--id", "knife", "--at", "wren");
   await must("set", "knife", "value=12");
+  // M13: the economy module, and purses
+  await must("module", "on", "economy");
+  await must("counter", "wren", "purse.mark", "=500");
+  await must("counter", "tamsin", "purse.ring", "=100");
+  await must("counter", "hollis", "purse.mark", "=40");
   await must("fight", "settings", "--round", "1m", "--defeat", "hp<=0");
   for (const name of ["Vask", "Mira"])
     await must(
@@ -952,6 +983,17 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "chest",
   ],
   knifevalue: ["set", "knife", "value=90", "--gm"],
+  hollispurse: [
+    "counter",
+    "hollis",
+    "purse.mark",
+    "+7",
+    "--reason",
+    `the ${GM_WORDS}`,
+  ],
+  farpurse: ["counter", "vask", "purse.mark", "=30"],
+  farpay: ["pay", "vask", "mira", "5", "mark", "--reason", `the ${GM_WORDS}`],
+  farbuy: ["buy", "vask", "lamp oil", "--price", "2"],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {

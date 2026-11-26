@@ -228,10 +228,31 @@ const NO_FREE_TEXT: readonly string[] = [
   "item roll <table>",
   "item roll --to",
   "item roll --at",
+  // M13: the economy module names people, amounts, currencies, goods and markets
+  "purse <character>",
+  "purse --as",
+  "pay <from>",
+  "pay <to>",
+  "pay <amount>",
+  "pay <currency>",
+  "buy <character>",
+  "buy --at",
+  "buy --price",
+  "buy --in",
+  "sell <character>",
+  "sell <good>",
+  "sell --at",
+  "sell --price",
+  "sell --in",
+  "market <settlement>",
+  "market --to",
+  "market --as",
 ];
 
 /** Text the party may read by design, each with why. Some are also swept, in their GM-only form. */
 const PUBLIC: Readonly<Record<string, string>> = {
+  "buy <good>":
+    "what a character buys: those who see the purchase see the good, as they see a thing given",
   "init --name": "the campaign's name, chosen with the player",
   "setup answer <answer>": "the player's own answer in session zero",
   "setup ask <question>": "a session-zero question put to the player",
@@ -485,6 +506,27 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
       name: "the end of a far fight",
       before: [["fight", "start", "orla", "vask", "--order", "orla,vask"]],
       args: ["fight", "end", "--note", "<T>"],
+    },
+  ],
+  "pay --reason": [
+    {
+      name: "an NPC paid by force from afar: the party sees the payee, not the reason",
+      seen: true,
+      before: [
+        ["module", "on", "economy"],
+        ["counter", "hollis", "purse.mark", "=50"],
+        ["add", "npc", "Far Merchant", "--id", "merchant", "--at", "old-mill"],
+      ],
+      args: [
+        "pay",
+        "hollis",
+        "merchant",
+        "5",
+        "mark",
+        "--force",
+        "--reason",
+        "<T>",
+      ],
     },
   ],
   "item roll --reason": [

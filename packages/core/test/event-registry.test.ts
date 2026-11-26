@@ -193,6 +193,9 @@ describe("what consumers ask the registry instead of an event's command (review 
       "create/assign",
       "faction/join",
       "faction/leave",
+      // M13: an item rolled comes with its rarity and value, which are facts
+      "item/*",
+      "item/roll",
       "set/*",
     ]);
     expect(having((k) => k.visits === true)).toEqual(["move/*", "travel/*"]);

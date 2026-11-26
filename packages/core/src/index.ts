@@ -44,6 +44,7 @@ export * from "./commands/world.ts";
 export * from "./dice/dice.ts";
 export * from "./dice/expr.ts";
 export * from "./economy/currency.ts";
+export * from "./economy/trade.ts";
 export * from "./entity/entityFile.ts";
 export * from "./entity/inventory.ts";
 export * from "./entity/profile.ts";

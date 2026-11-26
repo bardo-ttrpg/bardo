@@ -200,6 +200,21 @@ const SWEEP: Readonly<Record<string, Case>> = {
     kind: "reply",
     args: ["item", "roll", "loot", "--to", "hollis", "--reason", "loot"],
   },
+  "pay --gm-reply": {
+    kind: "reply",
+    args: ["pay", "hollis", "wren", "5", "mark"],
+  },
+  "buy --gm-reply": {
+    kind: "reply",
+    args: ["buy", "hollis", "ale", "--price", "3"],
+  },
+  "sell --gm-reply": {
+    kind: "reply",
+    before: [["buy", "hollis", "ale", "--price", "3"]],
+    args: ["sell", "hollis", "ale", "--price", "2"],
+  },
+  "purse --gm": { kind: "view", args: ["purse", "hollis", "--gm"] },
+  "market --gm": { kind: "view", args: ["market", "--gm"] },
   "counter --gm-reply": {
     kind: "reply",
     args: ["counter", "hollis", "hp", "=3"],
@@ -449,6 +464,9 @@ const play = async (between: readonly (readonly string[])[]) => {
   await must(dir, ["module", "on", "factions"]);
   // M13: the items module, with Bardo's gear table
   await must(dir, ["module", "on", "items"]);
+  await must(dir, ["module", "on", "economy"]);
+  await must(dir, ["counter", "hollis", "purse.mark", "=50"]);
+  await must(dir, ["counter", "wren", "purse.mark", "=50"]);
   await must(dir, ["table", "add", "loot", "--from", "starter:items-gear"]);
   await must(dir, ["add", "faction", "The Sickle", "--id", "the-sickle"]);
   await must(dir, ["faction", "join", "the-sickle", "tamsin"]);

@@ -111,7 +111,11 @@ export function convert(
   const num = BigInt(amount) * BigInt(from[1]) * BigInt(to[0]);
   const den = BigInt(from[0]) * BigInt(to[1]);
   const q = num / den;
-  return Number(round === "up" && q * den < num ? q + 1n : q);
+  const out = round === "up" && q * den < num ? q + 1n : q;
+  // more than any purse holds: the caller refuses it
+  return out > BigInt(Number.MAX_SAFE_INTEGER)
+    ? Number.POSITIVE_INFINITY
+    : Number(out);
 }
 
 /** A rate as text: `2 pf = 5 p` reads `2pf = 5p`. */
@@ -138,9 +142,12 @@ export function validateCurrencies(
     return [];
   }
   const ids: string[] = [];
-  raw.forEach((c, i) => {
+  for (const [i, c] of raw.entries()) {
     const at = `currencies[${i}]`;
-    if (!isRecord(c)) return bad(at, "must be an object");
+    if (!isRecord(c)) {
+      bad(at, "must be an object");
+      continue;
+    }
     for (const k of Object.keys(c))
       if (!["id", "name", "coins", "rate"].includes(k))
         bad(`${at}.${k}`, "is not a currency field");
@@ -155,7 +162,7 @@ export function validateCurrencies(
     else {
       const seen = new Set<string>();
       let last = 0;
-      coins.forEach((k, j) => {
+      for (const [j, k] of coins.entries()) {
         const cat = `${at}.coins[${j}]`;
         if (
           !isRecord(k) ||
@@ -164,11 +171,13 @@ export function validateCurrencies(
           !COIN_ID.test(k.id) ||
           !word(k.name, 30) ||
           !int(k.worth, 1, MAX_COIN_WORTH)
-        )
-          return bad(
+        ) {
+          bad(
             cat,
             'must be {"id": "<1 to 8 lowercase letters>", "name": "<word>", "worth": <whole number from 1>}',
           );
+          continue;
+        }
         if (seen.has(k.id)) bad(`${cat}.id`, "names a coin twice");
         seen.add(k.id);
         if (j === 0 ? k.worth !== 1 : k.worth <= last)
@@ -179,7 +188,7 @@ export function validateCurrencies(
               : "must be more than the coin before it",
           );
         last = k.worth;
-      });
+      }
     }
     if (c.rate !== undefined) {
       const r = c.rate;
@@ -199,7 +208,7 @@ export function validateCurrencies(
           "must be left out, or [1, 1]: the first currency is the base",
         );
     }
-  });
+  }
   return ids;
 }
 

@@ -5,6 +5,7 @@ import { brief, searchCommand } from "./commands/brief.ts";
 import { check } from "./commands/check.ts";
 import { clock } from "./commands/clock.ts";
 import { condition, counter } from "./commands/counter.ts";
+import { buy, market, pay, purse, sell } from "./commands/economy.ts";
 import { faction } from "./commands/faction.ts";
 import { fight } from "./commands/fight.ts";
 import { advance, create, xp } from "./commands/growth.ts";
@@ -76,6 +77,11 @@ export const command = bardo.pipe(
     unequip,
     thing,
     item,
+    purse,
+    pay,
+    buy,
+    sell,
+    market,
     record,
     player,
     spotlight,
