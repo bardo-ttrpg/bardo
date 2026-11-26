@@ -88,8 +88,6 @@ describe("time", () => {
       "The chapel bell rings once.",
       "--in",
       "1h",
-      "--at",
-      "square",
     );
     expect(s).toMatchObject({ ok: true, data: { id: "c1", gm: false } });
     const g = await bardoIn(
@@ -118,7 +116,8 @@ describe("time", () => {
     );
     const adv = await bardoIn(dir, "time", "advance", "2h");
     expect(adv.code).toBe(0);
-    expect(adv.stdout).toMatch(/Fired c1 at Millbrook Square: The chapel bell/);
+    // where the party stands (one far off is the GM's: m10b-fixes-1.test.ts P2-2)
+    expect(adv.stdout).toMatch(/Fired c1 at The Lantern Inn: The chapel bell/);
     // the party's reply says nothing of the GM-only one that fired (review m10-fixes P1-1)
     expect(adv.stdout).not.toMatch(/GM-only|gmFired/);
     expect(adv.stdout).not.toContain("GMMARK-SCHED");

@@ -591,7 +591,16 @@ describe("firedView and the time views", () => {
       fired: [firedOf({ gm: true })],
     };
     const v = timeAdvanceView(o, party);
+    // a player view never reads the GM's reason (review m10b P2-2); the GM's view keeps it in place
     expect(Object.keys(v)).toEqual([
+      "from",
+      "to",
+      "minutes",
+      "duration",
+      "fired",
+    ]);
+    expect(v).toMatchObject({ fired: [] });
+    expect(Object.keys(timeAdvanceView(o, gm))).toEqual([
       "from",
       "to",
       "minutes",
@@ -599,7 +608,6 @@ describe("firedView and the time views", () => {
       "reason",
       "fired",
     ]);
-    expect(v).toMatchObject({ fired: [] });
   });
   it("a scheduled consequence names its place as the view knows it", () => {
     const o = {

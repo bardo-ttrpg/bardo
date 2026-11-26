@@ -92,12 +92,12 @@ export const timeAdvanceView = (
   lens: Lens,
   knew?: (holder: string, condition: string) => boolean,
 ) => {
+  const { ended, ...rest } = o;
   // the GM's reason is the GM's: every player view reads time passing without it
-  const { ended, reason, ...rest } = o;
+  const { reason: _gm, ...open } = rest;
   const shown = ended?.length ? endedView(ended, lens, knew) : [];
   return {
-    ...rest,
-    ...(lens.kind === "gm" ? { reason } : {}),
+    ...(lens.kind === "gm" ? rest : open),
     ...firedView(lens, o.fired),
     ...(shown.length ? { ended: shown } : {}),
   };

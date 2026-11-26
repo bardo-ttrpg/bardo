@@ -173,8 +173,23 @@ describe("travel", () => {
       ["Millbrook Square", "The Old Mill", 8],
       ["The Old Mill", "Millbrook Ford", 10],
     ]);
-    // they reach the mill at minute 10, so at 8 they were on the road: only who was there saw it
-    expect(r.data.fired).toEqual([
+    // they reach the mill at minute 10, so at 8 they were on the road: only who was there saw it,
+    // and the party's reply shows nothing of it (review m10b P2-2); the GM's shows it fired
+    expect(r.data.fired).toEqual([]);
+    expect(atOf(dir, "characters/wren.md")).toBe("ford");
+    await json(dir, "undo");
+    const gm = await json(
+      dir,
+      "travel",
+      "wren",
+      "tamsin",
+      "--to",
+      "ford",
+      "--by",
+      "horse",
+      "--gm",
+    );
+    expect(gm.data.fired).toEqual([
       expect.objectContaining({ id: "c1", witnesses: [] }),
     ]);
     expect(atOf(dir, "characters/wren.md")).toBe("ford");
