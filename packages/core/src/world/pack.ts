@@ -1,9 +1,27 @@
 import { isMember, isRecord } from "../guards.ts";
 import { hasControl, utf8Length } from "../text.ts";
 import { NAME_PLACEHOLDERS, type People } from "./naming.ts";
+import {
+  BANDS,
+  type ClimateDef,
+  type FaithsDef,
+  HEIGHTS,
+  HISTORY_ROLES,
+  type HistoryRole,
+  type LandsDef,
+  type MoonsDef,
+  PLACE_ROLES,
+  type PlaceKindDef,
+  type PolitiesDef,
+  ROUTE_ROLES,
+  type RouteKindDef,
+  structureOf,
+  type TerrainZone,
+} from "./structure.ts";
 
-export type Climate = "mild" | "hot" | "cold";
-export const CLIMATES: readonly Climate[] = ["mild", "hot", "cold"];
+/** A climate's name: mild, hot or cold unless the pack names its own (`climates`). */
+export type Climate = string;
+const DEFAULT_CLIMATES: readonly string[] = ["mild", "hot", "cold"];
 
 /** How a border into this terrain is crossed: water by ferry, mountains by a pass, marsh by a ford. */
 export type TerrainCrossing = "ferry" | "pass" | "ford";
@@ -14,6 +32,8 @@ export interface TerrainDef {
   readonly goods: readonly string[];
   readonly crossing?: TerrainCrossing;
   readonly settleAs?: string;
+  /** Where it lies in the biome model (world/atlas.ts); none: anywhere. */
+  readonly zone?: TerrainZone;
 }
 
 export interface WeatherKind {
@@ -70,6 +90,15 @@ export interface WorldPack {
     readonly weekdays: readonly string[];
     readonly seasons: readonly (readonly string[])[];
   };
+  /** The world's structure (world/structure.ts); each left out reads as the fantasy pack's. */
+  readonly places?: Readonly<Record<string, PlaceKindDef>>;
+  readonly routes?: Readonly<Record<string, RouteKindDef>>;
+  readonly climates?: Readonly<Record<string, ClimateDef>>;
+  readonly history?: Readonly<Record<string, HistoryRole>>;
+  readonly moons?: MoonsDef;
+  readonly lands?: LandsDef;
+  readonly polities?: PolitiesDef;
+  readonly faiths?: FaithsDef;
 }
 
 export const PACK_PATH = "rules/world/pack.json";
@@ -139,6 +168,14 @@ export function validatePack(raw: unknown): PackParse {
     "moon",
     "signs",
     "calendar",
+    "places",
+    "routes",
+    "climates",
+    "history",
+    "moons",
+    "lands",
+    "polities",
+    "faiths",
   ];
   for (const k of Object.keys(raw))
     if (!KNOWN.includes(k)) bad(k, "is not a pack field");
@@ -274,6 +311,8 @@ export function validatePack(raw: unknown): PackParse {
       "goods named in goods",
     );
 
+  const climates = climatesOf(raw.climates, bad);
+  const climateText = climates.join(", ");
   const terrainNames: string[] = [];
   if (
     !isObj(raw.terrains) ||
@@ -293,10 +332,11 @@ export function validatePack(raw: unknown): PackParse {
         continue;
       }
       for (const f of Object.keys(v))
-        if (!["climate", "goods", "crossing", "settleAs"].includes(f))
+        if (!["climate", "goods", "crossing", "settleAs", "zone"].includes(f))
           bad(`${at}.${f}`, "is not a terrain field");
-      if (!isMember(CLIMATES, v.climate))
-        bad(`${at}.climate`, "must be mild, hot or cold");
+      if (!isMember(climates, v.climate))
+        bad(`${at}.climate`, `must be one of ${climateText}`);
+      if (v.zone !== undefined) zoneIssues(`${at}.zone`, v.zone, bad);
       goodList(`${at}.goods`, v.goods, 1);
       if (v.crossing !== undefined && !isMember(TERRAIN_CROSSINGS, v.crossing))
         bad(`${at}.crossing`, "must be ferry, pass or ford");
@@ -355,18 +395,18 @@ export function validatePack(raw: unknown): PackParse {
           ) ||
           !int(v.speed, 1, 100) ||
           !sentence(v.text, 1, 80) ||
-          (v.climate !== undefined && !isMember(CLIMATES, v.climate))
+          (v.climate !== undefined && !isMember(climates, v.climate))
         )
           bad(
             at,
-            'must be {"speed": 1 to 100, "text": "<line>", "climate"?: mild, hot or cold}',
+            `must be {"speed": 1 to 100, "text": "<line>", "climate"?: one of ${climateText}}`,
           );
       }
     const tables = isObj(w.tables) ? w.tables : null;
     if (!tables)
-      bad("weather.tables", "must give a table for mild, hot and cold");
+      bad("weather.tables", `must give a table for each of ${climateText}`);
     else
-      for (const c of CLIMATES) {
+      for (const c of climates) {
         const at = `weather.tables.${c}`;
         const rows = tables[c];
         if (!Array.isArray(rows) || rows.length < 1 || rows.length > 16) {
@@ -486,6 +526,7 @@ export function validatePack(raw: unknown): PackParse {
         );
       });
   }
+  structureIssues(raw, terrainNames, bad, list);
   if (issues.length) return { ok: false, issues };
   return { ok: true, pack: raw as unknown as WorldPack };
 }
@@ -540,6 +581,8 @@ export type KeepWords =
       readonly kept: {
         readonly goods: readonly string[];
         readonly terrains: readonly string[];
+        /** The place, route and history kinds kept (M17). */
+        readonly kinds?: readonly string[];
       };
     }
   | { readonly ok: false; readonly missing: readonly string[] }
@@ -558,6 +601,9 @@ export function keepWorldWords(
   used: {
     readonly goods: Iterable<string>;
     readonly terrains: Iterable<string>;
+    readonly places?: Iterable<string>;
+    readonly routes?: Iterable<string>;
+    readonly history?: Iterable<string>;
   },
 ): KeepWords {
   const goods = [...next.goods];
@@ -589,12 +635,61 @@ export function keepWorldWords(
   for (const g of [...new Set(used.goods)].sort())
     if (!addGood(g)) missing.push(g);
   if (missing.length) return { ok: false, missing };
-  const v = validatePack({ ...next, goods, terrains });
+  const keptKinds: string[] = [];
+  const keepKinds = <D>(
+    field: "places" | "routes" | "history",
+    words: Iterable<string> | undefined,
+    legacy: (w: string) => boolean,
+    adapt: (d: D) => D = (d) => d,
+  ): Record<string, D> | undefined => {
+    const have = { ...structureOf(next)[field] } as Record<string, D>;
+    const from = current
+      ? (structureOf(current)[field] as Readonly<Record<string, D>>)
+      : {};
+    let changed = false;
+    for (const w of [...new Set(words ?? [])].sort()) {
+      if (Object.hasOwn(have, w) || legacy(w) || !Object.hasOwn(from, w))
+        continue;
+      const d = from[w];
+      if (d === undefined) continue;
+      have[w] = adapt(d);
+      keptKinds.push(w);
+      changed = true;
+    }
+    return changed ? have : undefined;
+  };
+  const places = keepKinds<PlaceKindDef>(
+    "places",
+    used.places,
+    (w) => isMember(PLACE_ROLES, w),
+    (d) =>
+      d.terrains?.every((t) => Object.hasOwn(terrains, t)) === false
+        ? { role: d.role }
+        : d,
+  );
+  const routes = keepKinds<RouteKindDef>("routes", used.routes, (w) =>
+    ["border", "road", "trail", "river"].includes(w),
+  );
+  const history = keepKinds<HistoryRole>("history", used.history, (w) =>
+    ["founded", "disaster", "rebuilt", "conflict"].includes(w),
+  );
+  const v = validatePack({
+    ...next,
+    goods,
+    terrains,
+    ...(places ? { places } : {}),
+    ...(routes ? { routes } : {}),
+    ...(history ? { history } : {}),
+  });
   if (!v.ok) return { ok: false, issues: v.issues };
   return {
     ok: true,
     pack: v.pack,
-    kept: { goods: keptGoods.sort(), terrains: keptTerrains.sort() },
+    kept: {
+      goods: keptGoods.sort(),
+      terrains: keptTerrains.sort(),
+      ...(keptKinds.length ? { kinds: keptKinds.sort() } : {}),
+    },
   };
 }
 
@@ -738,5 +833,285 @@ function validatePeoples(
           );
       });
     }
+  }
+}
+
+type Bad = (at: string, message: string) => void;
+type ListCheck = (
+  at: string,
+  x: unknown,
+  min: number,
+  max: number,
+  each: (v: unknown) => boolean,
+  what: string,
+  repeats?: boolean,
+) => readonly unknown[];
+
+/** The pack's climates (`climates`), or mild, hot and cold when it names none. */
+function climatesOf(raw: unknown, bad: Bad): readonly string[] {
+  if (raw === undefined) return DEFAULT_CLIMATES;
+  if (
+    !isObj(raw) ||
+    Object.keys(raw).length < 1 ||
+    Object.keys(raw).length > 8
+  ) {
+    bad("climates", "must map 1 to 8 climate names to their definitions");
+    return DEFAULT_CLIMATES;
+  }
+  const names = Object.keys(raw).filter((k) => KEY.test(k));
+  for (const [k, v] of Object.entries(raw)) {
+    const at = `climates.${k}`;
+    if (!KEY.test(k))
+      bad(at, "the climate must be lowercase letters, digits or -");
+    if (
+      !isObj(v) ||
+      Object.keys(v).some((f) => f !== "chillsTo") ||
+      (v.chillsTo !== undefined &&
+        (typeof v.chillsTo !== "string" ||
+          !names.includes(v.chillsTo) ||
+          v.chillsTo === k))
+    )
+      bad(at, 'must be {} or {"chillsTo": "<another climate>"}');
+  }
+  return names;
+}
+
+function zoneIssues(at: string, z: unknown, bad: Bad) {
+  if (
+    !isObj(z) ||
+    Object.keys(z).some((f) => f !== "bands" && f !== "heights") ||
+    (z.bands !== undefined &&
+      (!Array.isArray(z.bands) ||
+        z.bands.length < 1 ||
+        z.bands.some((b) => !isMember(BANDS, b)))) ||
+    (z.heights !== undefined &&
+      (!Array.isArray(z.heights) ||
+        z.heights.length < 1 ||
+        z.heights.some((h) => !isMember(HEIGHTS, h))))
+  )
+    bad(
+      at,
+      `must be {"bands"?: [${BANDS.join(", ")}], "heights"?: [${HEIGHTS.join(", ")}]}`,
+    );
+}
+
+const FORM = /\{(name|god)\}/;
+const form = (slot: "name" | "god") => (v: unknown) =>
+  sentence(v, 1, 60) &&
+  v.split(`{${slot}}`).length === 2 &&
+  v.replace(`{${slot}}`, "").match(/[{}]/) === null &&
+  FORM.test(v);
+
+/** The structure fields (world/structure.ts): each optional, each within its caps. */
+function structureIssues(
+  raw: Record<string, unknown>,
+  terrains: readonly string[],
+  bad: Bad,
+  list: ListCheck,
+) {
+  const kindMap = (
+    at: string,
+    x: unknown,
+    max: number,
+    each: (k: string, v: Record<string, unknown>) => void,
+  ) => {
+    if (!isObj(x) || Object.keys(x).length < 1 || Object.keys(x).length > max) {
+      bad(at, `must map 1 to ${max} kinds to their definitions`);
+      return;
+    }
+    for (const [k, v] of Object.entries(x)) {
+      if (!KEY.test(k) || k === "border" || (at === "routes" && k === "none"))
+        bad(
+          `${at}.${k}`,
+          "the kind must be lowercase letters, digits or - (and not border)",
+        );
+      else if (!isObj(v)) bad(`${at}.${k}`, "must be an object");
+      else each(k, v);
+    }
+  };
+  if (raw.places !== undefined) {
+    const free = new Set<string>();
+    kindMap("places", raw.places, 16, (k, v) => {
+      const at = `places.${k}`;
+      if (
+        Object.keys(v).some((f) => f !== "role" && f !== "terrains") ||
+        !isMember(PLACE_ROLES, v.role) ||
+        (v.terrains !== undefined &&
+          (!Array.isArray(v.terrains) ||
+            v.terrains.length < 1 ||
+            v.terrains.some(
+              (t) => typeof t !== "string" || !terrains.includes(t),
+            )))
+      )
+        bad(
+          at,
+          `must be {"role": ${PLACE_ROLES.join(", ")}, "terrains"?: [terrains named in terrains]}`,
+        );
+      else if (isMember(PLACE_ROLES, k) && v.role !== k)
+        bad(at, `a kind named ${k} must be the ${k} level`);
+      else if (v.terrains === undefined) free.add(String(v.role));
+    });
+    if (isObj(raw.places))
+      for (const r of PLACE_ROLES)
+        if (!free.has(r))
+          bad("places", `must give the ${r} level a kind with no terrains`);
+  }
+  if (raw.routes !== undefined) {
+    const covered = new Set<string>();
+    kindMap("routes", raw.routes, 12, (k, v) => {
+      const roles = v.roles;
+      if (
+        Object.keys(v).some((f) => !["roles", "pace", "weather"].includes(f)) ||
+        !Array.isArray(roles) ||
+        roles.length < 1 ||
+        roles.some((r) => !isMember(ROUTE_ROLES, r)) ||
+        !int(v.pace, 25, 400) ||
+        !int(v.weather, 0, 300)
+      )
+        bad(
+          `routes.${k}`,
+          `must be {"roles": [${ROUTE_ROLES.join(", ")}], "pace": 25 to 400, "weather": 0 to 300}`,
+        );
+      else for (const r of roles) covered.add(String(r));
+    });
+    if (isObj(raw.routes))
+      for (const r of ROUTE_ROLES)
+        if (!covered.has(r)) bad("routes", `must give a kind the ${r} role`);
+  }
+  if (raw.history !== undefined) {
+    const covered = new Set<string>();
+    if (
+      !isObj(raw.history) ||
+      Object.keys(raw.history).length < 1 ||
+      Object.keys(raw.history).length > 16 ||
+      Object.keys(raw.history).some((k) => !KEY.test(k))
+    )
+      bad(
+        "history",
+        "must map 1 to 16 kinds (lowercase letters, digits or -) to their roles",
+      );
+    else {
+      for (const [k, r] of Object.entries(raw.history))
+        if (!isMember(HISTORY_ROLES, r))
+          bad(`history.${k}`, `must be one of ${HISTORY_ROLES.join(", ")}`);
+        else if (isMember(HISTORY_ROLES, k) && r !== k)
+          bad(`history.${k}`, `a kind named ${k} must be ${k}`);
+        else covered.add(r);
+      for (const r of HISTORY_ROLES)
+        if (!covered.has(r)) bad("history", `must name a kind for ${r}`);
+    }
+  }
+  const m = raw.moons;
+  if (m !== undefined) {
+    const c = isObj(m) ? m.count : undefined;
+    if (
+      !isObj(m) ||
+      Object.keys(m).some((f) => f !== "count" && f !== "names") ||
+      !Array.isArray(c) ||
+      c.length !== 2 ||
+      !int(c[0], 0, 3) ||
+      !int(c[1], 0, 3) ||
+      c[0] > c[1]
+    )
+      bad(
+        "moons",
+        'must be {"count": [fewest, most], each 0 to 3, "names": [...]}',
+      );
+    else
+      list(
+        "moons.names",
+        m.names,
+        Math.max(1, c[1]),
+        8,
+        (v) => sentence(v, 1, 40),
+        "moon names",
+      );
+  }
+  const obj = (at: string, x: unknown, fields: readonly string[]) => {
+    if (!isObj(x)) {
+      bad(at, "must be an object");
+      return null;
+    }
+    for (const f of Object.keys(x))
+      if (!fields.includes(f)) bad(`${at}.${f}`, "is not a field here");
+    for (const f of fields)
+      if (x[f] === undefined) bad(`${at}.${f}`, "is missing");
+    return x;
+  };
+  const one = (at: string, x: unknown) => {
+    if (!word(x, 1, 30)) bad(at, "must be one short word or two");
+  };
+  const lands =
+    raw.lands === undefined
+      ? null
+      : obj("lands", raw.lands, ["continent", "island", "sea", "seaForms"]);
+  if (lands) {
+    for (const f of ["continent", "island", "sea"]) one(`lands.${f}`, lands[f]);
+    list(
+      "lands.seaForms",
+      lands.seaForms,
+      1,
+      16,
+      form("name"),
+      "forms holding {name} once",
+    );
+  }
+  const pol =
+    raw.polities === undefined
+      ? null
+      : obj("polities", raw.polities, ["word", "titles", "forms"]);
+  if (pol) {
+    one("polities.word", pol.word);
+    list("polities.titles", pol.titles, 1, 16, (v) => word(v, 1, 30), "titles");
+    list(
+      "polities.forms",
+      pol.forms,
+      1,
+      16,
+      form("name"),
+      "forms holding {name} once",
+    );
+  }
+  const f =
+    raw.faiths === undefined
+      ? null
+      : obj("faiths", raw.faiths, [
+          "word",
+          "clergy",
+          "forms",
+          "deities",
+          "principles",
+          "tenets",
+          "festivals",
+        ]);
+  if (f) {
+    one("faiths.word", f.word);
+    one("faiths.clergy", f.clergy);
+    list(
+      "faiths.forms",
+      f.forms,
+      1,
+      16,
+      form("god"),
+      "forms holding {god} once",
+    );
+    list("faiths.deities", f.deities, 1, 32, (v) => word(v, 1, 40), "epithets");
+    list(
+      "faiths.principles",
+      f.principles,
+      1,
+      32,
+      (v) => word(v, 1, 40),
+      "principles",
+    );
+    list("faiths.tenets", f.tenets, 3, 64, (v) => word(v, 1, 40), "tenets");
+    list(
+      "faiths.festivals",
+      f.festivals,
+      1,
+      16,
+      form("god"),
+      "forms holding {god} once",
+    );
   }
 }

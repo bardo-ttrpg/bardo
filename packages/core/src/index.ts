@@ -127,6 +127,7 @@ export * from "./world/routineGen.ts";
 export * from "./world/routineText.ts";
 export * from "./world/seed.ts";
 export * from "./world/simulation.ts";
+export * from "./world/structure.ts";
 export * from "./world/view.ts";
 export * from "./world/weather.ts";
 export * from "./world/whereabouts.ts";

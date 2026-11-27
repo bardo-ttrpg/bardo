@@ -116,9 +116,12 @@ export function readWorld(
   const worldPack = pack?.ok ? pack.pack : DEFAULT_PACK;
 
   const geography =
-    texts.geography === null ? null : parseGeography(texts.geography);
+    texts.geography === null
+      ? null
+      : parseGeography(texts.geography, worldPack);
   const markets = texts.markets === null ? null : parseMarkets(texts.markets);
-  const history = texts.history === null ? null : parseHistory(texts.history);
+  const history =
+    texts.history === null ? null : parseHistory(texts.history, worldPack);
   const goods = goodNames(worldPack);
 
   const world: WorldData = {

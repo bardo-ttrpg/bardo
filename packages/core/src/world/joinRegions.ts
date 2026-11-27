@@ -45,6 +45,7 @@ export function joinPlaces(
   g: Pick<Canon, "links">,
   x: string,
   y: string,
+  mode = "road",
 ): Link {
   const [lo, hi] = x < y ? [x, y] : [y, x];
   const m = materialize<Link>(
@@ -56,7 +57,7 @@ export function joinPlaces(
       id: "",
       a: lo,
       b: hi,
-      mode: "road",
+      mode,
       crossing: rng.pick(JOIN_CROSSINGS),
       stages: 4 + rng.int(5),
     }),
@@ -68,6 +69,7 @@ export function joinRegions(
   g: Canon,
   regionA: string,
   regionB: string,
+  mode = "road",
 ): JoinResult {
   if (regionA === regionB) return { ok: false, code: "SAME_REGION" };
   for (const r of [regionA, regionB])
@@ -89,5 +91,5 @@ export function joinRegions(
     )
       return { ok: false, code: "ALREADY_JOINED" };
   }
-  return { ok: true, link: joinPlaces(g, lo, hi) };
+  return { ok: true, link: joinPlaces(g, lo, hi, mode) };
 }

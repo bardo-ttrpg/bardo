@@ -56,6 +56,8 @@ export interface PackUseWorld {
   readonly packText: string | null;
   readonly marketsText: string | null;
   readonly geographyText: string | null;
+  /** history.md: its kinds are kept too (M17); absent in older callers. */
+  readonly historyText?: string | null;
 }
 
 const listed = (words: readonly string[]) =>
@@ -84,16 +86,22 @@ export function decidePackUse(
       pack: world.packText,
       markets: world.marketsText,
       geography: world.geographyText,
+      history: world.historyText ?? null,
     },
     undefined,
   );
   const current = parsed.pack?.ok === false ? null : read.pack;
-  const { markets, geography } = parsed;
+  const { markets, geography, history } = parsed;
   const kept = keepWorldWords(pack, current, {
     goods: markets?.ok
       ? markets.doc.flatMap((m) => [...m.produces, ...m.needs])
       : [],
     terrains: geography?.ok ? geography.doc.places.map((p) => p.terrain) : [],
+    places: geography?.ok
+      ? geography.doc.places.flatMap((p) => p.type ?? [])
+      : [],
+    routes: geography?.ok ? geography.doc.routes.map((r) => r.mode) : [],
+    history: history?.ok ? history.doc.map((e) => e.kind) : [],
   });
   const hint =
     "Set the pack before bardo world seed. To re-word a seeded world, bardo undo the seed and seed again; or add the goods to rules/world/pack.json by hand (any price) and run bardo check.";
@@ -109,7 +117,11 @@ export function decidePackUse(
           `The ${name} pack cannot also hold the goods and terrains the seeded world's markets and map (${MARKETS_PATH}, ${GEOGRAPHY_PATH}) use: ${packIssueText(kept.issues)}. Nothing was changed.`,
           hint,
         );
-  const words = [...kept.kept.goods, ...kept.kept.terrains];
+  const words = [
+    ...kept.kept.goods,
+    ...kept.kept.terrains,
+    ...(kept.kept.kinds ?? []),
+  ];
   return plan({
     command: "world",
     summary: `World pack: ${name}${words.length ? ` (keeps ${listed(words)})` : ""}`,

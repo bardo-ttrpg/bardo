@@ -19,6 +19,7 @@ import {
   EMPTY_CANON,
   expandRegion,
   type Link,
+  wayFor,
   type Place,
   withProposal,
 } from "./geography.ts";
@@ -112,6 +113,7 @@ export function generateWorld(
       places.push({
         id: id(x.id),
         kind: x.kind,
+        ...(x.type === undefined ? {} : { type: x.type }),
         parent: x.parent === null ? null : id(x.parent),
         terrain: x.terrain,
         name: x.name,
@@ -137,7 +139,7 @@ export function generateWorld(
     const region = p.places.find((x) => x.kind === "region");
     if (!region) continue;
     if (previous !== null) {
-      const j = joinRegions(canon, previous, region.id);
+      const j = joinRegions(canon, previous, region.id, wayFor(pack, "join"));
       if (j.ok) {
         routes.push(routeOf(j.link, id));
         canon = { ...canon, links: { ...canon.links, [j.link.id]: j.link } };

@@ -1,6 +1,7 @@
 import { MAX_CLOCK_MINUTES } from "../state.ts";
 import { rngFrom, subSeed, type WorldDna } from "./dna.ts";
 import type { Climate, WorldPack } from "./pack.ts";
+import { climateNames, structureOf } from "./structure.ts";
 
 export const MAX_FORECAST_DAYS = 31;
 const MIN_MINUTES_PER_DAY = 60;
@@ -15,18 +16,19 @@ export const MAX_DAY =
   Math.floor(MAX_CLOCK_MINUTES / MIN_MINUTES_PER_DAY) + MAX_FORECAST_DAYS;
 
 const climateOfTerrain = (terrain: string, pack: WorldPack): Climate =>
-  pack.terrains[terrain]?.climate ?? "mild";
+  pack.terrains[terrain]?.climate ?? climateNames(pack)[0] ?? "mild";
 
 export const chillInWinter = (
   climate: Climate,
   season: string,
   pack: WorldPack,
 ): Climate =>
-  climate === "mild" &&
   pack.weather.chillSeasons.some(
     (s) => s.trim().toLowerCase() === season.trim().toLowerCase(),
   )
-    ? "cold"
+    ? ((Object.hasOwn(structureOf(pack).climates, climate)
+        ? structureOf(pack).climates[climate]?.chillsTo
+        : undefined) ?? climate)
     : climate;
 export const climateIn = (
   terrain: string,

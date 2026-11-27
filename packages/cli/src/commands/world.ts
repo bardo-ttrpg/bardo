@@ -9,6 +9,7 @@ import {
   engineOf,
   GEOGRAPHY_PATH,
   gmReport,
+  HISTORY_PATH,
   isRefusal,
   MARKETS_PATH,
   offscreenAt,
@@ -284,6 +285,7 @@ const worldPackUse = Command.make(
           packText: yield* store.read(PACK_PATH),
           marketsText: yield* store.read(MARKETS_PATH),
           geographyText: yield* store.read(GEOGRAPHY_PATH),
+          historyText: yield* store.read(HISTORY_PATH),
         };
         const r = yield* store.commit(() => decidePackUse(input.name, world));
         return {
