@@ -18,6 +18,7 @@ import {
   PLAYERS_PATH,
   parseHandout,
   parsePlayers,
+  playersIssueText,
 } from "../players/players.ts";
 import {
   parseAdvancement,
@@ -28,6 +29,7 @@ import { MAX_RULE_FILE_BYTES, parseRuleFile } from "../rules/rule.ts";
 import { parseSupplies } from "../rules/supplies.ts";
 import {
   LIMITS_PATH,
+  limitsIssueText,
   MAX_LIMITS_FILE_BYTES,
   parseLimits,
 } from "../safety/limits.ts";
@@ -72,7 +74,7 @@ import {
   parseMarkets,
 } from "../world/worldFiles.ts";
 import { parseConfig } from "./config.ts";
-import { isSafePath, isValidId } from "./path.ts";
+import { isForeignFile, isSafePath, isValidId } from "./path.ts";
 
 const MB = 1024 * 1024;
 
@@ -351,7 +353,10 @@ export const FILE_KINDS: readonly FileKind[] = [
       const l = parseLimits(t);
       if (l.ok) return null;
       return l.issues.includes("TOO_LARGE")
-        ? refuse("TOO_LARGE", `${p} would be larger than 32 KB.`)
+        ? refuse(
+            "TOO_LARGE",
+            `${p} would be larger than ${MAX_LIMITS_FILE_BYTES / 1024} KB.`,
+          )
         : bad(p, l.issues.join(", "));
     },
   ),
@@ -423,6 +428,46 @@ export const FILE_KINDS: readonly FileKind[] = [
     cap: DEFAULT_CAP,
   },
 ];
+
+/** The table's files: the limits and the players, each with its reader and its fix. */
+const TABLE_FILES: readonly {
+  readonly path: string;
+  readonly read: (text: string) => {
+    readonly ok: boolean;
+    readonly issues?: readonly string[];
+    readonly unmarked?: boolean;
+  };
+  readonly fix: (p: { issues: readonly string[]; foreign: boolean }) => string;
+}[] = [
+  { path: LIMITS_PATH, read: parseLimits, fix: limitsIssueText },
+  { path: PLAYERS_PATH, read: parsePlayers, fix: playersIssueText },
+];
+
+/**
+ * check's one rule for the table's files: one that is Bardo's (by its record, or by its marker
+ * line: isForeignFile) and does not read is BAD_FILE, so --accept never adopts it; one Bardo never
+ * wrote and that has no marker (an older campaign's own notes) is a warning, NOT_BARDOS_FILE, as
+ * the M11 factions/ folder is. Null when it reads, or for any other file.
+ */
+export function tableFileIssue(
+  path: string,
+  text: string,
+  /** Bardo's record says it wrote the file (log/events.ts bardoWrote). */
+  bardoWrote: boolean,
+): {
+  readonly level: "error" | "warning";
+  readonly code: "BAD_FILE" | "NOT_BARDOS_FILE";
+  readonly message: string;
+} | null {
+  const t = TABLE_FILES.find((f) => f.path === path);
+  const p = t?.read(text);
+  if (t === undefined || p === undefined || p.ok) return null;
+  const foreign = isForeignFile(p.unmarked === true, bardoWrote);
+  const message = t.fix({ issues: p.issues ?? [], foreign });
+  return foreign
+    ? { level: "warning", code: "NOT_BARDOS_FILE", message }
+    : { level: "error", code: "BAD_FILE", message };
+}
 
 /** The kind a campaign path is of, as reads see it; null for a file Bardo does not manage. */
 export const fileKindOf = (path: string): FileKind | null =>

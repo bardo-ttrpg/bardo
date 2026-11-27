@@ -23,7 +23,12 @@ import {
   rollEventChanges,
   suppliesChanges,
 } from "./heldChanges.ts";
-import { conditionWords, effectWords, endedWords } from "./heldText.ts";
+import {
+  conditionWords,
+  counterChangeText,
+  effectWords,
+  endedWords,
+} from "./heldText.ts";
 import { rollPerceives, SOMEONE } from "./perceived.ts";
 
 /**
@@ -685,6 +690,9 @@ const advanceCounters = (d: Data): HeldChange[] =>
           : [],
       )
     : [];
+const secretCounterOf = (d: Data, name: string) =>
+  Array.isArray(d.counters) &&
+  d.counters.some((c) => isRecord(c) && c.name === name && c.secret === true);
 
 /**
  * An advance as a player view sees it: a party character's level and counters from what the view
@@ -699,7 +707,14 @@ function advanceSeen(s: PlayerSummary<Data>): string | null {
   if (party)
     for (const c of advanceCounters(data)) {
       const before = s.counterBefore(id, c.key, c.before as number | null);
-      parts.push(`${c.key} ${before === null ? "set" : before} to ${c.after}`);
+      parts.push(
+        counterChangeText(
+          c.key,
+          before,
+          typeof c.after === "number" ? c.after : 0,
+          secretCounterOf(data, c.key),
+        ),
+      );
     }
   const facts = factChangesOf(data)
     .filter((c) => !c.secret)
@@ -711,7 +726,7 @@ function advanceSeen(s: PlayerSummary<Data>): string | null {
   const reason =
     party && typeof data.reason === "string" ? ` (${data.reason})` : "";
   return party
-    ? `${name} reached level ${String(data.level)}: ${parts.join("; ")}${reason}`
+    ? `${name} ${data.secretLevel === true ? "advanced" : `reached level ${String(data.level)}`}: ${parts.join("; ")}${reason}`
     : `${name}: ${parts.join("; ")}`;
 }
 
@@ -766,8 +781,9 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       command: "setup",
       module: "core",
       gate: "build",
-      // The modules answer switches the modules it names on in the same event, with their files.
-      writes: ["session-zero", "config", "table"],
+      // The modules answer switches the modules it names on in the same event, with their files;
+      // the limits answer joins the limits list.
+      writes: ["session-zero", "config", "table", "limits"],
       parse: any,
       player: summary,
     },

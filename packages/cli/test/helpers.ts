@@ -83,7 +83,20 @@ let queue: Promise<unknown> = Promise.resolve();
 
 /** Runs bardo in this process. Calls are serialised (they share process.stdout). */
 export function bardoIn(dir: string, ...args: string[]): Promise<Ran> {
+  return bardoInAfter(() => undefined, dir, ...args);
+}
+
+/**
+ * bardoIn, with `before` run in the same turn of the queue, just before the command: what it sets
+ * (a test's dice seed) no other queued call can change in between.
+ */
+export function bardoInAfter(
+  before: () => void,
+  dir: string,
+  ...args: string[]
+): Promise<Ran> {
   const next = queue.then(async () => {
+    before();
     const out: string[] = [];
     const err: string[] = [];
     const ow = process.stdout.write.bind(process.stdout);

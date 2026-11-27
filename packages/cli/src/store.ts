@@ -285,7 +285,8 @@ export const keeper = (limits: {
     return v;
   };
 };
-const keptFile = keeper({ files: 64, chars: Number.POSITIVE_INFINITY });
+/** Logs and knowledge files: 64 files and some 64 million characters, a few campaigns' worth. */
+const keptFile = keeper({ files: 64, chars: 64 * 1024 * 1024 });
 /** Entity files: some 16 million characters of text, a few campaigns' worth (tens of MB). */
 const keptEntity = keeper({ files: 4 * MAX_ENTITIES, chars: 16 * 1024 * 1024 });
 const parsedLog = <T>(
@@ -475,8 +476,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       return decode(r.bytes);
     };
     const utf8 = new TextDecoder();
-    // Bardo's own files and bardo.json, and the folders' listings, are read once while nothing
-    // can change them: before the lock, then again once under it. The store's writes forget them.
+    // Bardo's own files and bardo.json, and the folders' listings, are read once per phase: before
+    // the lock, under it while the command decides, and again after the decision, from which the
+    // commit decides the rest. The store's writes forget them, and each write reads the disk (onDisk).
     const steady = new Map<string, string | null>();
     const steadyListings = new Map<string, readonly string[]>();
     const forget = (rel: string) => {
@@ -1933,6 +1935,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             const ctx = contextAt(st, seq);
             const d = decide(ctx);
             const decided = Effect.isEffect(d) ? yield* d : d;
+            // what the commit decides from now on (the gates, the sights, the writes) reads anew
+            forgetAll();
             if (isRefusal(decided)) return yield* fromRefusal(decided);
             if ("noop" in decided)
               return {
@@ -1957,6 +1961,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             const ctx2 = contextAt(st2, seq + 1);
             const d2 = decide(ctx2);
             const again = Effect.isEffect(d2) ? yield* d2 : d2;
+            forgetAll();
             if (isRefusal(again)) return yield* fromRefusal(again);
             if ("noop" in again)
               return {

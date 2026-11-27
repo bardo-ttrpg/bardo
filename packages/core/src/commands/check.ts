@@ -3,6 +3,7 @@ import {
   combatChoice,
   parseConfig,
 } from "../campaign/config.ts";
+import { tableFileIssue } from "../campaign/fileKinds.ts";
 import {
   AGENT_FILE_STEMS_TEXT,
   isAgentFileName,
@@ -22,6 +23,7 @@ import { isMember } from "../guards.ts";
 import type { Sha256 } from "../hash.ts";
 import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
 import {
+  bardoWrote,
   type DiceLine,
   type EventLine,
   expectedHashes,
@@ -660,6 +662,18 @@ export function checkCampaign(input: CheckInput): CheckReport {
         `The quests do not read (${q.issues.join(", ")}).`,
         QUESTS_PATH,
       );
+  }
+  // the table's limits and players: a file Bardo cannot read is an error, so check --accept never
+  // adopts one (review m12 P2-1)
+  for (const f of files) {
+    const t = tableFileIssue(
+      f.path,
+      f.text,
+      bardoWrote(input.events.lines, f.path),
+    );
+    if (t === null) continue;
+    if (t.level === "error") err(t.code, t.message, f.path);
+    else warn(t.code, t.message, f.path);
   }
   const calendarDef = world.calendar;
   if (parsed.calendar && !parsed.calendar.ok)
