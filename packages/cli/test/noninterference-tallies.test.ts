@@ -1,7 +1,7 @@
 // review perf-log P3-2: a noninterference part run without the global setup that checks its
-// tally fails, rather than passing with its guards never checked.
+// tally fails, at its start (playPart asks for the folder first), rather than passing unchecked.
 import { afterEach, describe, expect, it } from "vitest";
-import { DIR, recordTally } from "./noninterference/tallies.ts";
+import { DIR, recordTally, tallyFolder } from "./noninterference/tallies.ts";
 
 const set = process.env[DIR];
 afterEach(() => {
@@ -26,6 +26,7 @@ const zero = {
 describe("recordTally", () => {
   it("fails when no global setup gave it a folder", () => {
     delete process.env[DIR];
+    expect(() => tallyFolder()).toThrow(DIR);
     expect(() => recordTally("direct-gm", { k: 0, n: 1 }, zero)).toThrow(DIR);
   });
 });

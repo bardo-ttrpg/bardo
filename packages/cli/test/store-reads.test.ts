@@ -1,6 +1,6 @@
 // perf-log: a command reads Bardo's own files, bardo.json and the folder listings once before the
-// lock and once under it, again where the commit decides a write from the disk (witnessed-commit),
-// and once after it, never once per caller; the logs and knowledge it parses are shared, frozen,
+// lock, once under it while it decides, once after the decision, again where the commit decides a
+// write from the disk (witnessed-commit), and once after the lock, never once per caller; the logs and knowledge it parses are shared, frozen,
 // and parsed again only from what changed.
 import fs, { readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -87,9 +87,10 @@ describe("a command's reads", () => {
       ["learn", "wren", "Another fact."],
     ]) {
       const n = await readsDuring(dir, () => ok(dir, ...args));
-      // before the lock, under it, for the journal's check and the append, and after the lock
+      // before the lock, while deciding, after the decision, for the journal's check and the
+      // append, and after the lock
       for (const rel of OWN)
-        expect(n(rel), `${args[0]} ${rel}`).toBeLessThanOrEqual(5);
+        expect(n(rel), `${args[0]} ${rel}`).toBeLessThanOrEqual(6);
     }
     const scene = await readsDuring(dir, () => ok(dir, "scene"));
     for (const rel of OWN)
