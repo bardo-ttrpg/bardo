@@ -73,7 +73,7 @@ import {
   parseMarkets,
 } from "../world/worldFiles.ts";
 import { parseConfig } from "./config.ts";
-import { isSafePath, isValidId } from "./path.ts";
+import { isForeignFile, isSafePath, isValidId } from "./path.ts";
 
 const MB = 1024 * 1024;
 
@@ -428,7 +428,7 @@ const TABLE_FILES: readonly {
   readonly read: (text: string) => {
     readonly ok: boolean;
     readonly issues?: readonly string[];
-    readonly foreign?: boolean;
+    readonly unmarked?: boolean;
   };
   readonly fix: (p: { issues: readonly string[]; foreign: boolean }) => string;
 }[] = [
@@ -437,14 +437,16 @@ const TABLE_FILES: readonly {
 ];
 
 /**
- * check's one rule for the table's files: one Bardo wrote (it has its marker line) that does not
- * read is BAD_FILE, so --accept never adopts it; one Bardo did not write (an older campaign's own
- * notes) is a warning, NOT_BARDOS_FILE, as the M11 factions/ folder is. Null when it reads, or for
- * any other file.
+ * check's one rule for the table's files: one that is Bardo's (by its record, or by its marker
+ * line: isForeignFile) and does not read is BAD_FILE, so --accept never adopts it; one Bardo never
+ * wrote and that has no marker (an older campaign's own notes) is a warning, NOT_BARDOS_FILE, as
+ * the M11 factions/ folder is. Null when it reads, or for any other file.
  */
 export function tableFileIssue(
   path: string,
   text: string,
+  /** Bardo's record says it wrote the file (log/events.ts bardoWrote). */
+  bardoWrote: boolean,
 ): {
   readonly level: "error" | "warning";
   readonly code: "BAD_FILE" | "NOT_BARDOS_FILE";
@@ -453,7 +455,7 @@ export function tableFileIssue(
   const t = TABLE_FILES.find((f) => f.path === path);
   const p = t?.read(text);
   if (t === undefined || p === undefined || p.ok) return null;
-  const foreign = p.foreign === true;
+  const foreign = isForeignFile(p.unmarked === true, bardoWrote);
   const message = t.fix({ issues: p.issues ?? [], foreign });
   return foreign
     ? { level: "warning", code: "NOT_BARDOS_FILE", message }

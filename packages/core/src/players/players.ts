@@ -6,7 +6,7 @@
  * "table": a table is a list the dice pick from (GLOSSARY).
  */
 
-import { notBardosFileText } from "../campaign/path.ts";
+import { isForeignFile, notBardosFileText } from "../campaign/path.ts";
 import { type FileWrite, type Plan, plan } from "../commands/plan.ts";
 import { knowledgeWrite } from "../commands/record.ts";
 import { type Refusal, refuse } from "../errors.ts";
@@ -80,8 +80,8 @@ export type PlayersParse =
   | {
       readonly ok: false;
       readonly issues: readonly string[];
-      /** No marker line: Bardo did not write it (an older campaign's own notes). */
-      readonly foreign: boolean;
+      /** No marker line (a hand edit dropped it, or Bardo never wrote the file: isForeignFile). */
+      readonly unmarked: boolean;
     };
 
 /** What the players file holds, for the notice of a file Bardo did not write. */
@@ -94,11 +94,11 @@ export const playersIssueText = (p: {
 }) =>
   p.foreign
     ? notBardosFileText(PLAYERS_PATH, PLAYERS_WHAT)
-    : `${PLAYERS_PATH} cannot be read (${p.issues.join(", ")}): each player is one line such as - ana: Ana (plays wren, tamsin), under the bardo:players v1 marker line, which is there once. Fix it by hand, then run bardo check --accept.`;
+    : `${PLAYERS_PATH} cannot be read (${p.issues.join(", ")}): each player is one line such as - ana: Ana (plays wren, tamsin), under the bardo:players v1 marker line, which is there once (put it back if it is gone). Fix it by hand, then run bardo check --accept.`;
 
 export function parsePlayers(text: string): PlayersParse {
   if (utf8Length(text) > MAX_PLAYERS_FILE_BYTES)
-    return { ok: false, issues: ["TOO_LARGE"], foreign: false };
+    return { ok: false, issues: ["TOO_LARGE"], unmarked: false };
   const issues = new Set<string>();
   const players: Player[] = [];
   let marked = false;
@@ -135,15 +135,27 @@ export function parsePlayers(text: string): PlayersParse {
   if (!marked) issues.add("BAD_HEADER");
   if (players.length > MAX_PLAYERS) issues.add("TOO_MANY_PLAYERS");
   return issues.size
-    ? { ok: false, issues: [...issues].sort(), foreign: !marked }
+    ? { ok: false, issues: [...issues].sort(), unmarked: !marked }
     : { ok: true, players };
 }
 
 /** The players, from their file; none when the campaign has no file. */
-export function playersNow(text: string | null): readonly Player[] | Refusal {
+export function playersNow(
+  text: string | null,
+  /** Bardo's record says it wrote the file (log/events.ts bardoWrote). */
+  bardoWrote: boolean,
+): readonly Player[] | Refusal {
   if (text === null) return [];
   const p = parsePlayers(text);
-  return p.ok ? p.players : refuse("BAD_FILE", playersIssueText(p));
+  return p.ok
+    ? p.players
+    : refuse(
+        "BAD_FILE",
+        playersIssueText({
+          issues: p.issues,
+          foreign: isForeignFile(p.unmarked, bardoWrote),
+        }),
+      );
 }
 
 /** The player `who` names: by name or by id, case-blind. */

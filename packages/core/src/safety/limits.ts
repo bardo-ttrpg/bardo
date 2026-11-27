@@ -4,7 +4,7 @@
  * paused too), and every session shows them first.
  */
 
-import { notBardosFileText } from "../campaign/path.ts";
+import { isForeignFile, notBardosFileText } from "../campaign/path.ts";
 import { type Plan, plan } from "../commands/plan.ts";
 import { readAs, STOP } from "../commands/recap.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
@@ -74,13 +74,13 @@ export type LimitsParse =
       readonly issues: readonly string[];
       /** The limits that still read: what a view shows beside the notice that the file does not. */
       readonly limits: readonly Limit[];
-      /** No marker line: Bardo did not write it (an older campaign's own notes). */
-      readonly foreign: boolean;
+      /** No marker line (a hand edit dropped it, or Bardo never wrote the file: isForeignFile). */
+      readonly unmarked: boolean;
     };
 
 export function parseLimits(text: string): LimitsParse {
   if (utf8Length(text) > MAX_LIMITS_FILE_BYTES)
-    return { ok: false, issues: ["TOO_LARGE"], limits: [], foreign: false };
+    return { ok: false, issues: ["TOO_LARGE"], limits: [], unmarked: false };
   const issues = new Set<string>();
   const limits: Limit[] = [];
   let marked = false;
@@ -108,13 +108,13 @@ export function parseLimits(text: string): LimitsParse {
   if (!marked) issues.add("BAD_HEADER");
   if (limits.length > MAX_LIMITS) issues.add("TOO_MANY_LIMITS");
   return issues.size
-    ? { ok: false, issues: [...issues].sort(), limits, foreign: !marked }
+    ? { ok: false, issues: [...issues].sort(), limits, unmarked: !marked }
     : { ok: true, limits };
 }
 
 const ISSUE_FIX: Readonly<Record<string, string>> = {
   BAD_HEADER:
-    "its marker line (the bardo:limits v1 comment under # Limits) is there twice: delete one",
+    "its marker line (the bardo:limits v1 comment under # Limits) is gone or there twice: put it back, once. If notes of your own took the list's place, move them to another file (notes.md, beside bardo.json) and write the limits back, one per line",
   BAD_LIMIT:
     "each limit is one line, - line <n>: <text> or - veil <n>: <text>, with a number for n: fix or delete each line that is not",
   DUPLICATE_LIMIT: "two limits have the same number: renumber one",
@@ -224,6 +224,8 @@ export function limitsWithAnswer(
 export function limitsNow(
   fileText: string | null,
   sz: SessionZero | null,
+  /** Bardo's record says it wrote the file (log/events.ts bardoWrote). */
+  bardoWrote: boolean,
 ): Limits | Refusal {
   if (fileText === null) {
     const one = answerAsLine(
@@ -232,14 +234,16 @@ export function limitsNow(
     return { limits: one ? [one] : [], fromAnswer: one !== null };
   }
   const p = parseLimits(fileText);
-  if (!p.ok)
+  if (!p.ok) {
+    const foreign = isForeignFile(p.unmarked, bardoWrote);
     return refuse(
       "BAD_FILE",
-      limitsIssueText(p),
-      p.foreign
-        ? "Until then the limits are the session-zero answer, which bardo scene shows."
+      limitsIssueText({ issues: p.issues, foreign }),
+      foreign
+        ? "Until then bardo scene shows the session-zero answer beside a notice."
         : "Fix it by hand as this says, then run bardo check --accept.",
     );
+  }
   return { limits: p.limits, fromAnswer: false };
 }
 
@@ -250,13 +254,18 @@ export function limitsNow(
 export function limitsShownText(
   fileText: string | null,
   sz: SessionZero | null,
+  bardoWrote: boolean,
 ): string | null {
-  const now = limitsNow(fileText, sz);
+  const now = limitsNow(fileText, sz, bardoWrote);
   if (!isRefusal(now)) return limitsLine(now.limits);
   const p = fileText === null ? null : parseLimits(fileText);
+  // every limit line that still reads, whoever wrote the file: showing it only errs safe
+  const answer = answerAsLine(
+    sz?.answers.find((a) => a.id === "limits") ?? null,
+  );
   return limitsUnreadableLine(
-    p !== null && !p.ok && !p.foreign ? p.limits : [],
-    answerAsLine(sz?.answers.find((a) => a.id === "limits") ?? null),
+    p !== null && !p.ok ? p.limits : [],
+    answer === null || NO_LIMITS.test(answer.text) ? null : answer,
   );
 }
 

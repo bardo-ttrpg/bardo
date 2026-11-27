@@ -164,7 +164,7 @@ describe("limits are a list", () => {
       ok: false,
       issues: ["BAD_HEADER"],
       limits: [{ id: 1, kind: "line", text: "x" }],
-      foreign: true,
+      unmarked: true,
     });
     expect(answerAsLine(null)).toBeNull();
   });
@@ -290,7 +290,8 @@ describe("the limits answer joins the list (review m12 P1-2)", () => {
       "no spiders, no harm to children",
     );
     expect(r.code, r.stdout).toBe(0);
-    expect(r.stdout).toContain("line 1: no spiders, no harm to children");
+    expect(r.stdout).toContain("no spiders, no harm to children");
+    expect(r.stdout).toContain("holds it whole as line 1");
     for (const view of [["scene"], ["brief"], ["setup"]]) {
       const out = (await bardoIn(dir, ...view)).stdout;
       const at = out.indexOf("line 1: no spiders, no harm to children");
@@ -416,7 +417,7 @@ describe("an unreadable limits or players file (review m12 P2-1)", () => {
     );
   });
 
-  it("a limits file of the table's own notes: check names it, every view says so, and moving it aside brings the answer back", async () => {
+  it("notes written over the list Bardo wrote: check errors with how to fix it, every view keeps the answer, and moving them aside brings it back", async () => {
     const dir = await fresh();
     await bardoIn(dir, "setup", "answer", "limits", "no spiders");
     writeFileSync(
@@ -424,9 +425,9 @@ describe("an unreadable limits or players file (review m12 P2-1)", () => {
       "# Limits\n\nNotes from our first night: no spiders, romance off-screen.\n",
     );
     const check = await bardoIn(dir, "check");
-    expect(check.code).toBe(0);
-    expect(check.stdout).toContain("NOT_BARDOS_FILE");
-    expect(check.stdout).toContain("move your notes to another file");
+    expect(check.code).toBe(2);
+    expect(check.stdout).toContain("BAD_FILE");
+    expect(check.stdout).toContain("notes.md");
     for (const view of [["scene"], ["brief"]]) {
       const out = (await bardoIn(dir, ...view)).stdout;
       expect(out).toContain("story/limits.md cannot be read");
@@ -440,7 +441,7 @@ describe("an unreadable limits or players file (review m12 P2-1)", () => {
       "romance",
       "--json",
     );
-    expect(add.stdout).toContain("move your notes to another file");
+    expect(add.stdout).toContain("notes.md");
     const { renameSync } = await import("node:fs");
     renameSync(join(dir, "story/limits.md"), join(dir, "notes.md"));
     expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
@@ -541,7 +542,9 @@ describe("the limits answer, answered again, and an older campaign's own files (
     await bardoIn(dir, "limits", "add", "veil", "torture");
     await bardoIn(dir, "setup", "answer", "limits", "no spidrs");
     const r = await bardoIn(dir, "setup", "answer", "limits", "no spiders");
-    expect(r.stdout).toContain("line 2: no spiders");
+    expect(r.stdout).toContain(
+      "whole as line 2, in place of the earlier answer",
+    );
     const list = parseLimits(
       readFileSync(join(dir, "story/limits.md"), "utf8"),
     );
@@ -568,10 +571,11 @@ describe("the limits answer, answered again, and an older campaign's own files (
     ["story/players.md", "# Players\n\nAna plays the ranger.\n", "players"],
   ] as const)
     it(`an older campaign's own ${file}${module ? " (module on)" : ""} is a warning, never BAD_FILE, and check --accept still adopts hand edits`, async () => {
+      // the table's own file, there before Bardo wrote any (Bardo's record says it never did)
       const dir = example();
+      writeFileSync(join(dir, file), body);
       if (module) await bardoIn(dir, "module", "on", module);
       await bardoIn(dir, "setup", "answer", "limits", "no spiders");
-      writeFileSync(join(dir, file), body);
       const wren = join(dir, "characters/wren.md");
       writeFileSync(wren, readFileSync(wren, "utf8").replace("hp: 8", "hp: 6"));
       const check = await bardoIn(dir, "check", "--json");
@@ -599,4 +603,86 @@ describe("the limits answer, answered again, and an older campaign's own files (
         expect(readFileSync(join(dir, file), "utf8")).toBe(body);
       }
     });
+});
+
+describe("whether a table file is Bardo's is Bardo's own record, never the marker alone (review m12-fixes-2 P2-1)", () => {
+  it("a limits list Bardo wrote that lost its marker shows every limit that reads, and check errors", async () => {
+    const dir = await fresh();
+    await bardoIn(dir, "setup", "answer", "limits", "no spiders");
+    await bardoIn(dir, "limits", "add", "veil", "romance happens off-screen");
+    await bardoIn(dir, "limits", "add", "line", "harm to children");
+    const path = join(dir, "story/limits.md");
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8")
+        .split("\n")
+        .filter((l) => !l.includes("bardo:limits"))
+        .join("\n"),
+    );
+    const all =
+      "line 1: no spiders; veil 2: romance happens off-screen; line 3: harm to children";
+    for (const view of [["scene"], ["brief"], ["setup"]])
+      expect((await bardoIn(dir, ...view)).stdout, view.join(" ")).toContain(
+        all,
+      );
+    const check = await bardoIn(dir, "check", "--json");
+    expect(check.code).toBe(2);
+    expect(check.stdout).toContain("BAD_FILE");
+    expect(check.stdout).not.toContain("NOT_BARDOS_FILE");
+    expect(check.stdout).toContain("put it back");
+    const add = await bardoIn(
+      dir,
+      "limits",
+      "add",
+      "line",
+      "drowning",
+      "--json",
+    );
+    expect(add.stdout).toContain("put it back");
+    expect(add.stdout).not.toContain("session-zero answer");
+  });
+
+  it("a players file Bardo wrote that lost its marker is BAD_FILE, never NOT_BARDOS_FILE", async () => {
+    const dir = example();
+    await bardoIn(dir, "module", "on", "players");
+    await bardoIn(dir, "player", "add", "Mara", "--plays", "wren");
+    const path = join(dir, "story/players.md");
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8")
+        .split("\n")
+        .filter((l) => !l.includes("bardo:players"))
+        .join("\n"),
+    );
+    const check = await bardoIn(dir, "check", "--json");
+    expect(check.code).toBe(2);
+    expect(check.stdout).toContain("BAD_FILE");
+    expect(check.stdout).not.toContain("NOT_BARDOS_FILE");
+  });
+
+  it("an own limits file shows the limits it reads, and an answer of none is no limit (P3-1)", async () => {
+    const dir = example();
+    await bardoIn(dir, "setup", "answer", "limits", "None");
+    writeFileSync(
+      join(dir, "story/limits.md"),
+      "# Limits\n\n- line 1: spiders\nNotes: romance off-screen.\n",
+    );
+    const scene = (await bardoIn(dir, "scene")).stdout;
+    expect(scene).toContain("line 1: spiders");
+    expect(scene).not.toContain("session-zero answer: None");
+    expect(scene).toContain("story/limits.md cannot be read");
+  });
+
+  it("the answer's reply reads cleanly after an answer that ends in a full stop (P3-2)", async () => {
+    const dir = await fresh();
+    const r = await bardoIn(
+      dir,
+      "setup",
+      "answer",
+      "limits",
+      "No spiders at all.",
+    );
+    expect(r.stdout).not.toContain("., ");
+    expect(r.stdout).toContain("line 1");
+  });
 });

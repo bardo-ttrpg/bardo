@@ -1,4 +1,5 @@
 import {
+  bardoWrote,
   decideLimitAdd,
   decideLimitRemove,
   decidePause,
@@ -28,7 +29,11 @@ export const limitsRead = (store: Store) =>
     const text = yield* store.read(LIMITS_PATH);
     const gate = yield* store.setupWorld;
     const zero = readSessionZero(gate.sessionZeroText, gate.phase);
-    return limitsNow(text, isRefusal(zero) ? null : zero);
+    return limitsNow(
+      text,
+      isRefusal(zero) ? null : zero,
+      bardoWrote(gate.events, LIMITS_PATH),
+    );
   });
 
 /** The campaign's limits: its limits file, or an older campaign's session-zero answer as one line. */
@@ -55,6 +60,7 @@ export const limitsShown = (store: Store) =>
     return limitsShownText(
       text.success,
       zero === null || isRefusal(zero) ? null : zero,
+      gate._tag === "Success" && bardoWrote(gate.success.events, LIMITS_PATH),
     );
   });
 

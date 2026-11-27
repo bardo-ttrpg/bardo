@@ -5,6 +5,13 @@ import { C0_OR_DEL, PATH_FORBIDDEN, utf8Length } from "../text.ts";
  * campaign may keep notes of its own under that name, so it is a warning, never BAD_FILE, and no
  * command writes over it (the M11 factions/ rule).
  */
+/**
+ * The one ownership rule for the table's files: one that does not read is not Bardo's only when
+ * it has no marker line and Bardo's record says it never wrote it (log/events.ts bardoWrote).
+ */
+export const isForeignFile = (unmarked: boolean, bardoWrote: boolean) =>
+  unmarked && !bardoWrote;
+
 export const notBardosFileText = (path: string, what: string) =>
   `${path} is where Bardo keeps ${what}, but Bardo did not write this file (it has no bardo marker line), so Bardo reads nothing from it and writes nothing over it: move your notes to another file (notes.md, beside bardo.json), then run bardo check --accept.`;
 
