@@ -6,6 +6,15 @@ type TupleOf<T, N extends number, R extends T[] = []> = R["length"] extends N
   ? R
   : TupleOf<T, N, [T, ...R]>;
 
+/** `x` and everything in it frozen, so callers can share it without changing it for each other. */
+export const deepFreeze = <T>(x: T): T => {
+  if (typeof x === "object" && x !== null && !Object.isFrozen(x)) {
+    Object.freeze(x);
+    for (const v of Object.values(x)) deepFreeze(v);
+  }
+  return x;
+};
+
 /** Whether `xs` has exactly `n` elements, so it can be destructured as an `n`-tuple. */
 export const hasLength = <N extends number>(
   xs: readonly string[],

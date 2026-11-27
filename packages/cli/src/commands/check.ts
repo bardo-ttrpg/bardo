@@ -46,7 +46,6 @@ import {
   seenStalls,
   sessionZeroIssues,
   setupRecordIssues,
-  sha256Hex,
   standingAt,
   stateEditedAt,
   THREADS_DIR,
@@ -60,6 +59,7 @@ import {
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 import { type BardoError, bardoError, ReportedError } from "../errors.ts";
+import { sha256Hex } from "../hash.ts";
 import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";

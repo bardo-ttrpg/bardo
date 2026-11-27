@@ -29,7 +29,14 @@ import {
 } from "@bardo/core";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
-import { capOf, readBounded, release, stage } from "../src/files.ts";
+import {
+  capOf,
+  readBounded,
+  readsAsLink,
+  realPathOf,
+  release,
+  stage,
+} from "../src/files.ts";
 import { cleanup, tempDir } from "./helpers.ts";
 
 const dir = tempDir();
@@ -193,5 +200,26 @@ describe("stage (review m5-store #5, re-review P2-4)", () => {
     expect(readFileSync(victim, "utf8")).toBe("keep\n");
     cleanup(root);
     cleanup(out);
+  });
+});
+
+describe("realPathOf and readsAsLink (the store's containment check)", () => {
+  it("resolves a link, and tells nothing there from a path that cannot resolve", () => {
+    const base = join(dir, "resolve");
+    mkdirSync(base, { recursive: true });
+    writeFileSync(join(base, "file"), "x");
+    symlinkSync(join(base, "file"), join(base, "link"));
+    symlinkSync(join(base, "gone"), join(base, "dangling"));
+    symlinkSync(join(base, "loop"), join(base, "loop"));
+    expect(realPathOf(join(base, "link"))).toBe(
+      realpathSync(join(base, "file")),
+    );
+    expect(realPathOf(join(base, "absent"))).toBe("missing");
+    expect(realPathOf(join(base, "dangling"))).toBe("missing");
+    expect(realPathOf(join(base, "file", "under"))).toBe("unresolved");
+    expect(realPathOf(join(base, "loop"))).toBe("unresolved");
+    expect(readsAsLink(join(base, "dangling"))).toBe(true);
+    expect(readsAsLink(join(base, "absent"))).toBe(false);
+    expect(readsAsLink(join(base, "file"))).toBe(false);
   });
 });
