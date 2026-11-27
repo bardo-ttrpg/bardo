@@ -229,7 +229,10 @@ type Step =
   // all (review m14 P2-3; a random one only spread the plays thinner, round 2 P3-3); Vask walking
   // from the mill to the ford and back, by a way the second run may have hidden (round 2 P2-1)
   | { readonly kind: "travel"; readonly to: "smugglers" }
-  | { readonly kind: "vaskwalk"; readonly to: "ford" | "old-mill" };
+  | { readonly kind: "vaskwalk"; readonly to: "ford" | "old-mill" }
+  // round 3: the party forced through a trapdoor into the secret undercroft, and climbing out
+  | { readonly kind: "trapdoor" }
+  | { readonly kind: "climbout" };
 
 const gmCondition = fc.record({
   kind: fc.constant("condition" as const),
@@ -318,7 +321,10 @@ type GmChange =
   // round 2: the mill's way to the ford hidden (P2-1), and a shortcut from the square to the
   // mill, both made while no party character stands there (P2-3)
   | { readonly kind: "hidemillford" }
-  | { readonly kind: "shortcut" };
+  | { readonly kind: "shortcut" }
+  // round 3 P2-1: the way out of the undercroft hidden while the party stands in it: refused
+  // (PARTY_KNOWS), so both twins climb out alike
+  | { readonly kind: "hideout" };
 
 /** The GM recap a session end keeps: the second run's holds the GM's words. */
 const gmRecap = (mixed: boolean) =>
@@ -390,6 +396,19 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
       return ["time", "advance", "8d"];
     case "vaskwalk":
       return ["move", "vask", "--to", s.to];
+    case "trapdoor":
+      return [
+        "move",
+        "wren",
+        "tamsin",
+        "--to",
+        "undercroft",
+        "--force",
+        "--reason",
+        "a trapdoor",
+      ];
+    case "climbout":
+      return ["move", "wren", "tamsin", "--to", "lantern-inn"];
     case "travel":
       return ["travel", "wren", "tamsin", "--to", s.to];
     case "move":
@@ -708,8 +727,19 @@ const setup = async (r: Run, mixed: boolean) => {
     join(r.dir, "rules/growth.md"),
     "---\nbardo: advancement\nid: growth\nlevels:\n  - 2 at 3: counter hp +1; stat grit +1; ability knack\n  - 3 at 30: counter hp +1\n---\n",
   );
-  // M14: hidden ways, travel by road and weather, and the map
+  // M14: hidden ways, travel by road and weather, and the map; a secret undercroft under the
+  // inn, with a way up into it, that no one has discovered (review m14 round 3)
   await must("module", "on", "exploration");
+  await must(
+    "add",
+    "place",
+    "The Undercroft",
+    "--id",
+    "undercroft",
+    "--gm",
+    "--exit",
+    "lantern-inn:2",
+  );
   // M11: a faction the party knows of, which Tamsin belongs to
   await must("module", "on", "factions");
   // M12: two players at the table
@@ -968,6 +998,7 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   innway: ["exit", "lantern-inn", "old-mill", "--minutes", "30"],
   hidemillford: ["exit", "old-mill", "ford", "--minutes", "20", "--gm"],
   shortcut: ["exit", "square", "old-mill", "--minutes", "1"],
+  hideout: ["exit", "undercroft", "lantern-inn", "--minutes", "2", "--gm"],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {
@@ -1463,6 +1494,15 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
   // round 2 P2-3: a shortcut from the square to the mill, made while the party is at the inn: its
   // route to the mill (a view) plans over its map, and reads alike
   [[after(TIME, { kind: "shortcut" }), plain(TIME)]],
+  // round 3 P2-1: what the party stands in it sees. Forced into the secret undercroft, it holds no
+  // claim to it, yet its map shows it and the way out, and hiding that way is refused
+  [
+    [
+      plain({ kind: "trapdoor" }),
+      after(TIME, { kind: "hideout" }),
+      plain({ kind: "climbout" }),
+    ],
+  ],
 ];
 
 /**

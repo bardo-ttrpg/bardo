@@ -1267,7 +1267,8 @@ export function perceiveFight(
  * A player view's map as its characters' live claims see it now (review m14 round 2 P2-2): every
  * way and place `playerMap` folded from its sights, but a hidden way or a secret place only while
  * one of its characters holds a live claim to it, by the one rule scene, route and move read
- * (world/ways.ts seesExit, seesPlace). A way the party saw that is public today is untouched.
+ * (world/ways.ts seesExit, seesPlace), or stands in it now. A way the party saw that is public
+ * today is untouched.
  */
 export function mapSeen(
   map: PresentMap,
@@ -1279,7 +1280,11 @@ export function mapSeen(
 ): PresentMap {
   const k = wayKnowledge(world.claims, lens.viewers);
   const { entities } = world;
-  const places = map.places.filter((p) => seesPlace(entities, p.id, k));
+  // what the party stands in it sees, a claim or none (review m14 round 3 P2-1): the present's
+  // exits from there are already the ones it sees (exitsSeen)
+  const places = map.places.filter(
+    (p) => p.here || seesPlace(entities, p.id, k),
+  );
   const kept = new Set(places.map((p) => p.id));
   return {
     places,
