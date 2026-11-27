@@ -2,6 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
+import { sha256Hex } from "../src/hash.ts";
 import {
   type Claim,
   MAX_CLAIMS_PER_HOLDER,
@@ -14,6 +15,7 @@ import {
   validateClaim,
   visibleClaims,
 } from "../src/knowledge/knowledge.ts";
+import { stripControl } from "../src/text.ts";
 import type { Entity } from "../src/world.ts";
 import { sceneAs } from "./helpers.ts";
 
@@ -305,6 +307,20 @@ describe("knowledge file format", () => {
     expect(reparsed.ok && reparsed.claims).toEqual(k.claims);
     expect(again.indexOf("## GM only")).toBeLessThan(
       again.indexOf("SECRETMARK"),
+    );
+  });
+});
+
+describe("nameStamp", () => {
+  it("stamps a name as its first SHA-256 hex digits, the same however often it is asked (property)", () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 20 }), (name) => {
+        const fresh = sha256Hex(
+          stripControl(name).normalize("NFC").trim().toLowerCase(),
+        ).slice(0, 16);
+        expect(nameStamp(name)).toBe(fresh);
+        expect(nameStamp(name)).toBe(fresh);
+      }),
     );
   });
 });

@@ -8,8 +8,10 @@ export default defineConfig({
       "packages/*/test/**/*.test.ts",
       ...(process.platform === "linux" ? ["tools/*/test/**/*.test.ts"] : []),
     ],
+    // the noninterference properties' parts are checked together once they have all run
+    globalSetup: ["packages/cli/test/noninterference/tallies.ts"],
     pool: "forks",
-    maxWorkers: 4,
+    maxWorkers: 8,
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**"],

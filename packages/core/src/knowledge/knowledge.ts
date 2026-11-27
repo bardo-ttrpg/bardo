@@ -59,15 +59,24 @@ export interface Claim {
   readonly believed?: string;
 }
 
+/** The stamps already worked out: every lens stamps the same names again. */
+const STAMPS_KEPT = 10_000;
+const stamps = new Map<string, string>();
+
 /**
  * The stamp a name claim stores for the name learned: 16 hex of SHA-256, case-blind, and blind to
  * the control and invisible characters output strips (review m2 r4 F2).
  */
-export const nameStamp = (name: string) =>
-  sha256Hex(stripControl(name).normalize("NFC").trim().toLowerCase()).slice(
-    0,
-    16,
-  );
+export const nameStamp = (name: string): string => {
+  const known = stamps.get(name);
+  if (known !== undefined) return known;
+  const stamp = sha256Hex(
+    stripControl(name).normalize("NFC").trim().toLowerCase(),
+  ).slice(0, 16);
+  if (stamps.size >= STAMPS_KEPT) stamps.clear();
+  stamps.set(name, stamp);
+  return stamp;
+};
 const STAMP = /^[0-9a-f]{16}$/;
 
 export type ClaimIssue =

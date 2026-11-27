@@ -9,6 +9,7 @@ import {
   type DiceLine,
   decideGuide,
   decideUpgrade,
+  deepFreeze,
   ENTITY_FOLDERS,
   type EngineState,
   type Entity,
@@ -26,6 +27,7 @@ import {
   guideBackupPath,
   guideEdited,
   guideGap,
+  hasLine,
   isAgentFilePath,
   isModuleOn,
   isRecord,
@@ -38,8 +40,10 @@ import {
   isValidId,
   isWritablePath,
   type Knowledge,
+  type KnowledgeParse,
   knowledgePath,
   LOG_VERSION,
+  type LogRead,
   type LogRepair,
   logRepair,
   MAX_ENTITIES,
@@ -59,7 +63,6 @@ import {
   parseEntityFile,
   parseEventLine,
   parseKnowledge,
-  parseLog,
   parseUndoBlob,
   pauseGate,
   perceive,
@@ -67,6 +70,7 @@ import {
   type Refusal,
   readableEngine,
   readCalendar,
+  readLog,
   refuseAgentFile,
   retiredOf,
   SESSION_ZERO_PATH,
@@ -77,7 +81,6 @@ import {
   settleTold,
   setupGate,
   setupPhase,
-  sha256Hex,
   specWrites,
   stateObject,
   stateText,
@@ -100,11 +103,14 @@ import {
   isUnder,
   linkCount,
   readBounded,
+  readsAsLink,
+  realPathOf,
   release as releaseStaged,
   removeTemp,
   resolved,
   stage,
 } from "./files.ts";
+import { sha256Hex } from "./hash.ts";
 import { guideBody } from "./templates/guide.ts";
 
 const isEntityPath = (rel: string) =>
@@ -242,6 +248,65 @@ const LOCK = ".bardo/lock";
 const STATE = ".bardo/state.json";
 const EVENTS = ".bardo/events.jsonl";
 const DICE = ".bardo/dice.jsonl";
+const STEADY_FILES: ReadonlySet<string> = new Set([
+  "bardo.json",
+  STATE,
+  EVENTS,
+  DICE,
+]);
+
+/**
+ * What this process last parsed of a file, by its path: a log (core readLog parses only what was
+ * appended since), a knowledge file or an entity file (parsed again only when its text changed).
+ * Each result is frozen, so every reader shares it. The least recently used are dropped past
+ * `files` files or `chars` characters of their texts.
+ */
+export const keeper = (limits: {
+  readonly files: number;
+  readonly chars: number;
+}) => {
+  const parses = new Map<string, { readonly text: string }>();
+  let chars = 0;
+  return <T extends { readonly text: string }>(
+    file: string,
+    make: (prev: T | undefined) => T,
+  ): T => {
+    const prev = parses.get(file) as T | undefined;
+    const v = make(prev);
+    if (prev !== undefined) chars -= prev.text.length;
+    parses.delete(file);
+    parses.set(file, v);
+    chars += v.text.length;
+    for (const [old, kept] of parses) {
+      if (parses.size <= limits.files && chars <= limits.chars) break;
+      parses.delete(old);
+      chars -= kept.text.length;
+    }
+    return v;
+  };
+};
+/** Logs and knowledge files: 64 files and some 64 million characters, a few campaigns' worth. */
+const keptFile = keeper({ files: 64, chars: 64 * 1024 * 1024 });
+/** Entity files: some 16 million characters of text, a few campaigns' worth (tens of MB). */
+const keptEntity = keeper({ files: 4 * MAX_ENTITIES, chars: 16 * 1024 * 1024 });
+const parsedLog = <T>(
+  file: string,
+  text: string,
+  parse: (line: string) => T | null,
+): LogRead<T> =>
+  keptFile<LogRead<T>>(file, (prev) => readLog(prev ?? null, text, parse));
+/** `parse` of `text`, again only when the text of `file` changed since it was last parsed. */
+const parsedText = <T>(
+  kept: ReturnType<typeof keeper>,
+  file: string,
+  text: string,
+  parse: (text: string) => T,
+): T =>
+  kept<{ readonly text: string; readonly parsed: T }>(file, (prev) =>
+    prev?.text === text ? prev : { text, parsed: deepFreeze(parse(text)) },
+  ).parsed;
+const parsedKnowledge = (file: string, text: string): KnowledgeParse =>
+  parsedText(keptFile, file, text, parseKnowledge);
 
 const isTag = (e: unknown, ...tags: string[]) => {
   const reason = isRecord(e) ? e.reason : undefined;
@@ -296,9 +361,6 @@ const engineOf = (s: State): EngineState => {
 };
 
 /** What the entity reader found at a path: the file's text and hash, or no file. */
-type EntityRead =
-  | { readonly kind: "file"; readonly text: string; readonly hash: Sha256 }
-  | { readonly kind: "absent" };
 
 export const locateCampaign = (explicit: string | null, cwd: string) =>
   Effect.gen(function* () {
@@ -372,9 +434,10 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const now = options.now ?? (() => new Date());
     const fault = options.fault ?? (() => Effect.void);
     const abs = (rel: string) => path.join(root, ...rel.split("/"));
-    const reads = new Map<string, Sha256 | null>();
+    /** What the command read of each file it may write, compared again under the lock. */
+    const reads = new Map<string, string | null>();
     const listings = new Map<string, string>();
-    const texts = new Map<string, EntityRead>();
+    const texts = new Map<string, string | null>();
 
     /**
      * The file's text through `decode`, or null when there is none. A file over a parser's cap
@@ -413,10 +476,40 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       return decode(r.bytes);
     };
     const utf8 = new TextDecoder();
+    // Bardo's own files and bardo.json, and the folders' listings, are read once per phase: before
+    // the lock, under it while the command decides, and again after the decision, from which the
+    // commit decides the rest. The store's writes forget them, and each write reads the disk (onDisk).
+    const steady = new Map<string, string | null>();
+    const steadyListings = new Map<string, readonly string[]>();
+    const forget = (rel: string) => {
+      steady.delete(rel);
+      steadyListings.delete(rel.slice(0, Math.max(0, rel.lastIndexOf("/"))));
+    };
+    const forgetAll = () => {
+      steady.clear();
+      steadyListings.clear();
+    };
     const readRaw = (rel: string) =>
       Effect.try({
-        try: () => readCapped(rel, (b) => utf8.decode(b)),
+        try: () => {
+          const kept = steady.get(rel);
+          if (kept !== undefined) return kept;
+          const text = readCapped(rel, (b) => utf8.decode(b));
+          if (STEADY_FILES.has(rel)) steady.set(rel, text);
+          return text;
+        },
         catch: internal,
+      });
+
+    /**
+     * The file as it is on disk now, past what this phase read of it: what a commit writes over,
+     * skips or appends to is decided from it, so a hand edit made while the command decided is
+     * never written over or appended to unseen.
+     */
+    const onDisk = (rel: string) =>
+      Effect.suspend(() => {
+        steady.delete(rel);
+        return readRaw(rel);
       });
 
     const read = (rel: string) =>
@@ -424,13 +517,23 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (!isSafePath(rel))
           return yield* bardoError("INTERNAL", `Unsafe path ${rel}.`);
         const text = yield* readRaw(rel);
-        if (!reads.has(rel))
-          reads.set(rel, text === null ? null : sha256Hex(text));
+        if (!reads.has(rel)) reads.set(rel, text);
         return text;
       });
 
     /** A folder's Markdown names, after checking the folder does not lead out of the campaign. */
     const listRaw = (folder: string) =>
+      Effect.suspend(() => {
+        const kept = steadyListings.get(folder);
+        return kept === undefined
+          ? listFolder(folder).pipe(
+              Effect.tap((names) =>
+                Effect.sync(() => steadyListings.set(folder, names)),
+              ),
+            )
+          : Effect.succeed([...kept]);
+      });
+    const listFolder = (folder: string) =>
       Effect.gen(function* () {
         const real = yield* Effect.try({
           try: () => resolved(abs(folder)),
@@ -503,9 +606,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 return text === null ? null : read(rel, text);
               }
               const r = readEntityFile(rel);
-              if (r.kind === "absent") return null;
-              const known = parsed.get(rel);
-              return known?.hash === r.hash ? known.entity : read(rel, r.text);
+              return r === null ? null : parsedEntity(rel, r, read);
             },
             catch: () => null,
           }).pipe(Effect.orElseSucceed(() => null));
@@ -515,7 +616,10 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const claims = new Map<string, readonly Claim[]>();
         for (const id of c.config.party) {
           const text = yield* textOf(knowledgePath(id));
-          const k = text === null ? null : parseKnowledge(text);
+          const k =
+            text === null
+              ? null
+              : parsedKnowledge(abs(knowledgePath(id)), text);
           claims.set(id, k?.ok ? k.claims : []);
         }
         const events = [...before, event];
@@ -578,18 +682,18 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     // Synchronous node:fs on purpose: with a seeded world (2,000 files) the cost was per-file
     // overhead in the Effect file system, so entity folders are read in one pass.
-    const readEntityFile = (rel: string): EntityRead => {
+    const readEntityFile = (rel: string): string | null => {
       const cached = texts.get(rel);
       if (cached !== undefined) return cached;
       const text = readCapped(rel, (b) => b.toString("utf8"));
-      const r: EntityRead =
-        text === null
-          ? { kind: "absent" }
-          : { kind: "file", text, hash: sha256Hex(text) };
-      texts.set(rel, r);
-      return r;
+      texts.set(rel, text);
+      return text;
     };
-    const parsed = new Map<string, { hash: Sha256; entity: Entity | null }>();
+    const parsedEntity = (
+      rel: string,
+      text: string,
+      read: (rel: string, text: string) => Entity | null,
+    ) => parsedText(keptEntity, abs(rel), text, (t) => read(rel, t));
 
     const entities = Effect.gen(function* () {
       const map = new Map<string, Entity>();
@@ -613,17 +717,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               if (!isSafePath(rel))
                 throw bardoError("INTERNAL", `Unsafe path ${rel}.`);
               const r = readEntityFile(rel);
-              if (!reads.has(rel))
-                reads.set(rel, r.kind === "file" ? r.hash : null);
-              if (r.kind === "absent") continue;
-              const known = parsed.get(rel);
-              const entity =
-                known?.hash === r.hash
-                  ? known.entity
-                  : folder === SHARED_FOLDER
-                    ? sharedEntity(rel, r.text)
-                    : parseEntity(rel, r.text);
-              parsed.set(rel, { hash: r.hash, entity });
+              if (!reads.has(rel)) reads.set(rel, r);
+              if (r === null) continue;
+              const entity = parsedEntity(
+                rel,
+                r,
+                folder === SHARED_FOLDER ? sharedEntity : parseEntity,
+              );
               if (!entity) continue;
               const dup = map.get(entity.header.id);
               if (dup && folder === SHARED_FOLDER) continue;
@@ -670,7 +770,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             text: null,
             claims: [],
           } satisfies Knowledge;
-        const k = parseKnowledge(text);
+        const k = parsedKnowledge(abs(rel), text);
         if (!k.ok)
           return yield* bardoError(
             "BAD_FILE",
@@ -685,13 +785,14 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         } satisfies Knowledge;
       });
 
+    const eventLog = Effect.gen(function* () {
+      const text = (yield* readRaw(EVENTS)) ?? "";
+      return parsedLog(abs(EVENTS), text, parseEventLine);
+    });
     const logs = Effect.gen(function* () {
-      const e = (yield* readRaw(EVENTS)) ?? "";
+      const events = yield* eventLog;
       const d = (yield* readRaw(DICE)) ?? "";
-      return {
-        events: parseLog(e, parseEventLine),
-        dice: parseLog(d, parseDiceLine),
-      };
+      return { events, dice: parsedLog(abs(DICE), d, parseDiceLine) };
     });
 
     /**
@@ -700,10 +801,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
      */
     const setupWorld = Effect.gen(function* () {
       const sessionZeroText = yield* readRaw(SESSION_ZERO_PATH);
-      const events = parseLog(
-        (yield* readRaw(EVENTS)) ?? "",
-        parseEventLine,
-      ).lines;
+      const events = (yield* eventLog).lines;
       const cfg = yield* Effect.result(config);
       const st = yield* Effect.result(state);
       const logPhase = setupPhase(events, sessionZeroText);
@@ -749,32 +847,33 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       | { readonly kind: "blocked"; readonly at: string };
     let realRoot: string | null = null;
     const contained = (rel: string) =>
-      Effect.gen(function* (): Effect.fn.Return<Containment, BardoError> {
-        if (realRoot === null)
-          realRoot = yield* fs.realPath(root).pipe(Effect.mapError(internal));
-        const top = realRoot;
-        const inside = (p: string) => p === top || p.startsWith(top + path.sep);
-        const segs = rel.split("/");
-        for (let i = 1; i <= segs.length; i++) {
-          const p = path.join(root, ...segs.slice(0, i));
-          const r = yield* Effect.result(fs.realPath(p));
-          if (r._tag === "Success") {
-            if (!inside(r.success)) return { kind: "outside" };
-            if (
-              i < segs.length &&
-              (yield* Effect.try({
-                try: () => isNonFile(p),
-                catch: internal,
-              })) === false
-            )
-              return { kind: "blocked", at: segs.slice(0, i).join("/") };
-            continue;
+      Effect.try({
+        try: (): Containment => {
+          if (realRoot === null) {
+            const r = realPathOf(root);
+            if (r === "missing" || r === "unresolved")
+              throw new Error(
+                `The campaign folder ${root} cannot be resolved.`,
+              );
+            realRoot = r;
           }
-          if (!isTag(r.failure, "NotFound")) return { kind: "outside" };
-          const link = yield* Effect.result(fs.readLink(p));
-          return { kind: link._tag === "Failure" ? "inside" : "outside" };
-        }
-        return { kind: "inside" };
+          const top = realRoot;
+          const inside = (p: string) =>
+            p === top || p.startsWith(top + path.sep);
+          const segs = rel.split("/");
+          for (let i = 1; i <= segs.length; i++) {
+            const p = path.join(root, ...segs.slice(0, i));
+            const r = realPathOf(p);
+            if (r === "unresolved") return { kind: "outside" };
+            if (r === "missing")
+              return { kind: readsAsLink(p) ? "outside" : "inside" };
+            if (!inside(r)) return { kind: "outside" };
+            if (i < segs.length && !isNonFile(p))
+              return { kind: "blocked", at: segs.slice(0, i).join("/") };
+          }
+          return { kind: "inside" };
+        },
+        catch: internal,
       });
     const mustContain = (rel: string) =>
       Effect.gen(function* () {
@@ -874,6 +973,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const writeAtomic = (rel: string, content: string) =>
       Effect.gen(function* () {
         texts.delete(rel);
+        forget(rel);
         yield* mustContain(rel);
         yield* ensureDir(rel);
         const staged = yield* Effect.try({
@@ -902,6 +1002,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const remove = (rel: string) =>
       Effect.gen(function* () {
         texts.delete(rel);
+        forget(rel);
         yield* mustContain(rel);
         yield* retryBusy(fs.remove(abs(rel))).pipe(
           Effect.catchIf(
@@ -926,13 +1027,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     const appendNew = (rel: string, wanted: readonly string[]) =>
       Effect.gen(function* () {
-        const text = (yield* readRaw(rel)) ?? "";
-        const have = new Set(text.split("\n"));
-        const add = wanted.filter((l) => !have.has(l));
+        const text = (yield* onDisk(rel)) ?? "";
+        const add = wanted.filter((l) => !hasLine(text, l));
         if (!add.length) return;
         yield* mustContain(rel);
         yield* ensureDir(rel);
         const prefix = text !== "" && !text.endsWith("\n") ? "\n" : "";
+        forget(rel);
         const refused = yield* Effect.try({
           try: () =>
             appendTo(abs(rel), prefix + add.map((l) => `${l}\n`).join("")),
@@ -942,10 +1043,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }).pipe(Effect.mapError(internal));
 
     const tailSeq = Effect.gen(function* () {
-      const { lines } = parseLog(
-        (yield* readRaw(EVENTS)) ?? "",
-        parseEventLine,
-      );
+      const { lines } = yield* eventLog;
       return lines.reduce((m, e) => Math.max(m, e.seq), 0);
     });
 
@@ -1119,9 +1217,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       body: (token: string) => Effect.Effect<A, E, R>,
     ) =>
       Effect.acquireUseRelease(
-        acquire.pipe(Effect.tap(() => fault("lock").pipe(Effect.orDie))),
+        acquire.pipe(
+          Effect.tap(() => Effect.sync(forgetAll)),
+          Effect.tap(() => fault("lock").pipe(Effect.orDie)),
+        ),
         body,
-        (token) => release(token),
+        (token) => release(token).pipe(Effect.ensuring(Effect.sync(forgetAll))),
       );
     // While the upgrade of a format-1 campaign commits, its steps are named upgrade-<step>, so a
     // test can stop it there without stopping the command's own commit at <step>.
@@ -1133,18 +1234,15 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       Effect.gen(function* () {
         const conflicts: string[] = [];
         for (const w of j.writes) {
-          const now = yield* readRaw(w.path);
+          const now = yield* onDisk(w.path);
           const cur = now === null ? null : sha256Hex(now);
           const after = w.content === null ? null : sha256Hex(w.content);
           if (cur !== after && cur !== w.before) conflicts.push(w.path);
         }
-        const raw = (yield* readRaw(EVENTS)) ?? "";
-        const tail = parseLog(raw, parseEventLine).lines.reduce(
-          (m, e) => Math.max(m, e.seq),
-          0,
-        );
-        if (tail >= j.seq && !raw.split("\n").includes(j.event))
-          conflicts.push(EVENTS);
+        const raw = (yield* onDisk(EVENTS)) ?? "";
+        const log = parsedLog(abs(EVENTS), raw, parseEventLine);
+        const tail = log.lines.reduce((m, e) => Math.max(m, e.seq), 0);
+        if (tail >= j.seq && !hasLine(raw, j.event)) conflicts.push(EVENTS);
         if (conflicts.length)
           return yield* bardoError(
             "RECOVERY_CONFLICT",
@@ -1165,7 +1263,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (j.prune) yield* remove(j.prune);
         yield* step("undo");
         for (const w of j.writes) {
-          const now = yield* readRaw(w.path);
+          const now = yield* onDisk(w.path);
           const after = w.content === null ? null : sha256Hex(w.content);
           if ((now === null ? null : sha256Hex(now)) === after) continue;
           yield* own(token);
@@ -1291,7 +1389,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       const out: { path: string; text: string; repair: LogRepair }[] = [];
       for (const l of LOGS) {
         const text = (yield* readRaw(l.path)) ?? "";
-        const repair = logRepair(text, l.parse);
+        const repair = parsedLog(abs(l.path), text, l.parse).bad.length
+          ? logRepair(text, l.parse)
+          : null;
         if (repair) out.push({ path: l.path, text, repair });
       }
       return out;
@@ -1502,10 +1602,10 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const images: UndoBlob["files"][number][] = [];
         const writes: JournalWrite[] = [];
         for (const c of plan.changes) {
-          const before = yield* readRaw(c.path);
+          const before = yield* onDisk(c.path);
+          if (before !== (reads.get(c.path) ?? null))
+            return yield* stale(c.path);
           const beforeHash = before === null ? null : sha256Hex(before);
-          const expected = reads.get(c.path) ?? null;
-          if (beforeHash !== expected) return yield* stale(c.path);
           const written = contentOf(c);
           const afterHash = written === null ? null : sha256Hex(written);
           files.push({
@@ -1786,17 +1886,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const text = yield* readRaw("bardo.json");
         const up = text === null ? null : decideUpgrade(text);
         if (up === null || text === null) return false;
-        if (!reads.has("bardo.json")) reads.set("bardo.json", sha256Hex(text));
+        if (!reads.has("bardo.json")) reads.set("bardo.json", text);
         upgrading = true;
-        const done = yield* writePlan(up, st, seq, ctx, token, false).pipe(
+        yield* writePlan(up, st, seq, ctx, token, false).pipe(
           Effect.ensuring(
             Effect.sync(() => {
               upgrading = false;
             }),
           ),
         );
-        const after = done.event.files.find((f) => f.path === "bardo.json");
-        reads.set("bardo.json", after?.after ?? null);
+        reads.set("bardo.json", yield* readRaw("bardo.json"));
         return true;
       });
 
@@ -1819,11 +1918,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             yield* ownFilesSound;
             const leftover = yield* pendingJournal;
             if (leftover) yield* recoverJournal(leftover, token);
-            for (const [rel, hash] of reads) {
-              const text = yield* readRaw(rel);
-              if ((text === null ? null : sha256Hex(text)) !== hash)
-                return yield* stale(rel);
-            }
+            for (const [rel, seen] of reads)
+              if ((yield* readRaw(rel)) !== seen) return yield* stale(rel);
             for (const [folder, names] of listings)
               if ((yield* listRaw(folder)).join("/") !== names)
                 return yield* stale(`The folder ${folder}/`);
@@ -1839,6 +1935,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             const ctx = contextAt(st, seq);
             const d = decide(ctx);
             const decided = Effect.isEffect(d) ? yield* d : d;
+            // what the commit decides from now on (the gates, the sights, the writes) reads anew
+            forgetAll();
             if (isRefusal(decided)) return yield* fromRefusal(decided);
             if ("noop" in decided)
               return {
@@ -1863,6 +1961,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             const ctx2 = contextAt(st2, seq + 1);
             const d2 = decide(ctx2);
             const again = Effect.isEffect(d2) ? yield* d2 : d2;
+            forgetAll();
             if (isRefusal(again)) return yield* fromRefusal(again);
             if ("noop" in again)
               return {
