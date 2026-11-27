@@ -333,6 +333,27 @@ describe("handouts", () => {
     expect(
       (await bardoIn(dir, "handout", "nobody", "x", "--json")).stdout,
     ).toContain("UNKNOWN_PLAYER");
+    // a quest clue ties to a claim the party's view holds, never a handout's (review m12-fixes-1 P3-4)
+    const claim = /k:(k_[0-9a-f]+)/.exec(
+      readFileSync(join(dir, "knowledge/tamsin.md"), "utf8"),
+    )?.[1];
+    expect(claim).toBeDefined();
+    const clue = await bardoIn(
+      dir,
+      "quest",
+      "clue",
+      "q0",
+      claim ?? "",
+      "--json",
+    );
+    expect(clue.code, clue.stdout).toBe(0);
+    const ev = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l))
+      .at(-1);
+    expect(ev.data.claim).toBe(false);
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
   });
 });
 
