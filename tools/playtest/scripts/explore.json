@@ -1,10 +1,10 @@
 {
   "name": "explore",
-  "description": "Exploration (M14), on the example campaign. Turn 1's line names Wren and Tamsin, the Lantern Inn and its hidden cellar, the packs Wren carries with three days' rations, the trail from the Old Mill to Millbrook Ford, the supplies rule and the map, everything the later turns use. The cellar door is hidden; Wren finds it by a Notice check; the party goes down and back; it rains; they take the trail to the ford, camp a day and come back, the rations running low; the map is looked at before and after the discovery. Checks that the hidden door is in no party output before the discovery and on the map after it, that each journey's time is what the kind of way and the weather make of its legs, and that the supplies fell by the days travelled.",
+  "description": "Exploration (M14), on the example campaign. Turn 1's line names Wren and Tamsin, the Lantern Inn and its hidden cellar, the packs Wren carries with three days' rations, the trail from the Old Mill to Millbrook Ford, the supplies rule and the map, everything the later turns use. The cellar door is hidden; Wren finds it by a Notice check; the party goes down and back; it rains; they take the trail to the ford, camp a day and come back, the rations running low; the map is looked at before and after the discovery. Checks that the secret cellar and its hidden door are in no party output (history and search included) before the discovery and on the map after it, that each journey's time is what the kind of way and the weather make of its legs, and that the supplies fell by the days travelled.",
   "start": "example",
   "turns": [
     {
-      "player": "Let's explore. Switch on the exploration module. Under the Lantern Inn there is a cellar, The Cellar, one minute down through a hidden door that we have not found yet. The way from the Old Mill to Millbrook Ford is a 30-minute trail. Wren carries the party's packs with three days' rations; write the supplies rule in your own words: a day on the road eats one ration, and two days left is low. Then show us the map.",
+      "player": "Let's explore. Switch on the exploration module. Under the Lantern Inn there is a secret cellar, The Cellar, one minute down through a hidden door that we have not found yet. The way from the Old Mill to Millbrook Ford is a 30-minute trail. Wren carries the party's packs with three days' rations; write the supplies rule in your own words: a day on the road eats one ration, and two days left is low. Then show us the map.",
       "writes": {
         "rules/supplies.md": "---\nbardo: supplies\nid: supplies\nstock: packs\nspend:\n  - rations: 1\nlow: 2\n---\n\nEach day the party spends on the road eats one ration from the packs. Two days of rations left is running low.\n"
       },
@@ -17,6 +17,7 @@
           "The Cellar",
           "--id",
           "cellar",
+          "--gm",
           "--text",
           "A damp cellar under the inn."
         ],
@@ -44,7 +45,9 @@
           "rations=3"
         ],
         ["map"],
-        ["scene"]
+        ["scene"],
+        ["search", "cellar"],
+        ["history"]
       ]
     },
     {

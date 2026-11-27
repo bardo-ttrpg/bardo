@@ -92,6 +92,8 @@ export function spendSupplies(input: {
   readonly supplied: number | undefined;
   readonly firstDay: number;
   readonly lastDay: number;
+  /** How the reply's view names the stock (its lens): never a name it has not learned. */
+  readonly name?: (id: string) => string;
 }): SuppliesOut {
   const none = {
     spent: null,
@@ -102,7 +104,10 @@ export function spendSupplies(input: {
   const rule = input.rule;
   if (rule === null) return none;
   const stock = input.standing.get(rule.stock);
-  if (!stock) return none;
+  // the supplies are the party's: a journey no party character goes on spends none (review m14 P3-7)
+  if (!stock || ![...input.movers].some((m) => input.party.includes(m)))
+    return none;
+  const named = input.name?.(stock.header.id) ?? stock.header.name;
   const party = partyHoldsStock(stock, input.standing, input.party);
   const goes =
     input.movers.has(stock.header.id) ||
@@ -113,19 +118,17 @@ export function spendSupplies(input: {
     if (input.supplied === undefined || d > input.supplied) days.push(d);
   if (days.length === 0) return none;
   if (!goes)
-    return [...input.movers].some((m) => input.party.includes(m))
-      ? {
-          ...none,
-          warnings: [
-            warning(
-              "SUPPLIES_SHORT",
-              `The party travelled ${days.length} day(s) without its supplies (${stock.header.name} stayed behind): nothing was spent.`,
-              // that they set out without it the party knows; its counters it is not told
-              true,
-            ),
-          ],
-        }
-      : none;
+    return {
+      ...none,
+      warnings: [
+        warning(
+          "SUPPLIES_SHORT",
+          `The party travelled ${days.length} day(s) without its supplies (${named} stayed behind): nothing was spent.`,
+          // that they set out without it the party knows; its counters it is not told
+          true,
+        ),
+      ],
+    };
   const counters = rule.spend.map((s) => {
     const was = stock.header.counters[s.counter];
     const before = typeof was === "number" ? was : 0;
@@ -148,11 +151,11 @@ export function spendSupplies(input: {
     warnings.push(
       warning(
         "SUPPLIES_SHORT",
-        `${stock.header.name} ran short on the way: ${short.map((c) => `${c.counter} lacked ${c.short}`).join(", ")}. What going without does is the rules' (or yours).`,
+        `${named} ran short on the way: ${short.map((c) => `${c.counter} lacked ${c.short}`).join(", ")}. What going without does is the rules' (or yours).`,
         party,
       ),
     );
-  const low = lowWarning(rule, after, stock.header.name, party);
+  const low = lowWarning(rule, after, named, party);
   if (low && !short.length) warnings.push(low);
   return {
     spent: { stock: stock.header.id, days, counters, party },

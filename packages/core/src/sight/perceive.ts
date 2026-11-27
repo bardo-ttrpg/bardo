@@ -54,11 +54,7 @@ import { fightSeenBy, perceivedBy } from "../world/perception.ts";
 import {
   exitsSeen,
   isHiddenWay,
-  KNOWS_EVERY_WAY,
-  seesExit,
-  seesPlace,
   wayEnds,
-  wayId,
   wayKnowledge,
 } from "../world/ways.ts";
 import { standingAt } from "../world/whereabouts.ts";
@@ -78,9 +74,11 @@ import {
   type Sight,
   type SightCondition,
   type SightDie,
+  type SightExit,
   type SightFact,
   type SightHeld,
   type SightViewer,
+  type SightWays,
   type StoredSights,
   storedSight,
   tokenIds,
@@ -383,6 +381,7 @@ function sightOf(
     wentOn(e, lens.viewers)
       ? [...new Set(placesOf(e))].filter((id) => kindOf(id) === "place")
       : [];
+  const ways = waysSeen(e, shown, v, world, taught.discovered);
   const keys = weighed.map((d) => {
     const key = keyOf(d, e, real);
     return {
@@ -424,10 +423,91 @@ function sightOf(
     ...(facts.length ? { facts } : {}),
     ...(taught.learned.length ? { learned: taught.learned } : {}),
     ...(taught.discovered.length ? { discovered: taught.discovered } : {}),
+    ...(ways.length ? { ways } : {}),
     ...(taught.forgets.length ? { forgets: taught.forgets } : {}),
     ...(fight === null ? {} : { fight }),
     ...(fired.length ? { fired: fired.map((f) => f.id) } : {}),
   };
+}
+
+/** An exit as a sight keeps it (SightExit). */
+const sightExit = (x: Exit): SightExit => ({
+  to: x.to,
+  minutes: x.minutes,
+  ...(x.kind ? { waykind: x.kind } : {}),
+  ...(x.crossing ? { waycrossing: x.crossing } : {}),
+});
+
+/**
+ * The ways the view saw in event `e` (Sight.ways): at every place its characters stood on a move
+ * or journey they went on (where they set out, passed and arrived), all the exits they saw there;
+ * an exit's change whose line it read (it stood where the exit leaves from); a hidden way its
+ * characters were taught. Worked out only in the world the event was decided in (`standing`): an
+ * old event read in today's world saw no ways (the safest reading).
+ */
+function waysSeen(
+  e: EventLine,
+  shown: ShownEvent | null,
+  v: Viewing,
+  world: {
+    readonly entities: ReadonlyMap<string, Entity>;
+    readonly standing?: (minute: number) => ReadonlyMap<string, Entity>;
+  },
+  discovered: readonly { kind: string; id: string }[],
+): SightWays[] {
+  if (world.standing === undefined) return [];
+  const { entities } = world;
+  const viewers = v.real.viewers;
+  const k = wayKnowledge(v.context.beliefs.claims, viewers);
+  const out: SightWays[] = [];
+  const isPlace = (id: unknown): id is string =>
+    typeof id === "string" && entities.get(id)?.header.kind === "place";
+  if (shown !== null && !shown.standIn && wentOn(e, viewers)) {
+    const from = e.data.from;
+    const starts =
+      typeof from === "string"
+        ? [from]
+        : typeof from === "object" && from !== null
+          ? Object.entries(from).flatMap(([who, at]) =>
+              viewers.includes(who) ? [at] : [],
+            )
+          : [];
+    for (const at of new Set([...starts, ...placesOf(e)]))
+      if (isPlace(at))
+        out.push({
+          at,
+          exits: exitsSeen(entities, entities.get(at), k).map(sightExit),
+          whole: true,
+        });
+  }
+  if (
+    e.command === "exit" &&
+    shown !== null &&
+    !shown.standIn &&
+    Array.isArray(e.data.exits)
+  )
+    for (const x of e.data.exits) {
+      if (typeof x !== "object" || x === null || !("from" in x)) continue;
+      const w = x as Exit & { readonly from: unknown };
+      if (!isPlace(w.from)) continue;
+      out.push({
+        at: w.from,
+        exits: [
+          e.data.action === "remove"
+            ? { to: w.to, minutes: w.minutes, gone: true as const }
+            : sightExit(w),
+        ],
+      });
+    }
+  for (const d of discovered) {
+    if (d.kind !== "link") continue;
+    const ends = wayEnds(d.id);
+    const x = ends
+      ? entities.get(ends.from)?.header.exits.find((y) => y.to === ends.to)
+      : undefined;
+    if (ends && x) out.push({ at: ends.from, exits: [sightExit(x)] });
+  }
+  return out;
 }
 
 /**
@@ -1177,91 +1257,50 @@ export function perceiveFight(
 }
 
 /**
- * The map the view `lens` knows (bardo map), worked out from the present when it is read: the
- * places it knows of (`known`, commands/known.ts), every place one of its characters has been to
- * (`visited`, from its sight log) or stands at, and the ways it has seen: the exits it sees from
- * each place it has been to or stands at, and each hidden way one of its characters discovered.
- * A hidden way or a secret place it has not discovered is not on it. The GM's map is every place
- * and exit, the hidden ones marked.
+ * The GM's map (bardo map --gm): every place and exit, the hidden ones marked, and where the party
+ * stands. A player view's map is no reading of the world: playerView/map.ts playerMap folds it
+ * from the view's sight log (review m14 P2-1).
  */
-export function perceiveMap(
-  world: {
-    readonly config: CampaignConfig;
-    /** Each where they stand now (standingAt). */
-    readonly entities: ReadonlyMap<string, Entity>;
-    readonly claims: readonly Claim[];
-    readonly known: ReadonlySet<string>;
-    readonly visited: ReadonlySet<string>;
-  },
-  lens: Lens,
-): PresentMap {
+export function gmMap(world: {
+  readonly config: CampaignConfig;
+  /** Each where they stand now (standingAt). */
+  readonly entities: ReadonlyMap<string, Entity>;
+}): PresentMap {
   const { entities } = world;
-  const gm = lens.kind === "gm";
   const isPlace = (id: string) => entities.get(id)?.header.kind === "place";
-  const standers = gm ? world.config.party : lens.viewers;
   const here = new Set(
-    standers.flatMap((id) => {
+    world.config.party.flatMap((id) => {
       const at = entities.get(id)?.header.at;
       return at && isPlace(at) ? [at] : [];
     }),
   );
-  const k = gm ? KNOWS_EVERY_WAY : wayKnowledge(world.claims, lens.viewers);
-  const seenFrom = gm
-    ? [...entities.values()]
-        .filter((e) => e.header.kind === "place")
-        .map((e) => e.header.id)
-    : [...new Set([...world.visited, ...here])].filter(isPlace);
-  const ways = new Map<string, PresentMap["ways"][number]>();
-  const addWay = (from: string, x: Exit) => {
-    if (!isPlace(x.to)) return;
-    ways.set(wayId(from, x.to), {
-      from,
-      to: x.to,
-      minutes: x.minutes,
-      ...(x.kind ? { way: x.kind } : {}),
-      ...(x.crossing ? { crossing: x.crossing } : {}),
-      ...(gm && isHiddenWay(entities, x) ? { hidden: true as const } : {}),
-    });
-  };
-  for (const from of seenFrom)
-    for (const x of exitsSeen(entities, entities.get(from), k)) addWay(from, x);
-  // a hidden way discovered from afar (an old map, a telling) is on the map too
-  if (!gm)
-    for (const c of world.claims) {
-      if (
-        c.about.kind !== "link" ||
-        !lens.viewers.includes(c.holder) ||
-        !c.aware ||
-        c.state === "forgotten" ||
-        c.gmOnly
-      )
-        continue;
-      const ends = wayEnds(c.about.id);
-      const from = ends ? entities.get(ends.from) : undefined;
-      const x = from?.header.exits.find((e) => e.to === ends?.to);
-      if (from && x && seesExit(entities, from.header.id, x, k))
-        addWay(from.header.id, x);
-    }
-  const ids = new Set<string>([...here, ...seenFrom]);
-  for (const w of ways.values()) ids.add(w.from).add(w.to);
-  if (gm) for (const id of seenFrom) ids.add(id);
-  else
-    for (const id of world.known)
-      if (isPlace(id) && seesPlace(entities, id, k)) ids.add(id);
+  const places = [...entities.values()].filter(
+    (e) => e.header.kind === "place",
+  );
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   return {
-    places: [...ids]
-      .filter(isPlace)
-      .sort()
+    places: places
+      .map((e) => e.header.id)
+      .sort(cmp)
       .map((id) => ({
         id,
         here: here.has(id),
-        visited: gm ? here.has(id) : world.visited.has(id) || here.has(id),
-        ...(gm && entities.get(id)?.header.hidden
-          ? { hidden: true as const }
-          : {}),
+        visited: here.has(id),
+        ...(entities.get(id)?.header.hidden ? { hidden: true as const } : {}),
       })),
-    ways: [...ways.values()].sort((a, b) =>
-      a.from === b.from ? (a.to < b.to ? -1 : 1) : a.from < b.from ? -1 : 1,
-    ),
+    ways: places
+      .flatMap((e) =>
+        e.header.exits
+          .filter((x) => isPlace(x.to))
+          .map((x) => ({
+            from: e.header.id,
+            to: x.to,
+            minutes: x.minutes,
+            ...(x.kind ? { way: x.kind } : {}),
+            ...(x.crossing ? { crossing: x.crossing } : {}),
+            ...(isHiddenWay(entities, x) ? { hidden: true as const } : {}),
+          })),
+      )
+      .sort((a, b) => cmp(a.from, b.from) || cmp(a.to, b.to)),
   };
 }

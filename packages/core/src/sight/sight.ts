@@ -70,6 +70,12 @@ export interface Sight {
     readonly id: string;
     readonly claim: string;
   }[];
+  /**
+   * The ways the viewer saw in it (playerView/map.ts folds them into its map): at each place one of
+   * its characters stood on a move or journey they went on, every exit it saw there (`whole`); an
+   * exit's change it saw where the exit leaves from; a hidden way it was taught (discover, tell).
+   */
+  readonly ways?: readonly SightWays[];
   /** The claims of the viewer's characters it forgot (learn --forget). */
   readonly forgets?: readonly string[];
   /** Of a fight's start, turn, join, leave or end: the view's count of that fight as its line was written. */
@@ -78,6 +84,22 @@ export interface Sight {
   readonly fired?: readonly string[];
   /** The viewer's own characters its line shows acting (EventSpec.actors): what the spotlight counts. */
   readonly actors?: readonly string[];
+}
+
+/** One exit as a viewer saw it: where it leads, its time, its kind and crossing; `gone` once removed. */
+export interface SightExit {
+  readonly to: string;
+  readonly minutes: number | null;
+  readonly waykind?: string;
+  readonly waycrossing?: string;
+  readonly gone?: true;
+}
+
+/** The exits a viewer saw from one place: all it saw there (`whole`, it stood there), or some. */
+export interface SightWays {
+  readonly at: string;
+  readonly exits: readonly SightExit[];
+  readonly whole?: true;
 }
 
 /** One piece of news of an open fact: what a change it saw wrote, or the value it was told. */
@@ -301,6 +323,21 @@ const isDiscovered = (x: unknown) =>
   isStr(x.id) &&
   isStr(x.claim);
 
+const isSightExit = (x: unknown) =>
+  isRecord(x) &&
+  isStr(x.to) &&
+  (x.minutes === null || isCount(x.minutes)) &&
+  opt(x.waykind, isStr) &&
+  opt(x.waycrossing, isStr) &&
+  mark(x.gone);
+
+const isWays = (x: unknown) =>
+  isRecord(x) &&
+  isStr(x.at) &&
+  Array.isArray(x.exits) &&
+  x.exits.every(isSightExit) &&
+  mark(x.whole);
+
 const isTouch = (x: unknown) =>
   isRecord(x) && (x.kind === "quest" || x.kind === "thread") && isStr(x.id);
 
@@ -332,6 +369,7 @@ export function isSight(x: unknown): x is Sight {
     list(x.facts, isFact) &&
     list(x.learned, isLearned) &&
     list(x.discovered, isDiscovered) &&
+    list(x.ways, isWays) &&
     list(x.forgets, isStr) &&
     opt(x.fight, isFightCount) &&
     list(x.fired, isStr) &&

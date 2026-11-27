@@ -1,4 +1,9 @@
-import type { PresentMap } from "../sight/sight.ts";
+import type {
+  PresentMap,
+  PresentSight,
+  SeenEvent,
+  SightExit,
+} from "../sight/sight.ts";
 import type { Namer } from "./history.ts";
 
 /** A map as a view reads it (bardo map): its places and ways, named as the view names them. */
@@ -19,6 +24,99 @@ export interface MapView {
     readonly waycrossing?: string;
     readonly hidden?: true;
   }[];
+}
+
+/**
+ * The ways a view has seen, from its sight log alone (Sight.ways) and the present (where its
+ * characters stand now, and the exits they see there): the one answer to "what does the party
+ * know of the ways", which the map and the PARTY_KNOWS refusals of `hide` and `exit --gm` read
+ * (review m14 P2-1, P2-2). An event the view saw undone gives it nothing.
+ */
+export function seenWays(
+  log: readonly SeenEvent[],
+  present?: Pick<PresentSight, "scenes">,
+): {
+  /** The places one of its characters stood at: on a journey, or now. */
+  readonly stood: ReadonlySet<string>;
+  /** Where they stand now. */
+  readonly here: ReadonlySet<string>;
+  /** Each place's exits as the view last saw them. */
+  readonly exits: ReadonlyMap<string, ReadonlyMap<string, SightExit>>;
+} {
+  const undone = new Set(
+    log.flatMap((s) => (s.sight.undoes === undefined ? [] : [s.sight.undoes])),
+  );
+  const stood = new Set<string>();
+  const exits = new Map<string, Map<string, SightExit>>();
+  for (const s of log) {
+    if (undone.has(s.seq)) continue;
+    for (const w of s.sight.ways ?? []) {
+      if (w.whole) {
+        stood.add(w.at);
+        exits.set(w.at, new Map());
+      }
+      const at = exits.get(w.at) ?? new Map<string, SightExit>();
+      exits.set(w.at, at);
+      for (const x of w.exits)
+        if (x.gone) at.delete(x.to);
+        else at.set(x.to, x);
+    }
+  }
+  const here = new Set<string>();
+  for (const scene of present?.scenes ?? []) {
+    if (scene.place === null) continue;
+    here.add(scene.place.id);
+    stood.add(scene.place.id);
+    exits.set(
+      scene.place.id,
+      new Map(
+        scene.exits.map((x) => [
+          x.id,
+          {
+            to: x.id,
+            minutes: x.minutes,
+            ...(x.way ? { waykind: x.way } : {}),
+            ...(x.crossing ? { waycrossing: x.crossing } : {}),
+          },
+        ]),
+      ),
+    );
+  }
+  return { stood, here, exits };
+}
+
+/**
+ * A player view's map (bardo map): the places it stood at, the ends of every way it saw, and the
+ * places it knows of (`known`: places only, as commands/known.ts lists them), with those ways.
+ */
+export function playerMap(
+  log: readonly SeenEvent[],
+  present: Pick<PresentSight, "scenes">,
+  known: readonly string[],
+): PresentMap {
+  const seen = seenWays(log, present);
+  const ids = new Set<string>([...seen.stood, ...known]);
+  const ways: PresentMap["ways"][number][] = [];
+  for (const [from, exits] of seen.exits)
+    for (const x of exits.values()) {
+      ids.add(from).add(x.to);
+      ways.push({
+        from,
+        to: x.to,
+        minutes: x.minutes,
+        ...(x.waykind ? { way: x.waykind } : {}),
+        ...(x.waycrossing ? { crossing: x.waycrossing } : {}),
+      });
+    }
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return {
+    places: [...ids].sort(cmp).map((id) => ({
+      id,
+      here: seen.here.has(id),
+      visited: seen.stood.has(id),
+    })),
+    ways: ways.sort((a, b) => cmp(a.from, b.from) || cmp(a.to, b.to)),
+  };
 }
 
 /** The map a view knows (perceive.ts perceiveMap), named as it names things now. */

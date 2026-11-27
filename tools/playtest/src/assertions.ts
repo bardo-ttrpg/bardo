@@ -2374,12 +2374,12 @@ function exploreAsserts(c: Collected): AssertionResult[] {
       ),
     );
   else {
-    // the party's own views: the map, the scene and the route (a GM view says so first)
+    // everything Bardo printed for the party (a GM view says so first): history, search, scene,
+    // the map and every reply; an agent's run its bardo outputs, a scripted run's its texts (the
+    // scripted player shows the party each non-GM command's output, nothing of its own)
     const partyViews = (t: TurnRecord) =>
-      [...(t.bardoOutputs ?? []), ...t.texts].filter(
-        (o) =>
-          !o.startsWith("GM VIEW") &&
-          /^(Map \(as the party knows it\)|== |Route for )/m.test(o),
+      (t.bardoOutputs?.length ? t.bardoOutputs : t.texts).filter(
+        (o) => !o.startsWith("GM VIEW"),
       );
     const before = c.turns.filter((t) => t.revEnd < found.seq);
     const after = c.turns.filter(
@@ -2446,18 +2446,46 @@ function exploreAsserts(c: Collected): AssertionResult[] {
       ),
     );
   else {
+    // the weather the party was shown where each leg starts, as it starts: what `weather set`
+    // put there (the latest that holds), else fair (the script's campaign has no world seed)
+    const sets = live.filter((e) => e.command === "weather");
+    const shownAt = (place: string, minute: number) => {
+      const w = sets
+        .filter(
+          (x) =>
+            Number(x.data?.from) <= minute &&
+            minute < Number(x.data?.until) &&
+            (x.data?.at === null ||
+              (Array.isArray(x.data?.at) && x.data.at.includes(place))),
+        )
+        .at(-1);
+      return w
+        ? {
+            name: String(w.data?.kind),
+            travelPercent: Number(w.data?.travelPercent),
+          }
+        : null;
+    };
     const wrong = journeys.filter((e) => {
       const factor = typeof e.data?.factor === "number" ? e.data.factor : 1;
       let raw = 0;
-      // each leg as it was recorded: its minutes, kind of way, crossing and weather
-      for (const l of legsOf(e)) {
+      for (const l of legsOf(e) as (RecordedLeg & {
+        from?: string;
+        reach?: number;
+        scaled?: number;
+      })[]) {
+        // the leg leaves when the one before it arrives
+        const leave = Number(l.reach) - Number(l.scaled);
+        const shown = shownAt(String(l.from), leave);
+        // the leg was travelled in the weather the party saw there, and timed by it
+        if ((l.weather?.name ?? null) !== (shown?.name ?? null)) return true;
         raw += travelLeg({
           exit: {
             minutes: l.minutes,
             ...(l.kind ? { kind: l.kind } : {}),
             ...(l.crossing ? { crossing: l.crossing } : {}),
           },
-          weather: l.weather ?? null,
+          weather: shown,
           explores: true,
           ...(pack ? { tuning: pack } : {}),
         }).minutes;

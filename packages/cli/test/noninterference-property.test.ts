@@ -148,7 +148,9 @@ const step = fc.oneof(
   },
   fc.record({
     kind: fc.constant("travel" as const),
-    to: fc.constantFrom("square", "lantern-inn", "old-mill"),
+    // M14: the second run's secret place, which the party must read as no place at all (review
+    // m14 P2-3), whatever else is wrong with the journey
+    to: fc.constantFrom("square", "lantern-inn", "old-mill", "smugglers"),
   }),
   fc.record({
     kind: fc.constant("move" as const),
@@ -298,12 +300,26 @@ const gmStory = fc.constantFrom(
   { kind: "secretway" as const },
   { kind: "hiddenway" as const },
   { kind: "hidecrypt" as const },
+  // review m14 round 1: the way into the secret place removed, alone and with the way back (P1-1);
+  // a far way changed and added where no party character ever stands, and a far storm (P2-1, P2-4)
+  { kind: "secretunway" as const },
+  { kind: "secretunboth" as const },
+  { kind: "farexit" as const },
+  { kind: "farway" as const },
+  { kind: "farweather" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
   { weight: 2, arbitrary: gmStory },
 );
-type GmChange = typeof gmChange extends fc.Arbitrary<infer G> ? G : never;
+/**
+ * The --gm changes a random play may make, and those only a pinned play makes: an exit change at
+ * the inn while the party stands elsewhere, which no party character sees then (review m14 P2-1);
+ * a random play could make it while they stand there.
+ */
+type GmChange =
+  | (typeof gmChange extends fc.Arbitrary<infer G> ? G : never)
+  | { readonly kind: "innway" };
 
 /** The GM recap a session end keeps: the second run's holds the GM's words. */
 const gmRecap = (mixed: boolean) =>
@@ -490,6 +506,8 @@ const VIEWS = (ids: Ids): string[][] => [
   ["map", "--as", "wren"],
   ["map", "--svg", "ni-map.svg"],
   ["route", "wren", "tamsin", "--to", "old-mill"],
+  // a secret place, and a mode that is wrong too: refused as no place at all (review m14 P2-3)
+  ["route", "wren", "tamsin", "--to", "smugglers", "--by", "camel"],
   ["weather"],
   ["search", "smugglers"],
 ];
@@ -941,6 +959,12 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "--both",
   ],
   hidecrypt: ["hide", "sunken-crypt"],
+  secretunway: ["exit", "square", "smugglers", "--remove"],
+  secretunboth: ["exit", "square", "smugglers", "--remove", "--both"],
+  farexit: ["exit", "ford", "old-mill", "--minutes", "25"],
+  farway: ["exit", "ford", "square", "--minutes", "40", "--kind", "road"],
+  farweather: ["weather", "set", "storm", "--at", "ford"],
+  innway: ["exit", "lantern-inn", "old-mill", "--minutes", "30"],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {
@@ -1398,6 +1422,28 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after(TIME, { kind: "hidecrypt" }),
       plain({ kind: "travel", to: "old-mill" }),
       plain(UNDO),
+    ],
+  ],
+  // review m14 round 1: the party at the square sees nothing of the inn's new way, nor of the way
+  // into the secret place removed (alone, then with the way back), a far way's change, a far way
+  // added or a far storm; it travels to the secret place's id and reads no place at all
+  [
+    [
+      after(
+        { kind: "travel", to: "square" },
+        { kind: "secretplace" },
+        { kind: "secretway" },
+      ),
+      after(TIME, { kind: "innway" }, { kind: "secretunway" }),
+      after({ kind: "travel", to: "smugglers" }, { kind: "secretway" }),
+      after(
+        TIME,
+        { kind: "secretunboth" },
+        { kind: "farexit" },
+        { kind: "farway" },
+      ),
+      after(TIME, { kind: "farweather" }),
+      plain({ kind: "travel", to: "old-mill" }),
     ],
   ],
 ];
@@ -2314,6 +2360,9 @@ const unseenSetup = async (r: Run, t: Twin) => {
       "square:3",
     );
     await must("exit", "square", "nook", "--minutes", "3");
+    // review m14 P1-1: a way into the secret nook removed, with the way back, and made again
+    await must("exit", "square", "nook", "--remove", "--both");
+    await must("exit", "square", "nook", "--minutes", "3", "--both");
     await must("exit", "lantern-inn", "tor", "--minutes", "9", "--gm");
   }
 };

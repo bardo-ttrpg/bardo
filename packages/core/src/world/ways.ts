@@ -64,6 +64,19 @@ export const isHiddenWay = (
   exit: Exit,
 ): boolean => exit.hidden === true || isHiddenPlace(entities, exit.to);
 
+/**
+ * Whether a write to the exit from one place to another is a hidden way's, before or after it:
+ * the one answer every exit decision (add, change, remove, the way back) reads for who sees it.
+ * A hidden way's write is seen by nobody; undo shows its undoing as the write was shown.
+ */
+export const hiddenWrite = (
+  entities: ReadonlyMap<string, Entity>,
+  before: Exit | undefined,
+  after: Exit | undefined,
+): boolean =>
+  (before !== undefined && isHiddenWay(entities, before)) ||
+  (after !== undefined && isHiddenWay(entities, after));
+
 /** What a viewer who knows `k` must still discover to use the exit from `from`: nothing when it sees it. */
 export function unknownParts(
   entities: ReadonlyMap<string, Entity>,

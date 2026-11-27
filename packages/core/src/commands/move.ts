@@ -259,6 +259,22 @@ function moversOf(
   return out;
 }
 
+/**
+ * The place a command names, as the view may know it: one rule for move, travel and route, run
+ * right after the movers and before any other check, so that a secret place no party mover has
+ * discovered refuses exactly as an id nothing has does, whatever else is wrong (review m14 P2-3).
+ */
+function destinationFor(
+  to: string,
+  know: WayKnowledge,
+  world: Pick<MoveWorld, "entities" | "gmView">,
+  force = false,
+): Entity | Refusal {
+  const place = destination(to, world.entities);
+  if (isRefusal(place) || force) return place;
+  return hiddenDestination(place, know, world) ?? place;
+}
+
 function destination(
   to: string,
   entities: ReadonlyMap<string, Entity>,
@@ -399,14 +415,11 @@ export function decideMove(
     );
   const movers = moversOf(input.ids, world.entities);
   if (isRefusal(movers)) return movers;
-  const place = destination(input.to, world.entities);
-  if (isRefusal(place)) return place;
   const know = moversKnow(movers, world);
-  if (!input.force) {
-    const hidden = hiddenDestination(place, know, world);
-    if (hidden) return hidden;
-  }
+  const place = destinationFor(input.to, know, world, input.force);
+  if (isRefusal(place)) return place;
   const listing = viewKnows(world);
+  const partyKnows = viewKnows({ ...world, gmView: false });
   const show = world.display ?? gmDisplay(world.entities);
   const warnings: Warning[] = [];
   let minutes = 0;
@@ -450,11 +463,15 @@ export function decideMove(
           : "They are not at a place: move --force --reason puts them somewhere.",
       );
     }
-    const leg = Math.round(
-      legTime(world, engine0, here.header.id, exit, engine0.clock).minutes,
-    );
+    // a way no party character knows takes no time the party could read (review m14 P3-2)
+    const unseen = !seesExit(world.entities, here.header.id, exit, partyKnows);
+    const leg = unseen
+      ? 0
+      : Math.round(
+          legTime(world, engine0, here.header.id, exit, engine0.clock).minutes,
+        );
     legOf[m.header.id] = leg;
-    if (exit.minutes !== null) minutes = Math.max(minutes, leg);
+    if (exit.minutes !== null || unseen) minutes = Math.max(minutes, leg);
     else if (!warnings.some((w) => w.path === here.path))
       warnings.push({
         path: here.path,
@@ -596,7 +613,8 @@ function planJourney(
 ): Journey | Refusal {
   const movers = moversOf(input.ids, world.entities);
   if (isRefusal(movers)) return movers;
-  const place = destination(input.to, world.entities);
+  const know = moversKnow(movers, world);
+  const place = destinationFor(input.to, know, world);
   if (isRefusal(place)) return place;
   const show = world.display ?? gmDisplay(world.entities);
   const starts = new Set(movers.map((m) => startOf(m, world, engine.clock)));
@@ -627,9 +645,6 @@ function planJourney(
       );
     factor = f;
   }
-  const know = moversKnow(movers, world);
-  const hidden = hiddenDestination(place, know, world);
-  if (hidden) return hidden;
   // the travellers go only by the ways every party character among them knows (world/ways.ts)
   const graph = graphSeen(world.entities, know);
   const route = planRoute({ from: startPlace.header.id, to: input.to, graph });
@@ -667,6 +682,9 @@ function planJourney(
       `No route of exits leads from ${show(startPlace.header.id).name} to ${show(input.to).name} in 12 legs or fewer.`,
     );
   }
+  // a leg by a way no party character knows takes no time the party could read (review m14 P3-2):
+  // only NPCs travel by one
+  const partyKnows = viewKnows({ ...world, gmView: false });
   let raw = 0;
   let leave = engine.clock;
   const legs = route.legs.map((l, n) => {
@@ -687,7 +705,7 @@ function planJourney(
               ? { tuning: world.skies.pack.travel }
               : {}),
           });
-    raw += time.minutes;
+    if (seesExit(world.entities, l.from, exit, partyKnows)) raw += time.minutes;
     const reach = engine.clock + Math.round(raw * factor);
     const leg = {
       from: l.from,
@@ -805,6 +823,7 @@ export function decideTravel(
     supplied: engine.supplied,
     firstDay,
     lastDay: leave > engine.clock ? Math.floor((leave - 1) / perDay) : firstDay,
+    name: (id) => (world.display ?? gmDisplay(world.entities))(id).name,
   });
   const stocked = supplies.stock;
   const entities = stocked

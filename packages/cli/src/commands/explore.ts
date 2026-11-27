@@ -1,16 +1,13 @@
 import {
-  type Claim,
   decideDiscover,
   decideExit,
   decideHide,
   decideRoute,
   decideWeatherSet,
   defaultEngine,
-  eventContext,
   exitWords,
   isRefusal,
   type Knowledge,
-  knownSets,
   MAX_FORECAST_DAYS,
   minutesPerDay,
   parseDuration,
@@ -18,17 +15,15 @@ import {
   type RouteView,
   refuse,
   routeView,
-  sightLogOf,
   skyAt,
   standingAt,
-  visitedPlaces,
   WAY_CROSSINGS,
   WAY_KINDS,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { fromRefusal } from "../errors.ts";
-import { viewLens } from "../lens.ts";
+import { viewMap } from "./map.ts";
 import { legWords } from "./move.ts";
 import {
   calendarOf,
@@ -57,20 +52,15 @@ const reasonFlag = Flag.String("reason").pipe(
   Flag.optional,
 );
 
-/** The places a party character stands at now or has stood at: whose exits the party has seen. */
-const partyVisited = (store: Parameters<typeof calendarOf>[0]) =>
+/** The party's map (map.ts viewMap): what PARTY_KNOWS reads, as the party's views do. */
+const partyMap = (store: Parameters<typeof calendarOf>[0]) =>
   Effect.gen(function* () {
-    const config = yield* store.config;
-    const { map } = yield* store.entities;
-    const { calendar } = yield* calendarOf(store);
-    const clock = (parseEngine(yield* store.state) ?? defaultEngine).clock;
-    const seen = visitedPlaces((yield* store.logs).events.lines, config.party);
-    const standing = standingAt(map, calendar, clock);
-    for (const id of config.party) {
-      const at = standing.get(id)?.header.at;
-      if (at) seen.add(at);
-    }
-    return seen;
+    const { map } = yield* viewMap(store, { kind: "party" });
+    return {
+      saw: (from: string, to: string) =>
+        map.ways.some((w) => w.from === from && w.to === to),
+      knows: (id: string) => map.places.some((p) => p.id === id),
+    };
   });
 
 export const exit = Command.make(
@@ -125,7 +115,7 @@ export const exit = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar } = yield* calendarOf(store);
-        const visited = yield* partyVisited(store);
+        const party = yield* partyMap(store);
         const minutes = opt(input.minutes);
         const r = yield* store.commit((ctx) =>
           decideExit(
@@ -144,7 +134,7 @@ export const exit = Command.make(
               remove: input.remove,
               reason: opt(input.reason),
             },
-            { config, entities: map, calendar, partyVisited: visited },
+            { config, entities: map, calendar, partySaw: party.saw },
             ctx,
           ),
         );
@@ -195,32 +185,11 @@ export const hide = Command.make(
         const store = yield* open;
         const config = yield* store.config;
         const { map } = yield* store.entities;
-        const { calendar } = yield* calendarOf(store);
-        const clock = (parseEngine(yield* store.state) ?? defaultEngine).clock;
-        const { lens, claims } = yield* viewLens(
-          store,
-          { kind: "party" },
-          "fail-closed",
-        );
-        const { events, dice } = yield* store.logs;
-        const party = knownSets(
-          {
-            entities: standingAt(map, calendar, clock),
-            events: events.lines,
-            log: sightLogOf(lens, {
-              events: events.lines,
-              dice: dice.lines,
-              claims: claims as readonly Claim[],
-            }),
-            context: eventContext(events.lines, claims as readonly Claim[]),
-            claims: claims as readonly Claim[],
-          },
-          lens,
-        ).known;
+        const party = yield* partyMap(store);
         const r = yield* store.commit(() =>
           decideHide(
             { place: input.place, reason: opt(input.reason) },
-            { config, entities: map, partyKnows: (id) => party.has(id) },
+            { config, entities: map, partyKnows: party.knows },
           ),
         );
         return {

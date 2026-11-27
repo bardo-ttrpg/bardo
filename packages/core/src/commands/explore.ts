@@ -12,7 +12,7 @@ import { type Claim, eventId, type Ref } from "../knowledge/knowledge.ts";
 import { isModuleOn, moduleOffRefusal } from "../modules/enabled.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { peopleAt } from "../world/perception.ts";
-import { exitWords, isHiddenWay, wayId, wayKnowledge } from "../world/ways.ts";
+import { exitWords, hiddenWrite, wayId, wayKnowledge } from "../world/ways.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { type FileWrite, type Plan, plan, validLine } from "./plan.ts";
@@ -80,8 +80,8 @@ export function decideExit(
     readonly config: CampaignConfig;
     readonly entities: ReadonlyMap<string, Entity>;
     readonly calendar: CalendarDef | null;
-    /** The places a party character has stood at, now or before (visitedPlaces): whose exits it has seen. */
-    readonly partyVisited: ReadonlySet<string>;
+    /** Whether the party's map holds the exit from one place to another (playerView/map.ts seenWays). */
+    readonly partySaw: (from: string, to: string) => boolean;
   },
   ctx: CommitContext,
 ): Plan<ExitOutput> | Refusal {
@@ -124,7 +124,7 @@ export function decideExit(
           "NO_EXIT",
           `There is no exit from ${place.header.name} to ${world.entities.get(target)?.header.name ?? target}.`,
         );
-      hidden ||= was.hidden === true;
+      hidden ||= hiddenWrite(world.entities, was, undefined);
       action = "remove";
       changes.push({
         path: place.path,
@@ -145,7 +145,7 @@ export function decideExit(
       input.gm &&
       was &&
       !was.hidden &&
-      world.partyVisited.has(place.header.id)
+      world.partySaw(place.header.id, target)
     )
       return refuse(
         "PARTY_KNOWS",
@@ -161,8 +161,7 @@ export function decideExit(
       ...(crossing === undefined || crossing === "none" ? {} : { crossing }),
       ...(input.gm || was?.hidden ? { hidden: true as const } : {}),
     };
-    // an exit into a secret place is a hidden way too (world/ways.ts)
-    hidden ||= isHiddenWay(world.entities, exit);
+    hidden ||= hiddenWrite(world.entities, was, exit);
     action ??= was ? "change" : "add";
     if (was) action = action === "add" ? "add" : "change";
     changes.push({
@@ -230,7 +229,7 @@ export function decideHide(
   world: {
     readonly config: CampaignConfig;
     readonly entities: ReadonlyMap<string, Entity>;
-    /** Whether a party view knows of the entity (commands/known.ts knownEntities). */
+    /** Whether the party's map holds the place (playerView/map.ts playerMap: its sights, and what it knows of). */
     readonly partyKnows: (id: string) => boolean;
   },
 ): Plan<{ readonly place: string }> | Refusal {
@@ -371,11 +370,18 @@ export function decideDiscover(
     way && fromName !== null
       ? `There is a hidden way from ${fromName} to ${to.header.name}.`
       : `${to.header.name} is a secret place.`;
+  // a way found teaches the secret places at either end of it: every view then agrees it is
+  // there (the map, search, the brief; review m14 P3-5)
+  const fromSecret =
+    from !== null && world.entities.get(from)?.header.hidden === true;
   const refs: Ref[] = [
     ...(way && from !== null
       ? [{ kind: "link" as const, id: wayId(from, to.header.id) }]
       : []),
     ...(place ? [{ kind: "place" as const, id: to.header.id }] : []),
+    ...(fromSecret && from !== null
+      ? [{ kind: "place" as const, id: from }]
+      : []),
   ];
   const there = peopleAt(here, standing);
   const writes: FileWrite[] = [];

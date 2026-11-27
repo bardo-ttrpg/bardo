@@ -267,6 +267,7 @@ export const scene = Command.make(
           ),
           clock,
           lens,
+          engine.weather,
         );
         const quests = yield* Effect.result(questsOf(store));
         const known =
