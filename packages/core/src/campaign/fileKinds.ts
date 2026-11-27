@@ -18,6 +18,7 @@ import {
   PLAYERS_PATH,
   parseHandout,
   parsePlayers,
+  playersIssueText,
 } from "../players/players.ts";
 import {
   parseAdvancement,
@@ -345,7 +346,10 @@ export const FILE_KINDS: readonly FileKind[] = [
       const l = parseLimits(t);
       if (l.ok) return null;
       return l.issues.includes("TOO_LARGE")
-        ? refuse("TOO_LARGE", `${p} would be larger than 32 KB.`)
+        ? refuse(
+            "TOO_LARGE",
+            `${p} would be larger than ${MAX_LIMITS_FILE_BYTES / 1024} KB.`,
+          )
         : bad(p, l.issues.join(", "));
     },
   ),
@@ -418,25 +422,45 @@ export const FILE_KINDS: readonly FileKind[] = [
   },
 ];
 
-/** The kind a campaign path is of, as reads see it; null for a file Bardo does not manage. */
+/** The table's files: the limits and the players, each with its reader and its fix. */
+const TABLE_FILES: readonly {
+  readonly path: string;
+  readonly read: (text: string) => {
+    readonly ok: boolean;
+    readonly issues?: readonly string[];
+    readonly foreign?: boolean;
+  };
+  readonly fix: (p: { issues: readonly string[]; foreign: boolean }) => string;
+}[] = [
+  { path: LIMITS_PATH, read: parseLimits, fix: limitsIssueText },
+  { path: PLAYERS_PATH, read: parsePlayers, fix: playersIssueText },
+];
+
 /**
- * What is wrong with the table's limits or players file, and how to fix it by hand; null when it
- * reads, or for any other file. check reports it as an error, so --accept never adopts it.
+ * check's one rule for the table's files: one Bardo wrote (it has its marker line) that does not
+ * read is BAD_FILE, so --accept never adopts it; one Bardo did not write (an older campaign's own
+ * notes) is a warning, NOT_BARDOS_FILE, as the M11 factions/ folder is. Null when it reads, or for
+ * any other file.
  */
-export function tableFileIssue(path: string, text: string): string | null {
-  if (path === LIMITS_PATH) {
-    const l = parseLimits(text);
-    return l.ok ? null : limitsIssueText(l.issues);
-  }
-  if (path === PLAYERS_PATH) {
-    const p = parsePlayers(text);
-    return p.ok
-      ? null
-      : `${PLAYERS_PATH} cannot be read (${p.issues.join(", ")}): each player is one line such as - ana: Ana (plays wren, tamsin), below the marker line Bardo wrote. Fix it by hand, then run bardo check --accept.`;
-  }
-  return null;
+export function tableFileIssue(
+  path: string,
+  text: string,
+): {
+  readonly level: "error" | "warning";
+  readonly code: "BAD_FILE" | "NOT_BARDOS_FILE";
+  readonly message: string;
+} | null {
+  const t = TABLE_FILES.find((f) => f.path === path);
+  const p = t?.read(text);
+  if (t === undefined || p === undefined || p.ok) return null;
+  const foreign = p.foreign === true;
+  const message = t.fix({ issues: p.issues ?? [], foreign });
+  return foreign
+    ? { level: "warning", code: "NOT_BARDOS_FILE", message }
+    : { level: "error", code: "BAD_FILE", message };
 }
 
+/** The kind a campaign path is of, as reads see it; null for a file Bardo does not manage. */
 export const fileKindOf = (path: string): FileKind | null =>
   FILE_KINDS.find((k) => k.holds(path)) ?? null;
 

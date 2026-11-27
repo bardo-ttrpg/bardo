@@ -206,9 +206,13 @@ const setupAnswer = Command.make(
               : []),
             ...("limitAdded" in d && d.limitAdded
               ? [
-                  `The limits list now holds it as ${limitText(d.limitAdded)}, which every session shows first. If it names more than one, split it with the player: bardo limits add line|veil "<a few words>" for each, then bardo limits remove ${d.limitAdded.id}.`,
+                  `The limits list now holds it as ${limitText(d.limitAdded)}${"limitReplaced" in d && d.limitReplaced ? ", in place of the earlier answer" : ""}, which every session shows first. If it names more than one, split it with the player: bardo limits add line|veil "<a few words>" for each, then bardo limits remove ${d.limitAdded.id}.`,
                 ]
-              : []),
+              : "limitReplaced" in d && d.limitReplaced
+                ? [
+                    `The earlier answer's limit is out of the list (${limitText(d.limitReplaced)}); the rest of the list stands.`,
+                  ]
+                : []),
             ...guideKeptLine(d.guideKept),
             d.nextQuestion
               ? `Next question: ${d.nextQuestion.questionId} (${d.nextQuestion.questionText}). Run bardo setup for its help.`

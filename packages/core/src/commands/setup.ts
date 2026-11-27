@@ -187,6 +187,8 @@ export interface SetupAnswerOutput {
   readonly status: SessionZero["status"];
   /** The limits answer, as it joined the list. */
   readonly limitAdded?: Limit;
+  /** The line the earlier limits answer had put in the list, which this one replaced or took out. */
+  readonly limitReplaced?: Limit;
 }
 
 const nextOf = (sz: SessionZero) => {
@@ -277,8 +279,15 @@ export function decideSetupAnswer(
   // the limits answer joins the list, which every view shows first
   const joined =
     q.id === LIMITS_QUESTION && limits !== null && !isRefusal(limits)
-      ? limitsWithAnswer(limits, answer)
+      ? limitsWithAnswer(limits, answer, q.state === "open" ? null : q)
       : null;
+  // a full list refuses the answer whole: it is never recorded without showing where limits go
+  if (joined?.full)
+    return refuse(
+      "TOO_LARGE",
+      `The list holds ${MAX_LIMITS} limits, so the answer cannot join it.`,
+      "Remove one with the player (bardo limits remove <id>), then record the answer again.",
+    );
   const warnings: Warning[] =
     q.id === LIMITS_QUESTION && limits !== null && isRefusal(limits)
       ? [
@@ -287,15 +296,10 @@ export function decideSetupAnswer(
             message: `${LIMITS_PATH} cannot be read, so the answer is not in the list: run bardo check, fix the file as it says, then bardo setup answer limits again.`,
           },
         ]
-      : joined?.full
-        ? [
-            {
-              code: "TOO_LARGE",
-              message: `The list holds ${MAX_LIMITS} limits, so the answer is not in it: remove one (bardo limits remove <id>), then bardo setup answer limits again.`,
-            },
-          ]
-        : [];
+      : [];
   const limitAdded = joined?.added ?? null;
+  const limitReplaced = joined?.replaced ?? null;
+  const listChanged = limitAdded !== null || limitReplaced !== null;
   return plan({
     command: "setup",
     summary:
@@ -310,18 +314,23 @@ export function decideSetupAnswer(
       ...(players === null ? {} : { players }),
       ...(seated === null ? {} : { modules: modulesOn(seated) }),
       ...(limitAdded === null ? {} : { limit: limitAdded }),
+      ...(limitReplaced === null ? {} : { limitReplaced }),
     },
     changes: [
       { path: SESSION_ZERO_PATH, content: serializeSessionZero(after) },
       ...(seated === null
         ? []
         : [{ path: "bardo.json", content: serializeConfig(seated) }]),
-      ...(limitAdded === null || joined === null
+      ...(!listChanged || joined === null
         ? []
         : [{ path: LIMITS_PATH, content: serializeLimits(joined.list) }]),
     ],
     warnings,
-    output: { ...output, ...(limitAdded === null ? {} : { limitAdded }) },
+    output: {
+      ...output,
+      ...(limitAdded === null ? {} : { limitAdded }),
+      ...(limitReplaced === null ? {} : { limitReplaced }),
+    },
   });
 }
 

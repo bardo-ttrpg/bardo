@@ -1,5 +1,13 @@
 import { C0_OR_DEL, PATH_FORBIDDEN, utf8Length } from "../text.ts";
 
+/**
+ * A table file (the limits, the players) that Bardo did not write: it has no marker line. An older
+ * campaign may keep notes of its own under that name, so it is a warning, never BAD_FILE, and no
+ * command writes over it (the M11 factions/ rule).
+ */
+export const notBardosFileText = (path: string, what: string) =>
+  `${path} is where Bardo keeps ${what}, but Bardo did not write this file (it has no bardo marker line), so Bardo reads nothing from it and writes nothing over it: move your notes to another file (notes.md, beside bardo.json), then run bardo check --accept.`;
+
 const MAX_NAME_LENGTH = 120;
 export const MAX_PATH_DEPTH = 16;
 const MAX_PATH_LENGTH = 1024;

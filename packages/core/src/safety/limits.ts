@@ -4,20 +4,26 @@
  * paused too), and every session shows them first.
  */
 
+import { notBardosFileText } from "../campaign/path.ts";
 import { type Plan, plan } from "../commands/plan.ts";
 import { readAs, STOP } from "../commands/recap.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import {
   type Answer,
   builtInQuestion,
+  MAX_ANSWER,
   type SessionZero,
 } from "../story/sessionZero.ts";
 import { COMMENT_MARK, LINE_CONTROL, utf8Length } from "../text.ts";
 
 export const LIMITS_PATH = "story/limits.md";
 export const MAX_LIMITS = 50;
-export const MAX_LIMIT_TEXT = 200;
-export const MAX_LIMITS_FILE_BYTES = 32 * 1024;
+/** As long as any session-zero answer, which joins the list whole: no word of it is ever cut. */
+export const MAX_LIMIT_TEXT = MAX_ANSWER;
+/** The largest list always fits: every limit at its longest, in four-byte characters. */
+export const MAX_LIMITS_FILE_BYTES = 512 * 1024;
+/** What the limits file holds, for the notice of a file Bardo did not write. */
+export const LIMITS_WHAT = "the table's limits";
 
 export type LimitKind = "line" | "veil";
 export const LIMIT_KINDS: readonly LimitKind[] = ["line", "veil"];
@@ -68,11 +74,13 @@ export type LimitsParse =
       readonly issues: readonly string[];
       /** The limits that still read: what a view shows beside the notice that the file does not. */
       readonly limits: readonly Limit[];
+      /** No marker line: Bardo did not write it (an older campaign's own notes). */
+      readonly foreign: boolean;
     };
 
 export function parseLimits(text: string): LimitsParse {
   if (utf8Length(text) > MAX_LIMITS_FILE_BYTES)
-    return { ok: false, issues: ["TOO_LARGE"], limits: [] };
+    return { ok: false, issues: ["TOO_LARGE"], limits: [], foreign: false };
   const issues = new Set<string>();
   const limits: Limit[] = [];
   let marked = false;
@@ -100,13 +108,13 @@ export function parseLimits(text: string): LimitsParse {
   if (!marked) issues.add("BAD_HEADER");
   if (limits.length > MAX_LIMITS) issues.add("TOO_MANY_LIMITS");
   return issues.size
-    ? { ok: false, issues: [...issues].sort(), limits }
+    ? { ok: false, issues: [...issues].sort(), limits, foreign: !marked }
     : { ok: true, limits };
 }
 
 const ISSUE_FIX: Readonly<Record<string, string>> = {
   BAD_HEADER:
-    "Bardo did not write it, or its marker line (the bardo:limits v1 comment under # Limits) is gone or doubled: put it back once; if the file is notes of your own, move them to another file (notes.md, beside bardo.json), then run bardo check --accept and add each limit with bardo limits add",
+    "its marker line (the bardo:limits v1 comment under # Limits) is there twice: delete one",
   BAD_LIMIT:
     "each limit is one line, - line <n>: <text> or - veil <n>: <text>, with a number for n: fix or delete each line that is not",
   DUPLICATE_LIMIT: "two limits have the same number: renumber one",
@@ -117,12 +125,29 @@ const ISSUE_FIX: Readonly<Record<string, string>> = {
 };
 
 /** What is wrong with an unreadable limits file, and exactly how to fix it by hand. */
-export const limitsIssueText = (issues: readonly string[]) =>
-  `${LIMITS_PATH} cannot be read (${issues.join(", ")}): ${issues.map((i) => ISSUE_FIX[i] ?? i).join("; ")}.`;
+export const limitsIssueText = (p: {
+  issues: readonly string[];
+  foreign: boolean;
+}) =>
+  p.foreign
+    ? notBardosFileText(LIMITS_PATH, LIMITS_WHAT)
+    : `${LIMITS_PATH} cannot be read (${p.issues.join(", ")}): ${p.issues.map((i) => ISSUE_FIX[i] ?? i).join("; ")}.`;
 
-/** What a view shows where the limits go when the file cannot be read: never nothing. */
-export const limitsUnreadableLine = (readable: readonly Limit[]) =>
-  `${readable.length ? `${readable.map(limitText).join("; ")}; ` : ""}${LIMITS_PATH} cannot be read, so these may not be all the limits: keep to every limit the table named, and run bardo check.`;
+/**
+ * What a view shows where the limits go when the file cannot be read: never nothing. The limits
+ * that still read, and the session-zero answer when they do not hold it.
+ */
+export const limitsUnreadableLine = (
+  readable: readonly Limit[],
+  answer: Limit | null = null,
+) =>
+  [
+    ...readable.map(limitText),
+    ...(answer !== null && !readable.some((l) => l.text === answer.text)
+      ? [`the session-zero answer: ${answer.text}`]
+      : []),
+    `${LIMITS_PATH} cannot be read, so these may not be all the limits: keep to every limit the table named, and run bardo check.`,
+  ].join("; ");
 
 /** The session-zero limits answer read as one line; null while it is open. */
 export function answerAsLine(a: Answer | null): Limit | null {
@@ -131,7 +156,8 @@ export function answerAsLine(a: Answer | null): Limit | null {
     a.state === "you-decide"
       ? (builtInQuestion("limits")?.youDecide ?? "")
       : (a.text ?? "");
-  const one = text.replace(/\s+/g, " ").trim().slice(0, MAX_LIMIT_TEXT).trim();
+  // whitespace runs (line breaks too) read as one space; no word is ever cut
+  const one = text.replace(/\s+/g, " ").trim();
   return one === "" ? null : { id: 1, kind: "line", text: one };
 }
 
@@ -147,25 +173,47 @@ const NO_LIMITS = /^(none|no|nothing|no limits|none at all|n\/a)[.!]?$/i;
 export function limitsWithAnswer(
   now: Limits,
   a: Answer,
+  previous: Answer | null = null,
 ): {
   readonly list: readonly Limit[];
   readonly added: Limit | null;
+  /** The line the previous answer put in the list, which this one replaced or took out. */
+  readonly replaced: Limit | null;
   readonly full: boolean;
 } {
-  const line = answerAsLine(a);
+  const named = answerAsLine(a);
+  const line = named === null || NO_LIMITS.test(named.text) ? null : named;
   const base = now.fromAnswer ? [] : now.limits;
-  if (
-    line === null ||
-    NO_LIMITS.test(line.text) ||
-    base.some((l) => l.text === line.text)
-  )
-    return { list: base, added: null, full: false };
-  if (base.length >= MAX_LIMITS) return { list: base, added: null, full: true };
+  // answered again: the line the earlier answer put in the list is this answer's now
+  const old = previous === null ? null : answerAsLine(previous);
+  const seeded =
+    old === null || line?.text === old.text
+      ? undefined
+      : base.find((l) => l.kind === "line" && l.text === old.text);
+  if (seeded !== undefined) {
+    // a new answer of "none", or words the list holds already, take the old line out
+    const held =
+      line !== null && base.some((l) => l !== seeded && l.text === line.text);
+    const added = line === null || held ? null : { ...seeded, text: line.text };
+    return {
+      list:
+        added === null
+          ? base.filter((l) => l !== seeded)
+          : base.map((l) => (l === seeded ? added : l)),
+      added,
+      replaced: seeded,
+      full: false,
+    };
+  }
+  if (line === null || base.some((l) => l.text === line.text))
+    return { list: base, added: null, replaced: null, full: false };
+  if (base.length >= MAX_LIMITS)
+    return { list: base, added: null, replaced: null, full: true };
   const added: Limit = {
     ...line,
     id: Math.max(0, ...base.map((l) => l.id)) + 1,
   };
-  return { list: [...base, added], added, full: false };
+  return { list: [...base, added], added, replaced: null, full: false };
 }
 
 /**
@@ -187,8 +235,10 @@ export function limitsNow(
   if (!p.ok)
     return refuse(
       "BAD_FILE",
-      limitsIssueText(p.issues),
-      "Fix it by hand as this says, then run bardo check --accept.",
+      limitsIssueText(p),
+      p.foreign
+        ? "Until then the limits are the session-zero answer, which bardo scene shows."
+        : "Fix it by hand as this says, then run bardo check --accept.",
     );
   return { limits: p.limits, fromAnswer: false };
 }
@@ -204,7 +254,10 @@ export function limitsShownText(
   const now = limitsNow(fileText, sz);
   if (!isRefusal(now)) return limitsLine(now.limits);
   const p = fileText === null ? null : parseLimits(fileText);
-  return limitsUnreadableLine(p !== null && !p.ok ? p.limits : []);
+  return limitsUnreadableLine(
+    p !== null && !p.ok && !p.foreign ? p.limits : [],
+    answerAsLine(sz?.answers.find((a) => a.id === "limits") ?? null),
+  );
 }
 
 /** A limit as one line of text: `line 1: spiders`. */

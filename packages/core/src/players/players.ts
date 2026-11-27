@@ -6,6 +6,7 @@
  * "table": a table is a list the dice pick from (GLOSSARY).
  */
 
+import { notBardosFileText } from "../campaign/path.ts";
 import { type FileWrite, type Plan, plan } from "../commands/plan.ts";
 import { knowledgeWrite } from "../commands/record.ts";
 import { type Refusal, refuse } from "../errors.ts";
@@ -76,17 +77,35 @@ export function serializePlayers(players: readonly Player[]): string {
 
 export type PlayersParse =
   | { readonly ok: true; readonly players: readonly Player[] }
-  | { readonly ok: false; readonly issues: readonly string[] };
+  | {
+      readonly ok: false;
+      readonly issues: readonly string[];
+      /** No marker line: Bardo did not write it (an older campaign's own notes). */
+      readonly foreign: boolean;
+    };
+
+/** What the players file holds, for the notice of a file Bardo did not write. */
+export const PLAYERS_WHAT = "the people at the table (the players module)";
+
+/** What is wrong with an unreadable players file, and exactly how to fix it by hand. */
+export const playersIssueText = (p: {
+  issues: readonly string[];
+  foreign: boolean;
+}) =>
+  p.foreign
+    ? notBardosFileText(PLAYERS_PATH, PLAYERS_WHAT)
+    : `${PLAYERS_PATH} cannot be read (${p.issues.join(", ")}): each player is one line such as - ana: Ana (plays wren, tamsin), under the bardo:players v1 marker line, which is there once. Fix it by hand, then run bardo check --accept.`;
 
 export function parsePlayers(text: string): PlayersParse {
   if (utf8Length(text) > MAX_PLAYERS_FILE_BYTES)
-    return { ok: false, issues: ["TOO_LARGE"] };
+    return { ok: false, issues: ["TOO_LARGE"], foreign: false };
   const issues = new Set<string>();
   const players: Player[] = [];
   let marked = false;
   for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
     const line = raw.trim();
     if (line === MARKER) {
+      if (marked) issues.add("BAD_HEADER");
       marked = true;
       continue;
     }
@@ -116,7 +135,7 @@ export function parsePlayers(text: string): PlayersParse {
   if (!marked) issues.add("BAD_HEADER");
   if (players.length > MAX_PLAYERS) issues.add("TOO_MANY_PLAYERS");
   return issues.size
-    ? { ok: false, issues: [...issues].sort() }
+    ? { ok: false, issues: [...issues].sort(), foreign: !marked }
     : { ok: true, players };
 }
 
@@ -124,13 +143,7 @@ export function parsePlayers(text: string): PlayersParse {
 export function playersNow(text: string | null): readonly Player[] | Refusal {
   if (text === null) return [];
   const p = parsePlayers(text);
-  return p.ok
-    ? p.players
-    : refuse(
-        "BAD_FILE",
-        `${PLAYERS_PATH} cannot be read (${p.issues.join(", ")}).`,
-        "Fix it by hand (each player is a line such as - ana: Ana (plays wren, tamsin)), then run bardo check --accept.",
-      );
+  return p.ok ? p.players : refuse("BAD_FILE", playersIssueText(p));
 }
 
 /** The player `who` names: by name or by id, case-blind. */
