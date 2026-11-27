@@ -22,6 +22,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
 import type { Store } from "../store.ts";
 import { counterReply } from "./counter.ts";
+import { unchangedForParty } from "./set.ts";
 import {
   anyShown,
   calendarOf,
@@ -320,6 +321,20 @@ export const create = Command.make(
             );
             // the party's sight of the placing, as advance's: the summary is the GM's (review m12 P2-2)
             const line = yield* sightLine(store, lens, r.seq, "create");
+            // the party there saw no change (a --gm set had moved the truth): reply as set does
+            const there = r.plan.data.witnesses;
+            if (
+              line === null &&
+              Array.isArray(there) &&
+              there.some((w) => config.party.includes(String(w)))
+            )
+              return anyShown({
+                command: "create",
+                revision: r.seq,
+                data: { placeLine: null },
+                warnings: r.plan.warnings,
+                text: () => unchangedForParty(lens.display(input.id).name),
+              } satisfies Shown<{ placeLine: null }>);
             if (line === null)
               return yield* unseenShown(
                 store,

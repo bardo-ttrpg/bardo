@@ -240,6 +240,21 @@ describe("bardo create", () => {
     }
     expect(g).not.toBe(w);
     expect((await bardoIn(dir, "set", id, "grit=99", "--gm")).code).toBe(0);
+    // placed where the party already believed them: the party there saw no change, and the reply
+    // says so as set does, never that no party member saw it (review m12-fixes-1 P3-3)
+    const same = await bardoIn(
+      dir,
+      "create",
+      id,
+      "--assign",
+      `grit=${g}`,
+      "--assign",
+      `wits=${w}`,
+    );
+    expect(same.code, same.stdout + same.stderr).toBe(0);
+    expect(same.stdout).toContain("Unchanged as far as the party knows");
+    expect(same.stdout).not.toContain("No party member saw it");
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
     const args = [
       "create",
       id,
