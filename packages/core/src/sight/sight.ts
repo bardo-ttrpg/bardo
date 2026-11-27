@@ -100,6 +100,8 @@ export interface SightWays {
   readonly at: string;
   readonly exits: readonly SightExit[];
   readonly whole?: true;
+  /** Passed in the middle of a journey: its exits seen, but no place they went to (not visited). */
+  readonly through?: true;
 }
 
 /** One piece of news of an open fact: what a change it saw wrote, or the value it was told. */
@@ -336,7 +338,8 @@ const isWays = (x: unknown) =>
   isStr(x.at) &&
   Array.isArray(x.exits) &&
   x.exits.every(isSightExit) &&
-  mark(x.whole);
+  mark(x.whole) &&
+  mark(x.through);
 
 const isTouch = (x: unknown) =>
   isRecord(x) && (x.kind === "quest" || x.kind === "thread") && isStr(x.id);

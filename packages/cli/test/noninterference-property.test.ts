@@ -74,6 +74,27 @@ const tally = { hidden: 0, diverged: 0, story: 0, fired: 0 };
  * and whether the plays compare the views too or the sights alone.
  */
 const sights = { read: 0, views: true };
+/**
+ * The kinds of --gm change that ran (exit 0) at least once. A change that is refused is skipped
+ * in its play, so a kind that always failed would test nothing: the M14 kinds each run in a
+ * pinned play, and the first property fails when one never did (review m14 round 2 P3-4).
+ */
+const ranKinds = new Set<string>();
+const M14_KINDS = [
+  "secretplace",
+  "secretway",
+  "crypt",
+  "hiddenway",
+  "hidecrypt",
+  "secretunway",
+  "secretunboth",
+  "farexit",
+  "farway",
+  "farweather",
+  "innway",
+  "hidemillford",
+  "shortcut",
+];
 /** How many GM-only consequences fired in a run. */
 const gmFires = (dir: string) =>
   (lines(join(dir, ".bardo/events.jsonl")) as { data?: { fired?: unknown } }[])
@@ -148,9 +169,7 @@ const step = fc.oneof(
   },
   fc.record({
     kind: fc.constant("travel" as const),
-    // M14: the second run's secret place, which the party must read as no place at all (review
-    // m14 P2-3), whatever else is wrong with the journey
-    to: fc.constantFrom("square", "lantern-inn", "old-mill", "smugglers"),
+    to: fc.constantFrom("square", "lantern-inn", "old-mill"),
   }),
   fc.record({
     kind: fc.constant("move" as const),
@@ -234,7 +253,12 @@ const step = fc.oneof(
 /** A wait long enough to stall a quest, for the pinned plays alone: random plays stay short. */
 type Step =
   | (typeof step extends fc.Arbitrary<infer S> ? S : never)
-  | { readonly kind: "wait" };
+  | { readonly kind: "wait" }
+  // M14, pinned plays alone: a journey to the second run's secret place, refused as no place at
+  // all (review m14 P2-3; a random one only spread the plays thinner, round 2 P3-3); Vask walking
+  // from the mill to the ford and back, by a way the second run may have hidden (round 2 P2-1)
+  | { readonly kind: "travel"; readonly to: "smugglers" }
+  | { readonly kind: "vaskwalk"; readonly to: "ford" | "old-mill" };
 
 const gmCondition = fc.record({
   kind: fc.constant("condition" as const),
@@ -319,7 +343,11 @@ const gmChange = fc.oneof(
  */
 type GmChange =
   | (typeof gmChange extends fc.Arbitrary<infer G> ? G : never)
-  | { readonly kind: "innway" };
+  | { readonly kind: "innway" }
+  // round 2: the mill's way to the ford hidden (P2-1), and a shortcut from the square to the
+  // mill, both made while no party character stands there (P2-3)
+  | { readonly kind: "hidemillford" }
+  | { readonly kind: "shortcut" };
 
 /** The GM recap a session end keeps: the second run's holds the GM's words. */
 const gmRecap = (mixed: boolean) =>
@@ -389,6 +417,8 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
       return ["time", "advance", s.span];
     case "wait":
       return ["time", "advance", "8d"];
+    case "vaskwalk":
+      return ["move", "vask", "--to", s.to];
     case "travel":
       return ["travel", "wren", "tamsin", "--to", s.to];
     case "move":
@@ -965,6 +995,8 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   farway: ["exit", "ford", "square", "--minutes", "40", "--kind", "road"],
   farweather: ["weather", "set", "storm", "--at", "ford"],
   innway: ["exit", "lantern-inn", "old-mill", "--minutes", "30"],
+  hidemillford: ["exit", "old-mill", "ford", "--minutes", "20", "--gm"],
+  shortcut: ["exit", "square", "old-mill", "--minutes", "1"],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {
@@ -1035,6 +1067,7 @@ const property = (mixed: boolean) =>
             dice.n = 9_000 + k;
             const ran = await b.run(`gm-${i}-${k}`, gmArgs(g, b.ids));
             if (ran.code === 0) {
+              ranKinds.add(g.kind);
               tally.hidden++;
               if (g.kind !== "condition") tally.story++;
             }
@@ -1446,6 +1479,19 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain({ kind: "travel", to: "old-mill" }),
     ],
   ],
+  // review m14 round 2 P2-1: the mill's way to the ford hidden while the party is at the inn,
+  // and a GM consequence due inside Vask's walk along it: one clock, the same in both twins
+  [
+    [
+      after(TIME, { kind: "hidemillford" }, { kind: "soon", delay: "20m" }),
+      plain({ kind: "vaskwalk", to: "ford" }),
+      plain({ kind: "vaskwalk", to: "old-mill" }),
+      plain(TIME),
+    ],
+  ],
+  // round 2 P2-3: a shortcut from the square to the mill, made while the party is at the inn: its
+  // route to the mill (a view) plans over its map, and reads alike
+  [[after(TIME, { kind: "shortcut" }), plain(TIME)]],
 ];
 
 /**
@@ -1477,6 +1523,10 @@ describe("no player view tells what a --gm change did (noninterference)", () => 
       expect(tally.diverged).toBeGreaterThan(0);
       expect(tally.fired).toBeGreaterThanOrEqual(5);
       expect(sights.read).toBeGreaterThan(0);
+      expect(
+        M14_KINDS.filter((k) => !ranKinds.has(k)),
+        "--gm kinds that never ran",
+      ).toEqual([]);
     },
     budget(runs + EXAMPLES.length, PLAY_MS),
   );

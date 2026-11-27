@@ -9,6 +9,8 @@ import type { Namer } from "./history.ts";
 /** A map as a view reads it (bardo map): its places and ways, named as the view names them. */
 export interface MapView {
   readonly view: "party" | "character" | "gm";
+  /** One character's map: whose, as the view names them. */
+  readonly viewer?: string;
   readonly mapPlaces: readonly {
     readonly id?: string;
     readonly name: string;
@@ -52,7 +54,7 @@ export function seenWays(
     if (undone.has(s.seq)) continue;
     for (const w of s.sight.ways ?? []) {
       if (w.whole) {
-        stood.add(w.at);
+        if (!w.through) stood.add(w.at);
         exits.set(w.at, new Map());
       }
       const at = exits.get(w.at) ?? new Map<string, SightExit>();
@@ -124,9 +126,13 @@ export function mapView(
   present: PresentMap,
   view: MapView["view"],
   namer: Pick<Namer, "display">,
+  viewer?: string,
 ): MapView {
   return {
     view,
+    ...(view === "character" && viewer !== undefined
+      ? { viewer: namer.display(viewer).name }
+      : {}),
     mapPlaces: present.places.map((p) => ({
       ...namer.display(p.id),
       mapHere: p.here,
@@ -159,7 +165,7 @@ export function mapText(m: MapView): string {
   const key = (r: { readonly id?: string; readonly name: string }) =>
     r.id ?? r.name;
   const out = [
-    `Map${m.view === "gm" ? "" : " (as the party knows it)"}: ${m.mapPlaces.length} place(s), ${m.mapWays.length} way(s).`,
+    `Map${m.view === "gm" ? "" : ` (as ${m.viewer ?? "the party"} knows it)`}: ${m.mapPlaces.length} place(s), ${m.mapWays.length} way(s).`,
   ];
   for (const p of m.mapPlaces) {
     const from = m.mapWays.filter((w) => key(w.from) === key(p));

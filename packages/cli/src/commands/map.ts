@@ -15,6 +15,7 @@ import {
   gmMap,
   heldHistory,
   knownSets,
+  mapSeen,
   mapSvg,
   mapText,
   mapView,
@@ -131,10 +132,15 @@ export const viewMap = (store: Store, spec: ViewSpec) =>
     return {
       lens,
       config,
-      map: playerMap(
-        log,
-        present,
-        [...known].filter((id) => standing.get(id)?.header.kind === "place"),
+      // folded from its sights, as its live claims see the hidden ways and places today
+      map: mapSeen(
+        playerMap(
+          log,
+          present,
+          [...known].filter((id) => standing.get(id)?.header.kind === "place"),
+        ),
+        { entities: standing, claims },
+        lens,
       ),
     };
   });
@@ -159,7 +165,10 @@ export const map = Command.make(
         yield* requireModule(store, "exploration");
         const st = yield* store.state;
         const { lens, config, map: seen } = yield* viewMap(store, spec);
-        const view = redactStrings(lens, mapView(seen, lens.view, lens));
+        const view = redactStrings(
+          lens,
+          mapView(seen, lens.view, lens, lens.viewers[0]),
+        );
         const svg = Option.getOrNull(input.svg);
         let written: string | null = null;
         if (svg !== null) {

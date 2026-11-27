@@ -1,10 +1,17 @@
 import type { CampaignConfig } from "../campaign/config.ts";
-import type { Exit, WayCrossing, WayKind } from "../entity/entityFile.ts";
-import { serializeEntityFile } from "../entity/entityFile.ts";
+import {
+  type Exit,
+  serializeEntityFile,
+  WAY_CROSSINGS,
+  WAY_KINDS,
+  type WayCrossing,
+  type WayKind,
+} from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { dueOutOfFight } from "../fight/roundsHolder.ts";
 import { isModuleOn } from "../modules/enabled.ts";
 import type { SuppliesRule } from "../rules/supplies.ts";
+import type { PresentMap } from "../sight/sight.ts";
 import { type EngineState, type Fight, MAX_CLOCK_MINUTES } from "../state.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
@@ -162,7 +169,38 @@ export interface MoveWorld {
   readonly skies?: WorldData;
   /** The campaign's supplies rule (rules/supplies.ts), which travel spends. */
   readonly supplies?: SuppliesRule | null;
+  /**
+   * A plan a view makes (a party route): the ways its map holds, as it saw them (playerView/map.ts
+   * playerMap), which it plans over instead of the world's (review m14 round 2 P2-3).
+   */
+  readonly mapWays?: PresentMap["ways"];
 }
+
+/** The routing graph of the ways a map holds, by the place each leaves from. */
+const mapGraph = (
+  ways: PresentMap["ways"],
+  entities: ReadonlyMap<string, Entity>,
+): Map<string, readonly Exit[]> => {
+  const out = new Map<string, Exit[]>(
+    [...entities.values()]
+      .filter((e) => e.header.kind === "place")
+      .map((e) => [e.header.id, []]),
+  );
+  for (const w of ways) {
+    const kind = WAY_KINDS.find((k) => k === w.way);
+    const crossing = WAY_CROSSINGS.find((c) => c === w.crossing);
+    out.set(w.from, [
+      ...(out.get(w.from) ?? []),
+      {
+        to: w.to,
+        minutes: w.minutes,
+        ...(kind ? { kind } : {}),
+        ...(crossing ? { crossing } : {}),
+      },
+    ]);
+  }
+  return out;
+};
 
 /** One leg's time (travel/leg.ts travelLeg), in this campaign: its kind, crossing and weather. */
 const legTime = (
@@ -419,7 +457,6 @@ export function decideMove(
   const place = destinationFor(input.to, know, world, input.force);
   if (isRefusal(place)) return place;
   const listing = viewKnows(world);
-  const partyKnows = viewKnows({ ...world, gmView: false });
   const show = world.display ?? gmDisplay(world.entities);
   const warnings: Warning[] = [];
   let minutes = 0;
@@ -463,15 +500,11 @@ export function decideMove(
           : "They are not at a place: move --force --reason puts them somewhere.",
       );
     }
-    // a way no party character knows takes no time the party could read (review m14 P3-2)
-    const unseen = !seesExit(world.entities, here.header.id, exit, partyKnows);
-    const leg = unseen
-      ? 0
-      : Math.round(
-          legTime(world, engine0, here.header.id, exit, engine0.clock).minutes,
-        );
+    const leg = Math.round(
+      legTime(world, engine0, here.header.id, exit, engine0.clock).minutes,
+    );
     legOf[m.header.id] = leg;
-    if (exit.minutes !== null || unseen) minutes = Math.max(minutes, leg);
+    if (exit.minutes !== null) minutes = Math.max(minutes, leg);
     else if (!warnings.some((w) => w.path === here.path))
       warnings.push({
         path: here.path,
@@ -645,8 +678,23 @@ function planJourney(
       );
     factor = f;
   }
-  // the travellers go only by the ways every party character among them knows (world/ways.ts)
-  const graph = graphSeen(world.entities, know);
+  // the travellers go only by the ways every party character among them knows (world/ways.ts);
+  // a view's plan, only by the ways its map holds
+  const seen = graphSeen(world.entities, know);
+  const graph = world.mapWays
+    ? new Map(
+        [...mapGraph(world.mapWays, world.entities)].map(([from, xs]) => [
+          from,
+          xs.filter(
+            (x) =>
+              seen.get(from)?.some((y) => y.to === x.to) === true ||
+              !world.entities
+                .get(from)
+                ?.header.exits.some((y) => y.to === x.to),
+          ),
+        ]),
+      )
+    : seen;
   const route = planRoute({ from: startPlace.header.id, to: input.to, graph });
   if (
     !route.ok &&
@@ -682,9 +730,6 @@ function planJourney(
       `No route of exits leads from ${show(startPlace.header.id).name} to ${show(input.to).name} in 12 legs or fewer.`,
     );
   }
-  // a leg by a way no party character knows takes no time the party could read (review m14 P3-2):
-  // only NPCs travel by one
-  const partyKnows = viewKnows({ ...world, gmView: false });
   let raw = 0;
   let leave = engine.clock;
   const legs = route.legs.map((l, n) => {
@@ -705,7 +750,7 @@ function planJourney(
               ? { tuning: world.skies.pack.travel }
               : {}),
           });
-    if (seesExit(world.entities, l.from, exit, partyKnows)) raw += time.minutes;
+    raw += time.minutes;
     const reach = engine.clock + Math.round(raw * factor);
     const leg = {
       from: l.from,

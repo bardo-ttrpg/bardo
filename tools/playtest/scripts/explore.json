@@ -84,17 +84,17 @@
       ]
     },
     {
-      "player": "It starts to rain everywhere. We set out for Millbrook Ford by the trail past the mill. How long will it take? Then go.",
+      "player": "It starts to rain everywhere. We set out for Millbrook Ford by the trail past the mill.",
       "scripted": [
         ["weather", "set", "rain"],
-        ["route", "wren", "tamsin", "--to", "ford"],
         ["travel", "wren", "tamsin", "--to", "ford"]
       ]
     },
     {
-      "player": "We make camp by the ford for a full day, then walk back to the Lantern Inn the way we came. How are our rations?",
+      "player": "We make camp by the ford for a full day. How long will the walk back to the Lantern Inn take, the way we came? Then go. How are our rations?",
       "scripted": [
         ["time", "advance", "1d", "--reason", "camp by the ford"],
+        ["route", "wren", "tamsin", "--to", "lantern-inn"],
         ["travel", "wren", "tamsin", "--to", "lantern-inn"],
         ["scene"]
       ]

@@ -181,15 +181,13 @@ describe("review m14-explore round 1", () => {
     expect(map).not.toMatch(/Lantern Inn \[lantern-inn\] \(not visited\)/);
   }, 60_000);
 
-  it("P3-2: an NPC who takes a hidden way the party does not know runs no clock the party could read", async () => {
+  it("P3-2, an accepted limit since round 2: an NPC on a hidden way runs the one clock, and a seen departure carries its minutes", async () => {
     const dir = await campaign();
     await ok(dir, "add", "place", "The Cellar", "--id", "cellar");
     await ok(dir, "exit", "lantern-inn", "cellar", "--minutes", "3", "--gm");
     const r = await ok(dir, "move", "hollis", "--to", "cellar");
-    expect(r.stdout).not.toMatch(/3m|Time passed/);
-    expect((await ok(dir, "history")).stdout).not.toMatch(
-      /Hollis leaves\. Time passed/,
-    );
+    expect(r.stdout).toContain("Hollis leaves. Time passed: 3m");
+    expect(r.stdout).not.toContain("Cellar");
   }, 60_000);
 
   it("P3-3, P3-4: --svg refuses a symlink out of the campaign, a symlinked folder, and a folder", async () => {

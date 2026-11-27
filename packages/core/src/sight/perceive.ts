@@ -54,6 +54,8 @@ import { fightSeenBy, perceivedBy } from "../world/perception.ts";
 import {
   exitsSeen,
   isHiddenWay,
+  seesExit,
+  seesPlace,
   wayEnds,
   wayKnowledge,
 } from "../world/ways.ts";
@@ -472,12 +474,17 @@ function waysSeen(
               viewers.includes(who) ? [at] : [],
             )
           : [];
+    // a place passed in the middle of a journey is seen, not visited (docs/perception.md)
+    const end = typeof e.data.to === "string" ? e.data.to : null;
     for (const at of new Set([...starts, ...placesOf(e)]))
       if (isPlace(at))
         out.push({
           at,
           exits: exitsSeen(entities, entities.get(at), k).map(sightExit),
           whole: true,
+          ...(at !== end && !starts.includes(at)
+            ? { through: true as const }
+            : {}),
         });
   }
   if (
@@ -1253,6 +1260,36 @@ export function perceiveFight(
       };
     }),
     ...(status.standing === undefined ? {} : { standing: status.standing }),
+  };
+}
+
+/**
+ * A player view's map as its characters' live claims see it now (review m14 round 2 P2-2): every
+ * way and place `playerMap` folded from its sights, but a hidden way or a secret place only while
+ * one of its characters holds a live claim to it, by the one rule scene, route and move read
+ * (world/ways.ts seesExit, seesPlace). A way the party saw that is public today is untouched.
+ */
+export function mapSeen(
+  map: PresentMap,
+  world: {
+    readonly entities: ReadonlyMap<string, Entity>;
+    readonly claims: readonly Claim[];
+  },
+  lens: Lens,
+): PresentMap {
+  const k = wayKnowledge(world.claims, lens.viewers);
+  const { entities } = world;
+  const places = map.places.filter((p) => seesPlace(entities, p.id, k));
+  const kept = new Set(places.map((p) => p.id));
+  return {
+    places,
+    ways: map.ways.filter((w) => {
+      if (!kept.has(w.from) || !kept.has(w.to)) return false;
+      const today = entities
+        .get(w.from)
+        ?.header.exits.find((x) => x.to === w.to);
+      return today === undefined || seesExit(entities, w.from, today, k);
+    }),
   };
 }
 
