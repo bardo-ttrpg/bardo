@@ -526,9 +526,7 @@ const VIEWS = (ids: Ids): string[][] => [
   ["player"],
   ["spotlight"],
   // M13: a thing's history, and what lies in the closed chest
-  ["thing", "knife", "--as", "tamsin"],
   ["thing", "tunnel-map"],
-  ["purse", "wren"],
   ["purse", "hollis"],
 ];
 
@@ -723,8 +721,29 @@ const setup = async (r: Run, mixed: boolean) => {
     join(r.dir, "rules/growth.md"),
     "---\nbardo: advancement\nid: growth\nlevels:\n  - 2 at 3: counter hp +1; stat grit +1; ability knack\n  - 3 at 30: counter hp +1\n---\n",
   );
+  // M13: a closed chest at the inn, Wren's open satchel and her knife, and purses, written
+  // before Bardo's first change (as the rule is), so the play costs no more commands
+  const thing = (id: string, at: string, extra = "") =>
+    writeFileSync(
+      join(r.dir, `things/${id}.md`),
+      `---\nbardo: thing\nid: ${id}\nname: "${id[0]?.toUpperCase()}${id.slice(1)}"\nat: ${at}\n${extra}---\n`,
+    );
+  thing("chest", "lantern-inn", "capacity: 4\nconditions:\n  - closed\n");
+  thing("satchel", "wren", "capacity: 3\n");
+  thing("knife", "wren", "facts:\n  value: 12\n");
+  for (const [file, after, purse] of [
+    ["characters/wren.md", "  hp: 8\n", "  purse.mark: 500\n"],
+    ["characters/tamsin.md", "  hp: 10\n", "  purse.ring: 100\n"],
+    ["npcs/hollis.md", "  hp: 6\n", "  purse.mark: 40\n"],
+  ] as const) {
+    const path = join(r.dir, file);
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8").replace(after, after + purse),
+    );
+  }
   // M11: a faction the party knows of, which Tamsin belongs to
-  await must("module", "on", "factions");
+  await must("module", "on", "factions", "economy");
   // M12: two players at the table
   await must("module", "on", "players");
   await must("player", "add", "Ana", "--plays", "wren");
@@ -755,37 +774,6 @@ const setup = async (r: Run, mixed: boolean) => {
       "--every",
       "15m",
     );
-  // M13: a closed chest at the inn, and Wren's open satchel and knife
-  await must(
-    "add",
-    "thing",
-    "Chest",
-    "--id",
-    "chest",
-    "--at",
-    "lantern-inn",
-    "--capacity",
-    "4",
-  );
-  await must("condition", "chest", "add", "closed");
-  await must(
-    "add",
-    "thing",
-    "Satchel",
-    "--id",
-    "satchel",
-    "--at",
-    "wren",
-    "--capacity",
-    "3",
-  );
-  await must("add", "thing", "Knife", "--id", "knife", "--at", "wren");
-  await must("set", "knife", "value=12");
-  // M13: the economy module, and purses
-  await must("module", "on", "economy");
-  await must("counter", "wren", "purse.mark", "=500");
-  await must("counter", "tamsin", "purse.ring", "=100");
-  await must("counter", "hollis", "purse.mark", "=40");
   await must("fight", "settings", "--round", "1m", "--defeat", "hp<=0");
   for (const name of ["Vask", "Mira"])
     await must(
@@ -1431,6 +1419,23 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after(JAB, { kind: "profile" }),
       plain(TIME),
       after(TIME, { kind: "profile" }),
+      plain(UNDO),
+    ],
+  ],
+  // M13: a ledger hidden in the closed chest, a value only the GM knows, purses only the GM
+  // sees, and a payment and a trade far off, around the party's gear and money
+  [
+    [
+      after({ kind: "gear", action: "equip" }, { kind: "boxed" }),
+      after({ kind: "money", action: "buy" }, { kind: "knifevalue" }),
+      after({ kind: "money", action: "pay" }, { kind: "hollispurse" }),
+      after(
+        { kind: "gear", action: "into" },
+        { kind: "farpurse" },
+        { kind: "farpay" },
+      ),
+      after({ kind: "money", action: "tip" }, { kind: "farbuy" }),
+      plain({ kind: "money", action: "sell" }),
       plain(UNDO),
     ],
   ],
