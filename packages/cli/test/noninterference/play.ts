@@ -1324,15 +1324,18 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
 ];
 
 /**
- * How long a property may take: each of its plays at several times what one takes beside the
- * other test files, so a hang fails within minutes at the default run count, and more runs get
- * more time (review m10-fixes-8 P3-4).
+ * How long a part of a property may take: each of its plays at twice the longest one takes beside
+ * the other test files under pnpm check, so a hang fails within minutes, a slow machine does not,
+ * and more runs get more time (review m10-fixes-8 P3-4, perf-log P2-2).
  */
 const budget = (plays: number, perPlay: number) =>
   Math.max(5 * 60_000, plays * perPlay);
-/** A generous time for one play of the first two properties, and of the unseen-detail one. */
-const PLAY_MS = 25_000;
-const UNSEEN_PLAY_MS = 50_000;
+/**
+ * Twice the longest a play took under pnpm check (perf-log): some 16 s for the --gm twins and the
+ * direct ones, some 46 s for the unseen-detail twins.
+ */
+const PLAY_MS = 32_000;
+const UNSEEN_PLAY_MS = 100_000;
 
 // Review m10-fixes-6: unseen-detail noninterference. Twins play the same random steps, and differ
 // only in details no party member perceives: where an NPC starts and where he goes, out of the
@@ -2906,7 +2909,6 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
   ],
 ];
 
-/** The random plays of each property in all (NONINTERFERENCE_RUNS, default 8), shared among its files. */
 /** The random plays of each property in all (NONINTERFERENCE_RUNS, default 8), shared among its files. */
 const RUNS = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
 

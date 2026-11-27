@@ -1,7 +1,8 @@
 // The noninterference properties run in parts, one file each, side by side. Each part records what
 // its plays did; once every part of a property has run, vitest's global teardown checks that the
 // plays together exercised what the property is about, so a property cannot pass by playing
-// nothing worth comparing. A run of only some parts checks only the properties it completed.
+// nothing worth comparing. A run of only some parts checks only the properties it completed; a part run
+// without the setup fails.
 import {
   mkdtempSync,
   readdirSync,
@@ -66,7 +67,7 @@ const GUARDS: Record<TallyName, (t: Tally) => string[]> = {
   "direct-unseen": () => [],
 };
 
-const DIR = "BARDO_NONINTERFERENCE_TALLIES";
+export const DIR = "BARDO_NONINTERFERENCE_TALLIES";
 
 /** Records what part `k` of `n` of a property did, for the teardown to add up. */
 export function recordTally(
@@ -75,7 +76,11 @@ export function recordTally(
   tally: Tally,
 ) {
   const dir = process.env[DIR];
-  if (dir === undefined) return;
+  // without the global setup no one would check the guards: a part must not pass unchecked
+  if (dir === undefined)
+    throw new Error(
+      `${DIR} is not set: run the noninterference parts with vitest.config.ts, whose globalSetup checks what they tallied.`,
+    );
   writeFileSync(
     join(dir, `${name}.${k}.${n}.json`),
     JSON.stringify({ name, k, n, tally }),
