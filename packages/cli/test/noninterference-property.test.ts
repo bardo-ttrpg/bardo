@@ -1465,9 +1465,11 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
 export const budget = (plays: number, perPlay: number) =>
   Math.max(5 * 60_000, plays * perPlay);
 /** A generous time for one play of the first two properties, and of the unseen-detail one. */
-// M14: every play's setup switches on three more modules and makes a table, an activity and a puzzle
-export const PLAY_MS = 30_000;
-export const UNSEEN_PLAY_MS = 60_000;
+// M14: every play's setup switches on three more modules and makes a table, an activity and a
+// puzzle; a play takes about 30 s alone and more on a machine shared by several checks, and a
+// property that runs past its time keeps running under the next one (moving its dice)
+export const PLAY_MS = 50_000;
+export const UNSEEN_PLAY_MS = 100_000;
 
 describe("no player view tells what a --gm change did (noninterference)", () => {
   const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
