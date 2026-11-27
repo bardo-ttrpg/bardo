@@ -48,7 +48,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample, lines } from "../helpers.ts";
 import { dice } from "./dice.ts";
-import { recordTally, type TallyName } from "./tallies.ts";
+import { recordTally, type TallyName, tallyFolder } from "./tallies.ts";
 
 const PEOPLE = ["wren", "tamsin", "hollis", "vask", "mira"] as const;
 /** Anyone, most often those beside the party, so that play and the --gm changes meet. */
@@ -1443,18 +1443,18 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
 ];
 
 /**
- * How long a part of a property may take: each of its plays at twice the longest one takes beside
- * the other test files under pnpm check, so a hang fails within minutes, a slow machine does not,
- * and more runs get more time (review m10-fixes-8 P3-4, perf-log P2-2).
+ * How long a part of a property may take: each of its plays at three times the longest one takes
+ * beside the other test files under pnpm check, so a hang fails within minutes, a busy machine
+ * does not, and more runs get more time (review m10-fixes-8 P3-4, perf-log P2-2).
  */
 const budget = (plays: number, perPlay: number) =>
   Math.max(5 * 60_000, plays * perPlay);
 /**
- * Twice the longest a play took under pnpm check (perf-log): some 16 s for the --gm twins and the
- * direct ones, some 46 s for the unseen-detail twins.
+ * Three times the longest a play took under pnpm check (perf-log): some 16 s for the --gm twins
+ * and the direct ones, some 46 s for the unseen-detail twins (twice what they took at load 35).
  */
-const PLAY_MS = 32_000;
-const UNSEEN_PLAY_MS = 100_000;
+const PLAY_MS = 48_000;
+const UNSEEN_PLAY_MS = 140_000;
 
 // Review m10-fixes-6: unseen-detail noninterference. Twins play the same random steps, and differ
 // only in details no party member perceives: where an NPC starts and where he goes, out of the
@@ -3073,6 +3073,7 @@ const playPart = (
   it.skipIf(plays === 0)(
     `${title} (property, part ${p.k + 1} of ${p.n})`,
     async () => {
+      tallyFolder();
       tally.hidden = tally.diverged = tally.story = tally.fired = 0;
       sights.read = 0;
       unseenTally.tried = unseenTally.took = unseenTally.fights = 0;

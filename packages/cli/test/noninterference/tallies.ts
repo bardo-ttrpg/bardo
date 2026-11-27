@@ -69,18 +69,26 @@ const GUARDS: Record<TallyName, (t: Tally) => string[]> = {
 
 export const DIR = "BARDO_NONINTERFERENCE_TALLIES";
 
+/**
+ * The folder the global setup made for the tallies. Without it no one would check the guards, so
+ * a part fails at once instead of passing unchecked.
+ */
+export function tallyFolder(): string {
+  const dir = process.env[DIR];
+  if (dir === undefined)
+    throw new Error(
+      `${DIR} is not set: run the noninterference parts with vitest.config.ts, whose globalSetup checks what they tallied.`,
+    );
+  return dir;
+}
+
 /** Records what part `k` of `n` of a property did, for the teardown to add up. */
 export function recordTally(
   name: TallyName,
   { k, n }: { readonly k: number; readonly n: number },
   tally: Tally,
 ) {
-  const dir = process.env[DIR];
-  // without the global setup no one would check the guards: a part must not pass unchecked
-  if (dir === undefined)
-    throw new Error(
-      `${DIR} is not set: run the noninterference parts with vitest.config.ts, whose globalSetup checks what they tallied.`,
-    );
+  const dir = tallyFolder();
   writeFileSync(
     join(dir, `${name}.${k}.${n}.json`),
     JSON.stringify({ name, k, n, tally }),
