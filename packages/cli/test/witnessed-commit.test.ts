@@ -1,7 +1,12 @@
 // The store's one commit path for decisions with witnesses: it loads the session for today and
 // the knowledge each decision asks for, reruns the decision until nothing is missing, and
 // gives the decision no dice.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   type Knowledge,
@@ -129,5 +134,57 @@ describe("commitWitnessed", () => {
     // @ts-expect-error a witnessed decision is called with the witnessed state alone
     const bad = store.commitWitnessed(withDice);
     expect(bad).toBeDefined();
+  });
+});
+
+// review perf-log P2-1, P3-1: what the commit writes is decided from the files on disk under the
+// lock, never from what the command read before it decided
+describe("a commit under the lock", () => {
+  const moduleChange = (content: string): Plan =>
+    plan({
+      command: "module",
+      summary: "x",
+      output: null,
+      changes: [{ path: "bardo.json", content }],
+    });
+
+  for (const [what, planned] of [
+    ["changes", (t: string) => t.replace("{", '{"plan":1,')],
+    ["leaves alone", (t: string) => t],
+  ] as const)
+    it(`is STALE when bardo.json, which the plan ${what}, was edited by hand while it decided`, async () => {
+      const dir = campaign();
+      const file = join(dir, "bardo.json");
+      const original = readFileSync(file, "utf8");
+      const edited = original.replace("{", '{"hand":1,');
+      const store = await run(openStore(dir));
+      await run(store.config);
+      const e = await run(
+        store
+          .commit(() => {
+            writeFileSync(file, edited);
+            return moduleChange(planned(original));
+          })
+          .pipe(Effect.flip),
+      );
+      expect(e).toMatchObject({ code: "STALE" });
+      expect(readFileSync(file, "utf8")).toBe(edited);
+    });
+
+  it("puts its event on a line of its own after a torn line appended while it decided", async () => {
+    const dir = campaign();
+    const log = join(dir, ".bardo/events.jsonl");
+    const store = await run(openStore(dir));
+    await run(
+      store.commit((ctx) => {
+        appendFileSync(log, '{"torn":');
+        return noteFor("wren", `A ${ctx.seq}\n`);
+      }),
+    );
+    expect(readFileSync(log, "utf8").split("\n").slice(-3)).toEqual([
+      '{"torn":',
+      expect.stringMatching(/^\{"v":1,"seq":1,/),
+      "",
+    ]);
   });
 });

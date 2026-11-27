@@ -1,5 +1,5 @@
 import type { RolledTerm } from "../dice/expr.ts";
-import { isArrayOf, isRecord } from "../guards.ts";
+import { deepFreeze, isArrayOf, isRecord } from "../guards.ts";
 import { isSha256, type Sha256 } from "../hash.ts";
 import { isStoredSights, type StoredSights } from "../sight/sight.ts";
 import { isProtected, type Protected } from "../views/lens.ts";
@@ -209,6 +209,80 @@ export function parseLog<T>(
     else lines.push(v);
   });
   return { lines, bad };
+}
+
+/**
+ * A log as `readLog` parsed it: `parseLog` of `text`, deeply frozen, so every caller can share it.
+ * The lines before `settled` (just after the last newline) parse alike whatever is appended.
+ */
+export interface LogRead<T> extends ParsedLog<T> {
+  readonly text: string;
+  readonly parse: (line: string) => T | null;
+  readonly settled: number;
+  /** How many of `lines`, of `bad`, and of the text's line numbers lie before `settled`. */
+  readonly settledLines: number;
+  readonly settledBad: number;
+  readonly settledRows: number;
+}
+
+/**
+ * `parseLog(text, parse)`, parsing only what follows `prev`'s last whole line when `text` extends
+ * it (the logs are append-only), and the whole text otherwise (a repair, a hand edit).
+ */
+export function readLog<T>(
+  prev: LogRead<T> | null,
+  text: string,
+  parse: (line: string) => T | null,
+): LogRead<T> {
+  if (prev?.text === text && prev.parse === parse) return prev;
+  const keep =
+    prev !== null &&
+    prev.parse === parse &&
+    text.startsWith(prev.text.slice(0, prev.settled));
+  const lines: T[] = keep ? prev.lines.slice(0, prev.settledLines) : [];
+  const bad: number[] = keep ? prev.bad.slice(0, prev.settledBad) : [];
+  let at = keep ? prev.settled : 0;
+  let row = keep ? prev.settledRows : 0;
+  let settled = { at, lines: lines.length, bad: bad.length, row };
+  for (;;) {
+    const end = text.indexOf("\n", at);
+    const raw = text.slice(at, end === -1 ? text.length : end);
+    row++;
+    if (raw.trim() !== "") {
+      const v = parse(raw);
+      if (v === null) bad.push(row);
+      else lines.push(deepFreeze(v));
+    }
+    if (end === -1) break;
+    at = end + 1;
+    settled = { at, lines: lines.length, bad: bad.length, row };
+  }
+  return Object.freeze({
+    text,
+    parse,
+    lines: Object.freeze(lines),
+    bad: Object.freeze(bad),
+    settled: settled.at,
+    settledLines: settled.lines,
+    settledBad: settled.bad,
+    settledRows: settled.row,
+  });
+}
+
+/** Whether `line` (no newline in it) is one of the lines of `text`, as `text.split("\n")` has them. */
+export function hasLine(text: string, line: string): boolean {
+  for (let i = text.indexOf(line); i !== -1; ) {
+    const end = i + line.length;
+    if (
+      (i === 0 || text[i - 1] === "\n") &&
+      (end === text.length || text[end] === "\n")
+    )
+      return true;
+    const next = text.indexOf(line, i + 1);
+    if (next <= i) return false;
+    i = next;
+  }
+  return false;
 }
 
 /** Seqs of events that a later undo reversed. */

@@ -4,7 +4,6 @@ import {
   gmLoggedTables,
   isGmTableText,
   parseEngine,
-  sha256Hex,
   standingAt,
   type UndoView,
   undoTarget,
@@ -12,6 +11,7 @@ import {
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Command } from "effect/cli";
+import { sha256Hex } from "../hash.ts";
 import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import {
