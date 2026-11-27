@@ -724,13 +724,17 @@ const setup = async (r: Run, mixed: boolean, second = false) => {
   // M14: a daily activity on the campaign's notice check, its cost a ration a day
   writeFileSync(
     join(r.dir, "rules/drill.md"),
-    "---\nbardo: activity\nid: drill\ncheck: notice\nevery: day\ncost:\n  - self rations -1\nresults:\n  - success: self knack =2\n  - clue: self gains focused for 1d\n  - nothing: self gains weary for 1h\n---\n",
+    "---\nbardo: activity\nid: drill\ncheck: notice\nevery: day\ncost:\n  - self rations -1\nresults:\n  - success: self knack +1d2\n  - clue: self gains focused for 1d\n  - nothing: self gains weary for 1h\n---\n",
   );
   await must("module", "on", "downtime");
   await must("check", "--accept");
   await must("rules", "approve", "notice");
   for (const who of ["wren", "tamsin", "hollis"])
     await must("counter", who, "rations", "=40", "--gm-reply");
+  // a success rolls a die, so an NPC's downtime rolls as many dice as his GM-only wits let him
+  // succeed (review m14 P1-2)
+  for (const who of ["wren", "tamsin", "hollis"])
+    await must("counter", who, "knack", "=0", "--gm-reply");
   await must("set", "hollis", "wits=1", "--gm");
   // M14: a public puzzle whose solution differs between the twins (the second's is another), and
   // whose answers tried in play match neither: every party view must read alike
@@ -743,7 +747,9 @@ const setup = async (r: Run, mixed: boolean, second = false) => {
     "--solution",
     second ? "a shadow|the tide" : "the moon",
   );
-  // M14: a public encounter table that fits anywhere, checked by chance as time passes and on travel
+  // M14: a public encounter table that fits anywhere, checked as time passes and on travel, at
+  // chance 0: its checks roll no die, so a GM-only table that fits better (encgm) makes the
+  // twins roll different numbers of dice, which no view, undo's included, may count (review m14 P1-1)
   await must("module", "on", "encounters");
   await must(
     "encounter",
@@ -756,7 +762,7 @@ const setup = async (r: Run, mixed: boolean, second = false) => {
     "--entry",
     "a stranger asking the way",
     "--chance",
-    "50",
+    "0",
   );
   await must("add", "faction", "The Red Hand", "--id", "red-hand");
   await must("faction", "join", "red-hand", "tamsin");
@@ -988,7 +994,8 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "50",
   ],
   encroll: ["encounter", "roll", "--gm", "--reason", `the ${GM_WORDS}`],
-  hollisw: ["set", "hollis", "wits=4", "--gm"],
+  // high enough that his downtime always succeeds, and rolls its result's die
+  hollisw: ["set", "hollis", "wits=20", "--gm"],
   gmpuzzle: [
     "puzzle",
     "add",
@@ -1437,6 +1444,25 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after(JAB, { kind: "profile" }),
       plain(TIME),
       after(TIME, { kind: "profile" }),
+      plain(UNDO),
+    ],
+  ],
+  // review m14 P1-1: a journey whose encounter checks roll dice in the second twin alone, and its
+  // undo
+  [
+    [
+      after({ kind: "travel", to: "old-mill" }, { kind: "encgm" }),
+      plain(UNDO),
+      plain({ kind: "travel", to: "old-mill" }),
+      plain(UNDO),
+    ],
+  ],
+  // review m14 P1-2: an NPC's downtime that succeeds, and rolls, in one twin alone, and its undo
+  [
+    [
+      after({ kind: "downtime", who: "hollis" }, { kind: "hollisw" }),
+      plain(UNDO),
+      plain({ kind: "downtime", who: "hollis" }),
       plain(UNDO),
     ],
   ],

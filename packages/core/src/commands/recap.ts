@@ -25,6 +25,7 @@ import { seenHistory } from "../playerView/known.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
 import { sightLogOf } from "../sight/perceive.ts";
 import { skeleton } from "../skeleton.ts";
+import type { Puzzle } from "../story/puzzles.ts";
 import type { Quest } from "../story/quests.ts";
 import type { PlaySession } from "../story/sessions.ts";
 import type { StoryClue, Thread } from "../story/threads.ts";
@@ -220,6 +221,8 @@ export function recapSources(
       readonly text: string;
     }[];
     readonly sessions: readonly PlaySession[];
+    /** The puzzles: an unsolved one's solution is the GM's, so is a GM-only one's text (M14). */
+    readonly puzzles?: readonly Puzzle[];
   },
   lens: Lens,
 ): RecapSources {
@@ -267,6 +270,11 @@ export function recapSources(
     if (!world.nameOnly?.has(h.id)) party.push(stripGmOnly(e.body));
   }
   for (const c of world.schedule) (c.gm ? prose : party).push(c.text);
+  for (const p of world.puzzles ?? []) {
+    // each answer of an unsolved puzzle is a GM value, as a --gm fact's is
+    if (!p.solved) terms.push(...p.solution.split("|").map((a) => a.trim()));
+    (p.gm ? prose : party).push(p.text, ...p.hints);
+  }
   const undone = undoneSeqs(world.events);
   // what the party read of each event, from its sight log (ADR 0007)
   const read = new Map(

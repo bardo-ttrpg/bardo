@@ -62,10 +62,10 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "clue add": SECRET,
   "table add": SECRET,
   oracle: SECRET,
-  // M14: an encounter roll is by no one, the GM's open dice, so its reply is whole without --gm-reply
+  // M14: an encounter roll by no one is the GM's open dice; --gm-reply is its GM view (review m14 P3-9)
   encounter: VIEW,
   "encounter add": SECRET,
-  "encounter roll": SECRET,
+  "encounter roll": SECRET_REPLY,
   // an NPC's downtime is the GM's by itself; a party character's has no secret form
   downtime: REPLY,
   // a puzzle's solution is always the GM's; --gm keeps a whole puzzle back until reveal
@@ -73,11 +73,11 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "puzzle list": VIEW,
   "puzzle show": VIEW,
   "puzzle add": SECRET,
-  "puzzle reveal": NONE,
+  "puzzle reveal": REPLY,
   "puzzle hint": NONE,
-  "puzzle hint add": NONE,
-  "puzzle attempt": NONE,
-  "puzzle solve": NONE,
+  "puzzle hint add": SECRET_REPLY,
+  "puzzle attempt": SECRET_REPLY,
+  "puzzle solve": SECRET_REPLY,
   "time schedule": SECRET,
   roll: SECRET_REPLY,
   "table roll": SECRET_REPLY,

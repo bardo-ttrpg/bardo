@@ -108,6 +108,7 @@ export const leakCheck = (store: Store) =>
           })),
         ],
         sessions: yield* sessionsOf(store),
+        puzzles: engine.puzzles ?? [],
       },
       lens,
     );

@@ -146,7 +146,7 @@ export interface TableAddOutput {
   readonly entryCount: number;
   readonly path: string;
   readonly starterFrom: string | null;
-  /** An encounter table: it fitsSituation where and when its conditions say (absent for a plain table). */
+  /** An encounter table: it fits where and when its conditions say (absent for a plain table). */
   readonly encounter?: true;
 }
 

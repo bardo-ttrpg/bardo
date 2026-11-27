@@ -15,7 +15,7 @@ import { isSeq, undoTarget } from "../log/events.ts";
 import { undoneAsSeen } from "../playerView/undo.ts";
 import { stripGmOnly } from "../secrets.ts";
 import { sightLogOf } from "../sight/perceive.ts";
-import type { SightHeld } from "../sight/sight.ts";
+import type { Sight, SightHeld } from "../sight/sight.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import { GM_TABLE } from "../tables/table.ts";
 import type { Lens, Shown } from "../views/lens.ts";
@@ -113,13 +113,18 @@ export function undoView(
         : undoneAsSeen(log, o.undid, view.lens);
   const shown = line?.summary ?? null;
   const gmOnly = shown === null && view?.lens.kind !== "gm";
+  const seen = log?.find((s) => s.seq === o.undid)?.sight ?? null;
   const gmEnds =
     log === null || target === undefined
       ? () => false
-      : unseenEndsOf(
-          target,
-          log.find((s) => s.seq === o.undid)?.sight.held ?? [],
-        );
+      : unseenEndsOf(target, seen?.held ?? []);
+  // a player view hears undo give back only what its sight of the event held: the files of whom
+  // it saw change and, of any other file, only when it read the event's own line; and only the
+  // rolls its sight showed (a GM-only die in an event it saw is none of them: perceive.ts)
+  const sawFile =
+    log === null || view === null
+      ? () => true
+      : fileInSight(seen, target?.command ?? null, view);
   const { before, ...rest } = o;
   return {
     ...rest,
@@ -129,6 +134,7 @@ export function undoView(
       ? []
       : o.files
           .filter((path) => near(path, prior.get(path) ?? null))
+          .filter((path) => sawFile(path, prior.get(path) ?? null))
           .filter(
             (path) =>
               !gmEnds(path, prior.get(path) ?? null, before?.[path] ?? null),
@@ -153,12 +159,64 @@ export function undoView(
               ? { name: "a story file" }
               : restoredFile(path, view, prior.get(path) ?? null),
           ),
-    voided: gmOnly ? [] : o.voided,
+    voided:
+      gmOnly || (log !== null && seen === null)
+        ? []
+        : log === null
+          ? o.voided
+          : o.voided.filter((id) => seen?.rolls.includes(id)),
     summary: shown,
     hidden: shown === null,
   };
 }
 export type UndoView = ReturnType<typeof undoView>;
+
+/**
+ * Whether a restored file is one the view's sight of the undone event showed a change to: an
+ * entity's (or its knowledge's) when the sight names it, or holds news of its conditions, counters
+ * or facts, or it is one of the view's own; any other file only when the sight is the event's own
+ * line, not the time passing another event stands in as.
+ */
+function fileInSight(
+  sight: Sight | null,
+  command: string | null,
+  view: UndoViewing,
+) {
+  if (sight === null) return () => false;
+  const ids = new Set<string>([
+    ...view.lens.viewers,
+    ...sight.names.map((n) => n.id),
+    ...(sight.held ?? []).map((h) => h.holder),
+    ...(sight.conditions ?? []).map((c) => c.holder),
+    ...(sight.facts ?? []).map((f) => f.holder),
+    ...(sight.visits ?? []),
+  ]);
+  const own = sight.command === command;
+  return (path: string, prior: string | null) => {
+    if (path.startsWith("knowledge/"))
+      return ids.has(path.slice("knowledge/".length, -".md".length));
+    const folder = path.split("/")[0] ?? "";
+    if (!ENTITY_FOLDERS.includes(folder)) return own;
+    const id = entityIdAt(path, view.entities, prior);
+    return id !== null && ids.has(id);
+  };
+}
+
+/** The id of the entity a file holds: as it stands, or as it stood before undo removes it. */
+function entityIdAt(
+  path: string,
+  entities: ReadonlyMap<string, Entity>,
+  prior: string | null,
+): string | null {
+  const now = [...entities.values()].find((e) => e.path === path);
+  if (now) return now.header.id;
+  if (prior === null) return null;
+  try {
+    return parseEntityFile(prior).header?.id ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Whether undo changes a session journal (sessions/<date>.md) only in its GM-only part: a GM-only

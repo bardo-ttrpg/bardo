@@ -24,6 +24,8 @@ export interface Puzzle {
   readonly quest?: { readonly id: string; readonly step: number };
   /** The clue it points to (a link, for the GM). */
   readonly clue?: string;
+  /** Where it is: those there perceive what is done with it (absent on a puzzle made before). */
+  readonly at?: string;
   readonly made: number;
 }
 
@@ -114,6 +116,8 @@ export function parsePuzzle(x: unknown): Puzzle | null {
   }
   if (x.clue !== undefined && (typeof x.clue !== "string" || !isClueId(x.clue)))
     return null;
+  if (x.at !== undefined && (typeof x.at !== "string" || !isValidId(x.at)))
+    return null;
   return {
     id,
     text,
@@ -124,6 +128,7 @@ export function parsePuzzle(x: unknown): Puzzle | null {
     ...(x.solved === true ? { solved: true as const } : {}),
     ...(quest ? { quest } : {}),
     ...(typeof x.clue === "string" ? { clue: x.clue } : {}),
+    ...(typeof x.at === "string" ? { at: x.at } : {}),
     made: made as number,
   };
 }

@@ -185,7 +185,11 @@ describe("puzzles", () => {
       "night",
       "--gm",
     );
-    await ok(dir, "puzzle", "hint", "add", "door", "Look up.");
+    // without --gm a GM-only puzzle's id answers as no puzzle (review m14 P3-8)
+    expect(await code(dir, "puzzle", "hint", "add", "door", "Look up.")).toBe(
+      "UNKNOWN_PUZZLE",
+    );
+    await ok(dir, "puzzle", "hint", "add", "door", "Look up.", "--gm");
     expect(await code(dir, "puzzle", "show", "door")).toBe("UNKNOWN_PUZZLE");
     expect((await ok(dir, "puzzle", "--json")).json?.data).toEqual({
       puzzleList: [],

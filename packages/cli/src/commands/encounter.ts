@@ -1,5 +1,6 @@
 import {
   type CalendarDef,
+  type Claim,
   decideEncounterRoll,
   decideTableAdd,
   ENCOUNTER_STARTERS,
@@ -11,25 +12,30 @@ import {
   encounterList,
   encounterView,
   encounterWords,
+  factHistory,
   isModuleOn,
   isTableId,
   type Lens,
   NO_CONDITIONS,
+  placesAsBelieved,
   rerollBetween,
   rerollOf,
   type TableAddOutput,
   TIMES_OF_DAY,
   tablePath,
+  undoneSeqs,
   type Warning,
 } from "@bardo/core";
 import { Effect, type Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
+import { viewLens } from "../lens.ts";
 import type { Store } from "../store.ts";
 import {
   calendarOf,
   cryptoRng,
   gmFlag,
+  gmReplyFlag,
   guarded,
   many,
   opt,
@@ -43,6 +49,16 @@ import { pickLines, tableFiles } from "./table.ts";
 import { loadWorld } from "./worldLines.ts";
 
 export const ENCOUNTERS = "encounters";
+
+/** The events no undo has taken back, and no undo itself. */
+const liveEvents = <
+  E extends { readonly seq: number; readonly undoes: number | null },
+>(
+  events: readonly E[],
+) => {
+  const undone = undoneSeqs(events as never);
+  return events.filter((e) => e.undoes === null && !undone.has(e.seq));
+};
 
 /** What an encounter check reads: the tables, the world (with its module on), the people and the calendar. */
 export const encounterWorld = (store: Store) =>
@@ -85,22 +101,16 @@ const words = (name: string, what: string) =>
 const conditionFlags = {
   terrain: words(
     "terrain",
-    "Where it fitsSituation: terrains, split by commas (forest, hills)",
+    "Where it fits: terrains, split by commas (forest, hills)",
   ),
   place: words(
     "place",
-    "Where it fitsSituation: the world map's place kinds (region, subregion, settlement, landmark)",
+    "Where it fits: the world map's place kinds (region, subregion, settlement, landmark)",
   ),
-  region: words(
-    "region",
-    "Where it fitsSituation: region ids of the world map",
-  ),
-  time: words("time", `When it fitsSituation: ${TIMES_OF_DAY.join(", ")}`),
-  season: words("season", "When it fitsSituation: the calendar's seasons"),
-  weather: words(
-    "weather",
-    "When it fitsSituation: the day's weather (rain, storm)",
-  ),
+  region: words("region", "Where it fits: region ids of the world map"),
+  time: words("time", `When it fits: ${TIMES_OF_DAY.join(", ")}`),
+  season: words("season", "When it fits: the calendar's seasons"),
+  weather: words("weather", "When it fits: the day's weather (rain, storm)"),
   chance: Flag.Int("chance").pipe(
     Flag.withDescription(
       "The percent chance of an encounter at each check (0 to 50); else the region's or the pack's, else 15",
@@ -232,7 +242,7 @@ const encounterAdd = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "Write an encounter table: a table with the terrain, place, region, time, season and weather it fitsSituation, and its chance",
+    "Write an encounter table: a table with the terrain, place, region, time, season and weather it fits, and its chance",
   ),
 );
 
@@ -253,9 +263,10 @@ const encounterRoll = Command.make(
       ),
       Flag.withDefault(false),
     ),
+    gmReply: gmReplyFlag,
   },
   (input) =>
-    guarded(input.gm, (view) =>
+    guarded(input.gm || input.gmReply, (view) =>
       Effect.gen(function* () {
         const { store } = yield* view;
         yield* requireModule(store, ENCOUNTERS);
@@ -266,7 +277,22 @@ const encounterRoll = Command.make(
         });
         const before = yield* store.logs;
         const config = yield* store.config;
-        const w = yield* encounterWorld(store);
+        const truth = yield* encounterWorld(store);
+        // a public roll reads the places as the party believes them; the GM's reads the truth
+        const party = input.gm
+          ? null
+          : yield* viewLens(store, { kind: "party" }, "fail-closed");
+        const w = party
+          ? {
+              ...truth,
+              entities: placesAsBelieved(
+                truth.entities,
+                party.lens.viewers,
+                factHistory(before.events.lines),
+                party.claims as readonly Claim[],
+              ),
+            }
+          : truth;
         const r = yield* store.commit((ctx) =>
           decideEncounterRoll(
             { at: opt(input.at), reason: opt(input.reason), gm: input.gm },
@@ -309,7 +335,7 @@ const encounterRoll = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "Roll the encounter table that fitsSituation the place now: its terrain, region, time of day, season and weather",
+    "Roll the encounter table that fits the place now: its terrain, region, time of day, season and weather",
   ),
 );
 
@@ -322,7 +348,7 @@ export const encounter = Command.make("encounter", { gm: gmFlag }, (input) =>
       const list = encounterList(yield* tableFiles(store), input.gm);
       // the GM's own: the last checks that found an encounter, from the log
       const recent = input.gm
-        ? (yield* store.logs).events.lines
+        ? liveEvents((yield* store.logs).events.lines)
             .flatMap((e) =>
               Array.isArray(e.data.encounters)
                 ? e.data.encounters.map((x) => ({ seq: e.seq, ...x }))

@@ -22,7 +22,25 @@ import { decideQuestStep } from "./quest.ts";
 export interface PuzzleWorld {
   readonly party: readonly string[];
   readonly quests: readonly Quest[];
+  /** The party characters standing at a place now; absent: the whole party sees every puzzle. */
+  readonly present?: (place: string) => readonly string[];
+  /** The one place where the whole party stands, or null when it is split or nowhere. */
+  readonly partyPlace?: string | null;
+  /** The places there are. */
+  readonly places?: ReadonlySet<string>;
 }
+
+/**
+ * Who perceives a puzzle's event: nobody for a GM-only one; else the party characters standing
+ * where the puzzle is (and the one who answers), as for anything at a place; a puzzle made
+ * before puzzles had a place is the whole party's.
+ */
+const seenBy = (p: Puzzle, world: PuzzleWorld, by: string | null = null) =>
+  p.gm
+    ? []
+    : p.at === undefined || world.present === undefined
+      ? [...world.party]
+      : [...new Set([...world.present(p.at), ...(by === null ? [] : [by])])];
 
 /** A puzzle as a reply shows it: never its solution. */
 export interface PuzzleOutput {
@@ -55,17 +73,30 @@ export const puzzleOutput = (p: Puzzle): PuzzleOutput => ({
   puzzleAttempts: p.attempts,
 });
 
-/** The puzzle `id`, or UNKNOWN_PUZZLE. A refusal never says whether a GM-only one exists. */
-export function puzzleOf(engine: EngineState, id: string): Puzzle | Refusal {
+/**
+ * The puzzle `id`, or UNKNOWN_PUZZLE. Without --gm (`gm` false) a GM-only puzzle answers as one
+ * that does not exist, so a refusal never says whether one does; with it, a puzzle before the
+ * party is refused, as its change is no secret. `gm` null: either (reveal, the GM's own).
+ */
+export function puzzleOf(
+  engine: EngineState,
+  id: string,
+  gm: boolean | null = null,
+): Puzzle | Refusal {
   const p = puzzlesOf(engine).find((x) => x.id === id);
-  return (
-    p ??
-    refuse(
+  if (p === undefined || (gm === false && p.gm))
+    return refuse(
       "UNKNOWN_PUZZLE",
       `No puzzle has the id “${id}”.`,
       "List them with bardo puzzle list.",
-    )
-  );
+    );
+  if (gm === true && !p.gm)
+    return refuse(
+      "USAGE",
+      `Puzzle ${id} is before the party: --gm is for a GM-only puzzle.`,
+      "Leave out --gm.",
+    );
+  return p;
 }
 
 const change = (
@@ -78,13 +109,14 @@ const change = (
 const factData = (
   p: Puzzle,
   changes: readonly FactChange[],
-  party: readonly string[],
+  witnesses: readonly string[],
 ) => ({
   puzzle: p.id,
   id: puzzleHolder(p.id),
   gm: p.gm === true,
+  ...(p.at === undefined ? {} : { at: p.at }),
   changes,
-  witnesses: p.gm ? [] : [...party],
+  witnesses: [...witnesses],
 });
 
 /** Everything the party knows of a puzzle, as facts: what reveal teaches. */
@@ -123,6 +155,8 @@ export interface PuzzleAddInput {
   readonly quest: string | null;
   readonly step: number | null;
   readonly clue: string | null;
+  /** Where the puzzle is (the party's place when it stands at one). */
+  readonly at?: string | null;
 }
 
 export function decidePuzzleAdd(
@@ -169,9 +203,25 @@ export function decidePuzzleAdd(
     const q = world.quests.find((x) => x.id === input.quest);
     if (!q)
       return refuse("UNKNOWN_QUEST", `No quest has the id “${input.quest}”.`);
+    // a secret quest moving when the party solves its riddle would tell them it exists; the GM
+    // marks that step done with bardo quest step instead
+    if (q.kind === "secret")
+      return refuse(
+        "USAGE",
+        `Quest ${q.id} is secret: a puzzle the party solves completes no step of it.`,
+        `Mark the step done yourself when it is solved: bardo quest step ${q.id} --done ${input.step}.`,
+      );
     if (q.steps[(input.step ?? 0) - 1] === undefined)
       return refuse("UNKNOWN_STEP", `Quest ${q.id} has no step ${input.step}.`);
   }
+  const at = input.at ?? world.partyPlace ?? null;
+  if (world.present !== undefined && at === null)
+    return refuse(
+      "USAGE",
+      "The party stands at no one place: say where the puzzle is with --at <place>.",
+    );
+  if (at !== null && world.places !== undefined && !world.places.has(at))
+    return refuse("UNKNOWN_ENTITY", `No place has the id “${at}”.`);
   if (input.clue !== null && !/^cl\d{1,15}(?:-\d{1,3})?$/.test(input.clue))
     return refuse("UNKNOWN_CLUE", `“${input.clue}” is not a clue id.`);
   const p: Puzzle = {
@@ -185,12 +235,16 @@ export function decidePuzzleAdd(
       ? { quest: { id: input.quest, step: input.step } }
       : {}),
     ...(input.clue !== null ? { clue: input.clue } : {}),
+    ...(at !== null && world.present !== undefined ? { at } : {}),
     made: ctx.seq,
   };
   return plan({
     command: "puzzle",
     summary: `Puzzle ${p.id}${p.gm ? " [GM]" : ""}: ${p.text}`,
-    data: { action: "add", ...factData(p, allFacts(p, null), world.party) },
+    data: {
+      action: "add",
+      ...factData(p, allFacts(p, null), seenBy(p, world)),
+    },
     state: withPuzzle(engine, p),
     output: { ...puzzleOutput(p), puzzleAction: "add" },
   });
@@ -212,7 +266,10 @@ export function decidePuzzleReveal(
   return plan({
     command: "puzzle",
     summary: `Puzzle ${p.id} revealed: ${p.text}`,
-    data: { action: "reveal", ...factData(p, allFacts(p, null), world.party) },
+    data: {
+      action: "reveal",
+      ...factData(p, allFacts(p, null), seenBy(p, world)),
+    },
     state: withPuzzle(engine, p),
     output: { ...puzzleOutput(p), puzzleAction: "reveal" },
   });
@@ -220,12 +277,12 @@ export function decidePuzzleReveal(
 
 /** `puzzle hint add`: the next hint, given now; numbered in order, the party's once given. */
 export function decidePuzzleHint(
-  input: { readonly id: string; readonly text: string },
+  input: { readonly id: string; readonly text: string; readonly gm?: boolean },
   world: PuzzleWorld,
   ctx: CommitContext,
 ): Plan<PuzzleChangeOutput> | Refusal {
   const engine = engineOf(ctx);
-  const found = puzzleOf(engine, input.id);
+  const found = puzzleOf(engine, input.id, input.gm === true);
   if (isRefusal(found)) return found;
   if (found.solved) return solvedRefusal(found);
   if (!validPuzzleText(input.text))
@@ -243,7 +300,7 @@ export function decidePuzzleHint(
       ...factData(
         p,
         [change(`hint.${n}`, null, input.text), change("hints", n - 1, n)],
-        world.party,
+        seenBy(p, world),
       ),
     },
     state: withPuzzle(engine, p),
@@ -282,6 +339,7 @@ const solvedPlan = (
     readonly changes: readonly FactChange[];
     readonly data: Readonly<Record<string, unknown>>;
     readonly output: Partial<PuzzleChangeOutput>;
+    readonly witnesses: readonly string[];
   },
   world: PuzzleWorld,
   ctx: CommitContext,
@@ -296,7 +354,7 @@ const solvedPlan = (
     data: {
       action: extra.action,
       ...extra.data,
-      ...factData(p, extra.changes, world.party),
+      ...factData(p, extra.changes, extra.witnesses),
       ...(step.done && p.quest ? { questStep: p.quest } : {}),
     },
     changes: step.changes,
@@ -314,12 +372,13 @@ export function decidePuzzleAttempt(
     readonly id: string;
     readonly answer: string;
     readonly by: string | null;
+    readonly gm?: boolean;
   },
   world: PuzzleWorld,
   ctx: CommitContext,
 ): Plan<PuzzleChangeOutput> | Refusal {
   const engine = engineOf(ctx);
-  const found = puzzleOf(engine, input.id);
+  const found = puzzleOf(engine, input.id, input.gm === true);
   if (isRefusal(found)) return found;
   if (found.solved) return solvedRefusal(found);
   const answer = input.answer.trim();
@@ -327,6 +386,13 @@ export function decidePuzzleAttempt(
     return refuse("BAD_TEXT", "An answer is one line of up to 200 characters.");
   if (input.by !== null && !world.party.includes(input.by))
     return refuse("NOT_A_CHARACTER", `“${input.by}” is not a party character.`);
+  const witnesses = seenBy(found, world, input.by);
+  if (!found.gm && witnesses.length === 0)
+    return refuse(
+      "NOT_TOGETHER",
+      `No party character is where puzzle ${found.id} is.`,
+      "Move them there, or give the one who answers with --by <character>.",
+    );
   const right = solves(found, answer);
   const p: Puzzle = {
     ...found,
@@ -345,6 +411,7 @@ export function decidePuzzleAttempt(
       ],
       data: { answer, by: input.by, solved: right },
       output: { puzzleAnswer: answer, solvedNow: right },
+      witnesses,
     },
     world,
     ctx,
@@ -353,12 +420,16 @@ export function decidePuzzleAttempt(
 
 /** `puzzle solve`: the GM marks it solved, for an answer right in spirit. */
 export function decidePuzzleSolve(
-  input: { readonly id: string; readonly reason: string | null },
+  input: {
+    readonly id: string;
+    readonly reason: string | null;
+    readonly gm?: boolean;
+  },
   world: PuzzleWorld,
   ctx: CommitContext,
 ): Plan<PuzzleChangeOutput> | Refusal {
   const engine = engineOf(ctx);
-  const found = puzzleOf(engine, input.id);
+  const found = puzzleOf(engine, input.id, input.gm === true);
   if (isRefusal(found)) return found;
   if (found.solved) return solvedRefusal(found);
   if (input.reason !== null && !validPuzzleText(input.reason, 200))
@@ -376,6 +447,7 @@ export function decidePuzzleSolve(
       changes: [change("status", "open", "solved")],
       data: { reason: input.reason },
       output: {},
+      witnesses: seenBy(p, world),
     },
     world,
     ctx,

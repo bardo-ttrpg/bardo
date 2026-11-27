@@ -225,7 +225,13 @@ export function decideDowntime(
   const perDay = minutesPerDay(world.calendar);
   const d = parseDuration(weeks(input.duration), perDay);
   const period = a.every === "week" ? 7 * perDay : perDay;
-  if (!d.ok || d.minutes % period !== 0 || d.minutes === 0)
+  if (!d.ok)
+    return refuse(
+      "BAD_DURATION",
+      "The span looks like 3d, 7d or 2w: at most 100 days.",
+      "Split a longer one into several downtimes.",
+    );
+  if (d.minutes % period !== 0 || d.minutes === 0)
     return refuse(
       "BAD_DURATION",
       `${a.id} rolls every ${a.every}, so it runs for whole ${a.every}s: --for ${a.every === "week" ? "7d or 2w" : "1d or 3d"}.`,

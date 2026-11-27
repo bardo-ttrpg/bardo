@@ -1175,29 +1175,25 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     },
   ),
   // M14: puzzles. What the party knows of one is facts of it (`puzzle:<id>#...`, witnessed by the
-  // party); a GM-only puzzle's events are in no player view. Writing a puzzle, revealing it and
-  // giving a hint prepare the story and build; an answer tried and a solve play.
+  // party characters there); a GM-only puzzle's events are in no player view. Writing a puzzle
+  // prepares the story and builds; bringing it before the party, a hint, an answer and a solve play.
   ...actions<Data>(
     ["add", "reveal", "hint", "attempt", "solve"],
     {
       command: "puzzle",
       module: "puzzles",
-      gate: "build",
+      gate: "play",
       writes: [],
       parse: any,
       facts: factChangesOf,
       player: puzzleSeen,
     },
     {
-      add: { story: false },
+      add: { gate: "build", story: false },
       reveal: { story: false },
-      attempt: {
-        gate: "play",
-        writes: ["quests"],
-        actors: (d) => idList(d.by),
-      },
-      solve: { gate: "play", writes: ["quests"] },
-      "*": { gate: "play", writes: ["quests"] },
+      attempt: { writes: ["quests"], actors: (d) => idList(d.by) },
+      solve: { writes: ["quests"] },
+      "*": { writes: ["quests"] },
     },
   ),
   // M14: downtime, one event: the clock runs its span and each period's check is rolled, its cost

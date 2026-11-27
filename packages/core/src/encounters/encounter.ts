@@ -1,5 +1,6 @@
 import type { Plan, RollDraft } from "../commands/plan.ts";
 import { engineOf } from "../commands/plan.ts";
+import { believedFacts, type Seen } from "../commands/set.ts";
 import { rollIdFor } from "../commands/stats.ts";
 import {
   decideTableRoll,
@@ -11,6 +12,7 @@ import {
 } from "../commands/table.ts";
 import { parseExpr, rollExpr } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import type { Claim } from "../knowledge/knowledge.ts";
 import type { Rng } from "../rng.ts";
 import { rollTable, tableRollIssue } from "../tables/roll.ts";
 import type { Table } from "../tables/table.ts";
@@ -27,10 +29,10 @@ import { regionOfPlace, type WorldData, weatherAt } from "../world/view.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import {
   conditionCount,
+  conditionsFit,
   ENCOUNTER_CONDITIONS,
   type EncounterConditions,
   type EncounterSituation,
-  fitsSituation,
   timeOfDay,
 } from "./conditions.ts";
 
@@ -80,6 +82,35 @@ export function situationAt(
   };
 }
 
+/**
+ * The places as a view believes their open facts (commands/set.ts believedFacts): what a public
+ * encounter roll reads, so a terrain or region set with --gm decides no player-visible roll and is
+ * in no refusal a player view reads. The GM's roll reads the truth.
+ */
+export function placesAsBelieved(
+  entities: ReadonlyMap<string, Entity>,
+  viewers: readonly string[],
+  history: ReadonlyMap<string, readonly Seen[]>,
+  claims: readonly Claim[],
+): ReadonlyMap<string, Entity> {
+  return new Map(
+    [...entities].map(([id, e]) =>
+      e.header.kind === "place"
+        ? [
+            id,
+            {
+              ...e,
+              header: {
+                ...e.header,
+                facts: believedFacts(e, viewers, history, claims),
+              },
+            },
+          ]
+        : [id, e],
+    ),
+  );
+}
+
 /** The encounter tables that read, could be rolled, and (unless `gm`) are not GM-only. */
 const encounterTables = (files: TableFiles, gm: boolean): Table[] => {
   const tables = readTables(files);
@@ -108,7 +139,7 @@ const reachesGm = (t: Table, tables: ReadonlyMap<string, Table>) => {
   return walk(t);
 };
 
-/** The table that fitsSituation a situation: of those that fit, the one that gives the most conditions, then the first by id. */
+/** The table that fits a situation: of those that fit, the one that gives the most conditions, then the first by id. */
 export function pickEncounterTable(
   files: TableFiles,
   s: EncounterSituation,
@@ -117,7 +148,7 @@ export function pickEncounterTable(
   let best: Table | null = null;
   for (const t of encounterTables(files, gm)) {
     const c = t.encounter;
-    if (!c || !fitsSituation(c, s)) continue;
+    if (!c || !conditionsFit(c, s)) continue;
     if (!best?.encounter || conditionCount(c) > conditionCount(best.encounter))
       best = t;
   }
@@ -175,7 +206,7 @@ const D100 = (() => {
 
 /**
  * Makes the checks, in order, as GM-only rolls of the event `seq` numbered from `first`: where
- * no table fitsSituation, or its chance is 0, no die is rolled. A hit rolls the table once. Nothing here
+ * no table fits, or its chance is 0, no die is rolled. A hit rolls the table once. Nothing here
  * makes an entity: what the entry says is the GM's to narrate, or to drop.
  */
 export function makeChecks(
@@ -202,7 +233,8 @@ export function makeChecks(
       id: rollIdFor(seq, first + rolls.length),
       expr: "1d100",
       who: null,
-      reason: `encounter check (${chance}%)`,
+      // where and when it was made: the same check made again is a re-roll, one elsewhere is not
+      reason: `encounter check at ${c.place}, minute ${c.minute} (${chance}%)`,
       check: null,
       terms: r.terms,
       total: r.total,
@@ -380,9 +412,9 @@ export interface EncounterRollOutput extends TableRollOutput {
 }
 
 /**
- * `bardo encounter roll`: the encounter table that fitsSituation the place now, rolled as `table roll` is
+ * `bardo encounter roll`: the encounter table that fits the place now, rolled as `table roll` is
  * (one event, table/roll, its dice logged). Without --gm only the tables a player view may show
- * are weighed, so which table fitsSituation never depends on a GM-only one.
+ * are weighed, so which table fits never depends on a GM-only one.
  */
 export function decideEncounterRoll(
   input: EncounterRollInput,
@@ -417,7 +449,7 @@ export function decideEncounterRoll(
   if (!t)
     return refuse(
       "NO_ENCOUNTER_TABLE",
-      `No encounter table${input.gm ? "" : " a player view may show"} fitsSituation there now (${situationText(s)}).`,
+      `No encounter table${input.gm ? "" : " a player view may show"} fits there now (${situationText(s)}).`,
       input.gm
         ? "Add one with bardo encounter add, or copy a starter (bardo encounter add <id> --from starter:encounter-road)."
         : "Add one with bardo encounter add, or roll with --gm to weigh the GM-only ones too.",

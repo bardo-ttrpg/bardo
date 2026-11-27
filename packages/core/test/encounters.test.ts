@@ -4,10 +4,10 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { TableFiles } from "../src/commands/table.ts";
 import {
+  conditionsFit,
   type EncounterConditions,
   type EncounterSituation,
   encounterValue,
-  fitsSituation,
   NO_CONDITIONS,
   serializeConditions,
   TIMES_OF_DAY,
@@ -156,8 +156,8 @@ describe("an encounter table's conditions", () => {
           c.time.includes(s.time) ||
           (c.time.includes("day") &&
             (s.time === "morning" || s.time === "afternoon"));
-        expect(fitsSituation(c, s)).toBe(each && time);
-        expect(fitsSituation(NO_CONDITIONS, s)).toBe(true);
+        expect(conditionsFit(c, s)).toBe(each && time);
+        expect(conditionsFit(NO_CONDITIONS, s)).toBe(true);
       }),
       { numRuns: 500 },
     );

@@ -6,15 +6,18 @@ import {
   decidePuzzleReveal,
   decidePuzzleSolve,
   defaultEngine,
+  engineOf,
   type Lens,
   type PuzzleChangeOutput,
   type PuzzleWorld,
   parseEngine,
+  placeOf,
   puzzleGmView,
   readLine,
   type SeenPuzzle,
   seenPuzzles,
   sightLogOf,
+  standingAt,
 } from "@bardo/core";
 import { Effect, type Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -25,8 +28,10 @@ import type { Store } from "../store.ts";
 import { questsOf } from "./quest.ts";
 import {
   asFlag,
+  calendarOf,
   gmFlag,
   gmMark,
+  gmReplyFlag,
   open,
   opt,
   requireModule,
@@ -36,6 +41,13 @@ import {
 } from "./shared.ts";
 
 export const PUZZLES = "puzzles";
+
+const onGmPuzzle = Flag.Boolean("gm").pipe(
+  Flag.withDescription(
+    "On a GM-only puzzle: the change is the GM's secret, and nobody sees it (never show that output to the player)",
+  ),
+  Flag.withDefault(false),
+);
 
 const idArg = Argument.String("id").pipe(
   Argument.withDescription("The puzzle's id"),
@@ -147,6 +159,7 @@ const change = (
   ) => ReturnType<typeof decidePuzzleHint>,
   text: (o: PuzzleChangeOutput, lens: Lens) => string,
   gate: Readonly<Record<string, unknown>>,
+  gmReply = false,
 ) =>
   run(
     Effect.gen(function* () {
@@ -155,12 +168,35 @@ const change = (
       yield* waitsForSetup(store, "puzzle", gate);
       const config = yield* store.config;
       const quests = yield* questsOf(store);
-      const r = yield* store.commit((ctx) =>
-        decide({ party: config.party, quests }, ctx),
-      );
+      const { map } = yield* store.entities;
+      const { calendar } = yield* calendarOf(store);
+      const r = yield* store.commit((ctx) => {
+        // who stands where now: those at a puzzle's place perceive what is done with it
+        const standing = standingAt(map, calendar, engineOf(ctx).clock);
+        const placeOfChar = (id: string) => {
+          const e = standing.get(id);
+          return e ? placeOf(e, standing) : null;
+        };
+        const at = new Set(config.party.map(placeOfChar));
+        return decide(
+          {
+            party: config.party,
+            quests,
+            present: (place) =>
+              config.party.filter((c) => placeOfChar(c) === place),
+            partyPlace: at.size === 1 ? ([...at][0] ?? null) : null,
+            places: new Set(
+              [...map.values()]
+                .filter((e) => e.header.kind === "place")
+                .map((e) => e.header.id),
+            ),
+          },
+          ctx,
+        );
+      });
       const { lens } = yield* viewLens(
         store,
-        r.plan.output.gm ? { kind: "gm" } : { kind: "party" },
+        r.plan.output.gm || gmReply ? { kind: "gm" } : { kind: "party" },
         "fail-closed",
       );
       const o = r.plan.output;
@@ -174,7 +210,7 @@ const change = (
         revision: r.seq,
         data: shown,
         warnings: [...r.plan.warnings],
-        text: gmMark(o.gm ? "gm" : "party", text(shown, lens)),
+        text: gmMark(o.gm || gmReply ? "gm" : "party", text(shown, lens)),
       } satisfies Success;
     }),
     { gm: false },
@@ -212,6 +248,12 @@ const add = Command.make(
       Flag.withDescription("The clue it points to (a link for the GM)"),
       Flag.optional,
     ),
+    at: Flag.String("at").pipe(
+      Flag.withDescription(
+        "Where it is (default: where the party stands); those there see what is done with it",
+      ),
+      Flag.optional,
+    ),
   },
   (input) =>
     change(
@@ -225,6 +267,7 @@ const add = Command.make(
             quest: opt(input.quest),
             step: opt(input.step),
             clue: opt(input.clue),
+            at: opt(input.at),
           },
           world,
           ctx,
@@ -239,12 +282,16 @@ const add = Command.make(
   ),
 );
 
-const reveal = Command.make("reveal", { id: idArg }, (input) =>
-  change(
-    (world, ctx) => decidePuzzleReveal({ id: input.id }, world, ctx),
-    (o) => `Puzzle ${o.puzzleId} is before the party: ${o.puzzleText}`,
-    { action: "reveal" },
-  ),
+const reveal = Command.make(
+  "reveal",
+  { id: idArg, gmReply: gmReplyFlag },
+  (input) =>
+    change(
+      (world, ctx) => decidePuzzleReveal({ id: input.id }, world, ctx),
+      (o) => `Puzzle ${o.puzzleId} is before the party: ${o.puzzleText}`,
+      { action: "reveal" },
+      input.gmReply,
+    ),
 ).pipe(Command.withDescription("Bring a GM-only puzzle before the party"));
 
 const hintAdd = Command.make(
@@ -254,13 +301,20 @@ const hintAdd = Command.make(
     text: Argument.String("text").pipe(
       Argument.withDescription("The hint, given now"),
     ),
+    gm: onGmPuzzle,
+    gmReply: gmReplyFlag,
   },
   (input) =>
     change(
       (world, ctx) =>
-        decidePuzzleHint({ id: input.id, text: input.text }, world, ctx),
+        decidePuzzleHint(
+          { id: input.id, text: input.text, gm: input.gm },
+          world,
+          ctx,
+        ),
       (o) => `Puzzle ${o.puzzleId}, hint ${o.hintNo}: ${o.hintText}`,
       { action: "hint" },
+      input.gmReply,
     ),
 ).pipe(
   Command.withDescription(
@@ -284,17 +338,25 @@ const attempt = Command.make(
       Flag.withDescription("The party character who answers"),
       Flag.optional,
     ),
+    gm: onGmPuzzle,
+    gmReply: gmReplyFlag,
   },
   (input) =>
     change(
       (world, ctx) =>
         decidePuzzleAttempt(
-          { id: input.id, answer: input.answer, by: opt(input.by) },
+          {
+            id: input.id,
+            answer: input.answer,
+            by: opt(input.by),
+            gm: input.gm,
+          },
           world,
           ctx,
         ),
       (o) => `“${o.puzzleAnswer}”: ${o.solvedNow ? "solved" : "not solved"}.`,
       { action: "attempt" },
+      input.gmReply,
     ),
 ).pipe(
   Command.withDescription(
@@ -310,17 +372,20 @@ const solve = Command.make(
       Flag.withDescription("Why it counts as solved"),
       Flag.optional,
     ),
+    gm: onGmPuzzle,
+    gmReply: gmReplyFlag,
   },
   (input) =>
     change(
       (world, ctx) =>
         decidePuzzleSolve(
-          { id: input.id, reason: opt(input.reason) },
+          { id: input.id, reason: opt(input.reason), gm: input.gm },
           world,
           ctx,
         ),
       (o) => `Puzzle ${o.puzzleId} is solved.`,
       { action: "solve" },
+      input.gmReply,
     ),
 ).pipe(
   Command.withDescription(

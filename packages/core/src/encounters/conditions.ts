@@ -1,6 +1,6 @@
 /**
  * An encounter table's conditions: the header keys of a table file (tables/<id>.md) that make it
- * an encounter table, and say where and when it fitsSituation. Each condition is a list; a table fitsSituation when
+ * an encounter table, and say where and when it fits. Each condition is a list; a table fits when
  * every condition it gives holds one of the situation's words.
  */
 export interface EncounterConditions {
@@ -129,7 +129,7 @@ export interface EncounterSituation {
 }
 
 /** Whether every condition `c` gives holds the situation's word (`time: day` holds morning and afternoon). */
-export function fitsSituation(
+export function conditionsFit(
   c: EncounterConditions,
   s: EncounterSituation,
 ): boolean {

@@ -142,11 +142,18 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 
 - An **encounter check** (each leg of `travel`, every few hours of `time advance`) is the GM's alone: its dice are GM-only, its table and what it found reach no player view, and the time event's line, rolls and reply read exactly as they would without it. `--gm-reply` shows it.
 - A check of a journey no party character went on is off screen: the GM's alone, as any check is.
-- `encounter roll` is a roll by no one, the GM's open dice, as `table roll` without `--who` is; without `--gm` it weighs only the tables a player view may show, so which table fits never depends on a GM-only one.
+- `encounter roll` is a roll by no one, the GM's open dice, as `table roll` without `--who` is; without `--gm` it weighs only the tables a player view may show, and reads the place as the party believes it (a terrain or region set with `--gm` is unknown to it), so which table fits never depends on what only the GM knows.
+
+## Puzzles
+
+- A puzzle's **solution** is the GM's alone: it is in no event, sight, reply or player view, and the recap check counts each answer of an unsolved puzzle as a GM value.
+- A puzzle is at a place: its riddle, hints, answers tried and solve are perceived by the party characters standing there (and the one who answers), as anything at a place is. A puzzle made before puzzles had a place is the whole party's. A telling does not pass a puzzle on yet.
+- A **GM-only puzzle** is in no player view until it is revealed; its changes take `--gm`, and without it its id answers as no puzzle.
 
 ## Undo
 
 - A viewer sees an undo only of an event it saw, and reads it as it saw that event: `Undid event 12: Orla leaves.`
+- What the undo gives back, to a viewer, is what its sight of the event held: the rolls its sight showed (never a GM-only die in an event it saw, such as an encounter check), the files of those it saw change, and any other file only when it read the event's own line, not a stand-in for it (time passing, for an NPC's downtime).
 - An undo of an event the viewer did not see is nothing to it: no line, and it parts no rolls.
 - What the undo takes back of the viewer's beliefs is what that event's sights gave them.
 - A refusal or reply of `undo` shown to a player view names the undone event only as that view saw it, or as "an event hidden from the party".

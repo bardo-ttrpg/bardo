@@ -79,15 +79,18 @@
       ]
     },
     {
-      "player": "Over the mill door a riddle is carved: what answers when you call but never speaks first? Make it a puzzle. Wren guesses: a ghost.",
+      "player": "Tamsin joins Wren at the old mill. Over the mill door a riddle is carved: what answers when you call but never speaks first? Make it a puzzle. Wren guesses: a ghost.",
       "scripted": [
+        ["move", "tamsin", "--to", "old-mill"],
         [
           "puzzle",
           "add",
           "mill-door",
           "What answers when you call, but never speaks first?",
           "--solution",
-          "an echo|echoes"
+          "an echo|echoes",
+          "--at",
+          "old-mill"
         ],
         ["puzzle", "attempt", "mill-door", "a ghost", "--by", "wren"]
       ]
