@@ -258,23 +258,36 @@ const STEADY_FILES: ReadonlySet<string> = new Set([
 /**
  * What this process last parsed of a file, by its path: a log (core readLog parses only what was
  * appended since), a knowledge file or an entity file (parsed again only when its text changed).
- * Each result is frozen, so every reader shares it. A few campaigns' files are kept.
+ * Each result is frozen, so every reader shares it. The least recently used are dropped past
+ * `files` files or `chars` characters of their texts.
  */
-const keeper = (limit: number) => {
-  const parses = new Map<string, unknown>();
-  return <T>(file: string, make: (prev: T | undefined) => T): T => {
-    const v = make(parses.get(file) as T | undefined);
+export const keeper = (limits: {
+  readonly files: number;
+  readonly chars: number;
+}) => {
+  const parses = new Map<string, { readonly text: string }>();
+  let chars = 0;
+  return <T extends { readonly text: string }>(
+    file: string,
+    make: (prev: T | undefined) => T,
+  ): T => {
+    const prev = parses.get(file) as T | undefined;
+    const v = make(prev);
+    if (prev !== undefined) chars -= prev.text.length;
     parses.delete(file);
     parses.set(file, v);
-    for (const old of parses.keys()) {
-      if (parses.size <= limit) break;
+    chars += v.text.length;
+    for (const [old, kept] of parses) {
+      if (parses.size <= limits.files && chars <= limits.chars) break;
       parses.delete(old);
+      chars -= kept.text.length;
     }
     return v;
   };
 };
-const keptFile = keeper(64);
-const keptEntity = keeper(4 * MAX_ENTITIES);
+const keptFile = keeper({ files: 64, chars: Number.POSITIVE_INFINITY });
+/** Entity files: some 16 million characters of text, a few campaigns' worth (tens of MB). */
+const keptEntity = keeper({ files: 4 * MAX_ENTITIES, chars: 16 * 1024 * 1024 });
 const parsedLog = <T>(
   file: string,
   text: string,
@@ -484,6 +497,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           return text;
         },
         catch: internal,
+      });
+
+    /**
+     * The file as it is on disk now, past what this phase read of it: what a commit writes over,
+     * skips or appends to is decided from it, so a hand edit made while the command decided is
+     * never written over or appended to unseen.
+     */
+    const onDisk = (rel: string) =>
+      Effect.suspend(() => {
+        steady.delete(rel);
+        return readRaw(rel);
       });
 
     const read = (rel: string) =>
@@ -1001,7 +1025,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     const appendNew = (rel: string, wanted: readonly string[]) =>
       Effect.gen(function* () {
-        const text = (yield* readRaw(rel)) ?? "";
+        const text = (yield* onDisk(rel)) ?? "";
         const add = wanted.filter((l) => !hasLine(text, l));
         if (!add.length) return;
         yield* mustContain(rel);
@@ -1208,16 +1232,15 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       Effect.gen(function* () {
         const conflicts: string[] = [];
         for (const w of j.writes) {
-          const now = yield* readRaw(w.path);
+          const now = yield* onDisk(w.path);
           const cur = now === null ? null : sha256Hex(now);
           const after = w.content === null ? null : sha256Hex(w.content);
           if (cur !== after && cur !== w.before) conflicts.push(w.path);
         }
-        const log = yield* eventLog;
-        const raw = log.text;
+        const raw = (yield* onDisk(EVENTS)) ?? "";
+        const log = parsedLog(abs(EVENTS), raw, parseEventLine);
         const tail = log.lines.reduce((m, e) => Math.max(m, e.seq), 0);
-        if (tail >= j.seq && !raw.split("\n").includes(j.event))
-          conflicts.push(EVENTS);
+        if (tail >= j.seq && !hasLine(raw, j.event)) conflicts.push(EVENTS);
         if (conflicts.length)
           return yield* bardoError(
             "RECOVERY_CONFLICT",
@@ -1238,7 +1261,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (j.prune) yield* remove(j.prune);
         yield* step("undo");
         for (const w of j.writes) {
-          const now = yield* readRaw(w.path);
+          const now = yield* onDisk(w.path);
           const after = w.content === null ? null : sha256Hex(w.content);
           if ((now === null ? null : sha256Hex(now)) === after) continue;
           yield* own(token);
@@ -1577,7 +1600,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const images: UndoBlob["files"][number][] = [];
         const writes: JournalWrite[] = [];
         for (const c of plan.changes) {
-          const before = yield* readRaw(c.path);
+          const before = yield* onDisk(c.path);
           if (before !== (reads.get(c.path) ?? null))
             return yield* stale(c.path);
           const beforeHash = before === null ? null : sha256Hex(before);

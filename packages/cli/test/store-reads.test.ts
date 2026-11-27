@@ -1,13 +1,14 @@
 // perf-log: a command reads Bardo's own files, bardo.json and the folder listings once before the
-// lock and once under it (and again after its own write), never once per caller; the logs and
-// knowledge it parses are shared, frozen, and parsed again only from what changed.
+// lock and once under it, again where the commit decides a write from the disk (witnessed-commit),
+// and once after it, never once per caller; the logs and knowledge it parses are shared, frozen,
+// and parsed again only from what changed.
 import fs, { readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { openStore } from "../src/store.ts";
+import { keeper, openStore } from "../src/store.ts";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
 
 const made: string[] = [];
@@ -73,7 +74,7 @@ const OWN = [
 ];
 
 describe("a command's reads", () => {
-  it("reads each of Bardo's own files and bardo.json at most once per phase", async () => {
+  it("reads each of Bardo's own files and bardo.json once per phase, and again only to decide a write", async () => {
     const dir = campaign();
     await ok(dir, "check", "--accept");
     for (let i = 0; i < 5; i++) {
@@ -86,9 +87,9 @@ describe("a command's reads", () => {
       ["learn", "wren", "Another fact."],
     ]) {
       const n = await readsDuring(dir, () => ok(dir, ...args));
-      // before the lock, under it, and after its own write
+      // before the lock, under it, for the journal's check and the append, and after the lock
       for (const rel of OWN)
-        expect(n(rel), `${args[0]} ${rel}`).toBeLessThanOrEqual(3);
+        expect(n(rel), `${args[0]} ${rel}`).toBeLessThanOrEqual(5);
     }
     const scene = await readsDuring(dir, () => ok(dir, "scene"));
     for (const rel of OWN)
@@ -124,5 +125,35 @@ describe("a command's reads", () => {
     );
     expect(edited.events.bad).toEqual([1]);
     expect(edited.events.lines.length).toBe(second.events.lines.length - 1);
+  });
+});
+
+describe("the process's parse cache", () => {
+  it("keeps at most its files and characters, dropping the least recently used", () => {
+    const kept = keeper({ files: 3, chars: 10 });
+    let made = 0;
+    const get = (file: string, text: string) =>
+      kept<{ text: string; n: number }>(file, (prev) =>
+        prev?.text === text ? prev : { text, n: ++made },
+      ).n;
+    expect(get("a", "1234")).toBe(1);
+    expect(get("b", "1234")).toBe(2);
+    expect(get("a", "1234")).toBe(1);
+    // c brings the texts to 12 characters: b, the least recently used, goes
+    expect(get("c", "1234")).toBe(3);
+    expect(get("a", "1234")).toBe(1);
+    expect(get("b", "1234")).toBe(4);
+    // four short files: past three files, the oldest goes
+    const few = keeper({ files: 3, chars: 100 });
+    const at = (file: string) =>
+      few<{ text: string; n: number }>(
+        file,
+        (prev) => prev ?? { text: "x", n: ++made },
+      ).n;
+    const first = at("w");
+    at("x");
+    at("y");
+    at("z");
+    expect(at("w")).not.toBe(first);
   });
 });
