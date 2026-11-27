@@ -17,6 +17,7 @@ import {
   parseEntityFile,
   SHARED_FOLDER,
 } from "../entity/entityFile.ts";
+import { MAX_NESTING, usedOf } from "../entity/inventory.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { isMember } from "../guards.ts";
 import type { Sha256 } from "../hash.ts";
@@ -324,6 +325,39 @@ export function checkCampaign(input: CheckInput): CheckReport {
         err(
           "BAD_LOCATION",
           `Its at: names a ${k}${k === "thing" ? " that is no container (it has no capacity:)" : ""}${line}.`,
+          e.path,
+        );
+    }
+    // containers made by hand: a loop, nesting too deep, more than a container holds
+    if (h.kind === "thing") {
+      const seen = new Set([h.id]);
+      let depth = 0;
+      for (
+        let up = h.at === null ? undefined : entities.get(h.at);
+        up?.header.kind === "thing";
+        up = up.header.at === null ? undefined : entities.get(up.header.at)
+      ) {
+        if (seen.has(up.header.id)) {
+          err(
+            "CONTAINER_LOOP",
+            `It lies inside ${up.header.id}, which lies inside it: a loop of things.`,
+            e.path,
+          );
+          break;
+        }
+        seen.add(up.header.id);
+        depth++;
+      }
+      if (depth > MAX_NESTING)
+        warn(
+          "NESTED_TOO_DEEP",
+          `It lies ${depth} containers deep; Bardo nests at most ${MAX_NESTING}.`,
+          e.path,
+        );
+      if (h.capacity !== undefined && usedOf(h.id, entities) > h.capacity)
+        warn(
+          "CONTAINER_OVERFULL",
+          `It holds more than its capacity: ${h.capacity}.`,
           e.path,
         );
     }

@@ -1,4 +1,4 @@
-import { slugify } from "../campaign/path.ts";
+import { madeId, slugify } from "../campaign/path.ts";
 import { type Currency, moneyText } from "../economy/currency.ts";
 import {
   type EntityHeader,
@@ -124,6 +124,8 @@ export interface ItemRollOutput {
   readonly witnesses: readonly string[];
 }
 
+const withoutName = ({ name: _n, ...rest }: ItemEntry) => rest;
+
 /** An item in words: `Iron Sword (rare, value 1g 5b (Marks), durability 10)`. */
 export const itemText = (i: ItemEntry, base: Currency) => {
   const bits = [
@@ -171,6 +173,13 @@ export function decideItemRoll(
         ? "--to names a character or an NPC who receives the item."
         : "--at names the place the item lies at.",
     );
+  // a --gm item is no player view's: it cannot be in a party character's hands (review m13 P3-11)
+  if (input.gm && person && (world.party ?? []).includes(where.header.id))
+    return refuse(
+      "USAGE",
+      "A --gm item cannot go to a party character: they would hold it, and their sheet would show it.",
+      "Roll it --at a place, or to an NPC, or without --gm.",
+    );
   if (input.reason !== null && !validLine(input.reason, 200))
     return refuse(
       "BAD_TEXT",
@@ -208,13 +217,17 @@ export function decideItemRoll(
   const [pick] = r.picks;
   if (pick === undefined) return refuse("INTERNAL");
   const item = readItemEntry(pick.text, t.name);
-  const base = slugify(item.name) || "item";
-  const id =
-    !world.entities.has(base) && !world.paths.has(`things/${base}.md`)
-      ? base
-      : splitId(base, world.entities, world.paths);
+  const id = splitId(
+    slugify(item.name) ?? "item",
+    ctx.seq,
+    world.entities,
+    world.paths,
+  );
   if (id === null)
-    return refuse("ID_TAKEN", `No free id is left for ${item.name}.`);
+    return refuse(
+      "ID_TAKEN",
+      `The id ${madeId(slugify(item.name) ?? "item", ctx.seq)} is held by a file made by hand.`,
+    );
   const header: EntityHeader = {
     kind: "thing",
     id,
@@ -276,6 +289,11 @@ export function decideItemRoll(
         : { at: where.header.id }),
       ...(who !== null ? { who } : {}),
       reason: input.reason,
+      // what a player line is built from (registry itemSeen)
+      tableName: t.name,
+      dice: diceNotation(t),
+      total: pick.total,
+      bits: itemText({ name: "", ...withoutName(item) }, world.base),
       changes,
       witnesses,
       ...(input.gm ? { gm: true } : {}),

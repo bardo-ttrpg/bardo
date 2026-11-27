@@ -247,18 +247,19 @@ describe("progress clocks", () => {
   it("clock ids and entity ids are one space, in both orders (review m11 P2-4)", async () => {
     const dir = campaign();
     await ok(dir, "module", "on", "factions");
-    // clock add refuses an id an entity holds, and its default id steps past one
+    // clock add refuses an id an entity holds; its default id is its name and event (review m13 P2-2)
     expect(await code(dir, "clock", "add", "Wren", "4", "--id", "wren")).toBe(
       "ID_TAKEN",
     );
     const wren = await ok(dir, "clock", "add", "Wren", "4", "--json");
-    expect((wren.json?.data as { id?: string } | undefined)?.id).toBe("wren-2");
+    const wrenId = String((wren.json?.data as { id?: string } | undefined)?.id);
+    expect(wrenId).toMatch(/^wren-e\d+$/);
     await ok(dir, "add", "faction", "The Red Hand");
     const hand = await ok(dir, "clock", "add", "The Red Hand", "4", "--json");
-    expect((hand.json?.data as { id?: string } | undefined)?.id).toBe(
-      "the-red-hand-2",
+    expect((hand.json?.data as { id?: string } | undefined)?.id).toMatch(
+      /^the-red-hand-e\d+$/,
     );
-    await ok(dir, "clock", "tick", "wren-2", "2");
+    await ok(dir, "clock", "tick", wrenId, "2");
     for (const v of [
       ["scene", "--as", "wren"],
       ["scene", "--as", "wren", "--gm"],

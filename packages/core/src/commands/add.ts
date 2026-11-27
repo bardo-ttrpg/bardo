@@ -4,6 +4,7 @@ import {
   isAgentFileName,
   isNewId,
   isValidId,
+  MADE_ID,
   slugify,
 } from "../campaign/path.ts";
 import {
@@ -261,7 +262,14 @@ export function decideAdd(
         );
     }
   }
-  const named = slugify(input.name);
+  if (input.id !== undefined && MADE_ID.test(input.id))
+    return refuse(
+      "BAD_ID",
+      `“${input.id}” ends like the ids Bardo makes (-e<number>): choose another.`,
+    );
+  // a name that slugs to the shape of a made id keeps clear of it
+  const slug = slugify(input.name);
+  const named = slug !== null && MADE_ID.test(slug) ? `${slug}-x` : slug;
   const id =
     input.id ??
     (input.shownAs !== undefined
@@ -354,7 +362,7 @@ export function decideAdd(
       if (used + (input.quantity ?? 1) > (target.header.capacity ?? 0))
         return refuse(
           "CONTAINER_FULL",
-          `${target.header.id} holds ${target.header.capacity}, and ${used} are in it already.`,
+          `${target.header.id} holds at most ${target.header.capacity}: it is full.`,
         );
       if (containersOf(target, world.entities).length + 1 > MAX_NESTING)
         return refuse(

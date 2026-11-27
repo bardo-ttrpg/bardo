@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:2615d59ac7c6920b055a49bcf33cd00f66ccc3086ce3330ac00092563743523a -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:55b06932e7574e56bf49b1beec304b4ca7a26ccc573bf13ef6aacc9ba03045a1 -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -196,7 +196,7 @@ bardo add thing "Brass Key" --at wren
 - `bardo record` is for what happened, `bardo learn` for what one character comes to know, and `bardo set <id> key=value...` for a fact of a character, NPC, place or thing that changes (a mood, a role, a door now locked). `--secret` sets secret facts, `--reveal <key>` brings a secret into the open, `--unset <key>` removes a fact, and `--reason` says why. Values follow the rules of `bardo add`: a secret value needs at least 2 characters.
 - Whoever is at the entity's place sees the change (for a thing, where it lies or where its carrier is); `--gm` lets nobody see it, and a secret change is seen by nobody. The others keep what they knew: a character's sheet shows the value it last saw until it sees a change or is told of it (`bardo learn <who> "<sentence>" --secret <id>:<key>` teaches the value now, of an open fact too). A `set` they see to the value the fact already holds shows it to them as a change from what they believed; one to what they believe already shows them nothing. When a `set` the party is there for shows them no change (it changes nothing, or only the truth or a secret, or unsets a fact none of them knows of), it answers `Unchanged as far as the party knows`, whatever it did: `bardo history --gm` shows whether the truth changed. Those who see a secret revealed learn it; a reveal nobody sees keeps it `[hidden]`.
 - Use `bardo give <thing> --to <character|npc|place>` for anything that changes hands or is put down, never `set` or an edit of `at:`; `bardo move` moves people, not things. Giver and receiver must be at the same place (`NOT_TOGETHER`) unless `--force --reason "<why>"`. Those there learn it.
-- A thing may be a stack: `bardo add thing "Torch" --quantity 3` (`quantity:` in its file; 1 when absent), and sheets show `3 × Torch`. `--count <n>` hands over part of one: the part becomes a new thing with a derived id (`torch-2`), or joins the one stack just like it the receiver already has: alike in truth, and in what the party and the witnesses believe of its facts, its name and its secrets (two or more such stacks, and it becomes a new thing). A whole stack changes hands as it is.
+- A thing may be a stack: `bardo add thing "Torch" --quantity 3` (`quantity:` in its file; 1 when absent), and sheets show `3 × Torch`. `--count <n>` hands over part of one: the part becomes a new thing with an id made of its own and the event that split it (`torch-e12`), or joins the one stack just like it the receiver already has: alike in truth, and in what the party and the witnesses believe of its facts, its name and its secrets (two or more such stacks, and it becomes a new thing). A whole stack changes hands as it is.
 
 ## Containers, equipment and value
 
@@ -205,6 +205,8 @@ bardo add thing "Brass Key" --at wren
 - `bardo equip <character> <thing> [--slot <slot>]` wears a thing they carry in hand, or holds it ready; `bardo unequip <character> <thing>` puts it away. Slots are free names you take from the game's rules (`hand`, `body`); there are none by default, and a slot holds one thing (`SLOT_TAKEN`). Giving a thing away takes it off. A character's sheet shows what they carry, what is in each container, and what is equipped.
 - A thing's **value** is its fact `value`, a whole number of the base currency's smallest coin (the world pack's first currency): `bardo set <thing> value=40`. A sheet shows it only as the party knows it: `--gm` changes it in secret, `--secret` keeps it hidden until `bardo learn <who> "<sentence>" --secret <thing>:value`.
 - `bardo thing <id>` lists who held a thing and where it went, as the view saw it, and where it is now if the view perceives it.
+- In setup, closing or opening a container (`bardo condition <container> add closed`) and setting the value or rarity of a thing a party character carries are building: prepare the hidden chest and the starting gear before the first scene.
+- An id Bardo makes (a split, a bought stack, a rolled item, a clock without `--id`) is the name and the event that made it, `torch-e12`; ids you type never end in `-e<number>`.
 
 ## Tables
 

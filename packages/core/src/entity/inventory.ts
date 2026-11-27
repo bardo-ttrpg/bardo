@@ -51,6 +51,10 @@ export const within = (thing: Entity, container: string, entities: Things) =>
   thing.header.id === container ||
   containersOf(thing, entities).some((c) => c.header.id === container);
 
+/** The innermost closed container a thing lies inside, or null. */
+export const closedAround = (thing: Entity, entities: Things): string | null =>
+  containersOf(thing, entities).find((c) => isClosed(c))?.header.id ?? null;
+
 /** How deep the things inside `thing` go below it: 0 for a thing that holds nothing. */
 export function depthBelow(thing: Entity, entities: Things, depth = 0): number {
   if (depth > MAX_NESTING + 1) return depth;
@@ -138,3 +142,6 @@ export const woreConditions = (
     : w.mended
       ? conditions.filter((c) => c !== BROKEN)
       : [...conditions];
+
+/** The facts of a thing a party character carries that are its starting gear's (the setup gate). */
+export const GEAR_KEYS: readonly string[] = [VALUE_KEY, "rarity"];

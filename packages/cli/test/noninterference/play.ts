@@ -31,7 +31,13 @@
 // condition (prone) that no --gm change touches. Counters are left out: the next change the party
 // sees of a counter shows what a hidden change did to it (the guide says so). The mixed runs'
 // --gm checks change a counter only the GM sees (mark) beside their conditions.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   type Entity,
@@ -43,6 +49,7 @@ import {
   readSight,
   retiredOf,
   type Sight,
+  starterTableText,
 } from "@bardo/core";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -221,8 +228,11 @@ const step = fc.oneof(
       "tip" as const,
       "buy" as const,
       "sell" as const,
+      "market" as const,
     ),
   }),
+  // M13 fixes: an item rolled for Wren on Bardo's gear table (review m13 P2-5)
+  fc.constant({ kind: "item" as const }),
   // M13: Wren's knife, worn or put away, and in and out of her open satchel
   fc.record({
     kind: fc.constant("gear" as const),
@@ -309,9 +319,16 @@ const gmStory = fc.constantFrom(
   { kind: "knifevalue" as const },
   // M13: an NPC's purse beside the party and far off, a payment and a trade far off
   { kind: "hollispurse" as const },
-  { kind: "farpurse" as const },
+  // M13 fixes: at the far camp, which no step reaches: a payment, a trade, a hidden thing named
+  // like what the party buys and rolls (review m13 P2-2), a far forced give out of a pack and
+  // into it (P2-5), and a --gm item roll
   { kind: "farpay" as const },
   { kind: "farbuy" as const },
+  { kind: "hiddenale" as const },
+  { kind: "hiddenrope" as const },
+  { kind: "farout" as const },
+  { kind: "farinto" as const },
+  { kind: "gmitem" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -449,7 +466,11 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
           ? ["pay", "wren", "hollis", "1", "mark"]
           : s.action === "buy"
             ? ["buy", "wren", "ale", "--price", "2"]
-            : ["sell", "wren", "ale", "--price", "1"];
+            : s.action === "sell"
+              ? ["sell", "wren", "ale", "--price", "1"]
+              : ["buy", "wren", "grain"];
+    case "item":
+      return ["item", "roll", "loot", "--to", "wren", "--reason", "a find"];
     case "gear":
       return s.action === "equip"
         ? ["equip", "wren", "knife", "--slot", "hand"]
@@ -521,6 +542,9 @@ const VIEWS = (ids: Ids): string[][] => [
 const M13_VIEWS: readonly string[][] = [
   ["thing", "tunnel-map"],
   ["purse", "hollis"],
+  // M13 fixes: the markets the party knows (the inn's), and what Rook's pack held
+  ["market"],
+  ["thing", "note"],
 ];
 
 interface Ev {
@@ -565,29 +589,33 @@ class Run {
   /** The output with what must differ between the runs made alike. */
   norm(text: string) {
     const name = (n: string) => this.labels.get(Number(n)) ?? `?${n}`;
-    return text
-      .replace(/"revision":\d+/g, '"revision":#')
-      .replace(/"ts":"[^"]*"/g, '"ts":"#"')
-      .replace(/\b(ev|r)-(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
-      .replace(/\bev:(\d+)/g, (_, n) => `ev:${name(n)}`)
-      .replace(
-        /"(seq|undid|undoes|sinceEvent)":(\d+)/g,
-        (_, k, n) => `"${k}":"${name(n)}"`,
-      )
-      .replace(/\bevent (\d+)/g, (_, n) => `event ${name(n)}`)
-      .replace(/^(\d+) /gm, (_, n) => `${name(n)} `)
-      .replace(/^- (\d+) /gm, (_, n) => `- ${name(n)} `)
-      .replace(/\b(th|cl)(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
-      .replace(/\bk_[0-9a-f]+/g, "k_#")
-      .replace(/\btold\.[a-z0-9_-]+\.[0-9a-f]{16}\b/g, "told.#")
-      .replace(
-        /"events":\d+,"rolls":\d+,"voided":\d+/g,
-        '"events":#,"rolls":#,"voided":#',
-      )
-      .replace(
-        /\bevents \d+, rolls \d+, voided \d+/g,
-        "events #, rolls #, voided #",
-      );
+    return (
+      text
+        .replace(/"revision":\d+/g, '"revision":#')
+        .replace(/"ts":"[^"]*"/g, '"ts":"#"')
+        .replace(/\b(ev|r)-(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
+        // an id Bardo made carries its event (madeId), which differs as event numbers do
+        .replace(/([a-z0-9])-e(\d+)\b/g, (_, c, n) => `${c}-e${name(n)}`)
+        .replace(/\bev:(\d+)/g, (_, n) => `ev:${name(n)}`)
+        .replace(
+          /"(seq|undid|undoes|sinceEvent)":(\d+)/g,
+          (_, k, n) => `"${k}":"${name(n)}"`,
+        )
+        .replace(/\bevent (\d+)/g, (_, n) => `event ${name(n)}`)
+        .replace(/^(\d+) /gm, (_, n) => `${name(n)} `)
+        .replace(/^- (\d+) /gm, (_, n) => `- ${name(n)} `)
+        .replace(/\b(th|cl)(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
+        .replace(/\bk_[0-9a-f]+/g, "k_#")
+        .replace(/\btold\.[a-z0-9_-]+\.[0-9a-f]{16}\b/g, "told.#")
+        .replace(
+          /"events":\d+,"rolls":\d+,"voided":\d+/g,
+          '"events":#,"rolls":#,"voided":#',
+        )
+        .replace(
+          /\bevents \d+, rolls \d+, voided \d+/g,
+          "events #, rolls #, voided #",
+        )
+    );
   }
 
   /**
@@ -735,8 +763,35 @@ const setup = async (r: Run, mixed: boolean) => {
       readFileSync(path, "utf8").replace(after, after + purse),
     );
   }
+  // M13 fixes: a far camp no step reaches, with Rook, Jory, Rook's pack and the note in it; a
+  // market at the inn (a seed and a market file); Bardo's gear table
+  const file = (path: string, text: string) =>
+    writeFileSync(join(r.dir, path), text);
+  file(
+    "places/far-camp.md",
+    '---\nbardo: place\nid: far-camp\nname: "Far Camp"\n---\n',
+  );
+  for (const n of ["rook", "jory"])
+    file(
+      `npcs/${n}.md`,
+      `---\nbardo: npc\nid: ${n}\nname: "${n[0]?.toUpperCase()}${n.slice(1)}"\nat: far-camp\ncounters:\n  purse.mark: 30\n---\n`,
+    );
+  thing("rook-pack", "rook", "capacity: 3\n");
+  thing("note", "rook-pack");
+  mkdirSync(join(r.dir, "tables"), { recursive: true });
+  file("tables/loot.md", starterTableText("items-gear", "loot") ?? "");
+  file(
+    "rules/world/markets.md",
+    "# World markets\n<!-- bardo:markets v1 -->\n\n## Settlements\n- lantern-inn | 3 | grain,wool | ore\n",
+  );
+  const cfgPath = join(r.dir, "bardo.json");
+  const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+  writeFileSync(
+    cfgPath,
+    `${JSON.stringify({ ...cfg, world: { ...(cfg.world ?? {}), seed: "abcdef12" } }, null, 2)}\n`,
+  );
   // M11: a faction the party knows of, which Tamsin belongs to
-  await must("module", "on", "factions", "economy");
+  await must("module", "on", "factions", "economy", "items");
   // M12: two players at the table
   await must("module", "on", "players");
   await must("player", "add", "Ana", "--plays", "wren");
@@ -972,9 +1027,32 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "--reason",
     `the ${GM_WORDS}`,
   ],
-  farpurse: ["counter", "vask", "purse.mark", "=30"],
-  farpay: ["pay", "vask", "mira", "5", "mark", "--reason", `the ${GM_WORDS}`],
-  farbuy: ["buy", "vask", "lamp oil", "--price", "2"],
+  farpay: ["pay", "rook", "jory", "5", "mark", "--reason", `the ${GM_WORDS}`],
+  farbuy: ["buy", "rook", "ale", "--price", "2"],
+  hiddenale: ["add", "thing", "Ale", "--at", "rook"],
+  hiddenrope: ["add", "thing", "Hemp Rope", "--at", "rook"],
+  farout: [
+    "give",
+    "note",
+    "--out-of",
+    "rook-pack",
+    "--to",
+    "jory",
+    "--force",
+    "--reason",
+    `the ${GM_WORDS}`,
+  ],
+  farinto: ["give", "note", "--into", "rook-pack"],
+  gmitem: [
+    "item",
+    "roll",
+    "loot",
+    "--at",
+    "far-camp",
+    "--gm",
+    "--reason",
+    `the ${GM_WORDS}`,
+  ],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {
@@ -1427,11 +1505,18 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after({ kind: "money", action: "pay" }, { kind: "hollispurse" }),
       after(
         { kind: "gear", action: "into" },
-        { kind: "farpurse" },
+        { kind: "farout" },
         { kind: "farpay" },
       ),
       after({ kind: "money", action: "tip" }, { kind: "farbuy" }),
       plain({ kind: "money", action: "sell" }),
+      after(
+        { kind: "money", action: "buy" },
+        { kind: "hiddenale" },
+        { kind: "gmitem" },
+      ),
+      after({ kind: "item" }, { kind: "hiddenrope" }, { kind: "farinto" }),
+      plain({ kind: "money", action: "market" }),
       plain(UNDO),
     ],
   ],

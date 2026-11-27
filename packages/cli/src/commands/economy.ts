@@ -252,7 +252,7 @@ export const pay = Command.make(
               force: input.force,
               reason: opt(input.reason),
             },
-            { entities: map, calendar, party, pack },
+            { entities: map, calendar, party, pack, gm: lens.kind === "gm" },
             ctx,
           ),
         );
@@ -334,6 +334,7 @@ const trading = (op: "buy" | "sell") =>
                 pack,
                 world: w.broken || w.world.seed === null ? null : w.world,
                 engine,
+                gm: lens.kind === "gm",
               },
               ctx,
             ),
@@ -422,7 +423,8 @@ export const market = Command.make(
               v.lens.viewers.includes(c.holder) &&
               !c.gmOnly &&
               c.state !== "forgotten" &&
-              (c.about.kind === "place" || c.about.kind === "name")
+              // told of the market itself, never of its name alone (review m13 P3-8)
+              c.about.kind === "place"
             ) {
               const m = at.get(c.at);
               if (m !== undefined)

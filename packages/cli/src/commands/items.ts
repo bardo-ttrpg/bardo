@@ -22,7 +22,7 @@ import {
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
-import { lensOf, lensSource } from "../lens.ts";
+import { lensOf, lensSource, viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
 import {
@@ -65,6 +65,11 @@ export const sightReply = <O>(
     const { events } = yield* store.logs;
     const config = yield* store.config;
     const e = events.lines.find((x) => x.seq === r.seq);
+    // the party's lens as the event left the campaign: a thing it made is known by its name
+    const after =
+      lens.kind === "gm"
+        ? lens
+        : (yield* viewLens(store, { kind: "party" }, "fail-closed")).lens;
     const line =
       lens.kind === "gm"
         ? (e?.summary ?? null)
@@ -72,7 +77,7 @@ export const sightReply = <O>(
             e === undefined
               ? null
               : (storedSight(e, PARTY_VIEWER, config.party) ?? null),
-            lens,
+            after,
             command,
           );
     if (line === null)

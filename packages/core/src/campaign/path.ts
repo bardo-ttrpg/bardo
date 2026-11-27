@@ -136,3 +136,20 @@ export function slugify(name: string): string | null {
   if (!slug) return null;
   return isValidId(slug) ? slug : `${slug.slice(0, 62)}-x`;
 }
+
+/** The ending of an id Bardo makes for a thing or a clock: `-e<event>` (madeId). */
+export const MADE_ID = /-e\d+$/;
+
+/**
+ * The id Bardo gives what an event makes when the GM named none (a split stack, a bought stack,
+ * a rolled item, a clock): its base and the making event, `torch-e12`. It is a function of the
+ * event alone, never a probe of the ids in use, so it tells no view of any entity it cannot see
+ * (review m13 P2-2). An id the GM types never ends so (add and clock add refuse it), so only a
+ * file made by hand can already hold it.
+ */
+export function madeId(base: string, seq: number): string {
+  const stem =
+    base.replace(MADE_ID, "").slice(0, 52).replace(/-+$/, "") || "thing";
+  const id = `${stem}-e${seq}`;
+  return isValidId(id) ? id : `thing-e${seq}`;
+}

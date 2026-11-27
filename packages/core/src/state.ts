@@ -434,6 +434,7 @@ const KNOWN = new Set([
   "masks",
   "told",
   "clocks",
+  "rates",
 ]);
 
 /**

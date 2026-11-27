@@ -27,7 +27,7 @@ import { PROGRESS_KEY } from "../story/clocks.ts";
 import { utf8Length } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { type Lens, MIN_REDACTED, secretFit } from "../views/lens.ts";
-import { presentAt } from "../world/perception.ts";
+import { carrierOf, presentAt } from "../world/perception.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { parseAssignments } from "./add.ts";
 import { tickChange, tickedOf } from "./clock.ts";
@@ -301,6 +301,7 @@ export function decideSet(
     data: {
       id: h.id,
       name: h.name,
+      ...setGateData(h.id, world.entities),
       changes,
       witnesses,
       gm: input.gm,
@@ -581,3 +582,14 @@ export type SetView = ReturnType<typeof setView>;
 /** Whether a set or a give is character creation in setup: on a party character. */
 export const isPartyCharacter = (config: CampaignConfig, id: unknown) =>
   typeof id === "string" && config.party.includes(id);
+
+/**
+ * What the setup gate reads of a set beside its holder: the one who carries a thing, through any
+ * container (registry: set's creation test). A thing's value or rarity set while a party
+ * character carries it is their starting gear (review m13 P2-4).
+ */
+export function setGateData(id: string, entities: ReadonlyMap<string, Entity>) {
+  const e = entities.get(id);
+  const carrier = e?.header.kind === "thing" ? carrierOf(e, entities) : null;
+  return carrier === null ? {} : { carrier };
+}

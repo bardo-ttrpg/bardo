@@ -3,6 +3,8 @@ import {
   baseCurrencyOf,
   bondText,
   type Currency,
+  currenciesOf,
+  currencyOfKey,
   defaultEngine,
   FACTIONS,
   factHistory,
@@ -13,6 +15,7 @@ import {
   isRefusal,
   joinLines,
   minutesPerDay,
+  moneyText,
   PARTY_KEY,
   parseEngine,
   perceivePresent,
@@ -126,7 +129,11 @@ export const thingLine = (
   return `${ref(r)}${all.length ? ` (${all.join("; ")})` : ""}`;
 };
 
-function sceneText(v: SceneShown, base: Currency): string {
+function sceneText(
+  v: SceneShown,
+  base: Currency,
+  currencies: readonly Currency[] = [base],
+): string {
   const ref = (r: { id?: string; name: string; stackSize?: number }) =>
     `${r.stackSize === undefined ? "" : `${r.stackSize} × `}${r.id && r.id !== r.name ? `${r.name} [${r.id}]` : r.name}`;
   const thingText = (r: SceneRef) => thingLine(r, base, ref);
@@ -142,8 +149,23 @@ function sceneText(v: SceneShown, base: Currency): string {
     out.push(
       `Viewing as ${v.sheet.name} [${v.sheet.id}] (${v.view === "gm" ? "GM information: the true sheet, and what they know" : "player-safe"}).`,
     );
-    const f = facts({ ...v.sheet.facts, ...v.sheet.counters });
+    // a purse shows as money on its own line, never among the counters (review m13 P3-10)
+    const counters = Object.fromEntries(
+      Object.entries(v.sheet.counters).filter(
+        ([k]) => currencyOfKey(k) === null,
+      ),
+    );
+    const f = facts({ ...v.sheet.facts, ...counters });
     if (f) out.push(`Sheet: ${f}`);
+    const purse = Object.entries(v.sheet.counters).flatMap(([k, n]) => {
+      const id = currencyOfKey(k);
+      if (id === null) return [];
+      const c = currencies.find((x) => x.id === id);
+      return [
+        typeof n === "number" && c ? moneyText(n, c) : `${String(n)} ${id}`,
+      ];
+    });
+    if (purse.length) out.push(`Purse: ${purse.join(", ")}`);
     const belief = "sheetBelief" in v.sheet ? v.sheet.sheetBelief : undefined;
     if (belief)
       out.push(
@@ -246,7 +268,9 @@ export const scene = Command.make(
         const engine = parseEngine(st) ?? defaultEngine;
         const { clock } = engine;
         const w = yield* loadWorld(store, store.readRaw, { history: false });
-        const base = baseCurrencyOf(yield* packOf(store));
+        const pack = yield* packOf(store, true);
+        const base = baseCurrencyOf(pack);
+        const money = currenciesOf(pack);
         const { lens, config, entities, claims } = yield* lensOf(read);
         const standing = standingAt(entities, w.world.calendar, clock);
         const gate = yield* store.setupWorld;
@@ -368,7 +392,7 @@ export const scene = Command.make(
                 ]
               : []),
           ],
-          ...erased<SceneShown>(shown, (d) => sceneText(d, base)),
+          ...erased<SceneShown>(shown, (d) => sceneText(d, base, money)),
         } satisfies Success;
       }),
       { gm: input.gm },

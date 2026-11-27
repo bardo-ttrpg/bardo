@@ -1,5 +1,5 @@
 // M13 part 2: the items module: rarity, durability and items rolled from tables.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -30,6 +30,13 @@ const dice = (dir: string) =>
     ? readFileSync(join(dir, ".bardo/dice.jsonl"), "utf8")
     : "";
 
+/** The newest thing Bardo made of `base` (madeId: `<base>-e<event>`). */
+const newest = (dir: string, base: string) =>
+  readdirSync(join(dir, "things"))
+    .map((f) => new RegExp(`^(${base}-e(\\d+))\\.md$`).exec(f))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .sort((a, b) => Number(b[2]) - Number(a[2]))[0]?.[1] ?? `${base}-e?`;
+
 describe("item roll", () => {
   it("makes the item a table gives, with logged dice; undo takes it away", async () => {
     const dir = await campaign();
@@ -57,20 +64,21 @@ describe("item roll", () => {
     );
     expect(r.stdout).toContain("Iron Sword was rolled on Loot");
     expect(r.stdout).toContain("it went to Wren");
-    const file = readFileSync(join(dir, "things/iron-sword.md"), "utf8");
+    const sword = newest(dir, "iron-sword");
+    const file = readFileSync(join(dir, `things/${sword}.md`), "utf8");
     expect(file).toContain('rarity: "rare"');
     expect(file).toContain("value: 40");
     expect(file).toContain("durability: 3");
     expect(file).toContain("durability_max: 3");
     expect(dice(dir)).toContain('"table":"loot"');
     expect((await ok(dir, "scene", "--as", "wren")).stdout).toContain(
-      "Iron Sword [iron-sword] (value 4g)",
+      `Iron Sword [${sword}] (value 4g)`,
     );
     expect(
       (await ok(dir, "history", "-n", "3", "--as", "tamsin")).stdout,
     ).toContain("Iron Sword was rolled on Loot");
     await ok(dir, "undo");
-    expect(existsSync(join(dir, "things/iron-sword.md"))).toBe(false);
+    expect(existsSync(join(dir, `things/${sword}.md`))).toBe(false);
     expect(dice(dir)).toContain("void");
   });
 

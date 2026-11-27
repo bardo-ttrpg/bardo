@@ -1,4 +1,4 @@
-import { isValidId } from "../campaign/path.ts";
+import { madeId } from "../campaign/path.ts";
 import {
   type EntityHeader,
   MAX_ENTITIES,
@@ -7,6 +7,7 @@ import {
   serializeEntityFile,
 } from "../entity/entityFile.ts";
 import {
+  closedAround,
   containersOf,
   depthBelow,
   isClosed,
@@ -133,22 +134,15 @@ const believedAlike = (
     );
   });
 
-/** The id a split stack gets: the thing's own id and the next free number. */
+/** The id a split stack gets: the thing's own id and the event that split it (madeId). */
 export function splitId(
   id: string,
+  seq: number,
   entities: ReadonlyMap<string, Entity>,
   paths: ReadonlySet<string>,
 ): string | null {
-  for (let n = 2; n < 10_000; n++) {
-    const next = `${id.slice(0, 56).replace(/-+$/, "")}-${n}`;
-    if (
-      isValidId(next) &&
-      !entities.has(next) &&
-      !paths.has(`things/${next}.md`)
-    )
-      return next;
-  }
-  return null;
+  const next = madeId(id, seq);
+  return entities.has(next) || paths.has(`things/${next}.md`) ? null : next;
 }
 
 /**
@@ -276,6 +270,14 @@ export function decideGive(
       "USAGE",
       `“${input.thing}” is not a thing: bardo give hands over things. Move people with bardo move.`,
     );
+  // nothing comes out of a closed container, whatever way it is given (review m13 P3-1)
+  const shut = closedAround(t, standing);
+  if (shut !== null)
+    return refuse(
+      "CONTAINER_CLOSED",
+      `${t.header.id} lies inside ${shut}, which is closed.`,
+      `Open it first: bardo condition ${shut} remove closed`,
+    );
   const into = input.into ?? null;
   const outOf = input.outOf ?? null;
   if (into !== null && (input.to !== null || outOf !== null))
@@ -294,12 +296,6 @@ export function decideGive(
         `${t.header.id} is not inside ${outOf}.`,
         `bardo thing ${t.header.id} --gm shows where it is.`,
       );
-    if (isClosed(box))
-      return refuse(
-        "CONTAINER_CLOSED",
-        `${outOf} is closed.`,
-        `Open it first: bardo condition ${outOf} remove closed`,
-      );
   }
   const toId = giveTarget(input, standing);
   if (toId === null)
@@ -316,11 +312,13 @@ export function decideGive(
         `${into} is no container: a container is a thing with a capacity.`,
         "Give it one by hand (capacity: <n> in its file), or add it with bardo add thing --capacity <n>.",
       );
-    if (isClosed(to))
+    // nor goes into one, or into a container inside one (review m13 P3-2)
+    const shutTo = isClosed(to) ? to.header.id : closedAround(to, standing);
+    if (shutTo !== null)
       return refuse(
         "CONTAINER_CLOSED",
-        `${into} is closed.`,
-        `Open it first: bardo condition ${into} remove closed`,
+        `${shutTo} is closed.`,
+        `Open it first: bardo condition ${shutTo} remove closed`,
       );
     if (within(to, t.header.id, standing))
       return refuse(
@@ -362,9 +360,10 @@ export function decideGive(
     t.header.at !== into &&
     usedOf(into, standing) + count > (to.header.capacity ?? 0)
   )
+    // what it holds already is not said: a closed one's contents are its carrier's alone
     return refuse(
       "CONTAINER_FULL",
-      `${into} holds ${to.header.capacity ?? 0}, and ${usedOf(into, standing)} are in it already.`,
+      `${into} holds at most ${to.header.capacity ?? 0}, and ${count === 1 ? "this" : `these ${count}`} would be too many.`,
     );
   if (t.header.at === to.header.id)
     return refuse("ALREADY_THERE", `${t.header.id} is already there.`);
@@ -436,11 +435,11 @@ export function decideGive(
     } else {
       if (world.entities.size >= MAX_ENTITIES)
         return refuse("TOO_MANY_ENTITIES");
-      const next = splitId(t.header.id, world.entities, world.paths);
+      const next = splitId(t.header.id, ctx.seq, world.entities, world.paths);
       if (next === null)
         return refuse(
           "ID_TAKEN",
-          `No free id is left for a part of ${t.header.id}.`,
+          `The id ${madeId(t.header.id, ctx.seq)} a part of ${t.header.id} would get is held by a file made by hand.`,
         );
       id = next;
       changes.push({
@@ -505,9 +504,27 @@ export function decideGive(
       thing: t.header.id,
       id,
       ...giveGateData(t.header.id, toId, input.force, world.entities),
-      ...(into !== null ? { into } : {}),
-      ...(outOf !== null ? { outOf } : {}),
+      ...(into !== null
+        ? {
+            into,
+            // who perceived the container it went into: only they read its name
+            intoSeen: perceiversOfAny([to], standing, world.party ?? []),
+          }
+        : {}),
+      ...(outOf !== null
+        ? {
+            outOf,
+            outOfSeen: perceiversOfAny(
+              [standing.get(outOf)],
+              standing,
+              world.party ?? [],
+            ),
+          }
+        : {}),
       count,
+      // what a player line is built from: all of the thing or part of it, and one or a stack
+      whole: count === have,
+      single: have === 1,
       merged,
       reason: input.reason,
       witnesses,

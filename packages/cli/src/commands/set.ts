@@ -10,6 +10,7 @@ import {
   giveTarget,
   giveView,
   type SetView,
+  setGateData,
   setView,
 } from "@bardo/core";
 import { Effect } from "effect";
@@ -105,7 +106,16 @@ export const set = Command.make(
           gm: input.gm,
           reason: opt(input.reason),
         };
-        yield* waitsForSetup(store, "set", { id: input.id });
+        const { map: gearMap } = yield* store.entities;
+        yield* waitsForSetup(store, "set", {
+          id: input.id,
+          ...setGateData(input.id, gearMap),
+          keys: [
+            ...input.assign.map((a) => a.split("=")[0]?.trim() ?? ""),
+            ...input.unset,
+            ...input.reveal,
+          ],
+        });
         const { party } = yield* store.config;
         const r = yield* store.commitWitnessed(
           ({ ctx, knowledge, events }) =>

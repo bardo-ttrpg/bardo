@@ -1,5 +1,5 @@
 import type { Scalar } from "../entity/entityFile.ts";
-import { BROKEN } from "../entity/inventory.ts";
+import { BROKEN, GEAR_KEYS } from "../entity/inventory.ts";
 import { fightEndText } from "../fight/tally.ts";
 import type { ViewCount } from "../fight/viewCount.ts";
 import { isRecord } from "../guards.ts";
@@ -733,6 +733,102 @@ function paySeen(s: PlayerSummary<Data>): string | null {
   return `${who(from, data.payerSeen)} paid ${who(to, data.payeeSeen)} ${data.money}${data.forced === true ? " [forced]" : ""}${reason}`;
 }
 
+/**
+ * A give as a player view sees it, built from its data and what the view perceived, never from
+ * the GM's summary (review m13 P2-1): the thing as the view names it, where it went, a container
+ * it came out of or went into only when a viewer perceived that container then, the force and
+ * the reason (the GM's but where a party character gives or gets it), and the ends it saw. An
+ * event written before Bardo recorded these reads as its summary did.
+ */
+function giveSeen(s: PlayerSummary<Data>): string | null {
+  const { data } = s;
+  if (!s.witnessed(data.witnesses)) return null;
+  const id = str(data.id);
+  const to = str(data.to);
+  if (typeof data.whole !== "boolean" || id === null || to === null)
+    return gmReasonOut(s, withEnded(s), data.from, data.to);
+  const name = nameIn(s);
+  const what =
+    data.whole && data.single === true
+      ? name(id)
+      : `${String(data.count)} × ${name(id)}`;
+  const into = str(data.into);
+  const where =
+    into === null
+      ? `to ${name(to)}`
+      : s.witnessed(data.intoSeen)
+        ? `into ${name(into)}`
+        : "away";
+  const outOf = str(data.outOf);
+  const from =
+    outOf !== null && s.witnessed(data.outOfSeen)
+      ? ` out of ${name(outOf)}`
+      : "";
+  const forced = data.forced === true ? " [forced]" : "";
+  const why =
+    typeof data.reason === "string" && data.reason !== ""
+      ? ` (${data.reason})`
+      : "";
+  return gmReasonOut(
+    s,
+    `${what} went ${where}${from}${forced}${why}${endedSeen(s)}`,
+    data.from,
+    data.to,
+  );
+}
+
+/** A trade as a player view sees it, built from its data (review m13 P2-1); its summary for an older line. */
+function tradeSeen(s: PlayerSummary<Data>): string | null {
+  const { data } = s;
+  if (!s.witnessed(data.witnesses)) return null;
+  const who = str(data.who);
+  if (typeof data.money !== "string" || who === null) return s.e.summary;
+  const name = nameIn(s);
+  const at = str(data.at);
+  return `${name(who)} ${s.e.command === "buy" ? "bought" : "sold"} ${String(data.qty)} × ${String(data.good)} for ${data.money}${at === null ? "" : ` at ${name(at)}`}${typeof data.paidMoney === "string" ? `, ${s.e.command === "buy" ? "paid" : "paid in"} ${data.paidMoney}` : ""}`;
+}
+
+/** An item rolled as a player view sees it, built from its data (review m13 P2-1). */
+function itemSeen(s: PlayerSummary<Data>): string | null {
+  const { data } = s;
+  if (data.gm === true || !s.witnessed(data.witnesses)) return null;
+  const id = str(data.id);
+  if (typeof data.bits !== "string" || id === null)
+    return gmReasonOut(s, s.e.summary, data.who);
+  const name = nameIn(s);
+  const to = str(data.to);
+  const at = str(data.at);
+  const where =
+    to !== null
+      ? `it went to ${name(to)}`
+      : at !== null
+        ? `it lies at ${name(at)}`
+        : "";
+  const why =
+    typeof data.reason === "string" && data.reason !== ""
+      ? ` (${data.reason})`
+      : "";
+  return gmReasonOut(
+    s,
+    `${name(id)} was rolled on ${String(data.tableName)} (${String(data.dice)}): ${String(data.total)}: ${name(id)}${data.bits}; ${where}${why}`,
+    data.who,
+  );
+}
+
+/** Equipping as a player view sees it, built from its data (review m13 P2-1). */
+function equipSeen(s: PlayerSummary<Data>): string | null {
+  const { data } = s;
+  if (!s.witnessed(data.witnesses)) return null;
+  const who = str(data.who);
+  const id = str(data.id);
+  if (who === null || id === null) return s.e.summary;
+  const name = nameIn(s);
+  const slot = str(data.slot);
+  return data.action === "unequip"
+    ? `${name(who)} unequipped ${name(id)}`
+    : `${name(who)} equipped ${name(id)}${slot === null ? "" : ` (${slot})`}`;
+}
+
 export const EVENT_SPECS: readonly EventSpec[] = [
   kind({
     command: "init",
@@ -1051,7 +1147,8 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     action: "*",
     module: "core",
     gate: "creation",
-    creation: (d, party) => mine(party)(d.id),
+    // Closing or opening a container builds the scene, as adding it does (review m13 P2-4).
+    creation: (d, party) => mine(party)(d.id) || d.container === true,
     // a reveal teaches its witnesses, in their knowledge files
     writes: [...ENTITIES, "knowledge"],
     parse: any,
@@ -1106,8 +1203,15 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     action: "*",
     module: "core",
     gate: "creation",
-    // Character creation: facts of a party character.
-    creation: (d, party) => mine(party)(d.id),
+    // Character creation: facts of a party character, and the value and rarity of the starting
+    // gear one of them carries (review m13 P2-4).
+    creation: (d, party) =>
+      mine(party)(d.id) ||
+      (mine(party)(d.carrier) &&
+        (Array.isArray(d.keys)
+          ? d.keys
+          : factChangesOf(d).map((c) => c.key)
+        ).every((k) => typeof k === "string" && GEAR_KEYS.includes(k))),
     // a reveal teaches its witnesses, in their knowledge files
     writes: [...ENTITIES, "knowledge"],
     parse: any,
@@ -1296,10 +1400,13 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     writes: ["things", "knowledge"],
     parse: any,
     // and the durations in rounds a thing given away from the fight held, ended in it
-    player: (s) =>
-      s.witnessed(s.data.witnesses)
-        ? gmReasonOut(s, withEnded(s), s.data.from, s.data.to)
-        : null,
+    player: giveSeen,
+    // a container the view did not perceive is named in no line of it
+    unnamed: (s) => [
+      ...(str(s.data.into) !== null && !s.witnessed(s.data.intoSeen)
+        ? idList(s.data.to)
+        : []),
+    ],
     held: endedChanges,
     // a part split off a stack, unless it joined a stack already there
     derives: (d) => {
@@ -1317,7 +1424,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     gate: "play",
     writes: ["things"],
     parse: any,
-    player: ifWitnessed,
+    player: equipSeen,
     actors: (d) => idList(d.who),
   }),
   // An item rolled on a table and made (the items module): a --gm one shows to no player view;
@@ -1329,10 +1436,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     writes: ["things"],
     parse: any,
     facts: factChangesOf,
-    player: (s) =>
-      s.data.gm !== true && s.witnessed(s.data.witnesses)
-        ? gmReasonOut(s, s.e.summary, s.data.who)
-        : null,
+    player: itemSeen,
     actors: (d) => idList(d.who),
   }),
   // Money and trade (the economy module): those who perceive the payer, the payee or the trader
@@ -1361,7 +1465,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       gate: "play",
       writes: ENTITIES,
       parse: any,
-      player: ifWitnessed,
+      player: tradeSeen,
       held: purseCounters,
     }),
   ),

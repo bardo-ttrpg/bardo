@@ -1,5 +1,5 @@
 import type { CampaignConfig } from "../campaign/config.ts";
-import { isValidId, slugify } from "../campaign/path.ts";
+import { isValidId, MADE_ID, madeId, slugify } from "../campaign/path.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import type { EventLine } from "../log/events.ts";
 import type { FactChange } from "../log/factChanges.ts";
@@ -128,6 +128,11 @@ export function decideClockAdd(
   if (input.id !== null) {
     if (!isValidId(input.id))
       return refuse("BAD_ID", `“${input.id}” cannot be an id.`);
+    if (MADE_ID.test(input.id))
+      return refuse(
+        "BAD_ID",
+        `“${input.id}” ends like the ids Bardo makes (-e<number>): choose another.`,
+      );
     if (taken.has(input.id))
       return refuse(
         "CLOCK_EXISTS",
@@ -141,9 +146,14 @@ export function decideClockAdd(
       );
     id = input.id;
   } else {
-    const base = (slugify(input.name) ?? `clock${ctx.seq}`).slice(0, 56);
-    id = base;
-    for (let n = 2; held(id) || !isValidId(id); n++) id = `${base}-${n}`;
+    // from the event alone, never stepping past ids in use (review m13 P2-2)
+    id = madeId(slugify(input.name) ?? "clock", ctx.seq);
+    if (held(id))
+      return refuse(
+        "ID_TAKEN",
+        `The id ${id} is held by a file made by hand.`,
+        "Pass --id <other-id>.",
+      );
   }
   const made: ProgressClock = {
     id,

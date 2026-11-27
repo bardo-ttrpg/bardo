@@ -81,12 +81,15 @@ export function decideEquip(
               e.header.at === who.header.id &&
               e.header.equipped === slot,
           );
+    // what an NPC wears is named only to the GM's command, never in a refusal
     if (taken)
-      return refuse(
-        "SLOT_TAKEN",
-        `${taken.header.id} is equipped in ${slot} already.`,
-        `Unequip it first: bardo unequip ${who.header.id} ${taken.header.id}`,
-      );
+      return (world.party ?? []).includes(who.header.id)
+        ? refuse(
+            "SLOT_TAKEN",
+            `${taken.header.id} is equipped in ${slot} already.`,
+            `Unequip it first: bardo unequip ${who.header.id} ${taken.header.id}`,
+          )
+        : refuse("SLOT_TAKEN");
   }
   const { equipped: _was, ...rest } = t.header;
   const worn: string | true = slot ?? true;

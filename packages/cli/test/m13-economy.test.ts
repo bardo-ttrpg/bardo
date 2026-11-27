@@ -1,5 +1,5 @@
 // M13 part 3: the economy module: purses, paying, buying and selling at a market's prices.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEntityFile } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
@@ -46,6 +46,13 @@ const campaign = async (seed = true) => {
   await ok(dir, "counter", "tamsin", "purse.ring", "=100");
   return dir;
 };
+
+/** The newest thing Bardo made of `base` (madeId: `<base>-e<event>`). */
+const newest = (dir: string, base: string) =>
+  readdirSync(join(dir, "things"))
+    .map((f) => new RegExp(`^(${base}-e(\\d+))\\.md$`).exec(f))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .sort((a, b) => Number(b[2]) - Number(a[2]))[0]?.[1] ?? `${base}-e?`;
 
 describe("purses and paying", () => {
   it("pay moves money between purses in one event; undo restores both", async () => {
@@ -169,7 +176,7 @@ describe("buying and selling", () => {
     );
     await ok(dir, "buy", "wren", "cloth");
     const cloth = parseEntityFile(
-      readFileSync(join(dir, "things/cloth.md"), "utf8"),
+      readFileSync(join(dir, `things/${newest(dir, "cloth")}.md`), "utf8"),
     ).header;
     expect([cloth?.quantity, cloth?.at, cloth?.facts.good]).toEqual([
       3,
@@ -182,12 +189,15 @@ describe("buying and selling", () => {
     expect(t.stdout).toContain("paid 18c (Hill rings)");
     await ok(dir, "undo");
     expect(counter(dir, "characters/tamsin.md", "purse.ring")).toBe(100);
-    expect(existsSync(join(dir, "things/tools.md"))).toBe(false);
+    expect(
+      readdirSync(join(dir, "things")).some((f) => f.startsWith("tools-e")),
+    ).toBe(false);
     const s = await ok(dir, "sell", "wren", "cloth", "--qty", "3");
     expect(s.stdout).toContain("Wren sold 3 × cloth");
     expect(
-      parseEntityFile(readFileSync(join(dir, "things/cloth.md"), "utf8")).header
-        ?.at,
+      parseEntityFile(
+        readFileSync(join(dir, `things/${newest(dir, "cloth")}.md`), "utf8"),
+      ).header?.at,
     ).toBeNull();
     expect(counter(dir, "characters/wren.md", "purse.mark")).toBe(500);
   });

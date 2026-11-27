@@ -1,4 +1,5 @@
 import type { Defeat } from "../campaign/config.ts";
+import { currencyOfKey } from "../economy/currency.ts";
 import {
   CONDITION,
   isManagedKey,
@@ -6,7 +7,13 @@ import {
   serializeEntityFile,
   validKey,
 } from "../entity/entityFile.ts";
-import { BROKEN, wear, woreConditions } from "../entity/inventory.ts";
+import {
+  BROKEN,
+  CLOSED,
+  isContainer,
+  wear,
+  woreConditions,
+} from "../entity/inventory.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { dueOutOfFight, roundsRefusal } from "../fight/roundsHolder.ts";
 import { DEFEATED, defeatAfter, oneSideLeft } from "../fight/tracker.ts";
@@ -205,6 +212,8 @@ export function decideCounter(
     readonly calendar?: CalendarDef | null;
     /** The items module is on: a thing's durability stays within its maximum, and at 0 it is broken. */
     readonly items?: boolean;
+    /** The economy module is on: the pack's currency ids, which a purse counter must name. */
+    readonly currencies?: readonly string[];
   },
   ctx: CommitContext,
 ): Plan<CounterOutput> | Refusal {
@@ -244,6 +253,20 @@ export function decideCounter(
     ? wear(e.header, name, raw)
     : { after: raw, broke: false, mended: false };
   const after = worn.after;
+  // a purse holds an amount of a currency of the pack, never less than nothing (review m13 P3-4)
+  const currency = currencyOfKey(name);
+  if (world.currencies && currency !== null) {
+    if (!world.currencies.includes(currency))
+      return refuse(
+        "UNKNOWN_CURRENCY",
+        `The world pack names no currency “${currency}”: ${world.currencies.join(", ")}.`,
+      );
+    if (after < 0)
+      return refuse(
+        "NOT_ENOUGH_MONEY",
+        "A purse never holds less than nothing: that change would take it below 0.",
+      );
+  }
   if (Math.abs(after) > MAX_COUNTER)
     return refuse(
       "USAGE",
@@ -520,6 +543,8 @@ export function decideCondition(
       name,
       ...(lasts !== null && input.op === "add" ? { lasts } : {}),
       had: has,
+      // a container's closed or open: building the scene, as add is (review m13 P2-4)
+      ...(name === CLOSED && isContainer(e) ? { container: true } : {}),
       // what the party's world had, where a --gm change left the truth otherwise
       ...(shownBefore.held !== has ? { shownHad: shownBefore.held } : {}),
       witnesses: present,

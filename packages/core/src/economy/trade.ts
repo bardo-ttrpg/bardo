@@ -1,4 +1,4 @@
-import { slugify } from "../campaign/path.ts";
+import { madeId, slugify } from "../campaign/path.ts";
 import { MAX_COUNTER } from "../commands/counter.ts";
 import { splitId } from "../commands/give.ts";
 import { type Plan, plan, validLine } from "../commands/plan.ts";
@@ -115,11 +115,28 @@ export const quotesBetween = (
 export const purseOf = (e: Entity, currency: string) =>
   e.header.counters[purseKey(currency)] ?? 0;
 
-const notEnough = (who: Entity, need: number, have: number, c: Currency) =>
-  refuse(
-    "NOT_ENOUGH_MONEY",
-    `${who.header.id} holds ${moneyText(have, c)}, ${amountText(need - have, c)} short of ${amountText(need, c)}.`,
-  );
+/**
+ * NOT_ENOUGH_MONEY. The gap shows only for a purse that is the party's (a party character's), or
+ * in the GM's reply (--gm-reply): an NPC's purse is the GM's, so a refusal never prints what
+ * they hold (review m13 P2-3).
+ */
+const notEnough = (
+  who: Entity,
+  need: number,
+  have: number,
+  c: Currency,
+  shows: boolean,
+) =>
+  shows
+    ? refuse(
+        "NOT_ENOUGH_MONEY",
+        `${who.header.id} holds ${moneyText(have, c)}, ${amountText(need - have, c)} short of ${amountText(need, c)}.`,
+      )
+    : refuse(
+        "NOT_ENOUGH_MONEY",
+        `${who.header.id}'s purse does not hold ${amountText(need, c)} (${c.name}).`,
+        `bardo purse ${who.header.id} --gm shows it (never to the player).`,
+      );
 
 /** One purse counter an event changed. */
 export interface PurseChange {
@@ -157,6 +174,8 @@ export function decidePay(
     readonly entities: ReadonlyMap<string, Entity>;
     readonly calendar?: CalendarDef | null;
     readonly party?: readonly string[];
+    /** The GM's reply (--gm-reply): a refusal may say what an NPC holds. */
+    readonly gm?: boolean;
     readonly pack: WorldPack;
   },
   ctx: CommitContext,
@@ -213,7 +232,14 @@ export function decidePay(
     );
   const key = purseKey(c.id);
   const have = purseOf(from, c.id);
-  if (have < amount) return notEnough(from, amount, have, c);
+  if (have < amount)
+    return notEnough(
+      from,
+      amount,
+      have,
+      c,
+      world.gm === true || (world.party ?? []).includes(from.header.id),
+    );
   const got = purseOf(to, c.id);
   if (got + amount > MAX_COUNTER)
     return refuse(
@@ -325,6 +351,8 @@ export function decideTrade(
     readonly paths: ReadonlySet<string>;
     readonly calendar?: CalendarDef | null;
     readonly party?: readonly string[];
+    /** The GM's reply (--gm-reply): a refusal may say what an NPC holds. */
+    readonly gm?: boolean;
     readonly pack: WorldPack;
     /** The world data while the world module is on and the world is seeded; else null. */
     readonly world: WorldData | null;
@@ -479,7 +507,13 @@ export function decideTrade(
   const key = purseKey(paidC.id);
   const have = purseOf(who, paidC.id);
   if (input.op === "buy" && have < paid)
-    return notEnough(who, paid, have, paidC);
+    return notEnough(
+      who,
+      paid,
+      have,
+      paidC,
+      world.gm === true || (world.party ?? []).includes(who.header.id),
+    );
   const purseAfter = input.op === "buy" ? have - paid : have + paid;
   if (purseAfter > MAX_COUNTER)
     return refuse(
@@ -508,13 +542,17 @@ export function decideTrade(
     } else {
       if (world.entities.size >= MAX_ENTITIES)
         return refuse("TOO_MANY_ENTITIES");
-      const slug = slugify(good) || "goods";
-      const id =
-        !world.entities.has(slug) && !world.paths.has(`things/${slug}.md`)
-          ? slug
-          : splitId(slug, world.entities, world.paths);
+      const id = splitId(
+        slugify(good) ?? "goods",
+        ctx.seq,
+        world.entities,
+        world.paths,
+      );
       if (id === null)
-        return refuse("ID_TAKEN", `No free id is left for ${good}.`);
+        return refuse(
+          "ID_TAKEN",
+          `The id ${madeId(slugify(good) ?? "goods", ctx.seq)} is held by a file made by hand.`,
+        );
       thingId = id;
       stackNow = input.qty;
       created = true;
@@ -591,6 +629,9 @@ export function decideTrade(
       paid,
       ...(priceC.id === paidC.id ? {} : { rates: [rates.price, rates.paid] }),
       price: input.price === null ? "market" : "given",
+      // what a player line is built from (registry tradeSeen)
+      money: moneyText(total, priceC),
+      ...(priceC.id === paidC.id ? {} : { paidMoney: moneyText(paid, paidC) }),
       ...(market !== null && marketId !== null ? { at: marketId } : {}),
       stackNow,
       ...(created ? { created: true } : {}),

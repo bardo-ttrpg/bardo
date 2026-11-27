@@ -739,6 +739,34 @@ describe("M13: the setup gate for gear, items and money", () => {
     expect(
       setupGate("counter", world, { id: "ash", name: "purse.mark", set: true }),
     ).toBeNull();
+    // review m13 P2-4: closing or opening a container builds the scene, as adding it does; the
+    // value and rarity of a thing a party character carries are their starting gear. Anything
+    // else of a thing, or an NPC's door, still plays.
+    expect(
+      setupGate("condition", world, {
+        id: "chest",
+        name: "closed",
+        container: true,
+      }),
+    ).toBeNull();
+    expect(
+      setupGate("condition", world, { id: "door", name: "closed" })?.code,
+    ).toBe("SETUP_PENDING");
+    expect(
+      setupGate("set", world, {
+        id: "sword",
+        carrier: "ash",
+        keys: ["value", "rarity"],
+      }),
+    ).toBeNull();
+    expect(
+      setupGate("set", world, { id: "sword", carrier: "ash", keys: ["mood"] })
+        ?.code,
+    ).toBe("SETUP_PENDING");
+    expect(
+      setupGate("set", world, { id: "sword", carrier: "orla", keys: ["value"] })
+        ?.code,
+    ).toBe("SETUP_PENDING");
     for (const c of ["equip", "item", "pay", "buy", "sell"])
       expect(
         setupGate(

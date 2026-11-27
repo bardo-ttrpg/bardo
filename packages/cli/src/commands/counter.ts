@@ -10,6 +10,8 @@ import {
   conditionWords,
   counterView,
   counterWarnings,
+  currenciesOf,
+  DEFAULT_PACK,
   decideCondition,
   decideCounter,
   defaultEngine,
@@ -41,6 +43,7 @@ import {
   unseenText,
 } from "./shared.ts";
 import { endedLines } from "./time.ts";
+import { packOf } from "./worldLines.ts";
 
 const entityArg = Argument.String("id").pipe(
   Argument.withDescription("The character, NPC, place or thing"),
@@ -137,6 +140,9 @@ export const counter = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar } = yield* calendarOf(store);
+        const pack = isModuleOn(config, "economy")
+          ? yield* packOf(store)
+          : DEFAULT_PACK;
         const r = yield* store.commit((ctx) =>
           decideCounter(
             {
@@ -154,6 +160,9 @@ export const counter = Command.make(
               entities: map,
               calendar,
               items: isModuleOn(config, "items"),
+              ...(isModuleOn(config, "economy")
+                ? { currencies: currenciesOf(pack).map((c) => c.id) }
+                : {}),
             },
             ctx,
           ),
