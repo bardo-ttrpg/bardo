@@ -17,9 +17,26 @@ Your agent tells the story. Bardo takes care of everything else:
 - Waits to play until every question is answered and a main quest exists; building the world and creating characters (including rolling their stats) stay open meanwhile.
 - Keeps your answers in the campaign and shows your limits at the top of every scene, every session.
 
+**Safety at the table**
+
+- Your limits are a list anyone can add to at any time: lines that never appear, veils that stay off-screen. Every scene and every brief starts with them.
+- Anyone at the table can stop the game (`bardo pause`, an X-card). Nothing moves on until the table is ready: you can rewind, skip past it or add a limit first, and nobody has to say why.
+- `bardo check` warns the agent when something it wrote uses a word of one of your lines. It is a safety net, not a guarantee.
+
+**Several players**
+
+- When more than one person plays, Bardo knows who plays which character. Your names stay out of the story.
+- The spotlight: Bardo counts what each player's characters did this session and tells the agent who has had the least, so the quiet player gets a turn too.
+- Handouts: a note, a letter or a secret for one player alone. Only that player's characters learn what it says; the others see only that a handout was given.
+
+**Characters that grow**
+
+- Character creation by your rulebook's rules: Bardo rolls the dice in the open or checks your point buy, and lets you place your rolls where the rules allow.
+- Experience and levels by your rulebook's rules: Bardo adds experience, tells you when a character can advance, and applies exactly what the new level gives. The agent writes the rules in its own words; Bardo keeps no rulebook text.
+
 **Only what your game needs**
 
-- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, fights with a turn order, the world's factions, and an oracle for solo play.
+- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, fights with a turn order, the world's factions, the players at your table, and an oracle for solo play.
 - Session zero lists each module with what it is good for; you can switch one on or off at any time (`bardo module on world`), and switching one off keeps its files.
 - The agent's guide covers only the core and the modules that are on, and keeps your own notes when Bardo writes it again.
 - Campaigns made before modules keep everything they had, and Bardo upgrades them by itself. A module added later starts off.

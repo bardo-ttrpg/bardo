@@ -29,7 +29,8 @@ export type Mode =
   | "historical";
 export type ClaimState = "active" | "distrusted" | "forgotten";
 export type SourceRef = {
-  readonly kind: "event" | "character" | "file" | "observation";
+  /** `handout`: a handout taught it (its ref `<player>.<n>`), which is that player's alone. */
+  readonly kind: "event" | "character" | "file" | "observation" | "handout";
   readonly ref: string;
 };
 
@@ -58,15 +59,24 @@ export interface Claim {
   readonly believed?: string;
 }
 
+/** The stamps already worked out: every lens stamps the same names again. */
+const STAMPS_KEPT = 10_000;
+const stamps = new Map<string, string>();
+
 /**
  * The stamp a name claim stores for the name learned: 16 hex of SHA-256, case-blind, and blind to
  * the control and invisible characters output strips (review m2 r4 F2).
  */
-export const nameStamp = (name: string) =>
-  sha256Hex(stripControl(name).normalize("NFC").trim().toLowerCase()).slice(
-    0,
-    16,
-  );
+export const nameStamp = (name: string): string => {
+  const known = stamps.get(name);
+  if (known !== undefined) return known;
+  const stamp = sha256Hex(
+    stripControl(name).normalize("NFC").trim().toLowerCase(),
+  ).slice(0, 16);
+  if (stamps.size >= STAMPS_KEPT) stamps.clear();
+  stamps.set(name, stamp);
+  return stamp;
+};
 const STAMP = /^[0-9a-f]{16}$/;
 
 export type ClaimIssue =
@@ -98,7 +108,13 @@ const REFS: readonly RefKind[] = [
   "name",
   "quest",
 ];
-const SOURCES = ["event", "character", "file", "observation"] as const;
+const SOURCES = [
+  "event",
+  "character",
+  "file",
+  "observation",
+  "handout",
+] as const;
 export const MAX_ASSERTS = 500;
 
 /** A sentence that can be stored in a knowledge or session line. */
@@ -155,6 +171,13 @@ export function validateClaim(c: Claim): ClaimIssue[] {
 }
 
 export const refKey = (r: Ref) => `${r.kind}:${r.id}`;
+
+/**
+ * Whether a handout taught this claim. A handout is one player's: their characters' own views
+ * read it, the party's view (the shared screen) does not (review m12 P3-C).
+ */
+export const isHandoutClaim = (c: Pick<Claim, "source">) =>
+  c.source.kind === "handout";
 
 export const knowledgePath = (holder: string) => {
   if (!NAME.test(holder)) throw new Error("BAD_HOLDER");

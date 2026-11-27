@@ -7,6 +7,7 @@ import { clock } from "./commands/clock.ts";
 import { condition, counter } from "./commands/counter.ts";
 import { faction } from "./commands/faction.ts";
 import { fight } from "./commands/fight.ts";
+import { advance, create, xp } from "./commands/growth.ts";
 import { guide } from "./commands/guide.ts";
 import { history } from "./commands/history.ts";
 import { init } from "./commands/init.ts";
@@ -15,11 +16,13 @@ import { module } from "./commands/module.ts";
 import { move, travel } from "./commands/move.ts";
 import { name } from "./commands/name.ts";
 import { oracle } from "./commands/oracle.ts";
+import { handout, player, spotlight } from "./commands/players.ts";
 import { profile } from "./commands/profile.ts";
 import { quest } from "./commands/quest.ts";
 import { record } from "./commands/record.ts";
 import { roll } from "./commands/roll.ts";
 import { rules } from "./commands/rules.ts";
+import { limits, pause, resume } from "./commands/safety.ts";
 import { scene } from "./commands/scene.ts";
 import { session } from "./commands/session.ts";
 import { give, set } from "./commands/set.ts";
@@ -38,6 +41,9 @@ export const command = bardo.pipe(
     brief,
     searchCommand,
     setup,
+    limits,
+    pause,
+    resume,
     session,
     module,
     guide,
@@ -45,6 +51,7 @@ export const command = bardo.pipe(
     thread,
     clue,
     add,
+    create,
     scene,
     roll,
     rules,
@@ -56,6 +63,8 @@ export const command = bardo.pipe(
     fight,
     counter,
     condition,
+    xp,
+    advance,
     set,
     profile,
     bond,
@@ -63,6 +72,9 @@ export const command = bardo.pipe(
     clock,
     give,
     record,
+    player,
+    spotlight,
+    handout,
     learn,
     tell,
     distrust,

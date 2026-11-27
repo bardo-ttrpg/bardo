@@ -31,7 +31,7 @@
 // condition (prone) that no --gm change touches. Counters are left out: the next change the party
 // sees of a counter shows what a hidden change did to it (the guide says so). The mixed runs'
 // --gm checks change a counter only the GM sees (mark) beside their conditions.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Entity,
@@ -45,20 +45,10 @@ import {
   type Sight,
 } from "@bardo/core";
 import fc from "fast-check";
-import { describe, expect, it, vi } from "vitest";
-import { bardoIn, cleanup, copyExample, lines } from "./helpers.ts";
-
-const dice = vi.hoisted(() => ({ n: 1 }));
-vi.mock("node:crypto", async (importOriginal) => {
-  const real = await importOriginal<typeof import("node:crypto")>();
-  return {
-    ...real,
-    randomInt: (max: number) => {
-      dice.n = (dice.n * 48271) % 2147483647;
-      return dice.n % max;
-    },
-  };
-});
+import { beforeEach, describe, expect, it } from "vitest";
+import { bardoInAfter, cleanup, copyExample, lines } from "../helpers.ts";
+import { dice } from "./dice.ts";
+import { recordTally, type TallyName, tallyFolder } from "./tallies.ts";
 
 const PEOPLE = ["wren", "tamsin", "hollis", "vask", "mira"] as const;
 /** Anyone, most often those beside the party, so that play and the --gm changes meet. */
@@ -94,6 +84,13 @@ const truths = (dir: string) =>
         ),
       )?.[1] ?? "",
   ).join("|");
+/** Hollis's experience in the truth. */
+const hollisXp = (dir: string) =>
+  Number(
+    /\n {2}xp: (\d+)\n/.exec(
+      readFileSync(join(dir, "npcs/hollis.md"), "utf8"),
+    )?.[1] ?? 0,
+  );
 /** What the --gm changes touch. */
 const HIDDEN = ["cursed", "dazed", "hexed", "stunned"] as const;
 const GM_OPS = ["gains", "gains for 10m", "gains for 1r", "loses"] as const;
@@ -196,6 +193,31 @@ const step = fc.oneof(
     holder: fc.constantFrom("hollis", "wren"),
     attitude: fc.constantFrom("friendly", "wary", "+1"),
   }),
+  // M12: a limit added in play, and a safety stop or its end (a paused game refuses the steps
+  // after it in both runs alike)
+  fc.record({
+    kind: fc.constant("limit" as const),
+    limit: fc.constantFrom("line" as const, "veil" as const),
+  }),
+  fc.record({
+    kind: fc.constant("handout" as const),
+    player: fc.constantFrom("ana", "bo"),
+  }),
+  fc.record({
+    kind: fc.constant("xp" as const),
+    who: fc.constantFrom("wren", "tamsin"),
+  }),
+  // an NPC's advance beside the party (hollis) refuses in both twins, whatever experience the
+  // GM's nearxp gave it, and its refusal must hold none of it (review m12 P3-A). A far NPC's is
+  // a GM insertion (faradvance).
+  fc.record({
+    kind: fc.constant("advance" as const),
+    who: fc.constantFrom("wren", "tamsin", "hollis"),
+  }),
+  fc.record({
+    kind: fc.constant("pause" as const),
+    action: fc.constantFrom("pause" as const, "resume" as const),
+  }),
   // a public consequence, due soon like the GM's: its id, its fire and any deferral are the
   // party's (review m10-fixes-2 P1-1, P2-1)
   fc.record({
@@ -261,6 +283,11 @@ const gmStory = fc.constantFrom(
   { kind: "palerepute" as const },
   { kind: "palebond" as const },
   { kind: "palemember" as const },
+  // M12: an NPC's experience and advance, beside the party and far off: their counters are the
+  // GM's, and a far one's facts too
+  { kind: "farxp" as const },
+  { kind: "faradvance" as const },
+  { kind: "nearxp" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -274,7 +301,7 @@ const gmRecap = (mixed: boolean) =>
     ? `Hollis hides the ${GM_WORDS} from the party; nightshade grows there.`
     : "Nothing more happened.";
 
-const argsOf = (s: Step, second = false): string[] => {
+const argsOf = (s: Step, ids: Ids, second = false): string[] => {
   switch (s.kind) {
     case "check":
       return [
@@ -379,11 +406,23 @@ const argsOf = (s: Step, second = false): string[] => {
       ];
     case "schedule":
       return ["time", "schedule", "The bell tolls.", "--in", s.delay];
+    case "limit":
+      return ["limits", "add", s.limit, "drowning"];
+    case "handout":
+      return ["handout", s.player, "A note slipped under the door."];
+    case "xp":
+      return ["xp", s.who, "2", "--reason", "a deed"];
+    case "advance":
+      return ["advance", s.who];
+    case "pause":
+      return s.action === "pause"
+        ? ["pause", "--reason", "the GM's own note"]
+        : ["resume"];
   }
 };
 
-/** Every player and character view. */
-const VIEWS = (): string[][] => [
+/** Every player and character view, of one run (its own ids). */
+const VIEWS = (ids: Ids): string[][] => [
   ["scene"],
   ["scene", "--as", "wren"],
   ["scene", "--as", "tamsin"],
@@ -432,16 +471,39 @@ const VIEWS = (): string[][] => [
   ["bond", "hollis", "pale"],
   ["faction", "show", "pale"],
   ["search", "pale court"],
+  // M12: the limits, which are the table's; the players, the spotlight
+  ["limits"],
+  ["player"],
+  ["spotlight"],
 ];
 
 interface Ev {
   readonly seq: number;
   readonly undoes: number | null;
+  readonly undoable?: boolean;
 }
 
+/**
+ * Which test is running. A property that ran past its time keeps running after vitest moves on,
+ * in the same worker, with the same dice and the same command queue: its next command throws, so
+ * it cannot draw the next property's dice (the M12 NI40 run).
+ */
+let generation = 0;
+beforeEach(() => {
+  generation++;
+});
+
 /** One of the two runs: its campaign, and a name for each of its events that both runs share. */
-class Run {
+export class Run {
   readonly dir = copyExample();
+  readonly generation = generation;
+  /** The dice seed of the next command, set in its own turn of the queue (bardoInAfter). */
+  #seed: number | null = null;
+  /**
+   * The ids its setup gave its story material: the run's own, never a global, so a property that
+   * ran past its time and still runs cannot write another run's (the M12 NI40 run).
+   */
+  readonly ids: Ids = { thread: "", clue: "", gmClue: "" };
   readonly labels = new Map<number, string>();
   /** The last event whose sights were checked for hidden names (sightLogs). */
   namesChecked = 0;
@@ -449,13 +511,35 @@ class Run {
   readonly stack: string[] = [];
   #seen = 0;
 
+  /** The next command rolls from this seed, whatever ran between. */
+  seed(n: number) {
+    this.#seed = n;
+    return this;
+  }
+
+  /** bardoIn, stopped once its test is over, with the seed set just before the command. */
+  #bardo(args: readonly string[]) {
+    if (this.generation !== generation)
+      throw new Error("a property that ran past its time stops here");
+    const seed = this.#seed;
+    this.#seed = null;
+    return bardoInAfter(
+      () => {
+        if (seed !== null) dice.n = seed;
+      },
+      this.dir,
+      ...args,
+    );
+  }
+
   async run(label: string, args: readonly string[]) {
-    const r = await bardoIn(this.dir, ...args);
+    const r = await this.#bardo(args);
     const all = lines(join(this.dir, ".bardo/events.jsonl")) as Ev[];
     for (const e of all.slice(this.#seen)) {
       this.labels.set(e.seq, e.undoes === null ? label : `undo-${label}`);
       if (e.undoes !== null) this.stack.pop();
-      else this.stack.push(label);
+      // undo never takes back a pause or its resume (M12): they are not on the stack
+      else if (e.undoable !== false) this.stack.push(label);
     }
     this.#seen = all.length;
     return r;
@@ -598,11 +682,11 @@ class Run {
     return out;
   }
 
-  async views(views: readonly string[][] = VIEWS()) {
+  async views(views: readonly string[][] = VIEWS(this.ids)) {
     const out: string[] = [];
     for (const v of views)
       for (const j of [[], ["--json"]]) {
-        const r = await bardoIn(this.dir, ...v, ...j);
+        const r = await this.#bardo([...v, ...j]);
         out.push(
           `$ ${[...v, ...j].join(" ")}\n${this.norm(r.stdout + r.stderr)}`,
         );
@@ -613,8 +697,17 @@ class Run {
 
 const setup = async (r: Run, mixed: boolean) => {
   const must = (...args: string[]) => r.must("setup", ...args);
+  // M12: an advancement rule, there before Bardo's first change
+  writeFileSync(
+    join(r.dir, "rules/growth.md"),
+    "---\nbardo: advancement\nid: growth\nlevels:\n  - 2 at 3: counter hp +1; stat grit +1; ability knack\n  - 3 at 30: counter hp +1\n---\n",
+  );
   // M11: a faction the party knows of, which Tamsin belongs to
   await must("module", "on", "factions");
+  // M12: two players at the table
+  await must("module", "on", "players");
+  await must("player", "add", "Ana", "--plays", "wren");
+  await must("player", "add", "Bo", "--plays", "tamsin");
   await must("add", "faction", "The Red Hand", "--id", "red-hand");
   await must("faction", "join", "red-hand", "tamsin");
   await must("bond", "red-hand", "party", "wary");
@@ -696,15 +789,11 @@ const setup = async (r: Run, mixed: boolean) => {
   await rule("daze1r", "hit: target gains stunned for 1r");
   await rule("cure", "hit: target loses dazed", "hit: target loses cursed");
   // M10: a thread the party knows, a clue pointing to it, and one whose link is the GM's
-  const made = async (
-    key: keyof typeof ids,
-    field: string,
-    ...args: string[]
-  ) => {
+  const made = async (key: keyof Ids, field: string, ...args: string[]) => {
     const out = await r.run("setup", [...args, "--json"]);
     expect(out.code, out.stdout).toBe(0);
     const data = out.json?.data as Record<string, unknown> | undefined;
-    ids[key] = String(data?.[field]);
+    r.ids[key] = String(data?.[field]);
   };
   await made(
     "thread",
@@ -722,7 +811,7 @@ const setup = async (r: Run, mixed: boolean) => {
     "add",
     "A tally of debts chalked behind the bar.",
     "--points-to",
-    ids.thread,
+    r.ids.thread,
   );
   await made(
     "gmClue",
@@ -743,8 +832,12 @@ const setup = async (r: Run, mixed: boolean) => {
       );
 };
 
-/** The ids setup gives the story material it makes (the same in both runs). */
-const ids = { thread: "", clue: "", gmClue: "" };
+/** The ids setup gives the story material it makes (the same in both runs: setup checks it). */
+interface Ids {
+  thread: string;
+  clue: string;
+  gmClue: string;
+}
 /** Words only the GM's story material holds. */
 const GM_WORDS = "smugglers tunnel beneath chapel";
 
@@ -825,9 +918,12 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "A cult whisper.",
   ],
   wetsand: ["clue", "add", "Wet sand on the mill steps.", "--at", "old-mill"],
+  farxp: ["xp", "vask", "20", "--reason", `the ${GM_WORDS}`],
+  faradvance: ["advance", "vask", "--reason", `the ${GM_WORDS}`],
+  nearxp: ["xp", "hollis", "1", "--reason", `the ${GM_WORDS}`],
 };
 
-const gmArgs = (g: GmChange): string[] => {
+const gmArgs = (g: GmChange, ids: Ids): string[] => {
   if (g.kind === "condition")
     return [
       "roll",
@@ -884,15 +980,18 @@ const property = (mixed: boolean) =>
       const a = new Run();
       const b = new Run();
       try {
-        dice.n = 7;
-        await setup(a, mixed);
-        dice.n = 7;
-        await setup(b, mixed);
+        await setup(a.seed(7), mixed);
+        await setup(b.seed(7), mixed);
+        expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);
         for (const [i, { step: s, hidden }] of play.entries()) {
           // the --gm changes, in the second run only, with dice of their own
           for (const [k, g] of hidden.entries()) {
-            dice.n = 9_000 + k;
-            const ran = await b.run(`gm-${i}-${k}`, gmArgs(g));
+            // Hollis's experience stays below his first level's 3: whether he advances would
+            // tell, which is the next change a counter shows, not a leak (only his values are)
+            if (g.kind === "nearxp" && hollisXp(b.dir) + 1 >= 3) continue;
+            const ran = await b
+              .seed(9_000 + k)
+              .run(`gm-${i}-${k}`, gmArgs(g, b.ids));
             if (ran.code === 0) {
               tally.hidden++;
               if (g.kind !== "condition") tally.story++;
@@ -905,11 +1004,11 @@ const property = (mixed: boolean) =>
               await b.run(`ungm-${i}`, ["undo"]);
           }
           const json = i % 2 === 0 ? ["--json"] : [];
-          const args = [...argsOf(s), ...json];
-          dice.n = 100 + i;
-          const ra = await a.run(label, args);
-          dice.n = 100 + i;
-          const rb = await b.run(label, [...argsOf(s, true), ...json]);
+          const args = [...argsOf(s, a.ids), ...json];
+          const ra = await a.seed(100 + i).run(label, args);
+          const rb = await b
+            .seed(100 + i)
+            .run(label, [...argsOf(s, b.ids, true), ...json]);
           const what = `step ${i}: ${args.join(" ")}`;
           expect(rb.code, what).toBe(ra.code);
           expect(b.norm(rb.stdout + rb.stderr), what).toBe(
@@ -1263,56 +1362,57 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after(TIME, { kind: "profile" }),
       plain(UNDO),
     ],
+  ], // M12: an NPC's advance refusal holds none of the experience the GM gave it, nor its level
+  // (review m12 P3-A)
+  [
+    [
+      after(
+        { kind: "advance", who: "hollis" },
+        { kind: "nearxp" },
+        { kind: "nearxp" },
+      ),
+      plain({ kind: "advance", who: "hollis" }),
+      plain(UNDO),
+      after({ kind: "advance", who: "hollis" }, { kind: "nearxp" }),
+    ],
+  ],
+  // the M12 NI40 counterexample: the check's die differed between the twins, because a property
+  // that ran past its time still rolled from the same dice between the seed and the check (the
+  // seed is now set in the command's own turn, and such a property stops: Run)
+  [
+    [
+      after({ kind: "xp", who: "wren" }, { kind: "thread" }),
+      after(
+        { kind: "thread", action: "reopen" },
+        gm("hollis", "gains for 1r", "dazed"),
+      ),
+      after({ kind: "believe", who: "tamsin" }, { kind: "quest" }),
+      after(
+        { kind: "schedule", delay: "20m" },
+        gm("wren", "gains for 10m", "cursed"),
+      ),
+      after(
+        { kind: "check", rule: "hexmark", target: "tamsin" },
+        gm("hollis", "loses", "hexed"),
+      ),
+      plain({ kind: "handout", player: "ana" }),
+    ],
   ],
 ];
 
 /**
- * How long a property may take: each of its plays at several times what one takes beside the
- * other test files, so a hang fails within minutes at the default run count, and more runs get
- * more time (review m10-fixes-8 P3-4).
+ * How long a part of a property may take: each of its plays at three times the longest one takes
+ * beside the other test files under pnpm check, so a hang fails within minutes, a busy machine
+ * does not, and more runs get more time (review m10-fixes-8 P3-4, perf-log P2-2).
  */
-export const budget = (plays: number, perPlay: number) =>
+const budget = (plays: number, perPlay: number) =>
   Math.max(5 * 60_000, plays * perPlay);
-/** A generous time for one play of the first two properties, and of the unseen-detail one. */
-export const PLAY_MS = 25_000;
-export const UNSEEN_PLAY_MS = 50_000;
-
-describe("no player view tells what a --gm change did (noninterference)", () => {
-  const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
-  it(
-    "--gm checks that only add and remove conditions (property)",
-    async () => {
-      tally.hidden = tally.diverged = tally.story = tally.fired = 0;
-      sights.read = 0;
-      // fast-check counts the examples among numRuns: every pinned play runs, then `runs` random ones
-      await fc.assert(property(false), {
-        numRuns: runs + EXAMPLES.length,
-        examples: EXAMPLES,
-      });
-      expect(tally.hidden).toBeGreaterThan(0);
-      expect(tally.story).toBeGreaterThan(0);
-      expect(tally.diverged).toBeGreaterThan(0);
-      expect(tally.fired).toBeGreaterThanOrEqual(5);
-      expect(sights.read).toBeGreaterThan(0);
-    },
-    budget(runs + EXAMPLES.length, PLAY_MS),
-  );
-  it(
-    "--gm checks that also change a counter only the GM sees (property)",
-    async () => {
-      tally.hidden = tally.diverged = tally.story = 0;
-      sights.read = 0;
-      await fc.assert(property(true), {
-        numRuns: Math.ceil(runs / 2) + EXAMPLES.length,
-        examples: EXAMPLES,
-      });
-      expect(tally.hidden).toBeGreaterThan(0);
-      expect(tally.diverged).toBeGreaterThan(0);
-      expect(sights.read).toBeGreaterThan(0);
-    },
-    budget(Math.ceil(runs / 2) + EXAMPLES.length, PLAY_MS),
-  );
-});
+/**
+ * Three times the longest a play took under pnpm check (perf-log): some 16 s for the --gm twins
+ * and the direct ones, some 46 s for the unseen-detail twins (twice what they took at load 35).
+ */
+const PLAY_MS = 48_000;
+const UNSEEN_PLAY_MS = 140_000;
 
 // Review m10-fixes-6: unseen-detail noninterference. Twins play the same random steps, and differ
 // only in details no party member perceives: where an NPC starts and where he goes, out of the
@@ -2184,8 +2284,8 @@ type Mixed = (
 };
 
 /** The views this property compares: the first's, and searches for its own words. */
-const UNSEEN_VIEWS = (): string[][] => [
-  ...VIEWS(),
+const UNSEEN_VIEWS = (ids: Ids): string[][] => [
+  ...VIEWS(ids),
   ...[
     "fen",
     "moor",
@@ -2311,8 +2411,6 @@ const FAR_PAIR = new Set<UnseenEvent>([
   "far-tell",
 ]);
 const FAR_START = ["fight", "start", "orla", "bram", "--order", "bram,orla"];
-/** The share of unseen steps both twins must take. */
-const UNSEEN_TOOK_AT_LEAST = 0.6;
 
 const unseenPlay = async (play: readonly Mixed[]) => {
   const a = new Run();
@@ -2322,10 +2420,10 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       [a, "a"],
       [b, "b"],
     ] as const) {
-      dice.n = 7;
-      await setup(r, false);
+      await setup(r.seed(7), false);
       await unseenSetup(r, t);
     }
+    expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);
     let keep = false;
     // the second twin's own changes to Orla and Bram stay at the moor: once one is made, a walk
     // in there would show the party a difference that is no longer unseen
@@ -2349,8 +2447,10 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         if (!stillUnseen(b.dir, h)) continue;
         // what Orla and Bram do far off is seen once Wren has walked in on them
         if (FAR_PAIR.has(h) && (farSeen(a.dir) || farSeen(b.dir))) continue;
-        dice.n = 9_000 + k;
-        if ((await b.run(`gm-${i}-${k}`, UNSEEN_ARGS[h])).code === 0) {
+        if (
+          (await b.seed(9_000 + k).run(`gm-${i}-${k}`, UNSEEN_ARGS[h])).code ===
+          0
+        ) {
           tally.hidden++;
           if (FAR_PAIR.has(h)) moorChanged = true;
         }
@@ -2362,11 +2462,9 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       }
       const json = i % 2 === 0 ? ["--json"] : [];
       if (m.step) {
-        const args = [...argsOf(m.step), ...json];
-        dice.n = 100 + i;
-        const ra = await a.run(label, args);
-        dice.n = 100 + i;
-        const rb = await b.run(label, args);
+        const args = [...argsOf(m.step, a.ids), ...json];
+        const ra = await a.seed(100 + i).run(label, args);
+        const rb = await b.seed(100 + i).run(label, args);
         const what = `step ${i}: ${args.join(" ")}`;
         expect(rb.code, what).toBe(ra.code);
         expect(b.norm(rb.stdout + rb.stderr), what).toBe(
@@ -2396,7 +2494,7 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         ] as const) {
           if (m.unseen.kind === "bram-behind")
             await r.must(`u${i}`, "fight", "leave", "bram");
-          dice.n = 100 + i;
+          r.seed(100 + i);
           const args = [
             ...(m.unseen.kind === "bram-behind"
               ? behind(r.dir)
@@ -2458,13 +2556,11 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         if (!farIn(b.dir)) {
           // a fight a party member would see is one the first twin has too
           const both = f.both || farSeen(b.dir);
-          dice.n = 9_500;
-          const fb = await b.run(`gm-${i}-fight`, FAR_START);
+          const fb = await b.seed(9_500).run(`gm-${i}-fight`, FAR_START);
           if (fb.code === 0) {
             unseenTally.fights++;
             if (both) {
-              dice.n = 9_500;
-              const fa = await a.run(`gm-${i}-fight`, FAR_START);
+              const fa = await a.seed(9_500).run(`gm-${i}-fight`, FAR_START);
               expect(fa.code, `step ${i}: the far fight in both`).toBe(0);
             }
           }
@@ -2491,11 +2587,14 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         }
         keep = f.keep;
       }
-      const what = `step ${i}: ${m.step ? argsOf(m.step).join(" ") : m.unseen.kind}${farIn(b.dir) ? " (a far fight runs)" : ""}`;
+      const what = `step ${i}: ${m.step ? argsOf(m.step, a.ids).join(" ") : m.unseen.kind}${farIn(b.dir) ? " (a far fight runs)" : ""}`;
       const [sa, sb] = [a.sightLogs(), b.sightLogs()];
       for (const [j, v] of sa.entries()) expect(sb[j], what).toBe(v);
       const [va, vb] = sights.views
-        ? [await a.views(UNSEEN_VIEWS()), await b.views(UNSEEN_VIEWS())]
+        ? [
+            await a.views(UNSEEN_VIEWS(a.ids)),
+            await b.views(UNSEEN_VIEWS(b.ids)),
+          ]
         : [[], []];
       for (const [j, v] of va.entries()) expect(vb[j], what).toBe(v);
     }
@@ -2884,81 +2983,131 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
   ],
 ];
 
-describe("no player view tells what no party member perceived (unseen-detail noninterference)", () => {
-  const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
-  it(
-    "twins that differ only in unseen details read alike in every player view (property)",
+/** The random plays of each property in all (NONINTERFERENCE_RUNS, default 8), shared among its files. */
+const RUNS = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
+
+/** Which of a property's files this is: part `k` of `n` plays that share of its plays. */
+export interface Part {
+  readonly k: number;
+  readonly n: number;
+}
+/** Part k of n of a count, or of a list: the n parts make up the whole. */
+const share = (total: number, { k, n }: Part) =>
+  Math.floor((total * (k + 1)) / n) - Math.floor((total * k) / n);
+const slice = <T>(xs: readonly T[], { k, n }: Part) =>
+  xs.slice(
+    Math.floor((xs.length * k) / n),
+    Math.floor((xs.length * (k + 1)) / n),
+  );
+
+const unseenExamples = (p: Part) =>
+  slice(UNSEEN_EXAMPLES, p).map(([play]) => [
+    play.map((m) => ({
+      what: m.step ? { step: m.step } : { unseen: m.unseen },
+      hidden: m.hidden,
+      v: m.v ?? 0,
+      fight: m.fight ?? null,
+    })),
+  ]) as never as [unknown][];
+
+/**
+ * One part of a property: its share of the pinned plays (`examples`) and of the random ones, as
+ * one test. Each part must compare some sights; what all of a property's parts tallied together
+ * is checked once they have all run (tallies.ts).
+ */
+const playPart = (
+  property: TallyName,
+  title: string,
+  p: Part,
+  random: number,
+  examples: readonly unknown[],
+  run: (numRuns: number) => Promise<void>,
+  perPlay: number,
+) => {
+  const plays = random + examples.length;
+  it.skipIf(plays === 0)(
+    `${title} (property, part ${p.k + 1} of ${p.n})`,
     async () => {
-      tally.hidden = tally.story = 0;
+      tallyFolder();
+      tally.hidden = tally.diverged = tally.story = tally.fired = 0;
       sights.read = 0;
       unseenTally.tried = unseenTally.took = unseenTally.fights = 0;
       unseenTally.rounds = unseenTally.walkIns = unseenTally.replies = 0;
-      await fc.assert(unseenProperty(), {
-        numRuns: runs + UNSEEN_EXAMPLES.length,
-        examples: UNSEEN_EXAMPLES.map(([p]) => [
-          p.map((m) => ({
-            what: m.step ? { step: m.step } : { unseen: m.unseen },
-            hidden: m.hidden,
-            v: m.v ?? 0,
-            fight: m.fight ?? null,
-          })),
-        ]) as never,
-      });
-      expect(tally.story).toBeGreaterThan(0);
-      expect(tally.hidden).toBeGreaterThan(0);
+      // fast-check counts the examples among numRuns: every pinned play runs, then the random ones
+      await run(plays);
       expect(sights.read).toBeGreaterThan(0);
-      // a play that refused every unseen step would compare nothing worth comparing
-      expect(unseenTally.took).toBeGreaterThanOrEqual(
-        Math.ceil(unseenTally.tried * UNSEEN_TOOK_AT_LEAST),
-      );
-      // the pinned plays begin two; random plays more
-      expect(unseenTally.fights).toBeGreaterThanOrEqual(2);
-      // and run rounds no party member sees, and Wren walks in on one (m10-fixes-8 P3-3)
-      expect(unseenTally.rounds).toBeGreaterThanOrEqual(4);
-      expect(unseenTally.walkIns).toBeGreaterThanOrEqual(1);
-      expect(unseenTally.replies).toBeGreaterThanOrEqual(1);
+      recordTally(property, p, {
+        ...tally,
+        ...unseenTally,
+        sights: sights.read,
+      });
     },
-    budget(runs + UNSEEN_EXAMPLES.length, UNSEEN_PLAY_MS),
+    budget(plays, perPlay),
   );
-});
+};
+
+/** No player view tells what a --gm change did; `mixed`: the --gm checks also change a counter only the GM sees. */
+export const gmPart = (mixed: boolean, p: Part) =>
+  describe("no player view tells what a --gm change did (noninterference)", () => {
+    const examples = slice(EXAMPLES, p);
+    playPart(
+      mixed ? "gm-counter" : "gm-only",
+      mixed
+        ? "--gm checks that also change a counter only the GM sees"
+        : "--gm checks that only add and remove conditions",
+      p,
+      share(mixed ? Math.ceil(RUNS / 2) : RUNS, p),
+      examples,
+      (numRuns) => fc.assert(property(mixed), { numRuns, examples }),
+      PLAY_MS,
+    );
+  });
+
+export const unseenPart = (p: Part) =>
+  describe("no player view tells what no party member perceived (unseen-detail noninterference)", () => {
+    const examples = unseenExamples(p);
+    playPart(
+      "unseen",
+      "twins that differ only in unseen details read alike in every player view",
+      p,
+      share(RUNS, p),
+      examples,
+      (numRuns) =>
+        fc.assert(unseenProperty(), { numRuns, examples: examples as never }),
+      UNSEEN_PLAY_MS,
+    );
+  });
 
 // ADR 0007: every player view is built from its viewer's sights alone, so twins that give every
 // viewer the same sights read alike by construction. The plays above also compare the sights at
 // every step; this property plays the same twins (the --gm ones and the unseen-detail ones) and
 // compares only the sights, for the party and each character, after every step, so it runs more
 // plays in the same time. Each play must compare some sights, so it cannot pass empty.
-describe("twins give every viewer the same sights (direct noninterference)", () => {
-  const runs = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
-  it(
-    "--gm twins and unseen-detail twins: equal sights for every viewer after every step (property)",
-    async () => {
+export const directPart = (twins: "gm" | "unseen", p: Part) =>
+  describe("twins give every viewer the same sights (direct noninterference)", () => {
+    const gm = slice(EXAMPLES, p);
+    const unseen = unseenExamples(p);
+    const run = async (numRuns: number) => {
       sights.views = false;
       try {
-        sights.read = 0;
-        await fc.assert(property(true), {
-          numRuns: runs + EXAMPLES.length,
-          examples: EXAMPLES,
-        });
-        expect(sights.read).toBeGreaterThan(0);
-        const gm = sights.read;
-        sights.read = 0;
-        await fc.assert(unseenProperty(), {
-          numRuns: runs + UNSEEN_EXAMPLES.length,
-          examples: UNSEEN_EXAMPLES.map(([p]) => [
-            p.map((m) => ({
-              what: m.step ? { step: m.step } : { unseen: m.unseen },
-              hidden: m.hidden,
-              v: m.v ?? 0,
-              fight: m.fight ?? null,
-            })),
-          ]) as never,
-        });
-        expect(sights.read).toBeGreaterThan(0);
-        expect(gm).toBeGreaterThan(0);
+        if (twins === "gm")
+          await fc.assert(property(true), { numRuns, examples: gm });
+        else
+          await fc.assert(unseenProperty(), {
+            numRuns,
+            examples: unseen as never,
+          });
       } finally {
         sights.views = true;
       }
-    },
-    budget(2 * runs + EXAMPLES.length + UNSEEN_EXAMPLES.length, PLAY_MS),
-  );
-});
+    };
+    playPart(
+      twins === "gm" ? "direct-gm" : "direct-unseen",
+      `${twins === "gm" ? "--gm twins" : "unseen-detail twins"}: equal sights for every viewer after every step`,
+      p,
+      share(RUNS, p),
+      twins === "gm" ? gm : unseen,
+      run,
+      PLAY_MS,
+    );
+  });

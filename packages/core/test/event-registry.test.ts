@@ -33,6 +33,10 @@ const M10_WORDS =
 const M11_WORDS =
   "profile bond bonds toward attitude hostile unfriendly wary neutral friendly loyal devoted faction factions member members rank reputation towardname bondline bondunchanged profilenotes memberof memberline memberunchanged factionlist factionid factionname factionmembers factionbonds factionreputation full clocklist clockid clockname clockvalue clocksegments clockfull clockevery clockquest clockthread clockfaction clockline clockticks questclocks threadclocks factionclocks";
 
+// The words M12 (safety, advancement, creation by rule, and the players module) added.
+const M12_WORDS =
+  "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused advanceline create placeable madestats pointsspent pointsbudget creationhint player players spotlight handout playeraction playername playerid playscharacters playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno";
+
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
     expect([...PROTOCOL_WORDS].sort()).toEqual(
@@ -43,6 +47,7 @@ describe("protocol words", () => {
         ...M9_WORDS.split(" "),
         ...M10_WORDS.split(" "),
         ...M11_WORDS.split(" "),
+        ...M12_WORDS.split(" "),
       ].sort(),
     );
   });
@@ -174,9 +179,13 @@ describe("what consumers ask the registry instead of an event's command (review 
   });
   it("names the events that change facts and the ones that take people places", () => {
     expect(having((k) => k.facts !== undefined)).toEqual([
+      // M12: an advance changes stats and abilities, which are facts
+      "advance/*",
       "bond/*",
       "clock/add",
       "clock/tick",
+      // M12: placing rolled values changes the stats, which are facts
+      "create/assign",
       "faction/join",
       "faction/leave",
       "set/*",

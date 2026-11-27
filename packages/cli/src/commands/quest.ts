@@ -18,6 +18,7 @@ import {
   questStatusLabel,
   questView,
   refuse,
+  viewClaims,
 } from "@bardo/core";
 import { Effect, type Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -63,10 +64,18 @@ const partyClaims = (store: Store) =>
   Effect.gen(function* () {
     const config = yield* store.config;
     const { map } = yield* store.entities;
-    const ids = new Set<string>();
+    const known = new Map<string, readonly Claim[]>();
     for (const id of lensViewers({ kind: "party" }, config, map))
-      for (const c of (yield* store.knowledge(id)).claims) ids.add(c.id);
-    return ids;
+      known.set(id, (yield* store.knowledge(id)).claims);
+    // the party's claims as its view holds them (viewClaims): no handout's
+    return new Set(
+      viewClaims(
+        { kind: "party" },
+        config,
+        map,
+        (id) => known.get(id) ?? [],
+      ).map((c) => c.id),
+    );
   });
 
 const changedText = (o: QuestChangeOutput) => {

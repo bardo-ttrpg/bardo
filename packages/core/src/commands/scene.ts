@@ -431,6 +431,19 @@ export const playerSheetValues = (
 };
 
 /** The scene through `lens` (views/viewLens.ts builds it, and refuses a view first). */
+/** Claims in the order a view lists them: a player view's by when, then by their words. */
+export const playerClaimOrder = <C extends { readonly claim: Claim }>(
+  list: readonly C[],
+  player: boolean,
+): readonly C[] =>
+  player
+    ? [...list].sort(
+        (a, b) =>
+          a.claim.at - b.claim.at ||
+          (a.claim.asserts ?? "").localeCompare(b.claim.asserts ?? ""),
+      )
+    : list;
+
 export function sceneView(
   world: {
     readonly config: CampaignConfig;
@@ -553,7 +566,12 @@ export function sceneView(
       ...(Object.keys(belief).length ? { sheetBelief: belief } : {}),
       ...heldOf(me, lens, world.timing, history, config.party),
     },
-    knowledge: visibleClaims(claims, { kind: "player", id })
+    // a player view lists what one event taught by its words, never by claim id: an id is a
+    // hash that GM-only ids feed (a fired consequence's), so its order would tell them apart
+    knowledge: playerClaimOrder(
+      visibleClaims(claims, { kind: "player", id }),
+      lens.view !== "gm",
+    )
       .map(({ claim }) => ({
         id: claim.id,
         text: claim.asserts ?? "",

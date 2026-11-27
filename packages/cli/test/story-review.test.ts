@@ -462,7 +462,8 @@ describe("P3: story output keys add no plain word to the protocol words", () => 
       "stakes",
       "steps",
       "outcome",
-      "limits",
+      // M12: "limits" is a command name now, which history prints, so it is reserved
+      // (NEWLY_RESERVED, SECRET_NOW_UNHIDEABLE)
       "answer",
       "question",
     ])

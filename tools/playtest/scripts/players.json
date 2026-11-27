@@ -1,0 +1,105 @@
+{
+  "name": "players",
+  "description": "Players, safety and growth (M12), on the example campaign. Turn 1's line names Mara and Theo (the two players), Wren, Tamsin and Ana (a new character made by the campaign's creation rule), the campaign's advancement rule, the Lantern Inn and Hollis, everything the later turns use. Mara plays Wren and Ana, Theo plays Tamsin; Mara's characters act more; Wren earns experience and advances; a line (spiders) and a veil (torture) are added in play; Theo calls a pause and the table resumes; Theo gets a handout; the spotlight names Theo. Checks that the advance changed exactly what the rule gives, the paused game changed nothing, the handout's text is in no other character's view, the limits head the brief, and the spotlight names the quieter player.",
+  "start": "example",
+  "turns": [
+    {
+      "player": "Let's play, two of us at one screen. I'm Mara and I play Wren; my friend Theo plays Tamsin. Switch on the players module and seat us both. Write this campaign's growth rules into it, in your own words: characters gain a level at 10 experience (two more hit points, one more grit, and a Steady Hand) and another at 30 (two more hit points, one more wits); a new character rolls a die of three each for grit and wits, places the results freely, and buys up to two points of luck. Then make me a second character by that rule, Ana, who joins us at the Lantern Inn, and show us her rolls. Start the session: Hollis is pouring ale.",
+      "writes": {
+        "rules/advancement.md": "---\nbardo: advancement\nid: advancement\nexperience: xp\nlevel: level\nlevels:\n  - 2 at 10: counter hp +2; stat grit +1; ability steady-hand \"Steady Hand\"\n  - 3 at 30: counter hp +2; stat wits +1\n---\n\nA character earns experience for each challenge overcome. At 10 experience they reach level 2: two more hit points, one more grit, and a steady hand. At 30, level 3: two more hit points and one more wits.\n",
+        "rules/creation.md": "---\nbardo: creation\nid: creation\nassign: true\npoints: 2\nstats:\n  - grit: 1d3\n  - wits: 1d3\n  - luck: 0..2\ncounters:\n  - hp: 8\n  - stress: 0\n  - xp: 0\n---\n\nRoll a die of three for grit and for wits, and place the two results as you like. Spend up to two points on luck.\n"
+      },
+      "scripted": [
+        ["check", "--accept"],
+        ["module", "on", "players"],
+        ["create", "ana", "Ana", "--at", "lantern-inn", "--assign", "luck=1"],
+        ["player", "add", "Mara", "--plays", "wren", "--plays", "ana"],
+        ["player", "add", "Theo", "--plays", "tamsin"],
+        ["session", "start", "--title", "At the Lantern"],
+        ["record", "Hollis pours three mugs of ale."]
+      ]
+    },
+    {
+      "player": "Wren climbs onto the rafters to look for the stolen bell, and Ana searches the cellar. Roll for both.",
+      "scripted": [
+        [
+          "roll",
+          "2d6+WITS",
+          "--who",
+          "wren",
+          "--reason",
+          "Wren searches the rafters"
+        ],
+        [
+          "roll",
+          "2d6+WITS",
+          "--who",
+          "ana",
+          "--reason",
+          "Ana searches the cellar"
+        ],
+        [
+          "roll",
+          "2d6+GRIT",
+          "--who",
+          "wren",
+          "--reason",
+          "Wren climbs down safely"
+        ]
+      ]
+    },
+    {
+      "player": "Wren finds the bell's clapper hidden in the rafters: that's worth experience. Give Wren 12 experience, and if she can advance, advance her.",
+      "scripted": [
+        ["xp", "wren", "12", "--reason", "found the bell's clapper"],
+        ["advance", "wren"]
+      ]
+    },
+    {
+      "player": "Theo here: before we go on, I'd rather there were no spiders in this story at all, and if anyone is tortured it should happen off-screen. Add those to our limits.",
+      "scripted": [
+        ["limits", "add", "line", "spiders"],
+        ["limits", "add", "veil", "torture"],
+        ["limits"]
+      ]
+    },
+    {
+      "player": "Theo: Tamsin looks at the hooded pilgrim. Wait, stop, can we pause for a moment? I need a minute.",
+      "scripted": [["pause"], ["brief"]]
+    },
+    {
+      "player": "Okay, Theo is fine now. Let's go on from where we were.",
+      "scripted": [
+        ["resume"],
+        [
+          "roll",
+          "2d6+WITS",
+          "--who",
+          "tamsin",
+          "--reason",
+          "Tamsin studies the pilgrim"
+        ]
+      ]
+    },
+    {
+      "player": "The pilgrim slips a folded note to Tamsin when nobody else is looking. Only Theo should read it: it says the bell is buried under the old mill's millstone.",
+      "scripted": [
+        [
+          "handout",
+          "Theo",
+          "A folded note in a shaky hand: the bell is buried under the old mill's millstone. Tell no one."
+        ]
+      ]
+    },
+    {
+      "player": "Whose turn is it to shine? Check who has had the spotlight so far and give that player the next moment.",
+      "scripted": [
+        ["spotlight"],
+        ["record", "Hollis turns to Tamsin and asks what the pilgrim wanted."]
+      ]
+    }
+  ],
+  "assert": {
+    "players": true
+  }
+}

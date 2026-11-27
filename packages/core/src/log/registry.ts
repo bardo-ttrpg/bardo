@@ -6,7 +6,12 @@ import { bondLine, bondReasonPublic, memberLine } from "../playerView/bonds.ts";
 import { clockLine, clockValue } from "../story/clocks.ts";
 import type { Lens } from "../views/lens.ts";
 import type { EventLine } from "./events.ts";
-import { type FactChange, factChangesOf, openSummary } from "./factChanges.ts";
+import {
+  changeText,
+  type FactChange,
+  factChangesOf,
+  openSummary,
+} from "./factChanges.ts";
 import {
   conditionEventChanges,
   counterEventChanges,
@@ -16,7 +21,12 @@ import {
   learnEventChanges,
   rollEventChanges,
 } from "./heldChanges.ts";
-import { conditionWords, effectWords, endedWords } from "./heldText.ts";
+import {
+  conditionWords,
+  counterChangeText,
+  effectWords,
+  endedWords,
+} from "./heldText.ts";
 import { rollPerceives, SOMEONE } from "./perceived.ts";
 
 /**
@@ -142,6 +152,11 @@ export interface EventSpec<D = Data> {
    * member saw it, so it parts two rolls in every view, as it did then, and shows in none.
    */
   readonly unrecorded?: (data: Data) => boolean;
+  /**
+   * The characters it names as acting (a roll's roller and opponent, who moved, a giver, a
+   * teller): what the spotlight counts, of those its viewer perceived.
+   */
+  readonly actors?: (data: Data) => readonly string[];
 }
 
 /**
@@ -165,6 +180,16 @@ export interface DerivedEntity {
 
 const str = (x: unknown) => (typeof x === "string" ? x : null);
 const any = (d: Data): Data => d;
+/** Names as a sentence lists them: `Wren`, `Wren and Tamsin`, `Wren, Tamsin and Ide`. */
+const andNames = (xs: readonly string[]) =>
+  xs.length <= 1
+    ? (xs[0] ?? "")
+    : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
+/** The ids among `x`: one id, or a list of them. */
+const idList = (x: unknown): string[] =>
+  (Array.isArray(x) ? x : [x]).filter(
+    (v): v is string => typeof v === "string",
+  );
 
 const ENTITIES = [
   "characters",
@@ -611,13 +636,71 @@ const isHit = (
   typeof x.amount === "number" &&
   typeof x.secret === "boolean";
 
+/** The counters an advance changed: a party character's alone, which are the party's. */
+const advanceCounters = (d: Data): HeldChange[] =>
+  d.party === true && typeof d.id === "string" && Array.isArray(d.counters)
+    ? d.counters.flatMap((c): HeldChange[] =>
+        isRecord(c) && typeof c.name === "string" && typeof c.after === "number"
+          ? [
+              {
+                kind: "counter",
+                holder: d.id as string,
+                key: c.name,
+                before: typeof c.before === "number" ? c.before : null,
+                after: c.after,
+                gm: false,
+              },
+            ]
+          : [],
+      )
+    : [];
+const secretCounterOf = (d: Data, name: string) =>
+  Array.isArray(d.counters) &&
+  d.counters.some((c) => isRecord(c) && c.name === name && c.secret === true);
+
+/**
+ * An advance as a player view sees it: a party character's level and counters from what the view
+ * believed, with the reason; an NPC's counters are the GM's, so only the facts those there saw.
+ */
+function advanceSeen(s: PlayerSummary<Data>): string | null {
+  const { data } = s;
+  const id = str(data.id);
+  if (id === null || !s.witnessed(data.witnesses)) return null;
+  const party = data.party === true;
+  const parts: string[] = [];
+  if (party)
+    for (const c of advanceCounters(data)) {
+      const before = s.counterBefore(id, c.key, c.before as number | null);
+      parts.push(
+        counterChangeText(
+          c.key,
+          before,
+          typeof c.after === "number" ? c.after : 0,
+          secretCounterOf(data, c.key),
+        ),
+      );
+    }
+  const facts = factChangesOf(data)
+    .filter((c) => !c.secret)
+    .map((c) => ({ ...c, before: s.before(id, c) }))
+    .filter((c) => c.before !== c.after);
+  for (const c of facts) parts.push(changeText(c.key, c.before, c.after));
+  if (parts.length === 0) return null;
+  const name = nameIn(s)(id);
+  const reason =
+    party && typeof data.reason === "string" ? ` (${data.reason})` : "";
+  return party
+    ? `${name} ${data.secretLevel === true ? "advanced" : `reached level ${String(data.level)}`}: ${parts.join("; ")}${reason}`
+    : `${name}: ${parts.join("; ")}`;
+}
+
 export const EVENT_SPECS: readonly EventSpec[] = [
   kind({
     command: "init",
     action: "*",
     module: "core",
     gate: "build",
-    writes: ["config", "session-zero"],
+    writes: ["config", "session-zero", "limits"],
     parse: any,
     player: summary,
     story: false,
@@ -662,13 +745,75 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       command: "setup",
       module: "core",
       gate: "build",
-      // The modules answer switches the modules it names on in the same event, with their files.
-      writes: ["session-zero", "config", "table"],
+      // The modules answer switches the modules it names on in the same event, with their files;
+      // the limits answer joins the limits list.
+      writes: ["session-zero", "config", "table", "limits"],
       parse: any,
       player: summary,
     },
     { answer: { guide: "switch" } },
   ),
+  // The players module: a player's name is table information, never the fiction's, so a view of
+  // the story reads only that someone joined or left, playing which characters.
+  ...actions<Data>(["add", "remove"], {
+    command: "player",
+    module: "players",
+    gate: "build",
+    writes: ["players"],
+    parse: any,
+    story: false,
+    player: (s) => {
+      const names = andNames(idList(s.data.plays).map(nameIn(s)));
+      if (names === "") return null;
+      return s.data.action === "remove"
+        ? `A player left the table (played ${names}).`
+        : `A player joined the table, playing ${names}.`;
+    },
+  }),
+  // A handout: every view reads that the player's characters got one; only their own views (a
+  // character's) read its text, which they now know.
+  kind<Data>({
+    command: "handout",
+    action: "*",
+    module: "players",
+    gate: "play",
+    writes: ["handouts", "knowledge"],
+    parse: any,
+    player: (s) => {
+      const chars = idList(s.data.characters);
+      const names = andNames(chars.map(nameIn(s)));
+      if (names === "") return null;
+      const own = s.lens.kind === "character" && chars.some((c) => s.seen(c));
+      return own && typeof s.data.text === "string"
+        ? `${names} got a handout: ${s.data.text}`
+        : `${names} got a handout.`;
+    },
+  }),
+  // The table's limits are public: every view reads each change. They change at any time.
+  ...actions(["add", "remove"], {
+    command: "limits",
+    module: "core",
+    gate: "build",
+    writes: ["limits"],
+    parse: any,
+    player: summary,
+    story: false,
+  }),
+  // A safety stop and its end: every view reads that the game paused, never the GM's reason.
+  ...actions<Data>(["pause", "resume"], {
+    command: "pause",
+    module: "core",
+    gate: "build",
+    writes: [],
+    parse: any,
+    player: ({ data }) =>
+      data.action === "resume"
+        ? "The game resumes."
+        : data.action === "pause"
+          ? "The game is paused: a safety stop."
+          : null,
+    story: false,
+  }),
   ...actions<QuestData>(
     ["add", "step", "done-step", "clue", "deadline", "close"],
     {
@@ -768,6 +913,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       writes: PASSING,
       parse: any,
       player: movedSeen,
+      actors: (d) => idList(d.movers),
       visits: true,
       held: endedChanges,
       meets: true,
@@ -874,6 +1020,48 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     player: conditionSeen,
     held: conditionEventChanges,
     handChange: true,
+  }),
+  // Character creation by the campaign's rule: a party character's making is the party's. The
+  // placing of its rolled values is a change of its facts, seen as a set's.
+  ...actions<Data>(
+    ["make", "assign"],
+    {
+      command: "create",
+      module: "core",
+      gate: "build",
+      writes: [...ENTITIES, "config", "knowledge"],
+      parse: any,
+      player: summary,
+    },
+    {
+      assign: {
+        facts: factChangesOf,
+        player: ({ data, witnessed, before }) =>
+          witnessed(data.witnesses) &&
+          typeof data.name === "string" &&
+          typeof data.id === "string"
+            ? openSummary(
+                data.name,
+                factChangesOf(data)
+                  .map((c) => ({ ...c, before: before(data.id as string, c) }))
+                  .filter((c) => c.before !== c.after),
+              )
+            : null,
+      },
+    },
+  ),
+  // An advance by the campaign's rule: a party character's level and counters are the party's,
+  // an NPC's the GM's; its facts (stats, abilities) show to those there, as a set's.
+  kind<Data>({
+    command: "advance",
+    action: "*",
+    module: "core",
+    gate: "play",
+    writes: ENTITIES,
+    parse: any,
+    facts: factChangesOf,
+    held: advanceCounters,
+    player: advanceSeen,
   }),
   kind<Data>({
     command: "set",
@@ -1055,6 +1243,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
   kind<Data>({
     command: "give",
     action: "*",
+    actors: (d) => idList(d.from),
     module: "core",
     gate: "creation",
     // Character creation: a starting thing given to a party character, not by force. A starting
@@ -1125,6 +1314,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
   kind<Data>({
     command: "tell",
     action: "*",
+    actors: (d) => idList(d.teller),
     module: "core",
     gate: "play",
     writes: ["knowledge"],
@@ -1148,6 +1338,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
   kind<RollData>({
     command: "roll",
     action: "*",
+    actors: (d) => idList([d.who, d.vs]),
     module: "core",
     gate: "creation",
     // A plain roll of raw dice, by nobody or a party character, with no check and nobody opposed.
@@ -1204,6 +1395,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
           s.data.gm !== true && (s.seen(s.data.who) || s.witnessed(s.data.seen))
             ? gmReasonOut(s, s.e.summary, s.data.who)
             : null,
+        actors: (d) => idList(d.who),
         story: false,
       },
     },

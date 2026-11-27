@@ -395,8 +395,9 @@ describe("campaigns made before session zero", () => {
       "status:done",
     );
     expect((await bardoIn(dir, "roll", "2d6", "--reason", "x")).code).toBe(0);
+    // M12: a campaign without a limits file reads its answer as one line
     expect((await bardoIn(dir, "scene")).stdout).toMatch(
-      /^Limits \(lines and veils, always\): No spiders\.\n/,
+      /^Limits \(lines and veils, always\): line 1: No spiders\.\n/,
     );
   });
 });
@@ -411,16 +412,23 @@ describe("the answers in every session", () => {
       "limits",
       "Lines: spiders. Veils: torture.",
     );
+    // M12: the answer joins the limits list as one line; the agent splits it with the player
+    expect((await bardoIn(dir, "scene")).stdout).toContain(
+      "Limits (lines and veils, always): line 1: Lines: spiders. Veils: torture.",
+    );
+    await bardoIn(dir, "limits", "add", "line", "spiders");
+    await bardoIn(dir, "limits", "add", "veil", "torture");
+    await bardoIn(dir, "limits", "remove", "1");
     for (const view of [[], ["--gm"], ["--as", "ash"]]) {
       const r = await bardoIn(dir, "scene", ...view);
       expect(r.stdout).toContain(
-        "Limits (lines and veils, always): Lines: spiders. Veils: torture.",
+        "Limits (lines and veils, always): line 2: spiders; veil 3: torture",
       );
       expect(r.stdout).toContain("Session zero is not finished");
       const j = await bardoIn(dir, "scene", ...view, "--json");
       expect(j.json).toMatchObject({
         data: {
-          limitsText: "Lines: spiders. Veils: torture.",
+          limitsText: "line 2: spiders; veil 3: torture",
           setupPending: true,
         },
       });

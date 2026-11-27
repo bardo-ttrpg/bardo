@@ -3,6 +3,7 @@ import {
   combatChoice,
   parseConfig,
 } from "../campaign/config.ts";
+import { tableFileIssue } from "../campaign/fileKinds.ts";
 import {
   AGENT_FILE_STEMS_TEXT,
   isAgentFileName,
@@ -22,6 +23,7 @@ import { isMember } from "../guards.ts";
 import type { Sha256 } from "../hash.ts";
 import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
 import {
+  bardoWrote,
   type DiceLine,
   type EventLine,
   expectedHashes,
@@ -35,6 +37,12 @@ import {
 import { isModuleOn, unknownModules } from "../modules/enabled.ts";
 import { NEWLY_RESERVED } from "../modules/modules.ts";
 import { seenRerolls } from "../playerView/rerolls.ts";
+import {
+  GROWTH_ISSUE_TEXT,
+  parseAdvancement,
+  parseCreation,
+  ruleKindOf,
+} from "../rules/growth.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import type { SeenEvent } from "../sight/sight.ts";
@@ -442,9 +450,36 @@ export function checkCampaign(input: CheckInput): CheckReport {
 
   const recorded = recordedApprovals(input.events.lines);
   const ruleIds = new Set<string>();
+  const growthFiles = { advancement: 0 };
   for (const f of files) {
     const m = /^rules\/([^/]+)\.md$/.exec(f.path);
     if (!m) continue;
+    const kind = ruleKindOf(f.text);
+    if (kind === "advancement" || kind === "creation") {
+      const g =
+        kind === "advancement"
+          ? parseAdvancement(f.text)
+          : parseCreation(f.text);
+      if (!g.ok)
+        err(
+          "BAD_RULE",
+          `The ${kind} rule does not read: ${GROWTH_ISSUE_TEXT[g.issue] ?? g.issue} [${g.issue}]${g.line ? ` (line ${g.line})` : ""}.`,
+          f.path,
+        );
+      else if (g.rule.id !== m[1])
+        warn(
+          "ID_MISMATCH",
+          `The file name does not match its id${at(f.text, /^id:/)}.`,
+          f.path,
+        );
+      if (kind === "advancement" && growthFiles.advancement++ === 1)
+        err(
+          "BAD_RULE",
+          "A campaign has one advancement rule: this is a second one. Merge them, or remove one.",
+          f.path,
+        );
+      continue;
+    }
     const r = parseRuleFile(f.text);
     if (!r.ok) {
       err(
@@ -605,6 +640,18 @@ export function checkCampaign(input: CheckInput): CheckReport {
         `The quests do not read (${q.issues.join(", ")}).`,
         QUESTS_PATH,
       );
+  }
+  // the table's limits and players: a file Bardo cannot read is an error, so check --accept never
+  // adopts one (review m12 P2-1)
+  for (const f of files) {
+    const t = tableFileIssue(
+      f.path,
+      f.text,
+      bardoWrote(input.events.lines, f.path),
+    );
+    if (t === null) continue;
+    if (t.level === "error") err(t.code, t.message, f.path);
+    else warn(t.code, t.message, f.path);
   }
   const calendarDef = world.calendar;
   if (parsed.calendar && !parsed.calendar.ok)

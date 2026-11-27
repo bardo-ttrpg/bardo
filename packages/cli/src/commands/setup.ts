@@ -4,6 +4,8 @@ import {
   decideSetupAsk,
   decideSetupDone,
   isRefusal,
+  LIMITS_QUESTION,
+  limitText,
   MODULES_QUESTION,
   moduleLines,
   readSessionZero,
@@ -11,11 +13,12 @@ import {
   type SetupView,
   setupView,
 } from "@bardo/core";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError, fromRefusal } from "../errors.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
+import { creationHintOf, creationRuleIds } from "./growth.ts";
 import {
   guideForce,
   guideKeptBy,
@@ -24,6 +27,7 @@ import {
   tablesCopiedLine,
 } from "./module.ts";
 import { hasOpenMainQuest } from "./quest.ts";
+import { limitsRead, limitsShown } from "./safety.ts";
 import { open, run } from "./shared.ts";
 import { tableFiles } from "./table.ts";
 
@@ -67,6 +71,9 @@ export function setupText(v: SetupView): string {
       ...(n.whyAsk ? [`Why: ${n.whyAsk}`] : []),
       `Ask it in your own words, for example: "${n.askAs}"`,
       `If the player says "you decide": ${n.ifYouDecide}`,
+      ...("creationHint" in n && typeof n.creationHint === "string"
+        ? [n.creationHint]
+        : []),
       ...("moduleChoices" in n && n.moduleChoices
         ? [
             "The modules (the core is always on):",
@@ -100,7 +107,17 @@ const setupShow = (all: boolean) =>
         revision: (yield* store.state).revision,
         warnings: [],
         ...erased(
-          setupView(sz, all, phase !== "legacy", main, modules),
+          {
+            ...setupView(
+              sz,
+              all,
+              phase !== "legacy",
+              main,
+              modules,
+              creationHintOf(yield* creationRuleIds(store)),
+            ),
+            limitsText: yield* limitsShown(store),
+          },
           setupText,
         ),
       } satisfies Success;
@@ -122,6 +139,12 @@ const setupAnswer = Command.make(
     youDecide: Flag.Boolean("you-decide").pipe(
       Flag.withDescription("The player left this question to the GM"),
       Flag.withDefault(false),
+    ),
+    players: Flag.Int("players").pipe(
+      Flag.withDescription(
+        "With the party answer: how many people play (more than one switches the players module on)",
+      ),
+      Flag.optional,
     ),
     force: guideForce,
   },
@@ -153,14 +176,21 @@ const setupAnswer = Command.make(
                   },
                 );
               })
-            : decideSetupAnswer(
-                {
-                  id: input.id,
-                  answer: input.answer[0] ?? null,
-                  youDecide: input.youDecide,
-                },
-                sz,
-              ),
+            : Effect.gen(function* () {
+                return decideSetupAnswer(
+                  {
+                    id: input.id,
+                    answer: input.answer[0] ?? null,
+                    youDecide: input.youDecide,
+                    players: Option.getOrNull(input.players),
+                  },
+                  sz,
+                  yield* store.config,
+                  input.id === LIMITS_QUESTION
+                    ? yield* limitsRead(store)
+                    : null,
+                );
+              }),
         );
         const o = {
           ...("noop" in r ? r.output : r.plan.output),
@@ -174,6 +204,15 @@ const setupAnswer = Command.make(
             ...("tablesCopied" in d && Array.isArray(d.tablesCopied)
               ? tablesCopiedLine(d.tablesCopied)
               : []),
+            ...("limitAdded" in d && d.limitAdded
+              ? [
+                  `The limits list now holds it whole as ${d.limitAdded.kind} ${d.limitAdded.id}${"limitReplaced" in d && d.limitReplaced ? ", in place of the earlier answer" : ""}, and every session shows the list first. If it names more than one, split it with the player: bardo limits add line|veil "<a few words>" for each, then bardo limits remove ${d.limitAdded.id}.`,
+                ]
+              : "limitReplaced" in d && d.limitReplaced
+                ? [
+                    `The earlier answer's limit is out of the list (${limitText(d.limitReplaced)}); the rest of the list stands.`,
+                  ]
+                : []),
             ...guideKeptLine(d.guideKept),
             d.nextQuestion
               ? `Next question: ${d.nextQuestion.questionId} (${d.nextQuestion.questionText}). Run bardo setup for its help.`

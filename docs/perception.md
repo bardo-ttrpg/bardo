@@ -89,7 +89,7 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 ## People, factions and clocks
 
 - A **profile** is the GM's: no player view shows an NPC's or a faction's. A party character's profile is the party's to read, its text alone.
-- A **bond** (`relationship.<toward>` on its holder), a **membership** (`relationship.<faction>.member` on its member) and a **progress clock's value** (`<clock>#progress`) are facts, under the rule for facts: those who perceive the holder learn a change; `--gm` teaches nobody, and the party keeps what it last saw; `learn --secret` passes the value on, `learn --believes` makes a misconception, and `tell` passes on what the teller was told as it passes any fact.
+- A **bond** (`relationship.<toward>` on its holder), a **membership** (`relationship.<faction>.member` on its member) and a **progress clock's value** (`<clock>#progress`) are facts, under the rule for facts: those who perceive the holder learn a change; `--gm` teaches nobody, and the party keeps what it last saw; `learn --secret` passes the value on, `learn --believes` makes a misconception about a bond or a membership, and `tell` passes on what the teller was told as it passes any fact. A clock's value moves only by its ticks, so `learn --believes <clock>:progress=…` is refused: no truth stands behind such a belief. A rumour about a clock is a plain `learn`.
 - A secret member reads in every player view exactly as someone who is no member, until a party character learns it.
 - A **faction** stands nowhere: it is never present and witnesses nothing. A change to a bond a faction holds is heard of by the party (word gets around), but a `--gm` one.
 - A bond change the party sees names its attitude: a step (`+1`, `-1`) moves the bond from where it truly stands, so it is a `--gm` change alone, and a public one is refused whatever the truth. A `--gm` step past the end of the scale records nothing.
@@ -97,6 +97,15 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 - A **public clock** shows its name and value; its ticks show to the party, but a `--gm` tick. The next tick the party sees after a `--gm` one shows the true value, as a counter's next change does, and so does a tick made by time passing (`--every`): a `--gm` tick of a public countdown shows at its next tick. A secret speed-up is a GM clock of its own. A **GM clock** is no player view's: no line, no count, no deferral warning, no reply.
 - A change to a value a view believed already, from a change it saw, is no news: its sight holds none, so it reads as if the change never was (a set or a bond that differs only from a truth the view never saw).
 - With the factions module off, factions and every bond and membership toward one are hidden from the views that show bonds; their files are kept, and they come back when it is switched on. History keeps its lines.
+
+## The table
+
+- The **limits** (lines and veils) are the table's: every view shows them, first, and every view reads each change to them.
+- A **pause** shows to every view as `The game is paused: a safety stop.` and its end as `The game resumes.`; its reason is the GM's alone and reaches no player view.
+- A **player** is a person at the table, not someone in the story: no view of the story names a player. History reads `A player joined the table, playing Wren.` The table's own views (`bardo player`, `bardo spotlight`, the brief's spotlight) name them.
+- A **handout** shows its text only in the own views of the characters its player plays (`Tamsin got a handout: <text>`), who learn it as a claim; every other view, the party's included, reads `Tamsin got a handout.` The party's view does not hold the claim a handout teaches (its source is the handout), so its `search`, `brief` and `scene` never show the text: the party's view is the shared screen.
+- The **spotlight** is a fold over the party's sight log: each event the party saw, no undo having taken it back, counts once for each player whose characters it names as acting (a roll's roller or opponent, who moved, a giver, a teller). An event the party did not see, a `--gm` roll among them, counts for nothing.
+- **Experience** is a counter, and an **advance** changes counters and facts: a party character's level and abilities are the party's; an NPC's counters are the GM's, and its stats and abilities show to those who perceive it, as facts do.
 
 ## The one clock
 

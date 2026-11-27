@@ -1,6 +1,6 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import type { Scalar } from "../entity/entityFile.ts";
-import { CONDITION, isManagedKey } from "../entity/entityFile.ts";
+import { CONDITION, isManagedKey, validKey } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
@@ -261,7 +261,18 @@ export function decideLearn(
     if (isManagedKey(key) && parseBondKey(key) === null)
       return refuse(
         "USAGE",
-        `“${key}” is reserved for Bardo and cannot be a fact, so no one can believe it.`,
+        key.split(".")[0] === PROGRESS_KEY
+          ? `“${key}” is reserved for Bardo and cannot be a fact, so no one can believe it: a progress clock's value moves only by its ticks, and a belief about it would have no truth to stand against.`
+          : `“${key}” is reserved for Bardo and cannot be a fact, so no one can believe it.`,
+        key.split(".")[0] === PROGRESS_KEY
+          ? `Teach the true value with bardo learn <who> "…" --secret ${owner}:progress, or record the rumour with a plain bardo learn.`
+          : `Use a fact of your own: --believes ${owner}:fate=${value}, with the truth bardo set ${owner} fate=<the truth> --gm, or a plain bardo learn.`,
+      );
+    // the tip names bardo set, which takes only a valid fact name (review m11-fixes-2 P3-C)
+    if (!validKey(key))
+      return refuse(
+        "USAGE",
+        `“${key}” is not a valid fact name: a fact name starts with a letter and holds lowercase letters, digits, _, . or -.`,
       );
     if (!world.entities.has(owner))
       return refuse("UNKNOWN_ENTITY", `Nothing has the id “${owner}”.`);

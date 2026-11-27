@@ -423,6 +423,12 @@ describe("the setup gate", () => {
     "faction",
     // M11: adding, showing and removing a clock builds; ticking it plays (below)
     "clock",
+    // M12: the limits and the safety stop run everywhere: a safety edit is always possible
+    "limits",
+    "pause",
+    // M12: character creation by rule builds, as add character does; seating the players too
+    "create",
+    "player",
   ];
   const PLAY = [
     "roll",
@@ -438,6 +444,9 @@ describe("the setup gate", () => {
     "tell",
     "distrust",
     "session",
+    // M12: advancement plays, and so does a handout
+    "advance",
+    "handout",
   ];
   it("refuses exactly the commands that play while in setup", () => {
     expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());
@@ -617,5 +626,64 @@ describe("M11: the setup gate for people, factions and clocks", () => {
       );
       expect(spec?.gate, key).toBe(gate);
     }
+  });
+});
+
+describe("M12: the setup gate for safety, growth and the players", () => {
+  // Building, and so open in setup: the limits, the pause and its resume (a safety edit and a
+  // safety stop are always possible, and the pause gate lets them run while paused too), making
+  // a character by the creation rule and placing its rolled values (character creation, as add
+  // character is), and seating the players (who plays whom is decided at session zero).
+  // Play: an advance and a handout are things happening in the story. Experience is a counter
+  // change, under the counter's own rule (a first =n on a party character is creation).
+  const GATES: Readonly<Record<string, string>> = {
+    "limits/add": "build",
+    "limits/remove": "build",
+    "pause/pause": "build",
+    "pause/resume": "build",
+    "create/make": "build",
+    "create/assign": "build",
+    "player/add": "build",
+    "player/remove": "build",
+    "advance/*": "play",
+    "handout/*": "play",
+  };
+  it("pins each kind's side", () => {
+    for (const [key, gate] of Object.entries(GATES)) {
+      const [command = "", action = ""] = key.split("/");
+      const spec = EVENT_SPECS.find(
+        (k) => k.command === command && k.action === action,
+      );
+      expect(spec?.gate, key).toBe(gate);
+    }
+  });
+  it("runs only undo, the limits, pause and resume, the files' bookkeeping and the limits answer while paused", async () => {
+    const { runsWhilePaused } = await import("../src/safety/pause.ts");
+    const allowed = EVENT_SPECS.filter((k) =>
+      runsWhilePaused(k.command, { action: k.action }),
+    ).map((k) => `${k.command}/${k.action}`);
+    expect([...new Set(allowed)].sort()).toEqual(
+      [
+        "limits/add",
+        "limits/remove",
+        "limits/*",
+        "pause/pause",
+        "pause/resume",
+        "pause/*",
+        "undo/*",
+        // the files' own bookkeeping changes nothing in the game
+        "accept/*",
+        "repair/*",
+        "guide/write",
+        "guide/*",
+        "upgrade/*",
+      ].sort(),
+    );
+    expect(
+      runsWhilePaused("setup", { action: "answer", question: "limits" }),
+    ).toBe(true);
+    expect(
+      runsWhilePaused("setup", { action: "answer", question: "tone" }),
+    ).toBe(false);
   });
 });

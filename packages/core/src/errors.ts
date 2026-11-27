@@ -101,6 +101,43 @@ export const ERROR_CODES = {
     "usage",
     "An attitude is one of hostile, unfriendly, wary, neutral, friendly, loyal or devoted (-3 to +3), or a step such as +1 or -1.",
   ],
+  PAUSED: [
+    "refusal",
+    "The game is paused (a safety stop): nothing changes until bardo resume, but undo, the limits and the read-only views.",
+  ],
+  UNKNOWN_LIMIT: ["refusal", "No limit has this id (bardo limits lists them)."],
+  NO_ADVANCEMENT_RULE: [
+    "refusal",
+    "The campaign has no advancement rule. Write one from the player's rulebook, in your own words (rules/<id>.md, bardo: advancement), then run bardo check --accept.",
+  ],
+  NOT_ENOUGH_XP: [
+    "refusal",
+    "The character's experience has not reached the next level's threshold. The message says how much is left.",
+  ],
+  TOP_LEVEL: [
+    "refusal",
+    "The character is at the highest level the advancement rule gives.",
+  ],
+  NO_CREATION_RULE: [
+    "refusal",
+    "The campaign has no creation rule (or not the one named). Write one from the player's rulebook, in your own words (rules/<id>.md, bardo: creation), or make the character by hand with bardo add character.",
+  ],
+  BAD_POINT_BUY: [
+    "refusal",
+    "The point buy breaks the creation rule: a stat outside its bounds, or more points than the budget. The message says which.",
+  ],
+  NOT_PLACEABLE: [
+    "refusal",
+    "Rolled values are placed only on a character made by a creation rule that allows it, and each value goes to one rolled stat, once.",
+  ],
+  UNKNOWN_PLAYER: [
+    "refusal",
+    "No player has this name (bardo player lists them).",
+  ],
+  PLAYER_EXISTS: [
+    "refusal",
+    "A player of that name is at the table already, or that character is played by another player.",
+  ],
   PROFILE_GM_ONLY: [
     "refusal",
     "An NPC's or a faction's profile is the GM's: show it with --gm, and never show that output to the player.",

@@ -86,6 +86,13 @@ export const NEWLY_RESERVED: readonly string[] = [
   "rank",
   "reputation",
   "full",
+  // M12: the limits and the safety stop
+  "limits",
+  "veil",
+  "pause",
+  "remove",
+  "create",
+  "placeable",
 ];
 
 const words = (...lines: readonly string[]) =>
@@ -163,6 +170,10 @@ export const CORE: ModuleSpec = {
     // M11: progress clocks
     "clocklist clockid clockname clockvalue clocksegments clockfull clockevery clockquest",
     "clockthread clockfaction clockline clockticks questclocks threadclocks factionclocks",
+    // M12: the limits and the safety stop
+    "limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused",
+    // M12: advancement and creation by rule
+    "advanceline madestats pointsspent pointsbudget creationhint",
     // M10 fixes: the fixed values player text prints. History names each event's command, search
     // each result's kind, and quest views each quest's kind and status.
     ...NEWLY_RESERVED,
@@ -243,6 +254,21 @@ export const MODULES: readonly ModuleSpec[] = [
     words: words(
       "faction factions member members rank reputation factionlist factionid factionname",
       "memberof factionmembers factionbonds factionreputation",
+    ),
+  },
+  {
+    id: "players",
+    name: "Players",
+    goodFor:
+      "Good when more than one person plays: who plays which characters, a spotlight that names who has had the least of the session, and handouts for one player alone.",
+    commands: ["player", "player add", "player remove", "spotlight", "handout"],
+    events: ["player/*", "handout/*"],
+    views: ["brief: the spotlight"],
+    guide: "players",
+    errors: ["UNKNOWN_PLAYER", "PLAYER_EXISTS"],
+    words: words(
+      "player players spotlight handout playeraction playername playerid playscharacters",
+      "playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno",
     ),
   },
   {

@@ -46,7 +46,7 @@ import {
   type Protected,
   type ViewSpec,
 } from "../views/lens.ts";
-import { lensFor, lensViewers } from "../views/viewLens.ts";
+import { lensFor, viewClaims } from "../views/viewLens.ts";
 import { fightSeenBy, perceivedBy } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { Entity } from "../world.ts";
@@ -158,8 +158,8 @@ export function perceiver(world: PerceiveWorld): Perceiver {
   const view = (viewer: SightViewer) => {
     if (viewing.has(viewer)) return viewing.get(viewer) ?? null;
     const spec = viewSpecOf(viewer);
-    const claims = lensViewers(spec, world.config, world.entities).flatMap(
-      (id) => world.claimsOf(id),
+    const claims = viewClaims(spec, world.config, world.entities, (id) =>
+      world.claimsOf(id),
     );
     const lens = lensFor(spec, {
       config: world.config,
@@ -385,6 +385,12 @@ function sightOf(
           (d) =>
             d.gm !== true && d.who !== null && lens.viewers.includes(d.who),
         );
+  const acted =
+    shown === null || shown.standIn
+      ? []
+      : [...new Set(spec?.actors?.(e.data) ?? [])].filter((id) =>
+          real.viewers.includes(id),
+        );
   return {
     command: shown?.command ?? e.command,
     line: shown?.summary ?? null,
@@ -398,6 +404,7 @@ function sightOf(
     ...(spec?.handChange ? { handChange: true as const } : {}),
     ...(unrecorded ? { parts: true as const } : {}),
     ...(own.length ? { dice: own.map((d) => dieOf(d, e, real)) } : {}),
+    ...(acted.length ? { actors: acted } : {}),
     ...(conditions.length ? { conditions } : {}),
     ...(facts.length ? { facts } : {}),
     ...(taught.learned.length ? { learned: taught.learned } : {}),

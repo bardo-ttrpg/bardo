@@ -6,7 +6,7 @@
 // --json, history (the party's and --as each character), scene, check, the brief, the draft,
 // searches for the text's words, and the undo's reply with the history after it. A command that
 // gains a text option later fails the first test until it is classified here.
-import { cpSync, readFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { command } from "../src/commands.ts";
@@ -200,6 +200,20 @@ const NO_FREE_TEXT: readonly string[] = [
   "clock tick <id>",
   "clock tick <n>",
   "clock remove <id>",
+  // M12: a limit's id; experience and advancement name a character and a number
+  "limits remove <id>",
+  "xp <character>",
+  "xp <n>",
+  "advance <character>",
+  "create <id>",
+  "create --by-rule",
+  "create --assign",
+  "create --at",
+  // M12: the players module names players, characters and files
+  "player add --plays",
+  "player remove <name>",
+  "handout <player>",
+  "handout --file",
 ];
 
 /** Text the party may read by design, each with why. Some are also swept, in their GM-only form. */
@@ -269,6 +283,14 @@ const PUBLIC: Readonly<Record<string, string>> = {
     "a member's rank, seen by those who see them join; a spy's is swept",
   "clock add <name>":
     "a public clock's name is the party's; a GM clock's is swept",
+  "player add <name>":
+    "a player's name is table information: the table's views show it, never the story's",
+  "handout <text>":
+    "what that player's characters now know, in their own views; every other view reads only that a handout was given",
+  "create <name>": "a party character's name, which the party knows",
+  "create --text": "the description players may see, as add --text",
+  "limits add <text>":
+    "a limit is the table's: every view shows it first, by design",
 };
 
 interface Case {
@@ -449,6 +471,27 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
       name: "the end of a far fight",
       before: [["fight", "start", "orla", "vask", "--order", "orla,vask"]],
       args: ["fight", "end", "--note", "<T>"],
+    },
+  ],
+  "xp --reason": [
+    {
+      name: "an NPC's experience, which is the GM's",
+      args: ["xp", "hollis", "1", "--reason", "<T>"],
+    },
+  ],
+  "advance --reason": [
+    {
+      name: "an NPC's advance in front of the party: its facts show, its reason does not",
+      seen: true,
+      before: [["xp", "hollis", "2"]],
+      args: ["advance", "hollis", "--reason", "<T>"],
+    },
+  ],
+  "pause --reason": [
+    {
+      name: "a safety stop's reason, which is the GM's alone",
+      seen: true,
+      args: ["pause", "--reason", "<T>"],
     },
   ],
   "counter --reason": [
@@ -803,6 +846,11 @@ beforeAll(async () => {
   dice.n = 1;
   base = copyExample();
   made.push(join(base, ".."));
+  // M12: the campaign's advancement rule, there before Bardo's first change
+  writeFileSync(
+    join(base, "rules/advancement.md"),
+    "---\nbardo: advancement\nid: advancement\nlevels:\n  - 2 at 1: stat grit +1; ability knack\n---\n",
+  );
   await must(base, ["add", "npc", "Orla", "--id", "orla", "--at", "old-mill"]);
   await must(base, ["add", "npc", "Vask", "--id", "vask", "--at", "old-mill"]);
   await must(base, [

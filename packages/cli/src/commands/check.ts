@@ -1,5 +1,6 @@
 import {
   beliefWithoutTruthWarnings,
+  type CheckedText,
   type CheckInput,
   type CheckReport,
   CLUES_DIR,
@@ -8,6 +9,7 @@ import {
   clockWarnings,
   decideAccept,
   defaultEngine,
+  type Entity,
   ERROR_CODES,
   type EventLine,
   eventContext,
@@ -16,17 +18,21 @@ import {
   isRecord,
   knownEntities,
   lastTouches,
+  limitsNotices,
+  lineWarnings,
   minutesPerDay,
   modulesOn,
   NOTES_HEADING,
   openMainQuest,
   PACK_PATH,
+  PLAY_SESSIONS_DIR,
   parseClue,
   parseConfig,
   parseDiceLine,
   parseEngine,
   parseEventLine,
   parseLog,
+  parsePlaySession,
   parseQuests,
   parseThread,
   plan,
@@ -39,7 +45,6 @@ import {
   seenStalls,
   sessionZeroIssues,
   setupRecordIssues,
-  sha256Hex,
   standingAt,
   stateEditedAt,
   THREADS_DIR,
@@ -47,15 +52,18 @@ import {
   storyIssues as threadIssues,
   UNDO_KEEP,
   type UndoBlob,
+  undoneSeqs,
   type Warning,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 import { type BardoError, bardoError, ReportedError } from "../errors.ts";
+import { sha256Hex } from "../hash.ts";
 import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { RepairedLog, Store } from "../store.ts";
 import { GUIDE_PATH, guideBody, readGuideFile } from "../templates/guide.ts";
+import { limitsOfCampaign } from "./safety.ts";
 import {
   calendarOf,
   gmMark,
@@ -377,10 +385,77 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
         }),
       );
     }
+    const safety = yield* safetyIssues(store, files, events.lines, map, gm);
     return {
       errors: [...records, ...zero.errors],
-      warnings: [...zero.warnings, ...issues, ...story, ...beliefs],
+      warnings: [...zero.warnings, ...safety, ...issues, ...story, ...beliefs],
     };
+  });
+
+/**
+ * The limits' notices (any view: the limits are the table's), and for the GM the safety net: the
+ * records, recaps, threads, clues and entity prose that hold a word of a line. It only warns.
+ */
+const safetyIssues = (
+  store: Store,
+  files: CheckInput["files"],
+  events: readonly EventLine[],
+  entities: ReadonlyMap<string, Entity>,
+  gm: boolean,
+) =>
+  Effect.gen(function* () {
+    const now = yield* Effect.result(limitsOfCampaign(store));
+    if (now._tag === "Failure") return [];
+    const out = [...limitsNotices(now.success)];
+    if (!gm) return out;
+    const texts: CheckedText[] = [];
+    const undone = undoneSeqs(events);
+    for (const e of events)
+      if (
+        e.command === "record" &&
+        e.undoes === null &&
+        !undone.has(e.seq) &&
+        typeof e.data.text === "string"
+      )
+        texts.push({ what: `The record of event ${e.seq}`, text: e.data.text });
+    for (const f of files) {
+      if (f.path.startsWith(`${PLAY_SESSIONS_DIR}/`)) {
+        const p = parsePlaySession(f.text);
+        if (!p.ok) continue;
+        for (const t of [p.value.recap, p.value.gmRecap])
+          if (t !== null)
+            texts.push({
+              what: `Session ${p.value.no}'s recap`,
+              text: t,
+              path: f.path,
+            });
+      } else if (f.path.startsWith(`${THREADS_DIR}/`)) {
+        const p = parseThread(f.text);
+        if (p.ok)
+          texts.push({
+            what: `Thread ${p.value.id}`,
+            text: [p.value.text, p.value.outcome ?? ""].join("\n"),
+            path: f.path,
+          });
+      } else if (f.path.startsWith(`${CLUES_DIR}/`)) {
+        const p = parseClue(f.text);
+        if (p.ok)
+          texts.push({
+            what: `Clue ${p.value.id}`,
+            text: p.value.text,
+            path: f.path,
+          });
+      }
+    }
+    for (const e of entities.values())
+      if (e.body.trim() !== "")
+        texts.push({
+          what: `${e.header.name} [${e.header.id}]'s prose`,
+          text: e.body,
+          path: e.path,
+        });
+    out.push(...lineWarnings(now.success.limits, texts));
+    return out;
   });
 
 const reportLines = (

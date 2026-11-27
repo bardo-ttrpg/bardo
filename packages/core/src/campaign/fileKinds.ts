@@ -9,7 +9,29 @@ import {
   MAX_KNOWLEDGE_FILE_BYTES,
   parseKnowledge,
 } from "../knowledge/knowledge.ts";
+import {
+  HANDOUTS_DIR,
+  isHandoutPath,
+  MAX_HANDOUT_FILE_BYTES,
+  MAX_PLAYERS_FILE_BYTES,
+  PLAYERS,
+  PLAYERS_PATH,
+  parseHandout,
+  parsePlayers,
+  playersIssueText,
+} from "../players/players.ts";
+import {
+  parseAdvancement,
+  parseCreation,
+  ruleKindOf,
+} from "../rules/growth.ts";
 import { MAX_RULE_FILE_BYTES, parseRuleFile } from "../rules/rule.ts";
+import {
+  LIMITS_PATH,
+  limitsIssueText,
+  MAX_LIMITS_FILE_BYTES,
+  parseLimits,
+} from "../safety/limits.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import {
   MAX_PLAY_SESSION_BYTES,
@@ -51,7 +73,7 @@ import {
   parseMarkets,
 } from "../world/worldFiles.ts";
 import { parseConfig } from "./config.ts";
-import { isSafePath, isValidId } from "./path.ts";
+import { isForeignFile, isSafePath, isValidId } from "./path.ts";
 
 const MB = 1024 * 1024;
 
@@ -226,6 +248,20 @@ export const FILE_KINDS: readonly FileKind[] = [
     writable: idIn("rules"),
     cap: { bytes: MAX_RULE_FILE_BYTES, parsed: true },
     validate: (path, content) => {
+      const kind = ruleKindOf(content);
+      if (kind === "advancement" || kind === "creation") {
+        const g =
+          kind === "advancement"
+            ? parseAdvancement(content)
+            : parseCreation(content);
+        if (!g.ok)
+          return g.issue === "TOO_LARGE"
+            ? refuse("TOO_LARGE", `${path} would be larger than 64 KB.`)
+            : bad(path, `[${g.issue}]`);
+        return g.rule.id === path.slice("rules/".length, -".md".length)
+          ? null
+          : bad(path, "its id does not match its name");
+      }
       const r = parseRuleFile(content);
       if (!r.ok)
         return r.issue === "TOO_LARGE"
@@ -302,6 +338,45 @@ export const FILE_KINDS: readonly FileKind[] = [
       ? refuse("TOO_LARGE", `${p} would be larger than 64 KB.`)
       : bad(p, z.issues.join(", "));
   }),
+  exact(
+    "limits",
+    LIMITS_PATH,
+    { bytes: MAX_LIMITS_FILE_BYTES, parsed: true },
+    (p, t) => {
+      const l = parseLimits(t);
+      if (l.ok) return null;
+      return l.issues.includes("TOO_LARGE")
+        ? refuse(
+            "TOO_LARGE",
+            `${p} would be larger than ${MAX_LIMITS_FILE_BYTES / 1024} KB.`,
+          )
+        : bad(p, l.issues.join(", "));
+    },
+  ),
+  exact(
+    "players",
+    PLAYERS_PATH,
+    { bytes: MAX_PLAYERS_FILE_BYTES, parsed: true },
+    (p, t) => {
+      const l = parsePlayers(t);
+      if (l.ok) return null;
+      return l.issues.includes("TOO_LARGE")
+        ? refuse("TOO_LARGE", `${p} would be larger than 16 KB.`)
+        : bad(p, l.issues.join(", "));
+    },
+    PLAYERS,
+  ),
+  {
+    id: "handouts",
+    module: PLAYERS,
+    holds: (p) => p.startsWith(`${HANDOUTS_DIR}/`) && p.endsWith(".md"),
+    writable: isHandoutPath,
+    cap: { bytes: MAX_HANDOUT_FILE_BYTES, parsed: false },
+    validate: (path, content) =>
+      parseHandout(content) === null
+        ? bad(path, "it is not a handout Bardo wrote")
+        : null,
+  },
   exact("quests", QUESTS_PATH, DEFAULT_CAP, (p, t) => {
     const q = parseQuests(t);
     if (q.ok) return null;
@@ -346,6 +421,46 @@ export const FILE_KINDS: readonly FileKind[] = [
     cap: DEFAULT_CAP,
   },
 ];
+
+/** The table's files: the limits and the players, each with its reader and its fix. */
+const TABLE_FILES: readonly {
+  readonly path: string;
+  readonly read: (text: string) => {
+    readonly ok: boolean;
+    readonly issues?: readonly string[];
+    readonly unmarked?: boolean;
+  };
+  readonly fix: (p: { issues: readonly string[]; foreign: boolean }) => string;
+}[] = [
+  { path: LIMITS_PATH, read: parseLimits, fix: limitsIssueText },
+  { path: PLAYERS_PATH, read: parsePlayers, fix: playersIssueText },
+];
+
+/**
+ * check's one rule for the table's files: one that is Bardo's (by its record, or by its marker
+ * line: isForeignFile) and does not read is BAD_FILE, so --accept never adopts it; one Bardo never
+ * wrote and that has no marker (an older campaign's own notes) is a warning, NOT_BARDOS_FILE, as
+ * the M11 factions/ folder is. Null when it reads, or for any other file.
+ */
+export function tableFileIssue(
+  path: string,
+  text: string,
+  /** Bardo's record says it wrote the file (log/events.ts bardoWrote). */
+  bardoWrote: boolean,
+): {
+  readonly level: "error" | "warning";
+  readonly code: "BAD_FILE" | "NOT_BARDOS_FILE";
+  readonly message: string;
+} | null {
+  const t = TABLE_FILES.find((f) => f.path === path);
+  const p = t?.read(text);
+  if (t === undefined || p === undefined || p.ok) return null;
+  const foreign = isForeignFile(p.unmarked === true, bardoWrote);
+  const message = t.fix({ issues: p.issues ?? [], foreign });
+  return foreign
+    ? { level: "warning", code: "NOT_BARDOS_FILE", message }
+    : { level: "error", code: "BAD_FILE", message };
+}
 
 /** The kind a campaign path is of, as reads see it; null for a file Bardo does not manage. */
 export const fileKindOf = (path: string): FileKind | null =>

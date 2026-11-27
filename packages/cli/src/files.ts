@@ -7,6 +7,7 @@ import {
   fsyncSync,
   lstatSync,
   openSync,
+  readlinkSync,
   readSync,
   realpathSync,
   statSync,
@@ -222,6 +223,25 @@ export function resolved(abs: string): string | null {
   } catch (e) {
     if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return null;
     throw e;
+  }
+}
+
+/** Where a path leads, or why it leads nowhere: nothing is there (ENOENT), or it cannot be resolved. */
+export function realPathOf(abs: string): string | "missing" | "unresolved" {
+  try {
+    return realpathSync.native(abs);
+  } catch (e) {
+    return errno(e) === "ENOENT" ? "missing" : "unresolved";
+  }
+}
+
+/** Whether a symbolic link can be read at the path (a dangling one included). */
+export function readsAsLink(abs: string): boolean {
+  try {
+    readlinkSync(abs);
+    return true;
+  } catch {
+    return false;
   }
 }
 

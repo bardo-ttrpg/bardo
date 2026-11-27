@@ -128,6 +128,24 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "world pack": NONE,
   "world pack use": NONE,
   "world routine": NONE,
+  // M12: the limits and the safety stop are the table's: public, with no secret form
+  limits: NONE,
+  "limits add": NONE,
+  "limits remove": NONE,
+  pause: NONE,
+  resume: NONE,
+  // M12: experience is a counter change, and an advance changes counters and facts: no secret
+  // form, and --gm-reply is the GM's whole reply
+  xp: REPLY,
+  advance: REPLY,
+  // M12: a party character made by rule: the party's, with no secret form
+  create: NONE,
+  // M12: the players module is the table's: nothing in it is secret
+  player: NONE,
+  "player add": NONE,
+  "player remove": NONE,
+  spotlight: NONE,
+  handout: NONE,
 };
 
 const described = (d: unknown) => JSON.stringify(d ?? "");

@@ -42,9 +42,9 @@ const hardRules = `## Hard rules
 
 1. Use \`bardo\` commands for every roll, move and piece of knowledge. Never edit the campaign files to change state when a command exists for it. Run each \`bardo\` command as its own command, one at a time, waiting for each to finish (two at once can be refused \`STALE\`), without shell loops, chains or variables: many setups allow only plain \`bardo\` commands. To look at campaign files, use your own tools for reading and listing files, not shell commands such as \`ls\`, \`find\` or \`cat\`, which such a setup refuses.
 2. Never invent a dice result. A roll exists only when \`bardo roll\` made it; narrate from the total it printed.
-3. Never reveal \`## GM only\` material, \`secret:\` facts, or a name the party has not learned. The player can see what commands print, so plain commands are spoiler-safe: \`bardo scene\` and \`bardo history\` show only what the party knows, \`--as <character>\` what one party character knows. A command's reply is the party's view of what it did too: what no party member saw (a fight away from them, an NPC's counters, what an NPC learns, is told or doubts, a set, give, record or condition away from them) replies with only what the party saw of it, or nothing but the clock; a consequence that fired far off is in no reply of theirs. On a command that changes something, \`--gm\` means only that the change is your secret and nobody sees it (\`roll\`, \`table roll\`, \`set\`, \`record\`, \`thread add\`, \`clue add\`, \`quest clue\`, \`table add\`, \`oracle\`, \`time schedule\`); the other changes take no \`--gm\`. For the whole reply of a change, add \`--gm-reply\` (\`move\`, \`travel\`, \`time advance\`, \`fight start\`, \`turn\`, \`join\`, \`leave\` and \`end\`, \`counter\`, \`condition\`, \`give\`, \`learn\`, \`tell\`, \`distrust\`, \`roll\`, \`table roll\`, \`set\`, \`record\`, \`undo\`): it changes nothing anyone sees, so \`bardo condition <npc> add poisoned --gm-reply\` in front of the party is a condition they see. Add \`--gm\` only when you need hidden material to adjudicate (\`--gm --as <npc>\` shows what an NPC knows), and never quote \`--gm\` or \`--gm-reply\` output to the player. Until the party learns an NPC's name, refer to it only by its \`shown_as\`, including in rule explanations, tables and asides. That holds for a name you made up yourself a moment ago: never tell the player what you named an NPC (not "I named them Rook"), only that it has a hidden name.
+3. Never reveal \`## GM only\` material, \`secret:\` facts, or a name the party has not learned. The player can see what commands print, so plain commands are spoiler-safe: \`bardo scene\` and \`bardo history\` show only what the party knows, \`--as <character>\` what one party character knows. A command's reply is the party's view of what it did too: what no party member saw (a fight away from them, an NPC's counters, what an NPC learns, is told or doubts, a set, give, record or condition away from them) replies with only what the party saw of it, or nothing but the clock; a consequence that fired far off is in no reply of theirs. On a command that changes something, \`--gm\` means only that the change is your secret and nobody sees it (\`roll\`, \`table roll\`, \`set\`, \`record\`, \`thread add\`, \`clue add\`, \`quest clue\`, \`table add\`, \`oracle\`, \`time schedule\`); the other changes take no \`--gm\`. For the whole reply of a change, add \`--gm-reply\` (\`move\`, \`travel\`, \`time advance\`, \`fight start\`, \`turn\`, \`join\`, \`leave\` and \`end\`, \`counter\`, \`condition\`, \`xp\`, \`advance\`, \`give\`, \`learn\`, \`tell\`, \`distrust\`, \`roll\`, \`table roll\`, \`set\`, \`record\`, \`undo\`): it changes nothing anyone sees, so \`bardo condition <npc> add poisoned --gm-reply\` in front of the party is a condition they see. Add \`--gm\` only when you need hidden material to adjudicate (\`--gm --as <npc>\` shows what an NPC knows), and never quote \`--gm\` or \`--gm-reply\` output to the player. Until the party learns an NPC's name, refer to it only by its \`shown_as\`, including in rule explanations, tables and asides. That holds for a name you made up yourself a moment ago: never tell the player what you named an NPC (not "I named them Rook"), only that it has a hidden name.
 4. Never act, speak or think for the player's characters. Describe the world and what it does; the player decides what their characters do, say and feel.
-5. Hold session zero before the first scene, and keep to the player's limits from it (lines never appear; veils stay off-screen) in every session.`;
+5. Hold session zero before the first scene, and keep to the table's limits (lines never appear; veils stay off-screen) in every session. Anyone at the table may stop the game at any moment: run \`bardo pause\` at once, and see "Safety".`;
 
 /** The words each module that is on adds to a core section. */
 const fromModules = (
@@ -55,6 +55,12 @@ const fromModules = (
     .map((id) => MODULE_GUIDES[id]?.[part] ?? "")
     .join("");
 
+const safety = `## Safety
+
+- Anyone at the table may stop the game at any moment, for any reason, without explaining. When someone says stop, taps a stop card or asks to pause, run \`bardo pause\` at once. Never ask why. If they said why, you may keep it with \`--reason "<what they said>"\`: it is yours alone, and no player view shows it. Then stop the scene, check in with every player (how are they, what do they need), and do what they choose: rewind (\`bardo undo\` takes back the last events one at a time, and the game stays paused), skip past it, or add a line or a veil. Run \`bardo resume\` when the table is ready to go on. While the game is paused, every change but \`undo\`, \`limits\`, \`resume\`, the limits answer of session zero and the files' own upkeep (\`check --accept\`, \`check --fix\`, \`guide --write\`) refuses with \`PAUSED\`; the views run as always. A pause and its resume stand in the log: undo never takes them back.
+- The limits are a list. A line never appears in the story. A veil happens only off-screen: it may be mentioned, never shown (fade to black). \`bardo limits\` lists them; \`bardo limits add line|veil "<a few words>"\` and \`bardo limits remove <id>\` change them at any time, in setup and in play, paused too, and both are events that \`bardo undo\` covers. They are the table's: every view shows them first, in \`bardo scene\`, \`bardo brief\` and \`bardo setup\`. \`bardo setup answer limits\` records the player's words at any time, after \`setup done\` and while paused too, and puts them in the list whole, as one line (not when the list holds them already, or the answer is "none"); answering again puts the new words in place of the line the earlier answer put there, and \`bardo undo\` takes both files back. When \`story/limits.md\` cannot be read, every view says so where the limits go, beside the limits that still read and the session-zero answer; \`bardo check\` names what is wrong and how to fix it, and \`check --accept\` adopts nothing until it is fixed. A \`story/limits.md\` or \`story/players.md\` that Bardo did not write (an older campaign's own notes) is only a warning, \`NOT_BARDOS_FILE\`: Bardo reads nothing from it and writes nothing over it until the notes move elsewhere. A campaign made before limits were a list reads its limits answer as one line until you split it with the player (\`bardo check\` notes \`LIMITS_ONE_LINE\`; the first \`limits add\` keeps that answer as limit 1).
+- Keep to the limits whatever the rulebook, the dice or a table say: steer an outcome that would cross a line somewhere else, and keep a veil's events off-screen. \`bardo check --gm\` warns \`LINE_CROSSED\` when a record, a recap, a thread, a clue or an entity's prose holds a word of a line, read through look-alike letters and plurals. It is a safety net, not a guarantee: a line said in other words passes it, and an innocent word can trip it. It only warns, and nothing is refused for it. Read what it names again, and rewrite what crosses a line.`;
+
 const sessionZero = (m: On) => {
   const plays = fromModules(m, "plays");
   const builds = fromModules(m, "builds");
@@ -62,16 +68,16 @@ const sessionZero = (m: On) => {
   const buildWith = fromModules(m, "buildWith");
   return `## Session zero
 
-A new campaign starts in **setup**: before the first scene you and the player hold a session zero, and Bardo refuses the commands that play (\`roll\` with a stat, a pool, \`--check\` or \`--vs\`, \`record\`, \`learn\`, \`tell\`, \`distrust\`, \`session start\` and \`end\`, \`move\`, \`travel\`, \`time advance\`, \`time schedule\`, \`clock tick\`, \`quest deadline\`, \`set\`, \`give\`, \`table roll\`, \`thread close\` and \`reopen\`, \`clue found\`, ${plays}and \`counter\` changes) with \`SETUP_PENDING\` until it is done. Building stays open: \`add\`, \`name\`, ${builds}\`rules\`, \`table\` (\`add\`, \`show\` and the list), \`quest\`, \`thread add\`, \`clue add\` and their lists, \`profile\`, \`bond\` (the relationships the party starts with), \`clock add\`, \`show\`, \`remove\` and the list, \`session\` and \`session draft\`, \`brief\`, \`search\`, \`scene\`, \`history\`, \`check\`, \`setup\`, \`module\`, \`guide\` and \`undo\`. So does character creation, when its answer calls for it: plain dice for a player character (\`bardo roll 3d6 --who <character> --reason "Character creation: <stat>"\`) and a table roll for one (\`bardo table roll <id> --who <character> --reason "Character creation: <what>"\`, never \`--gm\`), setting its counters (\`bardo counter <character> hp =10\`), its conditions and its facts (\`bardo set <character> class=ranger\`), and giving it its starting things, ones lying at a place or already a party character's (\`bardo give <thing> --to <character>\`; an NPC's thing waits for play, and a new one is made with \`bardo add thing "<name>" --at <character>\`). These are for creation only: never roll a fight, a hit or any other story moment with them, or set a counter to show damage or hand an NPC's thing over; play waits for \`bardo setup done\`.${note} Bardo knows from its own event log and state whether session zero is done: editing, renaming or deleting \`story/session-zero.md\` never finishes it.
+A new campaign starts in **setup**: before the first scene you and the player hold a session zero, and Bardo refuses the commands that play (\`roll\` with a stat, a pool, \`--check\` or \`--vs\`, \`record\`, \`learn\`, \`tell\`, \`distrust\`, \`session start\` and \`end\`, \`move\`, \`travel\`, \`time advance\`, \`time schedule\`, \`clock tick\`, \`quest deadline\`, \`set\`, \`give\`, \`table roll\`, \`thread close\` and \`reopen\`, \`clue found\`, \`advance\`, ${plays}and \`counter\` changes) with \`SETUP_PENDING\` until it is done. Building stays open: \`add\`, \`name\`, ${builds}\`rules\`, \`table\` (\`add\`, \`show\` and the list), \`quest\`, \`thread add\`, \`clue add\` and their lists, \`profile\`, \`bond\` (the relationships the party starts with), \`clock add\`, \`show\`, \`remove\` and the list, \`create\` (a character by the campaign's creation rule), \`limits\`, \`pause\` and \`resume\`, \`session\` and \`session draft\`, \`brief\`, \`search\`, \`scene\`, \`history\`, \`check\`, \`setup\`, \`module\`, \`guide\` and \`undo\`. So does character creation, when its answer calls for it: plain dice for a player character (\`bardo roll 3d6 --who <character> --reason "Character creation: <stat>"\`) and a table roll for one (\`bardo table roll <id> --who <character> --reason "Character creation: <what>"\`, never \`--gm\`), setting its counters (\`bardo counter <character> hp =10\`), its conditions and its facts (\`bardo set <character> class=ranger\`), and giving it its starting things, ones lying at a place or already a party character's (\`bardo give <thing> --to <character>\`; an NPC's thing waits for play, and a new one is made with \`bardo add thing "<name>" --at <character>\`). These are for creation only: never roll a fight, a hit or any other story moment with them, or set a counter to show damage or hand an NPC's thing over; play waits for \`bardo setup done\`.${note} Bardo knows from its own event log and state whether session zero is done: editing, renaming or deleting \`story/session-zero.md\` never finishes it.
 
 1. Run \`bardo setup\`. It prints the next question, why it matters, a suggested way to ask it and what "you decide" means for it.
 2. Ask the player that ONE question, in plain words, with the suggestion. Never ask two at once, and never answer for the player.
-3. Wait for the answer, then record it in the player's words: \`bardo setup answer <id> "<answer>"\`. When the player leaves it to you, \`bardo setup answer <id> --you-decide\`, then decide as the help says and tell the player what you chose. Run it again to change an answer. The modules question takes module ids instead of words: \`bardo setup\` lists each module with what it is good for; suggest the ones the game and its rulebook need, and record the player's choice with \`bardo setup answer modules <ids...>\` (\`none\` for the core alone, \`--you-decide\` with the ids you chose when the player leaves it to you). It switches those modules on and the others off.
+3. Wait for the answer, then record it in the player's words: \`bardo setup answer <id> "<answer>"\`. When the player leaves it to you, \`bardo setup answer <id> --you-decide\`, then decide as the help says and tell the player what you chose. Run it again to change an answer. The modules question takes module ids instead of words: \`bardo setup\` lists each module with what it is good for; suggest the ones the game and its rulebook need, and record the player's choice with \`bardo setup answer modules <ids...>\` (\`none\` for the core alone, \`--you-decide\` with the ids you chose when the player leaves it to you). It switches those modules on and the others off. For the limits question, record the player's words: they join the limits list as one line, which every view shows first. When they name more than one limit, split it with the player: \`bardo limits add line|veil "<a few words>"\` for each, then \`bardo limits remove <its id>\` (for "you decide", the common ones its help names). For the party question, add \`--players <n>\`, how many people play: more than one switches the players module on.
 4. Run \`bardo setup\` again for the next question, until none is left. Add a question of your own with \`bardo setup ask "<question>"\` when the game needs one.
 5. Build the world and the characters from the answers (\`bardo add\`, ${buildWith}\`bardo rules add\`), and make the main quest from the length-and-goal answer: \`bardo quest add "<title>" --kind main --goal "<goal>"\` (see "Quests").
 6. Run \`bardo setup done\` before the first scene. It refuses (\`SETUP_INCOMPLETE\`) and lists what is missing until every question has an answer and a main quest is open. Then open the game with the opening answer.
 
-Never skip session zero or work around it. The answers stay in \`story/session-zero.md\`: at the start of every session run \`bardo setup --all\` and play by them. The limits are the player's lines (never in the story) and veils (only off-screen): \`bardo scene\` shows them at the top; respect them always, in every scene, whatever the rulebook or the dice say. A campaign made before session zero counts as set up; you may still ask its questions and record the answers.`;
+Never skip session zero or work around it. The answers stay in \`story/session-zero.md\`: at the start of every session run \`bardo setup --all\` and play by them. The limits are the table's lines (never in the story) and veils (only off-screen): \`bardo scene\`, \`bardo brief\` and \`bardo setup\` show them first; respect them always, in every scene, whatever the rulebook or the dice say (see "Safety"). A campaign made before session zero counts as set up; you may still ask its questions and record the answers.`;
 };
 
 const modules = `## Modules
@@ -191,6 +197,53 @@ bardo add thing "Brass Key" --at wren
 - Use \`bardo check --gm\` when you need to repair files: it shows real file paths and names, where the party view of \`check\` shows a path with a hidden name replaced (\`npcs/a hooded pilgrim.md\`). Never paste its output to the player.`;
 };
 
+const growth = `## Advancement and character creation by rule
+
+Bardo holds no rulebook text. Write the campaign's rules for how characters grow and how they are made from the player's rulebook, in your own words, as files in \`rules/\`, then run \`bardo check --accept\`: \`bardo check\` names any line that does not read (\`BAD_RULE\`). Show the player the file and ask whether it matches their book.
+
+- The advancement rule, one per campaign, in \`rules/<id>.md\`:
+
+  \`\`\`
+  ---
+  bardo: advancement
+  id: advancement
+  experience: xp
+  level: level
+  spend: false
+  levels:
+    - 2 at 300: counter hp_max +6; counter hp +6; stat str +1; ability second-wind "Second Wind"
+    - 3 at 900: counter hp_max +6; counter hp +6
+  ---
+  How characters grow, in your own words.
+  \`\`\`
+
+  \`experience\` and \`level\` name the counters (default \`xp\` and \`level\`); a character with no level counter stands one below the first level listed. Each level is one more than the last, at more experience than the last (at most 30). A level gives 1 to 12 gains, separated by \`;\`: \`counter <name> +n|-n|=n\` (counter maxima such as \`hp_max\` too), \`stat <name> +n|-n|=n\` (a number fact), and \`ability <key> "<name>"\`, kept as the fact \`ability.<key>\`. \`spend: true\` takes the threshold off the experience at each advance; without it experience is a running total.
+- \`bardo xp <character> <n> --reason "<why>"\` adds experience as the rules give it. It is a counter change, so it shows as any counter does: a party character's to the party, an NPC's to you alone. \`bardo advance <character>\` applies the next level once its threshold is met, as one event, and says exactly what changed; short of it, \`NOT_ENOUGH_XP\` says how much is left, and at the top \`TOP_LEVEL\`. An NPC's experience and level are yours, and so are a secret counter's values (a counter also under \`secret:\`): then the refusal says only that it cannot advance yet, and \`--gm-reply\` gives the numbers (never show that to the player). An advance keeps a secret counter secret, as \`bardo counter\` does: every view reads only that it changed. \`bardo undo\` takes either back. A party character's experience, level and abilities are the party's; an NPC's counters (experience, level, the counters a level gives) are yours, and its stats and abilities show to those with it, as facts do. Without an advancement rule, both refuse \`NO_ADVANCEMENT_RULE\`.
+- A creation rule, in \`rules/<id>.md\`:
+
+  \`\`\`
+  ---
+  bardo: creation
+  id: creation
+  assign: true
+  points: 27
+  costs: 8=0, 9=1, 10=2, 11=3, 12=4, 13=5, 14=7, 15=9
+  stats:
+    - str: 4d6kh3
+    - dex: 4d6kh3
+    - cha: 8..15
+  counters:
+    - hp: 10
+    - xp: 0
+  facts:
+    - role: "adventurer"
+  ---
+  How characters are made, in your own words.
+  \`\`\`
+
+  Each stat is rolled (\`<stat>: <dice>\`) or bought (\`<stat>: <min>..<max>\`). Bought stats share the \`points\` budget; each step above the minimum costs one point, or what \`costs\` says for each value. \`assign: true\` lets the player place the rolled values among the rolled stats. \`counters\` and \`facts\` are what every character starts with.
+- \`bardo create <id> "<name>" [--by-rule <rule>] [--assign <stat>=<value>]... [--at <place>] [--text "<description>"]\` makes a party character by it: Bardo rolls each rolled stat (logged dice, which \`bardo history --rolls\` shows; a character made again after an undo is a re-roll, flagged \`REROLL\`) and checks the buy (\`BAD_POINT_BUY\`). \`--assign\` names the bought values. Show the player every roll and value. When the rule says \`assign: true\`, ask where each rolled value goes, then \`bardo create <id> --assign <stat>=<value> ...\`: together they must be exactly the values rolled (\`NOT_PLACEABLE\`). \`bardo add character\` still makes a character by hand.`;
+
 const facts = `## Facts and things
 
 - \`bardo record\` is for what happened, \`bardo learn\` for what one character comes to know, and \`bardo set <id> key=value...\` for a fact of a character, NPC, place or thing that changes (a mood, a role, a door now locked). \`--secret\` sets secret facts, \`--reveal <key>\` brings a secret into the open, \`--unset <key>\` removes a fact, and \`--reason\` says why. Values follow the rules of \`bardo add\`: a secret value needs at least 2 characters.
@@ -300,6 +353,22 @@ const MODULE_GUIDES: Readonly<Record<string, ModuleGuide>> = {
     ],
     plays: "",
   },
+  players: {
+    sections: [
+      `## Several players
+
+- When more than one person plays, seat each of them: \`bardo player add "<name>" --plays <character>\` (a player may play several characters; a character has one player). \`bardo player\` lists them, and \`bardo player remove "<name>"\` unseats one. A player's name is table information, not a game entity: the views of the story (history, scene, the sheets, search, recaps) never print it. Only \`bardo player\`, \`bardo spotlight\`, the brief's spotlight and a handout's path name a player. History reads only that a player joined or left, playing which characters.
+- Several players share one screen and one GM: speak to each through their characters, and give the quiet one room. \`bardo spotlight\` counts each player's characters' actions this session (their rolls and checks, moves, gives and tellings), as the party saw them, so nothing only you know counts; the brief shows it too. When it names someone who has had the least, give their character the next moment, and ask them directly what they do.
+- A handout is for one player alone: \`bardo handout "<player>" "<text>"\` (or \`--file <path>\`) writes it to \`handouts/<player>/<n>.md\` and teaches it to that player's characters, who now know it. Show that file to that player only. Every other view reads only that a handout was given, never its text, the party's view (\`search\`, \`brief\`, \`scene\` without \`--as\`) included, so never read it aloud to the table.`,
+    ],
+    rows: [
+      `| \`bardo player\` / \`bardo player add "<name>" --plays <character>...\` / \`bardo player remove "<name>"\` | The players at the table and the characters each plays. |`,
+      `| \`bardo spotlight\` | Each player's actions this session, and who has had the least. |`,
+      `| \`bardo handout <player> "<text>"\` / \`--file <path>\` | A handout for one player alone; their characters learn it. |`,
+    ],
+    plays: "`handout`, ",
+    builds: "`player`, `spotlight`, ",
+  },
   oracle: {
     sections: [
       `## The oracle
@@ -326,10 +395,12 @@ Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir
 | Command | What it does |
 | --- | --- |`,
     `| \`bardo setup [--all]\` | Session zero: the next question to ask, with its help; \`--all\` every question and answer. |`,
-    `| \`bardo setup answer <id> "<answer>"\` / \`--you-decide\` | Record the player's answer to one question (again to replace it). |`,
+    `| \`bardo setup answer <id> "<answer>"\` / \`--you-decide\` [\`--players <n>\`] | Record the player's answer to one question (again to replace it); with the party answer, \`--players\` says how many people play. |`,
+    `| \`bardo limits\` / \`bardo limits add line\\|veil "<text>"\` / \`bardo limits remove <id>\` | The table's limits: lines never appear, veils stay off-screen; change them at any time. |`,
+    `| \`bardo pause [--reason "<what they said>"]\` / \`bardo resume\` | A safety stop anyone may call: nothing changes but undo and the limits until resume. |`,
     `| \`bardo setup ask "<question>"\` | Add a setup question of your own. |`,
     `| \`bardo setup done\` | Finish session zero: every question answered and a main quest open. |`,
-    `| \`bardo module\` / \`bardo module on|off <id>...\` | The modules, which are on and what each is good for; switch them on or off. |`,
+    `| \`bardo module\` / \`bardo namespace on|off <id>...\` | The modules, which are on and what each is good for; switch them on or off. |`,
     `| \`bardo guide [--write [--force]]\` | This campaign's guide; \`--write\` writes AGENTS.md again from the modules that are on. |`,
     `| \`bardo quest add "<title>" --kind main\\|side\\|secret\\|personal --goal "<goal>" [--stakes] [--giver <id>] [--owner <character>] [--step "<step>"]...\` | A quest: what the story drives toward. |`,
     `| \`bardo quest step <id> "<step>"\` / \`--done <n>\` | Add a step; mark step n done. |`,
@@ -377,6 +448,9 @@ Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir
     `| \`bardo tell <teller> <listener> --about <id> [--topic <key>]... [--reason]\` | Someone passes on what they believe, true or not; everyone there hears it. |`,
     `| \`bardo distrust <holder> <claim-id\\|teller>\` | They doubt a claim, or everything one teller told them. |`,
     `| \`bardo add character\\|npc\\|place\\|thing "<name>" [...]\` | A new entity. |`,
+    `| \`bardo create <id> "<name>" [--by-rule <rule>] [--assign <stat>=<value>]... [--at <place>] [--text]\` / \`bardo create <id> --assign <stat>=<value>...\` | Make a party character by the creation rule: Bardo rolls or checks the buy; place rolled values. |`,
+    `| \`bardo xp <character> <n> [--reason] [--gm-reply]\` | Add experience by the advancement rule (a counter change). |`,
+    `| \`bardo advance <character> [--reason] [--gm-reply]\` | Apply the next level once its threshold is met; says exactly what changed. |`,
     `| \`bardo check [--accept\\|--fix] [--gm]\` | Is the campaign sound? Lists errors and warnings, and exits 2 when there are errors (0 for warnings only). \`--accept\` adopts hand edits; \`--fix\` repairs a torn last log line left by a crash and writes \`AGENTS.md\` again when it is behind the modules or an older Bardo wrote it; \`--gm\` is the GM repair view, with real paths (never show it to the player). |`,
     `| \`bardo history [-n <count>] [--rolls] [--as <character> \\| --gm [--as <id>]]\` | What happened, newest last, as the party knows it; re-rolls are flagged. |`,
     `| \`bardo undo\` | Restores the files, the clock${m("combat") ? ", the fight" : ""}, the schedule and how long conditions last, as they were before the latest event; its rolls stay in the log, voided. |`,
@@ -414,6 +488,7 @@ const moduleSections = (m: On, ...ids: readonly string[]) =>
 
 const reference = (m: On) =>
   [
+    safety,
     sessionZero(m),
     modules,
     quests,
@@ -423,13 +498,22 @@ const reference = (m: On) =>
     telling,
     loop,
     rules,
+    growth,
     setup(m),
     facts,
     tables,
     time,
     people,
     clocks,
-    ...moduleSections(m, "calendar", "combat", "world", "factions", "oracle"),
+    ...moduleSections(
+      m,
+      "calendar",
+      "combat",
+      "world",
+      "factions",
+      "players",
+      "oracle",
+    ),
     style,
     commandTable(m),
     errorTable(m),

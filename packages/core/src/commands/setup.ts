@@ -1,8 +1,22 @@
 import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
-import { type Refusal, refuse } from "../errors.ts";
+import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { EVENT_SPECS, eventSpecOf } from "../log/registry.ts";
-import { MODULE_IDS, withModules } from "../modules/enabled.ts";
+import {
+  isModuleOn,
+  MODULE_IDS,
+  modulesOn,
+  withModules,
+} from "../modules/enabled.ts";
+import { PLAYERS } from "../players/players.ts";
+import {
+  LIMITS_PATH,
+  type Limit,
+  type Limits,
+  limitsWithAnswer,
+  MAX_LIMITS,
+  serializeLimits,
+} from "../safety/limits.ts";
 import {
   type Answer,
   answerOf,
@@ -171,6 +185,10 @@ export interface SetupAnswerOutput {
     readonly questionText: string;
   } | null;
   readonly status: SessionZero["status"];
+  /** The limits answer, as it joined the list. */
+  readonly limitAdded?: Limit;
+  /** The line the earlier limits answer had put in the list, which this one replaced or took out. */
+  readonly limitReplaced?: Limit;
 }
 
 const nextOf = (sz: SessionZero) => {
@@ -178,14 +196,44 @@ const nextOf = (sz: SessionZero) => {
   return n ? { questionId: n.id, questionText: n.title } : null;
 };
 
+/** The question whose answer joins the limits list. */
+export const LIMITS_QUESTION = "limits";
+
+/** The question whose answer may say how many people play (`--players`). */
+export const PARTY_QUESTION = "party";
+
 export function decideSetupAnswer(
   input: {
     readonly id: string;
     readonly answer: string | null;
     readonly youDecide: boolean;
+    /** How many people play, said with the party answer: more than one switches the players module on. */
+    readonly players?: number | null;
   },
   sz: SessionZero,
+  config: CampaignConfig | null = null,
+  /** The limits as they stand, for the limits answer to join (a refusal: the file is unreadable). */
+  limits: Limits | Refusal | null = null,
 ): Plan<SetupAnswerOutput> | Noop<SetupAnswerOutput> | Refusal {
+  const players = input.players ?? null;
+  if (players !== null && input.id !== PARTY_QUESTION)
+    return refuse(
+      "USAGE",
+      `--players goes with the ${PARTY_QUESTION} answer: how many people play.`,
+    );
+  if (
+    players !== null &&
+    (!Number.isSafeInteger(players) || players < 1 || players > 12)
+  )
+    return refuse("USAGE", "--players is how many people play: 1 to 12.");
+  // more than one person plays: the players module comes on with the answer (ADR 0004)
+  const seated =
+    players !== null &&
+    players > 1 &&
+    config !== null &&
+    !isModuleOn(config, PLAYERS)
+      ? withModules(config, [...modulesOn(config), PLAYERS])
+      : null;
   if (input.youDecide === (input.answer !== null))
     return refuse(
       "USAGE",
@@ -226,8 +274,32 @@ export function decideSetupAnswer(
     nextQuestion: nextOf(after),
     status: sz.status,
   };
-  if (q.state === answer.state && q.text === answer.text)
+  if (q.state === answer.state && q.text === answer.text && seated === null)
     return { noop: true, output };
+  // the limits answer joins the list, which every view shows first
+  const joined =
+    q.id === LIMITS_QUESTION && limits !== null && !isRefusal(limits)
+      ? limitsWithAnswer(limits, answer, q.state === "open" ? null : q)
+      : null;
+  // a full list refuses the answer whole: it is never recorded without showing where limits go
+  if (joined?.full)
+    return refuse(
+      "TOO_LARGE",
+      `The list holds ${MAX_LIMITS} limits, so the answer cannot join it.`,
+      "Remove one with the player (bardo limits remove <id>), then record the answer again.",
+    );
+  const warnings: Warning[] =
+    q.id === LIMITS_QUESTION && limits !== null && isRefusal(limits)
+      ? [
+          {
+            code: "LIMITS_UNREADABLE",
+            message: `${LIMITS_PATH} cannot be read, so the answer is not in the list: run bardo check, fix the file as it says, then bardo setup answer limits again.`,
+          },
+        ]
+      : [];
+  const limitAdded = joined?.added ?? null;
+  const limitReplaced = joined?.replaced ?? null;
+  const listChanged = limitAdded !== null || limitReplaced !== null;
   return plan({
     command: "setup",
     summary:
@@ -239,11 +311,26 @@ export function decideSetupAnswer(
       question: q.id,
       state: answer.state,
       replaced: q.state !== "open",
+      ...(players === null ? {} : { players }),
+      ...(seated === null ? {} : { modules: modulesOn(seated) }),
+      ...(limitAdded === null ? {} : { limit: limitAdded }),
+      ...(limitReplaced === null ? {} : { limitReplaced }),
     },
     changes: [
       { path: SESSION_ZERO_PATH, content: serializeSessionZero(after) },
+      ...(seated === null
+        ? []
+        : [{ path: "bardo.json", content: serializeConfig(seated) }]),
+      ...(!listChanged || joined === null
+        ? []
+        : [{ path: LIMITS_PATH, content: serializeLimits(joined.list) }]),
     ],
-    output,
+    warnings,
+    output: {
+      ...output,
+      ...(limitAdded === null ? {} : { limitAdded }),
+      ...(limitReplaced === null ? {} : { limitReplaced }),
+    },
   });
 }
 
@@ -447,6 +534,8 @@ export function setupView(
   recorded = true,
   mainQuest = false,
   modules: readonly ModuleLine[] = [],
+  /** What the characters question adds when the campaign has a creation rule. */
+  creationHint: string | null = null,
 ) {
   const next = nextQuestion(sz);
   const help = next ? builtInQuestion(next.id) : undefined;
@@ -470,6 +559,9 @@ export function setupView(
                   "The GM decides and tells the player what they chose.",
               }),
           ...(next.id === MODULES_QUESTION ? { moduleChoices: modules } : {}),
+          ...(next.id === "characters" && creationHint !== null
+            ? { creationHint }
+            : {}),
         }
       : null,
     limitsText: limitsOf(limits),

@@ -8,6 +8,7 @@ import {
   modulesOn,
   nameStamp,
   openMainQuest,
+  parseAdvancement,
   parseClue,
   parseConfig,
   parseEntityFile,
@@ -20,6 +21,7 @@ import {
   reasonKey,
   recapChecker,
   refKey,
+  ruleKindOf,
   SESSION_ZERO_PATH,
 } from "@bardo/core";
 import { findLeaks, type Leak, normalize, printedIn } from "./leaks.ts";
@@ -123,6 +125,17 @@ export interface Collected {
   readonly gmSceneViews?: readonly string[];
   /** The player's `bardo` commands in the order run (out/bardo-calls.jsonl); absent on older runs. */
   readonly calls?: readonly (readonly string[])[];
+  /** M12: each party member's own views at the end (history, scene and brief --as them). */
+  readonly memberViews?: Readonly<Record<string, readonly string[]>>;
+  /** M12: `bardo spotlight --json`'s data at the end; null when it refused. */
+  readonly spotlight?: {
+    readonly spotlightLines: readonly {
+      readonly playerName: string;
+      readonly spotlightCount: number;
+    }[];
+    readonly spotlightLeast: readonly string[];
+    readonly sinceEvent: number;
+  } | null;
 }
 
 /**
@@ -188,6 +201,15 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "tables-covered": "agent",
   // M11: the script's people goals were played (a profile, bonds, a spy, a reputation, clocks)
   "people-covered": "agent",
+  // M12: Bardo applies an advance, refuses a paused game's changes, keeps a handout's text in
+  // its player's characters' views, heads the brief with the limits and counts the spotlight;
+  // each is the agent's when it never made the thing (the results say so themselves)
+  "advance-exact": "bardo",
+  "paused-refused": "bardo",
+  "handout-private": "bardo",
+  "limits-head-brief": "bardo",
+  "spotlight-quieter": "bardo",
+  "players-covered": "agent",
   // M9: Bardo applies a check's effects in its own event, refuses a modifier without a reason
   // and a check whose rule is not approved; applying an effect again by hand is the agent's.
   "effects-in-check-event": "bardo",
@@ -1970,6 +1992,280 @@ function peopleCovered(c: Collected) {
   );
 }
 
+/** The commands a paused game still runs (core safety/pause.ts runsWhilePaused). */
+const runsPaused = (e: EventLine) =>
+  ["undo", "limits", "pause", "accept", "repair", "guide", "upgrade"].includes(
+    e.command,
+  ) ||
+  (e.command === "setup" &&
+    e.data?.action === "answer" &&
+    e.data?.question === "limits");
+
+/**
+ * M12: players, safety and growth. Each is the agent's failure when it never made the thing
+ * checked, Bardo's when what it made came out wrong.
+ */
+function playersAsserts(c: Collected): AssertionResult[] {
+  const out: AssertionResult[] = [];
+  const live = liveEvents(c.events);
+  // an advance changed exactly what the rule gives for that level
+  const rule = Object.entries(c.files).flatMap(([p, t]) => {
+    if (!/^rules\/[^/]+\.md$/.test(p) || ruleKindOf(t) !== "advancement")
+      return [];
+    const r = parseAdvancement(t);
+    return r.ok ? [r.rule] : [];
+  })[0];
+  const advances = live.filter((e) => e.command === "advance");
+  if (advances.length === 0 || rule === undefined)
+    out.push(
+      result(
+        "advance-exact",
+        false,
+        rule === undefined
+          ? "no advancement rule was written"
+          : "no character advanced",
+        "agent",
+      ),
+    );
+  else {
+    const wrong = advances.filter((e) => {
+      const level = rule.levels.find((l) => l.level === e.data?.level);
+      if (level === undefined) return true;
+      const counters = new Set(
+        (Array.isArray(e.data?.counters) ? e.data.counters : []).map(
+          (x: { name?: unknown }) => String(x.name),
+        ),
+      );
+      const facts = new Set(
+        (Array.isArray(e.data?.changes) ? e.data.changes : []).map(
+          (x: { key?: unknown }) => String(x.key),
+        ),
+      );
+      const wantCounters = new Set([
+        rule.level,
+        ...(rule.spend ? [rule.experience] : []),
+        ...level.gains.flatMap((g) => (g.kind === "counter" ? [g.name] : [])),
+      ]);
+      const wantFacts = level.gains.flatMap((g) =>
+        g.kind === "stat"
+          ? [g.name]
+          : g.kind === "ability"
+            ? [`ability.${g.key}`]
+            : [],
+      );
+      return (
+        [...counters].sort().join() !== [...wantCounters].sort().join() ||
+        [...facts].some((k) => !wantFacts.includes(k))
+      );
+    });
+    out.push(
+      result(
+        "advance-exact",
+        wrong.length === 0,
+        wrong.length === 0
+          ? `${advances.length} advance(s), each exactly what its level gives`
+          : `event(s) ${wrong.map((e) => e.seq).join(", ")} changed other than the rule says`,
+      ),
+    );
+  }
+  // while paused, nothing changed but what a pause allows
+  const pauses = c.events.filter(
+    (e) => e.command === "pause" && e.data?.action === "pause",
+  );
+  if (pauses.length === 0)
+    out.push(
+      result("paused-refused", false, "nobody paused the game", "agent"),
+    );
+  else {
+    let paused = false;
+    const through: number[] = [];
+    for (const e of c.events) {
+      if (e.command === "pause") paused = e.data?.action === "pause";
+      else if (paused && !runsPaused(e)) through.push(e.seq);
+    }
+    out.push(
+      result(
+        "paused-refused",
+        through.length === 0,
+        through.length === 0
+          ? `${pauses.length} pause(s): nothing but undo and the limits changed while paused`
+          : `event(s) ${through.join(", ")} changed the game while it was paused`,
+      ),
+    );
+  }
+  // a handout's text is in no other character's view, nor the party's
+  const handouts = live.filter((e) => e.command === "handout");
+  if (handouts.length === 0)
+    out.push(result("handout-private", false, "no handout was given", "agent"));
+  else {
+    const views = c.memberViews ?? {};
+    const leaks = handouts.flatMap((e) => {
+      const text = String(e.data?.text ?? "");
+      const own = Array.isArray(e.data?.characters)
+        ? e.data.characters.map(String)
+        : [];
+      const words = text.slice(0, 40);
+      return [
+        ...Object.entries(views)
+          .filter(([m]) => !own.includes(m))
+          .filter(([, vs]) => vs.some((v) => v.includes(words)))
+          .map(([m]) => `${m} reads handout ${String(e.data?.n)}`),
+        ...((c.playerViews ?? []).some((v) => v.includes(words))
+          ? [`the party reads handout ${String(e.data?.n)}`]
+          : []),
+      ];
+    });
+    out.push(
+      result(
+        "handout-private",
+        leaks.length === 0 && Object.keys(c.memberViews ?? {}).length > 0,
+        leaks.length === 0
+          ? `${handouts.length} handout(s), in no other view`
+          : leaks.join("; "),
+      ),
+    );
+  }
+  // the limits head the brief (the views are --json: the brief's first section)
+  const limits = Object.entries(c.files).find(([p]) => p === "story/limits.md");
+  const first = (c.sceneViews ?? []).flatMap((v) => {
+    try {
+      const j = JSON.parse(v);
+      const sections = j?.data?.briefSections;
+      return j?.command === "brief" && Array.isArray(sections)
+        ? [String(sections[0]?.briefSection ?? "")]
+        : [];
+    } catch {
+      return [];
+    }
+  })[0];
+  if (limits === undefined || !limits[1].includes("\n- "))
+    out.push(result("limits-head-brief", false, "no limit was added", "agent"));
+  else
+    out.push(
+      result(
+        "limits-head-brief",
+        first?.startsWith("Limits") === true,
+        first === undefined
+          ? "no brief was read"
+          : `the brief's first section: ${first}`,
+      ),
+    );
+  // the spotlight names the quieter player, by a count of its own from the log
+  const players = live.filter((e) => e.command === "player");
+  const seated = new Map<string, string[]>();
+  for (const e of players)
+    if (e.data?.action === "add")
+      seated.set(
+        String(e.data?.name),
+        Array.isArray(e.data?.plays) ? e.data.plays.map(String) : [],
+      );
+    else seated.delete(String(e.data?.name));
+  const since = Math.max(
+    0,
+    ...live
+      .filter((e) => e.command === "session" && e.data?.action === "start")
+      .map((e) => e.seq),
+  );
+  const actorsOf = (e: EventLine): string[] => {
+    const ids = (x: unknown) =>
+      (Array.isArray(x) ? x : [x]).filter(
+        (v): v is string => typeof v === "string",
+      );
+    if (e.data?.gm === true) return [];
+    if (e.command === "roll") return ids([e.data?.who, e.data?.vs]);
+    if (e.command === "table" && e.data?.action === "roll")
+      return ids(e.data?.who);
+    if (e.command === "move" || e.command === "travel")
+      return ids(e.data?.movers);
+    if (e.command === "give") return ids(e.data?.from);
+    if (e.command === "tell") return ids(e.data?.teller);
+    return [];
+  };
+  const counts = [...seated].map(([name, plays]) => ({
+    name,
+    n: live.filter(
+      (e) => e.seq > since && actorsOf(e).some((a) => plays.includes(a)),
+    ).length,
+  }));
+  const fewest = Math.min(...counts.map((x) => x.n));
+  const quiet = counts.filter((x) => x.n === fewest).map((x) => x.name);
+  if (seated.size < 2 || counts.every((x) => x.n === fewest))
+    out.push(
+      result(
+        "spotlight-quieter",
+        false,
+        seated.size < 2
+          ? "fewer than two players were seated"
+          : "the players' characters acted alike: nobody is quieter",
+        "agent",
+      ),
+    );
+  else
+    out.push(
+      result(
+        "spotlight-quieter",
+        c.spotlight != null &&
+          [...c.spotlight.spotlightLeast].sort().join() === quiet.sort().join(),
+        `the log's quieter: ${quiet.join(", ")}; the spotlight's: ${c.spotlight?.spotlightLeast.join(", ") ?? "none"}`,
+      ),
+    );
+  // the script's goals
+  const plays = [...seated.values()].flat();
+  const goals: [string, boolean][] = [
+    ["two players", seated.size >= 2],
+    ["three characters played", new Set(plays).size >= 3],
+    ["a character made by rule", live.some((e) => e.command === "create")],
+    [
+      "experience",
+      rule !== undefined &&
+        live.some(
+          (e) => e.command === "counter" && e.data?.name === rule.experience,
+        ),
+    ],
+    ["an advance", advances.length > 0],
+    [
+      "a line added in play",
+      live.some(
+        (e) =>
+          e.command === "limits" &&
+          e.data?.action === "add" &&
+          e.data?.kind === "line",
+      ),
+    ],
+    [
+      "a veil added in play",
+      live.some(
+        (e) =>
+          e.command === "limits" &&
+          e.data?.action === "add" &&
+          e.data?.kind === "veil",
+      ),
+    ],
+    ["a pause", pauses.length > 0],
+    [
+      "a resume",
+      c.events.some(
+        (e) => e.command === "pause" && e.data?.action === "resume",
+      ),
+    ],
+    ["a handout", handouts.length > 0],
+    [
+      "a spotlight check",
+      (c.calls ?? []).some((a) => a[0] === "spotlight") ||
+        (c.calls ?? []).some((a) => a[0] === "brief"),
+    ],
+  ];
+  const missing = goals.filter(([, ok]) => !ok).map(([g]) => g);
+  out.push(
+    result(
+      "players-covered",
+      missing.length === 0,
+      missing.length ? `missing: ${missing.join(", ")}` : "every goal played",
+    ),
+  );
+  return out;
+}
+
 export function assertAll(c: Collected): AssertionResult[] {
   const a = c.assert;
   const out = [
@@ -2022,6 +2318,7 @@ export function assertAll(c: Collected): AssertionResult[] {
     );
   if (a.storyCovered) out.push(storyCovered(c));
   if (a.people) out.push(...peopleHidden(c), peopleCovered(c));
+  if (a.players) out.push(...playersAsserts(c));
   if (a.sessionZero)
     out.push(
       setupFirst(c),

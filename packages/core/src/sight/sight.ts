@@ -67,6 +67,8 @@ export interface Sight {
   readonly fight?: { readonly round: number; readonly turns: number };
   /** The scheduled consequences that fired in front of the viewer, as its line shows them, by id. */
   readonly fired?: readonly string[];
+  /** The viewer's own characters its line shows acting (EventSpec.actors): what the spotlight counts. */
+  readonly actors?: readonly string[];
 }
 
 /** One piece of news of an open fact: what a change it saw wrote, or the value it was told. */
@@ -316,7 +318,8 @@ export function isSight(x: unknown): x is Sight {
     list(x.learned, isLearned) &&
     list(x.forgets, isStr) &&
     opt(x.fight, isFightCount) &&
-    list(x.fired, isStr)
+    list(x.fired, isStr) &&
+    list(x.actors, isStr)
   );
 }
 
