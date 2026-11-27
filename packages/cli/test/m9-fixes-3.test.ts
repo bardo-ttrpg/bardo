@@ -1,6 +1,6 @@
 // Review m9-fixes-2: a player view's output depends only on what the view believes, never on the
 // truth. Each test here pins one finding of that review; the differential property in
-// noninterference-property.test.ts proves the rule as a whole.
+// noninterference/play.ts (played by the noninterference-*.test.ts files) proves the rule as a whole.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
