@@ -245,6 +245,50 @@ describe("downtime", () => {
     ).toBe(true);
   });
 
+  it("an NPC's downtime that rolls otherwise in the twins leaves every party view alike", async () => {
+    const views = async (gm: boolean) => {
+      const dir = await campaign();
+      writeFileSync(
+        join(dir, "rules/training.md"),
+        TRAINING.replace(
+          "nothing: self gains sore for 1d",
+          "nothing: self gains sore for 1h",
+        ),
+      );
+      await ok(dir, "check", "--accept");
+      await ok(dir, "counter", "hollis", "supplies", "=9", "--gm-reply");
+      await ok(dir, "counter", "hollis", "skill", "=0", "--gm-reply");
+      await ok(dir, "set", "hollis", "wits=1", "--gm");
+      // the second twin's Hollis is sharper, so his checks land otherwise
+      if (gm) await ok(dir, "set", "hollis", "wits=9", "--gm");
+      await ok(dir, "downtime", "hollis", "training", "--for", "1w");
+      await ok(dir, "time", "advance", "2h");
+      const out: string[] = [];
+      for (const v of [
+        ["scene"],
+        ["scene", "--as", "wren"],
+        ["history", "-n", "50"],
+        ["history", "-n", "50", "--rolls"],
+        ["brief", "--long"],
+        ["session", "draft"],
+        ["check"],
+      ])
+        for (const j of [[], ["--json"]])
+          out.push(
+            (await bardoIn(dir, ...v, ...j)).stdout
+              .replace(/"revision":\d+/g, "")
+              .replace(/"ts":"[^"]*"/g, "")
+              .replace(/\b(ev|r)-\d+/g, "$1-#")
+              .replace(/"(seq|sinceEvent)":\d+/g, '"$1":#')
+              .replace(/^(- )?\d+ /gm, "$1# ")
+              .replace(/(events|rolls) \d+/g, "$1 #")
+              .replace(/"(events|rolls)":\d+/g, '"$1":#'),
+          );
+      return out;
+    };
+    expect(await views(true)).toEqual(await views(false));
+  });
+
   it("an older campaign: a rules file of another kind reads as before, and check reads an activity", async () => {
     const dir = copyShippedExample();
     made.push(join(dir, ".."));

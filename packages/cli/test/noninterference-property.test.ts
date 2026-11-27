@@ -233,10 +233,11 @@ const step = fc.oneof(
     kind: fc.constant("encounter" as const),
     reason: fc.constantFrom(null, "on the road"),
   }),
-  // M14: a party character's day of downtime: the clock runs a day, its check rolls, its cost is paid
+  // M14: a day of downtime: a party character's (the clock runs a day, its check rolls, its cost
+  // is paid), or Hollis's, whose rolls and changes are the GM's
   fc.record({
     kind: fc.constant("downtime" as const),
-    who: fc.constantFrom("wren", "tamsin"),
+    who: fc.constantFrom("wren", "tamsin", "hollis"),
   }),
   // M14: an answer tried on the public puzzle (one neither twin's solution takes), and a hint
   fc.record({
@@ -313,8 +314,10 @@ const gmStory = fc.constantFrom(
   // the checks of time and travel pick it, and a GM-only encounter roll
   { kind: "encgm" as const },
   { kind: "encroll" as const },
-  // M14: an NPC's downtime beside the party: its dice, counters and conditions are the GM's
-  { kind: "npcdowntime" as const },
+  // M14: Hollis's wits, which his downtime's check adds: the twins' NPC downtime then rolls and
+  // changes otherwise, all of it the GM's (an NPC's downtime runs the clock for everyone, so it
+  // is a public step of both twins, not a GM insertion)
+  { kind: "hollisw" as const },
   // M14: a GM-only puzzle, a hint on it, and an answer tried on it
   { kind: "gmpuzzle" as const },
   { kind: "gmhint" as const },
@@ -995,15 +998,7 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "50",
   ],
   encroll: ["encounter", "roll", "--gm", "--reason", `the ${GM_WORDS}`],
-  npcdowntime: [
-    "downtime",
-    "hollis",
-    "drill",
-    "--for",
-    "1d",
-    "--reason",
-    `the ${GM_WORDS}`,
-  ],
+  hollisw: ["set", "hollis", "wits=4", "--gm"],
   gmpuzzle: [
     "puzzle",
     "add",
