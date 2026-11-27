@@ -525,7 +525,10 @@ const VIEWS = (ids: Ids): string[][] => [
   ["limits"],
   ["player"],
   ["spotlight"],
-  // M13: a thing's history, and what lies in the closed chest
+];
+
+/** M13: a thing's history and an NPC's purse, which only the --gm property's setup makes. */
+const M13_VIEWS: readonly string[][] = [
   ["thing", "tunnel-map"],
   ["purse", "hollis"],
 ];
@@ -1077,7 +1080,10 @@ const property = (mixed: boolean) =>
           const [sa, sb] = [a.sightLogs(), b.sightLogs()];
           for (const [j, v] of sa.entries()) expect(sb[j], what).toBe(v);
           const [va, vb] = sights.views
-            ? [await a.views(), await b.views()]
+            ? [
+                await a.views([...VIEWS(a.ids), ...M13_VIEWS]),
+                await b.views([...VIEWS(b.ids), ...M13_VIEWS]),
+              ]
             : [[], []];
           for (const [j, v] of va.entries()) expect(vb[j], what).toBe(v);
           // the comparison is worth something only where the truths differ
