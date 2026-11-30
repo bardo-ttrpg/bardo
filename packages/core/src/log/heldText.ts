@@ -30,6 +30,23 @@ export const conditionWords = (
 
 const num = (x: unknown) => (typeof x === "number" ? x : null);
 
+/** Whether `name` is a secret counter of its holder: also under its `secret:`, so no player view reads its values. */
+export const isSecretCounter = (
+  h: { readonly secret: Readonly<Record<string, unknown>> },
+  name: string,
+) => Object.hasOwn(h.secret, name);
+
+/** A counter changed by hand or by a level, in words: a secret counter only that it changed. */
+export const counterChangeText = (
+  key: string,
+  before: number | null,
+  after: number,
+  secret: boolean,
+) =>
+  secret
+    ? `the secret counter ${key} changed`
+    : `${key} ${before === null ? "set" : before} to ${after}`;
+
 /** One applied counter change as a player view words it; `before` is what the party believed. */
 export function counterWords(
   a: {

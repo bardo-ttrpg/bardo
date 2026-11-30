@@ -17,7 +17,11 @@ import {
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { dueOutOfFight, roundsRefusal } from "../fight/roundsHolder.ts";
 import { DEFEATED, defeatAfter, oneSideLeft } from "../fight/tracker.ts";
-import { conditionWords } from "../log/heldText.ts";
+import {
+  conditionWords,
+  counterChangeText,
+  isSecretCounter,
+} from "../log/heldText.ts";
 import { durationText, parseDurationText } from "../rules/effects.ts";
 import { MAX_CLOCK_MINUTES, MAX_TIMERS, type Timer } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
@@ -284,7 +288,7 @@ export function decideCounter(
     conditions:
       defeated && !worn_.includes(DEFEATED) ? [...worn_, DEFEATED] : worn_,
   };
-  const secret = Object.hasOwn(e.header.secret, name);
+  const secret = isSecretCounter(e.header, name);
   const warnings: Warning[] = [];
   const why = input.reason ? ` (${input.reason})` : "";
   if (defeated) warnings.push(...oneSideLeft(out.fight));
@@ -330,11 +334,7 @@ export function decideCounter(
         world.party ?? [],
       )
     : [];
-  const shown = `${
-    secret
-      ? `${e.header.name}: the secret counter ${name} changed${why}`
-      : `${e.header.name}: ${name} ${before === null ? "set" : before} to ${after}${why}`
-  }${defeated ? `; ${e.header.name} is defeated and out of the fight` : ""}${
+  const shown = `${e.header.name}: ${counterChangeText(name, before, after, secret)}${why}${defeated ? `; ${e.header.name} is defeated and out of the fight` : ""}${
     worn.broke
       ? `; ${e.header.name} is now ${BROKEN}`
       : worn.mended

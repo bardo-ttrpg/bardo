@@ -292,6 +292,13 @@ describe("handouts", () => {
       ["search", "smugglers", "--for", "wren"],
       ["scene", "--as", "wren"],
       ["brief", "--for", "wren"],
+      // the party's view is the shared screen: a handout is one player's (review m12 P3-C)
+      ["search", "smugglers"],
+      ["search", "smugglers", "--json"],
+      ["search", "passage", "--kind", "knowledge"],
+      ["scene"],
+      ["scene", "--json"],
+      ["brief", "--long"],
     ]) {
       const out = (await bardoIn(dir, ...v)).stdout;
       expect(out, v.join(" ")).not.toContain("smugglers");
@@ -299,6 +306,9 @@ describe("handouts", () => {
     expect((await bardoIn(dir, "history", "--as", "wren")).stdout).toContain(
       "Tamsin got a handout.",
     );
+    expect(
+      (await bardoIn(dir, "search", "smugglers", "--for", "tamsin")).stdout,
+    ).toContain("smugglers");
     // the stored sights hold the text only for Tamsin
     const last = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
       .trim()
@@ -323,6 +333,27 @@ describe("handouts", () => {
     expect(
       (await bardoIn(dir, "handout", "nobody", "x", "--json")).stdout,
     ).toContain("UNKNOWN_PLAYER");
+    // a quest clue ties to a claim the party's view holds, never a handout's (review m12-fixes-1 P3-4)
+    const claim = /k:(k_[0-9a-f]+)/.exec(
+      readFileSync(join(dir, "knowledge/tamsin.md"), "utf8"),
+    )?.[1];
+    expect(claim).toBeDefined();
+    const clue = await bardoIn(
+      dir,
+      "quest",
+      "clue",
+      "q0",
+      claim ?? "",
+      "--json",
+    );
+    expect(clue.code, clue.stdout).toBe(0);
+    const ev = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l))
+      .at(-1);
+    expect(ev.data.claim).toBe(false);
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
   });
 });
 

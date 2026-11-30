@@ -4,6 +4,8 @@ import {
   decideSetupAsk,
   decideSetupDone,
   isRefusal,
+  LIMITS_QUESTION,
+  limitText,
   MODULES_QUESTION,
   moduleLines,
   readSessionZero,
@@ -25,7 +27,7 @@ import {
   tablesCopiedLine,
 } from "./module.ts";
 import { hasOpenMainQuest } from "./quest.ts";
-import { limitsShown } from "./safety.ts";
+import { limitsRead, limitsShown } from "./safety.ts";
 import { open, run } from "./shared.ts";
 import { tableFiles } from "./table.ts";
 import { economySwitch } from "./worldLines.ts";
@@ -186,6 +188,9 @@ const setupAnswer = Command.make(
                   },
                   sz,
                   yield* store.config,
+                  input.id === LIMITS_QUESTION
+                    ? yield* limitsRead(store)
+                    : null,
                 );
               }),
         );
@@ -201,6 +206,15 @@ const setupAnswer = Command.make(
             ...("tablesCopied" in d && Array.isArray(d.tablesCopied)
               ? tablesCopiedLine(d.tablesCopied)
               : []),
+            ...("limitAdded" in d && d.limitAdded
+              ? [
+                  `The limits list now holds it whole as ${d.limitAdded.kind} ${d.limitAdded.id}${"limitReplaced" in d && d.limitReplaced ? ", in place of the earlier answer" : ""}, and every session shows the list first. If it names more than one, split it with the player: bardo limits add line|veil "<a few words>" for each, then bardo limits remove ${d.limitAdded.id}.`,
+                ]
+              : "limitReplaced" in d && d.limitReplaced
+                ? [
+                    `The earlier answer's limit is out of the list (${limitText(d.limitReplaced)}); the rest of the list stands.`,
+                  ]
+                : []),
             ...guideKeptLine(d.guideKept),
             d.nextQuestion
               ? `Next question: ${d.nextQuestion.questionId} (${d.nextQuestion.questionText}). Run bardo setup for its help.`

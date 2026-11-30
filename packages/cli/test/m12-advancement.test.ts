@@ -252,3 +252,99 @@ describe("xp and advance", () => {
     );
   });
 });
+
+describe("an advance keeps a counter's secrecy, as a counter change does (review m12 P1-1)", () => {
+  const secretRule = `---
+bardo: advancement
+id: growth
+experience: xp
+level: level
+spend: true
+levels:
+  - 2 at 100: counter ward +5; stat grit +1
+---
+
+Experience by deeds (in the GM's own words).
+`;
+  const withSecrets = async () => {
+    const dir = withRule(secretRule);
+    const path = join(dir, "characters/wren.md");
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8").replace(
+        "counters:\n  hp: 8\n  stress: 0\n",
+        'counters:\n  hp: 8\n  stress: 0\n  ward: 3\n  xp: 0\nsecret:\n  ward: "warded"\n  xp: "sealed"\n',
+      ),
+    );
+    expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
+    return dir;
+  };
+
+  it("a secret experience counter's refusal gives no value; --gm-reply gives the gap", async () => {
+    const dir = await withSecrets();
+    await bardoIn(dir, "counter", "wren", "ward", "+1");
+    await bardoIn(dir, "xp", "wren", "60");
+    const gap = await bardoIn(dir, "advance", "wren", "--json");
+    expect(gap.stdout).toContain("NOT_ENOUGH_XP");
+    expect(gap.stdout).not.toMatch(/\b60\b|\b40\b/);
+    expect(gap.stdout).not.toContain("to go");
+    const gm = await bardoIn(dir, "advance", "wren", "--gm-reply", "--json");
+    expect(gm.stdout).toContain("40 to go");
+  });
+
+  it("the secret counters a level changes, the experience spent too, read only that they changed in every party view", async () => {
+    const dir = await withSecrets();
+    await bardoIn(dir, "counter", "wren", "ward", "+1");
+    await bardoIn(dir, "xp", "wren", "150");
+    const a = await bardoIn(dir, "advance", "wren");
+    expect(a.code, a.stdout).toBe(0);
+    expect(a.stdout).toContain("the secret counter xp changed");
+    expect(a.stdout).toContain("the secret counter ward changed");
+    expect(a.stdout).toContain("grit 0 to 1");
+    const views = [
+      a.stdout,
+      (await bardoIn(dir, "advance", "wren", "--json")).stdout,
+      (await bardoIn(dir, "history")).stdout,
+      (await bardoIn(dir, "history", "--json")).stdout,
+      (await bardoIn(dir, "history", "--as", "wren")).stdout,
+      (await bardoIn(dir, "history", "--as", "tamsin")).stdout,
+      (await bardoIn(dir, "brief", "--for", "wren")).stdout,
+      (await bardoIn(dir, "brief")).stdout,
+      (await bardoIn(dir, "scene", "--as", "wren", "--json")).stdout,
+    ];
+    for (const [i, v] of views.entries()) {
+      expect(v, `view ${i}`).not.toMatch(/xp \d+ to|ward \d+ to|\b150\b/);
+      expect(v, `view ${i}`).not.toMatch(/"(before|after)":\s*(4|9|50|150)\b/);
+    }
+    // the GM's own history keeps the secret wording too, as counter's does
+    expect((await bardoIn(dir, "history", "--gm")).stdout).toContain(
+      "the secret counter ward changed",
+    );
+  });
+});
+
+describe("an NPC's experience refusals hold no value of its GM-only counters (review m12 P3-A)", () => {
+  it("NOT_ENOUGH_XP and TOP_LEVEL say only that it cannot advance; --gm-reply gives the numbers", async () => {
+    const dir = withRule();
+    await bardoIn(dir, "xp", "hollis", "7", "--reason", "secret progress");
+    const r = await bardoIn(dir, "advance", "hollis", "--json");
+    expect(r.stdout).toContain("NOT_ENOUGH_XP");
+    expect(r.stdout).not.toMatch(/\b7\b|\b3 to go|level 2/);
+    const gm = await bardoIn(dir, "advance", "hollis", "--gm-reply", "--json");
+    expect(gm.stdout).toContain("3 to go");
+    await bardoIn(dir, "xp", "hollis", "40");
+    expect((await bardoIn(dir, "advance", "hollis")).code).toBe(0);
+    expect((await bardoIn(dir, "advance", "hollis")).code).toBe(0);
+    const top = await bardoIn(dir, "advance", "hollis", "--json");
+    expect(top.stdout).toContain("TOP_LEVEL");
+    expect(top.stdout).not.toMatch(/level 3|\b3\b/);
+    expect(
+      (await bardoIn(dir, "advance", "hollis", "--gm-reply", "--json")).stdout,
+    ).toContain("level 3");
+    // a party character's own experience is the party's: its gap stays in the party's reply
+    await bardoIn(dir, "xp", "wren", "6");
+    expect((await bardoIn(dir, "advance", "wren", "--json")).stdout).toContain(
+      "4 to go",
+    );
+  });
+});

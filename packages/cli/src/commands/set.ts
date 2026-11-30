@@ -59,7 +59,7 @@ const setText = (d: SetView) => {
  * reply never shows that the truth was otherwise (review m7-fixes P3-A, m7-fixes-2 P3-3); it
  * points the GM to where a change of the truth shows (review m7-fixes-2 P3-5).
  */
-const unchangedForParty = (name: string) =>
+export const unchangedForParty = (name: string) =>
   `Unchanged as far as the party knows: nothing they see of ${name} changed. It may still have changed the truth: bardo history --gm shows it (never to the player).`;
 
 export const set = Command.make(

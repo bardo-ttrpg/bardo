@@ -6,6 +6,7 @@
  * "table": a table is a list the dice pick from (GLOSSARY).
  */
 
+import { isForeignFile, notBardosFileText } from "../campaign/path.ts";
 import { type FileWrite, type Plan, plan } from "../commands/plan.ts";
 import { knowledgeWrite } from "../commands/record.ts";
 import { type Refusal, refuse } from "../errors.ts";
@@ -76,17 +77,35 @@ export function serializePlayers(players: readonly Player[]): string {
 
 export type PlayersParse =
   | { readonly ok: true; readonly players: readonly Player[] }
-  | { readonly ok: false; readonly issues: readonly string[] };
+  | {
+      readonly ok: false;
+      readonly issues: readonly string[];
+      /** No marker line (a hand edit dropped it, or Bardo never wrote the file: isForeignFile). */
+      readonly unmarked: boolean;
+    };
+
+/** What the players file holds, for the notice of a file Bardo did not write. */
+export const PLAYERS_WHAT = "the people at the table (the players module)";
+
+/** What is wrong with an unreadable players file, and exactly how to fix it by hand. */
+export const playersIssueText = (p: {
+  issues: readonly string[];
+  foreign: boolean;
+}) =>
+  p.foreign
+    ? notBardosFileText(PLAYERS_PATH, PLAYERS_WHAT)
+    : `${PLAYERS_PATH} cannot be read (${p.issues.join(", ")}): each player is one line such as - ana: Ana (plays wren, tamsin), under the bardo:players v1 marker line, which is there once (put it back if it is gone). Fix it by hand, then run bardo check --accept.`;
 
 export function parsePlayers(text: string): PlayersParse {
   if (utf8Length(text) > MAX_PLAYERS_FILE_BYTES)
-    return { ok: false, issues: ["TOO_LARGE"] };
+    return { ok: false, issues: ["TOO_LARGE"], unmarked: false };
   const issues = new Set<string>();
   const players: Player[] = [];
   let marked = false;
   for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
     const line = raw.trim();
     if (line === MARKER) {
+      if (marked) issues.add("BAD_HEADER");
       marked = true;
       continue;
     }
@@ -116,20 +135,26 @@ export function parsePlayers(text: string): PlayersParse {
   if (!marked) issues.add("BAD_HEADER");
   if (players.length > MAX_PLAYERS) issues.add("TOO_MANY_PLAYERS");
   return issues.size
-    ? { ok: false, issues: [...issues].sort() }
+    ? { ok: false, issues: [...issues].sort(), unmarked: !marked }
     : { ok: true, players };
 }
 
 /** The players, from their file; none when the campaign has no file. */
-export function playersNow(text: string | null): readonly Player[] | Refusal {
+export function playersNow(
+  text: string | null,
+  /** Bardo's record says it wrote the file (log/events.ts bardoWrote). */
+  bardoWrote: boolean,
+): readonly Player[] | Refusal {
   if (text === null) return [];
   const p = parsePlayers(text);
   return p.ok
     ? p.players
     : refuse(
         "BAD_FILE",
-        `${PLAYERS_PATH} cannot be read (${p.issues.join(", ")}).`,
-        "Fix it by hand (each player is a line such as - ana: Ana (plays wren, tamsin)), then run bardo check --accept.",
+        playersIssueText({
+          issues: p.issues,
+          foreign: isForeignFile(p.unmarked, bardoWrote),
+        }),
       );
 }
 
@@ -342,6 +367,7 @@ export function decideHandout(
     );
   const ev = eventId(ctx.seq);
   const asserts = handoutClaimText(text);
+  const path = handoutPath(p.id, n);
   const writes: FileWrite[] = [];
   const claims: string[] = [];
   for (const holder of p.plays) {
@@ -354,7 +380,8 @@ export function decideHandout(
       aware: true,
       state: "active",
       asserts,
-      source: { kind: "event", ref: ev },
+      // the handout taught it: the party's view leaves it out (isHandoutClaim)
+      source: { kind: "handout", ref: `${p.id}.${n}` },
       sourceRevision: ctx.seq,
       at: ctx.seq,
       time: ctx.minute,
@@ -365,7 +392,6 @@ export function decideHandout(
     writes.push(w);
     claims.push(claim.id);
   }
-  const path = handoutPath(p.id, n);
   const names = andList(charNames(p.plays, world.entities));
   return plan({
     command: "handout",

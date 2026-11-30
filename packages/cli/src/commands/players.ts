@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import {
+  bardoWrote,
   decideHandout,
   decidePlayerAdd,
   decidePlayerRemove,
@@ -29,7 +30,9 @@ import {
 /** The players at the table, from their file (none without one). */
 export const playersOf = (store: Store) =>
   Effect.gen(function* () {
-    const now = playersNow(yield* store.read(PLAYERS_PATH));
+    const text = yield* store.read(PLAYERS_PATH);
+    const { events } = yield* store.logs;
+    const now = playersNow(text, bardoWrote(events.lines, PLAYERS_PATH));
     if (isRefusal(now)) return yield* fromRefusal(now);
     return now;
   });
