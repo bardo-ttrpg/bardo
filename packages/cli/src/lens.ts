@@ -11,6 +11,7 @@ import {
   retiredOf,
   tolerantEntities,
   type ViewSpec,
+  viewClaims,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { type BardoError, bardoError, fromRefusal } from "./errors.ts";
@@ -48,9 +49,10 @@ const readSource = (store: Store, spec: ViewSpec, options: LensOptions) =>
     const { map } = yield* store.entities;
     const retired =
       reads === "entities" ? [] : retiredOf((yield* store.logs).events.lines);
-    const claims: Claim[] = [];
+    const known = new Map<string, readonly Claim[]>();
     for (const id of lensViewers(spec, config, map))
-      claims.push(...(yield* store.knowledge(id)).claims);
+      known.set(id, (yield* store.knowledge(id)).claims);
+    const claims = viewClaims(spec, config, map, (id) => known.get(id) ?? []);
     return { config, entities: map, claims, retired } satisfies LensSource;
   });
 
@@ -85,11 +87,17 @@ const tolerantSource = (store: Store, spec: ViewSpec) =>
       [],
     );
     const retired = [...retiredOf(logged), ...duplicates, ...recovered];
-    const claims: Claim[] = [];
+    const known = new Map<string, readonly Claim[]>();
     for (const id of lensViewers(spec, config, entities)) {
       const k = yield* Effect.result(store.knowledge(id));
-      if (k._tag === "Success") claims.push(...k.success.claims);
+      if (k._tag === "Success") known.set(id, k.success.claims);
     }
+    const claims = viewClaims(
+      spec,
+      config,
+      entities,
+      (id) => known.get(id) ?? [],
+    );
     return { config, entities, claims, retired } satisfies LensSource;
   });
 

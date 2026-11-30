@@ -14,6 +14,7 @@ import {
 import { type Refusal, refuse } from "../errors.ts";
 import type { FactChange } from "../log/factChanges.ts";
 import { changeText } from "../log/factChanges.ts";
+import { counterChangeText, isSecretCounter } from "../log/heldText.ts";
 import {
   ABILITY_PREFIX,
   type AdvancementRule,
@@ -87,6 +88,8 @@ export interface AdvanceCounter {
   readonly name: string;
   readonly before: number | null;
   readonly after: number;
+  /** A secret counter: no player view reads its values. */
+  readonly secret?: true;
 }
 
 export interface AdvanceOutput {
@@ -134,7 +137,12 @@ const step = (op: "+" | "-" | "=", before: number, n: number) =>
  * or when a stat the rule changes is not a number. One event, so undo takes it all back.
  */
 export function decideAdvance(
-  input: { readonly id: string; readonly reason: string | null },
+  input: {
+    readonly id: string;
+    readonly reason: string | null;
+    /** The reply is the GM's (--gm-reply): a refusal may give the values no player view reads. */
+    readonly gm?: boolean;
+  },
   world: AdvanceWorld,
   ctx: CommitContext,
 ): Plan<AdvanceOutput> | Refusal {
@@ -154,20 +162,37 @@ export function decideAdvance(
       "--reason must be one line of up to 200 characters.",
     );
   const h = e.header;
+  const party = world.party.includes(h.id);
+  // a counter's value is the party's when it is a party character's and not secret (counterSeen)
+  const shows = (name: string) =>
+    input.gm === true || (party && !isSecretCounter(h, name));
+  const gmGap =
+    input.gm === true
+      ? ""
+      : " --gm-reply gives the numbers (never to the player).";
   const level = levelOf(rule, h);
   const next = nextLevel(rule, h);
   if (next === null)
     return refuse(
       "TOP_LEVEL",
-      `${h.name} is at level ${level}, the highest the rule ${rule.id} gives.`,
+      shows(rule.level)
+        ? `${h.name} is at level ${level}, the highest the rule ${rule.id} gives.`
+        : `${h.name} is at the highest level the rule ${rule.id} gives.`,
     );
   const xp = h.counters[rule.experience] ?? 0;
+  const hint = `Add experience as the rules give it: bardo xp ${h.id} <n> --reason "<why>".`;
   if (xp < next.at)
-    return refuse(
-      "NOT_ENOUGH_XP",
-      `${h.name} has ${xp} ${rule.experience} of the ${next.at} level ${next.level} needs: ${next.at - xp} to go.`,
-      `Add experience as the rules give it: bardo xp ${h.id} <n> --reason "<why>".`,
-    );
+    return shows(rule.experience) && shows(rule.level)
+      ? refuse(
+          "NOT_ENOUGH_XP",
+          `${h.name} has ${xp} ${rule.experience} of the ${next.at} level ${next.level} needs: ${next.at - xp} to go.`,
+          hint,
+        )
+      : refuse(
+          "NOT_ENOUGH_XP",
+          `${h.name} cannot advance yet: the next level needs more ${rule.experience}.`,
+          `${hint}${gmGap}`,
+        );
   const counters: Record<string, number> = { ...h.counters };
   const facts: Record<string, Scalar> = { ...h.facts };
   const secret: Record<string, Scalar> = { ...h.secret };
@@ -179,7 +204,12 @@ export function decideAdvance(
     const at = changed.findIndex((c) => c.name === name);
     const first = at >= 0 ? (changed[at]?.before ?? null) : before;
     if (at >= 0) changed.splice(at, 1);
-    changed.push({ name, before: first, after });
+    changed.push({
+      name,
+      before: first,
+      after,
+      ...(isSecretCounter(h, name) ? { secret: true as const } : {}),
+    });
     counters[name] = after;
   };
   setCounter(rule.level, next.level);
@@ -236,11 +266,11 @@ export function decideAdvance(
   const content = serializeEntityFile(header, e.body);
   if (utf8Length(content) > MAX_ENTITY_FILE_BYTES)
     return refuse("TOO_LARGE", `${e.path} would be larger than 64 KB.`);
-  const party = world.party.includes(h.id);
   const why = input.reason ? ` (${input.reason})` : "";
+  const secretLevel = isSecretCounter(h, rule.level);
   const parts = [
-    ...changed.map(
-      (c) => `${c.name} ${c.before === null ? "set" : c.before} to ${c.after}`,
+    ...changed.map((c) =>
+      counterChangeText(c.name, c.before, c.after, c.secret === true),
     ),
     ...changes.map((c) =>
       c.secret
@@ -250,12 +280,13 @@ export function decideAdvance(
   ];
   return plan({
     command: "advance",
-    summary: `${h.name} reached level ${next.level} (${rule.id}): ${parts.join("; ")}${why}`,
+    summary: `${h.name} ${secretLevel ? "advanced" : `reached level ${next.level}`} (${rule.id}): ${parts.join("; ")}${why}`,
     data: {
       id: h.id,
       name: h.name,
       rule: rule.id,
       level: next.level,
+      ...(secretLevel ? { secretLevel: true } : {}),
       counters: changed,
       changes,
       // the counters are its holder's (a party character's are the party's); the facts are

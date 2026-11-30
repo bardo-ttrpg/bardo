@@ -45,8 +45,8 @@ import {
   type Sight,
 } from "@bardo/core";
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
-import { bardoIn, cleanup, copyExample, lines } from "../helpers.ts";
+import { beforeEach, describe, expect, it } from "vitest";
+import { bardoInAfter, cleanup, copyExample, lines } from "../helpers.ts";
 import { dice } from "./dice.ts";
 import { recordTally, type TallyName, tallyFolder } from "./tallies.ts";
 
@@ -84,6 +84,13 @@ const truths = (dir: string) =>
         ),
       )?.[1] ?? "",
   ).join("|");
+/** Hollis's experience in the truth. */
+const hollisXp = (dir: string) =>
+  Number(
+    /\n {2}xp: (\d+)\n/.exec(
+      readFileSync(join(dir, "npcs/hollis.md"), "utf8"),
+    )?.[1] ?? 0,
+  );
 /** What the --gm changes touch. */
 const HIDDEN = ["cursed", "dazed", "hexed", "stunned"] as const;
 const GM_OPS = ["gains", "gains for 10m", "gains for 1r", "loses"] as const;
@@ -200,13 +207,12 @@ const step = fc.oneof(
     kind: fc.constant("xp" as const),
     who: fc.constantFrom("wren", "tamsin"),
   }),
-  // a party character's advance: whether an NPC can advance reads its experience, which is the
-  // GM's (nearxp changes it), and what it shows those there is then the truth, as a counter's next
-  // change is; so an NPC's advance is no public step, as a --gm tick of a public clock is left
-  // out of the twins (M11). A far NPC's is a GM insertion (faradvance).
+  // an NPC's advance beside the party (hollis) refuses in both twins, whatever experience the
+  // GM's nearxp gave it, and its refusal must hold none of it (review m12 P3-A). A far NPC's is
+  // a GM insertion (faradvance).
   fc.record({
     kind: fc.constant("advance" as const),
-    who: fc.constantFrom("wren", "tamsin"),
+    who: fc.constantFrom("wren", "tamsin", "hollis"),
   }),
   fc.record({
     kind: fc.constant("pause" as const),
@@ -530,9 +536,22 @@ interface Ev {
   readonly undoable?: boolean;
 }
 
+/**
+ * Which test is running. A property that ran past its time keeps running after vitest moves on,
+ * in the same worker, with the same dice and the same command queue: its next command throws, so
+ * it cannot draw the next property's dice (the M12 NI40 run).
+ */
+let generation = 0;
+beforeEach(() => {
+  generation++;
+});
+
 /** One of the two runs: its campaign, and a name for each of its events that both runs share. */
-class Run {
+export class Run {
   readonly dir = copyExample();
+  readonly generation = generation;
+  /** The dice seed of the next command, set in its own turn of the queue (bardoInAfter). */
+  #seed: number | null = null;
   /**
    * The ids its setup gave its story material: the run's own, never a global, so a property that
    * ran past its time and still runs cannot write another run's (the M12 NI40 run).
@@ -545,8 +564,29 @@ class Run {
   readonly stack: string[] = [];
   #seen = 0;
 
+  /** The next command rolls from this seed, whatever ran between. */
+  seed(n: number) {
+    this.#seed = n;
+    return this;
+  }
+
+  /** bardoIn, stopped once its test is over, with the seed set just before the command. */
+  #bardo(args: readonly string[]) {
+    if (this.generation !== generation)
+      throw new Error("a property that ran past its time stops here");
+    const seed = this.#seed;
+    this.#seed = null;
+    return bardoInAfter(
+      () => {
+        if (seed !== null) dice.n = seed;
+      },
+      this.dir,
+      ...args,
+    );
+  }
+
   async run(label: string, args: readonly string[]) {
-    const r = await bardoIn(this.dir, ...args);
+    const r = await this.#bardo(args);
     const all = lines(join(this.dir, ".bardo/events.jsonl")) as Ev[];
     for (const e of all.slice(this.#seen)) {
       this.labels.set(e.seq, e.undoes === null ? label : `undo-${label}`);
@@ -699,7 +739,7 @@ class Run {
     const out: string[] = [];
     for (const v of views)
       for (const j of [[], ["--json"]]) {
-        const r = await bardoIn(this.dir, ...v, ...j);
+        const r = await this.#bardo([...v, ...j]);
         out.push(
           `$ ${[...v, ...j].join(" ")}\n${this.norm(r.stdout + r.stderr)}`,
         );
@@ -976,7 +1016,7 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   wetsand: ["clue", "add", "Wet sand on the mill steps.", "--at", "old-mill"],
   farxp: ["xp", "vask", "20", "--reason", `the ${GM_WORDS}`],
   faradvance: ["advance", "vask", "--reason", `the ${GM_WORDS}`],
-  nearxp: ["xp", "hollis", "3", "--reason", `the ${GM_WORDS}`],
+  nearxp: ["xp", "hollis", "1", "--reason", `the ${GM_WORDS}`],
   encgm: [
     "encounter",
     "add",
@@ -1066,16 +1106,18 @@ const property = (mixed: boolean) =>
       const a = new Run();
       const b = new Run();
       try {
-        dice.n = 7;
-        await setup(a, mixed);
-        dice.n = 7;
-        await setup(b, mixed, true);
+        await setup(a.seed(7), mixed);
+        await setup(b.seed(7), mixed, true);
         expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);
         for (const [i, { step: s, hidden }] of play.entries()) {
           // the --gm changes, in the second run only, with dice of their own
           for (const [k, g] of hidden.entries()) {
-            dice.n = 9_000 + k;
-            const ran = await b.run(`gm-${i}-${k}`, gmArgs(g, b.ids));
+            // Hollis's experience stays below his first level's 3: whether he advances would
+            // tell, which is the next change a counter shows, not a leak (only his values are)
+            if (g.kind === "nearxp" && hollisXp(b.dir) + 1 >= 3) continue;
+            const ran = await b
+              .seed(9_000 + k)
+              .run(`gm-${i}-${k}`, gmArgs(g, b.ids));
             if (ran.code === 0) {
               tally.hidden++;
               if (g.kind !== "condition") tally.story++;
@@ -1089,10 +1131,10 @@ const property = (mixed: boolean) =>
           }
           const json = i % 2 === 0 ? ["--json"] : [];
           const args = [...argsOf(s, a.ids), ...json];
-          dice.n = 100 + i;
-          const ra = await a.run(label, args);
-          dice.n = 100 + i;
-          const rb = await b.run(label, [...argsOf(s, b.ids, true), ...json]);
+          const ra = await a.seed(100 + i).run(label, args);
+          const rb = await b
+            .seed(100 + i)
+            .run(label, [...argsOf(s, b.ids, true), ...json]);
           const what = `step ${i}: ${args.join(" ")}`;
           expect(rb.code, what).toBe(ra.code);
           expect(b.norm(rb.stdout + rb.stderr), what).toBe(
@@ -1445,6 +1487,41 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain(TIME),
       after(TIME, { kind: "profile" }),
       plain(UNDO),
+    ],
+  ], // M12: an NPC's advance refusal holds none of the experience the GM gave it, nor its level
+  // (review m12 P3-A)
+  [
+    [
+      after(
+        { kind: "advance", who: "hollis" },
+        { kind: "nearxp" },
+        { kind: "nearxp" },
+      ),
+      plain({ kind: "advance", who: "hollis" }),
+      plain(UNDO),
+      after({ kind: "advance", who: "hollis" }, { kind: "nearxp" }),
+    ],
+  ],
+  // the M12 NI40 counterexample: the check's die differed between the twins, because a property
+  // that ran past its time still rolled from the same dice between the seed and the check (the
+  // seed is now set in the command's own turn, and such a property stops: Run)
+  [
+    [
+      after({ kind: "xp", who: "wren" }, { kind: "thread" }),
+      after(
+        { kind: "thread", action: "reopen" },
+        gm("hollis", "gains for 1r", "dazed"),
+      ),
+      after({ kind: "believe", who: "tamsin" }, { kind: "quest" }),
+      after(
+        { kind: "schedule", delay: "20m" },
+        gm("wren", "gains for 10m", "cursed"),
+      ),
+      after(
+        { kind: "check", rule: "hexmark", target: "tamsin" },
+        gm("hollis", "loses", "hexed"),
+      ),
+      plain({ kind: "handout", player: "ana" }),
     ],
   ],
   // review m14 P1-1: a journey whose encounter checks roll dice in the second twin alone, and its
@@ -2488,8 +2565,7 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       [a, "a"],
       [b, "b"],
     ] as const) {
-      dice.n = 7;
-      await setup(r, false, t === "b");
+      await setup(r.seed(7), false, t === "b");
       await unseenSetup(r, t);
     }
     expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);
@@ -2516,8 +2592,10 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         if (!stillUnseen(b.dir, h)) continue;
         // what Orla and Bram do far off is seen once Wren has walked in on them
         if (FAR_PAIR.has(h) && (farSeen(a.dir) || farSeen(b.dir))) continue;
-        dice.n = 9_000 + k;
-        if ((await b.run(`gm-${i}-${k}`, UNSEEN_ARGS[h])).code === 0) {
+        if (
+          (await b.seed(9_000 + k).run(`gm-${i}-${k}`, UNSEEN_ARGS[h])).code ===
+          0
+        ) {
           tally.hidden++;
           if (FAR_PAIR.has(h)) moorChanged = true;
         }
@@ -2530,10 +2608,8 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       const json = i % 2 === 0 ? ["--json"] : [];
       if (m.step) {
         const args = [...argsOf(m.step, a.ids), ...json];
-        dice.n = 100 + i;
-        const ra = await a.run(label, args);
-        dice.n = 100 + i;
-        const rb = await b.run(label, args);
+        const ra = await a.seed(100 + i).run(label, args);
+        const rb = await b.seed(100 + i).run(label, args);
         const what = `step ${i}: ${args.join(" ")}`;
         expect(rb.code, what).toBe(ra.code);
         expect(b.norm(rb.stdout + rb.stderr), what).toBe(
@@ -2563,7 +2639,7 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         ] as const) {
           if (m.unseen.kind === "bram-behind")
             await r.must(`u${i}`, "fight", "leave", "bram");
-          dice.n = 100 + i;
+          r.seed(100 + i);
           const args = [
             ...(m.unseen.kind === "bram-behind"
               ? behind(r.dir)
@@ -2625,13 +2701,11 @@ const unseenPlay = async (play: readonly Mixed[]) => {
         if (!farIn(b.dir)) {
           // a fight a party member would see is one the first twin has too
           const both = f.both || farSeen(b.dir);
-          dice.n = 9_500;
-          const fb = await b.run(`gm-${i}-fight`, FAR_START);
+          const fb = await b.seed(9_500).run(`gm-${i}-fight`, FAR_START);
           if (fb.code === 0) {
             unseenTally.fights++;
             if (both) {
-              dice.n = 9_500;
-              const fa = await a.run(`gm-${i}-fight`, FAR_START);
+              const fa = await a.seed(9_500).run(`gm-${i}-fight`, FAR_START);
               expect(fa.code, `step ${i}: the far fight in both`).toBe(0);
             }
           }

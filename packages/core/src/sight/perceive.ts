@@ -46,7 +46,7 @@ import {
   type Protected,
   type ViewSpec,
 } from "../views/lens.ts";
-import { lensFor, lensViewers } from "../views/viewLens.ts";
+import { lensFor, viewClaims } from "../views/viewLens.ts";
 import { fightSeenBy, perceivedBy } from "../world/perception.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { Entity } from "../world.ts";
@@ -158,8 +158,8 @@ export function perceiver(world: PerceiveWorld): Perceiver {
   const view = (viewer: SightViewer) => {
     if (viewing.has(viewer)) return viewing.get(viewer) ?? null;
     const spec = viewSpecOf(viewer);
-    const claims = lensViewers(spec, world.config, world.entities).flatMap(
-      (id) => world.claimsOf(id),
+    const claims = viewClaims(spec, world.config, world.entities, (id) =>
+      world.claimsOf(id),
     );
     const lens = lensFor(spec, {
       config: world.config,
