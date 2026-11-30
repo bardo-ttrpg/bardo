@@ -215,7 +215,8 @@ export function decidePuzzleAdd(
       return refuse("UNKNOWN_STEP", `Quest ${q.id} has no step ${input.step}.`);
   }
   const at = input.at ?? world.partyPlace ?? null;
-  if (world.present !== undefined && at === null)
+  // a GM-only puzzle is no one's until reveal, which takes its place then
+  if (world.present !== undefined && at === null && !input.gm)
     return refuse(
       "USAGE",
       "The party stands at no one place: say where the puzzle is with --at <place>.",
@@ -250,29 +251,81 @@ export function decidePuzzleAdd(
   });
 }
 
-/** `puzzle reveal`: a GM-only puzzle comes before the party, its hints and attempts with it. */
+/**
+ * `puzzle reveal`: a puzzle comes before the party characters where it is (`--at` gives a GM-only
+ * one that has none its place), everything known of it with it: a GM-only one becomes public, a
+ * public one is shown again to those there now.
+ */
 export function decidePuzzleReveal(
-  input: { readonly id: string },
+  input: { readonly id: string; readonly at?: string | null },
   world: PuzzleWorld,
   ctx: CommitContext,
 ): Plan<PuzzleChangeOutput> | Refusal {
   const engine = engineOf(ctx);
   const found = puzzleOf(engine, input.id);
   if (isRefusal(found)) return found;
-  if (!found.gm)
-    return refuse("USAGE", `Puzzle ${found.id} is before the party already.`);
+  const at = found.at ?? input.at ?? world.partyPlace ?? null;
+  if (found.at === undefined && world.present !== undefined && at === null)
+    return refuse(
+      "USAGE",
+      "The party stands at no one place: say where the puzzle is with --at <place>.",
+    );
+  if (at !== null && world.places !== undefined && !world.places.has(at))
+    return refuse("UNKNOWN_ENTITY", `No place has the id “${at}”.`);
   const { gm: _, ...open } = found;
-  const p: Puzzle = open;
+  const p: Puzzle = {
+    ...open,
+    ...(at !== null && world.present !== undefined ? { at } : {}),
+  };
+  const witnesses = seenBy(p, world);
+  if (witnesses.length === 0)
+    return refuse(
+      "NOT_TOGETHER",
+      `No party character is where puzzle ${p.id} is.`,
+      "Reveal it when one of them is there: they come upon it by themselves when they arrive.",
+    );
   return plan({
     command: "puzzle",
     summary: `Puzzle ${p.id} revealed: ${p.text}`,
-    data: {
-      action: "reveal",
-      ...factData(p, allFacts(p, null), seenBy(p, world)),
-    },
+    data: { action: "reveal", ...factData(p, allFacts(p, null), witnesses) },
     state: withPuzzle(engine, p),
     output: { ...puzzleOutput(p), puzzleAction: "reveal" },
   });
+}
+
+/**
+ * A move's or journey's arrivals: the public puzzles where the party characters who moved arrive
+ * come before them, everything known of each (the same rule as meeting what lies at a place), as
+ * facts of the puzzle in the move's own event (`puzzlesMet`, read by factHistory).
+ */
+export function withPuzzleMeetings<O>(
+  p: Plan<O> | Refusal,
+  party: readonly string[],
+  ctx: CommitContext,
+): Plan<O> | Refusal {
+  if (isRefusal(p)) return p;
+  const to = p.data.to;
+  const movers = Array.isArray(p.data.movers) ? p.data.movers : [];
+  const arrivers = movers.filter(
+    (m): m is string => typeof m === "string" && party.includes(m),
+  );
+  if (typeof to !== "string" || arrivers.length === 0) return p;
+  const met = puzzlesOf(p.state ?? engineOf(ctx)).filter(
+    (x) => !x.gm && x.at === to,
+  );
+  if (met.length === 0) return p;
+  return {
+    ...p,
+    data: {
+      ...p.data,
+      puzzlesMet: met.map((x) => ({
+        id: puzzleHolder(x.id),
+        puzzle: x.id,
+        changes: allFacts(x, null),
+        witnesses: arrivers,
+      })),
+    },
+  };
 }
 
 /** `puzzle hint add`: the next hint, given now; numbered in order, the party's once given. */

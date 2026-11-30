@@ -2,6 +2,7 @@ import {
   decideMove,
   decideTravel,
   type EncounterView,
+  isModuleOn,
   type Lens,
   legChecks,
   type MoveView,
@@ -15,6 +16,7 @@ import {
   type WithEncounters,
   withEncounters,
   withoutEncounters,
+  withPuzzleMeetings,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -105,24 +107,29 @@ export const move = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
-        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
-          decideMove(
-            {
-              ids: splitList(input.ids),
-              to: input.to,
-              force: input.force,
-              reason: opt(input.reason),
-            },
-            {
-              config,
-              entities: map,
-              calendar,
-              knowledge,
-              session,
-              display: (id) => lens.display(id),
-            },
-            ctx,
-          ),
+        const puzzles = isModuleOn(config, "puzzles");
+        const r = yield* store.commitWitnessed(
+          ({ ctx, session, knowledge }) => {
+            const p = decideMove(
+              {
+                ids: splitList(input.ids),
+                to: input.to,
+                force: input.force,
+                reason: opt(input.reason),
+              },
+              {
+                config,
+                entities: map,
+                calendar,
+                knowledge,
+                session,
+                display: (id) => lens.display(id),
+              },
+              ctx,
+            );
+            // the party characters who arrive come upon the puzzles there (module puzzles)
+            return puzzles ? withPuzzleMeetings(p, config.party, ctx) : p;
+          },
         );
         const seen = yield* unseenMove(lens, store, r);
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
@@ -185,7 +192,7 @@ export const travel = Command.make(
           : null;
         const r = yield* store.commitWitnessed(
           ({ ctx, session, knowledge }) => {
-            const p: Plan<WithEncounters<TravelOutput>> | Refusal =
+            const decided: Plan<WithEncounters<TravelOutput>> | Refusal =
               decideTravel(
                 { ids: splitList(input.ids), to: input.to, by: opt(input.by) },
                 {
@@ -198,6 +205,9 @@ export const travel = Command.make(
                 },
                 ctx,
               );
+            const p = isModuleOn(config, "puzzles")
+              ? withPuzzleMeetings(decided, config.party, ctx)
+              : decided;
             // one check at the end of each leg (module encounters)
             return checks
               ? withEncounters(

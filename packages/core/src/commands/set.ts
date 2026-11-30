@@ -38,6 +38,7 @@ import {
   plan,
   validLine,
 } from "./plan.ts";
+import { puzzlesMetOf } from "./puzzleMet.ts";
 import { knowledgeWrite } from "./record.ts";
 
 export {
@@ -352,6 +353,9 @@ export function factHistory(
     };
     // the progress clocks the clock passing ticked (commands/clock.ts): each a fact of its clock
     for (const t of tickedOf(e.data)) add(t.id, tickChange(t), t.witnesses);
+    // the puzzles party characters came upon as they arrived (commands/puzzle.ts): facts of each
+    for (const m of puzzlesMetOf(e.data))
+      for (const c of m.changes) add(m.id, c, m.witnesses);
     const facts = spec.facts;
     if (!facts) continue;
     const id = e.data.id;

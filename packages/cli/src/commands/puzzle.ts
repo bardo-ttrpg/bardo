@@ -8,6 +8,7 @@ import {
   defaultEngine,
   engineOf,
   type Lens,
+  PARTY_VIEWER,
   type PuzzleChangeOutput,
   type PuzzleWorld,
   parseEngine,
@@ -18,6 +19,7 @@ import {
   seenPuzzles,
   sightLogOf,
   standingAt,
+  storedSight,
 } from "@bardo/core";
 import { Effect, type Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -29,6 +31,7 @@ import { questsOf } from "./quest.ts";
 import {
   asFlag,
   calendarOf,
+  clockNow,
   gmFlag,
   gmMark,
   gmReplyFlag,
@@ -36,6 +39,7 @@ import {
   opt,
   requireModule,
   run,
+  unseenText,
   viewSpec,
   waitsForSetup,
 } from "./shared.ts";
@@ -194,9 +198,28 @@ const change = (
           ctx,
         );
       });
+      const gmView = r.plan.output.gm || gmReply;
+      // a change no party character perceived answers as any far change does
+      if (!gmView) {
+        const { events } = yield* store.logs;
+        const e = events.lines.find((x) => x.seq === r.seq);
+        const sight = e ? storedSight(e, PARTY_VIEWER, config.party) : null;
+        if (!sight?.line)
+          return {
+            command: "puzzle",
+            revision: r.seq,
+            data: { seen: false, line: null, clock: yield* clockNow(store) },
+            warnings: [],
+            text: unseenText({
+              seen: false,
+              line: null,
+              clock: yield* clockNow(store),
+            }),
+          } satisfies Success;
+      }
       const { lens } = yield* viewLens(
         store,
-        r.plan.output.gm || gmReply ? { kind: "gm" } : { kind: "party" },
+        gmView ? { kind: "gm" } : { kind: "party" },
         "fail-closed",
       );
       const o = r.plan.output;
@@ -210,7 +233,7 @@ const change = (
         revision: r.seq,
         data: shown,
         warnings: [...r.plan.warnings],
-        text: gmMark(o.gm || gmReply ? "gm" : "party", text(shown, lens)),
+        text: gmMark(gmView ? "gm" : "party", text(shown, lens)),
       } satisfies Success;
     }),
     { gm: false },
@@ -284,10 +307,20 @@ const add = Command.make(
 
 const reveal = Command.make(
   "reveal",
-  { id: idArg, gmReply: gmReplyFlag },
+  {
+    id: idArg,
+    at: Flag.String("at").pipe(
+      Flag.withDescription(
+        "Where a GM-only puzzle without a place is (default: where the party stands)",
+      ),
+      Flag.optional,
+    ),
+    gmReply: gmReplyFlag,
+  },
   (input) =>
     change(
-      (world, ctx) => decidePuzzleReveal({ id: input.id }, world, ctx),
+      (world, ctx) =>
+        decidePuzzleReveal({ id: input.id, at: opt(input.at) }, world, ctx),
       (o) => `Puzzle ${o.puzzleId} is before the party: ${o.puzzleText}`,
       { action: "reveal" },
       input.gmReply,

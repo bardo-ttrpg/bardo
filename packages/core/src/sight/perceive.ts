@@ -394,6 +394,7 @@ function sightOf(
   return {
     command: shown?.command ?? e.command,
     line: shown?.summary ?? null,
+    ...(shown?.standIn ? { standIn: true as const } : {}),
     names,
     ...(visits.length ? { visits } : {}),
     // a GM-only die of an event the view saw (an encounter check, a secret counter's effect) is no roll of its line

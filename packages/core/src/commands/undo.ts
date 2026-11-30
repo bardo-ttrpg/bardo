@@ -118,13 +118,12 @@ export function undoView(
     log === null || target === undefined
       ? () => false
       : unseenEndsOf(target, seen?.held ?? []);
-  // a player view hears undo give back only what its sight of the event held: the files of whom
-  // it saw change and, of any other file, only when it read the event's own line; and only the
-  // rolls its sight showed (a GM-only die in an event it saw is none of them: perceive.ts)
+  // a player view hears undo give back only what its sight of the event held (fileInSight),
+  // and only the rolls its sight showed (a GM-only die in an event it saw is none of them)
   const sawFile =
     log === null || view === null
       ? () => true
-      : fileInSight(seen, target?.command ?? null, view);
+      : fileInSight(seen, target, view);
   const { before, ...rest } = o;
   return {
     ...rest,
@@ -171,18 +170,27 @@ export function undoView(
 }
 export type UndoView = ReturnType<typeof undoView>;
 
+/** The commands whose events run the clock: what they write beyond entities, time passing writes. */
+const PASSES_TIME = new Set(["time", "move", "travel", "downtime", "fight"]);
+
 /**
- * Whether a restored file is one the view's sight of the undone event showed a change to: an
- * entity's (or its knowledge's) when the sight names it, or holds news of its conditions, counters
- * or facts, or it is one of the view's own; any other file only when the sight is the event's own
- * line, not the time passing another event stands in as.
+ * Whether a restored file is one the view's sight of the undone event showed a change to, by
+ * what the sight shows of it and never by which command made it, so the undo of a stand-in
+ * reads as the undo of the command it stands in for (an NPC's journey or downtime as time
+ * passing, a journey seen leaving as a move):
+ * - an entity's file (or its knowledge) when the sight names it, holds news of its conditions,
+ *   counters or facts, visited it, or it is one of the view's own; of an old record, which
+ *   stored no sight, also those who stood with one of the view's characters;
+ * - of time passing (every event that runs the clock), any other file only when its sight shows
+ *   a consequence firing, which is what time passing writes there;
+ * - of any other event, any other file only when the sight is its own line, not a stand-in.
  */
 function fileInSight(
   sight: Sight | null,
-  command: string | null,
+  target: EventLine | undefined,
   view: UndoViewing,
 ) {
-  if (sight === null) return () => false;
+  if (sight === null || target === undefined) return () => false;
   const ids = new Set<string>([
     ...view.lens.viewers,
     ...sight.names.map((n) => n.id),
@@ -191,12 +199,25 @@ function fileInSight(
     ...(sight.facts ?? []).map((f) => f.holder),
     ...(sight.visits ?? []),
   ]);
-  const own = sight.command === command;
+  const witnesses = Array.isArray(target.data.witnesses)
+    ? target.data.witnesses.filter((w): w is string => typeof w === "string")
+    : [];
+  if (
+    target.sights === undefined &&
+    target.command === "record" &&
+    sight.line !== null &&
+    witnesses.some((w) => view.lens.viewers.includes(w))
+  )
+    for (const w of witnesses) ids.add(w);
+  const standIn = sight.standIn ?? sight.command !== target.command;
+  const other = PASSES_TIME.has(target.command)
+    ? (sight.fired ?? []).length > 0
+    : !standIn;
   return (path: string, prior: string | null) => {
     if (path.startsWith("knowledge/"))
       return ids.has(path.slice("knowledge/".length, -".md".length));
     const folder = path.split("/")[0] ?? "";
-    if (!ENTITY_FOLDERS.includes(folder)) return own;
+    if (!ENTITY_FOLDERS.includes(folder)) return other;
     const id = entityIdAt(path, view.entities, prior);
     return id !== null && ids.has(id);
   };

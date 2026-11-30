@@ -135,6 +135,7 @@ const NO_FREE_TEXT: readonly string[] = [
   "puzzle add --quest",
   "puzzle add --clue",
   "puzzle add --at",
+  "puzzle reveal --at",
   "puzzle reveal <id>",
   "puzzle hint add <id>",
   "puzzle attempt <id>",
