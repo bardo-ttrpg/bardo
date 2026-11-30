@@ -134,7 +134,12 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     expect(guide).toContain("## Fights");
     expect(guide).toContain("## The world");
     expect(guide).not.toContain("## Calendar");
-    expect(existsSync(join(r.runDir, "campaign/things/rope-2.md"))).toBe(true);
+    // a split's id is its stack's and the event that split it (review m13 P2-2)
+    expect(
+      readdirSync(join(r.runDir, "campaign/things")).some((f) =>
+        /^rope-e\d+\.md$/.test(f),
+      ),
+    ).toBe(true);
     const collected = JSON.parse(
       readFileSync(join(r.runDir, "collected.json"), "utf8"),
     );
