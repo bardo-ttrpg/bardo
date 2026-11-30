@@ -1,12 +1,12 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { sha256Hex } from "../hash.ts";
+import { COMMON } from "../playerView/tongues.ts";
 import { rngFrom, type SeedRng } from "../world/dna.ts";
 import type { NameSound } from "../world/naming.ts";
 import type { WorldPack } from "../world/pack.ts";
 import { CONCEPTS } from "./concepts.ts";
 
-/** The id of the common tongue, when the pack names one. */
-export const COMMON = "common";
+export { COMMON } from "../playerView/tongues.ts";
 
 /** A language of the world: one per people of the pack, and the common tongue it may name. */
 export interface Language {

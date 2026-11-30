@@ -52,6 +52,7 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "table show": VIEW,
   fight: VIEW,
   name: VIEW,
+  lang: VIEW,
   check: VIEW,
   history: VIEW,
   world: VIEW,

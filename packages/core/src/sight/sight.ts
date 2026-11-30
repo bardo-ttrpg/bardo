@@ -417,6 +417,8 @@ export interface PresentScene {
       readonly text: string;
       /** Their bond facts as the view believes them (relationship.*), a note tokenized. */
       readonly bonds?: Readonly<Record<string, string | number | boolean>>;
+      /** Their languages and people as the view believes them (languages, languages.heard, people). */
+      readonly tongues?: Readonly<Record<string, string | number | boolean>>;
     })[];
   readonly things: readonly PresentRef[];
 }

@@ -295,3 +295,40 @@ describe("speech in a language", () => {
     expect(await code("wren", "languages=hill,coast")).toBe("ok");
   });
 });
+
+describe("scene --in", () => {
+  it("says who here follows a language: the truth to the GM, what the view believes to the party", async () => {
+    const off = example();
+    expect(
+      (await bardoIn(off, "scene", "--in", "hill", "--json")).json,
+    ).toMatchObject({ error: { code: "MODULE_OFF" } });
+    const dir = await speaking();
+    expect(
+      (await bardoIn(dir, "scene", "--in", "elvish", "--json")).json,
+    ).toMatchObject({ error: { code: "UNKNOWN_LANGUAGE" } });
+    // a --gm change of Hollis's languages is the GM's: the party still reads him by what it saw
+    expect(
+      (await bardoIn(dir, "set", "hollis", "languages=hill", "--gm")).code,
+    ).toBe(0);
+    const speech = async (...a: string[]) =>
+      (
+        (await bardoIn(dir, "scene", "--in", "hill", ...a, "--json"))
+          .json as unknown as {
+          data: { speechIn: { followedBy: string[]; lostTo: string[] } };
+        }
+      ).data.speechIn;
+    expect((await speech("--gm")).followedBy).toEqual(["Hollis"]);
+    expect((await speech()).followedBy).toEqual([]);
+    expect((await speech()).lostTo).toContain("Hollis");
+    expect(
+      (await bardoIn(dir, "set", "wren", "languages=common, hill")).code,
+    ).toBe(0);
+    expect((await speech()).followedBy).toEqual(["Wren"]);
+    expect((await speech("--as", "wren")).followedBy).toEqual(["Wren"]);
+    expect((await speech("--as", "tamsin")).followedBy).toEqual(["Wren"]);
+    const text = await bardoIn(dir, "scene", "--in", "hill");
+    expect(text.stdout).toContain(
+      "Speech in the tongue of the Hill folk: followed by Wren; not by",
+    );
+  });
+});

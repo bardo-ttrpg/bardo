@@ -1,61 +1,29 @@
 import type { Scalar } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
+import {
+  HEARD_KEY,
+  languageList,
+  speaksOf,
+  type Tongues,
+} from "../playerView/tongues.ts";
 import type { WorldPack } from "../world/pack.ts";
 import type { Entity } from "../world.ts";
 import { COMMON, languagesOf } from "./lexicon.ts";
 
-/** The fact that lists the languages a person speaks, by id: `languages: "hill, common"`. */
-export const LANGUAGES_KEY = "languages";
-/** The fact that lists the languages a person knows of but cannot follow: `languages.heard`. */
-export const HEARD_KEY = "languages.heard";
-/** The fact that names a person's people, whose tongue they speak by default. */
-export const PEOPLE_KEY = "people";
-
-export const isLanguageKey = (key: string) =>
-  key === LANGUAGES_KEY || key.startsWith(`${LANGUAGES_KEY}.`);
-
-/** What decides who speaks what: the pack's language ids, names, and whether it has a common tongue. */
-export interface Tongues {
-  readonly names: ReadonlyMap<string, string>;
-  readonly common: boolean;
-}
+export {
+  HEARD_KEY,
+  isLanguageKey,
+  LANGUAGES_KEY,
+  languageList,
+  PEOPLE_KEY,
+  speaksOf,
+  type Tongues,
+} from "../playerView/tongues.ts";
 
 export const tonguesOf = (pack: WorldPack): Tongues => ({
   names: new Map(languagesOf(pack).map((l) => [l.id, l.name])),
   common: pack.common !== undefined,
 });
-
-/** The language ids a fact value lists, or null when it lists none (a number, a flag). */
-export const languageList = (v: Scalar | undefined): string[] | null =>
-  typeof v === "string"
-    ? [
-        ...new Set(
-          v
-            .split(/[,\s]+/)
-            .map((x) => x.trim().toLowerCase())
-            .filter((x) => x !== ""),
-        ),
-      ]
-    : null;
-
-/**
- * The languages a person speaks: their `languages` fact; without one, their people's tongue (the
- * `people` fact) and the common tongue when the pack names one.
- */
-export function speaksOf(
-  facts: Readonly<Record<string, Scalar>>,
-  tongues: Tongues,
-): string[] {
-  const own = languageList(facts[LANGUAGES_KEY]);
-  if (own !== null) return own;
-  const people = facts[PEOPLE_KEY];
-  return [
-    ...(typeof people === "string" && tongues.names.has(people)
-      ? [people]
-      : []),
-    ...(tongues.common ? [COMMON] : []),
-  ];
-}
 
 /** The languages a person can name when they hear them: those they speak, those they have heard of, and the common tongue. */
 export const knowsOfOf = (

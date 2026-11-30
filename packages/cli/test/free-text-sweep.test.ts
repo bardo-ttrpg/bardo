@@ -168,6 +168,11 @@ const NO_FREE_TEXT: readonly string[] = [
   "name --status",
   "name --family",
   "name --parent",
+  // M17: a language id; a phrase only the GM's own bardo lang --gm prints, never logged
+  "lang <language>",
+  "lang <phrase>",
+  "record --in",
+  "tell --in",
   "history --as",
   "world seed --seed",
   "world seed --join",

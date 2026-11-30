@@ -380,7 +380,7 @@ const MODULE_GUIDES: Readonly<Record<string, ModuleGuide>> = {
     ],
     rows: [
       `| \`bardo lang <people> "<phrase>" --gm\` / \`bardo lang <people> --words --gm\` | A phrase in a people's language, word by word with the English; or its whole lexicon. |`,
-      `| \`bardo record "<text>" --in <language>\` / \`bardo tell ... --in <language>\` / \`bardo scene --in <language>\` | Speech in a language: only those who speak it follow it; scene says who present does. |`,
+      `| \`bardo record "<text>" --in <language> [--gm] [--gm-reply]\` / \`bardo tell <teller> <listener> --about <id> --in <language> [--gm-reply]\` / \`bardo scene --in <language>\` | Speech in a language: only those who speak it follow it; scene says who present does. |`,
     ],
     plays: "",
   },

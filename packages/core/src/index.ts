@@ -77,6 +77,7 @@ export * from "./playerView/known.ts";
 export * from "./playerView/reply.ts";
 export * from "./playerView/rerolls.ts";
 export * from "./playerView/scene.ts";
+export * from "./playerView/speech.ts";
 export * from "./playerView/spotlight.ts";
 export * from "./playerView/stall.ts";
 export * from "./playerView/undo.ts";
