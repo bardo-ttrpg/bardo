@@ -656,3 +656,60 @@ export const realmWords = (p: WorldPack) => {
     clergy: s.faiths.clergy,
   };
 };
+
+/**
+ * The chokepoints of a region graph: each link whose loss would split the regions it joins
+ * from each other (a bridge of the graph), as `[a, b]` with a < b, sorted.
+ */
+export function chokepoints(
+  regions: readonly string[],
+  links: readonly (readonly [string, string])[],
+): [string, string][] {
+  const adj = new Map<string, string[]>(regions.map((r) => [r, []]));
+  const seen = new Set<string>();
+  for (const [x, y] of links) {
+    const [a, b] = x < y ? [x, y] : [y, x];
+    if (a === b || seen.has(`${a}|${b}`) || !adj.has(a) || !adj.has(b))
+      continue;
+    seen.add(`${a}|${b}`);
+    adj.get(a)?.push(b);
+    adj.get(b)?.push(a);
+  }
+  const order = new Map<string, number>();
+  const low = new Map<string, number>();
+  const out: [string, string][] = [];
+  let t = 0;
+  for (const root of [...regions].sort()) {
+    if (order.has(root)) continue;
+    const stack: { v: string; parent: string | null; i: number }[] = [
+      { v: root, parent: null, i: 0 },
+    ];
+    order.set(root, t);
+    low.set(root, t++);
+    while (stack.length) {
+      const top = stack[stack.length - 1] as {
+        v: string;
+        parent: string | null;
+        i: number;
+      };
+      const next = (adj.get(top.v) ?? [])[top.i++];
+      if (next === undefined) {
+        stack.pop();
+        const up = stack[stack.length - 1];
+        if (up) {
+          low.set(up.v, Math.min(low.get(up.v) ?? 0, low.get(top.v) ?? 0));
+          if ((low.get(top.v) ?? 0) > (order.get(up.v) ?? 0))
+            out.push(up.v < top.v ? [up.v, top.v] : [top.v, up.v]);
+        }
+      } else if (next === top.parent) continue;
+      else if (order.has(next))
+        low.set(top.v, Math.min(low.get(top.v) ?? 0, order.get(next) ?? 0));
+      else {
+        order.set(next, t);
+        low.set(next, t++);
+        stack.push({ v: next, parent: top.v, i: 0 });
+      }
+    }
+  }
+  return out.sort((x, y) => cmp(x.join("|"), y.join("|")));
+}

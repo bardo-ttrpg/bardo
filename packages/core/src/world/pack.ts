@@ -626,7 +626,11 @@ export function keepWorldWords(
         ? current.terrains[t]
         : undefined;
     if (!def) return;
-    terrains[t] = def;
+    // a climate the next pack lacks becomes its first: the terrain reads, its weather is the pack's
+    const climates = Object.keys(structureOf(next).climates);
+    terrains[t] = climates.includes(def.climate)
+      ? def
+      : { ...def, climate: climates[0] ?? def.climate };
     keptTerrains.push(t);
     for (const g of def.goods) addGood(g);
     if (def.settleAs !== undefined) addTerrain(def.settleAs);

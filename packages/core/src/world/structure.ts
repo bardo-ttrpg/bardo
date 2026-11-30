@@ -165,7 +165,7 @@ export const FANTASY_STRUCTURE: Structure = {
   faiths: {
     word: "faith",
     clergy: "priest",
-    forms: ["the Church of {god}", "the Way of {god}", "the {god} Covenant"],
+    forms: ["the Church of {god}", "the Way of {god}", "the Covenant of {god}"],
     deities: [
       "the Lantern-Bearer",
       "the Sower",

@@ -4,11 +4,15 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  BUILT_IN_PACKS,
   DEFAULT_PACK,
   generateCalendar,
   generateDeepWorld,
+  keepWorldWords,
   parseAtlas,
   parseCalendar,
+  parseGeography,
+  parseHistory,
   realmIds,
   serializeAtlas,
   serializeCalendar,
@@ -16,6 +20,7 @@ import {
   serializeHistory,
   serializeMarkets,
   validateHistory,
+  type WorldPack,
 } from "../src/index.ts";
 
 const calendarOf = (seed: string) => {
@@ -160,5 +165,62 @@ describe("a deep world's calendar", () => {
     }
     const old = generateCalendar("0a1b2c3d", 24, DEFAULT_PACK);
     expect(old.ok && old.calendar.moons).toBeUndefined();
+  });
+});
+
+describe("the starfaring pack", () => {
+  const sf = BUILT_IN_PACKS.starfaring as WorldPack;
+  const sfWorld = (seed: string, n: number) => {
+    const c = generateCalendar(seed, 24, sf, 2);
+    if (!c.ok) throw new Error("calendar");
+    return { w: generateDeepWorld(seed, n, sf, c.calendar), c: c.calendar };
+  };
+
+  it("makes systems, worlds and belts, stations, and burns, lanes and jumps", () => {
+    const { w, c } = sfWorld("7f3e9c21", 8);
+    const types = new Set(w.places.map((p) => p.type ?? p.kind));
+    expect(
+      [...types].every((t) =>
+        ["system", "world", "belt", "station", "wreck", "beacon"].includes(t),
+      ),
+    ).toBe(true);
+    expect(types).toContain("system");
+    expect(types).toContain("station");
+    const modes = new Set(w.routes.map((r) => r.mode));
+    expect(
+      [...modes].every((m) => ["border", "burn", "lane", "jump"].includes(m)),
+    ).toBe(true);
+    expect(modes).toContain("jump");
+    expect(c.moons).toEqual([]);
+    const text = serializeGeography({ places: w.places, routes: w.routes });
+    expect(parseGeography(text, sf).ok).toBe(true);
+    const kinds = new Set(w.history.map((e) => e.kind));
+    for (const k of kinds) expect(Object.keys(sf.history ?? {})).toContain(k);
+    expect(parseHistory(serializeHistory(w.history), sf).ok).toBe(true);
+    const atlasText = serializeAtlas(w.atlas).toLowerCase();
+    for (const word of ["kingdom", "church", "priest", "king"])
+      expect(atlasText).not.toMatch(new RegExp(`\\b${word}\\b`));
+  });
+
+  it("a pack chosen after a starfaring seed keeps the kinds the world uses", () => {
+    const { w } = sfWorld("7f3e9c21", 4);
+    const kept = keepWorldWords(DEFAULT_PACK, sf, {
+      goods: w.markets.flatMap((m) => [...m.produces, ...m.needs]),
+      terrains: w.places.map((p) => p.terrain),
+      places: w.places.flatMap((p) => p.type ?? []),
+      routes: w.routes.map((r) => r.mode),
+      history: w.history.map((e) => e.kind),
+    });
+    expect(kept.ok).toBe(true);
+    if (!kept.ok) return;
+    expect(kept.kept.kinds).toEqual(
+      expect.arrayContaining(["system", "station", "jump"]),
+    );
+    expect(
+      parseGeography(
+        serializeGeography({ places: w.places, routes: w.routes }),
+        kept.pack,
+      ).ok,
+    ).toBe(true);
   });
 });

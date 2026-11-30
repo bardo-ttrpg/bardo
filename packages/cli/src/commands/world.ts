@@ -4,6 +4,7 @@ import {
   dateFacts,
   decidePackUse,
   decideRoutine,
+  decideWorldNpc,
   decideWorldSeed,
   defaultEngine,
   engineOf,
@@ -17,6 +18,7 @@ import {
   PACK_PATH,
   type PackUseOutput,
   parseEngine,
+  type RealmReport,
   type RoutineView,
   routineView,
   type SeedOutput,
@@ -29,9 +31,11 @@ import { bardoError } from "../errors.ts";
 import {
   anyShown,
   calendarOf,
+  committed,
   gmFlag,
   guarded,
   many,
+  open,
   opt,
   requireModule,
   run,
@@ -95,7 +99,7 @@ const worldShow = (gm: boolean) =>
           warnings: w.warnings,
           text: (d) =>
             [
-              `It is ${d.date.clock.text}.${d.date.moon ? ` The moon: ${d.date.moon}.` : ""}${d.date.nextFestival ? ` Next festival: ${d.date.nextFestival.name}, in ${d.date.nextFestival.daysUntil} day(s).` : ""}`,
+              `It is ${d.date.clock.text}.${d.date.moon ? ` ${d.date.moons.length > 1 ? "The moons" : "The moon"}: ${d.date.moon}.` : ""}${d.date.nextFestival ? ` Next festival: ${d.date.nextFestival.name}, in ${d.date.nextFestival.daysUntil} day(s).` : ""}`,
               ...d.places.map(worldLineText),
               ...(d.events.length
                 ? [
@@ -150,11 +154,9 @@ const worldShow = (gm: boolean) =>
             "History:",
             ...d.history.flatMap((e) => [
               `- ${e.era}:`,
-              ...e.events.map(
-                (x) =>
-                  `  - year ${x.year}: ${nameOf(x.settlement)} ${x.kind}${x.other ? ` (with ${nameOf(x.other)})` : ""}`,
-              ),
+              ...e.events.map((x) => `  - ${x.date}: ${x.text}`),
             ]),
+            ...(d.realm ? realmLines(d.realm) : []),
             "Markets:",
             ...d.markets.map(
               (m) =>
@@ -276,7 +278,9 @@ const worldPackUse = Command.make(
   "use",
   {
     name: Argument.String("name").pipe(
-      Argument.withDescription("A built-in pack: default or neutral"),
+      Argument.withDescription(
+        "A built-in pack: default, neutral or starfaring",
+      ),
     ),
   },
   (input) =>
@@ -304,7 +308,7 @@ const worldPackUse = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "Copy a built-in world pack (default or neutral) into rules/world/pack.json",
+    "Copy a built-in world pack (default, neutral or starfaring) into rules/world/pack.json",
   ),
 );
 const worldPack = Command.make("pack", {}, () =>
@@ -370,11 +374,113 @@ const worldRoutine = Command.make(
   ),
 );
 
+const worldNpc = Command.make(
+  "npc",
+  {
+    of: Argument.String("of").pipe(
+      Argument.withDescription(
+        "A polity's id (its ruler) or a faith's id (one of its clergy)",
+      ),
+    ),
+    at: Flag.String("at").pipe(
+      Flag.withDescription(
+        "Where a faith's clergy stands (default: its first holy place)",
+      ),
+      Flag.optional,
+    ),
+    id: Flag.String("id").pipe(
+      Flag.withDescription("Its id (default: made from the name)"),
+      Flag.optional,
+    ),
+    shownAs: Flag.String("shown-as").pipe(
+      Flag.withDescription("How the party sees them until they learn the name"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        yield* requireModule(store, "world");
+        const config = yield* store.config;
+        const { map, paths } = yield* store.entities;
+        const w = yield* loadWorld(store, store.read, { history: false });
+        const r = yield* store.commit((ctx) =>
+          decideWorldNpc(
+            {
+              of: input.of,
+              at: opt(input.at) ?? undefined,
+              id: opt(input.id) ?? undefined,
+              shownAs: opt(input.shownAs) ?? undefined,
+            },
+            { config, entities: map, paths, world: w.world },
+            ctx,
+          ),
+        );
+        const o = r.plan.output;
+        return committed(
+          r,
+          `Added npc ${o.id} (${o.path})${o.at ? ` at ${o.at}` : ""}${o.shownAs ? `, shown as “${o.shownAs}”` : ""}, born to the people there. bardo world --gm says whom they serve.`,
+        );
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Make a deep world's NPC on demand: a polity's ruler at its seat, or a faith's clergy at a holy place (or --at), named by the people of their region",
+  ),
+);
+
 export const world = Command.make("world", { gm: gmFlag }, (input) =>
   worldShow(input.gm),
 ).pipe(
   Command.withDescription(
     "The world here and now: weather, festival, prices, news; --gm the full report",
   ),
-  Command.withSubcommands([worldSeed, worldPack, worldRoutine]),
+  Command.withSubcommands([worldSeed, worldPack, worldRoutine, worldNpc]),
 );
+
+/** A deep world's realm in the GM's report: lands, seas, polities, faiths, peoples, chokepoints. */
+const realmLines = (r: RealmReport): string[] => [
+  "Lands:",
+  ...r.lands.map(
+    (l) => `- ${l.name} [${l.id}] (${l.kind}): ${l.regions.join(", ")}`,
+  ),
+  ...(r.seas.length
+    ? [
+        `Seas (${r.words.sea}):`,
+        ...r.seas.map(
+          (s) => `- ${s.name} [${s.id}]: between ${s.between.join(" and ")}`,
+        ),
+      ]
+    : []),
+  "Where the regions lie:",
+  ...r.regions.map(
+    (x) =>
+      `- ${x.name}: ${x.land}, ${x.band}, ${x.height}; held by ${x.polity}${x.people ? `; ${x.people}` : ""}`,
+  ),
+  `Polities (${r.words.polity}):`,
+  ...r.polities.map(
+    (p) =>
+      `- ${p.name} [${p.id}]: seat ${p.seat.name}; ruler ${p.ruler.name}, ${p.ruler.title}${p.ruler.npc ? ` [${p.ruler.npc}]` : " (no NPC yet: bardo world npc " + p.id + ")"}${p.faith ? `; faith ${p.faith}` : ""}; regions ${p.regions.join(", ")}${p.relations.length ? `; ${p.relations.map((x) => `${x.attitude} toward ${x.with}`).join(", ")}` : ""}`,
+  ),
+  `Faiths (${r.words.faith}):`,
+  ...r.faiths.map(
+    (f) =>
+      `- ${f.name} [${f.id}]: ${f.god}; tenets ${f.tenets.join(", ")}; holy places ${f.holy.join(", ")}${f.festival ? `; ${f.festival.name} on ${f.festival.date} (${f.festival.days} day(s))` : ""}`,
+  ),
+  ...(r.peoples.length
+    ? [
+        "Peoples:",
+        ...r.peoples.map(
+          (p) =>
+            `- ${p.name} [${p.id}]: homeland ${p.homeland}${p.spread.length ? `; also in ${p.spread.join(", ")}` : ""}`,
+        ),
+      ]
+    : []),
+  ...(r.chokepoints.length
+    ? [
+        "Chokepoints:",
+        ...r.chokepoints.map((c) => `- ${c.a} - ${c.b} (${c.by})`),
+      ]
+    : []),
+];

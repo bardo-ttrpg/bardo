@@ -160,6 +160,7 @@ export function generateDeepWorld(
     first: string | null;
     firstInternal: string | null;
     landmark: string | null;
+    terrain: string;
   }[] = [];
   const founding = new Map<string, number>();
   for (const site of lay.sites) {
@@ -217,6 +218,7 @@ export function generateDeepWorld(
       first: first === null ? null : id(first),
       firstInternal: first,
       landmark: lm === null ? null : id(lm),
+      terrain: region.terrain,
     });
   }
 
@@ -247,9 +249,7 @@ export function generateDeepWorld(
         a: lo,
         b: hi,
         mode: wayFor(pack, sea ? "sea" : "join"),
-        crossing: sea
-          ? "free"
-          : rng.pick(["free", "free", "ford", "bridge", "pass"] as const),
+        crossing: sea ? "free" : landCrossing(pack, a.terrain, b.terrain, rng),
         stages: sea ? 8 + rng.int(17) : 4 + rng.int(5),
       }),
     );
@@ -502,4 +502,22 @@ function dated(dna: WorldDna, calendar: CalendarDef | null, eventId: string) {
   const month = rng.int(calendar.months.length);
   const days = calendar.months[month]?.days ?? 1;
   return { month, day: 1 + rng.int(days) };
+}
+
+/**
+ * How the way between two neighbouring regions crosses their border: the pack's crossing of
+ * either terrain (ferry, then pass, then ford), else a bridge one time in four, else free.
+ */
+function landCrossing(
+  pack: WorldPack,
+  a: string,
+  b: string,
+  rng: SeedRng,
+): "free" | "ford" | "bridge" | "ferry" | "pass" {
+  const has = (c: string) =>
+    [a, b].some((t) => pack.terrains[t]?.crossing === c);
+  if (has("ferry")) return "ferry";
+  if (has("pass")) return "pass";
+  if (has("ford")) return "ford";
+  return rng.int(4) === 0 ? "bridge" : "free";
 }

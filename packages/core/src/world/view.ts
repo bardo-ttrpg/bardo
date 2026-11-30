@@ -4,7 +4,7 @@ import { eventSpecOf } from "../log/registry.ts";
 import {
   type CalendarDef,
   minutesPerDay,
-  moonPhase,
+  moonPhases,
   seasonAt,
   toDate,
 } from "../time/calendar.ts";
@@ -13,8 +13,9 @@ import type { Entity } from "../world.ts";
 import type { AtlasDoc } from "./atlas.ts";
 import { type EconomyProfile, pricesOf } from "./economy.ts";
 import { type Festival, festivalOn, nextFestival } from "./festivals.ts";
-import { eraOf, type HistoryEvent } from "./history.ts";
+import type { HistoryEvent } from "./history.ts";
 import type { WorldPack } from "./pack.ts";
+import { eraIn, historyDate, historyText, realmReport } from "./realmView.ts";
 import {
   EVENT_WINDOWS,
   eventPercent,
@@ -303,12 +304,24 @@ export const offscreenAt = (
 /** The date as bardo world reports it: moon, season and the next festival. */
 export function dateFacts(w: WorldData, minute: number) {
   const date = w.calendar ? toDate(w.calendar, minute) : null;
-  const phase = w.calendar && date ? moonPhase(w.calendar, date) : null;
+  const moons =
+    w.calendar && date
+      ? moonPhases(w.calendar, date).map((m) => ({
+          name: m.name,
+          phase: moonName(m.phase, w.pack),
+        }))
+      : [];
   const next = nextFestivalAt(w, minute);
   return {
     day: dayOf(w, minute) + 1,
     season: w.calendar && date ? seasonAt(w.calendar, date) : null,
-    moon: phase === null ? null : moonName(phase, w.pack),
+    /** The moon's phase, or each moon's ("the Silver Moon: full moon; ..."), or null for none. */
+    moon: moons.length
+      ? moons
+          .map((m) => (m.name === null ? m.phase : `${m.name}: ${m.phase}`))
+          .join("; ")
+      : null,
+    moons,
     festival: festivalAt(w, minute)?.name ?? null,
     nextFestival: next
       ? { name: next.festival.name, daysUntil: next.daysUntil }
@@ -325,7 +338,12 @@ export function gmReport(
 ) {
   const geo = w.geography?.places ?? [];
   const nameOf = (id: string) =>
-    entities.get(id)?.header.name ?? geo.find((p) => p.id === id)?.name ?? id;
+    entities.get(id)?.header.name ??
+    geo.find((p) => p.id === id)?.name ??
+    w.atlas?.polities.find((p) => p.id === id)?.name ??
+    w.atlas?.faiths.find((f) => f.id === id)?.name ??
+    w.pack.peoples?.[id]?.name ??
+    id;
   const regions = geo
     .filter((p) => p.kind === "region")
     .map((r) => ({
@@ -359,13 +377,15 @@ export function gmReport(
     era: string;
     events: {
       year: number;
+      date: string;
       kind: string;
+      text: string;
       settlement: string;
       other: string | null;
     }[];
   }[] = [];
   for (const e of w.history ?? []) {
-    const era = eraOf(e.year, w.pack);
+    const era = eraIn(e.year, w.calendar, w.pack);
     let bucket = eras.at(-1);
     if (bucket?.era !== era) {
       bucket = { era, events: [] };
@@ -373,7 +393,9 @@ export function gmReport(
     }
     bucket.events.push({
       year: e.year,
+      date: historyDate(e, w.calendar),
       kind: e.kind,
+      text: historyText(e, w.pack, nameOf),
       settlement: e.settlementId,
       other: e.otherId,
     });
@@ -412,5 +434,8 @@ export function gmReport(
     npcs,
     events: recentAt(w, minute).map((e) => shownEvent(w, e)),
     windows: EVENT_WINDOWS,
+    realm: w.atlas
+      ? realmReport(w.atlas, w.geography, w.pack, w.calendar, entities, nameOf)
+      : null,
   };
 }

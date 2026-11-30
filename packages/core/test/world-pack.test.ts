@@ -87,13 +87,15 @@ const GENERIC = new Set(
     "fish salt tool cloth",
     // the placeholders of name forms (ADR 0001)
     "given family title trade nickname place",
+    // M17: the structure's levels and roles, the {name} and {god} placeholders, plain English
+    "region local day open continent island sea name strait god way old",
   ]
     .join(" ")
     .split(" "),
 );
 
 describe("world packs", () => {
-  it("both built-in packs validate and round-trip", () => {
+  it("every built-in pack validates and round-trips", () => {
     for (const [name, p] of Object.entries(BUILT_IN_PACKS)) {
       const r = parsePack(serializePack(p));
       expect(r.ok, name).toBe(true);

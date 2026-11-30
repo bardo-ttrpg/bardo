@@ -260,6 +260,14 @@ export const ERROR_CODES = {
   ],
   UNKNOWN_CLAIM: ["refusal", "That character holds no claim with this id."],
   UNKNOWN_PEOPLE: ["refusal", "The world pack has no people with this id."],
+  NO_REALM: [
+    "refusal",
+    "The world has no atlas: only a world seeded since M17 (world version 2) has polities and faiths.",
+  ],
+  UNKNOWN_REALM: [
+    "refusal",
+    "The world atlas has no polity or faith with this id (bardo world --gm lists them).",
+  ],
   UNKNOWN_STATUS: ["refusal", "That people has no name forms for this status."],
   UNKNOWN_SECRET: [
     "refusal",

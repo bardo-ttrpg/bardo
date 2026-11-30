@@ -271,7 +271,12 @@ export function decideWorldSeed(
     if (anchor === null)
       return refuse("WORLD_CONFLICT", "No generated settlement to join it to.");
     if (anchor === to) continue;
-    const link = joinPlaces({ links: {} }, anchor, to);
+    const link = joinPlaces(
+      { links: {} },
+      anchor,
+      to,
+      version === 2 ? wayFor(world.pack, "join") : "road",
+    );
     addRoute({
       a: link.a,
       b: link.b,
