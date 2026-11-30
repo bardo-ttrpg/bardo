@@ -369,6 +369,21 @@ const MODULE_GUIDES: Readonly<Record<string, ModuleGuide>> = {
     plays: "`handout`, ",
     builds: "`player`, `spotlight`, ",
   },
+  languages: {
+    sections: [
+      `## Languages
+
+- Each people of the world pack has a language, with words of its own sound: one for each of a few hundred common concepts, the same in every session (they grow from the world's seed, or the campaign's name before it is seeded). The pack's \`common\` names a common tongue too, with the id \`common\`. A people's \`tongue\` in the pack names its language in lines (\`"tongue": "Dwarvish"\`); without one it reads "the tongue of the <people>".
+- For flavour, \`bardo lang <people> "<phrase>" --gm\` renders a phrase word by word: a concept the lexicon holds takes its word, a name inside a sentence stays, and any other word takes a made-up word of its own, the same each time; the English stays beside it, for you. \`bardo lang <people> --words --gm\` lists the lexicon. There is no grammar: say a word or two in the tongue, then go on in plain words.
+- Who speaks what is a fact: \`bardo set <id> languages="hill, common"\` (language ids, comma-separated), and \`languages.heard="coast"\` for tongues they know of and cannot follow. Without the fact, a person speaks their people's tongue (\`bardo set <id> people=hill\`) and the common tongue. A character learns a language when the story says so: set it then.
+- Speech in a language: \`bardo record "<what was said>" --in <language>\` and \`bardo tell <teller> <listener> --about <id> --in <language>\`. Only those there who speak it follow it: the others perceive that someone spoke, in which tongue if they know of it, and not a word of it; a telling in a tongue the listener does not speak teaches them nothing. The teller must speak it (\`NOT_SPOKEN\`). So when the party does not follow, their views read only "Someone spoke in <tongue>": narrate the sounds, never the meaning. \`bardo scene --in <language>\` says who present follows it, as the view knows.`,
+    ],
+    rows: [
+      `| \`bardo lang <people> "<phrase>" --gm\` / \`bardo lang <people> --words --gm\` | A phrase in a people's language, word by word with the English; or its whole lexicon. |`,
+      `| \`bardo record "<text>" --in <language>\` / \`bardo tell ... --in <language>\` / \`bardo scene --in <language>\` | Speech in a language: only those who speak it follow it; scene says who present does. |`,
+    ],
+    plays: "",
+  },
   oracle: {
     sections: [
       `## The oracle
@@ -512,6 +527,7 @@ const reference = (m: On) =>
       "world",
       "factions",
       "players",
+      "languages",
       "oracle",
     ),
     style,

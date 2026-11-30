@@ -16,6 +16,14 @@ import {
   type Ref,
   secretFact,
 } from "../knowledge/knowledge.ts";
+import {
+  HEARD_KEY,
+  isLanguageKey,
+  LANGUAGES_KEY,
+  languageFactIssue,
+  languageList,
+  type Tongues,
+} from "../languages/speakers.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import {
   type Believed,
@@ -93,6 +101,8 @@ export function decideSet(
     readonly facts?: ReadonlyMap<string, readonly Seen[]>;
     /** The party, whose beliefs the event keeps for its views (no one else has a player view). */
     readonly party?: readonly string[];
+    /** The world's languages, which a `languages` fact names (languages module on); null: any id. */
+    readonly tongues?: Tongues | null;
   },
   ctx: CommitContext,
 ): Plan<SetOutput> | Noop<SetOutput> | Refusal {
@@ -128,6 +138,26 @@ export function decideSet(
         "USAGE",
         `“${k}” is reserved for Bardo${k.startsWith("relationship.") ? ": change a bond with bardo bond" : ""}.`,
       );
+
+  for (const [k, v] of Object.entries(assigned)) {
+    if (!isLanguageKey(k)) continue;
+    if (k !== LANGUAGES_KEY && k !== HEARD_KEY)
+      return refuse(
+        "USAGE",
+        `“${k}” is reserved for Bardo: a person's languages are ${LANGUAGES_KEY} and ${HEARD_KEY}.`,
+      );
+    if (input.secret)
+      return refuse(
+        "USAGE",
+        `${k} is an open fact: who speaks what is heard by everyone there.`,
+      );
+    const issue = languageFactIssue(k, v, world.tongues ?? null);
+    if (issue !== null)
+      return refuse(
+        languageList(v)?.length ? "UNKNOWN_LANGUAGE" : "USAGE",
+        issue,
+      );
+  }
 
   const twice = all.find((k, i) => all.indexOf(k) !== i);
   if (twice !== undefined)

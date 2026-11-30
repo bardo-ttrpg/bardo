@@ -12,6 +12,12 @@ import {
   validateClaim,
 } from "../knowledge/knowledge.ts";
 import { witnessesOf } from "../knowledge/witnesses.ts";
+import {
+  type Hearing,
+  hearingOf,
+  knownLanguage,
+  type Tongues,
+} from "../languages/speakers.ts";
 import { utf8Length } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import type { Lens } from "../views/lens.ts";
@@ -26,6 +32,8 @@ export interface RecordInput {
   readonly who: readonly string[] | null;
   readonly gm: boolean;
   readonly at: string | null;
+  /** The language it was said in (languages module): only those who speak it follow it. */
+  readonly in?: string | null;
 }
 
 export interface RecordOutput {
@@ -35,6 +43,8 @@ export interface RecordOutput {
   readonly place: string | null;
   readonly witnesses: readonly string[];
   readonly session: string;
+  readonly inLanguage?: string;
+  readonly languageName?: string;
 }
 
 /**
@@ -111,6 +121,8 @@ export function decideRecord(
     readonly knowledge: (holder: string) => Knowledge;
     readonly session: string | null;
     readonly calendar?: CalendarDef | null;
+    /** The world's languages, for --in. */
+    readonly tongues?: Tongues;
   },
   ctx: CommitContext,
 ): Plan<RecordOutput> | Refusal {
@@ -132,10 +144,18 @@ export function decideRecord(
     who: input.who,
   });
   if ("_tag" in w) return w;
+  let hearing: Hearing | null = null;
+  if (input.in != null) {
+    if (!world.tongues) return refuse("INTERNAL");
+    const lang = knownLanguage(input.in, world.tongues);
+    if (typeof lang !== "string") return lang;
+    hearing = hearingOf(w.holders, standing, lang, world.tongues);
+  }
   const ev = eventId(ctx.seq);
   const about: Ref = { kind: "event", id: ev };
   const changes: FileWrite[] = [];
-  for (const holder of w.holders) {
+  // speech in a language teaches only those who follow it
+  for (const holder of hearing?.understood ?? w.holders) {
     const claim: Claim = {
       id: claimId(ev, holder, about),
       holder,
@@ -155,27 +175,40 @@ export function decideRecord(
     changes.push(write);
   }
   const session = sessionPath(ctx.today);
+  const said = hearing ? `[in ${hearing.languageName}] ` : "";
   changes.push({
     path: session,
     content: appendSessionLine(
       world.session,
       ctx.today,
-      `- ${input.text} <!-- ${ev} -->`,
+      `- ${said}${input.text} <!-- ${ev} -->`,
       input.gm,
     ),
   });
+  const partyFollows =
+    hearing === null ||
+    hearing.understood.some((h) => world.config.party.includes(h));
   return plan({
     command: "record",
-    summary: `${input.gm ? "[GM] " : ""}${input.text}`,
-    data: { text: input.text, gm: input.gm, place, witnesses: w.holders },
+    summary: `${input.gm ? "[GM] " : ""}${said}${input.text}`,
+    data: {
+      text: input.text,
+      gm: input.gm,
+      place,
+      witnesses: w.holders,
+      ...(hearing ?? {}),
+    },
     changes,
     output: {
       event: ev,
-      ...(input.gm ? {} : { text: input.text }),
+      ...(input.gm || !partyFollows ? {} : { text: input.text }),
       gm: input.gm,
       place,
       witnesses: w.holders,
       session,
+      ...(hearing
+        ? { inLanguage: hearing.language, languageName: hearing.languageName }
+        : {}),
     },
   });
 }

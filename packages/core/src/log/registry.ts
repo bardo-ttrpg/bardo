@@ -397,7 +397,31 @@ interface RollData {
 interface RecordData {
   readonly text: string | null;
   readonly witnesses: unknown;
+  readonly language: string | null;
+  readonly languageName: string | null;
+  readonly understood: unknown;
+  readonly recognised: unknown;
 }
+
+/**
+ * Speech in a language the view's characters do not speak (languages module): they perceive that
+ * someone spoke, and in which tongue if they know of it, never a word of what was said. The line
+ * is built from that alone, so twins whose speech differs only in its words read it alike.
+ */
+const speechLost = (
+  s: PlayerSummary<unknown>,
+  data: { readonly languageName?: unknown; readonly recognised?: unknown },
+  who: string,
+  names: readonly string[],
+): StandIn => ({
+  command: "speech",
+  summary: `${who} in ${
+    s.witnessed(data.recognised) && typeof data.languageName === "string"
+      ? data.languageName
+      : "a tongue they did not know"
+  }, in words they could not follow.`,
+  names,
+});
 interface QuestData {
   readonly kind: unknown;
   readonly owner: unknown;
@@ -1277,9 +1301,22 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     module: "core",
     gate: "play",
     writes: ["knowledge", "session-log"],
-    parse: (d) => ({ text: str(d.text), witnesses: d.witnesses }),
-    player: ({ data, witnessed }) =>
-      witnessed(data.witnesses) ? data.text : null,
+    parse: (d) => ({
+      text: str(d.text),
+      witnesses: d.witnesses,
+      language: str(d.language),
+      languageName: str(d.languageName),
+      understood: d.understood,
+      recognised: d.recognised,
+    }),
+    player: (s) =>
+      !s.witnessed(s.data.witnesses)
+        ? null
+        : s.data.language === null
+          ? s.data.text
+          : s.witnessed(s.data.understood)
+            ? `${s.data.text ?? ""} (in ${s.data.languageName ?? s.data.language})`
+            : speechLost(s, s.data, "Someone spoke", []),
   }),
   kind({
     command: "learn",
@@ -1319,11 +1356,20 @@ export const EVENT_SPECS: readonly EventSpec[] = [
     gate: "play",
     writes: ["knowledge"],
     parse: any,
-    // the teller hears their own telling
+    // the teller hears their own telling; in a language, only those who speak it follow it
     player: (s) =>
-      s.seen(s.data.teller) || s.witnessed(s.data.witnesses)
-        ? gmReasonOut(s, s.e.summary, s.data.teller, s.data.listener)
-        : null,
+      !(s.seen(s.data.teller) || s.witnessed(s.data.witnesses))
+        ? null
+        : typeof s.data.language !== "string" ||
+            s.seen(s.data.teller) ||
+            s.witnessed(s.data.understood)
+          ? gmReasonOut(s, s.e.summary, s.data.teller, s.data.listener)
+          : speechLost(
+              s,
+              s.data,
+              `${nameIn(s)(String(s.data.teller))} spoke to ${nameIn(s)(String(s.data.listener))}`,
+              idList([s.data.teller, s.data.listener]),
+            ),
   }),
   // The holder doubts a claim, or all a teller told them: their own views show it.
   kind<Data>({

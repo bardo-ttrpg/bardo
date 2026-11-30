@@ -37,6 +37,10 @@ const M11_WORDS =
 const M12_WORDS =
   "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused advanceline create placeable madestats pointsspent pointsbudget creationhint player players spotlight handout playeraction playername playerid playscharacters playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno";
 
+// The words M17 (the languages module) added.
+const M17_WORDS =
+  "speech inlanguage languagename partyfollowed speechin followedby lostto";
+
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
     expect([...PROTOCOL_WORDS].sort()).toEqual(
@@ -48,6 +52,7 @@ describe("protocol words", () => {
         ...M10_WORDS.split(" "),
         ...M11_WORDS.split(" "),
         ...M12_WORDS.split(" "),
+        ...M17_WORDS.split(" "),
       ].sort(),
     );
   });

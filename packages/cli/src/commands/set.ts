@@ -8,12 +8,15 @@ import {
   type GiveView,
   giveGateData,
   giveView,
+  isModuleOn,
   type SetView,
   setView,
+  tonguesOf,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
+import { worldTongues } from "./lang.ts";
 import {
   beliefsBefore,
   calendarOf,
@@ -105,7 +108,11 @@ export const set = Command.make(
           reason: opt(input.reason),
         };
         yield* waitsForSetup(store, "set", { id: input.id });
-        const { party } = yield* store.config;
+        const config = yield* store.config;
+        const { party } = config;
+        const tongues = isModuleOn(config, "languages")
+          ? tonguesOf((yield* worldTongues(store)).pack)
+          : null;
         const r = yield* store.commitWitnessed(
           ({ ctx, knowledge, events }) =>
             decideSet(
@@ -117,6 +124,7 @@ export const set = Command.make(
                 knowledge,
                 facts: factHistory(events),
                 party,
+                tongues,
               },
               ctx,
             ),

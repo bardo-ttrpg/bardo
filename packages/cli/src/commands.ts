@@ -11,6 +11,7 @@ import { advance, create, xp } from "./commands/growth.ts";
 import { guide } from "./commands/guide.ts";
 import { history } from "./commands/history.ts";
 import { init } from "./commands/init.ts";
+import { lang } from "./commands/lang.ts";
 import { learn } from "./commands/learn.ts";
 import { module } from "./commands/module.ts";
 import { move, travel } from "./commands/move.ts";
@@ -79,6 +80,7 @@ export const command = bardo.pipe(
     tell,
     distrust,
     name,
+    lang,
     check,
     history,
     undo,

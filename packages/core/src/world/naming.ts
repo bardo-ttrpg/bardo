@@ -15,6 +15,8 @@ export interface NameSound {
 /** A people of the world pack: one sound and one set of name forms, by status. */
 export interface People {
   readonly name: string;
+  /** What its language is called in a line, such as "Dwarvish" (languages module). */
+  readonly tongue?: string;
   /** Given and family names are built from this sound unless `given` / `family` list them. */
   readonly sound?: NameSound;
   readonly given?: readonly string[];

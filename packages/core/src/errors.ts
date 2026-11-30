@@ -261,6 +261,14 @@ export const ERROR_CODES = {
   UNKNOWN_CLAIM: ["refusal", "That character holds no claim with this id."],
   UNKNOWN_PEOPLE: ["refusal", "The world pack has no people with this id."],
   UNKNOWN_STATUS: ["refusal", "That people has no name forms for this status."],
+  UNKNOWN_LANGUAGE: [
+    "refusal",
+    "The world has no language with this id: a people's language has the people's id, the common tongue is common.",
+  ],
+  NOT_SPOKEN: [
+    "refusal",
+    "The speaker does not speak that language: set their languages fact first.",
+  ],
   UNKNOWN_SECRET: [
     "refusal",
     "That entity has no secret with this key (learn --secret also takes an open fact).",
