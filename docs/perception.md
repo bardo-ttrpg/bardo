@@ -75,6 +75,13 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
   - `learn` facts and beliefs, in the learner's own view.
 - Public text is still redacted: a hidden name in it reads as its shown-as, and a secret value as `[hidden]`, until the view learns it.
 
+## Speech in a language
+
+- With the languages module on, `record`, `tell` and the scene take `--in <language>`. Who follows speech in a language is decided when it is spoken, from each hearer's `languages` fact (without one: their people's tongue and the common tongue), and recorded with the event.
+- A viewer none of whose characters follows it perceives that someone spoke, in which tongue if one of them knows of it (speaks it, has heard of it, or it is the common tongue), and not a word: `Someone spoke in the tongue of the Hill folk, in words they could not follow.`, `Hollis spoke to Wren in a tongue they did not know, in words they could not follow.` The line is built from that alone, so two runs whose speech differs only in its words read alike.
+- Only those who follow it learn what was said: a telling in a tongue the listener does not speak teaches them nothing, and a record teaches its words to those of its witnesses who follow it.
+- `scene --in <language>` names who here follows it, as the view believes their languages (a `--gm` change of an NPC's languages is the GM's until the party sees one).
+
 ## Counters, conditions and facts
 
 - **A party character's own counters**, and those of a thing one of them carries, are the party's: the party sees every change to them but a `--gm` one, worded from the value it believed (`Wren: hp 6 to 4`).

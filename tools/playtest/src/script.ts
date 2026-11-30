@@ -108,6 +108,12 @@ export interface AssertConfig {
    * and the script's goals were played.
    */
   readonly players?: boolean;
+  /**
+   * Languages (M17): speech in a tongue no party member speaks leaves its words out of every
+   * player view, speech in one a party member has learned shows them, and each lexicon is the
+   * one its seed and people give.
+   */
+  readonly languages?: boolean;
 }
 
 export interface Script {
@@ -148,6 +154,7 @@ const ASSERT_KEYS = new Set([
   "storyCovered",
   "people",
   "players",
+  "languages",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */
