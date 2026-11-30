@@ -42,6 +42,7 @@ export * from "./commands/world.ts";
 export * from "./dice/dice.ts";
 export * from "./dice/expr.ts";
 export * from "./entity/entityFile.ts";
+export * from "./entity/entityIndex.ts";
 export * from "./entity/profile.ts";
 export * from "./errors.ts";
 export * from "./fight/tally.ts";

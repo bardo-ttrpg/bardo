@@ -81,7 +81,7 @@ function fail(code: string, message: string, line?: number): never {
 }
 
 export const MAX_ENTITY_FILE_BYTES = 64 * 1024;
-export const MAX_ENTITIES = 2000;
+export const MAX_ENTITIES = 10_000;
 export const MAX_EXITS = 64;
 export const MAX_CONDITIONS = 32;
 /** The largest stack a thing can be. */

@@ -15,7 +15,13 @@ import {
   writeSync,
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { type Cap, DEFAULT_CAP, fileKindOf } from "@bardo/core";
+import {
+  type Cap,
+  DEFAULT_CAP,
+  type FileStamp,
+  fileKindOf,
+  shardNumber,
+} from "@bardo/core";
 
 const MB = 1024 * 1024;
 
@@ -42,7 +48,11 @@ export const MAX_LOG_BYTES = 256 * MB;
 export function capOf(rel: string): Cap {
   if (rel === ".bardo/events.jsonl" || rel === ".bardo/dice.jsonl")
     return { bytes: MAX_LOG_BYTES, parsed: false };
-  if (rel === ".bardo/pending.json" || rel.startsWith(".bardo/undo/"))
+  if (
+    rel === ".bardo/pending.json" ||
+    rel.startsWith(".bardo/undo/") ||
+    shardNumber(rel) !== null
+  )
     return { bytes: MAX_JOURNAL_BYTES, parsed: false };
   if (rel.startsWith(".bardo/")) return { bytes: 4 * MB, parsed: false };
   return fileKindOf(rel)?.cap ?? DEFAULT_CAP;
@@ -285,6 +295,26 @@ export const isUnder = (top: string, p: string) =>
  * regular file (a folder, a pipe, a device) is `not-file` and is checked before opening, then
  * again on the opened descriptor.
  */
+/**
+ * A file's stamp, taken without following a link: null when nothing is there, "other" for a link
+ * or anything but a regular file, whose stamp says nothing of what it leads to.
+ */
+export function stampOf(abs: string): FileStamp | "other" | null {
+  try {
+    const st = lstatSync(abs, { bigint: true });
+    if (!st.isFile()) return "other";
+    return {
+      size: Number(st.size),
+      mtime: String(st.mtimeNs),
+      ctime: String(st.ctimeNs),
+      ino: String(st.ino),
+    };
+  } catch (e) {
+    if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return null;
+    throw e;
+  }
+}
+
 export function readBounded(abs: string, cap: number, prefix = true): Bounded {
   try {
     if (!statSync(abs).isFile()) return { kind: "not-file" };
@@ -311,7 +341,7 @@ export function readBounded(abs: string, cap: number, prefix = true): Bounded {
     for (;;) {
       const want = Math.min(
         limit - total,
-        Math.max(st.size - total + 1, 64 * 1024),
+        Math.max(st.size - total + 1, 1024),
       );
       if (want <= 0) break;
       const buf = Buffer.allocUnsafe(want);

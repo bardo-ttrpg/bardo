@@ -14,11 +14,13 @@ import {
   type EngineState,
   type Entity,
   EntityFileError,
+  type EntityHeader,
   type EventLine,
   engineFields,
   engineHash,
   eventSpecOf,
   type FileChange,
+  type FileStamp,
   fileKindOf,
   type GateWorld,
   GUIDE_PATH,
@@ -39,6 +41,9 @@ import {
   isTrackedPath,
   isValidId,
   isWritablePath,
+  INDEX_SHARDS,
+  type IndexEntry,
+  indexWrites,
   type Knowledge,
   type KnowledgeParse,
   knowledgePath,
@@ -63,6 +68,7 @@ import {
   parseEntityFile,
   parseEventLine,
   parseKnowledge,
+  parseShard,
   parseUndoBlob,
   pauseGate,
   perceive,
@@ -73,14 +79,18 @@ import {
   readLog,
   refuseAgentFile,
   retiredOf,
+  sameStamp,
   SESSION_ZERO_PATH,
   SETUP_STATE_KEY,
   SHARED_FOLDER,
   type Sha256,
   sessionPath,
+  settled,
   settleTold,
   setupGate,
   setupPhase,
+  shardNumber,
+  shardPath,
   specWrites,
   stateObject,
   stateText,
@@ -109,9 +119,11 @@ import {
   removeTemp,
   resolved,
   stage,
+  stampOf,
 } from "./files.ts";
 import { sha256Hex } from "./hash.ts";
 import { guideBody } from "./templates/guide.ts";
+import pkg from "../package.json" with { type: "json" };
 
 const isEntityPath = (rel: string) =>
   rel.endsWith(".md") &&
@@ -120,6 +132,10 @@ const isEntityPath = (rel: string) =>
   );
 
 export const LOCK_WAIT_MS = 5000;
+/** How long ago a file must have last changed for its stamp to stand for its text in the index. */
+export const INDEX_SETTLE_MS = 2000;
+/** What wrote an index shard: another Bardo's parser may read a file otherwise. */
+const INDEX_MADE = `bardo ${pkg.version}`;
 
 /** The hint for a folder or a pipe where a file goes. Removing session zero's never finishes it. */
 const nonFileHint = (rel: string) =>
@@ -154,6 +170,13 @@ export interface Journal {
   readonly event: string;
   readonly dice: readonly string[];
   readonly state: State;
+  /** The entity index shards the commit writes (null content removes one); absent before M15. */
+  readonly index?: readonly IndexWrite[];
+}
+
+export interface IndexWrite {
+  readonly path: string;
+  readonly content: string | null;
 }
 
 const validState = (s: unknown): s is State =>
@@ -232,7 +255,37 @@ export function parseJournal(text: string): Journal | null {
     if (typeof d !== "string" || !line || line.seq !== seq) return null;
     dice.push(d);
   }
-  return { v: 2, seq, writes, undo, prune, event, dice, state };
+  const index: IndexWrite[] = [];
+  if (j.index !== undefined) {
+    if (!Array.isArray(j.index)) return null;
+    for (const w of j.index) {
+      const n =
+        isRecord(w) && typeof w.path === "string" ? shardNumber(w.path) : null;
+      if (
+        !isRecord(w) ||
+        n === null ||
+        index.some((o) => o.path === w.path) ||
+        !(
+          w.content === null ||
+          (typeof w.content === "string" &&
+            parseShard(w.content, n, sha256Hex, INDEX_MADE) !== null)
+        )
+      )
+        return null;
+      index.push({ path: shardPath(n), content: w.content });
+    }
+  }
+  return {
+    v: 2,
+    seq,
+    writes,
+    undo,
+    prune,
+    event,
+    dice,
+    state,
+    ...(index.length ? { index } : {}),
+  };
 }
 
 export interface StoreOptions {
@@ -241,6 +294,8 @@ export interface StoreOptions {
   readonly now?: () => Date;
   readonly warn?: (w: Warning) => void;
   readonly onCommit?: (c: { seq: number; command: string }) => void;
+  /** INDEX_SETTLE_MS, shorter for the tests. */
+  readonly settleMs?: number;
 }
 
 const JOURNAL = ".bardo/pending.json";
@@ -277,6 +332,7 @@ export const keeper = (limits: {
     parses.delete(file);
     parses.set(file, v);
     chars += v.text.length;
+    if (parses.size <= limits.files && chars <= limits.chars) return v;
     for (const [old, kept] of parses) {
       if (parses.size <= limits.files && chars <= limits.chars) break;
       parses.delete(old);
@@ -289,6 +345,8 @@ export const keeper = (limits: {
 const keptFile = keeper({ files: 64, chars: 64 * 1024 * 1024 });
 /** Entity files: some 16 million characters of text, a few campaigns' worth (tens of MB). */
 const keptEntity = keeper({ files: 4 * MAX_ENTITIES, chars: 16 * 1024 * 1024 });
+/** Index shards: a few campaigns' worth. */
+const keptShard = keeper({ files: 4 * INDEX_SHARDS, chars: 64 * 1024 * 1024 });
 const parsedLog = <T>(
   file: string,
   text: string,
@@ -481,13 +539,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     // commit decides the rest. The store's writes forget them, and each write reads the disk (onDisk).
     const steady = new Map<string, string | null>();
     const steadyListings = new Map<string, readonly string[]>();
+    /** The entities as this phase loaded them (loadEntities), until a write or the phase ends. */
+    let loaded: Loaded | null = null;
     const forget = (rel: string) => {
       steady.delete(rel);
       steadyListings.delete(rel.slice(0, Math.max(0, rel.lastIndexOf("/"))));
+      if (isEntityPath(rel) || shardNumber(rel) !== null) loaded = null;
     };
     const forgetAll = () => {
       steady.clear();
       steadyListings.clear();
+      loaded = null;
     };
     const readRaw = (rel: string) =>
       Effect.try({
@@ -495,7 +557,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           const kept = steady.get(rel);
           if (kept !== undefined) return kept;
           const text = readCapped(rel, (b) => utf8.decode(b));
-          if (STEADY_FILES.has(rel)) steady.set(rel, text);
+          if (STEADY_FILES.has(rel) || shardNumber(rel) !== null)
+            steady.set(rel, text);
           return text;
         },
         catch: internal,
@@ -586,33 +649,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const configText = yield* textOf("bardo.json");
         const c = configText === null ? null : parseConfig(configText);
         if (c === null || !c.ok) return null;
-        const paths = new Set<string>();
-        for (const folder of ENTITY_FOLDERS)
-          for (const name of yield* listRaw(folder))
-            paths.add(`${folder}/${name}`);
-        for (const rel of written.keys()) if (isEntityPath(rel)) paths.add(rel);
-        const entities = new Map<string, Entity>();
-        // factions/ last, read as the store reads it (SHARED_FOLDER)
-        const shared = (rel: string) => rel.startsWith(`${SHARED_FOLDER}/`);
-        const ordered = [...paths]
-          .sort()
-          .sort((a, b) => Number(shared(a)) - Number(shared(b)));
-        for (const rel of ordered) {
-          const read = shared(rel) ? sharedEntity : parseEntity;
-          const entity = yield* Effect.try({
-            try: (): Entity | null => {
-              if (written.has(rel)) {
-                const text = written.get(rel) ?? null;
-                return text === null ? null : read(rel, text);
-              }
-              const r = readEntityFile(rel);
-              return r === null ? null : parsedEntity(rel, r, read);
-            },
-            catch: () => null,
-          }).pipe(Effect.orElseSucceed(() => null));
-          if (entity && !entities.has(entity.header.id))
-            entities.set(entity.header.id, entity);
-        }
+        const overlay = new Map<string, string | null>();
+        for (const [rel, text] of written)
+          if (isEntityPath(rel)) overlay.set(rel, text);
+        const files = yield* loadEntities({ record: false, overlay });
+        const entities = files.map;
         const claims = new Map<string, readonly Claim[]>();
         for (const id of c.config.party) {
           const text = yield* textOf(knowledgePath(id));
@@ -629,14 +670,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             : null,
         ).calendar;
         return {
-          config: c.config,
-          entities,
-          calendar,
-          claimsOf: (id: string) => claims.get(id) ?? [],
-          retired: retiredOf(events),
-          events,
-          dice,
-        } satisfies PerceiveWorld;
+          world: {
+            config: c.config,
+            entities,
+            calendar,
+            claimsOf: (id: string) => claims.get(id) ?? [],
+            retired: retiredOf(events),
+            events,
+            dice,
+          } satisfies PerceiveWorld,
+          files,
+        };
       });
 
     const config = Effect.gen(function* () {
@@ -695,51 +739,208 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       read: (rel: string, text: string) => Entity | null,
     ) => parsedText(keptEntity, abs(rel), text, (t) => read(rel, t));
 
-    const entities = Effect.gen(function* () {
-      const map = new Map<string, Entity>();
-      const paths = new Set<string>();
-      const listed: (readonly [string, readonly string[]])[] = [];
-      for (const folder of ENTITY_FOLDERS)
-        listed.push([folder, yield* listMarkdown(folder)]);
-      const files = listed.reduce((n, [, names]) => n + names.length, 0);
-      if (files > MAX_ENTITIES)
-        return yield* bardoError(
-          "TOO_MANY_ENTITIES",
-          `The entity folders hold ${files.toLocaleString("en-US")} Markdown files; Bardo reads at most ${MAX_ENTITIES.toLocaleString("en-US")}.`,
-          "Remove or merge files in characters/, npcs/, places/ and things/ by hand, then run bardo check.",
+    /** The index shards as this phase reads them: each one's entries, null for a damaged one. */
+    const indexShards = Effect.gen(function* () {
+      const shards = new Map<number, readonly IndexEntry[] | null>();
+      for (let n = 0; n < INDEX_SHARDS; n++) {
+        const rel = shardPath(n);
+        const text = yield* readRaw(rel).pipe(Effect.orElseSucceed(() => ""));
+        if (text === null) continue;
+        shards.set(
+          n,
+          parsedText(keptShard, abs(rel), text, (t) =>
+            parseShard(t, n, sha256Hex, INDEX_MADE),
+          ),
         );
-      for (const [folder, names] of listed) {
-        yield* Effect.try({
-          try: () => {
-            for (const name of names) {
-              const rel = `${folder}/${name}`;
+      }
+      return shards;
+    });
+
+    /** Each entity file a command decided from: the hash of its text and the stamp it had then. */
+    const seenEntities = new Map<
+      string,
+      { readonly hash: Sha256 | null; readonly stamp: FileStamp | null }
+    >();
+    const settleMs = options.settleMs ?? INDEX_SETTLE_MS;
+    const stampAt = (rel: string) =>
+      Effect.try({ try: () => stampOf(abs(rel)), catch: internal });
+
+    /** An entity from an index entry: its body is read only when something asks for it. */
+    const indexedEntity = (rel: string, header: EntityHeader): Entity => {
+      let body: string | null = null;
+      return Object.freeze({
+        path: rel,
+        header,
+        get body() {
+          if (body === null) {
+            try {
+              const text = readEntityFile(rel);
+              body = text === null ? "" : parseEntityFile(text).body;
+            } catch {
+              body = "";
+            }
+          }
+          return body;
+        },
+      });
+    };
+
+    /**
+     * The entity files as they are now, through the index: a file whose stamp is the one its entry
+     * recorded is not read; any other is read, hashed and parsed (once per text in this process).
+     * `entries` is what the index should say of each file on disk. With `overlay`, the files a
+     * plan writes are read from it instead, as the plan leaves them.
+     */
+    interface Loaded {
+      readonly map: Map<string, Entity>;
+      readonly paths: Set<string>;
+      readonly entries: Map<string, IndexEntry>;
+      readonly shards: ReadonlyMap<number, readonly IndexEntry[] | null>;
+    }
+    const loadEntities = (opts: {
+      readonly record: boolean;
+      readonly overlay?: ReadonlyMap<string, string | null>;
+    }): Effect.Effect<Loaded, BardoError> =>
+      Effect.gen(function* () {
+        const overlay = opts.overlay;
+        const listed: (readonly [string, readonly string[]])[] = [];
+        for (const folder of ENTITY_FOLDERS)
+          listed.push([
+            folder,
+            opts.record ? yield* listMarkdown(folder) : yield* listRaw(folder),
+          ]);
+        if (opts.record) {
+          const files = listed.reduce((n, [, names]) => n + names.length, 0);
+          if (files > MAX_ENTITIES)
+            return yield* bardoError(
+              "TOO_MANY_ENTITIES",
+              `The entity folders hold ${files.toLocaleString("en-US")} Markdown files; Bardo reads at most ${MAX_ENTITIES.toLocaleString("en-US")}.`,
+              "Remove or merge files in characters/, npcs/, places/ and things/ by hand, then run bardo check.",
+            );
+        }
+        const shards = yield* indexShards;
+        const indexed = new Map<string, IndexEntry>();
+        for (const es of shards.values())
+          for (const e of es ?? []) indexed.set(e.path, e);
+        const map = new Map<string, Entity>();
+        const paths = new Set<string>();
+        const entries = new Map<string, IndexEntry>();
+        const nowMs = Date.now();
+        const add = (rel: string, folder: string, entity: Entity | null) => {
+          if (!entity) return;
+          const dup = map.get(entity.header.id);
+          if (dup && folder === SHARED_FOLDER) return;
+          if (dup) {
+            if (overlay) return;
+            throw bardoError(
+              "BAD_FILE",
+              `${rel} and ${dup.path} both use the id ${entity.header.id}.`,
+            );
+          }
+          map.set(entity.header.id, entity);
+        };
+        const ordered = [...listed].sort(
+          ([a], [b]) => Number(a === SHARED_FOLDER) - Number(b === SHARED_FOLDER),
+        );
+        // one synchronous pass: an Effect per file costs more than the file system calls
+        const pass = () => {
+          for (const [folder, names] of ordered) {
+            const reader = folder === SHARED_FOLDER ? sharedEntity : parseEntity;
+            const all = new Set(names.map((n) => `${folder}/${n}`));
+            if (overlay)
+              for (const rel of overlay.keys())
+                if (isEntityPath(rel) && rel.startsWith(`${folder}/`))
+                  all.add(rel);
+            for (const rel of [...all].sort()) {
               paths.add(rel);
               if (!isSafePath(rel))
                 throw bardoError("INTERNAL", `Unsafe path ${rel}.`);
-              const r = readEntityFile(rel);
-              if (!reads.has(rel)) reads.set(rel, r);
-              if (r === null) continue;
-              const entity = parsedEntity(
-                rel,
-                r,
-                folder === SHARED_FOLDER ? sharedEntity : parseEntity,
-              );
-              if (!entity) continue;
-              const dup = map.get(entity.header.id);
-              if (dup && folder === SHARED_FOLDER) continue;
-              if (dup)
-                throw bardoError(
-                  "BAD_FILE",
-                  `${rel} and ${dup.path} both use the id ${entity.header.id}.`,
-                );
-              map.set(entity.header.id, entity);
+              if (overlay?.has(rel)) {
+                const text = overlay.get(rel) ?? null;
+                if (text === null) continue;
+                let e: Entity | null = null;
+                try {
+                  e = reader(rel, text);
+                } catch {
+                  e = null;
+                }
+                add(rel, folder, e);
+                continue;
+              }
+              const stamp = stampOf(abs(rel));
+              const regular = stamp !== null && stamp !== "other" ? stamp : null;
+              const entry = indexed.get(rel);
+              if (entry?.stamp && regular && sameStamp(entry.stamp, regular)) {
+                entries.set(rel, entry);
+                if (opts.record && !seenEntities.has(rel))
+                  seenEntities.set(rel, { hash: entry.hash, stamp: regular });
+                add(rel, folder, entry.header && indexedEntity(rel, entry.header));
+                continue;
+              }
+              let text: string | null;
+              let entity: Entity | null;
+              try {
+                text = readEntityFile(rel);
+                entity = text === null ? null : parsedEntity(rel, text, reader);
+              } catch (e) {
+                // tolerant (an overlay): a file Bardo cannot read or parse is no entity
+                if (overlay) continue;
+                throw e;
+              }
+              if (text === null) {
+                if (opts.record && !seenEntities.has(rel))
+                  seenEntities.set(rel, { hash: null, stamp: null });
+                continue;
+              }
+              const hash = sha256Hex(text);
+              if (opts.record && !seenEntities.has(rel))
+                seenEntities.set(rel, { hash, stamp: regular });
+              entries.set(rel, {
+                path: rel,
+                hash,
+                stamp:
+                  regular && settled(regular, nowMs, settleMs) ? regular : null,
+                header: entity?.header ?? null,
+              });
+              add(rel, folder, entity);
             }
-          },
-          catch: internal,
-        });
-      }
-      return { map, paths };
+          }
+        };
+        yield* Effect.try({ try: pass, catch: internal });
+        return { map, paths, entries, shards };
+      });
+
+    const entities = Effect.gen(function* () {
+      if (loaded === null) loaded = yield* loadEntities({ record: true });
+      return { map: loaded.map, paths: loaded.paths };
     });
+
+    /** Whether an entity file is still as the command saw it: by its stamp, else by its hash. */
+    const unchangedEntity = (
+      rel: string,
+      seen: { readonly hash: Sha256 | null; readonly stamp: FileStamp | null },
+    ) =>
+      Effect.gen(function* () {
+        const stamp = yield* stampAt(rel);
+        if (
+          seen.stamp !== null &&
+          stamp !== null &&
+          stamp !== "other" &&
+          sameStamp(seen.stamp, stamp)
+        )
+          return true;
+        const text = yield* readRaw(rel);
+        return (text === null ? null : sha256Hex(text)) === seen.hash;
+      });
+
+    /** Whether `before`, a file's text on disk now, is what the command read or saw of it. */
+    const sawAs = (rel: string, before: string | null) => {
+      if (reads.has(rel)) return reads.get(rel) === before;
+      const seen = seenEntities.get(rel);
+      if (seen !== undefined)
+        return (before === null ? null : sha256Hex(before)) === seen.hash;
+      return before === null;
+    };
 
     const entity = (id: string) =>
       Effect.gen(function* () {
@@ -1271,6 +1472,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           else yield* writeAtomic(w.path, w.content);
         }
         yield* step("files");
+        for (const w of j.index ?? []) {
+          yield* own(token);
+          if (w.content === null) yield* remove(w.path);
+          else yield* writeAtomic(w.path, w.content);
+        }
+        yield* step("index");
         yield* own(token);
         const st = yield* state;
         yield* writeAtomic(
@@ -1503,6 +1710,38 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     };
 
     /**
+     * The index shards to write so the index says what each entity file holds once the plan's
+     * changes are written: a file the plan writes gets the hash and header of its new text, and
+     * no stamp until a later command sees it settled.
+     */
+    const indexAfter = (
+      files: Loaded,
+      changes: Plan<unknown>["changes"],
+    ): IndexWrite[] => {
+      const next = new Map(files.entries);
+      for (const c of changes) {
+        if (!isEntityPath(c.path)) continue;
+        const text = contentOf(c);
+        next.delete(c.path);
+        if (text === null) continue;
+        const shared = c.path.startsWith(`${SHARED_FOLDER}/`);
+        let header: EntityHeader | null;
+        try {
+          header = (shared ? sharedEntity : parseEntity)(c.path, text)?.header ?? null;
+        } catch {
+          continue;
+        }
+        next.set(c.path, {
+          path: c.path,
+          hash: sha256Hex(text),
+          stamp: null,
+          header,
+        });
+      }
+      return indexWrites(files.shards, next.values(), sha256Hex, INDEX_MADE);
+    };
+
+    /**
      * Writes one decided plan as event `seq`, under the lock: the gates (registry, module, setup),
      * the read-back and path checks, the journal, then the roll forward. `upgraded`: bardo.json
      * was upgraded to format 2 earlier in this commit, so a bardo.json this plan decided from the
@@ -1603,8 +1842,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const writes: JournalWrite[] = [];
         for (const c of plan.changes) {
           const before = yield* onDisk(c.path);
-          if (before !== (reads.get(c.path) ?? null))
-            return yield* stale(c.path);
+          if (!sawAs(c.path, before)) return yield* stale(c.path);
           const beforeHash = before === null ? null : sha256Hex(before);
           const written = contentOf(c);
           const afterHash = written === null ? null : sha256Hex(written);
@@ -1708,7 +1946,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const event: EventLine =
           seenIn === null
             ? unseen
-            : { ...unseen, sights: perceive(unseen, seenIn) };
+            : { ...unseen, sights: perceive(unseen, seenIn.world) };
+        const index =
+          seenIn === null ? [] : indexAfter(seenIn.files, plan.changes);
         const journal: Journal = {
           v: 2,
           seq,
@@ -1734,6 +1974,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           state: plan.state
             ? stateObject(seq, plan.state, mirrored)
             : { ...mirrored, revision: seq },
+          ...(index.length ? { index } : {}),
         };
         yield* own(token);
         yield* writeAtomic(JOURNAL, JSON.stringify(journal));
@@ -1920,6 +2161,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             if (leftover) yield* recoverJournal(leftover, token);
             for (const [rel, seen] of reads)
               if ((yield* readRaw(rel)) !== seen) return yield* stale(rel);
+            for (const [rel, seen] of seenEntities)
+              if (!reads.has(rel) && !(yield* unchangedEntity(rel, seen)))
+                return yield* stale(rel);
             for (const [folder, names] of listings)
               if ((yield* listRaw(folder)).join("/") !== names)
                 return yield* stale(`The folder ${folder}/`);
