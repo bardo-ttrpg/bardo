@@ -491,7 +491,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const path = yield* Path.Path;
     const now = options.now ?? (() => new Date());
     const fault = options.fault ?? (() => Effect.void);
-    const abs = (rel: string) => path.join(root, ...rel.split("/"));
+    // a plain relative path (the store's own names) is joined without path.join's work
+    const rootDir = path.join(root, ".");
+    const rootPrefix = rootDir.endsWith(path.sep)
+      ? rootDir
+      : rootDir + path.sep;
+    const plain =
+      /^(?!\.{1,2}(?:\/|$))[^/\\]+(?:\/(?!\.{1,2}(?:\/|$))[^/\\]+)*$/;
+    const abs = (rel: string) =>
+      plain.test(rel)
+        ? rootPrefix + (path.sep === "/" ? rel : rel.split("/").join(path.sep))
+        : path.join(root, ...rel.split("/"));
     /** What the command read of each file it may write, compared again under the lock. */
     const reads = new Map<string, string | null>();
     const listings = new Map<string, string>();
@@ -853,7 +863,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               for (const rel of overlay.keys())
                 if (isEntityPath(rel) && rel.startsWith(`${folder}/`))
                   all.add(rel);
-            for (const rel of [...all].sort()) {
+            for (const rel of overlay ? [...all].sort() : all) {
               paths.add(rel);
               if (!isSafePath(rel))
                 throw bardoError("INTERNAL", `Unsafe path ${rel}.`);
