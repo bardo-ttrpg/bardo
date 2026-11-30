@@ -2002,15 +2002,7 @@ const unseenArgs = (
         "wren,tamsin,hollis",
       ];
     case "foreign-tell":
-      return [
-        "tell",
-        "hollis",
-        "wren",
-        "--about",
-        "brass-key",
-        "--in",
-        "hill",
-      ];
+      return ["tell", "hollis", "wren", "--about", "brass-key", "--in", "hill"];
     case "npc-tell":
       return [
         "tell",
