@@ -30,6 +30,9 @@ import {
   guideEdited,
   guideGap,
   hasLine,
+  INDEX_SHARDS,
+  type IndexEntry,
+  indexWrites,
   isAgentFilePath,
   isModuleOn,
   isRecord,
@@ -41,9 +44,6 @@ import {
   isTrackedPath,
   isValidId,
   isWritablePath,
-  INDEX_SHARDS,
-  type IndexEntry,
-  indexWrites,
   type Knowledge,
   type KnowledgeParse,
   knowledgePath,
@@ -79,11 +79,11 @@ import {
   readLog,
   refuseAgentFile,
   retiredOf,
-  sameStamp,
   SESSION_ZERO_PATH,
   SETUP_STATE_KEY,
   SHARED_FOLDER,
   type Sha256,
+  sameStamp,
   sessionPath,
   settled,
   settleTold,
@@ -103,6 +103,7 @@ import {
   type Warning,
 } from "@bardo/core";
 import { Effect, FileSystem, Path } from "effect";
+import pkg from "../package.json" with { type: "json" };
 import { BardoError, bardoError, fromRefusal, messageOf } from "./errors.ts";
 import {
   type AppendRefusal,
@@ -123,7 +124,6 @@ import {
 } from "./files.ts";
 import { sha256Hex } from "./hash.ts";
 import { guideBody } from "./templates/guide.ts";
-import pkg from "../package.json" with { type: "json" };
 
 const isEntityPath = (rel: string) =>
   rel.endsWith(".md") &&
@@ -840,12 +840,14 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           map.set(entity.header.id, entity);
         };
         const ordered = [...listed].sort(
-          ([a], [b]) => Number(a === SHARED_FOLDER) - Number(b === SHARED_FOLDER),
+          ([a], [b]) =>
+            Number(a === SHARED_FOLDER) - Number(b === SHARED_FOLDER),
         );
         // one synchronous pass: an Effect per file costs more than the file system calls
         const pass = () => {
           for (const [folder, names] of ordered) {
-            const reader = folder === SHARED_FOLDER ? sharedEntity : parseEntity;
+            const reader =
+              folder === SHARED_FOLDER ? sharedEntity : parseEntity;
             const all = new Set(names.map((n) => `${folder}/${n}`));
             if (overlay)
               for (const rel of overlay.keys())
@@ -868,13 +870,18 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 continue;
               }
               const stamp = stampOf(abs(rel));
-              const regular = stamp !== null && stamp !== "other" ? stamp : null;
+              const regular =
+                stamp !== null && stamp !== "other" ? stamp : null;
               const entry = indexed.get(rel);
               if (entry?.stamp && regular && sameStamp(entry.stamp, regular)) {
                 entries.set(rel, entry);
                 if (opts.record && !seenEntities.has(rel))
                   seenEntities.set(rel, { hash: entry.hash, stamp: regular });
-                add(rel, folder, entry.header && indexedEntity(rel, entry.header));
+                add(
+                  rel,
+                  folder,
+                  entry.header && indexedEntity(rel, entry.header),
+                );
                 continue;
               }
               let text: string | null;
@@ -1727,7 +1734,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const shared = c.path.startsWith(`${SHARED_FOLDER}/`);
         let header: EntityHeader | null;
         try {
-          header = (shared ? sharedEntity : parseEntity)(c.path, text)?.header ?? null;
+          header =
+            (shared ? sharedEntity : parseEntity)(c.path, text)?.header ?? null;
         } catch {
           continue;
         }

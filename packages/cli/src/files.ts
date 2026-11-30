@@ -339,10 +339,7 @@ export function readBounded(abs: string, cap: number, prefix = true): Bounded {
     const chunks: Buffer[] = [];
     let total = 0;
     for (;;) {
-      const want = Math.min(
-        limit - total,
-        Math.max(st.size - total + 1, 1024),
-      );
+      const want = Math.min(limit - total, Math.max(st.size - total + 1, 1024));
       if (want <= 0) break;
       const buf = Buffer.allocUnsafe(want);
       const n = readSync(fd, buf, 0, want, null);

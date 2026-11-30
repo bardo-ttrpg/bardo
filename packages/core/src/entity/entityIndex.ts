@@ -209,7 +209,8 @@ export function indexWrites(
     if (now.length === 0) {
       if (was === undefined) continue;
       out.push({ path: shardPath(n), content: null });
-    } else out.push({ path: shardPath(n), content: shardText(now, n, hash, made) });
+    } else
+      out.push({ path: shardPath(n), content: shardText(now, n, hash, made) });
   }
   return out;
 }
