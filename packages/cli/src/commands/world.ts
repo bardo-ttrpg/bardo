@@ -10,6 +10,7 @@ import {
   GEOGRAPHY_PATH,
   gmReport,
   HISTORY_PATH,
+  isModuleOn,
   isRefusal,
   MARKETS_PATH,
   offscreenAt,
@@ -241,6 +242,8 @@ const worldSeed = Command.make(
               history: w.world.history,
               markets: w.world.markets,
               clocks: (engineOf(ctx).clocks ?? []).map((c) => c.id),
+              atlas: w.world.atlas ?? null,
+              factions: isModuleOn(config, "factions"),
             },
           );
           return isRefusal(d) || d.changes.length > 0

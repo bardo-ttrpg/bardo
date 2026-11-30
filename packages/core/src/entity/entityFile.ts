@@ -32,6 +32,8 @@ export const ENTITY_KINDS: readonly EntityKind[] = [
 export interface Exit {
   readonly to: string;
   readonly minutes: number | null;
+  /** The kind of way, a route kind of the world pack (a deep world's seed writes it): `- port: 240 jump`. */
+  readonly kind?: string;
 }
 
 export type EntityHeader = {
@@ -243,13 +245,14 @@ export function parseEntityFile(text: string): {
       continue;
     }
     if (block === "exits" && rawLine.startsWith("  ")) {
-      const m = /^ {2}- ([a-z][a-z0-9_.-]{0,79})(?:: ?(\d{1,6}))?\s*$/.exec(
-        rawLine,
-      );
+      const m =
+        /^ {2}- ([a-z][a-z0-9_.-]{0,79})(?:: ?(\d{1,6}))?(?: +([a-z][a-z0-9-]{0,23}))?\s*$/.exec(
+          rawLine,
+        );
       if (!m)
         fail(
           "BAD_EXITS",
-          "An exit looks like  - place-id  or  - place-id: 20",
+          "An exit looks like  - place-id  or  - place-id: 20, then its kind of way if it has one (- port: 240 road)",
           line,
         );
       const to = groupAt(m, 1);
@@ -260,7 +263,9 @@ export function parseEntityFile(text: string): {
         fail("BAD_EXITS", "A leg takes at most 100,000 minutes.", line);
       if (header.exits.length >= MAX_EXITS)
         fail("BAD_EXITS", "At most 64 exits.", line);
-      header.exits.push({ to, minutes });
+      header.exits.push(
+        m[3] === undefined ? { to, minutes } : { to, minutes, kind: m[3] },
+      );
       continue;
     }
     if (block === "routine" && rawLine.startsWith("  ")) {
@@ -556,7 +561,8 @@ export function serializeEntityFile(
     lines.push("exits:");
     for (const e of header.exits)
       lines.push(
-        e.minutes === null ? `  - ${e.to}` : `  - ${e.to}: ${e.minutes}`,
+        (e.minutes === null ? `  - ${e.to}` : `  - ${e.to}: ${e.minutes}`) +
+          (e.kind === undefined ? "" : ` ${e.kind}`),
       );
   }
   if (header.routine) {

@@ -110,10 +110,14 @@ export function serializeGeography(doc: GeographyDoc): string {
   ].join("\n");
 }
 
-/** Reads geography.md; place and route kinds are the pack's (or the words every older world used). */
+/**
+ * Reads geography.md; place and route kinds are the pack's (or the words every older world
+ * used). With `pack` null (a file checked without its pack) any kind word reads: a place with
+ * no parent as a region, another as its word's level when it names one, else as a site.
+ */
 export function parseGeography(
   text: string,
-  pack: WorldPack = DEFAULT_PACK,
+  pack: WorldPack | null = DEFAULT_PACK,
 ): WorldParse<GeographyDoc> {
   const issues = new Set<WorldFileIssue>();
   if (utf8Length(text) > MAX_WORLD_FILE_BYTES)
@@ -132,7 +136,13 @@ export function parseGeography(
         continue;
       }
       const [id, word, parent, terrain, name] = f;
-      const kind = KIND.test(word) ? placeRole(pack, word) : null;
+      const kind = !KIND.test(word)
+        ? null
+        : pack !== null
+          ? placeRole(pack, word)
+          : parent === "-"
+            ? "region"
+            : (placeRole(DEFAULT_PACK, word) ?? "landmark");
       if (
         !isValidId(id) ||
         kind === null ||
@@ -166,7 +176,7 @@ export function parseGeography(
         !isValidId(b) ||
         a >= b ||
         !KIND.test(mode) ||
-        !isRouteKind(pack, mode) ||
+        !(pack === null || isRouteKind(pack, mode)) ||
         !isMember(CROSSINGS, crossing) ||
         !/^\d{1,4}$/.test(stages) ||
         n < 1
@@ -242,7 +252,7 @@ export function serializeHistory(events: readonly HistoryEvent[]): string {
 /** Reads history.md; its kinds are the pack's (the four of every older world read as themselves). */
 export function parseHistory(
   text: string,
-  pack: WorldPack = DEFAULT_PACK,
+  pack: WorldPack | null = DEFAULT_PACK,
 ): WorldParse<readonly HistoryEvent[]> {
   if (utf8Length(text) > MAX_WORLD_FILE_BYTES)
     return { ok: false, issues: ["TOO_LARGE"] };
@@ -264,7 +274,7 @@ export function parseHistory(
     if (
       !HISTORY_ID.test(id) ||
       !KIND.test(kind) ||
-      historyRole(pack, kind) === null ||
+      (pack !== null && historyRole(pack, kind) === null) ||
       !d ||
       (d[2] !== undefined && (Number(d[2]) < 1 || Number(d[3]) < 1)) ||
       !isValidId(settlementId) ||

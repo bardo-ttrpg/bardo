@@ -1,0 +1,164 @@
+// M17 parts 2 to 4: a deep world. Same seed and pack, same world byte for byte; the region graph
+// stays connected and is not a chain; a world grown keeps what it had; polities, faiths and
+// peoples are linked to regions; history is dated on the calendar and holds together.
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_PACK,
+  generateCalendar,
+  generateDeepWorld,
+  parseAtlas,
+  parseCalendar,
+  realmIds,
+  serializeAtlas,
+  serializeCalendar,
+  serializeGeography,
+  serializeHistory,
+  serializeMarkets,
+  validateHistory,
+} from "../src/index.ts";
+
+const calendarOf = (seed: string) => {
+  const c = generateCalendar(seed, 24, DEFAULT_PACK, 2);
+  if (!c.ok) throw new Error("no calendar");
+  return c.calendar;
+};
+const world = (seed: string, n: number) =>
+  generateDeepWorld(seed, n, DEFAULT_PACK, calendarOf(seed));
+const bytes = (w: ReturnType<typeof world>) =>
+  serializeGeography({ places: w.places, routes: w.routes }) +
+  serializeHistory(w.history) +
+  serializeMarkets(w.markets) +
+  serializeAtlas(w.atlas);
+const seedArb = fc.stringMatching(/^[0-9a-f]{8,16}$/);
+
+/** The regions' graph: borders and the region links of roads and sea routes between first settlements. */
+function regionGraph(w: ReturnType<typeof world>) {
+  const regionOf = new Map<string, string>();
+  const byId = new Map(w.places.map((p) => [p.id, p]));
+  for (const p of w.places) {
+    let c = p;
+    while (c.parent !== null) c = byId.get(c.parent) ?? c;
+    regionOf.set(p.id, c.id);
+  }
+  const edges = new Set<string>();
+  for (const r of w.routes) {
+    const a = regionOf.get(r.a);
+    const b = regionOf.get(r.b);
+    if (a && b && a !== b) edges.add(a < b ? `${a}|${b}` : `${b}|${a}`);
+  }
+  return { regions: w.regions.map((r) => r.id), edges: [...edges] };
+}
+
+describe("a deep world", () => {
+  it("is the same world for the same seed and pack, byte for byte", () => {
+    fc.assert(
+      fc.property(seedArb, fc.integer({ min: 1, max: 12 }), (seed, n) => {
+        expect(bytes(world(seed, n))).toBe(bytes(world(seed, n)));
+      }),
+      { numRuns: 15 },
+    );
+  });
+
+  it("keeps a connected region graph, and grows without changing what it had", () => {
+    fc.assert(
+      fc.property(seedArb, fc.integer({ min: 2, max: 16 }), (seed, n) => {
+        const w = world(seed, n);
+        const { regions, edges } = regionGraph(w);
+        const seen = new Set([regions[0]]);
+        for (let grew = true; grew; ) {
+          grew = false;
+          for (const e of edges) {
+            const [a, b] = e.split("|") as [string, string];
+            if (seen.has(a) !== seen.has(b)) {
+              seen.add(a);
+              seen.add(b);
+              grew = true;
+            }
+          }
+        }
+        expect(seen.size).toBe(regions.length);
+        const less = world(seed, n - 1);
+        const keys = new Set(w.places.map((p) => JSON.stringify(p)));
+        for (const p of less.places)
+          expect(keys.has(JSON.stringify(p))).toBe(true);
+        expect(w.atlas.regions.slice(0, n - 1)).toEqual(less.atlas.regions);
+      }),
+      { numRuns: 15 },
+    );
+  });
+
+  it("is not a chain: some seed's world has a region with three neighbours, a sea route and an island", () => {
+    const ws = ["0a1b2c3d", "7f3e9c21", "deadbeef", "12345678", "cafef00d"].map(
+      (s) => world(s, 16),
+    );
+    expect(
+      ws.some((w) => {
+        const { edges } = regionGraph(w);
+        const deg = new Map<string, number>();
+        for (const e of edges)
+          for (const r of e.split("|")) deg.set(r, (deg.get(r) ?? 0) + 1);
+        return [...deg.values()].some((d) => d >= 3);
+      }),
+    ).toBe(true);
+    expect(ws.some((w) => w.routes.some((r) => r.mode === "sea"))).toBe(true);
+    expect(ws.some((w) => w.atlas.lands.some((l) => l.kind === "island"))).toBe(
+      true,
+    );
+  });
+
+  it("links polities, faiths and peoples to regions, and its history holds together", () => {
+    fc.assert(
+      fc.property(seedArb, fc.integer({ min: 1, max: 14 }), (seed, n) => {
+        const w = world(seed, n);
+        const a = w.atlas;
+        const parsed = parseAtlas(serializeAtlas(a));
+        expect(parsed.ok).toBe(true);
+        const settlements = new Set(
+          w.places.filter((p) => p.kind === "settlement").map((p) => p.id),
+        );
+        for (const p of a.polities) expect(settlements.has(p.seat)).toBe(true);
+        for (const r of a.regions) expect(r.people).not.toBeNull();
+        for (const f of a.faiths) {
+          expect(f.tenets).toHaveLength(3);
+          expect(f.holy.length).toBeGreaterThan(0);
+          expect(f.festival).not.toBeNull();
+        }
+        expect(a.polities.every((p) => p.faith !== null)).toBe(true);
+        expect(
+          validateHistory(settlements, w.history, DEFAULT_PACK, realmIds(a)),
+        ).toEqual([]);
+        for (const e of w.history) {
+          expect(e.month).toBeDefined();
+          expect(e.year).toBeLessThan(calendarOf(seed).start.year);
+        }
+      }),
+      { numRuns: 15 },
+    );
+  });
+
+  it("history has wars, faiths and migrations across seeds", () => {
+    const kinds = new Set(
+      ["0a1b2c3d", "7f3e9c21", "deadbeef", "12345678", "cafef00d"].flatMap(
+        (s) => world(s, 16).history.map((e) => e.kind),
+      ),
+    );
+    for (const k of ["founded", "war", "faith", "migration"])
+      expect(kinds).toContain(k);
+  });
+});
+
+describe("a deep world's calendar", () => {
+  it("names its eras and 1 to 3 moons, and reads back", () => {
+    for (const seed of ["0a1b2c3d", "7f3e9c21", "deadbeef"]) {
+      const c = calendarOf(seed);
+      expect(c.moons?.length).toBeGreaterThanOrEqual(1);
+      expect(c.moons?.length).toBeLessThanOrEqual(3);
+      expect(c.eras?.at(-1)?.until).toBeNull();
+      const back = parseCalendar(serializeCalendar(c));
+      expect(back.ok && back.calendar).toEqual(c);
+    }
+    const old = generateCalendar("0a1b2c3d", 24, DEFAULT_PACK);
+    expect(old.ok && old.calendar.moons).toBeUndefined();
+  });
+});

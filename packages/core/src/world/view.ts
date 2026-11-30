@@ -10,6 +10,7 @@ import {
 } from "../time/calendar.ts";
 import type { Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
+import type { AtlasDoc } from "./atlas.ts";
 import { type EconomyProfile, pricesOf } from "./economy.ts";
 import { type Festival, festivalOn, nextFestival } from "./festivals.ts";
 import { eraOf, type HistoryEvent } from "./history.ts";
@@ -33,6 +34,8 @@ export interface WorldData {
   readonly geography: GeographyDoc | null;
   readonly markets: readonly EconomyProfile[] | null;
   readonly history: readonly HistoryEvent[] | null;
+  /** A deep world's atlas (absent or null for an older world). */
+  readonly atlas?: AtlasDoc | null;
   readonly minutesPerStage: number;
 }
 
@@ -118,17 +121,25 @@ export function weatherAt(
   };
 }
 
+/** The faiths' feasts of a deep world. */
+export const holyDays = (w: WorldData) =>
+  (w.atlas?.faiths ?? []).flatMap((f) => (f.festival ? [f.festival] : []));
+
 /** The festival on the date of a minute (it needs a calendar with seasons). */
 export function festivalAt(w: WorldData, minute: number): Festival | null {
   if (w.seed === null || !w.calendar) return null;
   const date = toDate(w.calendar, minute);
-  return date ? festivalOn(w.calendar, w.seed, date, w.pack) : null;
+  return date
+    ? festivalOn(w.calendar, w.seed, date, w.pack, holyDays(w))
+    : null;
 }
 
 export function nextFestivalAt(w: WorldData, minute: number) {
   if (w.seed === null || !w.calendar) return null;
   const date = toDate(w.calendar, minute);
-  return date ? nextFestival(w.calendar, w.seed, date, w.pack) : null;
+  return date
+    ? nextFestival(w.calendar, w.seed, date, w.pack, holyDays(w))
+    : null;
 }
 
 const marketsOf = (w: WorldData, region: string) =>

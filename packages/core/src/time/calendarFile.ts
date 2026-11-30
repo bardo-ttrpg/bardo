@@ -45,6 +45,20 @@ export function serializeCalendar(c: CalendarDef): string {
           "",
         ]
       : []),
+    ...(c.moons === undefined
+      ? []
+      : [
+          "## Moons",
+          ...c.moons.map((m) => `- ${m.name} | ${m.periodDays}`),
+          "",
+        ]),
+    ...(c.eras === undefined
+      ? []
+      : [
+          "## Eras",
+          ...c.eras.map((e) => `- ${e.name} | ${e.until ?? "-"}`),
+          "",
+        ]),
   ].join("\n");
 }
 
@@ -64,7 +78,10 @@ export function parseCalendar(text: string): CalendarParse {
   const months: { name: string; days: number }[] = [];
   const weekdays: string[] = [];
   const seasons: { name: string; startDay: number }[] = [];
-  let section: "head" | "months" | "weekdays" | "seasons" = "head";
+  let moons: { name: string; periodDays: number }[] | undefined;
+  let eras: { name: string; until: number | null }[] | undefined;
+  let section: "head" | "months" | "weekdays" | "seasons" | "moons" | "eras" =
+    "head";
   for (const raw of text.replace(/\r\n/g, "\n").split("\n")) {
     const line = raw.trim();
     if (line === "") continue;
@@ -74,7 +91,13 @@ export function parseCalendar(text: string): CalendarParse {
     else if (line === "## Months") section = "months";
     else if (line === "## Weekdays") section = "weekdays";
     else if (line === "## Seasons") section = "seasons";
-    else if (section === "head") {
+    else if (line === "## Moons" && moons === undefined) {
+      section = "moons";
+      moons = [];
+    } else if (line === "## Eras" && eras === undefined) {
+      section = "eras";
+      eras = [];
+    } else if (section === "head") {
       const m = /^(hours per day|moon period|start|leap): (.*)$/.exec(line);
       const field = m ? groupAt(m, 1) : "";
       if (!m || Object.hasOwn(f, field)) issues.add("BAD_FIELD");
@@ -88,11 +111,17 @@ export function parseCalendar(text: string): CalendarParse {
       if (section === "weekdays") {
         if (parts.length === 1 && clean(name)) weekdays.push(name);
         else issues.add("BAD_RECORD");
+      } else if (section === "eras" && parts[1] === "-") {
+        if (parts.length === 2 && clean(name))
+          eras?.push({ name, until: null });
+        else issues.add("BAD_RECORD");
       } else {
         const n = nat(parts[1]);
         if (parts.length !== 2 || !clean(name) || n === null)
           issues.add("BAD_RECORD");
         else if (section === "months") months.push({ name, days: n });
+        else if (section === "moons") moons?.push({ name, periodDays: n });
+        else if (section === "eras") eras?.push({ name, until: n });
         else seasons.push({ name, startDay: n });
       }
     } else issues.add("UNKNOWN_LINE");
@@ -136,6 +165,8 @@ export function parseCalendar(text: string): CalendarParse {
     start: { year: fields.sy, month: fields.sm - 1, day: fields.sd },
     seasons,
     moonPeriodDays: moon,
+    ...(moons === undefined ? {} : { moons }),
+    ...(eras === undefined ? {} : { eras }),
   };
   return validateCalendar(calendar).length > 0
     ? { ok: false, issues: ["INVALID_CALENDAR"] }

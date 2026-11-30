@@ -76,6 +76,7 @@ import {
   secretToken,
   shownAsHoldsOtherName,
 } from "../views/lens.ts";
+import { ATLAS_PATH, realmIds } from "../world/atlas.ts";
 import { validateHistory } from "../world/history.ts";
 import { silentForms } from "../world/naming.ts";
 import { goodsLacking, PACK_PATH, packIssueText } from "../world/pack.ts";
@@ -585,6 +586,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
       geography: textOf(GEOGRAPHY_PATH),
       history: textOf(HISTORY_PATH),
       markets: textOf(MARKETS_PATH),
+      atlas: textOf(ATLAS_PATH),
     },
     config?.world,
   );
@@ -722,13 +724,26 @@ export function checkCampaign(input: CheckInput): CheckReport {
         `The world history does not read (${hist.issues.join(", ")}).`,
         HISTORY_PATH,
       );
-    else if (validateHistory(settlements, hist.doc).length)
+    else if (
+      validateHistory(
+        settlements,
+        hist.doc,
+        pack,
+        parsed.atlas?.ok ? realmIds(parsed.atlas.doc) : null,
+      ).length
+    )
       warn(
         "BAD_HISTORY",
         "The world history contradicts itself or names a settlement the geography does not hold.",
         HISTORY_PATH,
       );
   }
+  if (parsed.atlas && !parsed.atlas.ok)
+    err(
+      "BAD_WORLD_FILE",
+      `The world atlas does not read (${parsed.atlas.issues.join(", ")}).`,
+      ATLAS_PATH,
+    );
   const mkts = parsed.markets;
   if (mkts) {
     if (!mkts.ok)

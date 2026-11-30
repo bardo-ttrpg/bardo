@@ -900,6 +900,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       "geography",
       "history",
       "markets",
+      "atlas",
     ],
     parse: any,
     player: hidden,
