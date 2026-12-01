@@ -17,6 +17,13 @@ import {
   type VoicedClaim,
 } from "../knowledge/telling.ts";
 import { MAX_RECORD_WITNESSES } from "../knowledge/witnesses.ts";
+import {
+  type Hearing,
+  hearingOf,
+  knownLanguage,
+  speaksOf,
+  type Tongues,
+} from "../languages/speakers.ts";
 import { hasWord } from "../views/lens.ts";
 import { perceivers, together } from "../world/perception.ts";
 import { wayEnds } from "../world/ways.ts";
@@ -42,6 +49,8 @@ export interface TellInput {
   /** Only these facts of it (keys); none: everything the teller believes of it. */
   readonly topics: readonly string[];
   readonly reason: string | null;
+  /** The language it is told in (languages module): only those who speak it follow it. */
+  readonly in?: string | null;
 }
 
 /** What tell answers. The sentences only when someone in the party heard them. */
@@ -54,6 +63,10 @@ export interface TellOutput {
   readonly partyHeard: boolean;
   readonly toldText?: readonly string[];
   readonly toldClaims?: readonly string[];
+  readonly inLanguage?: string;
+  readonly languageName?: string;
+  /** With --in: whether a party member followed it (the teller, or one who speaks it). */
+  readonly partyFollowed?: boolean;
 }
 
 /** Whether a claim is something its holder can pass on about `about` (and its `topics`). */
@@ -134,6 +147,8 @@ export function decideTell(
       readonly name: string;
       readonly gm?: true;
     }[];
+    /** The world's languages, for --in. */
+    readonly tongues?: Tongues;
   },
   ctx: CommitContext,
 ): Plan<TellOutput> | Noop<TellOutput> | Refusal {
@@ -184,6 +199,23 @@ export function decideTell(
     );
   if (hearers.length > MAX_RECORD_WITNESSES)
     return refuse("TOO_MANY_WITNESSES");
+  let hearing: Hearing | null = null;
+  if (input.in != null) {
+    if (!world.tongues) return refuse("INTERNAL");
+    const lang = knownLanguage(input.in, world.tongues);
+    if (typeof lang !== "string") return lang;
+    if (!speaksOf(teller.header.facts, world.tongues).includes(lang))
+      return refuse(
+        "NOT_SPOKEN",
+        `${input.teller} does not speak ${world.tongues.names.get(lang) ?? lang}.`,
+        // never their languages: who speaks what may be the GM's secret
+        `Give them the language first: bardo set ${input.teller} languages="<what they speak>, ${lang}".`,
+      );
+    hearing = hearingOf(hearers, world.entities, lang, world.tongues);
+  }
+  // those who follow it: everyone who hears, or, in a language, those who speak it (the truth,
+  // which decides only what they learn)
+  const followers = hearing?.understood ?? hearers;
   // a claim names it by its name, an alias, its shown_as (with or without its article), or a
   // quest's title
   const shownAs = subject?.header.shownAs;
@@ -210,14 +242,24 @@ export function decideTell(
   const partyHeard = [input.teller, ...hearers].some((h) =>
     world.config.party.includes(h),
   );
+  const partyFollowed = [input.teller, ...followers].some((h) =>
+    world.config.party.includes(h),
+  );
   const ev = eventId(ctx.seq);
   const base = {
     toldBy: input.teller,
     toldTo: input.listener,
     overheardBy: hearers.filter((h) => h !== input.listener),
     partyHeard,
+    ...(hearing
+      ? {
+          inLanguage: hearing.language,
+          languageName: hearing.languageName,
+          partyFollowed,
+        }
+      : {}),
   };
-  if (voiced.length === 0)
+  if (voiced.length === 0 && (hearing === null || partyFollowed))
     return {
       noop: true,
       output: { event: null, ...base },
@@ -243,6 +285,12 @@ export function decideTell(
   const tag = tellerTag(input.teller, teller.header.shownAs !== undefined);
   const changes: FileWrite[] = [];
   const made = new Map<string, Claim>();
+  // In a language, who follows it may be the GM's secret, and so is what each hearer learned
+  // before: it is an event whatever is new to them, and it writes every hearer's knowledge file
+  // (as it was, for one who does not follow it), so neither whether it is an event nor the files
+  // it touches (what undo lists) tell who followed it. Without a language, as ever: an event when
+  // it is new to someone there.
+  let fresh = hearing !== null;
   for (const holder of hearers) {
     const k = world.knowledge(holder);
     const told = toldClaims({
@@ -254,7 +302,14 @@ export function decideTell(
       existing: k.claims,
       tag,
     }).map((c) => ({ ...c, time: ctx.minute }));
-    if (told.length === 0) continue;
+    if (hearing === null && told.length === 0) continue;
+    fresh = true;
+    if (!followers.includes(holder) || told.length === 0) {
+      const same = knowledgeWrite(k, []);
+      if (isRefusal(same)) return same;
+      changes.push(same);
+      continue;
+    }
     const w = knowledgeWrite(k, told);
     if (isRefusal(w)) return w;
     changes.push(w);
@@ -263,10 +318,10 @@ export function decideTell(
   const sentences = voiced.flatMap(({ claim }) =>
     claim.asserts === undefined ? [] : [claim.asserts],
   );
-  const shown = partyHeard
+  const shown = partyFollowed
     ? { toldText: sentences, toldClaims: [...made.keys()] }
     : {};
-  if (changes.length === 0)
+  if (!fresh)
     return {
       noop: true,
       output: { event: null, ...base, ...shown },
@@ -279,7 +334,7 @@ export function decideTell(
     };
   return plan({
     command: "tell",
-    summary: `${teller.header.name} told ${listener.header.name}${input.reason ? ` (${input.reason})` : ""}: ${sentences.join(" ")}`,
+    summary: `${teller.header.name} told ${listener.header.name}${hearing ? ` in ${hearing.languageName}` : ""}${input.reason ? ` (${input.reason})` : ""}: ${sentences.join(" ")}`,
     data: {
       teller: input.teller,
       listener: input.listener,
@@ -289,6 +344,8 @@ export function decideTell(
       ...(input.reason ? { reason: input.reason } : {}),
       witnesses: hearers,
       told: [...made.keys()],
+      // in a language: what was said, the GM's prose to every view that did not follow it
+      ...(hearing ? { ...hearing, said: sentences.join(" ") } : {}),
     },
     changes,
     warnings,

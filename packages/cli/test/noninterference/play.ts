@@ -599,6 +599,9 @@ const VIEWS = (ids: Ids): string[][] => [
   ["limits"],
   ["player"],
   ["spotlight"],
+  // M17: who here follows a language, as each view believes it
+  ["scene", "--in", "hill"],
+  ["scene", "--in", "common", "--as", "tamsin"],
   // M14: the map (its text and its picture), a planned route and the weather
   ["map"],
   ["map", "--as", "wren"],
@@ -861,6 +864,8 @@ const setup = async (r: Run, mixed: boolean, second = false) => {
   await must("module", "on", "factions");
   // M12: two players at the table
   await must("module", "on", "players");
+  // M17: languages; the party speaks the common tongue alone (no languages fact, no people)
+  await must("module", "on", "languages");
   await must("player", "add", "Ana", "--plays", "wren");
   await must("player", "add", "Bo", "--plays", "tamsin");
   // M14: a daily activity on the campaign's notice check, its cost a ration a day
@@ -1899,6 +1904,10 @@ const unseenStep = fc.oneof(
   // alone, and at the inn, on the next steps that run the clock
   fc.constant({ kind: "tor-bell" as const }),
   fc.constant({ kind: "inn-bell" as const }),
+  // M17: speech in the hill tongue, which no party member speaks, whose words differ between the
+  // twins: a record they witness, and Hollis telling Wren what he believes of the Brass Key
+  fc.constant({ kind: "foreign-speech" as const }),
+  fc.constant({ kind: "foreign-tell" as const }),
 );
 /**
  * Unseen-detail steps that are the same command in both twins and whose replies must read alike:
@@ -1912,6 +1921,8 @@ const SAME_REPLY = new Set<string>([
   "far-fight-start",
   "tor-bell",
   "inn-bell",
+  "foreign-speech",
+  "foreign-tell",
 ]);
 /**
  * Steps only the pinned plays take: Bram, in the far fight, takes a condition lasting rounds, and
@@ -1946,6 +1957,8 @@ const unseenEvent = fc.constantFrom(
   "far-tell",
   "vale",
   "npc-mark",
+  // M17: who follows the hill tongue is the GM's secret (review m17 P1-1, P1-2)
+  "npc-tongue",
 );
 type UnseenEvent = typeof unseenEvent extends fc.Arbitrary<infer U> ? U : never;
 /**
@@ -2357,6 +2370,17 @@ const unseenArgs = (
         "--reason",
         why(t, "grudge", v),
       ];
+    case "foreign-speech":
+      return [
+        "record",
+        t === "a" ? "The vault opens at midnight" : "The barge leaves at dawn",
+        "--in",
+        "hill",
+        "--who",
+        "wren,tamsin,hollis",
+      ];
+    case "foreign-tell":
+      return ["tell", "hollis", "wren", "--about", "brass-key", "--in", "hill"];
     case "npc-tell":
       return [
         "tell",
@@ -2391,6 +2415,7 @@ const unseenArgs = (
   }
 };
 const UNSEEN_ARGS: Record<UnseenEvent, string[]> = {
+  "npc-tongue": ["set", "hooded-pilgrim", "languages=hill, common", "--gm"],
   "charm-glow": ["condition", "charm", "add", "glowing", "--for", "60m"],
   "ember-hand": ["counter", "ember", "heat", "-2", "--reason", why("b", "ash")],
   "amulet-hand": [
@@ -2621,6 +2646,15 @@ const unseenSetup = async (r: Run, t: Twin) => {
     "--believes",
     "hooded-pilgrim:errand=north",
   );
+  // M17: Hollis speaks the hill tongue, and believes something of the Brass Key the twins differ in
+  await must("set", "hollis", "languages=hill, common", "--gm");
+  await must(
+    "learn",
+    "hollis",
+    t === "a"
+      ? "The Brass Key opens the vault at midnight."
+      : "The Brass Key opens the barge gate at dawn.",
+  );
   await must(
     "learn",
     "orla",
@@ -2720,6 +2754,8 @@ const UNSEEN_VIEWS = (ids: Ids): string[][] => [
     "pell",
     "ring",
     "bell",
+    "vault",
+    "barge",
     "nook",
     "sunken",
     "tor",
@@ -3349,6 +3385,27 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
       unseen("far-fight-start"),
       seenStep({ kind: "session", action: "end" }),
       seenStep(UNDO),
+    ],
+  ],
+  // M17: speech in the hill tongue, its words differing between the twins, read alike by every
+  // player view, before and after an undo and a session's draft
+  [
+    [
+      seenStep({ kind: "session", action: "start" }),
+      unseen("foreign-speech", "npc-tongue"),
+      unseen("foreign-tell"),
+      seenStep(TIME),
+      unseen("foreign-tell"),
+      seenStep(UNDO),
+      unseen("foreign-speech"),
+      // review m17 P1-1, P1-2: an NPC hearer follows the hill tongue in the second twin alone,
+      // by a --gm set; a telling repeated, and an undo of a telling and of a record
+      unseen("foreign-tell", "npc-tongue"),
+      unseen("foreign-tell"),
+      seenStep(UNDO),
+      unseen("foreign-speech", "npc-tongue"),
+      seenStep(UNDO),
+      seenStep({ kind: "session", action: "end" }),
     ],
   ],
   // m10b-fixes-1 P2-2 (r15, r20): a bell at the tor, where Pell stands in the first twin alone,
