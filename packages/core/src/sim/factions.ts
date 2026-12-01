@@ -31,8 +31,8 @@ const clamp = (n: number) => Math.max(0, Math.min(95, n));
 
 /**
  * Factions (module factions): each goal clock of a faction gains by dice weighted by the
- * faction's resources and the factions friendly toward it; a clock that fills is a notable result
- * and a rumour from where a member stands. A faction hostile toward another may set its most
+ * faction's resources and the factions friendly toward it; a clock that fills is a notable result,
+ * and a rumour from the place its goal was (`clock add --toward`). A faction hostile toward another may set its most
  * advanced clock back.
  */
 export function factionsTick(t: Tick): void {
@@ -61,7 +61,7 @@ export function factionsTick(t: Tick): void {
     );
     const gains = Math.min(
       c.segments - c.value,
-      timesIn(t.days, chance, t.dice.d100()),
+      timesIn(t.days, chance, t.dice.for(`faction:${c.id}`).d100()),
     );
     if (gains <= 0) continue;
     const value = c.value + gains;
@@ -71,7 +71,7 @@ export function factionsTick(t: Tick): void {
       value,
       ...(filled ? { filled: t.seq, filledAt: t.minute } : {}),
     });
-    const id = t.add({
+    t.add({
       kind: filled ? "filled" : "faction",
       text: filled
         ? `${f.header.name} completed “${c.name}” (${value}/${c.segments})`
@@ -79,16 +79,16 @@ export function factionsTick(t: Tick): void {
       notable: filled,
       changes: [{ kind: "clock", clock: c.id, by: gains }],
     });
-    if (filled) {
-      const member = memberPlace(t, f.header.id);
-      if (member !== null)
-        startRumour(
-          t,
-          `They say ${f.header.name} got what it was after.`,
-          member,
-          id,
-        );
-    }
+    // news of it starts where its goal was (the clock's --toward), a place the GM named for it:
+    // never where a member stands, which a secret membership would decide
+    if (filled && c.toward !== undefined)
+      startRumour(
+        t,
+        `They say ${f.header.name} got what it was after.`,
+        c.toward,
+        `faction:${c.id}:${t.day}`,
+        "faction",
+      );
   }
   for (const a of factions)
     for (const b of factions) {
@@ -106,7 +106,11 @@ export function factionsTick(t: Tick): void {
       );
       const back = Math.min(
         target.value,
-        timesIn(t.days, chance, t.dice.d100()),
+        timesIn(
+          t.days,
+          chance,
+          t.dice.for(`setback:${a.header.id}:${b.header.id}`).d100(),
+        ),
       );
       if (back <= 0) continue;
       set({ ...target, value: target.value - back });
@@ -116,18 +120,4 @@ export function factionsTick(t: Tick): void {
         changes: [{ kind: "clock", clock: target.id, by: -back }],
       });
     }
-}
-
-/** Where a member of the faction stands now (the first by id), for a rumour to start; null for none. */
-function memberPlace(t: Tick, faction: string): string | null {
-  const key = bondKey(faction, "member");
-  for (const e of [...t.entities.values()].sort((a, b) =>
-    a.header.id < b.header.id ? -1 : 1,
-  )) {
-    if (e.header.kind !== "npc" || !Object.hasOwn(e.header.facts, key))
-      continue;
-    const at = t.at.has(e.header.id) ? t.at.get(e.header.id) : e.header.at;
-    if (at && t.entities.get(at)?.header.kind === "place") return at;
-  }
-  return null;
 }

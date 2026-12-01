@@ -1203,8 +1203,8 @@ const twin = async (c: Case, t: string) => {
       .trim()
       .split("\n")
       .map((l) => JSON.parse(l))
-      .findLast((e) => e.data?.sim?.results?.length)?.data.sim.results[0]
-      .id ?? "<result>";
+      .findLast((e) => e.data?.sim?.results?.length)?.data.sim.results[0].id ??
+    "<result>";
   const args = fill(c.args, t).map((a) => (a === "<result>" ? result : a));
   await must(dir, args);
   expect(events() - count, "the case made one event").toBe(1);

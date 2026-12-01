@@ -40,7 +40,7 @@ export function npcsTick(t: Tick): void {
     if (c.value < c.segments) {
       const gains = Math.min(
         c.segments - c.value,
-        timesIn(t.days, tuning.npcChance, t.dice.d100()),
+        timesIn(t.days, tuning.npcChance, t.dice.for(`npc:${id}`).d100()),
       );
       if (gains > 0) {
         const value = c.value + gains;
@@ -64,7 +64,7 @@ export function npcsTick(t: Tick): void {
     if (c.toward === undefined || !movable(t, id)) continue;
     let legs = Math.min(
       MAX_NPC_LEGS,
-      timesIn(t.days, tuning.moveChance, t.dice.d100()),
+      timesIn(t.days, tuning.moveChance, t.dice.for(`move:${id}`).d100()),
     );
     while (legs-- > 0) {
       const from = t.at.has(id) ? (t.at.get(id) ?? null) : e.header.at;

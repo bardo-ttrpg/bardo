@@ -14,7 +14,7 @@ export function ratesTick(t: Tick): void {
   const cap = Math.min(rateCap, MAX_SHIFT);
   const span = Math.round(rateDrift * Math.sqrt(t.days));
   for (const c of [...m.currencies].sort()) {
-    const d = t.dice.d100();
+    const d = t.dice.for(`rate:${c}`).d100();
     const by = Math.round(((d - 50.5) / 49.5) * span);
     const now = Math.max(-cap, Math.min(cap, (t.shifts[c] ?? 0) + by));
     if (now === 0) delete t.shifts[c];

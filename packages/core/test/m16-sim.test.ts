@@ -1,0 +1,522 @@
+// M16: the world moves on its own (ADR 0006): the tick engine and its rules, pure.
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { defaultConfig } from "../src/campaign/config.ts";
+import { parseEntityFile } from "../src/entity/entityFile.ts";
+import { isRefusal } from "../src/errors.ts";
+import type { EventLine } from "../src/log/events.ts";
+import { chronicleWith, parseChronicle } from "../src/sim/chronicle.ts";
+import { timesIn } from "../src/sim/dice.ts";
+import { simData } from "../src/sim/output.ts";
+import { decideOverrule } from "../src/sim/overrule.ts";
+import { parseSimState } from "../src/sim/state.ts";
+import { stockPercent, usualStock } from "../src/sim/stock.ts";
+import {
+  MAX_DAILY_TICKS,
+  runTicks,
+  type SimRun,
+  type SimWorld,
+  tickDays,
+} from "../src/sim/tick.ts";
+import { SIM_DEFAULTS, simTuning } from "../src/sim/tuning.ts";
+import {
+  defaultEngine,
+  type EngineState,
+  engineFields,
+  parseEngine,
+  readableEngine,
+} from "../src/state.ts";
+import type { ProgressClock } from "../src/story/clocks.ts";
+import { staying } from "../src/time/schedule.ts";
+import type { EconomyProfile } from "../src/world/economy.ts";
+import { validatePack } from "../src/world/pack.ts";
+import { DEFAULT_PACK } from "../src/world/packs.ts";
+import type { CommitContext, Entity } from "../src/world.ts";
+
+const DAY = 1440;
+const ent = (text: string): Entity => {
+  const { header, body } = parseEntityFile(text);
+  if (!header) throw new Error(text);
+  return { path: `${header.kind}s/${header.id}.md`, header, body };
+};
+const place = (id: string, exits: readonly string[]) =>
+  ent(
+    `---\nbardo: place\nid: ${id}\nname: "${id}"\n${exits.length ? `exits:\n${exits.map((x) => `  - ${x}: 60`).join("\n")}\n` : ""}---\n`,
+  );
+/** A chain of places a-b-c-d-e-f, ways both ways; the party at a. */
+const world0 = (opts: { resources?: number; goal?: string | null } = {}) =>
+  new Map(
+    [
+      place("a", ["b"]),
+      place("b", ["a", "c"]),
+      place("c", ["b", "d"]),
+      place("d", ["c", "e"]),
+      place("e", ["d", "f"]),
+      place("f", ["e"]),
+      ent('---\nbardo: character\nid: wren\nname: "Wren"\nat: a\n---\n'),
+      ent(
+        '---\nbardo: npc\nid: orla\nname: "Orla"\nat: d\nfacts:\n  relationship.hand.member: true\n---\n',
+      ),
+      ent('---\nbardo: npc\nid: bram\nname: "Bram"\nat: b\n---\n'),
+      ent(
+        `---\nbardo: faction\nid: hand\nname: "The Hand"\n${opts.resources === undefined ? "" : `profile:\n  resources: "${opts.resources} — tolls"\n`}facts:\n  relationship.crown: "hostile"\n---\n`,
+      ),
+      ent('---\nbardo: faction\nid: crown\nname: "The Crown"\n---\n'),
+    ].map((e) => [e.header.id, e]),
+  );
+const clock = (
+  id: string,
+  extra: Partial<ProgressClock> = {},
+): ProgressClock => ({
+  id,
+  name: id,
+  segments: 6,
+  value: 0,
+  made: 1,
+  gm: true,
+  ...extra,
+});
+const markets: EconomyProfile[] = [
+  { settlementId: "c", size: 3, produces: ["grain"], needs: ["salt"] },
+  { settlementId: "e", size: 2, produces: ["fish"], needs: ["grain"] },
+];
+const simWorld = (over: Partial<SimWorld> = {}): SimWorld => ({
+  seed: "00c0ffee00c0ffee",
+  tuning: SIM_DEFAULTS,
+  calendar: null,
+  factions: true,
+  markets: { pack: DEFAULT_PACK, markets, currencies: ["ring", "pearl"] },
+  encounters: null,
+  chronicle: null,
+  ...over,
+});
+const engine0 = (over: Partial<EngineState> = {}): EngineState => ({
+  ...defaultEngine,
+  clocks: [
+    clock("seize", { faction: "hand", toward: "e" }),
+    clock("tax", { faction: "crown", value: 3 }),
+    clock("quest-orla", { npc: "orla", toward: "f" }),
+  ],
+  ...over,
+});
+const run = (
+  engine: EngineState,
+  days: number,
+  entities = world0({ resources: 3 }),
+  w = simWorld(),
+  seq = 7,
+): SimRun | null =>
+  runTicks({
+    engine,
+    to: engine.clock + days * DAY,
+    entities,
+    party: ["wren"],
+    where: staying(entities),
+    w,
+    seq,
+    firstRoll: 0,
+  });
+const after = (r: SimRun, e: EngineState): EngineState => ({
+  ...e,
+  clocks: [...r.clocks],
+  sim: r.sim,
+  shifts: r.shifts,
+});
+
+describe("M16: the ticks an advance runs", () => {
+  it("one per day crossed, the first 100 one by one and the rest summed at the last", () => {
+    expect(tickDays(0, DAY - 1, DAY)).toEqual([]);
+    expect(tickDays(DAY - 1, DAY, DAY)).toEqual([{ day: 1, days: 1 }]);
+    expect(tickDays(30, 3 * DAY + 5, DAY).map((t) => t.day)).toEqual([1, 2, 3]);
+    const long = tickDays(0, 3650 * DAY, DAY);
+    expect(long).toHaveLength(MAX_DAILY_TICKS + 1);
+    expect(long.at(-1)).toEqual({ day: 3650, days: 3650 - MAX_DAILY_TICKS });
+    fc.assert(
+      fc.property(fc.nat(10_000), fc.nat(4000), (from, days) => {
+        const t = tickDays(from * 60, from * 60 + days * DAY, DAY);
+        expect(t.length).toBeLessThanOrEqual(MAX_DAILY_TICKS + 1);
+        // every day crossed is counted once
+        expect(t.reduce((n, x) => n + x.days, 0)).toBe(days);
+      }),
+    );
+  });
+  it("timesIn rounds days × percent at random, its mean exact, within its bounds (property)", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 4000 }),
+        fc.integer({ min: 0, max: 100 }),
+        (days, pct) => {
+          let sum = 0;
+          for (let d = 1; d <= 100; d++) {
+            const n = timesIn(days, pct, d);
+            expect(n).toBeGreaterThanOrEqual(Math.floor((days * pct) / 100));
+            expect(n).toBeLessThanOrEqual(Math.ceil((days * pct) / 100));
+            sum += n;
+          }
+          expect(sum).toBe(days * pct);
+        },
+      ),
+    );
+  });
+});
+
+describe("M16: a tick is a pure step of the state", () => {
+  it("is deterministic: the same campaign and the same history give the same world (property)", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 400 }), fc.nat(5), (days, res) => {
+        const a = run(engine0(), days, world0({ resources: res }));
+        const b = run(engine0(), days, world0({ resources: res }));
+        expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+      }),
+      { numRuns: 30 },
+    );
+  });
+  it("thirty one-day advances leave the same world as one of thirty days", () => {
+    const one = run(engine0(), 30);
+    let e = engine0();
+    for (let d = 0; d < 30; d++) {
+      const r = run(e, 1);
+      if (r) e = { ...after(r, e), clock: e.clock + DAY };
+    }
+    expect(one).not.toBeNull();
+    if (!one) return;
+    expect(JSON.stringify(after(one, engine0()).clocks)).toBe(
+      JSON.stringify(e.clocks),
+    );
+    expect(after(one, engine0()).sim).toEqual(e.sim);
+    expect(after(one, engine0()).shifts).toEqual(e.shifts);
+  });
+  it("logs its dice as one GM-only roll a tick, and a long jump stays bounded", () => {
+    const r = run(engine0(), 3650);
+    expect(r).not.toBeNull();
+    if (!r) return;
+    expect(r.rolls.every((x) => x.gm === true && x.who === null)).toBe(true);
+    expect(r.rolls.length).toBeLessThanOrEqual(MAX_DAILY_TICKS + 1);
+    expect(r.days).toBe(3650);
+    expect(r.last).toBe(3650);
+    for (const x of r.rolls)
+      expect(x.total).toBe(
+        x.terms.reduce((n, t) => n + ("value" in t ? t.value : 0), 0),
+      );
+    // the state stays readable whatever the jump did
+    expect(readableEngine(after(r, engine0()))).toBe(true);
+  });
+});
+
+describe("M16: factions", () => {
+  it("a richer faction's clock moves sooner; a filled one is notable, dated and a rumour from where a member stands", () => {
+    const poor = run(engine0(), 60, world0({ resources: 0 }));
+    const rich = run(engine0(), 60, world0({ resources: 5 }));
+    const v = (r: SimRun | null) =>
+      r?.clocks.find((c) => c.id === "seize")?.value ?? -1;
+    expect(v(rich)).toBeGreaterThanOrEqual(v(poor));
+    const long = run(engine0(), 365, world0({ resources: 5 }));
+    const seize = long?.clocks.find((c) => c.id === "seize");
+    expect(seize?.value).toBe(6);
+    expect(seize?.filled).toBe(7);
+    const filled = long?.results.find((x) => x.kind === "filled");
+    expect(filled?.notable).toBe(true);
+    // Orla, a member, stands at d (or where her goal took her): the rumour starts there
+    expect(
+      long?.results.some(
+        (x) =>
+          x.kind === "rumour" && /The Hand got what it was after/.test(x.text),
+      ),
+    ).toBe(true);
+  });
+  it("a hostile faction sets its rival's most advanced clock back, never below 0", () => {
+    const r = run(engine0(), 365, world0({ resources: 5 }));
+    const backs = r?.results.filter((x) => x.kind === "setback") ?? [];
+    expect(backs.length).toBeGreaterThan(0);
+    for (const b of backs)
+      expect(b.changes).toEqual([
+        expect.objectContaining({ kind: "clock", clock: "tax" }),
+      ]);
+    expect(r?.clocks.find((c) => c.id === "tax")?.value).toBeGreaterThanOrEqual(
+      0,
+    );
+  });
+  it("without the factions module, no faction clock moves", () => {
+    const r = run(
+      engine0(),
+      365,
+      world0({ resources: 5 }),
+      simWorld({ factions: false }),
+    );
+    expect(r?.clocks.find((c) => c.id === "seize")?.value).toBe(0);
+  });
+});
+
+describe("M16: NPCs", () => {
+  it("one with a goal place goes toward it a leg a day at most, and never into or out of where the party stands (property)", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom("a", "b", "c", "e", "f"),
+        fc.integer({ min: 1, max: 200 }),
+        (wrenAt, days) => {
+          const w = world0({ resources: 1 });
+          const wren = w.get("wren");
+          if (wren)
+            w.set("wren", { ...wren, header: { ...wren.header, at: wrenAt } });
+          const r = run(engine0(), days, w);
+          for (const m of r?.results ?? [])
+            for (const c of m.changes)
+              if (c.kind === "moved") {
+                expect(c.from).not.toBe(wrenAt);
+                expect(c.to).not.toBe(wrenAt);
+              }
+          const legs = (r?.results ?? []).filter(
+            (x) => x.kind === "moved" || x.kind === "arrived",
+          );
+          expect(legs.length).toBeLessThanOrEqual(
+            Math.min(days, MAX_DAILY_TICKS) + 12,
+          );
+        },
+      ),
+      { numRuns: 25 },
+    );
+  });
+  it("arrives where the goal leads, and its file says so", () => {
+    const r = run(engine0(), 60);
+    expect(r?.results.some((x) => x.kind === "arrived")).toBe(true);
+    const orla = r?.changes.find((c) => c.path === "npcs/orla.md");
+    expect(orla && "content" in orla ? orla.content : "").toMatch(/\nat: f\n/);
+  });
+  it("one with a routine keeps it", () => {
+    const w = world0();
+    const o = w.get("orla");
+    if (o)
+      w.set("orla", {
+        ...o,
+        header: { ...o.header, routine: { home: "d", slots: [] } as never },
+      });
+    const r = run(engine0(), 60, w);
+    expect(r?.changes.some((c) => c.path === "npcs/orla.md")).toBe(false);
+  });
+});
+
+describe("M16: stock, prices and rates", () => {
+  it("prices follow stock within the caps", () => {
+    const p = markets[0] as EconomyProfile;
+    expect(stockPercent(p, "grain", 0, SIM_DEFAULTS)).toBe(100);
+    expect(stockPercent(p, "grain", -10, SIM_DEFAULTS)).toBeGreaterThan(100);
+    expect(stockPercent(p, "grain", 30, SIM_DEFAULTS)).toBeLessThan(100);
+    expect(
+      stockPercent(p, "grain", -usualStock(p, "grain"), SIM_DEFAULTS),
+    ).toBe(200);
+    expect(stockPercent(p, "grain", 100_000, SIM_DEFAULTS)).toBe(50);
+  });
+  it("stock comes back toward its usual, and rates stay within their cap", () => {
+    const e = engine0({ sim: { stock: { c: { grain: -40 } } } });
+    const r = run(e, 30);
+    const now = r?.sim.stock?.c?.grain ?? 0;
+    expect(Math.abs(now)).toBeLessThan(40);
+    const r2 = run(
+      engine0(),
+      3650,
+      world0(),
+      simWorld({ tuning: simTuning({ rateCap: 30 }) }),
+    );
+    for (const v of Object.values(r2?.shifts ?? {}))
+      expect(Math.abs(v)).toBeLessThanOrEqual(30);
+  });
+  it("without markets (economy off), neither stock nor rates move", () => {
+    const r = run(engine0(), 365, world0(), simWorld({ markets: null }));
+    expect(r?.sim.stock).toBeUndefined();
+    expect(r?.shifts).toEqual({});
+  });
+});
+
+describe("M16: rumours", () => {
+  it("spread a hop a day at most, and each arrival's id names no count", () => {
+    const r = run(engine0(), 100, world0({ resources: 5 }));
+    const arrivals = r?.arrivals ?? [];
+    expect(arrivals.length).toBeGreaterThan(0);
+    for (const a of arrivals) {
+      expect(a.id).toMatch(/^u[0-9a-f]{10}$/);
+      expect(a.rumour).toBe(true);
+      expect(a.gm).toBe(false);
+    }
+    expect(new Set(arrivals.map((a) => a.id)).size).toBe(arrivals.length);
+    // a rumour reaches a place at most once
+    expect(new Set(arrivals.map((a) => `${a.text}|${a.at}`)).size).toBe(
+      arrivals.length,
+    );
+  });
+});
+
+describe("M16: the state and the pack, old and new", () => {
+  it("an older state.json, without sim or shifts, reads and writes back as it was", () => {
+    const old = { clock: 99, fight: null, schedule: { next: 3, pending: [] } };
+    const e = parseEngine(old);
+    expect(e).not.toBeNull();
+    expect(JSON.stringify(engineFields(e as EngineState))).toBe(
+      JSON.stringify({ clock: 99, schedule: { next: 3, pending: [] } }),
+    );
+  });
+  it("a sim state reads back as written, and a damaged one is no state", () => {
+    const r = run(engine0(), 200, world0({ resources: 5 }));
+    const e = r ? after(r, engine0()) : engine0();
+    expect(readableEngine(e)).toBe(true);
+    expect(parseSimState({ stock: { c: { grain: 0 } } })).toBeNull();
+    expect(
+      parseSimState({
+        rumours: [{ id: "x", text: "a", made: 0, reached: [] }],
+      }),
+    ).toBeNull();
+    expect(parseSimState({ other: 1 })).toBeNull();
+    expect(parseEngine({ ...defaultEngine, sim: { stock: "x" } })).toBeNull();
+  });
+  it("a pack without simulation validates; its fields are checked, by path", () => {
+    const { simulation: _, ...pack } = DEFAULT_PACK as typeof DEFAULT_PACK & {
+      simulation?: unknown;
+    };
+    expect(validatePack(pack).ok).toBe(true);
+    expect(validatePack({ ...pack, simulation: { npcChance: 30 } }).ok).toBe(
+      true,
+    );
+    const bad = validatePack({
+      ...pack,
+      simulation: { npcChance: 300, nope: 1 },
+    });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok)
+      expect(bad.issues.map((i) => i.at).sort()).toEqual([
+        "simulation.nope",
+        "simulation.npcChance",
+      ]);
+  });
+  it("the chronicle reads back, and keeps the notable results with their day", () => {
+    const text = chronicleWith(
+      null,
+      [
+        {
+          id: "w3-1",
+          day: 4,
+          kind: "filled",
+          text: "A | B",
+          notable: true,
+          changes: [],
+        },
+        { id: "w3-2", day: 4, kind: "npc", text: "quiet", changes: [] },
+      ],
+      (d) => `day ${d}`,
+    );
+    expect(text && parseChronicle(text)).toEqual([
+      { id: "w3-1", day: 5, date: "day 4", text: "A / B" },
+    ]);
+  });
+});
+
+describe("M16: overrule", () => {
+  const ctxAt = (seq: number, state: EngineState): CommitContext => ({
+    seq,
+    ts: "2026-12-01T00:00:00.000Z",
+    today: "2026-12-01",
+    minute: state.clock,
+    state,
+  });
+  const eventOf = (seq: number, r: SimRun): EventLine =>
+    ({
+      v: 1,
+      seq,
+      id: `ev-${seq}`,
+      ts: "",
+      minute: 0,
+      command: "time",
+      summary: "",
+      data: { action: "advance", ...simData(r) },
+      files: [],
+      rolls: [],
+      undoes: null,
+      undoable: true,
+    }) as unknown as EventLine;
+  it("takes back a clock's gain, once, with a reason; an unknown id is refused", () => {
+    const r = run(engine0(), 60, world0({ resources: 5 }));
+    if (!r) throw new Error("no ticks");
+    const state = { ...after(r, engine0()), clock: 60 * DAY };
+    const gain = r.results.find((x) =>
+      x.changes.some((c) => c.kind === "clock" && c.clock === "seize"),
+    );
+    if (!gain) throw new Error("no gain");
+    const w = {
+      events: [eventOf(7, r)],
+      entities: world0({ resources: 5 }),
+      party: ["wren"],
+      calendar: null,
+      chronicle: null,
+    };
+    expect(
+      isRefusal(
+        decideOverrule({ id: gain.id, reason: null }, w, ctxAt(8, state)),
+      ),
+    ).toBe(true);
+    const p = decideOverrule(
+      { id: gain.id, reason: "not yet" },
+      w,
+      ctxAt(8, state),
+    );
+    if (isRefusal(p)) throw new Error(p.message);
+    const by = gain.changes.find((c) => c.kind === "clock");
+    const before = state.clocks?.find((c) => c.id === "seize")?.value ?? 0;
+    expect(p.state?.clocks?.find((c) => c.id === "seize")?.value).toBe(
+      Math.max(0, before - (by && "by" in by ? by.by : 0)),
+    );
+    const twice = decideOverrule(
+      { id: gain.id, reason: "again" },
+      {
+        ...w,
+        events: [
+          ...w.events,
+          {
+            ...eventOf(8, r),
+            command: "overrule",
+            data: { id: gain.id, reason: "not yet" },
+          } as EventLine,
+        ],
+      },
+      ctxAt(9, state),
+    );
+    expect(isRefusal(twice) && twice.code).toBe("ALREADY_OVERRULED");
+    const none = decideOverrule(
+      { id: "w99-1", reason: "x" },
+      w,
+      ctxAt(8, state),
+    );
+    expect(isRefusal(none) && none.code).toBe("UNKNOWN_RESULT");
+  });
+  it("refuses to walk an NPC back where the party stands", () => {
+    const r = run(engine0(), 60);
+    if (!r) throw new Error("no ticks");
+    const leg = r.results.find(
+      (x) => x.kind === "moved" || x.kind === "arrived",
+    );
+    const move = leg?.changes.find((c) => c.kind === "moved");
+    if (!leg || !move || move.kind !== "moved") throw new Error("no leg");
+    const w0 = world0();
+    const orla = w0.get("orla");
+    if (orla)
+      w0.set("orla", { ...orla, header: { ...orla.header, at: move.to } });
+    const wren = w0.get("wren");
+    if (wren)
+      w0.set("wren", { ...wren, header: { ...wren.header, at: move.from } });
+    const p = decideOverrule(
+      { id: leg.id, reason: "she stayed" },
+      {
+        events: [eventOf(7, r)],
+        entities: w0,
+        party: ["wren"],
+        calendar: null,
+        chronicle: null,
+      },
+      ctxAt(8, { ...after(r, engine0()), clock: 60 * DAY }),
+    );
+    expect(isRefusal(p) && p.code).toBe("OVERRULE_SEEN");
+  });
+});
+
+describe("M16: the config the CLI gives", () => {
+  it("a campaign's default config has the module off", () => {
+    expect(defaultConfig("T").modules).toEqual([]);
+  });
+});

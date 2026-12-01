@@ -7,8 +7,13 @@ import { LINE_CONTROL } from "../text.ts";
  * place it reaches is told it once, and it stops spreading `rumourDays` after it started.
  */
 export interface Rumour {
-  /** `u` and 10 hex: made from the result it tells of, so it names no count of anything. */
+  /** `u` and 10 hex: made from what it tells of, so it names no count of anything. */
   readonly id: string;
+  /**
+   * What it tells of: a market's trouble or a faction's filled clock. Each kind keeps its own
+   * share of the cap, so what only the GM knows (a hidden clock) never crowds out a market's news.
+   */
+  readonly of: "market" | "faction";
   readonly text: string;
   /** The day (0-based) it started. */
   readonly made: number;
@@ -26,6 +31,7 @@ export interface SimState {
   readonly rumours?: readonly Rumour[];
 }
 
+/** The most rumours spreading at once, of each kind. */
 export const MAX_RUMOURS = 16;
 export const MAX_REACHED = 64;
 export const MAX_RUMOUR_TEXT = 300;
@@ -44,8 +50,9 @@ const int = (x: unknown, max: number): x is number =>
 
 function parseRumour(x: unknown): Rumour | null {
   if (!isRecord(x)) return null;
-  const { id, text, made, reached } = x;
+  const { id, of, text, made, reached } = x;
   if (
+    (of !== "market" && of !== "faction") ||
     typeof id !== "string" ||
     !RUMOUR_ID.test(id) ||
     typeof text !== "string" ||
@@ -59,7 +66,7 @@ function parseRumour(x: unknown): Rumour | null {
     new Set(reached).size !== reached.length
   )
     return null;
-  return { id, text, made, reached: [...(reached as string[])].sort() };
+  return { id, of, text, made, reached: [...(reached as string[])].sort() };
 }
 
 /** The `sim` part of a state.json; null when it is not one. */
@@ -85,7 +92,7 @@ export function parseSimState(x: unknown): SimState | null {
   }
   const rumours: Rumour[] = [];
   if (x.rumours !== undefined) {
-    if (!Array.isArray(x.rumours) || x.rumours.length > MAX_RUMOURS)
+    if (!Array.isArray(x.rumours) || x.rumours.length > 2 * MAX_RUMOURS)
       return null;
     for (const r of x.rumours) {
       const p = parseRumour(r);

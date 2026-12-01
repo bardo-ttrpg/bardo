@@ -401,6 +401,11 @@ const gmStory = fc.constantFrom(
   { kind: "gmpuzzle" as const },
   { kind: "gmhint" as const },
   { kind: "gmattempt" as const },
+  // M16: the world's ticks weigh what only the GM knows: the drover's hidden goal beyond the far
+  // camp, a GM-only faction clock whose news starts there, and the Red Hand's resources
+  { kind: "simgoal" as const },
+  { kind: "simclock" as const },
+  { kind: "simrich" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -962,7 +967,16 @@ const setup = async (r: Run, mixed: boolean, second = false, market = true) => {
     writeFileSync(join(r.dir, path), text);
   file(
     "places/far-camp.md",
-    '---\nbardo: place\nid: far-camp\nname: "Far Camp"\n---\n',
+    '---\nbardo: place\nid: far-camp\nname: "Far Camp"\nexits:\n  - far-field: 60\n---\n',
+  );
+  // M16: a field beyond the camp, and a drover there, whom the world may move (simgoal)
+  file(
+    "places/far-field.md",
+    '---\nbardo: place\nid: far-field\nname: "Far Field"\nexits:\n  - far-camp: 60\n---\n',
+  );
+  file(
+    "npcs/drover.md",
+    '---\nbardo: npc\nid: drover\nname: "Drover"\nat: far-camp\n---\n',
   );
   for (const n of ["rook", "jory"])
     file(
@@ -985,6 +999,8 @@ const setup = async (r: Run, mixed: boolean, second = false, market = true) => {
       `${JSON.stringify({ ...cfg, world: { ...(cfg.world ?? {}), seed: "abcdef12" } }, null, 2)}\n`,
     );
   }
+  // M16: the world moves on its own as days pass, at the inn's market too (its stock, its rumours)
+  if (market) await must("module", "on", "simulation");
   // M14: hidden ways, travel by road and weather, and the map; a secret undercroft under the
   // inn, with a way up into it, that no one has discovered (review m14 round 3)
   await must("module", "on", "exploration");
@@ -1393,6 +1409,29 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   ],
   gmhint: ["puzzle", "hint", "add", "vault", `It grows by the ${GM_WORDS}.`],
   gmattempt: ["puzzle", "attempt", "vault", "nightshade"],
+  simgoal: [
+    "clock",
+    "add",
+    `The ${GM_WORDS} errand`,
+    "4",
+    "--npc",
+    "drover",
+    "--toward",
+    "far-field",
+    "--gm",
+  ],
+  simclock: [
+    "clock",
+    "add",
+    `The ${GM_WORDS} scheme`,
+    "3",
+    "--faction",
+    "red-hand",
+    "--toward",
+    "far-camp",
+    "--gm",
+  ],
+  simrich: ["profile", "red-hand", "--resources", "5 — every toll"],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {
@@ -1896,6 +1935,21 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after({ kind: "item" }, { kind: "hiddenrope" }, { kind: "farinto" }),
       plain({ kind: "money", action: "market" }),
       after({ kind: "money", action: "market" }, { kind: "innpeople" }),
+      plain(UNDO),
+    ],
+  ],
+  // M16: days pass while the world weighs the GM's secrets: the drover's goal, a faction's GM-only
+  // clock and its resources; the party at the inn reads the same days, prices and rumours
+  [
+    [
+      after(
+        { kind: "wait" },
+        { kind: "simgoal" },
+        { kind: "simclock" },
+        { kind: "simrich" },
+      ),
+      plain({ kind: "money", action: "market" }),
+      plain(TIME),
       plain(UNDO),
     ],
   ],

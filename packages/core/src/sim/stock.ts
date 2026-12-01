@@ -76,10 +76,11 @@ export function stockTick(t: Tick): void {
     (markets.length * tuning.marketEvents) / checks,
   );
   for (let i = 0; i < checks; i++) {
-    if (timesIn(t.days, permille / 10, t.dice.d100()) < 1) continue;
-    const p = t.dice.pick(markets);
+    const dice = t.dice.for(`market:${i}`);
+    if (timesIn(t.days, permille / 10, dice.d100()) < 1) continue;
+    const p = dice.pick(markets);
     if (!p) continue;
-    const roll = t.dice.d100();
+    const roll = dice.d100();
     const kind = roll <= 33 ? "shortage" : roll <= 66 ? "glut" : "caravan";
     const pool =
       kind === "glut"
@@ -87,7 +88,7 @@ export function stockTick(t: Tick): void {
         : kind === "caravan"
           ? p.needs
           : goodNames(m.pack).filter((g) => !p.produces.includes(g));
-    const good = t.dice.pick([...pool].sort());
+    const good = dice.pick([...pool].sort());
     if (good === undefined) continue;
     const usual = usualStock(p, good);
     const off = t.stock[p.settlementId]?.[good] ?? 0;
@@ -97,24 +98,27 @@ export function stockTick(t: Tick): void {
         : kind === "glut"
           ? usual
           : Math.round(usual / 2);
+    // what happens, and its rumour, is the dice's alone; the stock it leaves follows what was there
+    // (a shortage never fills a market up), so a trade nobody saw changes no news
     const by =
       kind === "shortage"
         ? Math.min(0, target - off)
         : Math.max(0, target - off);
-    if (by === 0) continue;
     setStock(t.stock, p.settlementId, good, off + by);
     const place = nameOf(t.entities, p.settlementId);
-    const id = t.add({
+    t.add({
       kind,
       text: `${place}: ${signText(kind, good, m.pack)}`,
       notable: true,
-      changes: [{ kind: "stock", market: p.settlementId, good, by }],
+      changes:
+        by === 0 ? [] : [{ kind: "stock", market: p.settlementId, good, by }],
     });
     startRumour(
       t,
       `They say that at ${place} ${signText(kind, good, m.pack)}.`,
       p.settlementId,
-      id,
+      `market:${t.day}:${p.settlementId}:${kind}:${good}`,
+      "market",
     );
   }
 }

@@ -10,33 +10,51 @@ export const tickDna = (seed: string): WorldDna => ({
   constraints: {},
 });
 
-/**
- * One tick's dice: d100s from the seed and the day alone (never the event, so the same day of
- * the same campaign rolls the same, ADR 0006), each kept so the tick logs them as one GM-only roll.
- */
-export interface TickDice {
+/** Dice of one stream: what a rule rolls for one subject. */
+export interface Dice {
   /** A d100: 1 to 100. */
   readonly d100: () => number;
   /** One of `xs`, by a die of as many sides; undefined for none. */
   readonly pick: <T>(xs: readonly T[]) => T | undefined;
   /** The underlying source, for what rolls its own dice (an encounter check). */
   readonly rng: Rng;
+}
+
+/**
+ * One tick's dice, from the seed and the day alone (never the event, so the same day of the same
+ * campaign rolls the same, ADR 0006). Each rule rolls for each subject from its own stream
+ * (`for("market")`, `for("faction:<clock>")`): how many dice one rolls never shifts another's, so
+ * what only the GM knows (a hidden clock, a goal) decides no die of what the party may perceive.
+ * Every die is kept, in the order rolled, so the tick logs them as one GM-only roll.
+ */
+export interface TickDice {
+  readonly for: (part: string) => Dice;
   /** The dice rolled so far, in order: [sides, face]. */
   readonly faces: () => readonly (readonly [number, number])[];
 }
 
 export function tickDice(seed: string, day: number): TickDice {
-  const r = rngFrom(subSeed(tickDna(seed), "tick", [String(day)]));
+  const dna = tickDna(seed);
   const faces: [number, number][] = [];
-  const die = (sides: number) => {
-    const f = 1 + r.int(sides);
-    faces.push([sides, f]);
-    return f;
-  };
+  const streams = new Map<string, Dice>();
   return {
-    d100: () => die(100),
-    pick: (xs) => (xs.length === 0 ? undefined : xs[die(xs.length) - 1]),
-    rng: { int: (n) => r.int(n) },
+    for: (part) => {
+      const known = streams.get(part);
+      if (known) return known;
+      const r = rngFrom(subSeed(dna, "tick", [String(day), part]));
+      const die = (sides: number) => {
+        const f = 1 + r.int(sides);
+        faces.push([sides, f]);
+        return f;
+      };
+      const d: Dice = {
+        d100: () => die(100),
+        pick: (xs) => (xs.length === 0 ? undefined : xs[die(xs.length) - 1]),
+        rng: { int: (n) => r.int(n) },
+      };
+      streams.set(part, d);
+      return d;
+    },
     faces: () => faces,
   };
 }

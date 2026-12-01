@@ -32,7 +32,10 @@ export interface ProgressClock {
   readonly thread?: string;
   /** An NPC's personal clock toward their goal (module simulation): the world ticks it. */
   readonly npc?: string;
-  /** Where the NPC's goal takes them: the world moves them there, a leg a day at most. */
+  /**
+   * The place the goal is about: an NPC's takes them there (the world moves them, a leg a day at
+   * most); news of a faction's filled clock starts there.
+   */
   readonly toward?: string;
   /** The event that filled it, and the minute; absent while it is not full. */
   readonly filled?: number;
@@ -85,7 +88,9 @@ export function parseClock(x: unknown): ProgressClock | null {
     !opt("thread", (v) => typeof v === "string" && isThreadId(v)) ||
     !opt("npc", (v) => typeof v === "string" && isValidId(v)) ||
     !opt("toward", (v) => typeof v === "string" && isValidId(v)) ||
-    (x.toward !== undefined && x.npc === undefined) ||
+    (x.toward !== undefined &&
+      x.npc === undefined &&
+      x.faction === undefined) ||
     !opt("filled", nat) ||
     !opt("filledAt", nat) ||
     (x.filled === undefined) !== (x.filledAt === undefined) ||

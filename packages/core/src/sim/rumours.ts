@@ -20,22 +20,31 @@ const arrival = (t: Tick, r: Rumour, place: string): Firing => ({
   rumour: true,
 });
 
-/** Starts a rumour of result `of` at `place`: those there hear it now. */
+/**
+ * Starts a rumour at `place`, made from `key` (what it tells of, never a count): those there hear
+ * it now. Each kind keeps its own share of the cap, the oldest going first.
+ */
 export function startRumour(
   t: Tick,
   text: string,
   place: string,
-  of: string,
+  key: string,
+  of: Rumour["of"],
 ): void {
-  if (of === "" || t.entities.get(place)?.header.kind !== "place") return;
+  if (t.entities.get(place)?.header.kind !== "place") return;
   const r: Rumour = {
-    id: `u${sha256Hex(`${t.w.seed}\u0000${of}`).slice(0, 10)}`,
+    id: `u${sha256Hex(`${t.w.seed}\u0000${key}`).slice(0, 10)}`,
+    of,
     text,
     made: t.day,
     reached: [place],
   };
   if (t.rumours.some((x) => x.id === r.id)) return;
-  t.rumours = [...t.rumours, r].slice(-MAX_RUMOURS);
+  const same = t.rumours.filter((x) => x.of === of);
+  const dropped = new Set(
+    same.slice(0, Math.max(0, same.length + 1 - MAX_RUMOURS)).map((x) => x.id),
+  );
+  t.rumours = [...t.rumours.filter((x) => !dropped.has(x.id)), r];
   t.arrivals.push(arrival(t, r, place));
   t.add({
     kind: "rumour",
@@ -61,6 +70,7 @@ export function rumoursTick(t: Tick): void {
       continue;
     }
     let r = r0;
+    const dice = t.dice.for(`rumour:${r0.id}`);
     const hops = Math.min(t.days, rumourDays);
     for (let h = 0; h < hops; h++) {
       const reached = new Set(r.reached);
@@ -74,7 +84,7 @@ export function rumoursTick(t: Tick): void {
       const added: string[] = [];
       for (const p of next) {
         if (reached.size + added.length >= MAX_REACHED) break;
-        if (timesIn(1, rumourChance, t.dice.d100()) >= 1) added.push(p);
+        if (timesIn(1, rumourChance, dice.d100()) >= 1) added.push(p);
       }
       if (added.length === 0) continue;
       r = { ...r, reached: [...r.reached, ...added].sort() };

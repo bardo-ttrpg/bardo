@@ -238,7 +238,7 @@ const add = Command.make(
     ),
     toward: Flag.String("toward").pipe(
       Flag.withDescription(
-        "The place the NPC's goal takes them: the world moves them there, a leg a day at most (with --npc)",
+        "The place the goal is about: an NPC's (--npc) takes them there, a leg a day at most; news of a faction's (--faction) starts there when it fills (the simulation module)",
       ),
       Flag.optional,
     ),

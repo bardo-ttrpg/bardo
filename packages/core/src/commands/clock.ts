@@ -117,10 +117,10 @@ export function decideClockAdd(
   let every: number | null = null;
   const npc = input.npc ?? null;
   const toward = input.toward ?? null;
-  if (toward !== null && npc === null)
+  if (toward !== null && npc === null && input.faction === null)
     return refuse(
       "USAGE",
-      "--toward is where an NPC's goal takes them: give --npc too.",
+      "--toward is the place a goal is about: give --npc or --faction too.",
     );
   if (npc !== null) {
     if (!input.gm)

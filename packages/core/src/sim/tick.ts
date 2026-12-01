@@ -250,7 +250,7 @@ export function runTicks(input: {
         w.encounters,
         seq,
         input.firstRoll + rolls.length,
-        dice.rng,
+        dice.for("encounters").rng,
       );
       rolls.push(...made.rolls);
       for (const e of made.results) {
