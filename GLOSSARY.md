@@ -225,6 +225,26 @@ _Avoid_: death, knockout, KO
 A list of entries the dice pick from, such as encounters, rumours or loot, kept in the campaign.
 _Avoid_: random list, generator
 
+**Encounter table**:
+A table with conditions: the terrain, kind of place, region, time of day, season and weather it fits, and the chance of an encounter at each check.
+_Avoid_: random encounter list, wandering monster table
+
+**Encounter check**:
+A roll of the dice, the GM's alone, at the end of each leg of a journey and every few hours of passing time, that may find an encounter on the table that fits. What it finds is the GM's to narrate or drop.
+_Avoid_: encounter trigger, wandering monster roll
+
+**Downtime**:
+Days or weeks the story passes over while characters train, craft, study or rest: one step in which the clock runs and an activity's check is rolled each period.
+_Avoid_: rest, montage, between-adventures phase
+
+**Activity**:
+What characters do in downtime, as a rule file states it: the check rolled each day or week, what each period costs, and what each outcome does.
+_Avoid_: downtime action, project
+
+**Puzzle**:
+A riddle, a lock or a cipher the party must solve, with a solution only the GM sees, hints given in order and every answer the players try.
+_Avoid_: riddle (one kind of puzzle), challenge
+
 **Oracle**:
 A yes-or-no question put to the dice at chosen odds when nobody at the table knows the answer; it answers yes, no, or either with an "and" or a "but".
 _Avoid_: fate roll, GM emulator

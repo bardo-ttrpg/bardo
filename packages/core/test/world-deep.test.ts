@@ -6,11 +6,13 @@ import { describe, expect, it } from "vitest";
 import {
   BUILT_IN_PACKS,
   chokepoints,
+  conditionsFit,
   DEFAULT_PACK,
   festivalsOfYear,
   generateCalendar,
   generateDeepWorld,
   keepWorldWords,
+  NO_CONDITIONS,
   parseAtlas,
   parseCalendar,
   parseGeography,
@@ -21,6 +23,7 @@ import {
   serializeGeography,
   serializeHistory,
   serializeMarkets,
+  situationAt,
   structureOf,
   travelLeg,
   validateHistory,
@@ -282,5 +285,41 @@ describe("a leg's time reads the pack's kinds of way (with exploration)", () => 
       200,
     );
     expect(leg("wormhole")).toBe(100);
+  });
+});
+
+describe("encounter tables in a starfaring world", () => {
+  it("a station reads as place station and as its level, and its terrain is the pack's", () => {
+    const sf = BUILT_IN_PACKS.starfaring as WorldPack;
+    const c = generateCalendar("5eed5eed", 24, sf, 2);
+    if (!c.ok) throw new Error("calendar");
+    const w = generateDeepWorld("5eed5eed", 3, sf, c.calendar);
+    const station = w.places.find((p) => p.type === "station");
+    if (!station) throw new Error("no station");
+    const s = situationAt(station.id, 0, {
+      files: { tables: [] } as never,
+      world: {
+        seed: "5eed5eed",
+        pack: sf,
+        calendar: c.calendar,
+        geography: { places: w.places, routes: w.routes },
+        markets: w.markets,
+        history: w.history,
+        atlas: w.atlas,
+        minutesPerStage: 60,
+      },
+      entities: new Map(),
+      calendar: c.calendar,
+    });
+    expect(s.place).toBe("station");
+    expect(s.terrain).toBe(station.terrain);
+    const fit = (place: string[]) =>
+      conditionsFit({ ...NO_CONDITIONS, place }, s);
+    expect(fit(["station"])).toBe(true);
+    expect(fit(["settlement"])).toBe(true);
+    expect(fit(["landmark", "wreck"])).toBe(false);
+    expect(
+      conditionsFit({ ...NO_CONDITIONS, terrain: [station.terrain] }, s),
+    ).toBe(true);
   });
 });

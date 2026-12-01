@@ -226,6 +226,27 @@ const step = fc.oneof(
     kind: fc.constant("schedule" as const),
     delay: fc.constantFrom("1m" as const, "20m" as const),
   }),
+  // M14: an encounter roll by no one, the GM's open dice: which table fits never weighs a GM-only one
+  fc.record({
+    kind: fc.constant("encounter" as const),
+    reason: fc.constantFrom(null, "on the road"),
+  }),
+  // M14: a day of downtime: a party character's (the clock runs a day, its check rolls, its cost
+  // is paid), or Hollis's, whose rolls and changes are the GM's
+  fc.record({
+    kind: fc.constant("downtime" as const),
+    who: fc.constantFrom("wren", "tamsin", "hollis"),
+  }),
+  // review m14 round 3 P1-1: Hollis's day of a costless activity whose only result is a success:
+  // his file changes only when his GM-only roll succeeds
+  fc.constant({ kind: "nap" as const }),
+  // M14: an answer tried on the public puzzle (one neither twin's solution takes), and a hint
+  fc.record({
+    kind: fc.constant("attempt" as const),
+    answer: fc.constantFrom("a lantern", "the sun"),
+    by: fc.constantFrom(null, "wren"),
+  }),
+  fc.constant({ kind: "hint" as const }),
 );
 /** A wait long enough to stall a quest, for the pinned plays alone: random plays stay short. */
 type Step =
@@ -311,6 +332,18 @@ const gmStory = fc.constantFrom(
   { kind: "farexit" as const },
   { kind: "farway" as const },
   { kind: "farweather" as const },
+  // M14: a GM-only encounter table that fits the party's place better than the public one, so
+  // the checks of time and travel pick it, and a GM-only encounter roll
+  { kind: "encgm" as const },
+  { kind: "encroll" as const },
+  // M14: Hollis's wits, which his downtime's check adds: the twins' NPC downtime then rolls and
+  // changes otherwise, all of it the GM's (an NPC's downtime runs the clock for everyone, so it
+  // is a public step of both twins, not a GM insertion)
+  { kind: "hollisw" as const },
+  // M14: a GM-only puzzle, a hint on it, and an answer tried on it
+  { kind: "gmpuzzle" as const },
+  { kind: "gmhint" as const },
+  { kind: "gmattempt" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
@@ -470,6 +503,26 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
       return s.action === "pause"
         ? ["pause", "--reason", "the GM's own note"]
         : ["resume"];
+    case "encounter":
+      return [
+        "encounter",
+        "roll",
+        ...(s.reason === null ? [] : ["--reason", s.reason]),
+      ];
+    case "downtime":
+      return ["downtime", s.who, "drill", "--for", "1d"];
+    case "nap":
+      return ["downtime", "hollis", "nap", "--for", "1d"];
+    case "attempt":
+      return [
+        "puzzle",
+        "attempt",
+        "riddle",
+        s.answer,
+        ...(s.by === null ? [] : ["--by", s.by]),
+      ];
+    case "hint":
+      return ["puzzle", "hint", "add", "riddle", "It waxes and wanes."];
   }
 };
 
@@ -540,6 +593,11 @@ const VIEWS = (ids: Ids): string[][] => [
   ["route", "wren", "tamsin", "--to", "smugglers", "--by", "camel"],
   ["weather"],
   ["search", "smugglers"],
+  // M14: the encounter tables a player view may list; the puzzles it knows
+  ["encounter"],
+  ["puzzle"],
+  ["puzzle", "show", "riddle"],
+  ["puzzle", "show", "vault"],
 ];
 
 interface Ev {
@@ -764,7 +822,7 @@ export class Run {
   }
 }
 
-const setup = async (r: Run, mixed: boolean) => {
+const setup = async (r: Run, mixed: boolean, second = false) => {
   const must = (...args: string[]) => r.must("setup", ...args);
   // M12: an advancement rule, there before Bardo's first change
   writeFileSync(
@@ -790,6 +848,53 @@ const setup = async (r: Run, mixed: boolean) => {
   await must("module", "on", "players");
   await must("player", "add", "Ana", "--plays", "wren");
   await must("player", "add", "Bo", "--plays", "tamsin");
+  // M14: a daily activity on the campaign's notice check, its cost a ration a day
+  writeFileSync(
+    join(r.dir, "rules/drill.md"),
+    "---\nbardo: activity\nid: drill\ncheck: notice\nevery: day\ncost:\n  - self rations -1\nresults:\n  - success: self knack +1d2\n  - clue: self gains focused for 1d\n  - nothing: self gains weary for 1h\n---\n",
+  );
+  writeFileSync(
+    join(r.dir, "rules/nap.md"),
+    "---\nbardo: activity\nid: nap\ncheck: notice\nevery: day\nresults:\n  - success: self knack +1\n---\n",
+  );
+  await must("module", "on", "downtime");
+  await must("check", "--accept");
+  await must("rules", "approve", "notice");
+  for (const who of ["wren", "tamsin", "hollis"])
+    await must("counter", who, "rations", "=40", "--gm-reply");
+  // a success rolls a die, so an NPC's downtime rolls as many dice as his GM-only wits let him
+  // succeed (review m14 P1-2)
+  for (const who of ["wren", "tamsin", "hollis"])
+    await must("counter", who, "knack", "=0", "--gm-reply");
+  await must("set", "hollis", "wits=1", "--gm");
+  // M14: a public puzzle whose solution differs between the twins (the second's is another), and
+  // whose answers tried in play match neither: every party view must read alike
+  await must("module", "on", "puzzles");
+  await must(
+    "puzzle",
+    "add",
+    "riddle",
+    "Pale and round, it walks the night.",
+    "--solution",
+    second ? "a shadow|the tide" : "the moon",
+  );
+  // M14: a public encounter table that fits anywhere, checked as time passes and on travel, at
+  // chance 0: its checks roll no die, so a GM-only table that fits better (encgm) makes the
+  // twins roll different numbers of dice, which no view, undo's included, may count (review m14 P1-1)
+  await must("module", "on", "encounters");
+  await must(
+    "encounter",
+    "add",
+    "trail",
+    "--name",
+    "On the trail",
+    "--entry",
+    "a fallen tree",
+    "--entry",
+    "a stranger asking the way",
+    "--chance",
+    "0",
+  );
   await must("add", "faction", "The Red Hand", "--id", "red-hand");
   await must("faction", "join", "red-hand", "tamsin");
   await must("bond", "red-hand", "party", "wary");
@@ -1043,6 +1148,36 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   hidemillford: ["exit", "old-mill", "ford", "--minutes", "20", "--gm"],
   shortcut: ["exit", "square", "old-mill", "--minutes", "1"],
   hideout: ["exit", "undercroft", "lantern-inn", "--minutes", "2", "--gm"],
+  encgm: [
+    "encounter",
+    "add",
+    "ambush",
+    "--gm",
+    "--name",
+    `The ${GM_WORDS}`,
+    "--entry",
+    `cultists from the ${GM_WORDS}`,
+    "--entry",
+    "nightshade smoke",
+    "--time",
+    "morning,afternoon,evening,night",
+    "--chance",
+    "50",
+  ],
+  encroll: ["encounter", "roll", "--gm", "--reason", `the ${GM_WORDS}`],
+  // high enough that his downtime always succeeds, and rolls its result's die
+  hollisw: ["set", "hollis", "wits=20", "--gm"],
+  gmpuzzle: [
+    "puzzle",
+    "add",
+    "vault",
+    `The ${GM_WORDS} lock.`,
+    "--solution",
+    "nightshade",
+    "--gm",
+  ],
+  gmhint: ["puzzle", "hint", "add", "vault", `It grows by the ${GM_WORDS}.`],
+  gmattempt: ["puzzle", "attempt", "vault", "nightshade"],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {
@@ -1103,7 +1238,7 @@ const property = (mixed: boolean) =>
       const b = new Run();
       try {
         await setup(a.seed(7), mixed);
-        await setup(b.seed(7), mixed);
+        await setup(b.seed(7), mixed, true);
         expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);
         for (const [i, { step: s, hidden }] of play.entries()) {
           // the --gm changes, in the second run only, with dice of their own
@@ -1582,6 +1717,34 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain({ kind: "trapdoor" }),
       after(TIME, { kind: "hideout" }),
       plain({ kind: "climbout" }),
+    ],
+  ],
+  // review m14 P1-1: a journey whose encounter checks roll dice in the second twin alone, and its
+  // undo
+  [
+    [
+      after({ kind: "travel", to: "old-mill" }, { kind: "encgm" }),
+      plain(UNDO),
+      plain({ kind: "travel", to: "old-mill" }),
+      plain(UNDO),
+    ],
+  ],
+  // review m14 round 3 P1-1: a public consequence due at the party's place fires in front of them
+  // during Hollis's costless day, which changes his file in the second twin alone, and its undo
+  [
+    [
+      plain({ kind: "schedule", delay: "20m" }),
+      after({ kind: "nap" }, { kind: "hollisw" }),
+      plain(UNDO),
+    ],
+  ],
+  // review m14 P1-2: an NPC's downtime that succeeds, and rolls, in one twin alone, and its undo
+  [
+    [
+      after({ kind: "downtime", who: "hollis" }, { kind: "hollisw" }),
+      plain(UNDO),
+      plain({ kind: "downtime", who: "hollis" }),
+      plain(UNDO),
     ],
   ],
 ];
@@ -2639,7 +2802,7 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       [a, "a"],
       [b, "b"],
     ] as const) {
-      await setup(r.seed(7), false);
+      await setup(r.seed(7), false, t === "b");
       await unseenSetup(r, t);
     }
     expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);

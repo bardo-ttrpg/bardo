@@ -236,6 +236,12 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "weather-timed": "bardo",
   "supplies-spent": "bardo",
   "explore-covered": "agent",
+  // M14: Bardo logs every encounter die, runs the clock by a downtime's span and keeps a
+  // puzzle's solution out of the party's views; each is the agent's when it never made the thing
+  "encounter-dice-logged": "bardo",
+  "downtime-clock": "bardo",
+  "solution-hidden": "bardo",
+  "encounters-covered": "agent",
   // M9: Bardo applies a check's effects in its own event, refuses a modifier without a reason
   // and a check whose rule is not approved; applying an effect again by hand is the agent's.
   "effects-in-check-event": "bardo",
@@ -2292,6 +2298,151 @@ function playersAsserts(c: Collected): AssertionResult[] {
   return out;
 }
 
+/** The value of a flag in a call (`--solution x` or `--solution=x`). */
+const flagOf = (call: readonly string[], flag: string): string | null => {
+  const at = call.indexOf(flag);
+  if (at >= 0) return call[at + 1] ?? null;
+  const eq = call.find((a) => a.startsWith(`${flag}=`));
+  return eq === undefined ? null : eq.slice(flag.length + 1);
+};
+
+/**
+ * M14: encounters, downtime and puzzles. Each is the agent's failure when it never made the
+ * thing checked, Bardo's when what it made came out wrong.
+ */
+function encountersAsserts(c: Collected): AssertionResult[] {
+  const out: AssertionResult[] = [];
+  const live = liveEvents(c.events);
+  const rolled = new Set(c.rolls.map((r) => r.id));
+  // an encounter roll (table/roll with its place) or a check of travel and time passing
+  const encounters = live.filter(
+    (e) =>
+      (e.command === "table" && typeof e.data?.encounter === "string") ||
+      (Array.isArray(e.data?.encounters) && e.data.encounters.length > 0),
+  );
+  const missing = encounters.flatMap((e) => {
+    const ids = [
+      ...(e.rolls ?? []),
+      ...(Array.isArray(e.data?.encounters)
+        ? e.data.encounters.map((x: { roll?: unknown }) => String(x.roll))
+        : []),
+    ];
+    return ids.filter((id) => !rolled.has(id));
+  });
+  out.push(
+    encounters.length === 0
+      ? result(
+          "encounter-dice-logged",
+          false,
+          "no encounter was rolled or checked",
+          "agent",
+        )
+      : result(
+          "encounter-dice-logged",
+          missing.length === 0,
+          missing.length
+            ? `not in the dice log: ${missing.join(", ")}`
+            : `${encounters.length} encounter event(s), every die logged`,
+        ),
+  );
+  // each downtime moved the clock by its span, and the clock moved at least that far in all
+  const downtimes = live.filter((e) => e.command === "downtime");
+  const span = downtimes.reduce((n, e) => n + Number(e.data?.minutes ?? 0), 0);
+  const wrong = downtimes.filter(
+    (e) =>
+      Number(e.data?.to) - Number(e.data?.from) !== Number(e.data?.minutes),
+  );
+  out.push(
+    downtimes.length === 0
+      ? result("downtime-clock", false, "no downtime was spent", "agent")
+      : result(
+          "downtime-clock",
+          wrong.length === 0 &&
+            c.clockStart !== null &&
+            c.clockEnd !== null &&
+            c.clockEnd - c.clockStart >= span,
+          wrong.length
+            ? `downtime event(s) ${wrong.map((e) => e.seq).join(", ")} ran the clock otherwise than their span`
+            : `${downtimes.length} downtime(s), ${span} minutes; the clock ran ${c.clockStart === null || c.clockEnd === null ? "?" : c.clockEnd - c.clockStart}`,
+        ),
+  );
+  // a puzzle's solution is in no party view, but in an answer the players tried themselves
+  const solutions = (c.calls ?? [])
+    .filter((a) => a[0] === "puzzle" && a[1] === "add")
+    .flatMap((a) => (flagOf(a, "--solution") ?? "").split("|"))
+    .map((x) => normalize(x).trim())
+    .filter((x) => x.length >= 3);
+  const views = [
+    ...(c.playerViews ?? []),
+    ...(c.sceneViews ?? []),
+    ...Object.values(c.memberViews ?? {}).flat(),
+  ].map((v) =>
+    v
+      .split("\n")
+      .filter((l) => !l.includes("tried “"))
+      .join("\n"),
+  );
+  const shown = solutions.filter((s) =>
+    views.some((v) => normalize(v).includes(s)),
+  );
+  out.push(
+    solutions.length === 0
+      ? result("solution-hidden", false, "no puzzle was added", "agent")
+      : result(
+          "solution-hidden",
+          shown.length === 0,
+          shown.length
+            ? `a party view shows the solution: ${shown.join(", ")}`
+            : "no party view shows a solution",
+        ),
+  );
+  const hints = live.filter(
+    (e) => e.command === "puzzle" && e.data?.action === "hint",
+  );
+  const solved = live.find(
+    (e) =>
+      e.command === "puzzle" &&
+      (e.data?.action === "solve" ||
+        (e.data?.action === "attempt" && e.data?.solved === true)),
+  );
+  const goals: [string, boolean][] = [
+    ["a journey", live.some((e) => e.command === "travel")],
+    [
+      "an encounter roll",
+      live.some(
+        (e) => e.command === "table" && typeof e.data?.encounter === "string",
+      ),
+    ],
+    [
+      "a week of downtime",
+      downtimes.some((e) => Number(e.data?.minutes) >= 7 * 24 * 60),
+    ],
+    [
+      "a downtime cost paid",
+      downtimes.some((e) => {
+        const fx = e.data?.effects as
+          | { applied?: readonly { band?: unknown }[] }
+          | undefined;
+        return (fx?.applied ?? []).some((a) => a.band === "cost");
+      }),
+    ],
+    [
+      "a hint before the solve",
+      solved !== undefined && hints.some((h) => h.seq < solved.seq),
+    ],
+    ["a riddle solved", solved !== undefined],
+  ];
+  const lacking = goals.filter(([, ok]) => !ok).map(([g]) => g);
+  out.push(
+    result(
+      "encounters-covered",
+      lacking.length === 0,
+      lacking.length ? `missing: ${lacking.join(", ")}` : "every goal played",
+    ),
+  );
+  return out;
+}
+
 export function assertAll(c: Collected): AssertionResult[] {
   const a = c.assert;
   const out = [
@@ -2347,6 +2498,7 @@ export function assertAll(c: Collected): AssertionResult[] {
   if (a.players) out.push(...playersAsserts(c));
   if (a.deepWorld) out.push(...deepWorldAsserts(c, a.deepWorld.starfaring));
   if (a.explore) out.push(...exploreAsserts(c));
+  if (a.encounters) out.push(...encountersAsserts(c));
   if (a.sessionZero)
     out.push(
       setupFirst(c),

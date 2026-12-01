@@ -2,6 +2,7 @@ import { isValidId } from "./campaign/path.ts";
 import { isRecord } from "./guards.ts";
 import { sha256Hex } from "./hash.ts";
 import { MAX_CLOCKS, type ProgressClock, parseClock } from "./story/clocks.ts";
+import { MAX_PUZZLES, type Puzzle, parsePuzzle } from "./story/puzzles.ts";
 import { COMMENT_MARK, LINE_CONTROL } from "./text.ts";
 import {
   MAX_SET_WEATHER,
@@ -122,6 +123,8 @@ export interface EngineState {
   readonly weather?: readonly SetWeather[];
   /** The last day (0-based) whose supplies a journey spent (travel/supplies.ts). */
   readonly supplied?: number;
+  /** The puzzles (story/puzzles.ts). */
+  readonly puzzles?: readonly Puzzle[];
 }
 
 export const EMPTY_SCHEDULE: Schedule = { next: 1, pending: [] };
@@ -372,6 +375,17 @@ export function parseEngine(o: unknown): EngineState | null {
     }
   }
   if (o.supplied !== undefined && !nat(o.supplied)) return null;
+  const puzzles: Puzzle[] = [];
+  if (o.puzzles !== undefined) {
+    if (!Array.isArray(o.puzzles) || o.puzzles.length > MAX_PUZZLES)
+      return null;
+    for (const x of o.puzzles) {
+      const p = parsePuzzle(x);
+      if (!p) return null;
+      puzzles.push(p);
+    }
+    if (new Set(puzzles.map((p) => p.id)).size !== puzzles.length) return null;
+  }
   return {
     clock: o.clock,
     fight,
@@ -382,6 +396,7 @@ export function parseEngine(o: unknown): EngineState | null {
     ...(clocks.length ? { clocks } : {}),
     ...(weather.length ? { weather } : {}),
     ...(typeof o.supplied === "number" ? { supplied: o.supplied } : {}),
+    ...(puzzles.length ? { puzzles } : {}),
   };
 }
 
@@ -395,6 +410,7 @@ export type EngineFields = {
   readonly clocks?: readonly ProgressClock[];
   readonly weather?: readonly SetWeather[];
   readonly supplied?: number;
+  readonly puzzles?: readonly Puzzle[];
 };
 
 /** The canonical JSON of the engine part: the clock, then the fight and schedule if any. */
@@ -413,6 +429,7 @@ export function engineFields(e: EngineState): EngineFields {
     ...(e.clocks?.length ? { clocks: e.clocks } : {}),
     ...(e.weather?.length ? { weather: e.weather } : {}),
     ...(e.supplied !== undefined ? { supplied: e.supplied } : {}),
+    ...(e.puzzles?.length ? { puzzles: e.puzzles } : {}),
   };
 }
 
@@ -444,6 +461,7 @@ const KNOWN = new Set([
   "clocks",
   "weather",
   "supplied",
+  "puzzles",
 ]);
 
 /**

@@ -412,7 +412,13 @@ function sightOf(
     line: shown?.summary ?? null,
     names,
     ...(visits.length ? { visits } : {}),
-    rolls: shown === null || shown.standIn ? [] : [...e.rolls],
+    // a GM-only die of an event the view saw (an encounter check, a secret counter's effect) is no roll of its line
+    rolls:
+      shown === null || shown.standIn
+        ? []
+        : e.rolls.filter(
+            (id) => !dice.some((d) => d.id === id && d.gm === true),
+          ),
     ...(keys.length ? { keys } : {}),
     ...(held.length ? { held } : {}),
     ...(touched === null ? {} : { touches: touched }),

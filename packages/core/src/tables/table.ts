@@ -5,6 +5,13 @@ import {
   exprRange,
   parseExpr,
 } from "../dice/expr.ts";
+import {
+  ENCOUNTER_KEYS,
+  type EncounterConditions,
+  encounterValue,
+  NO_CONDITIONS,
+  serializeConditions,
+} from "../encounters/conditions.ts";
 import { groupAt } from "../guards.ts";
 import { withoutComment } from "../lineText.ts";
 import { gmOnlyLines, stripGmOnly } from "../secrets.ts";
@@ -54,6 +61,8 @@ export interface Table {
   readonly entries: readonly TableEntry[];
   /** The body without its entries' list lines: what the table is for, its GM-only notes. */
   readonly body: string;
+  /** An encounter table's conditions (encounter: true, terrain:, time: ...); absent on any other table. */
+  readonly encounter?: EncounterConditions;
 }
 
 export type TableParse =
@@ -195,6 +204,7 @@ export function parseTableFile(text: string): TableParse {
   let name: string | null = null;
   let diceText: string | null = null;
   let gm = false;
+  let encounter: EncounterConditions | null = null;
   for (let i = 1; i < h.end; i++) {
     const raw = (h.lines[i] ?? "").replace(/\r$/, "");
     const line = i + 1;
@@ -236,8 +246,12 @@ export function parseTableFile(text: string): TableParse {
         if (value !== "true" && value !== "false") return fail("BAD_GM");
         gm = value === "true";
         break;
-      default:
-        return fail("UNKNOWN_KEY");
+      default: {
+        if (!ENCOUNTER_KEYS.includes(key)) return fail("UNKNOWN_KEY");
+        const next = encounterValue(encounter ?? NO_CONDITIONS, key, value);
+        if (typeof next === "string") return fail(next);
+        encounter = next;
+      }
     }
   }
   if (!kind) return { ok: false, issue: "BAD_KIND", line: 2 };
@@ -304,7 +318,15 @@ export function parseTableFile(text: string): TableParse {
   }
   return {
     ok: true,
-    table: { id, name, dice, gm, entries, body: kept.join("\n") },
+    table: {
+      id,
+      name,
+      dice,
+      gm,
+      entries,
+      body: kept.join("\n"),
+      ...(encounter ? { encounter } : {}),
+    },
   };
 }
 
@@ -320,7 +342,14 @@ export const TABLE_ISSUE_TEXT: Readonly<Record<string, string>> = {
   BAD_DICE:
     "dice: is d66 or dice and numbers that add (2d6, 1d100, d20+1), with no stat, pool, Fudge or exploding dice, and totals from 0 to 9999",
   BAD_GM: "gm: is true or false",
-  UNKNOWN_KEY: "the header has a key other than bardo, id, name, dice and gm",
+  UNKNOWN_KEY:
+    "the header has a key other than bardo, id, name, dice, gm and an encounter table's encounter, terrain, place, region, time, season, weather and chance",
+  BAD_ENCOUNTER: "encounter: is true",
+  BAD_CONDITION:
+    "an encounter condition is a list of up to 12 words, split by commas (terrain: forest, hills)",
+  BAD_TIME_OF_DAY:
+    "time: lists times of day: morning, afternoon, evening, night or day",
+  BAD_CHANCE: "chance: is a whole percent from 0 to 50 (chance: 15)",
   MISSING_ID: "the header has no id",
   MISSING_NAME: "the header has no name",
   ENTRY_IN_GM_SECTION:
@@ -467,6 +496,7 @@ export function serializeTable(t: {
   readonly gm: boolean;
   readonly entries: readonly string[];
   readonly text: string | null;
+  readonly encounter?: EncounterConditions | null;
 }): string {
   return [
     "---",
@@ -475,6 +505,7 @@ export function serializeTable(t: {
     `name: ${JSON.stringify(t.name)}`,
     ...(t.dice === null ? [] : [`dice: ${t.dice}`]),
     ...(t.gm ? ["gm: true"] : []),
+    ...(t.encounter ? serializeConditions(t.encounter) : []),
     "---",
     "",
     `# ${t.name.replace(/^#+/, "")}`,

@@ -37,6 +37,7 @@ import {
 import { isModuleOn, unknownModules } from "../modules/enabled.ts";
 import { NEWLY_RESERVED } from "../modules/modules.ts";
 import { seenRerolls } from "../playerView/rerolls.ts";
+import { ACTIVITY_ISSUE_TEXT, parseActivity } from "../rules/activity.ts";
 import {
   GROWTH_ISSUE_TEXT,
   parseAdvancement,
@@ -458,17 +459,24 @@ export function checkCampaign(input: CheckInput): CheckReport {
     const m = /^rules\/([^/]+)\.md$/.exec(f.path);
     if (!m) continue;
     const kind = ruleKindOf(f.text);
-    if (kind === "advancement" || kind === "creation" || kind === "supplies") {
+    if (
+      kind === "advancement" ||
+      kind === "creation" ||
+      kind === "supplies" ||
+      kind === "activity"
+    ) {
       const g =
         kind === "advancement"
           ? parseAdvancement(f.text)
           : kind === "creation"
             ? parseCreation(f.text)
-            : parseSupplies(f.text);
+            : kind === "activity"
+              ? parseActivity(f.text)
+              : parseSupplies(f.text);
       if (!g.ok)
         err(
           "BAD_RULE",
-          `The ${kind} rule does not read: ${GROWTH_ISSUE_TEXT[g.issue] ?? SUPPLIES_ISSUE_TEXT[g.issue] ?? g.issue} [${g.issue}]${g.line ? ` (line ${g.line})` : ""}.`,
+          `The ${kind} rule does not read: ${GROWTH_ISSUE_TEXT[g.issue] ?? SUPPLIES_ISSUE_TEXT[g.issue] ?? ACTIVITY_ISSUE_TEXT[g.issue] ?? g.issue} [${g.issue}]${g.line ? ` (line ${g.line})` : ""}.`,
           f.path,
         );
       else if (g.rule.id !== m[1])

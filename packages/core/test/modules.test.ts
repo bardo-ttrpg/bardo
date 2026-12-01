@@ -63,7 +63,7 @@ const v1 = (extra: Record<string, unknown> = {}) =>
   JSON.stringify({ bardo: 1, name: "Old", party: [], dice: null, ...extra });
 
 describe("the module registry", () => {
-  it("lists world, calendar, combat, factions, players, exploration and oracle, each with a name, a plain good-for sentence and a guide section", () => {
+  it("lists world, calendar, combat, factions, players, exploration, oracle and the M14 modules, each with a name, a plain good-for sentence and a guide section", () => {
     expect(MODULE_IDS).toEqual([
       "world",
       "calendar",
@@ -74,6 +74,10 @@ describe("the module registry", () => {
       // M14: hidden ways, travel by road and weather, supplies and the map
       "exploration",
       "oracle",
+      // M14
+      "encounters",
+      "downtime",
+      "puzzles",
     ]);
     for (const m of MODULES) {
       expect(m.name.length).toBeGreaterThan(2);

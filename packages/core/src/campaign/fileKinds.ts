@@ -20,6 +20,7 @@ import {
   parsePlayers,
   playersIssueText,
 } from "../players/players.ts";
+import { parseActivity } from "../rules/activity.ts";
 import {
   parseAdvancement,
   parseCreation,
@@ -254,14 +255,17 @@ export const FILE_KINDS: readonly FileKind[] = [
       if (
         kind === "advancement" ||
         kind === "creation" ||
-        kind === "supplies"
+        kind === "supplies" ||
+        kind === "activity"
       ) {
         const g =
           kind === "advancement"
             ? parseAdvancement(content)
             : kind === "creation"
               ? parseCreation(content)
-              : parseSupplies(content);
+              : kind === "activity"
+                ? parseActivity(content)
+                : parseSupplies(content);
         if (!g.ok)
           return g.issue === "TOO_LARGE"
             ? refuse("TOO_LARGE", `${path} would be larger than 64 KB.`)
