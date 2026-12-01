@@ -75,6 +75,19 @@ describe("test seams", () => {
       }),
     ).toEqual({});
   });
+  it("read the index settle time, zero included, only with BARDO_TESTING=1", () => {
+    expect(
+      readSeams({ BARDO_TESTING: "1", BARDO_INDEX_SETTLE_MS: "0" }),
+    ).toEqual({ settleMs: 0 });
+    expect(
+      readSeams({ BARDO_TESTING: "1", BARDO_INDEX_SETTLE_MS: "30" }),
+    ).toEqual({ settleMs: 30 });
+    for (const v of ["", "-1", "soon", "1.5"])
+      expect(
+        readSeams({ BARDO_TESTING: "1", BARDO_INDEX_SETTLE_MS: v }),
+      ).toEqual({});
+    expect(readSeams({ BARDO_INDEX_SETTLE_MS: "0" })).toEqual({});
+  });
   it("read the fault and a positive lock wait", () => {
     expect(
       readSeams({

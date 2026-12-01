@@ -88,6 +88,7 @@ export const storeOptions = (): StoreOptions => {
         }
       : {}),
     ...(seams.lockWaitMs !== undefined ? { lockWaitMs: seams.lockWaitMs } : {}),
+    ...(seams.settleMs !== undefined ? { settleMs: seams.settleMs } : {}),
   };
 };
 

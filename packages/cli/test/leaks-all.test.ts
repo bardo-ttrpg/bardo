@@ -244,7 +244,36 @@ describe("every M2 command keeps every planted secret out of player views", () =
       },
     );
     await both(["time", "advance", "10m"], { mutates: true }); // fires both schedules
-    await both(["time", "advance", "1000d"], { fails: "BAD_DURATION" });
+    await both(["time", "advance", "3651d"], { fails: "BAD_DURATION" });
+    await both(
+      ["time", "schedule", "The cult moves the relic.", "--in", "3d", "--gm"],
+      { mutates: true, keep: true },
+    );
+    // a GM-only id is an unknown id to the party's reply (review m15 P2-1)
+    await both(["time", "advance", "--until", "g1"], {
+      fails: "UNKNOWN_CONSEQUENCE",
+    });
+    await both(["time", "advance", "--until", "someday"], {
+      fails: "BAD_DATE",
+    });
+    await both(
+      [
+        "time",
+        "schedule",
+        "The bell rings again.",
+        "--in",
+        "3m",
+        "--every",
+        "1d",
+        "--count",
+        "3",
+        "--at",
+        "silverbriar",
+      ],
+      { mutates: true, keep: true },
+    );
+    await both(["time", "schedule", "--list"]);
+    await both(["time", "advance", "400d"], { mutates: true }); // a long jump: fires it each time
   });
 
   it("move and travel", async () => {

@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { MAX_SEQ, plan, sha256Hex } from "@bardo/core";
+import { MAX_ENTITIES, MAX_SEQ, plan, sha256Hex } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
@@ -734,7 +734,7 @@ describe("store #11: the event number has an upper bound", () => {
   });
 });
 
-describe("format #7: the 2,000-entity cap holds at load", () => {
+describe("format #7: the entity cap (10,000 since M15) holds at load", () => {
   /** The example campaign plus `n` NPCs at the inn (it already holds 9 entities). */
   const crowded = (n: number) => {
     const dir = campaign();
@@ -746,8 +746,8 @@ describe("format #7: the 2,000-entity cap holds at load", () => {
     return dir;
   };
 
-  it("2,010 entities: commands refuse with TOO_MANY_ENTITIES and write nothing; check reports it", async () => {
-    const dir = crowded(2001);
+  it("one entity over the cap: commands refuse with TOO_MANY_ENTITIES and write nothing; check reports it", async () => {
+    const dir = crowded(MAX_ENTITIES - 8);
     const before = snapshot(dir, false);
     for (const args of [
       ["roll", "d6", "--reason", "cap-review"],
@@ -768,8 +768,8 @@ describe("format #7: the 2,000-entity cap holds at load", () => {
     }
   }, 60_000);
 
-  it("exactly 2,000 entities still load", async () => {
-    const dir = crowded(1991);
+  it("exactly the cap still loads", async () => {
+    const dir = crowded(MAX_ENTITIES - 9);
     const r = await bardoIn(dir, "--json", "roll", "d6", "--reason", "x");
     expect(r.json).toMatchObject({ ok: true });
   }, 60_000);
@@ -1001,9 +1001,9 @@ describe("fix round P3-2: a folder linked out of the campaign is not listed", ()
 });
 
 describe("fix round P3-3: files without a header count toward the entity cap", () => {
-  it("2,001 header-less files in npcs/ refuse with TOO_MANY_ENTITIES before any is read", async () => {
+  it("header-less files in npcs/ over the cap refuse with TOO_MANY_ENTITIES before any is read", async () => {
     const dir = campaign();
-    for (let i = 0; i < 2001; i++)
+    for (let i = 0; i < MAX_ENTITIES - 8; i++)
       writeFileSync(join(dir, `npcs/note-${i}.md`), "just a note\n");
     const before = snapshot(dir, false);
     for (const args of [["scene"], ["roll", "d6", "--reason", "x"]]) {
@@ -1016,9 +1016,9 @@ describe("fix round P3-3: files without a header count toward the entity cap", (
     expect(snapshot(dir, false)).toEqual(before);
   }, 60_000);
 
-  it("2,000 files in the entity folders, entities and notes together, still load", async () => {
+  it("files up to the cap in the entity folders, entities and notes together, still load", async () => {
     const dir = campaign();
-    for (let i = 0; i < 1991; i++)
+    for (let i = 0; i < MAX_ENTITIES - 9; i++)
       writeFileSync(join(dir, `npcs/note-${i}.md`), "just a note\n");
     const r = await bardoIn(dir, "--json", "scene");
     expect(r.json).toMatchObject({ ok: true });

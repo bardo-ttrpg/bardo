@@ -225,3 +225,45 @@ describe("an older world", () => {
     expect(codes).toContain("UNKNOWN_WAY_KIND");
   });
 });
+
+describe("a deep world's seed through every commit step (M15's index included)", () => {
+  for (const step of [
+    "lock",
+    "journal",
+    "undo",
+    "files",
+    "index",
+    "state",
+    "events",
+    "clear",
+  ])
+    it(`a crash after ${step}: the next seed completes it or rolls it back, and the index finds every faction`, () => {
+      const dir = campaign();
+      ok(dir, "module", "on", "world", "factions");
+      const seed = ["world", "seed", "--seed", "0a1b2c3d", "--regions", "4"];
+      const crashed = bardoBin(dir, seed, {
+        BARDO_TESTING: "1",
+        BARDO_TEST_FAULT: step,
+      });
+      expect(crashed.code, step).not.toBe(0);
+      ok(dir, ...seed);
+      const again = ok(dir, ...seed).data as { files: number };
+      expect(again.files).toBe(0);
+      const a = parseAtlas(
+        readFileSync(join(dir, "rules/world/atlas.md"), "utf8"),
+      );
+      if (!a.ok) throw new Error(a.issues.join());
+      const gm = bardoBin(dir, ["faction", "--gm"]).stdout;
+      for (const p of a.doc.polities) expect(gm).toContain(p.id);
+      const pol = a.doc.polities[0];
+      if (!pol) throw new Error("no polity");
+      ok(dir, "world", "npc", pol.id);
+      expect(bardoBin(dir, ["check", "--json"]).json).toMatchObject({
+        ok: true,
+      });
+      ok(dir, "undo");
+      ok(dir, "undo");
+      expect(() => readFileSync(join(dir, "rules/world/atlas.md"))).toThrow();
+      expect(bardoBin(dir, ["faction", "--gm"]).stdout).not.toContain(pol.id);
+    }, 60_000);
+});

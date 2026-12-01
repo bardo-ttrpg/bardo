@@ -314,6 +314,19 @@ describe("the checks", () => {
       { numRuns: 300 },
     );
     expect(timeChecks(0, 239, 240, w, ["wren"])).toEqual([]);
+    // review m15 r2 P3-2: a ten-year jump's checks spread over all of it, the last at its end
+    for (const every of [60, 240, 360]) {
+      const span = 3650 * 1440;
+      const at = timeChecks(0, span, every, w, ["wren"]).map((c) => c.minute);
+      expect(at).toHaveLength(MAX_TIME_CHECKS);
+      expect(at[0]).toBe(every);
+      expect(at.at(-1)).toBe(Math.floor(span / every) * every);
+      const gaps = at.slice(1).map((m, i) => m - (at[i] ?? 0));
+      for (const g of gaps)
+        expect(Math.abs(g - span / (MAX_TIME_CHECKS - 1))).toBeLessThan(
+          every * 2,
+        );
+    }
     expect(timeChecks(230, 245, 240, w, ["wren"])).toEqual([
       { place: "inn", minute: 240, offscreen: false },
     ]);
