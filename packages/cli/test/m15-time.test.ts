@@ -255,7 +255,7 @@ describe("long jumps and recurring consequences", () => {
     expect(snapshot(dir)).toEqual(before);
   }, 120_000);
 
-  it("NI40 (m14 with m15): a downtime reads alike whether or not a fight runs far from the party; only a doer in the fight is refused", async () => {
+  it("NI40 seeds 1381677030, 1062572756, 931897107: a downtime reads alike whether or not a fight runs far from the party; a fight the party sees, or one a doer is in, is refused", async () => {
     const play = async (far: boolean) => {
       const dir = campaign();
       await ok(dir, "setup", "done");
@@ -307,6 +307,21 @@ describe("long jumps and recurring consequences", () => {
       "--json",
     );
     expect((inFight.json?.error as { code?: string } | undefined)?.code).toBe(
+      "FIGHT_ACTIVE",
+    );
+    // a fight at the party's place, among NPCs alone: the party sees it
+    const c = await play(false);
+    await ok(c, "fight", "start", "hollis", "hooded-pilgrim");
+    const seen = await bardoIn(
+      c,
+      "downtime",
+      "wren",
+      "rest",
+      "--for",
+      "1d",
+      "--json",
+    );
+    expect((seen.json?.error as { code?: string } | undefined)?.code).toBe(
       "FIGHT_ACTIVE",
     );
   }, 90_000);
