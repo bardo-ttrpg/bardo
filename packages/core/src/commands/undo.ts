@@ -174,16 +174,17 @@ export type UndoView = ReturnType<typeof undoView>;
 const PASSES_TIME = new Set(["time", "move", "travel", "downtime", "fight"]);
 
 /**
- * Whether a restored file is one the view's sight of the undone event showed a change to, by
- * what the sight shows of it and never by which command made it, so the undo of a stand-in
- * reads as the undo of the command it stands in for (an NPC's journey or downtime as time
- * passing, a journey seen leaving as a move):
+ * Whether a restored file is one the view's sight of the undone event showed a change to, by what
+ * the sight shows of it, so the undo of a stand-in reads as the undo of the command it stands in
+ * for (an NPC's journey or downtime as time passing, a journey seen leaving as a move):
  * - an entity's file (or its knowledge) when the sight names it, holds news of its conditions,
  *   counters or facts, visited it, or it is one of the view's own; of an old record, which
  *   stored no sight, also those who stood with one of the view's characters;
- * - of time passing (every event that runs the clock), any other file only when its sight shows
- *   a consequence firing, which is what time passing writes there;
- * - of any other event, any other file only when the sight is its own line, not a stand-in.
+ * - of an event that runs the clock, whose stand-ins read as time passing or a move, any other
+ *   file only when its sight shows a consequence firing, which is what time passing writes there;
+ * - of any other event, any other file only when the sight reads under the event's own command:
+ *   its stand-ins (a defeat by a counter or a roll) read under another. Whether a line stands in
+ *   is not stored in the sight: that would itself tell an NPC's journey from the GM's time.
  */
 function fileInSight(
   sight: Sight | null,
@@ -209,10 +210,9 @@ function fileInSight(
     witnesses.some((w) => view.lens.viewers.includes(w))
   )
     for (const w of witnesses) ids.add(w);
-  const standIn = sight.standIn ?? sight.command !== target.command;
   const other = PASSES_TIME.has(target.command)
     ? (sight.fired ?? []).length > 0
-    : !standIn;
+    : sight.command === target.command;
   return (path: string, prior: string | null) => {
     if (path.startsWith("knowledge/"))
       return ids.has(path.slice("knowledge/".length, -".md".length));

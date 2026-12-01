@@ -67,12 +67,6 @@ export interface Sight {
   readonly fight?: { readonly round: number; readonly turns: number };
   /** The scheduled consequences that fired in front of the viewer, as its line shows them, by id. */
   readonly fired?: readonly string[];
-  /**
-   * Its line stands in for the event (time passing, a witness line, a defeat): the viewer read
-   * what another event would have shown it, not this event's own line. Absent on sights stored
-   * before it was recorded, whose stand-ins tell by their command (undo.ts).
-   */
-  readonly standIn?: true;
   /** The viewer's own characters its line shows acting (EventSpec.actors): what the spotlight counts. */
   readonly actors?: readonly string[];
 }
@@ -325,8 +319,7 @@ export function isSight(x: unknown): x is Sight {
     list(x.forgets, isStr) &&
     opt(x.fight, isFightCount) &&
     list(x.fired, isStr) &&
-    list(x.actors, isStr) &&
-    mark(x.standIn)
+    list(x.actors, isStr)
   );
 }
 

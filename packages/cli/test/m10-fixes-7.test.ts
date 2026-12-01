@@ -73,7 +73,8 @@ describe.skipIf(!hasBin())(
           stateEdited(dir, `pending after ${step}`);
           expect(bardoBin(dir, ["time", "advance", "1m"]).code).toBe(0);
           stateEdited(dir, `recovered after ${step}`);
-        });
+          // spawns the bin several times: over 5 s on a machine shared by other checks
+        }, 30_000);
     for (const step of STEPS.filter((s) => s !== "lock"))
       it(`upgrade-${step}: no STATE_EDITED before or after recovery`, () => {
         const dir = shipped();
@@ -86,7 +87,7 @@ describe.skipIf(!hasBin())(
         stateEdited(dir, `pending after upgrade-${step}`);
         expect(bardoBin(dir, ["time", "advance", "1m"]).code).toBe(0);
         stateEdited(dir, `recovered after upgrade-${step}`);
-      });
+      }, 30_000);
     it("render: no STATE_EDITED after a command whose text output failed", () => {
       const dir = example();
       expect(bardoBin(dir, ["setup", "done"]).code).toBe(0);

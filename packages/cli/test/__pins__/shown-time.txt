@@ -92,7 +92,7 @@ Time passes (3h). It is now Restday 14 Sowing, year 412, 03:10 (Spring).
 
 $ bardo undo
 exit 0
-Undid event 15 (time: Time passed: 3h, to Restday 14 Sowing, year 412, 03:10 (Spring)). Restored: sessions/<date>.md.
+Undid event 15 (time: Time passed: 3h, to Restday 14 Sowing, year 412, 03:10 (Spring)).
 
 $ bardo time advance 3h --json
 exit 0
