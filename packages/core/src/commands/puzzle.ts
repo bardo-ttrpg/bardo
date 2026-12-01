@@ -31,16 +31,17 @@ export interface PuzzleWorld {
 }
 
 /**
- * Who perceives a puzzle's event: nobody for a GM-only one; else the party characters standing
- * where the puzzle is (and the one who answers), as for anything at a place; a puzzle made
- * before puzzles had a place is the whole party's.
+ * Who perceives a puzzle's event, the one presence rule: nobody for a GM-only one; else the party
+ * characters standing where the puzzle is, as for anything at a place (the one who answers must
+ * be one of them); a puzzle made before puzzles had a place is the whole party's. Whoever
+ * perceives an event of it comes upon the whole puzzle in it (factData).
  */
-const seenBy = (p: Puzzle, world: PuzzleWorld, by: string | null = null) =>
+const seenBy = (p: Puzzle, world: PuzzleWorld) =>
   p.gm
     ? []
     : p.at === undefined || world.present === undefined
       ? [...world.party]
-      : [...new Set([...world.present(p.at), ...(by === null ? [] : [by])])];
+      : [...world.present(p.at)];
 
 /** A puzzle as a reply shows it: never its solution. */
 export interface PuzzleOutput {
@@ -108,14 +109,16 @@ const change = (
 /** The facts an event changed on a puzzle, witnessed by the party unless it is the GM's alone. */
 const factData = (
   p: Puzzle,
-  changes: readonly FactChange[],
+  _changes: readonly FactChange[],
   witnesses: readonly string[],
 ) => ({
   puzzle: p.id,
   id: puzzleHolder(p.id),
   gm: p.gm === true,
   ...(p.at === undefined ? {} : { at: p.at }),
-  changes,
+  // the whole puzzle as it stands after the event: one who perceives any event of a puzzle comes
+  // upon all of it there, whether they arrived, joined the party or saw nothing of it before
+  changes: allFacts(p, null),
   witnesses: [...witnesses],
 });
 
@@ -264,6 +267,16 @@ export function decidePuzzleReveal(
   const engine = engineOf(ctx);
   const found = puzzleOf(engine, input.id);
   if (isRefusal(found)) return found;
+  if (
+    found.at !== undefined &&
+    input.at !== undefined &&
+    input.at !== null &&
+    input.at !== found.at
+  )
+    return refuse(
+      "USAGE",
+      `Puzzle ${found.id} is at ${found.at} already: --at places only a puzzle that has no place.`,
+    );
   const at = found.at ?? input.at ?? world.partyPlace ?? null;
   if (found.at === undefined && world.present !== undefined && at === null)
     return refuse(
@@ -282,7 +295,9 @@ export function decidePuzzleReveal(
     return refuse(
       "NOT_TOGETHER",
       `No party character is where puzzle ${p.id} is.`,
-      "Reveal it when one of them is there: they come upon it by themselves when they arrive.",
+      found.gm
+        ? "Reveal it once one of them is there: a GM-only puzzle comes before nobody by itself."
+        : "Nothing to do: whoever arrives there comes upon it by themselves.",
     );
   return plan({
     command: "puzzle",
@@ -439,12 +454,18 @@ export function decidePuzzleAttempt(
     return refuse("BAD_TEXT", "An answer is one line of up to 200 characters.");
   if (input.by !== null && !world.party.includes(input.by))
     return refuse("NOT_A_CHARACTER", `“${input.by}” is not a party character.`);
-  const witnesses = seenBy(found, world, input.by);
+  const witnesses = seenBy(found, world);
   if (!found.gm && witnesses.length === 0)
     return refuse(
       "NOT_TOGETHER",
       `No party character is where puzzle ${found.id} is.`,
-      "Move them there, or give the one who answers with --by <character>.",
+      "Move one of them there first.",
+    );
+  if (!found.gm && input.by !== null && !witnesses.includes(input.by))
+    return refuse(
+      "NOT_TOGETHER",
+      `${input.by} is not where puzzle ${found.id} is.`,
+      "Move them there first, or give one who is there with --by.",
     );
   const right = solves(found, answer);
   const p: Puzzle = {

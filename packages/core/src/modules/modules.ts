@@ -374,6 +374,7 @@ export const MODULES: readonly ModuleSpec[] = [
     words: words(
       "puzzle puzzles puzzleid puzzletext puzzlestatus puzzlehints puzzleattempts puzzlelist",
       "puzzleaction puzzleanswer puzzlesolution solvednow hintno hinttext solved attempt solve reveal",
+      "puzzlesmet",
     ),
   },
 ];

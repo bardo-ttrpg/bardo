@@ -217,16 +217,36 @@ const change = (
             }),
           } satisfies Success;
       }
-      const { lens } = yield* viewLens(
+      const { lens, claims } = yield* viewLens(
         store,
         gmView ? { kind: "gm" } : { kind: "party" },
         "fail-closed",
       );
       const o = r.plan.output;
+      // the party's reply is the puzzle as its sight log has it now, never the engine's whole
+      // puzzle (hints written where nobody stood are no part of it)
+      const { events, dice } = yield* store.logs;
+      const seen = gmView
+        ? null
+        : (seenPuzzles(
+            sightLogOf(lens, {
+              events: events.lines,
+              dice: dice.lines,
+              claims: claims as readonly Claim[],
+            }),
+          ).find((x) => x.puzzleId === o.puzzleId) ?? null);
+      const known = seen ?? {
+        puzzleText: o.puzzleText,
+        puzzleHints: o.puzzleHints,
+        puzzleStatus: o.puzzleStatus,
+        puzzleAttempts: o.puzzleAttempts,
+      };
       const shown = {
         ...o,
-        puzzleText: readLine(o.puzzleText, lens),
-        puzzleHints: o.puzzleHints.map((h) => readLine(h, lens)),
+        puzzleText: readLine(known.puzzleText, lens),
+        puzzleHints: known.puzzleHints.map((h) => readLine(h, lens)),
+        puzzleStatus: known.puzzleStatus as typeof o.puzzleStatus,
+        puzzleAttempts: known.puzzleAttempts,
       };
       return {
         command: "puzzle",

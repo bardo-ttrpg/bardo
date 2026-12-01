@@ -15,7 +15,7 @@ import { isSeq, undoTarget } from "../log/events.ts";
 import { undoneAsSeen } from "../playerView/undo.ts";
 import { stripGmOnly } from "../secrets.ts";
 import { sightLogOf } from "../sight/perceive.ts";
-import type { Sight, SightHeld } from "../sight/sight.ts";
+import { type Sight, type SightHeld, tokenIds } from "../sight/sight.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import { GM_TABLE } from "../tables/table.ts";
 import type { Lens, Shown } from "../views/lens.ts";
@@ -171,7 +171,13 @@ export function undoView(
 export type UndoView = ReturnType<typeof undoView>;
 
 /** The commands whose events run the clock: what they write beyond entities, time passing writes. */
-const PASSES_TIME = new Set(["time", "move", "travel", "downtime", "fight"]);
+export const PASSES_TIME: ReadonlySet<string> = new Set([
+  "time",
+  "move",
+  "travel",
+  "downtime",
+  "fight",
+]);
 
 /**
  * Whether a restored file is one the view's sight of the undone event showed a change to, by what
@@ -192,14 +198,34 @@ function fileInSight(
   view: UndoViewing,
 ) {
   if (sight === null || target === undefined) return () => false;
-  const ids = new Set<string>([
+  // those a seen firing names are there only as its witnesses (its place, those standing there):
+  // a firing writes knowledge and the journal, never an entity file, so they show no entity's
+  // change; the line names those it acts on with tokens of their own
+  const seenFired = new Set(sight.fired ?? []);
+  const firingOnly = new Set(
+    (Array.isArray(target.data.fired) ? target.data.fired : []).flatMap((f) =>
+      isRecord(f) && typeof f.id === "string" && seenFired.has(f.id)
+        ? [
+            ...(Array.isArray(f.witnesses) ? f.witnesses : []),
+            ...(typeof f.place === "string" ? [f.place] : []),
+          ].filter((x): x is string => typeof x === "string")
+        : [],
+    ),
+  );
+  const inLine = sight.line === null ? new Set<string>() : tokenIds(sight.line);
+  const changed = new Set<string>([
     ...view.lens.viewers,
-    ...sight.names.map((n) => n.id),
+    ...sight.names
+      .map((n) => n.id)
+      .filter((id) => !firingOnly.has(id) || inLine.has(id)),
     ...(sight.held ?? []).map((h) => h.holder),
     ...(sight.conditions ?? []).map((c) => c.holder),
     ...(sight.facts ?? []).map((f) => f.holder),
     ...(sight.visits ?? []),
   ]);
+  // a knowledge file is also the firing's: those it names learned of it
+  const knew = new Set([...changed, ...sight.names.map((n) => n.id)]);
+  const ids = changed;
   const witnesses = Array.isArray(target.data.witnesses)
     ? target.data.witnesses.filter((w): w is string => typeof w === "string")
     : [];
@@ -209,13 +235,16 @@ function fileInSight(
     sight.line !== null &&
     witnesses.some((w) => view.lens.viewers.includes(w))
   )
-    for (const w of witnesses) ids.add(w);
+    for (const w of witnesses) {
+      ids.add(w);
+      knew.add(w);
+    }
   const other = PASSES_TIME.has(target.command)
     ? (sight.fired ?? []).length > 0
     : sight.command === target.command;
   return (path: string, prior: string | null) => {
     if (path.startsWith("knowledge/"))
-      return ids.has(path.slice("knowledge/".length, -".md".length));
+      return knew.has(path.slice("knowledge/".length, -".md".length));
     const folder = path.split("/")[0] ?? "";
     if (!ENTITY_FOLDERS.includes(folder)) return other;
     const id = entityIdAt(path, view.entities, prior);

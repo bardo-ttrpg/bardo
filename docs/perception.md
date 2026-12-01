@@ -162,7 +162,7 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 ## Puzzles
 
 - A puzzle's **solution** is the GM's alone: it is in no event, sight, reply or player view, and the recap check counts each answer of an unsolved puzzle as a GM value.
-- A puzzle is at a place: its riddle, hints, answers tried and solve are perceived by the party characters standing there (and the one who answers), as anything at a place is, and a party character who arrives there comes upon it, everything known of it with it (in the move's or journey's own event). `puzzle reveal` shows it to those there now. A puzzle made before puzzles had a place is the whole party's. A telling does not pass a puzzle on yet.
+- A puzzle is at a place: its riddle, hints, answers tried and solve are perceived by the party characters standing there (and the one who answers), as anything at a place is; the one who answers must be one of them. Whoever perceives any event of a puzzle comes upon all of it in that event (its riddle, every hint so far, its attempts and whether it is solved), and so does a party character who arrives there (in the move's or journey's own event). A reply about a puzzle shows it as the party's sight log has it, never hints written where nobody stood. Undo of an event lists an entity's file only when the view's sight holds that entity's change or its line names it: those a seen firing names are its witnesses, not changed. `puzzle reveal` shows it to those there now. A puzzle made before puzzles had a place is the whole party's. A telling does not pass a puzzle on yet.
 - A **GM-only puzzle** is in no player view until it is revealed; its changes take `--gm`, and without it its id answers as no puzzle.
 
 ## Undo

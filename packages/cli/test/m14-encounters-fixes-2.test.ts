@@ -22,14 +22,14 @@ const campaign = () => {
 const STUDY =
   '---\nbardo: activity\nid: study\nname: "Study"\ncheck: notice\nevery: day\nresults:\n  - success: self stress +1d4\n  - clue: self stress +1\n---\n';
 
-/** The party's undo reply after `cmd`, a public consequence at the mill firing unseen on the way. */
-const undoAfter = async (cmd: readonly string[]) => {
+/** The party's undo reply after `cmd`, a public consequence firing on the way (at the mill, unseen, by default). */
+const undoAfter = async (cmd: readonly string[], at = "old-mill", wits = 0) => {
   const dir = campaign();
   await ok(dir, "module", "on", "downtime");
   writeFileSync(join(dir, "rules/study.md"), STUDY);
   await ok(dir, "check", "--accept");
   await ok(dir, "rules", "approve", "notice");
-  await ok(dir, "set", "hollis", "wits=0", "--gm");
+  await ok(dir, "set", "hollis", `wits=${wits}`, "--gm");
   await ok(dir, "counter", "hollis", "stress", "=0");
   await ok(dir, "add", "npc", "Far Man", "--at", "ford");
   await ok(
@@ -66,6 +66,165 @@ describe("P2-1: undo of a stand-in reads as undo of the command it stands in for
     expect(await undoAfter(["travel", "hollis", "--to", "square"])).toEqual(
       await undoAfter(["move", "hollis", "--to", "square"]),
     );
+  });
+});
+
+describe("review m14 round 3 P1-1: a firing the party sees names no entity file", () => {
+  it("an NPC's downtime under a firing at the inn undoes as time advance, whatever his GM-only roll did", async () => {
+    const advance = await undoAfter(["time", "advance", "1d"], "lantern-inn");
+    expect(
+      await undoAfter(
+        ["downtime", "hollis", "study", "--for", "1d"],
+        "lantern-inn",
+        20,
+      ),
+    ).toEqual(advance);
+    expect(
+      await undoAfter(
+        ["downtime", "hollis", "study", "--for", "1d"],
+        "lantern-inn",
+        -20,
+      ),
+    ).toEqual(advance);
+    expect(advance.join("\n")).not.toMatch(
+      /Restored: .*Hollis\b(?!,)|"id":"hollis","name":"Hollis","path"/,
+    );
+  });
+});
+
+describe("review m14 round 3 P2-1: one presence rule for puzzles", () => {
+  it("hints written where nobody stands reach no reply; an answer from afar is refused", async () => {
+    const dir = campaign();
+    await ok(dir, "module", "on", "puzzles");
+    await ok(
+      dir,
+      "puzzle",
+      "add",
+      "well",
+      "The well lock asks for a metal",
+      "--solution",
+      "rust",
+      "--at",
+      "ford",
+    );
+    await ok(dir, "puzzle", "hint", "add", "well", "It is red");
+    const far = await bardoIn(
+      dir,
+      "puzzle",
+      "attempt",
+      "well",
+      "iron",
+      "--by",
+      "wren",
+      "--json",
+    );
+    expect((far.json?.error as { code?: string } | undefined)?.code).toBe(
+      "NOT_TOGETHER",
+    );
+    await ok(dir, "travel", "wren", "--to", "ford");
+    const here = await ok(
+      dir,
+      "puzzle",
+      "attempt",
+      "well",
+      "iron",
+      "--by",
+      "wren",
+      "--json",
+    );
+    expect(here.json?.data).toMatchObject({
+      puzzleHints: ["It is red"],
+      puzzleAttempts: 1,
+    });
+    // Tamsin, at the inn, perceived none of it
+    expect(
+      (await ok(dir, "puzzle", "--as", "tamsin", "--json")).json?.data,
+    ).toEqual({ puzzleList: [] });
+  });
+  it("one who joins the party where the puzzle is comes upon all of it at its next event", async () => {
+    const dir = campaign();
+    await ok(dir, "module", "on", "puzzles");
+    await ok(
+      dir,
+      "puzzle",
+      "add",
+      "well",
+      "The well lock asks for a metal",
+      "--solution",
+      "rust",
+      "--at",
+      "ford",
+    );
+    await ok(dir, "puzzle", "hint", "add", "well", "It is red");
+    await ok(dir, "add", "character", "Pip", "--at", "ford");
+    const r = await ok(
+      dir,
+      "puzzle",
+      "hint",
+      "add",
+      "well",
+      "It flakes",
+      "--json",
+    );
+    expect(r.json?.data).toMatchObject({
+      puzzleHints: ["It is red", "It flakes"],
+    });
+    expect(
+      (await ok(dir, "puzzle", "--as", "pip", "--json")).json?.data,
+    ).toMatchObject({
+      puzzleList: [
+        { puzzleId: "well", puzzleHints: ["It is red", "It flakes"] },
+      ],
+    });
+  });
+  it("the party's reply to an arrival names the puzzle there", async () => {
+    const dir = campaign();
+    await ok(dir, "module", "on", "puzzles");
+    await ok(
+      dir,
+      "puzzle",
+      "add",
+      "well",
+      "The well lock asks for a metal",
+      "--solution",
+      "rust",
+      "--at",
+      "ford",
+    );
+    const t = await ok(dir, "travel", "wren", "tamsin", "--to", "ford");
+    expect(t.stdout).toContain(
+      "A puzzle here (well): The well lock asks for a metal",
+    );
+  });
+  it("reveal --at refuses a place other than the puzzle's", async () => {
+    const dir = campaign();
+    await ok(dir, "module", "on", "puzzles");
+    await ok(
+      dir,
+      "puzzle",
+      "add",
+      "vault",
+      "A vault door.",
+      "--solution",
+      "nine",
+      "--gm",
+      "--at",
+      "ford",
+    );
+    const r = await bardoIn(
+      dir,
+      "puzzle",
+      "reveal",
+      "vault",
+      "--at",
+      "lantern-inn",
+      "--json",
+    );
+    expect((r.json?.error as { code?: string } | undefined)?.code).toBe(
+      "USAGE",
+    );
+    const n = await bardoIn(dir, "puzzle", "reveal", "vault", "--json");
+    expect(JSON.stringify(n.json)).toContain("comes before nobody by itself");
   });
 });
 

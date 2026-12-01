@@ -237,6 +237,9 @@ const step = fc.oneof(
     kind: fc.constant("downtime" as const),
     who: fc.constantFrom("wren", "tamsin", "hollis"),
   }),
+  // review m14 round 3 P1-1: Hollis's day of a costless activity whose only result is a success:
+  // his file changes only when his GM-only roll succeeds
+  fc.constant({ kind: "nap" as const }),
   // M14: an answer tried on the public puzzle (one neither twin's solution takes), and a hint
   fc.record({
     kind: fc.constant("attempt" as const),
@@ -508,6 +511,8 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
       ];
     case "downtime":
       return ["downtime", s.who, "drill", "--for", "1d"];
+    case "nap":
+      return ["downtime", "hollis", "nap", "--for", "1d"];
     case "attempt":
       return [
         "puzzle",
@@ -843,6 +848,10 @@ const setup = async (r: Run, mixed: boolean, second = false) => {
   writeFileSync(
     join(r.dir, "rules/drill.md"),
     "---\nbardo: activity\nid: drill\ncheck: notice\nevery: day\ncost:\n  - self rations -1\nresults:\n  - success: self knack +1d2\n  - clue: self gains focused for 1d\n  - nothing: self gains weary for 1h\n---\n",
+  );
+  writeFileSync(
+    join(r.dir, "rules/nap.md"),
+    "---\nbardo: activity\nid: nap\ncheck: notice\nevery: day\nresults:\n  - success: self knack +1\n---\n",
   );
   await must("module", "on", "downtime");
   await must("check", "--accept");
@@ -1713,6 +1722,15 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after({ kind: "travel", to: "old-mill" }, { kind: "encgm" }),
       plain(UNDO),
       plain({ kind: "travel", to: "old-mill" }),
+      plain(UNDO),
+    ],
+  ],
+  // review m14 round 3 P1-1: a public consequence due at the party's place fires in front of them
+  // during Hollis's costless day, which changes his file in the second twin alone, and its undo
+  [
+    [
+      plain({ kind: "schedule", delay: "20m" }),
+      after({ kind: "nap" }, { kind: "hollisw" }),
       plain(UNDO),
     ],
   ],

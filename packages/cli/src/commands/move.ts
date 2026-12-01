@@ -7,9 +7,12 @@ import {
   legChecks,
   type MoveView,
   moveView,
+  PARTY_VIEWER,
   type Plan,
   type Refusal,
+  readLine,
   seenMoveReply,
+  storedSight,
   type TravelOutput,
   type TravelView,
   travelView,
@@ -83,6 +86,47 @@ const unseenMove = (
     } satisfies UnseenReply;
   });
 
+/**
+ * The puzzles the party came upon by this move or journey (module puzzles), from its sight of the
+ * event alone: what lets the GM narrate them without asking (review m14 round 3 P3-2).
+ */
+const puzzlesMetIn = (
+  store: Store,
+  party: readonly string[],
+  seq: number,
+  lens: Lens,
+) =>
+  Effect.gen(function* () {
+    const { events } = yield* store.logs;
+    const e = events.lines.find((x) => x.seq === seq);
+    const sight = e ? storedSight(e, PARTY_VIEWER, party) : null;
+    const met = (sight?.facts ?? []).flatMap((f) =>
+      f.holder.startsWith("puzzle:") &&
+      f.key === "text" &&
+      typeof f.after === "string"
+        ? [
+            {
+              puzzleId: f.holder.slice("puzzle:".length),
+              puzzleText: readLine(f.after, lens),
+            },
+          ]
+        : [],
+    );
+    return met.length ? { puzzlesMet: met } : {};
+  });
+
+type PuzzlesMet = {
+  readonly puzzlesMet?: readonly { puzzleId: string; puzzleText: string }[];
+};
+
+/** The reply's lines for the puzzles the party came upon. */
+const puzzleLines = (d: {
+  readonly puzzlesMet?: readonly { puzzleId: string; puzzleText: string }[];
+}) =>
+  (d.puzzlesMet ?? []).map(
+    (p) => `A puzzle here (${p.puzzleId}): ${p.puzzleText}`,
+  );
+
 export const move = Command.make(
   "move",
   {
@@ -144,11 +188,14 @@ export const move = Command.make(
           data:
             seen ??
             withTicks(
-              moveView(
-                { ...r.plan.output, fired: shown(r.plan.output.fired) },
-                lens,
-                knew,
-              ),
+              {
+                ...moveView(
+                  { ...r.plan.output, fired: shown(r.plan.output.fired) },
+                  lens,
+                  knew,
+                ),
+                ...(yield* puzzlesMetIn(store, config.party, r.seq, lens)),
+              },
               yield* tickLinesIn(store, lens, r.seq),
             ),
           warnings: [...r.plan.warnings, ...warnings],
@@ -160,8 +207,9 @@ export const move = Command.make(
                   ...firedLines(d),
                   ...(d.clockTicks ?? []),
                   ...endedLines(d),
+                  ...puzzleLines(d),
                 ].join("\n"),
-        } satisfies Shown<Ticks<MoveView> | UnseenReply>;
+        } satisfies Shown<Ticks<MoveView & PuzzlesMet> | UnseenReply>;
       }),
     ),
 ).pipe(
@@ -264,6 +312,7 @@ export const travel = Command.make(
                   knew,
                 ),
                 ...encountersShown(r.plan.output, lens, calendar),
+                ...(yield* puzzlesMetIn(store, config.party, r.seq, lens)),
               },
               yield* tickLinesIn(store, lens, r.seq),
             ),
@@ -286,10 +335,12 @@ export const travel = Command.make(
               ...(d.clockTicks ?? []),
               ...endedLines(d),
               ...encounterLines(d),
+              ...puzzleLines(d),
             ].join("\n");
           },
         } satisfies Shown<
-          Ticks<TravelView & { encounters?: EncounterView }> | UnseenReply
+          | Ticks<TravelView & { encounters?: EncounterView } & PuzzlesMet>
+          | UnseenReply
         >;
       }),
     ),
