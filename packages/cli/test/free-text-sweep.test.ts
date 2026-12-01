@@ -218,10 +218,27 @@ const NO_FREE_TEXT: readonly string[] = [
   "player remove <name>",
   "handout <player>",
   "handout --file",
+  // M14: exploration names places, characters, kinds of weather, spans and a picture's file
+  "exit <from>",
+  "exit <to>",
+  "hide <place>",
+  "discover <way-or-place>",
+  "discover --by",
+  "route <ids>",
+  "route --to",
+  "route --by",
+  "weather --at",
+  "weather set <kind>",
+  "weather set --at",
+  "weather set --for",
+  "map --as",
+  "map --svg",
 ];
 
 /** Text the party may read by design, each with why. Some are also swept, in their GM-only form. */
 const PUBLIC: Readonly<Record<string, string>> = {
+  "discover --reason":
+    "a party character's own discovery shows the reason, as their own move does; an NPC's is swept",
   "init --name": "the campaign's name, chosen with the player",
   "setup answer <answer>": "the player's own answer in session zero",
   "setup ask <question>": "a session-zero question put to the player",
@@ -491,6 +508,56 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
       seen: true,
       before: [["xp", "hollis", "2"]],
       args: ["advance", "hollis", "--reason", "<T>"],
+    },
+  ],
+  "exit --reason": [
+    {
+      name: "a way added where the party stands: its line shows, its reason does not",
+      seen: true,
+      args: [
+        "exit",
+        "lantern-inn",
+        "old-mill",
+        "--minutes",
+        "30",
+        "--reason",
+        "<T>",
+      ],
+    },
+    {
+      name: "a hidden way, which nobody sees",
+      before: [["module", "on", "exploration"]],
+      args: [
+        "exit",
+        "lantern-inn",
+        "ford",
+        "--minutes",
+        "9",
+        "--gm",
+        "--reason",
+        "<T>",
+      ],
+    },
+  ],
+  "hide --reason": [
+    {
+      name: "a place made secret, which nobody sees",
+      before: [
+        ["module", "on", "exploration"],
+        ["add", "place", "The Moor", "--id", "moor"],
+      ],
+      args: ["hide", "moor", "--reason", "<T>"],
+    },
+  ],
+  "discover --reason": [
+    {
+      name: "an NPC's discovery in front of the party: its line shows, its reason does not",
+      seen: true,
+      before: [
+        ["module", "on", "exploration"],
+        ["exit", "lantern-inn", "ford", "--minutes", "9", "--gm"],
+      ],
+      args: ["discover", "ford", "--by", "hollis", "--reason", "<T>"],
     },
   ],
   "pause --reason": [

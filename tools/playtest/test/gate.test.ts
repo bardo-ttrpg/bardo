@@ -69,6 +69,11 @@ describe("the class of every assertion", () => {
       "deep-world-faith": "agent",
       "deep-world-jump": "agent",
       "deep-world-same": "bardo",
+      // M14: exploration: Bardo's, but the goals
+      "hidden-way-hidden": "bardo",
+      "weather-timed": "bardo",
+      "supplies-spent": "bardo",
+      "explore-covered": "agent",
       "npc-routine": "agent",
       travelled: "agent",
       "rules-drafted": "agent",

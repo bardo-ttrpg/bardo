@@ -110,10 +110,10 @@ interface Header {
   >;
 }
 
-const BLOCKS = new Set(["levels", "stats", "counters", "facts"]);
+const BLOCKS = new Set(["levels", "stats", "counters", "facts", "spend"]);
 
 /** The header's `key: value` lines and its `key:` blocks of `  - ` items. */
-function headerOf(
+export function headerOf(
   text: string,
 ): { ok: true; header: Header } | { ok: false; issue: string; line?: number } {
   if (utf8Length(text) > MAX_RULE_FILE_BYTES)

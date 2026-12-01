@@ -44,6 +44,7 @@ import {
   ruleKindOf,
 } from "../rules/growth.ts";
 import { parseRuleFile, ruleApproval } from "../rules/rule.ts";
+import { parseSupplies, SUPPLIES_ISSUE_TEXT } from "../rules/supplies.ts";
 import { gmOnlyLines } from "../secrets.ts";
 import type { SeenEvent } from "../sight/sight.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
@@ -82,6 +83,7 @@ import { silentForms } from "../world/naming.ts";
 import { goodsLacking, PACK_PATH, packIssueText } from "../world/pack.ts";
 import { readWorld } from "../world/reader.ts";
 import { routineOf } from "../world/routineText.ts";
+import { isRouteKind } from "../world/structure.ts";
 import {
   GEOGRAPHY_PATH,
   HISTORY_PATH,
@@ -451,26 +453,47 @@ export function checkCampaign(input: CheckInput): CheckReport {
 
   const recorded = recordedApprovals(input.events.lines);
   const ruleIds = new Set<string>();
-  const growthFiles = { advancement: 0 };
+  const growthFiles = { advancement: 0, supplies: 0 };
   for (const f of files) {
     const m = /^rules\/([^/]+)\.md$/.exec(f.path);
     if (!m) continue;
     const kind = ruleKindOf(f.text);
-    if (kind === "advancement" || kind === "creation") {
+    if (kind === "advancement" || kind === "creation" || kind === "supplies") {
       const g =
         kind === "advancement"
           ? parseAdvancement(f.text)
-          : parseCreation(f.text);
+          : kind === "creation"
+            ? parseCreation(f.text)
+            : parseSupplies(f.text);
       if (!g.ok)
         err(
           "BAD_RULE",
-          `The ${kind} rule does not read: ${GROWTH_ISSUE_TEXT[g.issue] ?? g.issue} [${g.issue}]${g.line ? ` (line ${g.line})` : ""}.`,
+          `The ${kind} rule does not read: ${GROWTH_ISSUE_TEXT[g.issue] ?? SUPPLIES_ISSUE_TEXT[g.issue] ?? g.issue} [${g.issue}]${g.line ? ` (line ${g.line})` : ""}.`,
           f.path,
         );
       else if (g.rule.id !== m[1])
         warn(
           "ID_MISMATCH",
           `The file name does not match its id${at(f.text, /^id:/)}.`,
+          f.path,
+        );
+      // the stock the supplies are counters of: a thing or a character there is
+      if (
+        g.ok &&
+        "stock" in g.rule &&
+        kindOf(g.rule.stock) !== "thing" &&
+        kindOf(g.rule.stock) !== "character" &&
+        kindOf(g.rule.stock) !== "npc"
+      )
+        warn(
+          "UNKNOWN_REFERENCE",
+          `The supplies rule's stock names no thing or character${at(f.text, /^stock:/)}: no journey spends any.`,
+          f.path,
+        );
+      if (kind === "supplies" && growthFiles.supplies++ === 1)
+        err(
+          "BAD_RULE",
+          "A campaign has one supplies rule: this is a second one. Merge them, or remove one.",
           f.path,
         );
       if (kind === "advancement" && growthFiles.advancement++ === 1)
@@ -768,6 +791,17 @@ export function checkCampaign(input: CheckInput): CheckReport {
         MARKETS_PATH,
       );
   }
+  for (const e of entities.values())
+    if (
+      e.header.exits.some(
+        (x) => x.kind !== undefined && !isRouteKind(pack, x.kind),
+      )
+    )
+      warn(
+        "UNKNOWN_WAY_KIND",
+        "An exit names a kind of way the world pack's routes do not hold, so it travels as an exit of no kind.",
+        e.path,
+      );
   for (const e of entities.values()) {
     const r = e.header.routine;
     if (!r) continue;

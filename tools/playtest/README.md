@@ -5,7 +5,7 @@ Drives a coding agent through a scripted game against a fresh campaign, then che
 ## Run it
 
 ```sh
-pnpm playtest --agent claude|codex|opencode|antigravity|grok|scripted --script core-10|rules-10|world-10|setup-24xx|session-zero|modules|tables|effects|story|people|players|deepworld [--model <m>] [--runs N] [--turns N] [--timeout <s>]
+pnpm playtest --agent claude|codex|opencode|antigravity|grok|scripted --script core-10|rules-10|world-10|setup-24xx|session-zero|modules|tables|effects|story|people|players|explore|deepworld [--model <m>] [--runs N] [--turns N] [--timeout <s>]
 pnpm playtest --matrix [...]          # every agent x script (see "The matrix")
 pnpm playtest --regrade <run-dir>...  # the assertions again on saved runs (see "Re-grade")
 ```

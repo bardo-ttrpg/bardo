@@ -8,6 +8,7 @@ import {
   seasonAt,
   toDate,
 } from "../time/calendar.ts";
+import { type SetWeather, setWeatherAt } from "../travel/skies.ts";
 import type { Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 import type { AtlasDoc } from "./atlas.ts";
@@ -101,8 +102,33 @@ export interface WeatherNow {
   readonly travelPercent: number;
 }
 
-/** Today's weather at a place. A place off the world map is mild, in the world's own seed. */
+/**
+ * The weather at a place at a minute: the one reader (scene's world line, world, the GM's report
+ * and forecast, route, move and travel; review m14 P2-4). What the GM set there (`bardo weather
+ * set`, the engine's `weather`) holds over the world's own; without either, none is known (fair).
+ */
 export function weatherAt(
+  w: WorldData,
+  set: readonly SetWeather[] | undefined,
+  placeId: string,
+  minute: number,
+): WeatherNow | null {
+  const kind = setWeatherAt(set, placeId, minute);
+  if (kind !== null) {
+    const def = Object.hasOwn(w.pack.weather.kinds, kind)
+      ? w.pack.weather.kinds[kind]
+      : undefined;
+    return {
+      name: kind,
+      text: def?.text ?? weatherText(kind, w.pack),
+      travelPercent: def?.speed ?? 100,
+    };
+  }
+  return generatedWeather(w, placeId, minute);
+}
+
+/** The generated world's weather at a place. A place off the world map is mild, in the world's own seed. */
+function generatedWeather(
   w: WorldData,
   placeId: string,
   minute: number,
@@ -228,11 +254,12 @@ export function worldLine(
   entities: ReadonlyMap<string, Entity>,
   placeId: string,
   minute: number,
+  set: readonly SetWeather[] | undefined,
 ): WorldLine | null {
   if (!hasWorld(w)) return null;
   return {
     place: placeId,
-    weather: weatherAt(w, placeId, minute),
+    weather: weatherAt(w, set, placeId, minute),
     festival: festivalAt(w, minute)?.name ?? null,
     prices: pricesAt(w, placeId, minute),
     present: presentByRoutine(entities, w.calendar, placeId, minute),
@@ -335,6 +362,7 @@ export function gmReport(
   entities: ReadonlyMap<string, Entity>,
   partyPlaces: readonly string[],
   minute: number,
+  set: readonly SetWeather[] | undefined,
 ) {
   const geo = w.geography?.places ?? [];
   const nameOf = (id: string) =>
@@ -414,7 +442,12 @@ export function gmReport(
       ? []
       : Array.from({ length: 7 }, (_, i) => ({
           day: day + i + 1,
-          weather: weatherAt(w, here, (day + i) * minutesPerDay(w.calendar)),
+          weather: weatherAt(
+            w,
+            set,
+            here,
+            (day + i) * minutesPerDay(w.calendar),
+          ),
         }));
   const npcs = [...entities.values()]
     .filter((e) => e.header.kind === "npc")

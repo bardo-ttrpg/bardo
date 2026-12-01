@@ -124,4 +124,22 @@ describe("an older world", () => {
     ok(dir, "module", "off", "world");
     expect(fails(dir, "world", "npc", "anything")).toBe("MODULE_OFF");
   });
+
+  it("check warns UNKNOWN_WAY_KIND for an exit whose kind the pack lacks", () => {
+    const dir = campaign();
+    const p = join(dir, "places/square.md");
+    writeFileSync(
+      p,
+      readFileSync(p, "utf8").replace(
+        /( {2}- [a-z-]+: \d+)\n/,
+        "$1 wormhole\n",
+      ),
+    );
+    const r = bardoBin(dir, ["check", "--json"]).json as unknown as {
+      data: { warnings?: { code: string }[] };
+      warnings?: { code: string }[];
+    };
+    const codes = JSON.stringify(r);
+    expect(codes).toContain("UNKNOWN_WAY_KIND");
+  });
 });

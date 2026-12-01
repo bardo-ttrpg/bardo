@@ -86,30 +86,6 @@ export function weatherOn(
   };
 }
 
-export function forecast(
-  regionId: string,
-  placeId: string,
-  fromDay: number,
-  days: number,
-  climate: Climate,
-  pack: WorldPack,
-):
-  | { ok: true; days: Weather[] }
-  | {
-      ok: false;
-      code: "BAD_DAY" | "BAD_CLIMATE" | "BAD_ID" | "TOO_MANY_DAYS";
-    } {
-  if (!Number.isInteger(days) || days < 1 || days > MAX_FORECAST_DAYS)
-    return { ok: false, code: "TOO_MANY_DAYS" };
-  const out: Weather[] = [];
-  for (let i = 0; i < days; i++) {
-    const r = weatherOn(regionId, placeId, fromDay + i, climate, pack);
-    if (!r.ok) return r;
-    out.push(r.weather);
-  }
-  return { ok: true, days: out };
-}
-
 /** Plain words for a day's weather (the pack's text; an unknown kind reads as the first kind's). */
 export const weatherText = (kind: string, pack: WorldPack): string =>
   (Object.hasOwn(pack.weather.kinds, kind)

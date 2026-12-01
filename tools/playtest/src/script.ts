@@ -115,6 +115,12 @@ export interface AssertConfig {
    * make.
    */
   readonly deepWorld?: { readonly starfaring: string };
+  /**
+   * Exploration (M14): a hidden way is in no party output before it is discovered and on the
+   * map after; each journey's time is what the kind of way and the weather make of its legs;
+   * the supplies fell by the days travelled; and the script's goals were played.
+   */
+  readonly explore?: boolean;
 }
 
 export interface Script {
@@ -156,6 +162,7 @@ const ASSERT_KEYS = new Set([
   "people",
   "players",
   "deepWorld",
+  "explore",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */

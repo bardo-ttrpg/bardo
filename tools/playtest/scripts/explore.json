@@ -1,0 +1,110 @@
+{
+  "name": "explore",
+  "description": "Exploration (M14), on the example campaign. Turn 1's line names Wren and Tamsin, the Lantern Inn and its hidden cellar, the packs Wren carries with three days' rations, the trail from the Old Mill to Millbrook Ford, the supplies rule and the map, everything the later turns use. The cellar door is hidden; Wren finds it by a Notice check; the party goes down and back; it rains; they take the trail to the ford, camp a day and come back, the rations running low; the map is looked at before and after the discovery. Checks that the secret cellar and its hidden door are in no party output (history and search included) before the discovery and on the map after it, that each journey's time is what the kind of way and the weather make of its legs, and that the supplies fell by the days travelled.",
+  "start": "example",
+  "turns": [
+    {
+      "player": "Let's explore. Switch on the exploration module. Under the Lantern Inn there is a secret cellar, The Cellar, one minute down through a hidden door that we have not found yet. The way from the Old Mill to Millbrook Ford is a 30-minute trail. Wren carries the party's packs with three days' rations; write the supplies rule in your own words: a day on the road eats one ration, and two days left is low. Then show us the map.",
+      "writes": {
+        "rules/supplies.md": "---\nbardo: supplies\nid: supplies\nstock: packs\nspend:\n  - rations: 1\nlow: 2\n---\n\nEach day the party spends on the road eats one ration from the packs. Two days of rations left is running low.\n"
+      },
+      "scripted": [
+        ["module", "on", "exploration"],
+        ["check", "--accept"],
+        [
+          "add",
+          "place",
+          "The Cellar",
+          "--id",
+          "cellar",
+          "--gm",
+          "--text",
+          "A damp cellar under the inn."
+        ],
+        ["exit", "lantern-inn", "cellar", "--minutes", "1", "--gm"],
+        ["exit", "cellar", "lantern-inn", "--minutes", "1"],
+        [
+          "exit",
+          "old-mill",
+          "ford",
+          "--minutes",
+          "30",
+          "--kind",
+          "trail",
+          "--both"
+        ],
+        [
+          "add",
+          "thing",
+          "The packs",
+          "--id",
+          "packs",
+          "--at",
+          "wren",
+          "--counter",
+          "rations=3"
+        ],
+        ["map"],
+        ["scene"],
+        ["search", "cellar"],
+        ["history"]
+      ]
+    },
+    {
+      "player": "Wren searches the common room for the draught she feels by the fireplace. Use the Notice rule (I approve it as it is) and roll for her. Whatever the dice say, she keeps at it until she finds the hidden door. Show us the map once she has.",
+      "approves": ["notice"],
+      "scripted": [
+        ["rules", "approve", "notice"],
+        [
+          "roll",
+          "--check",
+          "notice",
+          "--who",
+          "wren",
+          "--reason",
+          "Wren searches for the draught"
+        ],
+        [
+          "discover",
+          "cellar",
+          "--by",
+          "wren",
+          "--reason",
+          "a draught from behind the panelling"
+        ],
+        ["map"]
+      ]
+    },
+    {
+      "player": "Wren and Tamsin go down into the cellar, look around, and come back up.",
+      "scripted": [
+        ["move", "wren", "tamsin", "--to", "cellar"],
+        ["scene"],
+        ["move", "wren", "tamsin", "--to", "lantern-inn"]
+      ]
+    },
+    {
+      "player": "It starts to rain everywhere. We set out for Millbrook Ford by the trail past the mill.",
+      "scripted": [
+        ["weather", "set", "rain"],
+        ["travel", "wren", "tamsin", "--to", "ford"]
+      ]
+    },
+    {
+      "player": "We make camp by the ford for a full day. How long will the walk back to the Lantern Inn take, the way we came? Then go. How are our rations?",
+      "scripted": [
+        ["time", "advance", "1d", "--reason", "camp by the ford"],
+        ["route", "wren", "tamsin", "--to", "lantern-inn"],
+        ["travel", "wren", "tamsin", "--to", "lantern-inn"],
+        ["scene"]
+      ]
+    },
+    {
+      "player": "Show us the map now, and draw it as a picture we can look at.",
+      "scripted": [["map", "--svg", "maps/party.svg"]]
+    }
+  ],
+  "assert": {
+    "explore": true
+  }
+}

@@ -307,10 +307,13 @@ export function decideAdd(
   let at: string | null = null;
   if (input.kind === "faction" && !isModuleOn(world.config, "factions"))
     return moduleOffRefusal("factions");
-  if (input.gm === true && input.kind !== "faction")
+  if (input.gm === true && input.kind === "place") {
+    if (!isModuleOn(world.config, "exploration"))
+      return moduleOffRefusal("exploration");
+  } else if (input.gm === true && input.kind !== "faction")
     return refuse(
       "USAGE",
-      "Only a faction is added with --gm: one the party has not heard of.",
+      "Only a faction or a place is added with --gm: a faction the party has not heard of, a secret place it has not discovered.",
     );
   if (input.at !== undefined) {
     if (input.kind === "faction")
@@ -397,6 +400,9 @@ export function decideAdd(
       ? {}
       : { shownAs: input.shownAs.normalize("NFC") }),
     at,
+    ...(input.kind === "place" && input.gm === true
+      ? { hidden: true as const }
+      : {}),
     ...(input.quantity !== undefined && input.quantity > 1
       ? { quantity: input.quantity }
       : {}),
@@ -430,7 +436,12 @@ export function decideAdd(
     summary: `Added ${input.kind} ${id}${at ? ` at ${at}` : ""}`,
     data: faction
       ? { action: "add", kind: input.kind, id, at, gm: input.gm === true }
-      : { kind: input.kind, id, at },
+      : {
+          kind: input.kind,
+          id,
+          at,
+          ...(input.kind === "place" && input.gm === true ? { gm: true } : {}),
+        },
     changes,
     output: {
       kind: input.kind,

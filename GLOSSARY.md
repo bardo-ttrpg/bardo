@@ -229,6 +229,40 @@ _Avoid_: random list, generator
 A yes-or-no question put to the dice at chosen odds when nobody at the table knows the answer; it answers yes, no, or either with an "and" or a "but".
 _Avoid_: fate roll, GM emulator
 
+## Exploration
+
+**Exit**:
+A way from one place to another, with how long it takes on foot in fair weather, and what kind of way it is (a road, a trail, a river) and what it crosses (a ford, a bridge, a ferry, a pass).
+_Avoid_: link, edge, path (a trail is one kind of exit)
+
+**Hidden way**:
+An exit no character knows of until one of them discovers it, such as a secret door.
+_Avoid_: secret exit, invisible exit
+
+**Secret place**:
+A place no character knows of until one of them discovers it; every way to it is hidden too.
+_Avoid_: hidden room, unknown location
+
+**Discovery**:
+A character finding a hidden way or a secret place. Everyone there comes to know it, and can tell others.
+_Avoid_: reveal (a reveal tells everyone), unlock
+
+**Route**:
+The ways a journey would take from one place to another, leg by leg, with how long each would take.
+_Avoid_: path, itinerary
+
+**Leg**:
+One exit travelled on a journey, from the place it leaves to the place it reaches.
+_Avoid_: step, segment
+
+**Supplies**:
+What the party carries to live on while travelling, such as rations or water, spent for each day on the road.
+_Avoid_: inventory, food (one kind of supply)
+
+**Map**:
+The places a character or the party knows and the ways between them they have seen, with how long each takes.
+_Avoid_: atlas, world map (the GM's whole map is the world's)
+
 ## Economy
 
 **Currency**:
