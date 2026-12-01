@@ -520,6 +520,19 @@ export async function playRun(
     ])
       memberViews[m].push((await bardo(args)).stdout);
   }
+  // M17: each lexicon spoken in, as `bardo lang --words` lists it
+  const lexicons: Record<string, string> = {};
+  for (const id of new Set(
+    jsonl(join(p.campaign, ".bardo", "events.jsonl")).flatMap((e: unknown) => {
+      const l = (e as { data?: { language?: unknown } })?.data?.language;
+      return typeof l === "string" ? [l] : [];
+    }),
+  )) {
+    const r = await bardo(["lang", id, "--words", "--gm"]);
+    const data = r.json?.data as { lexicon?: unknown } | undefined;
+    if (r.json?.ok === true && Array.isArray(data?.lexicon))
+      lexicons[id] = JSON.stringify(data.lexicon);
+  }
   const spotlightRun = await bardo(["spotlight"]);
   let spotlight: Exclude<Collected["spotlight"], undefined> = null;
   try {
@@ -593,6 +606,7 @@ export async function playRun(
     sceneViews,
     gmSceneViews,
     memberViews,
+    lexicons,
     spotlight,
     calls: jsonl(callsPath(p.campaign)).filter(
       (c: unknown): c is string[] =>

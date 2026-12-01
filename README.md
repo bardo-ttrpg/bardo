@@ -29,6 +29,11 @@ Your agent tells the story. Bardo takes care of everything else:
 - The spotlight: Bardo counts what each player's characters did this session and tells the agent who has had the least, so the quiet player gets a turn too.
 - Handouts: a note, a letter or a secret for one player alone. Only that player's characters learn what it says; the others see only that a handout was given.
 
+**Languages**
+
+- Each people in the world speaks its own language, with words built from its own sounds: a few hundred common words, the same every session. Ask for a phrase in it, for flavour.
+- Bardo knows who speaks what. When someone speaks a language your characters do not know, you hear that they spoke, and in which tongue if you know of it, but not a word of what they said. Once a character learns the language, they follow it.
+
 **Characters that grow**
 
 - Character creation by your rulebook's rules: Bardo rolls the dice in the open or checks your point buy, and lets you place your rolls where the rules allow.

@@ -42,6 +42,8 @@ export interface WorldPack {
   };
   /** The peoples `bardo name` names from (ADR 0001); a pack without them uses `names`. */
   readonly peoples?: Readonly<Record<string, People>>;
+  /** The name of a tongue every people speaks besides its own, such as "Common" (languages module). */
+  readonly common?: string;
   readonly terrains: Readonly<Record<string, TerrainDef>>;
   readonly regionTerrains: readonly string[];
   readonly subregionTerrains: readonly string[];
@@ -162,6 +164,7 @@ export function validatePack(raw: unknown): PackParse {
     "name",
     "names",
     "peoples",
+    "common",
     "terrains",
     "regionTerrains",
     "subregionTerrains",
@@ -265,6 +268,14 @@ export function validatePack(raw: unknown): PackParse {
   }
 
   if (raw.peoples !== undefined) validatePeoples(raw.peoples, bad, list);
+  if (raw.common !== undefined) {
+    if (!word(raw.common, 1, 40)) bad("common", "must be one short line");
+    if (isObj(raw.peoples) && Object.hasOwn(raw.peoples, "common"))
+      bad(
+        "peoples.common",
+        "is the common tongue's id: name the people otherwise",
+      );
+  }
 
   const goodNames: string[] = [];
   if (
@@ -770,10 +781,13 @@ function validatePeoples(
           "nicknames",
           "parent",
           "forms",
+          "tongue",
         ].includes(k)
       )
         bad(`${at}.${k}`, "is not a people field");
     if (!word(p.name, 1, 40)) bad(`${at}.name`, "must be one short line");
+    if (p.tongue !== undefined && !word(p.tongue, 1, 40))
+      bad(`${at}.tongue`, "must be one short line");
     const sound = p.sound;
     if (sound !== undefined) {
       if (!isObj(sound)) bad(`${at}.sound`, "must be an object");

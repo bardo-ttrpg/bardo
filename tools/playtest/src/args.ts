@@ -25,6 +25,7 @@ export const SCRIPTS = [
   "story",
   "people",
   "players",
+  "languages",
   "explore",
   "encounters",
 ] as const;

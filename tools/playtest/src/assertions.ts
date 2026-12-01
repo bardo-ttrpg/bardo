@@ -2,8 +2,12 @@
 // its logs and the agent's process did. Pure: they read a Collected record (collected.json in
 // each run folder), so recorded fixtures test them.
 import {
+  DEFAULT_PACK,
   gmOnlyProse,
   isStoryEvent,
+  languageOf,
+  languageSeed,
+  lexiconOf,
   MODULES,
   modulesOn,
   nameStamp,
@@ -26,6 +30,7 @@ import {
   ruleKindOf,
   SESSION_ZERO_PATH,
   travelLeg,
+  validatePack,
 } from "@bardo/core";
 import { findLeaks, type Leak, normalize, printedIn } from "./leaks.ts";
 import type { Approves, AssertConfig } from "./script.ts";
@@ -130,6 +135,8 @@ export interface Collected {
   readonly calls?: readonly (readonly string[])[];
   /** M12: each party member's own views at the end (history, scene and brief --as them). */
   readonly memberViews?: Readonly<Record<string, readonly string[]>>;
+  /** M17: each language spoken in, its lexicon as `bardo lang --words --gm --json` lists it. */
+  readonly lexicons?: Readonly<Record<string, string>>;
   /** M12: `bardo spotlight --json`'s data at the end; null when it refused. */
   readonly spotlight?: {
     readonly spotlightLines: readonly {
@@ -213,6 +220,12 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "limits-head-brief": "bardo",
   "spotlight-quieter": "bardo",
   "players-covered": "agent",
+  // M17: Bardo keeps the words of speech the party cannot follow out of its views, shows those of
+  // speech it can, and grows each lexicon from its seed and people; the agent's when it never
+  // spoke in a tongue (the results say so themselves)
+  "speech-unheard": "bardo",
+  "speech-heard": "bardo",
+  "lexicon-seeded": "bardo",
   // M14: Bardo keeps a hidden way out of the party's output until it is discovered, times each
   // leg by its way and weather, and spends the supplies by the days travelled; each is the
   // agent's when it never made the thing (the results say so themselves)
@@ -2018,6 +2031,109 @@ const runsPaused = (e: EventLine) =>
     e.data?.question === "limits");
 
 /**
+ * M17: languages. Speech recorded in a tongue no party member followed leaves its words out of
+ * every player view (the party's history and scene, each member's own); speech one of them
+ * followed shows them in the party's history; each lexicon is the one Bardo's own code grows
+ * from the campaign's seed and the people.
+ */
+function languagesAsserts(c: Collected): AssertionResult[] {
+  const live = liveEvents(c.events);
+  const said = live.filter(
+    (e) =>
+      e.command === "record" &&
+      typeof e.data?.language === "string" &&
+      typeof e.data?.text === "string",
+  );
+  const party = new Set(c.party);
+  const followed = (e: (typeof said)[number]) =>
+    Array.isArray(e.data?.understood) &&
+    e.data.understood.some((x: unknown) => party.has(String(x)));
+  const views = [
+    ...(c.playerViews ?? []),
+    ...(c.sceneViews ?? []),
+    ...Object.values(c.memberViews ?? {}).flat(),
+  ].map((v) => v.toLowerCase());
+  const lost = said.filter((e) => !followed(e));
+  const heard = said.filter(followed);
+  const words = (e: (typeof said)[number]) =>
+    String(e.data?.text).toLowerCase();
+  const out: AssertionResult[] = [];
+  out.push(
+    lost.length === 0
+      ? result(
+          "speech-unheard",
+          false,
+          "no speech was recorded in a tongue the party did not follow",
+          "agent",
+        )
+      : result(
+          "speech-unheard",
+          lost.every((e) => !views.some((v) => v.includes(words(e)))),
+          `${lost.length} line(s) in a tongue the party did not follow; ${lost.filter((e) => views.some((v) => v.includes(words(e)))).length} read in a player view`,
+        ),
+  );
+  out.push(
+    heard.length === 0
+      ? result(
+          "speech-heard",
+          false,
+          "no speech was recorded in a tongue a party member had learned",
+          "agent",
+        )
+      : result(
+          "speech-heard",
+          heard.every((e) =>
+            (c.playerViews ?? []).some((v) =>
+              v.toLowerCase().includes(words(e)),
+            ),
+          ),
+          `${heard.length} line(s) a party member followed`,
+        ),
+  );
+  const cfg = (() => {
+    try {
+      return parseConfig(c.files["bardo.json"] ?? "");
+    } catch {
+      return null;
+    }
+  })();
+  const packText = c.files["rules/world/pack.json"];
+  const pack = (() => {
+    if (packText === undefined) return DEFAULT_PACK;
+    try {
+      const v = validatePack(JSON.parse(packText));
+      return v.ok ? v.pack : null;
+    } catch {
+      return null;
+    }
+  })();
+  const ids = Object.keys(c.lexicons ?? {});
+  const wrong =
+    cfg === null || !cfg.ok || pack === null
+      ? ids
+      : ids.filter((id) => {
+          const l = languageOf(pack, id);
+          return (
+            l === undefined ||
+            JSON.stringify(lexiconOf(l, languageSeed(cfg.config))) !==
+              c.lexicons?.[id]
+          );
+        });
+  out.push(
+    ids.length === 0
+      ? result("lexicon-seeded", false, "no lexicon was listed", "agent")
+      : result(
+          "lexicon-seeded",
+          wrong.length === 0,
+          wrong.length
+            ? `not as seeded: ${wrong.join(", ")}`
+            : `${ids.join(", ")} as seeded`,
+        ),
+  );
+  return out;
+}
+
+/**
  * M12: players, safety and growth. Each is the agent's failure when it never made the thing
  * checked, Bardo's when what it made came out wrong.
  */
@@ -2480,6 +2596,7 @@ export function assertAll(c: Collected): AssertionResult[] {
   if (a.storyCovered) out.push(storyCovered(c));
   if (a.people) out.push(...peopleHidden(c), peopleCovered(c));
   if (a.players) out.push(...playersAsserts(c));
+  if (a.languages) out.push(...languagesAsserts(c));
   if (a.explore) out.push(...exploreAsserts(c));
   if (a.encounters) out.push(...encountersAsserts(c));
   if (a.sessionZero)

@@ -109,6 +109,12 @@ export interface AssertConfig {
    */
   readonly players?: boolean;
   /**
+   * Languages (M17): speech in a tongue no party member speaks leaves its words out of every
+   * player view, speech in one a party member has learned shows them, and each lexicon is the
+   * one its seed and people give.
+   */
+  readonly languages?: boolean;
+  /**
    * Exploration (M14): a hidden way is in no party output before it is discovered and on the
    * map after; each journey's time is what the kind of way and the weather make of its legs;
    * the supplies fell by the days travelled; and the script's goals were played.
@@ -160,6 +166,7 @@ const ASSERT_KEYS = new Set([
   "storyCovered",
   "people",
   "players",
+  "languages",
   "explore",
   "encounters",
 ]);

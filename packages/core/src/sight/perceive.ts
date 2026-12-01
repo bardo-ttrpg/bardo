@@ -26,6 +26,7 @@ import {
   nameStamp,
   visibleClaims,
 } from "../knowledge/knowledge.ts";
+import { decidesFollowing } from "../languages/speakers.ts";
 import type { DiceLine, EventLine, RollLine } from "../log/events.ts";
 import type { HeldChange } from "../log/heldChanges.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
@@ -1077,6 +1078,13 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
           : [],
       ),
     );
+  // who speaks what, as the view believes it: the facts the languages module reads
+  const tongueFacts = (e: Entity) =>
+    Object.fromEntries(
+      Object.entries(
+        believedFacts(e, lens.viewers, world.facts, world.claims),
+      ).filter(([k]) => decidesFollowing(k)),
+    );
   const byId = (a: Entity, b: Entity) => (a.header.id < b.header.id ? -1 : 1);
   const [viewer] = lens.viewers;
   const me =
@@ -1111,10 +1119,12 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
         )
         .map((e) => {
           const bonds = bondFacts(e);
+          const tongues = tongueFacts(e);
           return {
             ...ref(e),
             text: text(e.body),
             ...(Object.keys(bonds).length ? { bonds } : {}),
+            ...(Object.keys(tongues).length ? { tongues } : {}),
             ...held(e),
           };
         }),
