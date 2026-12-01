@@ -840,7 +840,12 @@ export class Run {
   }
 }
 
-const setup = async (r: Run, mixed: boolean) => {
+/**
+ * The --gm properties' setup. `market`: the inn is a market of a seeded world (M13); the
+ * unseen-detail twins leave it out, since a seed gives each place its own weather, and their
+ * twins' far routes are of one length only in the same weather.
+ */
+const setup = async (r: Run, mixed: boolean, market = true) => {
   const must = (...args: string[]) => r.must("setup", ...args);
   // M12: an advancement rule, there before Bardo's first change
   writeFileSync(
@@ -885,16 +890,18 @@ const setup = async (r: Run, mixed: boolean) => {
   thing("note", "rook-pack");
   mkdirSync(join(r.dir, "tables"), { recursive: true });
   file("tables/loot.md", starterTableText("items-gear", "loot") ?? "");
-  file(
-    "rules/world/markets.md",
-    "# World markets\n<!-- bardo:markets v1 -->\n\n## Settlements\n- lantern-inn | 3 | grain,wool | ore\n",
-  );
-  const cfgPath = join(r.dir, "bardo.json");
-  const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
-  writeFileSync(
-    cfgPath,
-    `${JSON.stringify({ ...cfg, world: { ...(cfg.world ?? {}), seed: "abcdef12" } }, null, 2)}\n`,
-  );
+  if (market) {
+    file(
+      "rules/world/markets.md",
+      "# World markets\n<!-- bardo:markets v1 -->\n\n## Settlements\n- lantern-inn | 3 | grain,wool | ore\n",
+    );
+    const cfgPath = join(r.dir, "bardo.json");
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+    writeFileSync(
+      cfgPath,
+      `${JSON.stringify({ ...cfg, world: { ...(cfg.world ?? {}), seed: "abcdef12" } }, null, 2)}\n`,
+    );
+  }
   // M14: hidden ways, travel by road and weather, and the map; a secret undercroft under the
   // inn, with a way up into it, that no one has discovered (review m14 round 3)
   await must("module", "on", "exploration");
@@ -2834,7 +2841,7 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       [a, "a"],
       [b, "b"],
     ] as const) {
-      await setup(r.seed(7), false);
+      await setup(r.seed(7), false, false);
       await unseenSetup(r, t);
     }
     expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);
