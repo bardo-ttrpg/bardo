@@ -52,7 +52,8 @@ const worldShow = (gm: boolean) =>
       const { map } = yield* store.entities;
       const w = yield* loadWorld(store, store.readRaw, { history: gm });
       const st = yield* store.state;
-      const clock = (parseEngine(st) ?? defaultEngine).clock;
+      const engine = parseEngine(st) ?? defaultEngine;
+      const { clock } = engine;
       const calendar = w.world.calendar;
       const date = {
         clock: clockView(clock, calendar),
@@ -72,7 +73,14 @@ const worldShow = (gm: boolean) =>
       }
       const standing = standingAt(map, calendar, clock);
       const here = placesOf(config.party, standing);
-      const places = worldLinesAt(w, standing, here, clock, lens);
+      const places = worldLinesAt(
+        w,
+        standing,
+        here,
+        clock,
+        lens,
+        engine.weather,
+      );
       const visited = visitedPlaces(
         (yield* store.logs).events.lines,
         config.party,
@@ -104,7 +112,7 @@ const worldShow = (gm: boolean) =>
             ].join("\n"),
         } satisfies Shown<typeof data>);
       }
-      const report = gmReport(w.world, map, here, clock);
+      const report = gmReport(w.world, map, here, clock, engine.weather);
       const nameOf = (id: string | null) =>
         id === null
           ? null

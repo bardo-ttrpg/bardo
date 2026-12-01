@@ -5,6 +5,7 @@ import { sightLogOf } from "../sight/perceive.ts";
 import type { SeenEvent } from "../sight/sight.ts";
 import type { Lens } from "../views/lens.ts";
 import { perceivedBy, placeOf } from "../world/perception.ts";
+import { exitsSeen, wayKnowledge } from "../world/ways.ts";
 import type { Entity } from "../world.ts";
 import type { EventContext } from "./history.ts";
 
@@ -59,12 +60,14 @@ function knownness(world: KnownWorld, lens: Lens) {
     if (entities.has(id)) known.add(id);
   };
   const exits = new Set<string>();
+  // a hidden way, and a secret place, only once a viewer discovered it (world/ways.ts)
+  const ways = wayKnowledge(world.claims, lens.viewers);
   for (const v of lens.viewers) {
     add(v);
     const me = entities.get(v);
     const at = me ? placeOf(me, entities) : null;
     if (at === null) continue;
-    for (const x of entities.get(at)?.header.exits ?? [])
+    for (const x of exitsSeen(entities, entities.get(at), ways))
       if (entities.has(x.to)) exits.add(x.to);
   }
   // what a viewer perceives now: where they stand, the people there, what lies there and what

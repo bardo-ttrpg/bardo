@@ -93,6 +93,18 @@ export const NEWLY_RESERVED: readonly string[] = [
   "remove",
   "create",
   "placeable",
+  // M14: exploration (the kinds of way and crossings, discovery, the map and the route)
+  "road",
+  "trail",
+  "river",
+  "ford",
+  "bridge",
+  "ferry",
+  "pass",
+  "discover",
+  "hide",
+  "route",
+  "map",
 ];
 
 const words = (...lines: readonly string[]) =>
@@ -271,6 +283,31 @@ export const MODULES: readonly ModuleSpec[] = [
     words: words(
       "player players spotlight handout playeraction playername playerid playscharacters",
       "playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno",
+    ),
+  },
+  {
+    id: "exploration",
+    name: "Exploration",
+    goodFor:
+      "Good for journeys, wilderness and dungeons: hidden ways and secret places the party discovers, travel slowed by the kind of road and the weather, supplies spent on the road, and a map of what the party knows.",
+    commands: ["discover", "hide", "map", "weather", "weather set"],
+    events: ["discover/*", "hide/*", "weather/*"],
+    views: [
+      "route and travel: the kind of way, crossings and the weather in each leg's time",
+      "scene and travel: a warning when supplies run low",
+    ],
+    guide: "exploration",
+    errors: [
+      "HIDDEN_WAY",
+      "NOTHING_HIDDEN",
+      "PARTY_KNOWS",
+      "NOT_SVG",
+      "UNKNOWN_WEATHER",
+    ],
+    words: words(
+      "road trail river ford bridge ferry pass discover hide route map",
+      "waykind waycrossing wayback weatherunknown weatherdays supplyspent supplystock supplydays",
+      "foundway foundplace learnedby mapplaces mapways maphere mapvisited mapsvg",
     ),
   },
   {

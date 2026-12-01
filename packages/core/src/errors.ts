@@ -228,6 +228,26 @@ export const ERROR_CODES = {
     "refusal",
     "A leg of the route has no time. Set its minutes on the exit (place-id: minutes), then travel.",
   ],
+  HIDDEN_WAY: [
+    "refusal",
+    "That way is hidden, and a party character who would take it has not discovered it. This is the GM's refusal (--gm-reply): the party's reads as no such way. Discover it first (bardo discover, after a check), tell them of it, or move --force --reason for story fiat. NPCs may take any hidden way.",
+  ],
+  NOTHING_HIDDEN: [
+    "refusal",
+    "There is nothing hidden there to discover: the way or place is in plain sight, or they know it already.",
+  ],
+  PARTY_KNOWS: [
+    "refusal",
+    "The party has seen that way or place already, so it cannot be hidden from them now. Hide only what no party character has seen.",
+  ],
+  NOT_SVG: [
+    "refusal",
+    "bardo map --svg writes only a .svg file inside the campaign folder (not in .bardo/), and never over a file that is not an SVG.",
+  ],
+  UNKNOWN_WEATHER: [
+    "refusal",
+    "That weather is not one of the world pack's kinds of weather: the refusal lists them.",
+  ],
   NOT_HERE: [
     "refusal",
     "A combatant is not at the fight's place, or a newcomer to fight join is not where someone in the fight stands. Move them first, or use fight start or fight join --force --reason for story fiat.",

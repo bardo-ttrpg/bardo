@@ -36,7 +36,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Only what your game needs**
 
-- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, fights with a turn order, the world's factions, the players at your table, and an oracle for solo play.
+- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, fights with a turn order, the world's factions, the players at your table, exploration (hidden ways, travel by road and weather, supplies and the map), and an oracle for solo play.
 - Session zero lists each module with what it is good for; you can switch one on or off at any time (`bardo module on world`), and switching one off keeps its files.
 - The agent's guide covers only the core and the modules that are on, and keeps your own notes when Bardo writes it again.
 - Campaigns made before modules keep everything they had, and Bardo upgrades them by itself. A module added later starts off.
@@ -47,6 +47,13 @@ Your agent tells the story. Bardo takes care of everything else:
 - Bonds: how someone feels about someone, from hostile to devoted, with a short note. You see a bond change when you are there to see it, and learn the rest the way you learn anything else.
 - Factions (a module): guilds, cults and houses, who belongs to which, spies included, what each thinks of the party, and what they are working toward. A spy looks like anyone else until you find them out.
 - Progress clocks: a count of segments toward something, like a ritual or a rival's plan. A clock can count down with time ("the ritual completes in 6 days"), and a GM clock stays hidden.
+
+**Exploration**
+
+- Secret doors and hidden places (a module): a way or a place the party has not found stays off every view, route and map until a character discovers it, usually by a check. Whoever is there learns it, and can tell the others.
+- Travel that feels the road and the weather: a trail is slower than a road, a river faster, a ford or a ferry costs time, and rain or a storm slows them all. `bardo route` plans a journey before you set out, by the weather you can see.
+- Supplies: rations, water or whatever your rules count, spent for each day on the road, with a warning when they run low. What going hungry does is your rules' call.
+- A map of what the party knows: the places it has been and heard of, the ways it has seen and how long they take, as text or as a picture you can open.
 
 **A story with a purpose**
 

@@ -5,6 +5,7 @@ import { brief, searchCommand } from "./commands/brief.ts";
 import { check } from "./commands/check.ts";
 import { clock } from "./commands/clock.ts";
 import { condition, counter } from "./commands/counter.ts";
+import { discover, exit, hide, route, weather } from "./commands/explore.ts";
 import { faction } from "./commands/faction.ts";
 import { fight } from "./commands/fight.ts";
 import { advance, create, xp } from "./commands/growth.ts";
@@ -12,6 +13,7 @@ import { guide } from "./commands/guide.ts";
 import { history } from "./commands/history.ts";
 import { init } from "./commands/init.ts";
 import { learn } from "./commands/learn.ts";
+import { map } from "./commands/map.ts";
 import { module } from "./commands/module.ts";
 import { move, travel } from "./commands/move.ts";
 import { name } from "./commands/name.ts";
@@ -60,6 +62,12 @@ export const command = bardo.pipe(
     time,
     move,
     travel,
+    route,
+    exit,
+    hide,
+    discover,
+    weather,
+    map,
     fight,
     counter,
     condition,
