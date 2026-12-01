@@ -54,6 +54,8 @@ const M14_WORDS =
 
 // The words M16 (the world moves on its own) added: its commands, the overrule mark, the world log.
 const M16_WORDS = "tick overrule overruled worldlog";
+// The words M17 (a deep world) added: each moon's phase in the date.
+const M17_WORLD_WORDS = "moons";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
@@ -70,6 +72,7 @@ describe("protocol words", () => {
         ...M15_WORDS.split(" "),
         ...M17_WORDS.split(" "),
         ...M14_WORDS.split(" "),
+        ...M17_WORLD_WORDS.split(" "),
         ...M14_ENCOUNTERS_WORDS.split(" "),
         ...M16_WORDS.split(" "),
       ].sort(),

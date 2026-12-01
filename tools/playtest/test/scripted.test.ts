@@ -448,6 +448,66 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     );
   }, 240_000);
 
+  it("deepworld: a starfaring jump undone, a border crossed, a priest of a faith with a feast, the same world from the same seed", async () => {
+    const r = await playRun(options("deepworld"), loadScript("deepworld"), env);
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const c = r.collected;
+    const by = (x: typeof c) =>
+      Object.fromEntries(assertAll(x).map((a) => [a.id, a.pass]));
+    for (const id of [
+      "deep-world-border",
+      "deep-world-faith",
+      "deep-world-jump",
+      "deep-world-same",
+    ])
+      expect(by(c)[id], id).toBe(true);
+    // each fails on what it guards against
+    const atlas = c.files["rules/world/atlas.md"] ?? "";
+    expect(
+      by({
+        ...c,
+        files: {
+          ...c.files,
+          "rules/world/atlas.md": atlas.replace(
+            /\| ([a-z-]+-[0-9a-f]{6}) \| (lowland|hill|coast)$/gm,
+            "| $1 | $2",
+          ),
+        },
+      })["deep-world-same"],
+    ).toBe(true);
+    const tampered = atlas.replace(
+      /^(- [^|]+\| [^|]+\| [^|]+\| [^|]+\| [^|]+\| [^|]+\| )(\S+)$/m,
+      "$1-",
+    );
+    expect(
+      by({ ...c, files: { ...c.files, "rules/world/atlas.md": tampered } })[
+        "deep-world-same"
+      ],
+    ).toBe(false);
+    expect(
+      by({
+        ...c,
+        events: c.events.filter((e) => e.command !== "travel" || e.seq < 8),
+      })["deep-world-border"],
+    ).toBe(false);
+    expect(
+      by({
+        ...c,
+        events: c.events.filter(
+          (e) => !(e.command === "world" && e.data?.action === "pack"),
+        ),
+      })["deep-world-jump"],
+    ).toBe(false);
+    const priest = Object.keys(c.files).find(
+      (p) => p.startsWith("npcs/") && /faith:/.test(c.files[p] ?? ""),
+    );
+    expect(priest).toBeDefined();
+    const { [priest as string]: _gone, ...rest } = c.files;
+    expect(by({ ...c, files: rest })["deep-world-faith"]).toBe(false);
+  }, 120_000);
+
   it("players: two players, a character made by rule, an advance, limits in play, a pause, a handout and the spotlight", async () => {
     const r = await playRun(options("players"), loadScript("players"), env);
     expect(

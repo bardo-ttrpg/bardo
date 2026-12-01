@@ -7,6 +7,7 @@ import {
   defaultEngine,
   factHistory,
   formatDuration,
+  isModuleOn,
   minutesPerDay,
   PARTY_VIEWER,
   type ProgressClock,
@@ -39,6 +40,7 @@ import {
   viewSpec,
 } from "./shared.ts";
 import { threadsOf } from "./storyFiles.ts";
+import { loadWorld } from "./worldLines.ts";
 
 /** A clock as a view shows it. Its keys are compounds: none is a word a secret may hold. */
 export interface ClockShown {
@@ -190,12 +192,17 @@ const clockWorld = (store: Store) =>
     const config = yield* store.config;
     const { map } = yield* store.entities;
     const { calendar } = yield* calendarOf(store);
+    // a deep world's polities may own goal clocks as factions do
+    const w = isModuleOn(config, "world")
+      ? yield* loadWorld(store, store.read, { history: false })
+      : null;
     return {
       config,
       entities: map,
       calendar,
       quests: yield* questsOf(store),
       threads: yield* threadsOf(store),
+      polities: w?.world.atlas?.polities.map((p) => p.id) ?? [],
     };
   });
 

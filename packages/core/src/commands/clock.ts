@@ -29,6 +29,8 @@ export interface ClockWorld {
   readonly threads: readonly { readonly id: string }[];
   readonly facts?: ReadonlyMap<string, readonly Seen[]>;
   readonly knowledge?: (holder: string) => Knowledge;
+  /** The deep world's polities (rules/world/atlas.md), which a goal clock may belong to as a faction does. */
+  readonly polities?: readonly string[];
 }
 
 /** Who sees a clock's change: the party, for a public clock's change without --gm; else nobody. */
@@ -108,7 +110,8 @@ export function decideClockAdd(
     return refuse("UNKNOWN_THREAD", `No thread has the id “${input.thread}”.`);
   if (
     input.faction !== null &&
-    world.entities.get(input.faction)?.header.kind !== "faction"
+    world.entities.get(input.faction)?.header.kind !== "faction" &&
+    !(world.polities ?? []).includes(input.faction)
   )
     return refuse(
       "UNKNOWN_FACTION",
@@ -431,6 +434,8 @@ export function clockWarnings(
     readonly threads: readonly { readonly id: string }[];
     readonly entities: ReadonlyMap<string, Entity>;
     readonly minutesPerDay: number;
+    /** The deep world's polities: a clock may belong to one as to a faction. */
+    readonly polities?: readonly string[];
   },
 ): Warning[] {
   const out: Warning[] = [];
@@ -465,7 +470,8 @@ export function clockWarnings(
         ? `thread ${c.thread}`
         : null,
       c.faction !== undefined &&
-      world.entities.get(c.faction)?.header.kind !== "faction"
+      world.entities.get(c.faction)?.header.kind !== "faction" &&
+      !(world.polities ?? []).includes(c.faction)
         ? `faction ${c.faction}`
         : null,
     ].filter((x): x is string => x !== null);

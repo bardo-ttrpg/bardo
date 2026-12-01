@@ -181,3 +181,42 @@ export function defeatIn(
     masks: withMask(engine.masks, holder, condition, held, held),
   };
 }
+
+/** One condition change in both worlds, and the hidden end a public change dropped (if any). */
+export interface ConditionStep {
+  readonly truth: Layer;
+  readonly shown: Layer;
+  readonly replaced: Layer["end"];
+}
+
+/**
+ * One condition change, in the truth and in the party's world: the one rule `bardo condition`
+ * and a check's effects both follow. A `--gm` change steps the truth alone. A public change makes
+ * the truth what the party now sees, so no hidden end outlives the party's view or ends it out of
+ * their sight (review m17); `replaced` is the end a `--gm` change had given the truth, which it
+ * drops.
+ */
+export function conditionChange(
+  truthBefore: Layer,
+  shownBefore: Layer,
+  step: (l: Layer) => Layer,
+  gm: boolean,
+): ConditionStep {
+  if (gm)
+    return { truth: step(truthBefore), shown: shownBefore, replaced: null };
+  const shown = step(shownBefore);
+  const diverged =
+    truthBefore.held !== shownBefore.held ||
+    !sameEnd(truthBefore.end, shownBefore.end);
+  return {
+    truth: shown,
+    shown,
+    replaced:
+      diverged &&
+      truthBefore.held &&
+      truthBefore.end !== null &&
+      !sameEnd(truthBefore.end, shown.end)
+        ? truthBefore.end
+        : null,
+  };
+}

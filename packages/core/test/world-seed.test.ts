@@ -3,6 +3,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  ATLAS_PATH,
   CALENDAR_PATH,
   type CampaignConfig,
   contentOf,
@@ -17,6 +18,7 @@ import {
   NEUTRAL_PACK,
   PACK_PATH,
   type Plan,
+  parseAtlas,
   parseCalendar,
   parseConfig,
   parseEntityFile,
@@ -73,7 +75,8 @@ function stateOf(files: Files): SeedState {
       if (header) entities.set(header.id, { path, header, body });
     }
   const packText = files.get(PACK_PATH);
-  const pack = packText ? parsePack(packText) : null;
+  const parsedPack = packText ? parsePack(packText) : null;
+  const pack = parsedPack?.ok ? parsedPack.pack : DEFAULT_PACK;
   const cal = files.get(CALENDAR_PATH);
   const calendar = cal ? parseCalendar(cal) : null;
   const doc = <D>(p: { ok: true; doc: D } | { ok: false } | null) =>
@@ -83,18 +86,24 @@ function stateOf(files: Files): SeedState {
     config: c.config as CampaignConfig,
     entities,
     paths,
-    pack: pack?.ok ? pack.pack : DEFAULT_PACK,
+    pack,
     packExists: packText !== undefined,
     calendar: calendar?.ok ? calendar.calendar : null,
     calendarExists: cal !== undefined,
     geography: doc(
       text(GEOGRAPHY_PATH)
-        ? parseGeography(text(GEOGRAPHY_PATH) as string)
+        ? parseGeography(text(GEOGRAPHY_PATH) as string, pack)
         : null,
     ),
     history: doc(
-      text(HISTORY_PATH) ? parseHistory(text(HISTORY_PATH) as string) : null,
+      text(HISTORY_PATH)
+        ? parseHistory(text(HISTORY_PATH) as string, pack)
+        : null,
     ),
+    atlas: doc(
+      text(ATLAS_PATH) ? parseAtlas(text(ATLAS_PATH) as string) : null,
+    ),
+    factions: false,
     markets: doc(
       text(MARKETS_PATH) ? parseMarkets(text(MARKETS_PATH) as string) : null,
     ),
@@ -377,7 +386,7 @@ describe("world seed", () => {
               if (!before.ok || !after.ok) throw new Error("config");
               const { world, ...rest } = after.config;
               expect(rest).toEqual(before.config);
-              expect(world).toEqual({ seed });
+              expect(world).toEqual({ seed, version: 2 });
               continue;
             }
             expect(files.has(c.path), c.path).toBe(false);
@@ -523,5 +532,63 @@ describe("world seed", () => {
       ),
       { numRuns: 300 },
     );
+  });
+});
+
+describe("world seed: a deep world (M17) and an older one", () => {
+  it("a new seed makes a deep world: version 2, the atlas, and exits that name their kind of way", () => {
+    const p = seeded(campaign(), { regions: 4 });
+    const files = apply(campaign(), p);
+    const cfg = parseConfig(files.get("bardo.json") as string);
+    expect(cfg.ok && cfg.config.world).toEqual({
+      seed: "a1b2c3d4",
+      version: 2,
+    });
+    const atlas = parseAtlas(files.get(ATLAS_PATH) as string);
+    expect(atlas.ok && atlas.doc.polities.length).toBeGreaterThan(0);
+    const place = [...files].find(
+      ([k]) =>
+        k.startsWith("places/") &&
+        !["places/square.md", "places/inn.md"].includes(k),
+    );
+    expect(place?.[1]).toMatch(
+      / {2}- [a-z0-9-]+: \d+ (trail|road|river|way=sea)\n/,
+    );
+    expect(seeded(files, { regions: 4 }).changes).toEqual([]);
+    const grown = apply(files, seeded(files, { regions: 6 }));
+    const g = parseAtlas(grown.get(ATLAS_PATH) as string);
+    expect(g.ok && g.doc.regions.length).toBe(6);
+  });
+
+  it("a world seeded before M17 (no version) grows the old way: no atlas, no kinds on exits", () => {
+    const old = campaign().set(
+      "bardo.json",
+      '{"bardo":1,"name":"T","party":["wren"],"dice":null,"style":{"tone":null,"narration":null},"world":{"seed":"a1b2c3d4"}}\n',
+    );
+    const files = apply(old, seeded(old, { regions: 3 }));
+    expect(files.has(ATLAS_PATH)).toBe(false);
+    expect(files.get("bardo.json")).toBe(old.get("bardo.json"));
+    for (const [k, v] of files)
+      if (k.startsWith("places/")) expect(v).not.toMatch(/: \d+ [a-z]/);
+    const cal = parseCalendar(files.get(CALENDAR_PATH) as string);
+    expect(cal.ok && cal.calendar.moons).toBeUndefined();
+  });
+
+  it("with the factions module on, each polity is a faction with a neutral id, and its relations stay in the atlas (review m17 P1-1)", () => {
+    const files = campaign();
+    const state = { ...stateOf(files), factions: true };
+    const p = decideWorldSeed(input({ regions: 8, seed: "0a1b2c3d" }), state);
+    if (isRefusal(p)) throw new Error(p.code);
+    const out = apply(files, p);
+    const atlas = parseAtlas(out.get(ATLAS_PATH) as string);
+    if (!atlas.ok) throw new Error("atlas");
+    for (const pol of atlas.doc.polities) {
+      const f = out.get(`factions/${pol.id}.md`);
+      expect(f).toBeDefined();
+      const { header } = parseEntityFile(f as string);
+      expect(header?.kind).toBe("faction");
+      expect(header?.facts).toEqual({});
+      expect(pol.id).toMatch(/^polity-[0-9a-f]{6,20}$/);
+    }
   });
 });

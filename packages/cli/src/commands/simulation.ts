@@ -84,6 +84,19 @@ export const simWorldOf = (store: Store) =>
         : null,
       chronicle: yield* store.read(CHRONICLE_PATH),
       named,
+      // a deep world's polities work toward goals as factions do
+      ...(isModuleOn(config, "factions") && world?.atlas
+        ? {
+            polities: world.atlas.polities.map((p) => ({
+              id: p.id,
+              name: p.name,
+              regions:
+                world.atlas?.regions.filter((r) => r.polity === p.id).length ??
+                0,
+            })),
+            relations: world.atlas.relations,
+          }
+        : {}),
     } satisfies SimWorld;
   });
 

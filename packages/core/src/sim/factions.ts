@@ -30,18 +30,52 @@ const attitude = (from: Entity, toward: string): Attitude | null => {
 const clamp = (n: number) => Math.max(0, Math.min(95, n));
 
 /**
- * Factions (module factions): each goal clock of a faction gains by dice weighted by the
- * faction's resources and the factions friendly toward it; a clock that fills is a notable result,
- * and a rumour from the place its goal was (`clock add --toward`). A faction hostile toward another may set its most
- * advanced clock back.
+ * One that works toward goals: a faction (an entity), or a deep world's polity (the atlas), which
+ * counts as many resources as regions it holds (up to 5) and feels as the atlas's relations say.
+ */
+interface Actor {
+  readonly id: string;
+  readonly name: string;
+  readonly resources: number;
+  readonly toward: (id: string) => Attitude | null;
+}
+
+const actorsOf = (t: Tick): Actor[] => {
+  const factions: Actor[] = [...t.entities.values()]
+    .filter((e) => e.header.kind === "faction")
+    .map((e) => ({
+      id: e.header.id,
+      name: e.header.name,
+      resources: resourcesOf(e),
+      toward: (id) => attitude(e, id),
+    }));
+  const taken = new Set(factions.map((f) => f.id));
+  const relations = t.w.relations ?? [];
+  const polities: Actor[] = (t.w.polities ?? [])
+    .filter((p) => !taken.has(p.id))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      resources: Math.min(MAX_RESOURCES, p.regions),
+      toward: (id) =>
+        relations.find(
+          (r) => (r.a === p.id && r.b === id) || (r.b === p.id && r.a === id),
+        )?.attitude ?? null,
+    }));
+  return [...factions, ...polities].sort((a, b) => (a.id < b.id ? -1 : 1));
+};
+
+/**
+ * Factions (module factions): each GM goal clock of a faction or a deep world's polity gains by
+ * dice weighted by its resources and those friendly toward it; a clock that fills is a notable
+ * result, and a rumour from the place its goal was (`clock add --toward`). One hostile toward
+ * another may set the other's most advanced GM clock back.
  */
 export function factionsTick(t: Tick): void {
   if (!t.w.factions) return;
   const { tuning } = t.w;
-  const factions = [...t.entities.values()]
-    .filter((e) => e.header.kind === "faction")
-    .sort((a, b) => (a.header.id < b.header.id ? -1 : 1));
-  const byId = new Map(factions.map((f) => [f.header.id, f]));
+  const factions = actorsOf(t);
+  const byId = new Map(factions.map((f) => [f.id, f]));
   const clocks = t.clocks;
   const set = (c: ProgressClock) => {
     const i = clocks.findIndex((x) => x.id === c.id);
@@ -53,12 +87,12 @@ export function factionsTick(t: Tick): void {
     // GM ticks it by hand (review m16 P1-1)
     if (!f || c.gm !== true || c.value >= c.segments) continue;
     const allies = factions.filter((o) => {
-      const a = o !== f ? attitude(o, f.header.id) : null;
+      const a = o !== f ? o.toward(f.id) : null;
       return a !== null && ALLIED.includes(a);
     }).length;
     const chance = clamp(
       tuning.factionChance +
-        tuning.resourceStep * resourcesOf(f) +
+        tuning.resourceStep * f.resources +
         tuning.allyStep * allies,
     );
     const gains = Math.min(
@@ -76,8 +110,8 @@ export function factionsTick(t: Tick): void {
     t.add({
       kind: filled ? "filled" : "faction",
       text: filled
-        ? `${f.header.name} completed “${c.name}” (${value}/${c.segments})`
-        : `${f.header.name}: “${c.name}” ${c.value}/${c.segments} to ${value}/${c.segments}`,
+        ? `${f.name} completed “${c.name}” (${value}/${c.segments})`
+        : `${f.name}: “${c.name}” ${c.value}/${c.segments} to ${value}/${c.segments}`,
       notable: filled,
       changes: [{ kind: "clock", clock: c.id, by: gains }],
     });
@@ -86,7 +120,7 @@ export function factionsTick(t: Tick): void {
     if (filled && c.toward !== undefined)
       startRumour(
         t,
-        `They say ${t.w.named?.(f.header.id) ?? "a faction"} got what it was after.`,
+        `They say ${t.w.named?.(f.id) ?? "a faction"} got what it was after.`,
         c.toward,
         `faction:${c.id}:${t.day}`,
         "faction",
@@ -94,12 +128,12 @@ export function factionsTick(t: Tick): void {
   }
   for (const a of factions)
     for (const b of factions) {
-      if (a === b || attitude(a, b.header.id) !== "hostile") continue;
+      if (a === b || a.toward(b.id) !== "hostile") continue;
       const target = clocks
         .filter(
           (c) =>
             c.gm === true &&
-            c.faction === b.header.id &&
+            c.faction === b.id &&
             c.value > 0 &&
             c.value < c.segments,
         )
@@ -107,21 +141,17 @@ export function factionsTick(t: Tick): void {
       if (!target) continue;
       const chance = clamp(
         tuning.setbackChance +
-          tuning.resourceStep * (resourcesOf(a) - resourcesOf(b)),
+          tuning.resourceStep * (a.resources - b.resources),
       );
       const back = Math.min(
         target.value,
-        timesIn(
-          t.days,
-          chance,
-          t.dice.for(`setback:${a.header.id}:${b.header.id}`).d100(),
-        ),
+        timesIn(t.days, chance, t.dice.for(`setback:${a.id}:${b.id}`).d100()),
       );
       if (back <= 0) continue;
       set({ ...target, value: target.value - back });
       t.add({
         kind: "setback",
-        text: `${a.header.name} set ${b.header.name} back: “${target.name}” ${target.value}/${target.segments} to ${target.value - back}/${target.segments}`,
+        text: `${a.name} set ${b.name} back: “${target.name}” ${target.value}/${target.segments} to ${target.value - back}/${target.segments}`,
         changes: [{ kind: "clock", clock: target.id, by: -back }],
       });
     }

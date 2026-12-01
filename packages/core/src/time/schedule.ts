@@ -5,7 +5,12 @@ import { knowledgeWrite } from "../commands/record.ts";
 import { appendSessionLine, sessionPath } from "../commands/session.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
-import { type Claim, eventId, type Ref } from "../knowledge/knowledge.ts";
+import {
+  type Claim,
+  eventId,
+  perceivedClaimOrder,
+  type Ref,
+} from "../knowledge/knowledge.ts";
 import { MAX_RECORD_WITNESSES } from "../knowledge/witnesses.ts";
 import { firedKey } from "../playerView/reply.ts";
 import {
@@ -346,8 +351,12 @@ function witnessWrite(
       if (add.length === 0) return null;
       continue;
     }
-    const oldest = kept.findIndex(isWorldRumour);
-    if (oldest >= 0) kept = kept.filter((_, i) => i !== oldest);
+    // the oldest as the party perceives claims (their minute, their words), never their file order
+    const rumours = kept.filter(isWorldRumour);
+    const oldest = rumours.length
+      ? [...rumours].sort(perceivedClaimOrder)[0]
+      : undefined;
+    if (oldest !== undefined) kept = kept.filter((c) => c !== oldest);
     else {
       add = add.slice(0, -1);
       if (add.length === 0) return null;

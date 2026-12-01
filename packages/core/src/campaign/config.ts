@@ -42,6 +42,8 @@ export interface CampaignConfig {
   readonly world?: {
     readonly seed?: string;
     readonly minutesPerStage?: number;
+    /** How the world is generated: 1 (before M17, the default) or 2 (a deep world). */
+    readonly version?: 1 | 2;
     readonly [key: string]: unknown;
   };
   readonly style: {
@@ -273,12 +275,13 @@ export function parseConfig(text: string): ConfigParse {
         (typeof w.minutesPerStage !== "number" ||
           !Number.isSafeInteger(w.minutesPerStage) ||
           w.minutesPerStage < 1 ||
-          w.minutesPerStage > 1440))
+          w.minutesPerStage > 1440)) ||
+      (w.version !== undefined && w.version !== 1 && w.version !== 2)
     )
       return {
         ok: false,
         message:
-          '"world" must be {"seed": "<8 to 64 lowercase hex digits>", "minutesPerStage": <1 to 1440>}.',
+          '"world" must be {"seed": "<8 to 64 lowercase hex digits>", "minutesPerStage": <1 to 1440>, "version": 1 or 2}.',
       };
   }
   const style = o.style ?? { tone: null, narration: null };

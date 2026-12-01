@@ -4,6 +4,7 @@ import {
   decideSessionEnd,
   decideSessionStart,
   defaultEngine,
+  EMPTY_ATLAS,
   eventContext,
   factHistory,
   knownSets,
@@ -12,6 +13,7 @@ import {
   type PlaySession,
   parseEngine,
   parsePlaySession,
+  realmNames,
   recapChecker,
   recapSources,
   refuse,
@@ -39,6 +41,7 @@ import {
   waitsForSetup,
 } from "./shared.ts";
 import { cluesOf, threadsOf } from "./storyFiles.ts";
+import { loadWorld } from "./worldLines.ts";
 
 /** The campaign's play sessions, by number. */
 export const sessionsOf = (store: Store) =>
@@ -109,6 +112,10 @@ export const leakCheck = (store: Store) =>
         ],
         sessions: yield* sessionsOf(store),
         puzzles: engine.puzzles ?? [],
+        realm: realmNames(
+          (yield* loadWorld(store, store.readRaw, { history: false })).world
+            .atlas ?? EMPTY_ATLAS,
+        ),
       },
       lens,
     );

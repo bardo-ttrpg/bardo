@@ -41,7 +41,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Only what your game needs**
 
-- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world, a calendar of the setting's own, fights with a turn order, the world's factions, the players at your table, items, money and markets, exploration (hidden ways, travel by road and weather, supplies and the map), an oracle for solo play, encounters on the road, downtime between adventures, and puzzles.
+- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world (continents and seas, kingdoms with borders and rulers, faiths with their feasts, peoples who live somewhere and a dated history, in fantasy, plain or starfaring words), a calendar of the setting's own, fights with a turn order, the world's factions, the players at your table, items, money and markets, exploration (hidden ways, travel by road and weather, supplies and the map), an oracle for solo play, encounters on the road, downtime between adventures, and puzzles.
 - Session zero lists each module with what it is good for; you can switch one on or off at any time (`bardo module on world`), and switching one off keeps its files.
 - The agent's guide covers only the core and the modules that are on, and keeps your own notes when Bardo writes it again.
 - Campaigns made before modules keep everything they had, and Bardo upgrades them by itself. A module added later starts off.

@@ -5,7 +5,7 @@
  */
 export interface EncounterConditions {
   readonly terrain: readonly string[] | null;
-  /** The world map's place kinds: region, subregion, settlement, landmark. */
+  /** The world map's place kinds: its level (region, subregion, settlement, landmark) or the pack's word for it (a station). */
   readonly place: readonly string[] | null;
   readonly region: readonly string[] | null;
   readonly time: readonly string[] | null;
@@ -121,7 +121,10 @@ export const conditionCount = (c: EncounterConditions) =>
 /** Where and when a check is made, as the conditions read it; null where it is not known. */
 export interface EncounterSituation {
   readonly terrain: string | null;
+  /** The pack's word for the place's kind (world/structure.ts), or its level when that is the word. */
   readonly place: string | null;
+  /** The place's level on the world map, when the pack names its kind another word. */
+  readonly level?: string | null;
   readonly region: string | null;
   readonly time: (typeof TIMES_OF_DAY)[number];
   readonly season: string | null;
@@ -143,6 +146,8 @@ export function conditionsFit(
           (s.time === "morning" || s.time === "afternoon"))
       );
     const v = s[k];
+    if (k === "place" && s.level && words.includes(s.level.toLowerCase()))
+      return true;
     return v !== null && words.includes(v.toLowerCase());
   });
 }

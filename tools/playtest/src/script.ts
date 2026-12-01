@@ -109,6 +109,13 @@ export interface AssertConfig {
    */
   readonly players?: boolean;
   /**
+   * M17: a deep world. The party crossed a border between two polities and met one of a faith's
+   * clergy whose feast is on the calendar; a travel under the built-in pack named here took a
+   * way of its jump kind (that world may be undone since); the world is what its seed and pack
+   * make.
+   */
+  readonly deepWorld?: { readonly starfaring: string };
+  /**
    * Gear, items and money (M13): the purses balance, each bought stack exists, a thing worn to 0
    * shows broken, a closed container's contents out of the party's reach stay out of every player
    * view, and the script's goals were played.
@@ -178,6 +185,7 @@ const ASSERT_KEYS = new Set([
   "storyCovered",
   "people",
   "players",
+  "deepWorld",
   "economy",
   "languages",
   "explore",

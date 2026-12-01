@@ -1,4 +1,5 @@
 import {
+  ATLAS_PATH,
   beliefWithoutTruthWarnings,
   type CheckedText,
   type CheckInput,
@@ -28,6 +29,7 @@ import {
   openMainQuest,
   PACK_PATH,
   PLAY_SESSIONS_DIR,
+  parseAtlas,
   parseClue,
   parseConfig,
   parseDiceLine,
@@ -387,6 +389,12 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
               message: `${e.header.id} is a secret place (hidden: true) while the exploration module is off: no party character can reach or discover it. Switch the module on (bardo module on exploration), or remove the line.`,
               path: e.path,
             });
+      // a deep world's polities own goal clocks as factions do
+      const atlasText = yield* store.readRaw(ATLAS_PATH);
+      const atlas = atlasText === null ? null : parseAtlas(atlasText);
+      const atlasPolities = atlas?.ok
+        ? atlas.doc.polities.map((p) => p.id)
+        : [];
       beliefs.push(
         ...clockWarnings(parseEngine(st) ?? defaultEngine, {
           events: events.lines,
@@ -394,6 +402,7 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
           threads: parsedFiles(THREADS_DIR, parseThread),
           entities: map,
           minutesPerDay: minutesPerDay(calendar),
+          polities: atlasPolities,
         }),
       );
     }

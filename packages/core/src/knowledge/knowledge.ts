@@ -493,6 +493,23 @@ export type ClaimView = {
   readonly claim: Claim;
   readonly exposure: "own" | "private";
 };
+/**
+ * The order a player view lists claims in: what the party perceives of them alone (the in-game
+ * minute, the words, and what they are about, an occurrence by its place in its event, never the
+ * event's number), never the claim id or the event number, which hidden events shift.
+ */
+export const perceivedClaimKey = (c: Claim): string => {
+  const about =
+    c.about.kind === "event"
+      ? `event:${c.about.id.replace(/^ev-\d+/, "")}`
+      : refKey(c.about);
+  return about;
+};
+export const perceivedClaimOrder = (a: Claim, b: Claim): number =>
+  (a.time ?? -1) - (b.time ?? -1) ||
+  (a.asserts ?? "").localeCompare(b.asserts ?? "", "en") ||
+  perceivedClaimKey(a).localeCompare(perceivedClaimKey(b), "en");
+
 export function visibleClaims(
   claims: readonly Claim[],
   viewer: Viewer,
@@ -512,7 +529,10 @@ export function visibleClaims(
     )
       out.push({ claim, exposure: "own" });
   }
-  return out;
+  // a player sees its claims in an order the party perceives (perceivedClaimOrder)
+  return viewer.kind === "player"
+    ? out.sort((x, y) => perceivedClaimOrder(x.claim, y.claim))
+    : out;
 }
 
 /**

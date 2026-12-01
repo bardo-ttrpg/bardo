@@ -3,7 +3,6 @@ import {
   type Exit,
   serializeEntityFile,
   WAY_CROSSINGS,
-  WAY_KINDS,
   type WayCrossing,
   type WayKind,
 } from "../entity/entityFile.ts";
@@ -36,6 +35,7 @@ import { skyAt } from "../travel/sky.ts";
 import { type SupplySpend, spendSupplies } from "../travel/supplies.ts";
 import type { Lens, Shown } from "../views/lens.ts";
 import { peopleAt } from "../world/perception.ts";
+import { structureOf } from "../world/structure.ts";
 import type { WorldData } from "../world/view.ts";
 import {
   exitsSeen,
@@ -191,7 +191,7 @@ const mapGraph = (
       .map((e) => [e.header.id, []]),
   );
   for (const w of ways) {
-    const kind = WAY_KINDS.find((k) => k === w.way);
+    const kind = typeof w.way === "string" && w.way !== "" ? w.way : undefined;
     const crossing = WAY_CROSSINGS.find((c) => c === w.crossing);
     out.set(w.from, [
       ...(out.get(w.from) ?? []),
@@ -222,6 +222,7 @@ const legTime = (
     weather: sky ? { name: sky.name, travelPercent: sky.travelPercent } : null,
     explores,
     ...(world.skies?.pack.travel ? { tuning: world.skies.pack.travel } : {}),
+    ...(world.skies ? { routes: structureOf(world.skies.pack).routes } : {}),
   });
 };
 
@@ -756,6 +757,9 @@ function planJourney(
             explores: isModuleOn(world.config, "exploration"),
             ...(world.skies?.pack.travel
               ? { tuning: world.skies.pack.travel }
+              : {}),
+            ...(world.skies
+              ? { routes: structureOf(world.skies.pack).routes }
               : {}),
           });
     raw += time.minutes;

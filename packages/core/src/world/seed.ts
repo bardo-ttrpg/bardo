@@ -1,5 +1,4 @@
 import { type CampaignConfig, serializeConfig } from "../campaign/config.ts";
-import { slugify } from "../campaign/path.ts";
 import { type FileWrite, type Plan, plan } from "../commands/plan.ts";
 import {
   type EntityHeader,
@@ -11,15 +10,17 @@ import { isMember } from "../guards.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { CALENDAR_PATH, serializeCalendar } from "../time/calendarFile.ts";
 import type { Entity } from "../world.ts";
+import { ATLAS_PATH, type AtlasDoc, serializeAtlas } from "./atlas.ts";
 import { generateCalendar } from "./calendarGen.ts";
+import { campaignIdOf, generateDeepWorld, routeOf } from "./deepWorld.ts";
 import { rngFrom, subSeed, type WorldDna } from "./dna.ts";
 import { type EconomyProfile, settlementEconomy } from "./economy.ts";
 import {
   type Canon,
   EMPTY_CANON,
   expandRegion,
-  type Link,
   type Place,
+  wayFor,
   withProposal,
 } from "./geography.ts";
 import { type HistoryEvent, regionHistory } from "./history.ts";
@@ -69,25 +70,8 @@ export interface GeneratedWorld {
   }[];
 }
 
-const campaignId = (p: Place, taken: Set<string>) => {
-  const stem = (slugify(p.name) ?? p.kind).slice(0, 48).replace(/-+$/, "");
-  const hex = p.id.slice(p.id.indexOf("_") + 1);
-  for (const n of [6, 10, 20]) {
-    const id = `${stem}-${hex.slice(0, n)}`;
-    if (!taken.has(id)) {
-      taken.add(id);
-      return id;
-    }
-  }
-  throw new Error("generated ids collide");
-};
-
-const routeOf = (l: Link, id: (x: string) => string): WorldRoute => {
-  const x = id(l.a);
-  const y = id(l.b);
-  const [a, b]: [string, string] = x <= y ? [x, y] : [y, x];
-  return { a, b, mode: l.mode, crossing: l.crossing, stages: l.stages };
-};
+const campaignId = (p: Place, taken: Set<string>) =>
+  campaignIdOf(p.name, p.id, taken, p.kind);
 
 export function generateWorld(
   seed: string,
@@ -112,6 +96,7 @@ export function generateWorld(
       places.push({
         id: id(x.id),
         kind: x.kind,
+        ...(x.type === undefined ? {} : { type: x.type }),
         parent: x.parent === null ? null : id(x.parent),
         terrain: x.terrain,
         name: x.name,
@@ -137,7 +122,7 @@ export function generateWorld(
     const region = p.places.find((x) => x.kind === "region");
     if (!region) continue;
     if (previous !== null) {
-      const j = joinRegions(canon, previous, region.id);
+      const j = joinRegions(canon, previous, region.id, wayFor(pack, "join"));
       if (j.ok) {
         routes.push(routeOf(j.link, id));
         canon = { ...canon, links: { ...canon.links, [j.link.id]: j.link } };
@@ -167,6 +152,10 @@ export interface SeedState {
   readonly markets: readonly EconomyProfile[] | null;
   /** The progress clocks' ids: a place never takes one (review m11 P2-4). */
   readonly clocks?: readonly string[];
+  /** rules/world/atlas.md, a deep world's (null when absent). */
+  readonly atlas?: AtlasDoc | null;
+  /** Whether the factions module is on: a deep world's polities are then factions. */
+  readonly factions?: boolean;
 }
 
 export interface SeedInput {
@@ -199,6 +188,7 @@ export function decideWorldSeed(
   world: SeedState,
 ): Plan<SeedOutput> | Refusal {
   const conflicts: string[] = [];
+  const writes = new Map<string, string>();
   const have = world.config.world?.seed;
   if (input.seed !== null && have !== undefined && input.seed !== have)
     return refuse(
@@ -215,7 +205,19 @@ export function decideWorldSeed(
     return refuse("USAGE", `--regions takes 1 to ${MAX_REGIONS}.`);
   const perStage =
     world.config.world?.minutesPerStage ?? DEFAULT_MINUTES_PER_STAGE;
-  const gen = generateWorld(seed, n, world.pack);
+  // a new seed makes a deep world (version 2); a seeded world keeps the version it was made with
+  const version: 1 | 2 =
+    have === undefined || world.config.world?.version === 2 ? 2 : 1;
+  let calendar = world.calendar;
+  if (!world.calendarExists) {
+    const c = generateCalendar(seed, 24, world.pack, version);
+    if (!c.ok) return refuse("BAD_FILE", "The pack cannot make a calendar.");
+    calendar = c.calendar;
+    writes.set(CALENDAR_PATH, serializeCalendar(c.calendar));
+  }
+  const deep =
+    version === 2 ? generateDeepWorld(seed, n, world.pack, calendar) : null;
+  const gen = deep ?? generateWorld(seed, n, world.pack);
   const savedIds = new Set((world.geography?.places ?? []).map((p) => p.id));
   const piece = (id: string) => id.slice(id.lastIndexOf("-") + 1);
   const savedPieces = new Set([...savedIds].map(piece));
@@ -269,7 +271,12 @@ export function decideWorldSeed(
     if (anchor === null)
       return refuse("WORLD_CONFLICT", "No generated settlement to join it to.");
     if (anchor === to) continue;
-    const link = joinPlaces({ links: {} }, anchor, to);
+    const link = joinPlaces(
+      { links: {} },
+      anchor,
+      to,
+      version === 2 ? wayFor(world.pack, "join") : "road",
+    );
     addRoute({
       a: link.a,
       b: link.b,
@@ -279,7 +286,7 @@ export function decideWorldSeed(
     });
   }
 
-  const writes = new Map<string, string>();
+  const factionPaths = new Map<string, string>();
   const headers = new Map<string, { header: EntityHeader; body: string }>();
   const exitsFor = (id: string, rs: readonly WorldRoute[]) =>
     rs
@@ -287,6 +294,7 @@ export function decideWorldSeed(
       .map((r) => ({
         to: r.a === id ? r.b : r.a,
         minutes: r.stages * perStage,
+        ...(version === 2 ? { kind: r.mode } : {}),
       }));
   const isPlaceId = (id: string) => {
     if (world.entities.get(id)?.header.kind === "place") return true;
@@ -345,19 +353,19 @@ export function decideWorldSeed(
       headers.set(from, {
         header: {
           ...cur.header,
-          exits: [...cur.header.exits, { to, minutes: r.stages * perStage }],
+          exits: [
+            ...cur.header.exits,
+            {
+              to,
+              minutes: r.stages * perStage,
+              ...(version === 2 ? { kind: r.mode } : {}),
+            },
+          ],
         },
         body: cur.body,
       });
     }
 
-  let calendar = world.calendar;
-  if (!world.calendarExists) {
-    const c = generateCalendar(seed, 24, world.pack);
-    if (!c.ok) return refuse("BAD_FILE", "The pack cannot make a calendar.");
-    calendar = c.calendar;
-    writes.set(CALENDAR_PATH, serializeCalendar(c.calendar));
-  }
   const routines: string[] = [];
   const skipped: string[] = [];
   if (input.routines) {
@@ -418,7 +426,10 @@ export function decideWorldSeed(
   if (geoChanged || world.geography === null)
     writes.set(GEOGRAPHY_PATH, serializeGeography({ places, routes }));
   const told = new Set((world.history ?? []).map((e) => e.settlementId));
-  const newEvents = gen.history.filter((e) => !told.has(e.settlementId));
+  const toldIds = new Set((world.history ?? []).map((e) => e.id));
+  const newEvents = gen.history.filter((e) =>
+    deep ? !toldIds.has(e.id) : !told.has(e.settlementId),
+  );
   if (newEvents.length || world.history === null)
     writes.set(
       HISTORY_PATH,
@@ -437,12 +448,62 @@ export function decideWorldSeed(
       "bardo.json",
       serializeConfig({
         ...world.config,
-        world: { ...(world.config.world ?? {}), seed },
+        world: { ...(world.config.world ?? {}), seed, version },
       }),
     );
+  if (deep) {
+    const atlas = mergeAtlas(world.atlas ?? null, deep.atlas);
+    const text = serializeAtlas(atlas);
+    if (
+      world.atlas === null ||
+      world.atlas === undefined ||
+      text !== serializeAtlas(world.atlas)
+    )
+      writes.set(ATLAS_PATH, text);
+    if (world.factions)
+      for (const p of atlas.polities) {
+        const path = `factions/${p.id}.md`;
+        const e = world.entities.get(p.id);
+        if (e) {
+          if (e.header.kind !== "faction" || e.path !== path)
+            conflicts.push(`${p.id} is already used by ${e.path}`);
+          continue;
+        }
+        if (world.paths.has(path)) {
+          conflicts.push(`${path} already exists`);
+          continue;
+        }
+        if (placeOf.has(p.id) || world.clocks?.includes(p.id)) {
+          conflicts.push(`${p.id} is taken`);
+          continue;
+        }
+        // relations stay in the atlas, the GM's: a fact written here would read, in a view that
+        // knows this polity, as its bond from the start, with no sight of it (review m17 P1-1)
+        headers.set(p.id, {
+          header: {
+            kind: "faction",
+            id: p.id,
+            name: p.name,
+            at: null,
+            exits: [],
+            facts: {},
+            counters: {},
+            conditions: [],
+            managed: {},
+            secret: {},
+            extra: [],
+          },
+          body: "",
+        });
+        factionPaths.set(p.id, path);
+      }
+  }
   for (const [id, h] of headers) {
     const e = world.entities.get(id);
-    writes.set(e?.path ?? placePath(id), serializeEntityFile(h.header, h.body));
+    writes.set(
+      e?.path ?? factionPaths.get(id) ?? placePath(id),
+      serializeEntityFile(h.header, h.body),
+    );
   }
 
   const created = [...headers.keys()].filter((id) => !world.entities.has(id));
@@ -485,4 +546,37 @@ export function decideWorldSeed(
       skipped: skipped.length,
     },
   });
+}
+
+/** The saved atlas with what a seed adds: records it lacks, and peoples' new regions. */
+export function mergeAtlas(saved: AtlasDoc | null, made: AtlasDoc): AtlasDoc {
+  if (saved === null) return made;
+  const add = <T>(
+    have: readonly T[],
+    more: readonly T[],
+    key: (x: T) => string,
+  ) => {
+    const keys = new Set(have.map(key));
+    return [...have, ...more.filter((x) => !keys.has(key(x)))];
+  };
+  const byId = (x: { id: string }) => x.id;
+  const peoples = add(saved.peoples, made.peoples, byId).map((p) => {
+    const m = made.peoples.find((x) => x.id === p.id);
+    const spread = [
+      ...p.spread,
+      ...(m?.spread ?? []).filter(
+        (r) => !p.spread.includes(r) && r !== p.homeland,
+      ),
+    ];
+    return { ...p, spread };
+  });
+  return {
+    lands: add(saved.lands, made.lands, byId),
+    seas: add(saved.seas, made.seas, byId),
+    regions: add(saved.regions, made.regions, byId),
+    polities: add(saved.polities, made.polities, byId),
+    relations: add(saved.relations, made.relations, (r) => `${r.a}|${r.b}`),
+    faiths: add(saved.faiths, made.faiths, byId),
+    peoples,
+  };
 }

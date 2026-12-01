@@ -628,3 +628,33 @@ describe("M16 review round 1", () => {
     for (const x of r?.rolls ?? []) expect(x.id).toMatch(/^r-7-w\d+$/);
   });
 });
+
+describe("M16 with a deep world (m17): polities work toward goals as factions do", () => {
+  it("a polity's GM clock gains by the regions it holds, a hostile one sets it back, and its news names it only as known", () => {
+    const e = engine0({
+      clocks: [
+        clock("crown-plan", { faction: "pol-a", toward: "e" }),
+        clock("rival-plan", { faction: "pol-b", value: 3 }),
+      ],
+    });
+    const w = (regions: number) =>
+      simWorld({
+        polities: [
+          { id: "pol-a", name: "The Realm of A", regions },
+          { id: "pol-b", name: "The Realm of B", regions: 1 },
+        ],
+        relations: [{ a: "pol-a", b: "pol-b", attitude: "hostile" }],
+        named: () => null,
+      });
+    const small = run(e, 60, world0(), w(0));
+    const big = run(e, 365, world0(), w(9));
+    expect(big?.clocks.find((c) => c.id === "crown-plan")?.value).toBe(6);
+    expect(
+      (small?.clocks.find((c) => c.id === "crown-plan")?.value ?? 0) <= 6,
+    ).toBe(true);
+    expect(big?.results.some((r) => r.kind === "setback")).toBe(true);
+    const news = (big?.arrivals ?? []).map((a) => a.text).join(" ");
+    expect(news).toMatch(/a faction got what it was after/);
+    expect(news).not.toMatch(/Realm/);
+  });
+});

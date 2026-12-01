@@ -44,6 +44,7 @@ import {
 import type { CalendarDef } from "../time/calendar.ts";
 import { parseDuration } from "../time/duration.ts";
 import {
+  conditionChange,
   defeatIn,
   effectStep,
   endOf,
@@ -403,7 +404,8 @@ export function applyEffects(
     const h = head(holder);
     const text = effectText(e);
     if (a.kind === "condition") {
-      // the truth, and the party's world (time/masks.ts): a --gm check changes the truth alone
+      // the truth, and the party's world (time/masks.ts conditionChange): a --gm check changes the
+      // truth alone, a public one makes the truth what the party sees
       const truthBefore = truthLayer(h.conditions, timers, id, a.condition);
       const shownBefore = shownLayer(
         { timers, masks },
@@ -412,8 +414,12 @@ export function applyEffects(
         a.condition,
       );
       const end = endFor(a.duration, world);
-      const truth = effectStep(truthBefore, a.op, end);
-      const shown = roll.gm ? shownBefore : effectStep(shownBefore, a.op, end);
+      const { truth, shown } = conditionChange(
+        truthBefore,
+        shownBefore,
+        (l) => effectStep(l, a.op, end),
+        roll.gm === true,
+      );
       const has = truthBefore.held;
       headers.set(id, {
         ...h,

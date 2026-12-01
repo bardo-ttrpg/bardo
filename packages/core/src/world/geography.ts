@@ -1,7 +1,15 @@
 import { elementAt, swap } from "../guards.ts";
 import { makeName, regionCulture } from "./culture.ts";
-import { entityId, materialize, type SeedRng, type WorldDna } from "./dna.ts";
+import {
+  entityId,
+  materialize,
+  rngFrom,
+  type SeedRng,
+  subSeed,
+  type WorldDna,
+} from "./dna.ts";
 import { settleOn, type WorldPack } from "./pack.ts";
+import { placeKinds, type RouteRole, routeKinds } from "./structure.ts";
 
 export type Terrain = string;
 export type PlaceKind = "region" | "subregion" | "settlement" | "landmark";
@@ -14,13 +22,17 @@ export const PLACE_KINDS: readonly PlaceKind[] = [
 
 export interface Place {
   readonly id: string;
+  /** Its level; `type` is the pack's word for its kind when that is another word. */
   readonly kind: PlaceKind;
+  readonly type?: string;
   readonly name: string;
   readonly parent: string | null;
   readonly terrain: Terrain;
 }
 
-export type LinkMode = "border" | "road" | "trail" | "river";
+/** `border` (neighbours, not a way) or a kind of way: the pack's `routes` (world/structure.ts). */
+export type LinkMode = string;
+/** The kinds every world made before M17 used. */
 export const LINK_MODES: readonly LinkMode[] = [
   "border",
   "road",
@@ -93,6 +105,26 @@ const nameOf = (
     ? makeName(regionCulture(dna, regionId, pack).record, rng)
     : `${rng.pick(pack.names.stems)}${pack.names.suffixes[SUFFIX_KIND[suffix]]}`;
 
+/** The pack's kind of way for a role: its first, so no draw is spent on it. */
+export const wayFor = (pack: WorldPack, role: RouteRole): string =>
+  routeKinds(pack, role)[0] ?? role;
+
+/** A place with the pack's word for its kind: drawn from its own seed when several fit. */
+function typed(
+  dna: WorldDna,
+  path: readonly string[],
+  p: Place,
+  pack: WorldPack,
+): Place {
+  const fits = placeKinds(pack, p.kind, p.terrain);
+  const all = fits.length ? fits : placeKinds(pack, p.kind, "");
+  const word =
+    all.length > 1
+      ? rngFrom(subSeed(dna, "place", [...path, "kind"])).pick(all)
+      : (all[0] ?? p.kind);
+  return word === p.kind ? p : { ...p, type: word };
+}
+
 export function seedRegion(
   dna: WorldDna,
   canon: Canon,
@@ -146,14 +178,25 @@ function crossingFor(
   return hasCrossing(pack, pair, "ford") ? "ford" : "free";
 }
 
+/**
+ * One region of the map. `terrain`, from a deep world's biome model (world/atlas.ts), takes the
+ * place of the region's drawn terrain; it spends no draw, so names and ids stay as they were.
+ */
 export function expandRegion(
   dna: WorldDna,
   canon: Canon,
   regionOrdinal: number,
   pack: WorldPack,
+  terrain?: string,
 ): Proposal {
   const regionPath = ["region", String(regionOrdinal)];
-  const region = withId(seedRegion(dna, canon, regionOrdinal, pack));
+  const drawn = withId(seedRegion(dna, canon, regionOrdinal, pack));
+  const region = typed(
+    dna,
+    regionPath,
+    terrain === undefined ? drawn : { ...drawn, terrain },
+    pack,
+  );
   const places: Place[] = [];
   const links: Link[] = [];
   const rejected: { id: string; code: RejectCode }[] = [];
@@ -186,7 +229,8 @@ export function expandRegion(
       parent: parent.id,
       ...gen(rng),
     }));
-    const p = withId(m);
+    const p =
+      m.source === "committed" ? withId(m) : typed(dna, path, withId(m), pack);
     if (m.source === "committed") {
       if (p.kind !== kind) {
         rejected.push({ id: p.id, code: "CANON_KIND_MISMATCH" });
@@ -289,7 +333,7 @@ export function expandRegion(
       if (p && !anchor) anchor = p;
       else if (p && anchor)
         link(anchor, p, "route", (rng) => ({
-          mode: "trail",
+          mode: wayFor(pack, "local"),
           crossing: "free",
           stages: 1 + rng.int(3),
         }));
@@ -305,7 +349,7 @@ export function expandRegion(
     );
     if (lm && anchor)
       link(anchor, lm, "route", (rng) => ({
-        mode: "trail",
+        mode: wayFor(pack, "local"),
         crossing: "free",
         stages: 1 + rng.int(4),
       }));
@@ -333,12 +377,14 @@ export function expandRegion(
     });
     if (cur.anchor && par.anchor)
       link(par.anchor, cur.anchor, "route", (rng) => ({
-        mode:
+        mode: wayFor(
+          pack,
           crossing === "ferry"
             ? "river"
             : hasCrossing(pack, [parSub.terrain, curSub.terrain], "pass")
-              ? "trail"
+              ? "pass"
               : "road",
+        ),
         crossing: crossing === "free" ? "free" : crossing,
         stages: 2 + rng.int(9),
       }));

@@ -7,6 +7,7 @@ import {
 } from "../encounters/encounter.ts";
 import type { Exit } from "../entity/entityFile.ts";
 import { serializeEntityFile } from "../entity/entityFile.ts";
+import type { Attitude } from "../playerView/bonds.ts";
 import type { EngineState } from "../state.ts";
 import type { ProgressClock } from "../story/clocks.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
@@ -61,6 +62,19 @@ export interface SimWorld {
    * one the party does not know. Absent: nobody is named (review m16 P2-3).
    */
   readonly named?: (id: string) => string | null;
+  /** A deep world's polities (with the factions module), which work toward goals as factions do. */
+  readonly polities?: readonly {
+    readonly id: string;
+    readonly name: string;
+    /** How many regions it holds. */
+    readonly regions: number;
+  }[];
+  /** The atlas's relations between polities. */
+  readonly relations?: readonly {
+    readonly a: string;
+    readonly b: string;
+    readonly attitude: Attitude;
+  }[];
 }
 
 /** One tick as the rules see it: what they read, and what they change as they go. */

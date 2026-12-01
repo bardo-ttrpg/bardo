@@ -64,6 +64,7 @@ import {
   CALENDAR_PATH,
   MAX_CALENDAR_FILE_BYTES,
 } from "../time/calendarFile.ts";
+import { ATLAS_PATH, MAX_ATLAS_BYTES, parseAtlas } from "../world/atlas.ts";
 import {
   MAX_PACK_FILE_BYTES,
   PACK_PATH,
@@ -327,7 +328,7 @@ export const FILE_KINDS: readonly FileKind[] = [
     "geography",
     GEOGRAPHY_PATH,
     { bytes: MAX_WORLD_FILE_BYTES, parsed: true },
-    worldFile(parseGeography),
+    worldFile((t) => parseGeography(t, null)),
 
     "world",
   ),
@@ -335,7 +336,7 @@ export const FILE_KINDS: readonly FileKind[] = [
     "history",
     HISTORY_PATH,
     { bytes: MAX_WORLD_FILE_BYTES, parsed: true },
-    worldFile(parseHistory),
+    worldFile((t) => parseHistory(t, null)),
 
     "world",
   ),
@@ -345,6 +346,16 @@ export const FILE_KINDS: readonly FileKind[] = [
     { bytes: MAX_WORLD_FILE_BYTES, parsed: true },
     worldFile((t) => parseMarkets(t)),
 
+    "world",
+  ),
+  exact(
+    "atlas",
+    ATLAS_PATH,
+    { bytes: MAX_ATLAS_BYTES, parsed: true },
+    (p, t) => {
+      const a = parseAtlas(t);
+      return a.ok ? null : bad(p, a.issues.join(", "));
+    },
     "world",
   ),
   exact(
