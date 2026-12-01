@@ -5,7 +5,9 @@ import { brief, searchCommand } from "./commands/brief.ts";
 import { check } from "./commands/check.ts";
 import { clock } from "./commands/clock.ts";
 import { condition, counter } from "./commands/counter.ts";
+import { downtime } from "./commands/downtime.ts";
 import { buy, market, pay, purse, sell } from "./commands/economy.ts";
+import { encounter } from "./commands/encounter.ts";
 import { discover, exit, hide, route, weather } from "./commands/explore.ts";
 import { faction } from "./commands/faction.ts";
 import { fight } from "./commands/fight.ts";
@@ -22,6 +24,7 @@ import { name } from "./commands/name.ts";
 import { oracle } from "./commands/oracle.ts";
 import { handout, player, spotlight } from "./commands/players.ts";
 import { profile } from "./commands/profile.ts";
+import { puzzle } from "./commands/puzzle.ts";
 import { quest } from "./commands/quest.ts";
 import { record } from "./commands/record.ts";
 import { roll } from "./commands/roll.ts";
@@ -61,6 +64,9 @@ export const command = bardo.pipe(
     rules,
     table,
     oracle,
+    encounter,
+    downtime,
+    puzzle,
     time,
     move,
     travel,

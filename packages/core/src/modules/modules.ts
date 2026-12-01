@@ -375,4 +375,58 @@ export const MODULES: readonly ModuleSpec[] = [
       "twistwords twistcopied",
     ),
   },
+  {
+    id: "encounters",
+    name: "Encounters",
+    goodFor:
+      "Good for journeys and dangerous places: encounter tables that fit the terrain, region, time of day, season and weather, rolled by hand (bardo encounter roll) or checked by chance on each leg of travel and as time passes, for the GM alone.",
+    commands: ["encounter", "encounter add", "encounter roll"],
+    events: [],
+    views: [
+      "travel and time advance: encounter checks, in the GM's reply alone (--gm-reply)",
+    ],
+    guide: "encounters",
+    errors: ["NO_ENCOUNTER_TABLE"],
+    words: words(
+      "encounter encounters encounterat offscreen chance hit entry terrain region weather season",
+      "conditions encounterlist",
+    ),
+  },
+  {
+    id: "downtime",
+    name: "Downtime",
+    goodFor:
+      "Good for games with time between adventures: a week of training, crafting or recovery as one step (bardo downtime), its check rolled each day or week, its cost paid and its results applied as the activity's rule states.",
+    commands: ["downtime"],
+    events: ["downtime/*"],
+    views: [],
+    guide: "downtime",
+    errors: ["UNKNOWN_ACTIVITY"],
+    words: words("downtime activity activityname doers every periods"),
+  },
+  {
+    id: "puzzles",
+    name: "Puzzles",
+    goodFor:
+      "Good for riddles, locks and ciphers: a puzzle with its solution kept from the players, hints given in order, every answer they try logged and checked, and a quest step it can complete when solved.",
+    commands: [
+      "puzzle",
+      "puzzle add",
+      "puzzle list",
+      "puzzle show",
+      "puzzle reveal",
+      "puzzle hint add",
+      "puzzle attempt",
+      "puzzle solve",
+    ],
+    events: ["puzzle/*"],
+    views: [],
+    guide: "puzzles",
+    errors: ["UNKNOWN_PUZZLE", "PUZZLE_EXISTS", "PUZZLE_SOLVED"],
+    words: words(
+      "puzzle puzzles puzzleid puzzletext puzzlestatus puzzlehints puzzleattempts puzzlelist",
+      "puzzleaction puzzleanswer puzzlesolution solvednow hintno hinttext solved attempt solve reveal",
+      "puzzlesmet",
+    ),
+  },
 ];

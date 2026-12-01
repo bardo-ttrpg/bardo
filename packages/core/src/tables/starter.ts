@@ -1,6 +1,10 @@
 // Bardo's own starter tables: genre-neutral, written for Bardo, never taken from a rulebook.
 // A campaign copies one into tables/ (bardo table add <id> --from starter:<name>) and rolls on
 // its copy, so its results never change when Bardo updates these.
+import {
+  type EncounterConditions,
+  NO_CONDITIONS,
+} from "../encounters/conditions.ts";
 import { serializeTable } from "./table.ts";
 
 interface Starter {
@@ -8,6 +12,8 @@ interface Starter {
   readonly dice: string;
   readonly text: string;
   readonly entries: readonly string[];
+  /** A starter encounter table's conditions. */
+  readonly encounter?: EncounterConditions;
 }
 
 const ranges = (entries: readonly string[], from = 1) =>
@@ -217,10 +223,45 @@ const STARTERS: Readonly<Record<string, Starter>> = {
       "Lamp That Never Smokes; rarity: very rare; value: 600; durability: 20",
     ]),
   },
+  "encounter-road": {
+    name: "On the way",
+    dice: "1d8",
+    text: "Who or what the travellers meet on the way, anywhere, at any hour. An entry is a prompt for the GM: narrate it, or let it pass.",
+    encounter: NO_CONDITIONS,
+    entries: ranges([
+      "a lone traveller going the other way, in a hurry",
+      "a cart stuck fast, its owner asking for a hand",
+      "signs of a camp left in haste, still warm",
+      "an animal that will not get off the path",
+      "a toll or a checkpoint that was not here before",
+      "a stranger who seems to know one of the party",
+      "weather turning faster than anyone expected",
+      "{1d4+1} figures watching from a distance",
+    ]),
+  },
+  "encounter-night": {
+    name: "After dark",
+    dice: "1d6",
+    text: "What stirs once the light goes. An entry is a prompt for the GM: narrate it, or let it pass.",
+    encounter: { ...NO_CONDITIONS, time: ["evening", "night"] },
+    entries: ranges([
+      "a light moving where no one should be",
+      "a sound of footsteps that stop when you stop",
+      "something has been at the supplies",
+      "a voice calling a name, far off",
+      "a sleepless watcher with a warning",
+      "nothing at all, and the silence is worse",
+    ]),
+  },
 };
 
 /** The names of the starter tables, in order. */
 export const STARTER_NAMES: readonly string[] = Object.keys(STARTERS);
+
+/** The starter encounter tables (bardo encounter add --from starter:<name>). */
+export const ENCOUNTER_STARTERS: readonly string[] = STARTER_NAMES.filter(
+  (n) => STARTERS[n]?.encounter !== undefined,
+);
 
 /** A starter table's file, under `id` (its own name by default), or null for an unknown name. */
 export function starterTableText(name: string, id = name): string | null {
@@ -233,5 +274,6 @@ export function starterTableText(name: string, id = name): string | null {
     gm: false,
     entries: s.entries,
     text: s.text,
+    encounter: s.encounter ?? null,
   });
 }
