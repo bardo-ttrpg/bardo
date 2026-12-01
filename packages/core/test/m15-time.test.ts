@@ -14,6 +14,7 @@ import {
   defaultEngine,
   type EngineState,
   engineFields,
+  MAX_CLOCK_MINUTES,
   parseEngine,
   readableEngine,
 } from "../src/state.ts";
@@ -344,6 +345,11 @@ describe("recurring consequences", () => {
     expect(sum?.summedtimes).toBe(240 - MAX_FIRED_PER_ADVANCE);
     expect(sum?.firedAt).toBe(240 * 60);
     expect((q.state as EngineState).schedule.pending[0]?.due).toBe(241 * 60);
+    // review m15 r2 P3-3: the session line of a sum says how many times, as the claim does
+    const qs = q.changes.find((c) => c.path.startsWith("sessions/"));
+    expect(qs && "content" in qs ? String(qs.content) : "").toContain(
+      `- The bell tolls. (${240 - MAX_FIRED_PER_ADVANCE} times) <!-- ev-9 c1.t${(MAX_FIRED_PER_ADVANCE + 1) * 60}-${240 - MAX_FIRED_PER_ADVANCE} -->`,
+    );
     const wk = q.changes.find((c) => c.path === "knowledge/wren.md");
     expect(wk && "content" in wk ? String(wk.content) : "").toContain(
       `The bell tolls. (${240 - MAX_FIRED_PER_ADVANCE} times)`,
@@ -368,6 +374,33 @@ describe("recurring consequences", () => {
     expect((p.state as EngineState).schedule.pending.map((c) => c.id)).toEqual([
       "c1",
     ]);
+  });
+
+  it("review m15 r2 P3-1: a recurring one ends when its next time would pass the clock's end", () => {
+    const near: EngineState = {
+      ...defaultEngine,
+      clock: MAX_CLOCK_MINUTES - 2000,
+      schedule: {
+        next: 2,
+        pending: [
+          {
+            id: "c1",
+            text: "The bell tolls.",
+            due: MAX_CLOCK_MINUTES - 1990,
+            at: null,
+            gm: false,
+            made: 1,
+            every: 2 * DAY,
+          },
+        ],
+      },
+    };
+    const p = ok(advance(near, { d: "1h" }));
+    expect((p.output as { fired: unknown[] }).fired).toHaveLength(1);
+    const after = p.state as EngineState;
+    expect(after.schedule.pending).toEqual([]);
+    expect(readableEngine(after)).toBe(true);
+    expect(code(advance(after, { d: "1h" }, 10))).toBe("OK");
   });
 
   it("review m15 P2-3: an endless recurring one keeps a bounded state: its next time, never a growing number", () => {

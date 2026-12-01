@@ -8,7 +8,12 @@ import { claimId } from "../knowledge/claimsFromEvents.ts";
 import { type Claim, eventId, type Ref } from "../knowledge/knowledge.ts";
 import { MAX_RECORD_WITNESSES } from "../knowledge/witnesses.ts";
 import { firedKey } from "../playerView/reply.ts";
-import { type Consequence, type EngineState, MAX_PENDING } from "../state.ts";
+import {
+  type Consequence,
+  type EngineState,
+  MAX_CLOCK_MINUTES,
+  MAX_PENDING,
+} from "../state.ts";
 import type { ProgressClock } from "../story/clocks.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 
@@ -63,9 +68,11 @@ export function afterFiring(c: Consequence, fired: number): Consequence | null {
   if (c.every === undefined) return null;
   const due = c.due + fired * c.every;
   const left = c.left === undefined ? undefined : c.left - fired;
+  // it ends with its count, its --until, or the clock's own end
   if (
     (left !== undefined && left < 1) ||
-    (c.until !== undefined && due > c.until)
+    (c.until !== undefined && due > c.until) ||
+    due > MAX_CLOCK_MINUTES
   )
     return null;
   return { ...c, due, ...(left === undefined ? {} : { left }) };
@@ -262,7 +269,7 @@ export function fireConsequences(
     session = appendSessionLine(
       session ?? world.session,
       ctx.today,
-      `- ${c.text} <!-- ${ev} ${firedKey(c)} -->`,
+      `- ${c.summedtimes === undefined ? c.text : `${c.text} (${c.summedtimes} times)`} <!-- ${ev} ${firedKey(c)} -->`,
       c.gm,
     );
     fired.push({
