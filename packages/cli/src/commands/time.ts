@@ -1,30 +1,46 @@
 import {
   type CancelView,
   cancelView,
+  checkEvery,
   clockView,
   decideCancel,
   decideSchedule,
   decideTimeAdvance,
   defaultEngine,
+  type EncounterView,
   type EndedView,
   FIRED_SHOWN,
   type FiredView,
+  type Plan,
   parseEngine,
+  type Refusal,
   type ScheduledView,
   scheduledView,
   scheduleView,
   standingAt,
+  type TimeAdvanceOutput,
   type TimeAdvanceView,
   timeAdvanceView,
+  timeChecks,
+  type WithEncounters,
+  withEncounters,
+  withoutEncounters,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
+import {
+  checksEncounters,
+  encounterLines,
+  encountersShown,
+  encounterWorld,
+} from "./encounter.ts";
 import { questsOf } from "./quest.ts";
 import {
   anyShown,
   beliefsBefore,
   calendarOf,
+  cryptoRng,
   guarded,
   opt,
   type Shown,
@@ -149,17 +165,39 @@ const timeAdvance = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
-        const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
-          decideTimeAdvance(
-            {
-              duration: opt(input.duration),
-              until: opt(input.until),
-              reason: opt(input.reason),
-              gm: input.gmReply,
-            },
-            { config, entities: map, calendar, knowledge, session },
-            ctx,
-          ),
+        const checks = (yield* checksEncounters(store))
+          ? yield* encounterWorld(store)
+          : null;
+        const r = yield* store.commitWitnessed(
+          ({ ctx, session, knowledge }) => {
+            const p: Plan<WithEncounters<TimeAdvanceOutput>> | Refusal =
+              decideTimeAdvance(
+                {
+                  duration: opt(input.duration),
+                  until: opt(input.until),
+                  reason: opt(input.reason),
+                  gm: input.gmReply,
+                },
+                { config, entities: map, calendar, knowledge, session },
+                ctx,
+              );
+            return checks
+              ? withEncounters(
+                  p,
+                  (d) =>
+                    timeChecks(
+                      Number(d.data.from),
+                      Number(d.data.to),
+                      checkEvery(checks),
+                      checks,
+                      config.party,
+                    ),
+                  checks,
+                  ctx,
+                  cryptoRng,
+                )
+              : p;
+          },
         );
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
         const shown = yield* seenFiredIn(store, lens, r.seq);
@@ -169,11 +207,15 @@ const timeAdvance = Command.make(
           revision: r.seq,
           data: {
             ...timeAdvanceView(
-              { ...r.plan.output, fired: shown(r.plan.output.fired) },
+              {
+                ...withoutEncounters(r.plan.output),
+                fired: shown(r.plan.output.fired),
+              },
               lens,
               knew,
             ),
             ...(clockTicks.length ? { clockTicks } : {}),
+            ...encountersShown(r.plan.output, lens, calendar),
           },
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
@@ -182,8 +224,14 @@ const timeAdvance = Command.make(
               ...firedLines(d),
               ...(d.clockTicks ?? []),
               ...endedLines(d),
+              ...encounterLines(d),
             ].join("\n"),
-        } satisfies Shown<TimeAdvanceView & { clockTicks?: string[] }>;
+        } satisfies Shown<
+          TimeAdvanceView & {
+            clockTicks?: string[];
+            encounters?: EncounterView;
+          }
+        >;
       }),
     ),
 ).pipe(

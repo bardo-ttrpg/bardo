@@ -197,6 +197,20 @@ export const ERROR_CODES = {
     "refusal",
     "The table is GM-only, or names one: roll or show it with --gm, and never show that output to the player.",
   ],
+  NO_ENCOUNTER_TABLE: [
+    "refusal",
+    "No encounter table fits the place now: its terrain, place kind, region, time of day, season and weather match none (bardo encounter lists them).",
+  ],
+  UNKNOWN_ACTIVITY: [
+    "refusal",
+    "No downtime activity rules/<id>.md (bardo: activity) has that id.",
+  ],
+  UNKNOWN_PUZZLE: ["refusal", "No puzzle has that id (bardo puzzle list)."],
+  PUZZLE_EXISTS: ["refusal", "A puzzle with that id exists already."],
+  PUZZLE_SOLVED: [
+    "refusal",
+    "The puzzle is solved already: nothing more to attempt, hint or solve.",
+  ],
   BAD_DURATION: [
     "usage",
     "A duration looks like 30m, 2h, 3d or 1d4h on the clock (at most 100 days; time advance goes up to 3650 days), or 2r for rounds of the running fight (condition --for).",

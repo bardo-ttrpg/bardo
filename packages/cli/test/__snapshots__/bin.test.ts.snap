@@ -39,6 +39,9 @@ SUBCOMMANDS
   rules        Named checks: add a draft, approve it after the player says yes, list, show
   table        Random tables: list, show, add (or copy a starter), roll
   oracle       Ask the oracle a yes-or-no question at chosen odds (module oracle); logged like a roll
+  encounter    Encounter tables (module encounters): list, add, roll; --gm also lists the last encounters the checks found
+  downtime     Spend days or weeks on an activity (module downtime): the clock runs, its check is rolled each period, its cost paid and its results applied, as one event
+  puzzle       Puzzles (module puzzles): list, show, add, reveal, hint add, attempt, solve; the solution is the GM's alone
   time         Show the time; advance it; schedule consequences the world will act on
   move         Move characters or NPCs along an exit to a place; the clock runs for the leg
   travel       Travel by the shortest route of exits; the clock runs for every leg

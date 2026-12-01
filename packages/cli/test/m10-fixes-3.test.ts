@@ -130,7 +130,8 @@ describe("P1-1: GM-only consequences never change what the party's replies read 
       expect(fired).toContain(`g${MAX_FIRED_PER_ADVANCE + 1}`);
       expect(fired).toContain("c1");
       expect(gm.out).not.toContain("CONSEQUENCES_DEFERRED");
-    });
+      // many commands on two campaigns: over 5 s on a loaded machine
+    }, 30_000);
 
   it("with only GM-only consequences due, the party hears of nothing deferred", async () => {
     const run = async (gm: number) => {

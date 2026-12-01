@@ -1,7 +1,7 @@
 // M15 part 3 through the CLI: a long jump is one event that fires what is scheduled on the way
 // in order, and one undo (a checkpoint of every file it wrote) takes it back; recurring
 // consequences; the reply's summary when many fire.
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample, snapshot } from "./helpers.ts";
@@ -181,6 +181,76 @@ describe("long jumps and recurring consequences", () => {
       3 * 1440,
     );
   }, 60_000);
+
+  it("a recurring one fires each day of a downtime (M14), and an undo of a jump that summed its times restores every file and tells the party only what it saw", async () => {
+    const dir = campaign();
+    await ok(dir, "setup", "done");
+    await ok(dir, "module", "on", "downtime");
+    writeFileSync(
+      join(dir, "rules/rest.md"),
+      '---\nbardo: activity\nid: rest\nname: "Rest"\ncheck: notice\nevery: day\nresults:\n  - success: self skill +1\n---\n\nA quiet day.\n',
+    );
+    await ok(dir, "check", "--accept");
+    await ok(dir, "rules", "approve", "notice");
+    await ok(dir, "counter", "wren", "skill", "=0");
+    await ok(
+      dir,
+      "time",
+      "schedule",
+      "The bell tolls.",
+      "--in",
+      "1h",
+      "--every",
+      "1d",
+    );
+    const d = await ok(
+      dir,
+      "downtime",
+      "wren",
+      "rest",
+      "--for",
+      "5d",
+      "--json",
+    );
+    const line = String(
+      (d.json?.data as { downtimeLine?: string } | undefined)?.downtimeLine,
+    );
+    expect(line.match(/c1: The bell tolls\./g)).toHaveLength(5);
+    await ok(dir, "undo");
+    // a jump long enough to sum: 100 one by one, the rest in one firing at the last of them
+    const before = snapshot(dir);
+    await ok(
+      dir,
+      "time",
+      "schedule",
+      "A crow calls.",
+      "--in",
+      "1m",
+      "--every",
+      "1h",
+      "--gm",
+    );
+    const mid = snapshot(dir);
+    const jump = await ok(dir, "time", "advance", "400d", "--json");
+    const party = (
+      jump.json?.data as { fired: { id: string; summedtimes?: number }[] }
+    ).fired;
+    expect(
+      party.filter((f) => f.id === "c1" && f.summedtimes === undefined),
+    ).toHaveLength(100);
+    expect(party.find((f) => f.id === "c1" && f.summedtimes)?.summedtimes).toBe(
+      300,
+    );
+    expect(JSON.stringify(party)).not.toMatch(/crow|"g1"/);
+    expect(readFileSync(join(dir, "knowledge/wren.md"), "utf8")).toContain(
+      "The bell tolls. (300 times)",
+    );
+    const u = await ok(dir, "undo");
+    expect(u.stdout).not.toMatch(/crow|g1/);
+    expect(snapshot(dir)).toEqual(mid);
+    await ok(dir, "undo");
+    expect(snapshot(dir)).toEqual(before);
+  }, 120_000);
 
   it("a recurring schedule lists how it repeats; cancelling it ends every time to come", async () => {
     const dir = campaign();

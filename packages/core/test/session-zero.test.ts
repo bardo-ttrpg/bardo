@@ -432,6 +432,8 @@ describe("the setup gate", () => {
     // M14: an exit, and a place made secret, are the world being built
     "exit",
     "hide",
+    // M14: writing a puzzle builds; revealing it, a hint, an answer and a solve play
+    "puzzle",
   ];
   const PLAY = [
     "roll",
@@ -453,12 +455,22 @@ describe("the setup gate", () => {
     // M14: a discovery and a change of the weather are the story moving
     "discover",
     "weather",
+    // M14: downtime is time passing in the story
+    "downtime",
   ];
   it("refuses exactly the commands that play while in setup", () => {
     expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());
     for (const c of BUILD)
       expect(
-        setupGate(c, world(), c === "fight" ? { action: "settings" } : {}),
+        setupGate(
+          c,
+          world(),
+          c === "fight"
+            ? { action: "settings" }
+            : c === "puzzle"
+              ? { action: "add" }
+              : {},
+        ),
         c,
       ).toBeNull();
     for (const c of PLAY) {
@@ -703,6 +715,31 @@ describe("M14: the setup gate for exploration", () => {
     "hide/*": "build",
     "discover/*": "play",
     "weather/*": "play",
+  };
+  it("pins each kind's side", () => {
+    for (const [key, gate] of Object.entries(GATES)) {
+      const [command = "", action = ""] = key.split("/");
+      const spec = EVENT_SPECS.find(
+        (k) => k.command === command && k.action === action,
+      );
+      expect(spec?.gate, key).toBe(gate);
+    }
+  });
+});
+
+describe("M14: the setup gate for encounters, downtime and puzzles", () => {
+  // An encounter table is written by table add and rolled by table roll (pinned above): writing
+  // one builds, a roll by no one plays. Downtime is time passing in the story, so it plays.
+  // Writing a puzzle is preparing the story, so it builds; bringing it before the party, giving
+  // a hint, an answer tried and a solve happen in play (review m14 P3-4).
+  const GATES: Readonly<Record<string, string>> = {
+    "downtime/*": "play",
+    "puzzle/add": "build",
+    "puzzle/reveal": "play",
+    "puzzle/hint": "play",
+    "puzzle/attempt": "play",
+    "puzzle/solve": "play",
+    "puzzle/*": "play",
   };
   it("pins each kind's side", () => {
     for (const [key, gate] of Object.entries(GATES)) {
