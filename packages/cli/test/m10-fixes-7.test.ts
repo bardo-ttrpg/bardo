@@ -42,40 +42,40 @@ const fault = (step: string) => ({
   BARDO_TESTING: "1",
   BARDO_TEST_FAULT: step,
 });
-const stateEdited = (dir: string, when: string) => {
+// Only the stopped command needs its own process; everything around it runs in-process.
+const stateEdited = async (dir: string, when: string) => {
   for (const view of [[], ["--gm"]]) {
-    const r = bardoBin(dir, ["check", ...view, "--json"]);
+    const r = await bardoIn(dir, "check", ...view, "--json");
     expect(
       JSON.stringify(r.json),
       `${when} ${view.join(" ")}: ${r.stdout}`,
     ).not.toContain("STATE_EDITED");
-    const t = bardoBin(dir, ["check", ...view]);
+    const t = await bardoIn(dir, "check", ...view);
     expect(t.stdout + t.stderr, `${when} ${view.join(" ")}`).not.toContain(
       "STATE_EDITED",
     );
   }
 };
+const run = async (dir: string, ...args: string[]) =>
+  expect((await bardoIn(dir, ...args)).code, args.join(" ")).toBe(0);
 
 describe.skipIf(!hasBin())(
   "a command stopped at any commit step is no hand edit of state.json (review m10-fixes-6 P3-1)",
   () => {
     for (const step of STEPS)
       for (const stopped of [["time", "advance", "1h"], ["undo"]] as const)
-        it(`${step}, stopping ${stopped.join(" ")}: no STATE_EDITED before or after recovery`, () => {
+        it(`${step}, stopping ${stopped.join(" ")}: no STATE_EDITED before or after recovery`, async () => {
           const dir = example();
-          for (const args of [
-            ["setup", "done"],
-            ["time", "advance", "10m"],
-          ])
-            expect(bardoBin(dir, args).code, args.join(" ")).toBe(0);
+          await run(dir, "setup", "done");
+          await run(dir, "time", "advance", "10m");
           const r = bardoBin(dir, [...stopped], fault(step));
           expect(r.code, `${step}: ${r.stdout}${r.stderr}`).toBe(86);
-          stateEdited(dir, `pending after ${step}`);
-          expect(bardoBin(dir, ["time", "advance", "1m"]).code).toBe(0);
-          stateEdited(dir, `recovered after ${step}`);
+          await stateEdited(dir, `pending after ${step}`);
+          await run(dir, "time", "advance", "1m");
+          await stateEdited(dir, `recovered after ${step}`);
         });
     for (const step of STEPS.filter((s) => s !== "lock"))
-      it(`upgrade-${step}: no STATE_EDITED before or after recovery`, () => {
+      it(`upgrade-${step}: no STATE_EDITED before or after recovery`, async () => {
         const dir = shipped();
         const r = bardoBin(
           dir,
@@ -83,15 +83,15 @@ describe.skipIf(!hasBin())(
           fault(`upgrade-${step}`),
         );
         expect(r.code, `${step}: ${r.stdout}${r.stderr}`).toBe(86);
-        stateEdited(dir, `pending after upgrade-${step}`);
-        expect(bardoBin(dir, ["time", "advance", "1m"]).code).toBe(0);
-        stateEdited(dir, `recovered after upgrade-${step}`);
+        await stateEdited(dir, `pending after upgrade-${step}`);
+        await run(dir, "time", "advance", "1m");
+        await stateEdited(dir, `recovered after upgrade-${step}`);
       });
-    it("render: no STATE_EDITED after a command whose text output failed", () => {
+    it("render: no STATE_EDITED after a command whose text output failed", async () => {
       const dir = example();
-      expect(bardoBin(dir, ["setup", "done"]).code).toBe(0);
+      await run(dir, "setup", "done");
       bardoBin(dir, ["time", "advance", "1h"], fault("render"));
-      stateEdited(dir, "after render");
+      await stateEdited(dir, "after render");
     });
   },
 );
