@@ -303,8 +303,7 @@ export function decideDowntime(
     if (all) return all;
   }
   const one = asRule(check, a, 1);
-  // the world's ticks rolled first, as the time passed
-  const rolls: RollDraft[] = [...time.rolls];
+  const rolls: RollDraft[] = [];
   const writes = new Map<string, FileWrite>(
     time.changes.map((c) => [c.path, c]),
   );
@@ -417,7 +416,8 @@ export function decideDowntime(
       ...(time.data.sim ? { sim: time.data.sim } : {}),
     },
     changes: [...writes.values()],
-    rolls,
+    // the checks the party reads, then the world's dice, numbered in their own space
+    rolls: [...rolls, ...time.rolls],
     state: engine,
     output: {
       who: input.who,

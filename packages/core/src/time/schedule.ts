@@ -303,13 +303,56 @@ export function fireConsequences(
   for (const [holder, claims] of [...added].sort(([a], [b]) =>
     a < b ? -1 : 1,
   )) {
-    const w = knowledgeWrite(world.knowledge(holder), claims);
-    if (isRefusal(w)) return w;
-    changes.push(w);
+    const w = witnessWrite(world.knowledge(holder), claims);
+    if (w !== null) changes.push(w);
   }
   if (session !== null)
     changes.push({ path: sessionPath(ctx.today), content: session });
   return { changes, fired };
+}
+
+/** A claim the world's ticks wrote: a rumour heard, about a rumour's arrival (`ev-N.u<10 hex>`). */
+const isWorldRumour = (c: Claim) =>
+  c.mode === "rumor" &&
+  c.about.kind === "event" &&
+  /\.u[0-9a-f]{10}$/.test(c.about.id);
+
+/**
+ * What a witness of firings learns, written so that time passing is never refused (review m16
+ * P1-4): a rumour the holder already holds (the same words, still held) adds nothing; when the
+ * holder's file is at its cap, the oldest rumours of the world it holds make room first, and what
+ * still does not fit is not written. Null when nothing is written. No refusal, so no reply names
+ * a holder.
+ */
+function witnessWrite(
+  k: Knowledge,
+  claims: readonly Claim[],
+): FileWrite | null {
+  const held = new Set(
+    k.claims
+      .filter((c) => c.mode === "rumor" && c.state !== "forgotten")
+      .map((c) => c.asserts),
+  );
+  let add = claims.filter((c) => c.mode !== "rumor" || !held.has(c.asserts));
+  if (add.length === 0) return null;
+  let kept = [...k.claims];
+  for (;;) {
+    const w = knowledgeWrite({ ...k, claims: kept }, add);
+    if (!isRefusal(w)) return w;
+    if (w.code !== "TOO_MANY_CLAIMS") {
+      add = add.filter(
+        (c) => !isRefusal(knowledgeWrite({ ...k, claims: [] }, [c])),
+      );
+      if (add.length === 0) return null;
+      continue;
+    }
+    const oldest = kept.findIndex(isWorldRumour);
+    if (oldest >= 0) kept = kept.filter((_, i) => i !== oldest);
+    else {
+      add = add.slice(0, -1);
+      if (add.length === 0) return null;
+    }
+  }
 }
 
 /** Refuses a schedule that would pass its schedule's cap; each counts only its own. */
@@ -333,7 +376,7 @@ export const pendingRefusal = (
  * (module simulation, when `world.sim` is given: sim/tick.ts), then what comes due on the way and
  * the rumours the ticks spread, fired in time order (as of `where`, which knows who is where at
  * each minute). Returns the files it writes, what fired, the schedule left, the clocks, the
- * ticks' GM-only dice (numbered from `firstRoll`) and what the world did.
+ * ticks' GM-only dice (in their own id space, sim/dice.ts tickRollId) and what the world did.
  */
 export function passTime(
   engine: EngineState,
@@ -347,7 +390,6 @@ export function passTime(
     readonly sim?: SimWorld | null;
   },
   ctx: CommitContext,
-  firstRoll = 0,
 ):
   | {
       changes: FileWrite[];
@@ -372,7 +414,6 @@ export function passTime(
         where: world.where,
         w: world.sim,
         seq: ctx.seq,
-        firstRoll,
       })
     : null;
   const clocks0 = ran ? ran.clocks : (engine.clocks ?? []);

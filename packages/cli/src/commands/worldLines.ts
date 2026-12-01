@@ -51,8 +51,10 @@ export const loadWorld = (
       { pack, calendar, geography, markets, history },
       world ? config.world : undefined,
     );
-    // while the world simulates, its markets' prices follow their stock (the engine state's)
-    if (!isModuleOn(config, "simulation")) return read;
+    // while the world simulates its markets (the economy module on too), their prices follow their
+    // stock (the engine state's); without the economy, markets keep their old news and prices
+    if (!isModuleOn(config, "simulation") || !isModuleOn(config, "economy"))
+      return read;
     const engine = parseEngine(yield* store.state) ?? defaultEngine;
     return {
       ...read,

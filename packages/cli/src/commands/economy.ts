@@ -528,7 +528,7 @@ export const market = Command.make(
           .slice(1)
           .map(
             (c) =>
-              `${c.name}: ${rateText(rateOf(v.pack, v.engine, c.id), c, base)}`,
+              `${c.name}: ${rateText(rateOf(v.pack, v.engine, c.id, simulating), c, base)}`,
           );
         const data: MarketShown = {
           view: v.lens.view,

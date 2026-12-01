@@ -13,6 +13,7 @@ import {
 import { type Refusal, refuse } from "../errors.ts";
 import { simState } from "../sim/state.ts";
 import { setStock } from "../sim/stock.ts";
+import { simTuning } from "../sim/tuning.ts";
 import type { EngineState } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { type EconomyProfile, tradeQuote } from "../world/economy.ts";
@@ -54,14 +55,27 @@ export const currencyIn = (pack: WorldPack, id: string): Currency | null =>
  * per mille off it (the world's drift, module simulation): a shift of +20 makes its coins worth
  * 2% more of the base.
  */
-export function rateOf(pack: WorldPack, engine: EngineState, id: string): Rate {
+export function rateOf(
+  pack: WorldPack,
+  engine: EngineState,
+  id: string,
+  /** The simulation module is on: its drift counts. Off, the pack's rates stand (its shifts are kept). */
+  simulating = true,
+): Rate {
   const base = currenciesOf(pack)[0];
   if (base?.id === id) return [1, 1];
   const c = currencyIn(pack, id);
   const [a, b] = c ? packRate(c) : [1, 1];
-  const shift = engine.shifts?.[id] ?? 0;
-  return shift === 0 ? [a, b] : [a * 1000, b * (1000 + shift)];
+  const shift = simulating ? (engine.shifts?.[id] ?? 0) : 0;
+  if (shift === 0) return [a, b];
+  // in lowest terms, so the exchange line reads as a rate, not a thousandfold one
+  const x = a * 1000;
+  const y = b * (1000 + shift);
+  const g = gcd(x, y);
+  return [x / g, y / g];
 }
+
+const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
 
 /**
  * The currency a market (a place) trades in: its people's (the place's `people` fact), else its
@@ -511,20 +525,43 @@ export function decideTrade(
         "NOT_SOLD_HERE",
         `The market at ${marketId} has no ${good}: it sells only what it produces (${market.produces.join(", ")}).`,
       );
-    // while the world simulates, at the stock the engine has now (the state decided under the lock)
+    // while the world simulates, each one is priced along the stock it moves: at the stock half way
+    // through the trade, from what the engine has now (decided under the lock); and a market pays
+    // less than it asks, so buying and selling back never makes money (review m16 P2-1)
+    const simulating = world.world !== null && world.world.stock !== undefined;
+    const stock = engineOf(ctx).sim?.stock ?? {};
+    const off = stock[market.settlementId]?.[good] ?? 0;
+    const half = Math.floor(input.qty / 2);
     const now =
-      world.world && world.world.stock !== undefined
-        ? { ...world.world, stock: engineOf(ctx).sim?.stock ?? {} }
+      world.world && simulating
+        ? {
+            ...world.world,
+            stock: {
+              ...stock,
+              [market.settlementId]: {
+                ...(stock[market.settlementId] ?? {}),
+                [good]: input.op === "buy" ? off - half : off + half,
+              },
+            },
+          }
         : world.world;
     const prices = now ? pricesAt(now, market.settlementId, ctx.minute) : null;
-    unit = prices?.find((x) => x.good === good)?.price ?? 0;
+    const asked = prices?.find((x) => x.good === good)?.price ?? 0;
+    unit =
+      simulating && input.op === "sell"
+        ? Math.floor(
+            (asked * (100 - simTuning(world.pack.simulation).sellMargin)) / 100,
+          )
+        : asked;
   }
   // a market price is in the market's currency; a given one in the currency paid in
   const priceC = input.price !== null ? paidC : marketC;
   const total = unit * input.qty;
+  // the world's drift counts while it simulates (a seeded world with the module on: stock set)
+  const simulatingNow = world.world?.stock !== undefined;
   const rates = {
-    price: rateOf(world.pack, world.engine, priceC.id),
-    paid: rateOf(world.pack, world.engine, paidC.id),
+    price: rateOf(world.pack, world.engine, priceC.id, simulatingNow),
+    paid: rateOf(world.pack, world.engine, paidC.id, simulatingNow),
   };
   const paid =
     priceC.id === paidC.id

@@ -25,6 +25,8 @@ export interface SimTuning {
   /** A price follows stock between these percents of its usual. */
   readonly priceMin: number;
   readonly priceMax: number;
+  /** Percent under its price a market pays for what it buys from a trader. */
+  readonly sellMargin: number;
   /** The most an exchange rate drifts on a day, and in all, per mille of the pack's rate. */
   readonly rateDrift: number;
   readonly rateCap: number;
@@ -46,6 +48,7 @@ export const SIM_DEFAULTS: SimTuning = {
   recovery: 10,
   priceMin: 50,
   priceMax: 200,
+  sellMargin: 20,
   rateDrift: 5,
   rateCap: 250,
   rumourChance: 60,
@@ -67,6 +70,7 @@ export const SIM_RANGES: Readonly<
   recovery: [0, 100],
   priceMin: [10, 100],
   priceMax: [100, 1000],
+  sellMargin: [0, 90],
   rateDrift: [0, 100],
   rateCap: [0, 900],
   rumourChance: [0, 100],

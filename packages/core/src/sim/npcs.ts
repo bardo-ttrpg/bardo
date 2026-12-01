@@ -20,6 +20,7 @@ export function npcsTick(t: Tick): void {
   for (const c of [...t.clocks].sort((a, b) => (a.id < b.id ? -1 : 1)))
     if (
       c.npc !== undefined &&
+      c.gm === true &&
       !own.has(c.npc) &&
       t.entities.get(c.npc)?.header.kind === "npc" &&
       (c.value < c.segments || c.toward !== undefined)

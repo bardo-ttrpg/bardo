@@ -88,6 +88,8 @@ const simWorld = (over: Partial<SimWorld> = {}): SimWorld => ({
   markets: { pack: DEFAULT_PACK, markets, currencies: ["ring", "pearl"] },
   encounters: null,
   chronicle: null,
+  // the party knows the Hand by its name, and every place
+  named: (id) => (id === "hand" ? "The Hand" : id === "crown" ? null : id),
   ...over,
 });
 const engine0 = (over: Partial<EngineState> = {}): EngineState => ({
@@ -114,7 +116,6 @@ const run = (
     where: staying(entities),
     w,
     seq,
-    firstRoll: 0,
   });
 const after = (r: SimRun, e: EngineState): EngineState => ({
   ...e,
@@ -542,5 +543,88 @@ describe("M16: the world's dice are the seed's", () => {
     // the same roll unseeded would be one
     const plain = dice.map(({ seeded: _, ...d }) => d);
     expect(rerollsOf(plain, []).size).toBe(1);
+  });
+});
+
+describe("M16 review round 1", () => {
+  it("P1-1: the ticks move only the GM's clocks; a public faction clock is the GM's to tick", () => {
+    const pub = engine0({
+      clocks: [clock("open", { faction: "hand", gm: undefined } as never)],
+    });
+    const r = run(pub, 365, world0({ resources: 5 }));
+    expect(r?.clocks.find((c) => c.id === "open")?.value).toBe(0);
+  });
+  it("P1-3: a hidden way next to a rumour's path never changes what reaches the party's place (twins, 60 seeds)", () => {
+    const twin = (hidden: boolean) =>
+      new Map(
+        [
+          ent(
+            `---\nbardo: place\nid: m\nname: "M"\nexits:\n  - p: 60\n  - q: 60\n${hidden ? "  - a: 60 hidden\n" : ""}---\n`,
+          ),
+          place("p", ["m"]),
+          place("q", ["m"]),
+          place("a", ["m"]),
+          ent('---\nbardo: character\nid: wren\nname: "Wren"\nat: f\n---\n'),
+          place("f", []),
+        ].map((e) => [e.header.id, e]),
+      );
+    const w = (seed: string) =>
+      simWorld({
+        seed,
+        factions: false,
+        markets: {
+          pack: DEFAULT_PACK,
+          markets: [
+            {
+              settlementId: "m",
+              size: 3,
+              produces: ["grain"],
+              needs: ["salt"],
+            },
+          ],
+          currencies: [],
+        },
+        tuning: simTuning({ marketEvents: 1000 }),
+      });
+    let heard = 0;
+    for (let i = 0; i < 60; i++) {
+      const seed = `${String(100000 + i)}c0ffee0000`;
+      const at = (r: SimRun | null) =>
+        JSON.stringify(
+          (r?.arrivals ?? [])
+            .filter((a) => a.at === "p")
+            .map((a) => [a.id, a.due, a.text]),
+        );
+      const hid = run(defaultEngine, 3, twin(true), w(seed));
+      expect(at(hid), seed).toBe(
+        at(run(defaultEngine, 3, twin(false), w(seed))),
+      );
+      if (at(hid) !== "[]") heard++;
+      // and the hidden way is there to be taken
+      if (i === 0)
+        expect(
+          twin(true)
+            .get("m")
+            ?.header.exits.some((x) => x.to === "a"),
+        ).toBe(true);
+    }
+    expect(heard).toBeGreaterThan(10);
+  });
+  it('P2-3: a rumour names a faction only as the party knows it, else "a faction"', () => {
+    const r = run(
+      engine0(),
+      365,
+      world0({ resources: 5 }),
+      simWorld({ named: () => null }),
+    );
+    const texts = (r?.arrivals ?? []).map((a) => a.text);
+    expect(
+      texts.some((t) => t.includes("a faction got what it was after")),
+    ).toBe(true);
+    expect(texts.join(" ")).not.toMatch(/The Hand|\bc\b|\be\b/);
+  });
+  it("P1-2: the world's rolls have ids of their own", () => {
+    const r = run(engine0(), 3);
+    for (const x of r?.rolls ?? []) expect(x.id).toMatch(/^r-7-w\d+$/);
   });
 });

@@ -1,10 +1,13 @@
 import {
   CHRONICLE_PATH,
+  type Claim,
   currenciesOf,
   decideOverrule,
   defaultEngine,
   digestLines,
+  eventContext,
   isModuleOn,
+  knownSets,
   type Lens,
   minutesPerDay,
   type OverruleOutput,
@@ -23,6 +26,7 @@ import {
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
+import { lensOf, lensSource } from "../lens.ts";
 import type { Store } from "../store.ts";
 import { checksEncounters, encounterWorld } from "./encounter.ts";
 import {
@@ -32,6 +36,7 @@ import {
   opt,
   requireModule,
   type Shown,
+  sightLogFor,
 } from "./shared.ts";
 import { loadWorld } from "./worldLines.ts";
 
@@ -67,6 +72,7 @@ export const simWorldOf = (store: Store) =>
     const seed =
       config.world?.seed ??
       sha256Hex(`bardo-world:${config.name}`).slice(0, 16);
+    const named = yield* partyNamer(store);
     return {
       seed,
       tuning: simTuning(pack.simulation),
@@ -77,7 +83,48 @@ export const simWorldOf = (store: Store) =>
         ? yield* encounterWorld(store)
         : null,
       chronicle: yield* store.read(CHRONICLE_PATH),
+      named,
     } satisfies SimWorld;
+  });
+
+/**
+ * How the party knows what a rumour names: a place by the name the party's view shows (its
+ * shown-as until learned; a secret place as none), a faction only when the party's view knows of
+ * it (review m16 P2-3). Its sight log is read only when some GM faction clock could start a rumour.
+ */
+const partyNamer = (store: Store) =>
+  Effect.gen(function* () {
+    const read = yield* lensSource(store, { kind: "party" });
+    const { lens, entities, claims } = yield* lensOf(read);
+    const st = yield* store.state;
+    const engine = parseEngine(st) ?? defaultEngine;
+    const factionNews = (engine.clocks ?? []).some(
+      (c) => c.gm === true && c.faction !== undefined && c.toward !== undefined,
+    );
+    let known: ReadonlySet<string> = new Set();
+    if (factionNews) {
+      const log = yield* sightLogFor(store, lens, claims);
+      const logs = yield* store.logs;
+      known = knownSets(
+        {
+          entities,
+          events: logs.events.lines,
+          log,
+          context: eventContext(logs.events.lines, claims as readonly Claim[]),
+          claims: claims as readonly Claim[],
+        },
+        lens,
+      ).known;
+    }
+    return (id: string): string | null => {
+      const e = entities.get(id);
+      if (!e) return null;
+      if (e.header.kind === "faction")
+        return known.has(id) ? lens.display(id).name : null;
+      if (e.header.kind === "place" && e.header.hidden !== true)
+        return lens.display(id).name;
+      return null;
+    };
   });
 
 /** What the world did in an event, for the GM's reply alone ("While you were away"). */
@@ -130,7 +177,6 @@ const tick = Command.make(
           where: routineWhere(map, w.calendar),
           w,
           seq: st.revision + 1,
-          firstRoll: 0,
         });
         const record = ran ? simRecord(ran) : null;
         const data = {
@@ -234,7 +280,11 @@ const overrule = Command.make(
         const r = yield* store.commitWitnessed(
           ({ ctx, events }) =>
             decideOverrule(
-              { id: input.id, reason: opt(input.reason) },
+              {
+                id: input.id,
+                reason: opt(input.reason),
+                gm: lens.kind === "gm",
+              },
               {
                 events,
                 entities: map,

@@ -115,7 +115,7 @@ export function stockTick(t: Tick): void {
     });
     startRumour(
       t,
-      `They say that at ${place} ${signText(kind, good, m.pack)}.`,
+      `They say that at ${t.w.named?.(p.settlementId) ?? "a market"} ${signText(kind, good, m.pack)}.`,
       p.settlementId,
       `market:${t.day}:${p.settlementId}:${kind}:${good}`,
       "market",

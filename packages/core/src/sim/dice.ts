@@ -1,5 +1,4 @@
 import type { RollDraft } from "../commands/plan.ts";
-import { rollIdFor } from "../commands/stats.ts";
 import type { Rng } from "../rng.ts";
 import { rngFrom, subSeed, type WorldDna } from "../world/dna.ts";
 
@@ -66,6 +65,13 @@ export function tickDice(seed: string, day: number): TickDice {
 export const timesIn = (days: number, percent: number, d100: number) =>
   Math.floor((days * Math.max(0, Math.min(100, percent)) + d100 - 1) / 100);
 
+/**
+ * The id of the world's `n`th roll (0-based) in event `seq`: `r-<seq>-w<n+1>`, a space of its own,
+ * so no roll id of the event's own (a downtime's checks, which the party reads) counts the world's
+ * GM-only dice (review m16 P1-2).
+ */
+export const tickRollId = (seq: number, n: number) => `r-${seq}-w${n + 1}`;
+
 /** A tick's d100s as one GM-only roll of its event. Null when it rolled none. */
 export function tickRoll(
   dice: TickDice,
@@ -95,7 +101,7 @@ export function tickRoll(
     };
   });
   return {
-    id: rollIdFor(seq, n),
+    id: tickRollId(seq, n),
     expr: terms.map((t) => t.notation).join("+"),
     who: null,
     reason,

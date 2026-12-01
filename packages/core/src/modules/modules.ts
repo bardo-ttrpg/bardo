@@ -463,7 +463,12 @@ export const MODULES: readonly ModuleSpec[] = [
       "market and the world line: prices follow stock",
     ],
     guide: "simulation",
-    errors: ["UNKNOWN_RESULT", "ALREADY_OVERRULED", "OVERRULE_SEEN"],
+    errors: [
+      "UNKNOWN_RESULT",
+      "ALREADY_OVERRULED",
+      "OVERRULE_SEEN",
+      "RESULT_GONE",
+    ],
     words: words("tick overrule overruled worldlog"),
   },
 ];

@@ -70,7 +70,6 @@ export function rumoursTick(t: Tick): void {
       continue;
     }
     let r = r0;
-    const dice = t.dice.for(`rumour:${r0.id}`);
     const hops = Math.min(t.days, rumourDays);
     for (let h = 0; h < hops; h++) {
       const reached = new Set(r.reached);
@@ -81,11 +80,18 @@ export function rumoursTick(t: Tick): void {
       ]
         .filter((p) => !reached.has(p) && t.graph.has(p))
         .sort();
-      const added: string[] = [];
-      for (const p of next) {
-        if (reached.size + added.length >= MAX_REACHED) break;
-        if (timesIn(1, rumourChance, dice.d100()) >= 1) added.push(p);
-      }
+      // each destination rolls its own dice, whatever else lies next to the rumour, and the cap
+      // counts only the places it truly reaches (review m16 P1-3)
+      const added = next
+        .filter(
+          (p) =>
+            timesIn(
+              1,
+              rumourChance,
+              t.dice.for(`rumour:${r0.id}:${p}`).d100(),
+            ) >= 1,
+        )
+        .slice(0, Math.max(0, MAX_REACHED - reached.size));
       if (added.length === 0) continue;
       r = { ...r, reached: [...r.reached, ...added].sort() };
       for (const p of added) t.arrivals.push(arrival(t, r, p));

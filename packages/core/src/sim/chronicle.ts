@@ -62,8 +62,7 @@ const oneLine = (s: string) =>
 
 /**
  * The chronicle with the notable ones of `results` added, each dated by `dateOf` its day; null
- * when it would not change. A chronicle that does not read is started again (its lines kept as
- * Bardo could not read them is no option: it is Bardo's own file).
+ * when it would not change, or when the chronicle there does not read.
  */
 export function chronicleWith(
   text: string | null,
@@ -72,7 +71,10 @@ export function chronicleWith(
 ): string | null {
   const notable = results.filter((r) => r.notable);
   if (notable.length === 0) return null;
-  const lines = (text === null ? [] : parseChronicle(text)) ?? [];
+  const lines = text === null ? [] : parseChronicle(text);
+  // one that does not read (a hand edit) is kept as it is: Bardo never writes over what it
+  // cannot read, and the world log still holds every result (review m16 P3)
+  if (lines === null) return null;
   return serializeChronicle([
     ...lines,
     ...notable.map((r) => ({

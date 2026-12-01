@@ -49,7 +49,9 @@ export function factionsTick(t: Tick): void {
   };
   for (const c of [...clocks].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const f = c.faction === undefined ? undefined : byId.get(c.faction);
-    if (!f || c.value >= c.segments) continue;
+    // the world moves only the GM's clocks: a public clock's value is the party's to see, so the
+    // GM ticks it by hand (review m16 P1-1)
+    if (!f || c.gm !== true || c.value >= c.segments) continue;
     const allies = factions.filter((o) => {
       const a = o !== f ? attitude(o, f.header.id) : null;
       return a !== null && ALLIED.includes(a);
@@ -84,7 +86,7 @@ export function factionsTick(t: Tick): void {
     if (filled && c.toward !== undefined)
       startRumour(
         t,
-        `They say ${f.header.name} got what it was after.`,
+        `They say ${t.w.named?.(f.header.id) ?? "a faction"} got what it was after.`,
         c.toward,
         `faction:${c.id}:${t.day}`,
         "faction",
@@ -96,7 +98,10 @@ export function factionsTick(t: Tick): void {
       const target = clocks
         .filter(
           (c) =>
-            c.faction === b.header.id && c.value > 0 && c.value < c.segments,
+            c.gm === true &&
+            c.faction === b.header.id &&
+            c.value > 0 &&
+            c.value < c.segments,
         )
         .sort((x, y) => y.value - x.value || (x.id < y.id ? -1 : 1))[0];
       if (!target) continue;

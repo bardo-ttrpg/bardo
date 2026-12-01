@@ -16,7 +16,7 @@ import type { EconomyProfile } from "../world/economy.ts";
 import type { WorldPack } from "../world/pack.ts";
 import type { Entity } from "../world.ts";
 import { CHRONICLE_PATH, chronicleWith } from "./chronicle.ts";
-import { type TickDice, tickDice, tickRoll } from "./dice.ts";
+import { type TickDice, tickDice, tickRoll, tickRollId } from "./dice.ts";
 import { factionsTick } from "./factions.ts";
 import { npcsTick } from "./npcs.ts";
 import { rateResults, ratesTick } from "./rates.ts";
@@ -55,6 +55,12 @@ export interface SimWorld {
   readonly encounters: EncounterWorld | null;
   /** rules/world/chronicle.md as it is (null: none yet). */
   readonly chronicle: string | null;
+  /**
+   * How the party knows an entity a rumour names, as plain words every hearer is told: a
+   * faction or place by the name the party's view shows (its shown-as until learned), null for
+   * one the party does not know. Absent: nobody is named (review m16 P2-3).
+   */
+  readonly named?: (id: string) => string | null;
 }
 
 /** One tick as the rules see it: what they read, and what they change as they go. */
@@ -155,7 +161,6 @@ export function runTicks(input: {
   readonly where: Whereabouts;
   readonly w: SimWorld;
   readonly seq: number;
-  readonly firstRoll: number;
 }): SimRun | null {
   const { engine, to, entities, party, where, w, seq } = input;
   const perDay = minutesPerDay(w.calendar);
@@ -240,7 +245,7 @@ export function runTicks(input: {
     const roll = tickRoll(
       dice,
       seq,
-      input.firstRoll + rolls.length,
+      rolls.length,
       `world tick, day ${day + 1}${days > 1 ? ` (${days} days)` : ""}`,
     );
     if (roll) rolls.push(roll);
@@ -249,11 +254,18 @@ export function runTicks(input: {
         t.checks,
         w.encounters,
         seq,
-        input.firstRoll + rolls.length,
+        0,
         dice.for("encounters").rng,
       );
-      rolls.push(...made.rolls.map((x) => ({ ...x, seeded: true as const })));
-      for (const e of made.results) {
+      // the checks' dice join the world's own id space
+      const ids = new Map<string, string>();
+      for (const x of made.rolls) {
+        const id = tickRollId(seq, rolls.length);
+        ids.set(x.id, id);
+        rolls.push({ ...x, id, seeded: true as const });
+      }
+      for (const e0 of made.results) {
+        const e = { ...e0, roll: ids.get(e0.roll) ?? e0.roll };
         encounters.push(e);
         t.add({
           kind: "encounter",

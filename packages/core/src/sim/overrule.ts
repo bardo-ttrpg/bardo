@@ -59,7 +59,12 @@ export interface OverruleOutput {
  * and undo takes it back.
  */
 export function decideOverrule(
-  input: { readonly id: string; readonly reason: string | null },
+  input: {
+    readonly id: string;
+    readonly reason: string | null;
+    /** The GM's reply was asked for: a refusal may name who is where. */
+    readonly gm?: boolean;
+  },
   world: {
     readonly events: readonly EventLine[];
     readonly entities: ReadonlyMap<string, Entity>;
@@ -106,17 +111,29 @@ export function decideOverrule(
   let rumours = [...(engine.sim?.rumours ?? [])];
   const changes: FileWrite[] = [];
   const reverted: string[] = [];
+  /** How much of a change `by` still stands in `now`: never more than is left of it on its side. */
+  const left = (by: number, now: number) =>
+    by > 0 ? Math.min(by, Math.max(0, now)) : -Math.min(-by, Math.max(0, -now));
   for (const c of found.result.changes) {
     const r = revert(c);
     if (typeof r !== "string") return r;
     if (r !== "") reverted.push(r);
   }
+  // a result whose every change is gone (recovered, ticked back, walked on) has nothing to take back
+  if (found.result.changes.length > 0 && reverted.length === 0)
+    return refuse(
+      "RESULT_GONE",
+      `Nothing ${input.id} changed still stands as it left it.`,
+      "bardo world log --gm shows what the world did since.",
+    );
   function revert(c: SimChange): string | Refusal {
     switch (c.kind) {
       case "clock": {
         const k = clocks.find((x) => x.id === c.clock);
         if (!k) return "";
-        const value = Math.max(0, Math.min(k.segments, k.value - c.by));
+        // a gain stands as far as the clock still has segments; a setback, as far as it lacks them
+        const value =
+          k.value - left(c.by, c.by > 0 ? k.value : k.value - k.segments);
         if (value === k.value) return "";
         const { filled: _f, filledAt: _a, ...open } = k;
         const next: ProgressClock = value < k.segments ? open : { ...k, value };
@@ -129,7 +146,10 @@ export function decideOverrule(
         if (partyAt.has(c.from) || partyAt.has(c.to))
           return refuse(
             "OVERRULE_SEEN",
-            `The party stands where ${e.header.name} would go back from or to: narrate it instead.`,
+            // the NPC is named in the GM's reply alone (review m16 P3)
+            input.gm
+              ? `The party stands where ${e.header.name} would go back from or to: narrate it instead.`
+              : "Taking that result back would change what the party sees where it stands: narrate it instead.",
           );
         changes.push({
           path: e.path,
@@ -138,13 +158,18 @@ export function decideOverrule(
         return `${e.header.name} is back at ${world.entities.get(c.from)?.header.name ?? c.from}`;
       }
       case "stock": {
+        // only what is left of it off the usual, never past the usual (review m16 P2-2)
         const now = stock[c.market]?.[c.good] ?? 0;
-        setStock(stock, c.market, c.good, now - c.by);
-        return `${c.market}: ${c.good} stock ${c.by > 0 ? "-" : "+"}${Math.abs(c.by)}`;
+        const back = left(c.by, now);
+        if (back === 0) return "";
+        setStock(stock, c.market, c.good, now - back);
+        return `${c.market}: ${c.good} stock ${back > 0 ? "-" : "+"}${Math.abs(back)}`;
       }
       case "rate": {
         const now = shifts[c.currency] ?? 0;
-        const next = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, now - c.by));
+        const back = left(c.by, now);
+        if (back === 0) return "";
+        const next = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, now - back));
         if (next === 0) delete shifts[c.currency];
         else shifts[c.currency] = next;
         return `${c.currency}: rate drift taken back`;

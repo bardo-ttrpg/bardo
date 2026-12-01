@@ -265,6 +265,10 @@ export const ERROR_CODES = {
     "No result of the world's has that id (bardo world log --gm lists them).",
   ],
   ALREADY_OVERRULED: ["refusal", "That result was overruled already."],
+  RESULT_GONE: [
+    "refusal",
+    "Nothing that result changed still stands as it left it: there is nothing to take back.",
+  ],
   OVERRULE_SEEN: [
     "refusal",
     "Taking that result back would change what the party sees where it stands: narrate it instead.",
