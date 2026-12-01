@@ -10,7 +10,7 @@
 // - exactly the conditions of each person the party witnessed come, go or end (a model of the
 //   rule, folded over the steps that stand);
 // - no condition ending the party did not see end, of one they knew of;
-// - a fight tally that counts only the party's own checks of the fight;
+// - a fight tally that counts the public checks of the fight the party saw (a side in the fight);
 // - nothing of the NPCs at the old mill, where the party never goes.
 // Review m9-fixes P2-A: the party learns the conditions of those it arrives beside, one character
 // learns one with learn --condition, and a condition added or removed in front of a party that
@@ -554,10 +554,16 @@ describe("counters and conditions in random play follow the visibility rule", ()
                   );
                   fight = null;
                 }
+                // a check of the fight (fight.ts: a side in its order) that the party saw: any
+                // public one with Wren or Hollis on a side, whoever rolls it (Hollis's public stun
+                // and hex too, review m17 fixes-1); a --gm one never, nor the far one at the mill
                 if (
                   ev.command === "roll" &&
-                  d.who === "wren" &&
                   d.gm !== true &&
+                  typeof d.check === "string" &&
+                  [d.who, d.vs, d.target].some(
+                    (x) => x === "wren" || x === "hollis",
+                  ) &&
                   fight
                 )
                   fight = { checks: fight.checks + 1 };
@@ -679,6 +685,18 @@ describe("counters and conditions in random play follow the visibility rule", ()
       {
         numRuns: Number(process.env.HELD_RUNS ?? 12) + 5,
         examples: [
+          // review m17 fixes-1: Hollis's public stun in a fight counts in its tally (seed 498104465)
+          [
+            [
+              { kind: "pub", rule: "stun" },
+              { kind: "learn", who: "wren", holder: "hollis", name: "cursed" },
+              { kind: "fight", action: "end" },
+              { kind: "wait" },
+              { kind: "gm", rule: "jab" },
+            ],
+            0,
+            true,
+          ] as never,
           // review m17 fixes-1 P2-1: a public effect over a --gm one, both ways
           [
             [
