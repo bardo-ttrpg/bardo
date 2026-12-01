@@ -17,8 +17,8 @@ import {
   routeView,
   skyAt,
   standingAt,
+  structureOf,
   WAY_CROSSINGS,
-  WAY_KINDS,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -76,9 +76,9 @@ export const exit = Command.make(
       Flag.withDescription("How long the leg takes on foot, in good weather"),
       Flag.optional,
     ),
-    kind: Flag.Literals("kind", [...WAY_KINDS, "none"] as const).pipe(
+    kind: Flag.String("kind").pipe(
       Flag.withDescription(
-        "The exploration module's kind of way: road, trail or river (none clears it)",
+        "The exploration module's kind of way: one of the world pack's (road, trail or river in the fantasy pack; none clears it)",
       ),
       Flag.optional,
     ),
@@ -116,6 +116,12 @@ export const exit = Command.make(
         const { map } = yield* store.entities;
         const { calendar } = yield* calendarOf(store);
         const party = yield* partyMap(store);
+        const routes = Object.keys(
+          structureOf(
+            (yield* loadWorld(store, store.read, { history: false })).world
+              .pack,
+          ).routes,
+        );
         const minutes = opt(input.minutes);
         const r = yield* store.commit((ctx) =>
           decideExit(
@@ -134,7 +140,7 @@ export const exit = Command.make(
               remove: input.remove,
               reason: opt(input.reason),
             },
-            { config, entities: map, calendar, partySaw: party.saw },
+            { config, entities: map, calendar, partySaw: party.saw, routes },
             ctx,
           ),
         );

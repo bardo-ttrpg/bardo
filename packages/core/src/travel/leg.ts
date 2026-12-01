@@ -68,11 +68,8 @@ export function travelLeg(input: LegInput): LegTime {
     return { minutes: base, factor: 1, crossing: 0, weather: null };
   const t = input.tuning;
   const kind = input.exit.kind ?? "none";
-  const tuned = (
-    t?.kinds as
-      | Readonly<Record<string, { pace: number; weather: number }>>
-      | undefined
-  )?.[kind];
+  const tk = t?.kinds;
+  const tuned = tk && Object.hasOwn(tk, kind) ? tk[kind] : undefined;
   const k =
     tuned ??
     (input.routes && Object.hasOwn(input.routes, kind)

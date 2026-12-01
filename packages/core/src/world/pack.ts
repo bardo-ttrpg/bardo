@@ -6,6 +6,7 @@ import { NAME_PLACEHOLDERS, type People } from "./naming.ts";
 import {
   BANDS,
   type ClimateDef,
+  FANTASY_STRUCTURE,
   type FaithsDef,
   HEIGHTS,
   HISTORY_ROLES,
@@ -120,12 +121,7 @@ export interface PackEncounters {
 export interface TravelTuning {
   /** Per kind of way (and `none`, an exit that names none): its pace and how much weather slows it, in percent. */
   readonly kinds?: Readonly<
-    Partial<
-      Record<
-        "road" | "trail" | "river" | "none",
-        { readonly pace: number; readonly weather: number }
-      >
-    >
+    Partial<Record<string, { readonly pace: number; readonly weather: number }>>
   >;
   /** The minutes each crossing adds to a leg. */
   readonly crossings?: Readonly<
@@ -564,7 +560,14 @@ export function validatePack(raw: unknown): PackParse {
       });
   }
   structureIssues(raw, terrainNames, bad, list);
-  if (raw.travel !== undefined) travelIssues(raw.travel, bad);
+  if (raw.travel !== undefined)
+    travelIssues(
+      raw.travel,
+      bad,
+      isObj(raw.routes)
+        ? Object.keys(raw.routes)
+        : Object.keys(FANTASY_STRUCTURE.routes),
+    );
   if (raw.encounters !== undefined) {
     const enc = isObj(raw.encounters) ? raw.encounters : null;
     const chance = (v: unknown) =>
@@ -615,6 +618,7 @@ export function validatePack(raw: unknown): PackParse {
 function travelIssues(
   t: unknown,
   bad: (at: string, message: string) => void,
+  kinds: readonly string[],
 ): void {
   if (!isObj(t)) {
     bad("travel", "must be an object");
@@ -628,7 +632,7 @@ function travelIssues(
     else
       for (const [k, v] of Object.entries(t.kinds))
         if (
-          !["road", "trail", "river", "none"].includes(k) ||
+          !(k === "none" || kinds.includes(k)) ||
           !isObj(v) ||
           Object.keys(v).some((f) => f !== "pace" && f !== "weather") ||
           !int(v.pace, 25, 400) ||
@@ -636,7 +640,7 @@ function travelIssues(
         )
           bad(
             `travel.kinds.${k}`,
-            'must be road, trail, river or none: {"pace": 25 to 400, "weather": 0 to 300}',
+            `must be a kind of the pack's routes (${kinds.join(", ")}) or none: {"pace": 25 to 400, "weather": 0 to 300}`,
           );
   }
   if (t.crossings !== undefined) {
@@ -1202,6 +1206,15 @@ function structureIssues(
       form("name"),
       "forms holding {name} once",
     );
+    if (
+      Array.isArray(pol.titles) &&
+      Array.isArray(pol.forms) &&
+      pol.titles.length !== pol.forms.length
+    )
+      bad(
+        "polities.titles",
+        "must give one title for each form, in the same order",
+      );
   }
   const f =
     raw.faiths === undefined

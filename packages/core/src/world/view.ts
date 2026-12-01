@@ -148,24 +148,62 @@ function generatedWeather(
   };
 }
 
-/** The faiths' feasts of a deep world. */
-export const holyDays = (w: WorldData) =>
-  (w.atlas?.faiths ?? []).flatMap((f) => (f.festival ? [f.festival] : []));
+/**
+ * The faiths practised at places (review m17 P2-3): the faith of each place's region's polity,
+ * and each faith one of whose holy places is among them or among `holyKnown`.
+ */
+export function faithsAt(
+  w: WorldData,
+  places: Iterable<string>,
+  holyKnown: Iterable<string> = [],
+): ReadonlySet<string> {
+  const atlas = w.atlas;
+  if (!atlas) return new Set();
+  const here = [...places];
+  const known = new Set([...here, ...holyKnown]);
+  const out = new Set<string>();
+  for (const p of here) {
+    const region = regionOfPlace(w, p);
+    const polity = atlas.regions.find((r) => r.id === region)?.polity;
+    const faith = atlas.polities.find((x) => x.id === polity)?.faith;
+    if (faith) out.add(faith);
+  }
+  for (const f of atlas.faiths)
+    if (f.holy.some((h) => known.has(h))) out.add(f.id);
+  return out;
+}
 
-/** The festival on the date of a minute (it needs a calendar with seasons). */
-export function festivalAt(w: WorldData, minute: number): Festival | null {
+/** The feasts of a deep world's faiths: those in `faiths`, or every one (null, the GM's). */
+export const holyDays = (w: WorldData, faiths: ReadonlySet<string> | null) =>
+  (w.atlas?.faiths ?? []).flatMap((f) =>
+    f.festival && (faiths === null || faiths.has(f.id)) ? [f.festival] : [],
+  );
+
+/**
+ * The festival on the date of a minute (it needs a calendar with seasons): the seasons' festival,
+ * or the feast of a faith in `faiths` (null: any, the GM's).
+ */
+export function festivalAt(
+  w: WorldData,
+  minute: number,
+  faiths: ReadonlySet<string> | null,
+): Festival | null {
   if (w.seed === null || !w.calendar) return null;
   const date = toDate(w.calendar, minute);
   return date
-    ? festivalOn(w.calendar, w.seed, date, w.pack, holyDays(w))
+    ? festivalOn(w.calendar, w.seed, date, w.pack, holyDays(w, faiths))
     : null;
 }
 
-export function nextFestivalAt(w: WorldData, minute: number) {
+export function nextFestivalAt(
+  w: WorldData,
+  minute: number,
+  faiths: ReadonlySet<string> | null,
+) {
   if (w.seed === null || !w.calendar) return null;
   const date = toDate(w.calendar, minute);
   return date
-    ? nextFestival(w.calendar, w.seed, date, w.pack, holyDays(w))
+    ? nextFestival(w.calendar, w.seed, date, w.pack, holyDays(w, faiths))
     : null;
 }
 
@@ -209,7 +247,7 @@ export function pricesAt(
   return pricesOf(profile, w.pack, {
     ...(season && season.index >= 0 ? { season } : {}),
     eventPct: (good) => eventPercent(events, placeId, good, day),
-    festival: festivalAt(w, minute) !== null,
+    festival: festivalAt(w, minute, faithsAt(w, [placeId])) !== null,
   });
 }
 
@@ -260,7 +298,7 @@ export function worldLine(
   return {
     place: placeId,
     weather: weatherAt(w, set, placeId, minute),
-    festival: festivalAt(w, minute)?.name ?? null,
+    festival: festivalAt(w, minute, faithsAt(w, [placeId]))?.name ?? null,
     prices: pricesAt(w, placeId, minute),
     present: presentByRoutine(entities, w.calendar, placeId, minute),
   };
@@ -328,8 +366,15 @@ export const offscreenAt = (
     .filter((e) => places.has(e.settlementId))
     .map((e) => shownEvent(w, e));
 
-/** The date as bardo world reports it: moon, season and the next festival. */
-export function dateFacts(w: WorldData, minute: number) {
+/**
+ * The date as bardo world reports it: moon, season and the next festival, of the seasons' and
+ * of the feasts of `faiths` (null: every faith's, the GM's).
+ */
+export function dateFacts(
+  w: WorldData,
+  minute: number,
+  faiths: ReadonlySet<string> | null,
+) {
   const date = w.calendar ? toDate(w.calendar, minute) : null;
   const moons =
     w.calendar && date
@@ -338,7 +383,7 @@ export function dateFacts(w: WorldData, minute: number) {
           phase: moonName(m.phase, w.pack),
         }))
       : [];
-  const next = nextFestivalAt(w, minute);
+  const next = nextFestivalAt(w, minute, faiths);
   return {
     day: dayOf(w, minute) + 1,
     season: w.calendar && date ? seasonAt(w.calendar, date) : null,
@@ -349,7 +394,7 @@ export function dateFacts(w: WorldData, minute: number) {
           .join("; ")
       : null,
     moons,
-    festival: festivalAt(w, minute)?.name ?? null,
+    festival: festivalAt(w, minute, faiths)?.name ?? null,
     nextFestival: next
       ? { name: next.festival.name, daysUntil: next.daysUntil }
       : null,

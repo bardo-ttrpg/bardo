@@ -87,7 +87,7 @@ export interface LandsDef {
 
 export interface PolitiesDef {
   readonly word: string;
-  /** A ruler's titles. */
+  /** A ruler's title for each form, in the same order ("King" for "Kingdom of {name}"). */
   readonly titles: readonly string[];
   /** How a polity is named: each holds {name}. */
   readonly forms: readonly string[];
@@ -154,7 +154,7 @@ export const FANTASY_STRUCTURE: Structure = {
   },
   polities: {
     word: "kingdom",
-    titles: ["King", "Queen", "Prince", "Duchess", "Margrave"],
+    titles: ["King", "Duke", "Margrave", "Prince"],
     forms: [
       "Kingdom of {name}",
       "Duchy of {name}",

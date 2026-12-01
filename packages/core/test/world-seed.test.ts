@@ -552,7 +552,7 @@ describe("world seed: a deep world (M17) and an older one", () => {
         !["places/square.md", "places/inn.md"].includes(k),
     );
     expect(place?.[1]).toMatch(
-      / {2}- [a-z0-9-]+: \d+ (trail|road|river|sea)\n/,
+      / {2}- [a-z0-9-]+: \d+ (trail|road|river|way=sea)\n/,
     );
     expect(seeded(files, { regions: 4 }).changes).toEqual([]);
     const grown = apply(files, seeded(files, { regions: 6 }));
@@ -574,7 +574,7 @@ describe("world seed: a deep world (M17) and an older one", () => {
     expect(cal.ok && cal.calendar.moons).toBeUndefined();
   });
 
-  it("with the factions module on, each polity is a faction with its relations as bonds", () => {
+  it("with the factions module on, each polity is a faction with a neutral id, and its relations stay in the atlas (review m17 P1-1)", () => {
     const files = campaign();
     const state = { ...stateOf(files), factions: true };
     const p = decideWorldSeed(input({ regions: 8, seed: "0a1b2c3d" }), state);
@@ -587,8 +587,8 @@ describe("world seed: a deep world (M17) and an older one", () => {
       expect(f).toBeDefined();
       const { header } = parseEntityFile(f as string);
       expect(header?.kind).toBe("faction");
-      for (const r of atlas.doc.relations.filter((x) => x.a === pol.id))
-        expect(header?.facts[`relationship.${r.b}`]).toBe(r.attitude);
+      expect(header?.facts).toEqual({});
+      expect(pol.id).toMatch(/^polity-[0-9a-f]{6,20}$/);
     }
   });
 });

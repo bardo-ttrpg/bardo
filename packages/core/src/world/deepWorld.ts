@@ -90,36 +90,57 @@ export interface DeepWorld {
   readonly atlas: AtlasDoc;
 }
 
-/** A name a people gives one born in a region, from its own seed: the people's naming, else the region's sounds. */
+/**
+ * A name a people gives one born in a region, from its own seed: the people's naming, else the
+ * region's sounds. A ruler (`plain`) takes a name with no title, trade or nickname of its own,
+ * since the polity gives the title.
+ */
 export function bornName(
   dna: WorldDna,
   pack: WorldPack,
   people: string | null,
   regionKey: string,
   key: string,
-  status: "noble" | null,
+  plain: boolean,
 ): string {
-  if (people !== null && pack.peoples && Object.hasOwn(pack.peoples, people)) {
-    const statuses = Object.keys(pack.peoples[people]?.forms ?? {});
+  const def =
+    people !== null && pack.peoples && Object.hasOwn(pack.peoples, people)
+      ? pack.peoples[people]
+      : undefined;
+  if (people !== null && def) {
     const r = atlasRng(dna, ["born", regionKey, key]);
-    const s = suggestNames(
-      pack,
-      {
-        people,
-        status:
-          status !== null && statuses.includes(status)
-            ? status
-            : (statuses[0] ?? null),
-        family: null,
-        parent: null,
-        place: null,
-        count: 1,
-      },
-      new Set(),
-      { int: (n) => r.int(n) },
-    );
-    const name = isRefusal(s) ? undefined : s.names[0];
-    if (name) return name;
+    const extra = [
+      ...(def.titles ?? []),
+      ...(def.trades ?? []),
+      ...(def.nicknames ?? []),
+    ].map((w) => w.toLowerCase());
+    for (const status of Object.keys(def.forms)) {
+      const s = suggestNames(
+        pack,
+        {
+          people,
+          status,
+          family: null,
+          parent: null,
+          place: null,
+          count: plain ? 4 : 1,
+        },
+        new Set(),
+        { int: (n) => r.int(n) },
+      );
+      if (isRefusal(s)) continue;
+      const name = s.names.find(
+        (n) =>
+          !plain ||
+          (!/ (the|of) /i.test(n) &&
+            !n
+              .toLowerCase()
+              .split(/[\s-]+/)
+              .some((w) => extra.includes(w))),
+      );
+      if (name) return name;
+      if (!plain) break;
+    }
   }
   return personName(dna, regionKey, key, pack);
 }
@@ -278,7 +299,7 @@ export function generateDeepWorld(
     const name = cultureName(l.first, ["land", String(i)]);
     return {
       id: campaignIdOf(
-        name,
+        "",
         atlasId(dna, ["land", String(i)]),
         atlasTaken,
         "land",
@@ -308,7 +329,7 @@ export function generateDeepWorld(
       );
       seas.set(key, {
         id: campaignIdOf(
-          name,
+          "",
           atlasId(dna, ["sea", a.id, b.id]),
           atlasTaken,
           "sea",
@@ -323,28 +344,30 @@ export function generateDeepWorld(
   const faithIds: string[] = [];
   const polities: AtlasPolity[] = lay.polities.map((pol, i) => {
     const rng = atlasRng(dna, ["polity", String(i)]);
+    // a form and its ruler's title go together (the pack lists them side by side)
+    const form = rng.int(s.polities.forms.length);
     const name = fillForm(
-      rng.pick(s.polities.forms),
+      s.polities.forms[form] ?? "{name}",
       "name",
       cultureName(pol.seat, ["polity-name", String(i)]),
     );
     const seatRegion = regions[pol.seat];
     return {
       id: campaignIdOf(
-        name,
+        "",
         atlasId(dna, ["polity", String(i)]),
         atlasTaken,
         "polity",
       ),
       seat: seatRegion?.first ?? seatRegion?.id ?? "",
-      title: rng.pick(s.polities.titles),
+      title: s.polities.titles[form] ?? s.polities.titles[0] ?? "",
       ruler: bornName(
         dna,
         pack,
         peopleOf(pol.seat),
         seatRegion?.internal ?? "",
         `ruler-${i}`,
-        "noble",
+        true,
       ),
       faith: null,
       name,
@@ -367,7 +390,7 @@ export function generateDeepWorld(
     const day = monthDays ? 1 + rng.int(monthDays) : 1;
     const festivalName = fillForm(rng.pick(s.faiths.festivals), "god", god);
     const fid = campaignIdOf(
-      name,
+      "",
       atlasId(dna, ["faith", String(j)]),
       atlasTaken,
       "faith",
@@ -488,7 +511,9 @@ export function generateDeepWorld(
   return {
     places,
     routes,
-    history: history.sort((a, b) => a.year - b.year || (a.id < b.id ? -1 : 1)),
+    history: beforeNow(history, calendar).sort(
+      (a, b) => a.year - b.year || (a.id < b.id ? -1 : 1),
+    ),
     markets,
     regions: regions.map((r) => ({ id: r.id, first: r.first })),
     atlas,
@@ -520,4 +545,23 @@ function landCrossing(
   if (has("pass")) return "pass";
   if (has("ford")) return "ford";
   return rng.int(4) === 0 ? "bridge" : "free";
+}
+
+/**
+ * The history before the calendar's first year: an event in or after it, and every event caused by
+ * one left out, are left out (a campaign's own calendar may start before year 1000).
+ */
+function beforeNow(
+  events: readonly HistoryEvent[],
+  calendar: CalendarDef | null,
+): HistoryEvent[] {
+  if (!calendar) return [...events];
+  let kept = events.filter((e) => e.year < calendar.start.year);
+  for (let changed = true; changed; ) {
+    const ids = new Set(kept.map((e) => e.id));
+    const next = kept.filter((e) => e.causes.every((c) => ids.has(c)));
+    changed = next.length !== kept.length;
+    kept = next;
+  }
+  return kept;
 }

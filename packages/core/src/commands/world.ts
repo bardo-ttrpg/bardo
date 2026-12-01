@@ -314,7 +314,7 @@ export function decideWorldNpc(
         born.people,
         born.region,
         `${clergy}-${faith.id}-${n}`,
-        null,
+        false,
       ),
       id: input.id,
       shownAs: input.shownAs,

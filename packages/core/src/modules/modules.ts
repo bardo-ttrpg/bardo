@@ -309,6 +309,7 @@ export const MODULES: readonly ModuleSpec[] = [
       "PARTY_KNOWS",
       "NOT_SVG",
       "UNKNOWN_WEATHER",
+      "UNKNOWN_WAY_KIND",
     ],
     words: words(
       "road trail river ford bridge ferry pass discover hide route map",

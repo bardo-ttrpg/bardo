@@ -91,22 +91,71 @@ describe("a deep world through the bin", () => {
     expect(bardoBin(dir, ["world", "--gm"]).stdout).toContain(`[${r.id}]`);
   });
 
-  it("the faiths' feasts are on the festival calendar the party reads", () => {
+  it("a feast reads only where its faith is practised: never at the inn, which no faith holds (review m17 P2-3)", () => {
     const a = atlasOf();
     const feasts = a.faiths.flatMap((f) =>
       f.festival ? [f.festival.name] : [],
     );
     expect(feasts.length).toBeGreaterThan(0);
-    let seen = false;
-    for (let day = 0; day < 40 && !seen; day++) {
-      const w = ok(dir, "world").data as {
-        date: { nextFestival: { name: string } | null };
-      };
-      seen = feasts.includes(w.date.nextFestival?.name ?? "");
-      if (!seen) ok(dir, "time", "advance", "10d");
+    for (let i = 0; i < 12; i++) {
+      const party = JSON.stringify(ok(dir, "world").data);
+      for (const n of feasts) expect(party).not.toContain(n);
+      ok(dir, "time", "advance", "30d");
     }
-    expect(seen).toBe(true);
-  }, 90_000);
+    const gm = JSON.stringify(ok(dir, "world", "--gm").data);
+    for (const n of feasts) expect(gm).toContain(n);
+  }, 120_000);
+
+  it("a polity the party knows shows no relation and names no other polity (review m17 P1-1)", () => {
+    const a = atlasOf();
+    const [known, heard, ...rest] = a.polities;
+    if (!known || !heard) throw new Error("two polities");
+    ok(dir, "bond", known.id, "party", "hostile", "--reason", "x");
+    ok(dir, "learn", "wren", "a trader spoke of it", "--name", heard.id);
+    const others = a.polities.filter(
+      (p) => p.id !== known.id && p.id !== heard.id,
+    );
+    const outs = [
+      bardoBin(dir, ["faction", "show", known.id]).stdout,
+      bardoBin(dir, ["faction", "show", known.id, "--json"]).stdout,
+      bardoBin(dir, ["faction", "show", heard.id]).stdout,
+      bardoBin(dir, ["faction", "--json"]).stdout,
+      ...rest.flatMap((p) => [
+        bardoBin(dir, ["search", p.name.split(" ").at(-1) ?? p.name]).stdout,
+        bardoBin(dir, ["search", p.name.split(" ").at(-1) ?? p.name, "--json"])
+          .stdout,
+      ]),
+    ].join("\n");
+    for (const p of others) {
+      expect(outs).not.toContain(p.id);
+      expect(outs).not.toContain(p.name);
+    }
+    for (const r of a.relations.filter(
+      (x) => x.a === known.id || x.b === known.id,
+    ))
+      expect(outs).not.toContain(r.a === known.id ? r.b : r.a);
+    expect(outs).not.toMatch(
+      /Bonds:.*(friendly|wary|neutral|loyal|unfriendly) (to|toward)/,
+    );
+    for (const p of a.polities) expect(p.id).toMatch(/^polity-[0-9a-f]{6,20}$/);
+    for (const f of a.faiths) expect(f.id).toMatch(/^faith-[0-9a-f]{6,20}$/);
+  });
+});
+
+describe("a starfaring world's kinds of way (review m17 P2-2)", () => {
+  it("exit --kind takes the pack's kinds and refuses road", () => {
+    const dir = campaign();
+    ok(dir, "module", "on", "world", "exploration");
+    ok(dir, "world", "pack", "use", "starfaring");
+    ok(dir, "world", "seed", "--seed", "5eed5eed", "--regions", "2");
+    ok(dir, "exit", "square", "old-mill", "--kind", "jump");
+    expect(readFileSync(join(dir, "places/square.md"), "utf8")).toMatch(
+      /- old-mill: \d+ way=jump/,
+    );
+    expect(fails(dir, "exit", "square", "old-mill", "--kind", "road")).toBe(
+      "UNKNOWN_WAY_KIND",
+    );
+  });
 });
 
 describe("an older world", () => {
@@ -132,7 +181,7 @@ describe("an older world", () => {
       p,
       readFileSync(p, "utf8").replace(
         /( {2}- [a-z-]+: \d+)\n/,
-        "$1 wormhole\n",
+        "$1 way=wormhole\n",
       ),
     );
     const r = bardoBin(dir, ["check", "--json"]).json as unknown as {

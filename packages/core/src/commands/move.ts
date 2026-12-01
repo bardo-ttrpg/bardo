@@ -3,7 +3,6 @@ import {
   type Exit,
   serializeEntityFile,
   WAY_CROSSINGS,
-  WAY_KINDS,
   type WayCrossing,
   type WayKind,
 } from "../entity/entityFile.ts";

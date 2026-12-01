@@ -294,6 +294,10 @@ export const ERROR_CODES = {
   ],
   UNKNOWN_CLAIM: ["refusal", "That character holds no claim with this id."],
   UNKNOWN_PEOPLE: ["refusal", "The world pack has no people with this id."],
+  UNKNOWN_WAY_KIND: [
+    "refusal",
+    "The world pack's routes have no kind of way with this name (rules/world/pack.json lists them).",
+  ],
   NO_REALM: [
     "refusal",
     "The world has no atlas: only a world seeded since M17 (world version 2) has polities and faiths.",

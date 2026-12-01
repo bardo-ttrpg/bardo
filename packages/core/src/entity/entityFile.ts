@@ -263,14 +263,14 @@ export function parseEntityFile(text: string): {
     }
     if (block === "exits" && rawLine.startsWith("  ")) {
       const m =
-        /^ {2}- ([a-z][a-z0-9_.-]{0,79})(?:: ?(\d{1,6}))?((?: +[a-z][a-z0-9-]{0,23})*)\s*$/.exec(
+        /^ {2}- ([a-z][a-z0-9_.-]{0,79})(?:: ?(\d{1,6}))?((?: +(?:way=)?[a-z][a-z0-9-]{0,23})*)\s*$/.exec(
           rawLine,
         );
       const marks = exitMarks((m?.[3] ?? "").trim());
       if (!m || marks === null)
         fail(
           "BAD_EXITS",
-          "An exit looks like  - place-id  or  - place-id: 20, then its kind of way (road, trail, river or a kind of the world pack), a crossing (ford, bridge, ferry or pass) and hidden, each at most once.",
+          "An exit looks like  - place-id  or  - place-id: 20, then its kind of way (road, trail, river, or way=<a kind of the world pack>), a crossing (ford, bridge, ferry or pass) and hidden, each at most once.",
           line,
         );
       const to = groupAt(m, 1);
@@ -629,12 +629,17 @@ export function serializeEntityFile(
 export const exitLine = (e: Exit) =>
   [
     e.minutes === null ? `  - ${e.to}` : `  - ${e.to}: ${e.minutes}`,
-    ...(e.kind ? [e.kind] : []),
+    ...(e.kind ? [isMember(WAY_KINDS, e.kind) ? e.kind : `way=${e.kind}`] : []),
     ...(e.crossing ? [e.crossing] : []),
     ...(e.hidden ? ["hidden"] : []),
   ].join(" ");
 
-/** The words after an exit's minutes: its kind, crossing and hidden mark, each at most once; null when they are not. */
+/**
+ * The words after an exit's minutes: its kind, crossing and hidden mark, each at most once; null
+ * when they are not. A kind is its own field, `way=<kind>`, so a pack's kind named like a mark
+ * (`way=ferry`, `way=hidden`) is never read as one; road, trail and river may stand bare, as
+ * every file before M17 wrote them.
+ */
 function exitMarks(
   words: string,
 ): Pick<Exit, "kind" | "crossing" | "hidden"> | null {
@@ -646,7 +651,9 @@ function exitMarks(
     } else if (w === "hidden") {
       if (out.hidden !== undefined) return null;
       out.hidden = true;
-    } else if (out.kind === undefined) out.kind = w;
+    } else if (w.startsWith("way=") && out.kind === undefined)
+      out.kind = w.slice(4);
+    else if (isMember(WAY_KINDS, w) && out.kind === undefined) out.kind = w;
     else return null;
   }
   return out;

@@ -8,6 +8,7 @@ import {
   decideWorldSeed,
   defaultEngine,
   engineOf,
+  faithsAt,
   GEOGRAPHY_PATH,
   gmReport,
   HISTORY_PATH,
@@ -61,10 +62,13 @@ const worldShow = (gm: boolean) =>
       const engine = parseEngine(st) ?? defaultEngine;
       const { clock } = engine;
       const calendar = w.world.calendar;
-      const date = {
+      // the GM's date reads every faith's feast; the party's, the feasts of the faiths practised
+      // where it stands and at the holy places it has been (review m17 P2-3)
+      const dateFor = (faiths: ReadonlySet<string> | null) => ({
         clock: clockView(clock, calendar),
-        ...dateFacts(w.world, clock),
-      };
+        ...dateFacts(w.world, clock, faiths),
+      });
+      const date = dateFor(gm ? null : new Set());
       const viewName = gm ? "gm" : "party";
       if (w.world.seed === null || w.broken) {
         const data = { view: viewName, world: false, date };
@@ -92,6 +96,7 @@ const worldShow = (gm: boolean) =>
         config.party,
       );
       for (const p of here) visited.add(p);
+      const partyDate = gm ? date : dateFor(faithsAt(w.world, here, visited));
       const news = offscreenAt(w.world, clock, visited).map((e) => ({
         place: lens.display(e.place),
         text: e.text,
@@ -99,7 +104,13 @@ const worldShow = (gm: boolean) =>
         window: e.window,
       }));
       if (!gm) {
-        const data = { view: "party", world: true, date, places, events: news };
+        const data = {
+          view: "party",
+          world: true,
+          date: partyDate,
+          places,
+          events: news,
+        };
         return anyShown({
           command: "world",
           revision: st.revision,

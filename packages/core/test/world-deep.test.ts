@@ -8,6 +8,8 @@ import {
   chokepoints,
   conditionsFit,
   DEFAULT_PACK,
+  dateFacts,
+  faithsAt,
   festivalsOfYear,
   generateCalendar,
   generateDeepWorld,
@@ -27,6 +29,7 @@ import {
   structureOf,
   travelLeg,
   validateHistory,
+  validatePack,
   type WorldPack,
 } from "../src/index.ts";
 
@@ -321,5 +324,97 @@ describe("encounter tables in a starfaring world", () => {
     expect(
       conditionsFit({ ...NO_CONDITIONS, terrain: [station.terrain] }, s),
     ).toBe(true);
+  });
+});
+
+describe("kinds of way are the pack's everywhere (review m17 P2-2)", () => {
+  it("travel tuning takes the pack's route kinds, and refuses a word its routes lack", () => {
+    const sf = BUILT_IN_PACKS.starfaring as WorldPack;
+    const ok = validatePack({
+      ...sf,
+      travel: {
+        kinds: {
+          jump: { pace: 50, weather: 0 },
+          none: { pace: 100, weather: 0 },
+        },
+      },
+    });
+    expect(ok.ok).toBe(true);
+    const road = validatePack({
+      ...sf,
+      travel: { kinds: { road: { pace: 50, weather: 0 } } },
+    });
+    expect(road.ok ? [] : road.issues.map((i) => i.at)).toEqual([
+      "travel.kinds.road",
+    ]);
+  });
+
+  it("an exit kind that is a prototype key travels as no kind, whatever the tuning", () => {
+    for (const kind of [
+      "constructor",
+      "toString",
+      "__proto__",
+      "hasOwnProperty",
+    ]) {
+      const t = travelLeg({
+        exit: { minutes: 100, kind },
+        weather: null,
+        explores: true,
+        tuning: { kinds: { road: { pace: 50, weather: 0 } } },
+        routes: structureOf(DEFAULT_PACK).routes,
+      });
+      expect(t.minutes, kind).toBe(100);
+    }
+  });
+});
+
+describe("a feast shows only where its faith is practised (review m17 P2-3)", () => {
+  const seed = "0a1b2c3d";
+  const cal = calendarOf(seed);
+  const g = world(seed, 12);
+  const w = {
+    seed,
+    pack: DEFAULT_PACK,
+    calendar: cal,
+    geography: { places: g.places, routes: g.routes },
+    markets: g.markets,
+    history: g.history,
+    atlas: g.atlas,
+    minutesPerStage: 60,
+  };
+  const feasts = new Set(
+    g.atlas.faiths.flatMap((f) => (f.festival ? [f.festival.name] : [])),
+  );
+  const named = (faiths: ReadonlySet<string> | null) => {
+    const seen = new Set<string>();
+    for (let day = 0; day < 400; day++) {
+      const d = dateFacts(w, day * 1440, faiths);
+      for (const n of [d.festival, d.nextFestival?.name])
+        if (n && feasts.has(n)) seen.add(n);
+    }
+    return seen;
+  };
+
+  it("a place outside the atlas reads no feast all year; the GM reads every one", () => {
+    expect(named(faithsAt(w, ["lantern-inn"]))).toEqual(new Set());
+    expect(named(null)).toEqual(feasts);
+  });
+
+  it("a holy place reads its faith's feast, and only the faiths practised there", () => {
+    const f = g.atlas.faiths[0];
+    const holy = f?.holy[0];
+    if (!f || !holy || !f.festival) throw new Error("no faith");
+    const here = faithsAt(w, [holy]);
+    expect(here.has(f.id)).toBe(true);
+    const allowed = new Set(
+      g.atlas.faiths
+        .filter((x) => here.has(x.id))
+        .flatMap((x) => (x.festival ? [x.festival.name] : [])),
+    );
+    const seen = named(here);
+    expect(seen.has(f.festival.name)).toBe(true);
+    for (const n of seen) expect(allowed.has(n)).toBe(true);
+    // a holy place the party has been to counts, wherever it stands now
+    expect(faithsAt(w, ["lantern-inn"], [holy]).has(f.id)).toBe(true);
   });
 });

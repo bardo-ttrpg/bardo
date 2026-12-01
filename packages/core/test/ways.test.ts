@@ -3,6 +3,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  type EntityHeader,
   type Exit,
   parseEntityFile,
   serializeEntityFile,
@@ -81,7 +82,7 @@ describe("an exit's marks in the place file", () => {
     );
   });
 
-  it("an old exit line reads as before; a word that is no mark, or a kind twice, is refused", () => {
+  it("an old exit line reads as before; a word that is no mark, or one twice, is refused", () => {
     const head = (line: string) =>
       `---\nbardo: place\nid: inn\nname: "Inn"\nexits:\n${line}\n---\n`;
     expect(parseEntityFile(head("  - mill: 20")).header?.exits).toEqual([
@@ -98,11 +99,25 @@ describe("an exit's marks in the place file", () => {
         hidden: true,
       },
     ]);
-    // M17: a kind is any word a world pack may name (check warns UNKNOWN_WAY_KIND for one it lacks)
-    expect(parseEntityFile(head("  - mill: 20 jump")).header?.exits).toEqual([
-      { to: "mill", minutes: 20, kind: "jump" },
-    ]);
-    expect(() => parseEntityFile(head("  - mill: 20 Swamp"))).toThrow(
+    // M17: a pack's kind is its own field, way=<kind>, so one named like a mark stays a kind
+    for (const kind of ["jump", "ferry", "hidden", "pass", "constructor"]) {
+      const exits = parseEntityFile(head(`  - mill: 20 way=${kind} ford`))
+        .header?.exits;
+      expect(exits).toEqual([
+        { to: "mill", minutes: 20, kind, crossing: "ford" },
+      ]);
+      const again = parseEntityFile(
+        serializeEntityFile(
+          {
+            ...(parseEntityFile(head("  - mill: 20")).header as EntityHeader),
+            exits: exits ?? [],
+          },
+          "",
+        ),
+      ).header?.exits;
+      expect(again).toEqual(exits);
+    }
+    expect(() => parseEntityFile(head("  - mill: 20 swamp"))).toThrow(
       /An exit looks like/,
     );
     expect(() => parseEntityFile(head("  - mill: 20 road trail"))).toThrow(

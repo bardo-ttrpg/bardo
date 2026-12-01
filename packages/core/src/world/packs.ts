@@ -456,7 +456,7 @@ export const NEUTRAL_PACK: WorldPack = {
   },
   polities: {
     word: "state",
-    titles: ["Governor", "President", "Chair", "Director"],
+    titles: ["Governor", "Chair", "President", "Premier"],
     forms: [
       "the State of {name}",
       "the {name} Union",
@@ -759,7 +759,7 @@ export const STARFARING_PACK: WorldPack = {
   },
   polities: {
     word: "polity",
-    titles: ["Director", "Chancellor", "Admiral", "Speaker"],
+    titles: ["Speaker", "Chancellor", "Director", "Admiral"],
     forms: [
       "the {name} Compact",
       "the {name} Union",

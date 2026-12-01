@@ -82,6 +82,8 @@ export function decideExit(
     readonly calendar: CalendarDef | null;
     /** Whether the party's map holds the exit from one place to another (playerView/map.ts seenWays). */
     readonly partySaw: (from: string, to: string) => boolean;
+    /** The world pack's kinds of way (world/structure.ts); a kind outside them is refused. */
+    readonly routes?: readonly string[];
   },
   ctx: CommitContext,
 ): Plan<ExitOutput> | Refusal {
@@ -93,6 +95,16 @@ export function decideExit(
     return moduleOffRefusal(EXPLORATION);
   const bad = reasonOk(input.reason);
   if (bad) return bad;
+  if (
+    input.kind !== undefined &&
+    input.kind !== "none" &&
+    world.routes !== undefined &&
+    !world.routes.includes(input.kind)
+  )
+    return refuse(
+      "UNKNOWN_WAY_KIND",
+      `The world pack has no kind of way “${input.kind}”. Its kinds: ${world.routes.join(", ")}.`,
+    );
   if (input.from === input.to)
     return refuse("USAGE", "An exit leads from a place to another place.");
   if (

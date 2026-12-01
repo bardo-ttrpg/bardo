@@ -477,10 +477,8 @@ export function decideWorldSeed(
           conflicts.push(`${p.id} is taken`);
           continue;
         }
-        const facts: Record<string, string> = {};
-        for (const r of atlas.relations)
-          if (r.a === p.id || r.b === p.id)
-            facts[`relationship.${r.a === p.id ? r.b : r.a}`] = r.attitude;
+        // relations stay in the atlas, the GM's: a fact written here would read, in a view that
+        // knows this polity, as its bond from the start, with no sight of it (review m17 P1-1)
         headers.set(p.id, {
           header: {
             kind: "faction",
@@ -488,7 +486,7 @@ export function decideWorldSeed(
             name: p.name,
             at: null,
             exits: [],
-            facts,
+            facts: {},
             counters: {},
             conditions: [],
             managed: {},

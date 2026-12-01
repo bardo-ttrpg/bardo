@@ -84,7 +84,7 @@ import { silentForms } from "../world/naming.ts";
 import { goodsLacking, PACK_PATH, packIssueText } from "../world/pack.ts";
 import { readWorld } from "../world/reader.ts";
 import { routineOf } from "../world/routineText.ts";
-import { isRouteKind } from "../world/structure.ts";
+import { structureOf } from "../world/structure.ts";
 import {
   GEOGRAPHY_PATH,
   HISTORY_PATH,
@@ -802,12 +802,14 @@ export function checkCampaign(input: CheckInput): CheckReport {
   for (const e of entities.values())
     if (
       e.header.exits.some(
-        (x) => x.kind !== undefined && !isRouteKind(pack, x.kind),
+        (x) =>
+          x.kind !== undefined &&
+          !Object.hasOwn(structureOf(pack).routes, x.kind),
       )
     )
       warn(
         "UNKNOWN_WAY_KIND",
-        "An exit names a kind of way the world pack's routes do not hold, so it travels as an exit of no kind.",
+        "An exit names a kind of way the world pack's routes do not hold, so Bardo times it by its own defaults (an exit of no kind, or m14's road, trail and river).",
         e.path,
       );
   for (const e of entities.values()) {

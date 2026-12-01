@@ -21,7 +21,8 @@ import { type Height, type LatitudeBand, structureOf } from "./structure.ts";
  *   (half of those islands, which hold at most 2 regions); otherwise it joins the land of an
  *   earlier region on a land with room, picked evenly among those regions.
  * - Place: a new land's centre is drawn in the square -1..1 (y is latitude: 0 the equator, ±1
- *   the poles); a joining region lies 0.18 from the region it joined, in a drawn direction.
+ *   the poles); a joining region lies 0.18 from the region it joined, in one of 16 directions.
+ *   Only + and * on doubles are used (no sin, cos or hypot), so any engine gives the same world.
  * - Neighbours: a joining region borders the nearest earlier region of its land, and with
  *   chance 35% the second nearest too, so a land is a connected graph with cycles, not a chain.
  *   A new land's first region is linked by sea to the nearest earlier region of another land
@@ -88,8 +89,32 @@ const STEP = 0.18;
 const bandOf = (y: number): LatitudeBand =>
   Math.abs(y) < 0.33 ? "tropic" : Math.abs(y) < 0.7 ? "temperate" : "polar";
 
+/** The squared distance: only + and * on doubles, so every engine gives the same bits (no libm). */
 const dist = (a: Site, b: { x: number; y: number }) =>
-  Math.hypot(a.x - b.x, a.y - b.y);
+  (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
+
+/**
+ * 16 directions as exact rational steps of about STEP: no sin or cos, whose results ECMAScript
+ * leaves to each engine.
+ */
+const DIRECTIONS: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [0.92, 0.38],
+  [0.71, 0.71],
+  [0.38, 0.92],
+  [0, 1],
+  [-0.38, 0.92],
+  [-0.71, 0.71],
+  [-0.92, 0.38],
+  [-1, 0],
+  [-0.92, -0.38],
+  [-0.71, -0.71],
+  [-0.38, -0.92],
+  [0, -1],
+  [0.38, -0.92],
+  [0.71, -0.71],
+  [0.92, -0.38],
+];
 
 const nearest = (from: { x: number; y: number }, among: readonly Site[]) =>
   [...among].sort(
@@ -128,9 +153,9 @@ export function layout(dna: WorldDna, n: number, pack: WorldPack): Layout {
     } else {
       const parent = rng.pick(open);
       land = parent.land;
-      const a = rng.next() * 2 * Math.PI;
-      x = parent.x + Math.cos(a) * STEP;
-      y = Math.max(-1, Math.min(1, parent.y + Math.sin(a) * STEP));
+      const [dx, dy] = DIRECTIONS[rng.int(DIRECTIONS.length)] ?? [1, 0];
+      x = parent.x + dx * STEP;
+      y = Math.max(-1, Math.min(1, parent.y + dy * STEP));
     }
     const at = { x, y };
     const landRecord = lands[land];
