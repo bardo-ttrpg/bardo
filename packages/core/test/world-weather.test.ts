@@ -3,7 +3,6 @@ import {
   type Climate,
   chillInWinter,
   climateIn,
-  forecast,
   MAX_CLOCK_MINUTES,
   MAX_DAY,
   MAX_FORECAST_DAYS,
@@ -83,27 +82,6 @@ describe("weatherOn", () => {
   });
 });
 
-describe("forecast", () => {
-  it("equals the single days and is capped", () => {
-    const f = forecast("r1", "p1", 10, 5, "cold", P);
-    expect(f.ok && f.days).toEqual(
-      [10, 11, 12, 13, 14].map((d) => w("cold", d)),
-    );
-    expect(forecast("r1", "p1", 0, MAX_FORECAST_DAYS + 1, "cold", P)).toEqual({
-      ok: false,
-      code: "TOO_MANY_DAYS",
-    });
-    expect(forecast("r1", "p1", 0, 0, "cold", P)).toEqual({
-      ok: false,
-      code: "TOO_MANY_DAYS",
-    });
-    expect(forecast("r1", "p1", MAX_DAY, 2, "cold", P)).toEqual({
-      ok: false,
-      code: "BAD_DAY",
-    });
-  });
-});
-
 describe("chillInWinter", () => {
   it("turns only mild into cold, only for winter", () => {
     expect(chillInWinter("mild", "winter", P)).toBe("cold");
@@ -134,7 +112,8 @@ describe("weather at the largest clocks (M3 fix 5)", () => {
     for (const day of [600_000_060 / 60, lastDay - 1, lastDay])
       for (const c of ["mild", "hot", "cold"] as const)
         expect(weatherOn("r1", "p1", day, c, P).ok, `${day}`).toBe(true);
-    const f = forecast("r1", "p1", lastDay, MAX_FORECAST_DAYS, "mild", P);
-    expect(f.ok && f.days.length).toBe(MAX_FORECAST_DAYS);
+    // the GM's forecast (bardo weather --gm --days) reaches MAX_FORECAST_DAYS past the last day
+    for (let d = 0; d < MAX_FORECAST_DAYS; d++)
+      expect(weatherOn("r1", "p1", lastDay + d, "mild", P).ok).toBe(true);
   });
 });

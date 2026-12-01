@@ -40,6 +40,10 @@ const M12_WORDS =
 // The words M17 (the languages module) added.
 const M17_WORDS =
   "speech inlanguage languagename partyfollowed speechin followedby lostto";
+// The words M14 (exploration: hidden ways, travel by road and weather, supplies and the map)
+// added: the kinds of way and crossings, the commands' names, and compound keys.
+const M14_WORDS =
+  "road trail river ford bridge ferry pass discover hide route map waykind waycrossing wayback weatherunknown weatherdays supplyspent supplystock supplydays foundway foundplace learnedby mapplaces mapways maphere mapvisited mapsvg";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
@@ -53,6 +57,7 @@ describe("protocol words", () => {
         ...M11_WORDS.split(" "),
         ...M12_WORDS.split(" "),
         ...M17_WORDS.split(" "),
+        ...M14_WORDS.split(" "),
       ].sort(),
     );
   });

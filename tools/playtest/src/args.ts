@@ -26,6 +26,7 @@ export const SCRIPTS = [
   "people",
   "players",
   "languages",
+  "explore",
 ] as const;
 export type ScriptName = (typeof SCRIPTS)[number];
 

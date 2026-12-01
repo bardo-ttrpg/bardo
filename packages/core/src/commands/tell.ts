@@ -26,6 +26,7 @@ import {
 } from "../languages/speakers.ts";
 import { hasWord } from "../views/lens.ts";
 import { perceivers, together } from "../world/perception.ts";
+import { wayEnds } from "../world/ways.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import {
   type FileWrite,
@@ -88,6 +89,11 @@ function voices(
     return owner === about && (topics.length === 0 || topics.includes(key));
   }
   if (topics.length) return false;
+  // a hidden way is something told of either place it joins (world/ways.ts)
+  if (c.about.kind === "link") {
+    const ends = wayEnds(c.about.id);
+    return ends !== null && (ends.from === about || ends.to === about);
+  }
   if (c.about.kind !== "event") return c.about.id === about;
   const text = c.asserts;
   return words.some((w) => w.trim() !== "" && hasWord(text, w));

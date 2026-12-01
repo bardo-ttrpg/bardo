@@ -35,7 +35,7 @@ Now, when an event is decided, one function in core (`perceive`) works out what 
 - scene, `scene --as`, the sheet, `bardo fight` and the brief's fight, which render the sight of the present with the folds;
 - which of an event's replies is full and which is the unseen reply, the witnesses and giver a full one names, and the firings it lists.
 
-**Built from the present** (`perceivePresent`, `perceiveFight` in `sight/perceive.ts`): the sight of the present is worked out from the whole world when a view is read. What it keeps is guarded by the twin properties and the differential test, not by the import rule.
+**Built from the present** (`perceivePresent`, `perceiveFight` and, from M14, `perceiveMap` in `sight/perceive.ts`): the sight of the present is worked out from the whole world when a view is read. The map's text and picture (`playerView/map.ts`) render it. What it keeps is guarded by the twin properties and the differential test, not by the import rule.
 
 **Gated, not built**: the full reply of a change the party perceived (`give`, `set`, `record`, `tell`, `distrust`, `learn`, `counter`, `condition`, the fight commands, `time advance`, `move`, `travel`, `roll`, `table roll`) is the GM's plan output, shown through the party's lens once its stored sight says the party read the event's own line, with its witnesses, giver and firings filtered by that sight. The twin properties compare those replies; the import rule cannot. At runtime the namer a player view gets is the whole lens, which a cast could reach past.
 
