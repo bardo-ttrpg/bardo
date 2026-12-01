@@ -80,7 +80,7 @@ describe("a new campaign has the core only", () => {
     expect(modules(dir)).toEqual(["world", "combat"]);
     await bardoIn(dir, "undo");
     expect(modules(dir)).toEqual([]);
-    expect(await codeOf(dir, "module", "on", "languages")).toBe(
+    expect(await codeOf(dir, "module", "on", "no-such-module")).toBe(
       "UNKNOWN_MODULE",
     );
     const log = lines(join(dir, ".bardo/events.jsonl"));

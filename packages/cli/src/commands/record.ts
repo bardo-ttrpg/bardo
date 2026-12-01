@@ -2,6 +2,7 @@ import { decideRecord, recordView } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { viewLens } from "../lens.ts";
+import { inFlag, tonguesFor } from "./lang.ts";
 import {
   calendarOf,
   committed,
@@ -36,6 +37,7 @@ export const record = Command.make(
       Flag.withDescription("Where it happened (default: the party's place)"),
       Flag.optional,
     ),
+    in: inFlag,
     gmReply: gmReplyFlag,
   },
   (input) =>
@@ -43,6 +45,8 @@ export const record = Command.make(
       Effect.gen(function* () {
         const store = yield* open;
         yield* waitsForSetup(store, "record");
+        const language = opt(input.in);
+        const tongues = yield* tonguesFor(store, language);
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const who = input.who.length ? splitList(input.who) : null;
@@ -50,8 +54,15 @@ export const record = Command.make(
         const { calendar } = yield* calendarOf(store);
         const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
           decideRecord(
-            { text: input.text, who, gm: input.gm, at },
-            { config, entities: map, knowledge, session, calendar },
+            { text: input.text, who, gm: input.gm, at, in: language },
+            {
+              config,
+              entities: map,
+              knowledge,
+              session,
+              calendar,
+              ...(tongues ? { tongues } : {}),
+            },
             ctx,
           ),
         );

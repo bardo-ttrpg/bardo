@@ -108,6 +108,8 @@ export const NEWLY_RESERVED: readonly string[] = [
   "pay",
   "buy",
   "sell",
+  // M17: speech in a language the view does not follow
+  "speech",
   // M14: exploration (the kinds of way and crossings, discovery, the map and the route)
   "road",
   "trail",
@@ -333,6 +335,24 @@ export const MODULES: readonly ModuleSpec[] = [
       "purseof purseknown purselines currencyid currencyname purseamount pursetext payline tradeline",
       "marketlist marketid marketname marketcurrency marketgoods marketgood marketprice marketwhen marketnow",
       "quoteto quotestages quotebuy quotesell quotetransport quotemargin",
+    ),
+  },
+  {
+    id: "languages",
+    name: "Languages",
+    goodFor:
+      "Good when tongues matter in the story: each people's own words for flavour (bardo lang), who speaks which language, and speech the party cannot follow.",
+    commands: ["lang"],
+    events: [],
+    views: [
+      "record, tell: --in <language>, followed only by those who speak it",
+      "scene: --in <language>, who present follows it",
+    ],
+    guide: "languages",
+    errors: ["UNKNOWN_LANGUAGE", "NOT_SPOKEN"],
+    words: words(
+      // the lexicon's keys are printed only in GM views (bardo lang --gm)
+      "speech inlanguage languagename partyfollowed speechin followedby lostto unsureof",
     ),
   },
   {

@@ -110,6 +110,7 @@ export const DEFAULT_PACK: WorldPack = {
       landmark: "stone",
     },
   },
+  common: "Common",
   peoples: {
     lowland: {
       name: "Lowland folk",
@@ -371,6 +372,7 @@ export const NEUTRAL_PACK: WorldPack = {
       landmark: " Site",
     },
   },
+  common: "Common",
   peoples: {
     locals: {
       name: "Locals",

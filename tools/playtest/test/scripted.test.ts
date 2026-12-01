@@ -335,6 +335,47 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     ).toBe(false);
   }, 120_000);
 
+  it("languages: speech the party cannot follow, then can; the lexicon alike in two runs", async () => {
+    const r = await playRun(options("languages"), loadScript("languages"), env);
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const c = r.collected;
+    const by = (x: typeof c) =>
+      Object.fromEntries(assertAll(x).map((a) => [a.id, a.pass]));
+    for (const id of ["speech-unheard", "speech-heard", "lexicon-seeded"])
+      expect(by(c)[id], id).toBe(true);
+    expect(Object.keys(c.lexicons ?? {})).toEqual(["hill"]);
+    // a second run of the same script lists the same words
+    const again = await playRun(
+      options("languages"),
+      loadScript("languages"),
+      env,
+    );
+    expect(again.collected.lexicons).toEqual(c.lexicons);
+    // each fails on what it guards against
+    expect(
+      by({
+        ...c,
+        playerViews: [
+          ...(c.playerViews ?? []),
+          "Hollis mutters that the smuggled saffron sits under the loose hearthstone",
+        ],
+      })["speech-unheard"],
+    ).toBe(false);
+    expect(
+      by({
+        ...c,
+        playerViews: (c.playerViews ?? []).map((v) =>
+          v.replace(/nine silver crowns/g, ""),
+        ),
+      })["speech-heard"],
+    ).toBe(false);
+    expect(by({ ...c, lexicons: { hill: "[]" } })["lexicon-seeded"]).toBe(
+      false,
+    );
+  }, 240_000);
+
   it("players: two players, a character made by rule, an advance, limits in play, a pause, a handout and the spotlight", async () => {
     const r = await playRun(options("players"), loadScript("players"), env);
     expect(

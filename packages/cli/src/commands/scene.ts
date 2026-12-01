@@ -8,12 +8,14 @@ import {
   defaultEngine,
   FACTIONS,
   factHistory,
+  followersIn,
   type Held,
   heldHistory,
   hiddenFactions,
   isModuleOn,
   isRefusal,
   joinLines,
+  knownLanguage,
   lowWarning,
   minutesPerDay,
   moneyText,
@@ -34,13 +36,16 @@ import {
   type SceneView,
   SESSION_ZERO_PATH,
   sceneView,
+  speaksOf,
   standingAt,
   type WorldLineView,
 } from "@bardo/core";
 import { Effect } from "effect";
-import { Command } from "effect/cli";
+import { Command, Flag } from "effect/cli";
+import { fromRefusal } from "../errors.ts";
 import { lensOf, lensSource } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
+import { tonguesFor } from "./lang.ts";
 import { peopleView } from "./people.ts";
 import { questsOf } from "./quest.ts";
 import { limitsShown, PAUSED_LINE, pausedNow } from "./safety.ts";
@@ -49,6 +54,7 @@ import {
   gmFlag,
   gmMark,
   open,
+  opt,
   run,
   sightLogFor,
   viewSpec,
@@ -76,6 +82,15 @@ type SceneShown = SceneView & {
   readonly gamePaused?: true;
   readonly setupPending?: true;
   readonly openQuests?: readonly QuestView[];
+  /** scene --in: who here follows speech in a language, as the view knows. */
+  readonly speechIn?: {
+    readonly inLanguage: string;
+    readonly languageName: string;
+    readonly followedBy: readonly string[];
+    readonly lostTo: readonly string[];
+    /** Those whose languages the view does not know. */
+    readonly unsureOf?: readonly string[];
+  };
 };
 /** "bleeding (10m left), prone" for someone's conditions; "" for none. */
 const heldText = (h: Held) =>
@@ -264,17 +279,38 @@ function sceneText(
     for (const b of v.withoutTruth)
       out.push(`- ${b.text} [${b.claim}] (${b.fact} has no value)`);
   }
+  if (v.speechIn) {
+    const { languageName, followedBy, lostTo, unsureOf } = v.speechIn;
+    out.push(
+      `Speech in ${languageName}: ${followedBy.length ? `followed by ${followedBy.join(", ")}` : "followed by no one here"}${lostTo.length ? `; not by ${lostTo.join(", ")}` : ""}${unsureOf?.length ? `; unknown for ${unsureOf.join(", ")}` : ""}.`,
+    );
+  }
   return gmMark(v.view, out.join("\n"));
 }
 
 export const scene = Command.make(
   "scene",
-  { as: asFlag, gm: gmFlag },
+  {
+    as: asFlag,
+    gm: gmFlag,
+    in: Flag.String("in").pipe(
+      Flag.withDescription(
+        "A language (languages module): who here follows speech in it, as the view knows",
+      ),
+      Flag.optional,
+    ),
+  },
   (input) =>
     run(
       Effect.gen(function* () {
         const spec = yield* viewSpec(input);
         const store = yield* open;
+        const language = opt(input.in);
+        const tongues = yield* tonguesFor(store, language);
+        if (language !== null && tongues !== null) {
+          const known = knownLanguage(language, tongues);
+          if (isRefusal(known)) return yield* fromRefusal(known);
+        }
         const read = yield* lensSource(store, spec, { gm: "log" });
         const st = yield* store.state;
         const engine = parseEngine(st) ?? defaultEngine;
@@ -298,9 +334,9 @@ export const scene = Command.make(
           },
           supplies: yield* suppliesRule(store),
         };
+        // a player view's scene is its sight of the present and its sight log (ADR 0007)
         const present =
           lens.view === "gm" ? null : perceivePresent(sceneWorld, lens);
-        // a player view's scene is its sight of the present and its sight log (ADR 0007)
         const v: SceneView =
           present === null
             ? sceneView(sceneWorld, lens)
@@ -375,6 +411,53 @@ export const scene = Command.make(
                   : {};
               })
             : {};
+        // who here follows a language: the truth for the GM; else as the view believes (its sight of the present)
+        const speechIn =
+          language === null || tongues === null
+            ? null
+            : (() => {
+                const f =
+                  present !== null
+                    ? followersIn(present, language, tongues)
+                    : (() => {
+                        const viewers =
+                          spec.kind === "character" ? [spec.id] : config.party;
+                        const places = new Set(
+                          viewers.flatMap((id) => {
+                            const at = standing.get(id)?.header.at;
+                            return at ? [at] : [];
+                          }),
+                        );
+                        const here = [...standing.values()]
+                          .filter(
+                            (e) =>
+                              (e.header.kind === "character" ||
+                                e.header.kind === "npc") &&
+                              typeof e.header.at === "string" &&
+                              places.has(e.header.at),
+                          )
+                          .sort((a, b) => (a.header.id < b.header.id ? -1 : 1));
+                        const out = {
+                          followedBy: [] as string[],
+                          lostTo: [] as string[],
+                        };
+                        for (const e of here)
+                          (speaksOf(e.header.facts, tongues).includes(language)
+                            ? out.followedBy
+                            : out.lostTo
+                          ).push(e.header.id);
+                        return out;
+                      })();
+                const name = (id: string) => lens.display(id).name;
+                const unsure = "unknown" in f ? f.unknown : [];
+                return {
+                  inLanguage: language,
+                  languageName: tongues.names.get(language) ?? language,
+                  followedBy: f.followedBy.map(name),
+                  lostTo: f.lostTo.map(name),
+                  ...(unsure.length ? { unsureOf: unsure.map(name) } : {}),
+                };
+              })();
         const shown: SceneShown = {
           ...(paused === null ? {} : { gamePaused: true as const }),
           ...(gate.phase === "setup" ? { setupPending: true as const } : {}),
@@ -383,6 +466,7 @@ export const scene = Command.make(
           ...sheet,
           ...(world.length ? { world } : {}),
           ...(known.length ? { openQuests: known } : {}),
+          ...(speechIn === null ? {} : { speechIn }),
         };
         // supplies running low: the party's as it believes them, the GM's the truth
         const rule = sceneWorld.supplies;

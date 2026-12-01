@@ -16,6 +16,14 @@ _Avoid_: race, ethnicity, species
 A character's standing in their people (commoner, noble, outcast and so on), which picks the form of their name.
 _Avoid_: class, rank, caste
 
+**Language**:
+The tongue of one people, with a word in the people's own sound for each of a few hundred common concepts; the world pack may name a common tongue too. Who speaks which is a fact of each person.
+_Avoid_: dialect, script
+
+**Lexicon**:
+A language's words, one for each of Bardo's concepts, grown from the campaign's seed and the people, so they are the same every session.
+_Avoid_: dictionary, vocabulary
+
 **Name form**:
 How a people builds a full name for one status, such as a given name and a family name, a title and a house, or a given name and a trade.
 _Avoid_: template, pattern

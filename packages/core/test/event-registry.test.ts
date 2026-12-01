@@ -42,6 +42,9 @@ const M14_ENCOUNTERS_WORDS =
 // The words M13 (containers, equipment, items and the economy) added.
 const M13_WORDS =
   "equip unequip equipped contents item common uncommon rare very legendary broken pay buy sell intocontainer equipline thingname thingid thingnow thinglines itemline purseof purseknown purselines currencyid currencyname purseamount pursetext payline tradeline marketlist marketid marketname marketcurrency marketgoods marketgood marketprice marketwhen marketnow quoteto quotestages quotebuy quotesell quotetransport quotemargin";
+// The words M17 (the languages module) added.
+const M17_WORDS =
+  "speech inlanguage languagename partyfollowed speechin followedby lostto unsureof";
 // The words M14 (exploration: hidden ways, travel by road and weather, supplies and the map)
 // added: the kinds of way and crossings, the commands' names, and compound keys.
 const M14_WORDS =
@@ -59,6 +62,7 @@ describe("protocol words", () => {
         ...M11_WORDS.split(" "),
         ...M12_WORDS.split(" "),
         ...M13_WORDS.split(" "),
+        ...M17_WORDS.split(" "),
         ...M14_WORDS.split(" "),
         ...M14_ENCOUNTERS_WORDS.split(" "),
       ].sort(),

@@ -63,7 +63,7 @@ const v1 = (extra: Record<string, unknown> = {}) =>
   JSON.stringify({ bardo: 1, name: "Old", party: [], dice: null, ...extra });
 
 describe("the module registry", () => {
-  it("lists world, calendar, combat, factions, players, exploration, oracle and the M14 modules, each with a name, a plain good-for sentence and a guide section", () => {
+  it("lists world, calendar, combat, factions, players, languages, exploration, oracle and the M14 modules, each with a name, a plain good-for sentence and a guide section", () => {
     expect(MODULE_IDS).toEqual([
       "world",
       "calendar",
@@ -74,6 +74,8 @@ describe("the module registry", () => {
       // M13: items, and the economy
       "items",
       "economy",
+      // M17: each people's language, who speaks what
+      "languages",
       // M14: hidden ways, travel by road and weather, supplies and the map
       "exploration",
       "oracle",
@@ -214,7 +216,11 @@ describe("bardo module on|off", () => {
   it("refuses an unknown module, the core and an empty list", () => {
     expect(
       codeOf(
-        decideModuleSwitch({ on: true, ids: ["languages"] }, core, NO_FIGHT),
+        decideModuleSwitch(
+          { on: true, ids: ["no-such-module"] },
+          core,
+          NO_FIGHT,
+        ),
       ),
     ).toBe("UNKNOWN_MODULE");
     expect(
@@ -290,14 +296,14 @@ describe("bardo module on|off", () => {
   });
   it("keeps an id it does not know, which a newer Bardo may have written", () => {
     const c = configOf(
-      JSON.stringify({ bardo: 2, name: "x", modules: ["languages"] }),
+      JSON.stringify({ bardo: 2, name: "x", modules: ["no-such-module"] }),
     );
     const on = ok(
       decideModuleSwitch({ on: true, ids: ["world"] }, c, NO_FIGHT),
     );
     expect(configOf(written(on.changes[0])).modules).toEqual([
       "world",
-      "languages",
+      "no-such-module",
     ]);
   });
 });
@@ -393,7 +399,7 @@ describe("the modules question of session zero", () => {
     for (const [ids, code] of [
       [[], "USAGE"],
       [["none", "world"], "USAGE"],
-      [["languages"], "UNKNOWN_MODULE"],
+      [["no-such-module"], "UNKNOWN_MODULE"],
     ] as const)
       expect(
         codeOf(
@@ -449,7 +455,7 @@ describe("check and modules", () => {
     );
   });
   it("warns about a module id it does not know", () => {
-    expect(run({ name: "x", bardo: 2, modules: ["languages"] })).toContain(
+    expect(run({ name: "x", bardo: 2, modules: ["no-such-module"] })).toContain(
       "UNKNOWN_MODULE",
     );
   });

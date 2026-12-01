@@ -370,6 +370,7 @@ const SWEEP: Readonly<Record<string, Case>> = {
   "history --gm": { kind: "view", args: ["history", "--gm"] },
   "world --gm": { kind: "view", args: ["world", "--gm"] },
   "name --gm": { kind: "view", args: ["name", "--gm"] },
+  "lang --gm": { kind: "view", args: ["lang", "hill", "--words", "--gm"] },
   "set --gm-reply": { kind: "reply", args: ["set", "hollis", "mood=sickly"] },
   "record --gm-reply": {
     kind: "reply",
@@ -581,6 +582,7 @@ const play = async (between: readonly (readonly string[])[]) => {
   await must(dir, ["counter", "hollis", "purse.mark", "=50"]);
   await must(dir, ["counter", "wren", "purse.mark", "=50"]);
   await must(dir, ["table", "add", "loot", "--from", "starter:items-gear"]);
+  await must(dir, ["module", "on", "languages"]);
   // M14: a public puzzle
   await must(dir, ["module", "on", "puzzles"]);
   await must(dir, [

@@ -23,6 +23,7 @@ import { type Refusal, refuse } from "../errors.ts";
 import { isMember } from "../guards.ts";
 import type { Sha256 } from "../hash.ts";
 import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
+import { decidesFollowing } from "../languages/speakers.ts";
 import {
   bardoWrote,
   type DiceLine,
@@ -220,6 +221,19 @@ export function checkCampaign(input: CheckInput): CheckReport {
       );
   }
 
+  // the languages module's words grow from a seed bardo.json froze when it came on; a campaign
+  // that names the module by hand has none, and its words change if the world is seeded later
+  if (
+    config !== null &&
+    isModuleOn(config, "languages") &&
+    typeof (config.languages as { seed?: unknown } | undefined)?.seed !==
+      "string"
+  )
+    warn(
+      "LANGUAGE_SEED_UNFROZEN",
+      "The languages module is on but bardo.json holds no languages.seed, so the lexicons follow the world seed and change if the world is seeded later. Switch the module off and on again (bardo module off languages, then on) to freeze the seed it has now.",
+      "bardo.json",
+    );
   const { files } = input;
   for (const f of files)
     if (isAgentFileName(f.path.slice(f.path.lastIndexOf("/") + 1)))
@@ -411,6 +425,20 @@ export function checkCampaign(input: CheckInput): CheckReport {
       warn(
         "SECRET_NOT_HIDEABLE",
         "A secret: value is true, false, a word Bardo's own output uses (such as order or name) or only punctuation, so player views cannot hide it where it appears; they hide only the secret field itself. Use a more distinctive value if it must stay hidden in prose.",
+        e.path,
+      );
+    // only open facts decide what someone follows: a secret one is ignored, and a party
+    // character's is no GM secret (set refuses one), so one written by hand is noted
+    const tongueSecrets = Object.keys(h.secret).filter(decidesFollowing);
+    if (
+      input.gm &&
+      config !== null &&
+      config.party.includes(h.id) &&
+      tongueSecrets.length > 0
+    )
+      warn(
+        "SECRET_TONGUE",
+        `A party character holds ${tongueSecrets.join(", ")} as a secret: only open facts decide what someone follows, so it is ignored; what a party character follows is the party's to know. Make it an open fact (bardo set ${h.id} --reveal ${tongueSecrets[0]}) or remove it.`,
         e.path,
       );
     if (nameInShownAs(h))

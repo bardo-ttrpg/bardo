@@ -95,6 +95,15 @@ Example: Wren's backpack is closed, with a letter inside. Tamsin, beside her, pe
 - **Ids Bardo makes** (a split stack, a bought stack, a rolled item, a clock with no `--id`) are the name and the making event, `torch-e12`: they depend on the event alone, never on which ids are taken, so they tell no view of an entity it cannot see. The GM's own ids never end so (`add` and `clock add` refuse `-e<number>`).
 - **Refusals** never print what an NPC holds: `NOT_ENOUGH_MONEY` gives the gap only for a party character's purse (and in `--gm-reply`), `CONTAINER_FULL` never says how much a container holds now, and `SLOT_TAKEN` names what is worn only for a party character.
 
+## Speech in a language
+
+- With the languages module on, `record`, `tell` and the scene take `--in <language>`. Who follows speech in a language is decided when it is spoken, from each hearer's `languages` fact (without one: their people's tongue and the common tongue), and recorded with the event.
+- A viewer none of whose characters follows it perceives that someone spoke, in which tongue if one of them knows of it (speaks it, has heard of it, or it is the common tongue), and not a word: `Someone spoke in the tongue of the Hill folk, in words they could not follow.`, `Hollis spoke to Wren in a tongue they did not know, in words they could not follow.` The line is built from that alone, so two runs whose speech differs only in its words read alike.
+- Only those who follow it learn what was said: a telling in a tongue the listener does not speak teaches them nothing, and a record teaches its words to those of its witnesses who follow it.
+- Who follows it decides only what each hearer learns; nothing a player view reads is decided from an NPC's languages, which may be a `--gm` fact. A telling in a language is an event whatever is new to its hearers (a teller with nothing to tell is still heard speaking when no party member follows), and it, like a record in one, writes every hearer's knowledge file, as it was for one who does not follow, so undo lists the same files whoever followed. No fact that decides what a party character follows (`languages`, `languages.*`, `people`: one list, `decidesFollowing`, which is all `speaksOf` reads) takes `--gm` or `--secret` on a party character, with the module on or off, since it may be switched on later: what they follow is what the party reads. Only open facts decide it; `check --gm` notes a secret one written by hand (`SECRET_TONGUE`).
+- The recap's leak check counts the words of speech a view did not follow as the GM's prose.
+- `scene --in <language>` names who here follows it, as the view believes their languages: the party's own characters by what they speak; anyone else by a languages fact the view has seen, and as unknown without one (a `--gm` change of an NPC's languages is the GM's until the party sees one).
+
 ## Counters, conditions and facts
 
 - **A party character's own counters**, and those of a thing one of them carries, are the party's: the party sees every change to them but a `--gm` one, worded from the value it believed (`Wren: hp 6 to 4`).

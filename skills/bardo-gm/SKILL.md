@@ -302,6 +302,13 @@ bardo add thing "Brass Key" --at wren
 - `bardo market [<settlement>]` lists the markets the party knows and their prices: today where it stands, as they last saw them where they have been, or were told of. `--to <other>` shows what each good would make carried from the one market to the other (buy here, the road's stages, sell there). `--gm` lists every market today.
 - Haggling, describing goods and deciding what a shop stocks beyond the market's list are yours: narrate them, and give the price you settle on with `--price`.
 
+## Languages
+
+- Each people of the world pack has a language, with words of its own sound: one for each of a few hundred common concepts, the same in every session (they grow from a seed `bardo.json` keeps from the first time the module is switched on, so seeding the world later changes no word). The pack's `common` names a common tongue too, with the id `common`. A people's `tongue` in the pack names its language in lines (`"tongue": "Dwarvish"`); without one it reads "the tongue of the <people>".
+- For flavour, `bardo lang <people> "<phrase>" --gm` renders a phrase word by word: a concept the lexicon holds takes its word, a name inside a sentence stays, and any other word takes a made-up word of its own, the same each time; the English stays beside it, for you. `bardo lang <people> --words --gm` lists the lexicon. There is no grammar: say a word or two in the tongue, then go on in plain words.
+- Who speaks what is a fact: `bardo set <id> languages="hill, common"` (language ids, comma-separated), and `languages.heard="coast"` for tongues they know of and cannot follow. Without the fact, a person speaks their people's tongue (`bardo set <id> people=hill`) and the common tongue; a value that is not a list of language ids adds what it names to those. An NPC's languages and people may be your secret (`--gm`); a party character's never are, with the module on or off: `set` refuses `--gm` and `--secret` on them, and `bardo check --gm` notes `SECRET_TONGUE` for one written by hand. `bardo check` notes `LANGUAGE_SEED_UNFROZEN` when the module was switched on by editing `bardo.json`: switch it off and on again to freeze its words. A character learns a language when the story says so: set it then.
+- Speech in a language: `bardo record "<what was said>" --in <language>` and `bardo tell <teller> <listener> --about <id> --in <language>`. Only those there who speak it follow it: the others perceive that someone spoke, in which tongue if they know of it, and not a word of it; a telling in a tongue the listener does not speak teaches them nothing. The teller must speak it (`NOT_SPOKEN`). So when the party does not follow, their views read only "Someone spoke in <tongue>": narrate the sounds, never the meaning. `bardo scene --in <language>` says who present follows it, as the view knows: someone whose languages the party has not seen reads as unknown.
+
 ## Exploration
 
 - A hidden way is an exit no player view shows until a character discovers it: a secret door, a smugglers' path. Add it with `bardo exit <from> <to> --minutes <n> --gm` (`--both` adds the way back too). A secret place is one no player view shows, nor any way to it, until it is discovered: `bardo add place "<name>" --gm`, or `bardo hide <place>` for one the party has never seen (one it knows of is refused, `PARTY_KNOWS`). Neither `move` nor `travel` takes a party character by a way they have not discovered: the party's refusal reads as if there were no such way (`NO_EXIT`, `NO_ROUTE`, or no such place), and `--gm-reply` gives yours, `HIDDEN_WAY`. NPCs may take any way you send them by (the clock runs as on any way; the party that sees one leave lives through that time).
@@ -432,6 +439,8 @@ Every command takes `--json` (one JSON object on stdout) and `--campaign <dir>` 
 | `bardo pay <from> <to> <amount> <currency> [--force --reason] [--gm-reply]` | Pay from one purse to another; both in one event. |
 | `bardo buy <character> <good> [--qty <n>] [--at <market>] [--price <amount>] [--in <currency>] [--gm-reply]` / `bardo sell <character> <good\|thing> [...]` | Trade at a market's price (or `--price`), money and goods in one event. |
 | `bardo market [<settlement>] [--to <other>] [--as <character> \| --gm]` | The markets the view knows and their prices. |
+| `bardo lang <people> "<phrase>" --gm` / `bardo lang <people> --words --gm` | A phrase in a people's language, word by word with the English; or its whole lexicon. |
+| `bardo record "<text>" --in <language> [--gm] [--gm-reply]` / `bardo tell <teller> <listener> --about <id> --in <language> [--gm-reply]` / `bardo scene --in <language>` | Speech in a language: only those who speak it follow it; scene says who present does. |
 | `bardo discover <place\|from:to> [--by <character>] [--reason] [--gm-reply]` | A hidden way or secret place is found: everyone there learns it. |
 | `bardo hide <place> [--reason]` | Make a place the party has never seen secret. |
 | `bardo weather [--gm] [--at <place>] [--days <n>]` / `bardo weather set <kind> [--at <places>] [--for <duration>] [--gm-reply]` | Today's weather where the party is (`--gm`: a forecast); change it. |
@@ -551,6 +560,8 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `UNKNOWN_CLAIM` | 2 | That character holds no claim with this id. |
 | `UNKNOWN_PEOPLE` | 2 | The world pack has no people with this id. |
 | `UNKNOWN_STATUS` | 2 | That people has no name forms for this status. |
+| `UNKNOWN_LANGUAGE` | 2 | The world has no language with this id: a people's language has the people's id, the common tongue is common. |
+| `NOT_SPOKEN` | 2 | The speaker does not speak that language: set their languages fact first. |
 | `UNKNOWN_SECRET` | 2 | That entity has no secret with this key (learn --secret also takes an open fact). |
 | `TOO_LARGE` | 2 | The file would exceed its size or count cap. |
 | `TOO_MANY_ENTITIES` | 2 | A campaign holds at most 2,000 entities. |

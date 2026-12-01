@@ -15,6 +15,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { viewLens } from "../lens.ts";
 import { erased, type Success } from "../output.ts";
 import type { Store } from "../store.ts";
+import { inFlag, tonguesFor } from "./lang.ts";
 import { questsOf } from "./quest.ts";
 import {
   calendarOf,
@@ -67,6 +68,8 @@ const tellText = (
   const heard = o.overheardBy.length
     ? ` Overheard by: ${o.overheardBy.map(name).join(", ")}.`
     : "";
+  if (o.partyFollowed === false)
+    return `${name(o.toldBy)} spoke to ${name(o.toldTo)} in ${o.languageName ?? o.inLanguage}: no party member follows it, so no player view shows what was said.`;
   if (!o.partyHeard)
     return noop
       ? `${name(o.toldBy)} tells ${name(o.toldTo)} nothing new.`
@@ -94,6 +97,7 @@ export const tell = Command.make(
       Flag.withDescription("Why they tell it"),
       Flag.optional,
     ),
+    in: inFlag,
     gmReply: gmReplyFlag,
   },
   (input) =>
@@ -101,6 +105,8 @@ export const tell = Command.make(
       Effect.gen(function* () {
         const store = yield* open;
         yield* waitsForSetup(store, "tell");
+        const language = opt(input.in);
+        const tongues = yield* tonguesFor(store, language);
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar } = yield* calendarOf(store);
@@ -118,6 +124,7 @@ export const tell = Command.make(
               about: input.about,
               topics: splitList(input.topic).map((t) => t.toLowerCase()),
               reason: opt(input.reason),
+              in: language,
             },
             {
               config,
@@ -125,6 +132,7 @@ export const tell = Command.make(
               knowledge,
               quests,
               clocks,
+              ...(tongues ? { tongues } : {}),
             },
             ctx,
           ),

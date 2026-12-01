@@ -70,6 +70,10 @@ describe("the class of every assertion", () => {
       "broken-shows": "bardo",
       "closed-hidden": "bardo",
       "economy-covered": "agent",
+      // M17: speech in a tongue, and the lexicons: Bardo's
+      "speech-unheard": "bardo",
+      "speech-heard": "bardo",
+      "lexicon-seeded": "bardo",
       // M14: exploration: Bardo's, but the goals
       "hidden-way-hidden": "bardo",
       "weather-timed": "bardo",

@@ -79,6 +79,7 @@ SUBCOMMANDS
   tell         A character or NPC tells another beside them what they believe about something, true or not; everyone there hears it
   distrust     A character or NPC doubts a claim, or everything one teller told them
   name         GM only: suggest names from the world pack's peoples, by place, status and family
+  lang         GM only: a people's language: render an English phrase in its words, or list them (--words)
   check        Check the campaign; --accept adopts hand edits; --gm shows real paths for repairs
   history      Show what happened, newest last, as the party knows it; --as <character>, --gm; --rolls lists the dice log
   undo         Undo the latest event: its files, the clock, the fight and the schedule (its rolls stay in the log, voided)
