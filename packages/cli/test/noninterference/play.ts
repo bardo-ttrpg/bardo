@@ -527,7 +527,9 @@ const VIEWS = (ids: Ids): string[][] => [
   ["limits"],
   ["player"],
   ["spotlight"],
-  // M17: the world view, with a deep world's moons and the faiths' feasts
+  // M17: the world view (its date, moons and festivals). No world is seeded here: with one, the
+  // weather times each leg (M14), so the twins' unseen journeys would run the one clock apart,
+  // which the accepted limits allow and these twins assume away
   ["world"],
   // M14: the map (its text and its picture), a planned route and the weather
   ["map"],
@@ -788,8 +790,6 @@ const setup = async (r: Run, mixed: boolean) => {
   await must("module", "on", "players");
   await must("player", "add", "Ana", "--plays", "wren");
   await must("player", "add", "Bo", "--plays", "tamsin");
-  // M17: a deep world, its polities factions; the party's world view reads its moons and feasts
-  await must("world", "seed", "--seed", "0a1b2c3d", "--regions", "2");
   await must("add", "faction", "The Red Hand", "--id", "red-hand");
   await must("faction", "join", "red-hand", "tamsin");
   await must("bond", "red-hand", "party", "wary");
