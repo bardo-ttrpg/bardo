@@ -418,3 +418,18 @@ describe("a feast shows only where its faith is practised (review m17 P2-3)", ()
     expect(faithsAt(w, ["lantern-inn"], [holy]).has(f.id)).toBe(true);
   });
 });
+
+describe("route kinds never read as exit marks (review m17 fixes-1 P3-3)", () => {
+  it("refuses a route kind named none, hidden or a crossing", () => {
+    for (const k of ["none", "hidden", "ford", "bridge", "ferry", "pass"]) {
+      const v = validatePack({
+        ...DEFAULT_PACK,
+        routes: {
+          ...structureOf(DEFAULT_PACK).routes,
+          [k]: { roles: ["sea"], pace: 60, weather: 0 },
+        },
+      });
+      expect(v.ok ? [] : v.issues.map((i) => i.at), k).toContain(`routes.${k}`);
+    }
+  });
+});

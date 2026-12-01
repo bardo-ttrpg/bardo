@@ -40,6 +40,15 @@ const step = fc.oneof(
       { kind: "gm" as const, rule: "hexmark" },
     ),
   },
+  // review m17 fixes-1 P2-1: public effects over what a --gm one did, both ways: an untimed daze
+  // over a timed hidden one, a timed hex over an untimed hidden one
+  {
+    weight: 2,
+    arbitrary: fc.constantFrom(
+      { kind: "pub" as const, rule: "stun" },
+      { kind: "pub" as const, rule: "hexfor" },
+    ),
+  },
   fc.record({
     kind: fc.constant("condition" as const),
     holder: fc.constantFrom("hollis", "mira", "vask", "wren"),
@@ -237,6 +246,8 @@ describe("counters and conditions in random play follow the visibility rule", ()
               "hit: target mark -1d3",
               "hit: target gains hexed",
             );
+            await rule("stun", "hit: target gains dazed");
+            await rule("hexfor", "hit: target gains hexed for 10m");
 
             const eventsNow = (): Ev[] =>
               readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
@@ -313,6 +324,18 @@ describe("counters and conditions in random play follow the visibility rule", ()
                     "wren",
                     "--reason",
                     "trap",
+                  ];
+                case "pub":
+                  return [
+                    "roll",
+                    "--check",
+                    s.rule,
+                    "--who",
+                    "hollis",
+                    "--target",
+                    "wren",
+                    "--reason",
+                    "shove",
                   ];
                 case "condition":
                   return [
@@ -654,8 +677,29 @@ describe("counters and conditions in random play follow the visibility rule", ()
         },
       ),
       {
-        numRuns: Number(process.env.HELD_RUNS ?? 12) + 3,
+        numRuns: Number(process.env.HELD_RUNS ?? 12) + 5,
         examples: [
+          // review m17 fixes-1 P2-1: a public effect over a --gm one, both ways
+          [
+            [
+              { kind: "gm", rule: "jab" },
+              { kind: "pub", rule: "stun" },
+              { kind: "time" },
+              { kind: "frail" },
+            ],
+            0,
+            false,
+          ] as never,
+          [
+            [
+              { kind: "gm", rule: "hexmark" },
+              { kind: "pub", rule: "hexfor" },
+              { kind: "time" },
+              { kind: "frail" },
+            ],
+            0,
+            false,
+          ] as never,
           // review m17: a public daze over one a --gm jab timed, then the timer's minute: the
           // party saw it added with no end, so the truth keeps it with none
           [

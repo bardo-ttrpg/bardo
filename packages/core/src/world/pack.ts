@@ -1045,6 +1045,8 @@ function zoneIssues(at: string, z: unknown, bad: Bad) {
 }
 
 const FORM = /\{(name|god)\}/;
+/** Words an exit line reads as no kind (none) or as one of its marks: no route kind may be one (review m17 fixes-1 P3-3). */
+const ROUTE_RESERVED = ["none", "hidden", "ford", "bridge", "ferry", "pass"];
 const form = (slot: "name" | "god") => (v: unknown) =>
   sentence(v, 1, 60) &&
   v.split(`{${slot}}`).length === 2 &&
@@ -1069,10 +1071,14 @@ function structureIssues(
       return;
     }
     for (const [k, v] of Object.entries(x)) {
-      if (!KEY.test(k) || k === "border" || (at === "routes" && k === "none"))
+      if (
+        !KEY.test(k) ||
+        k === "border" ||
+        (at === "routes" && ROUTE_RESERVED.includes(k))
+      )
         bad(
           `${at}.${k}`,
-          "the kind must be lowercase letters, digits or - (and not border)",
+          "the kind must be lowercase letters, digits or -, and not border, none, hidden, ford, bridge, ferry or pass",
         );
       else if (!isObj(v)) bad(`${at}.${k}`, "must be an object");
       else each(k, v);

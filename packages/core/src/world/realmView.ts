@@ -123,14 +123,18 @@ export function realmReport(
       },
       faith: atlas.faiths.find((f) => f.id === p.faith)?.name ?? null,
       regions: byPolity(p.id),
-      relations: atlas.relations
-        .filter((r) => r.a === p.id || r.b === p.id)
-        .map((r) => {
-          const other = r.a === p.id ? r.b : r.a;
-          return {
-            with: atlas.polities.find((x) => x.id === other)?.name ?? other,
-            attitude: r.attitude,
-          };
+      // the atlas's relation is where it starts; a bond the GM set since (a fact of the polity's
+      // faction) is what holds now (review m17 fixes-1 P3-2)
+      relations: atlas.polities
+        .filter((o) => o.id !== p.id)
+        .flatMap((o) => {
+          const fact = entities.get(p.id)?.header.facts[`relationship.${o.id}`];
+          const seeded = atlas.relations.find(
+            (r) =>
+              (r.a === p.id && r.b === o.id) || (r.a === o.id && r.b === p.id),
+          )?.attitude;
+          const attitude = typeof fact === "string" ? fact : seeded;
+          return attitude === undefined ? [] : [{ with: o.name, attitude }];
         }),
     })),
     faiths: atlas.faiths.map((f) => ({

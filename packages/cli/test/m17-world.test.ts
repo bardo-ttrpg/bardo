@@ -145,6 +145,37 @@ describe("a deep world through the bin", () => {
   });
 });
 
+describe("world --gm reads a polity's relations from one source (review m17 fixes-1 P3-2)", () => {
+  it("the atlas's relation, until a bond the GM sets replaces it", () => {
+    const dir = campaign();
+    ok(dir, "module", "on", "world", "factions");
+    ok(dir, "world", "seed", "--seed", "0a1b2c3d", "--regions", "6");
+    const a = parseAtlas(
+      readFileSync(join(dir, "rules/world/atlas.md"), "utf8"),
+    );
+    if (!a.ok) throw new Error("atlas");
+    const r = a.doc.relations[0];
+    if (!r) throw new Error("no relation");
+    const other = a.doc.polities.find((p) => p.id === r.b)?.name ?? "";
+    type Report = {
+      realm: {
+        polities: {
+          id: string;
+          relations: { with: string; attitude: string }[];
+        }[];
+      };
+    };
+    const rel = () =>
+      (ok(dir, "world", "--gm").data as Report).realm.polities
+        .find((p) => p.id === r.a)
+        ?.relations.find((x) => x.with === other)?.attitude;
+    expect(rel()).toBe(r.attitude);
+    const next = r.attitude === "devoted" ? "hostile" : "devoted";
+    ok(dir, "bond", r.a, r.b, next, "--gm");
+    expect(rel()).toBe(next);
+  });
+});
+
 describe("the recap leak check knows the atlas's names (review m17 P3)", () => {
   it("refuses a recap naming a polity or faith the party never heard of", () => {
     const dir = campaign();
