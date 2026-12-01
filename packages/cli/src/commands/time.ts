@@ -104,6 +104,7 @@ const timeShow = guarded(false, (view) =>
       placesOf(config.party, standing),
       engine.clock,
       lens,
+      engine.weather,
     );
     const data = {
       clock: now,

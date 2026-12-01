@@ -72,6 +72,8 @@ export interface WorldPack {
     readonly weekdays: readonly string[];
     readonly seasons: readonly (readonly string[])[];
   };
+  /** How the kind of way and the weather change a leg's time (travel/leg.ts); defaults when absent. */
+  readonly travel?: TravelTuning;
   /**
    * The encounter checks (module encounters): the chance at each check, hours between checks as
    * time passes, and a chance per region. A pack without it uses Bardo's defaults.
@@ -83,6 +85,26 @@ export interface PackEncounters {
   readonly chance?: number;
   readonly hours?: number;
   readonly regions?: Readonly<Record<string, number>>;
+}
+
+/** The exploration module's travel factors: each part optional, the rest from TRAVEL_DEFAULTS. */
+export interface TravelTuning {
+  /** Per kind of way (and `none`, an exit that names none): its pace and how much weather slows it, in percent. */
+  readonly kinds?: Readonly<
+    Partial<
+      Record<
+        "road" | "trail" | "river" | "none",
+        { readonly pace: number; readonly weather: number }
+      >
+    >
+  >;
+  /** The minutes each crossing adds to a leg. */
+  readonly crossings?: Readonly<
+    Partial<Record<"ford" | "bridge" | "ferry" | "pass", number>>
+  >;
+  /** No leg takes less than this percent of its minutes, or more than `slowest`. */
+  readonly fastest?: number;
+  readonly slowest?: number;
 }
 
 export const PACK_PATH = "rules/world/pack.json";
@@ -152,6 +174,7 @@ export function validatePack(raw: unknown): PackParse {
     "moon",
     "signs",
     "calendar",
+    "travel",
     "encounters",
   ];
   for (const k of Object.keys(raw))
@@ -500,6 +523,7 @@ export function validatePack(raw: unknown): PackParse {
         );
       });
   }
+  if (raw.travel !== undefined) travelIssues(raw.travel, bad);
   if (raw.encounters !== undefined) {
     const enc = isObj(raw.encounters) ? raw.encounters : null;
     const chance = (v: unknown) =>
@@ -544,6 +568,53 @@ export function validatePack(raw: unknown): PackParse {
   }
   if (issues.length) return { ok: false, issues };
   return { ok: true, pack: raw as unknown as WorldPack };
+}
+
+/** The pack's travel factors, each within its caps (travel/leg.ts). */
+function travelIssues(
+  t: unknown,
+  bad: (at: string, message: string) => void,
+): void {
+  if (!isObj(t)) {
+    bad("travel", "must be an object");
+    return;
+  }
+  for (const k of Object.keys(t))
+    if (!["kinds", "crossings", "fastest", "slowest"].includes(k))
+      bad(`travel.${k}`, "is not a travel field");
+  if (t.kinds !== undefined) {
+    if (!isObj(t.kinds)) bad("travel.kinds", "must be an object");
+    else
+      for (const [k, v] of Object.entries(t.kinds))
+        if (
+          !["road", "trail", "river", "none"].includes(k) ||
+          !isObj(v) ||
+          Object.keys(v).some((f) => f !== "pace" && f !== "weather") ||
+          !int(v.pace, 25, 400) ||
+          !int(v.weather, 0, 300)
+        )
+          bad(
+            `travel.kinds.${k}`,
+            'must be road, trail, river or none: {"pace": 25 to 400, "weather": 0 to 300}',
+          );
+  }
+  if (t.crossings !== undefined) {
+    if (!isObj(t.crossings)) bad("travel.crossings", "must be an object");
+    else
+      for (const [k, v] of Object.entries(t.crossings))
+        if (
+          !["ford", "bridge", "ferry", "pass"].includes(k) ||
+          !int(v, 0, 1440)
+        )
+          bad(
+            `travel.crossings.${k}`,
+            "must be ford, bridge, ferry or pass: 0 to 1440 minutes",
+          );
+  }
+  if (t.fastest !== undefined && !int(t.fastest, 1, 100))
+    bad("travel.fastest", "must be a percent from 1 to 100");
+  if (t.slowest !== undefined && !int(t.slowest, 100, 1000))
+    bad("travel.slowest", "must be a percent from 100 to 1000");
 }
 
 export function parsePack(text: string): PackParse {

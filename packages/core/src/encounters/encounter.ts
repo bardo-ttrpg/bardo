@@ -23,6 +23,7 @@ import {
   toDate,
 } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
+import type { SetWeather } from "../travel/skies.ts";
 import type { Lens } from "../views/lens.ts";
 import { placeOf } from "../world/perception.ts";
 import { regionOfPlace, type WorldData, weatherAt } from "../world/view.ts";
@@ -51,6 +52,8 @@ export interface EncounterWorld {
   readonly world: WorldData | null;
   readonly entities: ReadonlyMap<string, Entity>;
   readonly calendar: CalendarDef | null;
+  /** The weather the GM set (travel/skies.ts), which weatherAt reads before the world's own. */
+  readonly weather?: readonly SetWeather[];
 }
 
 /** Where and when a place is, as the conditions read it: the world map first, else the place's own open facts. */
@@ -77,7 +80,7 @@ export function situationAt(
     time: timeOfDay(minute, minutesPerDay(w.calendar)),
     season: season?.toLowerCase() ?? null,
     weather: world
-      ? (weatherAt(world, place, minute)?.name.toLowerCase() ?? null)
+      ? (weatherAt(world, w.weather, place, minute)?.name.toLowerCase() ?? null)
       : null,
   };
 }

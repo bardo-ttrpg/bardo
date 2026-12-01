@@ -214,8 +214,7 @@ describe("P1-2: a fight no party member is in or stands at reads as no fight", (
     await expectAlike(a, b);
     await ok(a, "fight", "end");
     await expectAlike(a, b);
-    // many views of two campaigns: over 5 s on a loaded machine
-  }, 30_000);
+  }, 30_000); // four comparisons of every player view: about 100 commands
   it("the party's fight view is NO_FIGHT, its brief has no fight; the GM's shows it", async () => {
     const dir = await far(true);
     const r = await bardoIn(dir, "fight", "--json");

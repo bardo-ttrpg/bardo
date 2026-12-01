@@ -3,6 +3,7 @@ import {
   type Claim,
   decideEncounterRoll,
   decideTableAdd,
+  defaultEngine,
   ENCOUNTER_STARTERS,
   type EncounterConditions,
   type EncounterRollOutput,
@@ -17,6 +18,7 @@ import {
   isTableId,
   type Lens,
   NO_CONDITIONS,
+  parseEngine,
   placesAsBelieved,
   rerollBetween,
   rerollOf,
@@ -69,11 +71,13 @@ export const encounterWorld = (store: Store) =>
     const w = isModuleOn(config, "world")
       ? yield* loadWorld(store, store.read, { history: false })
       : null;
+    const engine = parseEngine(yield* store.state) ?? defaultEngine;
     return {
       files: yield* tableFiles(store),
       world: w && !w.broken ? w.world : null,
       entities: map,
       calendar,
+      ...(engine.weather ? { weather: engine.weather } : {}),
     } satisfies EncounterWorld;
   });
 

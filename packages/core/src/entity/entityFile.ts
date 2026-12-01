@@ -29,9 +29,25 @@ export const ENTITY_KINDS: readonly EntityKind[] = [
   "faction",
 ];
 
+/** What kind of way an exit is: how fast it goes, and how much the weather slows it (travel/leg.ts). */
+export type WayKind = "road" | "trail" | "river";
+export const WAY_KINDS: readonly WayKind[] = ["road", "trail", "river"];
+/** A crossing on the way, which adds its own time to the leg. */
+export type WayCrossing = "ford" | "bridge" | "ferry" | "pass";
+export const WAY_CROSSINGS: readonly WayCrossing[] = [
+  "ford",
+  "bridge",
+  "ferry",
+  "pass",
+];
+
 export interface Exit {
   readonly to: string;
   readonly minutes: number | null;
+  readonly kind?: WayKind;
+  readonly crossing?: WayCrossing;
+  /** A hidden way: no player view shows it until one of its characters discovers it (world/ways.ts). */
+  readonly hidden?: true;
 }
 
 export type EntityHeader = {
@@ -42,6 +58,8 @@ export type EntityHeader = {
   aliases?: string[];
   at: string | null;
   pinned?: true;
+  /** A secret place: no player view shows it, or a way to it, until one of its characters discovers it. */
+  hidden?: true;
   /** A thing's count, when it is more than one (a stack: "3 torches"). */
   quantity?: number;
   exits: Exit[];
@@ -243,13 +261,15 @@ export function parseEntityFile(text: string): {
       continue;
     }
     if (block === "exits" && rawLine.startsWith("  ")) {
-      const m = /^ {2}- ([a-z][a-z0-9_.-]{0,79})(?:: ?(\d{1,6}))?\s*$/.exec(
-        rawLine,
-      );
-      if (!m)
+      const m =
+        /^ {2}- ([a-z][a-z0-9_.-]{0,79})(?:: ?(\d{1,6}))?((?: +[a-z]+)*)\s*$/.exec(
+          rawLine,
+        );
+      const marks = exitMarks((m?.[3] ?? "").trim());
+      if (!m || marks === null)
         fail(
           "BAD_EXITS",
-          "An exit looks like  - place-id  or  - place-id: 20",
+          "An exit looks like  - place-id  or  - place-id: 20, then its kind (road, trail or river), a crossing (ford, bridge, ferry or pass) and hidden, each at most once.",
           line,
         );
       const to = groupAt(m, 1);
@@ -260,7 +280,7 @@ export function parseEntityFile(text: string): {
         fail("BAD_EXITS", "A leg takes at most 100,000 minutes.", line);
       if (header.exits.length >= MAX_EXITS)
         fail("BAD_EXITS", "At most 64 exits.", line);
-      header.exits.push({ to, minutes });
+      header.exits.push({ to, minutes, ...marks });
       continue;
     }
     if (block === "routine" && rawLine.startsWith("  ")) {
@@ -459,6 +479,16 @@ export function parseEntityFile(text: string): {
           fail("BAD_VALUE", "pinned: is true or left out.", line);
         header.pinned = true;
         break;
+      case "hidden":
+        // an older Bardo kept any hidden: line as an unknown one: only a place's own
+        // hidden: true is read, and anything else stays as it was
+        if (value !== "true" || header.hidden) {
+          header.extra.push(rawLine);
+          block = "extra";
+          break;
+        }
+        header.hidden = true;
+        break;
       case "conditions":
         if (value !== "")
           fail(
@@ -525,6 +555,10 @@ export function parseEntityFile(text: string): {
   if (header.quantity !== undefined && header.kind !== "thing")
     fail("BAD_VALUE", "Only things have a quantity:.");
   if (header.quantity === 1) delete header.quantity;
+  if (header.hidden && header.kind !== "place") {
+    delete header.hidden;
+    header.extra.push("hidden: true");
+  }
   if (header.kind === "place" && header.at !== null)
     fail("BAD_REFERENCE", "A place has no at: line.");
   if (header.kind === "faction" && header.at !== null)
@@ -550,14 +584,12 @@ export function serializeEntityFile(
   ];
   if (header.at !== null) lines.push(`at: ${header.at}`);
   if (header.pinned) lines.push("pinned: true");
+  if (header.hidden) lines.push("hidden: true");
   if (header.quantity !== undefined && header.quantity > 1)
     lines.push(`quantity: ${header.quantity}`);
   if (header.exits.length) {
     lines.push("exits:");
-    for (const e of header.exits)
-      lines.push(
-        e.minutes === null ? `  - ${e.to}` : `  - ${e.to}: ${e.minutes}`,
-      );
+    for (const e of header.exits) lines.push(exitLine(e));
   }
   if (header.routine) {
     lines.push("routine:", `  home: ${header.routine.home}`);
@@ -590,6 +622,30 @@ export function serializeEntityFile(
   block("secret", header.secret);
   lines.push(...header.extra, "---");
   return `${lines.join("\n")}\n${body}`;
+}
+
+/** An exit's line in its place's header: `  - mill: 20 trail ford hidden`. */
+export const exitLine = (e: Exit) =>
+  [
+    e.minutes === null ? `  - ${e.to}` : `  - ${e.to}: ${e.minutes}`,
+    ...(e.kind ? [e.kind] : []),
+    ...(e.crossing ? [e.crossing] : []),
+    ...(e.hidden ? ["hidden"] : []),
+  ].join(" ");
+
+/** The words after an exit's minutes: its kind, crossing and hidden mark, each at most once; null when they are not. */
+function exitMarks(
+  words: string,
+): Pick<Exit, "kind" | "crossing" | "hidden"> | null {
+  const out: { kind?: WayKind; crossing?: WayCrossing; hidden?: true } = {};
+  for (const w of words === "" ? [] : words.split(/ +/)) {
+    if (isMember(WAY_KINDS, w) && out.kind === undefined) out.kind = w;
+    else if (isMember(WAY_CROSSINGS, w) && out.crossing === undefined)
+      out.crossing = w;
+    else if (w === "hidden" && out.hidden === undefined) out.hidden = true;
+    else return null;
+  }
+  return out;
 }
 
 const folders: Record<EntityKind, string> = {

@@ -372,6 +372,31 @@ const SWEEP: Readonly<Record<string, Case>> = {
     args: ["bond", "hollis", "wren", "wary", "--reason", "a sickle"],
   },
   "faction --gm": { kind: "view", args: ["faction", "--gm"] },
+  // M14: a hidden way, and a public way's reply; a discovery's and the weather's replies; and
+  // the GM's views of the route, the weather and the map
+  "exit --gm": {
+    kind: "hidden",
+    args: ["exit", "lantern-inn", "barrow", "--minutes", "9", "--gm"],
+  },
+  "exit --gm-reply": {
+    kind: "reply",
+    args: ["exit", "barrow", "ford", "--minutes", "9"],
+  },
+  "discover --gm-reply": {
+    kind: "reply",
+    before: [["exit", "lantern-inn", "barrow", "--minutes", "9", "--gm"]],
+    args: ["discover", "barrow", "--by", "wren"],
+  },
+  "weather set --gm-reply": {
+    kind: "reply",
+    args: ["weather", "set", "fog", "--at", "barrow"],
+  },
+  "route --gm": {
+    kind: "view",
+    args: ["route", "wren", "--to", "old-mill", "--gm"],
+  },
+  "weather --gm": { kind: "view", args: ["weather", "--gm", "--days", "3"] },
+  "map --gm": { kind: "view", args: ["map", "--gm"] },
   "faction show --gm": {
     kind: "view",
     args: ["faction", "show", "the-sickle", "--gm"],
@@ -552,6 +577,9 @@ const play = async (between: readonly (readonly string[])[]) => {
     "--from",
     "starter:encounter-road",
   ]);
+  // M14: a place the party has never seen, for the hidden ways and secret places
+  await must(dir, ["module", "on", "exploration"]);
+  await must(dir, ["add", "place", "The Sickle Barrow", "--id", "barrow"]);
   await must(dir, ["add", "faction", "The Sickle", "--id", "the-sickle"]);
   await must(dir, ["faction", "join", "the-sickle", "tamsin"]);
   // no --every: a public clock's next tick the party sees shows what a --gm tick did, as a

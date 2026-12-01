@@ -1,6 +1,5 @@
-// M14 review round 2. Undo of a stand-in reads as undo of the command it stands in for (P2-1);
-// a public puzzle at a place comes before the party when one of them arrives (P2-2).
-import { readFileSync, writeFileSync } from "node:fs";
+// Review m14-explore round 2: each repro, as a failing test first.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
@@ -14,187 +13,140 @@ const ok = async (dir: string, ...args: string[]) => {
   expect(r.code, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
   return r;
 };
-const campaign = () => {
+const campaign = async () => {
   const dir = copyExample();
   made.push(join(dir, ".."));
+  await ok(dir, "module", "on", "exploration");
+  await ok(dir, "setup", "done");
   return dir;
 };
-const STUDY =
-  '---\nbardo: activity\nid: study\nname: "Study"\ncheck: notice\nevery: day\nresults:\n  - success: self stress +1d4\n  - clue: self stress +1\n---\n';
-
-/** The party's undo reply after `cmd`, a public consequence at the mill firing unseen on the way. */
-const undoAfter = async (cmd: readonly string[]) => {
-  const dir = campaign();
-  await ok(dir, "module", "on", "downtime");
-  writeFileSync(join(dir, "rules/study.md"), STUDY);
-  await ok(dir, "check", "--accept");
-  await ok(dir, "rules", "approve", "notice");
-  await ok(dir, "set", "hollis", "wits=0", "--gm");
-  await ok(dir, "counter", "hollis", "stress", "=0");
-  await ok(dir, "add", "npc", "Far Man", "--at", "ford");
-  await ok(
-    dir,
-    "time",
-    "schedule",
-    "A bell tolls at the mill",
-    "--in",
-    "2m",
-    "--at",
-    "old-mill",
-  );
-  await ok(dir, ...cmd);
+const norm = (t: string) =>
+  t
+    .replace(/"revision":\d+/g, "")
+    .replace(/"ts":"[^"]*"/g, "")
+    .replace(/"(seq|sinceEvent|undoes)":\d+/g, '"$1":N')
+    .replace(/\bev-\d+/g, "ev-N")
+    .replace(/\bk_[0-9a-f]+/g, "k_#")
+    .replace(/^(\s*)\d+ (?=[a-z])/gm, "$1N ");
+const VIEWS = [
+  ["scene"],
+  ["time"],
+  ["history", "-n", "100"],
+  ["history", "--as", "wren"],
+  ["search", "cellar"],
+  ["brief", "--long"],
+  ["map"],
+  ["map", "--as", "tamsin"],
+  ["map", "--svg", "twin.svg"],
+  ["route", "wren", "tamsin", "--to", "old-mill"],
+];
+const views = async (dir: string) => {
   const out: string[] = [];
-  for (const j of [[], ["--json"]])
-    out.push(
-      (await ok(dir, "undo", ...j)).stdout.replace(/"revision":\d+/g, ""),
-    );
+  for (const v of VIEWS)
+    for (const json of [[], ["--json"]])
+      out.push(
+        `$ ${v.join(" ")}\n${norm((await bardoIn(dir, ...v, ...json)).stdout)}`,
+      );
+  out.push(readFileSync(join(dir, "twin.svg"), "utf8"));
   return out;
 };
+const claimOf = (dir: string, who: string) =>
+  /<!-- k:(\S+) observed/.exec(
+    readFileSync(join(dir, "knowledge", `${who}.md`), "utf8"),
+  )?.[1] ?? "";
 
-describe("P2-1: undo of a stand-in reads as undo of the command it stands in for", () => {
-  it("an NPC's off-screen journey, as time advance of its span", async () => {
-    expect(await undoAfter(["travel", "far-man", "--to", "old-mill"])).toEqual(
-      await undoAfter(["time", "advance", "20m"]),
-    );
-  });
-  it("an NPC's downtime, as time advance of its span", async () => {
-    expect(
-      await undoAfter(["downtime", "hollis", "study", "--for", "1d"]),
-    ).toEqual(await undoAfter(["time", "advance", "1d"]));
-  });
-  it("an NPC's journey seen leaving, as his move", async () => {
-    expect(await undoAfter(["travel", "hollis", "--to", "square"])).toEqual(
-      await undoAfter(["move", "hollis", "--to", "square"]),
-    );
-  });
-});
+describe("review m14-explore round 2", () => {
+  it("P2-1: an NPC on a far way a --gm change hid runs the same clock, and every party view reads alike", async () => {
+    const twin = async (hide: boolean) => {
+      const dir = await campaign();
+      await ok(dir, "time", "schedule", "The bell tolls.", "--in", "10m");
+      await ok(
+        dir,
+        "move",
+        "hollis",
+        "--to",
+        "old-mill",
+        "--force",
+        "--reason",
+        "x",
+      );
+      if (hide)
+        await ok(dir, "exit", "old-mill", "ford", "--minutes", "20", "--gm");
+      const r = await ok(dir, "move", "hollis", "--to", "ford");
+      return { dir, reply: norm(r.stdout) };
+    };
+    const [a, b] = [await twin(false), await twin(true)];
+    expect(b.reply).toBe(a.reply);
+    expect(b.reply).toContain("Time passed: 20m");
+    expect(await views(b.dir)).toEqual(await views(a.dir));
+  }, 120_000);
 
-describe("P2-2: a public puzzle at a place comes before the party when one of them arrives", () => {
-  it("added where nobody stands, it is the party's once they get there, and list and show agree with history", async () => {
-    const dir = campaign();
-    await ok(dir, "module", "on", "puzzles");
-    const add = await ok(
-      dir,
-      "puzzle",
-      "add",
-      "well",
-      "The well lock asks for a metal",
-      "--solution",
-      "rust",
-      "--at",
-      "ford",
-      "--json",
+  it("P2-2: a discovery the party forgot is off its map, as off its scene and route", async () => {
+    const twin = async (found: boolean) => {
+      const dir = await campaign();
+      await ok(
+        dir,
+        "add",
+        "place",
+        "The Cellar",
+        "--gm",
+        "--exit",
+        "lantern-inn:2",
+      );
+      await ok(dir, "exit", "lantern-inn", "the-cellar", "--minutes", "2");
+      if (found) {
+        await ok(dir, "discover", "the-cellar", "--by", "wren");
+        await ok(dir, "move", "wren", "tamsin", "--to", "square");
+        for (const who of ["wren", "tamsin"])
+          await ok(dir, "learn", who, "--forget", claimOf(dir, who));
+        await ok(dir, "move", "wren", "tamsin", "--to", "lantern-inn");
+      } else {
+        await ok(dir, "move", "wren", "tamsin", "--to", "square");
+        await ok(dir, "move", "wren", "tamsin", "--to", "lantern-inn");
+      }
+      return dir;
+    };
+    const [a, b] = [await twin(false), await twin(true)];
+    for (const v of [["map"], ["map", "--svg", "twin.svg"], ["scene"]]) {
+      const [ra, rb] = [await bardoIn(a, ...v), await bardoIn(b, ...v)];
+      expect(rb.stdout, v.join(" ")).toBe(ra.stdout);
+    }
+    expect(readFileSync(join(b, "twin.svg"), "utf8")).toBe(
+      readFileSync(join(a, "twin.svg"), "utf8"),
     );
-    // nobody saw it: the reply says so, as a far change's does
-    expect(JSON.stringify(add.json)).not.toContain("well lock");
-    expect((await ok(dir, "puzzle", "--json")).json?.data).toEqual({
-      puzzleList: [],
-    });
-    await ok(dir, "travel", "wren", "tamsin", "--to", "ford");
-    const list = await ok(dir, "puzzle", "--json");
-    expect(list.json?.data).toMatchObject({
-      puzzleList: [
-        { puzzleId: "well", puzzleText: "The well lock asks for a metal" },
-      ],
-    });
-    await ok(dir, "puzzle", "hint", "add", "well", "It is red");
-    await ok(dir, "puzzle", "attempt", "well", "iron");
-    expect(
-      (await ok(dir, "puzzle", "show", "well", "--json")).json?.data,
-    ).toMatchObject({
-      puzzleHints: ["It is red"],
-      puzzleAttempts: 1,
-    });
-    // reveal shows a public puzzle to those there now
-    await ok(dir, "puzzle", "reveal", "well");
-    for (const v of [
-      ["puzzle", "--json"],
-      ["history", "--json"],
-      ["scene", "--json"],
-    ])
-      expect(JSON.stringify((await ok(dir, ...v)).json)).not.toContain("rust");
-  });
-  it("a GM-only puzzle takes no place while the party is split, and one at reveal", async () => {
-    const dir = campaign();
-    await ok(dir, "module", "on", "puzzles");
-    await ok(dir, "move", "tamsin", "--to", "square");
-    await ok(
-      dir,
-      "puzzle",
-      "add",
-      "vault",
-      "A vault door.",
-      "--solution",
-      "nine",
-      "--gm",
-    );
-    const r = await bardoIn(dir, "puzzle", "reveal", "vault", "--json");
-    expect((r.json?.error as { code?: string } | undefined)?.code).toBe(
-      "USAGE",
-    );
-    await ok(dir, "puzzle", "reveal", "vault", "--at", "square");
-    expect(
-      (await ok(dir, "puzzle", "--as", "tamsin", "--json")).json?.data,
-    ).toMatchObject({ puzzleList: [{ puzzleId: "vault" }] });
-    expect(
-      (await ok(dir, "puzzle", "--as", "wren", "--json")).json?.data,
-    ).toEqual({ puzzleList: [] });
-  });
-});
+  }, 120_000);
 
-describe("P3-4: the recap check counts a puzzle's words as the party's only once they met it", () => {
-  it("a riddle where nobody stands is the GM's prose", async () => {
-    const dir = campaign();
-    await ok(dir, "module", "on", "puzzles");
-    await ok(dir, "session", "start");
-    await ok(
-      dir,
-      "puzzle",
-      "add",
-      "well",
-      "The drowned weathervane speaks",
-      "--solution",
-      "rust",
-      "--at",
-      "ford",
-    );
-    const r = await bardoIn(
-      dir,
-      "session",
-      "end",
-      "--recap",
-      "They knew the drowned weathervane speaks.",
-      "--json",
-    );
-    expect((r.json?.error as { code?: string } | undefined)?.code).toBe(
-      "RECAP_LEAK",
-    );
-    await ok(dir, "travel", "wren", "tamsin", "--to", "ford");
-    await ok(
-      dir,
-      "session",
-      "end",
-      "--recap",
-      "They knew the drowned weathervane speaks.",
-    );
-  });
-});
+  it("P2-3: the party's route plans over the party's map, never a far way it did not see; the GM's over the world", async () => {
+    const twin = async (shortcut: boolean) => {
+      const dir = await campaign();
+      if (shortcut)
+        await ok(dir, "exit", "square", "old-mill", "--minutes", "1");
+      return dir;
+    };
+    const [a, b] = [await twin(false), await twin(true)];
+    expect(await views(b)).toEqual(await views(a));
+    expect(
+      (await ok(b, "route", "wren", "tamsin", "--to", "old-mill", "--gm"))
+        .stdout,
+    ).toContain("Millbrook Square to The Old Mill, 1 min");
+  }, 120_000);
 
-describe("P3-2: undo of an old record names the knowledge of all who stood with the party", () => {
-  it("as it did before sights", async () => {
-    const dir = campaign();
-    await ok(dir, "record", "The bell rang");
-    const file = join(dir, ".bardo/events.jsonl");
-    const lines = readFileSync(file, "utf8")
-      .trim()
-      .split("\n")
-      .map((l) => {
-        const e = JSON.parse(l);
-        delete e.sights;
-        return JSON.stringify(e);
-      });
-    writeFileSync(file, `${lines.join("\n")}\n`);
-    const u = await ok(dir, "undo");
-    expect(u.stdout).toContain("knowledge of Hollis");
-  });
+  it("P3-1: a place passed in the middle of a journey is not visited; its start and end are", async () => {
+    const dir = await campaign();
+    await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
+    const map = (await ok(dir, "map")).stdout;
+    expect(map).toContain("- Millbrook Square [square] (not visited)");
+    expect(map).toMatch(/- The Lantern Inn \[lantern-inn\]: to/);
+    expect(map).toContain("- The Old Mill [old-mill] (here)");
+  }, 60_000);
+
+  it("P3-2: a character's map says whose it is", async () => {
+    const dir = await campaign();
+    expect((await ok(dir, "map", "--as", "tamsin")).stdout).toMatch(
+      /^Map \(as Tamsin knows it\)/,
+    );
+    expect((await ok(dir, "map")).stdout).toMatch(
+      /^Map \(as the party knows it\)/,
+    );
+  }, 60_000);
 });

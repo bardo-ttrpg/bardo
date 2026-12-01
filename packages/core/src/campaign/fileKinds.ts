@@ -27,6 +27,7 @@ import {
   ruleKindOf,
 } from "../rules/growth.ts";
 import { MAX_RULE_FILE_BYTES, parseRuleFile } from "../rules/rule.ts";
+import { parseSupplies } from "../rules/supplies.ts";
 import {
   LIMITS_PATH,
   limitsIssueText,
@@ -253,14 +254,17 @@ export const FILE_KINDS: readonly FileKind[] = [
       if (
         kind === "advancement" ||
         kind === "creation" ||
+        kind === "supplies" ||
         kind === "activity"
       ) {
         const g =
           kind === "advancement"
             ? parseAdvancement(content)
-            : kind === "activity"
-              ? parseActivity(content)
-              : parseCreation(content);
+            : kind === "creation"
+              ? parseCreation(content)
+              : kind === "activity"
+                ? parseActivity(content)
+                : parseSupplies(content);
         if (!g.ok)
           return g.issue === "TOO_LARGE"
             ? refuse("TOO_LARGE", `${path} would be larger than 64 KB.`)

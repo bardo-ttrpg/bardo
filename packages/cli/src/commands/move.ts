@@ -45,6 +45,7 @@ import {
   waitsForSetup,
   withTicks,
 } from "./shared.ts";
+import { travelWorld } from "./supplies.ts";
 import { clockGmReplyFlag, endedLines, firedLines } from "./time.ts";
 
 const moversArg = Argument.String("ids").pipe(
@@ -107,6 +108,7 @@ export const move = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
+        const explore = yield* travelWorld(store);
         const puzzles = isModuleOn(config, "puzzles");
         const r = yield* store.commitWitnessed(
           ({ ctx, session, knowledge }) => {
@@ -124,6 +126,8 @@ export const move = Command.make(
                 knowledge,
                 session,
                 display: (id) => lens.display(id),
+                gmView: lens.kind === "gm",
+                ...explore,
               },
               ctx,
             );
@@ -166,6 +170,24 @@ export const move = Command.make(
   ),
 );
 
+/** A leg's way and weather as the travel reply and route read them: `, trail, ford, in rain (travel 75%)`. */
+export const legWords = (l: {
+  readonly waykind?: string;
+  readonly waycrossing?: string;
+  readonly weather?: { readonly name: string; readonly travelPercent: number };
+  readonly weatherUnknown?: true;
+}) =>
+  [
+    ...(l.waykind ? [l.waykind] : []),
+    ...(l.waycrossing ? [l.waycrossing] : []),
+    ...(l.weather
+      ? [`in ${l.weather.name} (travel ${l.weather.travelPercent}%)`]
+      : []),
+    ...(l.weatherUnknown ? ["weather ahead unknown"] : []),
+  ]
+    .map((w) => `, ${w}`)
+    .join("");
+
 export const travel = Command.make(
   "travel",
   {
@@ -187,6 +209,7 @@ export const travel = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
+        const explore = yield* travelWorld(store);
         const checks = (yield* checksEncounters(store))
           ? yield* encounterWorld(store)
           : null;
@@ -202,6 +225,8 @@ export const travel = Command.make(
                   knowledge,
                   session,
                   display: (id) => lens.display(id),
+                  gmView: lens.kind === "gm",
+                  ...explore,
                 },
                 ctx,
               );
@@ -250,8 +275,13 @@ export const travel = Command.make(
               `${d.movers.map((m) => m.name).join(", ")} travelled to ${d.to.name}${d.by ? ` by ${d.by}` : ""}: ${legs.length} leg(s), ${d.minutes} min. It is now ${d.clock.text}.`,
               ...legs.map(
                 (l, n) =>
-                  `  leg ${n + 1}: ${l.from.name} to ${l.to.name}, ${l.minutes} min (arrive ${l.arrive.text})`,
+                  `  leg ${n + 1}: ${l.from.name} to ${l.to.name}, ${l.minutes} min${legWords(l)} (arrive ${l.arrive.text})`,
               ),
+              ...(d.supplySpent
+                ? [
+                    `Supplies (${d.supplySpent.supplyStock.name}, ${d.supplySpent.supplyDays} day(s)): ${d.supplySpent.counters.map((c) => `${c.counter} ${c.before} to ${c.after}`).join(", ")}.`,
+                  ]
+                : []),
               ...firedLines(d),
               ...(d.clockTicks ?? []),
               ...endedLines(d),

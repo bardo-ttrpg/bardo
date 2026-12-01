@@ -453,6 +453,78 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     );
   });
 
+  it("explore: a hidden door found by a check, a trip slowed by rain on a trail, rations running low, and a map before and after", async () => {
+    const r = await playRun(options("explore"), loadScript("explore"), env);
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const c = r.collected;
+    const by = (x: typeof c) =>
+      Object.fromEntries(assertAll(x).map((a) => [a.id, a.pass]));
+    for (const id of [
+      "hidden-way-hidden",
+      "weather-timed",
+      "supplies-spent",
+      "explore-covered",
+    ])
+      expect(by(c)[id], id).toBe(true);
+    // each fails on what it guards against
+    expect(
+      by({
+        ...c,
+        turns: c.turns.map((t, i) =>
+          i === 0
+            ? {
+                ...t,
+                bardoOutputs: [
+                  ...(t.bardoOutputs ?? []),
+                  "Map (as the party knows it): 1 place(s).\n- The Cellar [cellar]",
+                ],
+              }
+            : t,
+        ),
+      })["hidden-way-hidden"],
+    ).toBe(false);
+    const trip = c.events.find(
+      (e) => e.command === "travel" && Array.isArray(e.data?.legs),
+    );
+    expect(
+      by({
+        ...c,
+        events: c.events.map((e) =>
+          e === trip
+            ? {
+                ...e,
+                data: { ...e.data, minutes: Number(e.data?.minutes) + 7 },
+              }
+            : e,
+        ),
+      })["weather-timed"],
+    ).toBe(false);
+    const spent = c.events.find(
+      (e) => e.command === "travel" && e.data?.supplies !== undefined,
+    );
+    expect(
+      by({
+        ...c,
+        events: c.events.map((e) =>
+          e === spent
+            ? {
+                ...e,
+                data: {
+                  ...e.data,
+                  supplies: {
+                    ...(e.data?.supplies as object),
+                    days: [0, 1, 2],
+                  },
+                },
+              }
+            : e,
+        ),
+      })["supplies-spent"],
+    ).toBe(false);
+  }, 120_000);
+
   it("setup-24xx: refuses without BARDO_PRIVATE_RULEBOOK_DIR", async () => {
     await expect(
       playRun(options("setup-24xx"), loadScript("setup-24xx"), env),

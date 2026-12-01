@@ -64,6 +64,11 @@ describe("the class of every assertion", () => {
       "limits-head-brief": "bardo",
       "spotlight-quieter": "bardo",
       "players-covered": "agent",
+      // M14: exploration: Bardo's, but the goals
+      "hidden-way-hidden": "bardo",
+      "weather-timed": "bardo",
+      "supplies-spent": "bardo",
+      "explore-covered": "agent",
       // M14: encounters, downtime and puzzles: Bardo's, but the goals
       "encounter-dice-logged": "bardo",
       "downtime-clock": "bardo",

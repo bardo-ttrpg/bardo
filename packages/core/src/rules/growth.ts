@@ -110,7 +110,7 @@ export interface Header {
   >;
 }
 
-const BLOCKS = new Set(["levels", "stats", "counters", "facts"]);
+const BLOCKS = new Set(["levels", "stats", "counters", "facts", "spend"]);
 
 /** The header's `key: value` lines and its `key:` blocks of `  - ` items (the keys in `blockKeys`). */
 export function headerOf(

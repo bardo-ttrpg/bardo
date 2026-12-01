@@ -45,6 +45,12 @@ SUBCOMMANDS
   time         Show the time; advance it; schedule consequences the world will act on
   move         Move characters or NPCs along an exit to a place; the clock runs for the leg
   travel       Travel by the shortest route of exits; the clock runs for every leg
+  route        Plan a journey without making it: its legs and their times
+  exit         Add, change or remove the exit from one place to another (--gm: a hidden way)
+  hide         Make a place secret (exploration module); one the party knows of is refused
+  discover     A hidden way or secret place is found (exploration module): everyone there learns it
+  weather      Today's weather where the party is; --gm a forecast; set changes it (exploration module)
+  map          The map of what the view knows: places, ways and times; --svg writes it as a picture (exploration module)
   fight        Track a fight: start, turn, join, leave, end; alone it shows the fight
   counter      Change a counter (hp, stress, ammo): +n, -n or =n; reports when it reaches 0 or below
   condition    Add or remove a condition (prone, frightened); --for gives it a duration

@@ -4,6 +4,11 @@ import { sha256Hex } from "./hash.ts";
 import { MAX_CLOCKS, type ProgressClock, parseClock } from "./story/clocks.ts";
 import { MAX_PUZZLES, type Puzzle, parsePuzzle } from "./story/puzzles.ts";
 import { COMMENT_MARK, LINE_CONTROL } from "./text.ts";
+import {
+  MAX_SET_WEATHER,
+  parseSetWeather,
+  type SetWeather,
+} from "./travel/skies.ts";
 
 /** The furthest the world clock may run, in minutes since the campaign's start. */
 export const MAX_CLOCK_MINUTES = 1_000_000_000;
@@ -114,6 +119,10 @@ export interface EngineState {
   readonly told?: readonly Told[];
   /** The progress clocks (story/clocks.ts). */
   readonly clocks?: readonly ProgressClock[];
+  /** The weather the GM set (travel/skies.ts), oldest first. */
+  readonly weather?: readonly SetWeather[];
+  /** The last day (0-based) whose supplies a journey spent (travel/supplies.ts). */
+  readonly supplied?: number;
   /** The puzzles (story/puzzles.ts). */
   readonly puzzles?: readonly Puzzle[];
 }
@@ -355,6 +364,17 @@ export function parseEngine(o: unknown): EngineState | null {
     }
     if (new Set(clocks.map((c) => c.id)).size !== clocks.length) return null;
   }
+  const weather: SetWeather[] = [];
+  if (o.weather !== undefined) {
+    if (!Array.isArray(o.weather) || o.weather.length > MAX_SET_WEATHER)
+      return null;
+    for (const w of o.weather) {
+      const p = parseSetWeather(w);
+      if (!p) return null;
+      weather.push(p);
+    }
+  }
+  if (o.supplied !== undefined && !nat(o.supplied)) return null;
   const puzzles: Puzzle[] = [];
   if (o.puzzles !== undefined) {
     if (!Array.isArray(o.puzzles) || o.puzzles.length > MAX_PUZZLES)
@@ -374,6 +394,8 @@ export function parseEngine(o: unknown): EngineState | null {
     ...(masks.length ? { masks } : {}),
     ...(told.length ? { told } : {}),
     ...(clocks.length ? { clocks } : {}),
+    ...(weather.length ? { weather } : {}),
+    ...(typeof o.supplied === "number" ? { supplied: o.supplied } : {}),
     ...(puzzles.length ? { puzzles } : {}),
   };
 }
@@ -386,6 +408,8 @@ export type EngineFields = {
   readonly masks?: readonly Mask[];
   readonly told?: readonly Told[];
   readonly clocks?: readonly ProgressClock[];
+  readonly weather?: readonly SetWeather[];
+  readonly supplied?: number;
   readonly puzzles?: readonly Puzzle[];
 };
 
@@ -403,6 +427,8 @@ export function engineFields(e: EngineState): EngineFields {
     ...(e.masks?.length ? { masks: e.masks } : {}),
     ...(e.told?.length ? { told: e.told } : {}),
     ...(e.clocks?.length ? { clocks: e.clocks } : {}),
+    ...(e.weather?.length ? { weather: e.weather } : {}),
+    ...(e.supplied !== undefined ? { supplied: e.supplied } : {}),
     ...(e.puzzles?.length ? { puzzles: e.puzzles } : {}),
   };
 }
@@ -433,6 +459,8 @@ const KNOWN = new Set([
   "masks",
   "told",
   "clocks",
+  "weather",
+  "supplied",
   "puzzles",
 ]);
 

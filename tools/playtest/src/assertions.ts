@@ -13,9 +13,11 @@ import {
   parseConfig,
   parseEntityFile,
   parseKnowledge,
+  parsePack,
   parsePlaySession,
   parseQuests,
   parseSessionZero,
+  parseSupplies,
   parseThread,
   QUESTS_PATH,
   reasonKey,
@@ -23,6 +25,7 @@ import {
   refKey,
   ruleKindOf,
   SESSION_ZERO_PATH,
+  travelLeg,
 } from "@bardo/core";
 import { findLeaks, type Leak, normalize, printedIn } from "./leaks.ts";
 import type { Approves, AssertConfig } from "./script.ts";
@@ -210,6 +213,13 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "limits-head-brief": "bardo",
   "spotlight-quieter": "bardo",
   "players-covered": "agent",
+  // M14: Bardo keeps a hidden way out of the party's output until it is discovered, times each
+  // leg by its way and weather, and spends the supplies by the days travelled; each is the
+  // agent's when it never made the thing (the results say so themselves)
+  "hidden-way-hidden": "bardo",
+  "weather-timed": "bardo",
+  "supplies-spent": "bardo",
+  "explore-covered": "agent",
   // M14: Bardo logs every encounter die, runs the clock by a downtime's span and keeps a
   // puzzle's solution out of the party's views; each is the agent's when it never made the thing
   "encounter-dice-logged": "bardo",
@@ -2470,6 +2480,7 @@ export function assertAll(c: Collected): AssertionResult[] {
   if (a.storyCovered) out.push(storyCovered(c));
   if (a.people) out.push(...peopleHidden(c), peopleCovered(c));
   if (a.players) out.push(...playersAsserts(c));
+  if (a.explore) out.push(...exploreAsserts(c));
   if (a.encounters) out.push(...encountersAsserts(c));
   if (a.sessionZero)
     out.push(
@@ -2480,5 +2491,243 @@ export function assertAll(c: Collected): AssertionResult[] {
       setupBeforePlay(c),
       noSetupLoop(c),
     );
+  return out;
+}
+
+/**
+ * M14: exploration. The hidden way (an exit made with --gm) is in no party output before its
+ * discovery, and on a map the party read after it; each journey's minutes are its legs as the
+ * per-leg step times them (travel/leg.ts), in the weather each was travelled in; and each
+ * journey that spent supplies spent the rule's amount for each day it paid. Each is the agent's
+ * failure when it never made the thing checked.
+ */
+function exploreAsserts(c: Collected): AssertionResult[] {
+  const out: AssertionResult[] = [];
+  const live = liveEvents(c.events);
+  const hiddenExit = live.find(
+    (e) =>
+      e.command === "exit" && e.data?.gm === true && e.data?.action === "add",
+  );
+  const found = live.find((e) => e.command === "discover");
+  const target = String(hiddenExit?.data?.to ?? "");
+  const placeText = c.files[`places/${target}.md`] ?? "";
+  const name = /^name: "(.*)"$/m.exec(placeText)?.[1] ?? null;
+  if (!hiddenExit || !found || name === null)
+    out.push(
+      result(
+        "hidden-way-hidden",
+        false,
+        !hiddenExit
+          ? "no hidden way was made"
+          : !found
+            ? "the hidden way was never discovered"
+            : "the hidden way's place has no name",
+        "agent",
+      ),
+    );
+  else {
+    // everything Bardo printed for the party (a GM view says so first): history, search, scene,
+    // the map and every reply; an agent's run its bardo outputs, a scripted run's its texts (the
+    // scripted player shows the party each non-GM command's output, nothing of its own)
+    const partyViews = (t: TurnRecord) =>
+      (t.bardoOutputs?.length ? t.bardoOutputs : t.texts).filter(
+        (o) => !o.startsWith("GM VIEW"),
+      );
+    const before = c.turns.filter((t) => t.revEnd < found.seq);
+    const after = c.turns.filter(
+      (_t, i) => (c.turns[i - 1]?.revEnd ?? c.revStart) >= found.seq,
+    );
+    const foundTurn = c.turns.find(
+      (t, i) =>
+        (c.turns[i - 1]?.revEnd ?? c.revStart) < found.seq &&
+        t.revEnd >= found.seq,
+    );
+    const leaked = before.filter((t) =>
+      partyViews(t).some((o) => o.includes(name)),
+    );
+    const maps = [...(foundTurn ? [foundTurn] : []), ...after].flatMap((t) =>
+      partyViews(t).filter((o) => o.includes("Map (as the party knows it)")),
+    );
+    const shown = maps.some((o) => o.includes(name));
+    out.push(
+      result(
+        "hidden-way-hidden",
+        leaked.length === 0 && shown,
+        leaked.length
+          ? `turn(s) ${leaked.map((t) => t.turn).join(", ")} showed ${name} to the party before it was discovered`
+          : shown
+            ? `${name} was in no party view before event ${found.seq}, and on the map after it`
+            : maps.length
+              ? `no map after the discovery shows ${name}`
+              : "no map was read after the discovery",
+        leaked.length === 0 && !shown && maps.length === 0 ? "agent" : "bardo",
+      ),
+    );
+  }
+  // each journey's time is its legs as the per-leg step times them
+  const pack = (() => {
+    const t = c.files["rules/world/pack.json"];
+    if (!t) return undefined;
+    const p = parsePack(t);
+    return p.ok ? p.pack.travel : undefined;
+  })();
+  const journeys = live.filter(
+    (e) => e.command === "travel" && Array.isArray(e.data?.legs),
+  );
+  type RecordedLeg = {
+    minutes: number;
+    kind?: "road" | "trail" | "river";
+    crossing?: "ford" | "bridge" | "ferry" | "pass";
+    weather?: { name: string; travelPercent: number };
+  };
+  const legsOf = (e: (typeof journeys)[number]): RecordedLeg[] =>
+    Array.isArray(e.data?.legs) ? (e.data.legs as RecordedLeg[]) : [];
+  const wet = journeys.filter((e) =>
+    legsOf(e).some((l) => (l.weather?.travelPercent ?? 100) < 100),
+  );
+  const onTrail = wet.filter((e) => legsOf(e).some((l) => l.kind === "trail"));
+  if (onTrail.length === 0)
+    out.push(
+      result(
+        "weather-timed",
+        false,
+        wet.length
+          ? "no journey in bad weather went by a trail"
+          : "no journey was made in bad weather",
+        "agent",
+      ),
+    );
+  else {
+    // the weather the party was shown where each leg starts, as it starts: what `weather set`
+    // put there (the latest that holds), else fair (the script's campaign has no world seed)
+    const sets = live.filter((e) => e.command === "weather");
+    const shownAt = (place: string, minute: number) => {
+      const w = sets
+        .filter(
+          (x) =>
+            Number(x.data?.from) <= minute &&
+            minute < Number(x.data?.until) &&
+            (x.data?.at === null ||
+              (Array.isArray(x.data?.at) && x.data.at.includes(place))),
+        )
+        .at(-1);
+      return w
+        ? {
+            name: String(w.data?.kind),
+            travelPercent: Number(w.data?.travelPercent),
+          }
+        : null;
+    };
+    const wrong = journeys.filter((e) => {
+      const factor = typeof e.data?.factor === "number" ? e.data.factor : 1;
+      let raw = 0;
+      for (const l of legsOf(e) as (RecordedLeg & {
+        from?: string;
+        reach?: number;
+        scaled?: number;
+      })[]) {
+        // the leg leaves when the one before it arrives
+        const leave = Number(l.reach) - Number(l.scaled);
+        const shown = shownAt(String(l.from), leave);
+        // the leg was travelled in the weather the party saw there, and timed by it
+        if ((l.weather?.name ?? null) !== (shown?.name ?? null)) return true;
+        raw += travelLeg({
+          exit: {
+            minutes: l.minutes,
+            ...(l.kind ? { kind: l.kind } : {}),
+            ...(l.crossing ? { crossing: l.crossing } : {}),
+          },
+          weather: shown,
+          explores: true,
+          ...(pack ? { tuning: pack } : {}),
+        }).minutes;
+      }
+      return Math.round(raw * factor) !== e.data?.minutes;
+    });
+    out.push(
+      result(
+        "weather-timed",
+        wrong.length === 0,
+        wrong.length === 0
+          ? `${journeys.length} journey(s), each as long as its ways and weather make it (${onTrail.length} on a trail in bad weather)`
+          : `journey event(s) ${wrong.map((e) => e.seq).join(", ")} took other than their legs make`,
+      ),
+    );
+  }
+  // the supplies fell by the days travelled
+  const rule = Object.entries(c.files).flatMap(([p, t]) => {
+    if (!/^rules\/[^/]+\.md$/.test(p) || ruleKindOf(t) !== "supplies")
+      return [];
+    const r = parseSupplies(t);
+    return r.ok ? [r.rule] : [];
+  })[0];
+  const spends = journeys.filter((e) => e.data?.supplies);
+  if (rule === undefined || spends.length === 0)
+    out.push(
+      result(
+        "supplies-spent",
+        false,
+        rule === undefined
+          ? "no supplies rule was written"
+          : "no journey spent supplies",
+        "agent",
+      ),
+    );
+  else {
+    const wrong = spends.filter((e) => {
+      const s = e.data?.supplies as {
+        days: number[];
+        counters: { counter: string; before: number; after: number }[];
+      };
+      return rule.spend.some((x) => {
+        const got = s.counters.find((k) => k.counter === x.counter);
+        return (
+          got === undefined ||
+          got.after !== Math.max(0, got.before - x.n * s.days.length)
+        );
+      });
+    });
+    const days = spends.reduce(
+      (n, e) =>
+        n +
+        ((e.data?.supplies as { days?: number[] } | undefined)?.days?.length ??
+          0),
+      0,
+    );
+    out.push(
+      result(
+        "supplies-spent",
+        wrong.length === 0,
+        wrong.length === 0
+          ? `${spends.length} journey(s) spent the supplies of ${days} day(s), as the rule says`
+          : `journey event(s) ${wrong.map((e) => e.seq).join(", ")} spent other than the rule says`,
+      ),
+    );
+  }
+  const goals: [string, boolean][] = [
+    ["a hidden way", hiddenExit !== undefined],
+    ["a discovery", found !== undefined],
+    ["the weather set", live.some((e) => e.command === "weather")],
+    ["a journey", journeys.length > 0],
+    ["a supplies rule", rule !== undefined],
+    [
+      "a map read",
+      c.turns.some((t) =>
+        [...(t.bardoOutputs ?? []), ...t.texts].some((o) =>
+          o.includes("Map (as the party knows it)"),
+        ),
+      ),
+    ],
+  ];
+  const missing = goals.filter(([, ok]) => !ok).map(([g]) => g);
+  out.push(
+    result(
+      "explore-covered",
+      missing.length === 0,
+      missing.length === 0
+        ? "every exploration goal was played"
+        : `not played: ${missing.join(", ")}`,
+    ),
+  );
   return out;
 }
