@@ -21,6 +21,8 @@ import {
   serializeGeography,
   serializeHistory,
   serializeMarkets,
+  structureOf,
+  travelLeg,
   validateHistory,
   type WorldPack,
 } from "../src/index.ts";
@@ -260,5 +262,25 @@ describe("faith feasts and chokepoints", () => {
       ["c", "d"],
       ["d", "e"],
     ]);
+  });
+});
+
+describe("a leg's time reads the pack's kinds of way (with exploration)", () => {
+  it("a jump takes the starfaring pack's pace; travel tuning still wins; an unknown kind is none", () => {
+    const routes = structureOf(BUILT_IN_PACKS.starfaring as WorldPack).routes;
+    const leg = (kind: string, tuning?: object) =>
+      travelLeg({
+        exit: { minutes: 100, kind },
+        weather: null,
+        explores: true,
+        routes,
+        ...(tuning ? { tuning } : {}),
+      }).minutes;
+    expect(leg("jump")).toBe(40);
+    expect(leg("lane")).toBe(80);
+    expect(leg("jump", { kinds: { jump: { pace: 200, weather: 0 } } })).toBe(
+      200,
+    );
+    expect(leg("wormhole")).toBe(100);
   });
 });
