@@ -1,5 +1,6 @@
 import { canonicalExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { inFight } from "../fight/tracker.ts";
 import type { Rng } from "../rng.ts";
 import {
   ACTIVITY_ISSUE_TEXT,
@@ -18,7 +19,8 @@ import { formatDuration, parseDuration } from "../time/duration.ts";
 import type { Fired } from "../time/schedule.ts";
 import { entitiesAfter } from "../time/timers.ts";
 import type { Lens } from "../views/lens.ts";
-import { presentAt } from "../world/perception.ts";
+import { fightSeenBy, presentAt } from "../world/perception.ts";
+import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import {
   type AppliedEffect,
@@ -216,7 +218,20 @@ export function decideDowntime(
       `Its bands: ${[...bands].join(", ") || "none"}.`,
     );
   const engine0 = engineOf(ctx);
-  if (engine0.fight)
+  // a fight one of them takes part in, or the party sees, holds them; a far fight nobody of the
+  // party sees runs on through the days, as it does through time advance, and its refusal would
+  // tell the party of it (found by the unseen-detail noninterference test at the M13 merge)
+  const f = engine0.fight;
+  const standing = standingAt(
+    world.entities,
+    world.calendar ?? null,
+    ctx.minute,
+  );
+  if (
+    f &&
+    (inFight(f).some((c) => ids.includes(c.id)) ||
+      fightSeenBy(world.config.party, f, standing, world.config.party))
+  )
     return refuse(
       "FIGHT_ACTIVE",
       "A fight is running: downtime is time away from it.",
