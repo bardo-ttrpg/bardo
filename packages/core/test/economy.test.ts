@@ -124,9 +124,11 @@ describe("changing money", () => {
     expect(rateOf(DEFAULT_PACK, defaultEngine, "ring")).toEqual([4, 5]);
     expect(rateOf(DEFAULT_PACK, defaultEngine, "mark")).toEqual([1, 1]);
     const shifted = parseEngine({ ...defaultEngine, shifts: { ring: 100 } });
-    // 4 chips were worth 5 bits; 10% more: 4000 chips are worth 5500 bits
-    expect(shifted && rateOf(DEFAULT_PACK, shifted, "ring")).toEqual([
-      4000, 5500,
+    // 4 chips were worth 5 bits; 10% more: 8 chips are worth 11 bits, in lowest terms
+    expect(shifted && rateOf(DEFAULT_PACK, shifted, "ring")).toEqual([8, 11]);
+    // with the module off, the pack's rate stands, its shift kept
+    expect(shifted && rateOf(DEFAULT_PACK, shifted, "ring", false)).toEqual([
+      4, 5,
     ]);
     // the base never shifts, and a shift off the cap or of 0 is no state
     expect(shifted && rateOf(DEFAULT_PACK, shifted, "mark")).toEqual([1, 1]);
