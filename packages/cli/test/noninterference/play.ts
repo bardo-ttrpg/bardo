@@ -1026,7 +1026,16 @@ const setup = async (r: Run, mixed: boolean, second = false, market = true) => {
     join(r.dir, PACK_PATH),
     serializePack({ ...DEFAULT_PACK, travel: { kinds: still } }),
   );
-  await must("world", "seed", "--seed", "0a1b2c3d", "--regions", "2");
+  // a seed M13's market twins already hold grows a deep world too (version 2)
+  const cfgPath = join(r.dir, "bardo.json");
+  const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+  if (cfg.world?.seed) {
+    writeFileSync(
+      cfgPath,
+      `${JSON.stringify({ ...cfg, world: { ...cfg.world, version: 2 } }, null, 2)}\n`,
+    );
+    await must("world", "seed", "--regions", "2");
+  } else await must("world", "seed", "--seed", "0a1b2c3d", "--regions", "2");
   // M14: a daily activity on the campaign's notice check, its cost a ration a day
   writeFileSync(
     join(r.dir, "rules/drill.md"),

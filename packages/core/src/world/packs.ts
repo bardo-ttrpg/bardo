@@ -860,6 +860,12 @@ export const STARFARING_PACK: WorldPack = {
         { id: "kc", name: "kilocredit", worth: 1000 },
       ],
     },
+    {
+      id: "scrip",
+      name: "Colony scrip",
+      coins: [{ id: "s", name: "scrip", worth: 1 }],
+      rate: [2, 1],
+    },
   ],
 };
 
