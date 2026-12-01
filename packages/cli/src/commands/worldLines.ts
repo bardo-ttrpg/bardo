@@ -16,6 +16,7 @@ import {
   parsePack,
   placeOf,
   readWorld,
+  type SetWeather,
   type WorldData,
   type WorldLineView,
   worldLine,
@@ -83,11 +84,12 @@ export const worldLinesAt = (
   places: readonly string[],
   minute: number,
   lens: Lens,
+  set: readonly SetWeather[] | undefined,
 ) =>
   w.broken || w.world.seed === null
     ? []
     : places.flatMap((p) => {
-        const l = worldLine(w.world, standing, p, minute);
+        const l = worldLine(w.world, standing, p, minute, set);
         return l ? [worldLineView(lens, l)] : [];
       });
 

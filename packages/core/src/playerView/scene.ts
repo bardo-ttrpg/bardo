@@ -108,7 +108,12 @@ export function playerScene(
       s.place === null
         ? null
         : { ...ref(s.place), text: readLine(s.place.text, namer) },
-    exits: s.exits.map((x) => ({ ...ref(x), minutes: x.minutes })),
+    exits: s.exits.map((x) => ({
+      ...ref(x),
+      minutes: x.minutes,
+      ...(x.way === undefined ? {} : { waykind: x.way }),
+      ...(x.crossing === undefined ? {} : { waycrossing: x.crossing }),
+    })),
     present: s.present.map((p) => {
       const bonds = bondsIn(p.bonds ?? {}, view.party ?? [], hide)
         .slice(0, PRESENT_BONDS)

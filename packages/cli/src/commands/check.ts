@@ -378,6 +378,15 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
     if (gm) {
       beliefs.push(...profileWarnings(map, events.lines));
       if (isModuleOn(config, "items")) beliefs.push(...itemWarnings(map));
+      // a secret place hides even with the exploration module off, and only it discovers one
+      if (!isModuleOn(config, "exploration"))
+        for (const e of map.values())
+          if (e.header.kind === "place" && e.header.hidden === true)
+            beliefs.push({
+              code: "SECRET_PLACE_OFF",
+              message: `${e.header.id} is a secret place (hidden: true) while the exploration module is off: no party character can reach or discover it. Switch the module on (bardo module on exploration), or remove the line.`,
+              path: e.path,
+            });
       beliefs.push(
         ...clockWarnings(parseEngine(st) ?? defaultEngine, {
           events: events.lines,

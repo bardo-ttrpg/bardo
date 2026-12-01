@@ -71,6 +71,8 @@ const tally = { hidden: 0, diverged: 0, story: 0, fired: 0 };
  * and whether the plays compare the views too or the sights alone.
  */
 const sights = { read: 0, views: true };
+/** The kinds of --gm change that ran (exit 0) at least once, in this part (tallies.ts checks them). */
+const ranKinds = new Set<string>();
 /** How many GM-only consequences fired in a run. */
 const gmFires = (dir: string) =>
   (lines(join(dir, ".bardo/events.jsonl")) as { data?: { fired?: unknown } }[])
@@ -259,7 +261,15 @@ const step = fc.oneof(
 /** A wait long enough to stall a quest, for the pinned plays alone: random plays stay short. */
 type Step =
   | (typeof step extends fc.Arbitrary<infer S> ? S : never)
-  | { readonly kind: "wait" };
+  | { readonly kind: "wait" }
+  // M14, pinned plays alone: a journey to the second run's secret place, refused as no place at
+  // all (review m14 P2-3; a random one only spread the plays thinner, round 2 P3-3); Vask walking
+  // from the mill to the ford and back, by a way the second run may have hidden (round 2 P2-1)
+  | { readonly kind: "travel"; readonly to: "smugglers" }
+  | { readonly kind: "vaskwalk"; readonly to: "ford" | "old-mill" }
+  // round 3: the party forced through a trapdoor into the secret undercroft, and climbing out
+  | { readonly kind: "trapdoor" }
+  | { readonly kind: "climbout" };
 
 const gmCondition = fc.record({
   kind: fc.constant("condition" as const),
@@ -335,12 +345,39 @@ const gmStory = fc.constantFrom(
   { kind: "farout" as const },
   { kind: "farinto" as const },
   { kind: "gmitem" as const },
+  // M14: a secret place by the square and a way into it, a hidden way from the inn to the crypt
+  // (when there is one), and the crypt made secret: no party view, route or map shows them
+  { kind: "secretplace" as const },
+  { kind: "secretway" as const },
+  { kind: "hiddenway" as const },
+  { kind: "hidecrypt" as const },
+  // review m14 round 1: the way into the secret place removed, alone and with the way back (P1-1);
+  // a far way changed and added where no party character ever stands, and a far storm (P2-1, P2-4)
+  { kind: "secretunway" as const },
+  { kind: "secretunboth" as const },
+  { kind: "farexit" as const },
+  { kind: "farway" as const },
+  { kind: "farweather" as const },
 );
 const gmChange = fc.oneof(
   { weight: 3, arbitrary: gmCondition },
   { weight: 2, arbitrary: gmStory },
 );
-type GmChange = typeof gmChange extends fc.Arbitrary<infer G> ? G : never;
+/**
+ * The --gm changes a random play may make, and those only a pinned play makes: an exit change at
+ * the inn while the party stands elsewhere, which no party character sees then (review m14 P2-1);
+ * a random play could make it while they stand there.
+ */
+type GmChange =
+  | (typeof gmChange extends fc.Arbitrary<infer G> ? G : never)
+  | { readonly kind: "innway" }
+  // round 2: the mill's way to the ford hidden (P2-1), and a shortcut from the square to the
+  // mill, both made while no party character stands there (P2-3)
+  | { readonly kind: "hidemillford" }
+  | { readonly kind: "shortcut" }
+  // round 3 P2-1: the way out of the undercroft hidden while the party stands in it: refused
+  // (PARTY_KNOWS), so both twins climb out alike
+  | { readonly kind: "hideout" };
 
 /** The GM recap a session end keeps: the second run's holds the GM's words. */
 const gmRecap = (mixed: boolean) =>
@@ -410,6 +447,21 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
       return ["time", "advance", s.span];
     case "wait":
       return ["time", "advance", "8d"];
+    case "vaskwalk":
+      return ["move", "vask", "--to", s.to];
+    case "trapdoor":
+      return [
+        "move",
+        "wren",
+        "tamsin",
+        "--to",
+        "undercroft",
+        "--force",
+        "--reason",
+        "a trapdoor",
+      ];
+    case "climbout":
+      return ["move", "wren", "tamsin", "--to", "lantern-inn"];
     case "travel":
       return ["travel", "wren", "tamsin", "--to", s.to];
     case "move":
@@ -542,6 +594,15 @@ const VIEWS = (ids: Ids): string[][] => [
   ["limits"],
   ["player"],
   ["spotlight"],
+  // M14: the map (its text and its picture), a planned route and the weather
+  ["map"],
+  ["map", "--as", "wren"],
+  ["map", "--svg", "ni-map.svg"],
+  ["route", "wren", "tamsin", "--to", "old-mill"],
+  // a secret place, and a mode that is wrong too: refused as no place at all (review m14 P2-3)
+  ["route", "wren", "tamsin", "--to", "smugglers", "--by", "camel"],
+  ["weather"],
+  ["search", "smugglers"],
 ];
 
 /** M13: a thing's history and an NPC's purse, which only the --gm property's setup makes. */
@@ -770,6 +831,10 @@ export class Run {
         out.push(
           `$ ${[...v, ...j].join(" ")}\n${this.norm(r.stdout + r.stderr)}`,
         );
+        // M14: the map's picture is a player view too
+        const svg = v[0] === "map" ? v[v.indexOf("--svg") + 1] : undefined;
+        if (v.includes("--svg") && svg !== undefined)
+          out.push(readFileSync(join(this.dir, svg), "utf8"));
       }
     return out;
   }
@@ -829,6 +894,19 @@ const setup = async (r: Run, mixed: boolean) => {
   writeFileSync(
     cfgPath,
     `${JSON.stringify({ ...cfg, world: { ...(cfg.world ?? {}), seed: "abcdef12" } }, null, 2)}\n`,
+  );
+  // M14: hidden ways, travel by road and weather, and the map; a secret undercroft under the
+  // inn, with a way up into it, that no one has discovered (review m14 round 3)
+  await must("module", "on", "exploration");
+  await must(
+    "add",
+    "place",
+    "The Undercroft",
+    "--id",
+    "undercroft",
+    "--gm",
+    "--exit",
+    "lantern-inn:2",
   );
   // M11: a faction the party knows of, which Tamsin belongs to
   await must("module", "on", "factions", "economy", "items");
@@ -1093,6 +1171,46 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     "--reason",
     `the ${GM_WORDS}`,
   ],
+  secretplace: [
+    "add",
+    "place",
+    `The ${GM_WORDS}`,
+    "--id",
+    "smugglers",
+    "--gm",
+    "--exit",
+    "square:3",
+  ],
+  secretway: [
+    "exit",
+    "square",
+    "smugglers",
+    "--minutes",
+    "3",
+    "--kind",
+    "trail",
+    "--reason",
+    `the ${GM_WORDS}`,
+  ],
+  hiddenway: [
+    "exit",
+    "lantern-inn",
+    "sunken-crypt",
+    "--minutes",
+    "5",
+    "--gm",
+    "--both",
+  ],
+  hidecrypt: ["hide", "sunken-crypt"],
+  secretunway: ["exit", "square", "smugglers", "--remove"],
+  secretunboth: ["exit", "square", "smugglers", "--remove", "--both"],
+  farexit: ["exit", "ford", "old-mill", "--minutes", "25"],
+  farway: ["exit", "ford", "square", "--minutes", "40", "--kind", "road"],
+  farweather: ["weather", "set", "storm", "--at", "ford"],
+  innway: ["exit", "lantern-inn", "old-mill", "--minutes", "30"],
+  hidemillford: ["exit", "old-mill", "ford", "--minutes", "20", "--gm"],
+  shortcut: ["exit", "square", "old-mill", "--minutes", "1"],
+  hideout: ["exit", "undercroft", "lantern-inn", "--minutes", "2", "--gm"],
 };
 
 const gmArgs = (g: GmChange, ids: Ids): string[] => {
@@ -1165,6 +1283,7 @@ const property = (mixed: boolean) =>
               .seed(9_000 + k)
               .run(`gm-${i}-${k}`, gmArgs(g, b.ids));
             if (ran.code === 0) {
+              ranKinds.add(g.kind);
               tally.hidden++;
               if (g.kind !== "condition") tally.story++;
             }
@@ -1595,6 +1714,69 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       after({ kind: "item" }, { kind: "hiddenrope" }, { kind: "farinto" }),
       plain({ kind: "money", action: "market" }),
       plain(UNDO),
+    ],
+  ],
+  // M14: a secret place by the square and a way into it, the crypt with a hidden way to the inn,
+  // and the crypt made secret: the party walks by them all and sees none
+  [
+    [
+      after(
+        { kind: "travel", to: "square" },
+        { kind: "secretplace" },
+        { kind: "secretway" },
+      ),
+      after(
+        { kind: "travel", to: "lantern-inn" },
+        { kind: "crypt" },
+        { kind: "hiddenway" },
+      ),
+      after(TIME, { kind: "hidecrypt" }),
+      plain({ kind: "travel", to: "old-mill" }),
+      plain(UNDO),
+    ],
+  ],
+  // review m14 round 1: the party at the square sees nothing of the inn's new way, nor of the way
+  // into the secret place removed (alone, then with the way back), a far way's change, a far way
+  // added or a far storm; it travels to the secret place's id and reads no place at all
+  [
+    [
+      after(
+        { kind: "travel", to: "square" },
+        { kind: "secretplace" },
+        { kind: "secretway" },
+      ),
+      after(TIME, { kind: "innway" }, { kind: "secretunway" }),
+      after({ kind: "travel", to: "smugglers" }, { kind: "secretway" }),
+      after(
+        TIME,
+        { kind: "secretunboth" },
+        { kind: "farexit" },
+        { kind: "farway" },
+      ),
+      after(TIME, { kind: "farweather" }),
+      plain({ kind: "travel", to: "old-mill" }),
+    ],
+  ],
+  // review m14 round 2 P2-1: the mill's way to the ford hidden while the party is at the inn,
+  // and a GM consequence due inside Vask's walk along it: one clock, the same in both twins
+  [
+    [
+      after(TIME, { kind: "hidemillford" }, { kind: "soon", delay: "20m" }),
+      plain({ kind: "vaskwalk", to: "ford" }),
+      plain({ kind: "vaskwalk", to: "old-mill" }),
+      plain(TIME),
+    ],
+  ],
+  // round 2 P2-3: a shortcut from the square to the mill, made while the party is at the inn: its
+  // route to the mill (a view) plans over its map, and reads alike
+  [[after(TIME, { kind: "shortcut" }), plain(TIME)]],
+  // round 3 P2-1: what the party stands in it sees. Forced into the secret undercroft, it holds no
+  // claim to it, yet its map shows it and the way out, and hiding that way is refused
+  [
+    [
+      plain({ kind: "trapdoor" }),
+      after(TIME, { kind: "hideout" }),
+      plain({ kind: "climbout" }),
     ],
   ],
 ];
@@ -2451,6 +2633,36 @@ const unseenSetup = async (r: Run, t: Twin) => {
     "--believes",
     "ember:warmth=warm",
   );
+  // M14: a far well both twins have, which the second alone makes secret; and, beside the party,
+  // the second's secret nook by the square with a way into it, and a hidden way from the inn to
+  // the far tor
+  await must(
+    "add",
+    "place",
+    "Sunken Well",
+    "--id",
+    "sunkwell",
+    "--exit",
+    "ford:30",
+  );
+  if (t === "b") {
+    await must("hide", "sunkwell");
+    await must(
+      "add",
+      "place",
+      "Smugglers Nook",
+      "--id",
+      "nook",
+      "--gm",
+      "--exit",
+      "square:3",
+    );
+    await must("exit", "square", "nook", "--minutes", "3");
+    // review m14 P1-1: a way into the secret nook removed, with the way back, and made again
+    await must("exit", "square", "nook", "--remove", "--both");
+    await must("exit", "square", "nook", "--minutes", "3", "--both");
+    await must("exit", "lantern-inn", "tor", "--minutes", "9", "--gm");
+  }
 };
 
 /**
@@ -2513,6 +2725,9 @@ const UNSEEN_VIEWS = (ids: Ids): string[][] => [
     "pell",
     "ring",
     "bell",
+    "nook",
+    "sunken",
+    "tor",
   ].map((w) => ["search", w]),
 ];
 
@@ -3230,6 +3445,7 @@ const playPart = (
       tallyFolder();
       tally.hidden = tally.diverged = tally.story = tally.fired = 0;
       sights.read = 0;
+      ranKinds.clear();
       unseenTally.tried = unseenTally.took = unseenTally.fights = 0;
       unseenTally.rounds = unseenTally.walkIns = unseenTally.replies = 0;
       // fast-check counts the examples among numRuns: every pinned play runs, then the random ones
@@ -3239,6 +3455,7 @@ const playPart = (
         ...tally,
         ...unseenTally,
         sights: sights.read,
+        ran: [...ranKinds],
       });
     },
     budget(plays, perPlay),

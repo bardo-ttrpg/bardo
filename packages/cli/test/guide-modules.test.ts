@@ -99,7 +99,8 @@ describe("the guide, by modules", () => {
       /`quest deadline`, `set`, `give`, `table roll`, `thread close` and `reopen`, `clue found`, `advance`, `equip` and `unequip`, `fight`, and `counter` changes/,
     );
     expect(agentsGuide("X", ["world"])).toMatch(
-      /Building stays open: `add`, `name`, `world`, `rules`/,
+      // M14: an exit is building, and core
+      /Building stays open: `add`, `exit`, `name`, `world`, `rules`/,
     );
   });
   it("the repo skill stays the full guide, with every module", () => {

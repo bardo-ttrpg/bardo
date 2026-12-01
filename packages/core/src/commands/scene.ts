@@ -36,6 +36,12 @@ import {
   type ViewSpec,
 } from "../views/lens.ts";
 import { perceivedBy } from "../world/perception.ts";
+import {
+  exitsSeen,
+  isHiddenWay,
+  KNOWS_EVERY_WAY,
+  wayKnowledge,
+} from "../world/ways.ts";
 import type { Entity } from "../world.ts";
 import { hiddenFactions } from "./faction.ts";
 import { believedFacts, type factHistory } from "./set.ts";
@@ -239,7 +245,13 @@ export interface PlaceScene {
         readonly secret?: Record<string, Scalar>;
       })
     | null;
-  readonly exits: readonly (SceneRef & { readonly minutes: number | null })[];
+  readonly exits: readonly (SceneRef & {
+    readonly minutes: number | null;
+    readonly waykind?: string;
+    readonly waycrossing?: string;
+    /** The GM view's: a hidden way (world/ways.ts). */
+    readonly hidden?: true;
+  })[];
   readonly present: readonly (SceneRef &
     Held & {
       readonly secret?: Record<string, Scalar>;
@@ -398,6 +410,7 @@ function placeScene(
   party: readonly string[],
   timing?: SceneTiming,
   hide: ReadonlySet<string> = new Set(),
+  claims: readonly Claim[] = [],
 ): PlaceScene {
   const ref = refOf(lens);
   const gm = lens.kind === "gm";
@@ -421,11 +434,20 @@ function placeScene(
           ...secretOf(place),
         }
       : null,
-    exits: (place?.header.exits ?? []).map((x) => {
+    // the GM's: every exit, a hidden way marked (world/ways.ts)
+    exits: exitsSeen(
+      entities,
+      place,
+      gm ? KNOWS_EVERY_WAY : wayKnowledge(claims, lens.viewers),
+    ).map((x) => {
       const to = entities.get(x.to);
-      return to
-        ? { ...ref(to), minutes: x.minutes }
-        : { ...lens.display(x.to), kind: "place", minutes: x.minutes };
+      return {
+        ...(to ? ref(to) : { ...lens.display(x.to), kind: "place" }),
+        minutes: x.minutes,
+        ...(x.kind ? { waykind: x.kind } : {}),
+        ...(x.crossing ? { waycrossing: x.crossing } : {}),
+        ...(gm && isHiddenWay(entities, x) ? { hidden: true as const } : {}),
+      };
     }),
     present: here
       .filter(
@@ -550,6 +572,7 @@ export function sceneView(
           config.party,
           world.timing,
           hiddenFactions(config, entities),
+          claims,
         ),
       ),
     });
@@ -620,6 +643,7 @@ export function sceneView(
         config.party,
         world.timing,
         hiddenFactions(config, entities),
+        claims,
       ),
     ],
     sheet: {

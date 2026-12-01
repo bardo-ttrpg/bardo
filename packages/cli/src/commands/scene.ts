@@ -14,10 +14,12 @@ import {
   isModuleOn,
   isRefusal,
   joinLines,
+  lowWarning,
   minutesPerDay,
   moneyText,
   PARTY_KEY,
   parseEngine,
+  partyHoldsStock,
   perceivePresent,
   playerScene,
   profileLine,
@@ -51,6 +53,7 @@ import {
   sightLogFor,
   viewSpec,
 } from "./shared.ts";
+import { suppliesRule } from "./supplies.ts";
 import {
   loadWorld,
   packOf,
@@ -215,7 +218,16 @@ function sceneText(
     if (s.place.secret) out.push(`Secret: ${facts(s.place.secret)}`);
     if (s.exits.length)
       out.push(
-        `Exits: ${s.exits.map((x) => `${ref(x)}${x.minutes !== null ? ` (${x.minutes} min)` : ""}`).join(", ")}`,
+        `Exits: ${s.exits
+          .map((x) => {
+            const words = [
+              ...(x.minutes !== null ? [`${x.minutes} min`] : []),
+              ...(x.waykind ? [x.waykind] : []),
+              ...(x.waycrossing ? [x.waycrossing] : []),
+            ].join(", ");
+            return `${ref(x)}${words ? ` (${words})` : ""}${"hidden" in x && x.hidden ? " [hidden way]" : ""}`;
+          })
+          .join(", ")}`,
       );
     for (const p of s.present) {
       out.push(
@@ -284,13 +296,16 @@ export const scene = Command.make(
             engine,
             minutesPerDay: minutesPerDay(w.world.calendar),
           },
+          supplies: yield* suppliesRule(store),
         };
+        const present =
+          lens.view === "gm" ? null : perceivePresent(sceneWorld, lens);
         // a player view's scene is its sight of the present and its sight log (ADR 0007)
         const v: SceneView =
-          lens.view === "gm"
+          present === null
             ? sceneView(sceneWorld, lens)
             : playerScene(
-                perceivePresent(sceneWorld, lens),
+                present,
                 yield* sightLogFor(store, lens, claims),
                 {
                   view: lens.view,
@@ -309,6 +324,7 @@ export const scene = Command.make(
           ),
           clock,
           lens,
+          engine.weather,
         );
         const quests = yield* Effect.result(questsOf(store));
         const known =
@@ -368,10 +384,32 @@ export const scene = Command.make(
           ...(world.length ? { world } : {}),
           ...(known.length ? { openQuests: known } : {}),
         };
+        // supplies running low: the party's as it believes them, the GM's the truth
+        const rule = sceneWorld.supplies;
+        const stock = rule ? entities.get(rule.stock) : undefined;
+        const low =
+          rule && stock
+            ? present === null
+              ? lowWarning(
+                  rule,
+                  stock.header.counters,
+                  stock.header.name,
+                  partyHoldsStock(stock, standing, config.party),
+                )
+              : present.supplies
+                ? lowWarning(
+                    rule,
+                    present.supplies.counters,
+                    lens.display(stock.header.id).name,
+                    true,
+                  )
+                : null
+            : null;
         return {
           command: "scene",
           revision: st.revision,
           warnings: [
+            ...(low ? [low] : []),
             ...w.warnings,
             ...(isRefusal(zero)
               ? [

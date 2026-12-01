@@ -429,6 +429,9 @@ describe("the setup gate", () => {
     // M12: character creation by rule builds, as add character does; seating the players too
     "create",
     "player",
+    // M14: an exit, and a place made secret, are the world being built
+    "exit",
+    "hide",
   ];
   const PLAY = [
     "roll",
@@ -447,6 +450,9 @@ describe("the setup gate", () => {
     // M12: advancement plays, and so does a handout
     "advance",
     "handout",
+    // M14: a discovery and a change of the weather are the story moving
+    "discover",
+    "weather",
   ];
   it("refuses exactly the commands that play while in setup", () => {
     expect([...SETUP_COMMANDS].sort()).toEqual([...BUILD].sort());
@@ -778,5 +784,26 @@ describe("M13: the setup gate for gear, items and money", () => {
         )?.code,
         c,
       ).toBe("SETUP_PENDING");
+  });
+});
+
+describe("M14: the setup gate for exploration", () => {
+  // Building, and so open in setup: an exit (the map being drawn, hidden ways among it) and a
+  // place made secret (what the party will have to find). Play: a discovery (a character finds
+  // something, usually by a check) and a change of the weather (the world moving in the story).
+  const GATES: Readonly<Record<string, string>> = {
+    "exit/*": "build",
+    "hide/*": "build",
+    "discover/*": "play",
+    "weather/*": "play",
+  };
+  it("pins each kind's side", () => {
+    for (const [key, gate] of Object.entries(GATES)) {
+      const [command = "", action = ""] = key.split("/");
+      const spec = EVENT_SPECS.find(
+        (k) => k.command === command && k.action === action,
+      );
+      expect(spec?.gate, key).toBe(gate);
+    }
   });
 });
