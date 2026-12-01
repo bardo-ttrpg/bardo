@@ -7,6 +7,7 @@ import {
   type Consequence,
   type EngineState,
   MAX_CLOCK_MINUTES,
+  MAX_EVERY_MINUTES,
   MAX_OCCURRENCES,
 } from "../state.ts";
 import { QUESTS_PATH, type Quest, serializeQuests } from "../story/quests.ts";
@@ -82,7 +83,7 @@ export function firedView(lens: Lens, fired: readonly Fired[]) {
       .filter((f) => gm || !f.gm)
       .map((f) => ({
         id: f.id,
-        ...(f.n === undefined ? {} : { n: f.n }),
+        ...(f.summedtimes === undefined ? {} : { summedtimes: f.summedtimes }),
         text: f.text,
         place: f.place === null ? null : lens.display(f.place),
         witnesses: f.witnesses.map((w) => lens.display(w)),
@@ -155,7 +156,8 @@ const reasonRefusal = (reason: string | null) =>
 export const firedData = (fired: readonly Fired[]) =>
   fired.map((f) => ({
     id: f.id,
-    ...(f.n === undefined ? {} : { n: f.n }),
+    ...(f.recurs ? { recurs: true } : {}),
+    ...(f.summedtimes === undefined ? {} : { summedtimes: f.summedtimes }),
     text: f.text,
     gm: f.gm,
     due: f.due,
@@ -211,7 +213,11 @@ export const passedData = (
  * consequence's id (its next occurrence), at most MAX_JUMP_DAYS ahead.
  */
 export function advanceSpan(
-  input: { readonly duration: string | null; readonly until?: string | null },
+  input: {
+    readonly duration: string | null;
+    readonly until?: string | null;
+    readonly gm?: boolean;
+  },
   engine: EngineState,
   calendar: CalendarDef | null,
 ): { readonly minutes: number } | Refusal {
@@ -235,12 +241,17 @@ export function advanceSpan(
   const id = (until ?? "").trim();
   let to: number;
   if (CONSEQUENCE_ID.test(id)) {
-    const c = engine.schedule.pending.find((p) => p.id === id);
+    // as decideCancel: without the GM's reply, a GM-only one (or any g id) is an unknown id, so
+    // the party's reply never tells that one is pending, nor when (review m15 P2-1)
+    const c = engine.schedule.pending.find(
+      (p) =>
+        p.id === id && (input.gm === true || (!p.gm && !id.startsWith("g"))),
+    );
     if (!c)
       return refuse(
         "UNKNOWN_CONSEQUENCE",
         `No pending consequence has the id “${id}”.`,
-        "List them with bardo time schedule --list (--gm for the GM-only ones).",
+        "List them with bardo time schedule --list; to run the clock to a GM-only one, add --gm-reply.",
       );
     if (c.due <= engine.clock)
       return refuse(
@@ -275,6 +286,8 @@ export function decideTimeAdvance(
     readonly duration: string | null;
     readonly until?: string | null;
     readonly reason: string | null;
+    /** The GM's reply was asked for: --until may name a GM-only consequence. */
+    readonly gm?: boolean;
   },
   world: TimeWorld,
   ctx: CommitContext,
@@ -479,7 +492,7 @@ function recurrence(
   due: number,
   calendar: CalendarDef | null,
   now: number,
-): Pick<Consequence, "every" | "until" | "left" | "n"> | Refusal {
+): Pick<Consequence, "every" | "until" | "left"> | Refusal {
   const every = input.every ?? null;
   const until = input.until ?? null;
   const count = input.count ?? null;
@@ -490,7 +503,7 @@ function recurrence(
   }
   const perDay = minutesPerDay(calendar);
   const e = parseDuration(every, perDay, MAX_JUMP_DAYS);
-  if (!e.ok)
+  if (!e.ok || e.minutes > MAX_EVERY_MINUTES)
     return refuse(
       "BAD_DURATION",
       `--every looks like 30m, 2h, 3d or 1d4h (at most ${MAX_JUMP_DAYS} days).`,
@@ -519,11 +532,15 @@ function recurrence(
         "BAD_DATE",
         "--until comes before the first time it happens (--in).",
       );
+    if (at > MAX_CLOCK_MINUTES)
+      return refuse(
+        "BAD_DATE",
+        "--until is further ahead than the clock runs.",
+      );
     last = at;
   }
   return {
     every: e.minutes,
-    n: 1,
     ...(last === undefined ? {} : { until: last }),
     ...(count === null ? {} : { left: count }),
   };

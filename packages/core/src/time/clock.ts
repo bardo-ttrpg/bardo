@@ -31,8 +31,9 @@ export type ClockView = ReturnType<typeof clockView>;
 
 /**
  * The clock minute a date names, read as the clock prints it: `day 40 08:00`, or with a calendar
- * `14 Sowing year 413 08:00` (a weekday before it, commas and a season after it are allowed). A
- * date without a year is its next one at or after `now`; without a time, its first minute.
+ * `14 Sowing year 413 08:00` (a weekday before it, which must be the date's, commas and a season
+ * after it are allowed). A date without a year is its next one after `now`; without a time, its
+ * first minute.
  * Null when it names no date.
  */
 export function parseClockDate(
@@ -64,23 +65,30 @@ export function parseClockDate(
   }
   if (!calendar) return null;
   const words = text.split(" ");
-  if (calendar.weekdays.some((w) => w.toLowerCase() === words[0]))
-    words.shift();
+  const weekday = calendar.weekdays.findIndex(
+    (w) => w.toLowerCase() === words[0],
+  );
+  if (weekday >= 0) words.shift();
   const m = /^(\d{1,3}) (.+?)(?: year (\d{1,7}))?$/.exec(words.join(" "));
   if (!m) return null;
   const month = calendar.months.findIndex((x) => x.name.toLowerCase() === m[2]);
   if (month < 0) return null;
   const dayOfMonth = Number(m[1]);
+  // a weekday that is not the date's names no date
   const at = (year: number) => {
     const start = minuteOfDate(calendar, year, month, dayOfMonth);
-    return start === null ? null : start + minuteOfDay;
+    if (start === null) return null;
+    if (weekday >= 0 && toDate(calendar, start)?.weekday !== weekday)
+      return null;
+    return start + minuteOfDay;
   };
   if (m[3] !== undefined) return at(Number(m[3]));
+  // without a year: the next such date after now (today's own minute is not next)
   const year = toDate(calendar, now)?.year;
   if (year === undefined) return null;
-  for (let y = year; y <= year + 1; y++) {
+  for (let y = year; y <= year + 4 * calendar.weekdays.length + 8; y++) {
     const t = at(y);
-    if (t !== null && t >= now) return t;
+    if (t !== null && t > now) return t;
   }
   return null;
 }

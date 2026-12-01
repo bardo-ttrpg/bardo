@@ -46,7 +46,7 @@ import {
 export const firedLines = (f: FiredView) => {
   const lines = f.fired.map(
     (x) =>
-      `Fired ${x.id}${"n" in x && typeof x.n === "number" ? ` (time ${x.n})` : ""}${"gm" in x && x.gm ? " [GM only]" : ""}${x.place ? ` at ${x.place.name}` : ""}: ${x.text} Witnesses: ${x.witnesses.map((w) => w.name).join(", ") || "none"}.`,
+      `Fired ${x.id}${"summedtimes" in x && typeof x.summedtimes === "number" ? ` ${x.summedtimes} more times, the last` : ""}${"gm" in x && x.gm ? " [GM only]" : ""}${x.place ? ` at ${x.place.name}` : ""}: ${x.text} Witnesses: ${x.witnesses.map((w) => w.name).join(", ") || "none"}.`,
   );
   return lines.length > FIRED_SHOWN
     ? [
@@ -155,6 +155,7 @@ const timeAdvance = Command.make(
               duration: opt(input.duration),
               until: opt(input.until),
               reason: opt(input.reason),
+              gm: input.gmReply,
             },
             { config, entities: map, calendar, knowledge, session },
             ctx,

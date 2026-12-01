@@ -1497,7 +1497,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             w.content !== null &&
             n !== null &&
             parseShard(w.content, n, sha256Hex, INDEX_MADE) !== null;
-          if (readable && w.content !== null) yield* writeAtomic(w.path, w.content);
+          if (readable && w.content !== null)
+            yield* writeAtomic(w.path, w.content);
           else yield* remove(w.path);
         }
         yield* step("index");

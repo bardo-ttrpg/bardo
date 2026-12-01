@@ -159,6 +159,20 @@ describe("long jumps", () => {
     expect(parseClockDate("31 Sowing", calendar, 0)).toBeNull();
     expect(parseClockDate("1 Sowing year 412", calendar, 0)).toBeNull();
     expect(parseClockDate("day 2", null, 0)).toBe(DAY);
+    // review m15 P3-2: a yearless date that is now is next year's; a wrong weekday is no date
+    expect(parseClockDate("14 Sowing", calendar, 0)).toBe(
+      parseClockDate("14 Sowing year 413", calendar, 0),
+    );
+    expect(parseClockDate("14 Sowing 08:00", calendar, 0)).toBe(480);
+    const today = clockView(0, calendar).text;
+    const weekday = today.split(" ")[0] ?? "";
+    expect(parseClockDate(`${weekday} 14 Sowing year 412`, calendar, 0)).toBe(
+      0,
+    );
+    const other = calendar.weekdays.find((w) => w !== weekday) ?? "";
+    expect(
+      parseClockDate(`${other} 14 Sowing year 412`, calendar, 0),
+    ).toBeNull();
     expect(parseClockDate("2 Sowing", null, 0)).toBeNull();
     fc.assert(
       fc.property(fc.string(), (t) => {
@@ -179,12 +193,16 @@ describe("recurring consequences", () => {
         count: 5,
       }),
     ).state as EngineState;
-    expect(s.schedule.pending[0]).toMatchObject({
+    expect(s.schedule.pending[0]).toEqual({
+      id: "c1",
+      text: "The bell tolls.",
       due: 60,
+      at: null,
+      gm: false,
+      made: 2,
       every: DAY,
       until: 9 * DAY,
       left: 5,
-      n: 1,
     });
     expect(readableEngine(s)).toBe(true);
     expect(code(schedule(defaultEngine, { in: "1h", count: 3 }))).toBe("USAGE");
@@ -202,14 +220,14 @@ describe("recurring consequences", () => {
     ).toBe("USAGE");
   });
 
-  it("property: every occurrence fires once, in time order, as many as --count and --until allow, whatever the advances", () => {
+  it("property: every time comes in the advance it falls in, in order, one by one up to the budget and the rest summed, never late or lost", () => {
     fc.assert(
       fc.property(
         fc.array(
           fc.record({
             in: fc.integer({ min: 1, max: 3000 }),
             every: fc.integer({ min: 1, max: 900 }),
-            count: fc.option(fc.integer({ min: 1, max: 40 }), {
+            count: fc.option(fc.integer({ min: 1, max: 400 }), {
               nil: undefined,
             }),
             until: fc.option(fc.integer({ min: 0, max: 20_000 }), {
@@ -225,71 +243,69 @@ describe("recurring consequences", () => {
         }),
         (specs, steps) => {
           let s: EngineState = defaultEngine;
-          const expected = new Map<string, number[]>();
           for (const x of specs) {
             const until = x.until === undefined ? undefined : x.in + x.until;
-            const p = schedule(s, {
-              in: `${x.in}m`,
-              every: `${x.every}m`,
-              ...(until === undefined
-                ? {}
-                : {
-                    until: `day ${Math.floor(until / DAY) + 1} ${String(Math.floor((until % DAY) / 60)).padStart(2, "0")}:${String(until % 60).padStart(2, "0")}`,
-                  }),
-              ...(x.count === undefined ? {} : { count: x.count }),
-              gm: x.gm,
-            });
-            const st = ok(p).state as EngineState;
-            const c = st.schedule.pending.at(-1);
-            if (!c) throw new Error("not scheduled");
-            const times: number[] = [];
-            for (
-              let t = c.due;
-              (c.until === undefined || t <= c.until) &&
-              (c.left === undefined || times.length < c.left) &&
-              t <= 40_000;
-              t += c.every ?? 1
-            )
-              times.push(t);
-            expected.set(c.id, times);
-            s = st;
+            const at = (m: number) =>
+              `day ${Math.floor(m / DAY) + 1} ${String(Math.floor((m % DAY) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+            s = ok(
+              schedule(s, {
+                in: `${x.in}m`,
+                every: `${x.every}m`,
+                ...(until === undefined ? {} : { until: at(until) }),
+                ...(x.count === undefined ? {} : { count: x.count }),
+                gm: x.gm,
+              }),
+            ).state as EngineState;
           }
           const made = new Map(s.schedule.pending.map((c) => [c.id, c]));
-          const c0 = (id: string) => made.get(id);
-          const got = new Map<string, number[]>();
-          let last = -1;
+          /** Each one's times by `clock`. */
+          const timesBy = (id: string, clock: number) => {
+            const c = made.get(id);
+            if (!c?.every) return 0;
+            const last = Math.min(clock, c.until ?? Number.POSITIVE_INFINITY);
+            return c.due > last
+              ? 0
+              : Math.min(
+                  Math.floor((last - c.due) / c.every) + 1,
+                  c.left ?? Infinity,
+                );
+          };
+          const count = new Map<string, number>();
           let seq = 10;
-          const run = (minutes: number) => {
-            const p = ok(advance(s, { d: `${minutes}m` }, seq++));
+          for (const m of steps) {
+            const from = s.clock;
+            const p = ok(advance(s, { d: `${m}m` }, seq++));
+            const next = p.state as EngineState;
             const fired = (
               p.output as {
-                fired: { id: string; n?: number; due: number; gm: boolean }[];
+                fired: {
+                  id: string;
+                  gm: boolean;
+                  due: number;
+                  firedAt: number;
+                  summedtimes?: number;
+                }[];
               }
             ).fired;
+            const at = fired.map((f) => f.firedAt);
+            expect(at).toEqual([...at].sort((a, b) => a - b));
             for (const gm of [false, true])
               expect(
-                fired.filter((f) => f.gm === gm).length,
+                fired.filter((f) => f.gm === gm && f.summedtimes === undefined)
+                  .length,
               ).toBeLessThanOrEqual(MAX_FIRED_PER_ADVANCE);
-            const byTime = fired.map((f) => f.due);
-            expect(byTime).toEqual([...byTime].sort((a, b) => a - b));
             for (const f of fired) {
-              expect(f.due).toBeLessThanOrEqual((p.state as EngineState).clock);
-              got.set(f.id, [...(got.get(f.id) ?? []), f.due]);
-              expect(f.n).toBe(got.get(f.id)?.length);
+              // at its own time, inside this advance: never late
+              expect(f.firedAt).toBeGreaterThan(from);
+              expect(f.firedAt).toBeLessThanOrEqual(next.clock);
+              count.set(f.id, (count.get(f.id) ?? 0) + (f.summedtimes ?? 1));
             }
-            last = Math.max(last, ...byTime);
-            s = p.state as EngineState;
-          };
-          for (const m of steps) run(m);
-          // what is due by now fired, or waits (deferred past the cap), never lost
-          for (const [id, times] of expected) {
-            const fired = got.get(id) ?? [];
-            expect(fired).toEqual(times.slice(0, fired.length));
-            const pending = s.schedule.pending.find((c) => c.id === id);
-            if (fired.length < times.length)
-              expect(pending?.due).toBe(times[fired.length]);
-            else if (c0(id)?.until !== undefined || c0(id)?.left !== undefined)
-              expect(pending).toBeUndefined();
+            expect(
+              next.schedule.pending.filter((c) => c.due <= next.clock),
+            ).toEqual([]);
+            s = next;
+            for (const id of made.keys())
+              expect(count.get(id) ?? 0, id).toBe(timesBy(id, s.clock));
           }
         },
       ),
@@ -297,25 +313,80 @@ describe("recurring consequences", () => {
     );
   });
 
-  it("each occurrence is its own claim and session line, so a long jump that fires one many times teaches each", () => {
+  it("each time is its own claim and session line; past the budget the rest are summed at the last of them", () => {
     const s = ok(schedule(defaultEngine, { in: "1h", every: "1d", count: 3 }))
       .state as EngineState;
     const p = ok(advance(s, { d: "5d" }));
-    const fired = (p.output as { fired: { id: string; n?: number }[] }).fired;
-    expect(fired.map((f) => [f.id, f.n])).toEqual([
-      ["c1", 1],
-      ["c1", 2],
-      ["c1", 3],
+    const fired = (p.output as { fired: { id: string; due: number }[] }).fired;
+    expect(fired.map((f) => [f.id, f.due])).toEqual([
+      ["c1", 60],
+      ["c1", 60 + DAY],
+      ["c1", 60 + 2 * DAY],
     ]);
     expect((p.state as EngineState).schedule.pending).toEqual([]);
     const k = p.changes.find((c) => c.path === "knowledge/wren.md");
     const text = k && "content" in k ? String(k.content) : "";
-    expect(text.match(/about:event:ev-9\.c1\.\d/g)?.length ?? 0).toBe(3);
+    expect(text.match(/about:event:ev-9\.c1\.t\d+/g)?.length ?? 0).toBe(3);
     const session = p.changes.find((c) => c.path.startsWith("sessions/"));
     const lines =
       session && "content" in session ? String(session.content) : "";
-    expect(lines).toContain("ev-9 c1.1 -->");
-    expect(lines).toContain("ev-9 c1.3 -->");
+    expect(lines).toContain("ev-9 c1.t60 -->");
+    expect(lines).toContain(`ev-9 c1.t${60 + 2 * DAY} -->`);
+
+    const hourly = ok(schedule(defaultEngine, { in: "1h", every: "1h" }))
+      .state as EngineState;
+    const q = ok(advance(hourly, { d: "10d" }));
+    const all = (
+      q.output as { fired: { firedAt: number; summedtimes?: number }[] }
+    ).fired;
+    expect(all).toHaveLength(MAX_FIRED_PER_ADVANCE + 1);
+    const sum = all.at(-1);
+    expect(sum?.summedtimes).toBe(240 - MAX_FIRED_PER_ADVANCE);
+    expect(sum?.firedAt).toBe(240 * 60);
+    expect((q.state as EngineState).schedule.pending[0]?.due).toBe(241 * 60);
+    const wk = q.changes.find((c) => c.path === "knowledge/wren.md");
+    expect(wk && "content" in wk ? String(wk.content) : "").toContain(
+      `The bell tolls. (${240 - MAX_FIRED_PER_ADVANCE} times)`,
+    );
+  });
+
+  it("review m15 P2-2: a one-off is never crowded out by a recurring one: it fires at its own time in a long jump", () => {
+    let s = ok(schedule(defaultEngine, { in: "1h", every: "1d" }))
+      .state as EngineState;
+    s = ok(
+      decideSchedule(
+        { text: "The dam bursts.", in: "200d", at: null, gm: false },
+        world,
+        ctx(3, s),
+      ),
+    ).state as EngineState;
+    const p = ok(advance(s, { d: `${MAX_JUMP_DAYS}d` }));
+    const fired = (p.output as { fired: { id: string; firedAt: number }[] })
+      .fired;
+    expect(fired.find((f) => f.id === "c2")?.firedAt).toBe(200 * DAY);
+    expect(p.warnings).toEqual([]);
+    expect((p.state as EngineState).schedule.pending.map((c) => c.id)).toEqual([
+      "c1",
+    ]);
+  });
+
+  it("review m15 P2-3: an endless recurring one keeps a bounded state: its next time, never a growing number", () => {
+    let s = ok(schedule(defaultEngine, { in: "10m", every: "1m" }))
+      .state as EngineState;
+    for (let i = 0; i < 5; i++) {
+      s = ok(advance(s, { d: `${MAX_JUMP_DAYS}d` }, 10 + i))
+        .state as EngineState;
+      expect(readableEngine(s)).toBe(true);
+      expect(Object.keys(s.schedule.pending[0] ?? {}).sort()).toEqual([
+        "at",
+        "due",
+        "every",
+        "gm",
+        "id",
+        "made",
+        "text",
+      ]);
+    }
   });
 });
 
@@ -336,9 +407,9 @@ describe("old schedules", () => {
     const p = ok(advance(e as EngineState, { d: "1h" }));
     const fired = (p.output as { fired: Record<string, unknown>[] }).fired;
     expect(fired).toHaveLength(1);
-    expect(fired[0]).not.toHaveProperty("n");
+    expect(fired[0]).not.toHaveProperty("recurs");
     expect(p.data.fired).toEqual([
-      expect.not.objectContaining({ n: expect.anything() }),
+      expect.not.objectContaining({ recurs: expect.anything() }),
     ]);
   });
 
@@ -352,12 +423,11 @@ describe("old schedules", () => {
       made: 1,
     };
     for (const bad of [
-      { every: 0, n: 1 },
-      { every: 60 },
-      { every: 60, n: 0 },
-      { every: 60, n: 1, until: 10 },
-      { every: 60, n: 1, left: 0 },
-      { n: 1 },
+      { every: 0 },
+      { every: 60, until: 10 },
+      { every: 60, left: 0 },
+      { until: 100 },
+      { left: 3 },
     ])
       expect(
         parseEngine({

@@ -204,7 +204,7 @@ describe("progress clocks", () => {
     expect((await ok(dir, "check")).stdout).not.toContain("CLOCK_STALE");
   }, 90_000);
 
-  it("ticks go through the schedule's caps: the rest wait, and the party hears of its own alone", async () => {
+  it("every clock due ticks in the advance, however many consequences fire with it", async () => {
     const dir = campaign();
     for (const n of [1, 2])
       await ok(
@@ -247,17 +247,13 @@ describe("progress clocks", () => {
     };
     writeFileSync(file, JSON.stringify(st));
     const r = await ok(dir, "time", "advance", "1h", "--json");
+    // since M15 every clock due ticks in the advance beside every consequence: none waits
     expect(
       ((r.json?.warnings ?? []) as { code: string }[]).map((w) => w.code),
-    ).toContain("CONSEQUENCES_DEFERRED");
-    // the warning counts clocks too, in words that say so (review m11 P3-4)
+    ).not.toContain("CONSEQUENCES_DEFERRED");
     expect(
-      ((r.json?.warnings ?? []) as { message: string }[]).map((w) => w.message),
-    ).toContain(
-      `1 more scheduled consequence(s) or clock tick(s) came due; at most ${MAX_FIRED_PER_ADVANCE} fire per advance, so the rest fire first on the next one.`,
-    );
-    expect((await ok(dir, "clock")).stdout.match(/1\/4/g)).toHaveLength(1);
-    await ok(dir, "time", "advance", "1m");
+      ((r.json?.data as { fired?: unknown[] } | undefined)?.fired ?? []).length,
+    ).toBe(MAX_FIRED_PER_ADVANCE - 1);
     expect((await ok(dir, "clock")).stdout.match(/1\/4/g)).toHaveLength(2);
   }, 90_000);
 

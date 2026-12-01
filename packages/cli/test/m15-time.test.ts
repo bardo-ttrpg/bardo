@@ -66,12 +66,12 @@ describe("long jumps and recurring consequences", () => {
     const n = events(dir).length;
     const jump = await ok(dir, "time", "advance", "1000d", "--json");
     expect(events(dir)).toHaveLength(n + 1);
-    const data = jump.json?.data as { fired: { id: string; n?: number }[] };
-    // the party's reply: every public firing, none of the GM's
+    const data = jump.json?.data as {
+      fired: { id: string; summedtimes?: number }[];
+    };
+    // the party's reply: every public time, none of the GM's
     const bells = data.fired.filter((f) => f.id === "c1");
-    expect(bells.map((f) => f.n)).toEqual(
-      Array.from({ length: 40 }, (_, i) => i + 1),
-    );
+    expect(bells).toHaveLength(40);
     expect(data.fired.filter((f) => f.id === "c2")).toHaveLength(9);
     expect(data.fired.some((f) => f.id.startsWith("g"))).toBe(false);
     // the text reply lists the first ten and counts the rest
@@ -145,6 +145,41 @@ describe("long jumps and recurring consequences", () => {
         args.join(" "),
       ).toBe(want);
     }
+  }, 60_000);
+
+  it("review m15 P2-1: --until a GM-only consequence reads to the party as an unknown id; the GM's reply runs to it", async () => {
+    const dir = campaign();
+    await ok(dir, "setup", "done");
+    const refusal = async (id: string) => {
+      const r = await bardoIn(dir, "time", "advance", "--until", id, "--json");
+      return JSON.stringify(r.json).replaceAll(id, "<id>");
+    };
+    const none = await refusal("g1");
+    expect(none).toContain("UNKNOWN_CONSEQUENCE");
+    await ok(
+      dir,
+      "time",
+      "schedule",
+      "The cult moves the relic.",
+      "--in",
+      "3d",
+      "--gm",
+    );
+    // pending, overdue or far: the same words as no such id
+    expect(await refusal("g1")).toBe(none);
+    expect(await refusal("g2")).toBe(none);
+    const gm = await ok(
+      dir,
+      "time",
+      "advance",
+      "--until",
+      "g1",
+      "--gm-reply",
+      "--json",
+    );
+    expect((gm.json?.data as { minutes: number } | undefined)?.minutes).toBe(
+      3 * 1440,
+    );
   }, 60_000);
 
   it("a recurring schedule lists how it repeats; cancelling it ends every time to come", async () => {

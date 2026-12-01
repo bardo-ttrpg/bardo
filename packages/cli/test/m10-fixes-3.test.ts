@@ -76,7 +76,7 @@ const pendingByHand = (
 const gmSchedule = async (dir: string, n: number, minutes = 1) =>
   pendingByHand(dir, n, { gm: true, minutes, text: "Hidden" });
 
-describe("P1-1: GM-only consequences have their own cap of fires per advance", () => {
+describe("P1-1: GM-only consequences never change what the party's replies read (no cap since M15)", () => {
   const STEPS: { name: string; args: string[] }[] = [
     { name: "time advance", args: ["time", "advance", "5m"] },
     { name: "move", args: ["move", "tamsin", "--to", "square"] },
@@ -112,8 +112,12 @@ describe("P1-1: GM-only consequences have their own cap of fires per advance", (
           expect(b.out).not.toMatch(/Hidden|GM-only/);
           // the bell tolls in this step in both, as it would without them
           expect(b.out).toContain("The bell tolls 1");
-          if (open > 1) expect(b.out).toContain("CONSEQUENCES_DEFERRED");
-          else expect(b.out).not.toContain("CONSEQUENCES_DEFERRED");
+          // since M15 everything due fires in the step: nothing is deferred (review m15 P2-2)
+          expect(b.out).not.toContain("CONSEQUENCES_DEFERRED");
+          if (open > 1 && json)
+            expect(b.out).toContain(
+              `The bell tolls ${MAX_FIRED_PER_ADVANCE + 1}`,
+            );
         }
       const gm = await twin(
         1,
@@ -123,12 +127,9 @@ describe("P1-1: GM-only consequences have their own cap of fires per advance", (
       );
       const fired = [...gm.out.matchAll(/"id":"([cg]\d+)"/g)].map((m) => m[1]);
       expect(fired).toContain("g1");
-      expect(fired).toContain(`g${MAX_FIRED_PER_ADVANCE}`);
-      expect(fired).not.toContain(`g${MAX_FIRED_PER_ADVANCE + 1}`);
+      expect(fired).toContain(`g${MAX_FIRED_PER_ADVANCE + 1}`);
       expect(fired).toContain("c1");
-      expect(gm.out).toContain(
-        "1 more GM-only consequence(s) or clock tick(s) came due",
-      );
+      expect(gm.out).not.toContain("CONSEQUENCES_DEFERRED");
     });
 
   it("with only GM-only consequences due, the party hears of nothing deferred", async () => {
@@ -291,7 +292,7 @@ describe("P3-6: the guide says when to look for a GM-only fire mid-session", () 
     );
     expect(guide).toContain("their ids are `g1`, `g2`");
     expect(guide).toContain(
-      "At most 1000 public and 1000 GM-only ones can be pending, and at most 100 of each fire per advance",
+      "At most 1000 public and 1000 GM-only ones can be pending. Everything due fires in the same advance, in time order",
     );
   });
 });

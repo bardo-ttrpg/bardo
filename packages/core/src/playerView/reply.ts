@@ -46,9 +46,20 @@ export function seenEventReply(
   return { full: true, names: new Set(sight.names.map((n) => n.id)) };
 }
 
-/** The key of one firing in an event: its id, and its number when it recurs (c3.2). */
-export const firedKey = (f: { readonly id: string; readonly n?: unknown }) =>
-  typeof f.n === "number" ? `${f.id}.${f.n}` : f.id;
+/**
+ * The key of one firing in an event: a one-off's id; one time of a recurring one, its id and
+ * minute (c3.t1440); a sum of its times, its first minute and how many (c3.t2880-40). It is a
+ * claim's `about` too, so it keeps to a claim id's letters.
+ */
+export const firedKey = (f: {
+  readonly id: string;
+  readonly due?: unknown;
+  readonly recurs?: unknown;
+  readonly summedtimes?: unknown;
+}) =>
+  f.recurs === true && typeof f.due === "number"
+    ? `${f.id}.t${f.due}${typeof f.summedtimes === "number" ? `-${f.summedtimes}` : ""}`
+    : f.id;
 
 /**
  * Of the consequences that fired in an event, those its reply may show a player view

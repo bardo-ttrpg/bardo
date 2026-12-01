@@ -19,7 +19,10 @@ import type { CommitContext, Entity, Knowledge } from "../world.ts";
  * keeps its ids: a GM-only consequence it numbered c<N> stays GM-only by its gm mark.
  */
 export { MAX_PENDING };
-/** How many come due and fire in one advance, in each schedule; the rest fire on the next. */
+/**
+ * How many times each schedule's recurring consequences fire one by one in one advance; the rest
+ * of each one's times in that advance are summed into one firing at the last of them.
+ */
 export const MAX_FIRED_PER_ADVANCE = 100;
 /** Above this many fired in one event, a reply lists the first ones and counts the rest. */
 export const FIRED_SHOWN = 10;
@@ -29,39 +32,32 @@ const num = (id: string) => Number(id.slice(1));
 export const byDue = (a: Consequence, b: Consequence) =>
   a.due - b.due ||
   a.made - b.made ||
-  (a.id[0] === b.id[0] ? num(a.id) - num(b.id) : a.id < b.id ? -1 : 1) ||
-  (a.n ?? 0) - (b.n ?? 0);
+  (a.id[0] === b.id[0] ? num(a.id) - num(b.id) : a.id < b.id ? -1 : 1);
 
 /**
- * The occurrences of `c` due by `to`, at most `limit` of them in time order, and how many there
- * are in all. A one-off has one; a recurring one one every `every` minutes from its due, up to
- * its `until` and its `left`.
+ * One time a consequence fires: a one-off, one time of a recurring one (`recurs`), or the rest of
+ * a recurring one's times in this advance summed (`summedtimes` of them, from `due` to `last`).
  */
-export function occurrencesBy(
-  c: Consequence,
-  to: number,
-  limit: number,
-): { readonly list: Consequence[]; readonly total: number } {
-  if (c.every === undefined)
-    return c.due <= to ? { list: [c], total: 1 } : { list: [], total: 0 };
+export type Firing = Consequence & {
+  readonly recurs?: true;
+  readonly summedtimes?: number;
+  readonly last?: number;
+};
+/** The minute a firing happens at: a sum's last time, else its own. */
+const minuteOf = (f: Firing) => f.last ?? f.due;
+
+/** How many times a recurring consequence comes due by `to`, from its due, up to `until` and `left`. */
+const timesBy = (c: Consequence, to: number) => {
+  if (c.every === undefined) return c.due <= to ? 1 : 0;
   const last = Math.min(to, c.until ?? Number.POSITIVE_INFINITY);
-  if (c.due > last) return { list: [], total: 0 };
-  const total = Math.min(
+  if (c.due > last) return 0;
+  return Math.min(
     Math.floor((last - c.due) / c.every) + 1,
     c.left ?? Number.POSITIVE_INFINITY,
   );
-  const list: Consequence[] = [];
-  for (let k = 0; k < Math.min(total, limit); k++)
-    list.push({
-      ...c,
-      due: c.due + k * c.every,
-      n: (c.n ?? 1) + k,
-      ...(c.left === undefined ? {} : { left: c.left - k }),
-    });
-  return { list, total };
-}
+};
 
-/** What stays pending of `c` once `fired` of its occurrences fired: nothing when none is left. */
+/** What stays pending of `c` once `fired` of its times fired: nothing when none is left. */
 export function afterFiring(c: Consequence, fired: number): Consequence | null {
   if (fired === 0) return c;
   if (c.every === undefined) return null;
@@ -72,87 +68,88 @@ export function afterFiring(c: Consequence, fired: number): Consequence | null {
     (c.until !== undefined && due > c.until)
   )
     return null;
-  return {
-    ...c,
-    due,
-    n: (c.n ?? 1) + fired,
-    ...(left === undefined ? {} : { left }),
-  };
-}
-
-/** How many due consequences each schedule left for the next advance. */
-export interface Deferred {
-  readonly open: number;
-  readonly gm: number;
+  return { ...c, due, ...(left === undefined ? {} : { left }) };
 }
 
 /**
- * What fires when the clock reaches `to`: every occurrence of a pending consequence due by then
- * (overdue ones first), in time order, at most MAX_FIRED_PER_ADVANCE of the public ones and as
- * many of the GM-only ones. The rest stay pending.
+ * What fires when the clock reaches `to`, in time order: every one-off due by then (overdue
+ * ones first) and every clock tick; each recurring consequence's times, one by one up to
+ * MAX_FIRED_PER_ADVANCE in each schedule (the public one, the GM's) in time order, and the rest of
+ * each one's times summed into one firing at the last of them. Nothing due waits for a later
+ * advance (review m15 P2-2).
  */
 export function dueBy(
   pending: readonly Consequence[],
   to: number,
   clocks: readonly ProgressClock[] = [],
 ): {
-  fire: Consequence[];
+  fire: Firing[];
   keep: Consequence[];
-  deferred: Deferred;
-  /** The progress clocks whose --every spans tick now (one item each, in the caps). */
+  /** The progress clocks whose --every spans tick now. */
   tick: ReadonlySet<string>;
 } {
-  // a clock with --every whose span ended is one more item due, in the schedule of its kind: a
-  // GM clock's in the GM's, a public one's in the public one's
-  type Item =
-    | { readonly due: number; readonly made: number; readonly c: Consequence }
-    | {
-        readonly due: number;
-        readonly made: number;
-        readonly k: ProgressClock;
-      };
-  const totals = { open: 0, gm: 0 };
-  const items: Item[] = [];
-  for (const c of pending) {
-    const o = occurrencesBy(c, to, MAX_FIRED_PER_ADVANCE);
-    totals[c.gm ? "gm" : "open"] += o.total;
-    for (const x of o.list) items.push({ due: x.due, made: x.made, c: x });
-  }
-  for (const k of clocks)
-    if (
-      k.every !== undefined &&
-      k.next !== undefined &&
-      k.next <= to &&
-      k.value < k.segments
-    ) {
-      totals[k.gm === true ? "gm" : "open"] += 1;
-      items.push({ due: k.next ?? 0, made: k.made, k });
+  const fire: Firing[] = [];
+  const fired = new Map<string, number>();
+  for (const gm of [false, true]) {
+    const own = pending.filter((c) => c.gm === gm);
+    for (const c of own)
+      if (c.every === undefined && c.due <= to) {
+        fire.push(c);
+        fired.set(c.id, 1);
+      }
+    // the recurring ones' times, earliest first, one by one while the schedule's budget lasts
+    const times: { c: Consequence; due: number }[] = [];
+    for (const c of own) {
+      if (c.every === undefined) continue;
+      const n = Math.min(timesBy(c, to), MAX_FIRED_PER_ADVANCE);
+      for (let k = 0; k < n; k++) times.push({ c, due: c.due + k * c.every });
     }
-  items.sort((a, b) =>
-    "c" in a && "c" in b
-      ? byDue(a.c, b.c)
-      : a.due - b.due ||
-        a.made - b.made ||
-        ("c" in a ? -1 : "c" in b ? 1 : a.k.id < b.k.id ? -1 : 1),
+    times.sort((a, b) => a.due - b.due || byDue(a.c, b.c));
+    const one = new Map<string, number>();
+    for (const t of times.slice(0, MAX_FIRED_PER_ADVANCE)) {
+      one.set(t.c.id, (one.get(t.c.id) ?? 0) + 1);
+      fire.push({ ...t.c, due: t.due, recurs: true });
+    }
+    for (const c of own) {
+      if (c.every === undefined) continue;
+      const total = timesBy(c, to);
+      const singly = one.get(c.id) ?? 0;
+      if (total > singly) {
+        const first = c.due + singly * c.every;
+        fire.push({
+          ...c,
+          due: first,
+          recurs: true,
+          summedtimes: total - singly,
+          last: c.due + (total - 1) * c.every,
+        });
+      }
+      if (total) fired.set(c.id, total);
+    }
+  }
+  fire.sort(
+    (a, b) =>
+      minuteOf(a) - minuteOf(b) ||
+      byDue(a, b) ||
+      (a.summedtimes ?? 0) - (b.summedtimes ?? 0),
   );
-  const gmOf = (i: Item) => ("c" in i ? i.c.gm : i.k.gm === true);
-  const open = items.filter((i) => !gmOf(i)).slice(0, MAX_FIRED_PER_ADVANCE);
-  const gm = items.filter(gmOf).slice(0, MAX_FIRED_PER_ADVANCE);
-  const picked = [...open, ...gm];
-  const fire = picked.flatMap((i) => ("c" in i ? [i.c] : [])).sort(byDue);
-  const count = new Map<string, number>();
-  for (const c of fire) count.set(c.id, (count.get(c.id) ?? 0) + 1);
   return {
     fire,
     keep: pending.flatMap((c) => {
-      const left = afterFiring(c, count.get(c.id) ?? 0);
+      const left = afterFiring(c, fired.get(c.id) ?? 0);
       return left ? [left] : [];
     }),
-    deferred: {
-      open: Math.max(0, totals.open - open.length),
-      gm: Math.max(0, totals.gm - gm.length),
-    },
-    tick: new Set(picked.flatMap((i) => ("k" in i ? [i.k.id] : []))),
+    tick: new Set(
+      clocks
+        .filter(
+          (k) =>
+            k.every !== undefined &&
+            k.next !== undefined &&
+            k.next <= to &&
+            k.value < k.segments,
+        )
+        .map((k) => k.id),
+    ),
   };
 }
 
@@ -168,8 +165,10 @@ export const staying =
 
 export interface Fired {
   readonly id: string;
-  /** Which occurrence of a recurring consequence this was, from 1; absent on a one-off. */
-  readonly n?: number;
+  /** One time of a recurring consequence. */
+  readonly recurs?: true;
+  /** A recurring one's times in this event past the one-by-one budget, summed: how many. */
+  readonly summedtimes?: number;
   readonly text: string;
   readonly gm: boolean;
   readonly due: number;
@@ -220,7 +219,7 @@ export function witnessesAt(
  * under ## GM only). Returns the files to write and what fired.
  */
 export function fireConsequences(
-  fire: readonly Consequence[],
+  fire: readonly Firing[],
   start: number,
   world: {
     readonly config: CampaignConfig;
@@ -237,7 +236,7 @@ export function fireConsequences(
   /** Today's session file with the fired lines added; null while nothing has fired. */
   let session: string | null = null;
   for (const c of fire) {
-    const firedAt = Math.max(c.due, start);
+    const firedAt = Math.max(minuteOf(c), start);
     const { place, witnesses } = witnessesAt(c, firedAt, world);
     const about: Ref = { kind: "event", id: `${ev}.${firedKey(c)}` };
     for (const holder of witnesses) {
@@ -248,7 +247,10 @@ export function fireConsequences(
         mode: "observed",
         aware: true,
         state: "active",
-        asserts: c.text,
+        asserts:
+          c.summedtimes === undefined
+            ? c.text
+            : `${c.text} (${c.summedtimes} times)`,
         source: { kind: "event", ref: ev },
         sourceRevision: ctx.seq,
         at: ctx.seq,
@@ -265,7 +267,8 @@ export function fireConsequences(
     );
     fired.push({
       id: c.id,
-      ...(c.n === undefined ? {} : { n: c.n }),
+      ...(c.recurs ? { recurs: true as const } : {}),
+      ...(c.summedtimes === undefined ? {} : { summedtimes: c.summedtimes }),
       text: c.text,
       gm: c.gm,
       due: c.due,
@@ -286,43 +289,6 @@ export function fireConsequences(
     changes.push({ path: sessionPath(ctx.today), content: session });
   return { changes, fired };
 }
-
-const LATER = `at most ${MAX_FIRED_PER_ADVANCE} fire per advance, so the rest fire first on the next one.`;
-/** What a deferral counts: consequences, and the clocks that tick as time passes (review m11 P3-4). */
-const ITEMS = "consequence(s) or clock tick(s)";
-
-/**
- * The deferral warnings: a player view hears only of the public consequences and clock ticks left
- * for later, the GM view of both schedules'.
- */
-export const deferredWarnings = (d: Deferred): Warning[] => [
-  ...(d.open
-    ? [
-        {
-          code: "CONSEQUENCES_DEFERRED",
-          message: `${d.open} more scheduled ${ITEMS} came due; ${LATER}`,
-          view: "player" as const,
-        },
-      ]
-    : []),
-  ...(d.open || d.gm
-    ? [
-        {
-          code: "CONSEQUENCES_DEFERRED",
-          message: [
-            d.open ? `${d.open} more scheduled ${ITEMS}` : "",
-            d.gm ? `${d.gm} more GM-only ${ITEMS}` : "",
-          ]
-            .filter(Boolean)
-            .join(" and ")
-            .concat(
-              ` came due; at most ${MAX_FIRED_PER_ADVANCE} public and ${MAX_FIRED_PER_ADVANCE} GM-only ones fire per advance, so the rest fire first on the next one.`,
-            ),
-          view: "gm" as const,
-        },
-      ]
-    : []),
-];
 
 /** Refuses a schedule that would pass its schedule's cap; each counts only its own. */
 export const pendingRefusal = (
@@ -367,7 +333,7 @@ export function passTime(
       clocks?: readonly ProgressClock[];
     }
   | Refusal {
-  const { fire, keep, deferred, tick } = dueBy(
+  const { fire, keep, tick } = dueBy(
     engine.schedule.pending,
     to,
     engine.clocks ?? [],
@@ -384,7 +350,7 @@ export function passTime(
   return {
     ...r,
     schedule: { ...engine.schedule, pending: keep },
-    warnings: deferredWarnings(deferred),
+    warnings: [],
     ticked: clocks.ticked,
     ...(engine.clocks?.length ? { clocks: clocks.clocks } : {}),
   };

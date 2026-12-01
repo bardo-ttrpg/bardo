@@ -21,18 +21,18 @@ export interface Consequence {
   readonly at: string | null;
   readonly gm: boolean;
   readonly made: number;
-  /** A recurring one: minutes between occurrences, the last minute one may fall on, how many
-   * are left (this one included) and this one's number from 1. Absent on a one-off. */
+  /** A recurring one: minutes between its times, the last minute one may fall on, and how many
+   * are left (this one included). `due` is its next time. Absent on a one-off. */
   readonly every?: number;
   readonly until?: number;
   readonly left?: number;
-  readonly n?: number;
 }
 
 /** How many consequences each schedule (the public one, the GM's) may hold pending. */
 export const MAX_PENDING = 1000;
-/** The longest span between a recurring consequence's occurrences: about ten years of days. */
-export const MAX_EVERY_MINUTES = 3660 * 1440;
+/** The longest span between a recurring consequence's occurrences: ten years (MAX_JUMP_DAYS) of
+ * the longest day a calendar may have (100 hours). */
+export const MAX_EVERY_MINUTES = 3650 * 100 * 60;
 /** The most occurrences a recurring consequence may have. */
 export const MAX_OCCURRENCES = 100_000;
 
@@ -236,16 +236,11 @@ function parseConsequence(x: unknown): Consequence | null {
   )
     return null;
   const recurring =
-    x.every !== undefined ||
-    x.until !== undefined ||
-    x.left !== undefined ||
-    x.n !== undefined;
+    x.every !== undefined || x.until !== undefined || x.left !== undefined;
   if (
     recurring &&
     (!nat(x.every, MAX_EVERY_MINUTES) ||
       (x.every as number) < 1 ||
-      !nat(x.n, MAX_OCCURRENCES) ||
-      (x.n as number) < 1 ||
       !(
         x.until === undefined ||
         (nat(x.until, MAX_CLOCK_MINUTES) && (x.until as number) >= x.due)
@@ -266,7 +261,6 @@ function parseConsequence(x: unknown): Consequence | null {
     ...(recurring
       ? {
           every: x.every as number,
-          n: x.n as number,
           ...(x.until === undefined ? {} : { until: x.until as number }),
           ...(x.left === undefined ? {} : { left: x.left as number }),
         }

@@ -37,7 +37,7 @@ const M11_WORDS =
 const M12_WORDS =
   "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused advanceline create placeable madestats pointsspent pointsbudget creationhint player players spotlight handout playeraction playername playerid playscharacters playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno";
 /** M15: how a recurring consequence repeats (a compound, so no plain word becomes unhideable). */
-const M15_WORDS = "repeatplan";
+const M15_WORDS = "repeatplan summedtimes";
 
 // The words M14 (exploration: hidden ways, travel by road and weather, supplies and the map)
 // added: the kinds of way and crossings, the commands' names, and compound keys.

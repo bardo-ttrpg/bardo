@@ -182,7 +182,7 @@ describe("time advance", () => {
       ),
     ).toBe("BAD_DURATION");
   });
-  it("fires each schedule in time order, at most MAX_FIRED_PER_ADVANCE of each per advance, and loses none (property)", () => {
+  it("fires each schedule in time order, everything due in the advance it comes due in, and loses none (property)", () => {
     fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 1, max: 600 }), {
@@ -215,11 +215,11 @@ describe("time advance", () => {
             );
             const fired = (p.output as { fired: { id: string; gm: boolean }[] })
               .fired;
-            for (const gm of [false, true])
-              expect(
-                fired.filter((f) => f.gm === gm).length,
-              ).toBeLessThanOrEqual(MAX_FIRED_PER_ADVANCE);
             const next = p.state as EngineState;
+            // nothing due waits for a later advance (review m15 P2-2)
+            expect(
+              next.schedule.pending.filter((c) => c.due <= next.clock),
+            ).toEqual([]);
             for (const f of fired) {
               const c = all.get(f.id) as Consequence;
               expect(c.due).toBeLessThanOrEqual(next.clock);
@@ -407,7 +407,7 @@ describe("the public schedule and the GM's (review m10-fixes-2 P1-1, P2-1, P3-1)
     ).toBeNull();
   });
 
-  it("caps each schedule's fires per advance on its own, and warns each view of its own", () => {
+  it("fires every one-off due, however many, each schedule on its own, and warns of nothing deferred", () => {
     let s: EngineState = defaultEngine;
     for (let i = 1; i <= MAX_FIRED_PER_ADVANCE + 1; i++)
       s = scheduled(s, `Hidden ${i}.`, "1m", { gm: true });
@@ -417,30 +417,14 @@ describe("the public schedule and the GM's (review m10-fixes-2 P1-1, P2-1, P3-1)
     );
     const fired = (p.output as { fired: { id: string }[] }).fired;
     expect(fired.map((f) => f.id)).toEqual([
-      ...Array.from({ length: MAX_FIRED_PER_ADVANCE }, (_, i) => `g${i + 1}`),
+      ...Array.from(
+        { length: MAX_FIRED_PER_ADVANCE + 1 },
+        (_, i) => `g${i + 1}`,
+      ),
       "c1",
     ]);
-    expect(seen(p, false)).toEqual([]);
-    expect(seen(p, true)).toEqual([
-      expect.objectContaining({
-        code: "CONSEQUENCES_DEFERRED",
-        message: expect.stringContaining("1 more GM-only"),
-      }),
-    ]);
-    // one public one more than fire: the party hears of the one deferred
-    let q: EngineState = defaultEngine;
-    for (let i = 1; i <= MAX_FIRED_PER_ADVANCE + 1; i++)
-      q = scheduled(q, `Bell ${i}.`, "1m");
-    const r = ok(
-      decideTimeAdvance({ duration: "5m", reason: null }, world, ctx(9, q)),
-    );
-    expect(seen(r, false)).toEqual([
-      {
-        code: "CONSEQUENCES_DEFERRED",
-        message: `1 more scheduled consequence(s) or clock tick(s) came due; at most ${MAX_FIRED_PER_ADVANCE} fire per advance, so the rest fire first on the next one.`,
-      },
-    ]);
-    expect(seen(r, true).map((w) => w.code)).toEqual(["CONSEQUENCES_DEFERRED"]);
+    expect(p.warnings).toEqual([]);
+    expect((p.state as EngineState).schedule.pending).toEqual([]);
   });
 
   it("counts each schedule's pending limit on its own, and the party's refusal counts only its own", () => {

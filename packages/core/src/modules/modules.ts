@@ -153,7 +153,7 @@ export const CORE: ModuleSpec = {
     "partysaw factchanges factkey factbefore factafter givenfrom givento givecount stacknow",
     "splitfrom joinedstack stacksize sheetbelief",
     // M15: how a recurring consequence repeats
-    "repeatplan",
+    "repeatplan summedtimes",
     // M8: dice and rules
     "naturalband naturalbands naturaltop naturalbottom rerolledat explodedat",
     // M8: tables
