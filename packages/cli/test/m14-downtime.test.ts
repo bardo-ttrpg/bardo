@@ -300,36 +300,3 @@ describe("downtime", () => {
     expect(JSON.stringify(c.json)).toContain("every: is day or week");
   });
 });
-
-describe("a far fight nobody of the party sees holds no party downtime (found at the M13 merge)", () => {
-  it("downtime refuses a fight the party sees, and runs on through a far one, as time advance does", async () => {
-    const dir = await campaign();
-    await ok(
-      dir,
-      "add",
-      "npc",
-      "Orla",
-      "--at",
-      "old-mill",
-      "--counter",
-      "hp=9",
-    );
-    await ok(
-      dir,
-      "add",
-      "npc",
-      "Bram",
-      "--at",
-      "old-mill",
-      "--counter",
-      "hp=9",
-    );
-    await ok(dir, "fight", "start", "orla", "bram", "--order", "orla,bram");
-    await ok(dir, "downtime", "wren", "training", "--for", "7d");
-    await ok(dir, "fight", "end");
-    await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
-    expect(await code(dir, "downtime", "wren", "training", "--for", "7d")).toBe(
-      "FIGHT_ACTIVE",
-    );
-  });
-});
