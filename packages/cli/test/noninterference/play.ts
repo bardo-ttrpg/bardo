@@ -40,16 +40,21 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import {
+  DEFAULT_PACK,
   type Entity,
   type EventLine,
   makeLens,
+  PACK_PATH,
   parseConfig,
   parseEntityFile,
   parseKnowledge,
   readSight,
   retiredOf,
   type Sight,
+  serializePack,
   starterTableText,
+  structureOf,
+  TRAVEL_DEFAULTS,
 } from "@bardo/core";
 import fc from "fast-check";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -669,6 +674,8 @@ const VIEWS = (ids: Ids): string[][] => [
   ["limits"],
   ["player"],
   ["spotlight"],
+  // M17: the world view, with the deep world's moons and the feasts where they are practised
+  ["world"],
   // M17: who here follows a language, as each view believes it
   ["scene", "--in", "hill"],
   ["scene", "--in", "common", "--as", "tamsin"],
@@ -1006,6 +1013,29 @@ const setup = async (r: Run, mixed: boolean, second = false, market = true) => {
   await must("module", "on", "languages");
   await must("player", "add", "Ana", "--plays", "wren");
   await must("player", "add", "Bo", "--plays", "tamsin");
+  // M17: a deep world, seeded in both twins alike. Its pack's travel tuning lets no weather slow a
+  // leg of any kind of way, so the twins' unseen journeys, which differ in where they go, take the
+  // same time by construction (a seeded world has weather at every place, review m17)
+  const still = Object.fromEntries(
+    Object.entries({
+      ...TRAVEL_DEFAULTS.kinds,
+      ...structureOf(DEFAULT_PACK).routes,
+    }).map(([k, v]) => [k, { pace: v.pace, weather: 0 }]),
+  );
+  writeFileSync(
+    join(r.dir, PACK_PATH),
+    serializePack({ ...DEFAULT_PACK, travel: { kinds: still } }),
+  );
+  // a seed M13's market twins already hold grows a deep world too (version 2)
+  const cfgPath = join(r.dir, "bardo.json");
+  const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+  if (cfg.world?.seed) {
+    writeFileSync(
+      cfgPath,
+      `${JSON.stringify({ ...cfg, world: { ...cfg.world, version: 2 } }, null, 2)}\n`,
+    );
+    await must("world", "seed", "--regions", "2");
+  } else await must("world", "seed", "--seed", "0a1b2c3d", "--regions", "2");
   // M14: a daily activity on the campaign's notice check, its cost a ration a day
   writeFileSync(
     join(r.dir, "rules/drill.md"),
@@ -1989,6 +2019,17 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain({ kind: "downtime", who: "hollis" }),
       plain(UNDO),
     ],
+  ],
+  // NI40 seed -1529414676: a hidden thread shifts the travel's event number, by which the scene's
+  // "Knows:" ordered the two bells the travel rang; claims now order by what the party perceives
+  [
+    [
+      { step: { kind: "schedule", delay: "1m" }, hidden: [] },
+      { step: { kind: "recur", delay: "1m" }, hidden: [] },
+      { step: { kind: "session", action: "start" }, hidden: [] },
+      { step: { kind: "travel", to: "square" }, hidden: [{ kind: "thread" }] },
+      { step: { kind: "time", span: "15m" }, hidden: [] },
+    ] as never,
   ],
 ];
 

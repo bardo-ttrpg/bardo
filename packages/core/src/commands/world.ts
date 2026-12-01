@@ -1,8 +1,10 @@
 import { serializeEntityFile } from "../entity/entityFile.ts";
-import { type Refusal, refuse } from "../errors.ts";
+import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { PEOPLE_KEY } from "../playerView/tongues.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { minutesPerDay } from "../time/calendar.ts";
 import type { Lens } from "../views/lens.ts";
+import { bornName, deepDna } from "../world/deepWorld.ts";
 import {
   keepWorldWords,
   PACK_PATH,
@@ -17,8 +19,11 @@ import {
   type RoutineSlotText,
   routineOf,
 } from "../world/routineText.ts";
+import { structureOf } from "../world/structure.ts";
+import { regionOfPlace, type WorldData } from "../world/view.ts";
 import { GEOGRAPHY_PATH, MARKETS_PATH } from "../world/worldFiles.ts";
-import type { Entity } from "../world.ts";
+import type { CommitContext, Entity } from "../world.ts";
+import { type AddOutput, type AddWorld, decideAdd } from "./add.ts";
 import { type Plan, plan } from "./plan.ts";
 
 export interface PackUseOutput {
@@ -28,6 +33,8 @@ export interface PackUseOutput {
   readonly kept: {
     readonly goods: readonly string[];
     readonly terrains: readonly string[];
+    /** The place, route and history kinds kept (M17). */
+    readonly kinds?: readonly string[];
   };
 }
 
@@ -56,6 +63,8 @@ export interface PackUseWorld {
   readonly packText: string | null;
   readonly marketsText: string | null;
   readonly geographyText: string | null;
+  /** history.md: its kinds are kept too (M17); absent in older callers. */
+  readonly historyText?: string | null;
 }
 
 const listed = (words: readonly string[]) =>
@@ -84,16 +93,22 @@ export function decidePackUse(
       pack: world.packText,
       markets: world.marketsText,
       geography: world.geographyText,
+      history: world.historyText ?? null,
     },
     undefined,
   );
   const current = parsed.pack?.ok === false ? null : read.pack;
-  const { markets, geography } = parsed;
+  const { markets, geography, history } = parsed;
   const kept = keepWorldWords(pack, current, {
     goods: markets?.ok
       ? markets.doc.flatMap((m) => [...m.produces, ...m.needs])
       : [],
     terrains: geography?.ok ? geography.doc.places.map((p) => p.terrain) : [],
+    places: geography?.ok
+      ? geography.doc.places.flatMap((p) => p.type ?? [])
+      : [],
+    routes: geography?.ok ? geography.doc.routes.map((r) => r.mode) : [],
+    history: history?.ok ? history.doc.map((e) => e.kind) : [],
   });
   const hint =
     "Set the pack before bardo world seed. To re-word a seeded world, bardo undo the seed and seed again; or add the goods to rules/world/pack.json by hand (any price) and run bardo check.";
@@ -109,7 +124,11 @@ export function decidePackUse(
           `The ${name} pack cannot also hold the goods and terrains the seeded world's markets and map (${MARKETS_PATH}, ${GEOGRAPHY_PATH}) use: ${packIssueText(kept.issues)}. Nothing was changed.`,
           hint,
         );
-  const words = [...kept.kept.goods, ...kept.kept.terrains];
+  const words = [
+    ...kept.kept.goods,
+    ...kept.kept.terrains,
+    ...(kept.kept.kinds ?? []),
+  ];
   return plan({
     command: "world",
     summary: `World pack: ${name}${words.length ? ` (keeps ${listed(words)})` : ""}`,
@@ -220,4 +239,117 @@ export function decideRoutine(
       pinned: e.header.pinned === true,
     },
   });
+}
+
+export interface WorldNpcInput {
+  /** A polity's id (its ruler) or a faith's (one of its clergy). */
+  readonly of: string;
+  readonly at?: string | undefined;
+  readonly id?: string | undefined;
+  readonly shownAs?: string | undefined;
+}
+
+export interface WorldNpcWorld extends AddWorld {
+  readonly world: WorldData;
+}
+
+/**
+ * `bardo world npc <polity|faith>`: a polity's ruler at its seat, or one of a faith's clergy at
+ * `--at` (else its first holy place), named by the people of the region they are born in
+ * (their naming, else the region's own sounds). It is an `add` of that NPC, with facts that say
+ * whom they serve: `title` and `rules` for a ruler, `role` and `faith` for clergy.
+ */
+/** The people an NPC is born to, as the languages module reads it (`people`: its tongue by default). */
+const peopleFact = (people: string | null) =>
+  people === null ? [] : [`${PEOPLE_KEY}=${people}`];
+
+/** What world npc confirms: add's output, and whether it made a ruler or one of a faith's clergy. */
+export type WorldNpcOutput = AddOutput & { readonly role: "ruler" | "clergy" };
+
+const withRole = (
+  p: Plan<AddOutput> | Refusal,
+  role: WorldNpcOutput["role"],
+): Plan<WorldNpcOutput> | Refusal =>
+  isRefusal(p) ? p : { ...p, output: { ...p.output, role } };
+
+export function decideWorldNpc(
+  input: WorldNpcInput,
+  w: WorldNpcWorld,
+  ctx: CommitContext,
+): Plan<WorldNpcOutput> | Refusal {
+  const atlas = w.world.atlas;
+  if (!atlas || w.world.seed === null) return refuse("NO_REALM");
+  const dna = deepDna(w.world.seed);
+  const npcs = [...w.entities.values()].filter((e) => e.header.kind === "npc");
+  const peopleAt = (place: string) => {
+    const region = regionOfPlace(w.world, place);
+    return {
+      region: region ?? place,
+      people: atlas.regions.find((r) => r.id === region)?.people ?? null,
+    };
+  };
+  const polity = atlas.polities.find((p) => p.id === input.of);
+  if (polity) {
+    if (npcs.some((e) => e.header.facts.rules === polity.name))
+      return refuse(
+        "ID_TAKEN",
+        `${polity.name} has a ruler already.`,
+        "bardo world --gm names them.",
+      );
+    return withRole(
+      decideAdd(
+        {
+          kind: "npc",
+          name: polity.ruler,
+          id: input.id,
+          shownAs: input.shownAs,
+          at: input.at ?? polity.seat,
+          facts: [
+            `title=${polity.title}`,
+            `rules=${polity.name}`,
+            ...peopleFact(peopleAt(polity.seat).people),
+          ],
+        },
+        w,
+        ctx,
+      ),
+      "ruler",
+    );
+  }
+  const faith = atlas.faiths.find((f) => f.id === input.of);
+  if (!faith)
+    return refuse(
+      "UNKNOWN_REALM",
+      `The atlas has no polity or faith “${input.of}”.`,
+    );
+  const at = input.at ?? faith.holy[0];
+  if (at === undefined)
+    return refuse("USAGE", "This faith has no holy place: pass --at <place>.");
+  const born = peopleAt(at);
+  const n = npcs.filter((e) => e.header.facts.faith === faith.name).length;
+  const clergy = structureOf(w.world.pack).faiths.clergy;
+  const made = decideAdd(
+    {
+      kind: "npc",
+      name: bornName(
+        dna,
+        w.world.pack,
+        born.people,
+        born.region,
+        `${clergy}-${faith.id}-${n}`,
+        false,
+      ),
+      id: input.id,
+      shownAs: input.shownAs,
+      at,
+      facts: [
+        `role=${clergy}`,
+        `faith=${faith.name}`,
+        ...peopleFact(born.people),
+      ],
+    },
+    w,
+    ctx,
+  );
+  return withRole(made, "clergy");
 }

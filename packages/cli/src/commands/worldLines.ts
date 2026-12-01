@@ -1,4 +1,5 @@
 import {
+  ATLAS_PATH,
   CALENDAR_PATH,
   type CommitContext,
   currenciesOf,
@@ -42,11 +43,12 @@ export const loadWorld = (
       : null;
     const pack = world ? yield* readFile(PACK_PATH) : null;
     const geography = world ? yield* readFile(GEOGRAPHY_PATH) : null;
+    const atlas = world ? yield* readFile(ATLAS_PATH) : null;
     const markets = world ? yield* readFile(MARKETS_PATH) : null;
     const history =
       world && opts.history ? yield* readFile(HISTORY_PATH) : null;
     return readWorld(
-      { pack, calendar, geography, markets, history },
+      { pack, calendar, geography, markets, history, atlas },
       world ? config.world : undefined,
     );
   });

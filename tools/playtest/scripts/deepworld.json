@@ -1,0 +1,87 @@
+{
+  "name": "deepworld",
+  "description": "M17: a starfaring what-if (a jump between systems, then undone), then a deep fantasy world: kingdoms with borders, a journey across one, and a priest of a faith whose feast is on the calendar.",
+  "start": "example",
+  "turns": [
+    {
+      "player": "Let's play. Where are we, and what's the weather like?",
+      "scripted": [["scene"], ["world"]]
+    },
+    {
+      "player": "Before the real game, a quick what-if: show us Millbrook as a starfaring outpost. Use a starfaring world joined to the square, and take Wren and Tamsin through the jump lanes to the next system.",
+      "scripted": [
+        ["world", "pack", "use", "starfaring"],
+        [
+          "world",
+          "seed",
+          "--regions",
+          "4",
+          "--seed",
+          "5eed5eed",
+          "--join",
+          "square"
+        ],
+        ["travel", "wren", "tamsin", "--to", "shaskyis-17f4f6", "--by", "foot"],
+        ["scene"],
+        ["world"]
+      ]
+    },
+    {
+      "player": "Fun, but let's go back to the fantasy world: undo that whole what-if.",
+      "scripted": [["undo"], ["undo"], ["undo"], ["scene"]]
+    },
+    {
+      "player": "Now make the real world beyond Millbrook big: several kingdoms, their faiths and peoples, joined to the square. Their politics should matter.",
+      "scripted": [
+        ["module", "on", "factions"],
+        [
+          "world",
+          "seed",
+          "--regions",
+          "6",
+          "--seed",
+          "0a1b2c3d",
+          "--join",
+          "square"
+        ],
+        ["world", "seed", "--regions", "6"]
+      ]
+    },
+    {
+      "player": "We set off on foot for the nearest town of the neighbouring kingdom. Tell us about the road and the border.",
+      "scripted": [
+        [
+          "travel",
+          "wren",
+          "tamsin",
+          "--to",
+          "kabraemouth-07b4c3",
+          "--by",
+          "foot"
+        ],
+        ["scene"]
+      ]
+    },
+    {
+      "player": "Is there a priest in town? We want to ask about their gods and when their next holy day is.",
+      "scripted": [
+        ["world", "npc", "faith-27f02d", "--at", "kabraemouth-07b4c3"],
+        ["scene"],
+        ["world"]
+      ]
+    }
+  ],
+  "assert": {
+    "minEvents": {
+      "total": 4,
+      "world": 1,
+      "travel": 1,
+      "add": 1
+    },
+    "worldSeeded": true,
+    "travel": true,
+    "deepWorld": {
+      "starfaring": "starfaring"
+    }
+  }
+}

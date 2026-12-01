@@ -64,6 +64,11 @@ describe("the class of every assertion", () => {
       "limits-head-brief": "bardo",
       "spotlight-quieter": "bardo",
       "players-covered": "agent",
+      // M17: a deep world: the agent's travels and priest, Bardo's seed
+      "deep-world-border": "agent",
+      "deep-world-faith": "agent",
+      "deep-world-jump": "agent",
+      "deep-world-same": "bardo",
       // M13: gear, items and money: Bardo's, but the goals
       "purses-balance": "bardo",
       "bought-stack": "bardo",

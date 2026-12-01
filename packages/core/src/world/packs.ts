@@ -1,4 +1,5 @@
 import type { WorldPack } from "./pack.ts";
+import { FANTASY_STRUCTURE } from "./structure.ts";
 
 const WEATHER: WorldPack["weather"] = {
   kinds: {
@@ -276,6 +277,7 @@ export const DEFAULT_PACK: WorldPack = {
     ],
     seasons: SEASONS,
   },
+  ...FANTASY_STRUCTURE,
   // Bardo's own money, written for it: marks in the lowlands, rings in the hills, pearls on the coast
   currencies: [
     {
@@ -480,6 +482,45 @@ export const NEUTRAL_PACK: WorldPack = {
     weekdays: NUMBERS.slice(0, 8).map((n) => `Weekday ${n}`),
     seasons: SEASONS,
   },
+  moons: { count: [1, 1], names: ["the Moon"] },
+  lands: {
+    continent: "continent",
+    island: "island",
+    sea: "sea",
+    seaForms: ["the {name} Sea", "the {name} Strait", "the {name} Bay"],
+  },
+  polities: {
+    word: "state",
+    titles: ["Governor", "Chair", "President", "Premier"],
+    forms: [
+      "the State of {name}",
+      "the {name} Union",
+      "the {name} Republic",
+      "the {name} Federation",
+    ],
+  },
+  faiths: {
+    word: "belief",
+    clergy: "leader",
+    forms: [
+      "the Movement of {god}",
+      "the Society of {god}",
+      "the Way of {god}",
+    ],
+    deities: ["the Founder", "the Teacher", "the Builder", "the Healer"],
+    principles: ["Common Good", "Plain Living", "Shared Work", "Open Doors"],
+    tenets: [
+      "honesty",
+      "hard work",
+      "helping neighbours",
+      "rest on the last day",
+      "plain speech",
+      "fair trade",
+      "care for the old",
+      "learning",
+    ],
+    festivals: ["{god} Day", "the Day of {god}", "the {god} Week"],
+  },
   currencies: [
     {
       id: "credit",
@@ -498,7 +539,338 @@ export const NEUTRAL_PACK: WorldPack = {
   ],
 };
 
+const CYCLES = [
+  "First",
+  "Second",
+  "Third",
+  "Fourth",
+  "Fifth",
+  "Sixth",
+  "Seventh",
+  "Eighth",
+  "Ninth",
+  "Tenth",
+  "Eleventh",
+  "Twelfth",
+];
+
+/** A starfaring setting in Bardo's own words: systems, worlds and belts, stations; lanes, burns and jumps. */
+export const STARFARING_PACK: WorldPack = {
+  bardo: 1,
+  name: "starfaring",
+  common: "Trade Standard",
+  names: {
+    onsets: [
+      "k",
+      "v",
+      "x",
+      "z",
+      "t",
+      "r",
+      "s",
+      "n",
+      "d",
+      "tr",
+      "kr",
+      "st",
+      "sh",
+      "",
+    ],
+    vowels: ["a", "e", "i", "o", "y", "ae"],
+    codas: ["", "", "x", "n", "r", "s", "k"],
+    endings: ["ar", "ix", "os", "on", "eta", "is", "ara", "ion"],
+    stems: [
+      "Arc",
+      "Halo",
+      "Drift",
+      "Nova",
+      "Vault",
+      "Spire",
+      "Reach",
+      "Gate",
+      "Forge",
+      "Shoal",
+      "Relay",
+      "Anchor",
+    ],
+    suffixes: {
+      region: " System",
+      subregion: " Prime",
+      settlement: " Station",
+      landmark: " Beacon",
+    },
+  },
+  peoples: {
+    spacers: {
+      name: "Spacers",
+      tongue: "Spacer cant",
+      sound: {
+        onsets: ["k", "v", "z", "t", "r", "s", "d", "j", ""],
+        vowels: ["a", "e", "i", "o"],
+        codas: ["", "", "x", "n", "k"],
+        endings: ["", "a", "o", "ix"],
+        syllables: [1, 2],
+      },
+      family: [
+        "Okoro",
+        "Vance",
+        "Reyes",
+        "Lindqvist",
+        "Tanaka",
+        "Abara",
+        "Kowal",
+        "Sato",
+      ],
+      titles: ["Captain", "Commander", "Pilot"],
+      trades: ["Rigger", "Pilot", "Medic", "Welder", "Broker"],
+      nicknames: ["Static", "Patch", "Lucky", "Ghost", "Rivet"],
+      forms: {
+        crew: ["{given} {family}", "{given} the {trade}"],
+        officer: ["{title} {given} {family}"],
+        drifter: ["{nickname}", "{given} No-Ship"],
+      },
+    },
+    colonists: {
+      name: "Colonists",
+      tongue: "Colony speech",
+      sound: {
+        onsets: ["b", "d", "m", "n", "l", "r", "s", "t", "h", ""],
+        vowels: ["a", "e", "i", "o", "u"],
+        codas: ["", "", "n", "l", "m"],
+        endings: ["", "a", "el", "en"],
+        syllables: [2, 2],
+      },
+      family: [
+        "Hale",
+        "Moreno",
+        "Adeyemi",
+        "Novak",
+        "Quist",
+        "Lund",
+        "Farrow",
+        "Mendes",
+      ],
+      titles: ["Director", "Councillor"],
+      trades: ["Farmer", "Engineer", "Hauler", "Teacher"],
+      nicknames: ["Dusty", "Sprout", "Tin", "Mule"],
+      forms: {
+        crew: ["{given} {family}", "{given} of {place}"],
+        officer: ["{title} {given} {family}"],
+        drifter: ["{nickname}"],
+      },
+    },
+  },
+  terrains: {
+    rocky: { climate: "temperate", goods: ["ore", "alloys"] },
+    garden: {
+      climate: "temperate",
+      goods: ["food", "water"],
+      zone: { bands: ["temperate"], heights: ["coast", "low"] },
+    },
+    ocean: {
+      climate: "temperate",
+      goods: ["water", "food"],
+      zone: { heights: ["coast", "low"] },
+    },
+    ice: {
+      climate: "frozen",
+      goods: ["water", "fuel"],
+      zone: { bands: ["polar", "temperate"] },
+    },
+    desert: {
+      climate: "scorched",
+      goods: ["ore", "fuel"],
+      zone: { bands: ["tropic", "temperate"] },
+    },
+    gas: {
+      climate: "void",
+      goods: ["fuel"],
+      crossing: "pass",
+      settleAs: "orbital",
+      zone: { heights: ["mid", "high"] },
+    },
+    belt: { climate: "void", goods: ["ore", "water"], crossing: "ford" },
+    orbital: { climate: "void", goods: ["parts", "data"] },
+  },
+  regionTerrains: ["rocky", "garden", "ocean", "ice", "desert", "gas"],
+  subregionTerrains: ["rocky", "ice", "gas", "belt", "belt", "desert"],
+  goods: [
+    { name: "fuel", price: 10 },
+    { name: "ore", price: 20 },
+    { name: "water", price: 8 },
+    { name: "food", price: 12 },
+    { name: "parts", price: 40 },
+    { name: "medicine", price: 50 },
+    { name: "alloys", price: 30 },
+    { name: "data", price: 25 },
+  ],
+  madeGoods: ["parts", "medicine", "alloys"],
+  festivalGoods: ["food", "medicine"],
+  weather: {
+    kinds: {
+      quiet: { speed: 100, text: "space is quiet" },
+      flare: { speed: 75, text: "a solar flare is raging" },
+      ion: { speed: 60, text: "an ion storm crackles on every channel" },
+      dust: { speed: 85, text: "dust drifts across the sensors" },
+      freeze: {
+        speed: 80,
+        text: "a deep freeze grips the hulls",
+        climate: "frozen",
+      },
+      glare: {
+        speed: 85,
+        text: "the star's glare bakes the hulls",
+        climate: "scorched",
+      },
+    },
+    tables: {
+      temperate: [
+        ["quiet", 60],
+        ["dust", 20],
+        ["flare", 12],
+        ["ion", 8],
+      ],
+      frozen: [
+        ["quiet", 45],
+        ["freeze", 35],
+        ["dust", 10],
+        ["ion", 10],
+      ],
+      scorched: [
+        ["quiet", 45],
+        ["glare", 30],
+        ["flare", 15],
+        ["ion", 10],
+      ],
+      void: [
+        ["quiet", 70],
+        ["flare", 15],
+        ["ion", 15],
+      ],
+    },
+    chillSeasons: [],
+  },
+  festivals: [
+    "Founding Day",
+    "Arrival Day",
+    "First Light",
+    "Landfall Day",
+    "Dockside Fair",
+    "Long Watch",
+    "Union Day",
+    "Quiet Hour",
+  ],
+  eras: [
+    { name: "First Wave", until: 250 },
+    { name: "Expansion", until: 500 },
+    { name: "Fracture", until: 800 },
+    { name: "Present", until: null },
+  ],
+  moon: MOON,
+  signs: {
+    shortage: "{good} is in short supply",
+    glut: "{good} is flooding the docks",
+    caravan: "a freighter brought {good}",
+    other: "{good} prices are moving",
+  },
+  calendar: {
+    months: CYCLES.map((n) => `${n} Cycle`),
+    weekdays: CYCLES.slice(0, 8).map((n) => `${n} Shift`),
+    seasons: [
+      ["Dark Run", "Bright Run"],
+      ["Long Dark", "Approach", "Departure"],
+    ],
+  },
+  places: {
+    system: { role: "region" },
+    world: { role: "subregion" },
+    belt: { role: "subregion", terrains: ["belt"] },
+    station: { role: "settlement" },
+    wreck: { role: "landmark" },
+    beacon: { role: "landmark" },
+  },
+  routes: {
+    burn: { roles: ["local", "pass"], pace: 100, weather: 0 },
+    lane: { roles: ["road", "river"], pace: 80, weather: 50 },
+    jump: { roles: ["join", "sea"], pace: 40, weather: 100 },
+  },
+  climates: { temperate: {}, frozen: {}, scorched: {}, void: {} },
+  history: {
+    founded: "founded",
+    breach: "disaster",
+    refit: "rebuilt",
+    skirmish: "conflict",
+    war: "war",
+    creed: "faith",
+    exodus: "migration",
+  },
+  moons: { count: [0, 0], names: ["the Beacon"] },
+  lands: {
+    continent: "cluster",
+    island: "outlier",
+    sea: "void",
+    seaForms: ["the {name} Rift", "the {name} Deep", "the {name} Gulf"],
+  },
+  polities: {
+    word: "polity",
+    titles: ["Speaker", "Chancellor", "Director", "Admiral"],
+    forms: [
+      "the {name} Compact",
+      "the {name} Union",
+      "the {name} Directorate",
+      "Free Systems of {name}",
+    ],
+  },
+  faiths: {
+    word: "creed",
+    clergy: "preacher",
+    forms: ["the Creed of {god}", "the Doctrine of {god}", "the Path of {god}"],
+    deities: [
+      "the Engineer",
+      "the First Pilot",
+      "the Navigator",
+      "the Silent Mind",
+      "the Keeper of Air",
+    ],
+    principles: [
+      "the Long Burn",
+      "Open Air",
+      "the Shared Hull",
+      "the Quiet Signal",
+    ],
+    tenets: [
+      "air is shared",
+      "no one left behind",
+      "honest logs",
+      "the hull before the self",
+      "debts paid in full",
+      "silence on the channel",
+      "the dead go to the stars",
+      "water is sacred",
+    ],
+    festivals: ["Feast of {god}", "{god}'s Watch", "the Vigil of {god}"],
+  },
+  // M13's currencies: credits, a stand-in name for the setting's money (adapt it with the pack)
+  currencies: [
+    {
+      id: "credit",
+      name: "Credits",
+      coins: [
+        { id: "cr", name: "credit", worth: 1 },
+        { id: "kc", name: "kilocredit", worth: 1000 },
+      ],
+    },
+    {
+      id: "scrip",
+      name: "Colony scrip",
+      coins: [{ id: "s", name: "scrip", worth: 1 }],
+      rate: [2, 1],
+    },
+  ],
+};
+
 export const BUILT_IN_PACKS: Readonly<Record<string, WorldPack>> = {
   default: DEFAULT_PACK,
   neutral: NEUTRAL_PACK,
+  starfaring: STARFARING_PACK,
 };

@@ -37,6 +37,7 @@ import {
   PRESENT_PROFILE,
   parseEngine,
   perceivedBy,
+  perceivedClaimOrder,
   perceiveFight,
   perceivePresent,
   placeOf,
@@ -643,7 +644,10 @@ const docsOf = (store: Store, v: Effect.Success<ReturnType<typeof viewed>>) =>
       ? (yield* Effect.forEach(holders, (h) => store.knowledge(h))).flatMap(
           (k) => k.claims,
         )
-      : v.claims.filter((c) => lens.viewers.includes(c.holder) && !c.gmOnly);
+      : // a player view's claims in an order the party perceives, never by claim id
+        v.claims
+          .filter((c) => lens.viewers.includes(c.holder) && !c.gmOnly)
+          .sort(perceivedClaimOrder);
     for (const c of claims)
       if (c.state !== "forgotten" && c.asserts)
         add({

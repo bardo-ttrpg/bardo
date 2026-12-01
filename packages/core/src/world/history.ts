@@ -7,18 +7,21 @@ import {
 } from "./dna.ts";
 import type { Canon } from "./geography.ts";
 import type { WorldPack } from "./pack.ts";
+import { DEFAULT_PACK } from "./packs.ts";
+import { historyRole } from "./structure.ts";
 
-export type EventKind = "founded" | "disaster" | "rebuilt" | "conflict";
-export const EVENT_KINDS: readonly EventKind[] = [
-  "founded",
-  "disaster",
-  "rebuilt",
-  "conflict",
-];
+/**
+ * One event of the world's history. `kind` is the pack's word (its role in `historyRole`);
+ * `settlementId` is where it happened and `otherId` whom it was with: a settlement for a
+ * conflict, a polity for a war, a faith for a faith's founding, a people for a migration.
+ * A dated event (a deep world's) also has its month (from 0) and day (from 1).
+ */
 export interface HistoryEvent {
   readonly id: string;
-  readonly kind: EventKind;
+  readonly kind: string;
   readonly year: number;
+  readonly month?: number;
+  readonly day?: number;
   readonly settlementId: string;
   readonly otherId: string | null;
   readonly causes: readonly string[];
@@ -136,10 +139,17 @@ const isSettlement = (s: Settlements, id: string) =>
     ? Object.hasOwn(s.places, id) && s.places[id]?.kind === "settlement"
     : s.has(id);
 
+/**
+ * `realm` holds the ids a war, a faith's founding or a migration may be with (the atlas's
+ * polities, faiths and peoples); without it such an event's other is checked by role alone.
+ */
 export function validateHistory(
   canon: Settlements,
   events: readonly HistoryEvent[],
+  pack: WorldPack = DEFAULT_PACK,
+  realm: ReadonlySet<string> | null = null,
 ): HistoryIssue[] {
+  const role = (e: HistoryEvent) => historyRole(pack, e.kind);
   const issues: HistoryIssue[] = [];
   const byId = new Map<string, HistoryEvent>();
   for (const e of events) {
@@ -148,14 +158,14 @@ export function validateHistory(
   }
   const founded = new Map<string, number>();
   for (const e of events)
-    if (e.kind === "founded" && !founded.has(e.settlementId))
+    if (role(e) === "founded" && !founded.has(e.settlementId))
       founded.set(e.settlementId, e.year);
   for (const e of events) {
     if (!isSettlement(canon, e.settlementId))
       issues.push({ code: "UNKNOWN_SETTLEMENT", id: e.id });
     if (!Number.isInteger(e.year) || e.year < 1 || e.year > MAX_YEAR)
       issues.push({ code: "BAD_YEAR", id: e.id });
-    if (e.kind === "founded") {
+    if (role(e) === "founded") {
       if (e.causes.length > 0) issues.push({ code: "CAUSELESS", id: e.id });
     } else {
       if (e.causes.length === 0) issues.push({ code: "CAUSELESS", id: e.id });
@@ -169,7 +179,15 @@ export function validateHistory(
       else if (cause.year >= e.year)
         issues.push({ code: "CAUSE_NOT_EARLIER", id: e.id, cause: c });
     }
-    if (e.kind === "conflict") {
+    const r = role(e);
+    if (r === "war" || r === "faith" || r === "migration") {
+      if (
+        e.otherId === null ||
+        isSettlement(canon, e.otherId) ||
+        (realm !== null && !realm.has(e.otherId))
+      )
+        issues.push({ code: "BAD_CONFLICT", id: e.id });
+    } else if (r === "conflict") {
       const other = e.otherId;
       const f = other ? founded.get(other) : undefined;
       if (

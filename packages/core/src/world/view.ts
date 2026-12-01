@@ -4,17 +4,19 @@ import { eventSpecOf } from "../log/registry.ts";
 import {
   type CalendarDef,
   minutesPerDay,
-  moonPhase,
+  moonPhases,
   seasonAt,
   toDate,
 } from "../time/calendar.ts";
 import { type SetWeather, setWeatherAt } from "../travel/skies.ts";
 import type { Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
+import type { AtlasDoc } from "./atlas.ts";
 import { type EconomyProfile, pricesOf } from "./economy.ts";
 import { type Festival, festivalOn, nextFestival } from "./festivals.ts";
-import { eraOf, type HistoryEvent } from "./history.ts";
+import type { HistoryEvent } from "./history.ts";
 import type { WorldPack } from "./pack.ts";
+import { eraIn, historyDate, historyText, realmReport } from "./realmView.ts";
 import {
   EVENT_WINDOWS,
   eventPercent,
@@ -34,6 +36,8 @@ export interface WorldData {
   readonly geography: GeographyDoc | null;
   readonly markets: readonly EconomyProfile[] | null;
   readonly history: readonly HistoryEvent[] | null;
+  /** A deep world's atlas (absent or null for an older world). */
+  readonly atlas?: AtlasDoc | null;
   readonly minutesPerStage: number;
 }
 
@@ -144,17 +148,63 @@ function generatedWeather(
   };
 }
 
-/** The festival on the date of a minute (it needs a calendar with seasons). */
-export function festivalAt(w: WorldData, minute: number): Festival | null {
-  if (w.seed === null || !w.calendar) return null;
-  const date = toDate(w.calendar, minute);
-  return date ? festivalOn(w.calendar, w.seed, date, w.pack) : null;
+/**
+ * The faiths practised at places (review m17 P2-3): the faith of each place's region's polity,
+ * and each faith one of whose holy places is among them or among `holyKnown`.
+ */
+export function faithsAt(
+  w: WorldData,
+  places: Iterable<string>,
+  holyKnown: Iterable<string> = [],
+): ReadonlySet<string> {
+  const atlas = w.atlas;
+  if (!atlas) return new Set();
+  const here = [...places];
+  const known = new Set([...here, ...holyKnown]);
+  const out = new Set<string>();
+  for (const p of here) {
+    const region = regionOfPlace(w, p);
+    const polity = atlas.regions.find((r) => r.id === region)?.polity;
+    const faith = atlas.polities.find((x) => x.id === polity)?.faith;
+    if (faith) out.add(faith);
+  }
+  for (const f of atlas.faiths)
+    if (f.holy.some((h) => known.has(h))) out.add(f.id);
+  return out;
 }
 
-export function nextFestivalAt(w: WorldData, minute: number) {
+/** The feasts of a deep world's faiths: those in `faiths`, or every one (null, the GM's). */
+export const holyDays = (w: WorldData, faiths: ReadonlySet<string> | null) =>
+  (w.atlas?.faiths ?? []).flatMap((f) =>
+    f.festival && (faiths === null || faiths.has(f.id)) ? [f.festival] : [],
+  );
+
+/**
+ * The festival on the date of a minute (it needs a calendar with seasons): the seasons' festival,
+ * or the feast of a faith in `faiths` (null: any, the GM's).
+ */
+export function festivalAt(
+  w: WorldData,
+  minute: number,
+  faiths: ReadonlySet<string> | null,
+): Festival | null {
   if (w.seed === null || !w.calendar) return null;
   const date = toDate(w.calendar, minute);
-  return date ? nextFestival(w.calendar, w.seed, date, w.pack) : null;
+  return date
+    ? festivalOn(w.calendar, w.seed, date, w.pack, holyDays(w, faiths))
+    : null;
+}
+
+export function nextFestivalAt(
+  w: WorldData,
+  minute: number,
+  faiths: ReadonlySet<string> | null,
+) {
+  if (w.seed === null || !w.calendar) return null;
+  const date = toDate(w.calendar, minute);
+  return date
+    ? nextFestival(w.calendar, w.seed, date, w.pack, holyDays(w, faiths))
+    : null;
 }
 
 const marketsOf = (w: WorldData, region: string) =>
@@ -197,7 +247,7 @@ export function pricesAt(
   return pricesOf(profile, w.pack, {
     ...(season && season.index >= 0 ? { season } : {}),
     eventPct: (good) => eventPercent(events, placeId, good, day),
-    festival: festivalAt(w, minute) !== null,
+    festival: festivalAt(w, minute, faithsAt(w, [placeId])) !== null,
   });
 }
 
@@ -248,7 +298,7 @@ export function worldLine(
   return {
     place: placeId,
     weather: weatherAt(w, set, placeId, minute),
-    festival: festivalAt(w, minute)?.name ?? null,
+    festival: festivalAt(w, minute, faithsAt(w, [placeId]))?.name ?? null,
     prices: pricesAt(w, placeId, minute),
     present: presentByRoutine(entities, w.calendar, placeId, minute),
   };
@@ -316,16 +366,35 @@ export const offscreenAt = (
     .filter((e) => places.has(e.settlementId))
     .map((e) => shownEvent(w, e));
 
-/** The date as bardo world reports it: moon, season and the next festival. */
-export function dateFacts(w: WorldData, minute: number) {
+/**
+ * The date as bardo world reports it: moon, season and the next festival, of the seasons' and
+ * of the feasts of `faiths` (null: every faith's, the GM's).
+ */
+export function dateFacts(
+  w: WorldData,
+  minute: number,
+  faiths: ReadonlySet<string> | null,
+) {
   const date = w.calendar ? toDate(w.calendar, minute) : null;
-  const phase = w.calendar && date ? moonPhase(w.calendar, date) : null;
-  const next = nextFestivalAt(w, minute);
+  const moons =
+    w.calendar && date
+      ? moonPhases(w.calendar, date).map((m) => ({
+          name: m.name,
+          phase: moonName(m.phase, w.pack),
+        }))
+      : [];
+  const next = nextFestivalAt(w, minute, faiths);
   return {
     day: dayOf(w, minute) + 1,
     season: w.calendar && date ? seasonAt(w.calendar, date) : null,
-    moon: phase === null ? null : moonName(phase, w.pack),
-    festival: festivalAt(w, minute)?.name ?? null,
+    /** The moon's phase, or each moon's ("the Silver Moon: full moon; ..."), or null for none. */
+    moon: moons.length
+      ? moons
+          .map((m) => (m.name === null ? m.phase : `${m.name}: ${m.phase}`))
+          .join("; ")
+      : null,
+    moons,
+    festival: festivalAt(w, minute, faiths)?.name ?? null,
     nextFestival: next
       ? { name: next.festival.name, daysUntil: next.daysUntil }
       : null,
@@ -342,7 +411,12 @@ export function gmReport(
 ) {
   const geo = w.geography?.places ?? [];
   const nameOf = (id: string) =>
-    entities.get(id)?.header.name ?? geo.find((p) => p.id === id)?.name ?? id;
+    entities.get(id)?.header.name ??
+    geo.find((p) => p.id === id)?.name ??
+    w.atlas?.polities.find((p) => p.id === id)?.name ??
+    w.atlas?.faiths.find((f) => f.id === id)?.name ??
+    w.pack.peoples?.[id]?.name ??
+    id;
   const regions = geo
     .filter((p) => p.kind === "region")
     .map((r) => ({
@@ -376,13 +450,15 @@ export function gmReport(
     era: string;
     events: {
       year: number;
+      date: string;
       kind: string;
+      text: string;
       settlement: string;
       other: string | null;
     }[];
   }[] = [];
   for (const e of w.history ?? []) {
-    const era = eraOf(e.year, w.pack);
+    const era = eraIn(e.year, w.calendar, w.pack);
     let bucket = eras.at(-1);
     if (bucket?.era !== era) {
       bucket = { era, events: [] };
@@ -390,7 +466,9 @@ export function gmReport(
     }
     bucket.events.push({
       year: e.year,
+      date: historyDate(e, w.calendar),
       kind: e.kind,
+      text: historyText(e, w.pack, nameOf),
       settlement: e.settlementId,
       other: e.otherId,
     });
@@ -434,5 +512,8 @@ export function gmReport(
     npcs,
     events: recentAt(w, minute).map((e) => shownEvent(w, e)),
     windows: EVENT_WINDOWS,
+    realm: w.atlas
+      ? realmReport(w.atlas, w.geography, w.pack, w.calendar, entities, nameOf)
+      : null,
   };
 }

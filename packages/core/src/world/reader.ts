@@ -6,6 +6,7 @@ import {
   type CalendarParse,
   parseCalendar,
 } from "../time/calendarFile.ts";
+import { ATLAS_PATH, type AtlasParse, parseAtlas } from "./atlas.ts";
 import type { EconomyProfile } from "./economy.ts";
 import type { HistoryEvent } from "./history.ts";
 import { goodNames, PACK_PATH, type PackParse, parsePack } from "./pack.ts";
@@ -32,6 +33,8 @@ export interface WorldTexts {
   readonly geography: string | null;
   readonly history: string | null;
   readonly markets: string | null;
+  /** rules/world/atlas.md (a deep world's). */
+  readonly atlas?: string | null;
 }
 
 /** What each file's text made of itself; null when there was none. */
@@ -42,6 +45,7 @@ export interface WorldParsed {
   readonly history: WorldParse<readonly HistoryEvent[]> | null;
   /** Read without the pack's goods: a good the pack lacks is for the caller to report. */
   readonly markets: WorldParse<readonly EconomyProfile[]> | null;
+  readonly atlas: AtlasParse | null;
 }
 
 export interface WorldReading {
@@ -91,6 +95,7 @@ export function readWorld(
     geography: null,
     history: null,
     markets: null,
+    atlas: null,
     ...given,
   };
   const cal = readCalendar(texts.calendar);
@@ -104,7 +109,13 @@ export function readWorld(
       path,
     });
   };
-  const doc = <D>(path: string, parsed: WorldParse<D> | null): D | null => {
+  const doc = <D>(
+    path: string,
+    parsed:
+      | { readonly ok: true; readonly doc: D }
+      | { readonly ok: false; readonly issues: readonly string[] }
+      | null,
+  ): D | null => {
     if (parsed === null) return null;
     if (parsed.ok) return parsed.doc;
     unreadable(path, parsed.issues.join(", "));
@@ -116,10 +127,14 @@ export function readWorld(
   const worldPack = pack?.ok ? pack.pack : DEFAULT_PACK;
 
   const geography =
-    texts.geography === null ? null : parseGeography(texts.geography);
+    texts.geography === null
+      ? null
+      : parseGeography(texts.geography, worldPack);
   const markets = texts.markets === null ? null : parseMarkets(texts.markets);
-  const history = texts.history === null ? null : parseHistory(texts.history);
+  const history =
+    texts.history === null ? null : parseHistory(texts.history, worldPack);
   const goods = goodNames(worldPack);
+  const atlas = texts.atlas == null ? null : parseAtlas(texts.atlas);
 
   const world: WorldData = {
     seed: settings?.seed ?? null,
@@ -131,6 +146,7 @@ export function readWorld(
       texts.markets === null ? null : parseMarkets(texts.markets, goods),
     ),
     history: doc(HISTORY_PATH, history),
+    atlas: doc(ATLAS_PATH, atlas),
     minutesPerStage: settings?.minutesPerStage ?? DEFAULT_MINUTES_PER_STAGE,
   };
   return {
@@ -139,6 +155,6 @@ export function readWorld(
     warnings,
     packExists: texts.pack !== null,
     calendarExists: texts.calendar !== null,
-    parsed: { pack, calendar: cal.parsed, geography, history, markets },
+    parsed: { pack, calendar: cal.parsed, geography, history, markets, atlas },
   };
 }

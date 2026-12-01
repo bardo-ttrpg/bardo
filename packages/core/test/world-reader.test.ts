@@ -94,6 +94,7 @@ describe("readWorld: the default world", () => {
       geography: null,
       markets: null,
       history: null,
+      atlas: null,
       minutesPerStage: DEFAULT_MINUTES_PER_STAGE,
     });
     expect(r.broken).toBe(false);
@@ -106,6 +107,7 @@ describe("readWorld: the default world", () => {
       geography: null,
       history: null,
       markets: null,
+      atlas: null,
     });
   });
 

@@ -10,7 +10,7 @@
 // - exactly the conditions of each person the party witnessed come, go or end (a model of the
 //   rule, folded over the steps that stand);
 // - no condition ending the party did not see end, of one they knew of;
-// - a fight tally that counts only the party's own checks of the fight;
+// - a fight tally that counts the public checks of the fight the party saw (a side in the fight);
 // - nothing of the NPCs at the old mill, where the party never goes.
 // Review m9-fixes P2-A: the party learns the conditions of those it arrives beside, one character
 // learns one with learn --condition, and a condition added or removed in front of a party that
@@ -38,6 +38,15 @@ const step = fc.oneof(
     arbitrary: fc.constantFrom(
       { kind: "gm" as const, rule: "jab" },
       { kind: "gm" as const, rule: "hexmark" },
+    ),
+  },
+  // review m17 fixes-1 P2-1: public effects over what a --gm one did, both ways: an untimed daze
+  // over a timed hidden one, a timed hex over an untimed hidden one
+  {
+    weight: 2,
+    arbitrary: fc.constantFrom(
+      { kind: "pub" as const, rule: "stun" },
+      { kind: "pub" as const, rule: "hexfor" },
     ),
   },
   fc.record({
@@ -237,6 +246,8 @@ describe("counters and conditions in random play follow the visibility rule", ()
               "hit: target mark -1d3",
               "hit: target gains hexed",
             );
+            await rule("stun", "hit: target gains dazed");
+            await rule("hexfor", "hit: target gains hexed for 10m");
 
             const eventsNow = (): Ev[] =>
               readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
@@ -313,6 +324,18 @@ describe("counters and conditions in random play follow the visibility rule", ()
                     "wren",
                     "--reason",
                     "trap",
+                  ];
+                case "pub":
+                  return [
+                    "roll",
+                    "--check",
+                    s.rule,
+                    "--who",
+                    "hollis",
+                    "--target",
+                    "wren",
+                    "--reason",
+                    "shove",
                   ];
                 case "condition":
                   return [
@@ -531,10 +554,16 @@ describe("counters and conditions in random play follow the visibility rule", ()
                   );
                   fight = null;
                 }
+                // a check of the fight (fight.ts: a side in its order) that the party saw: any
+                // public one with Wren or Hollis on a side, whoever rolls it (Hollis's public stun
+                // and hex too, review m17 fixes-1); a --gm one never, nor the far one at the mill
                 if (
                   ev.command === "roll" &&
-                  d.who === "wren" &&
                   d.gm !== true &&
+                  typeof d.check === "string" &&
+                  [d.who, d.vs, d.target].some(
+                    (x) => x === "wren" || x === "hollis",
+                  ) &&
                   fight
                 )
                   fight = { checks: fight.checks + 1 };
@@ -595,7 +624,11 @@ describe("counters and conditions in random play follow the visibility rule", ()
               expect(all).not.toMatch(/\bVask\b|\bMira\b/);
               if (s.kind === "far") expect(own).not.toMatch(/Mira|dazed|takes/);
               // no NPC counter value, and no value of wren's mark only --gm checks changed
-              for (const n of ownAndAll.match(/\d{6}/g) ?? []) {
+              // a whole number, never six digits inside an id's hex (a claim id such as
+              // k_198ab0ab9e52ef9005197a70, seed 622704666)
+              for (const n of ownAndAll.match(
+                /(?<![0-9a-z_])\d{6}(?![0-9a-z])/gi,
+              ) ?? []) {
                 const v = Number(n);
                 for (const base of [H0, V0, M0])
                   expect(v > base - 1000 && v <= base, `NPC value ${v}`).toBe(
@@ -654,8 +687,78 @@ describe("counters and conditions in random play follow the visibility rule", ()
         },
       ),
       {
-        numRuns: Number(process.env.HELD_RUNS ?? 12) + 2,
+        numRuns: Number(process.env.HELD_RUNS ?? 12) + 7,
         examples: [
+          // a claim id whose hex holds six digits in the range of Wren's mark (seed 622704666)
+          [
+            [
+              { kind: "far" },
+              {
+                kind: "learn",
+                who: "tamsin",
+                holder: "hollis",
+                name: "cursed",
+              },
+              { kind: "travel", to: "square" },
+              { kind: "frail" },
+              { kind: "jab" },
+            ],
+            520,
+            true,
+          ] as never,
+          // review m17 fixes-1: Hollis's public stun in a fight counts in its tally (seed 498104465)
+          [
+            [
+              { kind: "pub", rule: "stun" },
+              { kind: "learn", who: "wren", holder: "hollis", name: "cursed" },
+              { kind: "fight", action: "end" },
+              { kind: "wait" },
+              { kind: "gm", rule: "jab" },
+            ],
+            0,
+            true,
+          ] as never,
+          // review m17 fixes-1 P2-1: a public effect over a --gm one, both ways
+          [
+            [
+              { kind: "gm", rule: "jab" },
+              { kind: "pub", rule: "stun" },
+              { kind: "time" },
+              { kind: "frail" },
+            ],
+            0,
+            false,
+          ] as never,
+          [
+            [
+              { kind: "gm", rule: "hexmark" },
+              { kind: "pub", rule: "hexfor" },
+              { kind: "time" },
+              { kind: "frail" },
+            ],
+            0,
+            false,
+          ] as never,
+          // review m17: a public daze over one a --gm jab timed, then the timer's minute: the
+          // party saw it added with no end, so the truth keeps it with none
+          [
+            [
+              { kind: "gm", rule: "jab" },
+              { kind: "wait" },
+              { kind: "undo" },
+              {
+                kind: "condition",
+                holder: "wren",
+                op: "add",
+                name: "dazed",
+                for: null,
+              },
+              { kind: "time" },
+              { kind: "frail" },
+            ],
+            0,
+            false,
+          ] as never,
           // review m10-fixes-4 P2-2: Tamsin is told a --gm daze's time, then Wren a later, longer
           // one. The party's latest news is Wren's, so the end of Tamsin's told time (minute 10)
           // ends the daze for Tamsin alone: the party and Wren still see it, until minute 15

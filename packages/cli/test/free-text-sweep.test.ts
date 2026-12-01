@@ -212,6 +212,12 @@ const NO_FREE_TEXT: readonly string[] = [
   "world routine --home",
   "world routine --slot",
   "world routine <npc>",
+  // M17: world npc names a polity or faith and a place; its id and shown-as are add's
+  "world npc <of>",
+  "world npc --at",
+  "world npc --id",
+  // a kind of way from the world pack, checked against its routes
+  "exit --kind",
   // M11: profiles, bonds and factions name ids, attitudes and fields
   "profile <id>",
   "profile --clear",
@@ -339,6 +345,8 @@ const PUBLIC: Readonly<Record<string, string>> = {
   "add <name>":
     "what characters may call it (--shown-as until they learn the name)",
   "add --shown-as": "what characters see until they learn the name",
+  "world npc --shown-as":
+    "what characters see until they learn the name, as add's",
   "add --text": "the description players may see",
   "add --fact": "an open fact, which those who meet its holder see",
   "set <key=value>":

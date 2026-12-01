@@ -42,6 +42,10 @@ export interface LegInput {
   /** Whether the exploration module is on: off, the exit's minutes as they are. */
   readonly explores: boolean;
   readonly tuning?: TravelTuning;
+  /** The pack's kinds of way (world/structure.ts), read after `tuning.kinds` and before the defaults. */
+  readonly routes?: Readonly<
+    Record<string, { readonly pace: number; readonly weather: number }>
+  >;
 }
 
 export interface LegTime {
@@ -64,7 +68,16 @@ export function travelLeg(input: LegInput): LegTime {
     return { minutes: base, factor: 1, crossing: 0, weather: null };
   const t = input.tuning;
   const kind = input.exit.kind ?? "none";
-  const k = t?.kinds?.[kind] ?? TRAVEL_DEFAULTS.kinds[kind];
+  const tk = t?.kinds;
+  const tuned = tk && Object.hasOwn(tk, kind) ? tk[kind] : undefined;
+  const k =
+    tuned ??
+    (input.routes && Object.hasOwn(input.routes, kind)
+      ? input.routes[kind]
+      : undefined) ??
+    (Object.hasOwn(TRAVEL_DEFAULTS.kinds, kind)
+      ? TRAVEL_DEFAULTS.kinds[kind as keyof typeof TRAVEL_DEFAULTS.kinds]
+      : TRAVEL_DEFAULTS.kinds.none);
   const speed = within(input.weather?.travelPercent ?? 100, 1, 100);
   const slowed = 1 + ((100 / speed - 1) * k.weather) / 100;
   const factor = within(

@@ -27,9 +27,11 @@ import { MAX_CLOCK_MINUTES, MAX_TIMERS, type Timer } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { parseDuration } from "../time/duration.ts";
 import {
+  conditionChange,
   defeatIn,
   endOf,
   handStep,
+  type Layer,
   shownLayer,
   truthLayer,
   withMask,
@@ -151,6 +153,8 @@ export interface ConditionOutput {
   readonly lasts?: string;
   /** Who saw it: whoever is where the holder is. */
   readonly present: readonly string[];
+  /** The end a --gm change had given the truth, which this public add dropped (the GM's alone). */
+  readonly replacedEnd?: string;
 }
 
 /**
@@ -164,10 +168,12 @@ export function conditionView(
   known: readonly string[] = o.conditions,
 ) {
   const who = lens.display(o.id);
-  const { present, ...rest } = o;
+  const { present, replacedEnd, ...rest } = o;
   const gm = lens.kind === "gm";
   return {
     ...rest,
+    // the hidden end a public add dropped is the GM's to read (review m17 fixes-1 P3-1)
+    ...(gm && replacedEnd !== undefined ? { replacedEnd } : {}),
     conditions: gm ? o.conditions : known,
     partySaw: gm || present.some((p) => lens.viewers.includes(p)),
     id: who.id,
@@ -497,8 +503,13 @@ export function decideCondition(
   const end = timer === null ? null : endOf(timer);
   const truthBefore = truthLayer(e.header.conditions, engine.timers, id, name);
   const shownBefore = shownLayer(engine, e.header.conditions, id, name);
-  const truth = handStep(truthBefore, input.op, end);
-  const shown = handStep(shownBefore, input.op, end);
+  // bardo condition is a public change (time/masks.ts conditionChange)
+  const { truth, shown, replaced } = conditionChange(
+    truthBefore,
+    shownBefore,
+    (l) => handStep(l, input.op, end),
+    false,
+  );
   const has = truthBefore.held;
   const conditions = truth.held
     ? has
@@ -515,6 +526,9 @@ export function decideCondition(
     op: input.op,
     conditions,
     ...(lasts === null || input.op === "remove" ? {} : { lasts }),
+    ...(replaced === null
+      ? {}
+      : { replacedEnd: endText(replaced, ctx.minute) }),
     present,
   };
   const timers = withTimer(engine.timers, id, name, truth);
@@ -554,3 +568,14 @@ export function decideCondition(
     output,
   });
 }
+
+/** An end as the GM reads it: the time it had left, or the round it came at. */
+const endText = (end: NonNullable<Layer["end"]>, minute: number) => {
+  if ("round" in end) return `until round ${end.round}`;
+  const left = Math.max(0, end.minute - minute);
+  return left % 1440 === 0 && left > 0
+    ? `${left / 1440}d left`
+    : left % 60 === 0 && left > 0
+      ? `${left / 60}h left`
+      : `${left}m left`;
+};

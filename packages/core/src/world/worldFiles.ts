@@ -5,12 +5,13 @@ import { type EconomyProfile, MARKET_SIZES } from "./economy.ts";
 import {
   CROSSINGS,
   type Crossing,
-  LINK_MODES,
   type LinkMode,
-  PLACE_KINDS,
   type PlaceKind,
 } from "./geography.ts";
-import { EVENT_KINDS, type HistoryEvent } from "./history.ts";
+import type { HistoryEvent } from "./history.ts";
+import type { WorldPack } from "./pack.ts";
+import { DEFAULT_PACK } from "./packs.ts";
+import { historyRole, isRouteKind, placeRole } from "./structure.ts";
 
 export const GEOGRAPHY_PATH = "rules/world/geography.md";
 export const HISTORY_PATH = "rules/world/history.md";
@@ -26,7 +27,9 @@ const MAX_NAME = 80;
 /** A place of the world map: a region, a subregion, a settlement or a site. */
 export interface WorldPlace {
   readonly id: string;
+  /** Its level of the map; `type` is the pack's word for its kind when that is another word. */
   readonly kind: PlaceKind;
+  readonly type?: string;
   readonly parent: string | null;
   readonly terrain: string;
   readonly name: string;
@@ -71,6 +74,7 @@ const cleanName = (n: string) =>
   !/[|]|<!--|-->/.test(n) &&
   n === n.trim();
 const TERRAIN = /^[a-z][a-z0-9-]{0,23}$/;
+const KIND = TERRAIN;
 const fields = (line: string) =>
   line
     .slice(2)
@@ -93,7 +97,7 @@ export function serializeGeography(doc: GeographyDoc): string {
       .sort((x, y) => cmp(x.id, y.id))
       .map(
         (p) =>
-          `- ${p.id} | ${p.kind} | ${p.parent ?? "-"} | ${p.terrain} | ${p.name}`,
+          `- ${p.id} | ${p.type ?? p.kind} | ${p.parent ?? "-"} | ${p.terrain} | ${p.name}`,
       ),
     "",
     "## Routes",
@@ -106,7 +110,15 @@ export function serializeGeography(doc: GeographyDoc): string {
   ].join("\n");
 }
 
-export function parseGeography(text: string): WorldParse<GeographyDoc> {
+/**
+ * Reads geography.md; place and route kinds are the pack's (or the words every older world
+ * used). With `pack` null (a file checked without its pack) any kind word reads: a place with
+ * no parent as a region, another as its word's level when it names one, else as a site.
+ */
+export function parseGeography(
+  text: string,
+  pack: WorldPack | null = DEFAULT_PACK,
+): WorldParse<GeographyDoc> {
   const issues = new Set<WorldFileIssue>();
   if (utf8Length(text) > MAX_WORLD_FILE_BYTES)
     return { ok: false, issues: ["TOO_LARGE"] };
@@ -123,10 +135,17 @@ export function parseGeography(text: string): WorldParse<GeographyDoc> {
         issues.add("BAD_PLACE");
         continue;
       }
-      const [id, kind, parent, terrain, name] = f;
+      const [id, word, parent, terrain, name] = f;
+      const kind = !KIND.test(word)
+        ? null
+        : pack !== null
+          ? placeRole(pack, word)
+          : parent === "-"
+            ? "region"
+            : (placeRole(DEFAULT_PACK, word) ?? "landmark");
       if (
         !isValidId(id) ||
-        !isMember(PLACE_KINDS, kind) ||
+        kind === null ||
         !TERRAIN.test(terrain) ||
         !(parent === "-" || isValidId(parent)) ||
         (kind === "region") !== (parent === "-")
@@ -140,6 +159,7 @@ export function parseGeography(text: string): WorldParse<GeographyDoc> {
       places.push({
         id,
         kind,
+        ...(word === kind ? {} : { type: word }),
         parent: parent === "-" ? null : parent,
         terrain,
         name,
@@ -155,7 +175,8 @@ export function parseGeography(text: string): WorldParse<GeographyDoc> {
         !isValidId(a) ||
         !isValidId(b) ||
         a >= b ||
-        !isMember(LINK_MODES, mode) ||
+        !KIND.test(mode) ||
+        !(pack === null || isRouteKind(pack, mode)) ||
         !isMember(CROSSINGS, crossing) ||
         !/^\d{1,4}$/.test(stages) ||
         n < 1
@@ -202,7 +223,15 @@ function readAll(
 
 const HISTORY_ID = /^[a-z]+_[0-9a-f]{20}$/;
 const byYear = (a: HistoryEvent, b: HistoryEvent) =>
-  a.year - b.year || cmp(a.id, b.id);
+  a.year - b.year ||
+  (a.month ?? -1) - (b.month ?? -1) ||
+  (a.day ?? 0) - (b.day ?? 0) ||
+  cmp(a.id, b.id);
+/** A history line's date: the year, or year-month-day (the month counted from 1) on a dated event. */
+const dateText = (e: HistoryEvent) =>
+  e.month === undefined || e.day === undefined
+    ? String(e.year)
+    : `${e.year}-${e.month + 1}-${e.day}`;
 
 export function serializeHistory(events: readonly HistoryEvent[]): string {
   return [
@@ -214,14 +243,16 @@ export function serializeHistory(events: readonly HistoryEvent[]): string {
       .sort(byYear)
       .map(
         (e) =>
-          `- ${e.id} | ${e.kind} | ${e.year} | ${e.settlementId} | ${e.otherId ?? "-"} | ${[...e.causes].sort().join(",") || "-"}`,
+          `- ${e.id} | ${e.kind} | ${dateText(e)} | ${e.settlementId} | ${e.otherId ?? "-"} | ${[...e.causes].sort().join(",") || "-"}`,
       ),
     "",
   ].join("\n");
 }
 
+/** Reads history.md; its kinds are the pack's (the four of every older world read as themselves). */
 export function parseHistory(
   text: string,
+  pack: WorldPack | null = DEFAULT_PACK,
 ): WorldParse<readonly HistoryEvent[]> {
   if (utf8Length(text) > MAX_WORLD_FILE_BYTES)
     return { ok: false, issues: ["TOO_LARGE"] };
@@ -237,12 +268,15 @@ export function parseHistory(
       issues.add("BAD_EVENT");
       continue;
     }
-    const [id, kind, year, settlementId, otherId, causeField] = f;
+    const [id, kind, date, settlementId, otherId, causeField] = f;
     const causes = causeField === "-" ? [] : causeField.split(",");
+    const d = /^(\d{1,5})(?:-(\d{1,2})-(\d{1,3}))?$/.exec(date);
     if (
       !HISTORY_ID.test(id) ||
-      !isMember(EVENT_KINDS, kind) ||
-      !/^\d{1,5}$/.test(year) ||
+      !KIND.test(kind) ||
+      (pack !== null && historyRole(pack, kind) === null) ||
+      !d ||
+      (d[2] !== undefined && (Number(d[2]) < 1 || Number(d[3]) < 1)) ||
       !isValidId(settlementId) ||
       !(otherId === "-" || isValidId(otherId)) ||
       causes.some((c) => !HISTORY_ID.test(c)) ||
@@ -254,7 +288,10 @@ export function parseHistory(
     events.push({
       id,
       kind,
-      year: Number(year),
+      year: Number(d[1]),
+      ...(d[2] === undefined
+        ? {}
+        : { month: Number(d[2]) - 1, day: Number(d[3]) }),
       settlementId,
       otherId: otherId === "-" ? null : otherId,
       causes,

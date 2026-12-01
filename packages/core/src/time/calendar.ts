@@ -17,6 +17,16 @@ export interface CalendarDef {
     readonly startDay: number;
   }[];
   readonly moonPeriodDays: number | null;
+  /** A deep world's moons (0 to 3), each with its own cycle; beside `moonPeriodDays`, which is the one moon of older calendars. */
+  readonly moons?: readonly {
+    readonly name: string;
+    readonly periodDays: number;
+  }[];
+  /** The eras the calendar names, the last one open (`until` null). */
+  readonly eras?: readonly {
+    readonly name: string;
+    readonly until: number | null;
+  }[];
 }
 
 export type CalendarIssue =
@@ -26,7 +36,8 @@ export type CalendarIssue =
   | "HOURS_PER_DAY_INVALID"
   | "START_INVALID"
   | "SEASONS_INVALID"
-  | "MOON_INVALID";
+  | "MOON_INVALID"
+  | "ERAS_INVALID";
 
 const int = (n: unknown, min: number, max: number): n is number =>
   typeof n === "number" && Number.isSafeInteger(n) && n >= min && n <= max;
@@ -76,6 +87,25 @@ export function validateCalendar(c: CalendarDef): CalendarIssue[] {
     issues.push("SEASONS_INVALID");
   if (c.moonPeriodDays !== null && !int(c.moonPeriodDays, 2, 1000))
     issues.push("MOON_INVALID");
+  if (
+    c.moons !== undefined &&
+    (c.moons.length > 3 ||
+      c.moons.some((m) => !m.name || !int(m.periodDays, 2, 1000)))
+  )
+    issues.push("MOON_INVALID");
+  if (
+    c.eras !== undefined &&
+    (c.eras.length < 1 ||
+      c.eras.length > 12 ||
+      c.eras.some(
+        (e, i, all) =>
+          !e.name ||
+          (i === all.length - 1
+            ? e.until !== null
+            : !int(e.until, (all[i - 1]?.until ?? 0) + 1, 1e6)),
+      ))
+  )
+    issues.push("ERAS_INVALID");
   return issues;
 }
 
@@ -184,3 +214,17 @@ export const moonPhase = (c: CalendarDef, date: CalendarDate) =>
     : Math.floor(
         ((date.absoluteDay % c.moonPeriodDays) * 8) / c.moonPeriodDays,
       );
+
+/** Each moon's phase (0 = new, 4 = full) on a date: a deep world's moons, else the one moon. */
+export function moonPhases(
+  c: CalendarDef,
+  date: CalendarDate,
+): { readonly name: string | null; readonly phase: number }[] {
+  if (c.moons !== undefined)
+    return c.moons.map((m) => ({
+      name: m.name,
+      phase: Math.floor(((date.absoluteDay % m.periodDays) * 8) / m.periodDays),
+    }));
+  const one = moonPhase(c, date);
+  return one === null ? [] : [{ name: null, phase: one }];
+}

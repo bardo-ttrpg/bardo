@@ -52,6 +52,9 @@ const M17_WORDS =
 const M14_WORDS =
   "road trail river ford bridge ferry pass discover hide route map waykind waycrossing wayback weatherunknown weatherdays supplyspent supplystock supplydays foundway foundplace learnedby mapplaces mapways maphere mapvisited mapsvg";
 
+// The words M17 (a deep world) added: each moon's phase in the date.
+const M17_WORLD_WORDS = "moons";
+
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
     expect([...PROTOCOL_WORDS].sort()).toEqual(
@@ -67,6 +70,7 @@ describe("protocol words", () => {
         ...M15_WORDS.split(" "),
         ...M17_WORDS.split(" "),
         ...M14_WORDS.split(" "),
+        ...M17_WORLD_WORDS.split(" "),
         ...M14_ENCOUNTERS_WORDS.split(" "),
       ].sort(),
     );

@@ -5,11 +5,11 @@ Bardo keeps a tabletop RPG campaign in plain files: the rules, fair dice, the wo
 ## Naming
 
 **World pack**:
-The campaign's word lists in `rules/world/pack.json`: names, terrains, goods, weather, festivals and the calendar, adapted to the campaign's genre.
+The campaign's word lists in `rules/world/pack.json`: names, terrains, goods, weather, festivals and the calendar, and the kinds of places, ways, climates and history the world is made of, adapted to the campaign's genre.
 _Avoid_: theme, setting file
 
 **People**:
-A group in the world pack whose names share one sound and one set of name forms: a nation, a culture, or a fantasy kind such as dwarves.
+A group in the world pack whose names share one sound and one set of name forms: a nation, a culture, or a fantasy kind such as dwarves. In a deep world a people has a homeland and the regions it spread to, and those born there take its names.
 _Avoid_: race, ethnicity, species
 
 **Status**:
@@ -27,6 +27,38 @@ _Avoid_: dictionary, vocabulary
 **Name form**:
 How a people builds a full name for one status, such as a given name and a family name, a title and a house, or a given name and a trade.
 _Avoid_: template, pattern
+
+**Deep world**:
+A world generated with lands and seas, regions that border several others, polities, faiths and peoples, and a history dated on the calendar. A world generated before them keeps the way it was made.
+_Avoid_: world v2, new world
+
+**Place kind**:
+What a place of the generated world is, in the pack's word (a village, a station), at one of the map's levels: region, subregion, settlement or site.
+_Avoid_: place type
+
+**Route kind**:
+What a way between places is, in the pack's word (a road, a jump lane), with how fast it goes and how much the weather slows it.
+_Avoid_: link mode, edge
+
+**Land**:
+A continent or an island of a deep world: regions joined by land. Seas lie between lands.
+_Avoid_: landmass, plate
+
+**Chokepoint**:
+A way between two regions whose loss would cut the world in two: a pass, a strait, a lone lane.
+_Avoid_: bridge edge, bottleneck
+
+**Polity**:
+A kingdom, or the pack's word for it: regions held by one ruler from a seat, with relations to its neighbours.
+_Avoid_: nation-state, country, empire
+
+**Faith**:
+A religion, or the pack's word for it: a deity or a principle, a few tenets, holy places and a feast on the calendar.
+_Avoid_: religion, cult, church
+
+**Era**:
+A span of the calendar's years with its own name, in which history is told.
+_Avoid_: age, epoch
 
 ## Story
 

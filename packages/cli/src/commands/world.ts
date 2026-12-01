@@ -4,22 +4,28 @@ import {
   dateFacts,
   decidePackUse,
   decideRoutine,
+  decideWorldNpc,
   decideWorldSeed,
   defaultEngine,
   engineOf,
+  faithsAt,
   GEOGRAPHY_PATH,
   gmReport,
+  HISTORY_PATH,
+  isModuleOn,
   isRefusal,
   MARKETS_PATH,
   offscreenAt,
   PACK_PATH,
   type PackUseOutput,
   parseEngine,
+  type RealmReport,
   type RoutineView,
   routineView,
   type SeedOutput,
   standingAt,
   visitedPlaces,
+  wayFor,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -27,9 +33,11 @@ import { bardoError } from "../errors.ts";
 import {
   anyShown,
   calendarOf,
+  committed,
   gmFlag,
   guarded,
   many,
+  open,
   opt,
   requireModule,
   run,
@@ -55,10 +63,13 @@ const worldShow = (gm: boolean) =>
       const engine = parseEngine(st) ?? defaultEngine;
       const { clock } = engine;
       const calendar = w.world.calendar;
-      const date = {
+      // the GM's date reads every faith's feast; the party's, the feasts of the faiths practised
+      // where it stands and at the holy places it has been (review m17 P2-3)
+      const dateFor = (faiths: ReadonlySet<string> | null) => ({
         clock: clockView(clock, calendar),
-        ...dateFacts(w.world, clock),
-      };
+        ...dateFacts(w.world, clock, faiths),
+      });
+      const date = dateFor(gm ? null : new Set());
       const viewName = gm ? "gm" : "party";
       if (w.world.seed === null || w.broken) {
         const data = { view: viewName, world: false, date };
@@ -86,6 +97,7 @@ const worldShow = (gm: boolean) =>
         config.party,
       );
       for (const p of here) visited.add(p);
+      const partyDate = gm ? date : dateFor(faithsAt(w.world, here, visited));
       const news = offscreenAt(w.world, clock, visited).map((e) => ({
         place: lens.display(e.place),
         text: e.text,
@@ -93,7 +105,13 @@ const worldShow = (gm: boolean) =>
         window: e.window,
       }));
       if (!gm) {
-        const data = { view: "party", world: true, date, places, events: news };
+        const data = {
+          view: "party",
+          world: true,
+          date: partyDate,
+          places,
+          events: news,
+        };
         return anyShown({
           command: "world",
           revision: st.revision,
@@ -101,7 +119,7 @@ const worldShow = (gm: boolean) =>
           warnings: w.warnings,
           text: (d) =>
             [
-              `It is ${d.date.clock.text}.${d.date.moon ? ` The moon: ${d.date.moon}.` : ""}${d.date.nextFestival ? ` Next festival: ${d.date.nextFestival.name}, in ${d.date.nextFestival.daysUntil} day(s).` : ""}`,
+              `It is ${d.date.clock.text}.${d.date.moon ? ` ${d.date.moons.length > 1 ? "The moons" : "The moon"}: ${d.date.moon}.` : ""}${d.date.nextFestival ? ` Next festival: ${d.date.nextFestival.name}, in ${d.date.nextFestival.daysUntil} day(s).` : ""}`,
               ...d.places.map(worldLineText),
               ...(d.events.length
                 ? [
@@ -156,11 +174,9 @@ const worldShow = (gm: boolean) =>
             "History:",
             ...d.history.flatMap((e) => [
               `- ${e.era}:`,
-              ...e.events.map(
-                (x) =>
-                  `  - year ${x.year}: ${nameOf(x.settlement)} ${x.kind}${x.other ? ` (with ${nameOf(x.other)})` : ""}`,
-              ),
+              ...e.events.map((x) => `  - ${x.date}: ${x.text}`),
             ]),
+            ...(d.realm ? realmLines(d.realm) : []),
             "Markets:",
             ...d.markets.map(
               (m) =>
@@ -223,10 +239,15 @@ const worldSeed = Command.make(
             "Run bardo check and fix it first.",
           );
         const fresh = randomBytes(16).toString("hex");
+        // the kind of way a --join makes: the pack's in a deep world (a new seed makes one)
+        const joinWay =
+          config.world?.seed === undefined || config.world.version === 2
+            ? wayFor(w.world.pack, "join")
+            : "road";
         const text = (d: SeedOutput) =>
           d.files === 0
             ? "Nothing to fill: the world already holds everything this seed makes."
-            : `World seeded: ${d.regions} region(s), ${d.places} new place(s)${d.joined ? `, ${d.joined} road(s) to your places` : ""}${d.routines ? `, ${d.routines} routine(s)` : ""}${d.skipped ? ` (${d.skipped} NPC(s) skipped: no place with exits)` : ""}; ${d.files} file(s) written. bardo world --gm lists it (never show that to the player).`;
+            : `World seeded: ${d.regions} region(s), ${d.places} new place(s)${d.joined ? `, ${d.joined} ${joinWay}(s) to your places` : ""}${d.routines ? `, ${d.routines} routine(s)` : ""}${d.skipped ? ` (${d.skipped} NPC(s) skipped: no place with exits)` : ""}; ${d.files} file(s) written. bardo world --gm lists it (never show that to the player).`;
         const r = yield* store.commitProbed((ctx) => {
           const d = decideWorldSeed(
             {
@@ -248,6 +269,8 @@ const worldSeed = Command.make(
               history: w.world.history,
               markets: w.world.markets,
               clocks: (engineOf(ctx).clocks ?? []).map((c) => c.id),
+              atlas: w.world.atlas ?? null,
+              factions: isModuleOn(config, "factions"),
             },
           );
           return isRefusal(d) || d.changes.length > 0
@@ -280,7 +303,9 @@ const worldPackUse = Command.make(
   "use",
   {
     name: Argument.String("name").pipe(
-      Argument.withDescription("A built-in pack: default or neutral"),
+      Argument.withDescription(
+        "A built-in pack: default, neutral or starfaring",
+      ),
     ),
   },
   (input) =>
@@ -292,6 +317,7 @@ const worldPackUse = Command.make(
           packText: yield* store.read(PACK_PATH),
           marketsText: yield* store.read(MARKETS_PATH),
           geographyText: yield* store.read(GEOGRAPHY_PATH),
+          historyText: yield* store.read(HISTORY_PATH),
         };
         const r = yield* store.commit(() => decidePackUse(input.name, world));
         return {
@@ -299,7 +325,11 @@ const worldPackUse = Command.make(
           revision: r.seq,
           data: r.plan.output,
           text: (d) => {
-            const kept = [...d.kept.goods, ...d.kept.terrains];
+            const kept = [
+              ...d.kept.goods,
+              ...d.kept.terrains,
+              ...(d.kept.kinds ?? []),
+            ];
             return `The world pack is now ${d.pack} (${d.path})${kept.length ? `; it keeps ${kept.join(", ")}, which the seeded world already uses (its files keep their words)` : ""}. Adapt its words to the campaign's genre before seeding more.`;
           },
         } satisfies Shown<PackUseOutput>;
@@ -307,7 +337,7 @@ const worldPackUse = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "Copy a built-in world pack (default or neutral) into rules/world/pack.json",
+    "Copy a built-in world pack (default, neutral or starfaring) into rules/world/pack.json",
   ),
 );
 const worldPack = Command.make("pack", {}, () =>
@@ -373,11 +403,113 @@ const worldRoutine = Command.make(
   ),
 );
 
+const worldNpc = Command.make(
+  "npc",
+  {
+    of: Argument.String("of").pipe(
+      Argument.withDescription(
+        "A polity's id (its ruler) or a faith's id (one of its clergy)",
+      ),
+    ),
+    at: Flag.String("at").pipe(
+      Flag.withDescription(
+        "Where a faith's clergy stands (default: its first holy place)",
+      ),
+      Flag.optional,
+    ),
+    id: Flag.String("id").pipe(
+      Flag.withDescription("Its id (default: made from the name)"),
+      Flag.optional,
+    ),
+    shownAs: Flag.String("shown-as").pipe(
+      Flag.withDescription("How the party sees them until they learn the name"),
+      Flag.optional,
+    ),
+  },
+  (input) =>
+    run(
+      Effect.gen(function* () {
+        const store = yield* open;
+        yield* requireModule(store, "world");
+        const config = yield* store.config;
+        const { map, paths } = yield* store.entities;
+        const w = yield* loadWorld(store, store.read, { history: false });
+        const r = yield* store.commit((ctx) =>
+          decideWorldNpc(
+            {
+              of: input.of,
+              at: opt(input.at) ?? undefined,
+              id: opt(input.id) ?? undefined,
+              shownAs: opt(input.shownAs) ?? undefined,
+            },
+            { config, entities: map, paths, world: w.world },
+            ctx,
+          ),
+        );
+        const o = r.plan.output;
+        return committed(
+          r,
+          `Added npc ${o.id} (${o.path})${o.at ? ` at ${o.at}` : ""}${o.shownAs ? `, shown as “${o.shownAs}”` : ""}: ${o.role === "ruler" ? "the ruler the atlas names" : "one of a faith's clergy, named by the people there"}. bardo world --gm says whom they serve.`,
+        );
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Make a deep world's NPC on demand: a polity's ruler at its seat, or a faith's clergy at a holy place (or --at), named by the people of their region",
+  ),
+);
+
 export const world = Command.make("world", { gm: gmFlag }, (input) =>
   worldShow(input.gm),
 ).pipe(
   Command.withDescription(
     "The world here and now: weather, festival, prices, news; --gm the full report",
   ),
-  Command.withSubcommands([worldSeed, worldPack, worldRoutine]),
+  Command.withSubcommands([worldSeed, worldPack, worldRoutine, worldNpc]),
 );
+
+/** A deep world's realm in the GM's report: lands, seas, polities, faiths, peoples, chokepoints. */
+const realmLines = (r: RealmReport): string[] => [
+  "Lands:",
+  ...r.lands.map(
+    (l) => `- ${l.name} [${l.id}] (${l.kind}): ${l.regions.join(", ")}`,
+  ),
+  ...(r.seas.length
+    ? [
+        `Seas (${r.words.sea}):`,
+        ...r.seas.map(
+          (s) => `- ${s.name} [${s.id}]: between ${s.between.join(" and ")}`,
+        ),
+      ]
+    : []),
+  "Where the regions lie:",
+  ...r.regions.map(
+    (x) =>
+      `- ${x.name}: ${x.land}, ${x.band}, ${x.height}; held by ${x.polity}${x.people ? `; ${x.people}` : ""}`,
+  ),
+  `Polities (${r.words.polity}):`,
+  ...r.polities.map(
+    (p) =>
+      `- ${p.name} [${p.id}]: seat ${p.seat.name}; ruler ${p.ruler.name}, ${p.ruler.title}${p.ruler.npc ? ` [${p.ruler.npc}]` : ` (no NPC yet: bardo world npc ${p.id})`}${p.faith ? `; faith ${p.faith}` : ""}; regions ${p.regions.join(", ")}${p.relations.length ? `; ${p.relations.map((x) => `${x.attitude} toward ${x.with}`).join(", ")}` : ""}`,
+  ),
+  `Faiths (${r.words.faith}):`,
+  ...r.faiths.map(
+    (f) =>
+      `- ${f.name} [${f.id}]: ${f.god}; tenets ${f.tenets.join(", ")}; holy places ${f.holy.join(", ")}${f.festival ? `; ${f.festival.name} on ${f.festival.date} (${f.festival.days} day(s))` : ""}`,
+  ),
+  ...(r.peoples.length
+    ? [
+        "Peoples:",
+        ...r.peoples.map(
+          (p) =>
+            `- ${p.name} [${p.id}]: homeland ${p.homeland}${p.spread.length ? `; also in ${p.spread.join(", ")}` : ""}; speaks ${p.tongue}`,
+        ),
+      ]
+    : []),
+  ...(r.chokepoints.length
+    ? [
+        "Chokepoints:",
+        ...r.chokepoints.map((c) => `- ${c.a} - ${c.b} (${c.by})`),
+      ]
+    : []),
+];

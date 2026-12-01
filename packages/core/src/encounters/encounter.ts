@@ -75,7 +75,8 @@ export function situationAt(
   const world = w.world && w.world.seed !== null ? w.world : null;
   return {
     terrain: geo?.terrain.toLowerCase() ?? fact("terrain"),
-    place: geo?.kind ?? null,
+    place: geo?.type ?? geo?.kind ?? null,
+    ...(geo?.type !== undefined ? { level: geo.kind } : {}),
     region: (world && regionOfPlace(world, place)) ?? fact("region"),
     time: timeOfDay(minute, minutesPerDay(w.calendar)),
     season: season?.toLowerCase() ?? null,

@@ -21,11 +21,24 @@ const dna = (seed: string): WorldDna => ({
 
 const baseYear = (c: CalendarDef) => c.months.reduce((n, m) => n + m.days, 0);
 
+/** A faith's feast on a fixed date (world/atlas.ts): month from 0, day from 1. */
+export interface HolyDay {
+  readonly name: string;
+  readonly month: number;
+  readonly day: number;
+  readonly days: number;
+}
+
+/**
+ * The festivals of a year: one drawn in each season, and each faith's feast on its own date
+ * (a date the calendar does not have is left out), in the order of their first day.
+ */
 export function festivalsOfYear(
   c: CalendarDef,
   seed: string,
   year: number,
   pack: WorldPack,
+  holy: readonly HolyDay[] = [],
 ): Festival[] {
   if (!Number.isSafeInteger(year) || year < 1) return [];
   const out: Festival[] = [];
@@ -48,7 +61,25 @@ export function festivalsOfYear(
       lengthDays,
     });
   }
-  return out;
+  holy.forEach((h, i) => {
+    const m = c.months[h.month];
+    if (!m || h.day > m.days) return;
+    const first =
+      c.months.slice(0, h.month).reduce((n, x) => n + x.days, 0) + h.day - 1;
+    const season =
+      c.seasons.filter((x) => x.startDay <= first).at(-1)?.name ??
+      c.seasons.at(-1)?.name ??
+      "";
+    out.push({
+      id: `${year}-holy-${i}`,
+      name: h.name,
+      year,
+      season,
+      firstDayOfYear: first,
+      lengthDays: Math.max(1, Math.min(h.days, m.days - h.day + 1)),
+    });
+  });
+  return out.sort((a, b) => a.firstDayOfYear - b.firstDayOfYear);
 }
 
 export function festivalOn(
@@ -56,9 +87,10 @@ export function festivalOn(
   seed: string,
   date: CalendarDate,
   pack: WorldPack,
+  holy: readonly HolyDay[] = [],
 ): Festival | null {
   return (
-    festivalsOfYear(c, seed, date.year, pack).find(
+    festivalsOfYear(c, seed, date.year, pack, holy).find(
       (f) =>
         date.dayOfYear >= f.firstDayOfYear &&
         date.dayOfYear < f.firstDayOfYear + f.lengthDays,
@@ -71,6 +103,7 @@ export function nextFestival(
   seed: string,
   date: CalendarDate,
   pack: WorldPack,
+  holy: readonly HolyDay[] = [],
 ): { festival: Festival; daysUntil: number } | null {
   const yearLen =
     baseYear(c) + (c.leap !== null && date.year % c.leap.every === 0 ? 1 : 0);
@@ -79,7 +112,7 @@ export function nextFestival(
     [date.year, thisStart],
     [date.year + 1, thisStart + yearLen],
   ] as const)
-    for (const f of festivalsOfYear(c, seed, year, pack)) {
+    for (const f of festivalsOfYear(c, seed, year, pack, holy)) {
       const first = start + f.firstDayOfYear;
       if (first > date.absoluteDay)
         return { festival: f, daysUntil: first - date.absoluteDay };

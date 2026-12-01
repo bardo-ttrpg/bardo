@@ -280,7 +280,7 @@ export const condition = Command.make(
           // they believed: neither may tell what the truth was.
           text: (d) =>
             d.partySaw
-              ? `${conditionWords(d.name, d.condition, was, want, null)}${d.lasts ? ` for ${d.lasts}` : ""}. Conditions: ${d.conditions.join(", ") || "none"}.`
+              ? `${conditionWords(d.name, d.condition, was, want, null)}${d.lasts ? ` for ${d.lasts}` : ""}. Conditions: ${d.conditions.join(", ") || "none"}.${"replacedEnd" in d && d.replacedEnd ? ` Its hidden end (${d.replacedEnd}) is replaced by what the party saw.` : ""}`
               : `${d.name} ${want ? "is" : "is not"} ${d.condition}${d.lasts ? ` for ${d.lasts}` : ""}: no party member saw it, so the party does not know (bardo scene --gm shows it, never to the player). Conditions as the party knows them: ${d.conditions.join(", ") || "none"}.`,
         } satisfies Shown<ConditionView>);
       }),

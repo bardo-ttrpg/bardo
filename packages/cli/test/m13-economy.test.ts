@@ -30,6 +30,15 @@ const campaign = async (seed = true) => {
   const dir = copyExample();
   made.push(join(dir, ".."));
   await ok(dir, "module", "on", "economy");
+  // a world seeded the old way (version 1), whose markets these tests trade in (M17 makes a new
+  // seed a deep world, whose terrains, and so markets, differ)
+  if (seed) {
+    const cfg = JSON.parse(readFileSync(join(dir, "bardo.json"), "utf8"));
+    writeFileSync(
+      join(dir, "bardo.json"),
+      `${JSON.stringify({ ...cfg, world: { seed: "abcdef12" } }, null, 2)}\n`,
+    );
+  }
   if (seed)
     await ok(
       dir,

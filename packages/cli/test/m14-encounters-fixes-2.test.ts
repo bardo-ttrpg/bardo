@@ -23,7 +23,11 @@ const STUDY =
   '---\nbardo: activity\nid: study\nname: "Study"\ncheck: notice\nevery: day\nresults:\n  - success: self stress +1d4\n  - clue: self stress +1\n---\n';
 
 /** The party's undo reply after `cmd`, a public consequence firing on the way (at the mill, unseen, by default). */
-const undoAfter = async (cmd: readonly string[], at = "old-mill", wits = 0) => {
+const undoAfter = async (
+  cmd: readonly string[],
+  _at = "old-mill",
+  wits = 0,
+) => {
   const dir = campaign();
   await ok(dir, "module", "on", "downtime");
   writeFileSync(join(dir, "rules/study.md"), STUDY);
