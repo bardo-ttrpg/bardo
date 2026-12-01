@@ -8,3 +8,4 @@ private/
 .claude/settings.local.json
 reports/
 .stryker-tmp/
+examples/*/.bardo/index/

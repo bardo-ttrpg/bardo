@@ -1,0 +1,23 @@
+{
+  "bardo": 2,
+  "modules": [
+    "world",
+    "factions",
+    "economy"
+  ],
+  "name": "The Salt Road",
+  "party": [
+    "oda",
+    "pell"
+  ],
+  "dice": null,
+  "combat": null,
+  "style": {
+    "tone": null,
+    "narration": null
+  },
+  "world": {
+    "seed": "5a170ad1",
+    "version": 2
+  }
+}

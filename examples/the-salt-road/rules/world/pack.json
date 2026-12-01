@@ -1,0 +1,814 @@
+{
+  "bardo": 1,
+  "name": "default",
+  "names": {
+    "onsets": [
+      "b",
+      "d",
+      "g",
+      "k",
+      "l",
+      "m",
+      "n",
+      "r",
+      "s",
+      "t",
+      "v",
+      "z",
+      "th",
+      "br",
+      "dr",
+      "kr",
+      "sh",
+      ""
+    ],
+    "vowels": [
+      "a",
+      "e",
+      "i",
+      "o",
+      "u",
+      "ae",
+      "ou",
+      "ai"
+    ],
+    "codas": [
+      "",
+      "",
+      "n",
+      "r",
+      "s",
+      "l",
+      "th",
+      "nd",
+      "rn"
+    ],
+    "endings": [
+      "ford",
+      "wick",
+      "mere",
+      "stead",
+      "haven",
+      "dale",
+      "burn",
+      "holt",
+      "ness",
+      "gard",
+      "mouth",
+      "fell"
+    ],
+    "stems": [
+      "Ash",
+      "Brook",
+      "Cairn",
+      "Dun",
+      "Elm",
+      "Fen",
+      "Gorse",
+      "Hollow",
+      "Ivy",
+      "Kern",
+      "Lark",
+      "Moor"
+    ],
+    "suffixes": {
+      "region": "land",
+      "subregion": "shire",
+      "settlement": "ford",
+      "landmark": "stone"
+    }
+  },
+  "common": "Common",
+  "peoples": {
+    "lowland": {
+      "name": "Lowland folk",
+      "currency": "mark",
+      "sound": {
+        "onsets": [
+          "b",
+          "d",
+          "g",
+          "l",
+          "m",
+          "n",
+          "r",
+          "s",
+          "t",
+          "v",
+          "th",
+          ""
+        ],
+        "vowels": [
+          "a",
+          "e",
+          "i",
+          "o"
+        ],
+        "codas": [
+          "",
+          "",
+          "n",
+          "r",
+          "l",
+          "s"
+        ],
+        "endings": [
+          "",
+          "a",
+          "en",
+          "el",
+          "is"
+        ],
+        "syllables": [
+          2,
+          2
+        ]
+      },
+      "family": [
+        "Reed",
+        "Thatcher",
+        "Brookes",
+        "Hale",
+        "Fenwick",
+        "Marsh",
+        "Ashby",
+        "Carrow"
+      ],
+      "titles": [
+        "Lady",
+        "Sir"
+      ],
+      "trades": [
+        "Cooper",
+        "Miller",
+        "Smith",
+        "Weaver",
+        "Tanner",
+        "Chandler"
+      ],
+      "nicknames": [
+        "Crow",
+        "Patches",
+        "Ashes",
+        "Copperless",
+        "Whistle"
+      ],
+      "forms": {
+        "commoner": [
+          "{given} {family}",
+          "{given} the {trade}",
+          "{given} of {place}"
+        ],
+        "noble": [
+          "{title} {given} of House {family}"
+        ],
+        "outcast": [
+          "{nickname}",
+          "{given} No-Kin"
+        ]
+      }
+    },
+    "hill": {
+      "name": "Hill folk",
+      "currency": "ring",
+      "sound": {
+        "onsets": [
+          "b",
+          "d",
+          "g",
+          "k",
+          "br",
+          "dr",
+          "gr",
+          "th"
+        ],
+        "vowels": [
+          "a",
+          "o",
+          "u"
+        ],
+        "codas": [
+          "",
+          "n",
+          "r",
+          "k",
+          "m"
+        ],
+        "endings": [
+          "in",
+          "ur",
+          "a",
+          "um"
+        ],
+        "syllables": [
+          1,
+          2
+        ]
+      },
+      "titles": [
+        "Thane",
+        "Elder"
+      ],
+      "trades": [
+        "Miner",
+        "Mason",
+        "Delver"
+      ],
+      "nicknames": [
+        "Stoneface",
+        "Old Grit",
+        "Ironjaw"
+      ],
+      "parent": "{parent}kin",
+      "forms": {
+        "commoner": [
+          "{given} {family}",
+          "{given} the {trade}"
+        ],
+        "noble": [
+          "{title} {given} of Clan {family}"
+        ],
+        "outcast": [
+          "{nickname}",
+          "{given} the Unclanned"
+        ]
+      }
+    },
+    "coast": {
+      "name": "Coast folk",
+      "currency": "pearl",
+      "sound": {
+        "onsets": [
+          "l",
+          "m",
+          "n",
+          "s",
+          "sh",
+          "v",
+          "y",
+          ""
+        ],
+        "vowels": [
+          "a",
+          "e",
+          "i",
+          "ae",
+          "ia"
+        ],
+        "codas": [
+          "",
+          "",
+          "l",
+          "n",
+          "s"
+        ],
+        "endings": [
+          "a",
+          "e",
+          "ys",
+          "iel"
+        ],
+        "syllables": [
+          2,
+          2
+        ]
+      },
+      "family": [
+        "Tidewell",
+        "Saltmere",
+        "Gullhaven",
+        "Deepwater",
+        "Shellby"
+      ],
+      "titles": [
+        "Harbourmaster",
+        "Warden"
+      ],
+      "trades": [
+        "Netmaker",
+        "Pilot",
+        "Diver"
+      ],
+      "nicknames": [
+        "Gull",
+        "Saltlip",
+        "Driftwood"
+      ],
+      "forms": {
+        "commoner": [
+          "{given} of {place}",
+          "{given} {family}",
+          "{given} the {trade}"
+        ],
+        "noble": [
+          "{title} {given} {family}"
+        ],
+        "outcast": [
+          "{nickname}"
+        ]
+      }
+    }
+  },
+  "terrains": {
+    "plains": {
+      "climate": "mild",
+      "goods": [
+        "grain",
+        "wool"
+      ]
+    },
+    "forest": {
+      "climate": "mild",
+      "goods": [
+        "timber",
+        "wool"
+      ]
+    },
+    "hills": {
+      "climate": "mild",
+      "goods": [
+        "ore",
+        "wool",
+        "grain"
+      ]
+    },
+    "mountain": {
+      "climate": "cold",
+      "goods": [
+        "ore",
+        "salt"
+      ],
+      "crossing": "pass"
+    },
+    "marsh": {
+      "climate": "mild",
+      "goods": [
+        "fish",
+        "salt"
+      ],
+      "crossing": "ford"
+    },
+    "desert": {
+      "climate": "hot",
+      "goods": [
+        "salt",
+        "ore"
+      ]
+    },
+    "water": {
+      "climate": "mild",
+      "goods": [
+        "fish"
+      ],
+      "crossing": "ferry",
+      "settleAs": "coast"
+    },
+    "coast": {
+      "climate": "mild",
+      "goods": [
+        "fish",
+        "salt"
+      ]
+    }
+  },
+  "regionTerrains": [
+    "plains",
+    "forest",
+    "hills",
+    "mountain",
+    "marsh",
+    "coast"
+  ],
+  "subregionTerrains": [
+    "plains",
+    "forest",
+    "hills",
+    "marsh",
+    "coast"
+  ],
+  "goods": [
+    {
+      "name": "grain",
+      "price": 10
+    },
+    {
+      "name": "timber",
+      "price": 12
+    },
+    {
+      "name": "ore",
+      "price": 20
+    },
+    {
+      "name": "fish",
+      "price": 8
+    },
+    {
+      "name": "wool",
+      "price": 14
+    },
+    {
+      "name": "salt",
+      "price": 25
+    },
+    {
+      "name": "tools",
+      "price": 40
+    },
+    {
+      "name": "cloth",
+      "price": 30
+    }
+  ],
+  "madeGoods": [
+    "tools",
+    "cloth"
+  ],
+  "festivalGoods": [
+    "cloth",
+    "salt"
+  ],
+  "weather": {
+    "kinds": {
+      "clear": {
+        "speed": 100,
+        "text": "the weather is clear"
+      },
+      "rain": {
+        "speed": 90,
+        "text": "rain is falling"
+      },
+      "fog": {
+        "speed": 85,
+        "text": "fog hangs over everything"
+      },
+      "storm": {
+        "speed": 60,
+        "text": "a storm is blowing"
+      },
+      "snow": {
+        "speed": 70,
+        "text": "snow is falling",
+        "climate": "cold"
+      },
+      "heatwave": {
+        "speed": 80,
+        "text": "the heat is oppressive",
+        "climate": "hot"
+      }
+    },
+    "tables": {
+      "mild": [
+        [
+          "clear",
+          50
+        ],
+        [
+          "rain",
+          25
+        ],
+        [
+          "fog",
+          15
+        ],
+        [
+          "storm",
+          10
+        ]
+      ],
+      "hot": [
+        [
+          "clear",
+          55
+        ],
+        [
+          "heatwave",
+          30
+        ],
+        [
+          "fog",
+          10
+        ],
+        [
+          "storm",
+          5
+        ]
+      ],
+      "cold": [
+        [
+          "clear",
+          35
+        ],
+        [
+          "snow",
+          40
+        ],
+        [
+          "fog",
+          10
+        ],
+        [
+          "storm",
+          15
+        ]
+      ]
+    },
+    "chillSeasons": [
+      "winter"
+    ]
+  },
+  "festivals": [
+    "Festival of Lanterns",
+    "Festival of First Furrow",
+    "Festival of Long Tables",
+    "Festival of Rivers",
+    "Festival of Ember",
+    "Festival of Bells",
+    "Festival of Ripening",
+    "Festival of Quiet Stars",
+    "Festival of Harvest Home",
+    "Festival of Mist"
+  ],
+  "eras": [
+    {
+      "name": "Dawn",
+      "until": 250
+    },
+    {
+      "name": "Rise",
+      "until": 500
+    },
+    {
+      "name": "Strife",
+      "until": 800
+    },
+    {
+      "name": "Recent",
+      "until": null
+    }
+  ],
+  "moon": [
+    "new moon",
+    "waxing crescent",
+    "first quarter",
+    "waxing gibbous",
+    "full moon",
+    "waning gibbous",
+    "last quarter",
+    "waning crescent"
+  ],
+  "signs": {
+    "shortage": "{good} is scarce",
+    "glut": "{good} is plentiful",
+    "caravan": "a caravan brought {good}",
+    "other": "{good} is changing"
+  },
+  "calendar": {
+    "months": [
+      "Frost",
+      "Thaw",
+      "Seed",
+      "Bloom",
+      "Sun",
+      "Gold",
+      "Harvest",
+      "Mist",
+      "Ember",
+      "Ash",
+      "Long Night",
+      "Wolf",
+      "Tide",
+      "Reed",
+      "Storm",
+      "Hearth"
+    ],
+    "weekdays": [
+      "Moonday",
+      "Tideday",
+      "Stoneday",
+      "Windday",
+      "Fireday",
+      "Starday",
+      "Oakday",
+      "Restday"
+    ],
+    "seasons": [
+      [
+        "Winter",
+        "Summer"
+      ],
+      [
+        "Winter",
+        "Spring",
+        "Autumn"
+      ],
+      [
+        "Winter",
+        "Spring",
+        "Summer",
+        "Autumn"
+      ]
+    ]
+  },
+  "places": {
+    "region": {
+      "role": "region"
+    },
+    "subregion": {
+      "role": "subregion"
+    },
+    "settlement": {
+      "role": "settlement"
+    },
+    "landmark": {
+      "role": "landmark"
+    }
+  },
+  "routes": {
+    "road": {
+      "roles": [
+        "road",
+        "join"
+      ],
+      "pace": 100,
+      "weather": 50
+    },
+    "trail": {
+      "roles": [
+        "local",
+        "pass"
+      ],
+      "pace": 125,
+      "weather": 100
+    },
+    "river": {
+      "roles": [
+        "river"
+      ],
+      "pace": 80,
+      "weather": 150
+    },
+    "sea": {
+      "roles": [
+        "sea"
+      ],
+      "pace": 60,
+      "weather": 200
+    }
+  },
+  "climates": {
+    "mild": {
+      "chillsTo": "cold"
+    },
+    "hot": {},
+    "cold": {}
+  },
+  "history": {
+    "founded": "founded",
+    "disaster": "disaster",
+    "rebuilt": "rebuilt",
+    "conflict": "conflict",
+    "war": "war",
+    "faith": "faith",
+    "migration": "migration"
+  },
+  "moons": {
+    "count": [
+      1,
+      3
+    ],
+    "names": [
+      "the Silver Moon",
+      "the Red Moon",
+      "the Wanderer"
+    ]
+  },
+  "lands": {
+    "continent": "continent",
+    "island": "island",
+    "sea": "sea",
+    "seaForms": [
+      "the {name} Sea",
+      "the Sea of {name}",
+      "the {name} Strait"
+    ]
+  },
+  "polities": {
+    "word": "kingdom",
+    "titles": [
+      "King",
+      "Duke",
+      "Margrave",
+      "Prince"
+    ],
+    "forms": [
+      "Kingdom of {name}",
+      "Duchy of {name}",
+      "the {name} March",
+      "Principality of {name}"
+    ]
+  },
+  "faiths": {
+    "word": "faith",
+    "clergy": "priest",
+    "forms": [
+      "the Church of {god}",
+      "the Way of {god}",
+      "the Covenant of {god}"
+    ],
+    "deities": [
+      "the Lantern-Bearer",
+      "the Sower",
+      "the Grey Judge",
+      "the Weaver",
+      "the Tide Mother",
+      "the Hearth Keeper"
+    ],
+    "principles": [
+      "the Open Hand",
+      "the Long Patience",
+      "the Quiet Flame",
+      "the Turning Year"
+    ],
+    "tenets": [
+      "mercy",
+      "honest weight",
+      "the hearth",
+      "silence at dusk",
+      "the stranger's due",
+      "a debt repaid",
+      "the first furrow",
+      "clean water",
+      "kept oaths",
+      "the dead remembered"
+    ],
+    "festivals": [
+      "Feast of {god}",
+      "{god}'s Day",
+      "the Vigil of {god}"
+    ]
+  },
+  "currencies": [
+    {
+      "id": "mark",
+      "name": "Marks",
+      "coins": [
+        {
+          "id": "b",
+          "name": "bit",
+          "worth": 1
+        },
+        {
+          "id": "g",
+          "name": "groat",
+          "worth": 10
+        },
+        {
+          "id": "m",
+          "name": "mark",
+          "worth": 100
+        }
+      ]
+    },
+    {
+      "id": "ring",
+      "name": "Hill rings",
+      "coins": [
+        {
+          "id": "c",
+          "name": "chip",
+          "worth": 1
+        },
+        {
+          "id": "r",
+          "name": "ring",
+          "worth": 20
+        }
+      ],
+      "rate": [
+        4,
+        5
+      ]
+    },
+    {
+      "id": "pearl",
+      "name": "Coast pearls",
+      "coins": [
+        {
+          "id": "s",
+          "name": "shell",
+          "worth": 1
+        },
+        {
+          "id": "p",
+          "name": "pearl",
+          "worth": 50
+        }
+      ],
+      "rate": [
+        2,
+        1
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"v":1,"seq":30,"files":[{"path":"rules/haggle.md","before":"---\nbardo: rule\nid: haggle\nstatus: draft\nroll: 2d6+CHARM\nbands:\n  - 10+: deal\n  - 7-9: deal at a cost\n  - -6: no deal\n---\n\n# haggle\n\nHaggle when a price matters: roll 2d6 and add Charm.\n","after":"39e7fe41fc24d2024d2ed72c7676a6ed6a83c88ea87f9195c072db7ed57703aa"}]}

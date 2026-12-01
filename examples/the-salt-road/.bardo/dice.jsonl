@@ -1,0 +1,1 @@
+{"v":1,"type":"roll","id":"r-40","seq":40,"ts":"2026-11-20T11:40:00.000Z","minute":480,"expr":"2d6+CHARM","who":"pell","reason":"Pell haggles with the salt seller","check":"haggle","terms":[{"kind":"dice","sign":1,"notation":"2d6","dice":[3,3],"kept":[0,1],"value":6},{"kind":"stat","sign":1,"name":"CHARM","value":1}],"total":7,"band":"deal at a cost","secretStat":false}
