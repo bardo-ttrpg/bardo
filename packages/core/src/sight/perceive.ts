@@ -16,6 +16,12 @@ import {
 import { beliefOf, believedFacts, type factHistory } from "../commands/set.ts";
 import type { Exit } from "../entity/entityFile.ts";
 import { quantityOf } from "../entity/entityFile.ts";
+import {
+  contentsOf,
+  MAX_NESTING,
+  thingValue,
+  VALUE_KEY,
+} from "../entity/inventory.ts";
 import { PROFILE_FIELDS } from "../entity/profile.ts";
 import { isRefusal } from "../errors.ts";
 import { DEFEATED } from "../fight/tracker.ts";
@@ -23,6 +29,7 @@ import { seenViewCount, viewCount } from "../fight/viewCount.ts";
 import {
   type Claim,
   claimedStamp,
+  knowsSecret,
   nameStamp,
   visibleClaims,
 } from "../knowledge/knowledge.ts";
@@ -1060,11 +1067,50 @@ export function perceiveHeld(
  */
 export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
   const { config, entities } = world;
-  const ref = (e: Entity): PresentRef => ({
-    id: e.header.id,
-    kind: e.header.kind,
-    ...(quantityOf(e.header) > 1 ? { stackSize: quantityOf(e.header) } : {}),
-  });
+  const ref = (e: Entity, depth = 0): PresentRef => {
+    const inside =
+      e.header.kind === "thing" && depth < MAX_NESTING
+        ? contentsOf(e.header.id, entities).filter((x) =>
+            perceivedBy(lens.viewers, x, entities, config.party),
+          )
+        : [];
+    return {
+      id: e.header.id,
+      kind: e.header.kind,
+      ...(quantityOf(e.header) > 1 ? { stackSize: quantityOf(e.header) } : {}),
+      ...(inside.length
+        ? { contents: inside.map((x) => ref(x, depth + 1)) }
+        : {}),
+    };
+  };
+  // a thing the view's character carries, as its sheet shows it: worn, and its value
+  const carried = (e: Entity, depth = 0): PresentRef => {
+    const base = ref(e, depth);
+    const value = thingValue(
+      e,
+      false,
+      () => believedFacts(e, lens.viewers, world.facts, world.claims),
+      (v) =>
+        lens.viewers.some((w) =>
+          knowsSecret(world.claims, w, e.header.id, VALUE_KEY, String(v)),
+        ),
+    );
+    const inside =
+      depth < MAX_NESTING
+        ? contentsOf(e.header.id, entities)
+            .filter((x) => perceivedBy(lens.viewers, x, entities, config.party))
+            .map((x) => carried(x, depth + 1))
+        : [];
+    const { contents: _c, ...rest } = base;
+    return {
+      ...rest,
+      ...(inside.length ? { contents: inside } : {}),
+      ...(e.header.equipped !== undefined
+        ? { equipped: e.header.equipped }
+        : {}),
+      ...(value === undefined ? {} : { value }),
+    };
+  };
   const text = (body: string) => lens.tokenize(stripGmOnly(body).trim());
   const held = (e: Entity) => perceiveHeld(world, lens, e);
   const ways = wayKnowledge(world.claims, lens.viewers);
@@ -1129,7 +1175,7 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
             ...held(e),
           };
         }),
-      things: here.filter((e) => e.header.kind === "thing").map(ref),
+      things: here.filter((e) => e.header.kind === "thing").map((e) => ref(e)),
     };
   };
   const party = config.party.map((id) => {
@@ -1199,7 +1245,7 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
       carrying: [...entities.values()]
         .filter((e) => e.header.kind === "thing" && e.header.at === id)
         .sort(byId)
-        .map(ref),
+        .map((e) => carried(e)),
       ...(config.party.includes(id) && me.header.profile
         ? {
             profile: Object.fromEntries(

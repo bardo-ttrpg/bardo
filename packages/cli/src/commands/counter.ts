@@ -10,6 +10,8 @@ import {
   conditionWords,
   counterView,
   counterWarnings,
+  currenciesOf,
+  DEFAULT_PACK,
   decideCondition,
   decideCounter,
   defaultEngine,
@@ -41,6 +43,7 @@ import {
   unseenText,
 } from "./shared.ts";
 import { endedLines } from "./time.ts";
+import { packOf } from "./worldLines.ts";
 
 const entityArg = Argument.String("id").pipe(
   Argument.withDescription("The character, NPC, place or thing"),
@@ -105,7 +108,7 @@ export const counterReply = (
             : !gm
               ? `${d.name}: ${d.counter} ${d.before} -> ${d.after} (a secret counter: its value is not shown; bardo scene --gm --as ${id} shows it, never to the player)`
               : `${d.name}: ${d.counter} ${typeof d.delta === "number" ? `${d.delta >= 0 ? "+" : ""}${d.delta}` : d.setValue ? "set" : "changed"}`
-        }.${d.defeated ? ` ${d.name} is defeated and out of the fight.` : ""}${endedLines(
+        }.${d.defeated ? ` ${d.name} is defeated and out of the fight.` : ""}${d.broke ? ` ${d.name} is now broken.` : d.mended ? ` ${d.name} is no longer broken.` : ""}${endedLines(
           d,
         )
           .map((l) => `\n${l}`)
@@ -137,6 +140,9 @@ export const counter = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar } = yield* calendarOf(store);
+        const pack = isModuleOn(config, "economy")
+          ? yield* packOf(store)
+          : DEFAULT_PACK;
         const r = yield* store.commit((ctx) =>
           decideCounter(
             {
@@ -153,6 +159,10 @@ export const counter = Command.make(
               party: config.party,
               entities: map,
               calendar,
+              items: isModuleOn(config, "items"),
+              ...(isModuleOn(config, "economy")
+                ? { currencies: currenciesOf(pack).map((c) => c.id) }
+                : {}),
             },
             ctx,
           ),

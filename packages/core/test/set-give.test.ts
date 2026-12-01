@@ -649,16 +649,16 @@ describe("bardo give", () => {
       witnesses: ["hollis", "wren"],
     });
   });
-  it("--count splits a stack into a new thing with a derived id, or joins the one identical stack there", () => {
+  it("--count splits a stack into a new thing with an id from its event (review m13 P2-2), or joins the one identical stack there", () => {
     const p = ok(give({ count: 2 }));
     expect(header(p, 0)).toMatchObject({
       id: "torch",
       quantity: 3,
       at: "wren",
     });
-    expect(p.changes[1]?.path).toBe("things/torch-2.md");
+    expect(p.changes[1]?.path).toBe("things/torch-e2.md");
     expect(header(p, 1)).toMatchObject({
-      id: "torch-2",
+      id: "torch-e2",
       quantity: 2,
       at: "hollis",
     });
@@ -685,7 +685,7 @@ describe("bardo give", () => {
       header: { ...theirs.header, id: "torch-8" },
     });
     expect(ok(give({ count: 2 }, w)).output).toMatchObject({
-      id: "torch-2",
+      id: "torch-e2",
       merged: false,
     });
   });

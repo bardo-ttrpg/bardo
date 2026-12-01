@@ -22,10 +22,14 @@ Who perceives what is decided as people stand at the event's minute, routines in
 - A **thing lying at a place**: those there.
 - A **thing a party character carries** (in hand, or inside something they hold): those where that character stands, and the character.
 - A **thing anyone else carries**, at any depth: that carrier alone. Nobody sees into an NPC's pack.
-- A **thing inside something lying at a place**, or in no place: nobody.
+- A **container** is a thing with a capacity. It is **closed** while it has the condition `closed` (`bardo condition chest add closed`; `remove closed` opens it). A **thing inside a closed container**, at any depth: its carrier alone, or nobody when the container lies at a place. Opening it is a condition change those there see, and from then on they perceive what it holds.
+- A **thing inside open containers lying at a place**: those there.
+- A **thing inside something else lying at a place** (a thing with no capacity holding others, as an older campaign nested them by hand), or in no place: nobody.
 - Passing through a place in the middle of a journey is not being there.
 
 Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `condition amulet add glowing` reaches Hollis alone; no party view shows it.
+
+Example: Wren's backpack is closed, with a letter inside. Tamsin, beside her, perceives the backpack but not the letter; Wren's own sheet lists it. A give into or out of a container is seen by those who perceive where the thing was and the container, as any give is.
 
 ## Events in front of a viewer, and out of sight
 
@@ -74,6 +78,22 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
   - `record` text, to its witnesses;
   - `learn` facts and beliefs, in the learner's own view.
 - Public text is still redacted: a hidden name in it reads as its shown-as, and a secret value as `[hidden]`, until the view learns it.
+
+## Things a character carries
+
+- A sheet lists what its character carries, with what lies inside each container they perceive (a closed one's too: they carry it), what is equipped and in which slot, each thing's conditions as the view believes them, and a thing's **value** only as the view knows it: an open `value` fact it saw set, or a secret value one of its characters learned. A `--gm` value is a secret change, as any fact's.
+- `bardo thing <id>` lists the lines of the events the view saw that name the thing: who held it and where it went, as it read them then. A thing the view never saw and does not perceive reads as an id nothing has.
+
+## Money
+
+- A **purse** is counters (`purse.<currency>`), under the rule for counters: a party character's are the party's, an NPC's the GM's. `bardo purse` of an NPC in a player view says it is not the party's to know, whatever it holds.
+- A **payment** (`pay`) is seen by those who perceive the payer or the payee. One of the two the view did not perceive reads `someone` (`someone paid Hollis 1g (Marks) [forced]`), and is made known to no one. Its `--reason` is the GM's, but where a party character pays or is paid.
+- A **trade** (`buy`, `sell`) is seen by those who perceive the trader. The goods' stack is a thing like any other; a stack sold whole lies in no place.
+- **Market prices** in a player view (`bardo market`) are those of the markets its characters stand at, today; and of the markets they went to (the visits of their sights) or were told of (a claim about the place), at the minute of that sight. The prices are worked out from the world's files at that minute when the view is read, so an edit to the world files since changes them; nothing a `--gm` command does reaches them.
+- **Items rolled** (`item roll`) are seen by those who perceive the one who gets the item, or the place it lies at, who learn its rarity and value as facts; a `--gm` one by nobody, and it never goes to a party character. A thing worn to **broken** is a condition, seen by those who perceive the thing: a thing lying where the party stands that breaks reads `Club is now broken`, with no counter, as a defeat does; a thing an NPC carries is perceived by its carrier alone, so its wear shows to nobody else. An NPC equipping a thing in front of the party is seen, the thing named, but the party does not perceive the thing afterwards, as any thing an NPC carries.
+- **Lines of gear and money** (`give`, `equip`, `buy`, `sell`, `item roll`, `pay`) are built from what the view perceived, never from the GM's summary: a container a give came out of or went into is named only when one of the view's characters perceived it then (otherwise the thing went `away`), and a payer or payee it did not perceive reads `someone`.
+- **Ids Bardo makes** (a split stack, a bought stack, a rolled item, a clock with no `--id`) are the name and the making event, `torch-e12`: they depend on the event alone, never on which ids are taken, so they tell no view of an entity it cannot see. The GM's own ids never end so (`add` and `clock add` refuse `-e<number>`).
+- **Refusals** never print what an NPC holds: `NOT_ENOUGH_MONEY` gives the gap only for a party character's purse (and in `--gm-reply`), `CONTAINER_FULL` never says how much a container holds now, and `SLOT_TAKEN` names what is worn only for a party character.
 
 ## Speech in a language
 

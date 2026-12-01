@@ -1,3 +1,4 @@
+import { BROKEN } from "../entity/inventory.ts";
 import { DEFEATED } from "../fight/tracker.ts";
 import { isRecord } from "../guards.ts";
 import { rollPerceives } from "./perceived.ts";
@@ -81,6 +82,19 @@ export function counterEventChanges(d: Data): HeldChange[] {
             key: DEFEATED,
             before: false,
             after: true,
+            witnesses: ids(d.present ?? d.witnesses),
+          },
+        ]
+      : []),
+    // a thing worn down to broken, or mended (the items module)
+    ...(d.broke === true || d.mended === true
+      ? [
+          {
+            kind: "condition" as const,
+            holder,
+            key: BROKEN,
+            before: d.mended === true,
+            after: d.broke === true,
             witnesses: ids(d.present ?? d.witnesses),
           },
         ]

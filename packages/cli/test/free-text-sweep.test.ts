@@ -257,6 +257,39 @@ const NO_FREE_TEXT: readonly string[] = [
   "player remove <name>",
   "handout <player>",
   "handout --file",
+  // M13: containers, equipment and a thing's history name ids and slots
+  "give --into",
+  "give --out-of",
+  "equip <character>",
+  "equip <thing>",
+  "equip --slot",
+  "unequip <character>",
+  "unequip <thing>",
+  "thing <id>",
+  "thing --as",
+  // M13: the items module names a table and where the item goes
+  "item roll <table>",
+  "item roll --to",
+  "item roll --at",
+  // M13: the economy module names people, amounts, currencies, goods and markets
+  "purse <character>",
+  "purse --as",
+  "pay <from>",
+  "pay <to>",
+  "pay <amount>",
+  "pay <currency>",
+  "buy <character>",
+  "buy --at",
+  "buy --price",
+  "buy --in",
+  "sell <character>",
+  "sell <good>",
+  "sell --at",
+  "sell --price",
+  "sell --in",
+  "market <settlement>",
+  "market --to",
+  "market --as",
   // M14: exploration names places, characters, kinds of weather, spans and a picture's file
   "exit <from>",
   "exit <to>",
@@ -276,6 +309,8 @@ const NO_FREE_TEXT: readonly string[] = [
 
 /** Text the party may read by design, each with why. Some are also swept, in their GM-only form. */
 const PUBLIC: Readonly<Record<string, string>> = {
+  "buy <good>":
+    "what a character buys: those who see the purchase see the good, as they see a thing given",
   "discover --reason":
     "a party character's own discovery shows the reason, as their own move does; an NPC's is swept",
   "init --name": "the campaign's name, chosen with the player",
@@ -572,6 +607,38 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
       name: "the end of a far fight",
       before: [["fight", "start", "orla", "vask", "--order", "orla,vask"]],
       args: ["fight", "end", "--note", "<T>"],
+    },
+  ],
+  "pay --reason": [
+    {
+      name: "an NPC paid by force from afar: the party sees the payee, not the reason",
+      seen: true,
+      before: [
+        ["module", "on", "economy"],
+        ["counter", "hollis", "purse.mark", "=50"],
+        ["add", "npc", "Far Merchant", "--id", "merchant", "--at", "old-mill"],
+      ],
+      args: [
+        "pay",
+        "hollis",
+        "merchant",
+        "5",
+        "mark",
+        "--force",
+        "--reason",
+        "<T>",
+      ],
+    },
+  ],
+  "item roll --reason": [
+    {
+      name: "an NPC's item roll in front of the party: the item shows, the reason does not",
+      seen: true,
+      before: [
+        ["module", "on", "items"],
+        ["table", "add", "loot", "--from", "starter:items-gear"],
+      ],
+      args: ["item", "roll", "loot", "--to", "hollis", "--reason", "<T>"],
     },
   ],
   "xp --reason": [

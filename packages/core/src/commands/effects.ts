@@ -7,6 +7,12 @@ import {
   statNames,
 } from "../dice/expr.ts";
 import { type EntityHeader, MAX_CONDITIONS } from "../entity/entityFile.ts";
+import {
+  BROKEN,
+  DURABILITY,
+  wear,
+  woreConditions,
+} from "../entity/inventory.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { dueOutOfFight, roundsRefusal } from "../fight/roundsHolder.ts";
 import {
@@ -71,6 +77,8 @@ export interface EffectWorld {
   readonly calendar?: CalendarDef | null;
   /** A --gm check: it may not take anyone out of the running fight, which every view shows. */
   readonly gm?: boolean;
+  /** The items module is on: a thing's durability stays within its maximum, and at 0 it is broken. */
+  readonly items?: boolean;
 }
 
 /** One effect as it was applied. */
@@ -470,7 +478,17 @@ export function applyEffects(
         ...(roll.gm || secret ? { gm: true as const } : {}),
       });
     }
-    headers.set(id, { ...h, counters: { ...h.counters, [a.counter]: after } });
+    // worn down to broken, or mended, by the rule (the items module): a condition, as an
+    // effect's is, in the truth and the party's world alike (a --gm check's in the truth alone)
+    const worn = world.items
+      ? wear(h, a.counter, after)
+      : { after, broke: false, mended: false };
+    after = worn.after;
+    headers.set(id, {
+      ...h,
+      counters: { ...h.counters, [a.counter]: after },
+      conditions: woreConditions(h.conditions, worn),
+    });
     applied.push({
       kind: "counter",
       band: e.band,
@@ -485,6 +503,33 @@ export function applyEffects(
       party: partyHolder(id, world.entities, world.party ?? []) !== null,
       setValue: c.kind === "set",
     });
+    if (worn.broke || worn.mended) {
+      const op = worn.broke ? "add" : "remove";
+      const truthBefore = truthLayer(h.conditions, timers, id, BROKEN);
+      const shownBefore = shownLayer(
+        { timers, masks },
+        h.conditions,
+        id,
+        BROKEN,
+      );
+      const truth = effectStep(truthBefore, op, null);
+      const shown = roll.gm ? shownBefore : effectStep(shownBefore, op, null);
+      timers = withTimer(timers, id, BROKEN, truth);
+      masks = withMask(masks, id, BROKEN, shown, truth);
+      applied.push({
+        kind: "condition",
+        band: e.band,
+        who: id,
+        effect: `${DURABILITY} ${after}: ${op === "add" ? "" : "no longer "}${BROKEN}`,
+        condition: BROKEN,
+        op,
+        lasts: null,
+        changed: true,
+        ...(!roll.gm && shownBefore.held !== truthBefore.held
+          ? { shownHad: shownBefore.held }
+          : {}),
+      });
+    }
   }
   const touched = [...headers.keys()];
   const defeat = defeatAfter(

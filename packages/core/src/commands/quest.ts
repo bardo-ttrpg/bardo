@@ -1,5 +1,5 @@
 import type { CampaignConfig } from "../campaign/config.ts";
-import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { isRefusal, madeIdTaken, type Refusal, refuse } from "../errors.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import type { EngineState } from "../state.ts";
 import {
@@ -185,8 +185,10 @@ export function decideQuestAdd(
       `Quest ${main.id} is the open main quest; there is one at a time.`,
       "Close it first (bardo quest close <id> --done|--failed|--abandoned), or add this one as a side quest.",
     );
+  const id = questId(ctx.seq);
+  if (world.quests.some((x) => x.id === id)) return madeIdTaken(id);
   const q: Quest = {
-    id: questId(ctx.seq, new Set(world.quests.map((x) => x.id))),
+    id,
     title: input.title,
     kind,
     status: "open",

@@ -115,6 +115,7 @@ export const DEFAULT_PACK: WorldPack = {
   peoples: {
     lowland: {
       name: "Lowland folk",
+      currency: "mark",
       sound: {
         onsets: ["b", "d", "g", "l", "m", "n", "r", "s", "t", "v", "th", ""],
         vowels: ["a", "e", "i", "o"],
@@ -147,6 +148,7 @@ export const DEFAULT_PACK: WorldPack = {
     },
     hill: {
       name: "Hill folk",
+      currency: "ring",
       sound: {
         onsets: ["b", "d", "g", "k", "br", "dr", "gr", "th"],
         vowels: ["a", "o", "u"],
@@ -166,6 +168,7 @@ export const DEFAULT_PACK: WorldPack = {
     },
     coast: {
       name: "Coast folk",
+      currency: "pearl",
       sound: {
         onsets: ["l", "m", "n", "s", "sh", "v", "y", ""],
         vowels: ["a", "e", "i", "ae", "ia"],
@@ -275,6 +278,36 @@ export const DEFAULT_PACK: WorldPack = {
     seasons: SEASONS,
   },
   ...FANTASY_STRUCTURE,
+  // Bardo's own money, written for it: marks in the lowlands, rings in the hills, pearls on the coast
+  currencies: [
+    {
+      id: "mark",
+      name: "Marks",
+      coins: [
+        { id: "b", name: "bit", worth: 1 },
+        { id: "g", name: "groat", worth: 10 },
+        { id: "m", name: "mark", worth: 100 },
+      ],
+    },
+    {
+      id: "ring",
+      name: "Hill rings",
+      coins: [
+        { id: "c", name: "chip", worth: 1 },
+        { id: "r", name: "ring", worth: 20 },
+      ],
+      rate: [4, 5],
+    },
+    {
+      id: "pearl",
+      name: "Coast pearls",
+      coins: [
+        { id: "s", name: "shell", worth: 1 },
+        { id: "p", name: "pearl", worth: 50 },
+      ],
+      rate: [2, 1],
+    },
+  ],
 };
 
 const NUMBERS = [
@@ -488,6 +521,22 @@ export const NEUTRAL_PACK: WorldPack = {
     ],
     festivals: ["{god} Day", "the Day of {god}", "the {god} Week"],
   },
+  currencies: [
+    {
+      id: "credit",
+      name: "Credits",
+      coins: [
+        { id: "u", name: "unit", worth: 1 },
+        { id: "cr", name: "credit", worth: 100 },
+      ],
+    },
+    {
+      id: "token",
+      name: "Tokens",
+      coins: [{ id: "t", name: "token", worth: 1 }],
+      rate: [1, 25],
+    },
+  ],
 };
 
 const CYCLES = [
@@ -801,6 +850,17 @@ export const STARFARING_PACK: WorldPack = {
     ],
     festivals: ["Feast of {god}", "{god}'s Watch", "the Vigil of {god}"],
   },
+  // M13's currencies: credits, a stand-in name for the setting's money (adapt it with the pack)
+  currencies: [
+    {
+      id: "credit",
+      name: "Credits",
+      coins: [
+        { id: "cr", name: "credit", worth: 1 },
+        { id: "kc", name: "kilocredit", worth: 1000 },
+      ],
+    },
+  ],
 };
 
 export const BUILT_IN_PACKS: Readonly<Record<string, WorldPack>> = {

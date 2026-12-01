@@ -1,4 +1,5 @@
 import type { Defeat } from "../campaign/config.ts";
+import { currencyOfKey } from "../economy/currency.ts";
 import {
   CONDITION,
   isManagedKey,
@@ -6,6 +7,13 @@ import {
   serializeEntityFile,
   validKey,
 } from "../entity/entityFile.ts";
+import {
+  BROKEN,
+  CLOSED,
+  isContainer,
+  wear,
+  woreConditions,
+} from "../entity/inventory.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
 import { dueOutOfFight, roundsRefusal } from "../fight/roundsHolder.ts";
 import { DEFEATED, defeatAfter, oneSideLeft } from "../fight/tracker.ts";
@@ -67,6 +75,9 @@ export interface CounterOutput {
   readonly defeated?: true;
   /** The durations in rounds that defeat ended, and who saw each end. */
   readonly ended?: readonly EndedSeen[];
+  /** A thing worn down to broken by it, or mended (the items module): those there saw it. */
+  readonly broke?: true;
+  readonly mended?: true;
 }
 
 /**
@@ -106,13 +117,15 @@ export function counterView(
             atOrBelowZero: null,
           }
         : { before };
-  const defeated =
-    o.defeated && (!player || present.some((p) => lens.viewers.includes(p)));
-  const { defeated: _d, ...shown } = rest;
+  const there = !player || present.some((p) => lens.viewers.includes(p));
+  const defeated = o.defeated && there;
+  const { defeated: _d, broke, mended, ...shown } = rest;
   return {
     ...shown,
     ...values,
     ...(defeated ? { defeated: true as const } : {}),
+    ...(broke && there ? { broke } : {}),
+    ...(mended && there ? { mended } : {}),
     ...(ended.length ? { ended } : {}),
     id: who.id,
     name: who.name,
@@ -207,6 +220,10 @@ export function decideCounter(
     /** Who is where, for who sees a defeat; the entity alone when absent. */
     readonly entities?: ReadonlyMap<string, Entity>;
     readonly calendar?: CalendarDef | null;
+    /** The items module is on: a thing's durability stays within its maximum, and at 0 it is broken. */
+    readonly items?: boolean;
+    /** The economy module is on: the pack's currency ids, which a purse counter must name. */
+    readonly currencies?: readonly string[];
   },
   ctx: CommitContext,
 ): Plan<CounterOutput> | Refusal {
@@ -240,8 +257,26 @@ export function decideCounter(
       `${e.header.id} has no counter “${name}”.`,
       `Set it first: bardo counter ${e.header.id} ${name} =<value>.`,
     );
-  const after =
+  const raw =
     sign === "=" || before === null ? n : before + (sign === "+" ? n : -n);
+  const worn = world.items
+    ? wear(e.header, name, raw)
+    : { after: raw, broke: false, mended: false };
+  const after = worn.after;
+  // a purse holds an amount of a currency of the pack, never less than nothing (review m13 P3-4)
+  const currency = currencyOfKey(name);
+  if (world.currencies && currency !== null) {
+    if (!world.currencies.includes(currency))
+      return refuse(
+        "UNKNOWN_CURRENCY",
+        `The world pack names no currency “${currency}”: ${world.currencies.join(", ")}.`,
+      );
+    if (after < 0)
+      return refuse(
+        "NOT_ENOUGH_MONEY",
+        "A purse never holds less than nothing: that change would take it below 0.",
+      );
+  }
   if (Math.abs(after) > MAX_COUNTER)
     return refuse(
       "USAGE",
@@ -252,12 +287,12 @@ export function decideCounter(
     { id: e.header.id, counter: name, before, after },
   ]);
   const defeated = out.defeated.length > 0;
+  const worn_ = woreConditions(e.header.conditions, worn);
   const header = {
     ...e.header,
     counters: { ...e.header.counters, [name]: after },
-    ...(defeated && !e.header.conditions.includes(DEFEATED)
-      ? { conditions: [...e.header.conditions, DEFEATED] }
-      : {}),
+    conditions:
+      defeated && !worn_.includes(DEFEATED) ? [...worn_, DEFEATED] : worn_,
   };
   const secret = isSecretCounter(e.header, name);
   const warnings: Warning[] = [];
@@ -305,7 +340,13 @@ export function decideCounter(
         world.party ?? [],
       )
     : [];
-  const shown = `${e.header.name}: ${counterChangeText(name, before, after, secret)}${why}${defeated ? `; ${e.header.name} is defeated and out of the fight` : ""}`;
+  const shown = `${e.header.name}: ${counterChangeText(name, before, after, secret)}${why}${defeated ? `; ${e.header.name} is defeated and out of the fight` : ""}${
+    worn.broke
+      ? `; ${e.header.name} is now ${BROKEN}`
+      : worn.mended
+        ? `; ${e.header.name} is no longer ${BROKEN}`
+        : ""
+  }`;
   return plan({
     command: "counter",
     summary: `${shown}${endedSummary(ended, (id) => entities.get(id)?.header.name ?? id)}`,
@@ -320,6 +361,8 @@ export function decideCounter(
       ...(secret ? { secret: true } : {}),
       present,
       ...(defeated ? { defeated: true } : {}),
+      ...(worn.broke ? { broke: true } : {}),
+      ...(worn.mended ? { mended: true } : {}),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
     },
     changes: done ? done.changes : [change],
@@ -349,6 +392,8 @@ export function decideCounter(
       present,
       ...(defeated ? { defeated: true as const } : {}),
       ...(ended.length ? { ended } : {}),
+      ...(worn.broke ? { broke: true as const } : {}),
+      ...(worn.mended ? { mended: true as const } : {}),
     },
     warnings,
   });
@@ -512,6 +557,8 @@ export function decideCondition(
       name,
       ...(lasts !== null && input.op === "add" ? { lasts } : {}),
       had: has,
+      // a container's closed or open: building the scene, as add is (review m13 P2-4)
+      ...(name === CLOSED && isContainer(e) ? { container: true } : {}),
       // what the party's world had, where a --gm change left the truth otherwise
       ...(shownBefore.held !== has ? { shownHad: shownBefore.held } : {}),
       witnesses: present,

@@ -63,6 +63,10 @@ export type EntityHeader = {
   hidden?: true;
   /** A thing's count, when it is more than one (a stack: "3 torches"). */
   quantity?: number;
+  /** A container: how many things it holds, a stack counting by its quantity (inventory.ts). */
+  capacity?: number;
+  /** A thing worn or held ready by the one who carries it: the slot it is in, or true for none. */
+  equipped?: string | true;
   exits: Exit[];
   routine?: RoutineText;
   /** How the GM plays them (a party character's: how the player plays them): profile.ts. */
@@ -109,6 +113,8 @@ export const MAX_QUANTITY = 1_000_000;
 export const quantityOf = (h: Pick<EntityHeader, "quantity">) =>
   h.quantity ?? 1;
 export const CONDITION = /^[a-z][a-z0-9_-]{0,39}$/;
+/** The most things a container holds. */
+export const MAX_CAPACITY = 1_000_000;
 const MAX_MINUTES = 100_000;
 
 const reserved =
@@ -156,6 +162,24 @@ const INVISIBLE_HINT =
   "holds a control or invisible character (such as a zero-width space, a bidi control or a soft hyphen). Retype it without one.";
 const refuseInvisible = (field: string, line: number) =>
   fail("INVISIBLE_CHARACTER", `${field} ${INVISIBLE_HINT}`, line);
+
+/** A `capacity:` value this Bardo reads: a whole number from 1; null for any other. */
+const capacityOf = (value: string): number | null =>
+  /^\d{1,7}$/.test(value) && Number(value) >= 1 && Number(value) <= MAX_CAPACITY
+    ? Number(value)
+    : null;
+
+/** An `equipped:` value this Bardo reads: true, or a quoted slot name; null for any other. */
+const equippedOf = (value: string): string | true | null => {
+  if (value === "true") return true;
+  if (!value.startsWith('"')) return null;
+  try {
+    const v: unknown = JSON.parse(value);
+    return typeof v === "string" && CONDITION.test(v) ? v : null;
+  } catch {
+    return null;
+  }
+};
 
 export const quote = (value: Scalar) =>
   typeof value === "string" ? JSON.stringify(value) : String(value);
@@ -475,6 +499,24 @@ export function parseEntityFile(text: string): {
         else header.quantity = 1;
         break;
       }
+      case "capacity":
+      case "equipped": {
+        // an older Bardo kept such a line as an unknown one: one this Bardo does not read as its
+        // own stays as it was
+        const read = key === "capacity" ? capacityOf(value) : equippedOf(value);
+        if (
+          read === null ||
+          header[key] !== undefined ||
+          (kindSeen && header.kind !== "thing")
+        ) {
+          header.extra.push(rawLine);
+          block = "extra";
+          break;
+        }
+        if (key === "capacity") header.capacity = read as number;
+        else header.equipped = read as string | true;
+        break;
+      }
       case "pinned":
         if (value !== "true")
           fail("BAD_VALUE", "pinned: is true or left out.", line);
@@ -556,6 +598,15 @@ export function parseEntityFile(text: string): {
   if (header.quantity !== undefined && header.kind !== "thing")
     fail("BAD_VALUE", "Only things have a quantity:.");
   if (header.quantity === 1) delete header.quantity;
+  if (header.kind !== "thing") {
+    // only a thing holds things or is worn: another kind's line is an older Bardo's unknown one
+    if (header.capacity !== undefined)
+      header.extra.push(`capacity: ${header.capacity}`);
+    if (header.equipped !== undefined)
+      header.extra.push(`equipped: ${quote(header.equipped)}`);
+    delete header.capacity;
+    delete header.equipped;
+  }
   if (header.hidden && header.kind !== "place") {
     delete header.hidden;
     header.extra.push("hidden: true");
@@ -588,6 +639,9 @@ export function serializeEntityFile(
   if (header.hidden) lines.push("hidden: true");
   if (header.quantity !== undefined && header.quantity > 1)
     lines.push(`quantity: ${header.quantity}`);
+  if (header.capacity !== undefined) lines.push(`capacity: ${header.capacity}`);
+  if (header.equipped !== undefined)
+    lines.push(`equipped: ${quote(header.equipped)}`);
   if (header.exits.length) {
     lines.push("exits:");
     for (const e of header.exits) lines.push(exitLine(e));

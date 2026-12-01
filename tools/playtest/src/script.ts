@@ -116,6 +116,12 @@ export interface AssertConfig {
    */
   readonly deepWorld?: { readonly starfaring: string };
   /**
+   * Gear, items and money (M13): the purses balance, each bought stack exists, a thing worn to 0
+   * shows broken, a closed container's contents out of the party's reach stay out of every player
+   * view, and the script's goals were played.
+   */
+  readonly economy?: boolean;
+  /**
    * Languages (M17): speech in a tongue no party member speaks leaves its words out of every
    * player view, speech in one a party member has learned shows them, and each lexicon is the
    * one its seed and people give.
@@ -174,6 +180,7 @@ const ASSERT_KEYS = new Set([
   "people",
   "players",
   "deepWorld",
+  "economy",
   "languages",
   "explore",
   "encounters",

@@ -258,6 +258,51 @@ const SWEEP: Readonly<Record<string, Case>> = {
     before: [["add", "thing", "Sickle", "--id", "sickle", "--at", "wren"]],
     args: ["give", "sickle", "--to", "hollis"],
   },
+  "equip --gm-reply": {
+    kind: "reply",
+    before: [["add", "thing", "Club", "--id", "club", "--at", "hollis"]],
+    args: ["equip", "hollis", "club", "--slot", "hand"],
+  },
+  "unequip --gm-reply": {
+    kind: "reply",
+    before: [
+      ["add", "thing", "Club", "--id", "club", "--at", "hollis"],
+      ["equip", "hollis", "club"],
+    ],
+    args: ["unequip", "hollis", "club"],
+  },
+  "item roll --gm": {
+    kind: "hidden",
+    args: [
+      "item",
+      "roll",
+      "loot",
+      "--at",
+      "old-mill",
+      "--gm",
+      "--reason",
+      "peek",
+    ],
+  },
+  "item roll --gm-reply": {
+    kind: "reply",
+    args: ["item", "roll", "loot", "--to", "hollis", "--reason", "loot"],
+  },
+  "pay --gm-reply": {
+    kind: "reply",
+    args: ["pay", "hollis", "wren", "5", "mark"],
+  },
+  "buy --gm-reply": {
+    kind: "reply",
+    args: ["buy", "hollis", "ale", "--price", "3"],
+  },
+  "sell --gm-reply": {
+    kind: "reply",
+    before: [["buy", "hollis", "ale", "--price", "3"]],
+    args: ["sell", "hollis", "ale", "--price", "2"],
+  },
+  "purse --gm": { kind: "view", args: ["purse", "hollis", "--gm"] },
+  "market --gm": { kind: "view", args: ["market", "--gm"] },
   "counter --gm-reply": {
     kind: "reply",
     args: ["counter", "hollis", "hp", "=3"],
@@ -298,6 +343,7 @@ const SWEEP: Readonly<Record<string, Case>> = {
     args: ["fight"],
   },
   "brief --gm": { kind: "view", args: ["brief", "--gm"] },
+  "thing --gm": { kind: "view", args: ["thing", "brass-key", "--gm"] },
   "search --gm": { kind: "view", args: ["search", "sickle", "--gm"] },
   "session --gm": { kind: "view", args: ["session", "--gm"] },
   "session draft --gm": { kind: "view", args: ["session", "draft", "--gm"] },
@@ -530,6 +576,12 @@ const play = async (between: readonly (readonly string[])[]) => {
   );
   await must(dir, ["module", "on", "oracle"]);
   await must(dir, ["module", "on", "factions"]);
+  // M13: the items module, with Bardo's gear table
+  await must(dir, ["module", "on", "items"]);
+  await must(dir, ["module", "on", "economy"]);
+  await must(dir, ["counter", "hollis", "purse.mark", "=50"]);
+  await must(dir, ["counter", "wren", "purse.mark", "=50"]);
+  await must(dir, ["table", "add", "loot", "--from", "starter:items-gear"]);
   await must(dir, ["module", "on", "languages"]);
   // M14: a public puzzle
   await must(dir, ["module", "on", "puzzles"]);
