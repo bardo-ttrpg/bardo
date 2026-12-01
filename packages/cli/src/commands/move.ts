@@ -11,12 +11,14 @@ import {
   type Plan,
   type Refusal,
   readLine,
+  type SimView,
   seenMoveReply,
   storedSight,
   type TravelOutput,
   type TravelView,
   travelView,
   type WithEncounters,
+  type WithSim,
   withEncounters,
   withoutEncounters,
   withPuzzleMeetings,
@@ -48,6 +50,7 @@ import {
   waitsForSetup,
   withTicks,
 } from "./shared.ts";
+import { digestLines, simShown, simWorldOf } from "./simulation.ts";
 import { travelWorld } from "./supplies.ts";
 import { clockGmReplyFlag, endedLines, firedLines } from "./time.ts";
 
@@ -153,6 +156,7 @@ export const move = Command.make(
         const { map } = yield* store.entities;
         const { calendar, warnings } = yield* calendarOf(store);
         const explore = yield* travelWorld(store);
+        const sim = yield* simWorldOf(store);
         const puzzles = isModuleOn(config, "puzzles");
         const r = yield* store.commitWitnessed(
           ({ ctx, session, knowledge }) => {
@@ -172,6 +176,7 @@ export const move = Command.make(
                 display: (id) => lens.display(id),
                 gmView: lens.kind === "gm",
                 ...explore,
+                sim,
               },
               ctx,
             );
@@ -195,6 +200,7 @@ export const move = Command.make(
                   knew,
                 ),
                 ...(yield* puzzlesMetIn(store, config.party, r.seq, lens)),
+                ...simShown(r.plan.output, lens),
               },
               yield* tickLinesIn(store, lens, r.seq),
             ),
@@ -208,8 +214,11 @@ export const move = Command.make(
                   ...(d.clockTicks ?? []),
                   ...endedLines(d),
                   ...puzzleLines(d),
+                  ...digestLines(d),
                 ].join("\n"),
-        } satisfies Shown<Ticks<MoveView & PuzzlesMet> | UnseenReply>;
+        } satisfies Shown<
+          Ticks<MoveView & PuzzlesMet & { whileAway?: SimView }> | UnseenReply
+        >;
       }),
     ),
 ).pipe(
@@ -261,23 +270,26 @@ export const travel = Command.make(
         const checks = (yield* checksEncounters(store))
           ? yield* encounterWorld(store)
           : null;
+        const sim = yield* simWorldOf(store);
         const r = yield* store.commitWitnessed(
           ({ ctx, session, knowledge }) => {
-            const decided: Plan<WithEncounters<TravelOutput>> | Refusal =
-              decideTravel(
-                { ids: splitList(input.ids), to: input.to, by: opt(input.by) },
-                {
-                  config,
-                  entities: map,
-                  calendar,
-                  knowledge,
-                  session,
-                  display: (id) => lens.display(id),
-                  gmView: lens.kind === "gm",
-                  ...explore,
-                },
-                ctx,
-              );
+            const decided:
+              | Plan<WithEncounters<WithSim<TravelOutput>>>
+              | Refusal = decideTravel(
+              { ids: splitList(input.ids), to: input.to, by: opt(input.by) },
+              {
+                config,
+                entities: map,
+                calendar,
+                knowledge,
+                session,
+                display: (id) => lens.display(id),
+                gmView: lens.kind === "gm",
+                ...explore,
+                sim,
+              },
+              ctx,
+            );
             const p = isModuleOn(config, "puzzles")
               ? withPuzzleMeetings(decided, config.party, ctx)
               : decided;
@@ -313,6 +325,7 @@ export const travel = Command.make(
                 ),
                 ...encountersShown(r.plan.output, lens, calendar),
                 ...(yield* puzzlesMetIn(store, config.party, r.seq, lens)),
+                ...simShown(r.plan.output, lens),
               },
               yield* tickLinesIn(store, lens, r.seq),
             ),
@@ -336,10 +349,16 @@ export const travel = Command.make(
               ...endedLines(d),
               ...encounterLines(d),
               ...puzzleLines(d),
+              ...digestLines(d),
             ].join("\n");
           },
         } satisfies Shown<
-          | Ticks<TravelView & { encounters?: EncounterView } & PuzzlesMet>
+          | Ticks<
+              TravelView & {
+                encounters?: EncounterView;
+                whileAway?: SimView;
+              } & PuzzlesMet
+            >
           | UnseenReply
         >;
       }),

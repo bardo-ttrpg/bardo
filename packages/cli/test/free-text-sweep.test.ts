@@ -234,6 +234,10 @@ const NO_FREE_TEXT: readonly string[] = [
   "clock add --faction",
   "clock add --thread",
   "clock add --every",
+  // M16: an NPC's personal clock names the NPC and a place; an overrule names a result
+  "clock add --npc",
+  "clock add --toward",
+  "overrule <result>",
   "clock tick <id>",
   "clock tick <n>",
   "clock remove <id>",
@@ -508,6 +512,19 @@ const SWEEP: Readonly<Record<string, readonly Case[]>> = {
       name: "a public puzzle marked solved",
       before: [["puzzle", "add", "gate", "A lock.", "--solution", "key"]],
       args: ["puzzle", "solve", "gate", "--reason", "<T>"],
+    },
+  ],
+  // M16: the agent's reason for overruling what the world did is the GM's; nobody sees an overrule
+  "overrule --reason": [
+    {
+      name: "an overrule of a filled faction clock",
+      before: [
+        ["module", "on", "simulation", "factions"],
+        ["add", "faction", "The Ashen Hand", "--id", "ashen"],
+        ["clock", "add", "Seize the ford", "2", "--faction", "ashen", "--gm"],
+        ["time", "advance", "60d"],
+      ],
+      args: ["overrule", "<result>", "--reason", "<T>"],
     },
   ],
   "downtime --reason": [
@@ -1180,7 +1197,16 @@ const twin = async (c: Case, t: string) => {
       .length;
   const shown = await lines();
   dice.n = 3;
-  await must(dir, fill(c.args, t));
+  // M16: `<result>` is the first thing the world did in the latest event that did any
+  const result =
+    readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l))
+      .findLast((e) => e.data?.sim?.results?.length)?.data.sim.results[0]
+      .id ?? "<result>";
+  const args = fill(c.args, t).map((a) => (a === "<result>" ? result : a));
+  await must(dir, args);
   expect(events() - count, "the case made one event").toBe(1);
   if (c.seen) expect(await lines(), "the party saw it").toBe(shown + 1);
   const out: string[] = [];
@@ -1209,7 +1235,7 @@ const twin = async (c: Case, t: string) => {
   for (const j of [[], ["--json"]]) {
     const r = await bardoIn(dir, "undo", ...j);
     out.push(`$ undo ${j.join(" ")}\n${norm(r.stdout + r.stderr)}`);
-    if (j.length === 0) await must(dir, fill(c.args, t));
+    if (j.length === 0) await must(dir, args);
   }
   for (const v of [
     ["history", "-n", "300"],

@@ -3,6 +3,7 @@ import {
   type CommitContext,
   currenciesOf,
   DEFAULT_PACK,
+  defaultEngine,
   type Entity,
   engineOf,
   GEOGRAPHY_PATH,
@@ -13,6 +14,7 @@ import {
   PACK_PATH,
   packIssueText,
   packRate,
+  parseEngine,
   parsePack,
   placeOf,
   readWorld,
@@ -45,10 +47,17 @@ export const loadWorld = (
     const markets = world ? yield* readFile(MARKETS_PATH) : null;
     const history =
       world && opts.history ? yield* readFile(HISTORY_PATH) : null;
-    return readWorld(
+    const read = readWorld(
       { pack, calendar, geography, markets, history },
       world ? config.world : undefined,
     );
+    // while the world simulates, its markets' prices follow their stock (the engine state's)
+    if (!isModuleOn(config, "simulation")) return read;
+    const engine = parseEngine(yield* store.state) ?? defaultEngine;
+    return {
+      ...read,
+      world: { ...read.world, stock: engine.sim?.stock ?? {} },
+    };
   });
 
 export const worldLineText = (l: WorldLineView) =>

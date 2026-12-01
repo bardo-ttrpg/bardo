@@ -34,6 +34,11 @@ import {
   MAX_LIMITS_FILE_BYTES,
   parseLimits,
 } from "../safety/limits.ts";
+import {
+  CHRONICLE_PATH,
+  MAX_CHRONICLE_BYTES,
+  parseChronicle,
+} from "../sim/chronicle.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import {
   MAX_PLAY_SESSION_BYTES,
@@ -341,6 +346,14 @@ export const FILE_KINDS: readonly FileKind[] = [
     worldFile((t) => parseMarkets(t)),
 
     "world",
+  ),
+  exact(
+    "chronicle",
+    CHRONICLE_PATH,
+    { bytes: MAX_CHRONICLE_BYTES, parsed: true },
+    (p, t) =>
+      parseChronicle(t) === null ? bad(p, "it is no world chronicle") : null,
+    "simulation",
   ),
   exact("session-zero", SESSION_ZERO_PATH, DEFAULT_CAP, (p, t) => {
     const z = parseSessionZero(t);

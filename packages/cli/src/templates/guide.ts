@@ -515,6 +515,22 @@ const MODULE_GUIDES: Readonly<Record<string, ModuleGuide>> = {
     plays: "`puzzle attempt`, `puzzle solve`, ",
     builds: "`puzzle add`, `puzzle hint add`, ",
   },
+  simulation: {
+    sections: [
+      `## What the world does alone
+
+- With this module on, the world moves on its own as days pass. Each day the clock crosses (in \`time advance\`, \`move\`, \`travel\`, \`downtime\` or a fight round) Bardo runs one tick, by its own rules and dice, inside that same event: factions' goal clocks (\`clock add --faction\`) gain by dice weighted by the faction's resources (the number its profile's \`resources\` starts with, 0 to 5) and the factions friendly toward it, and a faction hostile toward another may set the other's most advanced clock back; an NPC with a personal clock (\`bardo clock add "<goal>" <segments> --npc <npc> [--toward <place>] --gm\`) makes slow progress, and goes toward its place a leg a day at most (one with a routine keeps it, one pinned or in a fight stays); with the economy module and a seeded world, each market's stock comes back toward its usual, shortages, gluts and caravans happen, prices follow stock (what the party buys and sells moves it too) and exchange rates drift a little; and news of a filled clock or a market's trouble spreads as a rumour along the ways, a place a day or so. Notable things go into \`rules/world/chronicle.md\` with their date. The dice are logged as GM-only rolls. The same campaign and the same history give the same world: \`bardo tick --days <n> --dry-run --gm\` shows what the next days would do, writing nothing.
+- A long jump stays one event (one \`bardo undo\` takes everything the world did back): the first 100 days tick one by one, the rest as one summed tick at the last of them.
+- What the world did is yours alone until the party perceives it, which happens as for anything else: they stand where a rumour arrives (it shows as a fired line in their reply and history, and they hold it as a rumour), someone who heard it tells them (\`bardo tell <npc> <character> --about <subject>\`), or they go where things changed and see for themselves (an NPC who walked there, a market's prices today). No tick moves anyone into or out of where the party stands.
+- After an event that crossed days, \`--gm-reply\` ends with a short digest, "While you were away": the first few results with their ids; \`bardo world log --gm\` lists every one by day. Narrate only what the party sees or hears, in your own words: a traveller's news, a price that rose, a face that is gone. When a result does not fit the story, take it back with \`bardo overrule <id> --reason "<why>"\`, which is logged: it undoes what that result changed where it still stands (a clock's segments, an NPC's leg, a market's stock, a rate's drift, a rumour's spreading; whoever heard a rumour keeps it), and refuses (\`OVERRULE_SEEN\`) when the party stands where it would show.`,
+    ],
+    rows: [
+      `| \`bardo tick --days <n> --dry-run --gm\` | What the world would do on its own over the next days; writes nothing. |`,
+      `| \`bardo world log --gm [--days <n>]\` | What the world did on its own, by day, with each result's id. |`,
+      `| \`bardo overrule <id> --reason "<why>" [--gm-reply]\` | Take back one thing the world did, logged; one event, undoable. |`,
+    ],
+    plays: "`overrule`, ",
+  },
 };
 
 const commandTable = (m: On) =>
@@ -656,6 +672,7 @@ const reference = (m: On) =>
       "encounters",
       "downtime",
       "puzzles",
+      "simulation",
     ),
     style,
     commandTable(m),

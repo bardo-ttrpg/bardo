@@ -1,6 +1,6 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { type Ticked, tickClocks } from "../commands/clock.ts";
-import type { FileWrite } from "../commands/plan.ts";
+import type { FileWrite, RollDraft } from "../commands/plan.ts";
 import { knowledgeWrite } from "../commands/record.ts";
 import { appendSessionLine, sessionPath } from "../commands/session.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
@@ -8,6 +8,12 @@ import { claimId } from "../knowledge/claimsFromEvents.ts";
 import { type Claim, eventId, type Ref } from "../knowledge/knowledge.ts";
 import { MAX_RECORD_WITNESSES } from "../knowledge/witnesses.ts";
 import { firedKey } from "../playerView/reply.ts";
+import {
+  runTicks,
+  type SimRun,
+  type SimWorld,
+  whereWithMoves,
+} from "../sim/tick.ts";
 import {
   type Consequence,
   type EngineState,
@@ -47,6 +53,11 @@ export type Firing = Consequence & {
   readonly recurs?: true;
   readonly summedtimes?: number;
   readonly last?: number;
+  /**
+   * A rumour of the world's reaching its place (module simulation, sim/rumours.ts): its witnesses
+   * hear it as a rumour, and its session line is the GM's.
+   */
+  readonly rumour?: true;
 };
 /** The minute a firing happens at: a sum's last time, else its own. */
 const minuteOf = (f: Firing) => f.last ?? f.due;
@@ -174,6 +185,8 @@ export interface Fired {
   readonly id: string;
   /** One time of a recurring consequence. */
   readonly recurs?: true;
+  /** A rumour of the world's reaching its place. */
+  readonly rumour?: true;
   /** A recurring one's times in this event past the one-by-one budget, summed: how many. */
   readonly summedtimes?: number;
   readonly text: string;
@@ -251,7 +264,7 @@ export function fireConsequences(
         id: claimId(ev, holder, about),
         holder,
         about,
-        mode: "observed",
+        mode: c.rumour ? "rumor" : "observed",
         aware: true,
         state: "active",
         asserts:
@@ -270,11 +283,13 @@ export function fireConsequences(
       session ?? world.session,
       ctx.today,
       `- ${c.summedtimes === undefined ? c.text : `${c.text} (${c.summedtimes} times)`} <!-- ${ev} ${firedKey(c)} -->`,
-      c.gm,
+      // a rumour is the world's: the party's side of the session log has only what it saw
+      c.gm || c.rumour === true,
     );
     fired.push({
       id: c.id,
       ...(c.recurs ? { recurs: true as const } : {}),
+      ...(c.rumour ? { rumour: true as const } : {}),
       ...(c.summedtimes === undefined ? {} : { summedtimes: c.summedtimes }),
       text: c.text,
       gm: c.gm,
@@ -314,9 +329,11 @@ export const pendingRefusal = (
 };
 
 /**
- * Lets the clock run from the engine's time to `to`: fires what comes due on the way (as of
- * `where`, which knows who is where at each minute) and returns the files it writes, what
- * fired, and the schedule left.
+ * Lets the clock run from the engine's time to `to`: the world's ticks for each day crossed
+ * (module simulation, when `world.sim` is given: sim/tick.ts), then what comes due on the way and
+ * the rumours the ticks spread, fired in time order (as of `where`, which knows who is where at
+ * each minute). Returns the files it writes, what fired, the schedule left, the clocks, the
+ * ticks' GM-only dice (numbered from `firstRoll`) and what the world did.
  */
 export function passTime(
   engine: EngineState,
@@ -327,8 +344,10 @@ export function passTime(
     readonly where: Whereabouts;
     readonly knowledge: (holder: string) => Knowledge;
     readonly session: string | null;
+    readonly sim?: SimWorld | null;
   },
   ctx: CommitContext,
+  firstRoll = 0,
 ):
   | {
       changes: FileWrite[];
@@ -338,27 +357,45 @@ export function passTime(
       /** The progress clocks that ticked, and the clocks after (absent when there are none). */
       ticked: Ticked[];
       clocks?: readonly ProgressClock[];
+      /** The ticks' GM-only dice. */
+      rolls: readonly RollDraft[];
+      /** What the world did on its own; absent when no tick ran. */
+      sim?: SimRun;
     }
   | Refusal {
-  const { fire, keep, tick } = dueBy(
-    engine.schedule.pending,
-    to,
-    engine.clocks ?? [],
-  );
-  const r = fireConsequences(fire, engine.clock, world, ctx);
-  if (isRefusal(r)) return r;
-  const clocks = tickClocks(
-    engine.clocks ?? [],
-    tick,
-    to,
-    world.config.party,
+  const ran = world.sim
+    ? runTicks({
+        engine,
+        to,
+        entities: world.entities,
+        party: world.config.party,
+        where: world.where,
+        w: world.sim,
+        seq: ctx.seq,
+        firstRoll,
+      })
+    : null;
+  const clocks0 = ran ? ran.clocks : (engine.clocks ?? []);
+  const { fire, keep, tick } = dueBy(engine.schedule.pending, to, clocks0);
+  const all = ran?.arrivals.length
+    ? [...fire, ...ran.arrivals].sort((a, b) => minuteOf(a) - minuteOf(b))
+    : fire;
+  const r = fireConsequences(
+    all,
+    engine.clock,
+    ran ? { ...world, where: whereWithMoves(world.where, ran.moves) } : world,
     ctx,
   );
+  if (isRefusal(r)) return r;
+  const clocks = tickClocks(clocks0, tick, to, world.config.party, ctx);
   return {
     ...r,
+    changes: [...(ran?.changes ?? []), ...r.changes],
     schedule: { ...engine.schedule, pending: keep },
     warnings: [],
     ticked: clocks.ticked,
-    ...(engine.clocks?.length ? { clocks: clocks.clocks } : {}),
+    ...(clocks0.length ? { clocks: clocks.clocks } : {}),
+    rolls: ran?.rolls ?? [],
+    ...(ran ? { sim: ran } : {}),
   };
 }

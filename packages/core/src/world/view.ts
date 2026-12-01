@@ -1,6 +1,8 @@
 import { isRecord } from "../guards.ts";
 import type { EventLine } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
+import { stockPercent } from "../sim/stock.ts";
+import { simTuning } from "../sim/tuning.ts";
 import {
   type CalendarDef,
   minutesPerDay,
@@ -35,6 +37,12 @@ export interface WorldData {
   readonly markets: readonly EconomyProfile[] | null;
   readonly history: readonly HistoryEvent[] | null;
   readonly minutesPerStage: number;
+  /**
+   * Each market's stock off its usual, by good (module simulation, the engine state's): with it,
+   * prices follow stock and the window events are no more (the world's ticks make them). Absent
+   * while the simulation is off: prices as before.
+   */
+  readonly stock?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 }
 
 /** Whether the campaign has world data at all (a seed): without it, no world line. */
@@ -160,9 +168,12 @@ export function nextFestivalAt(w: WorldData, minute: number) {
 const marketsOf = (w: WorldData, region: string) =>
   indexOf(w).byRegion.get(region) ?? [];
 
-/** The offscreen events that still matter on the day of `minute`, region by region. */
+/**
+ * The offscreen events that still matter on the day of `minute`, region by region. None while the
+ * world simulates: its ticks make shortages, gluts and caravans, which are the GM's until perceived.
+ */
 export function recentAt(w: WorldData, minute: number): SimEvent[] {
-  if (w.seed === null) return [];
+  if (w.seed === null || w.stock !== undefined) return [];
   const regions = (w.geography?.places ?? []).filter(
     (p) => p.kind === "region",
   );
@@ -182,9 +193,12 @@ export function pricesAt(
   if (!profile) return null;
   const region = regionOfPlace(w, placeId);
   const day = dayOf(w, minute);
-  const events = region
-    ? recentEvents(region, marketsOf(w, region), day, w.pack)
-    : [];
+  const stock = w.stock;
+  const events =
+    region && stock === undefined
+      ? recentEvents(region, marketsOf(w, region), day, w.pack)
+      : [];
+  const tuning = simTuning(w.pack.simulation);
   const date = w.calendar ? toDate(w.calendar, minute) : null;
   const seasons = w.calendar?.seasons ?? [];
   const season =
@@ -196,7 +210,10 @@ export function pricesAt(
       : undefined;
   return pricesOf(profile, w.pack, {
     ...(season && season.index >= 0 ? { season } : {}),
-    eventPct: (good) => eventPercent(events, placeId, good, day),
+    eventPct: (good) =>
+      stock === undefined
+        ? eventPercent(events, placeId, good, day)
+        : stockPercent(profile, good, stock[placeId]?.[good] ?? 0, tuning),
     festival: festivalAt(w, minute) !== null,
   });
 }

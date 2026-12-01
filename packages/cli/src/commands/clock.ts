@@ -230,6 +230,18 @@ const add = Command.make(
       ),
       Flag.optional,
     ),
+    npc: Flag.String("npc").pipe(
+      Flag.withDescription(
+        "An NPC's personal clock toward their goal, which the world ticks (the simulation module; needs --gm)",
+      ),
+      Flag.optional,
+    ),
+    toward: Flag.String("toward").pipe(
+      Flag.withDescription(
+        "The place the NPC's goal takes them: the world moves them there, a leg a day at most (with --npc)",
+      ),
+      Flag.optional,
+    ),
     gm: Flag.Boolean("gm").pipe(
       Flag.withDescription(
         "A GM clock: no player view shows it, counts it or lets it change anything",
@@ -253,6 +265,8 @@ const add = Command.make(
               thread: opt(input.thread),
               every: opt(input.every),
               gm: input.gm,
+              npc: opt(input.npc),
+              toward: opt(input.toward),
             },
             world,
             ctx,

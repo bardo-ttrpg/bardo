@@ -12,6 +12,7 @@ import { COST, type Effect, effectText } from "../rules/effects.ts";
 import { GROWTH_ISSUE_TEXT } from "../rules/growth.ts";
 import { resolveCheck } from "../rules/resolve.ts";
 import type { Rule } from "../rules/rule.ts";
+import type { SimRecord } from "../sim/output.ts";
 import type { EngineState } from "../state.ts";
 import { minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
@@ -88,6 +89,8 @@ export interface DowntimeOutput {
   readonly periods: readonly DowntimePeriod[];
   /** What the clock passing fired, as time advance lists it. */
   readonly fired: readonly Fired[];
+  /** What the world did on its own meanwhile (module simulation): the GM's reply's alone. */
+  readonly sim?: SimRecord;
 }
 
 export interface DowntimeWorld extends TimeWorld {
@@ -300,7 +303,8 @@ export function decideDowntime(
     if (all) return all;
   }
   const one = asRule(check, a, 1);
-  const rolls: RollDraft[] = [];
+  // the world's ticks rolled first, as the time passed
+  const rolls: RollDraft[] = [...time.rolls];
   const writes = new Map<string, FileWrite>(
     time.changes.map((c) => [c.path, c]),
   );
@@ -410,6 +414,7 @@ export function decideDowntime(
         ? { ended: time.data.ended, shown: time.data.shown }
         : {}),
       ...(time.data.met ? { met: time.data.met } : {}),
+      ...(time.data.sim ? { sim: time.data.sim } : {}),
     },
     changes: [...writes.values()],
     rolls,
@@ -428,6 +433,7 @@ export function decideDowntime(
       reason: input.reason,
       periods: done,
       fired: time.output.fired,
+      ...(time.output.sim ? { sim: time.output.sim } : {}),
     },
     warnings: time.warnings,
   });

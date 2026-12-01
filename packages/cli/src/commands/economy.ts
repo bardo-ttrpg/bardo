@@ -443,8 +443,15 @@ export const market = Command.make(
                 seen.set(c.about.id, Math.max(seen.get(c.about.id) ?? -1, m));
             }
         }
+        // while the world simulates, a market's prices move by the world's ticks, which are the GM's
+        // until perceived: a player view knows the prices where its characters stand, today, alone
+        const simulating = world?.stock !== undefined;
         const knownAt = (id: string): number | null =>
-          v.gm || here.has(id) ? minute : (seen.get(id) ?? null);
+          v.gm || here.has(id)
+            ? minute
+            : simulating
+              ? null
+              : (seen.get(id) ?? null);
         const wanted = opt(input.id);
         const list = markets.filter(
           (m) =>
@@ -514,7 +521,10 @@ export const market = Command.make(
           );
         }
         const base = currenciesOf(v.pack)[0] as Currency;
-        const rates = currenciesOf(v.pack)
+        // the rates drift with the world's ticks: a player view reads them at a market it stands at
+        const ratesKnown =
+          !simulating || v.gm || list.some((m) => here.has(m.settlementId));
+        const rates = (ratesKnown ? currenciesOf(v.pack) : [])
           .slice(1)
           .map(
             (c) =>

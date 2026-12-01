@@ -1,7 +1,7 @@
 import { madeId, slugify } from "../campaign/path.ts";
 import { MAX_COUNTER } from "../commands/counter.ts";
 import { splitId } from "../commands/give.ts";
-import { type Plan, plan, validLine } from "../commands/plan.ts";
+import { engineOf, type Plan, plan, validLine } from "../commands/plan.ts";
 import {
   type EntityHeader,
   MAX_ENTITIES,
@@ -11,6 +11,8 @@ import {
   serializeEntityFile,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
+import { simState } from "../sim/state.ts";
+import { setStock } from "../sim/stock.ts";
 import type { EngineState } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { type EconomyProfile, tradeQuote } from "../world/economy.ts";
@@ -47,12 +49,18 @@ const isPerson = (e: Entity | undefined): e is Entity =>
 export const currencyIn = (pack: WorldPack, id: string): Currency | null =>
   currenciesOf(pack).find((c) => c.id === id) ?? null;
 
-/** A currency's exchange rate now: the engine state's, else the pack's (the base's [1, 1]). */
+/**
+ * A currency's exchange rate now: the pack's (the base's [1, 1]), shifted by the engine state's
+ * per mille off it (the world's drift, module simulation): a shift of +20 makes its coins worth
+ * 2% more of the base.
+ */
 export function rateOf(pack: WorldPack, engine: EngineState, id: string): Rate {
   const base = currenciesOf(pack)[0];
   if (base?.id === id) return [1, 1];
   const c = currencyIn(pack, id);
-  return engine.rates?.[id] ?? (c ? packRate(c) : [1, 1]);
+  const [a, b] = c ? packRate(c) : [1, 1];
+  const shift = engine.shifts?.[id] ?? 0;
+  return shift === 0 ? [a, b] : [a * 1000, b * (1000 + shift)];
 }
 
 /**
@@ -503,9 +511,12 @@ export function decideTrade(
         "NOT_SOLD_HERE",
         `The market at ${marketId} has no ${good}: it sells only what it produces (${market.produces.join(", ")}).`,
       );
-    const prices = world.world
-      ? pricesAt(world.world, market.settlementId, ctx.minute)
-      : null;
+    // while the world simulates, at the stock the engine has now (the state decided under the lock)
+    const now =
+      world.world && world.world.stock !== undefined
+        ? { ...world.world, stock: engineOf(ctx).sim?.stock ?? {} }
+        : world.world;
+    const prices = now ? pricesAt(now, market.settlementId, ctx.minute) : null;
     unit = prices?.find((x) => x.good === good)?.price ?? 0;
   }
   // a market price is in the market's currency; a given one in the currency paid in
@@ -636,6 +647,18 @@ export function decideTrade(
       ? ""
       : `, ${input.op === "buy" ? "paid" : "paid in"} ${moneyText(paid, paidC)}`;
   const summary = `${who.header.name} ${input.op === "buy" ? "bought" : "sold"} ${what} for ${moneyText(total, priceC)}${atText}${conv}`;
+  // while the world simulates, a trade at a market moves its stock: its prices follow
+  const traded =
+    world.world?.stock !== undefined &&
+    market !== null &&
+    goodNames(world.pack).includes(good)
+      ? tradedStock(
+          engineOf(ctx),
+          market.settlementId,
+          good,
+          input.op === "buy" ? -input.qty : input.qty,
+        )
+      : null;
   return plan({
     command: input.op,
     summary,
@@ -684,5 +707,23 @@ export function decideTrade(
       stackNow,
       witnesses,
     },
+    ...(traded ? { state: traded } : {}),
   });
+}
+
+/** The engine state with a market's stock of a good moved by `by` (module simulation). */
+function tradedStock(
+  engine: EngineState,
+  market: string,
+  good: string,
+  by: number,
+): EngineState {
+  const stock = Object.fromEntries(
+    Object.entries(engine.sim?.stock ?? {}).map(([m, g]) => [m, { ...g }]),
+  );
+  setStock(stock, market, good, (stock[market]?.[good] ?? 0) + by);
+  return {
+    ...engine,
+    sim: simState(stock, engine.sim?.rumours ?? []),
+  };
 }

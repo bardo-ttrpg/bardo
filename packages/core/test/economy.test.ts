@@ -120,13 +120,20 @@ describe("changing money", () => {
     expect(convert(22, [1, 1], [4, 5], "up")).toBe(18);
     expect(convert(22, [1, 1], [4, 5], "down")).toBe(17);
   });
-  it("the rate is the engine state's when it has one, so the world may shift it", () => {
+  it("the rate is the pack's, shifted by the engine state's per mille off it", () => {
     expect(rateOf(DEFAULT_PACK, defaultEngine, "ring")).toEqual([4, 5]);
     expect(rateOf(DEFAULT_PACK, defaultEngine, "mark")).toEqual([1, 1]);
-    const shifted = parseEngine({ ...defaultEngine, rates: { ring: [1, 2] } });
-    expect(shifted && rateOf(DEFAULT_PACK, shifted, "ring")).toEqual([1, 2]);
-    expect(
-      parseEngine({ ...defaultEngine, rates: { ring: [0, 2] } }),
-    ).toBeNull();
+    const shifted = parseEngine({ ...defaultEngine, shifts: { ring: 100 } });
+    // 4 chips were worth 5 bits; 10% more: 4000 chips are worth 5500 bits
+    expect(shifted && rateOf(DEFAULT_PACK, shifted, "ring")).toEqual([
+      4000, 5500,
+    ]);
+    // the base never shifts, and a shift off the cap or of 0 is no state
+    expect(shifted && rateOf(DEFAULT_PACK, shifted, "mark")).toEqual([1, 1]);
+    expect(parseEngine({ ...defaultEngine, shifts: { ring: 901 } })).toBeNull();
+    expect(parseEngine({ ...defaultEngine, shifts: { ring: 0 } })).toBeNull();
+    // an older state.json's absolute rates are no longer read: the pack is the source
+    const old = parseEngine({ ...defaultEngine, rates: { ring: [1, 2] } });
+    expect(old && rateOf(DEFAULT_PACK, old, "ring")).toEqual([4, 5]);
   });
 });

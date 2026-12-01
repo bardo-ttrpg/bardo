@@ -1,0 +1,269 @@
+import {
+  CHRONICLE_PATH,
+  currenciesOf,
+  decideOverrule,
+  defaultEngine,
+  digestLines,
+  isModuleOn,
+  type Lens,
+  minutesPerDay,
+  type OverruleOutput,
+  parseEngine,
+  routineWhere,
+  runTicks,
+  type SimRecord,
+  type SimWorld,
+  sha256Hex,
+  simRecord,
+  simTuning,
+  simView,
+  worldLog,
+  worldLogLines,
+} from "@bardo/core";
+import { Effect } from "effect";
+import { Argument, Command, Flag } from "effect/cli";
+import { bardoError } from "../errors.ts";
+import type { Store } from "../store.ts";
+import { checksEncounters, encounterWorld } from "./encounter.ts";
+import {
+  calendarOf,
+  gmFlag,
+  guarded,
+  opt,
+  requireModule,
+  type Shown,
+} from "./shared.ts";
+import { loadWorld } from "./worldLines.ts";
+
+export const SIMULATION = "simulation";
+
+/**
+ * What the world's ticks read (module simulation), or null while the module is off: the seed
+ * (the world's, else one made from the campaign's name), the pack's tuning, the factions, the
+ * markets (economy module, seeded world), the encounter tables (encounters module) and the
+ * chronicle.
+ */
+export const simWorldOf = (store: Store) =>
+  Effect.gen(function* () {
+    const config = yield* store.config;
+    if (!isModuleOn(config, SIMULATION)) return null;
+    const { calendar } = yield* calendarOf(store);
+    const w = yield* loadWorld(store, store.read, { history: false });
+    const world = w.broken ? null : w.world;
+    const pack = w.world.pack;
+    const markets =
+      isModuleOn(config, "economy") &&
+      world !== null &&
+      world.seed !== null &&
+      world.markets?.length
+        ? {
+            pack,
+            markets: world.markets,
+            currencies: currenciesOf(pack)
+              .slice(1)
+              .map((c) => c.id),
+          }
+        : null;
+    const seed =
+      config.world?.seed ??
+      sha256Hex(`bardo-world:${config.name}`).slice(0, 16);
+    return {
+      seed,
+      tuning: simTuning(pack.simulation),
+      calendar,
+      factions: isModuleOn(config, "factions"),
+      markets,
+      encounters: (yield* checksEncounters(store))
+        ? yield* encounterWorld(store)
+        : null,
+      chronicle: yield* store.read(CHRONICLE_PATH),
+    } satisfies SimWorld;
+  });
+
+/** What the world did in an event, for the GM's reply alone ("While you were away"). */
+export const simShown = (o: { readonly sim?: SimRecord }, lens: Lens) =>
+  simView(o, lens);
+
+export { digestLines };
+
+const tick = Command.make(
+  "tick",
+  {
+    days: Flag.Int("days").pipe(
+      Flag.withDescription("How many days ahead to preview (1 to 3650)"),
+    ),
+    dryRun: Flag.Boolean("dry-run").pipe(
+      Flag.withDescription(
+        "Preview only: write nothing (required; time advance runs the ticks)",
+      ),
+      Flag.withDefault(false),
+    ),
+    gm: gmFlag,
+  },
+  (input) =>
+    guarded(input.gm, (view) =>
+      Effect.gen(function* () {
+        const { store } = yield* view;
+        if (!input.dryRun || !input.gm)
+          return yield* bardoError(
+            "USAGE",
+            "bardo tick only previews what the world would do: give it --dry-run --gm (time advance runs the ticks).",
+          );
+        yield* requireModule(store, SIMULATION);
+        if (input.days < 1 || input.days > 3650)
+          return yield* bardoError(
+            "BAD_DURATION",
+            "--days is a whole number of days from 1 to 3650.",
+          );
+        const w = yield* simWorldOf(store);
+        if (w === null) return yield* bardoError("INTERNAL");
+        const config = yield* store.config;
+        const { map } = yield* store.entities;
+        const st = yield* store.state;
+        const engine = parseEngine(st) ?? defaultEngine;
+        const to = engine.clock + input.days * minutesPerDay(w.calendar);
+        const ran = runTicks({
+          engine,
+          to,
+          entities: map,
+          party: config.party,
+          where: routineWhere(map, w.calendar),
+          w,
+          seq: st.revision + 1,
+          firstRoll: 0,
+        });
+        const record = ran ? simRecord(ran) : null;
+        const data = {
+          days: input.days,
+          dryRun: true,
+          results: record?.results ?? [],
+          ...(record?.more ? { more: record.more } : {}),
+        };
+        return {
+          command: "tick",
+          revision: st.revision,
+          data,
+          text: (d) =>
+            [
+              `If ${d.days} day${d.days === 1 ? "" : "s"} passed now (nothing was written; the same days of a time advance give the same):`,
+              ...(d.results.length
+                ? d.results.map(
+                    (r) => `- day ${r.day + 1}: ${r.text} [${r.id}]`,
+                  )
+                : ["- the world would do nothing of note."]),
+              ...(d.more ? [`...and ${d.more} more.`] : []),
+            ].join("\n"),
+        } satisfies Shown<typeof data>;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Preview what the world would do on its own over the next days, writing nothing: bardo tick --days 30 --dry-run --gm (the simulation module)",
+  ),
+);
+
+export const worldLogCommand = Command.make(
+  "log",
+  {
+    days: Flag.Int("days").pipe(
+      Flag.withDescription("Only the last this many days that have anything"),
+      Flag.optional,
+    ),
+    gm: gmFlag,
+  },
+  (input) =>
+    guarded(input.gm, (view) =>
+      Effect.gen(function* () {
+        const { store } = yield* view;
+        yield* requireModule(store, SIMULATION);
+        if (!input.gm)
+          return yield* bardoError(
+            "USAGE",
+            "What the world did on its own is the GM's: bardo world log --gm (never show it to the player).",
+          );
+        const { calendar } = yield* calendarOf(store);
+        const st = yield* store.state;
+        const log = worldLog(
+          (yield* store.logs).events.lines,
+          calendar,
+          opt(input.days),
+        );
+        const data = { worldlog: log };
+        return {
+          command: "world",
+          revision: st.revision,
+          data,
+          text: (d) => worldLogLines(d.worldlog).join("\n"),
+        } satisfies Shown<typeof data>;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "What the world did on its own, by day, with each result's id (the simulation module; --gm only)",
+  ),
+);
+
+const overrule = Command.make(
+  "overrule",
+  {
+    id: Argument.String("result").pipe(
+      Argument.withDescription(
+        "The result's id, as bardo world log --gm lists it (w12-3)",
+      ),
+    ),
+    reason: Flag.String("reason").pipe(
+      Flag.withDescription("Why the world does not go so: logged"),
+      Flag.optional,
+    ),
+    gmReply: Flag.Boolean("gm-reply").pipe(
+      Flag.withDescription(
+        "GM view of the reply: what was taken back; it changes nothing anyone sees (never show it to the player)",
+      ),
+      Flag.withDefault(false),
+    ),
+  },
+  (input) =>
+    guarded(input.gmReply, (view) =>
+      Effect.gen(function* () {
+        const { store, lens } = yield* view;
+        yield* requireModule(store, SIMULATION);
+        const config = yield* store.config;
+        const { map } = yield* store.entities;
+        const { calendar } = yield* calendarOf(store);
+        const chronicle = yield* store.read(CHRONICLE_PATH);
+        const r = yield* store.commitWitnessed(
+          ({ ctx, events }) =>
+            decideOverrule(
+              { id: input.id, reason: opt(input.reason) },
+              {
+                events,
+                entities: map,
+                party: config.party,
+                calendar,
+                chronicle,
+              },
+              ctx,
+            ),
+          { events: true },
+        );
+        // nobody perceives an overrule: the party's reply says only that
+        const data: OverruleOutput | { readonly overruled: false } =
+          lens.kind === "gm" ? r.plan.output : { overruled: false };
+        return {
+          command: "overrule",
+          revision: r.seq,
+          data,
+          text: (d) =>
+            "id" in d
+              ? `Overruled ${d.id} (${d.reason}): ${d.text}.${d.reverted.length ? ` Taken back: ${d.reverted.join("; ")}.` : " Nothing it changed still stood."}`
+              : "Done: nothing the party sees changed.",
+        } satisfies Shown<typeof data>;
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    'Overrule one thing the world did, with a stated reason, logged: it takes back what that result changed (bardo overrule w12-3 --reason "…"; the simulation module)',
+  ),
+);
+
+export const simulationCommands = [tick, overrule] as const;

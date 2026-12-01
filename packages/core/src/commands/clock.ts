@@ -65,6 +65,10 @@ export interface ClockAddInput {
   readonly thread: string | null;
   readonly every: string | null;
   readonly gm: boolean;
+  /** An NPC's personal clock toward their goal (module simulation): the GM's alone. */
+  readonly npc?: string | null;
+  /** The place the NPC's goal takes them, which the world moves them toward. */
+  readonly toward?: string | null;
 }
 
 /** `bardo clock add`: a clock of 2 to 12 segments, public unless --gm, attached or not. */
@@ -111,6 +115,30 @@ export function decideClockAdd(
       `No faction has the id “${input.faction}”.`,
     );
   let every: number | null = null;
+  const npc = input.npc ?? null;
+  const toward = input.toward ?? null;
+  if (toward !== null && npc === null)
+    return refuse(
+      "USAGE",
+      "--toward is where an NPC's goal takes them: give --npc too.",
+    );
+  if (npc !== null) {
+    if (!input.gm)
+      return refuse(
+        "USAGE",
+        "An NPC's personal clock is the GM's, as their goal is: add --gm.",
+      );
+    const e = world.entities.get(npc);
+    if (!e) return refuse("UNKNOWN_ENTITY", `Nothing has the id “${npc}”.`);
+    if (e.header.kind !== "npc")
+      return refuse("NOT_A_CHARACTER", `“${npc}” is not an NPC.`);
+  }
+  if (toward !== null) {
+    const p = world.entities.get(toward);
+    if (!p) return refuse("UNKNOWN_ENTITY", `Nothing has the id “${toward}”.`);
+    if (p.header.kind !== "place")
+      return refuse("NOT_A_PLACE", `“${toward}” is not a place.`);
+  }
   if (input.every !== null) {
     const d = parseDuration(input.every, minutesPerDay(world.calendar));
     if (!d.ok || d.minutes < 1)
@@ -166,6 +194,8 @@ export function decideClockAdd(
     ...(input.quest === null ? {} : { quest: input.quest }),
     ...(input.faction === null ? {} : { faction: input.faction }),
     ...(input.thread === null ? {} : { thread: input.thread }),
+    ...(npc === null ? {} : { npc }),
+    ...(toward === null ? {} : { toward }),
   };
   const day = minutesPerDay(world.calendar);
   return plan({

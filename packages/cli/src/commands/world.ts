@@ -36,6 +36,7 @@ import {
   type Shown,
   splitList,
 } from "./shared.ts";
+import { worldLogCommand } from "./simulation.ts";
 import {
   loadWorld,
   placesOf,
@@ -379,5 +380,10 @@ export const world = Command.make("world", { gm: gmFlag }, (input) =>
   Command.withDescription(
     "The world here and now: weather, festival, prices, news; --gm the full report",
   ),
-  Command.withSubcommands([worldSeed, worldPack, worldRoutine]),
+  Command.withSubcommands([
+    worldSeed,
+    worldPack,
+    worldRoutine,
+    worldLogCommand,
+  ]),
 );

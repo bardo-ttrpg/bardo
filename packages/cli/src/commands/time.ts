@@ -15,6 +15,7 @@ import {
   parseEngine,
   type Refusal,
   type ScheduledView,
+  type SimView,
   scheduledView,
   scheduleView,
   standingAt,
@@ -23,6 +24,7 @@ import {
   timeAdvanceView,
   timeChecks,
   type WithEncounters,
+  type WithSim,
   withEncounters,
   withoutEncounters,
 } from "@bardo/core";
@@ -48,6 +50,7 @@ import {
   tickLinesIn,
   waitsForSetup,
 } from "./shared.ts";
+import { digestLines, simShown, simWorldOf } from "./simulation.ts";
 import {
   loadWorld,
   placesOf,
@@ -168,19 +171,21 @@ const timeAdvance = Command.make(
         const checks = (yield* checksEncounters(store))
           ? yield* encounterWorld(store)
           : null;
+        const sim = yield* simWorldOf(store);
         const r = yield* store.commitWitnessed(
           ({ ctx, session, knowledge }) => {
-            const p: Plan<WithEncounters<TimeAdvanceOutput>> | Refusal =
-              decideTimeAdvance(
-                {
-                  duration: opt(input.duration),
-                  until: opt(input.until),
-                  reason: opt(input.reason),
-                  gm: input.gmReply,
-                },
-                { config, entities: map, calendar, knowledge, session },
-                ctx,
-              );
+            const p:
+              | Plan<WithEncounters<WithSim<TimeAdvanceOutput>>>
+              | Refusal = decideTimeAdvance(
+              {
+                duration: opt(input.duration),
+                until: opt(input.until),
+                reason: opt(input.reason),
+                gm: input.gmReply,
+              },
+              { config, entities: map, calendar, knowledge, session, sim },
+              ctx,
+            );
             return checks
               ? withEncounters(
                   p,
@@ -216,6 +221,7 @@ const timeAdvance = Command.make(
             ),
             ...(clockTicks.length ? { clockTicks } : {}),
             ...encountersShown(r.plan.output, lens, calendar),
+            ...simShown(r.plan.output, lens),
           },
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
@@ -225,11 +231,13 @@ const timeAdvance = Command.make(
               ...(d.clockTicks ?? []),
               ...endedLines(d),
               ...encounterLines(d),
+              ...digestLines(d),
             ].join("\n"),
         } satisfies Shown<
           TimeAdvanceView & {
             clockTicks?: string[];
             encounters?: EncounterView;
+            whileAway?: SimView;
           }
         >;
       }),
