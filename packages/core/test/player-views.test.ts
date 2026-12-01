@@ -889,7 +889,7 @@ describe("restoredFile and undoView", () => {
       voided: [],
       seq: 3,
     };
-    const event: EventLine = {
+    const event: { -readonly [K in keyof EventLine]: EventLine[K] } = {
       v: 1,
       seq: 2,
       id: "ev-2",
@@ -913,6 +913,25 @@ describe("restoredFile and undoView", () => {
     expect(undo(null, `${head}${gmPart}`)).toEqual([]);
     expect(undo(head, `${head}${gmPart}`)).toEqual([]);
     expect(undo(null, `${head}${gmPart}`, gm)).toEqual([path]);
+    // a public firing nobody saw is time passing to the party: no file of it (review m14 round 2)
+    expect(
+      undo(head, `${head}\n- A bell rings <!-- ev-2 c2 -->\n${gmPart}`),
+    ).toEqual([]);
+    // one a party character saw fire is theirs
+    event.data = {
+      action: "advance",
+      fired: [
+        {
+          id: "c2",
+          text: "A bell rings",
+          gm: false,
+          due: 0,
+          at: 0,
+          place: null,
+          witnesses: ["wren"],
+        },
+      ],
+    };
     expect(
       undo(head, `${head}\n- A bell rings <!-- ev-2 c2 -->\n${gmPart}`),
     ).toEqual([path]);
