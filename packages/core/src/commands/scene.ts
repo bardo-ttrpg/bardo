@@ -8,7 +8,7 @@ import {
 } from "../entity/inventory.ts";
 import { profileLine } from "../entity/profile.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
-import { knowsSecret, visibleClaims } from "../knowledge/knowledge.ts";
+import { knowsSecret, refKey, visibleClaims } from "../knowledge/knowledge.ts";
 import {
   type Attitude,
   bondsIn,
@@ -505,7 +505,11 @@ export const playerSheetValues = (
 };
 
 /** The scene through `lens` (views/viewLens.ts builds it, and refuses a view first). */
-/** Claims in the order a view lists them: a player view's by when, then by their words. */
+/**
+ * Claims in the order a view lists them: a player view's by when, then by their words, then by
+ * what they are about. Never by the claim's id or file order: an id is hashed from its event's
+ * number, which a hidden event shifts, so ties broken by it would tell that event.
+ */
 export const playerClaimOrder = <C extends { readonly claim: Claim }>(
   list: readonly C[],
   player: boolean,
@@ -514,7 +518,8 @@ export const playerClaimOrder = <C extends { readonly claim: Claim }>(
     ? [...list].sort(
         (a, b) =>
           a.claim.at - b.claim.at ||
-          (a.claim.asserts ?? "").localeCompare(b.claim.asserts ?? ""),
+          (a.claim.asserts ?? "").localeCompare(b.claim.asserts ?? "") ||
+          refKey(a.claim.about).localeCompare(refKey(b.claim.about)),
       )
     : list;
 
