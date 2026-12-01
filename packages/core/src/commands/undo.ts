@@ -15,7 +15,7 @@ import { isSeq, undoTarget } from "../log/events.ts";
 import { undoneAsSeen } from "../playerView/undo.ts";
 import { stripGmOnly } from "../secrets.ts";
 import { sightLogOf } from "../sight/perceive.ts";
-import type { SightHeld } from "../sight/sight.ts";
+import { type Sight, type SightHeld, tokenIds } from "../sight/sight.ts";
 import { engineHash, parseEngine } from "../state.ts";
 import { GM_TABLE } from "../tables/table.ts";
 import type { Lens, Shown } from "../views/lens.ts";
@@ -113,13 +113,17 @@ export function undoView(
         : undoneAsSeen(log, o.undid, view.lens);
   const shown = line?.summary ?? null;
   const gmOnly = shown === null && view?.lens.kind !== "gm";
+  const seen = log?.find((s) => s.seq === o.undid)?.sight ?? null;
   const gmEnds =
     log === null || target === undefined
       ? () => false
-      : unseenEndsOf(
-          target,
-          log.find((s) => s.seq === o.undid)?.sight.held ?? [],
-        );
+      : unseenEndsOf(target, seen?.held ?? []);
+  // a player view hears undo give back only what its sight of the event held (fileInSight),
+  // and only the rolls its sight showed (a GM-only die in an event it saw is none of them)
+  const sawFile =
+    log === null || view === null
+      ? () => true
+      : fileInSight(seen, target, view);
   const { before, ...rest } = o;
   return {
     ...rest,
@@ -129,6 +133,7 @@ export function undoView(
       ? []
       : o.files
           .filter((path) => near(path, prior.get(path) ?? null))
+          .filter((path) => sawFile(path, prior.get(path) ?? null))
           .filter(
             (path) =>
               !gmEnds(path, prior.get(path) ?? null, before?.[path] ?? null),
@@ -153,12 +158,115 @@ export function undoView(
               ? { name: "a story file" }
               : restoredFile(path, view, prior.get(path) ?? null),
           ),
-    voided: gmOnly ? [] : o.voided,
+    voided:
+      gmOnly || (log !== null && seen === null)
+        ? []
+        : log === null
+          ? o.voided
+          : o.voided.filter((id) => seen?.rolls.includes(id)),
     summary: shown,
     hidden: shown === null,
   };
 }
 export type UndoView = ReturnType<typeof undoView>;
+
+/** The commands whose events run the clock: what they write beyond entities, time passing writes. */
+export const PASSES_TIME: ReadonlySet<string> = new Set([
+  "time",
+  "move",
+  "travel",
+  "downtime",
+  "fight",
+]);
+
+/**
+ * Whether a restored file is one the view's sight of the undone event showed a change to, by what
+ * the sight shows of it, so the undo of a stand-in reads as the undo of the command it stands in
+ * for (an NPC's journey or downtime as time passing, a journey seen leaving as a move):
+ * - an entity's file (or its knowledge) when the sight names it, holds news of its conditions,
+ *   counters or facts, visited it, or it is one of the view's own; of an old record, which
+ *   stored no sight, also those who stood with one of the view's characters;
+ * - of an event that runs the clock, whose stand-ins read as time passing or a move, any other
+ *   file only when its sight shows a consequence firing, which is what time passing writes there;
+ * - of any other event, any other file only when the sight reads under the event's own command:
+ *   its stand-ins (a defeat by a counter or a roll) read under another. Whether a line stands in
+ *   is not stored in the sight: that would itself tell an NPC's journey from the GM's time.
+ */
+function fileInSight(
+  sight: Sight | null,
+  target: EventLine | undefined,
+  view: UndoViewing,
+) {
+  if (sight === null || target === undefined) return () => false;
+  // those a seen firing names are there only as its witnesses (its place, those standing there):
+  // a firing writes knowledge and the journal, never an entity file, so they show no entity's
+  // change; the line names those it acts on with tokens of their own
+  const seenFired = new Set(sight.fired ?? []);
+  const firingOnly = new Set(
+    (Array.isArray(target.data.fired) ? target.data.fired : []).flatMap((f) =>
+      isRecord(f) && typeof f.id === "string" && seenFired.has(f.id)
+        ? [
+            ...(Array.isArray(f.witnesses) ? f.witnesses : []),
+            ...(typeof f.place === "string" ? [f.place] : []),
+          ].filter((x): x is string => typeof x === "string")
+        : [],
+    ),
+  );
+  const inLine = sight.line === null ? new Set<string>() : tokenIds(sight.line);
+  const changed = new Set<string>([
+    ...view.lens.viewers,
+    ...sight.names
+      .map((n) => n.id)
+      .filter((id) => !firingOnly.has(id) || inLine.has(id)),
+    ...(sight.held ?? []).map((h) => h.holder),
+    ...(sight.conditions ?? []).map((c) => c.holder),
+    ...(sight.facts ?? []).map((f) => f.holder),
+    ...(sight.visits ?? []),
+  ]);
+  // a knowledge file is also the firing's: those it names learned of it
+  const knew = new Set([...changed, ...sight.names.map((n) => n.id)]);
+  const ids = changed;
+  const witnesses = Array.isArray(target.data.witnesses)
+    ? target.data.witnesses.filter((w): w is string => typeof w === "string")
+    : [];
+  if (
+    target.sights === undefined &&
+    target.command === "record" &&
+    sight.line !== null &&
+    witnesses.some((w) => view.lens.viewers.includes(w))
+  )
+    for (const w of witnesses) {
+      ids.add(w);
+      knew.add(w);
+    }
+  const other = PASSES_TIME.has(target.command)
+    ? (sight.fired ?? []).length > 0
+    : sight.command === target.command;
+  return (path: string, prior: string | null) => {
+    if (path.startsWith("knowledge/"))
+      return knew.has(path.slice("knowledge/".length, -".md".length));
+    const folder = path.split("/")[0] ?? "";
+    if (!ENTITY_FOLDERS.includes(folder)) return other;
+    const id = entityIdAt(path, view.entities, prior);
+    return id !== null && ids.has(id);
+  };
+}
+
+/** The id of the entity a file holds: as it stands, or as it stood before undo removes it. */
+function entityIdAt(
+  path: string,
+  entities: ReadonlyMap<string, Entity>,
+  prior: string | null,
+): string | null {
+  const now = [...entities.values()].find((e) => e.path === path);
+  if (now) return now.header.id;
+  if (prior === null) return null;
+  try {
+    return parseEntityFile(prior).header?.id ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Whether undo changes a session journal (sessions/<date>.md) only in its GM-only part: a GM-only

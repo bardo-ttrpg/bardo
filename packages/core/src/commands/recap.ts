@@ -22,9 +22,11 @@
 import type { Claim } from "../knowledge/knowledge.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { seenHistory } from "../playerView/known.ts";
+import { seenPuzzles } from "../playerView/puzzles.ts";
 import { gmOnlyProse, stripGmOnly } from "../secrets.ts";
 import { sightLogOf } from "../sight/perceive.ts";
 import { skeleton } from "../skeleton.ts";
+import type { Puzzle } from "../story/puzzles.ts";
 import type { Quest } from "../story/quests.ts";
 import type { PlaySession } from "../story/sessions.ts";
 import type { StoryClue, Thread } from "../story/threads.ts";
@@ -220,6 +222,8 @@ export function recapSources(
       readonly text: string;
     }[];
     readonly sessions: readonly PlaySession[];
+    /** The puzzles: an unsolved one's solution is the GM's, so is a GM-only one's text (M14). */
+    readonly puzzles?: readonly Puzzle[];
   },
   lens: Lens,
 ): RecapSources {
@@ -267,18 +271,22 @@ export function recapSources(
     if (!world.nameOnly?.has(h.id)) party.push(stripGmOnly(e.body));
   }
   for (const c of world.schedule) (c.gm ? prose : party).push(c.text);
+
   const undone = undoneSeqs(world.events);
   // what the party read of each event, from its sight log (ADR 0007)
-  const read = new Map(
-    seenHistory(
-      sightLogOf(lens, {
-        events: world.events,
-        dice: [],
-        claims: world.claims,
-      }),
-      lens,
-    ).map((h) => [h.id, h.text]),
-  );
+  const log = sightLogOf(lens, {
+    events: world.events,
+    dice: [],
+    claims: world.claims,
+  });
+  const read = new Map(seenHistory(log, lens).map((h) => [h.id, h.text]));
+  // a puzzle's words are the party's once it has come before them; each answer of an unsolved
+  // puzzle is a GM value, as a --gm fact's is
+  const seenPuzzle = new Set(seenPuzzles(log).map((p) => p.puzzleId));
+  for (const p of world.puzzles ?? []) {
+    if (!p.solved) terms.push(...p.solution.split("|").map((a) => a.trim()));
+    (seenPuzzle.has(p.id) ? party : prose).push(p.text, ...p.hints);
+  }
   for (const e of world.events) {
     if (undone.has(e.seq) || e.undoes !== null) continue;
     const shown =

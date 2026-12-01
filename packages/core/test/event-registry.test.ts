@@ -36,6 +36,8 @@ const M11_WORDS =
 // The words M12 (safety, advancement, creation by rule, and the players module) added.
 const M12_WORDS =
   "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused advanceline create placeable madestats pointsspent pointsbudget creationhint player players spotlight handout playeraction playername playerid playscharacters playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno";
+const M14_ENCOUNTERS_WORDS =
+  "chance encounter encounterat encounterlist encounters entry hit offscreen region terrain activity activityname doers downtime every periods attempt puzzle puzzleattempts puzzlehints puzzleid puzzlelist puzzles puzzlestatus puzzletext solved puzzleaction puzzleanswer puzzlesolution solvednow hintno hinttext solve reveal puzzlesmet";
 
 // The words M17 (the languages module) added.
 const M17_WORDS =
@@ -58,6 +60,7 @@ describe("protocol words", () => {
         ...M12_WORDS.split(" "),
         ...M17_WORDS.split(" "),
         ...M14_WORDS.split(" "),
+        ...M14_ENCOUNTERS_WORDS.split(" "),
       ].sort(),
     );
   });
@@ -198,6 +201,13 @@ describe("what consumers ask the registry instead of an event's command (review 
       "create/assign",
       "faction/join",
       "faction/leave",
+      // M14: what the party knows of a puzzle is facts of it
+      "puzzle/*",
+      "puzzle/add",
+      "puzzle/attempt",
+      "puzzle/hint",
+      "puzzle/reveal",
+      "puzzle/solve",
       "set/*",
     ]);
     expect(having((k) => k.visits === true)).toEqual(["move/*", "travel/*"]);

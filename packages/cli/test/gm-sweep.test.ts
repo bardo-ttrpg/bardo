@@ -130,6 +130,94 @@ const SWEEP: Readonly<Record<string, Case>> = {
     kind: "hidden",
     args: ["oracle", "Is the sickle cult near?", "--odds", "even", "--gm"],
   },
+  // M14: a GM-only encounter table, and a GM-only roll on one
+  "encounter add --gm": {
+    kind: "hidden",
+    args: [
+      "encounter",
+      "add",
+      "reapers",
+      "--name",
+      "Reapers",
+      "--entry",
+      "A sickle cult patrol.",
+      "--entry",
+      "A reaper at the crossroads.",
+      "--chance",
+      "50",
+      "--gm",
+    ],
+  },
+  "encounter roll --gm": {
+    kind: "hidden",
+    args: ["encounter", "roll", "--gm"],
+  },
+  "encounter --gm": { kind: "view", args: ["encounter", "--gm"] },
+  // M14: a GM-only puzzle, and the GM's views of the puzzles with their solutions
+  "puzzle add --gm": {
+    kind: "hidden",
+    args: [
+      "puzzle",
+      "add",
+      "sickle",
+      "The sickle's riddle.",
+      "--solution",
+      "harvest",
+      "--gm",
+    ],
+  },
+  "puzzle --gm": { kind: "view", args: ["puzzle", "--gm"] },
+  // review m14 P3-8, P3-9: a change to a GM-only puzzle takes --gm; every puzzle change, --gm-reply
+  "puzzle hint add --gm": {
+    kind: "hidden",
+    args: ["puzzle", "hint", "add", "scythe", "It cuts.", "--gm"],
+  },
+  "puzzle attempt --gm": {
+    kind: "hidden",
+    args: ["puzzle", "attempt", "scythe", "a sickle", "--gm"],
+  },
+  "puzzle solve --gm": {
+    kind: "hidden",
+    args: ["puzzle", "solve", "scythe", "--gm"],
+  },
+  "puzzle hint add --gm-reply": {
+    kind: "reply",
+    args: ["puzzle", "hint", "add", "bellpuzzle", "Listen."],
+  },
+  "puzzle attempt --gm-reply": {
+    kind: "reply",
+    args: ["puzzle", "attempt", "bellpuzzle", "a ghost"],
+  },
+  "puzzle solve --gm-reply": {
+    kind: "reply",
+    args: ["puzzle", "solve", "bellpuzzle"],
+  },
+  "puzzle reveal --gm-reply": {
+    kind: "reply",
+    before: [
+      [
+        "puzzle",
+        "add",
+        "veiled",
+        "A veiled lock.",
+        "--solution",
+        "key",
+        "--gm",
+      ],
+    ],
+    args: ["puzzle", "reveal", "veiled"],
+  },
+  "encounter roll --gm-reply": { kind: "reply", args: ["encounter", "roll"] },
+  "puzzle list --gm": { kind: "view", args: ["puzzle", "list", "--gm"] },
+  "puzzle show --gm": {
+    kind: "view",
+    args: ["puzzle", "show", "bellpuzzle", "--gm"],
+  },
+  // M14: a party character's downtime, the GM's whole reply
+  "downtime --gm-reply": {
+    kind: "reply",
+    args: ["downtime", "wren", "drill", "--for", "1d"],
+  },
   "time advance --gm-reply": { kind: "reply", args: ["time", "advance", "1m"] },
   "move --gm-reply": {
     kind: "reply",
@@ -443,6 +531,54 @@ const play = async (between: readonly (readonly string[])[]) => {
   await must(dir, ["module", "on", "oracle"]);
   await must(dir, ["module", "on", "factions"]);
   await must(dir, ["module", "on", "languages"]);
+  // M14: a public puzzle
+  await must(dir, ["module", "on", "puzzles"]);
+  await must(dir, [
+    "puzzle",
+    "add",
+    "scythe",
+    "The scythe's riddle.",
+    "--solution",
+    "a sickle",
+    "--gm",
+  ]);
+  await must(dir, [
+    "puzzle",
+    "add",
+    "bellpuzzle",
+    "What rings without a bell?",
+    "--solution",
+    "an echo",
+  ]);
+  // M14: a downtime activity on a rule of the campaign's
+  await must(dir, ["module", "on", "downtime"]);
+  writeFileSync(
+    join(dir, "rules/drill.md"),
+    "---\nbardo: activity\nid: drill\ncheck: notice\nevery: day\nresults:\n  - success: self knack =1\n  - clue: self knack =1\n---\n",
+  );
+  await must(dir, ["check", "--accept"]);
+  await must(dir, ["rules", "approve", "notice"]);
+  // M14: a GM-only encounter table that fits anywhere, so a GM-only encounter roll has one
+  await must(dir, ["module", "on", "encounters"]);
+  await must(dir, [
+    "encounter",
+    "add",
+    "sickle-road",
+    "--name",
+    "The sickle road",
+    "--entry",
+    "A sickle on a post.",
+    "--entry",
+    "A cultist's lantern.",
+    "--gm",
+  ]);
+  await must(dir, [
+    "encounter",
+    "add",
+    "lane",
+    "--from",
+    "starter:encounter-road",
+  ]);
   // M14: a place the party has never seen, for the hidden ways and secret places
   await must(dir, ["module", "on", "exploration"]);
   await must(dir, ["add", "place", "The Sickle Barrow", "--id", "barrow"]);

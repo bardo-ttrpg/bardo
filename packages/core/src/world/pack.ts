@@ -1,3 +1,5 @@
+import { isValidId } from "../campaign/path.ts";
+import { MAX_ENCOUNTER_CHANCE } from "../encounters/conditions.ts";
 import { isMember, isRecord } from "../guards.ts";
 import { hasControl, utf8Length } from "../text.ts";
 import { NAME_PLACEHOLDERS, type People } from "./naming.ts";
@@ -74,6 +76,17 @@ export interface WorldPack {
   };
   /** How the kind of way and the weather change a leg's time (travel/leg.ts); defaults when absent. */
   readonly travel?: TravelTuning;
+  /**
+   * The encounter checks (module encounters): the chance at each check, hours between checks as
+   * time passes, and a chance per region. A pack without it uses Bardo's defaults.
+   */
+  readonly encounters?: PackEncounters;
+}
+
+export interface PackEncounters {
+  readonly chance?: number;
+  readonly hours?: number;
+  readonly regions?: Readonly<Record<string, number>>;
 }
 
 /** The exploration module's travel factors: each part optional, the rest from TRAVEL_DEFAULTS. */
@@ -165,6 +178,7 @@ export function validatePack(raw: unknown): PackParse {
     "signs",
     "calendar",
     "travel",
+    "encounters",
   ];
   for (const k of Object.keys(raw))
     if (!KNOWN.includes(k)) bad(k, "is not a pack field");
@@ -521,6 +535,48 @@ export function validatePack(raw: unknown): PackParse {
       });
   }
   if (raw.travel !== undefined) travelIssues(raw.travel, bad);
+  if (raw.encounters !== undefined) {
+    const enc = isObj(raw.encounters) ? raw.encounters : null;
+    const chance = (v: unknown) =>
+      Number.isInteger(v) &&
+      (v as number) >= 0 &&
+      (v as number) <= MAX_ENCOUNTER_CHANCE;
+    if (!enc) bad("encounters", "must be an object");
+    else {
+      for (const k of Object.keys(enc))
+        if (!["chance", "hours", "regions"].includes(k))
+          bad(`encounters.${k}`, "is not an encounters field");
+      if (enc.chance !== undefined && !chance(enc.chance))
+        bad(
+          "encounters.chance",
+          `must be a whole percent from 0 to ${MAX_ENCOUNTER_CHANCE}`,
+        );
+      if (
+        enc.hours !== undefined &&
+        !(
+          Number.isInteger(enc.hours) &&
+          (enc.hours as number) >= 1 &&
+          (enc.hours as number) <= 24
+        )
+      )
+        bad("encounters.hours", "must be a whole number of hours from 1 to 24");
+      if (enc.regions !== undefined) {
+        const regions = isObj(enc.regions) ? enc.regions : null;
+        if (!regions || Object.keys(regions).length > 200)
+          bad(
+            "encounters.regions",
+            "must be an object of up to 200 region ids",
+          );
+        else
+          for (const [id, v] of Object.entries(regions))
+            if (!isValidId(id) || !chance(v))
+              bad(
+                `encounters.regions.${id}`,
+                `must be a region id with a whole percent from 0 to ${MAX_ENCOUNTER_CHANCE}`,
+              );
+      }
+    }
+  }
   if (issues.length) return { ok: false, issues };
   return { ok: true, pack: raw as unknown as WorldPack };
 }

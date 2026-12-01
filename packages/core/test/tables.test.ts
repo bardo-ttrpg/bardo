@@ -395,6 +395,9 @@ describe("the starter tables", () => {
       "npc-trait",
       "complication",
       "place-detail",
+      // M14: Bardo's own starter encounter tables
+      "encounter-road",
+      "encounter-night",
     ]);
     for (const name of STARTER_NAMES) {
       const t = table(starterTableText(name) ?? "");

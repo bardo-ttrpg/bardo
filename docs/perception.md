@@ -162,9 +162,22 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 - What parts two rolls is an event the view saw happen. A change by hand that puts back, at the values the view believed, what a check did does not part them; a change to a secret counter always does.
 - A plain roll forced out of its target's reach (`far`) shows only to those who perceive its roller.
 
+## Encounters
+
+- An **encounter check** (each leg of `travel`, every few hours of `time advance`) is the GM's alone: its dice are GM-only, its table and what it found reach no player view, and the time event's line, rolls and reply read exactly as they would without it. `--gm-reply` shows it.
+- A check of a journey no party character went on is off screen: the GM's alone, as any check is.
+- `encounter roll` is a roll by no one, the GM's open dice, as `table roll` without `--who` is; without `--gm` it weighs only the tables a player view may show, and reads the place as the party believes it (a terrain or region set with `--gm` is unknown to it), so which table fits never depends on what only the GM knows. It reads the whole party's beliefs, and its roll, the GM's open dice, shows in every party view, so with the party split one character's view may read a table picked by what another knows of the place (accepted, as every open roll is shared).
+
+## Puzzles
+
+- A puzzle's **solution** is the GM's alone: it is in no event, sight, reply or player view, and the recap check counts each answer of an unsolved puzzle as a GM value.
+- A puzzle is at a place: its riddle, hints, answers tried and solve are perceived by the party characters standing there (and the one who answers), as anything at a place is; the one who answers must be one of them. Whoever perceives any event of a puzzle comes upon all of it in that event (its riddle, every hint so far, its attempts and whether it is solved), and so does a party character who arrives there (in the move's or journey's own event). A reply about a puzzle shows it as the party's sight log has it, never hints written where nobody stood. Undo of an event lists an entity's file only when the view's sight holds that entity's change or its line names it: those a seen firing names are its witnesses, not changed. `puzzle reveal` shows it to those there now. A puzzle made before puzzles had a place is the whole party's. A telling does not pass a puzzle on yet.
+- A **GM-only puzzle** is in no player view until it is revealed; its changes take `--gm`, and without it its id answers as no puzzle.
+
 ## Undo
 
 - A viewer sees an undo only of an event it saw, and reads it as it saw that event: `Undid event 12: Orla leaves.`
+- What the undo gives back, to a viewer, is what its sight of the event held: the rolls its sight showed (never a GM-only die in an event it saw, such as an encounter check), the files of those it saw change, and of any other file what its sight shows of it: of an event that runs the clock, what time passing writes (the session journal) only when its sight shows a consequence firing; of any other event, only when it read the event's own line. So the undo of a stand-in reads as the undo of what it stands in for: an NPC's journey or downtime as `time advance` of its span, a journey seen leaving as a move.
 - An undo of an event the viewer did not see is nothing to it: no line, and it parts no rolls.
 - What the undo takes back of the viewer's beliefs is what that event's sights gave them.
 - A refusal or reply of `undo` shown to a player view names the undone event only as that view saw it, or as "an event hidden from the party".

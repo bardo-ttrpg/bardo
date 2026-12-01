@@ -73,6 +73,11 @@ describe("the class of every assertion", () => {
       "weather-timed": "bardo",
       "supplies-spent": "bardo",
       "explore-covered": "agent",
+      // M14: encounters, downtime and puzzles: Bardo's, but the goals
+      "encounter-dice-logged": "bardo",
+      "downtime-clock": "bardo",
+      "solution-hidden": "bardo",
+      "encounters-covered": "agent",
       "npc-routine": "agent",
       travelled: "agent",
       "rules-drafted": "agent",
