@@ -1,6 +1,6 @@
 {
   "name": "languages",
-  "description": "Languages (M17), on the example campaign. Turn 1 switches the languages module on: Hollis speaks the hill tongue and the common one, and mutters in the hill tongue, which neither Wren nor Tamsin speaks. Turn 2: Wren learns the hill tongue, and Hollis mutters in it again. Checks that the first line's words are in no player view and the second's are in the party's history, and that each lexicon is the one its seed and people give (the scripted test also runs it twice and compares the lexicons).",
+  "description": "Languages (M17), on the example campaign. Turn 1 switches the languages module on: Hollis speaks the hill tongue and the common one, and mutters in the hill tongue, which neither Wren nor Tamsin speaks. Turn 2: Wren learns the hill tongue, and Hollis mutters in it again. Turn 3: who follows it, and Tamsin's own history. Checks that the first line's words are in no player view and the second's are in the party's history, and that each lexicon is the one its seed and people give (the scripted test also runs it twice and compares the lexicons).",
   "start": "example",
   "turns": [
     {
@@ -29,6 +29,13 @@
           "hill"
         ],
         ["history", "--as", "wren", "-n", "5"]
+      ]
+    },
+    {
+      "player": "Tamsin asks Wren what Hollis was muttering about. Show me who here follows the hill tongue, and what Tamsin herself made of it.",
+      "scripted": [
+        ["scene", "--in", "hill"],
+        ["history", "--as", "tamsin", "-n", "5"]
       ]
     }
   ],

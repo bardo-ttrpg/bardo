@@ -236,6 +236,7 @@ const SWEEP: Readonly<Record<string, Case>> = {
   "history --gm": { kind: "view", args: ["history", "--gm"] },
   "world --gm": { kind: "view", args: ["world", "--gm"] },
   "name --gm": { kind: "view", args: ["name", "--gm"] },
+  "lang --gm": { kind: "view", args: ["lang", "hill", "--words", "--gm"] },
   "set --gm-reply": { kind: "reply", args: ["set", "hollis", "mood=sickly"] },
   "record --gm-reply": {
     kind: "reply",
@@ -416,6 +417,7 @@ const play = async (between: readonly (readonly string[])[]) => {
   );
   await must(dir, ["module", "on", "oracle"]);
   await must(dir, ["module", "on", "factions"]);
+  await must(dir, ["module", "on", "languages"]);
   await must(dir, ["add", "faction", "The Sickle", "--id", "the-sickle"]);
   await must(dir, ["faction", "join", "the-sickle", "tamsin"]);
   // no --every: a public clock's next tick the party sees shows what a --gm tick did, as a

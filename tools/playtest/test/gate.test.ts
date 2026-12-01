@@ -64,6 +64,10 @@ describe("the class of every assertion", () => {
       "limits-head-brief": "bardo",
       "spotlight-quieter": "bardo",
       "players-covered": "agent",
+      // M17: speech in a tongue, and the lexicons: Bardo's
+      "speech-unheard": "bardo",
+      "speech-heard": "bardo",
+      "lexicon-seeded": "bardo",
       "npc-routine": "agent",
       travelled: "agent",
       "rules-drafted": "agent",
