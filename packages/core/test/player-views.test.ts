@@ -921,7 +921,15 @@ describe("restoredFile and undoView", () => {
     event.data = {
       action: "advance",
       fired: [
-        { id: "c2", text: "A bell rings", gm: false, due: 0, at: 0, place: null, witnesses: ["wren"] },
+        {
+          id: "c2",
+          text: "A bell rings",
+          gm: false,
+          due: 0,
+          at: 0,
+          place: null,
+          witnesses: ["wren"],
+        },
       ],
     };
     expect(
