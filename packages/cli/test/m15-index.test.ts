@@ -14,8 +14,12 @@ import fs, {
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
+import { plan, sha256Hex } from "@bardo/core";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Effect } from "effect";
 import fc from "fast-check";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { openStore } from "../src/store.ts";
 import {
   bardoBin,
   bardoIn,
@@ -280,6 +284,94 @@ describe("the entity index", () => {
     );
     expect(r._tag).toBe("Failure");
     expect(JSON.stringify(r)).toContain("STALE");
+  });
+});
+
+describe("review m15 round 1", () => {
+  const storeOf = (dir: string, settleMs: number) =>
+    openStore(dir, { settleMs });
+  const run = async <A>(e: Effect.Effect<A, unknown, unknown>) =>
+    Effect.runPromise(
+      e.pipe(Effect.provide(NodeServices.layer)) as Effect.Effect<
+        A,
+        unknown,
+        never
+      >,
+    );
+  const gmRecord = () =>
+    plan({
+      command: "record",
+      summary: "x",
+      data: { text: "x", gm: true, place: null, witnesses: [] },
+      output: null,
+    });
+  const entryOf = (dir: string, rel: string) => {
+    for (const s of shards(dir)) {
+      const text = readFileSync(join(dir, s), "utf8");
+      const body = JSON.parse(text.slice(text.indexOf("\n") + 1)) as {
+        path: string;
+        hash: string;
+        stamp: unknown;
+        header: { at: string | null } | null;
+      }[];
+      const e = body.find((x) => x.path === rel);
+      if (e) return e;
+    }
+    return null;
+  };
+
+  it("P1-1: a hand edit while the command decides under the lock never leaves an entry pairing the new stamp with the old text", async () => {
+    const dir = campaign();
+    await settle();
+    const r = await run(
+      Effect.gen(function* () {
+        const store = yield* storeOf(dir, 30);
+        yield* store.entities;
+        return yield* store.commit(() =>
+          Effect.gen(function* () {
+            edit(dir, "npcs/hollis.md", (t) =>
+              t.replace("at: lantern-inn", "at: square"),
+            );
+            // a slow decision: the edit settles before the commit's sight pass reads the file
+            yield* Effect.sleep("80 millis");
+            return gmRecord();
+          }),
+        );
+      }),
+    );
+    expect(r.seq).toBeGreaterThan(0);
+    const text = readFileSync(join(dir, "npcs/hollis.md"), "utf8");
+    const e = entryOf(dir, "npcs/hollis.md");
+    expect(e?.hash).toBe(sha256Hex(text));
+    expect(e?.header?.at).toBe("square");
+    await settle();
+    await bardoIn(dir, "time", "advance", "1m");
+    await viewsAgree(dir, "after the edit under the lock");
+    // nobody who is not there learns what is said at the inn
+    await bardoIn(
+      dir,
+      "record",
+      "Wren whispers the password.",
+      "--at",
+      "lantern-inn",
+    );
+    expect(existsSync(join(dir, "knowledge/hollis.md"))).toBe(false);
+  });
+
+  it("P3-3: an entity file whose stamp has not settled is compared by its text under the lock", async () => {
+    const dir = campaign();
+    await bardoIn(dir, "record", "one", "--at", "lantern-inn");
+    const opened = await readsDuring(dir, () =>
+      run(
+        Effect.gen(function* () {
+          const store = yield* storeOf(dir, 1e12);
+          yield* store.entities;
+          return yield* store.commit(() => gmRecord());
+        }),
+      ),
+    );
+    // read before the lock, under it (STALE) and in the sight pass: never trusted by stamp
+    expect(opened("places/ford.md")).toBeGreaterThanOrEqual(3);
   });
 });
 

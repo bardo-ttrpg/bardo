@@ -255,25 +255,18 @@ export function parseJournal(text: string): Journal | null {
     if (typeof d !== "string" || !line || line.seq !== seq) return null;
     dice.push(d);
   }
+  // the index is derived: a shard write this Bardo cannot use (another Bardo's, damaged) never
+  // blocks the replay of the event; it is left out, and rollForward removes any shard it cannot read
   const index: IndexWrite[] = [];
-  if (j.index !== undefined) {
-    if (!Array.isArray(j.index)) return null;
-    for (const w of j.index) {
-      const n =
-        isRecord(w) && typeof w.path === "string" ? shardNumber(w.path) : null;
-      if (
-        !isRecord(w) ||
-        n === null ||
-        index.some((o) => o.path === w.path) ||
-        !(
-          w.content === null ||
-          (typeof w.content === "string" &&
-            parseShard(w.content, n, sha256Hex, INDEX_MADE) !== null)
-        )
-      )
-        return null;
-      index.push({ path: shardPath(n), content: w.content });
-    }
+  for (const w of Array.isArray(j.index) ? j.index : []) {
+    const n =
+      isRecord(w) && typeof w.path === "string" ? shardNumber(w.path) : null;
+    if (n === null || !isRecord(w) || index.some((o) => o.path === w.path))
+      continue;
+    index.push({
+      path: shardPath(n),
+      content: typeof w.content === "string" ? w.content : null,
+    });
   }
   return {
     v: 2,
@@ -559,6 +552,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const forgetAll = () => {
       steady.clear();
       steadyListings.clear();
+      texts.clear();
       loaded = null;
     };
     const readRaw = (rel: string) =>
@@ -738,7 +732,10 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     // overhead in the Effect file system, so entity folders are read in one pass.
     const readEntityFile = (rel: string): string | null => {
       const cached = texts.get(rel);
-      if (cached !== undefined) return cached;
+      return cached !== undefined ? cached : readEntityFileNow(rel);
+    };
+    /** The file as it is on disk now, past this phase's reads: what an index entry is built from. */
+    const readEntityFileNow = (rel: string): string | null => {
       const text = readCapped(rel, (b) => b.toString("utf8"));
       texts.set(rel, text);
       return text;
@@ -896,8 +893,10 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               }
               let text: string | null;
               let entity: Entity | null;
+              // the text is read after the stamp, from the disk, never from what an earlier
+              // phase read: an entry pairs a stamp only with the text the file held then or later
               try {
-                text = readEntityFile(rel);
+                text = readEntityFileNow(rel);
                 entity = text === null ? null : parsedEntity(rel, text, reader);
               } catch (e) {
                 // tolerant (an overlay): a file Bardo cannot read or parse is no entity
@@ -910,13 +909,15 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 continue;
               }
               const hash = sha256Hex(text);
+              // an unsettled stamp stands for nothing: a write in the same clock tick keeps it
+              const kept =
+                regular && settled(regular, nowMs, settleMs) ? regular : null;
               if (opts.record && !seenEntities.has(rel))
-                seenEntities.set(rel, { hash, stamp: regular });
+                seenEntities.set(rel, { hash, stamp: kept });
               entries.set(rel, {
                 path: rel,
                 hash,
-                stamp:
-                  regular && settled(regular, nowMs, settleMs) ? regular : null,
+                stamp: kept,
                 header: entity?.header ?? null,
               });
               add(rel, folder, entity);
@@ -1491,8 +1492,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         yield* step("files");
         for (const w of j.index ?? []) {
           yield* own(token);
-          if (w.content === null) yield* remove(w.path);
-          else yield* writeAtomic(w.path, w.content);
+          const n = shardNumber(w.path);
+          const readable =
+            w.content !== null &&
+            n !== null &&
+            parseShard(w.content, n, sha256Hex, INDEX_MADE) !== null;
+          if (readable && w.content !== null) yield* writeAtomic(w.path, w.content);
+          else yield* remove(w.path);
         }
         yield* step("index");
         yield* own(token);
