@@ -310,21 +310,18 @@ export function timeChecks(
   party: readonly string[],
 ): EncounterCheck[] {
   if (every <= 0 || to <= from) return [];
-  const marks: number[] = [];
-  for (let m = Math.floor(from / every) * every + every; m <= to; m += every) {
-    marks.push(m);
-    if (marks.length > 10_000) break;
-  }
-  const kept =
-    marks.length <= MAX_TIME_CHECKS
-      ? marks
-      : Array.from(
-          { length: MAX_TIME_CHECKS },
-          (_, i) =>
-            marks[
-              Math.round((i * (marks.length - 1)) / (MAX_TIME_CHECKS - 1))
-            ] ?? to,
-        );
+  // the marks are worked out, not listed, so a long jump's checks spread over all of it
+  const first = Math.floor(from / every) * every + every;
+  const count = first > to ? 0 : Math.floor((to - first) / every) + 1;
+  const kept = Array.from(
+    { length: Math.min(count, MAX_TIME_CHECKS) },
+    (_, i) =>
+      first +
+      every *
+        (count <= MAX_TIME_CHECKS
+          ? i
+          : Math.round((i * (count - 1)) / (MAX_TIME_CHECKS - 1))),
+  );
   const places = [
     ...new Set(
       party.flatMap((id) => {

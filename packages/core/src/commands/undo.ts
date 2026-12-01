@@ -12,6 +12,7 @@ import { isSha256, type Sha256 } from "../hash.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import type { DiceLine, EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
+import { firedKey } from "../playerView/reply.ts";
 import { undoneAsSeen } from "../playerView/undo.ts";
 import { stripGmOnly } from "../secrets.ts";
 import { sightLogOf } from "../sight/perceive.ts";
@@ -204,7 +205,9 @@ function fileInSight(
   const seenFired = new Set(sight.fired ?? []);
   const firingOnly = new Set(
     (Array.isArray(target.data.fired) ? target.data.fired : []).flatMap((f) =>
-      isRecord(f) && typeof f.id === "string" && seenFired.has(f.id)
+      isRecord(f) &&
+      typeof f.id === "string" &&
+      seenFired.has(firedKey({ ...f, id: f.id }))
         ? [
             ...(Array.isArray(f.witnesses) ? f.witnesses : []),
             ...(typeof f.place === "string" ? [f.place] : []),

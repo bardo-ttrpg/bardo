@@ -273,6 +273,26 @@ _Avoid_: denomination, piece
 The money a character or NPC holds, by currency.
 _Avoid_: wallet, gold, wealth
 
+## Time
+
+**Consequence**:
+Something the world will do at a set time on the clock, witnessed by whoever stands where it happens then; the GM's own ones nobody witnesses.
+_Avoid_: event (an event is any change Bardo records), trigger
+
+**Recurring consequence**:
+A consequence that happens again every so often, until a date or a number of times, each time as if it were scheduled on its own.
+_Avoid_: repeat event, cron
+
+**Long jump**:
+Time passing by weeks or years in one step: one event, in which everything due on the way happens in order, and which one undo takes back.
+_Avoid_: time skip, fast-forward
+
+## Scale
+
+**Entity index**:
+Bardo's own note of what each character, place and thing file held when it last read it, so a command reads again only the files that changed. The files are the truth; the index is rebuilt from them whenever it is missing or wrong.
+_Avoid_: cache, database
+
 ## Simulation
 
 **Tick**:

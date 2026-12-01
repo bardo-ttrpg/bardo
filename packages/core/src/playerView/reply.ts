@@ -47,6 +47,21 @@ export function seenEventReply(
 }
 
 /**
+ * The key of one firing in an event: a one-off's id; one time of a recurring one, its id and
+ * minute (c3.t1440); a sum of its times, its first minute and how many (c3.t2880-40). It is a
+ * claim's `about` too, so it keeps to a claim id's letters.
+ */
+export const firedKey = (f: {
+  readonly id: string;
+  readonly due?: unknown;
+  readonly recurs?: unknown;
+  readonly summedtimes?: unknown;
+}) =>
+  f.recurs === true && typeof f.due === "number"
+    ? `${f.id}.t${f.due}${typeof f.summedtimes === "number" ? `-${f.summedtimes}` : ""}`
+    : f.id;
+
+/**
  * Of the consequences that fired in an event, those its reply may show a player view
  * (docs/perception.md, "Replies"), from the view's sight of it alone: only those its line shows,
  * each with only the witnesses its sight names. A consequence that fired far off is the GM's.
@@ -60,6 +75,6 @@ export const seenFired = <
   const shown = new Set(sight?.fired ?? []);
   const names = new Set((sight?.names ?? []).map((n) => n.id));
   return fired
-    .filter((f) => shown.has(f.id))
+    .filter((f) => shown.has(firedKey(f)))
     .map((f) => ({ ...f, witnesses: f.witnesses.filter((w) => names.has(w)) }));
 };

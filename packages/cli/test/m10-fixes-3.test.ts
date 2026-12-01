@@ -1,9 +1,13 @@
 // The third M10 fix review's findings, each pinned. The public schedule behaves exactly as if no
 // GM-only consequence existed: GM-only ones have their own fire cap, pending limit and ids. And
 // the P3s: the session replies' words, the unmet-name refusal, and search by name alone.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PROTOCOL_WORDS } from "@bardo/core";
+import {
+  MAX_FIRED_PER_ADVANCE,
+  MAX_PENDING,
+  PROTOCOL_WORDS,
+} from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
 
@@ -35,13 +39,44 @@ const norm = (s: string) =>
     .replace(/"revision":\d+/g, '"revision":#')
     .replace(/"ts":"[^"]*"/g, '"ts":"#"')
     .replace(/\bev-\d+/g, "ev-#");
-const gmSchedule = (dir: string, n: number, delay = "1m") =>
-  (async () => {
-    for (let i = 1; i <= n; i++)
-      await ok(dir, "time", "schedule", `Hidden ${i}`, "--in", delay, "--gm");
-  })();
+/**
+ * `n` consequences put in state.json by hand, as `time schedule` would keep them: since M15 the
+ * caps are 100 fired and 1000 pending, too many to schedule one command at a time.
+ */
+const pendingByHand = (
+  dir: string,
+  n: number,
+  opts: {
+    readonly gm: boolean;
+    readonly minutes: number;
+    readonly text: string;
+  },
+) => {
+  const file = join(dir, ".bardo/state.json");
+  mkdirSync(join(dir, ".bardo"), { recursive: true });
+  const st = existsSync(file)
+    ? JSON.parse(readFileSync(file, "utf8"))
+    : { bardo: 1, revision: 0, clock: 0 };
+  const schedule = st.schedule ?? { next: 1, pending: [] };
+  for (let i = 1; i <= n; i++) {
+    const num = opts.gm ? (schedule.nextGm ?? 1) : schedule.next;
+    schedule.pending.push({
+      id: `${opts.gm ? "g" : "c"}${num}`,
+      text: `${opts.text} ${i}`,
+      due: st.clock + opts.minutes,
+      at: null,
+      gm: opts.gm,
+      made: st.revision,
+    });
+    if (opts.gm) schedule.nextGm = num + 1;
+    else schedule.next = num + 1;
+  }
+  writeFileSync(file, JSON.stringify({ ...st, schedule }));
+};
+const gmSchedule = async (dir: string, n: number, minutes = 1) =>
+  pendingByHand(dir, n, { gm: true, minutes, text: "Hidden" });
 
-describe("P1-1: GM-only consequences have their own cap of fires per advance", () => {
+describe("P1-1: GM-only consequences never change what the party's replies read (no cap since M15)", () => {
   const STEPS: { name: string; args: string[] }[] = [
     { name: "time advance", args: ["time", "advance", "5m"] },
     { name: "move", args: ["move", "tamsin", "--to", "square"] },
@@ -60,8 +95,7 @@ describe("P1-1: GM-only consequences have their own cap of fires per advance", (
     await ok(dir, "fight", "start", "wren", "hollis", "--order", "wren,hollis");
     await ok(dir, "fight", "turn");
     await gmSchedule(dir, gm);
-    for (let i = 1; i <= open; i++)
-      await ok(dir, "time", "schedule", `The bell tolls ${i}`, "--in", "2m");
+    pendingByHand(dir, open, { gm: false, minutes: 2, text: "The bell tolls" });
     if (step[0] !== "fight") await ok(dir, "fight", "end");
     const r = await bardoIn(dir, ...step, ...(json ? ["--json"] : []));
     expect(r.code, `${step.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
@@ -71,24 +105,31 @@ describe("P1-1: GM-only consequences have their own cap of fires per advance", (
   for (const { name, args } of STEPS)
     it(`${name}: the party's reply reads as it would with no GM-only consequence due, and the GM's tells of both`, async () => {
       for (const json of [false, true])
-        for (const open of [1, 4]) {
+        for (const open of [1, MAX_FIRED_PER_ADVANCE + 1]) {
           const a = await twin(open, 0, args, json);
-          const b = await twin(open, 4, args, json);
+          const b = await twin(open, MAX_FIRED_PER_ADVANCE + 1, args, json);
           expect(b.out, `${name} ${open}${json ? " --json" : ""}`).toBe(a.out);
           expect(b.out).not.toMatch(/Hidden|GM-only/);
           // the bell tolls in this step in both, as it would without them
           expect(b.out).toContain("The bell tolls 1");
-          if (open === 4) expect(b.out).toContain("CONSEQUENCES_DEFERRED");
-          else expect(b.out).not.toContain("CONSEQUENCES_DEFERRED");
+          // since M15 everything due fires in the step: nothing is deferred (review m15 P2-2)
+          expect(b.out).not.toContain("CONSEQUENCES_DEFERRED");
+          if (open > 1 && json)
+            expect(b.out).toContain(
+              `The bell tolls ${MAX_FIRED_PER_ADVANCE + 1}`,
+            );
         }
-      const gm = await twin(1, 4, [...args, "--gm-reply"], false);
-      expect(gm.out).toMatch(/Fired g1 \[GM only\]/);
-      expect(gm.out).toMatch(/Fired g3 \[GM only\]/);
-      expect(gm.out).not.toMatch(/Fired g4/);
-      expect(gm.out).toMatch(/Fired c1( at [^:]+)?: The bell tolls 1/);
-      expect(gm.out).toContain(
-        "warning CONSEQUENCES_DEFERRED: 1 more GM-only consequence(s) or clock tick(s) came due",
+      const gm = await twin(
+        1,
+        MAX_FIRED_PER_ADVANCE + 1,
+        [...args, "--gm-reply", "--json"],
+        false,
       );
+      const fired = [...gm.out.matchAll(/"id":"([cg]\d+)"/g)].map((m) => m[1]);
+      expect(fired).toContain("g1");
+      expect(fired).toContain(`g${MAX_FIRED_PER_ADVANCE + 1}`);
+      expect(fired).toContain("c1");
+      expect(gm.out).not.toContain("CONSEQUENCES_DEFERRED");
       // many commands on two campaigns: over 5 s on a loaded machine
     }, 30_000);
 
@@ -100,8 +141,8 @@ describe("P1-1: GM-only consequences have their own cap of fires per advance", (
         JSON.stringify((await ok(dir, "time", "advance", "5m")).warnings),
       );
     };
-    expect(await run(4)).toBe(await run(0));
-    expect(await run(4)).toBe("[]");
+    expect(await run(MAX_FIRED_PER_ADVANCE + 1)).toBe(await run(0));
+    expect(await run(MAX_FIRED_PER_ADVANCE + 1)).toBe("[]");
   });
 });
 
@@ -203,9 +244,9 @@ describe("P2-1: GM-only consequences have their own ids", () => {
 });
 
 describe("P3-1: TOO_MANY_PENDING counts each schedule on its own", () => {
-  it("twenty GM-only consequences leave the public schedule open, and its refusal counts only its own", async () => {
+  it("a full GM-only schedule leaves the public one open, and its refusal counts only its own", async () => {
     const dir = example();
-    await gmSchedule(dir, 20, "3d");
+    await gmSchedule(dir, MAX_PENDING, 3 * 1440);
     expect(await text(dir, "time", "schedule", "--list")).toBe(
       "Nothing is scheduled.\n",
     );
@@ -213,26 +254,30 @@ describe("P3-1: TOO_MANY_PENDING counts each schedule on its own", () => {
       dir,
       "time",
       "schedule",
-      "Hidden 21",
+      "Hidden more",
       "--in",
       "3d",
       "--gm",
     );
     expect(r.stderr).toContain(
-      "20 GM-only consequences are already pending (at most 20 GM-only).",
+      `${MAX_PENDING} GM-only consequences are already pending (at most ${MAX_PENDING} GM-only).`,
     );
-    for (let i = 1; i <= 20; i++)
-      await ok(dir, "time", "schedule", `Bell ${i}`, "--in", "2h");
+    pendingByHand(dir, MAX_PENDING - 1, {
+      gm: false,
+      minutes: 120,
+      text: "Bell",
+    });
+    await ok(dir, "time", "schedule", "Bell last", "--in", "2h");
     const more = await bardoIn(
       dir,
       "time",
       "schedule",
-      "Bell 21",
+      "Bell more",
       "--in",
       "2h",
     );
     expect(more.stderr).toContain(
-      "TOO_MANY_PENDING: 20 consequences are already pending (at most 20).",
+      `TOO_MANY_PENDING: ${MAX_PENDING} consequences are already pending (at most ${MAX_PENDING}).`,
     );
   });
 });
@@ -248,7 +293,7 @@ describe("P3-6: the guide says when to look for a GM-only fire mid-session", () 
     );
     expect(guide).toContain("their ids are `g1`, `g2`");
     expect(guide).toContain(
-      "At most 20 public and 20 GM-only ones can be pending, and at most 3 of each fire per advance",
+      "At most 1000 public and 1000 GM-only ones can be pending. Everything due fires in the same advance, in time order",
     );
   });
 });

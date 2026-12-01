@@ -149,6 +149,29 @@ export function toDate(c: CalendarDef, minute: number): CalendarDate | null {
   return d > 700_000_000 ? null : dateOfAbsoluteDay(c, d);
 }
 
+/**
+ * The clock minute at the start of a date (month counted from 0, day from 1), or null when the
+ * date is not in the calendar or comes before the clock's start.
+ */
+export function minuteOfDate(
+  c: CalendarDef,
+  year: number,
+  month: number,
+  day: number,
+): number | null {
+  if (
+    validateCalendar(c).length > 0 ||
+    !int(year, 1, 1e6) ||
+    !int(month, 0, c.months.length - 1) ||
+    !int(day, 1, monthDays(c, year, month))
+  )
+    return null;
+  let d = daysBeforeYear(c, year);
+  for (let m = 0; m < month; m++) d += monthDays(c, year, m);
+  const days = d + day - 1 - startDay(c);
+  return days < 0 ? null : days * minutesPerDay(c);
+}
+
 export function seasonAt(c: CalendarDef, date: CalendarDate): string | null {
   let name: string | null = c.seasons.at(-1)?.name ?? null;
   for (const s of c.seasons) if (s.startDay <= date.dayOfYear) name = s.name;

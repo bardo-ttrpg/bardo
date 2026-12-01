@@ -213,11 +213,15 @@ export const ERROR_CODES = {
   ],
   BAD_DURATION: [
     "usage",
-    "A duration looks like 30m, 2h, 3d or 1d4h on the clock (at most 100 days), or 2r for rounds of the running fight (condition --for).",
+    "A duration looks like 30m, 2h, 3d or 1d4h on the clock (at most 100 days; time advance goes up to 3650 days), or 2r for rounds of the running fight (condition --for).",
+  ],
+  BAD_DATE: [
+    "usage",
+    "A date looks like the clock prints it: 14 Sowing year 413 08:00 (the year and time may be left out), or day 40 08:00.",
   ],
   TOO_MANY_PENDING: [
     "refusal",
-    "At most 20 scheduled consequences can be pending, and 20 GM-only ones besides. Cancel one first.",
+    "At most 1000 scheduled consequences can be pending, and 1000 GM-only ones besides. Cancel one first.",
   ],
   UNKNOWN_CONSEQUENCE: ["refusal", "No pending consequence has this id."],
   NO_EXIT: [
