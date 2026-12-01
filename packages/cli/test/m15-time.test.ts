@@ -232,9 +232,12 @@ describe("long jumps and recurring consequences", () => {
     );
     const mid = snapshot(dir);
     const jump = await ok(dir, "time", "advance", "400d", "--json");
-    const party = (
-      jump.json?.data as { fired: { id: string; summedtimes?: number }[] }
-    ).fired;
+    const party =
+      (
+        jump.json?.data as
+          | { fired: { id: string; summedtimes?: number }[] }
+          | undefined
+      )?.fired ?? [];
     expect(
       party.filter((f) => f.id === "c1" && f.summedtimes === undefined),
     ).toHaveLength(100);
