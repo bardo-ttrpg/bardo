@@ -13,6 +13,24 @@ export const PEOPLE_KEY = "people";
 export const isLanguageKey = (key: string) =>
   key === LANGUAGES_KEY || key.startsWith(`${LANGUAGES_KEY}.`);
 
+/**
+ * The facts that decide who follows speech in a language: the only facts speaksOf and knowsOfOf
+ * read (they read through followingFacts), so a key that ever decides it is one of these. What a
+ * party character follows is what the party reads, so `set` refuses a --gm or secret change of
+ * any of them on a party character, the scene's sight of the present carries them, and check
+ * notes one kept secret.
+ */
+export const decidesFollowing = (key: string) =>
+  key === PEOPLE_KEY || isLanguageKey(key);
+
+/** Of a person's facts, those that decide what they follow (decidesFollowing). */
+export const followingFacts = (
+  facts: Readonly<Record<string, Scalar>>,
+): Readonly<Record<string, Scalar>> =>
+  Object.fromEntries(
+    Object.entries(facts).filter(([k]) => decidesFollowing(k)),
+  );
+
 /** What decides who speaks what: the pack's language ids, names, and whether it has a common tongue. */
 export interface Tongues {
   readonly names: ReadonlyMap<string, string>;
@@ -39,9 +57,10 @@ export const languageList = (v: Scalar | undefined): string[] | null =>
  * ids it does name to those defaults, and replaces nothing.
  */
 export function speaksOf(
-  facts: Readonly<Record<string, Scalar>>,
+  all: Readonly<Record<string, Scalar>>,
   tongues: Tongues,
 ): string[] {
+  const facts = followingFacts(all);
   const people = facts[PEOPLE_KEY];
   const defaults = [
     ...(typeof people === "string" && tongues.names.has(people)

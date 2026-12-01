@@ -26,7 +26,7 @@ import {
   nameStamp,
   visibleClaims,
 } from "../knowledge/knowledge.ts";
-import { isLanguageKey, PEOPLE_KEY } from "../languages/speakers.ts";
+import { decidesFollowing } from "../languages/speakers.ts";
 import type { DiceLine, EventLine, RollLine } from "../log/events.ts";
 import type { HeldChange } from "../log/heldChanges.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
@@ -1083,7 +1083,7 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
     Object.fromEntries(
       Object.entries(
         believedFacts(e, lens.viewers, world.facts, world.claims),
-      ).filter(([k]) => k === PEOPLE_KEY || isLanguageKey(k)),
+      ).filter(([k]) => decidesFollowing(k)),
     );
   const byId = (a: Entity, b: Entity) => (a.header.id < b.header.id ? -1 : 1);
   const [viewer] = lens.viewers;

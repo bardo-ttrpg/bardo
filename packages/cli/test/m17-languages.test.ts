@@ -1,5 +1,6 @@
 // M17: the languages module: lexicons per people (bardo lang), who speaks what, and speech in a
 // language the party does not follow (record, tell and scene --in).
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -530,5 +531,90 @@ describe("the lexicon's seed and the languages facts (review m17 P3-1, P3-2)", (
     expect((await bardoIn(off, "set", "wren", "languages=3")).code).toBe(0);
     const on = await speaking();
     expect((await bardoIn(on, "set", "wren", "languages=3")).code).not.toBe(0);
+  });
+});
+
+describe("what a party character follows is never the GM's secret (review m17 round 2, P1-1, P1-2, P3-1)", () => {
+  it("refuses a --gm or secret change of any fact that decides it, with the module on or off", async () => {
+    for (const dir of [await speaking(), example()]) {
+      for (const args of [
+        ["set", "wren", "people=hill", "--gm"],
+        ["set", "wren", "--unset", "people", "--gm"],
+        ["set", "wren", "people=hill", "--secret"],
+        ["set", "wren", "languages=hill", "--gm"],
+        ["set", "wren", "languages.heard=hill", "--gm"],
+        ["set", "wren", "--unset", "languages", "--gm"],
+      ]) {
+        const r = await bardoIn(dir, ...args, "--json");
+        expect(r.code, args.join(" ")).toBe(1);
+        expect(JSON.stringify(r.json)).toContain("party character");
+      }
+      // an NPC's may be the GM's, and a party character's open change is the party's
+      expect(
+        (await bardoIn(dir, "set", "hollis", "people=hill", "--gm")).code,
+      ).toBe(0);
+      expect((await bardoIn(dir, "set", "wren", "people=hill")).code).toBe(0);
+    }
+  });
+
+  it("a secret written by hand into a party character's file decides nothing, and check --gm notes it", async () => {
+    const dir = await speaking();
+    const file = join(dir, "characters", "wren.md");
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8").replace(
+        "counters:",
+        'secret:\n  people: "hill"\ncounters:',
+      ),
+    );
+    await bardoIn(dir, "check", "--accept");
+    const gm = await bardoIn(dir, "check", "--gm", "--json");
+    expect(JSON.stringify(gm.json)).toContain("SECRET_TONGUE");
+    expect(
+      JSON.stringify((await bardoIn(dir, "check", "--json")).json),
+    ).not.toContain("SECRET_TONGUE");
+    const r = await bardoIn(
+      dir,
+      "record",
+      "The vault opens at midnight",
+      "--in",
+      "hill",
+    );
+    expect(r.stdout).toContain("in words they could not follow");
+  });
+
+  it("check notes a campaign whose languages module came on by hand, with no frozen seed", async () => {
+    const dir = example();
+    const file = join(dir, "bardo.json");
+    const config = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(
+      file,
+      JSON.stringify({ ...config, modules: [...config.modules, "languages"] }),
+    );
+    const code = async () =>
+      JSON.stringify((await bardoIn(dir, "check", "--json")).json);
+    expect(await code()).toContain("LANGUAGE_SEED_UNFROZEN");
+    await bardoIn(dir, "module", "off", "languages");
+    await bardoIn(dir, "module", "on", "languages");
+    expect(await code()).not.toContain("LANGUAGE_SEED_UNFROZEN");
+  });
+
+  it("undo of a world seed and of module on, then module on again, gives the same words", async () => {
+    const dir = await speaking();
+    const words = async () =>
+      (await bardoIn(dir, "lang", "coast", "--words", "--gm", "--json")).json
+        ?.data;
+    const first = await words();
+    expect(
+      (await bardoIn(dir, "world", "seed", "--seed", "abcdef0123456789")).code,
+    ).toBe(0);
+    expect(await words()).toEqual(first);
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
+    expect((await bardoIn(dir, "undo")).code).toBe(0);
+    expect(
+      JSON.parse(readFileSync(join(dir, "bardo.json"), "utf8")).languages,
+    ).toBeUndefined();
+    expect((await bardoIn(dir, "module", "on", "languages")).code).toBe(0);
+    expect(await words()).toEqual(first);
   });
 });

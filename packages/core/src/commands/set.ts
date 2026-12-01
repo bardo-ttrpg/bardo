@@ -17,6 +17,7 @@ import {
   secretFact,
 } from "../knowledge/knowledge.ts";
 import {
+  decidesFollowing,
   HEARD_KEY,
   isLanguageKey,
   LANGUAGES_KEY,
@@ -140,16 +141,21 @@ export function decideSet(
         `“${k}” is reserved for Bardo${k.startsWith("relationship.") ? ": change a bond with bardo bond" : ""}.`,
       );
 
-  if (
-    world.tongues &&
-    input.gm &&
-    (world.party ?? []).includes(e.header.id) &&
-    unset.some(isLanguageKey)
-  )
-    return refuse(
-      "USAGE",
-      `${e.header.id} is a party character: what they speak is the party's to know, so it takes no --gm.`,
+  // What a party character follows is what the party reads (who hears speech in a language
+  // decides who follows it), so no fact that decides it is the GM's secret on one: no --gm and no
+  // secret change, whether the languages module is on or off (it may be switched on later).
+  if ((world.party ?? []).includes(e.header.id)) {
+    const deciding = [...Object.keys(assigned), ...unset].filter(
+      decidesFollowing,
     );
+    const hidden = input.gm || input.secret;
+    if (hidden && deciding.length > 0)
+      return refuse(
+        "USAGE",
+        `${e.header.id} is a party character: what they follow is the party's to know, so ${deciding.join(", ")} takes no ${input.gm ? "--gm" : "--secret"}.`,
+        `bardo set ${e.header.id} ${deciding[0]}=<value>, which the party sees.`,
+      );
+  }
   // while the languages module is on, the languages facts are its own (reserved)
   for (const [k, v] of Object.entries(assigned)) {
     if (!world.tongues || !isLanguageKey(k)) continue;
@@ -162,12 +168,6 @@ export function decideSet(
       return refuse(
         "USAGE",
         `${k} is an open fact: who speaks what is heard by everyone there.`,
-      );
-    // what a party character follows is what the party reads: it is never the GM's secret
-    if (input.gm && (world.party ?? []).includes(e.header.id))
-      return refuse(
-        "USAGE",
-        `${e.header.id} is a party character: what they speak is the party's to know, so ${k} takes no --gm.`,
       );
     const issue = languageFactIssue(k, v, world.tongues);
     if (issue !== null)

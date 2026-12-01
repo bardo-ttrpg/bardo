@@ -1,6 +1,7 @@
 import type { Scalar } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import {
+  followingFacts,
   HEARD_KEY,
   languageList,
   speaksOf,
@@ -11,6 +12,8 @@ import type { Entity } from "../world.ts";
 import { COMMON, languagesOf } from "./lexicon.ts";
 
 export {
+  decidesFollowing,
+  followingFacts,
   HEARD_KEY,
   isLanguageKey,
   LANGUAGES_KEY,
@@ -32,7 +35,7 @@ export const knowsOfOf = (
 ): string[] => [
   ...new Set([
     ...speaksOf(facts, tongues),
-    ...(languageList(facts[HEARD_KEY]) ?? []),
+    ...(languageList(followingFacts(facts)[HEARD_KEY]) ?? []),
     ...(tongues.common ? [COMMON] : []),
   ]),
 ];
