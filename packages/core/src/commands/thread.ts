@@ -1,4 +1,4 @@
-import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { isRefusal, madeIdTaken, type Refusal, refuse } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import { type Claim, eventId } from "../knowledge/knowledge.ts";
 import type { EngineState } from "../state.ts";
@@ -111,8 +111,10 @@ export function decideThreadAdd(
       "TOO_LARGE",
       `A campaign keeps at most ${MAX_THREADS} threads.`,
     );
+  const tid = threadId(ctx.seq);
+  if (world.threads.some((x) => x.id === tid)) return madeIdTaken(tid);
   const t: Thread = {
-    id: threadId(ctx.seq, new Set(world.threads.map((x) => x.id))),
+    id: tid,
     text: input.text,
     status: "open",
     gm: input.gm,
@@ -268,8 +270,10 @@ export function decideClueAdd(
       "TOO_LARGE",
       `A campaign keeps at most ${MAX_STORY_CLUES} clues.`,
     );
+  const cid = clueId(ctx.seq);
+  if (world.clues.some((x) => x.id === cid)) return madeIdTaken(cid);
   const c: StoryClue = {
-    id: clueId(ctx.seq, new Set(world.clues.map((x) => x.id))),
+    id: cid,
     text: input.text,
     gm: input.gm,
     points,

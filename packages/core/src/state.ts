@@ -1,4 +1,5 @@
 import { isValidId } from "./campaign/path.ts";
+import { isRate, MAX_CURRENCIES, type Rate } from "./economy/currency.ts";
 import { isRecord } from "./guards.ts";
 import { sha256Hex } from "./hash.ts";
 import { MAX_CLOCKS, type ProgressClock, parseClock } from "./story/clocks.ts";
@@ -132,6 +133,11 @@ export interface EngineState {
   readonly told?: readonly Told[];
   /** The progress clocks (story/clocks.ts). */
   readonly clocks?: readonly ProgressClock[];
+  /**
+   * The exchange rates now (the economy module), by currency id: a of its smallest coins are worth
+   * b of the base's. A currency not listed has the pack's rate. A value, so the world may shift it.
+   */
+  readonly rates?: Readonly<Record<string, Rate>>;
   /** The weather the GM set (travel/skies.ts), oldest first. */
   readonly weather?: readonly SetWeather[];
   /** The last day (0-based) whose supplies a journey spent (travel/supplies.ts). */
@@ -391,6 +397,15 @@ export function parseEngine(o: unknown): EngineState | null {
       told.push(p);
     }
   }
+  const rates: Record<string, Rate> = {};
+  if (o.rates !== undefined) {
+    if (!isObj(o.rates) || Object.keys(o.rates).length > MAX_CURRENCIES)
+      return null;
+    for (const [id, r] of Object.entries(o.rates)) {
+      if (!/^[a-z][a-z0-9-]{0,23}$/.test(id) || !isRate(r)) return null;
+      rates[id] = [r[0], r[1]];
+    }
+  }
   const clocks: ProgressClock[] = [];
   if (o.clocks !== undefined) {
     if (!Array.isArray(o.clocks) || o.clocks.length > MAX_CLOCKS) return null;
@@ -431,6 +446,7 @@ export function parseEngine(o: unknown): EngineState | null {
     ...(masks.length ? { masks } : {}),
     ...(told.length ? { told } : {}),
     ...(clocks.length ? { clocks } : {}),
+    ...(Object.keys(rates).length ? { rates } : {}),
     ...(weather.length ? { weather } : {}),
     ...(typeof o.supplied === "number" ? { supplied: o.supplied } : {}),
     ...(puzzles.length ? { puzzles } : {}),
@@ -445,6 +461,7 @@ export type EngineFields = {
   readonly masks?: readonly Mask[];
   readonly told?: readonly Told[];
   readonly clocks?: readonly ProgressClock[];
+  readonly rates?: Readonly<Record<string, Rate>>;
   readonly weather?: readonly SetWeather[];
   readonly supplied?: number;
   readonly puzzles?: readonly Puzzle[];
@@ -464,6 +481,7 @@ export function engineFields(e: EngineState): EngineFields {
     ...(e.masks?.length ? { masks: e.masks } : {}),
     ...(e.told?.length ? { told: e.told } : {}),
     ...(e.clocks?.length ? { clocks: e.clocks } : {}),
+    ...(e.rates && Object.keys(e.rates).length ? { rates: e.rates } : {}),
     ...(e.weather?.length ? { weather: e.weather } : {}),
     ...(e.supplied !== undefined ? { supplied: e.supplied } : {}),
     ...(e.puzzles?.length ? { puzzles: e.puzzles } : {}),
@@ -496,6 +514,7 @@ const KNOWN = new Set([
   "masks",
   "told",
   "clocks",
+  "rates",
   "weather",
   "supplied",
   "puzzles",

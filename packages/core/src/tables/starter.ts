@@ -189,6 +189,40 @@ const STARTERS: Readonly<Record<string, Starter>> = {
       "a second way out",
     ]),
   },
+  // M13: items for bardo item roll (the items module): <name>; rarity; value in the base
+  // currency's smallest coin; durability
+  "items-trinkets": {
+    name: "Items: trinkets",
+    dice: "d8",
+    text: "Small finds for a pocket or a pouch, for bardo item roll. Values are in the base currency's smallest coin.",
+    entries: ranges([
+      "Chipped Clay Whistle; rarity: common; value: 2",
+      "Bone Dice; rarity: common; value: {1d6}",
+      "Copper Locket; rarity: common; value: {2d6}; durability: 3",
+      "Glass Eye; rarity: uncommon; value: 25",
+      "Pressed Flower in Wax; rarity: common; value: 1; durability: 1",
+      "Tin Compass; rarity: uncommon; value: 40; durability: 4",
+      "Silver Thimble; rarity: uncommon; value: {3d10}",
+      "Black Feather Quill; rarity: rare; value: 120; durability: 2",
+    ]),
+  },
+  "items-gear": {
+    name: "Items: gear",
+    dice: "d10",
+    text: "Everyday gear that wears out with use, for bardo item roll. Values are in the base currency's smallest coin.",
+    entries: ranges([
+      "Hemp Rope; rarity: common; value: 8; durability: 6",
+      "Hooded Lantern; rarity: common; value: 15; durability: 5",
+      "Iron Crowbar; rarity: common; value: 12; durability: 10",
+      "Waxed Cloak; rarity: common; value: 20; durability: 8",
+      "Short Blade; rarity: common; value: {2d10}; durability: 8",
+      "Climbing Spikes; rarity: uncommon; value: 35; durability: 6",
+      "Oiled Leather Pack; rarity: uncommon; value: 30; durability: 10",
+      "Spyglass; rarity: uncommon; value: 90; durability: 4",
+      "Fine Steel Sword; rarity: rare; value: 250; durability: 14",
+      "Lamp That Never Smokes; rarity: very rare; value: 600; durability: 20",
+    ]),
+  },
   "encounter-road": {
     name: "On the way",
     dice: "1d8",

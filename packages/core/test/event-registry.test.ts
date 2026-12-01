@@ -41,6 +41,9 @@ const M15_WORDS = "repeatplan summedtimes";
 const M14_ENCOUNTERS_WORDS =
   "chance encounter encounterat encounterlist encounters entry hit offscreen region terrain activity activityname doers downtime every periods attempt puzzle puzzleattempts puzzlehints puzzleid puzzlelist puzzles puzzlestatus puzzletext solved puzzleaction puzzleanswer puzzlesolution solvednow hintno hinttext solve reveal puzzlesmet";
 
+// The words M13 (containers, equipment, items and the economy) added.
+const M13_WORDS =
+  "equip unequip equipped contents item common uncommon rare very legendary broken pay buy sell intocontainer equipline thingname thingid thingnow thinglines itemline purseof purseknown purselines currencyid currencyname purseamount pursetext payline tradeline marketlist marketid marketname marketcurrency marketgoods marketgood marketprice marketwhen marketnow quoteto quotestages quotebuy quotesell quotetransport quotemargin";
 // The words M17 (the languages module) added.
 const M17_WORDS =
   "speech inlanguage languagename partyfollowed speechin followedby lostto unsureof";
@@ -60,6 +63,7 @@ describe("protocol words", () => {
         ...M10_WORDS.split(" "),
         ...M11_WORDS.split(" "),
         ...M12_WORDS.split(" "),
+        ...M13_WORDS.split(" "),
         ...M15_WORDS.split(" "),
         ...M17_WORDS.split(" "),
         ...M14_WORDS.split(" "),
@@ -204,6 +208,9 @@ describe("what consumers ask the registry instead of an event's command (review 
       "create/assign",
       "faction/join",
       "faction/leave",
+      // M13: an item rolled comes with its rarity and value, which are facts
+      "item/*",
+      "item/roll",
       // M14: what the party knows of a puzzle is facts of it
       "puzzle/*",
       "puzzle/add",

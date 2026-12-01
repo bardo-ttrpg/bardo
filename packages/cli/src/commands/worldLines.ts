@@ -1,12 +1,19 @@
 import {
   CALENDAR_PATH,
+  type CommitContext,
+  currenciesOf,
+  DEFAULT_PACK,
   type Entity,
+  engineOf,
   GEOGRAPHY_PATH,
   HISTORY_PATH,
   isModuleOn,
   type Lens,
   MARKETS_PATH,
   PACK_PATH,
+  packIssueText,
+  packRate,
+  parsePack,
   placeOf,
   readWorld,
   type SetWeather,
@@ -16,6 +23,7 @@ import {
   worldLineView,
 } from "@bardo/core";
 import { Effect } from "effect";
+import { bardoError } from "../errors.ts";
 import type { Store } from "../store.ts";
 
 export const loadWorld = (
@@ -84,3 +92,23 @@ export const worldLinesAt = (
         const l = worldLine(w.world, standing, p, minute, set);
         return l ? [worldLineView(lens, l)] : [];
       });
+
+/**
+ * The world pack the campaign's money and goods come from: its pack file, whether the world
+ * module is on or not (a pack keeps its currencies with it off), else the built-in one. A pack
+ * file that does not read is BAD_FILE, never a silent fall back to other currencies (review m13
+ * P3-5); `tolerant` falls back, for a view that only formats a value.
+ */
+export const packOf = (store: Store, tolerant = false) =>
+  Effect.gen(function* () {
+    const text = yield* store.readRaw(PACK_PATH);
+    const parsed = text === null ? null : parsePack(text);
+    if (parsed === null) return DEFAULT_PACK;
+    if (parsed.ok) return parsed.pack;
+    if (tolerant) return DEFAULT_PACK;
+    return yield* bardoError(
+      "BAD_FILE",
+      `${PACK_PATH} does not read (${packIssueText(parsed.issues)}), so its currencies are unknown.`,
+      "Fix it by hand, then run bardo check.",
+    );
+  });

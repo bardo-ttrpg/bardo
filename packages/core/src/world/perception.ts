@@ -1,3 +1,4 @@
+import { sealOf } from "../entity/inventory.ts";
 import { inFight } from "../fight/tracker.ts";
 import type { Fight } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
@@ -85,7 +86,10 @@ export const peopleAt = (place: string | null, standing: Standing): string[] =>
  * - a thing a party character carries (in hand or inside something they hold): those where that
  *   character stands, and the character;
  * - a thing anyone else carries: that carrier alone, since nobody sees into an NPC's pack;
- * - a thing inside something lying at a place, or in no place: nobody.
+ * - a thing inside a closed container: its carrier alone, or nobody when it lies at a place;
+ * - a thing inside open containers lying at a place: those there;
+ * - a thing inside something else lying at a place (nesting by hand, no container), or in no
+ *   place: nobody.
  */
 export function perceivers(
   subject: Entity,
@@ -98,8 +102,13 @@ export function perceivers(
   if (e.header.kind === "thing" && !isPlace(standing, e.header.at)) {
     const holder = carrierOf(e, standing);
     const carrier = holder === null ? undefined : standing.get(holder);
-    if (carrier === undefined) return [];
-    if (!party.includes(carrier.header.id)) return [carrier.header.id];
+    const seal = sealOf(e, standing);
+    if (carrier === undefined) {
+      const place = seal === null ? placeOf(e, standing) : null;
+      return place === null ? [] : peopleAt(place, standing);
+    }
+    if (seal === "closed" || !party.includes(carrier.header.id))
+      return [carrier.header.id];
     seenAs = carrier;
   }
   const at = seenAs.header.at;

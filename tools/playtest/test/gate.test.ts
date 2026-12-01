@@ -64,6 +64,12 @@ describe("the class of every assertion", () => {
       "limits-head-brief": "bardo",
       "spotlight-quieter": "bardo",
       "players-covered": "agent",
+      // M13: gear, items and money: Bardo's, but the goals
+      "purses-balance": "bardo",
+      "bought-stack": "bardo",
+      "broken-shows": "bardo",
+      "closed-hidden": "bardo",
+      "economy-covered": "agent",
       // M17: speech in a tongue, and the lexicons: Bardo's
       "speech-unheard": "bardo",
       "speech-heard": "bardo",

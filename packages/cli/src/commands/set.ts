@@ -7,17 +7,21 @@ import {
   factHistory,
   type GiveView,
   giveGateData,
+  giveTarget,
   giveView,
   isModuleOn,
   type SetView,
+  setGateData,
   setView,
   tonguesOf,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { bardoError } from "../errors.ts";
+import { sightReply } from "./items.ts";
 import { worldTongues } from "./lang.ts";
 import {
+  anyShown,
   beliefsBefore,
   calendarOf,
   clockNow,
@@ -107,7 +111,16 @@ export const set = Command.make(
           gm: input.gm,
           reason: opt(input.reason),
         };
-        yield* waitsForSetup(store, "set", { id: input.id });
+        const { map: gearMap } = yield* store.entities;
+        yield* waitsForSetup(store, "set", {
+          id: input.id,
+          ...setGateData(input.id, gearMap),
+          keys: [
+            ...input.assign.map((a) => a.split("=")[0]?.trim() ?? ""),
+            ...input.unset,
+            ...input.reveal,
+          ],
+        });
         const config = yield* store.config;
         const { party } = config;
         const tongues = isModuleOn(config, "languages")
@@ -194,7 +207,7 @@ const giveText = (d: GiveView) => {
       ? `, joining ${named(d.thing)} (${d.stackNow} now)`
       : `, as ${named(d.thing)}`;
   return [
-    `${what} went to ${d.givenTo.name}${how}${d.forced ? " [forced]" : ""}.`,
+    `${what} went ${d.intoContainer ? "into" : "to"} ${d.givenTo.name}${how}${d.forced ? " [forced]" : ""}.`,
     d.witnesses.length
       ? `Seen by: ${d.witnesses.map((w) => w.name).join(", ")}.`
       : "Nobody was there to see it.",
@@ -209,7 +222,20 @@ export const give = Command.make(
       Argument.withDescription("The thing that changes hands"),
     ),
     to: Flag.String("to").pipe(
-      Flag.withDescription("Who receives it, or the place it is put down at"),
+      Flag.withDescription(
+        "Who receives it, or the place it is put down at (with --out-of: default where the container is)",
+      ),
+      Flag.optional,
+    ),
+    into: Flag.String("into").pipe(
+      Flag.withDescription(
+        "Put it into this container (a thing with a capacity)",
+      ),
+      Flag.optional,
+    ),
+    outOf: Flag.String("out-of").pipe(
+      Flag.withDescription("Take it out of this container"),
+      Flag.optional,
     ),
     count: Flag.Int("count").pipe(
       Flag.withDescription("How many of a stack (default: all of it)"),
@@ -239,18 +265,23 @@ export const give = Command.make(
             "USAGE",
             "--count takes a whole number from 1.",
           );
+        const where = {
+          thing: input.thing,
+          to: opt(input.to),
+          into: opt(input.into),
+          outOf: opt(input.outOf),
+        };
         yield* waitsForSetup(
           store,
           "give",
-          giveGateData(input.thing, input.to, input.force, map),
+          giveGateData(input.thing, giveTarget(where, map), input.force, map),
         );
         const { party } = yield* store.config;
         const r = yield* store.commitWitnessed(
           ({ ctx, knowledge, events }) =>
             decideGive(
               {
-                thing: input.thing,
-                to: input.to,
+                ...where,
                 count,
                 force: input.force,
                 reason: opt(input.reason),
@@ -267,10 +298,15 @@ export const give = Command.make(
             ),
           { events: true },
         );
+        // into or out of a container (M13), the party's reply is its stored line, the one path
+        // every M13 command replies by (review m13 fixes 1 P2-A): a container the party did not
+        // perceive is named in neither
+        if (where.into !== null || where.outOf !== null)
+          return yield* sightReply(store, lens, r, "give", "giveLine");
         const { knew } = yield* beliefsBefore(store, lens, r.seq);
         const seen = yield* partyReply(store, lens, r.seq, "give");
         const o = r.plan.output;
-        return {
+        return anyShown({
           command: "give",
           revision: r.seq,
           data:
@@ -290,7 +326,7 @@ export const give = Command.make(
             ),
           warnings: seen.unseen ? [] : r.plan.warnings,
           text: (d) => (isUnseen(d) ? unseenText(d) : giveText(d)),
-        } satisfies Shown<GiveView | UnseenReply>;
+        } satisfies Shown<GiveView | UnseenReply>);
       }),
     ),
 ).pipe(

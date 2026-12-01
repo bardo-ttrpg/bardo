@@ -155,6 +155,19 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   // form, and --gm-reply is the GM's whole reply
   xp: REPLY,
   advance: REPLY,
+  // M13: equipment has no secret form; a thing's history is a view
+  equip: REPLY,
+  unequip: REPLY,
+  thing: VIEW,
+  // M13: the items module: an item rolled with --gm is the GM's secret
+  item: NONE,
+  "item roll": SECRET_REPLY,
+  // M13: the economy module: purses are counters, with no secret form; the views take --gm
+  purse: VIEW,
+  pay: REPLY,
+  buy: REPLY,
+  sell: REPLY,
+  market: VIEW,
   // M14: an exit's --gm makes a hidden way; a discovery and a change of the weather have no secret
   // form (whoever stands there sees them); hide is the GM's secret by itself; route, weather and
   // map are read-only views

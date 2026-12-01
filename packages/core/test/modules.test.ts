@@ -71,6 +71,9 @@ describe("the module registry", () => {
       "factions",
       // M12: the people at the table ("players": a table is a list the dice pick from)
       "players",
+      // M13: items, and the economy
+      "items",
+      "economy",
       // M17: each people's language, who speaks what
       "languages",
       // M14: hidden ways, travel by road and weather, supplies and the map
@@ -213,7 +216,11 @@ describe("bardo module on|off", () => {
   it("refuses an unknown module, the core and an empty list", () => {
     expect(
       codeOf(
-        decideModuleSwitch({ on: true, ids: ["economy"] }, core, NO_FIGHT),
+        decideModuleSwitch(
+          { on: true, ids: ["no-such-module"] },
+          core,
+          NO_FIGHT,
+        ),
       ),
     ).toBe("UNKNOWN_MODULE");
     expect(
@@ -289,14 +296,14 @@ describe("bardo module on|off", () => {
   });
   it("keeps an id it does not know, which a newer Bardo may have written", () => {
     const c = configOf(
-      JSON.stringify({ bardo: 2, name: "x", modules: ["economy"] }),
+      JSON.stringify({ bardo: 2, name: "x", modules: ["no-such-module"] }),
     );
     const on = ok(
       decideModuleSwitch({ on: true, ids: ["world"] }, c, NO_FIGHT),
     );
     expect(configOf(written(on.changes[0])).modules).toEqual([
       "world",
-      "economy",
+      "no-such-module",
     ]);
   });
 });
@@ -392,7 +399,7 @@ describe("the modules question of session zero", () => {
     for (const [ids, code] of [
       [[], "USAGE"],
       [["none", "world"], "USAGE"],
-      [["economy"], "UNKNOWN_MODULE"],
+      [["no-such-module"], "UNKNOWN_MODULE"],
     ] as const)
       expect(
         codeOf(
@@ -448,7 +455,7 @@ describe("check and modules", () => {
     );
   });
   it("warns about a module id it does not know", () => {
-    expect(run({ name: "x", bardo: 2, modules: ["economy"] })).toContain(
+    expect(run({ name: "x", bardo: 2, modules: ["no-such-module"] })).toContain(
       "UNKNOWN_MODULE",
     );
   });

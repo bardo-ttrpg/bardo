@@ -31,7 +31,13 @@
 // condition (prone) that no --gm change touches. Counters are left out: the next change the party
 // sees of a counter shows what a hidden change did to it (the guide says so). The mixed runs'
 // --gm checks change a counter only the GM sees (mark) beside their conditions.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   type Entity,
@@ -43,6 +49,7 @@ import {
   readSight,
   retiredOf,
   type Sight,
+  starterTableText,
 } from "@bardo/core";
 import fc from "fast-check";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -220,6 +227,30 @@ const step = fc.oneof(
     kind: fc.constant("pause" as const),
     action: fc.constantFrom("pause" as const, "resume" as const),
   }),
+  // M13: money between the party and to Hollis, and a trade at a given price (never an NPC
+  // paying: whether he can reads his purse, which is the GM's, as an NPC's advance is no step)
+  fc.record({
+    kind: fc.constant("money" as const),
+    action: fc.constantFrom(
+      "pay" as const,
+      "tip" as const,
+      "buy" as const,
+      "sell" as const,
+      "market" as const,
+    ),
+  }),
+  // M13 fixes: an item rolled for Wren on Bardo's gear table (review m13 P2-5)
+  fc.constant({ kind: "item" as const }),
+  // M13: Wren's knife, worn or put away, and in and out of her open satchel
+  fc.record({
+    kind: fc.constant("gear" as const),
+    action: fc.constantFrom(
+      "equip" as const,
+      "unequip" as const,
+      "into" as const,
+      "out" as const,
+    ),
+  }),
   // a public consequence, due soon like the GM's: its id, its fire and any deferral are the
   // party's (review m10-fixes-2 P1-1, P2-1)
   fc.record({
@@ -326,6 +357,25 @@ const gmStory = fc.constantFrom(
   { kind: "farxp" as const },
   { kind: "faradvance" as const },
   { kind: "nearxp" as const },
+  // M13: a thing put in the closed chest at the inn, which only its carrier would see (nobody's,
+  // it lies at a place), and a value of Wren's knife only the GM knows
+  { kind: "boxed" as const },
+  { kind: "knifevalue" as const },
+  // M13: an NPC's purse beside the party and far off, a payment and a trade far off
+  { kind: "hollispurse" as const },
+  // M13 fixes: at the far camp, which no step reaches: a payment, a trade, a hidden thing named
+  // like what the party buys and rolls (review m13 P2-2), a far forced give out of a pack and
+  // into it (P2-5), and a --gm item roll
+  { kind: "farpay" as const },
+  { kind: "farbuy" as const },
+  { kind: "hiddenale" as const },
+  { kind: "hiddenrope" as const },
+  { kind: "farout" as const },
+  { kind: "farinto" as const },
+  { kind: "gmitem" as const },
+  // M13 fixes 1 P2-B: the inn market's people changed in secret: its currency in every party
+  // view and trade stays the one the party believes
+  { kind: "innpeople" as const },
   // M14: a secret place by the square and a way into it, a hidden way from the inn to the crypt
   // (when there is one), and the crypt made secret: no party view, route or map shows them
   { kind: "secretplace" as const },
@@ -522,6 +572,26 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
       return s.action === "pause"
         ? ["pause", "--reason", "the GM's own note"]
         : ["resume"];
+    case "money":
+      return s.action === "pay"
+        ? ["pay", "wren", "tamsin", "3", "mark"]
+        : s.action === "tip"
+          ? ["pay", "wren", "hollis", "1", "mark"]
+          : s.action === "buy"
+            ? ["buy", "wren", "ale", "--price", "2"]
+            : s.action === "sell"
+              ? ["sell", "wren", "ale", "--price", "1"]
+              : ["buy", "wren", "grain"];
+    case "item":
+      return ["item", "roll", "loot", "--to", "wren", "--reason", "a find"];
+    case "gear":
+      return s.action === "equip"
+        ? ["equip", "wren", "knife", "--slot", "hand"]
+        : s.action === "unequip"
+          ? ["unequip", "wren", "knife"]
+          : s.action === "into"
+            ? ["give", "knife", "--into", "satchel"]
+            : ["give", "knife", "--out-of", "satchel"];
     case "encounter":
       return [
         "encounter",
@@ -618,6 +688,15 @@ const VIEWS = (ids: Ids): string[][] => [
   ["puzzle", "show", "vault"],
 ];
 
+/** M13: a thing's history and an NPC's purse, which only the --gm property's setup makes. */
+const M13_VIEWS: readonly string[][] = [
+  ["thing", "tunnel-map"],
+  ["purse", "hollis"],
+  // M13 fixes: the markets the party knows (the inn's), and what Rook's pack held
+  ["market"],
+  ["thing", "note"],
+];
+
 interface Ev {
   readonly seq: number;
   readonly undoes: number | null;
@@ -694,29 +773,33 @@ export class Run {
   /** The output with what must differ between the runs made alike. */
   norm(text: string) {
     const name = (n: string) => this.labels.get(Number(n)) ?? `?${n}`;
-    return text
-      .replace(/"revision":\d+/g, '"revision":#')
-      .replace(/"ts":"[^"]*"/g, '"ts":"#"')
-      .replace(/\b(ev|r)-(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
-      .replace(/\bev:(\d+)/g, (_, n) => `ev:${name(n)}`)
-      .replace(
-        /"(seq|undid|undoes|sinceEvent)":(\d+)/g,
-        (_, k, n) => `"${k}":"${name(n)}"`,
-      )
-      .replace(/\bevent (\d+)/g, (_, n) => `event ${name(n)}`)
-      .replace(/^(\d+) /gm, (_, n) => `${name(n)} `)
-      .replace(/^- (\d+) /gm, (_, n) => `- ${name(n)} `)
-      .replace(/\b(th|cl)(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
-      .replace(/\bk_[0-9a-f]+/g, "k_#")
-      .replace(/\btold\.[a-z0-9_-]+\.[0-9a-f]{16}\b/g, "told.#")
-      .replace(
-        /"events":\d+,"rolls":\d+,"voided":\d+/g,
-        '"events":#,"rolls":#,"voided":#',
-      )
-      .replace(
-        /\bevents \d+, rolls \d+, voided \d+/g,
-        "events #, rolls #, voided #",
-      );
+    return (
+      text
+        .replace(/"revision":\d+/g, '"revision":#')
+        .replace(/"ts":"[^"]*"/g, '"ts":"#"')
+        .replace(/\b(ev|r)-(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
+        // an id Bardo made carries its event (madeId), which differs as event numbers do
+        .replace(/([a-z0-9])-e(\d+)\b/g, (_, c, n) => `${c}-e${name(n)}`)
+        .replace(/\bev:(\d+)/g, (_, n) => `ev:${name(n)}`)
+        .replace(
+          /"(seq|undid|undoes|sinceEvent)":(\d+)/g,
+          (_, k, n) => `"${k}":"${name(n)}"`,
+        )
+        .replace(/\bevent (\d+)/g, (_, n) => `event ${name(n)}`)
+        .replace(/^(\d+) /gm, (_, n) => `${name(n)} `)
+        .replace(/^- (\d+) /gm, (_, n) => `- ${name(n)} `)
+        .replace(/\b(th|cl)(\d+)/g, (_, p, n) => `${p}-${name(n)}`)
+        .replace(/\bk_[0-9a-f]+/g, "k_#")
+        .replace(/\btold\.[a-z0-9_-]+\.[0-9a-f]{16}\b/g, "told.#")
+        .replace(
+          /"events":\d+,"rolls":\d+,"voided":\d+/g,
+          '"events":#,"rolls":#,"voided":#',
+        )
+        .replace(
+          /\bevents \d+, rolls \d+, voided \d+/g,
+          "events #, rolls #, voided #",
+        )
+    );
   }
 
   /**
@@ -840,13 +923,68 @@ export class Run {
   }
 }
 
-const setup = async (r: Run, mixed: boolean, second = false) => {
+/**
+ * The --gm properties' setup. `market`: the inn is a market of a seeded world (M13); the
+ * unseen-detail twins leave it out, since a seed gives each place its own weather, and their
+ * twins' far routes are of one length only in the same weather.
+ */
+const setup = async (r: Run, mixed: boolean, second = false, market = true) => {
   const must = (...args: string[]) => r.must("setup", ...args);
   // M12: an advancement rule, there before Bardo's first change
   writeFileSync(
     join(r.dir, "rules/growth.md"),
     "---\nbardo: advancement\nid: growth\nlevels:\n  - 2 at 3: counter hp +1; stat grit +1; ability knack\n  - 3 at 30: counter hp +1\n---\n",
   );
+  // M13: a closed chest at the inn, Wren's open satchel and her knife, and purses, written
+  // before Bardo's first change (as the rule is), so the play costs no more commands
+  const thing = (id: string, at: string, extra = "") =>
+    writeFileSync(
+      join(r.dir, `things/${id}.md`),
+      `---\nbardo: thing\nid: ${id}\nname: "${id[0]?.toUpperCase()}${id.slice(1)}"\nat: ${at}\n${extra}---\n`,
+    );
+  thing("chest", "lantern-inn", "capacity: 4\nconditions:\n  - closed\n");
+  thing("satchel", "wren", "capacity: 3\n");
+  thing("knife", "wren", "facts:\n  value: 12\n");
+  for (const [file, after, purse] of [
+    ["characters/wren.md", "  hp: 8\n", "  purse.mark: 500\n"],
+    ["characters/tamsin.md", "  hp: 10\n", "  purse.ring: 100\n"],
+    ["npcs/hollis.md", "  hp: 6\n", "  purse.mark: 40\n"],
+  ] as const) {
+    const path = join(r.dir, file);
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8").replace(after, after + purse),
+    );
+  }
+  // M13 fixes: a far camp no step reaches, with Rook, Jory, Rook's pack and the note in it; a
+  // market at the inn (a seed and a market file); Bardo's gear table
+  const file = (path: string, text: string) =>
+    writeFileSync(join(r.dir, path), text);
+  file(
+    "places/far-camp.md",
+    '---\nbardo: place\nid: far-camp\nname: "Far Camp"\n---\n',
+  );
+  for (const n of ["rook", "jory"])
+    file(
+      `npcs/${n}.md`,
+      `---\nbardo: npc\nid: ${n}\nname: "${n[0]?.toUpperCase()}${n.slice(1)}"\nat: far-camp\ncounters:\n  purse.mark: 30\n---\n`,
+    );
+  thing("rook-pack", "rook", "capacity: 3\n");
+  thing("note", "rook-pack");
+  mkdirSync(join(r.dir, "tables"), { recursive: true });
+  file("tables/loot.md", starterTableText("items-gear", "loot") ?? "");
+  if (market) {
+    file(
+      "rules/world/markets.md",
+      "# World markets\n<!-- bardo:markets v1 -->\n\n## Settlements\n- lantern-inn | 3 | grain,wool | ore\n",
+    );
+    const cfgPath = join(r.dir, "bardo.json");
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+    writeFileSync(
+      cfgPath,
+      `${JSON.stringify({ ...cfg, world: { ...(cfg.world ?? {}), seed: "abcdef12" } }, null, 2)}\n`,
+    );
+  }
   // M14: hidden ways, travel by road and weather, and the map; a secret undercroft under the
   // inn, with a way up into it, that no one has discovered (review m14 round 3)
   await must("module", "on", "exploration");
@@ -861,7 +999,7 @@ const setup = async (r: Run, mixed: boolean, second = false) => {
     "lantern-inn:2",
   );
   // M11: a faction the party knows of, which Tamsin belongs to
-  await must("module", "on", "factions");
+  await must("module", "on", "factions", "economy", "items");
   // M12: two players at the table
   await must("module", "on", "players");
   // M17: languages; the party speaks the common tongue alone (no languages fact, no people)
@@ -1140,6 +1278,51 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
   farxp: ["xp", "vask", "20", "--reason", `the ${GM_WORDS}`],
   faradvance: ["advance", "vask", "--reason", `the ${GM_WORDS}`],
   nearxp: ["xp", "hollis", "1", "--reason", `the ${GM_WORDS}`],
+  boxed: [
+    "add",
+    "thing",
+    `Map of the ${GM_WORDS}`,
+    "--id",
+    "tunnel-map",
+    "--at",
+    "chest",
+  ],
+  knifevalue: ["set", "knife", "value=90", "--gm"],
+  hollispurse: [
+    "counter",
+    "hollis",
+    "purse.mark",
+    "+7",
+    "--reason",
+    `the ${GM_WORDS}`,
+  ],
+  farpay: ["pay", "rook", "jory", "5", "mark", "--reason", `the ${GM_WORDS}`],
+  farbuy: ["buy", "rook", "ale", "--price", "2"],
+  hiddenale: ["add", "thing", "Ale", "--at", "rook"],
+  hiddenrope: ["add", "thing", "Hemp Rope", "--at", "rook"],
+  farout: [
+    "give",
+    "note",
+    "--out-of",
+    "rook-pack",
+    "--to",
+    "jory",
+    "--force",
+    "--reason",
+    `the ${GM_WORDS}`,
+  ],
+  farinto: ["give", "note", "--into", "rook-pack"],
+  innpeople: ["set", "lantern-inn", "people=hill", "--gm"],
+  gmitem: [
+    "item",
+    "roll",
+    "loot",
+    "--at",
+    "far-camp",
+    "--gm",
+    "--reason",
+    `the ${GM_WORDS}`,
+  ],
   secretplace: [
     "add",
     "place",
@@ -1308,7 +1491,10 @@ const property = (mixed: boolean) =>
           const [sa, sb] = [a.sightLogs(), b.sightLogs()];
           for (const [j, v] of sa.entries()) expect(sb[j], what).toBe(v);
           const [va, vb] = sights.views
-            ? [await a.views(), await b.views()]
+            ? [
+                await a.views([...VIEWS(a.ids), ...M13_VIEWS]),
+                await b.views([...VIEWS(b.ids), ...M13_VIEWS]),
+              ]
             : [[], []];
           for (const [j, v] of va.entries()) expect(vb[j], what).toBe(v);
           // the comparison is worth something only where the truths differ
@@ -1688,6 +1874,31 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain({ kind: "handout", player: "ana" }),
     ],
   ],
+  // M13: a ledger hidden in the closed chest, a value only the GM knows, purses only the GM
+  // sees, and a payment and a trade far off, around the party's gear and money
+  [
+    [
+      after({ kind: "gear", action: "equip" }, { kind: "boxed" }),
+      after({ kind: "money", action: "buy" }, { kind: "knifevalue" }),
+      after({ kind: "money", action: "pay" }, { kind: "hollispurse" }),
+      after(
+        { kind: "gear", action: "into" },
+        { kind: "farout" },
+        { kind: "farpay" },
+      ),
+      after({ kind: "money", action: "tip" }, { kind: "farbuy" }),
+      plain({ kind: "money", action: "sell" }),
+      after(
+        { kind: "money", action: "buy" },
+        { kind: "hiddenale" },
+        { kind: "gmitem" },
+      ),
+      after({ kind: "item" }, { kind: "hiddenrope" }, { kind: "farinto" }),
+      plain({ kind: "money", action: "market" }),
+      after({ kind: "money", action: "market" }, { kind: "innpeople" }),
+      plain(UNDO),
+    ],
+  ],
   // M14: a secret place by the square and a way into it, the crypt with a hidden way to the inn,
   // and the crypt made secret: the party walks by them all and sees none
   [
@@ -1904,6 +2115,8 @@ const unseenStep = fc.oneof(
   // alone, and at the inn, on the next steps that run the clock
   fc.constant({ kind: "tor-bell" as const }),
   fc.constant({ kind: "inn-bell" as const }),
+  // M13 fixes 1 P2-A: Tamsin's spoon forced into Ansel's bag at the tor
+  fc.constant({ kind: "spoon-into-far" as const }),
   // M17: speech in the hill tongue, which no party member speaks, whose words differ between the
   // twins: a record they witness, and Hollis telling Wren what he believes of the Brass Key
   fc.constant({ kind: "foreign-speech" as const }),
@@ -1914,6 +2127,7 @@ const unseenStep = fc.oneof(
  * a duration in rounds on Wren's place and on her lamp (m10-fixes-9 P2-3).
  */
 const SAME_REPLY = new Set<string>([
+  "spoon-into-far",
   "rounds-place",
   "rounds-thing",
   "learn-veiled",
@@ -2136,6 +2350,17 @@ const unseenArgs = (
         "--force",
         "--reason",
         why(t, "ring", v),
+      ];
+    // Tamsin's spoon, forced into Ansel's bag at the tor, which each twin names otherwise
+    case "spoon-into-far":
+      return [
+        "give",
+        "spoon",
+        "--into",
+        "ansel-bag",
+        "--force",
+        "--reason",
+        "a raven carries it",
       ];
     // Tamsin's cup, forced to Ansel at the tor
     case "cup-to-far":
@@ -2602,6 +2827,20 @@ const unseenSetup = async (r: Run, t: Twin) => {
     t === "a" ? "ansel" : "pell",
   );
   await must("add", "thing", "Copper Cup", "--id", "cup", "--at", "tamsin");
+  // M13 fixes 1 P2-A: Ansel's bag at the tor, named otherwise in each twin, and Tamsin's spoon,
+  // which a far forced give puts into it: its reply must name no container the party never saw
+  await must(
+    "add",
+    "thing",
+    t === "a" ? "Quillsack" : "Saddlebag",
+    "--id",
+    "ansel-bag",
+    "--at",
+    "ansel",
+    "--capacity",
+    "3",
+  );
+  await must("add", "thing", "Tin Spoon", "--id", "spoon", "--at", "tamsin");
   // a second hidden NPC at the inn, shown as the pilgrim is
   await must(
     "add",
@@ -2867,6 +3106,9 @@ const unseenPlay = async (play: readonly Mixed[]) => {
     ] as const) {
       await setup(r.seed(7), false, t === "b");
       await unseenSetup(r, t);
+      // one weather everywhere, so the twins' far routes stay of one length with the seed's
+      // market and weather in play (review m13 fixes 1 P3-5)
+      await r.must("setup", "weather", "set", "clear", "--for", "31d");
     }
     expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);
     let keep = false;

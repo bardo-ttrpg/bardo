@@ -50,17 +50,11 @@ export interface Quest {
 
 /**
  * A quest's id: `q` and the number of the event that made it, so an id never says how many
- * quests exist. A hand-written file may already hold that id (the example's `q0` cannot clash,
- * but any other can): then `-2`, `-3` and so on.
+ * quests exist, nor which others do (review m13 fixes 1 P3-7). A hand-written file may already
+ * hold that id (the example's `q0` cannot clash): the command then refuses (`madeIdTaken`),
+ * never stepping to another id, which would tell of that file.
  */
-export const questId = (
-  seq: number,
-  taken: ReadonlySet<string> = new Set(),
-) => {
-  const base = `q${seq}`;
-  if (!taken.has(base)) return base;
-  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
-};
+export const questId = (seq: number) => `q${seq}`;
 const QUEST_ID = /^q\d{1,15}(?:-\d{1,3})?$/;
 export const isQuestId = (s: string) => QUEST_ID.test(s);
 

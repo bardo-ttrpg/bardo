@@ -1,4 +1,9 @@
 import { isValidId } from "../campaign/path.ts";
+import {
+  type Currency,
+  DEFAULT_CURRENCY,
+  validateCurrencies,
+} from "../economy/currency.ts";
 import { MAX_ENCOUNTER_CHANCE } from "../encounters/conditions.ts";
 import { isMember, isRecord } from "../guards.ts";
 import { hasControl, utf8Length } from "../text.ts";
@@ -74,6 +79,13 @@ export interface WorldPack {
     readonly weekdays: readonly string[];
     readonly seasons: readonly (readonly string[])[];
   };
+  /**
+   * The world's money (the economy module), the base first. A pack without it (an older one) has
+   * one currency, DEFAULT_CURRENCY.
+   */
+  readonly currencies?: readonly Currency[];
+  /** The currency each region of the seeded world uses, by region id; the base where none is named. */
+  readonly regionCurrencies?: Readonly<Record<string, string>>;
   /** How the kind of way and the weather change a leg's time (travel/leg.ts); defaults when absent. */
   readonly travel?: TravelTuning;
   /**
@@ -177,6 +189,8 @@ export function validatePack(raw: unknown): PackParse {
     "moon",
     "signs",
     "calendar",
+    "currencies",
+    "regionCurrencies",
     "travel",
     "encounters",
   ];
@@ -267,7 +281,35 @@ export function validatePack(raw: unknown): PackParse {
           );
   }
 
+  const currencyIds =
+    raw.currencies === undefined
+      ? [DEFAULT_CURRENCY.id]
+      : validateCurrencies(raw.currencies, bad);
+  if (raw.regionCurrencies !== undefined) {
+    const rc = raw.regionCurrencies;
+    if (!isObj(rc) || Object.keys(rc).length > 400)
+      bad("regionCurrencies", "must map up to 400 region ids to currency ids");
+    else
+      for (const [k, v] of Object.entries(rc))
+        if (
+          !/^[a-z][a-z0-9_-]{0,63}$/.test(k) ||
+          typeof v !== "string" ||
+          !currencyIds.includes(v)
+        )
+          bad(
+            `regionCurrencies.${k}`,
+            "must map a region id to a currency named in currencies",
+          );
+  }
   if (raw.peoples !== undefined) validatePeoples(raw.peoples, bad, list);
+  if (isObj(raw.peoples))
+    for (const [id, p] of Object.entries(raw.peoples))
+      if (
+        isObj(p) &&
+        p.currency !== undefined &&
+        (typeof p.currency !== "string" || !currencyIds.includes(p.currency))
+      )
+        bad(`peoples.${id}.currency`, "must be a currency named in currencies");
   if (raw.common !== undefined) {
     if (!word(raw.common, 1, 40)) bad("common", "must be one short line");
     if (isObj(raw.peoples) && Object.hasOwn(raw.peoples, "common"))
@@ -651,6 +693,12 @@ export const packIssueText = (issues: readonly PackIssue[]) =>
     .join("; ") + (issues.length > 5 ? `; and ${issues.length - 5} more` : "");
 
 export const goodNames = (p: WorldPack) => p.goods.map((g) => g.name);
+/** The pack's currencies, the base first: DEFAULT_CURRENCY alone for a pack without them. */
+export const currenciesOf = (p: WorldPack): readonly Currency[] =>
+  p.currencies?.length ? p.currencies : [DEFAULT_CURRENCY];
+/** The campaign's base currency: the pack's first. */
+export const baseCurrencyOf = (p: WorldPack): Currency =>
+  currenciesOf(p)[0] ?? DEFAULT_CURRENCY;
 export const basePrice = (p: WorldPack, good: string) =>
   p.goods.find((g) => g.name === good)?.price ?? 1;
 /** The terrain a settlement generated on `t` stands on. */
@@ -781,6 +829,7 @@ function validatePeoples(
           "nicknames",
           "parent",
           "forms",
+          "currency",
           "tongue",
         ].includes(k)
       )

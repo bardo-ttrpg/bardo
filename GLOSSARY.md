@@ -225,6 +225,28 @@ _Avoid_: riddle (one kind of puzzle), challenge
 A yes-or-no question put to the dice at chosen odds when nobody at the table knows the answer; it answers yes, no, or either with an "and" or a "but".
 _Avoid_: fate roll, GM emulator
 
+## Things
+
+**Container**:
+A thing that holds other things, up to its capacity: a backpack, a chest, a pouch. While it is closed, only whoever carries it sees what is inside.
+_Avoid_: bag, inventory, slot
+
+**Equipped**:
+Worn, or held ready for use, by the one who carries it, perhaps in a slot the game's rules name (a hand, the body).
+_Avoid_: wielded, active, in use
+
+**Value**:
+What a thing is worth, in the campaign's base currency, as far as anyone knows.
+_Avoid_: price (a price is what a market asks), cost
+
+**Rarity**:
+How hard a thing is to come by, on one fixed scale: common, uncommon, rare, very rare, legendary.
+_Avoid_: tier, quality, grade
+
+**Durability**:
+How much wear a thing can take before it breaks, out of its most. A thing with none left is broken.
+_Avoid_: hit points, condition (a condition is something else), health
+
 ## Exploration
 
 **Exit**:
@@ -269,9 +291,17 @@ _Avoid_: money type, denomination (a coin is one denomination of a currency)
 One unit of a currency with a fixed value in that currency's smallest coin.
 _Avoid_: denomination, piece
 
+**Exchange rate**:
+How much of one currency's money is worth how much of another's. It can change as the world does.
+_Avoid_: conversion, price
+
 **Purse**:
 The money a character or NPC holds, by currency.
 _Avoid_: wallet, gold, wealth
+
+**Market**:
+Where a settlement buys and sells goods, at prices that follow what it produces and needs, the season and the news.
+_Avoid_: shop, store, vendor
 
 ## Time
 

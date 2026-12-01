@@ -218,6 +218,7 @@ export const roll = Command.make(
                 effects: {
                   engine: engineOf(ctx),
                   combatOn: isModuleOn(config, "combat"),
+                  items: isModuleOn(config, "items"),
                   defeat: isModuleOn(config, "combat")
                     ? combatSettings(config).defeat
                     : null,

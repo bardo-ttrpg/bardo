@@ -17,6 +17,7 @@ import {
   isCurrentGuide,
   isModuleOn,
   isRecord,
+  itemWarnings,
   knownEntities,
   lastTouches,
   limitsNotices,
@@ -376,6 +377,7 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
       }
     if (gm) {
       beliefs.push(...profileWarnings(map, events.lines));
+      if (isModuleOn(config, "items")) beliefs.push(...itemWarnings(map));
       // a secret place hides even with the exploration module off, and only it discovers one
       if (!isModuleOn(config, "exploration"))
         for (const e of map.values())

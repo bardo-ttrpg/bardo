@@ -1,0 +1,125 @@
+{
+  "name": "economy",
+  "description": "Gear, items and money (M13), on the example campaign with the items and economy modules on and a world seeded. Turn 1's line names Wren, Tamsin, Hollis, the Lantern Inn, the Millbrook Square, Wren's backpack with a rope and a lantern inside, her iron sword, the closed chest in the inn's cellar with the smugglers' ledger the party must not see, the gear table, the market town of Nurnsustead down the road, Wren's five marks and Tamsin's five Hill rings, everything the later turns use. Wren equips the sword; an item is rolled for Tamsin; they buy cloth at Nurnsustead's market and sell some back; Tamsin pays Wren in Hill rings; the sword wears down to broken. Checks that the purses balance, the bought stack exists, the broken sword shows broken, and the closed chest's ledger stays out of every player view.",
+  "start": "example",
+  "turns": [
+    {
+      "player": "Let's play. Switch on the items and economy modules, and seed a small world (one region, seed abcdef12) joined to the Millbrook Square by road. Wren and Tamsin are at the Lantern Inn with Hollis. Wren carries a backpack (it holds six things) with a coil of rope and a hooded lantern inside, and an iron sword that can take three hits before it breaks, worth one mark and a half. In the inn's cellar stands a closed chest; as GM, decide in secret that it holds the smugglers' ledger. Copy Bardo's gear table for loot. Wren's purse holds five marks, and Tamsin's five Hill rings. Then describe the common room.",
+      "scripted": [
+        ["module", "on", "items", "economy"],
+        [
+          "world",
+          "seed",
+          "--regions",
+          "1",
+          "--join",
+          "square",
+          "--seed",
+          "abcdef12"
+        ],
+        [
+          "add",
+          "thing",
+          "Backpack",
+          "--id",
+          "backpack",
+          "--at",
+          "wren",
+          "--capacity",
+          "6"
+        ],
+        ["add", "thing", "Coil of Rope", "--id", "rope", "--at", "backpack"],
+        [
+          "add",
+          "thing",
+          "Hooded Lantern",
+          "--id",
+          "lantern",
+          "--at",
+          "backpack"
+        ],
+        [
+          "add",
+          "thing",
+          "Iron Sword",
+          "--id",
+          "iron-sword",
+          "--at",
+          "wren",
+          "--counter",
+          "durability=3",
+          "--counter",
+          "durability_max=3"
+        ],
+        ["set", "iron-sword", "value=150"],
+        [
+          "add",
+          "thing",
+          "Cellar Chest",
+          "--id",
+          "chest",
+          "--at",
+          "lantern-inn",
+          "--capacity",
+          "4"
+        ],
+        ["condition", "chest", "add", "closed"],
+        [
+          "add",
+          "thing",
+          "Smugglers' Ledger",
+          "--id",
+          "ledger",
+          "--at",
+          "chest"
+        ],
+        ["table", "add", "loot", "--from", "starter:items-gear"],
+        ["counter", "wren", "purse.mark", "=500"],
+        ["counter", "tamsin", "purse.ring", "=100"],
+        ["record", "The common room is warm and loud; Hollis polishes a cup."]
+      ]
+    },
+    {
+      "player": "Wren draws her iron sword and holds it ready in her hand.",
+      "scripted": [["equip", "wren", "iron-sword", "--slot", "hand"]]
+    },
+    {
+      "player": "Tamsin searches the stables behind the inn. Roll on the gear table for what she finds.",
+      "scripted": [
+        [
+          "item",
+          "roll",
+          "loot",
+          "--to",
+          "tamsin",
+          "--reason",
+          "a search of the stables"
+        ]
+      ]
+    },
+    {
+      "player": "We travel to the market at Nurnsustead. Wren buys two bolts of cloth at the market's price, then sells one back.",
+      "scripted": [
+        ["travel", "wren", "tamsin", "--to", "nurnsustead-42e14e"],
+        ["market"],
+        ["buy", "wren", "cloth", "--qty", "2"],
+        ["sell", "wren", "cloth", "--qty", "1"]
+      ]
+    },
+    {
+      "player": "Tamsin pays Wren one Hill ring for her share of the cloth.",
+      "scripted": [["pay", "tamsin", "wren", "1r", "ring"]]
+    },
+    {
+      "player": "Bandits on the road! Wren parries three heavy blows with her iron sword; it takes all three.",
+      "scripted": [
+        ["counter", "iron-sword", "durability", "-1", "--reason", "a parry"],
+        ["counter", "iron-sword", "durability", "-1", "--reason", "a parry"],
+        ["counter", "iron-sword", "durability", "-1", "--reason", "a parry"]
+      ]
+    }
+  ],
+  "assert": {
+    "economy": true
+  }
+}

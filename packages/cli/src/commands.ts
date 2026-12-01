@@ -6,6 +6,7 @@ import { check } from "./commands/check.ts";
 import { clock } from "./commands/clock.ts";
 import { condition, counter } from "./commands/counter.ts";
 import { downtime } from "./commands/downtime.ts";
+import { buy, market, pay, purse, sell } from "./commands/economy.ts";
 import { encounter } from "./commands/encounter.ts";
 import { discover, exit, hide, route, weather } from "./commands/explore.ts";
 import { faction } from "./commands/faction.ts";
@@ -14,6 +15,7 @@ import { advance, create, xp } from "./commands/growth.ts";
 import { guide } from "./commands/guide.ts";
 import { history } from "./commands/history.ts";
 import { init } from "./commands/init.ts";
+import { equip, item, thing, unequip } from "./commands/items.ts";
 import { lang } from "./commands/lang.ts";
 import { learn } from "./commands/learn.ts";
 import { map } from "./commands/map.ts";
@@ -86,6 +88,15 @@ export const command = bardo.pipe(
     faction,
     clock,
     give,
+    equip,
+    unequip,
+    thing,
+    item,
+    purse,
+    pay,
+    buy,
+    sell,
+    market,
     record,
     player,
     spotlight,

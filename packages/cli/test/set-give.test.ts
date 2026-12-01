@@ -36,6 +36,15 @@ const sheet = async (dir: string, who: string) =>
     }
   ).data.sheet.facts;
 
+/** The newest part Bardo made of `base` (madeId: `<base>-e<event>`, review m13 P2-2). */
+const newest = (dir: string, base: string) => {
+  const ids = readdirSync(join(dir, "things"))
+    .map((f) => new RegExp(`^(${base}-e(\\d+))\\.md$`).exec(f))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .sort((a, b) => Number(b[2]) - Number(a[2]));
+  return ids[0]?.[1] ?? `${base}-e?`;
+};
+
 describe("bardo set", () => {
   it("whoever is there sees the change: it shows in their sheet and history; undo takes it back", async () => {
     const dir = example();
@@ -182,11 +191,11 @@ describe("bardo give", () => {
       data: {
         giveCount: 2,
         splitFrom: { id: "torch" },
-        thing: { id: "torch-2" },
+        thing: { id: expect.stringMatching(/^torch-e\d+$/) },
       },
     });
     expect((await bardoIn(dir, "scene", "--as", "tamsin")).stdout).toMatch(
-      /Carrying: 2 × Torch \[torch-2\]/,
+      /Carrying: 2 × Torch \[torch-e\d+\]/,
     );
     // a compound key, so no plain word becomes one a secret cannot hide (review m7 P3-17)
     expect(
@@ -205,7 +214,9 @@ describe("bardo give", () => {
     );
     await bardoIn(dir, "undo");
     expect(snapshot(dir)).toEqual(before);
-    expect(existsSync(join(dir, "things/torch-2.md"))).toBe(false);
+    expect(
+      readdirSync(join(dir, "things")).some((f) => /^torch-e/.test(f)),
+    ).toBe(false);
   });
 
   it("a part split off keeps what anyone knew of the stack: its name and its secrets (review m7 P3-12)", async () => {
@@ -278,15 +289,15 @@ describe("bardo give", () => {
       "a split of a split (review m7-fixes-2 P2-1)",
       [
         ["dull-circlet", "tamsin", "3"],
-        ["dull-circlet-2", "hollis", "2"],
+        ["@", "hollis", "2"],
       ],
     ],
     [
       "a split of a split of a split",
       [
         ["dull-circlet", "tamsin", "3"],
-        ["dull-circlet-2", "hollis", "2"],
-        ["dull-circlet-2-2", "lantern-inn", "1"],
+        ["@", "hollis", "2"],
+        ["@", "lantern-inn", "1"],
       ],
     ],
   ] satisfies [string, [string, string, string][]][])(
@@ -349,7 +360,9 @@ describe("bardo give", () => {
       const before = await look();
       expect(before[0]).toMatch(/4 × Crown of Vos/);
       expect(before[6]).toMatch(/Crown of Vos hum: zqdominion/);
-      for (const [id, to, count] of gives) {
+      for (const [from, to, count] of gives) {
+        // "@": the part the give before it made
+        const id = from === "@" ? newest(dir, "dull-circlet") : from;
         const r = await bardoIn(
           dir,
           "give",
@@ -445,12 +458,12 @@ describe("a part joins a stack only when its viewers believe them alike (review 
     );
     await bardoIn(dir, "set", "rope", "color=red");
     expect(await give(dir, "rope")).toBe(false);
-    await bardoIn(dir, "set", "rope-2", "color=zqblue");
+    await bardoIn(dir, "set", newest(dir, "rope"), "color=zqblue");
     await bardoIn(dir, "set", "rope", "color=zqblue", "--gm");
     expect(await give(dir, "rope")).toBe(false);
     // once they believe the two alike, they join
     await bardoIn(dir, "set", "rope", "color=zqblue");
-    await bardoIn(dir, "give", "rope-3", "--to", "wren");
+    await bardoIn(dir, "give", newest(dir, "rope"), "--to", "wren");
     expect(await give(dir, "rope")).toBe(true);
   });
   it("not when a viewer knows the true name of only one", async () => {
@@ -470,9 +483,16 @@ describe("a part joins a stack only when its viewers believe them alike (review 
       "4",
     );
     expect(await give(dir, "stick")).toBe(false);
-    await bardoIn(dir, "learn", "wren", "A torch.", "--name", "stick-2");
+    await bardoIn(
+      dir,
+      "learn",
+      "wren",
+      "A torch.",
+      "--name",
+      newest(dir, "stick"),
+    );
     expect(await give(dir, "stick")).toBe(false);
-    await bardoIn(dir, "give", "stick-3", "--to", "wren");
+    await bardoIn(dir, "give", newest(dir, "stick"), "--to", "wren");
     await bardoIn(dir, "learn", "wren", "A torch.", "--name", "stick");
     expect(await give(dir, "stick")).toBe(true);
   });
@@ -497,10 +517,10 @@ describe("a part joins a stack only when its viewers believe them alike (review 
       "wren",
       "It rules.",
       "--secret",
-      "crown-2:power",
+      `${newest(dir, "crown")}:power`,
     );
     expect(await give(dir, "crown")).toBe(false);
-    await bardoIn(dir, "give", "crown-3", "--to", "wren");
+    await bardoIn(dir, "give", newest(dir, "crown"), "--to", "wren");
     await bardoIn(dir, "learn", "wren", "It rules.", "--secret", "crown:power");
     expect(await give(dir, "crown")).toBe(true);
   });
@@ -533,6 +553,7 @@ describe("a part joins a stack only when its viewers believe them alike (review 
             "4",
           );
           expect(await give(dir, "rope")).toBe(false);
+          const part = newest(dir, "rope");
           // what is true of each stack, and what the party (there for every open set) believes
           const truth: Record<string, string | null> = {
             rope: null,
@@ -546,7 +567,7 @@ describe("a part joins a stack only when its viewers believe them alike (review 
             await bardoIn(
               dir,
               "set",
-              s.stack,
+              s.stack === "rope" ? "rope" : part,
               `color=${s.color}`,
               ...(s.gm ? ["--gm"] : []),
             );
@@ -748,8 +769,8 @@ describe("a later witnessed change shows the value its viewers believed, never t
       "--count",
       "1",
     );
-    expect(g.stdout).toMatch(/as rope-2/);
-    const r = await bardoIn(dir, "set", "rope-2", "color=white");
+    expect(g.stdout).toMatch(/as rope-e\d+/);
+    const r = await bardoIn(dir, "set", newest(dir, "rope"), "color=white");
     expect(r.stdout).toMatch(/color "red" -> "white"/);
     const outs = [r.stdout + r.stderr];
     for (const v of [

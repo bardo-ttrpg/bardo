@@ -138,6 +138,60 @@ export const ERROR_CODES = {
     "refusal",
     "A player of that name is at the table already, or that character is played by another player.",
   ],
+  NOT_A_CONTAINER: [
+    "refusal",
+    "That thing is no container: a container is a thing with a capacity (capacity: <n> in its file, or bardo add thing --capacity <n>).",
+  ],
+  CONTAINER_CLOSED: [
+    "refusal",
+    "The container is closed. Open it first: bardo condition <container> remove closed.",
+  ],
+  CONTAINER_FULL: [
+    "refusal",
+    "The container is full: its contents, a stack by its count, would be more than its capacity.",
+  ],
+  CONTAINER_LOOP: [
+    "refusal",
+    "A thing cannot go inside itself or a thing inside it, and things nest at most 4 containers deep.",
+  ],
+  NOT_INSIDE: ["refusal", "The thing is not inside that container."],
+  NOT_CARRIED: [
+    "refusal",
+    "The character does not carry that thing in hand (not inside a container): give it to them first.",
+  ],
+  SLOT_TAKEN: [
+    "refusal",
+    "Another thing is equipped in that slot. Unequip it first: bardo unequip <character> <thing>.",
+  ],
+  NOT_EQUIPPED: ["refusal", "That thing is not equipped."],
+  BAD_ITEM_ENTRY: [
+    "refusal",
+    "The table's entry does not describe an item: <name>; rarity: <word>; value: <n>; durability: <n>, every part but the name optional.",
+  ],
+  UNKNOWN_CURRENCY: [
+    "refusal",
+    "The world pack names no currency with that id (bardo purse lists the currencies).",
+  ],
+  BAD_AMOUNT: [
+    "usage",
+    "An amount is a whole number of the currency's smallest coin (30), or coins by their ids (2s6p).",
+  ],
+  NOT_ENOUGH_MONEY: [
+    "refusal",
+    "The purse holds less than the price in that currency. The message says how much is missing.",
+  ],
+  NO_MARKET: [
+    "refusal",
+    "There is no market there: a market is a settlement of the seeded world (rules/world/markets.md). Without one, give the price with --price.",
+  ],
+  NOT_SOLD_HERE: [
+    "refusal",
+    "The market has none of that good: a hamlet or a village sells only what it produces.",
+  ],
+  PRICE_REQUIRED: [
+    "usage",
+    "Without a market price (the world module off, or a thing that is no good of the pack), give the price with --price <amount>.",
+  ],
   PROFILE_GM_ONLY: [
     "refusal",
     "An NPC's or a faction's profile is the GM's: show it with --gm, and never show that output to the player.",
@@ -497,4 +551,16 @@ export const warningsSeen = (
 ): Warning[] =>
   warnings.flatMap(({ view, ...w }) =>
     view === undefined || view === (gm ? "gm" : "player") ? [w] : [],
+  );
+
+/**
+ * The refusal for an id Bardo makes from its event (madeId, questId, threadId, clueId) that a
+ * file made by hand holds already: the GM's own refusal, never a step to another id, which
+ * would depend on what exists (review m13 P2-2, fixes 1 P3-7).
+ */
+export const madeIdTaken = (id: string): Refusal =>
+  refuse(
+    "ID_TAKEN",
+    `The id ${id} this event would make is held by a file made by hand.`,
+    "Rename that file's id by hand, then run bardo check.",
   );

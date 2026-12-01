@@ -31,6 +31,18 @@ export interface SceneFor {
   readonly hide?: readonly string[];
 }
 
+/** A thing as a scene or sheet shows it: what lies in it, and of one carried, its gear facts. */
+export interface ThingRef {
+  readonly id?: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly stackSize?: number;
+  readonly contents?: readonly ThingRef[];
+  readonly equipped?: string | true;
+  readonly value?: number;
+  readonly conditions?: readonly string[];
+}
+
 /** How many of a present person's bonds a scene shows, toward the party first. */
 export const PRESENT_BONDS = 4;
 
@@ -54,6 +66,24 @@ export function playerScene(
     kind: r.kind,
     ...(r.stackSize === undefined ? {} : { stackSize: r.stackSize }),
   });
+  // a thing and what lies in it, as the view perceives them
+  const thing = (r: PresentRef): ThingRef => ({
+    ...ref(r),
+    ...(r.contents === undefined ? {} : { contents: r.contents.map(thing) }),
+  });
+  // a thing the view's character carries: worn, its value, its conditions as the view believes them
+  const carried = (r: PresentRef): ThingRef => {
+    const b = conditionsOf(r.id, undefined);
+    return {
+      ...ref(r),
+      ...(r.contents === undefined
+        ? {}
+        : { contents: r.contents.map(carried) }),
+      ...(r.equipped === undefined ? {} : { equipped: r.equipped }),
+      ...(r.value === undefined ? {} : { value: r.value }),
+      ...(b.conditions.length ? { conditions: b.conditions } : {}),
+    };
+  };
   const readBond = (b: BondView) => ({
     toward: b.toward,
     towardName:
@@ -95,7 +125,7 @@ export function playerScene(
         ...held(p.id, p),
       };
     }),
-    things: s.things.map(ref),
+    things: s.things.map(thing),
   });
   const party = present.party.map((p) => ({
     id: p.id,
@@ -134,7 +164,7 @@ export function playerScene(
           ...(memberOf.length ? { memberOf } : {}),
         };
       })(),
-      carrying: sheet.carrying.map(ref),
+      carrying: sheet.carrying.map(carried),
       // a party character's own profile, its fields' text alone: a field's name is no word
       // a player view prints (a secret may be "goal")
       ...(sheet.profile === undefined

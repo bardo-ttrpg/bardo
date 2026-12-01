@@ -74,16 +74,10 @@ const CLUE_ID = /^cl\d{1,15}(?:-\d{1,3})?$/;
 export const isThreadId = (s: string) => THREAD_ID.test(s);
 export const isClueId = (s: string) => CLUE_ID.test(s);
 
-const nextId = (base: string, taken: ReadonlySet<string>) => {
-  if (!taken.has(base)) return base;
-  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
-};
-/** A thread's id: `th` and the number of the event that made it, as a quest's is. */
-export const threadId = (seq: number, taken: ReadonlySet<string> = new Set()) =>
-  nextId(`th${seq}`, taken);
+/** A thread's id: `th` and the number of the event that made it, as a quest's is (questId). */
+export const threadId = (seq: number) => `th${seq}`;
 /** A clue's id: `cl` and the number of the event that made it. */
-export const clueId = (seq: number, taken: ReadonlySet<string> = new Set()) =>
-  nextId(`cl${seq}`, taken);
+export const clueId = (seq: number) => `cl${seq}`;
 
 export const validStoryText = (s: string) => validQuestText(s, MAX_STORY_TEXT);
 

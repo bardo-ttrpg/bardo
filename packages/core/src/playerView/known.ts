@@ -55,3 +55,20 @@ export const seenHistory = (
       : [{ id: `ev-${s.seq}`, text: readLine(s.sight.line, namer) }],
   );
 };
+
+/**
+ * A thing's history as a view saw it (`bardo thing`): each event it saw whose line names the
+ * thing and that no undo took back, oldest first, as `ev-<n> <command>: <line>`: who held it and
+ * where it went, as the view read it then.
+ */
+export const thingHistoryLines = (
+  log: readonly SeenEvent[],
+  thing: string,
+  namer: Namer,
+): string[] =>
+  standing(log)
+    .filter((s) => s.sight.names.some((n) => n.id === thing))
+    .map(
+      (s) =>
+        `ev-${s.seq} ${s.sight.command}: ${readLine(s.sight.line ?? "", namer)}`,
+    );

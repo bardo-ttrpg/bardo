@@ -25,6 +25,7 @@ export const SCRIPTS = [
   "story",
   "people",
   "players",
+  "economy",
   "languages",
   "explore",
   "encounters",

@@ -196,15 +196,28 @@ describe("the quests file", () => {
 });
 
 describe("quest decisions", () => {
-  it("never reuses an id a hand-written file already holds", () => {
+  it("never reuses an id a hand-written file already holds: it refuses, never stepping past it (review m13 fixes 1 P3-7)", () => {
     const hand = add([], 4, { kind: "side" });
-    expect(add(hand, 4, { kind: "side" }).map((q) => q.id)).toEqual([
+    const r = decideQuestAdd(
+      {
+        title: "Quest 4",
+        goal: "Do the thing.",
+        stakes: null,
+        giver: null,
+        owner: null,
+        steps: [],
+        kind: "side",
+      } as unknown as Parameters<typeof decideQuestAdd>[0],
+      { quests: hand, entities: new Map() } as unknown as Parameters<
+        typeof decideQuestAdd
+      >[1],
+      { seq: 4, ts: "", today: "2026-01-01", minute: 0 },
+    );
+    expect(isRefusal(r) && r.code).toBe("ID_TAKEN");
+    expect(add(hand, 5, { kind: "side" }).map((q) => q.id)).toEqual([
       "q4",
-      "q4-2",
+      "q5",
     ]);
-    expect(
-      parseQuests(serializeQuests(add(hand, 4, { kind: "side" }))).ok,
-    ).toBe(true);
   });
   it("adds a quest with an id from its event, never from a count", () => {
     const qs = add([], 17, { kind: "side" });
