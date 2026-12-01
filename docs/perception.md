@@ -156,6 +156,7 @@ Example: Wren's backpack is closed, with a letter inside. Tamsin, beside her, pe
 - There is one clock, and everyone lives through it.
 - Time a viewer lives through without seeing its cause (an NPC's journey, a far fight's round) reads exactly as a reasonless `time advance` of the same span: `time: Time passed: 16m, to …`, followed by what ended in front of them.
 - A forced move spends no time and shows nothing to those who did not see it.
+- A long jump (`time advance` of weeks or years) is one event: what fires on the way fires in time order, each with those standing there at its own minute. A recurring consequence fires each time as a one-off would, with that time's witnesses; a `--gm` one, each time, to nobody. Past 100 times in one advance in a schedule, the rest of its times are one firing at the last of them, witnessed by those there then. Nothing due waits for a later event.
 
 ## Fights
 

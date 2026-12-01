@@ -52,6 +52,7 @@ export * from "./economy/trade.ts";
 export * from "./encounters/conditions.ts";
 export * from "./encounters/encounter.ts";
 export * from "./entity/entityFile.ts";
+export * from "./entity/entityIndex.ts";
 export * from "./entity/inventory.ts";
 export * from "./entity/profile.ts";
 export * from "./errors.ts";

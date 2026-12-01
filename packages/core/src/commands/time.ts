@@ -3,14 +3,21 @@ import { isRefusal, type Refusal, refuse } from "../errors.ts";
 import { dueOutOfFight } from "../fight/roundsHolder.ts";
 import { isRecord } from "../guards.ts";
 import {
+  CONSEQUENCE_ID,
   type Consequence,
   type EngineState,
   MAX_CLOCK_MINUTES,
+  MAX_EVERY_MINUTES,
+  MAX_OCCURRENCES,
 } from "../state.ts";
 import { QUESTS_PATH, type Quest, serializeQuests } from "../story/quests.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
-import { type ClockView, clockView } from "../time/clock.ts";
-import { formatDuration, parseDuration } from "../time/duration.ts";
+import { type ClockView, clockView, parseClockDate } from "../time/clock.ts";
+import {
+  formatDuration,
+  MAX_JUMP_DAYS,
+  parseDuration,
+} from "../time/duration.ts";
 import {
   byDue,
   type Fired,
@@ -47,6 +54,8 @@ export interface ScheduleOutput {
   readonly id: string;
   readonly due: ClockView;
   readonly in: string;
+  /** How a recurring one repeats: "every 1d, until …, 3 times" (absent on a one-off). */
+  readonly repeatplan?: string;
   readonly at: string | null;
   readonly gm: boolean;
   readonly text?: string;
@@ -74,6 +83,7 @@ export function firedView(lens: Lens, fired: readonly Fired[]) {
       .filter((f) => gm || !f.gm)
       .map((f) => ({
         id: f.id,
+        ...(f.summedtimes === undefined ? {} : { summedtimes: f.summedtimes }),
         text: f.text,
         place: f.place === null ? null : lens.display(f.place),
         witnesses: f.witnesses.map((w) => lens.display(w)),
@@ -146,6 +156,8 @@ const reasonRefusal = (reason: string | null) =>
 export const firedData = (fired: readonly Fired[]) =>
   fired.map((f) => ({
     id: f.id,
+    ...(f.recurs ? { recurs: true } : {}),
+    ...(f.summedtimes === undefined ? {} : { summedtimes: f.summedtimes }),
     text: f.text,
     gm: f.gm,
     due: f.due,
@@ -196,18 +208,93 @@ export const passedData = (
   calendar: CalendarDef | null,
 ) => (minutes > 0 ? { passed: passedText(minutes, to, calendar) } : {});
 
+/**
+ * How far `time advance` runs the clock: a duration, or `--until` a date or a pending
+ * consequence's id (its next occurrence), at most MAX_JUMP_DAYS ahead.
+ */
+export function advanceSpan(
+  input: {
+    readonly duration: string | null;
+    readonly until?: string | null;
+    readonly gm?: boolean;
+  },
+  engine: EngineState,
+  calendar: CalendarDef | null,
+): { readonly minutes: number } | Refusal {
+  const perDay = minutesPerDay(calendar);
+  const until = input.until ?? null;
+  if ((input.duration === null) === (until === null))
+    return refuse(
+      "USAGE",
+      "Give time advance a duration (30m, 2h, 3d, 1d4h) or --until <date or consequence id>, not both.",
+    );
+  const far = `at most ${MAX_JUMP_DAYS} days ahead`;
+  if (input.duration !== null) {
+    const d = parseDuration(input.duration, perDay, MAX_JUMP_DAYS);
+    return d.ok
+      ? { minutes: d.minutes }
+      : refuse(
+          "BAD_DURATION",
+          `The duration looks like 30m, 2h, 3d or 1d4h (${far}).`,
+        );
+  }
+  const id = (until ?? "").trim();
+  let to: number;
+  if (CONSEQUENCE_ID.test(id)) {
+    // as decideCancel: without the GM's reply, a GM-only one (or any g id) is an unknown id, so
+    // the party's reply never tells that one is pending, nor when (review m15 P2-1)
+    const c = engine.schedule.pending.find(
+      (p) =>
+        p.id === id && (input.gm === true || (!p.gm && !id.startsWith("g"))),
+    );
+    if (!c)
+      return refuse(
+        "UNKNOWN_CONSEQUENCE",
+        `No pending consequence has the id “${id}”.`,
+        "List them with bardo time schedule --list; to run the clock to a GM-only one, add --gm-reply.",
+      );
+    if (c.due <= engine.clock)
+      return refuse(
+        "BAD_DURATION",
+        `${id} is already due: any time advance fires it.`,
+      );
+    to = c.due;
+  } else {
+    const at = parseClockDate(id, calendar, engine.clock);
+    if (at === null)
+      return refuse(
+        "BAD_DATE",
+        `--until “${id}” names no date or pending consequence.`,
+        calendar
+          ? "Write it as the clock prints it: 14 Sowing year 413 08:00, or day 40."
+          : "Write it as day 40 or day 40 08:00.",
+      );
+    if (at <= engine.clock)
+      return refuse(
+        "BAD_DATE",
+        `--until “${id}” is not in the future: it is now ${clockView(engine.clock, calendar).text}.`,
+      );
+    to = at;
+  }
+  return to - engine.clock > MAX_JUMP_DAYS * perDay
+    ? refuse("BAD_DURATION", `--until is ${far}.`)
+    : { minutes: to - engine.clock };
+}
+
 export function decideTimeAdvance(
-  input: { readonly duration: string; readonly reason: string | null },
+  input: {
+    readonly duration: string | null;
+    readonly until?: string | null;
+    readonly reason: string | null;
+    /** The GM's reply was asked for: --until may name a GM-only consequence. */
+    readonly gm?: boolean;
+  },
   world: TimeWorld,
   ctx: CommitContext,
 ): Plan<TimeAdvanceOutput> | Refusal {
   const engine = engineOf(ctx);
-  const d = parseDuration(input.duration, minutesPerDay(world.calendar));
-  if (!d.ok)
-    return refuse(
-      "BAD_DURATION",
-      "The duration looks like 30m, 2h, 3d or 1d4h (at most 100 days).",
-    );
+  const d = advanceSpan(input, engine, world.calendar);
+  if (isRefusal(d)) return d;
   const bad = reasonRefusal(input.reason);
   if (bad) return bad;
   const to = engine.clock + d.minutes;
@@ -303,6 +390,9 @@ export function decideSchedule(
     readonly in: string;
     readonly at: string | null;
     readonly gm: boolean;
+    readonly every?: string | null;
+    readonly until?: string | null;
+    readonly count?: number | null;
   },
   world: Pick<TimeWorld, "entities" | "calendar">,
   ctx: CommitContext,
@@ -313,11 +403,15 @@ export function decideSchedule(
       "BAD_TEXT",
       "A consequence must be one line of up to 500 characters.",
     );
-  const d = parseDuration(input.in, minutesPerDay(world.calendar));
+  const d = parseDuration(
+    input.in,
+    minutesPerDay(world.calendar),
+    MAX_JUMP_DAYS,
+  );
   if (!d.ok)
     return refuse(
       "BAD_DURATION",
-      "--in looks like 30m, 2h, 3d or 1d4h (at most 100 days).",
+      `--in looks like 30m, 2h, 3d or 1d4h (at most ${MAX_JUMP_DAYS} days).`,
     );
   if (input.at !== null) {
     const e = world.entities.get(input.at);
@@ -331,6 +425,8 @@ export function decideSchedule(
   const due = engine.clock + d.minutes;
   if (due > MAX_CLOCK_MINUTES)
     return refuse("BAD_DURATION", "That is too far ahead.");
+  const recur = recurrence(input, due, world.calendar, engine.clock);
+  if (isRefusal(recur)) return recur;
   const { next, nextGm = 1 } = engine.schedule;
   const c: Consequence = {
     id: input.gm ? `g${nextGm}` : `c${next}`,
@@ -339,10 +435,11 @@ export function decideSchedule(
     at: input.at,
     gm: input.gm,
     made: ctx.seq,
+    ...recur,
   };
   return plan({
     command: "time",
-    summary: `Scheduled ${c.id}${c.gm ? " (GM only)" : ""} for ${clockView(due, world.calendar).text}: ${c.text}`,
+    summary: `Scheduled ${c.id}${c.gm ? " (GM only)" : ""} for ${clockView(due, world.calendar).text}${repeats(c, world.calendar)}: ${c.text}`,
     data: {
       action: "schedule",
       id: c.id,
@@ -350,6 +447,13 @@ export function decideSchedule(
       at: c.at,
       gm: c.gm,
       text: c.text,
+      ...(c.every === undefined
+        ? {}
+        : {
+            every: c.every,
+            ...(c.until === undefined ? {} : { until: c.until }),
+            ...(c.left === undefined ? {} : { count: c.left }),
+          }),
     },
     state: {
       ...engine,
@@ -365,6 +469,9 @@ export function decideSchedule(
       id: c.id,
       due: clockView(due, world.calendar),
       in: formatDuration(d.minutes, minutesPerDay(world.calendar)),
+      ...(c.every === undefined
+        ? {}
+        : { repeatplan: repeats(c, world.calendar).trim() }),
       at: c.at,
       gm: c.gm,
       ...(c.gm ? {} : { text: c.text }),
@@ -374,6 +481,76 @@ export function decideSchedule(
     },
   });
 }
+
+/** The recurrence of a consequence to schedule, from --every, --until and --count. */
+function recurrence(
+  input: {
+    readonly every?: string | null;
+    readonly until?: string | null;
+    readonly count?: number | null;
+  },
+  due: number,
+  calendar: CalendarDef | null,
+  now: number,
+): Pick<Consequence, "every" | "until" | "left"> | Refusal {
+  const every = input.every ?? null;
+  const until = input.until ?? null;
+  const count = input.count ?? null;
+  if (every === null) {
+    return until !== null || count !== null
+      ? refuse("USAGE", "--until and --count go with --every.")
+      : {};
+  }
+  const perDay = minutesPerDay(calendar);
+  const e = parseDuration(every, perDay, MAX_JUMP_DAYS);
+  if (!e.ok || e.minutes > MAX_EVERY_MINUTES)
+    return refuse(
+      "BAD_DURATION",
+      `--every looks like 30m, 2h, 3d or 1d4h (at most ${MAX_JUMP_DAYS} days).`,
+    );
+  if (
+    count !== null &&
+    (!Number.isSafeInteger(count) || count < 1 || count > MAX_OCCURRENCES)
+  )
+    return refuse(
+      "USAGE",
+      `--count is a whole number from 1 to ${MAX_OCCURRENCES}.`,
+    );
+  let last: number | undefined;
+  if (until !== null) {
+    const at = parseClockDate(until, calendar, now);
+    if (at === null)
+      return refuse(
+        "BAD_DATE",
+        `--until “${until}” names no date.`,
+        calendar
+          ? "Write it as the clock prints it: 14 Sowing year 413 08:00, or day 40."
+          : "Write it as day 40 or day 40 08:00.",
+      );
+    if (at < due)
+      return refuse(
+        "BAD_DATE",
+        "--until comes before the first time it happens (--in).",
+      );
+    if (at > MAX_CLOCK_MINUTES)
+      return refuse(
+        "BAD_DATE",
+        "--until is further ahead than the clock runs.",
+      );
+    last = at;
+  }
+  return {
+    every: e.minutes,
+    ...(last === undefined ? {} : { until: last }),
+    ...(count === null ? {} : { left: count }),
+  };
+}
+
+/** " every 1d, until …, 3 times": how a consequence repeats, empty for a one-off. */
+export const repeats = (c: Consequence, calendar: CalendarDef | null) =>
+  c.every === undefined
+    ? ""
+    : ` every ${formatDuration(c.every, minutesPerDay(calendar))}${c.until === undefined ? "" : `, until ${clockView(c.until, calendar).text}`}${c.left === undefined ? "" : `, ${c.left} time${c.left === 1 ? "" : "s"} left`}`;
 
 /**
  * Cancels a pending consequence. When it is a quest's deadline, the quest lets go of it in the
@@ -448,5 +625,8 @@ export function scheduleView(
       ),
       at: c.at,
       gm: c.gm,
+      ...(c.every === undefined
+        ? {}
+        : { repeatplan: repeats(c, calendar).trim() }),
     }));
 }

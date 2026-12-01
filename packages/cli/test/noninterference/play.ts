@@ -257,6 +257,11 @@ const step = fc.oneof(
     kind: fc.constant("schedule" as const),
     delay: fc.constantFrom("1m" as const, "20m" as const),
   }),
+  // M15: a public consequence that recurs: each time fires as a one-off would
+  fc.record({
+    kind: fc.constant("recur" as const),
+    delay: fc.constantFrom("1m" as const, "20m" as const),
+  }),
   // M14: an encounter roll by no one, the GM's open dice: which table fits never weighs a GM-only one
   fc.record({
     kind: fc.constant("encounter" as const),
@@ -314,6 +319,8 @@ const gmStory = fc.constantFrom(
   // m10-fixes P1-1)
   { kind: "soon" as const, delay: "1m" as const },
   { kind: "soon" as const, delay: "20m" as const },
+  // M15: a GM-only consequence that recurs within play, and fires in it again and again
+  { kind: "drip" as const },
   // a place and an NPC there the party never meets (review m10 P2-4)
   { kind: "crypt" as const },
   { kind: "vesper" as const },
@@ -541,6 +548,18 @@ const argsOf = (s: Step, ids: Ids, second = false): string[] => {
       ];
     case "schedule":
       return ["time", "schedule", "The bell tolls.", "--in", s.delay];
+    case "recur":
+      return [
+        "time",
+        "schedule",
+        "The bell tolls again.",
+        "--in",
+        s.delay,
+        "--every",
+        "10m",
+        "--count",
+        "3",
+      ];
     case "limit":
       return ["limits", "add", s.limit, "drowning"];
     case "handout":
@@ -1186,6 +1205,18 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     `The ${GM_WORDS} floods.`,
     "--in",
     "30d",
+    "--gm",
+  ],
+  drip: [
+    "time",
+    "schedule",
+    `The ${GM_WORDS} drips.`,
+    "--in",
+    "1m",
+    "--every",
+    "10m",
+    "--count",
+    "4",
     "--gm",
   ],
   crypt: [

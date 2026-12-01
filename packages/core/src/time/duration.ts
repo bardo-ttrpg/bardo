@@ -1,5 +1,7 @@
 export const MINUTES_PER_DAY = 1440;
 export const MAX_ADVANCE_DAYS = 100;
+/** The longest single time advance (a long jump): ten years of 365 days, one event. */
+export const MAX_JUMP_DAYS = 3650;
 
 export type ParseDuration =
   | { readonly ok: true; readonly minutes: number }
@@ -12,6 +14,7 @@ const BAD = { ok: false, code: "BAD_DURATION" } as const;
 export function parseDuration(
   input: unknown,
   minutesPerDay = MINUTES_PER_DAY,
+  maxDays = MAX_ADVANCE_DAYS,
 ): ParseDuration {
   if (typeof input !== "string" || input.length > 32) return BAD;
   const text = input.trim().toLowerCase();
@@ -21,7 +24,7 @@ export function parseDuration(
     Number(m[1] ?? 0) * minutesPerDay +
     Number(m[2] ?? 0) * 60 +
     Number(m[3] ?? 0);
-  if (minutes < 1 || minutes > MAX_ADVANCE_DAYS * minutesPerDay) return BAD;
+  if (minutes < 1 || minutes > maxDays * minutesPerDay) return BAD;
   return { ok: true, minutes };
 }
 

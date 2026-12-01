@@ -4,6 +4,8 @@ export interface Seams {
   readonly fault?: string;
   /** A shorter lock wait, in milliseconds. */
   readonly lockWaitMs?: number;
+  /** How long ago a file must have changed for the index to trust its stamp, in milliseconds. */
+  readonly settleMs?: number;
 }
 
 export const readSeams = (
@@ -11,7 +13,14 @@ export const readSeams = (
 ): Seams => {
   if (env.BARDO_TESTING !== "1") return {};
   const wait = Number(env.BARDO_LOCK_WAIT_MS);
+  const settle = Number(env.BARDO_INDEX_SETTLE_MS);
   return {
+    ...(env.BARDO_INDEX_SETTLE_MS !== undefined &&
+    env.BARDO_INDEX_SETTLE_MS !== "" &&
+    Number.isInteger(settle) &&
+    settle >= 0
+      ? { settleMs: settle }
+      : {}),
     ...(env.BARDO_TEST_FAULT ? { fault: env.BARDO_TEST_FAULT } : {}),
     ...(Number.isFinite(wait) && wait > 0 ? { lockWaitMs: wait } : {}),
   };

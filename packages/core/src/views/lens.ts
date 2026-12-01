@@ -339,7 +339,38 @@ export interface Protected {
 const normalName = (s: string) => stripControl(s).normalize("NFC");
 
 /** The protected part of an entity, or null when it hides nothing. */
-export function protectedOf(h: EntityHeader): Protected | null {
+/**
+ * What is worked out once per header: a frozen header (as the store hands them out) never
+ * changes, so a lens built again over the same entities does not walk every header again.
+ */
+const once = <T>(f: (h: EntityHeader) => T) => {
+  const memo = new WeakMap<EntityHeader, T>();
+  return (h: EntityHeader): T => {
+    if (!Object.isFrozen(h)) return f(h);
+    if (memo.has(h)) return memo.get(h) as T;
+    const v = f(h);
+    memo.set(h, v);
+    return v;
+  };
+};
+
+/** A header's secrets, and its facts that hold a secret token, each with its token. */
+const secretTokensOf = once((h: EntityHeader) => {
+  const out: { k: string; v: string; t: string; fact: boolean }[] = [];
+  for (const [k, v] of Object.entries(h.secret)) {
+    const t = secretToken(v);
+    if (t !== null) out.push({ k, v: String(v), t, fact: false });
+  }
+  for (const [k, v] of Object.entries(h.facts)) {
+    const t = secretToken(v);
+    if (t !== null) out.push({ k, v: String(v), t, fact: true });
+  }
+  return out;
+});
+
+export const protectedOf = once(protectionOf);
+
+function protectionOf(h: EntityHeader): Protected | null {
   return normalProtected({
     id: h.id,
     names: h.shownAs === undefined ? [] : [h.name, ...(h.aliases ?? [])],
@@ -400,18 +431,14 @@ function learnedSecrets(
   const learned = new Map<string, Set<string>>();
   const unlearned = new Set<string>();
   for (const [id, e] of entities) {
-    for (const [k, v] of Object.entries(e.header.secret)) {
-      const t = secretToken(v);
-      if (t === null) continue;
-      if (!knows(id, k, String(v))) unlearned.add(`${id}\u0000${key(t)}`);
+    for (const { k, v, t, fact } of secretTokensOf(e.header)) {
+      // A secret revealed with bardo set --reveal is an open fact now; its old protection is
+      // lifted only for a viewer who learned that value (who saw the reveal, or was told).
+      if (fact) {
+        if (knows(id, k, v))
+          learned.set(key(t), new Set([...(learned.get(key(t)) ?? []), id]));
+      } else if (!knows(id, k, v)) unlearned.add(`${id}\u0000${key(t)}`);
       else learned.set(key(t), new Set([...(learned.get(key(t)) ?? []), id]));
-    }
-    // A secret revealed with bardo set --reveal is an open fact now; its old protection is
-    // lifted only for a viewer who learned that value (who saw the reveal, or was told).
-    for (const [k, v] of Object.entries(e.header.facts)) {
-      const t = secretToken(v);
-      if (t !== null && knows(id, k, String(v)))
-        learned.set(key(t), new Set([...(learned.get(key(t)) ?? []), id]));
     }
   }
   for (const [t, ids] of learned)

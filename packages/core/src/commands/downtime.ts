@@ -1,5 +1,6 @@
 import { canonicalExpr, statNames } from "../dice/expr.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { takesPart } from "../fight/roundsHolder.ts";
 import type { Rng } from "../rng.ts";
 import {
   ACTIVITY_ISSUE_TEXT,
@@ -18,7 +19,8 @@ import { formatDuration, parseDuration } from "../time/duration.ts";
 import type { Fired } from "../time/schedule.ts";
 import { entitiesAfter } from "../time/timers.ts";
 import type { Lens } from "../views/lens.ts";
-import { presentAt } from "../world/perception.ts";
+import { fightSeenBy, presentAt } from "../world/perception.ts";
+import { standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import {
   type AppliedEffect,
@@ -216,7 +218,20 @@ export function decideDowntime(
       `Its bands: ${[...bands].join(", ") || "none"}.`,
     );
   const engine0 = engineOf(ctx);
-  if (engine0.fight)
+  // downtime is time away from a fight: refused while the party's views show one (m10-fixes-8's
+  // rule, as roundsRefusal reads it) or one of its own doers is in it; a fight the party does
+  // not see runs on as time passes, as under time advance, and never decides the reply (review
+  // m15 NONINTERFERENCE_RUNS=40: any running fight was refused, which told of a far one)
+  const fight = engine0.fight;
+  const standing = fight
+    ? standingAt(world.entities, world.calendar, engine0.clock)
+    : null;
+  if (
+    fight &&
+    standing &&
+    (doers.some((d) => takesPart(fight, d, standing)) ||
+      fightSeenBy(world.config.party, fight, standing, world.config.party))
+  )
     return refuse(
       "FIGHT_ACTIVE",
       "A fight is running: downtime is time away from it.",

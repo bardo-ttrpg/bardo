@@ -1,6 +1,7 @@
 // bardo time, time advance and time schedule end to end, and undo restoring state.json.
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { MAX_PENDING } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
 
@@ -130,12 +131,22 @@ describe("time", () => {
     expect((await json(dir, "check")).data.errors).toEqual([]);
   });
 
-  it("refuses a 21st pending consequence", async () => {
+  it("refuses one past MAX_PENDING pending consequences", async () => {
     const dir = campaign();
-    for (let i = 1; i <= 20; i++)
-      expect(
-        (await json(dir, "time", "schedule", `Thing ${i}.`, "--in", "1d")).ok,
-      ).toBe(true);
+    expect(
+      (await json(dir, "time", "schedule", "First.", "--in", "1d")).ok,
+    ).toBe(true);
+    // fill the schedule by hand: a thousand commands would take minutes
+    const p = join(dir, ".bardo/state.json");
+    const st = JSON.parse(readFileSync(p, "utf8"));
+    const pending = st.schedule.pending;
+    for (let i = 2; i < MAX_PENDING; i++)
+      pending.push({ ...pending[0], id: `c${i}`, text: `Thing ${i}.` });
+    st.schedule.next = MAX_PENDING;
+    writeFileSync(p, JSON.stringify(st));
+    expect(
+      (await json(dir, "time", "schedule", "The last.", "--in", "1d")).ok,
+    ).toBe(true);
     expect(
       await json(dir, "time", "schedule", "One more.", "--in", "1d"),
     ).toMatchObject({ error: { code: "TOO_MANY_PENDING" } });

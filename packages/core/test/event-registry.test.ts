@@ -36,6 +36,8 @@ const M11_WORDS =
 // The words M12 (safety, advancement, creation by rule, and the players module) added.
 const M12_WORDS =
   "limits veil pause remove limitlist limitaction limitchanged limitanswerkept limitsfromanswer gamepaused advanceline create placeable madestats pointsspent pointsbudget creationhint player players spotlight handout playeraction playername playerid playscharacters playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno";
+/** M15: how a recurring consequence repeats (a compound, so no plain word becomes unhideable). */
+const M15_WORDS = "repeatplan summedtimes";
 const M14_ENCOUNTERS_WORDS =
   "chance encounter encounterat encounterlist encounters entry hit offscreen region terrain activity activityname doers downtime every periods attempt puzzle puzzleattempts puzzlehints puzzleid puzzlelist puzzles puzzlestatus puzzletext solved puzzleaction puzzleanswer puzzlesolution solvednow hintno hinttext solve reveal puzzlesmet";
 
@@ -62,6 +64,7 @@ describe("protocol words", () => {
         ...M11_WORDS.split(" "),
         ...M12_WORDS.split(" "),
         ...M13_WORDS.split(" "),
+        ...M15_WORDS.split(" "),
         ...M17_WORDS.split(" "),
         ...M14_WORDS.split(" "),
         ...M14_ENCOUNTERS_WORDS.split(" "),

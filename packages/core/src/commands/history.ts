@@ -113,7 +113,7 @@ export function shownEvent(
       command: e.command,
       summary: [
         e.summary,
-        ...fired.map((f) => `${f.id}${f.gm ? " [GM]" : ""}: ${f.text}`),
+        ...fired.map((f) => `${f.id}${f.gm ? " [GM]" : ""}: ${firedText(f)}`),
         ...tickedOf(e.data).map(
           (t) =>
             `${clockLine(t.name, t.before, t.after, t.segments) ?? t.name}${t.gm ? " [GM]" : ""}`,
@@ -156,7 +156,7 @@ export function shownEvent(
   const summary = kind === null || s === null ? null : kind.player(s);
   const shownFired = fired
     .filter((f) => !f.gm && witnessed(f.witnesses))
-    .map((f) => `${f.id}: ${f.text}`);
+    .map((f) => `${f.id}: ${firedText(f)}`);
   // the progress clocks the clock passing ticked, as the view believed them before (a public
   // clock's; a GM clock's is no player view's)
   const shownTicks = tickedOf(e.data)
@@ -216,6 +216,15 @@ export const aboutOf = (
 };
 
 /** The scheduled consequences an event fired, as its data recorded them. */
+/** What fired, as a line says it: a sum of a recurring one's times says how many. */
+const firedText = (f: {
+  readonly text: string;
+  readonly summedtimes?: unknown;
+}) =>
+  typeof f.summedtimes === "number"
+    ? `${f.text} (${f.summedtimes} times)`
+    : f.text;
+
 export function firedOf(e: EventLine) {
   const f = e.data.fired;
   if (!Array.isArray(f)) return [];
