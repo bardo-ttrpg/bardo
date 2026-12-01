@@ -1,5 +1,5 @@
 # Game Master guide: The Salt Road
-<!-- bardo:guide v1 modules:world,factions,economy sha256:9910a6ba81e23554c58317a28034c946606aeb5f369b1a738ea0385656a4ed71 -->
+<!-- bardo:guide v1 modules:world,factions,economy sha256:f7f1e692f3d8e94edec8e3eb401cb56a9dd567118067f1fb93835d9ed242a8fa -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -448,7 +448,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `UNKNOWN_STATUS` | 2 | That people has no name forms for this status. |
 | `UNKNOWN_SECRET` | 2 | That entity has no secret with this key (learn --secret also takes an open fact). |
 | `TOO_LARGE` | 2 | The file would exceed its size or count cap. |
-| `TOO_MANY_ENTITIES` | 2 | A campaign holds at most 2,000 entities. |
+| `TOO_MANY_ENTITIES` | 2 | A campaign holds at most 10,000 entities. |
 | `TOO_MANY_CLAIMS` | 2 | A knowledge file holds at most 400 claims (48 KB). |
 | `NOTHING_TO_UNDO` | 2 | There is no event left that undo can restore. |
 | `UNDO_CONFLICT` | 3 | A file changed after the event being undone. Undo refuses rather than lose that change. |

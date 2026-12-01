@@ -574,7 +574,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `NOT_SPOKEN` | 2 | The speaker does not speak that language: set their languages fact first. |
 | `UNKNOWN_SECRET` | 2 | That entity has no secret with this key (learn --secret also takes an open fact). |
 | `TOO_LARGE` | 2 | The file would exceed its size or count cap. |
-| `TOO_MANY_ENTITIES` | 2 | A campaign holds at most 2,000 entities. |
+| `TOO_MANY_ENTITIES` | 2 | A campaign holds at most 10,000 entities. |
 | `TOO_MANY_CLAIMS` | 2 | A knowledge file holds at most 400 claims (48 KB). |
 | `NOTHING_TO_UNDO` | 2 | There is no event left that undo can restore. |
 | `UNDO_CONFLICT` | 3 | A file changed after the event being undone. Undo refuses rather than lose that change. |

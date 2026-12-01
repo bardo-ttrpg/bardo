@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:de771b28b85b984b3d2d0c6ee2964f457f4f4dd63620239c297ebcbea5a9bf24 -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:3c5e6dfc0d9c6ee84250e063a872c595a048c0a38f03aceae9e688d6f24ca080 -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -437,7 +437,7 @@ With `--json`, a success is `{"ok":true,"command","revision","data","warnings"}`
 | `UNKNOWN_STATUS` | 2 | That people has no name forms for this status. |
 | `UNKNOWN_SECRET` | 2 | That entity has no secret with this key (learn --secret also takes an open fact). |
 | `TOO_LARGE` | 2 | The file would exceed its size or count cap. |
-| `TOO_MANY_ENTITIES` | 2 | A campaign holds at most 2,000 entities. |
+| `TOO_MANY_ENTITIES` | 2 | A campaign holds at most 10,000 entities. |
 | `TOO_MANY_CLAIMS` | 2 | A knowledge file holds at most 400 claims (48 KB). |
 | `NOTHING_TO_UNDO` | 2 | There is no event left that undo can restore. |
 | `UNDO_CONFLICT` | 3 | A file changed after the event being undone. Undo refuses rather than lose that change. |
