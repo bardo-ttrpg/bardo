@@ -452,8 +452,10 @@ export function decideCondition(
   const end = timer === null ? null : endOf(timer);
   const truthBefore = truthLayer(e.header.conditions, engine.timers, id, name);
   const shownBefore = shownLayer(engine, e.header.conditions, id, name);
-  const truth = handStep(truthBefore, input.op, end);
   const shown = handStep(shownBefore, input.op, end);
+  // a public change makes the truth what the party now sees: an add over a daze a --gm change
+  // timed keeps no hidden end the party would never see run out (review m17, main's held-property)
+  const truth = shown;
   const has = truthBefore.held;
   const conditions = truth.held
     ? has

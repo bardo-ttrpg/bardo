@@ -654,8 +654,28 @@ describe("counters and conditions in random play follow the visibility rule", ()
         },
       ),
       {
-        numRuns: Number(process.env.HELD_RUNS ?? 12) + 2,
+        numRuns: Number(process.env.HELD_RUNS ?? 12) + 3,
         examples: [
+          // review m17: a public daze over one a --gm jab timed, then the timer's minute: the
+          // party saw it added with no end, so the truth keeps it with none
+          [
+            [
+              { kind: "gm", rule: "jab" },
+              { kind: "wait" },
+              { kind: "undo" },
+              {
+                kind: "condition",
+                holder: "wren",
+                op: "add",
+                name: "dazed",
+                for: null,
+              },
+              { kind: "time" },
+              { kind: "frail" },
+            ],
+            0,
+            false,
+          ] as never,
           // review m10-fixes-4 P2-2: Tamsin is told a --gm daze's time, then Wren a later, longer
           // one. The party's latest news is Wren's, so the end of Tamsin's told time (minute 10)
           // ends the daze for Tamsin alone: the party and Wren still see it, until minute 15

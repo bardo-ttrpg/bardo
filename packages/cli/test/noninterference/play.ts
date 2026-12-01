@@ -34,15 +34,20 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  DEFAULT_PACK,
   type Entity,
   type EventLine,
   makeLens,
+  PACK_PATH,
   parseConfig,
   parseEntityFile,
   parseKnowledge,
   readSight,
   retiredOf,
   type Sight,
+  serializePack,
+  structureOf,
+  TRAVEL_DEFAULTS,
 } from "@bardo/core";
 import fc from "fast-check";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -580,9 +585,7 @@ const VIEWS = (ids: Ids): string[][] => [
   ["limits"],
   ["player"],
   ["spotlight"],
-  // M17: the world view (its date, moons and festivals). No world is seeded here: with one, the
-  // weather times each leg (M14), so the twins' unseen journeys would run the one clock apart,
-  // which the accepted limits allow and these twins assume away
+  // M17: the world view, with the deep world's moons and the feasts where they are practised
   ["world"],
   // M14: the map (its text and its picture), a planned route and the weather
   ["map"],
@@ -848,6 +851,20 @@ const setup = async (r: Run, mixed: boolean, second = false) => {
   await must("module", "on", "players");
   await must("player", "add", "Ana", "--plays", "wren");
   await must("player", "add", "Bo", "--plays", "tamsin");
+  // M17: a deep world, seeded in both twins alike. Its pack's travel tuning lets no weather slow a
+  // leg of any kind of way, so the twins' unseen journeys, which differ in where they go, take the
+  // same time by construction (a seeded world has weather at every place, review m17)
+  const still = Object.fromEntries(
+    Object.entries({
+      ...TRAVEL_DEFAULTS.kinds,
+      ...structureOf(DEFAULT_PACK).routes,
+    }).map(([k, v]) => [k, { pace: v.pace, weather: 0 }]),
+  );
+  writeFileSync(
+    join(r.dir, PACK_PATH),
+    serializePack({ ...DEFAULT_PACK, travel: { kinds: still } }),
+  );
+  await must("world", "seed", "--seed", "0a1b2c3d", "--regions", "2");
   // M14: a daily activity on the campaign's notice check, its cost a ration a day
   writeFileSync(
     join(r.dir, "rules/drill.md"),
