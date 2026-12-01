@@ -64,6 +64,11 @@ describe("a campaign made before modules", () => {
       ["fight"],
       ["world"],
       ["name", "--gm"],
+      // M14: a route plan, and the exploration module's views (off here: MODULE_OFF)
+      ["route", "wren", "--to", "old-mill"],
+      ["route", "wren", "--to", "old-mill", "--gm"],
+      ["weather"],
+      ["map"],
     ])
       await bardoIn(dir, ...args);
     expect(snapshot(dir, false)).toEqual(before);

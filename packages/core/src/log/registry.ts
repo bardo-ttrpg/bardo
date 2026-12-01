@@ -1,10 +1,11 @@
-import type { Scalar } from "../entity/entityFile.ts";
+import type { Exit, Scalar } from "../entity/entityFile.ts";
 import { fightEndText } from "../fight/tally.ts";
 import type { ViewCount } from "../fight/viewCount.ts";
 import { isRecord } from "../guards.ts";
 import { bondLine, bondReasonPublic, memberLine } from "../playerView/bonds.ts";
 import { clockLine, clockValue } from "../story/clocks.ts";
 import type { Lens } from "../views/lens.ts";
+import { exitWords } from "../world/ways.ts";
 import type { EventLine } from "./events.ts";
 import {
   changeText,
@@ -20,6 +21,7 @@ import {
   joinEventChanges,
   learnEventChanges,
   rollEventChanges,
+  suppliesChanges,
 } from "./heldChanges.ts";
 import {
   conditionWords,
@@ -341,6 +343,40 @@ const aboutParty = (s: PlayerSummary<unknown>, ...ids: unknown[]) =>
  * the GM's note, never something those there perceive. The line names it as ` (<reason>)`, or
  * as `[forced: <reason>]` for story fiat, which reads `[forced]`, as a forced give does.
  */
+/** An exit's change as a view reads it: `The way from The Inn now leads to The Mill (20 min, trail)`. */
+const exitSeen = (s: PlayerSummary<Data>) => {
+  const name = nameIn(s);
+  const { data } = s;
+  const first = Array.isArray(data.exits) ? data.exits[0] : undefined;
+  const words =
+    data.action !== "remove" && typeof first === "object" && first !== null
+      ? exitWords(first as Exit)
+      : "";
+  const verb =
+    data.action === "remove"
+      ? "no longer leads"
+      : data.action === "add"
+        ? "now leads"
+        : "changed: it leads";
+  const reason =
+    typeof data.reason === "string" && data.reason !== ""
+      ? ` (${data.reason})`
+      : "";
+  return `The way from ${name(String(data.from))} ${verb} to ${name(String(data.to))}${data.both === true ? " and back" : ""}${words ? ` (${words})` : ""}${reason}`;
+};
+
+/** A discovery as a view reads it: `Wren found a hidden way from The Inn to the Cellar`. */
+const discoverSeen = (s: PlayerSummary<Data>) => {
+  const name = nameIn(s);
+  const { data } = s;
+  const who = typeof data.by === "string" ? name(data.by) : "The party";
+  const reason =
+    typeof data.reason === "string" && data.reason !== ""
+      ? ` (${data.reason})`
+      : "";
+  return `${who} found ${data.way === true && typeof data.from === "string" ? `a hidden way from ${name(data.from)} to ${name(String(data.to))}` : `the secret place ${name(String(data.to))}`}${reason}`;
+};
+
 const gmReasonOut = (
   s: PlayerSummary<unknown>,
   line: string,
@@ -867,6 +903,59 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       },
     },
   ),
+  // M14: a way between places. A public one's change is seen by those at either end; a hidden
+  // one's by nobody (world/ways.ts).
+  kind<Data>({
+    command: "exit",
+    action: "*",
+    module: "core",
+    gate: "build",
+    writes: ["places"],
+    parse: any,
+    player: (s) =>
+      s.data.gm !== true && s.witnessed(s.data.witnesses)
+        ? gmReasonOut(s, exitSeen(s))
+        : null,
+  }),
+  // M14: a place made secret: nobody sees it.
+  kind({
+    command: "hide",
+    action: "*",
+    module: "exploration",
+    gate: "build",
+    writes: ["places"],
+    parse: any,
+    player: hidden,
+  }),
+  // M14: a hidden way or a secret place found. Those there see it, and learn it (Sight.discovered).
+  kind<Data>({
+    command: "discover",
+    action: "*",
+    actors: (d) => idList(d.by),
+    module: "exploration",
+    gate: "play",
+    writes: ["knowledge"],
+    parse: any,
+    player: (s) =>
+      s.witnessed(s.data.witnesses)
+        ? gmReasonOut(s, discoverSeen(s), s.data.by ?? s.lens.party[0])
+        : null,
+  }),
+  // M14: the weather turns. Those under that sky see it (travel/sky.ts holds it over the world's).
+  kind<Data>({
+    command: "weather",
+    action: "*",
+    module: "exploration",
+    gate: "play",
+    writes: [],
+    parse: any,
+    player: (s) =>
+      s.witnessed(s.data.witnesses) &&
+      typeof s.data.text === "string" &&
+      typeof s.data.travelPercent === "number"
+        ? `The weather turns: ${s.data.text} (travel ${s.data.travelPercent}%)`
+        : null,
+  }),
   kind({
     command: "add",
     action: "*",
@@ -915,7 +1004,7 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       player: movedSeen,
       actors: (d) => idList(d.movers),
       visits: true,
-      held: endedChanges,
+      held: (d) => [...endedChanges(d), ...suppliesChanges(d)],
       meets: true,
       unrecorded: (d) => !Array.isArray(d.sights),
     }),

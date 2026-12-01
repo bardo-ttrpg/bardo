@@ -61,6 +61,21 @@ export interface Sight {
     readonly claim: string;
     readonly stamp: string;
   }[];
+  /**
+   * The hidden ways and secret places it taught the viewer's characters (discover, tell): each
+   * claim, and what it is about (`link`: the exit `<from>.<to>`; `place`: the place's id).
+   */
+  readonly discovered?: readonly {
+    readonly kind: "link" | "place";
+    readonly id: string;
+    readonly claim: string;
+  }[];
+  /**
+   * The ways the viewer saw in it (playerView/map.ts folds them into its map): at each place one of
+   * its characters stood on a move or journey they went on, every exit it saw there (`whole`); an
+   * exit's change it saw where the exit leaves from; a hidden way it was taught (discover, tell).
+   */
+  readonly ways?: readonly SightWays[];
   /** The claims of the viewer's characters it forgot (learn --forget). */
   readonly forgets?: readonly string[];
   /** Of a fight's start, turn, join, leave or end: the view's count of that fight as its line was written. */
@@ -69,6 +84,24 @@ export interface Sight {
   readonly fired?: readonly string[];
   /** The viewer's own characters its line shows acting (EventSpec.actors): what the spotlight counts. */
   readonly actors?: readonly string[];
+}
+
+/** One exit as a viewer saw it: where it leads, its time, its kind and crossing; `gone` once removed. */
+export interface SightExit {
+  readonly to: string;
+  readonly minutes: number | null;
+  readonly waykind?: string;
+  readonly waycrossing?: string;
+  readonly gone?: true;
+}
+
+/** The exits a viewer saw from one place: all it saw there (`whole`, it stood there), or some. */
+export interface SightWays {
+  readonly at: string;
+  readonly exits: readonly SightExit[];
+  readonly whole?: true;
+  /** Passed in the middle of a journey: its exits seen, but no place they went to (not visited). */
+  readonly through?: true;
 }
 
 /** One piece of news of an open fact: what a change it saw wrote, or the value it was told. */
@@ -286,6 +319,28 @@ const isFact = (x: unknown) =>
 const isLearned = (x: unknown) =>
   isRecord(x) && isStr(x.id) && isStr(x.claim) && isStr(x.stamp);
 
+const isDiscovered = (x: unknown) =>
+  isRecord(x) &&
+  (x.kind === "link" || x.kind === "place") &&
+  isStr(x.id) &&
+  isStr(x.claim);
+
+const isSightExit = (x: unknown) =>
+  isRecord(x) &&
+  isStr(x.to) &&
+  (x.minutes === null || isCount(x.minutes)) &&
+  opt(x.waykind, isStr) &&
+  opt(x.waycrossing, isStr) &&
+  mark(x.gone);
+
+const isWays = (x: unknown) =>
+  isRecord(x) &&
+  isStr(x.at) &&
+  Array.isArray(x.exits) &&
+  x.exits.every(isSightExit) &&
+  mark(x.whole) &&
+  mark(x.through);
+
 const isTouch = (x: unknown) =>
   isRecord(x) && (x.kind === "quest" || x.kind === "thread") && isStr(x.id);
 
@@ -316,6 +371,8 @@ export function isSight(x: unknown): x is Sight {
     list(x.conditions, isCondition) &&
     list(x.facts, isFact) &&
     list(x.learned, isLearned) &&
+    list(x.discovered, isDiscovered) &&
+    list(x.ways, isWays) &&
     list(x.forgets, isStr) &&
     opt(x.fight, isFightCount) &&
     list(x.fired, isStr) &&
@@ -382,6 +439,11 @@ export interface PresentSight {
     readonly counters?: Readonly<Record<string, string | number | boolean>>;
   })[];
   readonly scenes: readonly PresentScene[];
+  /** The party's supplies (rules/supplies.ts), as it believes its stock's counters, a secret one hidden. */
+  readonly supplies?: {
+    readonly stock: string;
+    readonly counters: Readonly<Record<string, number | string>>;
+  };
   readonly sheet?: PresentSheet;
   readonly knowledge?: readonly {
     readonly id: string;
@@ -411,7 +473,12 @@ export interface PresentHeld {
 
 export interface PresentScene {
   readonly place: (PresentRef & { readonly text: string }) | null;
-  readonly exits: readonly (PresentRef & { readonly minutes: number | null })[];
+  readonly exits: readonly (PresentRef & {
+    readonly minutes: number | null;
+    /** The kind of way (road, trail, river) and its crossing, when the exit names them. */
+    readonly way?: string;
+    readonly crossing?: string;
+  })[];
   readonly present: readonly (PresentRef &
     PresentHeld & {
       readonly text: string;
@@ -450,4 +517,26 @@ export interface PresentFight {
   }[];
   /** The side still standing alone, when one is. */
   readonly standing?: string;
+}
+
+/** What a view's map holds (playerView/map.ts reads it): ids only, resolved as the view names them. */
+export interface PresentMap {
+  readonly places: readonly {
+    readonly id: string;
+    /** One of the view's characters stands there. */
+    readonly here: boolean;
+    /** One of them has been there (its sight log), or stands there. */
+    readonly visited: boolean;
+    /** The GM's map: a secret place. */
+    readonly hidden?: true;
+  }[];
+  readonly ways: readonly {
+    readonly from: string;
+    readonly to: string;
+    readonly minutes: number | null;
+    readonly way?: string;
+    readonly crossing?: string;
+    /** The GM's map: a hidden way. */
+    readonly hidden?: true;
+  }[];
 }

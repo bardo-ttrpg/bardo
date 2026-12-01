@@ -32,7 +32,30 @@ export interface Tally {
   readonly walkIns: number;
   readonly replies: number;
   readonly sights: number;
+  /** The kinds of --gm change that ran (exit 0) at least once: a set, joined over the parts. */
+  readonly ran?: readonly string[];
 }
+
+/**
+ * The M14 kinds of --gm change, each run in a pinned play. A refused change is skipped in its
+ * play, so a kind that always failed would test nothing: the --gm-only property fails when one
+ * never ran (review m14 round 2 P3-4).
+ */
+const M14_KINDS = [
+  "secretplace",
+  "secretway",
+  "crypt",
+  "hiddenway",
+  "hidecrypt",
+  "secretunway",
+  "secretunboth",
+  "farexit",
+  "farway",
+  "farweather",
+  "innway",
+  "hidemillford",
+  "shortcut",
+];
 
 /** The share of unseen steps both twins must take. */
 const UNSEEN_TOOK_AT_LEAST = 0.6;
@@ -44,6 +67,9 @@ const GUARDS: Record<TallyName, (t: Tally) => string[]> = {
     ...(t.story > 0 ? [] : ["no --gm story change took"]),
     ...(t.diverged > 0 ? [] : ["the twins' truths never differed"]),
     ...(t.fired >= 5 ? [] : [`only ${t.fired} GM schedules fired, not 5`]),
+    ...M14_KINDS.filter((k) => !(t.ran ?? []).includes(k)).map(
+      (k) => `the --gm change ${k} never ran`,
+    ),
   ],
   "gm-counter": (t) => [
     ...(t.hidden > 0 ? [] : ["no --gm change took"]),
@@ -115,9 +141,16 @@ export default function setup() {
       const mine = parts.filter((p) => p.name === name);
       const n = mine[0]?.n ?? 0;
       if (n === 0 || new Set(mine.map((p) => p.k)).size !== n) continue;
-      const sum = mine.reduce<Record<string, number>>((acc, p) => {
+      const sum = mine.reduce<Record<string, number | string[]>>((acc, p) => {
         for (const [key, v] of Object.entries(p.tally))
-          acc[key] = (acc[key] ?? 0) + v;
+          acc[key] = Array.isArray(v)
+            ? [
+                ...new Set([
+                  ...((acc[key] as string[] | undefined) ?? []),
+                  ...v,
+                ]),
+              ]
+            : ((acc[key] as number | undefined) ?? 0) + (v as number);
         return acc;
       }, {}) as unknown as Tally;
       for (const why of GUARDS[name](sum)) failed.push(`${name}: ${why}`);

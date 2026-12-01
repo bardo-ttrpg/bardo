@@ -138,6 +138,16 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   // form, and --gm-reply is the GM's whole reply
   xp: REPLY,
   advance: REPLY,
+  // M14: an exit's --gm makes a hidden way; a discovery and a change of the weather have no secret
+  // form (whoever stands there sees them); hide is the GM's secret by itself; route, weather and
+  // map are read-only views
+  exit: SECRET_REPLY,
+  discover: REPLY,
+  hide: NONE,
+  route: VIEW,
+  weather: VIEW,
+  "weather set": REPLY,
+  map: VIEW,
   // M12: a party character made by rule: the party's, with no secret form
   create: NONE,
   // M12: the players module is the table's: nothing in it is secret
