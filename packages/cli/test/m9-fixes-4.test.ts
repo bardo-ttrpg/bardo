@@ -120,19 +120,18 @@ describe("revealing a timed hidden condition (P2-1)", () => {
     expect(await hereLine(dir, "Hollis", "--gm")).not.toContain("poisoned");
   });
 
-  it("without --for the party keeps it until it is removed in front of them, and scene --gm says so", async () => {
+  it("without --for the truth becomes what the party sees: it keeps it until it is removed (review m17)", async () => {
     const dir = await poisoned();
     await ok(dir, "condition", "hollis", "add", "poisoned");
-    expect(await hereLine(dir, "Hollis", "--gm")).toContain(
-      "[poisoned (40m left)] (the party sees: poisoned until removed)",
+    expect(await hereLine(dir, "Hollis", "--gm")).not.toContain(
+      "(the party sees:",
     );
     await ok(dir, "time", "advance", "2h");
     expect(await hereLine(dir, "Hollis")).toContain("[poisoned]");
-    expect(await hereLine(dir, "Hollis", "--gm")).toContain(
-      "(the party sees: poisoned until removed)",
-    );
-    await ok(dir, "condition", "hollis", "remove", "poisoned");
+    expect(await hereLine(dir, "Hollis", "--gm")).toContain("[poisoned]");
     expect(state(dir).masks).toBeUndefined();
+    await ok(dir, "condition", "hollis", "remove", "poisoned");
+    expect(await hereLine(dir, "Hollis", "--gm")).not.toContain("poisoned");
   });
 
   it("the guide gives that advice and promises nothing else", () => {

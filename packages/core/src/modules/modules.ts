@@ -221,7 +221,7 @@ export const MODULES: readonly ModuleSpec[] = [
       "UNKNOWN_REALM",
     ],
     words: words(
-      "world weather festival prices good price travelpercent date season moon moons way nextfestival",
+      "world weather festival prices good price travelpercent date season moon moons nextfestival",
       "daysuntil regions files joined routines skipped pack npc home slots pinned window",
       "seed resume routine",
       "goods terrains",

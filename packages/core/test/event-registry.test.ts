@@ -47,8 +47,8 @@ const M17_WORDS =
 const M14_WORDS =
   "road trail river ford bridge ferry pass discover hide route map waykind waycrossing wayback weatherunknown weatherdays supplyspent supplystock supplydays foundway foundplace learnedby mapplaces mapways maphere mapvisited mapsvg";
 
-// The words M17 (a deep world) added: each moon's phase in the date, and the kind of way a seed's join made.
-const M17_WORLD_WORDS = "moons way";
+// The words M17 (a deep world) added: each moon's phase in the date.
+const M17_WORLD_WORDS = "moons";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {

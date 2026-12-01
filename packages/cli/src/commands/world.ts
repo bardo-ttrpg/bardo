@@ -25,6 +25,7 @@ import {
   type SeedOutput,
   standingAt,
   visitedPlaces,
+  wayFor,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -238,10 +239,15 @@ const worldSeed = Command.make(
             "Run bardo check and fix it first.",
           );
         const fresh = randomBytes(16).toString("hex");
+        // the kind of way a --join makes: the pack's in a deep world (a new seed makes one)
+        const joinWay =
+          config.world?.seed === undefined || config.world.version === 2
+            ? wayFor(w.world.pack, "join")
+            : "road";
         const text = (d: SeedOutput) =>
           d.files === 0
             ? "Nothing to fill: the world already holds everything this seed makes."
-            : `World seeded: ${d.regions} region(s), ${d.places} new place(s)${d.joined ? `, ${d.joined} ${d.way}(s) to your places` : ""}${d.routines ? `, ${d.routines} routine(s)` : ""}${d.skipped ? ` (${d.skipped} NPC(s) skipped: no place with exits)` : ""}; ${d.files} file(s) written. bardo world --gm lists it (never show that to the player).`;
+            : `World seeded: ${d.regions} region(s), ${d.places} new place(s)${d.joined ? `, ${d.joined} ${joinWay}(s) to your places` : ""}${d.routines ? `, ${d.routines} routine(s)` : ""}${d.skipped ? ` (${d.skipped} NPC(s) skipped: no place with exits)` : ""}; ${d.files} file(s) written. bardo world --gm lists it (never show that to the player).`;
         const r = yield* store.commitProbed((ctx) => {
           const d = decideWorldSeed(
             {

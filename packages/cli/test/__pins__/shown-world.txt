@@ -25,7 +25,7 @@ Undid event 2 (an event hidden from the party).
 
 $ bardo world seed --seed c0ffee00 --regions 2 --join lantern-inn --routines --json
 exit 0
-{"ok":true,"command":"world","revision":4,"data":{"action":"seed","regions":2,"places":21,"files":30,"joined":1,"way":"road","routines":2,"skipped":0},"warnings":[]}
+{"ok":true,"command":"world","revision":4,"data":{"action":"seed","regions":2,"places":21,"files":30,"joined":1,"routines":2,"skipped":0},"warnings":[]}
 
 $ bardo world seed --seed c0ffee00 --regions 2
 exit 0
@@ -33,7 +33,7 @@ Nothing to fill: the world already holds everything this seed makes.
 
 $ bardo world seed --seed c0ffee00 --regions 2 --json
 exit 0
-{"ok":true,"command":"world","revision":4,"data":{"action":"seed","regions":2,"places":0,"files":0,"joined":0,"way":"road","routines":0,"skipped":0},"warnings":[]}
+{"ok":true,"command":"world","revision":4,"data":{"action":"seed","regions":2,"places":0,"files":0,"joined":0,"routines":0,"skipped":0},"warnings":[]}
 
 $ bardo world
 exit 0
