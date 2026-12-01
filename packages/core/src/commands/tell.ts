@@ -208,11 +208,13 @@ export function decideTell(
       return refuse(
         "NOT_SPOKEN",
         `${input.teller} does not speak ${world.tongues.names.get(lang) ?? lang}.`,
-        `Give them the language first: bardo set ${input.teller} languages="${[...speaksOf(teller.header.facts, world.tongues), lang].join(", ")}".`,
+        // never their languages: who speaks what may be the GM's secret
+        `Give them the language first: bardo set ${input.teller} languages="<what they speak>, ${lang}".`,
       );
     hearing = hearingOf(hearers, world.entities, lang, world.tongues);
   }
-  // those who follow it: everyone who hears, or, in a language, those who speak it
+  // those who follow it: everyone who hears, or, in a language, those who speak it (the truth,
+  // which decides only what they learn)
   const followers = hearing?.understood ?? hearers;
   // a claim names it by its name, an alias, its shown_as (with or without its article), or a
   // quest's title
@@ -257,7 +259,7 @@ export function decideTell(
         }
       : {}),
   };
-  if (voiced.length === 0)
+  if (voiced.length === 0 && (hearing === null || partyFollowed))
     return {
       noop: true,
       output: { event: null, ...base },
@@ -283,7 +285,13 @@ export function decideTell(
   const tag = tellerTag(input.teller, teller.header.shownAs !== undefined);
   const changes: FileWrite[] = [];
   const made = new Map<string, Claim>();
-  for (const holder of followers) {
+  // In a language, who follows it may be the GM's secret, and so is what each hearer learned
+  // before: it is an event whatever is new to them, and it writes every hearer's knowledge file
+  // (as it was, for one who does not follow it), so neither whether it is an event nor the files
+  // it touches (what undo lists) tell who followed it. Without a language, as ever: an event when
+  // it is new to someone there.
+  let fresh = hearing !== null;
+  for (const holder of hearers) {
     const k = world.knowledge(holder);
     const told = toldClaims({
       voiced,
@@ -294,7 +302,14 @@ export function decideTell(
       existing: k.claims,
       tag,
     }).map((c) => ({ ...c, time: ctx.minute }));
-    if (told.length === 0) continue;
+    if (hearing === null && told.length === 0) continue;
+    fresh = true;
+    if (!followers.includes(holder) || told.length === 0) {
+      const same = knowledgeWrite(k, []);
+      if (isRefusal(same)) return same;
+      changes.push(same);
+      continue;
+    }
     const w = knowledgeWrite(k, told);
     if (isRefusal(w)) return w;
     changes.push(w);
@@ -306,9 +321,7 @@ export function decideTell(
   const shown = partyFollowed
     ? { toldText: sentences, toldClaims: [...made.keys()] }
     : {};
-  // speech some of those there could not follow is something they perceived, if nothing new to the rest
-  const lost = hearing !== null && followers.length < hearers.length;
-  if (changes.length === 0 && !lost)
+  if (!fresh)
     return {
       noop: true,
       output: { event: null, ...base, ...shown },
@@ -331,7 +344,8 @@ export function decideTell(
       ...(input.reason ? { reason: input.reason } : {}),
       witnesses: hearers,
       told: [...made.keys()],
-      ...(hearing ?? {}),
+      // in a language: what was said, the GM's prose to every view that did not follow it
+      ...(hearing ? { ...hearing, said: sentences.join(" ") } : {}),
     },
     changes,
     warnings,

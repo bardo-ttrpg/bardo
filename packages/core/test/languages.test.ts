@@ -16,6 +16,7 @@ import {
   speaksOf,
   tonguesOf,
   validatePack,
+  withLanguageSeed,
 } from "../src/index.ts";
 
 const lexiconHash = (id: string, seed: string) => {
@@ -111,6 +112,12 @@ describe("lexicons", () => {
     expect(languageSeed({ ...base, world: { seed: "abcdef12" } })).toBe(
       "abcdef12",
     );
+    // switching the module on froze it: a later world seed changes nothing
+    const frozen = withLanguageSeed(base);
+    expect(languageSeed({ ...frozen, world: { seed: "abcdef12" } })).toBe(
+      "name:Millbrook",
+    );
+    expect(withLanguageSeed(frozen)).toEqual(frozen);
   });
 });
 
@@ -169,6 +176,16 @@ describe("who speaks what", () => {
     expect(
       speaksOf({ people: "hill" }, { names: tongues.names, common: false }),
     ).toEqual(["hill"]);
+    // a value that is not a list of the world's ids adds what it names to the defaults
+    expect(speaksOf({ languages: "Elvish" }, tongues)).toEqual(["common"]);
+    expect(speaksOf({ languages: 3, people: "hill" }, tongues)).toEqual([
+      "hill",
+      "common",
+    ]);
+    expect(speaksOf({ languages: "hill, elvish" }, tongues)).toEqual([
+      "common",
+      "hill",
+    ]);
     expect(
       knowsOfOf({ languages: "hill", "languages.heard": "coast" }, tongues),
     ).toEqual(["hill", "coast", "common"]);

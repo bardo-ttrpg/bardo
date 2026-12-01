@@ -154,8 +154,16 @@ export function decideRecord(
   const ev = eventId(ctx.seq);
   const about: Ref = { kind: "event", id: ev };
   const changes: FileWrite[] = [];
-  // speech in a language teaches only those who follow it
-  for (const holder of hearing?.understood ?? w.holders) {
+  // Speech in a language teaches only those who follow it, which may be a --gm fact; the event
+  // still writes every witness's knowledge file, so the files it touches (what undo lists) are
+  // the witnesses', whoever followed it.
+  for (const holder of w.holders) {
+    if (hearing !== null && !hearing.understood.includes(holder)) {
+      const same = knowledgeWrite(world.knowledge(holder), []);
+      if ("_tag" in same) return same;
+      changes.push(same);
+      continue;
+    }
     const claim: Claim = {
       id: claimId(ev, holder, about),
       holder,

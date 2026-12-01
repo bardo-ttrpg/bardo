@@ -1763,6 +1763,8 @@ const unseenEvent = fc.constantFrom(
   "far-tell",
   "vale",
   "npc-mark",
+  // M17: who follows the hill tongue is the GM's secret (review m17 P1-1, P1-2)
+  "npc-tongue",
 );
 type UnseenEvent = typeof unseenEvent extends fc.Arbitrary<infer U> ? U : never;
 /**
@@ -2219,6 +2221,7 @@ const unseenArgs = (
   }
 };
 const UNSEEN_ARGS: Record<UnseenEvent, string[]> = {
+  "npc-tongue": ["set", "hooded-pilgrim", "languages=hill, common", "--gm"],
   "charm-glow": ["condition", "charm", "add", "glowing", "--for", "60m"],
   "ember-hand": ["counter", "ember", "heat", "-2", "--reason", why("b", "ash")],
   "amulet-hand": [
@@ -3195,12 +3198,19 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
   [
     [
       seenStep({ kind: "session", action: "start" }),
-      unseen("foreign-speech"),
+      unseen("foreign-speech", "npc-tongue"),
       unseen("foreign-tell"),
       seenStep(TIME),
       unseen("foreign-tell"),
       seenStep(UNDO),
       unseen("foreign-speech"),
+      // review m17 P1-1, P1-2: an NPC hearer follows the hill tongue in the second twin alone,
+      // by a --gm set; a telling repeated, and an undo of a telling and of a record
+      unseen("foreign-tell", "npc-tongue"),
+      unseen("foreign-tell"),
+      seenStep(UNDO),
+      unseen("foreign-speech", "npc-tongue"),
+      seenStep(UNDO),
       seenStep({ kind: "session", action: "end" }),
     ],
   ],

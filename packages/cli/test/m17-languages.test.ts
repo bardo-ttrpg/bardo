@@ -319,7 +319,14 @@ describe("scene --in", () => {
       ).data.speechIn;
     expect((await speech("--gm")).followedBy).toEqual(["Hollis"]);
     expect((await speech()).followedBy).toEqual([]);
-    expect((await speech()).lostTo).toContain("Hollis");
+    // the party has seen no languages fact of Hollis: unknown, not "not by" (review m17 P3-3)
+    expect((await speech()).lostTo).not.toContain("Hollis");
+    expect(
+      (
+        (await bardoIn(dir, "scene", "--in", "hill", "--json"))
+          .json as unknown as { data: { speechIn: { unsureOf?: string[] } } }
+      ).data.speechIn.unsureOf,
+    ).toContain("Hollis");
     expect(
       (await bardoIn(dir, "set", "wren", "languages=common, hill")).code,
     ).toBe(0);
@@ -328,7 +335,200 @@ describe("scene --in", () => {
     expect((await speech("--as", "tamsin")).followedBy).toEqual(["Wren"]);
     const text = await bardoIn(dir, "scene", "--in", "hill");
     expect(text.stdout).toContain(
-      "Speech in the tongue of the Hill folk: followed by Wren; not by",
+      "Speech in the tongue of the Hill folk: followed by Wren; not by Tamsin; unknown for",
     );
+  });
+});
+
+/** Two copies of the example with the module on, the second given `extra` --gm changes first. */
+const twins = async (setup: string[][], extra: string[][]) => {
+  const a = await speaking();
+  const b = await speaking();
+  for (const dir of [a, b])
+    for (const args of setup)
+      expect((await bardoIn(dir, ...args)).code, args.join(" ")).toBe(0);
+  for (const args of extra)
+    expect((await bardoIn(b, ...args)).code, args.join(" ")).toBe(0);
+  return [a, b] as const;
+};
+const norm = (t: string) =>
+  t
+    .replace(/"revision":\d+/g, '"revision":N')
+    .replace(/ev-\d+/g, "ev-N")
+    .replace(/\b(seq|event|revision)\b[": ]+\d+/g, "$1 N")
+    .replace(/^\d+ /gm, "N ")
+    .replace(/"seq":\d+/g, '"seq":N')
+    .replace(/"ts":"[^"]*"/g, '"ts":T')
+    .replace(/"undid":\d+/g, '"undid":N')
+    .replace(/\b(k_)?[0-9a-f]{16,24}\b/g, "H")
+    .replace(/[Ee]vent \d+/g, "event N");
+const PARTY_VIEWS = [
+  ["history"],
+  ["history", "--json"],
+  ["history", "--as", "wren"],
+  ["history", "--as", "tamsin", "--json"],
+  ["scene"],
+  ["scene", "--as", "tamsin"],
+  ["brief"],
+];
+
+describe("who follows a tongue is the GM's secret where the GM keeps it (review m17 P1-1, P1-2, P2-1, P2-2)", () => {
+  it("twins differing only in an NPC's --gm languages read alike: a telling repeated, and undone", async () => {
+    const [a, b] = await twins(
+      [
+        ["set", "hollis", "languages=hill", "--gm"],
+        ["set", "wren", "languages=hill, common"],
+        ["set", "tamsin", "languages=hill, common"],
+        ["learn", "hollis", "The Brass Key opens the drowned chapel"],
+      ],
+      [["set", "hooded-pilgrim", "languages=hill, common", "--gm"]],
+    );
+    const steps = [
+      ["tell", "hollis", "wren", "--about", "brass-key", "--in", "hill"],
+      [
+        "tell",
+        "hollis",
+        "wren",
+        "--about",
+        "brass-key",
+        "--in",
+        "hill",
+        "--json",
+      ],
+      ["undo", "--json"],
+      ["undo", "--json"],
+      ["record", "The vault opens at midnight", "--in", "hill", "--json"],
+      ["undo", "--json"],
+    ];
+    for (const step of steps) {
+      const [ra, rb] = [await bardoIn(a, ...step), await bardoIn(b, ...step)];
+      expect(norm(rb.stdout + rb.stderr), step.join(" ")).toBe(
+        norm(ra.stdout + ra.stderr),
+      );
+      for (const v of PARTY_VIEWS)
+        expect(
+          norm((await bardoIn(b, ...v)).stdout),
+          `${step.join(" ")}: ${v.join(" ")}`,
+        ).toBe(norm((await bardoIn(a, ...v)).stdout));
+    }
+  });
+
+  it("a telling the party cannot follow replies alike whether the teller had anything to tell, with no warning", async () => {
+    const [a, b] = await twins(
+      [["set", "hollis", "languages=hill", "--gm"]],
+      [["learn", "hollis", "The Brass Key opens the drowned chapel"]],
+    );
+    const step = [
+      "tell",
+      "hollis",
+      "wren",
+      "--about",
+      "brass-key",
+      "--in",
+      "hill",
+    ];
+    for (const j of [[], ["--json"]]) {
+      const [ra, rb] = [
+        await bardoIn(a, ...step, ...j),
+        await bardoIn(b, ...step, ...j),
+      ];
+      expect(norm(ra.stdout + ra.stderr)).toBe(norm(rb.stdout + rb.stderr));
+      expect(ra.stdout + ra.stderr).not.toMatch(
+        /NOTHING_TO_TELL|Hill folk|warning [A-Z]|"warnings":\[\{/,
+      );
+      expect(ra.stdout).toContain("in a tongue they did not know");
+    }
+  });
+
+  it("the NOT_SPOKEN hint names none of the teller's languages", async () => {
+    const dir = await speaking();
+    await bardoIn(dir, "set", "hollis", "languages=coast, common", "--gm");
+    await bardoIn(
+      dir,
+      "learn",
+      "hollis",
+      "The Brass Key opens the drowned chapel",
+    );
+    const r = await bardoIn(
+      dir,
+      "tell",
+      "hollis",
+      "wren",
+      "--about",
+      "brass-key",
+      "--in",
+      "hill",
+    );
+    expect(r.stdout + r.stderr).toContain("NOT_SPOKEN");
+    expect(r.stdout + r.stderr).not.toContain("coast");
+  });
+
+  it("a party character's languages take no --gm", async () => {
+    const dir = await speaking();
+    for (const args of [
+      ["set", "wren", "languages=hill", "--gm"],
+      ["set", "wren", "--unset", "languages", "--gm"],
+    ])
+      expect((await bardoIn(dir, ...args)).code, args.join(" ")).toBe(1);
+  });
+});
+
+describe("the recap leak check and speech (review m17 P2-3)", () => {
+  it("refuses a recap that copies words the party did not follow, and keeps one that copies words it did", async () => {
+    const dir = await speaking();
+    expect((await bardoIn(dir, "session", "start")).code).toBe(0);
+    await bardoIn(
+      dir,
+      "record",
+      "The smugglers hide gold beneath the cellar flagstones",
+      "--in",
+      "hill",
+    );
+    const leak = await bardoIn(
+      dir,
+      "session",
+      "end",
+      "--recap",
+      "We heard that the smugglers hide gold beneath the cellar flagstones.",
+      "--json",
+    );
+    expect(leak.json).toMatchObject({ error: { code: "RECAP_LEAK" } });
+    await bardoIn(dir, "set", "wren", "languages=common, hill");
+    await bardoIn(
+      dir,
+      "record",
+      "The miller sold his last sack of barley",
+      "--in",
+      "hill",
+    );
+    const ok = await bardoIn(
+      dir,
+      "session",
+      "end",
+      "--recap",
+      "Wren heard that the miller sold his last sack of barley.",
+    );
+    expect(ok.code, ok.stdout + ok.stderr).toBe(0);
+  });
+});
+
+describe("the lexicon's seed and the languages facts (review m17 P3-1, P3-2)", () => {
+  it("keeps its words when the world is seeded after the module came on", async () => {
+    const dir = await speaking();
+    const words = async () =>
+      (await bardoIn(dir, "lang", "hill", "--words", "--gm", "--json")).json
+        ?.data;
+    const before = await words();
+    expect(
+      (await bardoIn(dir, "world", "seed", "--seed", "abcdef0123456789")).code,
+    ).toBe(0);
+    expect(await words()).toEqual(before);
+  });
+
+  it("reserves the languages facts only while the module is on", async () => {
+    const off = example();
+    expect((await bardoIn(off, "set", "wren", "languages=3")).code).toBe(0);
+    const on = await speaking();
+    expect((await bardoIn(on, "set", "wren", "languages=3")).code).not.toBe(0);
   });
 });

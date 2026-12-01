@@ -33,20 +33,26 @@ export const languageList = (v: Scalar | undefined): string[] | null =>
     : null;
 
 /**
- * The languages a person speaks: their `languages` fact; without one, their people's tongue (the
- * `people` fact) and the common tongue when the pack names one.
+ * The languages a person speaks: their `languages` fact when it lists only the world's language
+ * ids; without one, their people's tongue (the `people` fact) and the common tongue when the pack
+ * names one. A fact that is not such a list (a count, free text an older campaign wrote) adds the
+ * ids it does name to those defaults, and replaces nothing.
  */
 export function speaksOf(
   facts: Readonly<Record<string, Scalar>>,
   tongues: Tongues,
 ): string[] {
-  const own = languageList(facts[LANGUAGES_KEY]);
-  if (own !== null) return own;
   const people = facts[PEOPLE_KEY];
-  return [
+  const defaults = [
     ...(typeof people === "string" && tongues.names.has(people)
       ? [people]
       : []),
     ...(tongues.common ? [COMMON] : []),
   ];
+  const own = languageList(facts[LANGUAGES_KEY]);
+  if (own === null) return defaults;
+  const known = own.filter((l) => tongues.names.has(l));
+  return known.length > 0 && known.length === own.length
+    ? own
+    : [...new Set([...defaults, ...known])];
 }

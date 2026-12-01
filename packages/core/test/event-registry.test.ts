@@ -39,7 +39,7 @@ const M12_WORDS =
 
 // The words M17 (the languages module) added.
 const M17_WORDS =
-  "speech inlanguage languagename partyfollowed speechin followedby lostto";
+  "speech inlanguage languagename partyfollowed speechin followedby lostto unsureof";
 // The words M14 (exploration: hidden ways, travel by road and weather, supplies and the map)
 // added: the kinds of way and crossings, the commands' names, and compound keys.
 const M14_WORDS =

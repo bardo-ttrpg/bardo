@@ -1,5 +1,6 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { type Refusal, refuse } from "../errors.ts";
+import { withLanguageSeed } from "../languages/lexicon.ts";
 import { MODULES, type ModuleSpec } from "./modules.ts";
 
 export const MODULE_IDS: readonly string[] = MODULES.map((m) => m.id);
@@ -53,7 +54,8 @@ export const withModules = (
 ): CampaignConfig => {
   const want = new Set(on);
   return {
-    ...config,
+    // switching the languages module on freezes the seed its words grow from
+    ...(want.has("languages") ? withLanguageSeed(config) : config),
     bardo: 2,
     modules: [
       ...MODULE_IDS.filter((id) => want.has(id)),

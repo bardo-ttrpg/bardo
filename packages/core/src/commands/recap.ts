@@ -287,6 +287,18 @@ export function recapSources(
         : (read.get(`ev-${e.seq}`) ?? null);
     if (shown !== null) party.push(shown);
     else if (typeof e.data.text === "string") prose.push(e.data.text);
+    // speech in a language the view did not follow: its line is the stand-in, so its words are
+    // the GM's prose, read from the same line the views show
+    const said =
+      typeof e.data.language !== "string"
+        ? null
+        : typeof e.data.text === "string"
+          ? e.data.text
+          : typeof e.data.said === "string"
+            ? e.data.said
+            : null;
+    if (shown !== null && said !== null && said !== "" && !shown.includes(said))
+      prose.push(said);
   }
   for (const c of world.claims)
     if (lens.viewers.includes(c.holder) && !c.gmOnly && c.asserts)

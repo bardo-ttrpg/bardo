@@ -300,7 +300,7 @@ export const MODULES: readonly ModuleSpec[] = [
     errors: ["UNKNOWN_LANGUAGE", "NOT_SPOKEN"],
     words: words(
       // the lexicon's keys are printed only in GM views (bardo lang --gm)
-      "speech inlanguage languagename partyfollowed speechin followedby lostto",
+      "speech inlanguage languagename partyfollowed speechin followedby lostto unsureof",
     ),
   },
   {

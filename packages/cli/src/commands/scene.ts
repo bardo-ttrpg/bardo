@@ -80,6 +80,8 @@ type SceneShown = SceneView & {
     readonly languageName: string;
     readonly followedBy: readonly string[];
     readonly lostTo: readonly string[];
+    /** Those whose languages the view does not know. */
+    readonly unsureOf?: readonly string[];
   };
 };
 /** "bleeding (10m left), prone" for someone's conditions; "" for none. */
@@ -224,9 +226,9 @@ function sceneText(v: SceneShown): string {
       out.push(`- ${b.text} [${b.claim}] (${b.fact} has no value)`);
   }
   if (v.speechIn) {
-    const { languageName, followedBy, lostTo } = v.speechIn;
+    const { languageName, followedBy, lostTo, unsureOf } = v.speechIn;
     out.push(
-      `Speech in ${languageName}: ${followedBy.length ? `followed by ${followedBy.join(", ")}` : "followed by no one here"}${lostTo.length ? `; not by ${lostTo.join(", ")}` : ""}.`,
+      `Speech in ${languageName}: ${followedBy.length ? `followed by ${followedBy.join(", ")}` : "followed by no one here"}${lostTo.length ? `; not by ${lostTo.join(", ")}` : ""}${unsureOf?.length ? `; unknown for ${unsureOf.join(", ")}` : ""}.`,
     );
   }
   return gmMark(v.view, out.join("\n"));
@@ -390,11 +392,13 @@ export const scene = Command.make(
                         return out;
                       })();
                 const name = (id: string) => lens.display(id).name;
+                const unsure = "unknown" in f ? f.unknown : [];
                 return {
                   inLanguage: language,
                   languageName: tongues.names.get(language) ?? language,
                   followedBy: f.followedBy.map(name),
                   lostTo: f.lostTo.map(name),
+                  ...(unsure.length ? { unsureOf: unsure.map(name) } : {}),
                 };
               })();
         const shown: SceneShown = {

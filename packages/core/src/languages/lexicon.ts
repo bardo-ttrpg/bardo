@@ -54,13 +54,31 @@ export const languageOf = (pack: WorldPack, id: string): Language | undefined =>
   languagesOf(pack).find((l) => l.id === id);
 
 /**
- * The seed every lexicon of a campaign grows from: its world seed, or, before the world is seeded,
- * its name, so the words stay the same from one command to the next.
+ * The seed every lexicon of a campaign grows from: the one `bardo.json` froze when the languages
+ * module was first switched on (`languages.seed`), so seeding the world later changes no word;
+ * without it (a campaign that never had the module on), the world seed, or the campaign's name.
  */
-export const languageSeed = (config: CampaignConfig): string =>
-  typeof config.world?.seed === "string"
+export const languageSeed = (config: CampaignConfig): string => {
+  const frozen = (config.languages as { seed?: unknown } | undefined)?.seed;
+  if (typeof frozen === "string" && frozen !== "") return frozen;
+  return typeof config.world?.seed === "string"
     ? config.world.seed
     : `name:${config.name}`;
+};
+
+/** The config with its language seed frozen, as switching the languages module on leaves it. */
+export const withLanguageSeed = (config: CampaignConfig): CampaignConfig => {
+  const frozen = (config.languages as { seed?: unknown } | undefined)?.seed;
+  return typeof frozen === "string" && frozen !== ""
+    ? config
+    : {
+        ...config,
+        languages: {
+          ...((config.languages as object | undefined) ?? {}),
+          seed: languageSeed(config),
+        },
+      };
+};
 
 const seeded = (...parts: readonly string[]): SeedRng =>
   rngFrom(Number.parseInt(sha256Hex(JSON.stringify(parts)).slice(0, 8), 16));

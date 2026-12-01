@@ -139,8 +139,19 @@ export function decideSet(
         `“${k}” is reserved for Bardo${k.startsWith("relationship.") ? ": change a bond with bardo bond" : ""}.`,
       );
 
+  if (
+    world.tongues &&
+    input.gm &&
+    (world.party ?? []).includes(e.header.id) &&
+    unset.some(isLanguageKey)
+  )
+    return refuse(
+      "USAGE",
+      `${e.header.id} is a party character: what they speak is the party's to know, so it takes no --gm.`,
+    );
+  // while the languages module is on, the languages facts are its own (reserved)
   for (const [k, v] of Object.entries(assigned)) {
-    if (!isLanguageKey(k)) continue;
+    if (!world.tongues || !isLanguageKey(k)) continue;
     if (k !== LANGUAGES_KEY && k !== HEARD_KEY)
       return refuse(
         "USAGE",
@@ -151,7 +162,13 @@ export function decideSet(
         "USAGE",
         `${k} is an open fact: who speaks what is heard by everyone there.`,
       );
-    const issue = languageFactIssue(k, v, world.tongues ?? null);
+    // what a party character follows is what the party reads: it is never the GM's secret
+    if (input.gm && (world.party ?? []).includes(e.header.id))
+      return refuse(
+        "USAGE",
+        `${e.header.id} is a party character: what they speak is the party's to know, so ${k} takes no --gm.`,
+      );
+    const issue = languageFactIssue(k, v, world.tongues);
     if (issue !== null)
       return refuse(
         languageList(v)?.length ? "UNKNOWN_LANGUAGE" : "USAGE",
