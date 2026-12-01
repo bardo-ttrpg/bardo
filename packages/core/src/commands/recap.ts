@@ -224,11 +224,18 @@ export function recapSources(
     readonly sessions: readonly PlaySession[];
     /** The puzzles: an unsolved one's solution is the GM's, so is a GM-only one's text (M14). */
     readonly puzzles?: readonly Puzzle[];
+    /**
+     * A deep world's atlas names (polities, faiths, lands and seas, world/atlas.ts realmNames):
+     * the GM's, each counted whole, but a polity the party knows as a faction (review m17).
+     */
+    readonly realm?: readonly { readonly id: string; readonly name: string }[];
   },
   lens: Lens,
 ): RecapSources {
   const terms: string[] = [];
   const unmet: string[] = [];
+  for (const r of world.realm ?? [])
+    if (!world.known.has(r.id)) unmet.push(r.name);
   const prose: string[] = [];
   const party: string[] = [];
   for (const t of world.threads)

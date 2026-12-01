@@ -738,3 +738,11 @@ export function chokepoints(
   }
   return out.sort((x, y) => cmp(x.join("|"), y.join("|")));
 }
+
+/** The names an atlas gives (polities, faiths, lands and seas), with their ids: the GM's words. */
+export const realmNames = (d: AtlasDoc) => [
+  ...d.polities.map((p) => ({ id: p.id, name: p.name })),
+  ...d.faiths.map((f) => ({ id: f.id, name: f.name })),
+  ...d.lands.map((l) => ({ id: l.id, name: l.name })),
+  ...d.seas.map((x) => ({ id: x.id, name: x.name })),
+];

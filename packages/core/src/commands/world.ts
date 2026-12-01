@@ -1,5 +1,5 @@
 import { serializeEntityFile } from "../entity/entityFile.ts";
-import { type Refusal, refuse } from "../errors.ts";
+import { isRefusal, type Refusal, refuse } from "../errors.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { minutesPerDay } from "../time/calendar.ts";
 import type { Lens } from "../views/lens.ts";
@@ -32,6 +32,8 @@ export interface PackUseOutput {
   readonly kept: {
     readonly goods: readonly string[];
     readonly terrains: readonly string[];
+    /** The place, route and history kinds kept (M17). */
+    readonly kinds?: readonly string[];
   };
 }
 
@@ -256,11 +258,20 @@ export interface WorldNpcWorld extends AddWorld {
  * (their naming, else the region's own sounds). It is an `add` of that NPC, with facts that say
  * whom they serve: `title` and `rules` for a ruler, `role` and `faith` for clergy.
  */
+/** What world npc confirms: add's output, and whether it made a ruler or one of a faith's clergy. */
+export type WorldNpcOutput = AddOutput & { readonly role: "ruler" | "clergy" };
+
+const withRole = (
+  p: Plan<AddOutput> | Refusal,
+  role: WorldNpcOutput["role"],
+): Plan<WorldNpcOutput> | Refusal =>
+  isRefusal(p) ? p : { ...p, output: { ...p.output, role } };
+
 export function decideWorldNpc(
   input: WorldNpcInput,
   w: WorldNpcWorld,
   ctx: CommitContext,
-): Plan<AddOutput> | Refusal {
+): Plan<WorldNpcOutput> | Refusal {
   const atlas = w.world.atlas;
   if (!atlas || w.world.seed === null) return refuse("NO_REALM");
   const dna = deepDna(w.world.seed);
@@ -280,17 +291,20 @@ export function decideWorldNpc(
         `${polity.name} has a ruler already.`,
         "bardo world --gm names them.",
       );
-    return decideAdd(
-      {
-        kind: "npc",
-        name: polity.ruler,
-        id: input.id,
-        shownAs: input.shownAs,
-        at: input.at ?? polity.seat,
-        facts: [`title=${polity.title}`, `rules=${polity.name}`],
-      },
-      w,
-      ctx,
+    return withRole(
+      decideAdd(
+        {
+          kind: "npc",
+          name: polity.ruler,
+          id: input.id,
+          shownAs: input.shownAs,
+          at: input.at ?? polity.seat,
+          facts: [`title=${polity.title}`, `rules=${polity.name}`],
+        },
+        w,
+        ctx,
+      ),
+      "ruler",
     );
   }
   const faith = atlas.faiths.find((f) => f.id === input.of);
@@ -305,7 +319,7 @@ export function decideWorldNpc(
   const born = peopleAt(at);
   const n = npcs.filter((e) => e.header.facts.faith === faith.name).length;
   const clergy = structureOf(w.world.pack).faiths.clergy;
-  return decideAdd(
+  const made = decideAdd(
     {
       kind: "npc",
       name: bornName(
@@ -324,4 +338,5 @@ export function decideWorldNpc(
     w,
     ctx,
   );
+  return withRole(made, "clergy");
 }

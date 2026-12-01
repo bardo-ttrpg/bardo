@@ -241,7 +241,7 @@ const worldSeed = Command.make(
         const text = (d: SeedOutput) =>
           d.files === 0
             ? "Nothing to fill: the world already holds everything this seed makes."
-            : `World seeded: ${d.regions} region(s), ${d.places} new place(s)${d.joined ? `, ${d.joined} road(s) to your places` : ""}${d.routines ? `, ${d.routines} routine(s)` : ""}${d.skipped ? ` (${d.skipped} NPC(s) skipped: no place with exits)` : ""}; ${d.files} file(s) written. bardo world --gm lists it (never show that to the player).`;
+            : `World seeded: ${d.regions} region(s), ${d.places} new place(s)${d.joined ? `, ${d.joined} ${d.way}(s) to your places` : ""}${d.routines ? `, ${d.routines} routine(s)` : ""}${d.skipped ? ` (${d.skipped} NPC(s) skipped: no place with exits)` : ""}; ${d.files} file(s) written. bardo world --gm lists it (never show that to the player).`;
         const r = yield* store.commitProbed((ctx) => {
           const d = decideWorldSeed(
             {
@@ -319,7 +319,11 @@ const worldPackUse = Command.make(
           revision: r.seq,
           data: r.plan.output,
           text: (d) => {
-            const kept = [...d.kept.goods, ...d.kept.terrains];
+            const kept = [
+              ...d.kept.goods,
+              ...d.kept.terrains,
+              ...(d.kept.kinds ?? []),
+            ];
             return `The world pack is now ${d.pack} (${d.path})${kept.length ? `; it keeps ${kept.join(", ")}, which the seeded world already uses (its files keep their words)` : ""}. Adapt its words to the campaign's genre before seeding more.`;
           },
         } satisfies Shown<PackUseOutput>;
@@ -439,7 +443,7 @@ const worldNpc = Command.make(
         const o = r.plan.output;
         return committed(
           r,
-          `Added npc ${o.id} (${o.path})${o.at ? ` at ${o.at}` : ""}${o.shownAs ? `, shown as “${o.shownAs}”` : ""}, born to the people there. bardo world --gm says whom they serve.`,
+          `Added npc ${o.id} (${o.path})${o.at ? ` at ${o.at}` : ""}${o.shownAs ? `, shown as “${o.shownAs}”` : ""}: ${o.role === "ruler" ? "the ruler the atlas names" : "one of a faith's clergy, named by the people there"}. bardo world --gm says whom they serve.`,
         );
       }),
     ),

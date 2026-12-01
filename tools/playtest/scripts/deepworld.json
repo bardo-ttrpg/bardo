@@ -65,13 +65,7 @@
     {
       "player": "Is there a priest in town? We want to ask about their gods and when their next holy day is.",
       "scripted": [
-        [
-          "world",
-          "npc",
-          "the-covenant-of-olnostead-the-tide-mother-27f02d",
-          "--at",
-          "kabraemouth-07b4c3"
-        ],
+        ["world", "npc", "faith-27f02d", "--at", "kabraemouth-07b4c3"],
         ["scene"],
         ["world"]
       ]

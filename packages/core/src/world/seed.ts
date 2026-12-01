@@ -173,6 +173,8 @@ export interface SeedOutput {
   readonly places: number;
   readonly files: number;
   readonly joined: number;
+  /** The kind of way a --join made (the pack's join kind; road for an older world). */
+  readonly way: string;
   readonly routines: number;
   readonly skipped: number;
 }
@@ -542,6 +544,7 @@ export function decideWorldSeed(
       places: created.filter((id) => placeOf.has(id)).length,
       files: changes.length,
       joined,
+      way: version === 2 ? wayFor(world.pack, "join") : "road",
       routines: routines.length,
       skipped: skipped.length,
     },

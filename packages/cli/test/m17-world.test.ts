@@ -142,6 +142,36 @@ describe("a deep world through the bin", () => {
   });
 });
 
+describe("the recap leak check knows the atlas's names (review m17 P3)", () => {
+  it("refuses a recap naming a polity or faith the party never heard of", () => {
+    const dir = campaign();
+    ok(dir, "module", "on", "world");
+    ok(dir, "world", "seed", "--seed", "0a1b2c3d", "--regions", "6");
+    const a = parseAtlas(
+      readFileSync(join(dir, "rules/world/atlas.md"), "utf8"),
+    );
+    if (!a.ok) throw new Error("atlas");
+    const polity = a.doc.polities[0];
+    const faith = a.doc.faiths[0];
+    if (!polity || !faith) throw new Error("realm");
+    ok(dir, "session", "start");
+    for (const name of [polity.name, faith.name]) {
+      const r = bardoBin(dir, [
+        "session",
+        "end",
+        "--recap",
+        `The party heard nothing of ${name} tonight.`,
+        "--json",
+      ]);
+      expect(r.code, name).not.toBe(0);
+      expect(
+        (r.json as unknown as { error: { code: string } }).error.code,
+      ).toBe("RECAP_LEAK");
+    }
+    ok(dir, "session", "end", "--recap", "The party rested at the inn.");
+  });
+});
+
 describe("a starfaring world's kinds of way (review m17 P2-2)", () => {
   it("exit --kind takes the pack's kinds and refuses road", () => {
     const dir = campaign();
