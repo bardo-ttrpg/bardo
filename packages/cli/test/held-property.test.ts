@@ -624,7 +624,11 @@ describe("counters and conditions in random play follow the visibility rule", ()
               expect(all).not.toMatch(/\bVask\b|\bMira\b/);
               if (s.kind === "far") expect(own).not.toMatch(/Mira|dazed|takes/);
               // no NPC counter value, and no value of wren's mark only --gm checks changed
-              for (const n of ownAndAll.match(/\d{6}/g) ?? []) {
+              // a whole number, never six digits inside an id's hex (a claim id such as
+              // k_198ab0ab9e52ef9005197a70, seed 622704666)
+              for (const n of ownAndAll.match(
+                /(?<![0-9a-z_])\d{6}(?![0-9a-z])/gi,
+              ) ?? []) {
                 const v = Number(n);
                 for (const base of [H0, V0, M0])
                   expect(v > base - 1000 && v <= base, `NPC value ${v}`).toBe(
@@ -683,8 +687,25 @@ describe("counters and conditions in random play follow the visibility rule", ()
         },
       ),
       {
-        numRuns: Number(process.env.HELD_RUNS ?? 12) + 5,
+        numRuns: Number(process.env.HELD_RUNS ?? 12) + 7,
         examples: [
+          // a claim id whose hex holds six digits in the range of Wren's mark (seed 622704666)
+          [
+            [
+              { kind: "far" },
+              {
+                kind: "learn",
+                who: "tamsin",
+                holder: "hollis",
+                name: "cursed",
+              },
+              { kind: "travel", to: "square" },
+              { kind: "frail" },
+              { kind: "jab" },
+            ],
+            520,
+            true,
+          ] as never,
           // review m17 fixes-1: Hollis's public stun in a fight counts in its tally (seed 498104465)
           [
             [
