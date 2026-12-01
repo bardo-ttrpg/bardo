@@ -31,6 +31,11 @@ export interface RollDraft {
   readonly modReason?: string;
   /** The roll's public label (roll --label): every view that shows the roll shows it, and it keys the roll. */
   readonly label?: string;
+  /**
+   * Dice the campaign's seed and the day fix (the world's ticks, module simulation): rolling the
+   * same days again rolls the same faces, so it is never a re-roll.
+   */
+  readonly seeded?: true;
 }
 
 /** A file a command writes: the text it will hold afterwards. */

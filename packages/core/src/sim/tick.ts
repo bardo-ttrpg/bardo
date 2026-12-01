@@ -252,7 +252,7 @@ export function runTicks(input: {
         input.firstRoll + rolls.length,
         dice.for("encounters").rng,
       );
-      rolls.push(...made.rolls);
+      rolls.push(...made.rolls.map((x) => ({ ...x, seeded: true as const })));
       for (const e of made.results) {
         encounters.push(e);
         t.add({

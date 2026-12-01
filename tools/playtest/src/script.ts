@@ -132,6 +132,12 @@ export interface AssertConfig {
    * players' own answer, and the script's goals were played.
    */
   readonly encounters?: boolean;
+  /**
+   * The world moving on its own (M16): the factions' clocks moved by the ticks, a price rose
+   * after a buy, the party heard a rumour only after arriving where it had reached, and the days
+   * previewed are the days that passed.
+   */
+  readonly simulation?: boolean;
 }
 
 export interface Script {
@@ -176,6 +182,7 @@ const ASSERT_KEYS = new Set([
   "languages",
   "explore",
   "encounters",
+  "simulation",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */

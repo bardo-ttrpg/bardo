@@ -1953,6 +1953,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             ...(r.mod === undefined ? {} : { mod: r.mod }),
             ...(r.modReason === undefined ? {} : { modReason: r.modReason }),
             ...(r.label === undefined ? {} : { label: r.label }),
+            ...(r.seeded === undefined ? {} : { seeded: r.seeded }),
           })),
           ...plan.voids.map((id) => ({
             v: LOG_VERSION,

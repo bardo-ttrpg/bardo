@@ -335,6 +335,78 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     ).toBe(false);
   }, 120_000);
 
+  it("simulation: two months of a living world, a buy that moves a price, a rumour heard where it reached", async () => {
+    const r = await playRun(
+      options("simulation"),
+      loadScript("simulation"),
+      env,
+    );
+    expect(
+      r.assertions.filter((a) => !a.pass).map((a) => `${a.id}: ${a.detail}`),
+    ).toEqual([]);
+    const c = r.collected;
+    const by = (x: typeof c) =>
+      Object.fromEntries(assertAll(x).map((a) => [a.id, a.pass]));
+    for (const id of [
+      "sim-clocks-moved",
+      "sim-price-moved",
+      "sim-rumour-heard-there",
+      "sim-same-world",
+    ])
+      expect(by(c)[id], id).toBe(true);
+    // each fails on what it guards against
+    const noSim = c.events.map((e) => {
+      const { sim: _, ...data } = e.data ?? {};
+      return { ...e, data };
+    });
+    expect(by({ ...c, events: noSim })["sim-clocks-moved"]).toBe(false);
+    expect(
+      by({
+        ...c,
+        events: c.events.map((e) =>
+          e.command === "buy" ? { ...e, data: { ...e.data, unit: 5 } } : e,
+        ),
+      })["sim-price-moved"],
+    ).toBe(false);
+    expect(
+      by({
+        ...c,
+        events: c.events.map((e) =>
+          Array.isArray(e.data?.fired)
+            ? {
+                ...e,
+                data: {
+                  ...e.data,
+                  fired: e.data.fired.map((f: Record<string, unknown>) =>
+                    f.rumour ? { ...f, witnesses: ["wren"] } : f,
+                  ),
+                },
+              }
+            : e,
+        ),
+      })["sim-rumour-heard-there"],
+    ).toBe(false);
+    const twice = c.events.filter(
+      (e) => e.command === "time" && e.data?.sim !== undefined,
+    );
+    expect(
+      by({
+        ...c,
+        events: c.events.map((e) =>
+          e === twice.at(-1)
+            ? {
+                ...e,
+                data: {
+                  ...e.data,
+                  sim: { ...(e.data?.sim as object), results: [] },
+                },
+              }
+            : e,
+        ),
+      })["sim-same-world"],
+    ).toBe(false);
+  }, 120_000);
+
   it("languages: speech the party cannot follow, then can; the lexicon alike in two runs", async () => {
     const r = await playRun(options("languages"), loadScript("languages"), env);
     expect(

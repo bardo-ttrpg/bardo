@@ -42,6 +42,8 @@ SUBCOMMANDS
   encounter    Encounter tables (module encounters): list, add, roll; --gm also lists the last encounters the checks found
   downtime     Spend days or weeks on an activity (module downtime): the clock runs, its check is rolled each period, its cost paid and its results applied, as one event
   puzzle       Puzzles (module puzzles): list, show, add, reveal, hint add, attempt, solve; the solution is the GM's alone
+  tick         Preview what the world would do on its own over the next days, writing nothing: bardo tick --days 30 --dry-run --gm (the simulation module)
+  overrule     Overrule one thing the world did, with a stated reason, logged: it takes back what that result changed (bardo overrule w12-3 --reason "…"; the simulation module)
   time         Show the time; advance it; schedule consequences the world will act on
   move         Move characters or NPCs along an exit to a place; the clock runs for the leg
   travel       Travel by the shortest route of exits; the clock runs for every leg

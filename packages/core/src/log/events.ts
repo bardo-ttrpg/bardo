@@ -57,6 +57,8 @@ export interface RollLine {
   readonly modReason?: string;
   /** A public label (roll --label): shown wherever the roll is, and part of what makes it a separate roll. */
   readonly label?: string;
+  /** Fixed by the seed and the day (the world's ticks): rolled again, the same faces, never a re-roll. */
+  readonly seeded?: true;
 }
 
 export interface VoidLine {
@@ -173,6 +175,7 @@ export function parseDiceLine(text: string): DiceLine | null {
   if (!(o.mod === undefined || isInt(o.mod))) return null;
   if (!(o.modReason === undefined || isStr(o.modReason))) return null;
   if (!(o.label === undefined || isStr(o.label))) return null;
+  if (!(o.seeded === undefined || o.seeded === true)) return null;
   return {
     ...o,
     v: LOG_VERSION,
@@ -418,6 +421,8 @@ export function rerollsOf(
   let s = 0;
   const sorted = [...story].sort((a, b) => a - b);
   for (const r of rolls) {
+    // the world's dice: the seed fixes them, so the same days ticked again are no re-roll
+    if (r.seeded === true) continue;
     for (
       let seq = sorted[s];
       seq !== undefined && seq < r.seq;

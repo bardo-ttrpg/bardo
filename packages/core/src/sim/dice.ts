@@ -103,5 +103,6 @@ export function tickRoll(
     terms,
     total: terms.reduce((a, t) => a + t.value, 0),
     gm: true,
+    seeded: true,
   };
 }

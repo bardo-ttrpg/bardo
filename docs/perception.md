@@ -240,6 +240,17 @@ Example: Wren's backpack is closed, with a letter inside. Tamsin, beside her, pe
   - someone it records only as a witness, or as a giver or teller, is named only when its line shows them or they are one of the view's characters: where anyone stood then is not at hand, so one who stood with the party then is no longer met through it.
 - No log is ever rewritten.
 
+## The world moving on its own
+
+- With the simulation module on, the world's ticks (one a day crossed, inside the event that moves the clock) are the GM's: their dice are GM-only rolls, what they did is the event's `sim` data, which no sight holds, and a reply shows it only as the GM's digest (`--gm-reply`). `bardo tick --dry-run` and `bardo world log` are `--gm` views alone, and an overrule is perceived by nobody.
+- The party perceives what the world did only as anything is perceived:
+  - **a rumour arriving** where one of its characters stands is a firing at that place, witnessed by whoever is there (NPCs too, who learn it as a rumour, and may `tell` it on); its line reads as any firing (`u3f…: They say …`), and its id is made from the rumour and the place, so it counts nothing;
+  - **being there**: a place where an NPC now stands, a market's prices and the exchange rates, read from the world when the view is read, where the view's characters stand. While the world simulates, a player view knows no market's prices but where its characters stand: the prices it saw elsewhere have moved since, by the GM's ticks;
+  - **being told**, by `tell`, of what an NPC heard.
+- No tick moves anyone into or out of a place where a party character stands as the event begins or ends; such a move waits. So the party meets what the world did where it goes, never by seeing it happen.
+- What only the GM knows decides no die of what the party may perceive: each rule rolls for each subject from its own stream (the seed, the day, the rule and the subject), so a hidden clock or goal never shifts the dice of a market's news; a rumour's id and its share of the cap come from what it tells of; a faction's news starts at the place its clock names (`--toward`), never where a member stands, which a secret membership would decide.
+- What the GM's secrets make the world do does reach the party when it reaches them: a faction's filled clock whose news starts where they will be, an NPC who walked to where they go. That is perceiving, as a rumour or a presence, not a leak.
+
 ## Accepted limits
 
 - After leaves and joins again that a viewer did not see, its round count can differ from the fight's by a round, ahead or behind: that is what it saw, not a fault.

@@ -520,3 +520,27 @@ describe("M16: the config the CLI gives", () => {
     expect(defaultConfig("T").modules).toEqual([]);
   });
 });
+
+describe("M16: the world's dice are the seed's", () => {
+  it("the same days ticked again, after an undo, are no re-roll", async () => {
+    const { rerollsOf } = await import("../src/log/events.ts");
+    const r = run(engine0(), 3);
+    const roll = r?.rolls[0];
+    if (!roll) throw new Error("no roll");
+    expect(roll.seeded).toBe(true);
+    const line = (seq: number, id: string) => ({
+      ...roll,
+      id,
+      v: 1 as const,
+      type: "roll" as const,
+      seq,
+      ts: "",
+      minute: 0,
+    });
+    const dice = [line(7, "r-7"), line(9, "r-9")];
+    expect(rerollsOf(dice, []).size).toBe(0);
+    // the same roll unseeded would be one
+    const plain = dice.map(({ seeded: _, ...d }) => d);
+    expect(rerollsOf(plain, []).size).toBe(1);
+  });
+});

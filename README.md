@@ -137,6 +137,7 @@ Your agent tells the story. Bardo takes care of everything else:
 - Planned events that happen when their time comes, witnessed by whoever is there, once or again and again (every market day, until midsummer, three times).
 - Long jumps in time: years pass in one step (`bardo time advance 400d`, or `--until` a date), everything planned on the way happens in order, and one undo takes it all back.
 - Room for a region or a small kingdom: up to 10,000 characters, places and things, with an index so commands stay quick.
+- A world that moves on its own (the simulation module): each day that passes, by Bardo's rules and dice, factions work toward their goals and set their rivals back, NPCs pursue theirs and travel to them, market stock and prices follow production, demand and what the party trades, exchange rates drift, and rumours travel the roads. It is all the GM's until the party sees or hears of it; the GM gets a short digest of what happened while the party was away, a log by day and a chronicle of the notable things, may preview the next days, and may overrule anything with a stated reason. The same campaign and history always give the same world, and one undo takes back a whole jump.
 - Each day's weather, festivals, market prices and news from places the party has been.
 - NPCs with daily routines, so they are where they should be at any hour.
 - A world pack of names, terrains, goods, weather, festivals, eras and calendar words, adapted to any genre; built-in packs to start from.

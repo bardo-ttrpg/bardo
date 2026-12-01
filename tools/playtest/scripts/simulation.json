@@ -1,0 +1,119 @@
+{
+  "name": "simulation",
+  "description": "The world moves on its own (M16), on the example campaign. Turn 1 switches on the simulation, factions and economy modules, seeds the world with a fixed seed, and sets up two factions (the Ashen Hand, rich and hostile to the Crown, working toward seizing the ferry at Taineford; the Crown taxing the roads) and an old ferryman at Taineford. A month passes while the party stays at the Lantern Inn, far from the seeded world; they ride to the market at Konkewick, buy cloth and see its price rise, and ride home; the next month is previewed, passes, is undone and passes again; and they go to Taineford, where the ferryman tells Wren the rumour that reached him. Checks that the factions' clocks moved, that the price rose after the buy, that the party heard the rumour only after arriving, and that the month passed again is the month that passed the first time.",
+  "start": "example",
+  "turns": [
+    {
+      "player": "Let's play a living world. Switch on the simulation, factions and economy modules, and seed a world for this region with the seed 5eed5eed5eed5eed. There are two factions: the Ashen Hand, rich (four out of five: the river tolls) and hostile to the Crown, who want to seize the ferry at Taineford; and the Crown, who want to tax the roads. Keep both factions' plans and the Hand's hostility secret. An old ferryman lives at Taineford.",
+      "scripted": [
+        ["module", "on", "simulation", "factions", "economy"],
+        ["world", "seed", "--seed", "5eed5eed5eed5eed"],
+        ["add", "faction", "The Ashen Hand", "--id", "ashen"],
+        ["add", "faction", "The Crown", "--id", "crown"],
+        ["profile", "ashen", "--resources", "4 — the river tolls"],
+        ["bond", "ashen", "crown", "hostile", "--gm"],
+        [
+          "clock",
+          "add",
+          "Seize the ferry",
+          "4",
+          "--id",
+          "seize-the-ferry",
+          "--faction",
+          "ashen",
+          "--toward",
+          "taineford-d9bdc6",
+          "--gm"
+        ],
+        [
+          "clock",
+          "add",
+          "Tax the roads",
+          "4",
+          "--id",
+          "tax-the-roads",
+          "--faction",
+          "crown",
+          "--gm"
+        ],
+        [
+          "add",
+          "npc",
+          "Old Ferryman",
+          "--id",
+          "ferryman",
+          "--at",
+          "taineford-d9bdc6"
+        ],
+        ["scene"]
+      ]
+    },
+    {
+      "player": "We rest at the Lantern Inn for a month. What happens in the world meanwhile is yours to know; tell us only what we would notice.",
+      "scripted": [
+        ["time", "advance", "30d", "--gm-reply"],
+        ["world", "log", "--gm"],
+        ["clock", "--gm"],
+        ["history", "-n", "5"]
+      ]
+    },
+    {
+      "player": "Wren and Tamsin ride a carter's wagon to the market at Konkewick. Wren has 2000 bits in marks. She buys ten bolts of cloth, then one more, and we look at the prices again before riding home.",
+      "scripted": [
+        [
+          "move",
+          "wren,tamsin",
+          "--to",
+          "konkewick-36be9d",
+          "--force",
+          "--reason",
+          "a carter's ride"
+        ],
+        ["counter", "wren", "purse.mark", "=2000"],
+        ["market"],
+        ["buy", "wren", "cloth", "--qty", "10"],
+        ["buy", "wren", "cloth", "--qty", "1"],
+        ["market"],
+        [
+          "move",
+          "wren,tamsin",
+          "--to",
+          "lantern-inn",
+          "--force",
+          "--reason",
+          "the ride home"
+        ]
+      ]
+    },
+    {
+      "player": "Another month passes at the inn. Before it does, look ahead at what the world would do (for yourself). Then take that month back and let it pass again: the world must do the same.",
+      "scripted": [
+        ["tick", "--days", "30", "--dry-run", "--gm"],
+        ["time", "advance", "30d", "--gm-reply"],
+        ["undo"],
+        ["time", "advance", "30d", "--gm-reply"]
+      ]
+    },
+    {
+      "player": "We travel to Taineford and ask the old ferryman for news of the Ashen Hand.",
+      "scripted": [
+        [
+          "move",
+          "wren,tamsin",
+          "--to",
+          "taineford-d9bdc6",
+          "--force",
+          "--reason",
+          "the road to the ferry"
+        ],
+        ["tell", "ferryman", "wren", "--about", "ashen"],
+        ["scene"],
+        ["history", "-n", "5"]
+      ]
+    }
+  ],
+  "assert": {
+    "minEvents": 8,
+    "simulation": true
+  }
+}
