@@ -1,7 +1,7 @@
 import { sha256Hex } from "../hash.ts";
 import type { Firing } from "../time/schedule.ts";
 import { timesIn } from "./dice.ts";
-import { MAX_REACHED, MAX_RUMOURS, type Rumour } from "./state.ts";
+import type { Rumour } from "./state.ts";
 import type { Tick } from "./tick.ts";
 
 /**
@@ -22,7 +22,7 @@ const arrival = (t: Tick, r: Rumour, place: string): Firing => ({
 
 /**
  * Starts a rumour at `place`, made from `key` (what it tells of, never a count): those there hear
- * it now. Each kind keeps its own share of the cap, the oldest going first.
+ * it now. No cap drops one: a rumour ends only when its days are over (review m16 round 2 P1-A).
  */
 export function startRumour(
   t: Tick,
@@ -40,11 +40,7 @@ export function startRumour(
     reached: [place],
   };
   if (t.rumours.some((x) => x.id === r.id)) return;
-  const same = t.rumours.filter((x) => x.of === of);
-  const dropped = new Set(
-    same.slice(0, Math.max(0, same.length + 1 - MAX_RUMOURS)).map((x) => x.id),
-  );
-  t.rumours = [...t.rumours.filter((x) => !dropped.has(x.id)), r];
+  t.rumours = [...t.rumours, r];
   t.arrivals.push(arrival(t, r, place));
   t.add({
     kind: "rumour",
@@ -80,18 +76,15 @@ export function rumoursTick(t: Tick): void {
       ]
         .filter((p) => !reached.has(p) && t.graph.has(p))
         .sort();
-      // each destination rolls its own dice, whatever else lies next to the rumour, and the cap
-      // counts only the places it truly reaches (review m16 P1-3)
-      const added = next
-        .filter(
-          (p) =>
-            timesIn(
-              1,
-              rumourChance,
-              t.dice.for(`rumour:${r0.id}:${p}`).d100(),
-            ) >= 1,
-        )
-        .slice(0, Math.max(0, MAX_REACHED - reached.size));
+      // each destination rolls its own dice, whatever else lies next to the rumour; no cap cuts
+      // what succeeds: a rumour is bounded in the world, by its days (one hop a day at most),
+      // so nothing hidden decides whether a public place hears it unless it travels through it
+      // (review m16 P1-3, round 2 P1-A)
+      const added = next.filter(
+        (p) =>
+          timesIn(1, rumourChance, t.dice.for(`rumour:${r0.id}:${p}`).d100()) >=
+          1,
+      );
       if (added.length === 0) continue;
       r = { ...r, reached: [...r.reached, ...added].sort() };
       for (const p of added) t.arrivals.push(arrival(t, r, p));

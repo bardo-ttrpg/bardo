@@ -12,7 +12,7 @@ import {
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { simState } from "../sim/state.ts";
-import { setStock } from "../sim/stock.ts";
+import { setStock, tradeLot } from "../sim/stock.ts";
 import { simTuning } from "../sim/tuning.ts";
 import type { EngineState } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
@@ -25,7 +25,12 @@ import {
   presentAt,
   together,
 } from "../world/perception.ts";
-import { pricesAt, regionOfPlace, type WorldData } from "../world/view.ts";
+import {
+  priceCurve,
+  pricesAt,
+  regionOfPlace,
+  type WorldData,
+} from "../world/view.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { GeographyDoc } from "../world/worldFiles.ts";
 import type { CommitContext, Entity } from "../world.ts";
@@ -489,6 +494,8 @@ export function decideTrade(
         .join(", ")}.`,
     );
   let unit: number;
+  /** What the whole lot costs on the stock curve, while the world simulates. */
+  let lotTotal: number | null = null;
   if (input.price !== null) {
     // a price given is in the currency paid in
     const p = parseAmount(input.price, paidC);
@@ -525,38 +532,43 @@ export function decideTrade(
         "NOT_SOLD_HERE",
         `The market at ${marketId} has no ${good}: it sells only what it produces (${market.produces.join(", ")}).`,
       );
-    // while the world simulates, each one is priced along the stock it moves: at the stock half way
-    // through the trade, from what the engine has now (decided under the lock); and a market pays
-    // less than it asks, so buying and selling back never makes money (review m16 P2-1)
-    const simulating = world.world !== null && world.world.stock !== undefined;
-    const stock = engineOf(ctx).sim?.stock ?? {};
-    const off = stock[market.settlementId]?.[good] ?? 0;
-    const half = Math.floor(input.qty / 2);
-    const now =
-      world.world && simulating
-        ? {
-            ...world.world,
-            stock: {
-              ...stock,
-              [market.settlementId]: {
-                ...(stock[market.settlementId] ?? {}),
-                [good]: input.op === "buy" ? off - half : off + half,
-              },
+    // while the world simulates, each one is priced along the stock it moves, unit by unit on the
+    // one curve (the one between stock s and s-1 at the price of s-1, both ways), and a market pays
+    // less than it asks: so no sequence of buying and selling, whatever the lots, makes money
+    // without time passing (review m16 P2-1, round 2 P2-B)
+    const curve =
+      world.world && world.world.stock !== undefined
+        ? priceCurve(
+            {
+              ...world.world,
+              stock: engineOf(ctx).sim?.stock ?? {},
             },
-          }
-        : world.world;
-    const prices = now ? pricesAt(now, market.settlementId, ctx.minute) : null;
-    const asked = prices?.find((x) => x.good === good)?.price ?? 0;
-    unit =
-      simulating && input.op === "sell"
-        ? Math.floor(
-            (asked * (100 - simTuning(world.pack.simulation).sellMargin)) / 100,
+            market.settlementId,
+            ctx.minute,
+            good,
           )
-        : asked;
+        : null;
+    if (curve) {
+      const off = engineOf(ctx).sim?.stock?.[market.settlementId]?.[good] ?? 0;
+      const lot = tradeLot(
+        curve,
+        off,
+        input.qty,
+        input.op,
+        simTuning(world.pack.simulation).sellMargin,
+      );
+      unit = lot.first;
+      lotTotal = lot.total;
+    } else {
+      const prices = world.world
+        ? pricesAt(world.world, market.settlementId, ctx.minute)
+        : null;
+      unit = prices?.find((x) => x.good === good)?.price ?? 0;
+    }
   }
   // a market price is in the market's currency; a given one in the currency paid in
   const priceC = input.price !== null ? paidC : marketC;
-  const total = unit * input.qty;
+  const total = lotTotal ?? unit * input.qty;
   // the world's drift counts while it simulates (a seeded world with the module on: stock set)
   const simulatingNow = world.world?.stock !== undefined;
   const rates = {

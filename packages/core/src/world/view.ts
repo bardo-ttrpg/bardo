@@ -14,7 +14,13 @@ import { type SetWeather, setWeatherAt } from "../travel/skies.ts";
 import type { Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 import type { AtlasDoc } from "./atlas.ts";
-import { type EconomyProfile, pricesOf } from "./economy.ts";
+import {
+  type EconomyProfile,
+  festivalPercent,
+  priceAt,
+  priceAtSeason,
+  pricesOf,
+} from "./economy.ts";
 import { type Festival, festivalOn, nextFestival } from "./festivals.ts";
 import type { HistoryEvent } from "./history.ts";
 import type { WorldPack } from "./pack.ts";
@@ -266,6 +272,45 @@ export function pricesAt(
         : stockPercent(profile, good, stock[placeId]?.[good] ?? 0, tuning),
     festival: festivalAt(w, minute, faithsAt(w, [placeId])) !== null,
   });
+}
+
+/**
+ * One good's price at a market as a function of the stock off its usual, while the world
+ * simulates (the same reckoning as pricesAt, its stock left free): what trades are priced along.
+ * Null without a market, or while the world does not simulate.
+ */
+export function priceCurve(
+  w: WorldData,
+  placeId: string,
+  minute: number,
+  good: string,
+): ((off: number) => number) | null {
+  if (w.seed === null || w.stock === undefined) return null;
+  const profile = indexOf(w).markets.get(placeId);
+  if (!profile) return null;
+  const date = w.calendar ? toDate(w.calendar, minute) : null;
+  const seasons = w.calendar?.seasons ?? [];
+  const index =
+    w.calendar && date && seasons.length >= 2
+      ? seasons.findLastIndex((s) => s.startDay <= date.dayOfYear)
+      : -1;
+  const base =
+    index >= 0
+      ? priceAtSeason(profile, good, index, seasons.length, w.pack)
+      : priceAt(profile, good, w.pack);
+  const fest = festivalPercent(
+    good,
+    festivalAt(w, minute, faithsAt(w, [placeId])) !== null,
+    w.pack,
+  );
+  const tuning = simTuning(w.pack.simulation);
+  return (off) =>
+    Math.max(
+      1,
+      Math.round(
+        (base * stockPercent(profile, good, off, tuning) * fest) / 10000,
+      ),
+    );
 }
 
 /** NPCs that stand at a place now because their routine puts them there. */

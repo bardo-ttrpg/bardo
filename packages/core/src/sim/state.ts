@@ -10,8 +10,7 @@ export interface Rumour {
   /** `u` and 10 hex: made from what it tells of, so it names no count of anything. */
   readonly id: string;
   /**
-   * What it tells of: a market's trouble or a faction's filled clock. Each kind keeps its own
-   * share of the cap, so what only the GM knows (a hidden clock) never crowds out a market's news.
+   * What it tells of: a market's trouble or a faction's filled clock.
    */
   readonly of: "market" | "faction";
   readonly text: string;
@@ -31,9 +30,13 @@ export interface SimState {
   readonly rumours?: readonly Rumour[];
 }
 
-/** The most rumours spreading at once, of each kind. */
-export const MAX_RUMOURS = 16;
-export const MAX_REACHED = 64;
+/**
+ * What a state.json may hold of rumours: bounds of the reader, never a cap the ticks apply (a
+ * rumour ends by its days alone). At most 4 market and 100 faction rumours start a day, and each
+ * lasts at most 101 days; a rumour reaches at most every place there is.
+ */
+export const MAX_RUMOURS = 12_000;
+export const MAX_REACHED = 10_000;
 export const MAX_RUMOUR_TEXT = 300;
 export const MAX_STOCK_MARKETS = 4000;
 export const MAX_STOCK_GOODS = 64;
@@ -92,7 +95,7 @@ export function parseSimState(x: unknown): SimState | null {
   }
   const rumours: Rumour[] = [];
   if (x.rumours !== undefined) {
-    if (!Array.isArray(x.rumours) || x.rumours.length > 2 * MAX_RUMOURS)
+    if (!Array.isArray(x.rumours) || x.rumours.length > MAX_RUMOURS)
       return null;
     for (const r of x.rumours) {
       const p = parseRumour(r);

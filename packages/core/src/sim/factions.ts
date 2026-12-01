@@ -40,29 +40,49 @@ interface Actor {
   readonly toward: (id: string) => Attitude | null;
 }
 
-const actorsOf = (t: Tick): Actor[] => {
-  const factions: Actor[] = [...t.entities.values()]
-    .filter((e) => e.header.kind === "faction")
-    .map((e) => ({
-      id: e.header.id,
-      name: e.header.name,
-      resources: resourcesOf(e),
-      toward: (id) => attitude(e, id),
-    }));
-  const taken = new Set(factions.map((f) => f.id));
+/**
+ * Every one that works toward goals, from one rule (review m16 round 2 P2-A): a faction file and
+ * a deep world's polity of the same id are one actor. Its resources are the regions the polity
+ * holds (up to 5), unless its profile's `resources` gives a number; a faction with no polity has
+ * its profile's. Its attitude toward another is the atlas's relation between the two, unless a
+ * bond on its file names that other one: each bond overrides the one relation it names.
+ */
+export const actorsOf = (t: Pick<Tick, "entities" | "w">): Actor[] => {
   const relations = t.w.relations ?? [];
-  const polities: Actor[] = (t.w.polities ?? [])
-    .filter((p) => !taken.has(p.id))
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
-      resources: Math.min(MAX_RESOURCES, p.regions),
-      toward: (id) =>
-        relations.find(
-          (r) => (r.a === p.id && r.b === id) || (r.b === p.id && r.a === id),
-        )?.attitude ?? null,
-    }));
-  return [...factions, ...polities].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const polities = new Map((t.w.polities ?? []).map((p) => [p.id, p]));
+  const files = new Map(
+    [...t.entities.values()]
+      .filter((e) => e.header.kind === "faction")
+      .map((e) => [e.header.id, e] as const),
+  );
+  const ids = [...new Set([...files.keys(), ...polities.keys()])].sort();
+  return ids.map((id) => {
+    const file = files.get(id);
+    const polity = polities.get(id);
+    const stated = file?.header.profile?.resources;
+    const number = stated === undefined ? null : /^\s*(\d+)/.exec(stated);
+    const resources =
+      polity !== undefined && number === null
+        ? Math.min(MAX_RESOURCES, polity.regions)
+        : file
+          ? resourcesOf(file)
+          : 0;
+    return {
+      id,
+      name: file?.header.name ?? polity?.name ?? id,
+      resources,
+      toward: (other: string) => {
+        const bond = file ? attitude(file, other) : null;
+        if (bond !== null) return bond;
+        return (
+          relations.find(
+            (r) =>
+              (r.a === id && r.b === other) || (r.b === id && r.a === other),
+          )?.attitude ?? null
+        );
+      },
+    };
+  });
 };
 
 /**

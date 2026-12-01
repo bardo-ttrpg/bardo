@@ -239,7 +239,13 @@ describe("P2-2: an overrule takes back only what still stands", () => {
     const after = JSON.parse(
       readFileSync(join(dir, ".bardo/state.json"), "utf8"),
     ).sim?.stock;
+    // a notable result whose effects are gone can still be overruled: its chronicle line goes
+    // (round 2 P3-2); one with nothing left at all is RESULT_GONE
     if (r.code !== 0) expect(r.stdout + r.stderr).toMatch(/RESULT_GONE/);
+    else
+      expect(
+        readFileSync(join(dir, "rules/world/chronicle.md"), "utf8"),
+      ).not.toMatch(new RegExp(`- ${gone.id} \\|`));
     for (const [m, goods] of Object.entries(after ?? {}))
       for (const [g, n] of Object.entries(goods as Record<string, number>)) {
         const was = (stock?.[m]?.[g] as number | undefined) ?? 0;

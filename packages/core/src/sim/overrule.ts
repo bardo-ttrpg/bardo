@@ -119,8 +119,14 @@ export function decideOverrule(
     if (typeof r !== "string") return r;
     if (r !== "") reverted.push(r);
   }
-  // a result whose every change is gone (recovered, ticked back, walked on) has nothing to take back
-  if (found.result.changes.length > 0 && reverted.length === 0)
+  // a result whose every change is gone (recovered, ticked back, walked on) has nothing to take
+  // back; but the GM can always correct the record: its chronicle line goes, and the overrule is
+  // logged (review m16 round 2 P3-2)
+  if (
+    found.result.changes.length > 0 &&
+    reverted.length === 0 &&
+    chronicleWithout(world.chronicle, input.id) === null
+  )
     return refuse(
       "RESULT_GONE",
       `Nothing ${input.id} changed still stands as it left it.`,

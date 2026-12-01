@@ -123,6 +123,33 @@ export function stockTick(t: Tick): void {
   }
 }
 
+/**
+ * What a lot costs or fetches along a price curve (`price(off)`, the stock off its usual): unit
+ * by unit, the one moved between stock s and s-1 priced at `price(s-1)` both ways, a sale paying
+ * `sellMargin` percent under, rounded down. So a buy from s to s-q and a sale back from s-q to s
+ * cross the same edges, and the sale never fetches more than the buy cost: no round of buying
+ * and selling, in any lots, makes money (property in m16-review-2). `first` is the first unit's.
+ */
+export function tradeLot(
+  price: (off: number) => number,
+  off: number,
+  qty: number,
+  op: "buy" | "sell",
+  sellMargin: number,
+): { readonly first: number; readonly total: number } {
+  let total = 0;
+  let first = 0;
+  for (let i = 0; i < qty; i++) {
+    const p =
+      op === "buy"
+        ? price(off - i - 1)
+        : Math.floor((price(off + i) * (100 - sellMargin)) / 100);
+    if (i === 0) first = p;
+    total += p;
+  }
+  return { first, total };
+}
+
 /** Sets a market's stock off its usual of a good, within the state's bounds (0 leaves it out). */
 export function setStock(
   stock: Record<string, Record<string, number>>,
