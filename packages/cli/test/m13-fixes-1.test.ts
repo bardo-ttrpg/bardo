@@ -393,13 +393,11 @@ describe("P3s", () => {
     await ok(dir, "scene");
   });
 
-  it("switching the economy on keeps the pack's rates in the state, and undo takes them back (P3-6)", async () => {
+  it("the pack is the source of the rates: switching the economy on keeps none in the state (P3-6, fixes 1 P2-C)", async () => {
     const dir = campaign();
     const state = () =>
       JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8"));
     await ok(dir, "module", "on", "economy");
-    expect(state().rates).toEqual({ ring: [4, 5], pearl: [2, 1] });
-    await ok(dir, "undo");
     expect(state().rates).toBeUndefined();
   });
 

@@ -172,7 +172,7 @@ describe("buying and selling", () => {
     );
     const b = await ok(dir, "buy", "wren", "cloth", "--qty", "2");
     expect(b.stdout).toContain(
-      "Wren bought 2 × cloth for 4g 2b (Marks) at Nurnsustead.",
+      "Wren bought 2 × Cloth for 4g 2b (Marks) at Nurnsustead.",
     );
     await ok(dir, "buy", "wren", "cloth");
     const cloth = parseEntityFile(
@@ -193,7 +193,7 @@ describe("buying and selling", () => {
       readdirSync(join(dir, "things")).some((f) => f.startsWith("tools-e")),
     ).toBe(false);
     const s = await ok(dir, "sell", "wren", "cloth", "--qty", "3");
-    expect(s.stdout).toContain("Wren sold 3 × cloth");
+    expect(s.stdout).toContain("Wren sold 3 × Cloth");
     expect(
       parseEntityFile(
         readFileSync(join(dir, `things/${newest(dir, "cloth")}.md`), "utf8"),

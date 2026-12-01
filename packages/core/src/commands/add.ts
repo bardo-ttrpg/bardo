@@ -175,8 +175,10 @@ export function neutralId(
     slugify(shownAs.replace(/^\s*(a|an|the)\s+/i, "")) ??
     slugify(shownAs) ??
     kind;
+  // a neutral id keeps clear of the shape of an id Bardo makes (review m13 fixes 1 P3-2)
+  const stem = MADE_ID.test(base) ? `${base}-x` : base;
   for (let n = 1; ; n++) {
-    const id = n === 1 ? base : `${base.slice(0, 56).replace(/-+$/, "")}-${n}`;
+    const id = n === 1 ? stem : `${stem.slice(0, 56).replace(/-+$/, "")}-${n}`;
     if (
       isNewId(id) &&
       !world.entities.has(id) &&

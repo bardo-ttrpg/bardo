@@ -112,15 +112,3 @@ export const packOf = (store: Store, tolerant = false) =>
       "Fix it by hand, then run bardo check.",
     );
   });
-
-/** What switching modules needs to keep the pack's exchange rates in the state (core ratesKept). */
-export const economySwitch = (store: Store, ctx: CommitContext) =>
-  Effect.gen(function* () {
-    const pack = yield* packOf(store, true);
-    const rates = Object.fromEntries(
-      currenciesOf(pack)
-        .slice(1)
-        .map((c) => [c.id, packRate(c)] as const),
-    );
-    return { economy: { engine: engineOf(ctx), rates } };
-  });

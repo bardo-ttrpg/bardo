@@ -39,6 +39,8 @@ export function decideEquip(
     readonly entities: ReadonlyMap<string, Entity>;
     readonly calendar?: CalendarDef | null;
     readonly party?: readonly string[];
+    /** The GM's reply (--gm-reply): a refusal may name what an NPC wears. */
+    readonly gm?: boolean;
   },
   ctx: CommitContext,
 ): Plan<EquipOutput> | Refusal {
@@ -83,7 +85,7 @@ export function decideEquip(
           );
     // what an NPC wears is named only to the GM's command, never in a refusal
     if (taken)
-      return (world.party ?? []).includes(who.header.id)
+      return world.gm === true || (world.party ?? []).includes(who.header.id)
         ? refuse(
             "SLOT_TAKEN",
             `${taken.header.id} is equipped in ${slot} already.`,

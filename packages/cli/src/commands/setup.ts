@@ -30,7 +30,6 @@ import { hasOpenMainQuest } from "./quest.ts";
 import { limitsRead, limitsShown } from "./safety.ts";
 import { open, run } from "./shared.ts";
 import { tableFiles } from "./table.ts";
-import { economySwitch } from "./worldLines.ts";
 
 /** Session zero as the commands see it: its status from the log, its answers from the file (read for the stale check). */
 const sessionZero = (store: Store) =>
@@ -173,7 +172,6 @@ const setupAnswer = Command.make(
                   yield* store.config,
                   {
                     fighting: (ctx.state?.fight ?? null) !== null,
-                    ...(yield* economySwitch(store, ctx)),
                     tables: yield* tableFiles(store),
                   },
                 );

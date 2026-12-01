@@ -41,7 +41,6 @@ import {
   copiedTables,
   type ModuleLine,
   moduleLines,
-  ratesKept,
   refuseMidFight,
   type SwitchWorld,
   switchedOnFiles,
@@ -429,10 +428,6 @@ export function decideModulesAnswer(
       { path: SESSION_ZERO_PATH, content: serializeSessionZero(after) },
       ...configChanges,
     ],
-    ...(() => {
-      const kept = ratesKept(config, next, world);
-      return kept === null ? {} : { state: kept };
-    })(),
     output,
   });
 }

@@ -7,6 +7,7 @@ import {
   MAX_ENTITIES,
   MAX_QUANTITY,
   quantityOf,
+  type Scalar,
   serializeEntityFile,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
@@ -62,10 +63,17 @@ export function marketCurrency(
   pack: WorldPack,
   world: WorldData | null,
   place: Entity | undefined,
+  /**
+   * The place's `people` as the one who reads it knows it (believedFacts): a view, or a party
+   * character who trades there, never reads a --gm or secret change to it (review m13 fixes 1
+   * P2-B). Absent: the truth, the GM's.
+   */
+  believed?: { readonly people: Scalar | undefined },
 ): Currency {
   const all = currenciesOf(pack);
   const base = all[0] as Currency;
-  const people = place?.header.facts.people;
+  const people =
+    believed === undefined ? place?.header.facts.people : believed.people;
   const byPeople =
     typeof people === "string" && pack.peoples
       ? Object.hasOwn(pack.peoples, people)
@@ -357,6 +365,11 @@ export function decideTrade(
     /** The world data while the world module is on and the world is seeded; else null. */
     readonly world: WorldData | null;
     readonly engine: EngineState;
+    /** A place's `people` as a party character believes it (believedFacts). */
+    readonly believedPeople?: (
+      place: Entity,
+      who: string,
+    ) => Scalar | undefined;
   },
   ctx: CommitContext,
 ): Plan<TradeOutput> | Refusal {
@@ -433,7 +446,16 @@ export function decideTrade(
       `${sold.header.id} is ${quantityOf(sold.header) === 1 ? "a single thing" : `a stack of ${quantityOf(sold.header)}`}.`,
     );
   // the market's currency, and the currency the trader pays in
-  const marketC = marketCurrency(world.pack, world.world, place);
+  // the market's currency as the trader knows it: a party character never trades by a truth it
+  // never saw (review m13 fixes 1 P2-B)
+  const marketC = marketCurrency(
+    world.pack,
+    world.world,
+    place,
+    place && world.believedPeople && (world.party ?? []).includes(who.header.id)
+      ? { people: world.believedPeople(place, who.header.id) }
+      : undefined,
+  );
   const paidC = input.in === null ? marketC : currencyIn(world.pack, input.in);
   if (!paidC)
     return refuse(

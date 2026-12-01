@@ -9,7 +9,6 @@ import { erased, type Success } from "../output.ts";
 import type { Committed, Unchanged } from "../store.ts";
 import { open, run } from "./shared.ts";
 import { tableFiles } from "./table.ts";
-import { economySwitch } from "./worldLines.ts";
 
 /** The line naming the starter tables a module switched on brought in; none when it brought none. */
 export const tablesCopiedLine = (ids: readonly string[]) =>
@@ -64,7 +63,6 @@ const switchCommand = (on: boolean) =>
               yield* store.config,
               {
                 fighting: (ctx.state?.fight ?? null) !== null,
-                ...(yield* economySwitch(store, ctx)),
                 tables: yield* tableFiles(store),
               },
             );

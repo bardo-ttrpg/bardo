@@ -540,3 +540,15 @@ export const warningsSeen = (
   warnings.flatMap(({ view, ...w }) =>
     view === undefined || view === (gm ? "gm" : "player") ? [w] : [],
   );
+
+/**
+ * The refusal for an id Bardo makes from its event (madeId, questId, threadId, clueId) that a
+ * file made by hand holds already: the GM's own refusal, never a step to another id, which
+ * would depend on what exists (review m13 P2-2, fixes 1 P3-7).
+ */
+export const madeIdTaken = (id: string): Refusal =>
+  refuse(
+    "ID_TAKEN",
+    `The id ${id} this event would make is held by a file made by hand.`,
+    "Rename that file's id by hand, then run bardo check.",
+  );

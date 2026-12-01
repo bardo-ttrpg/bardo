@@ -1,5 +1,6 @@
 import {
   amountText,
+  believedFacts,
   type Claim,
   type Currency,
   clockView,
@@ -10,6 +11,7 @@ import {
   defaultEngine,
   type Entity,
   eventContext,
+  factHistory,
   knownSets,
   marketCurrency,
   moneyText,
@@ -97,6 +99,7 @@ const viewOf = (input: {
         ).known;
     const pack = yield* packOf(store);
     return {
+      logs,
       store,
       lens,
       config,
@@ -315,29 +318,38 @@ const trading = (op: "buy" | "sell") =>
           const pack = yield* packOf(store);
           const w = yield* loadWorld(store, store.readRaw, { history: false });
           const engine = parseEngine(yield* store.state) ?? defaultEngine;
-          const r = yield* store.commit((ctx) =>
-            decideTrade(
-              {
-                op,
-                who: input.who,
-                good: input.good,
-                qty: input.qty,
-                at: opt(input.at),
-                price: opt(input.price),
-                in: opt(input.in),
-              },
-              {
-                entities: map,
-                paths,
-                calendar,
-                party,
-                pack,
-                world: w.broken || w.world.seed === null ? null : w.world,
-                engine,
-                gm: lens.kind === "gm",
-              },
-              ctx,
-            ),
+          const r = yield* store.commitWitnessed(
+            ({ ctx, knowledge, events }) =>
+              decideTrade(
+                {
+                  op,
+                  who: input.who,
+                  good: input.good,
+                  qty: input.qty,
+                  at: opt(input.at),
+                  price: opt(input.price),
+                  in: opt(input.in),
+                },
+                {
+                  entities: map,
+                  paths,
+                  calendar,
+                  party,
+                  pack,
+                  world: w.broken || w.world.seed === null ? null : w.world,
+                  engine,
+                  gm: lens.kind === "gm",
+                  believedPeople: (place, who) =>
+                    believedFacts(
+                      place,
+                      [who],
+                      factHistory(events),
+                      knowledge(who).claims,
+                    ).people,
+                },
+                ctx,
+              ),
+            { events: true },
           );
           return yield* sightReply(store, lens, r, op, "tradeLine");
         }),
@@ -446,11 +458,20 @@ export const market = Command.make(
             `The view knows no market at “${wanted}”.`,
             "A market is a settlement of the seeded world the party has been to, stands at, or was told of.",
           );
+        // a market's currency as the view believes its place's people (review m13 fixes 1 P2-B)
+        const history = factHistory(v.logs.events.lines);
+        const believedOf = (place: Entity | undefined) =>
+          v.gm || place === undefined
+            ? undefined
+            : {
+                people: believedFacts(place, v.lens.viewers, history, v.claims)
+                  .people,
+              };
         const nameOf = (id: string) => v.lens.display(id).name;
         const shown = (m: (typeof markets)[number]) => {
           const at = knownAt(m.settlementId) ?? minute;
           const place: Entity | undefined = v.entities.get(m.settlementId);
-          const c = marketCurrency(v.pack, world, place);
+          const c = marketCurrency(v.pack, world, place, believedOf(place));
           const prices = world
             ? (pricesAt(world, m.settlementId, at) ?? [])
             : [];
@@ -485,6 +506,7 @@ export const market = Command.make(
             v.pack,
             world,
             v.entities.get(from.settlementId),
+            believedOf(v.entities.get(from.settlementId)),
           );
           quoteTo = quotesBetween(world.geography, from, dest, v.pack).map(
             (q) =>

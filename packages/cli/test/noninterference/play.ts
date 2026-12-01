@@ -366,6 +366,9 @@ const gmStory = fc.constantFrom(
   { kind: "farout" as const },
   { kind: "farinto" as const },
   { kind: "gmitem" as const },
+  // M13 fixes 1 P2-B: the inn market's people changed in secret: its currency in every party
+  // view and trade stays the one the party believes
+  { kind: "innpeople" as const },
   // M14: a secret place by the square and a way into it, a hidden way from the inn to the crypt
   // (when there is one), and the crypt made secret: no party view, route or map shows them
   { kind: "secretplace" as const },
@@ -1273,6 +1276,7 @@ const GM_ARGS: Partial<Record<GmChange["kind"], string[]>> = {
     `the ${GM_WORDS}`,
   ],
   farinto: ["give", "note", "--into", "rook-pack"],
+  innpeople: ["set", "lantern-inn", "people=hill", "--gm"],
   gmitem: [
     "item",
     "roll",
@@ -1855,6 +1859,7 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       ),
       after({ kind: "item" }, { kind: "hiddenrope" }, { kind: "farinto" }),
       plain({ kind: "money", action: "market" }),
+      after({ kind: "money", action: "market" }, { kind: "innpeople" }),
       plain(UNDO),
     ],
   ],
@@ -2074,12 +2079,15 @@ const unseenStep = fc.oneof(
   // alone, and at the inn, on the next steps that run the clock
   fc.constant({ kind: "tor-bell" as const }),
   fc.constant({ kind: "inn-bell" as const }),
+  // M13 fixes 1 P2-A: Tamsin's spoon forced into Ansel's bag at the tor
+  fc.constant({ kind: "spoon-into-far" as const }),
 );
 /**
  * Unseen-detail steps that are the same command in both twins and whose replies must read alike:
  * a duration in rounds on Wren's place and on her lamp (m10-fixes-9 P2-3).
  */
 const SAME_REPLY = new Set<string>([
+  "spoon-into-far",
   "rounds-place",
   "rounds-thing",
   "learn-veiled",
@@ -2298,6 +2306,17 @@ const unseenArgs = (
         "--force",
         "--reason",
         why(t, "ring", v),
+      ];
+    // Tamsin's spoon, forced into Ansel's bag at the tor, which each twin names otherwise
+    case "spoon-into-far":
+      return [
+        "give",
+        "spoon",
+        "--into",
+        "ansel-bag",
+        "--force",
+        "--reason",
+        "a raven carries it",
       ];
     // Tamsin's cup, forced to Ansel at the tor
     case "cup-to-far":
@@ -2752,6 +2771,20 @@ const unseenSetup = async (r: Run, t: Twin) => {
     t === "a" ? "ansel" : "pell",
   );
   await must("add", "thing", "Copper Cup", "--id", "cup", "--at", "tamsin");
+  // M13 fixes 1 P2-A: Ansel's bag at the tor, named otherwise in each twin, and Tamsin's spoon,
+  // which a far forced give puts into it: its reply must name no container the party never saw
+  await must(
+    "add",
+    "thing",
+    t === "a" ? "Quillsack" : "Saddlebag",
+    "--id",
+    "ansel-bag",
+    "--at",
+    "ansel",
+    "--capacity",
+    "3",
+  );
+  await must("add", "thing", "Tin Spoon", "--id", "spoon", "--at", "tamsin");
   // a second hidden NPC at the inn, shown as the pilgrim is
   await must(
     "add",
@@ -3004,8 +3037,11 @@ const unseenPlay = async (play: readonly Mixed[]) => {
       [a, "a"],
       [b, "b"],
     ] as const) {
-      await setup(r.seed(7), false, t === "b", false);
+      await setup(r.seed(7), false, t === "b");
       await unseenSetup(r, t);
+      // one weather everywhere, so the twins' far routes stay of one length with the seed's
+      // market and weather in play (review m13 fixes 1 P3-5)
+      await r.must("setup", "weather", "set", "clear", "--for", "31d");
     }
     expect(b.ids, "the twins' setups gave the same ids").toEqual(a.ids);
     let keep = false;

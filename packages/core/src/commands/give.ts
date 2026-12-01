@@ -40,6 +40,7 @@ import {
 import type { Lens } from "../views/lens.ts";
 import {
   carrierOf,
+  perceivedBy,
   perceiversOfAny,
   placeOf,
   together,
@@ -361,10 +362,13 @@ export function decideGive(
     usedOf(into, standing) + count > (to.header.capacity ?? 0)
   )
     // what it holds already is not said: a closed one's contents are its carrier's alone
-    return refuse(
-      "CONTAINER_FULL",
-      `${into} holds at most ${to.header.capacity ?? 0}, and ${count === 1 ? "this" : `these ${count}`} would be too many.`,
-    );
+    // what it holds is not said, nor bounded, unless the party perceives the container
+    return perceivedBy(world.party ?? [], to, standing, world.party ?? [])
+      ? refuse(
+          "CONTAINER_FULL",
+          `${into} holds at most ${to.header.capacity ?? 0}, and ${count === 1 ? "this" : `these ${count}`} would be too many.`,
+        )
+      : refuse("CONTAINER_FULL");
   if (t.header.at === to.header.id)
     return refuse("ALREADY_THERE", `${t.header.id} is already there.`);
   const from = t.header.at;

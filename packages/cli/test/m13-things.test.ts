@@ -42,7 +42,7 @@ describe("containers", () => {
     await ok(dir, "add", "thing", "Rope", "--at", "wren");
     await ok(dir, "add", "thing", "Torch", "--at", "wren", "--quantity", "3");
     const into = await ok(dir, "give", "rope", "--into", "backpack");
-    expect(into.stdout).toContain("Rope [rope] went into Backpack.");
+    expect(into.stdout).toContain("Rope went into Backpack.");
     await refused(dir, "CONTAINER_FULL", "give", "torch", "--into", "backpack");
     await ok(dir, "give", "torch", "--into", "backpack", "--count", "1");
     await refused(

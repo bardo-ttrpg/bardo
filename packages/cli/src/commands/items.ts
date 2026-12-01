@@ -140,7 +140,7 @@ const equipping = (op: "equip" | "unequip") =>
           const r = yield* store.commit((ctx) =>
             decideEquip(
               { who: input.who, thing: input.thing, slot, op },
-              { entities: map, calendar, party },
+              { entities: map, calendar, party, gm: lens.kind === "gm" },
               ctx,
             ),
           );

@@ -3,7 +3,6 @@ import {
   parseConfig,
   serializeConfig,
 } from "../campaign/config.ts";
-import type { Rate } from "../economy/currency.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import {
   LEGACY_MODULE_IDS,
@@ -13,7 +12,6 @@ import {
   withModules,
 } from "../modules/enabled.ts";
 import { MODULES } from "../modules/modules.ts";
-import type { EngineState } from "../state.ts";
 import { starterTableText } from "../tables/starter.ts";
 import { tablePath } from "../tables/table.ts";
 import { TWIST_TABLES } from "./oracle.ts";
@@ -25,35 +23,6 @@ export interface SwitchWorld {
   /** Whether a fight is running (the engine state's fight). */
   readonly fighting: boolean;
   readonly tables: TableFiles;
-  /**
-   * The engine state and the world pack's exchange rates: switching the economy on keeps the
-   * pack's rates in the state, a value the world can shift (review m13 P3-6). Absent: none kept.
-   */
-  readonly economy?: {
-    readonly engine: EngineState;
-    readonly rates: Readonly<Record<string, Rate>>;
-  };
-}
-
-/**
- * The engine state an event that switches modules leaves: with the economy coming on and no rates
- * kept yet, the pack's rates kept in it; else none (the state is not written).
- */
-export function ratesKept(
-  before: CampaignConfig,
-  next: CampaignConfig,
-  world: SwitchWorld,
-): EngineState | null {
-  const e = world.economy;
-  if (
-    e === undefined ||
-    modulesOn(before).includes("economy") ||
-    !modulesOn(next).includes("economy") ||
-    (e.engine.rates !== undefined && Object.keys(e.engine.rates).length > 0) ||
-    Object.keys(e.rates).length === 0
-  )
-    return null;
-  return { ...e.engine, rates: e.rates };
 }
 
 /**
@@ -196,10 +165,6 @@ export function decideModuleSwitch(
       { path: "bardo.json", content: serializeConfig(next) },
       ...copies,
     ],
-    ...(() => {
-      const kept = ratesKept(config, next, world);
-      return kept === null ? {} : { state: kept };
-    })(),
     output,
   });
 }

@@ -976,7 +976,10 @@ function tradeSeen(s: PlayerSummary<Data>): string | null {
   if (typeof data.money !== "string" || who === null) return s.e.summary;
   const name = nameIn(s);
   const at = str(data.at);
-  return `${name(who)} ${s.e.command === "buy" ? "bought" : "sold"} ${String(data.qty)} × ${String(data.good)} for ${data.money}${at === null ? "" : ` at ${name(at)}`}${typeof data.paidMoney === "string" ? `, ${s.e.command === "buy" ? "paid" : "paid in"} ${data.paidMoney}` : ""}`;
+  // the stack as the view names the thing, never the good as typed (fixes 1 P3-6)
+  const what =
+    str(data.id) === null ? String(data.good) : name(String(data.id));
+  return `${name(who)} ${s.e.command === "buy" ? "bought" : "sold"} ${String(data.qty)} × ${what} for ${data.money}${at === null ? "" : ` at ${name(at)}`}${typeof data.paidMoney === "string" ? `, ${s.e.command === "buy" ? "paid" : "paid in"} ${data.paidMoney}` : ""}`;
 }
 
 /** An item rolled as a player view sees it, built from its data (review m13 P2-1). */
