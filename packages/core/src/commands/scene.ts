@@ -8,7 +8,11 @@ import {
 } from "../entity/inventory.ts";
 import { profileLine } from "../entity/profile.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
-import { knowsSecret, refKey, visibleClaims } from "../knowledge/knowledge.ts";
+import {
+  knowsSecret,
+  perceivedClaimOrder,
+  visibleClaims,
+} from "../knowledge/knowledge.ts";
 import {
   type Attitude,
   bondsIn,
@@ -515,12 +519,7 @@ export const playerClaimOrder = <C extends { readonly claim: Claim }>(
   player: boolean,
 ): readonly C[] =>
   player
-    ? [...list].sort(
-        (a, b) =>
-          a.claim.at - b.claim.at ||
-          (a.claim.asserts ?? "").localeCompare(b.claim.asserts ?? "") ||
-          refKey(a.claim.about).localeCompare(refKey(b.claim.about)),
-      )
+    ? [...list].sort((a, b) => perceivedClaimOrder(a.claim, b.claim))
     : list;
 
 export function sceneView(

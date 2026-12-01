@@ -2020,6 +2020,17 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
       plain(UNDO),
     ],
   ],
+  // NI40 seed -1529414676: a hidden thread shifts the travel's event number, by which the scene's
+  // "Knows:" ordered the two bells the travel rang; claims now order by what the party perceives
+  [
+    [
+      { step: { kind: "schedule", delay: "1m" }, hidden: [] },
+      { step: { kind: "recur", delay: "1m" }, hidden: [] },
+      { step: { kind: "session", action: "start" }, hidden: [] },
+      { step: { kind: "travel", to: "square" }, hidden: [{ kind: "thread" }] },
+      { step: { kind: "time", span: "15m" }, hidden: [] },
+    ] as never,
+  ],
 ];
 
 /**
