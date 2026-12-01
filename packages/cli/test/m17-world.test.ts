@@ -74,6 +74,8 @@ describe("a deep world through the bin", () => {
     ).header;
     expect(ruler?.name).toBe(pol.ruler);
     expect(ruler?.facts).toMatchObject({ title: pol.title, rules: pol.name });
+    expect(typeof ruler?.facts.people).toBe("string");
+    expect(a.peoples.some((p) => p.id === ruler?.facts.people)).toBe(true);
     expect(fails(dir, "world", "npc", pol.id)).toBe("ID_TAKEN");
     const p = ok(dir, "world", "npc", faith.id).data as {
       id: string;
@@ -84,6 +86,7 @@ describe("a deep world through the bin", () => {
       readFileSync(join(dir, `npcs/${p.id}.md`), "utf8"),
     ).header;
     expect(priest?.facts).toMatchObject({ role: "priest", faith: faith.name });
+    expect(a.peoples.some((p) => p.id === priest?.facts.people)).toBe(true);
     const second = ok(dir, "world", "npc", faith.id).data as { id: string };
     expect(second.id).not.toBe(p.id);
     ok(dir, "undo");

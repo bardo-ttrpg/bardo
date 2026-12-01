@@ -39,13 +39,16 @@ const M12_WORDS =
 const M14_ENCOUNTERS_WORDS =
   "chance encounter encounterat encounterlist encounters entry hit offscreen region terrain activity activityname doers downtime every periods attempt puzzle puzzleattempts puzzlehints puzzleid puzzlelist puzzles puzzlestatus puzzletext solved puzzleaction puzzleanswer puzzlesolution solvednow hintno hinttext solve reveal puzzlesmet";
 
+// The words M17 (the languages module) added.
+const M17_WORDS =
+  "speech inlanguage languagename partyfollowed speechin followedby lostto unsureof";
 // The words M14 (exploration: hidden ways, travel by road and weather, supplies and the map)
 // added: the kinds of way and crossings, the commands' names, and compound keys.
 const M14_WORDS =
   "road trail river ford bridge ferry pass discover hide route map waykind waycrossing wayback weatherunknown weatherdays supplyspent supplystock supplydays foundway foundplace learnedby mapplaces mapways maphere mapvisited mapsvg";
 
-// The words M17 (a deep world) added: each moon's phase in the date.
-const M17_WORDS = "moons";
+// The words M17 (a deep world) added: each moon's phase in the date, and the kind of way a seed's join made.
+const M17_WORLD_WORDS = "moons way";
 
 describe("protocol words", () => {
   it("are the pinned set and the words added since, none dropped", () => {
@@ -58,8 +61,9 @@ describe("protocol words", () => {
         ...M10_WORDS.split(" "),
         ...M11_WORDS.split(" "),
         ...M12_WORDS.split(" "),
-        ...M14_WORDS.split(" "),
         ...M17_WORDS.split(" "),
+        ...M14_WORDS.split(" "),
+        ...M17_WORLD_WORDS.split(" "),
         ...M14_ENCOUNTERS_WORDS.split(" "),
       ].sort(),
     );

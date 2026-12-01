@@ -352,13 +352,16 @@ export interface AtlasFaith {
   readonly name: string;
 }
 /**
- * Where a people lives: its homeland and the regions it spread to. What the people is (its name
- * and naming) is the pack's `peoples.<id>`; this is the one record of a people in the world.
+ * Where a people lives: its homeland and the regions it spread to, and its tongue. What the
+ * people is (its name, naming and lexicon) is the pack's `peoples.<id>`; its language has the
+ * people's id (languages/lexicon.ts), and `tongue` is that language's name. This is the one
+ * record of a people in the world.
  */
 export interface AtlasPeople {
   readonly id: string;
   readonly homeland: string;
   readonly spread: readonly string[];
+  readonly tongue: string;
 }
 export interface AtlasDoc {
   readonly lands: readonly AtlasLand[];
@@ -423,7 +426,7 @@ export function serializeAtlas(d: AtlasDoc): string {
     "",
     "## Peoples",
     ...by(d.peoples).map(
-      (p) => `- ${p.id} | ${p.homeland} | ${list(p.spread)}`,
+      (p) => `- ${p.id} | ${p.homeland} | ${list(p.spread)} | ${p.tongue}`,
     ),
     "",
   ].join("\n");
@@ -622,9 +625,15 @@ export function parseAtlas(source: string): AtlasParse {
       }
       case "Peoples": {
         const spread = ids(c);
-        if (f.length !== 3 || !ID.test(a) || !ID.test(b) || spread === null)
+        if (
+          f.length !== 4 ||
+          !ID.test(a) ||
+          !ID.test(b) ||
+          spread === null ||
+          !text(d, 40)
+        )
           bad();
-        else doc.peoples.push({ id: a, homeland: b, spread });
+        else doc.peoples.push({ id: a, homeland: b, spread, tongue: d });
         break;
       }
       default:

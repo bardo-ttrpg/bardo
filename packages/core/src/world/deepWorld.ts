@@ -1,6 +1,7 @@
 import { slugify } from "../campaign/path.ts";
 import { isRefusal } from "../errors.ts";
 import { elementAt } from "../guards.ts";
+import { languageOf } from "../languages/lexicon.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import {
   type AtlasDoc,
@@ -436,14 +437,19 @@ export function generateDeepWorld(
 
   const peoples = new Map<
     string,
-    { id: string; homeland: string; spread: string[] }
+    { id: string; homeland: string; spread: string[]; tongue: string }
   >();
   for (const site of lay.sites) {
     const r = regions[site.ordinal];
     if (!site.people || !r) continue;
     const p = peoples.get(site.people);
     if (!p)
-      peoples.set(site.people, { id: site.people, homeland: r.id, spread: [] });
+      peoples.set(site.people, {
+        id: site.people,
+        homeland: r.id,
+        spread: [],
+        tongue: languageOf(pack, site.people)?.name ?? site.people,
+      });
     else p.spread.push(r.id);
   }
 

@@ -93,6 +93,8 @@ export const NEWLY_RESERVED: readonly string[] = [
   "remove",
   "create",
   "placeable",
+  // M17: speech in a language the view does not follow
+  "speech",
   // M14: exploration (the kinds of way and crossings, discovery, the map and the route)
   "road",
   "trail",
@@ -219,7 +221,7 @@ export const MODULES: readonly ModuleSpec[] = [
       "UNKNOWN_REALM",
     ],
     words: words(
-      "world weather festival prices good price travelpercent date season moon moons nextfestival",
+      "world weather festival prices good price travelpercent date season moon moons way nextfestival",
       "daysuntil regions files joined routines skipped pack npc home slots pinned window",
       "seed resume routine",
       "goods terrains",
@@ -289,6 +291,24 @@ export const MODULES: readonly ModuleSpec[] = [
     words: words(
       "player players spotlight handout playeraction playername playerid playscharacters",
       "playerlist spotlightlines spotlightcount spotlightleast handoutpath handoutno",
+    ),
+  },
+  {
+    id: "languages",
+    name: "Languages",
+    goodFor:
+      "Good when tongues matter in the story: each people's own words for flavour (bardo lang), who speaks which language, and speech the party cannot follow.",
+    commands: ["lang"],
+    events: [],
+    views: [
+      "record, tell: --in <language>, followed only by those who speak it",
+      "scene: --in <language>, who present follows it",
+    ],
+    guide: "languages",
+    errors: ["UNKNOWN_LANGUAGE", "NOT_SPOKEN"],
+    words: words(
+      // the lexicon's keys are printed only in GM views (bardo lang --gm)
+      "speech inlanguage languagename partyfollowed speechin followedby lostto unsureof",
     ),
   },
   {

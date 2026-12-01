@@ -82,6 +82,8 @@ const GENERIC = new Set(
     "plain mild hot cold forest hill mountain marsh desert water coast ferry pas ford",
     "clear rain fog storm snow heatwave weather falling hang over everything blowing heat oppressive",
     "winter summer spring autumn recent",
+    // M17: the common tongue's name
+    "common",
     "new moon waxing crescent first quarter gibbou full waning last",
     "scarce plentiful brought changing good the",
     "fish salt tool cloth",

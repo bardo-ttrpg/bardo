@@ -152,6 +152,7 @@ export function realmReport(
       name: peopleName(p.id),
       homeland: nameOf(p.homeland),
       spread: p.spread.map(nameOf),
+      tongue: p.tongue,
     })),
     chokepoints: chokepoints(
       atlas.regions.map((r) => r.id),

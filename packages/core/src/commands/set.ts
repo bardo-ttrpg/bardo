@@ -16,6 +16,15 @@ import {
   type Ref,
   secretFact,
 } from "../knowledge/knowledge.ts";
+import {
+  decidesFollowing,
+  HEARD_KEY,
+  isLanguageKey,
+  LANGUAGES_KEY,
+  languageFactIssue,
+  languageList,
+  type Tongues,
+} from "../languages/speakers.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import {
   type Believed,
@@ -94,6 +103,8 @@ export function decideSet(
     readonly facts?: ReadonlyMap<string, readonly Seen[]>;
     /** The party, whose beliefs the event keeps for its views (no one else has a player view). */
     readonly party?: readonly string[];
+    /** The world's languages, which a `languages` fact names (languages module on); null: any id. */
+    readonly tongues?: Tongues | null;
   },
   ctx: CommitContext,
 ): Plan<SetOutput> | Noop<SetOutput> | Refusal {
@@ -129,6 +140,42 @@ export function decideSet(
         "USAGE",
         `“${k}” is reserved for Bardo${k.startsWith("relationship.") ? ": change a bond with bardo bond" : ""}.`,
       );
+
+  // What a party character follows is what the party reads (who hears speech in a language
+  // decides who follows it), so no fact that decides it is the GM's secret on one: no --gm and no
+  // secret change, whether the languages module is on or off (it may be switched on later).
+  if ((world.party ?? []).includes(e.header.id)) {
+    const deciding = [...Object.keys(assigned), ...unset].filter(
+      decidesFollowing,
+    );
+    const hidden = input.gm || input.secret;
+    if (hidden && deciding.length > 0)
+      return refuse(
+        "USAGE",
+        `${e.header.id} is a party character: what they follow is the party's to know, so ${deciding.join(", ")} takes no ${input.gm ? "--gm" : "--secret"}.`,
+        `bardo set ${e.header.id} ${deciding[0]}=<value>, which the party sees.`,
+      );
+  }
+  // while the languages module is on, the languages facts are its own (reserved)
+  for (const [k, v] of Object.entries(assigned)) {
+    if (!world.tongues || !isLanguageKey(k)) continue;
+    if (k !== LANGUAGES_KEY && k !== HEARD_KEY)
+      return refuse(
+        "USAGE",
+        `“${k}” is reserved for Bardo: a person's languages are ${LANGUAGES_KEY} and ${HEARD_KEY}.`,
+      );
+    if (input.secret)
+      return refuse(
+        "USAGE",
+        `${k} is an open fact: who speaks what is heard by everyone there.`,
+      );
+    const issue = languageFactIssue(k, v, world.tongues);
+    if (issue !== null)
+      return refuse(
+        languageList(v)?.length ? "UNKNOWN_LANGUAGE" : "USAGE",
+        issue,
+      );
+  }
 
   const twice = all.find((k, i) => all.indexOf(k) !== i);
   if (twice !== undefined)

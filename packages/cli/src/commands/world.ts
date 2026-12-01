@@ -496,7 +496,7 @@ const realmLines = (r: RealmReport): string[] => [
         "Peoples:",
         ...r.peoples.map(
           (p) =>
-            `- ${p.name} [${p.id}]: homeland ${p.homeland}${p.spread.length ? `; also in ${p.spread.join(", ")}` : ""}`,
+            `- ${p.name} [${p.id}]: homeland ${p.homeland}${p.spread.length ? `; also in ${p.spread.join(", ")}` : ""}; speaks ${p.tongue}`,
         ),
       ]
     : []),

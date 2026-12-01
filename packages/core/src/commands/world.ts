@@ -1,5 +1,6 @@
 import { serializeEntityFile } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
+import { PEOPLE_KEY } from "../playerView/tongues.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { minutesPerDay } from "../time/calendar.ts";
 import type { Lens } from "../views/lens.ts";
@@ -258,6 +259,10 @@ export interface WorldNpcWorld extends AddWorld {
  * (their naming, else the region's own sounds). It is an `add` of that NPC, with facts that say
  * whom they serve: `title` and `rules` for a ruler, `role` and `faith` for clergy.
  */
+/** The people an NPC is born to, as the languages module reads it (`people`: its tongue by default). */
+const peopleFact = (people: string | null) =>
+  people === null ? [] : [`${PEOPLE_KEY}=${people}`];
+
 /** What world npc confirms: add's output, and whether it made a ruler or one of a faith's clergy. */
 export type WorldNpcOutput = AddOutput & { readonly role: "ruler" | "clergy" };
 
@@ -299,7 +304,11 @@ export function decideWorldNpc(
           id: input.id,
           shownAs: input.shownAs,
           at: input.at ?? polity.seat,
-          facts: [`title=${polity.title}`, `rules=${polity.name}`],
+          facts: [
+            `title=${polity.title}`,
+            `rules=${polity.name}`,
+            ...peopleFact(peopleAt(polity.seat).people),
+          ],
         },
         w,
         ctx,
@@ -333,7 +342,11 @@ export function decideWorldNpc(
       id: input.id,
       shownAs: input.shownAs,
       at,
-      facts: [`role=${clergy}`, `faith=${faith.name}`],
+      facts: [
+        `role=${clergy}`,
+        `faith=${faith.name}`,
+        ...peopleFact(born.people),
+      ],
     },
     w,
     ctx,

@@ -111,6 +111,7 @@ export const DEFAULT_PACK: WorldPack = {
       landmark: "stone",
     },
   },
+  common: "Common",
   peoples: {
     lowland: {
       name: "Lowland folk",
@@ -340,6 +341,7 @@ export const NEUTRAL_PACK: WorldPack = {
       landmark: " Site",
     },
   },
+  common: "Common",
   peoples: {
     locals: {
       name: "Locals",
@@ -507,6 +509,7 @@ const CYCLES = [
 export const STARFARING_PACK: WorldPack = {
   bardo: 1,
   name: "starfaring",
+  common: "Trade Standard",
   names: {
     onsets: [
       "k",
@@ -551,6 +554,7 @@ export const STARFARING_PACK: WorldPack = {
   peoples: {
     spacers: {
       name: "Spacers",
+      tongue: "Spacer cant",
       sound: {
         onsets: ["k", "v", "z", "t", "r", "s", "d", "j", ""],
         vowels: ["a", "e", "i", "o"],
@@ -579,6 +583,7 @@ export const STARFARING_PACK: WorldPack = {
     },
     colonists: {
       name: "Colonists",
+      tongue: "Colony speech",
       sound: {
         onsets: ["b", "d", "m", "n", "l", "r", "s", "t", "h", ""],
         vowels: ["a", "e", "i", "o", "u"],
