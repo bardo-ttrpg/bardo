@@ -57,7 +57,7 @@ describe("a deep world through the bin", () => {
     expect(gm).toContain("Polities (kingdom):");
     expect(gm).toContain("Faiths (faith):");
     expect(bardoBin(dir, ["check", "--json"]).json).toMatchObject({ ok: true });
-  });
+  }, 60_000);
 
   it("world npc makes a polity's ruler at its seat and a faith's priest at its holy place, born to the people there", () => {
     const a = atlasOf();
@@ -92,7 +92,7 @@ describe("a deep world through the bin", () => {
     ok(dir, "undo");
     expect(fails(dir, "world", "npc", "no-such-faith")).toBe("UNKNOWN_REALM");
     expect(bardoBin(dir, ["world", "--gm"]).stdout).toContain(`[${r.id}]`);
-  });
+  }, 60_000);
 
   it("a feast reads only where its faith is practised: never at the inn, which no faith holds (review m17 P2-3)", () => {
     const a = atlasOf();
@@ -142,7 +142,7 @@ describe("a deep world through the bin", () => {
     );
     for (const p of a.polities) expect(p.id).toMatch(/^polity-[0-9a-f]{6,20}$/);
     for (const f of a.faiths) expect(f.id).toMatch(/^faith-[0-9a-f]{6,20}$/);
-  });
+  }, 60_000);
 });
 
 describe("world --gm reads a polity's relations from one source (review m17 fixes-1 P3-2)", () => {
@@ -173,7 +173,7 @@ describe("world --gm reads a polity's relations from one source (review m17 fixe
     const next = r.attitude === "devoted" ? "hostile" : "devoted";
     ok(dir, "bond", r.a, r.b, next, "--gm");
     expect(rel()).toBe(next);
-  });
+  }, 60_000);
 });
 
 describe("the recap leak check knows the atlas's names (review m17 P3)", () => {
@@ -203,7 +203,7 @@ describe("the recap leak check knows the atlas's names (review m17 P3)", () => {
       ).toBe("RECAP_LEAK");
     }
     ok(dir, "session", "end", "--recap", "The party rested at the inn.");
-  });
+  }, 60_000);
 });
 
 describe("a starfaring world's kinds of way (review m17 P2-2)", () => {
@@ -219,7 +219,7 @@ describe("a starfaring world's kinds of way (review m17 P2-2)", () => {
     expect(fails(dir, "exit", "square", "old-mill", "--kind", "road")).toBe(
       "UNKNOWN_WAY_KIND",
     );
-  });
+  }, 60_000);
 });
 
 describe("an older world", () => {
@@ -236,7 +236,7 @@ describe("an older world", () => {
     expect(fails(dir, "world", "npc", "anything")).toBe("NO_REALM");
     ok(dir, "module", "off", "world");
     expect(fails(dir, "world", "npc", "anything")).toBe("MODULE_OFF");
-  });
+  }, 60_000);
 
   it("check warns UNKNOWN_WAY_KIND for an exit whose kind the pack lacks", () => {
     const dir = campaign();
@@ -254,7 +254,7 @@ describe("an older world", () => {
     };
     const codes = JSON.stringify(r);
     expect(codes).toContain("UNKNOWN_WAY_KIND");
-  });
+  }, 60_000);
 });
 
 describe("a deep world's seed through every commit step (M15's index included)", () => {

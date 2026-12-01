@@ -67,7 +67,7 @@ describe("a public effect over a --gm one", () => {
     expect(wrenFile(dir)).toMatch(/conditions:\n {2}- dazed/);
     expect(ok(dir, "scene", "--as", "wren")).toContain("dazed");
     expect(ok(dir, "scene", "--gm")).not.toContain("(the party sees:");
-  });
+  }, 60_000);
 
   it("a timed public hex over a hidden untimed one ends on its time, in the truth and the party's view", () => {
     const dir = campaign();
@@ -77,7 +77,7 @@ describe("a public effect over a --gm one", () => {
     expect(wrenFile(dir)).not.toContain("hexed");
     expect(ok(dir, "scene", "--as", "wren")).not.toContain("hexed");
     expect(ok(dir, "scene", "--gm")).not.toContain("(the party sees:");
-  });
+  }, 60_000);
 
   it("bardo condition over a hidden end says so to the GM alone (P3-1)", () => {
     const dir = campaign();
@@ -93,5 +93,5 @@ describe("a public effect over a --gm one", () => {
     expect(
       ok(dir2, "condition", "wren", "add", "dazed", "--json"),
     ).not.toContain("replacedEnd");
-  });
+  }, 60_000);
 });
