@@ -16,7 +16,20 @@ export interface Consequence {
   readonly at: string | null;
   readonly gm: boolean;
   readonly made: number;
+  /** A recurring one: minutes between occurrences, the last minute one may fall on, how many
+   * are left (this one included) and this one's number from 1. Absent on a one-off. */
+  readonly every?: number;
+  readonly until?: number;
+  readonly left?: number;
+  readonly n?: number;
 }
+
+/** How many consequences each schedule (the public one, the GM's) may hold pending. */
+export const MAX_PENDING = 1000;
+/** The longest span between a recurring consequence's occurrences: about ten years of days. */
+export const MAX_EVERY_MINUTES = 3660 * 1440;
+/** The most occurrences a recurring consequence may have. */
+export const MAX_OCCURRENCES = 100_000;
 
 /**
  * `next` numbers the public consequences (c1, c2); `nextGm` the GM-only ones (g1, g2), absent
@@ -213,6 +226,27 @@ function parseConsequence(x: unknown): Consequence | null {
     !nat(x.made)
   )
     return null;
+  const recurring =
+    x.every !== undefined ||
+    x.until !== undefined ||
+    x.left !== undefined ||
+    x.n !== undefined;
+  if (
+    recurring &&
+    (!nat(x.every, MAX_EVERY_MINUTES) ||
+      (x.every as number) < 1 ||
+      !nat(x.n, MAX_OCCURRENCES) ||
+      (x.n as number) < 1 ||
+      !(
+        x.until === undefined ||
+        (nat(x.until, MAX_CLOCK_MINUTES) && (x.until as number) >= x.due)
+      ) ||
+      !(
+        x.left === undefined ||
+        (nat(x.left, MAX_OCCURRENCES) && (x.left as number) >= 1)
+      ))
+  )
+    return null;
   return {
     id: x.id,
     text: x.text,
@@ -220,6 +254,14 @@ function parseConsequence(x: unknown): Consequence | null {
     at: x.at,
     gm: x.gm,
     made: x.made,
+    ...(recurring
+      ? {
+          every: x.every as number,
+          n: x.n as number,
+          ...(x.until === undefined ? {} : { until: x.until as number }),
+          ...(x.left === undefined ? {} : { left: x.left as number }),
+        }
+      : {}),
   };
 }
 
@@ -291,7 +333,8 @@ export function parseEngine(o: unknown): EngineState | null {
     const s = o.schedule;
     if (!isObj(s) || !nat(s.next) || s.next < 1) return null;
     if (s.nextGm !== undefined && (!nat(s.nextGm) || s.nextGm < 2)) return null;
-    if (!Array.isArray(s.pending) || s.pending.length > 64) return null;
+    if (!Array.isArray(s.pending) || s.pending.length > 2 * MAX_PENDING)
+      return null;
     const pending: Consequence[] = [];
     for (const c of s.pending) {
       const p = parseConsequence(c);

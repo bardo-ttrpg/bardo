@@ -46,6 +46,10 @@ export function seenEventReply(
   return { full: true, names: new Set(sight.names.map((n) => n.id)) };
 }
 
+/** The key of one firing in an event: its id, and its number when it recurs (c3.2). */
+export const firedKey = (f: { readonly id: string; readonly n?: unknown }) =>
+  typeof f.n === "number" ? `${f.id}.${f.n}` : f.id;
+
 /**
  * Of the consequences that fired in an event, those its reply may show a player view
  * (docs/perception.md, "Replies"), from the view's sight of it alone: only those its line shows,
@@ -60,6 +64,6 @@ export const seenFired = <
   const shown = new Set(sight?.fired ?? []);
   const names = new Set((sight?.names ?? []).map((n) => n.id));
   return fired
-    .filter((f) => shown.has(f.id))
+    .filter((f) => shown.has(firedKey(f)))
     .map((f) => ({ ...f, witnesses: f.witnesses.filter((w) => names.has(w)) }));
 };

@@ -175,14 +175,14 @@ describe("time advance", () => {
     expect(
       code(
         decideTimeAdvance(
-          { duration: "101d", reason: null },
+          { duration: "3651d", reason: null },
           world,
           ctx(3, defaultEngine),
         ),
       ),
     ).toBe("BAD_DURATION");
   });
-  it("fires each schedule in time order, at most 3 of each per advance, and loses none (property)", () => {
+  it("fires each schedule in time order, at most MAX_FIRED_PER_ADVANCE of each per advance, and loses none (property)", () => {
     fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 1, max: 600 }), {
@@ -409,14 +409,17 @@ describe("the public schedule and the GM's (review m10-fixes-2 P1-1, P2-1, P3-1)
 
   it("caps each schedule's fires per advance on its own, and warns each view of its own", () => {
     let s: EngineState = defaultEngine;
-    for (let i = 1; i <= 4; i++)
+    for (let i = 1; i <= MAX_FIRED_PER_ADVANCE + 1; i++)
       s = scheduled(s, `Hidden ${i}.`, "1m", { gm: true });
     s = scheduled(s, "The bell tolls.", "2m");
     const p = ok(
       decideTimeAdvance({ duration: "5m", reason: null }, world, ctx(9, s)),
     );
     const fired = (p.output as { fired: { id: string }[] }).fired;
-    expect(fired.map((f) => f.id)).toEqual(["g1", "g2", "g3", "c1"]);
+    expect(fired.map((f) => f.id)).toEqual([
+      ...Array.from({ length: MAX_FIRED_PER_ADVANCE }, (_, i) => `g${i + 1}`),
+      "c1",
+    ]);
     expect(seen(p, false)).toEqual([]);
     expect(seen(p, true)).toEqual([
       expect.objectContaining({
@@ -424,9 +427,10 @@ describe("the public schedule and the GM's (review m10-fixes-2 P1-1, P2-1, P3-1)
         message: expect.stringContaining("1 more GM-only"),
       }),
     ]);
-    // four public ones due: the party hears of the one deferred
+    // one public one more than fire: the party hears of the one deferred
     let q: EngineState = defaultEngine;
-    for (let i = 1; i <= 4; i++) q = scheduled(q, `Bell ${i}.`, "1m");
+    for (let i = 1; i <= MAX_FIRED_PER_ADVANCE + 1; i++)
+      q = scheduled(q, `Bell ${i}.`, "1m");
     const r = ok(
       decideTimeAdvance({ duration: "5m", reason: null }, world, ctx(9, q)),
     );

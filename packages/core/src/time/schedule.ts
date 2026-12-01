@@ -7,7 +7,8 @@ import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import { type Claim, eventId, type Ref } from "../knowledge/knowledge.ts";
 import { MAX_RECORD_WITNESSES } from "../knowledge/witnesses.ts";
-import type { Consequence, EngineState } from "../state.ts";
+import { firedKey } from "../playerView/reply.ts";
+import { type Consequence, type EngineState, MAX_PENDING } from "../state.ts";
 import type { ProgressClock } from "../story/clocks.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 
@@ -17,15 +18,67 @@ import type { CommitContext, Entity, Knowledge } from "../world.ts";
  * no GM-only consequence existed (review m10-fixes-2 P1-1, P2-1, P3-1). A campaign made before
  * keeps its ids: a GM-only consequence it numbered c<N> stays GM-only by its gm mark.
  */
-export const MAX_PENDING = 20;
-export const MAX_FIRED_PER_ADVANCE = 3;
+export { MAX_PENDING };
+/** How many come due and fire in one advance, in each schedule; the rest fire on the next. */
+export const MAX_FIRED_PER_ADVANCE = 100;
+/** Above this many fired in one event, a reply lists the first ones and counts the rest. */
+export const FIRED_SHOWN = 10;
 
 const num = (id: string) => Number(id.slice(1));
 /** Time order: when it is due, then the order it was scheduled in. */
 export const byDue = (a: Consequence, b: Consequence) =>
   a.due - b.due ||
   a.made - b.made ||
-  (a.id[0] === b.id[0] ? num(a.id) - num(b.id) : a.id < b.id ? -1 : 1);
+  (a.id[0] === b.id[0] ? num(a.id) - num(b.id) : a.id < b.id ? -1 : 1) ||
+  (a.n ?? 0) - (b.n ?? 0);
+
+/**
+ * The occurrences of `c` due by `to`, at most `limit` of them in time order, and how many there
+ * are in all. A one-off has one; a recurring one one every `every` minutes from its due, up to
+ * its `until` and its `left`.
+ */
+export function occurrencesBy(
+  c: Consequence,
+  to: number,
+  limit: number,
+): { readonly list: Consequence[]; readonly total: number } {
+  if (c.every === undefined)
+    return c.due <= to ? { list: [c], total: 1 } : { list: [], total: 0 };
+  const last = Math.min(to, c.until ?? Number.POSITIVE_INFINITY);
+  if (c.due > last) return { list: [], total: 0 };
+  const total = Math.min(
+    Math.floor((last - c.due) / c.every) + 1,
+    c.left ?? Number.POSITIVE_INFINITY,
+  );
+  const list: Consequence[] = [];
+  for (let k = 0; k < Math.min(total, limit); k++)
+    list.push({
+      ...c,
+      due: c.due + k * c.every,
+      n: (c.n ?? 1) + k,
+      ...(c.left === undefined ? {} : { left: c.left - k }),
+    });
+  return { list, total };
+}
+
+/** What stays pending of `c` once `fired` of its occurrences fired: nothing when none is left. */
+export function afterFiring(c: Consequence, fired: number): Consequence | null {
+  if (fired === 0) return c;
+  if (c.every === undefined) return null;
+  const due = c.due + fired * c.every;
+  const left = c.left === undefined ? undefined : c.left - fired;
+  if (
+    (left !== undefined && left < 1) ||
+    (c.until !== undefined && due > c.until)
+  )
+    return null;
+  return {
+    ...c,
+    due,
+    n: (c.n ?? 1) + fired,
+    ...(left === undefined ? {} : { left }),
+  };
+}
 
 /** How many due consequences each schedule left for the next advance. */
 export interface Deferred {
@@ -34,9 +87,9 @@ export interface Deferred {
 }
 
 /**
- * What fires when the clock reaches `to`: every pending consequence due by then (overdue ones
- * first), in time order, at most MAX_FIRED_PER_ADVANCE of the public ones and as many of the
- * GM-only ones. The rest stay pending.
+ * What fires when the clock reaches `to`: every occurrence of a pending consequence due by then
+ * (overdue ones first), in time order, at most MAX_FIRED_PER_ADVANCE of the public ones and as
+ * many of the GM-only ones. The rest stay pending.
  */
 export function dueBy(
   pending: readonly Consequence[],
@@ -58,20 +111,24 @@ export function dueBy(
         readonly made: number;
         readonly k: ProgressClock;
       };
-  const items: Item[] = [
-    ...pending
-      .filter((c) => c.due <= to)
-      .map((c) => ({ due: c.due, made: c.made, c })),
-    ...clocks
-      .filter(
-        (k) =>
-          k.every !== undefined &&
-          k.next !== undefined &&
-          k.next <= to &&
-          k.value < k.segments,
-      )
-      .map((k) => ({ due: k.next ?? 0, made: k.made, k })),
-  ].sort((a, b) =>
+  const totals = { open: 0, gm: 0 };
+  const items: Item[] = [];
+  for (const c of pending) {
+    const o = occurrencesBy(c, to, MAX_FIRED_PER_ADVANCE);
+    totals[c.gm ? "gm" : "open"] += o.total;
+    for (const x of o.list) items.push({ due: x.due, made: x.made, c: x });
+  }
+  for (const k of clocks)
+    if (
+      k.every !== undefined &&
+      k.next !== undefined &&
+      k.next <= to &&
+      k.value < k.segments
+    ) {
+      totals[k.gm === true ? "gm" : "open"] += 1;
+      items.push({ due: k.next ?? 0, made: k.made, k });
+    }
+  items.sort((a, b) =>
     "c" in a && "c" in b
       ? byDue(a.c, b.c)
       : a.due - b.due ||
@@ -79,20 +136,21 @@ export function dueBy(
         ("c" in a ? -1 : "c" in b ? 1 : a.k.id < b.k.id ? -1 : 1),
   );
   const gmOf = (i: Item) => ("c" in i ? i.c.gm : i.k.gm === true);
-  const open = items.filter((i) => !gmOf(i));
-  const gm = items.filter(gmOf);
-  const picked = [
-    ...open.slice(0, MAX_FIRED_PER_ADVANCE),
-    ...gm.slice(0, MAX_FIRED_PER_ADVANCE),
-  ];
+  const open = items.filter((i) => !gmOf(i)).slice(0, MAX_FIRED_PER_ADVANCE);
+  const gm = items.filter(gmOf).slice(0, MAX_FIRED_PER_ADVANCE);
+  const picked = [...open, ...gm];
   const fire = picked.flatMap((i) => ("c" in i ? [i.c] : [])).sort(byDue);
-  const fired = new Set(fire.map((c) => c.id));
+  const count = new Map<string, number>();
+  for (const c of fire) count.set(c.id, (count.get(c.id) ?? 0) + 1);
   return {
     fire,
-    keep: pending.filter((c) => !fired.has(c.id)),
+    keep: pending.flatMap((c) => {
+      const left = afterFiring(c, count.get(c.id) ?? 0);
+      return left ? [left] : [];
+    }),
     deferred: {
-      open: Math.max(0, open.length - MAX_FIRED_PER_ADVANCE),
-      gm: Math.max(0, gm.length - MAX_FIRED_PER_ADVANCE),
+      open: Math.max(0, totals.open - open.length),
+      gm: Math.max(0, totals.gm - gm.length),
     },
     tick: new Set(picked.flatMap((i) => ("k" in i ? [i.k.id] : []))),
   };
@@ -110,6 +168,8 @@ export const staying =
 
 export interface Fired {
   readonly id: string;
+  /** Which occurrence of a recurring consequence this was, from 1; absent on a one-off. */
+  readonly n?: number;
   readonly text: string;
   readonly gm: boolean;
   readonly due: number;
@@ -179,7 +239,7 @@ export function fireConsequences(
   for (const c of fire) {
     const firedAt = Math.max(c.due, start);
     const { place, witnesses } = witnessesAt(c, firedAt, world);
-    const about: Ref = { kind: "event", id: `${ev}.${c.id}` };
+    const about: Ref = { kind: "event", id: `${ev}.${firedKey(c)}` };
     for (const holder of witnesses) {
       const claim: Claim = {
         id: claimId(ev, holder, about),
@@ -200,11 +260,12 @@ export function fireConsequences(
     session = appendSessionLine(
       session ?? world.session,
       ctx.today,
-      `- ${c.text} <!-- ${ev} ${c.id} -->`,
+      `- ${c.text} <!-- ${ev} ${firedKey(c)} -->`,
       c.gm,
     );
     fired.push({
       id: c.id,
+      ...(c.n === undefined ? {} : { n: c.n }),
       text: c.text,
       gm: c.gm,
       due: c.due,

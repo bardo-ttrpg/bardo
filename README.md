@@ -99,7 +99,9 @@ Your agent tells the story. Bardo takes care of everything else:
 
 - A world clock and an optional calendar of your own (months, weekdays, hours in a day).
 - Places with exits and travel times; moving and travelling by the shortest route run the clock, with travel modes such as on foot or on horseback.
-- Planned events that happen when their time comes, witnessed by whoever is there.
+- Planned events that happen when their time comes, witnessed by whoever is there, once or again and again (every market day, until midsummer, three times).
+- Long jumps in time: years pass in one step (`bardo time advance 400d`, or `--until` a date), everything planned on the way happens in order, and one undo takes it all back.
+- Room for a region or a small kingdom: up to 10,000 characters, places and things, with an index so commands stay quick.
 - Each day's weather, festivals, market prices and news from places the party has been.
 - NPCs with daily routines, so they are where they should be at any hour.
 - A world pack of names, terrains, goods, weather, festivals, eras and calendar words, adapted to any genre; built-in packs to start from.

@@ -30,6 +30,7 @@ import type { HeldChange } from "../log/heldChanges.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf, isStoryEvent } from "../log/registry.ts";
 import { BOND_PREFIX } from "../playerView/bonds.ts";
+import { firedKey } from "../playerView/reply.ts";
 import { stripGmOnly } from "../secrets.ts";
 import type { EngineState } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
@@ -410,7 +411,7 @@ function sightOf(
     ...(taught.learned.length ? { learned: taught.learned } : {}),
     ...(taught.forgets.length ? { forgets: taught.forgets } : {}),
     ...(fight === null ? {} : { fight }),
-    ...(fired.length ? { fired: fired.map((f) => f.id) } : {}),
+    ...(fired.length ? { fired: fired.map(firedKey) } : {}),
   };
 }
 

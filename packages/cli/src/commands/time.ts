@@ -7,6 +7,7 @@ import {
   decideTimeAdvance,
   defaultEngine,
   type EndedView,
+  FIRED_SHOWN,
   type FiredView,
   parseEngine,
   type ScheduledView,
@@ -38,11 +39,22 @@ import {
   worldLineText,
 } from "./worldLines.ts";
 
-export const firedLines = (f: FiredView) =>
-  f.fired.map(
+/**
+ * One line per consequence that fired; past FIRED_SHOWN of them (a long jump), the first ones
+ * and a count of the rest, which --json and bardo history list in full.
+ */
+export const firedLines = (f: FiredView) => {
+  const lines = f.fired.map(
     (x) =>
-      `Fired ${x.id}${"gm" in x && x.gm ? " [GM only]" : ""}${x.place ? ` at ${x.place.name}` : ""}: ${x.text} Witnesses: ${x.witnesses.map((w) => w.name).join(", ") || "none"}.`,
+      `Fired ${x.id}${"n" in x && typeof x.n === "number" ? ` (time ${x.n})` : ""}${"gm" in x && x.gm ? " [GM only]" : ""}${x.place ? ` at ${x.place.name}` : ""}: ${x.text} Witnesses: ${x.witnesses.map((w) => w.name).join(", ") || "none"}.`,
   );
+  return lines.length > FIRED_SHOWN
+    ? [
+        ...lines.slice(0, FIRED_SHOWN),
+        `...and ${lines.length - FIRED_SHOWN} more fired (${lines.length} in all): --json or bardo history lists every one.`,
+      ]
+    : lines;
+};
 
 /**
  * The --gm-reply flag of a command that moves the clock: its reply in the GM view, which also
@@ -111,7 +123,16 @@ const timeAdvance = Command.make(
   "advance",
   {
     duration: Argument.String("duration").pipe(
-      Argument.withDescription("How long: 30m, 2h, 3d, 1d4h"),
+      Argument.withDescription(
+        "How long: 30m, 2h, 3d, 1d4h (up to 3650 days, one event)",
+      ),
+      Argument.optional,
+    ),
+    until: Flag.String("until").pipe(
+      Flag.withDescription(
+        "Instead of a duration: run the clock to a date (14 Sowing year 413 08:00, or day 40) or to when a pending consequence (c3) next fires",
+      ),
+      Flag.optional,
     ),
     reason: Flag.String("reason").pipe(
       Flag.withDescription("What fills the time"),
@@ -129,7 +150,11 @@ const timeAdvance = Command.make(
         const { calendar, warnings } = yield* calendarOf(store);
         const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
           decideTimeAdvance(
-            { duration: input.duration, reason: opt(input.reason) },
+            {
+              duration: opt(input.duration),
+              until: opt(input.until),
+              reason: opt(input.reason),
+            },
             { config, entities: map, calendar, knowledge, session },
             ctx,
           ),
@@ -199,6 +224,22 @@ const timeSchedule = Command.make(
       Flag.withDescription("Cancel the pending consequence with this id"),
       Flag.optional,
     ),
+    every: Flag.String("every").pipe(
+      Flag.withDescription(
+        "It happens again every this long after --in (30m, 2h, 3d, 1d4h); each time fires as a one-off would",
+      ),
+      Flag.optional,
+    ),
+    until: Flag.String("until").pipe(
+      Flag.withDescription(
+        "With --every: the last date it may happen (14 Sowing year 413, or day 40)",
+      ),
+      Flag.optional,
+    ),
+    count: Flag.Int("count").pipe(
+      Flag.withDescription("With --every: how many times it happens in all"),
+      Flag.optional,
+    ),
   },
   (input) =>
     guarded((input.list || opt(input.cancel) !== null) && input.gm, (view) =>
@@ -206,6 +247,17 @@ const timeSchedule = Command.make(
         const text = opt(input.text);
         const cancel = opt(input.cancel);
         const when = opt(input.in);
+        const every = opt(input.every);
+        const until = opt(input.until);
+        const count = opt(input.count);
+        if (
+          (input.list || cancel !== null) &&
+          (every !== null || until !== null || count !== null)
+        )
+          return yield* bardoError(
+            "USAGE",
+            "--every, --until and --count go with a new consequence, not with --list or --cancel.",
+          );
         if (input.list && (text !== null || cancel !== null || when !== null))
           return yield* bardoError(
             "USAGE",
@@ -239,7 +291,7 @@ const timeSchedule = Command.make(
               d.pending
                 .map(
                   (c) =>
-                    `${c.id} in ${c.in} (${c.due.text})${c.at ? ` at ${c.at.name}` : ""}${c.gm ? " [GM only]" : ""}: ${c.text}`,
+                    `${c.id} in ${c.in} (${c.due.text})${"repeatplan" in c && c.repeatplan ? `, then ${c.repeatplan}` : ""}${c.at ? ` at ${c.at.name}` : ""}${c.gm ? " [GM only]" : ""}: ${c.text}`,
                 )
                 .join("\n") || "Nothing is scheduled.",
           } satisfies Shown<typeof data>);
@@ -263,7 +315,15 @@ const timeSchedule = Command.make(
         const { map } = yield* store.entities;
         const r = yield* store.commit((ctx) =>
           decideSchedule(
-            { text, in: when, at: opt(input.at), gm: input.gm },
+            {
+              text,
+              in: when,
+              at: opt(input.at),
+              gm: input.gm,
+              every,
+              until,
+              count,
+            },
             { entities: map, calendar },
             ctx,
           ),
@@ -274,7 +334,7 @@ const timeSchedule = Command.make(
           data: scheduledView(r.plan.output, lens),
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
-            `Scheduled ${d.id}${d.gm ? " (GM only)" : ""} in ${d.in} (${d.due.text})${d.at ? ` at ${d.at.name}` : ""}.${d.gm ? GM_SCHEDULED : ""}`,
+            `Scheduled ${d.id}${d.gm ? " (GM only)" : ""} in ${d.in} (${d.due.text})${d.repeatplan ? `, then ${d.repeatplan}` : ""}${d.at ? ` at ${d.at.name}` : ""}.${d.gm ? GM_SCHEDULED : ""}`,
         } satisfies Shown<ScheduledView>);
       }),
     ),
