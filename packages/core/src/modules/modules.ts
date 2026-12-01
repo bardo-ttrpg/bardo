@@ -187,7 +187,13 @@ export const MODULES: readonly ModuleSpec[] = [
     name: "World",
     goodFor:
       "A generated, living backdrop: seeded regions and settlements, the world pack's words, weather, festivals, prices and news, and daily routines made for NPCs (a routine an NPC has keeps moving it with the module off).",
-    commands: ["world", "world seed", "world pack", "world routine"],
+    commands: [
+      "world",
+      "world seed",
+      "world pack",
+      "world routine",
+      "world npc",
+    ],
     events: ["world/*"],
     views: ["scene: the world line", "time: the world line", "world"],
     guide: "world",
@@ -197,6 +203,8 @@ export const MODULES: readonly ModuleSpec[] = [
       "NO_WORLD",
       "PACK_IN_USE",
       "NO_ROUTINE",
+      "NO_REALM",
+      "UNKNOWN_REALM",
     ],
     words: words(
       "world weather festival prices good price travelpercent date season moon nextfestival",

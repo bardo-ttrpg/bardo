@@ -553,13 +553,20 @@ export function decideTravel(
       to: input.to,
       by: input.by,
       factor,
-      legs: legs.map((l) => ({
-        from: l.from,
-        to: l.to,
-        minutes: l.minutes,
-        scaled: l.scaled,
-        reach: l.reach,
-      })),
+      legs: legs.map((l) => {
+        // the kind of way the leg took, when its exit names one (a deep world's seed writes it)
+        const kind = world.entities
+          .get(l.from)
+          ?.header.exits.find((x) => x.to === l.to)?.kind;
+        return {
+          from: l.from,
+          to: l.to,
+          minutes: l.minutes,
+          scaled: l.scaled,
+          reach: l.reach,
+          ...(kind === undefined ? {} : { kind }),
+        };
+      }),
       minutes: total,
       ...passedData(total, leave, world.calendar),
       witnesses: [...ids],

@@ -108,6 +108,13 @@ export interface AssertConfig {
    * and the script's goals were played.
    */
   readonly players?: boolean;
+  /**
+   * M17: a deep world. The party crossed a border between two polities and met one of a faith's
+   * clergy whose feast is on the calendar; a travel under the built-in pack named here took a
+   * way of its jump kind (that world may be undone since); the world is what its seed and pack
+   * make.
+   */
+  readonly deepWorld?: { readonly starfaring: string };
 }
 
 export interface Script {
@@ -148,6 +155,7 @@ const ASSERT_KEYS = new Set([
   "storyCovered",
   "people",
   "players",
+  "deepWorld",
 ]);
 
 /** Checks the shape of a parsed script; returns the problems found. */

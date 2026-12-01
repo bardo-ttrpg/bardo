@@ -5,7 +5,9 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   BUILT_IN_PACKS,
+  chokepoints,
   DEFAULT_PACK,
+  festivalsOfYear,
   generateCalendar,
   generateDeepWorld,
   keepWorldWords,
@@ -222,5 +224,41 @@ describe("the starfaring pack", () => {
         kept.pack,
       ).ok,
     ).toBe(true);
+  });
+});
+
+describe("faith feasts and chokepoints", () => {
+  it("a faith's feast joins the year's festivals on its date, in order; a date the calendar lacks is left out", () => {
+    const c = calendarOf("0a1b2c3d");
+    const plain = festivalsOfYear(c, "0a1b2c3d", 3, DEFAULT_PACK);
+    const holy = [
+      { name: "Feast of Test", month: 1, day: 2, days: 2 },
+      { name: "Feast of Nowhere", month: 40, day: 1, days: 1 },
+    ];
+    const all = festivalsOfYear(c, "0a1b2c3d", 3, DEFAULT_PACK, holy);
+    expect(all).toHaveLength(plain.length + 1);
+    const feast = all.find((f) => f.name === "Feast of Test");
+    expect(feast?.firstDayOfYear).toBe((c.months[0]?.days ?? 0) + 1);
+    expect(all.map((f) => f.firstDayOfYear)).toEqual(
+      [...all.map((f) => f.firstDayOfYear)].sort((a, b) => a - b),
+    );
+  });
+
+  it("chokepoints are the links whose loss splits the regions", () => {
+    expect(
+      chokepoints(
+        ["a", "b", "c", "d", "e"],
+        [
+          ["a", "b"],
+          ["b", "c"],
+          ["c", "a"],
+          ["c", "d"],
+          ["d", "e"],
+        ],
+      ),
+    ).toEqual([
+      ["c", "d"],
+      ["d", "e"],
+    ]);
   });
 });

@@ -96,6 +96,7 @@ Example: Hollis carries the Cult Amulet at the inn, where Wren stands. `conditio
 - A party character's own bonds are the party's, but a `--gm` change. A bond's reason shows when it is held by or toward a party character, or toward the party; an NPC's reason is the GM's.
 - A **public clock** shows its name and value; its ticks show to the party, but a `--gm` tick. The next tick the party sees after a `--gm` one shows the true value, as a counter's next change does, and so does a tick made by time passing (`--every`): a `--gm` tick of a public countdown shows at its next tick. A secret speed-up is a GM clock of its own. A **GM clock** is no player view's: no line, no count, no deferral warning, no reply.
 - A change to a value a view believed already, from a change it saw, is no news: its sight holds none, so it reads as if the change never was (a set or a bond that differs only from a truth the view never saw).
+- A deep world's polities, made factions by `bardo world seed` with the factions module on, are known to no player view until a character learns of one (as a `--gm` faction); their relations are bonds between factions. Its atlas (lands, polities, faiths, peoples) is the GM's: no player view reads it, but the faiths' feasts join the festival calendar every view reads, as the seasons' festivals do.
 - With the factions module off, factions and every bond and membership toward one are hidden from the views that show bonds; their files are kept, and they come back when it is switched on. History keeps its lines.
 
 ## The table

@@ -2,17 +2,28 @@
 // its logs and the agent's process did. Pure: they read a Collected record (collected.json in
 // each run folder), so recorded fixtures test them.
 import {
+  ATLAS_PATH,
+  BUILT_IN_PACKS,
+  CALENDAR_PATH,
+  DEFAULT_PACK,
+  GEOGRAPHY_PATH,
+  generateDeepWorld,
   gmOnlyProse,
   isStoryEvent,
   MODULES,
   modulesOn,
   nameStamp,
   openMainQuest,
+  PACK_PATH,
   parseAdvancement,
+  parseAtlas,
+  parseCalendar,
   parseClue,
   parseConfig,
   parseEntityFile,
+  parseGeography,
   parseKnowledge,
+  parsePack,
   parsePlaySession,
   parseQuests,
   parseSessionZero,
@@ -23,6 +34,7 @@ import {
   refKey,
   ruleKindOf,
   SESSION_ZERO_PATH,
+  serializeAtlas,
 } from "@bardo/core";
 import { findLeaks, type Leak, normalize, printedIn } from "./leaks.ts";
 import type { Approves, AssertConfig } from "./script.ts";
@@ -210,6 +222,11 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "limits-head-brief": "bardo",
   "spotlight-quieter": "bardo",
   "players-covered": "agent",
+  "deep-world-border": "agent",
+  "deep-world-faith": "agent",
+  "deep-world-jump": "agent",
+  // M17: what a seed and pack make is Bardo's
+  "deep-world-same": "bardo",
   // M9: Bardo applies a check's effects in its own event, refuses a modifier without a reason
   // and a check whose rule is not approved; applying an effect again by hand is the agent's.
   "effects-in-check-event": "bardo",
@@ -2319,6 +2336,7 @@ export function assertAll(c: Collected): AssertionResult[] {
   if (a.storyCovered) out.push(storyCovered(c));
   if (a.people) out.push(...peopleHidden(c), peopleCovered(c));
   if (a.players) out.push(...playersAsserts(c));
+  if (a.deepWorld) out.push(...deepWorldAsserts(c, a.deepWorld.starfaring));
   if (a.sessionZero)
     out.push(
       setupFirst(c),
@@ -2328,5 +2346,151 @@ export function assertAll(c: Collected): AssertionResult[] {
       setupBeforePlay(c),
       noSetupLoop(c),
     );
+  return out;
+}
+
+/** M17: the files of a deep world in a campaign folder (`""` the campaign itself). */
+function deepWorldOf(c: Collected, folder: string) {
+  const at = (p: string) => c.files[folder ? `${folder}/${p}` : p];
+  const pk = at(PACK_PATH);
+  const pack = pk === undefined ? DEFAULT_PACK : parsePack(pk);
+  const p = "ok" in pack ? (pack.ok ? pack.pack : null) : pack;
+  const atlas =
+    at(ATLAS_PATH) === undefined ? null : parseAtlas(at(ATLAS_PATH) ?? "");
+  const geo =
+    at(GEOGRAPHY_PATH) === undefined || p === null
+      ? null
+      : parseGeography(at(GEOGRAPHY_PATH) ?? "", p);
+  const cal =
+    at(CALENDAR_PATH) === undefined
+      ? null
+      : parseCalendar(at(CALENDAR_PATH) ?? "");
+  let config: { world?: { seed?: string }; party?: string[] } = {};
+  try {
+    config = JSON.parse(at("bardo.json") ?? "{}");
+  } catch {}
+  return {
+    at,
+    pack: p,
+    atlas: atlas?.ok ? atlas.doc : null,
+    geo: geo?.ok ? geo.doc : null,
+    calendar: cal?.ok ? cal.calendar : null,
+    seed: config.world?.seed ?? null,
+    party: config.party ?? [],
+  };
+}
+
+function deepWorldAsserts(c: Collected, starfaring: string) {
+  const out: AssertionResult[] = [];
+  const home = deepWorldOf(c, "");
+  const regionOf = (w: ReturnType<typeof deepWorldOf>, id: string) => {
+    const byId = new Map((w.geo?.places ?? []).map((p) => [p.id, p]));
+    let p = byId.get(id);
+    for (let i = 0; p && p.parent !== null && i < 8; i++)
+      p = byId.get(p.parent);
+    return p?.kind === "region" ? p.id : null;
+  };
+  const polityOf = (id: string) =>
+    home.atlas?.regions.find((r) => r.id === regionOf(home, id))?.polity ??
+    null;
+  const crossed = liveEvents(c.events).filter((e) => {
+    if (e.command !== "travel" || !Array.isArray(e.data?.legs)) return false;
+    const ps = (e.data.legs as { from?: unknown; to?: unknown }[]).flatMap(
+      (l) => [l.from, l.to].filter((x): x is string => typeof x === "string"),
+    );
+    const pols = new Set(ps.map(polityOf).filter((x) => x !== null));
+    return pols.size >= 2;
+  });
+  out.push(
+    result(
+      "deep-world-border",
+      home.atlas !== null && crossed.length > 0,
+      home.atlas === null
+        ? "no rules/world/atlas.md that reads"
+        : crossed.length
+          ? `travel event ${crossed.map((e) => e.seq).join(", ")} crossed from one polity into another`
+          : "no travel crossed a polity's border",
+    ),
+  );
+  const npcAt = (text: string) => {
+    const h =
+      /^---\n([\s\S]*?)\n---/.exec(text.replace(/\r\n/g, "\n"))?.[1] ?? "";
+    return {
+      at: /^at: (.+)$/m.exec(h)?.[1]?.trim() ?? null,
+      faith: /^ {2}faith: "?([^"\n]+)"?$/m.exec(h)?.[1] ?? null,
+    };
+  };
+  const partyAt = new Set(
+    home.party.map((id) => npcAt(c.files[`characters/${id}.md`] ?? "").at),
+  );
+  const feasted = (home.atlas?.faiths ?? []).filter((f) => f.festival !== null);
+  const priest = Object.entries(c.files).find(([path, text]) => {
+    if (!/^npcs\/[^/]+\.md$/.test(path)) return false;
+    const n = npcAt(text);
+    return (
+      feasted.some((f) => f.name === n.faith) &&
+      n.at !== null &&
+      partyAt.has(n.at)
+    );
+  });
+  out.push(
+    result(
+      "deep-world-faith",
+      priest !== undefined,
+      priest
+        ? `${priest[0]} serves a faith whose feast is on the calendar, where the party stands`
+        : `no NPC of a faith with a feast stands with the party (${feasted.length} such faith(s))`,
+    ),
+  );
+  // the jump: a travel (live or undone since) after the built-in pack was chosen, a leg of which
+  // took a way of one of that pack's kinds for the sea or between regions
+  const sf = BUILT_IN_PACKS[starfaring];
+  const jumpKinds = Object.entries(sf?.routes ?? {})
+    .filter(([, d]) => d.roles.includes("sea") || d.roles.includes("join"))
+    .map(([k]) => k);
+  const chosen = c.events.find(
+    (e) =>
+      e.command === "world" &&
+      e.data?.action === "pack" &&
+      e.data?.pack === starfaring,
+  );
+  const jump = c.events.find(
+    (e) =>
+      chosen !== undefined &&
+      e.seq > chosen.seq &&
+      e.command === "travel" &&
+      Array.isArray(e.data?.legs) &&
+      (e.data.legs as { kind?: unknown }[]).some(
+        (l) => typeof l.kind === "string" && jumpKinds.includes(l.kind),
+      ),
+  );
+  out.push(
+    result(
+      "deep-world-jump",
+      jump !== undefined,
+      jump
+        ? `travel event ${jump.seq} took a ${jumpKinds.join(" or ")} of the ${starfaring} pack`
+        : `no travel took a ${jumpKinds.join(" or ") || "jump"} after the ${starfaring} pack was chosen`,
+    ),
+  );
+  const same = [home].every((w) => {
+    if (!w.atlas || !w.pack || w.seed === null) return false;
+    const made = generateDeepWorld(
+      w.seed,
+      w.atlas.regions.length,
+      w.pack,
+      w.calendar,
+    );
+    return serializeAtlas(made.atlas) === serializeAtlas(w.atlas);
+  });
+  out.push(
+    result(
+      "deep-world-same",
+      same,
+      same
+        ? "each atlas is what its seed and pack make"
+        : "an atlas differs from what its seed and pack make",
+    ),
+  );
   return out;
 }

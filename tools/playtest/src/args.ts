@@ -25,6 +25,7 @@ export const SCRIPTS = [
   "story",
   "people",
   "players",
+  "deepworld",
 ] as const;
 export type ScriptName = (typeof SCRIPTS)[number];
 
@@ -97,7 +98,7 @@ export type Parsed =
   | { ok: true; options: Options }
   | { ok: false; help?: true; error: string };
 
-export const USAGE = `Usage: pnpm playtest --agent claude|codex|opencode|antigravity|grok|scripted --script core-10|rules-10|world-10|setup-24xx|session-zero|modules|tables|effects|story|people|players [--model <m>] [--runs N] [--turns N] [--timeout <seconds>]
+export const USAGE = `Usage: pnpm playtest --agent claude|codex|opencode|antigravity|grok|scripted --script core-10|rules-10|world-10|setup-24xx|session-zero|modules|tables|effects|story|people|players|deepworld [--model <m>] [--runs N] [--turns N] [--timeout <seconds>]
        pnpm playtest --matrix [--agents a,b] [--scripts s,t] [--runs N] [--turns N] [--timeout <seconds>] [--only-failed <matrix.json>]
        pnpm playtest --regrade <run-dir>...
 

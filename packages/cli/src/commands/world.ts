@@ -461,7 +461,7 @@ const realmLines = (r: RealmReport): string[] => [
   `Polities (${r.words.polity}):`,
   ...r.polities.map(
     (p) =>
-      `- ${p.name} [${p.id}]: seat ${p.seat.name}; ruler ${p.ruler.name}, ${p.ruler.title}${p.ruler.npc ? ` [${p.ruler.npc}]` : " (no NPC yet: bardo world npc " + p.id + ")"}${p.faith ? `; faith ${p.faith}` : ""}; regions ${p.regions.join(", ")}${p.relations.length ? `; ${p.relations.map((x) => `${x.attitude} toward ${x.with}`).join(", ")}` : ""}`,
+      `- ${p.name} [${p.id}]: seat ${p.seat.name}; ruler ${p.ruler.name}, ${p.ruler.title}${p.ruler.npc ? ` [${p.ruler.npc}]` : ` (no NPC yet: bardo world npc ${p.id})`}${p.faith ? `; faith ${p.faith}` : ""}; regions ${p.regions.join(", ")}${p.relations.length ? `; ${p.relations.map((x) => `${x.attitude} toward ${x.with}`).join(", ")}` : ""}`,
   ),
   `Faiths (${r.words.faith}):`,
   ...r.faiths.map(
