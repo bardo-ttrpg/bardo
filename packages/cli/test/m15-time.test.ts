@@ -255,6 +255,62 @@ describe("long jumps and recurring consequences", () => {
     expect(snapshot(dir)).toEqual(before);
   }, 120_000);
 
+  it("NI40 (m14 with m15): a downtime reads alike whether or not a fight runs far from the party; only a doer in the fight is refused", async () => {
+    const play = async (far: boolean) => {
+      const dir = campaign();
+      await ok(dir, "setup", "done");
+      await ok(dir, "module", "on", "downtime");
+      writeFileSync(
+        join(dir, "rules/rest.md"),
+        '---\nbardo: activity\nid: rest\nname: "Rest"\ncheck: notice\nevery: day\nresults:\n  - success: self skill +1\n---\n\nA quiet day.\n',
+      );
+      await ok(dir, "check", "--accept");
+      await ok(dir, "rules", "approve", "notice");
+      await ok(dir, "counter", "wren", "skill", "=0");
+      await ok(dir, "add", "npc", "Orla", "--id", "orla", "--at", "old-mill");
+      await ok(dir, "add", "npc", "Bram", "--id", "bram", "--at", "old-mill");
+      if (far) await ok(dir, "fight", "start", "orla", "bram");
+      return dir;
+    };
+    const norm = (t: string) =>
+      t
+        .replace(/"revision":\d+/g, "")
+        .replace(/\b(ev|r)-\d+/g, "#")
+        // the dice are their own: the rolls and what they gave
+        .replace(/notice [^"]*?\. Time passed/, "notice #. Time passed");
+    const reply = async (dir: string) =>
+      norm(
+        (
+          await bardoIn(
+            dir,
+            "downtime",
+            "wren",
+            "rest",
+            "--for",
+            "2d",
+            "--json",
+          )
+        ).stdout,
+      );
+    const a = await play(false);
+    const b = await play(true);
+    const ra = await reply(a);
+    expect(ra).toContain('"ok":true');
+    expect(await reply(b)).toBe(ra);
+    const inFight = await bardoIn(
+      b,
+      "downtime",
+      "orla",
+      "rest",
+      "--for",
+      "1d",
+      "--json",
+    );
+    expect((inFight.json?.error as { code?: string } | undefined)?.code).toBe(
+      "FIGHT_ACTIVE",
+    );
+  }, 90_000);
+
   it("a recurring schedule lists how it repeats; cancelling it ends every time to come", async () => {
     const dir = campaign();
     await ok(dir, "setup", "done");

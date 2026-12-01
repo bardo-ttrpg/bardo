@@ -216,7 +216,14 @@ export function decideDowntime(
       `Its bands: ${[...bands].join(", ") || "none"}.`,
     );
   const engine0 = engineOf(ctx);
-  if (engine0.fight)
+  // downtime is time away from a fight its doers are in; a fight elsewhere runs on as time passes,
+  // as with time advance, and never decides the reply: a far fight the party does not see must
+  // not show in it (review m15 NI40: FIGHT_ACTIVE for any fight told of a far one)
+  if (
+    engine0.fight?.order.some(
+      (c) => c.left === null && ids.includes(c.id),
+    )
+  )
     return refuse(
       "FIGHT_ACTIVE",
       "A fight is running: downtime is time away from it.",
