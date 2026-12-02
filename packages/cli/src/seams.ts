@@ -2,7 +2,7 @@
 declare const BARDO_PUBLISHED: true | undefined;
 
 /** The test seams a process may ask for; empty unless BARDO_TESTING=1 is also set. */
-export interface Seams {
+interface Seams {
   /** The commit step after which the process exits, or `render` to fail a command's text output. */
   readonly fault?: string;
   /** A shorter lock wait, in milliseconds. */

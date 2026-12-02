@@ -62,7 +62,7 @@ const growthRules = <R>(
   });
 
 /** The campaign's one advancement rule; null when it has none. A broken one is BAD_FILE. */
-export const advancementRule = (store: Store) =>
+const advancementRule = (store: Store) =>
   Effect.gen(function* () {
     const all = yield* growthRules<AdvancementRule>(
       store,
@@ -87,7 +87,7 @@ export const advancementRule = (store: Store) =>
   });
 
 /** A creation rule by id, or the campaign's only one; null when there is none. */
-export const creationRule = (store: Store, id: string | null) =>
+const creationRule = (store: Store, id: string | null) =>
   Effect.gen(function* () {
     const all = yield* growthRules<CreationRule>(
       store,

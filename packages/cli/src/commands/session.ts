@@ -275,7 +275,7 @@ const draftText = (d: SessionDraft) => {
 };
 
 /** The event a draft starts after: the running session's start, else the last session's end. */
-export const draftSince = (sessions: readonly PlaySession[]) => {
+const draftSince = (sessions: readonly PlaySession[]) => {
   const open = runningSession(sessions);
   if (open) return { since: open.start, no: open.no };
   const last = sessions.at(-1);

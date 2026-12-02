@@ -326,7 +326,7 @@ const questClose = Command.make(
 );
 
 /** The quests through the view's lens, and what the lens needs to see them. */
-export const questsInView = (
+const questsInView = (
   store: Store,
   input: { as: Option.Option<string>; gm: boolean },
 ) =>
@@ -354,7 +354,7 @@ export const questsInView = (
 const kindLabel = (v: QuestView) =>
   v.kind === "main" ? "main quest" : `${v.kind} quest`;
 
-export const questText = (v: QuestView) => {
+const questText = (v: QuestView) => {
   const out = [
     `${v.id} [${kindLabel(v)}, ${questStatusLabel(v.status)}] ${v.questTitle}`,
     `  Goal: ${v.questGoal}`,

@@ -36,7 +36,7 @@ import {
 import { cluesOf, threadsOf } from "./storyFiles.ts";
 
 /** The threads, clues and quests through the view's lens. */
-export const storyInView = (
+const storyInView = (
   store: Store,
   input: { as: Option.Option<string>; gm: boolean },
 ) =>

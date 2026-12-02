@@ -26,7 +26,7 @@ import {
 } from "./heldChanges.ts";
 import {
   conditionWords,
-  counterChangeText,
+  counterChangeWords,
   effectWords,
   endedWords,
 } from "./heldText.ts";
@@ -886,7 +886,7 @@ function advanceSeen(s: PlayerSummary<Data>): string | null {
     for (const c of advanceCounters(data)) {
       const before = s.counterBefore(id, c.key, c.before as number | null);
       parts.push(
-        counterChangeText(
+        counterChangeWords(
           c.key,
           before,
           typeof c.after === "number" ? c.after : 0,

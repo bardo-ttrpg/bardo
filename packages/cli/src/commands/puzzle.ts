@@ -44,7 +44,7 @@ import {
   waitsForSetup,
 } from "./shared.ts";
 
-export const PUZZLES = "puzzles";
+const PUZZLES = "puzzles";
 
 const onGmPuzzle = Flag.Boolean("gm").pipe(
   Flag.withDescription(

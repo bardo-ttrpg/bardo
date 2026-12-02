@@ -14,7 +14,7 @@ import {
 import { type Refusal, refuse } from "../errors.ts";
 import type { FactChange } from "../log/factChanges.ts";
 import { changeText } from "../log/factChanges.ts";
-import { counterChangeText, isSecretCounter } from "../log/heldText.ts";
+import { counterChangeWords, isSecretCounter } from "../log/heldText.ts";
 import {
   ABILITY_PREFIX,
   type AdvancementRule,
@@ -270,7 +270,7 @@ export function decideAdvance(
   const secretLevel = isSecretCounter(h, rule.level);
   const parts = [
     ...changed.map((c) =>
-      counterChangeText(c.name, c.before, c.after, c.secret === true),
+      counterChangeWords(c.name, c.before, c.after, c.secret === true),
     ),
     ...changes.map((c) =>
       c.secret

@@ -6,7 +6,7 @@ import { isRecord } from "../guards.ts";
  * an NPC's or a thing's counter only by how much it changed and the dice, never its values; a
  * secret counter only that it changed.
  */
-export interface HeldWords {
+interface HeldWords {
   readonly name: (id: string) => string;
   /** What the player views believed a party character's counter held before this event; `truth` when they knew of no --gm change. */
   readonly counterBefore: (
@@ -37,7 +37,7 @@ export const isSecretCounter = (
 ) => Object.hasOwn(h.secret, name);
 
 /** A counter changed by hand or by a level, in words: a secret counter only that it changed. */
-export const counterChangeText = (
+export const counterChangeWords = (
   key: string,
   before: number | null,
   after: number,
@@ -48,7 +48,7 @@ export const counterChangeText = (
     : `${key} ${before === null ? "set" : before} to ${after}`;
 
 /** One applied counter change as a player view words it; `before` is what the party believed. */
-export function counterWords(
+function counterWords(
   a: {
     readonly counter: string;
     readonly amount: number;

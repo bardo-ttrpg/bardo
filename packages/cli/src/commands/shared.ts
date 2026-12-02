@@ -20,10 +20,12 @@ import {
   parseEngine,
   parseRuleFile,
   type Rng,
+  type RollDraft,
   type RollLine,
   type RuleLookup,
   readCalendar,
   readLine,
+  rerollOf,
   rulePath,
   seenEventReply,
   seenFired,
@@ -480,7 +482,7 @@ export const partySightLog = (store: Store) =>
  * them without a reason it does not read while the GM gave one (`reasons`: the GM's own reasons
  * for the two rolls, the new one's as typed). Null: no repeat the party reads.
  */
-export const partyRerollOf = (
+const partyRerollOf = (
   store: Store,
   id: string,
   reasons: (of: string) => readonly (string | null)[],
@@ -505,9 +507,35 @@ export const partyRerollOf = (
   });
 
 /** The GM's reason for roll `id` in the dice log (null: none, or no such roll). */
-export const reasonOf = (dice: readonly DiceLine[], id: string) =>
+const reasonOf = (dice: readonly DiceLine[], id: string) =>
   dice.find((d): d is RollLine => d.type === "roll" && d.id === id)?.reason ??
   null;
+
+/**
+ * The roll that `draft`, committed at `seq`, repeats, as its reply reads it (ADR 0007): a GM-only
+ * roll as the GM's own output reads it, else as the party reads its sight log with this roll in
+ * it. `before`: the logs as they were before the commit.
+ */
+export const replyRerollOf = (
+  store: Store,
+  before: {
+    readonly dice: { readonly lines: readonly DiceLine[] };
+    readonly events: { readonly lines: readonly EventLine[] };
+  },
+  draft: RollDraft,
+  seq: number,
+) =>
+  Effect.gen(function* () {
+    if (draft.gm === true)
+      return rerollOf(before.dice.lines, before.events.lines, {
+        ...draft,
+        seq,
+      });
+    return yield* partyRerollOf(store, draft.id, (earlier) => [
+      draft.reason,
+      reasonOf(before.dice.lines, earlier),
+    ]);
+  });
 
 /** Whether the party's view saw an event, from its sight log (playerView/undo.ts seesEvent). */
 export const partyShows = (store: Store) =>

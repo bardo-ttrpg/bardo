@@ -10,7 +10,6 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@noble/hashes": "2.4.0",
-    "effect": "4.1.4"
+    "@noble/hashes": "2.4.0"
   }
 }

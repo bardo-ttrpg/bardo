@@ -46,7 +46,7 @@ const reputationOf = (v: PeopleView, id: string) =>
     .filter((b) => b.toward === PARTY_KEY || v.config.party.includes(b.toward));
 
 /** A faction as a view shows it: its members, reputation, other bonds; its profile in the GM's. */
-export const factionView = (v: PeopleView, id: string) => {
+const factionView = (v: PeopleView, id: string) => {
   const e = v.entities.get(id);
   if (e === undefined) return null;
   const shown = v.lens.display(id);

@@ -145,7 +145,7 @@ export function bardoInAfter(
 }
 
 /** How long one spawned bin may run in a test before it is killed: a hang fails, never waits. */
-export const SPAWN_TIMEOUT = 20_000;
+const SPAWN_TIMEOUT = 20_000;
 
 /**
  * spawnSync with a timeout: a synchronous spawn blocks the worker, so vitest's own timeout cannot

@@ -255,7 +255,7 @@ export function learnEventChanges(d: Data): HeldChange[] {
 }
 
 /** What arrivals let the party see (metOnArrival): each holder's conditions then, and who saw them. */
-export interface MetData {
+interface MetData {
   readonly holder: string;
   readonly conditions: readonly string[];
   readonly witnesses: readonly string[];

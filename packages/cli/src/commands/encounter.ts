@@ -21,7 +21,6 @@ import {
   parseEngine,
   placesAsBelieved,
   rerollBetween,
-  rerollOf,
   type TableAddOutput,
   TIMES_OF_DAY,
   tablePath,
@@ -41,8 +40,7 @@ import {
   guarded,
   many,
   opt,
-  partyRerollOf,
-  reasonOf,
+  replyRerollOf,
   requireModule,
   type Shown,
   waitsForSetup,
@@ -50,7 +48,7 @@ import {
 import { pickLines, tableFiles } from "./table.ts";
 import { loadWorld } from "./worldLines.ts";
 
-export const ENCOUNTERS = "encounters";
+const ENCOUNTERS = "encounters";
 
 /** The events no undo has taken back, and no undo itself. */
 const liveEvents = <
@@ -310,15 +308,7 @@ const encounterRoll = Command.make(
         const of =
           first === undefined
             ? null
-            : first.gm === true
-              ? rerollOf(before.dice.lines, before.events.lines, {
-                  ...first,
-                  seq: r.seq,
-                })
-              : yield* partyRerollOf(store, first.id, (earlier) => [
-                  first.reason,
-                  reasonOf(before.dice.lines, earlier),
-                ]);
+            : yield* replyRerollOf(store, before, first, r.seq);
         if (of && first)
           warnings.push({
             code: "REROLL",

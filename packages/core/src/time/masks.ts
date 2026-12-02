@@ -183,7 +183,7 @@ export function defeatIn(
 }
 
 /** One condition change in both worlds, and the hidden end a public change dropped (if any). */
-export interface ConditionStep {
+interface ConditionStep {
   readonly truth: Layer;
   readonly shown: Layer;
   readonly replaced: Layer["end"];

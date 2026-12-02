@@ -8,7 +8,7 @@ import type { Entity } from "../world.ts";
 import { inFight } from "./tracker.ts";
 
 /** What deciding whether a holder takes part in the running fight reads. */
-export interface RoundsWorld {
+interface RoundsWorld {
   readonly fight: Fight | null;
   readonly clock: number;
   readonly entities?: ReadonlyMap<string, Entity>;

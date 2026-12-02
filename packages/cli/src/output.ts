@@ -34,7 +34,7 @@ export const erased = <D>(
   render: (copy) => render(copy as D),
 });
 
-export const writeOut = (s: string) => {
+const writeOut = (s: string) => {
   process.stdout.write(s.endsWith("\n") ? s : `${s}\n`);
 };
 const writeErr = (s: string) => {
