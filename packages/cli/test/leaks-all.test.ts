@@ -28,6 +28,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dataRanges, lastNet } from "../src/boundary.ts";
 import { bardoBin, bardoIn, cleanup, copyExample, lines } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 const fresh = () => {
@@ -1953,73 +1954,79 @@ describe("M3: the world keeps every planted secret out of player views", () => {
     expect(data.date.nextFestival).not.toBeNull();
   });
 
-  it("world seed, world pack use and world routine, done and refused", async () => {
-    await both(["world", "seed"]); // nothing to fill
-    await both(["world", "seed", "--regions", "3"], { mutates: true });
-    await both(["world", "seed", "--seed", "00000000"], {
-      fails: "WORLD_CONFLICT",
-    });
-    await both(["world", "seed", "--join", "nowhere-at-all"], {
-      fails: "UNKNOWN_ENTITY",
-    });
-    await both(["world", "pack", "use", "neutral"], { mutates: true });
-    await both(["world", "pack", "use", "elvish"], { fails: "USAGE" });
-    await both(
-      [
-        "world",
-        "routine",
-        "hooded-pilgrim",
-        "--home",
-        "lantern-inn",
-        "--slot",
-        "08:00-18:00 silverbriar",
-      ],
-      { mutates: true, keep: true },
-    );
-    await both(
-      [
-        "world",
-        "routine",
-        "hooded-pilgrim",
-        "--home",
-        "lantern-inn",
-        "--slot",
-        "08:00-30:00 silverbriar",
-      ],
-      { fails: "BAD_ROUTINE" },
-    );
-    await both(["world", "routine", "wren", "--resume"], {
-      fails: "NOT_A_CHARACTER",
-    });
-    await both(
-      [
-        "move",
-        "hooded-pilgrim",
-        "--to",
-        "ford",
-        "--force",
-        "--reason",
-        "Slips away",
-      ],
-      {
+  it(
+    "world seed, world pack use and world routine, done and refused",
+    async () => {
+      await both(["world", "seed"]); // nothing to fill
+      await both(["world", "seed", "--regions", "3"], { mutates: true });
+      await both(["world", "seed", "--seed", "00000000"], {
+        fails: "WORLD_CONFLICT",
+      });
+      await both(["world", "seed", "--join", "nowhere-at-all"], {
+        fails: "UNKNOWN_ENTITY",
+      });
+      await both(["world", "pack", "use", "neutral"], { mutates: true });
+      await both(["world", "pack", "use", "elvish"], { fails: "USAGE" });
+      await both(
+        [
+          "world",
+          "routine",
+          "hooded-pilgrim",
+          "--home",
+          "lantern-inn",
+          "--slot",
+          "08:00-18:00 silverbriar",
+        ],
+        { mutates: true, keep: true },
+      );
+      await both(
+        [
+          "world",
+          "routine",
+          "hooded-pilgrim",
+          "--home",
+          "lantern-inn",
+          "--slot",
+          "08:00-30:00 silverbriar",
+        ],
+        { fails: "BAD_ROUTINE" },
+      );
+      await both(["world", "routine", "wren", "--resume"], {
+        fails: "NOT_A_CHARACTER",
+      });
+      await both(
+        [
+          "move",
+          "hooded-pilgrim",
+          "--to",
+          "ford",
+          "--force",
+          "--reason",
+          "Slips away",
+        ],
+        {
+          mutates: true,
+          keep: true,
+        },
+      );
+      await both(["scene"]);
+      await both(["fight", "start", "wren", "tamsin", "hooded-pilgrim"], {
+        fails: "NOT_HERE",
+      });
+      await both(["world", "routine", "hooded-pilgrim", "--resume"], {
         mutates: true,
         keep: true,
-      },
-    );
-    await both(["scene"]);
-    await both(["fight", "start", "wren", "tamsin", "hooded-pilgrim"], {
-      fails: "NOT_HERE",
-    });
-    await both(["world", "routine", "hooded-pilgrim", "--resume"], {
-      mutates: true,
-      keep: true,
-    });
-    await both(["world", "routine", "hooded-pilgrim", "--resume"], {
-      mutates: true,
-    });
-    await both(["history", "-n", "500"]);
-    await both(["check"]);
-  });
+      });
+      await both(["world", "routine", "hooded-pilgrim", "--resume"], {
+        mutates: true,
+      });
+      await both(["history", "-n", "500"]);
+      await both(["check"]);
+      // some 40 commands, world seeds among them: half a second alone, past the 5 s default
+      // on a loaded runner (CI run 46947375594)
+    },
+    30_000 * SLOW,
+  );
 
   it("every JSON key is a protocol word, and every fixed value is Bardo's own", () => {
     const keys = new Set<string>();
