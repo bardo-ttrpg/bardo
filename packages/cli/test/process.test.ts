@@ -10,7 +10,6 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   bardoBin,
@@ -254,9 +253,8 @@ describe("lock", () => {
     const sync = join(dir, "..");
     const ready = join(sync, "ready");
     const release = join(sync, "release");
-    const hook = fileURLToPath(
-      new URL("./fixtures/pause-rename.mjs", import.meta.url),
-    );
+    // a URL: node --import reads a Windows path (D:\...) as a URL with scheme d:
+    const hook = new URL("./fixtures/pause-rename.mjs", import.meta.url).href;
     const a = bardoBinAsync(
       dir,
       ["record", "RACE_A", "--json"],
@@ -325,9 +323,8 @@ describe("lock", () => {
         token: "dead",
       }),
     );
-    const hook = fileURLToPath(
-      new URL("./fixtures/pause-rm.mjs", import.meta.url),
-    );
+    // a URL: node --import reads a Windows path (D:\...) as a URL with scheme d:
+    const hook = new URL("./fixtures/pause-rm.mjs", import.meta.url).href;
     const a = bardoBinAsync(
       dir,
       ["roll", "1d6", "--reason", "A", "--json"],
