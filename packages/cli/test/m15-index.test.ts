@@ -3,7 +3,7 @@
 // commands and hand edits came before; a file whose stamp is the one its entry recorded is not
 // read at all.
 import { execFileSync } from "node:child_process";
-import fs, {
+import {
   cpSync,
   existsSync,
   readdirSync,
@@ -12,13 +12,12 @@ import fs, {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { plan, sha256Hex } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import fc from "fast-check";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openStore } from "../src/store.ts";
 import {
   bardoBin,
@@ -26,6 +25,7 @@ import {
   cleanup,
   copyExample,
   hasBin,
+  readsDuring,
   tempDir,
 } from "./helpers.ts";
 
@@ -377,35 +377,6 @@ describe("review m15 round 1", () => {
     expect(opened("places/ford.md")).toBeGreaterThanOrEqual(3);
   });
 });
-
-/** How often a command opened each path under `dir` to read it. */
-const open = fs.openSync;
-const reopen = (f: typeof open) => {
-  fs.openSync = f;
-  syncBuiltinESMExports();
-};
-afterEach(() => reopen(open));
-const readsDuring = async (dir: string, f: () => Promise<unknown>) => {
-  const counts = new Map<string, number>();
-  reopen(((p: fs.PathLike, flags?: fs.OpenMode, mode?: fs.Mode) => {
-    const at = String(p);
-    if (
-      typeof flags === "number" &&
-      (flags & (fs.constants.O_WRONLY | fs.constants.O_RDWR)) === 0 &&
-      at.startsWith(`${dir}/`)
-    ) {
-      const rel = at.slice(dir.length + 1);
-      counts.set(rel, (counts.get(rel) ?? 0) + 1);
-    }
-    return open(p, flags as fs.OpenMode, mode);
-  }) as typeof open);
-  try {
-    await f();
-  } finally {
-    reopen(open);
-  }
-  return (rel: string) => counts.get(rel) ?? 0;
-};
 
 describe.skipIf(!hasBin())(
   "a command stopped while it writes the index",

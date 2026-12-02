@@ -5,18 +5,20 @@ import {
   spawn,
   spawnSync,
 } from "node:child_process";
-import {
+import fs, {
   cpSync,
   existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
@@ -226,3 +228,37 @@ export const lines = (file: string) =>
 /** What `bardo setup answer <id>` needs after the id: the modules question names its modules (here all of them). */
 export const answerIds = (id: string): readonly string[] =>
   id === "modules" ? ["world", "calendar", "combat"] : [];
+
+/**
+ * How often `f` opened each file under the campaign `dir` to read it, by its path in the campaign.
+ * The store opens a file by its path under `dir` or by its resolved path, which differs where the
+ * temp folder is reached through a link (macOS's /var) or a short name (Windows). Counting
+ * nothing at all means the paths did not match, so it throws rather than pass on zeros.
+ */
+export const readsDuring = async (dir: string, f: () => Promise<unknown>) => {
+  const tops = [dir, realpathSync.native(dir)].map((d) => d + sep);
+  const counts = new Map<string, number>();
+  const open = fs.openSync;
+  fs.openSync = ((p: fs.PathLike, flags?: fs.OpenMode, mode?: fs.Mode) => {
+    const at = String(p);
+    const top = tops.find((t) => at.startsWith(t));
+    if (
+      top !== undefined &&
+      typeof flags === "number" &&
+      (flags & (fs.constants.O_WRONLY | fs.constants.O_RDWR)) === 0
+    ) {
+      const rel = at.slice(top.length).split(sep).join("/");
+      counts.set(rel, (counts.get(rel) ?? 0) + 1);
+    }
+    return open(p, flags as fs.OpenMode, mode);
+  }) as typeof open;
+  syncBuiltinESMExports();
+  try {
+    await f();
+  } finally {
+    fs.openSync = open;
+    syncBuiltinESMExports();
+  }
+  if (counts.size === 0) throw new Error(`no read under ${dir} was counted`);
+  return (rel: string) => counts.get(rel) ?? 0;
+};
