@@ -13,8 +13,6 @@ import {
   MATRIX_AGENTS,
   MATRIX_SCRIPTS,
   type MatrixArgs,
-  rulebookRefusal,
-  rulebookRefused,
   SCRIPTS,
   type ScriptName,
 } from "./args.ts";
@@ -33,8 +31,6 @@ export interface RunOutcome {
   readonly warnings?: readonly string[];
   /** Why the agent is unavailable; null otherwise. */
   readonly reason: string | null;
-  /** The run's reported cost in US dollars, when the agent reports one (Grok). */
-  readonly costUsd?: number;
 }
 
 export type RunOnce = (agent: Agent, script: ScriptName) => Promise<RunOutcome>;
@@ -61,8 +57,6 @@ export interface MatrixPlan {
   readonly onlyFailed: string | null;
   /** Agents that cannot run here at all, and why. */
   readonly missing: Readonly<Partial<Record<Agent, string>>>;
-  /** Cells never run: the private rulebook is not sent to that agent (see args.ts). */
-  readonly refused?: readonly Cell[];
 }
 
 export interface MatrixReport {
@@ -74,8 +68,6 @@ export interface MatrixReport {
   readonly cells: readonly CellReport[];
   /** Each agent that became unavailable, and where. */
   readonly unavailable: Readonly<Partial<Record<Agent, string>>>;
-  /** Cells the plan refused (see MatrixPlan). */
-  readonly refused?: readonly Cell[];
 }
 
 /**
@@ -140,7 +132,7 @@ export async function runMatrix(
   hooks: MatrixHooks = {},
 ): Promise<MatrixReport> {
   const t0 = Date.now();
-  const { missing, refused = [], ...settings } = plan;
+  const { missing, ...settings } = plan;
   const cells: CellReport[] = plan.cells.map((c) => ({
     ...c,
     result: "skipped",
@@ -156,7 +148,6 @@ export async function runMatrix(
     settings,
     cells: cells.map((c) => ({ ...c, runs: [...c.runs] })),
     unavailable: { ...unavailable },
-    refused,
   });
   const changed = () => hooks.onChange?.(report(false));
   const agents = [...new Set(plan.cells.map((c) => c.agent))];
@@ -216,7 +207,7 @@ export async function runMatrix(
 
 // -- unavailable: the usage limit, or a provider outage ---------------------------------
 
-/** The agents' usage-limit and rate-limit messages (Codex, Claude, OpenCode's providers). */
+/** The agents' usage-limit and rate-limit messages (Claude, OpenCode's providers). */
 const LIMIT =
   /usage limit|hit your (?:usage )?limit|limit reached|rate limit|quota exceeded|insufficient[_ ]quota/i;
 
@@ -309,8 +300,6 @@ export function planMatrix(
       scripts.map((script) => ({ agent, script })),
     );
   }
-  const refused = cells.filter((c) => rulebookRefused(c.agent, c.script));
-  cells = cells.filter((c) => !rulebookRefused(c.agent, c.script));
   const missing: Partial<Record<Agent, string>> = {};
   for (const { agent } of cells)
     if (agent !== "scripted" && !onPath.includes(agent))
@@ -323,7 +312,6 @@ export function planMatrix(
     timeoutSec: args.timeoutSec ?? s?.timeoutSec ?? 900,
     onlyFailed: args.onlyFailed,
     missing,
-    refused,
   };
 }
 
@@ -375,7 +363,6 @@ export function playOnce(
       failing,
       warnings,
       reason,
-      ...(r.costUsd === null ? {} : { costUsd: r.costUsd }),
     };
   };
 }
@@ -407,7 +394,7 @@ export function formatRun(cell: Cell, i: number, o: RunOutcome, at: Date) {
         : o.status === "unavailable"
           ? ` (${o.reason})`
           : "";
-  return `${time} ${cell.agent} ${cell.script} run ${i}: ${VERDICT[o.status]}${why}, ${duration(o.seconds)}${o.costUsd === undefined ? "" : `, reported cost $${o.costUsd}`}${o.runDir ? `, ${basename(o.runDir)}` : ""}`;
+  return `${time} ${cell.agent} ${cell.script} run ${i}: ${VERDICT[o.status]}${why}, ${duration(o.seconds)}${o.runDir ? `, ${basename(o.runDir)}` : ""}`;
 }
 
 const RESULT: Record<CellReport["result"], string> = {
@@ -445,10 +432,6 @@ export function formatSummary(m: MatrixReport, file: string): string[] {
   for (const [agent, why] of Object.entries(m.unavailable))
     lines.push(
       `${agent} unavailable: ${why}; its remaining cells were skipped`,
-    );
-  for (const c of m.refused ?? [])
-    lines.push(
-      `${c.agent} ${c.script}: not run: ${rulebookRefusal(c.agent, c.script).replace(/^.*?: /, "")}`,
     );
   for (const c of m.cells) {
     const at = c.runs.findIndex(leaked);

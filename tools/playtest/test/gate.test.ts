@@ -376,7 +376,7 @@ describe("turns-exit-0 splits by what the turn shows", () => {
       { exitCode: 1, error: "Model unavailable" },
       { exitCode: 1, texts: [], final: "" },
     ])
-      for (const agent of ["claude", "codex", "opencode"])
+      for (const agent of ["claude", "opencode"])
         expect(
           turns(broken(change, agent)),
           `${agent} ${JSON.stringify(change)}`,

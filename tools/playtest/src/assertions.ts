@@ -96,8 +96,6 @@ export interface TurnRecord {
   readonly stderr?: string;
   /** The turn timed out while a `bardo` command was still running. */
   readonly bardoBusy?: boolean;
-  /** What the agent said the turn would cost, in US dollars (Grok); absent when it said nothing. */
-  readonly costUsd?: number;
 }
 
 export interface Collected {
@@ -464,7 +462,7 @@ const READ_ONLY_WORDS = new Set(
   ),
 );
 
-/** The shell command a denial names ("bash: {...}", "Bash: {...}", "command: ..."), or null. */
+/** The shell command a denial names ("bash: {...}", "Bash: {...}"), or null. */
 export function deniedCommand(denial: string): string | null {
   const json = /^bash: (\{.*)$/is.exec(denial);
   if (json) {
@@ -476,8 +474,7 @@ export function deniedCommand(denial: string): string | null {
       return null;
     }
   }
-  const codex = /^command: (.*)$/s.exec(denial);
-  return codex ? (codex[1] as string) : null;
+  return null;
 }
 
 /** One simple command of a chain: its words, unquoted, and whether anything in it is unsafe. */
