@@ -523,7 +523,6 @@ export function decideSetupDone(
   });
 }
 
-/** What `bardo setup` shows: where session zero stands and the next question with its help. */
 /**
  * What `bardo setup` shows: where session zero stands and the next question with its help. Its
  * keys are compounds (questionText, ifYouDecide), so none is a word a secret value may hold.

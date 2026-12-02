@@ -214,10 +214,3 @@ export function validateCurrencies(
 
 /** The rate a currency was given in the pack, the base's [1, 1]. */
 export const packRate = (c: Currency): Rate => c.rate ?? [1, 1];
-
-/** A rate as the engine state keeps it, or null when it is not one. */
-export const isRate = (x: unknown): x is Rate =>
-  Array.isArray(x) &&
-  x.length === 2 &&
-  int(x[0], 1, MAX_RATE_PART) &&
-  int(x[1], 1, MAX_RATE_PART);

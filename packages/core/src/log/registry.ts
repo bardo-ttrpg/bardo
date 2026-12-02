@@ -348,11 +348,6 @@ function movedSeen(s: PlayerSummary<Data>): string | StandIn | null {
 /** Whether any of these people is one of the party's characters: an event about the party. */
 const aboutParty = (s: PlayerSummary<unknown>, ...ids: unknown[]) =>
   ids.some((id) => typeof id === "string" && s.lens.party.includes(id));
-/**
- * A line without the GM's `--reason`, when the event is about no party character: the reason is
- * the GM's note, never something those there perceive. The line names it as ` (<reason>)`, or
- * as `[forced: <reason>]` for story fiat, which reads `[forced]`, as a forced give does.
- */
 /** An exit's change as a view reads it: `The way from The Inn now leads to The Mill (20 min, trail)`. */
 const exitSeen = (s: PlayerSummary<Data>) => {
   const name = nameIn(s);

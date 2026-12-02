@@ -1,6 +1,5 @@
 import { isRefusal, madeIdTaken, type Refusal, refuse } from "../errors.ts";
-import { claimId } from "../knowledge/claimsFromEvents.ts";
-import { type Claim, eventId } from "../knowledge/knowledge.ts";
+import { type Claim, claimId, eventId } from "../knowledge/knowledge.ts";
 import type { EngineState } from "../state.ts";
 import type { Quest } from "../story/quests.ts";
 import {

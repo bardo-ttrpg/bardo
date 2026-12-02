@@ -29,7 +29,6 @@ export const ENTITY_KINDS: readonly EntityKind[] = [
   "faction",
 ];
 
-/** What kind of way an exit is: how fast it goes, and how much the weather slows it (travel/leg.ts). */
 /** A kind of way: a route kind of the world pack (world/structure.ts); road, trail and river are the fantasy pack's. */
 export type WayKind = string;
 export const WAY_KINDS: readonly WayKind[] = ["road", "trail", "river"];

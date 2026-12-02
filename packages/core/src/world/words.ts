@@ -18,12 +18,3 @@ export function signText(kind: string, good: string, pack: WorldPack): string {
           : pack.signs.other;
   return t.replace("{good}", good);
 }
-
-export const MAX_SIGN_CHARS = 160;
-export const clipSign = (line: string): string => {
-  if (line.length <= MAX_SIGN_CHARS) return line;
-  const cut = line.slice(0, MAX_SIGN_CHARS);
-  // Never end on half of a surrogate pair (an emoji cut in two).
-  const last = cut.charCodeAt(cut.length - 1);
-  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
-};

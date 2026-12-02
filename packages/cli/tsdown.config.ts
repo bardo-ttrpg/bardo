@@ -30,17 +30,18 @@ const thirdPartyLicenses: Rolldown.Plugin = {
       type: "asset",
       fileName: "THIRD_PARTY_LICENSES",
       source: [
-        "# Third-party licences\n\nbardo.mjs bundles these packages. Their licence notices follow.\n",
+        "# Third-party licences\n\nThe bardo bin bundles these packages. Their licence notices follow.\n",
         ...[...notices.keys()].sort().map((k) => notices.get(k)),
       ].join("\n"),
     });
   },
 };
 
-// One self-contained ESM file: @bardo/core, effect and the Node platform layer are bundled,
-// so the published package has no runtime dependencies.
+// @bardo/core, effect and the Node platform layer are bundled into dist/main.mjs, so the published
+// package has no runtime dependencies. The bin, dist/bardo.mjs, turns on Node's compile cache
+// before it imports main.mjs: a module compiled before that call is not cached.
 export default defineConfig({
-  entry: { bardo: "src/main.ts" },
+  entry: { bardo: "src/bin.ts" },
   format: "esm",
   platform: "node",
   target: "node22",
@@ -50,5 +51,6 @@ export default defineConfig({
   deps: { alwaysBundle: [/.*/], onlyBundle: false },
   dts: false,
   clean: true,
+  hash: false,
   plugins: [thirdPartyLicenses],
 });

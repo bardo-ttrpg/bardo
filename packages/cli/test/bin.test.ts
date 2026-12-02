@@ -1,6 +1,7 @@
 // Runs the built bin (pnpm build first; `pnpm check` does). The help snapshot fails when an
 // effect/cli upgrade changes what users and agents see, so API drift is noticed.
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import module from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +31,32 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
     expect(out.status).toBe(0);
     expect(out.stdout.trim()).toBe(`bardo v${pkg.version}`);
   });
+
+  it.skipIf(!("enableCompileCache" in module))(
+    "keeps Node's compile cache, so the next start is faster",
+    () => {
+      const tmp = mkdtempSync(join(tmpdir(), "bardo-cache-"));
+      try {
+        const env: NodeJS.ProcessEnv = {
+          ...process.env,
+          TMPDIR: tmp,
+          TMP: tmp,
+          TEMP: tmp,
+        };
+        delete env.NODE_COMPILE_CACHE;
+        delete env.NODE_DISABLE_COMPILE_CACHE;
+        const out = spawnBounded(process.execPath, [bin, "--version"], { env });
+        expect(out.status, out.stderr).toBe(0);
+        const cached = readdirSync(join(tmp, "node-compile-cache"), {
+          recursive: true,
+          withFileTypes: true,
+        }).filter((e) => e.isFile());
+        expect(cached.length).toBeGreaterThan(0);
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("keeps a stable help text", () => {
     const out = run("--help");

@@ -341,10 +341,6 @@ export const beliefsBefore = (store: Store, lens: Lens, seq: number) =>
     };
   });
 
-/**
- * Whether the party's view shows each event (rerollView): what a player view judges "something
- * happened" by. Without a party lens it shows none, so nothing hidden can part or count.
- */
 /** The party's sight of event `seq`, as stored with it; null when it saw nothing of it. */
 export const partySightOf = (store: Store, seq: number) =>
   Effect.gen(function* () {

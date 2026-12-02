@@ -62,6 +62,7 @@ describe("the published package", () => {
       "README.md",
       "dist/THIRD_PARTY_LICENSES",
       "dist/bardo.mjs",
+      "dist/main.mjs",
       "package.json",
       "skills/bardo-gm/SKILL.md",
     ]);

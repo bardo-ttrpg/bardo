@@ -1,4 +1,3 @@
-import type { CampaignConfig } from "../campaign/config.ts";
 import {
   type EntityHeader,
   isManagedKey,
@@ -8,9 +7,9 @@ import {
   validKey,
 } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
+  claimId,
   eventId,
   nameStamp,
   type Ref,
@@ -629,10 +628,6 @@ export function setView(
   };
 }
 export type SetView = ReturnType<typeof setView>;
-
-/** Whether a set or a give is character creation in setup: on a party character. */
-export const isPartyCharacter = (config: CampaignConfig, id: unknown) =>
-  typeof id === "string" && config.party.includes(id);
 
 /**
  * What the setup gate reads of a set beside its holder: the one who carries a thing, through any

@@ -294,12 +294,6 @@ export const isUnder = (top: string, p: string) =>
   p === top || p.startsWith(top.endsWith(sep) ? top : top + sep);
 
 /**
- * Reads at most `cap + 1` bytes of the regular file at `abs`; with `prefix` false, a file whose
- * size is already over `cap` is not read at all (`over`, with no bytes). Anything that is not a
- * regular file (a folder, a pipe, a device) is `not-file` and is checked before opening, then
- * again on the opened descriptor.
- */
-/**
  * A file's stamp, taken without following a link: null when nothing is there, "other" for a link
  * or anything but a regular file, whose stamp says nothing of what it leads to.
  */
@@ -319,6 +313,12 @@ export function stampOf(abs: string): FileStamp | "other" | null {
   }
 }
 
+/**
+ * Reads at most `cap + 1` bytes of the regular file at `abs`; with `prefix` false, a file whose
+ * size is already over `cap` is not read at all (`over`, with no bytes). Anything that is not a
+ * regular file (a folder, a pipe, a device) is `not-file` and is checked before opening, then
+ * again on the opened descriptor.
+ */
 export function readBounded(abs: string, cap: number, prefix = true): Bounded {
   try {
     if (!statSync(abs).isFile()) return { kind: "not-file" };

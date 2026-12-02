@@ -7,8 +7,12 @@ import {
   type WayKind,
 } from "../entity/entityFile.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
-import { claimId } from "../knowledge/claimsFromEvents.ts";
-import { type Claim, eventId, type Ref } from "../knowledge/knowledge.ts";
+import {
+  type Claim,
+  claimId,
+  eventId,
+  type Ref,
+} from "../knowledge/knowledge.ts";
 import { isModuleOn, moduleOffRefusal } from "../modules/enabled.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { peopleAt } from "../world/perception.ts";

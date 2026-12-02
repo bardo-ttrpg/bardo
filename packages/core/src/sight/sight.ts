@@ -240,10 +240,6 @@ export const outsideTokens = (text: string, f: (part: string) => string) =>
     .map((part, i) => (i % 2 === 1 ? part : f(part)))
     .join("");
 
-/** Text from outside Bardo, with anything that would read as a name token taken out. */
-export const withoutTokens = (text: string) =>
-  text.replaceAll(OPEN, "").replaceAll(CLOSE, "");
-
 const isName = (x: unknown): x is SightName =>
   isRecord(x) &&
   typeof x.id === "string" &&
