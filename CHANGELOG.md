@@ -2,6 +2,20 @@
 
 All notable changes to Bardo are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Bardo follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **`bardo world seed` with the calendar module off.** Seeding again refused `STALE` every time, the example campaign included, and its hint said to try again. It now reads the calendar file whether or not the module is on, and seeding again changes nothing.
+- **The campaign lock across sandboxes.** A `bardo` in a sandbox with its own process ids (bubblewrap, Flatpak) could take the lock from a `bardo` still running outside it. The lock now records the process-id namespace, and a lock from another one is taken over only after 10 minutes, as one from another computer is.
+- **`bardo init` in a folder that holds files.** It filled any folder, so a folder with its own `AGENTS.md` got no Game Master guide, and a home folder would put the guide in front of every agent session below it. It now refuses a folder that is not empty unless you pass `--here`.
+
+### Changed
+
+- **The package** holds the licence notices of the code bundled into the bin (`dist/THIRD_PARTY_LICENSES`) and the `bardo-gm` skill (`skills/bardo-gm`).
+- **Faster start.** The bin turns on Node's compile cache (Node 22.1 and later), which took about 35 ms off each command's start in our measurement (from about 128 ms to 93 ms for `bardo --version`).
+- **Docs.** The README says Bardo is released and works with any coding agent that can run commands, by each agent's documented conventions; installs with npm, pnpm or Bun; and links to the design records by full address, so the links work on npmjs.com.
+
 ## [1.0.0] – 2026-12-02
 
 The first release. Bardo is a local, file-based referee and memory for an AI Game Master. The agent narrates; Bardo calls no AI.
@@ -52,7 +66,7 @@ The first release. Bardo is a local, file-based referee and memory for an AI Gam
 - **Crash safety.** A change is journaled, so the next command finishes one that a crash interrupted. One command at a time holds the campaign lock.
 - **Machine output.** Every command takes `--json` and returns one JSON object, with stable error codes and exit codes.
 - **The `bardo-gm` agent skill**, generated from the same source as the campaign guide.
-- **A playtest harness** (`pnpm playtest`) that plays Claude Code, Codex, OpenCode or a scripted player through a game inside a sandbox and checks the result: no leaked secrets, no invented rolls, approvals respected. It is not published.
+- **A playtest harness** (`pnpm playtest`) that plays Claude Code, OpenCode or a scripted player through a game inside a sandbox and checks the result: no leaked secrets, no invented rolls, approvals respected. It is not published.
 - **Tests.** Unit and property tests, mutation testing (`pnpm mutate`) and coverage (`pnpm coverage`).
 - **Project docs and CI.** README, CONTRIBUTING, SECURITY, this changelog, funding links, and a CI workflow for Linux, macOS and Windows on Node 22 and 24.
 - **Releases from GitHub.** Pushing a `v<version>` tag on `main` publishes `@bardo-ttrpg/cli` through npm trusted publishing, after the full check; no npm token is stored. CONTRIBUTING says how to release.
