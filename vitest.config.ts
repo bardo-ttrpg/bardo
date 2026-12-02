@@ -12,9 +12,9 @@ export default defineConfig({
     // the noninterference properties' parts are checked together once they have all run
     globalSetup: ["packages/cli/test/noninterference/tallies.ts"],
     pool: "forks",
-    // Each test starts many bardo processes; more workers than cores (CI runners have 2 to 4)
+    // Each test starts many bardo processes; more workers than cores (CI runners have 3 or 4)
     // slows every test past its timeout.
-    maxWorkers: Math.max(1, Math.min(8, availableParallelism() - 1)),
+    maxWorkers: Math.min(8, availableParallelism()),
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**"],
