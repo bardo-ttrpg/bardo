@@ -3,7 +3,8 @@
   "modules": [
     "world",
     "factions",
-    "economy"
+    "economy",
+    "simulation"
   ],
   "name": "The Salt Road",
   "party": [

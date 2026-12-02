@@ -37,7 +37,11 @@ const errno = (e: unknown) =>
 
 export type { Cap } from "@bardo/core";
 
-/** The largest journal or undo image a command writes: 2,000 entity files of 64 KB, twice. */
+/**
+ * The largest journal, undo image or index shard Bardo reads: one command's writes, far above the
+ * largest command's (a deep world seed's step of 196 files, 22 regions at its 200-file cap,
+ * journals 296,693 bytes, measured with BARDO_TEST_FAULT=journal). A larger one is refused.
+ */
 export const MAX_JOURNAL_BYTES = 256 * MB;
 /**
  * The largest event or dice log Bardo reads: some 250,000 events, far beyond a campaign's play,

@@ -1,6 +1,6 @@
 ---
 bardo: thing
-id: salt-e41
+id: salt-e43
 name: "Salt"
 at: oda
 quantity: 4

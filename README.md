@@ -41,7 +41,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Only what your game needs**
 
-- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world (continents and seas, kingdoms with borders and rulers, faiths with their feasts, peoples who live somewhere and a dated history, in fantasy, plain or starfaring words), a calendar of the setting's own, fights with a turn order, the world's factions, the players at your table, the languages its peoples speak, items, money and markets, exploration (hidden ways, travel by road and weather, supplies and the map), an oracle for solo play, encounters on the road, downtime between adventures, and puzzles.
+- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world (continents and seas, kingdoms with borders and rulers, faiths with their feasts, peoples who live somewhere and a dated history, in fantasy, plain or starfaring words), a calendar of the setting's own, a world that moves on its own day by day, fights with a turn order, the world's factions, the players at your table, the languages its peoples speak, items, money and markets, exploration (hidden ways, travel by road and weather, supplies and the map), an oracle for solo play, encounters on the road, downtime between adventures, and puzzles.
 - Session zero lists each module with what it is good for; you can switch one on or off at any time (`bardo module on world`), and switching one off keeps its files.
 - The agent's guide covers only the core and the modules that are on, and keeps your own notes when Bardo writes it again.
 - Campaigns made before modules keep everything they had, and Bardo upgrades them by itself. A module added later starts off.
@@ -130,6 +130,7 @@ Your agent tells the story. Bardo takes care of everything else:
 - Player views, a single character's view and the GM's full view; the player only ever sees what the party knows.
 - Warns when a secret slips into normal text.
 - GM-only events, GM-only clues and secret scheduled events: things that happen, or will happen, out of the party's sight.
+- With the simulation module, what the world does from the GM's secrets (a faction's hidden resources, an NPC's hidden goal) may reach the party only in the world: a rumour heard where they stand or told them, an NPC met where it walked, a changed price at a market they visit. Never out of band: no id, roll number, count, refusal or true name gives it away ([`docs/perception.md`](https://github.com/bardo-ttrpg/bardo/blob/main/docs/perception.md), "The world moving on its own").
 - What it cannot hide: there is one clock, so the party notices time pass while an NPC travels out of sight, and may guess a hidden way from how long someone took to leave. [`docs/perception.md`](https://github.com/bardo-ttrpg/bardo/blob/main/docs/perception.md) lists these limits.
 - The secrets are in the campaign's files and in the GM views, which the agent reads: a player who opens the folder sees them, and an agent that ignores its guide can give them away. Bardo keeps them out of every player view; the rest is up to the table.
 
@@ -140,7 +141,8 @@ Your agent tells the story. Bardo takes care of everything else:
 - Planned events that happen when their time comes, witnessed by whoever is there, once or again and again (every market day, until midsummer, three times).
 - Long jumps in time: years pass in one step (`bardo time advance 400d`, or `--until` a date), everything planned on the way happens in order, and one undo takes it all back.
 - Room for a region or a small kingdom: up to 10,000 characters, places and things, with an index so commands stay quick.
-- A world that moves on its own (the simulation module): each day that passes, by Bardo's rules and dice, factions work toward their goals and set their rivals back, NPCs pursue theirs and travel to them, market stock and prices follow production, demand and what the party trades, exchange rates drift, and rumours travel the roads. It is all the GM's until the party sees or hears of it; the GM gets a short digest of what happened while the party was away, a log by day and a chronicle of the notable things, may preview the next days, and may overrule anything with a stated reason. The same campaign and history always give the same world, and one undo takes back a whole jump.
+- A world that moves on its own (the simulation module): for each day that passes, Bardo runs a **tick** by its own rules and dice. Factions and kingdoms work toward their goals on the GM's clocks and set their rivals back, NPCs pursue their own goals on personal clocks and travel toward them, market stock and prices follow production, demand and what the party buys and sells, exchange rates drift, rumours travel the roads a place a day, and the notable things go into a chronicle (`rules/world/chronicle.md`).
+- All of it is the GM's until the party is there or hears of it. The GM's reply to passing time ends with a short digest; `bardo world log --gm` lists what the world did, day by day; `bardo tick --days 30 --dry-run --gm` previews the next days without writing anything; `bardo overrule <id> --reason "…"` takes one result back, logged. The same campaign and history always give the same world, and one undo takes back a whole jump.
 - With the world module: each day's weather, festivals, market prices and news from places the party has been.
 - NPCs with daily routines (world module), so they are where they should be at any hour.
 - A world pack of names, terrains, goods, weather, festivals, eras and calendar words, adapted to any genre; built-in packs to start from.
@@ -184,7 +186,7 @@ Your agent tells the story. Bardo takes care of everything else:
 - Works with any coding agent that can run commands; tested with Claude Code, Codex, OpenCode and Antigravity.
 - Every command can answer in JSON for tools and scripts.
 - Finds the campaign from any folder inside it, with clear errors that say how to fix the problem, built-in help and shell completion.
-- Comes with an example campaign, [The Salt Road](https://github.com/bardo-ttrpg/bardo/tree/main/examples/the-salt-road), to read or copy: session zero done, a seeded world, a market and its currency, a faction with a clock, an NPC with a profile and a first session in the log. Bardo built it with its own commands (`tools/build-example.ts`).
+- Comes with an example campaign, [The Salt Road](https://github.com/bardo-ttrpg/bardo/tree/main/examples/the-salt-road), to read or copy: session zero done, a seeded world, a market and its currency, a faction with its clocks, an NPC with a profile, a first session in the log and three days of the world moving on its own. Bardo built it with its own commands (`tools/build-example.ts`).
 - No account, no API key, no AI of its own, and Bardo itself sends nothing anywhere. Free and open source (MIT).
 
 ## What you need

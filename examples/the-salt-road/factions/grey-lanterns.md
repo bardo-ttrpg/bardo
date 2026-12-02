@@ -4,7 +4,7 @@ id: grey-lanterns
 name: "The Grey Lanterns"
 profile:
   goal: "Own the crossing"
-  resources: "Flat boats, a dozen hands, and coin to lend"
+  resources: "3 flat boats, a dozen hands, and coin to lend"
   methods: "Debts, then favours, then threats"
 ---
 

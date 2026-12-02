@@ -29,7 +29,7 @@ const STEPS: readonly (readonly string[])[] = [
     "setting",
     "A river valley of toll bridges and salt carts, a generation after a long war. Little magic, and the gods do not answer.",
   ],
-  ["setup", "answer", "modules", "world economy factions"],
+  ["setup", "answer", "modules", "world economy factions simulation"],
   ["setup", "answer", "tone", "Warm and wry, with real danger on the road."],
   [
     "setup",
@@ -174,7 +174,7 @@ const STEPS: readonly (readonly string[])[] = [
     "--goal",
     "Own the crossing",
     "--resources",
-    "Flat boats, a dozen hands, and coin to lend",
+    "3 flat boats, a dozen hands, and coin to lend",
     "--methods",
     "Debts, then favours, then threats",
   ],
@@ -225,6 +225,30 @@ const STEPS: readonly (readonly string[])[] = [
   ["setup", "done"],
   // The first session
   ["faction", "join", "grey-lanterns", "brannoc", "--gm"],
+  [
+    "clock",
+    "add",
+    "The Lanterns buy the toll",
+    "8",
+    "--faction",
+    "grey-lanterns",
+    "--toward",
+    "greyford-crossing",
+    "--gm",
+    "--id",
+    "lanterns-toll",
+  ],
+  [
+    "clock",
+    "add",
+    "Brannoc pays off his debt",
+    "6",
+    "--npc",
+    "brannoc",
+    "--gm",
+    "--id",
+    "brannoc-debt",
+  ],
   ["session", "start"],
   [
     "record",
@@ -264,10 +288,17 @@ const STEPS: readonly (readonly string[])[] = [
   ["quest", "step", "q31", "--done", "1"],
   ["quest", "step", "q31", "--done", "2"],
   [
+    "time",
+    "advance",
+    "3d",
+    "--reason",
+    "Rain keeps the cart in Drosdraedale while the fords run high",
+  ],
+  [
     "session",
     "end",
     "--recap",
-    "You crossed Greyford with an empty cart, made a friend of the tollkeeper and bought four sacks of salt at Drosdraedale. The bridge, and its new toll, wait on the way home.",
+    "You crossed Greyford with an empty cart, made a friend of the tollkeeper and bought four sacks of salt at Drosdraedale, then sat out three days of rain. The bridge, and its new toll, wait on the way home.",
   ],
 ];
 

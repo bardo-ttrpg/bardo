@@ -9,7 +9,7 @@ facts:
   wits: 0
 counters:
   hp: 8
-  purse.mark: 400
+  purse.mark: 394
 ---
 
 A broad carter with a broken nose and a patient mule.

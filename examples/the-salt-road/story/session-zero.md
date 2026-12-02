@@ -13,7 +13,7 @@ A river valley of toll bridges and salt carts, a generation after a long war. Li
 
 ## Modules
 <!-- q:modules answered -->
-world, factions, economy
+world, factions, economy, simulation
 
 ## Tone
 <!-- q:tone answered -->
