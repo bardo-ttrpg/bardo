@@ -4,9 +4,9 @@ import type { FileWrite, RollDraft } from "../commands/plan.ts";
 import { knowledgeWrite } from "../commands/record.ts";
 import { appendSessionLines, sessionPath } from "../commands/session.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
-import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
+  claimId,
   eventId,
   MAX_CLAIMS_PER_HOLDER,
   perceivedClaimOrder,

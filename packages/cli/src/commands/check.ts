@@ -88,7 +88,6 @@ import {
  * and files, never what lies outside. When a folder or a log could not be read, the party view
  * also lacks the protections they carry, so the party report holds those errors alone.
  */
-
 const campaignReport = (store: Store, gm: boolean) =>
   Effect.gen(function* (): Effect.fn.Return<CheckReport, BardoError> {
     const refused: { code: string; message: string }[] = [];

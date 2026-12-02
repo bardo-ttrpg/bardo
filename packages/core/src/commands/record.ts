@@ -1,8 +1,8 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { type Refusal, refuse } from "../errors.ts";
-import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
+  claimId,
   eventId,
   knowledgePath,
   MAX_CLAIMS_PER_HOLDER,
@@ -56,7 +56,6 @@ export const recordView = (o: RecordOutput, lens: Lens) => ({
   place: o.place === null ? null : lens.display(o.place),
   witnesses: o.witnesses.map((id) => lens.display(id)),
 });
-export type RecordView = ReturnType<typeof recordView>;
 
 /** Where the party stands, when every placed member stands in the same place. */
 export function partyPlace(

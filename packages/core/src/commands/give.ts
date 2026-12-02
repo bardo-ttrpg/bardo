@@ -18,9 +18,9 @@ import {
 } from "../entity/inventory.ts";
 import { isRefusal, type Refusal, refuse } from "../errors.ts";
 import { dueOutOfFight } from "../fight/roundsHolder.ts";
-import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
+  claimId,
   eventId,
   knowsName,
   knowsSecret,

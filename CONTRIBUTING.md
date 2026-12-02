@@ -16,7 +16,7 @@ pnpm check
 ## Layout
 
 - `packages/core` (`@bardo/core`, private, bundled into the CLI): pure game logic. It has no filesystem, clock, randomness or CLI access, and Biome enforces this. The CLI passes those in.
-- `packages/cli` (`@bardo-ttrpg/cli`, command `bardo`): the `effect/cli` commands, the campaign store, and text and `--json` output. tsdown bundles everything into `dist/bardo.mjs`.
+- `packages/cli` (`@bardo-ttrpg/cli`, command `bardo`): the `effect/cli` commands, the campaign store, and text and `--json` output. tsdown bundles everything into `dist/main.mjs`; the bin, `dist/bardo.mjs`, turns on Node's compile cache and imports it.
 - `tools/playtest` (`@bardo/playtest`, unpublished): drives Claude Code, OpenCode or a scripted player through a game and checks the result structurally. Its README says how.
 - `packages/cli/src/templates/guide.ts` is the single source of the campaign guide (`AGENTS.md`) and of `skills/bardo-gm/SKILL.md`. After editing it, run `pnpm gen:skill`.
 
@@ -27,7 +27,7 @@ pnpm check
 - Keep commands thin: load, decide in core, commit.
 - A comment that only restates the code goes. A comment that guards an invariant (secrecy, undo, locking, rulebook text) is turned into a test before it is deleted.
 - Never commit rulebook text, private test material (`private/`) or secrets. Write rules in your own words. The playtest `no-book-text` check looks for copied rulebook text in tracked files.
-- The test seams in the built bin (`BARDO_TEST_FAULT`, `BARDO_LOCK_WAIT_MS`) work only with `BARDO_TESTING=1`. They are for the process tests.
+- The test seams (`BARDO_TEST_FAULT`, `BARDO_LOCK_WAIT_MS`, `BARDO_INDEX_SETTLE_MS`) exist only in the test build, `packages/cli/dist-test/`, which `pnpm build` makes beside `dist/` and which is never published, and work only with `BARDO_TESTING=1`. They are for the process tests.
 
 ## Files for agents
 
@@ -52,6 +52,7 @@ You type these on purpose:
 | -------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `pnpm check`                           | Biome, types, build, unit tests and the scripted games. No real agent. | Before every commit and merge.                                               |
 | `pnpm coverage`                        | The tests with coverage.                                               | When you add code and want to see what the tests miss.                       |
+| `NONINTERFERENCE_RUNS=40 pnpm test`    | The tests, with 40 random plays per noninterference property, not 2.   | After a change to what a player view shows, and before a release.            |
 | `pnpm mutate`                          | Stryker mutation tests.                                                | When an invariant matters and you want proof the tests would catch a change. |
 | `pnpm playtest --regrade <run-dir>...` | Every assertion again on saved playtest runs. No agent.                | After changing an assertion or the leak check.                               |
 | `pnpm playtest:quick`                  | Every agent on your PATH, one script, 3 turns.                         | After a change to the guide, the shim or the sandbox.                        |

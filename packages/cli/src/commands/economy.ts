@@ -14,7 +14,6 @@ import {
   factHistory,
   knownSets,
   marketCurrency,
-  moneyText,
   PURSE_PREFIX,
   parseEngine,
   placeOf,

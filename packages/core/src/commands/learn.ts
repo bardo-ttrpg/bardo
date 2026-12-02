@@ -2,10 +2,10 @@ import type { CampaignConfig } from "../campaign/config.ts";
 import type { Scalar } from "../entity/entityFile.ts";
 import { CONDITION, isManagedKey, validKey } from "../entity/entityFile.ts";
 import { type Refusal, refuse, type Warning } from "../errors.ts";
-import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
   claimedStamp,
+  claimId,
   eventId,
   forget,
   knowledgePath,

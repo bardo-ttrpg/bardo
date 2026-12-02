@@ -5,7 +5,7 @@ Bardo is an MIT-licensed, local, file-based CLI that turns coding agents into ta
 ## Layout
 
 - `packages/core` (`@bardo/core`, private, bundled into the CLI): pure game logic. It has no filesystem, clock, randomness or CLI access, and Biome enforces this. Pass those in from the CLI.
-- `packages/cli` (`@bardo-ttrpg/cli`, bin `bardo`): `effect/cli` commands, the campaign store, text and `--json` output. tsdown bundles everything into `dist/bardo.mjs`. `src/templates/guide.ts` is the single source of the campaign guide (AGENTS.md) and of `skills/bardo-gm/SKILL.md`: run `pnpm gen:skill` after editing it.
+- `packages/cli` (`@bardo-ttrpg/cli`, bin `bardo`): `effect/cli` commands, the campaign store, text and `--json` output. tsdown bundles everything into `dist/main.mjs`; the bin, `dist/bardo.mjs`, turns on Node's compile cache and imports it. `src/templates/guide.ts` is the single source of the campaign guide (AGENTS.md) and of `skills/bardo-gm/SKILL.md`: run `pnpm gen:skill` after editing it.
 - `tools/playtest` (`@bardo/playtest`, unpublished): `pnpm playtest` drives Claude Code, OpenCode or a scripted player through a game and checks the result structurally. Its README says how; real agents never run in `pnpm check`.
 
 ## Rules
@@ -13,7 +13,7 @@ Bardo is an MIT-licensed, local, file-based CLI that turns coding agents into ta
 - Use pnpm and pnpx only, never npm or npx. Pin dependencies exactly. New versions must be at least three days old (`minimumReleaseAge`).
 - `pnpm check` must pass before any merge: Biome, types, build, tests.
 - Every change comes with tests, and property tests (fast-check) where an invariant matters.
-- Test seams in the shipped bin work only when `BARDO_TESTING=1` is also set: `BARDO_TEST_FAULT=<step>` exits the process after that commit step (`lock`, `journal`, `undo`, `files`, `index`, `state`, `events`, `dice`, `clear`; `upgrade-<step>` for the same step of a format-1 campaign's upgrade), `BARDO_TEST_FAULT=render` makes a command's text output fail after its commit, `BARDO_LOCK_WAIT_MS=<ms>` shortens the 5 s lock wait, and `BARDO_INDEX_SETTLE_MS=<ms>` shortens the 2 s a file must stand unchanged before the entity index trusts its stamp. They are for the process tests only and are not mentioned in the campaign guide.
+- Test seams exist only in the test build (`packages/cli/dist-test/`, made by `pnpm build`, never published; the process tests run it) and work only when `BARDO_TESTING=1` is also set: `BARDO_TEST_FAULT=<step>` exits the process after that commit step (`lock`, `journal`, `undo`, `files`, `index`, `state`, `events`, `dice`, `clear`; `upgrade-<step>` for the same step of a format-1 campaign's upgrade), `BARDO_TEST_FAULT=render` makes a command's text output fail after its commit, `BARDO_LOCK_WAIT_MS=<ms>` shortens the 5 s lock wait, and `BARDO_INDEX_SETTLE_MS=<ms>` shortens the 2 s a file must stand unchanged before the entity index trusts its stamp. They are for the process tests only and are not mentioned in the campaign guide.
 - Keep commands thin: load, decide in core, commit.
 - Each milestone is code-reviewed in a fresh session, with no memory of writing it, before it is merged.
 - Never commit rulebook text, private test material (`private/`) or secrets.

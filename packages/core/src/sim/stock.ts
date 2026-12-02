@@ -1,11 +1,11 @@
 import type { EconomyProfile, Good } from "../world/economy.ts";
-import { goodNames, type WorldPack } from "../world/pack.ts";
+import { goodNames } from "../world/pack.ts";
 import { signText } from "../world/words.ts";
 import { timesIn } from "./dice.ts";
 import { startRumour } from "./rumours.ts";
 import { MAX_STOCK } from "./state.ts";
 import { nameOf, type Tick } from "./tick.ts";
-import { type SimTuning, simTuning } from "./tuning.ts";
+import type { SimTuning } from "./tuning.ts";
 
 /** The most market checks one tick makes, whatever the number of markets. */
 export const MAX_MARKET_CHECKS = 4;
@@ -34,9 +34,6 @@ export function stockPercent(
     Math.min(tuning.priceMax, Math.round((100 * usual) / have)),
   );
 }
-
-/** The tuning a pack gives the stock rules. */
-export const stockTuning = (pack: WorldPack) => simTuning(pack.simulation);
 
 /**
  * Stock (the economy module, a seeded world with markets): what a market has off its usual comes

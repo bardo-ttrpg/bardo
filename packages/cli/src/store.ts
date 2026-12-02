@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { readlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import {
   CALENDAR_PATH,
@@ -412,8 +413,6 @@ const engineOf = (s: State): EngineState => {
     throw new RangeError("a validated state holds its engine fields");
   return engine;
 };
-
-/** What the entity reader found at a path: the file's text and hash, or no file. */
 
 export const locateCampaign = (explicit: string | null, cwd: string) =>
   Effect.gen(function* () {
@@ -1272,6 +1271,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     });
 
     const host = hostname();
+    const ns = (() => {
+      try {
+        return readlinkSync("/proc/self/ns/pid");
+      } catch {
+        return undefined;
+      }
+    })();
     const alive = (pid: number) => {
       try {
         process.kill(pid, 0);
@@ -1298,6 +1304,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const ts = l?.ts;
         if (
           lockHost === host &&
+          l?.ns === ns &&
           typeof pid === "number" &&
           Number.isSafeInteger(pid) &&
           pid > 0
@@ -1321,7 +1328,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             : "";
         const message =
           typeof lockHost === "string"
-            ? `Took over a campaign lock from another computer${shownHost}, ${minutes} minutes old. If a bardo command is still running there, its changes may conflict: run bardo check.`
+            ? `Took over a campaign lock from another computer or sandbox${shownHost}, ${minutes} minutes old. If a bardo command is still running there, its changes may conflict: run bardo check.`
             : `Took over a campaign lock that could not be read, ${minutes} minutes old. Run bardo check.`;
         return {
           ok: true,
@@ -1339,6 +1346,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const body = JSON.stringify({
           pid: process.pid,
           host,
+          ns,
           ts: now().getTime(),
           token,
         });
@@ -1388,6 +1396,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       const body = JSON.stringify({
         pid: process.pid,
         host,
+        ns,
         ts: now().getTime(),
         token,
       });
@@ -2015,14 +2024,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return { plan, seq, event } satisfies Committed<O>;
       });
 
-    /**
-     * AGENTS.md follows the modules that are on. It is not one of an event's files (Bardo never
-     * writes an agent's instructions from a journal or an undo image): after an event that wrote
-     * bardo.json, under the same lock, Bardo writes it again from the core and the modules that
-     * are on, carrying the owner's ## Your notes over, unless it was edited by hand elsewhere,
-     * which it leaves as it is and warns about (GUIDE_EDITED). `bardo guide --write` asks for
-     * it (`always`), with --force replacing a hand-edited file after keeping a copy.
-     */
     /** What Bardo would do with AGENTS.md for the campaign `configText` describes (core's decideGuide). */
     const guidePlan = (
       configText: string | null,

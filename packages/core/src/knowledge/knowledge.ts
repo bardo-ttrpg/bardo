@@ -172,6 +172,9 @@ export function validateClaim(c: Claim): ClaimIssue[] {
 
 export const refKey = (r: Ref) => `${r.kind}:${r.id}`;
 
+export const claimId = (eventId: string, holder: string, about: Ref) =>
+  `k_${sha256Hex(JSON.stringify([eventId, holder, refKey(about)])).slice(0, 24)}`;
+
 /**
  * Whether a handout taught this claim. A handout is one player's: their characters' own views
  * read it, the party's view (the shared screen) does not (review m12 P3-C).

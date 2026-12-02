@@ -22,6 +22,7 @@ import {
   cleanup,
   copyExample,
   EXAMPLE,
+  PID_NS,
   snapshot,
   spawnBounded,
   tempDir,
@@ -91,6 +92,40 @@ describe("init", () => {
         warnings: [{ code: "SETUP_PENDING", path: "story/session-zero.md" }],
       },
     });
+  });
+  it("refuses a folder that holds files, unless --here is given", async () => {
+    const root = tempDir();
+    made.push(root);
+    const dir = join(root, "project");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "AGENTS.md"), "# My project\n");
+    const before = snapshot(dir, false);
+    for (const args of [[dir], []]) {
+      const r = await bardoIn(dir, "init", ...args, "--json");
+      expect(r.code, r.stdout).toBe(1);
+      expect(r.json).toMatchObject({ ok: false, error: { code: "USAGE" } });
+      const error = r.json?.error as { message: string; hint: string };
+      expect(error.message).toContain(dir);
+      expect(error.hint).toContain("--here");
+      expect(snapshot(dir, false)).toEqual(before);
+    }
+    const here = await bardoIn(dir, "init", dir, "--here", "--json");
+    expect(here.code, here.stdout).toBe(0);
+    expect(here.json).toMatchObject({
+      ok: true,
+      warnings: [
+        { code: "KEPT_EXISTING", path: "AGENTS.md" },
+        { code: "GUIDE_EDITED", path: "AGENTS.md" },
+      ],
+    });
+    expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe("# My project\n");
+    expect(existsSync(join(dir, "bardo.json"))).toBe(true);
+  });
+  it("makes a campaign in an empty folder that already exists", async () => {
+    const root = tempDir();
+    made.push(root);
+    const r = await bardoIn(root, "init", root, "--json");
+    expect(r.code, r.stdout).toBe(0);
   });
   it("keeps the example campaign's guide in sync with the template", () => {
     expect(readFileSync(join(EXAMPLE, "AGENTS.md"), "utf8")).toBe(
@@ -1121,11 +1156,17 @@ describe("check --fix", () => {
     const dead = spawnBounded(process.execPath, ["-e", "0"]).pid as number;
     const here = hostname();
     const guards = {
-      "lock.steal-00000000000000a1": { pid: dead, host: here, ts: Date.now() },
+      "lock.steal-00000000000000a1": {
+        pid: dead,
+        host: here,
+        ns: PID_NS,
+        ts: Date.now(),
+      },
       "lock.steal-00000000000000a2": { pid: 1, host: "elsewhere", ts: 0 },
       "lock.steal-00000000000000b1": {
         pid: process.pid,
         host: here,
+        ns: PID_NS,
         ts: 0,
       },
       "lock.steal-00000000000000b2": {

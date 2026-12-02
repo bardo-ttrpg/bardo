@@ -1,11 +1,6 @@
 import { C0_OR_DEL, PATH_FORBIDDEN, utf8Length } from "../text.ts";
 
 /**
- * A table file (the limits, the players) that Bardo did not write: it has no marker line. An older
- * campaign may keep notes of its own under that name, so it is a warning, never BAD_FILE, and no
- * command writes over it (the M11 factions/ rule).
- */
-/**
  * The one ownership rule for the table's files: one that does not read is not Bardo's only when
  * it has no marker line and Bardo's record says it never wrote it (log/events.ts bardoWrote).
  */
@@ -119,16 +114,6 @@ export const isSafePath = (path: string) => {
 };
 
 export const utf8Bytes = utf8Length;
-
-export function validateContent(text: string) {
-  if (text.includes("\u0000"))
-    throw new InvalidPath({ code: "INVALID_CONTENT_NUL" });
-  if (text.includes("�"))
-    throw new InvalidPath({ code: "INVALID_CONTENT_ENCODING" });
-  if (utf8Bytes(text) > MAX_FILE_BYTES)
-    throw new InvalidPath({ code: "CONTENT_TOO_LARGE" });
-  return text;
-}
 
 const ID = /^[a-z][a-z0-9_-]{0,63}$/;
 /** An id an entity file may hold when read: an existing claude.md still loads. */

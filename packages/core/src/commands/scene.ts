@@ -508,7 +508,6 @@ export const playerSheetValues = (
     );
 };
 
-/** The scene through `lens` (views/viewLens.ts builds it, and refuses a view first). */
 /**
  * Claims in the order a view lists them: a player view's by when, then by their words, then by
  * what they are about. Never by the claim's id or file order: an id is hashed from its event's
@@ -522,6 +521,7 @@ export const playerClaimOrder = <C extends { readonly claim: Claim }>(
     ? [...list].sort((a, b) => perceivedClaimOrder(a.claim, b.claim))
     : list;
 
+/** The scene through `lens` (views/viewLens.ts builds it, and refuses a view first). */
 export function sceneView(
   world: {
     readonly config: CampaignConfig;

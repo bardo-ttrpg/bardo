@@ -5,6 +5,7 @@ import { parseEntityFile } from "../src/entity/entityFile.ts";
 import { sha256Hex } from "../src/hash.ts";
 import {
   type Claim,
+  claimId,
   MAX_CLAIMS_PER_HOLDER,
   MODES,
   nameStamp,
@@ -322,5 +323,17 @@ describe("nameStamp", () => {
         expect(nameStamp(name)).toBe(fresh);
       }),
     );
+  });
+});
+
+describe("claimId", () => {
+  it("is the same for the same event, holder and topic, and differs when any of them does", () => {
+    const a = { kind: "place" as const, id: "oakford" };
+    const b = { kind: "place" as const, id: "mill" };
+    expect(claimId("ev1", "pia", a)).toBe(claimId("ev1", "pia", a));
+    expect(claimId("ev1", "pia", a)).toMatch(/^k_[0-9a-f]{24}$/);
+    expect(claimId("ev1", "pia", a)).not.toBe(claimId("ev2", "pia", a));
+    expect(claimId("ev1", "pia", a)).not.toBe(claimId("ev1", "tomas", a));
+    expect(claimId("ev1", "pia", a)).not.toBe(claimId("ev1", "pia", b));
   });
 });

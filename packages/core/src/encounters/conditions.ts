@@ -33,7 +33,6 @@ export const ENCOUNTER_CONDITIONS = [
   "season",
   "weather",
 ] as const;
-export type EncounterCondition = (typeof ENCOUNTER_CONDITIONS)[number];
 
 export const ENCOUNTER_KEYS: readonly string[] = [
   "encounter",

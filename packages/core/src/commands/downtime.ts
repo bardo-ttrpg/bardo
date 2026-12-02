@@ -5,7 +5,6 @@ import type { Rng } from "../rng.ts";
 import {
   ACTIVITY_ISSUE_TEXT,
   type ActivityRule,
-  activityCostText,
   parseActivity,
 } from "../rules/activity.ts";
 import { COST, type Effect, effectText } from "../rules/effects.ts";
@@ -456,6 +455,4 @@ export const downtimeView = (o: DowntimeOutput, lens: Lens) => ({
 });
 export type DowntimeView = ReturnType<typeof downtimeView>;
 
-/** The cost lines of an activity, as written. */
-export const activityCosts = (a: ActivityRule) => a.costs.map(activityCostText);
 export { effectText };

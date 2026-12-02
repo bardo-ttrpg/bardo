@@ -1,10 +1,10 @@
 # Bardo
 
-Bardo turns a coding agent (Claude Code, Codex, OpenCode, etc.) into a tabletop RPG Game Master.
+Bardo turns any coding agent that can run commands (Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Copilot and others) into a tabletop RPG Game Master.
+
+Version 1.0 is released on npm as [`@bardo-ttrpg/cli`](https://www.npmjs.com/package/@bardo-ttrpg/cli).
 
 The agent tells the story. Bardo is the referee and the memory: it rolls the dice fairly, keeps the rules you agreed, remembers what each character knows, hides what the GM keeps secret, runs the clock and lets you undo. Bardo calls no AI of its own, so it needs no API key and no account. Everything lives in plain files in a folder on your computer.
-
-> Status: early development, not released yet.
 
 ## What Bardo does
 
@@ -183,7 +183,7 @@ Your agent tells the story. Bardo takes care of everything else:
 - When the game has no rule for something, the agent asks you for one, or at least which dice to use; when nobody has decided how fights work, it asks before the first fight.
 - Everything is plain text in a folder on your computer: read it, edit it, back it up, keep it in git, pick up next week.
 - Writes the Game Master guide into every campaign (`AGENTS.md`, the file most coding agents read, and `CLAUDE.md` pointing to it), and ships the same guide as an agent skill, `bardo-gm`.
-- Works with any coding agent that can run commands; tested with Claude Code, Codex, OpenCode and Antigravity.
+- Works with any coding agent that can run commands, by following each agent's documented conventions (`AGENTS.md`, `CLAUDE.md`, agent skills).
 - Every command can answer in JSON for tools and scripts.
 - Finds the campaign from any folder inside it, with clear errors that say how to fix the problem, built-in help and shell completion.
 - Comes with an example campaign, [The Salt Road](https://github.com/bardo-ttrpg/bardo-cli/tree/main/examples/the-salt-road), to read or copy: session zero done, a seeded world, a market and its currency, a faction with its clocks, an NPC with a profile, a first session in the log and three days of the world moving on its own. Bardo built it with its own commands (`tools/build-example.ts`).
@@ -192,19 +192,18 @@ Your agent tells the story. Bardo takes care of everything else:
 ## What you need
 
 - [Node.js](https://nodejs.org/en/download) 22 or newer
-- [pnpm](https://pnpm.io/installation)
-- One coding agent: Claude Code, Codex or OpenCode
+- A coding agent that can run commands in a folder, such as Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Copilot and others
 
 ## Install
 
 ```sh
-pnpm add -g @bardo-ttrpg/cli
+npm i -g @bardo-ttrpg/cli
 ```
 
-To try it without installing:
+With pnpm, `pnpm add -g @bardo-ttrpg/cli`; with Bun, `bun add -g @bardo-ttrpg/cli`. To try it without installing:
 
 ```sh
-pnpx @bardo-ttrpg/cli --help
+npx @bardo-ttrpg/cli --help
 ```
 
 The command is `bardo`.
@@ -218,7 +217,7 @@ bardo init the-lost-bell --name "The Lost Bell"
 cd the-lost-bell
 ```
 
-This creates the folder with `bardo.json`, a short `README.md`, a guide for the agent (`AGENTS.md` and `CLAUDE.md`), `story/session-zero.md`, `story/limits.md` and empty folders for your characters, places and rules. The commands below run from inside that folder; from anywhere else, add `--campaign <folder>` to a command.
+This creates the folder with `bardo.json`, a short `README.md`, a guide for the agent (`AGENTS.md` and `CLAUDE.md`), `story/session-zero.md`, `story/limits.md` and empty folders for your characters, places and rules. `bardo init` refuses a folder that already holds files, so a campaign never lands in a code project or your home folder by accident; pass `--here` to make one in such a folder anyway. The commands below run from inside that folder; from anywhere else, add `--campaign <folder>` to a command.
 
 A new campaign starts in session zero, and play waits until it is done. Your agent asks you the questions one at a time. The modules question takes the ids of the modules your game needs (`bardo setup` lists them, `none` keeps the core alone). To try Bardo on your own, choose no modules, leave every other question to the GM and give the story its main quest:
 
@@ -253,21 +252,19 @@ To look at a campaign already in play, copy the example [The Salt Road](https://
 
 ## Play with an agent
 
-Open the campaign folder with your agent and ask it to run the game.
-
-- **Claude Code:** start `claude` in the campaign folder. It reads `CLAUDE.md`, which points to `AGENTS.md`.
-- **Codex:** start `codex` in the campaign folder. It reads `AGENTS.md`.
-- **OpenCode:** start `opencode` in the campaign folder. It reads `AGENTS.md`.
+Start your agent in the campaign folder and ask it to run the game. Bardo follows the conventions agents document for instruction files: most agents read `AGENTS.md`, and Claude Code reads `CLAUDE.md`, which imports it. If yours reads another file, point it at `AGENTS.md` the way its documentation says.
 
 `AGENTS.md` is the Game Master guide Bardo wrote into your campaign. It tells the agent to use `bardo` for every roll, move and fact, and never to reveal secrets. The agent needs permission to run `bardo` commands.
 
-The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/bardo-ttrpg/bardo-cli/tree/main/skills/bardo-gm) in the repository. Copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`) if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
+The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/bardo-ttrpg/bardo-cli/tree/main/skills/bardo-gm), in the repository and in the npm package. Install it with `npx skills add bardo-ttrpg/bardo-cli --skill bardo-gm`, or copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`), if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
+
+**A campaign from someone else can configure your agent.** Your agent, not Bardo, loads the agent files in the folder you start it in: instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), settings whose hooks run commands (`.claude/settings.json`), MCP servers (`.mcp.json`) and other agent settings (`.codex/`, `.gemini/`, `opencode.json`). Bardo writes its own `AGENTS.md` and `CLAUDE.md`, but a shared campaign can hold anything. Open a shared campaign only if it comes from someone you trust, or check those files first.
 
 ## Session zero and quests
 
-A new campaign starts with a session zero. `bardo setup` hands the agent the next of twelve questions (the game, setting, the modules, tone, limits, party, character creation, danger, dice, length and goal, narration, the opening scene), and the agent asks you one at a time and records your answers (`bardo setup answer`, or `--you-decide` to leave one to the GM). Until `bardo setup done`, Bardo refuses the commands that play (checks and other rolls, records, learning and telling, moves and travel, letting time pass and scheduling, fights, and changes to counters, facts and things); building the world stays open, and so does character creation: a plain roll of dice for a player character (`bardo roll 3d6 --who wren --reason "Character creation: strength"`), setting a player character's counter (`=n`), a condition or a fact (`bardo set`), and giving it its starting things (`bardo give`). Whether setup is done comes from Bardo's own event log, so deleting or editing the file does not finish it. Your answers stay in `story/session-zero.md`, and your limits (lines and veils) head every `bardo scene`. A campaign made before session zero counts as set up (see [`docs/adr/0002`](docs/adr/0002-play-waits-for-session-zero.md)). The modules answer switches those modules on and the others off; `bardo module` lists them later, and `bardo module on|off <id>` changes them (see [`docs/adr/0004`](docs/adr/0004-modules-chosen-in-session-zero.md)).
+A new campaign starts with a session zero. `bardo setup` hands the agent the next of twelve questions (the game, setting, the modules, tone, limits, party, character creation, danger, dice, length and goal, narration, the opening scene), and the agent asks you one at a time and records your answers (`bardo setup answer`, or `--you-decide` to leave one to the GM). Until `bardo setup done`, Bardo refuses the commands that play (checks and other rolls, records, learning and telling, moves and travel, letting time pass and scheduling, fights, and changes to counters, facts and things); building the world stays open, and so does character creation: a plain roll of dice for a player character (`bardo roll 3d6 --who wren --reason "Character creation: strength"`), setting a player character's counter (`=n`), a condition or a fact (`bardo set`), and giving it its starting things (`bardo give`). Whether setup is done comes from Bardo's own event log, so deleting or editing the file does not finish it. Your answers stay in `story/session-zero.md`, and your limits (lines and veils) head every `bardo scene`. A campaign made before session zero counts as set up (see [`docs/adr/0002`](https://github.com/bardo-ttrpg/bardo-cli/blob/main/docs/adr/0002-play-waits-for-session-zero.md)). The modules answer switches those modules on and the others off; `bardo module` lists them later, and `bardo module on|off <id>` changes them (see [`docs/adr/0004`](https://github.com/bardo-ttrpg/bardo-cli/blob/main/docs/adr/0004-modules-chosen-in-session-zero.md)).
 
-Quests give the story its purpose: one main quest at a time, plus side, secret and personal quests, each with a goal, stakes, steps, clues, an optional deadline on the world clock and, in the end, an outcome (`bardo quest add`, `step`, `clue`, `deadline`, `close`). `bardo quest list` answers "what are we doing?", `bardo scene` shows each open quest's next step, and a secret quest stays out of your view until a character learns of it (`bardo learn … --quest <id>`; see [`docs/adr/0003`](docs/adr/0003-quests-give-the-story-a-purpose.md)).
+Quests give the story its purpose: one main quest at a time, plus side, secret and personal quests, each with a goal, stakes, steps, clues, an optional deadline on the world clock and, in the end, an outcome (`bardo quest add`, `step`, `clue`, `deadline`, `close`). `bardo quest list` answers "what are we doing?", `bardo scene` shows each open quest's next step, and a secret quest stays out of your view until a character learns of it (`bardo learn … --quest <id>`; see [`docs/adr/0003`](https://github.com/bardo-ttrpg/bardo-cli/blob/main/docs/adr/0003-quests-give-the-story-a-purpose.md)).
 
 ## What stays secret
 
@@ -291,7 +288,7 @@ GM VIEW (spoilers)
 Names (hill, noble): Elder Borur of Clan Korum · Thane Dunur of Clan Drora · Thane Dura of Clan Dubaka.
 ```
 
-It never offers a name, or a given name, that the campaign already uses. Its output is for the GM, since it suggests names for NPCs whose real name is hidden. The built-in packs (`bardo world pack use default`, `neutral` or `starfaring`) come with peoples. Adapt them to your campaign's genre like the rest of the pack. Names follow a people's culture, family and standing, never appearance (see [`docs/adr/0001`](docs/adr/0001-names-come-from-the-campaigns-peoples.md)).
+It never offers a name, or a given name, that the campaign already uses. Its output is for the GM, since it suggests names for NPCs whose real name is hidden. The built-in packs (`bardo world pack use default`, `neutral` or `starfaring`) come with peoples. Adapt them to your campaign's genre like the rest of the pack. Names follow a people's culture, family and standing, never appearance (see [`docs/adr/0001`](https://github.com/bardo-ttrpg/bardo-cli/blob/main/docs/adr/0001-names-come-from-the-campaigns-peoples.md)).
 
 ## Files are the truth
 

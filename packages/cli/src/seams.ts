@@ -1,3 +1,6 @@
+/** Set by the published build (tsdown.config.ts), which then has no test seams. */
+declare const BARDO_PUBLISHED: true | undefined;
+
 /** The test seams a process may ask for; empty unless BARDO_TESTING=1 is also set. */
 export interface Seams {
   /** The commit step after which the process exits, or `render` to fail a command's text output. */
@@ -11,7 +14,8 @@ export interface Seams {
 export const readSeams = (
   env: Readonly<Record<string, string | undefined>>,
 ): Seams => {
-  if (env.BARDO_TESTING !== "1") return {};
+  if (typeof BARDO_PUBLISHED !== "undefined" || env.BARDO_TESTING !== "1")
+    return {};
   const wait = Number(env.BARDO_LOCK_WAIT_MS);
   const settle = Number(env.BARDO_INDEX_SETTLE_MS);
   return {

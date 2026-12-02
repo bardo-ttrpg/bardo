@@ -51,6 +51,12 @@ export const init = Command.make(
       Flag.withDescription("Campaign name (default: the folder name)"),
       Flag.optional,
     ),
+    here: Flag.Boolean("here").pipe(
+      Flag.withDescription(
+        "Make the campaign in a folder that already holds files",
+      ),
+      Flag.withDefault(false),
+    ),
   },
   (input) =>
     run(
@@ -70,6 +76,17 @@ export const init = Command.make(
           return yield* bardoError(
             "CAMPAIGN_EXISTS",
             `${dir} already holds bardo.json.`,
+          );
+        if (
+          !input.here &&
+          (yield* fs
+            .readDirectory(dir)
+            .pipe(Effect.orElseSucceed((): string[] => []))).length > 0
+        )
+          return yield* bardoError(
+            "USAGE",
+            `${dir} is not empty, and bardo init makes a campaign in a new or empty folder. Nothing was created.`,
+            "Name a new folder (bardo init <dir>), or pass --here to make the campaign in this folder anyway.",
           );
         for (const f of FOLDERS) {
           const at = path.join(dir, ...f.split("/"));
