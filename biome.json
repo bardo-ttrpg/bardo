@@ -13,6 +13,7 @@
       "!examples/**/*.md",
       "!examples/the-salt-road",
       "!skills/**/*.md",
+      "!packages/cli/skills",
       "!.claude/skills",
       "!.claude/agents",
       "!.claude/THIRD_PARTY.md",

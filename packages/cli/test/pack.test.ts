@@ -56,14 +56,37 @@ describe("the published package", () => {
     });
   });
 
-  it("holds package.json, the bundled bin, the licence and the README, and nothing else", () => {
+  it("holds package.json, the bundled bin, the licences, the README and the bardo-gm skill, and nothing else", () => {
     expect(packed()).toEqual([
       "LICENSE",
       "README.md",
+      "dist/THIRD_PARTY_LICENSES",
       "dist/bardo.mjs",
       "package.json",
+      "skills/bardo-gm/SKILL.md",
     ]);
   }, 60_000);
+
+  it("ships the bardo-gm skill unchanged", () => {
+    packed();
+    const read = (p: string) =>
+      readFileSync(new URL(p, import.meta.url), "utf8");
+    expect(read("../skills/bardo-gm/SKILL.md")).toBe(
+      read("../../../skills/bardo-gm/SKILL.md"),
+    );
+  }, 60_000);
+
+  it("carries the licence notice of every package bundled into the bin", () => {
+    const notices = readFileSync(
+      new URL("../dist/THIRD_PARTY_LICENSES", import.meta.url),
+      "utf8",
+    );
+    for (const name of ["effect", "@effect/platform-node", "@noble/hashes"])
+      expect(notices).toMatch(new RegExp(`^## ${name} \\S+ \\(MIT\\)$`, "m"));
+    expect(notices).not.toContain("@bardo/core");
+    const sections = notices.split(/^## /m).slice(1);
+    for (const s of sections) expect(s, s.split("\n")[0]).toMatch(/Copyright/i);
+  });
 
   it("links only to the repo's home, github.com/bardo-ttrpg/bardo", () => {
     const files = [
