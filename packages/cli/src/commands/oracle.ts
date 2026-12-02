@@ -3,7 +3,6 @@ import {
   ODDS,
   type OracleOutput,
   rerollBetween,
-  rerollOf,
   type Warning,
 } from "@bardo/core";
 import { Effect } from "effect";
@@ -11,8 +10,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import {
   cryptoRng,
   guarded,
-  partyRerollOf,
-  reasonOf,
+  replyRerollOf,
   requireModule,
   type Shown,
   waitsForSetup,
@@ -58,20 +56,10 @@ export const oracle = Command.make(
         );
         const warnings: Warning[] = [];
         const first = r.plan.rolls[0];
-        // a GM-only roll as the GM's own output reads it; else as the party reads its sight log
-        // with this roll in it (ADR 0007)
         const of =
           first === undefined
             ? null
-            : first.gm === true
-              ? rerollOf(before.dice.lines, before.events.lines, {
-                  ...first,
-                  seq: r.seq,
-                })
-              : yield* partyRerollOf(store, first.id, (earlier) => [
-                  first.reason,
-                  reasonOf(before.dice.lines, earlier),
-                ]);
+            : yield* replyRerollOf(store, before, first, r.seq);
         if (of && first)
           warnings.push({
             code: "REROLL",

@@ -72,6 +72,18 @@ export const campaignIdOf = (
   throw new Error("generated ids collide");
 };
 
+export const worldPlaceOf = (
+  x: Place,
+  id: (x: string) => string,
+): WorldPlace => ({
+  id: id(x.id),
+  kind: x.kind,
+  ...(x.type === undefined ? {} : { type: x.type }),
+  parent: x.parent === null ? null : id(x.parent),
+  terrain: x.terrain,
+  name: x.name,
+});
+
 export const routeOf = (l: Link, id: (x: string) => string): WorldRoute => {
   const x = id(l.a);
   const y = id(l.b);
@@ -195,15 +207,7 @@ export function generateDeepWorld(
     );
     for (const x of p.places)
       ids.set(x.id, campaignIdOf(x.name, x.id, taken, x.kind));
-    for (const x of p.places)
-      places.push({
-        id: id(x.id),
-        kind: x.kind,
-        ...(x.type === undefined ? {} : { type: x.type }),
-        parent: x.parent === null ? null : id(x.parent),
-        terrain: x.terrain,
-        name: x.name,
-      });
+    for (const x of p.places) places.push(worldPlaceOf(x, id));
     for (const l of p.links) routes.push(routeOf(l, id));
     const regionCanon: Canon = {
       places: Object.fromEntries(p.places.map((x) => [x.id, x])),

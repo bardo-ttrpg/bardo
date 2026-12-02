@@ -12,7 +12,6 @@ import {
   type RollView,
   recordedApprovals,
   rerollBetween,
-  rerollOf,
   rollPerceives,
   rollView,
   type ShownRoll,
@@ -31,8 +30,7 @@ import {
   guarded,
   lookupRule,
   opt,
-  partyRerollOf,
-  reasonOf,
+  replyRerollOf,
   type Shown,
   waitsForSetup,
 } from "./shared.ts";
@@ -241,18 +239,7 @@ export const roll = Command.make(
         for (const draft of r.plan.rolls.filter(
           (d) => d.effect === undefined,
         )) {
-          // a GM-only roll as the GM's own output reads it; else as the party reads its sight
-          // log with this roll in it (ADR 0007)
-          const of =
-            draft.gm === true
-              ? rerollOf(before.dice.lines, before.events.lines, {
-                  ...draft,
-                  seq: r.seq,
-                })
-              : yield* partyRerollOf(store, draft.id, (first) => [
-                  draft.reason,
-                  reasonOf(before.dice.lines, first),
-                ]);
+          const of = yield* replyRerollOf(store, before, draft, r.seq);
           if (of)
             warnings.push({
               code: "REROLL",

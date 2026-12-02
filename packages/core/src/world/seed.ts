@@ -12,7 +12,12 @@ import { CALENDAR_PATH, serializeCalendar } from "../time/calendarFile.ts";
 import type { Entity } from "../world.ts";
 import { ATLAS_PATH, type AtlasDoc, serializeAtlas } from "./atlas.ts";
 import { generateCalendar } from "./calendarGen.ts";
-import { campaignIdOf, generateDeepWorld, routeOf } from "./deepWorld.ts";
+import {
+  campaignIdOf,
+  generateDeepWorld,
+  routeOf,
+  worldPlaceOf,
+} from "./deepWorld.ts";
 import { rngFrom, subSeed, type WorldDna } from "./dna.ts";
 import { type EconomyProfile, settlementEconomy } from "./economy.ts";
 import {
@@ -92,15 +97,7 @@ export function generateWorld(
   for (let o = 0; o < regions; o++) {
     const p = expandRegion(dna, EMPTY_CANON, o, pack);
     for (const x of p.places) ids.set(x.id, campaignId(x, taken));
-    for (const x of p.places)
-      places.push({
-        id: id(x.id),
-        kind: x.kind,
-        ...(x.type === undefined ? {} : { type: x.type }),
-        parent: x.parent === null ? null : id(x.parent),
-        terrain: x.terrain,
-        name: x.name,
-      });
+    for (const x of p.places) places.push(worldPlaceOf(x, id));
     for (const l of p.links) routes.push(routeOf(l, id));
     const regionCanon: Canon = {
       places: Object.fromEntries(p.places.map((x) => [x.id, x])),

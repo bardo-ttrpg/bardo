@@ -7,7 +7,6 @@ import {
   type PickView,
   parseTableFile,
   rerollBetween,
-  rerollOf,
   type TableAddOutput,
   type TableFiles,
   type TableRollOutput,
@@ -31,8 +30,7 @@ import {
   many,
   opt,
   partyReply,
-  partyRerollOf,
-  reasonOf,
+  replyRerollOf,
   type Shown,
   type UnseenReply,
   unseenText,
@@ -312,20 +310,10 @@ const tableRoll = Command.make(
         );
         const warnings: Warning[] = [];
         const first = r.plan.rolls[0];
-        // a GM-only roll as the GM's own output reads it; else as the party reads its sight log
-        // with this roll in it (ADR 0007)
         const of =
           first === undefined
             ? null
-            : first.gm === true
-              ? rerollOf(before.dice.lines, before.events.lines, {
-                  ...first,
-                  seq: r.seq,
-                })
-              : yield* partyRerollOf(store, first.id, (earlier) => [
-                  first.reason,
-                  reasonOf(before.dice.lines, earlier),
-                ]);
+            : yield* replyRerollOf(store, before, first, r.seq);
         if (of && first)
           warnings.push({
             code: "REROLL",
