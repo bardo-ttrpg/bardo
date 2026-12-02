@@ -14,14 +14,17 @@ concurrency:
 
 jobs:
   check:
-    name: check (${{ matrix.os }}, node ${{ matrix.node }})
+    name: check (${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.suite }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [22, 24]
+        # The noninterference properties are three quarters of the test time; they run as their
+        # own job, all parts together, so their tallies are checked (packages/cli/test/noninterference/tallies.ts).
+        suite: [rest, properties]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,4 +35,10 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
+      - if: matrix.suite == 'rest'
+        run: pnpm lint && pnpm typecheck
+      - run: pnpm build
+      - if: matrix.suite == 'rest'
+        run: pnpm exec vitest run --exclude 'packages/cli/test/noninterference-*.test.ts'
+      - if: matrix.suite == 'properties'
+        run: pnpm exec vitest run packages/cli/test/noninterference-
