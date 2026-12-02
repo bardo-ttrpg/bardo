@@ -361,6 +361,9 @@ describe("review m15 round 1", () => {
   it("P3-3: an entity file whose stamp has not settled is compared by its text under the lock", async () => {
     const dir = campaign();
     await bardoIn(dir, "record", "one", "--at", "lantern-inn");
+    // Written again now, so its stamp is new: the index cannot hold it, however slowly the
+    // record above ran (a ford already settled then is in the index and would be trusted).
+    edit(dir, "places/ford.md", (t) => t);
     const opened = await readsDuring(dir, () =>
       run(
         Effect.gen(function* () {

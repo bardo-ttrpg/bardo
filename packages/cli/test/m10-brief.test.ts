@@ -113,7 +113,8 @@ describe("bardo brief", () => {
     const before = snapshot(dir, false);
     await text(dir, "brief", "--gm", "--json");
     expect(snapshot(dir, false)).toEqual(before);
-  });
+    // 44 commands: a two-core CI runner needs more than the default 5 s
+  }, 30_000);
 
   it("--for shows one character's view", async () => {
     const dir = await played();
