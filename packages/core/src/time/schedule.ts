@@ -377,10 +377,10 @@ export function witnessWrite(
     if (!isRefusal(w)) return { write: w, unwritten };
     // the file is full: the newest rumour goes unwritten first, then what else it would learn
     if (rumours.length > 0) rumours = rumours.slice(0, -1);
-    else {
+    else if (others.length > 0) {
       others = [];
       unwritten = true;
-    }
+    } else return { write: null, unwritten };
   }
 }
 
