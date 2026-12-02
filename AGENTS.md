@@ -19,6 +19,15 @@ Bardo is an MIT-licensed, local, file-based CLI that turns coding agents into ta
 - Never commit rulebook text, private test material (`private/`) or secrets.
 - Comments that only restate the code go. A comment that guards an invariant (secrecy, undo, locking, rulebook text) is turned into a test before it is deleted, never just deleted.
 
+## Writing code
+
+Take the first option that works: skip what nobody asked for, then reuse what the repo already has, then Node's standard library or `effect`, then an installed dependency. A new dependency must replace real code, never a few lines.
+
+- No option, wrapper, config or "for later" code the task does not need. Keep values in the form the platform gives them.
+- Fix a bug once, in the shared code, after finding every caller.
+- Moved or merged code keeps its validation and error handling. Never trimmed to save lines: secrecy, undo, locking, validation of campaign files and player input.
+- The shortest diff that reads at a glance wins; between equals, take the one that is right at the edges.
+
 ## Agent skills
 
 Project skills live in `.claude/skills/`, copied unchanged from Matt Pocock's skills and pstack (sources and licences in `.claude/THIRD_PARTY.md`). Keep only skills this repo uses. Claude calls `tdd`, `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `grilling`, `prototype`, `research` and `writing-for-agents` when they fit. People type the heavier workflows: `/grill-with-docs` (decisions into `GLOSSARY.md` and ADRs), `/improve-codebase-architecture`, `/retro` (after a session), `/refactoring`, `/no-comments` and `/typescript-best-practices`.
