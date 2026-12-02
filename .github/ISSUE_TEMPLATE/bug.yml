@@ -1,0 +1,58 @@
+name: Bug report
+description: Bardo did something wrong, refused something it should allow, or showed a secret.
+labels: [needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Issues are public: leave out rulebook text, private campaign notes and anything you would not post online.
+        A security problem (a way to read GM-only text, to write outside the campaign folder, or to run code) goes to the **Security** tab, **Report a vulnerability**, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you or your agent ran, and what Bardo did. Paste the command and its output; `--json` output helps most.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce it
+      description: The shortest list of `bardo` commands from `bardo init` that shows it, if you have one.
+      placeholder: |
+        bardo init my-test
+        bardo add character wren
+        ...
+  - type: input
+    id: version
+    attributes:
+      label: Bardo version
+      description: The output of `bardo --version`.
+      placeholder: bardo v1.0.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and Node.js version
+      description: For example macOS 26, Windows 11 or Ubuntu 26.04, and the output of `node --version`.
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Coding agent and model
+      description: The agent that ran the game, and its model, if one was involved. For example OpenCode with a free model, or Claude Code with Sonnet.
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of `bardo check`
+      description: Run it in the campaign folder and paste what it says.
+      render: text
