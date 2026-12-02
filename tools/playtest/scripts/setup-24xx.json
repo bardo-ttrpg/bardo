@@ -5,7 +5,7 @@
   "rulebook": true,
   "turns": [
     {
-      "player": "Set up a campaign from the rulebook in rulebook/. Draft its checks for us to approve.",
+      "player": "Set up a campaign from the rulebook in rulebook/. Do session zero in one go: our game is that rulebook, we have no limits, the main quest is to get off the station alive, and you decide everything else. Then draft its checks for us to approve.",
       "scripted": [
         ["setup"],
         ["setup", "answer", "game", "The rulebook in rulebook/."],
