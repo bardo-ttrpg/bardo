@@ -40,7 +40,7 @@ import {
 } from "./shared.ts";
 import { loadWorld } from "./worldLines.ts";
 
-export const SIMULATION = "simulation";
+const SIMULATION = "simulation";
 
 /**
  * What the world's ticks read (module simulation), or null while the module is off: the seed

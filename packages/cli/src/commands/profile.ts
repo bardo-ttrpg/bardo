@@ -28,7 +28,7 @@ const field = (f: ProfileField) =>
   Flag.String(f).pipe(Flag.withDescription(FIELD_HELP[f]), Flag.optional);
 
 /** A profile as lines, one per field; "No profile yet." for none. */
-export const profileLines = (p: Profile) => {
+const profileLines = (p: Profile) => {
   const rows = PROFILE_FIELDS.flatMap((f) =>
     p[f] === undefined ? [] : [`  ${f}: ${p[f]}`],
   );

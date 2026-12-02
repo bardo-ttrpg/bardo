@@ -134,9 +134,9 @@ const isEntityPath = (rel: string) =>
     (f) => rel.startsWith(`${f}/`) && !rel.slice(f.length + 1).includes("/"),
   );
 
-export const LOCK_WAIT_MS = 5000;
+const LOCK_WAIT_MS = 5000;
 /** How long ago a file must have last changed for its stamp to stand for its text in the index. */
-export const INDEX_SETTLE_MS = 2000;
+const INDEX_SETTLE_MS = 2000;
 /** What wrote an index shard: another Bardo's parser may read a file otherwise. */
 const INDEX_MADE = `bardo ${pkg.version}`;
 
@@ -145,7 +145,7 @@ const nonFileHint = (rel: string) =>
   rel === SESSION_ZERO_PATH
     ? "Replace it with the real session-zero file; Bardo writes it anew with the next bardo setup answer once it is gone. Neither finishes session zero."
     : "Replace it with a real file, or remove it.";
-export const LOCK_UNVERIFIABLE_MS = 10 * 60_000;
+const LOCK_UNVERIFIABLE_MS = 10 * 60_000;
 
 export interface State {
   readonly bardo: 1;
@@ -177,7 +177,7 @@ export interface Journal {
   readonly index?: readonly IndexWrite[];
 }
 
-export interface IndexWrite {
+interface IndexWrite {
   readonly path: string;
   readonly content: string | null;
 }

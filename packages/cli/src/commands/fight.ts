@@ -64,10 +64,7 @@ import { digestLines, simShown, simWorldOf } from "./simulation.ts";
 import { clockGmReplyFlag, endedLines, firedLines } from "./time.ts";
 
 /** What fightLines reads of a fight: the GM's FightView, or a player view's (playerFight). */
-export type FightStatusView = Pick<
-  FightView,
-  "round" | "current" | "standing"
-> & {
+type FightStatusView = Pick<FightView, "round" | "current" | "standing"> & {
   readonly order: readonly {
     readonly id?: string | undefined;
     readonly name: string;

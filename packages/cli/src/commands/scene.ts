@@ -128,7 +128,7 @@ export const bondsLine = (bonds: readonly SceneBond[]) =>
     .join("; ");
 
 /** A thing as a scene or sheet line shows it: worn, its value and conditions, and what lies in it. */
-export const thingLine = (
+const thingLine = (
   r: SceneRef,
   base: Currency,
   ref: (r: SceneRef) => string,

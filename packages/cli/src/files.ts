@@ -42,12 +42,12 @@ export type { Cap } from "@bardo/core";
  * largest command's (a deep world seed's step of 196 files, 22 regions at its 200-file cap,
  * journals 296,693 bytes, measured by stopping the command after its journal). A larger one is refused.
  */
-export const MAX_JOURNAL_BYTES = 256 * MB;
+const MAX_JOURNAL_BYTES = 256 * MB;
 /**
  * The largest event or dice log Bardo reads: some 250,000 events, far beyond a campaign's play,
  * and well under what a process can hold. A larger log is refused, not rotated.
  */
-export const MAX_LOG_BYTES = 256 * MB;
+const MAX_LOG_BYTES = 256 * MB;
 
 export function capOf(rel: string): Cap {
   if (rel === ".bardo/events.jsonl" || rel === ".bardo/dice.jsonl")
@@ -72,11 +72,11 @@ export function removeTemp(tmp: string) {
 }
 
 /** A temp file name for `target` (a file name, not a path): pid and 32 random bits. */
-export const tempName = (target: string) =>
+const tempName = (target: string) =>
   `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
 
 /** A new file written and synced, for the caller to rename from `tmp` to `target`. */
-export interface Staged {
+interface Staged {
   /** The temp file's path. */
   readonly tmp: string;
   /** The path it is renamed to. */
@@ -225,7 +225,7 @@ export function appendTo(abs: string, text: string): AppendRefusal | null {
 }
 
 /** What a bounded read found at a path. */
-export type Bounded =
+type Bounded =
   | { readonly kind: "file"; readonly bytes: Buffer; readonly over: boolean }
   | { readonly kind: "absent" }
   | { readonly kind: "not-file" };

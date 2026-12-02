@@ -15,10 +15,10 @@ const env = (
   globalThis as { process?: { env: Record<string, string | undefined> } }
 ).process?.env;
 
-export const underStryker = env?.STRYKER_MUTATOR_WORKER !== undefined;
+const underStryker = env?.STRYKER_MUTATOR_WORKER !== undefined;
 
 // V8 coverage slows the code under test several times (vitest.config.ts sets BARDO_COVERAGE).
-export const underCoverage = env?.BARDO_COVERAGE === "1";
+const underCoverage = env?.BARDO_COVERAGE === "1";
 
 /** Skip a wall-clock test where the run itself is slowed down. */
 export const skipTiming = underStryker || underCoverage;

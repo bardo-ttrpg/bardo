@@ -43,7 +43,7 @@ import { threadsOf } from "./storyFiles.ts";
 import { loadWorld } from "./worldLines.ts";
 
 /** A clock as a view shows it. Its keys are compounds: none is a word a secret may hold. */
-export interface ClockShown {
+interface ClockShown {
   readonly clockId: string;
   readonly clockName: string;
   readonly clockValue: number;

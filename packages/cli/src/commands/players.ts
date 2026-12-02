@@ -28,7 +28,7 @@ import {
 } from "./shared.ts";
 
 /** The players at the table, from their file (none without one). */
-export const playersOf = (store: Store) =>
+const playersOf = (store: Store) =>
   Effect.gen(function* () {
     const text = yield* store.read(PLAYERS_PATH);
     const { events } = yield* store.logs;

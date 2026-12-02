@@ -34,7 +34,7 @@ import {
 import { digestLines, simShown, simWorldOf } from "./simulation.ts";
 import { clockGmReplyFlag, firedLines } from "./time.ts";
 
-export const DOWNTIME = "downtime";
+const DOWNTIME = "downtime";
 
 const periodLines = (d: DowntimeView) =>
   d.periods.map(

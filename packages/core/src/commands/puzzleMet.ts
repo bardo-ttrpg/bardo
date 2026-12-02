@@ -2,7 +2,7 @@ import { isRecord } from "../guards.ts";
 import { type FactChange, factChangesOf } from "../log/factChanges.ts";
 
 /** A puzzle party characters came upon as they arrived where it is: its facts, and who learned them. */
-export interface PuzzleMet {
+interface PuzzleMet {
   readonly id: string;
   readonly changes: readonly FactChange[];
   readonly witnesses: readonly string[];

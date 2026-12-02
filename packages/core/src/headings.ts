@@ -1,5 +1,5 @@
 /** An ATX heading: its depth (1 for `#` to 6 for `######`) and its text without closing blanks. */
-export interface AtxHeading {
+interface AtxHeading {
   readonly level: number;
   readonly text: string;
 }

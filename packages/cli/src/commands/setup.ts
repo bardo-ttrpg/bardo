@@ -52,7 +52,7 @@ const finishLine = (main: boolean) =>
     ? "Every question has an answer and the main quest is open: run bardo setup done."
     : 'Every question has an answer. Make the main quest from the length-and-goal answer (bardo quest add "<title>" --kind main --goal "<goal>"), then run bardo setup done.';
 
-export function setupText(v: SetupView): string {
+function setupText(v: SetupView): string {
   const out: string[] = [];
   out.push(
     !v.onRecord

@@ -50,7 +50,7 @@ import {
 import { pickLines, tableFiles } from "./table.ts";
 import { loadWorld } from "./worldLines.ts";
 
-export const ENCOUNTERS = "encounters";
+const ENCOUNTERS = "encounters";
 
 /** The events no undo has taken back, and no undo itself. */
 const liveEvents = <

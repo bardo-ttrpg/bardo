@@ -21,7 +21,7 @@ export interface Recorded {
 }
 
 /** Whether the party view applies to this command's output, and what it is built from. */
-export type Lensing =
+type Lensing =
   | { readonly kind: "none" }
   | {
       readonly kind: "party";
@@ -30,7 +30,7 @@ export type Lensing =
     };
 
 /** What one command left behind for the boundary to act on. */
-export interface Settled {
+interface Settled {
   readonly notices: readonly Warning[];
   readonly recorded: Recorded | null;
   readonly lensing: Lensing;

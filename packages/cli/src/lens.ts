@@ -28,7 +28,7 @@ export interface Viewing extends LensSource {
  * `entities` adds the entity files, `log` adds the event log (the retired names). Any other view
  * reads everything, as `log` does.
  */
-export type GmReads = "config" | "entities" | "log";
+type GmReads = "config" | "entities" | "log";
 
 export interface LensOptions {
   readonly gm?: GmReads;
@@ -110,15 +110,12 @@ const built = (spec: ViewSpec, source: LensSource) =>
 
 /** A token for what `lensSource` read. Only `lensSource` makes one, and `lensOf` takes it back. */
 export class LensRead {
-  // A private field makes the class nominal: no other object has this type.
+  // biome-ignore lint/correctness/noUnusedPrivateClassMembers: a private field makes the class nominal, so no other object has this type
   readonly #token = true;
   static made(): LensRead {
     const read = new LensRead();
     Object.freeze(read);
     return read;
-  }
-  get isMade(): boolean {
-    return this.#token;
   }
 }
 const reads = new WeakMap<LensRead, { spec: ViewSpec; source: LensSource }>();
