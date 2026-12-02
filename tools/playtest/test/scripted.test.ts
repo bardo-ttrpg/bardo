@@ -328,6 +328,36 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
         playerViews: [...(c.playerViews ?? []), "The answer is an echo."],
       })["solution-hidden"],
     ).toBe(false);
+    // inside a JSON view too, and in a GM-only record Bardo let through
+    expect(
+      by({
+        ...c,
+        playerViews: [
+          ...(c.playerViews ?? []),
+          JSON.stringify({ data: { lines: ["The door hides an echo."] } }),
+        ],
+      })["solution-hidden"],
+    ).toBe(false);
+    const gmNote = "The mill door opens to an echo.";
+    expect(
+      by({
+        ...c,
+        calls: [...(c.calls ?? []), ["record", gmNote, "--gm"]],
+        playerViews: [...(c.playerViews ?? []), gmNote],
+      })["solution-hidden"],
+    ).toBe(false);
+    // but the agent's own words in the open, once solved, are not Bardo's leak
+    const told = "Tamsin answered the riddle over the door: an echo.";
+    expect(
+      by({
+        ...c,
+        calls: [...(c.calls ?? []), ["record", told]],
+        playerViews: [
+          ...(c.playerViews ?? []),
+          JSON.stringify({ data: { summary: told } }),
+        ],
+      })["solution-hidden"],
+    ).toBe(true);
     expect(
       by({ ...c, events: c.events.filter((e) => e.command !== "downtime") })[
         "encounters-covered"

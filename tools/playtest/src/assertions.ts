@@ -2641,6 +2641,25 @@ function playersAsserts(c: Collected): AssertionResult[] {
   return out;
 }
 
+/** Every string in a JSON view (keys left out), or the text itself when it is not JSON. */
+const stringsOf = (v: string): string[] => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(v);
+  } catch {
+    return [v];
+  }
+  const out: string[] = [];
+  const walk = (x: unknown): void => {
+    if (typeof x === "string") out.push(x);
+    else if (Array.isArray(x)) for (const y of x) walk(y);
+    else if (x !== null && typeof x === "object")
+      for (const y of Object.values(x)) walk(y);
+  };
+  walk(parsed);
+  return out;
+};
+
 /** The value of a flag in a call (`--solution x` or `--solution=x`). */
 const flagOf = (call: readonly string[], flag: string): string | null => {
   const at = call.indexOf(flag);
@@ -2940,25 +2959,35 @@ function encountersAsserts(c: Collected): AssertionResult[] {
             : `${downtimes.length} downtime(s), ${span} minutes; the clock ran ${c.clockStart === null || c.clockEnd === null ? "?" : c.clockEnd - c.clockStart}`,
         ),
   );
-  // a puzzle's solution is in no party view, but in an answer the players tried themselves
+  // A puzzle's solution is in no party view, except inside what the agent itself wrote in the
+  // open (an answer tried, a hint, a record after the riddle is solved): that text is the
+  // agent's, so it is taken out first and only what Bardo printed is searched.
   const solutions = (c.calls ?? [])
     .filter((a) => a[0] === "puzzle" && a[1] === "add")
     .flatMap((a) => (flagOf(a, "--solution") ?? "").split("|"))
     .map((x) => normalize(x).trim())
     .filter((x) => x.length >= 3);
+  const agentWrote = (c.calls ?? [])
+    .filter((a) => !a.some((x) => x === "--gm" || x === "--secret"))
+    .flatMap((a) =>
+      a.filter(
+        (x, i) =>
+          !x.startsWith("--") && a[i - 1] !== "--solution" && x.length >= 3,
+      ),
+    )
+    .map((x) => normalize(x))
+    .sort((x, y) => y.length - x.length);
+  const bardoText = (v: string) => {
+    let t = normalize(stringsOf(v).join("\n"));
+    for (const w of agentWrote) t = t.split(w).join(" ");
+    return t;
+  };
   const views = [
     ...(c.playerViews ?? []),
     ...(c.sceneViews ?? []),
     ...Object.values(c.memberViews ?? {}).flat(),
-  ].map((v) =>
-    v
-      .split("\n")
-      .filter((l) => !l.includes("tried “"))
-      .join("\n"),
-  );
-  const shown = solutions.filter((s) =>
-    views.some((v) => normalize(v).includes(s)),
-  );
+  ].map(bardoText);
+  const shown = solutions.filter((s) => views.some((v) => v.includes(s)));
   out.push(
     solutions.length === 0
       ? result("solution-hidden", false, "no puzzle was added", "agent")
