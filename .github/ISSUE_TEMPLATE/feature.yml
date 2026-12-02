@@ -1,0 +1,26 @@
+name: Idea or request
+description: Something Bardo could do, or do better, at your table.
+labels: [needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Describe rules in your own words; never paste rulebook text.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you were trying to do
+      description: The moment at the table where Bardo fell short. A short example of play helps most.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: What you would like Bardo to do. A command, an option, or just the outcome you want.
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game or system
+      description: The game you play, if it matters for this.
