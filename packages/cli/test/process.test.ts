@@ -17,7 +17,9 @@ import {
   bardoBinAsync,
   cleanup,
   copyExample,
+  ENTRY,
   lines,
+  PID_NS,
   snapshot,
   spawnBounded,
 } from "./helpers.ts";
@@ -35,6 +37,9 @@ afterEach(() => {
 const deadPid = () =>
   spawnBounded(process.execPath, ["-e", "process.exit(0)"]).pid as number;
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+const BWRAP = ["--unshare-pid", "--dev-bind", "/", "/", "--proc", "/proc"];
+const bwrapRuns =
+  spawnBounded("bwrap", [...BWRAP, process.execPath, "-e", "0"]).status === 0;
 
 // Event and dice lines without their wall-clock times and dice values, for comparing runs.
 const logOf = (dir: string) => ({
@@ -156,6 +161,7 @@ describe("lock", () => {
       JSON.stringify({
         pid: dead,
         host: hostname(),
+        ns: PID_NS,
         ts: Date.now(),
         token: "x",
       }),
@@ -176,6 +182,7 @@ describe("lock", () => {
       JSON.stringify({
         pid: process.pid,
         host: hostname(),
+        ns: PID_NS,
         ts: 0,
         token: "x",
       }),
@@ -313,6 +320,7 @@ describe("lock", () => {
       JSON.stringify({
         pid: deadPid(),
         host: hostname(),
+        ns: PID_NS,
         ts: 0,
         token: "dead",
       }),
@@ -387,6 +395,7 @@ describe("lock", () => {
     const lock = JSON.stringify({
       pid: deadPid(),
       host: hostname(),
+      ns: PID_NS,
       ts: 0,
       token: "dead",
     });
@@ -397,13 +406,95 @@ describe("lock", () => {
         JSON.stringify(body),
       );
     const env = { BARDO_TESTING: "1", BARDO_LOCK_WAIT_MS: "300" };
-    guard({ pid: process.pid, host: hostname(), ts: 0, token: "live" });
+    guard({
+      pid: process.pid,
+      host: hostname(),
+      ns: PID_NS,
+      ts: 0,
+      token: "live",
+    });
     const held = bardoBin(dir, ["roll", "1d6", "--reason", "b", "--json"], env);
     expect(held.json).toMatchObject({ error: { code: "LOCK_TIMEOUT" } });
-    guard({ pid: deadPid(), host: hostname(), ts: 0, token: "gone" });
+    guard({
+      pid: deadPid(),
+      host: hostname(),
+      ns: PID_NS,
+      ts: 0,
+      token: "gone",
+    });
     const r = bardoBin(dir, ["roll", "1d6", "--reason", "c", "--json"], env);
     expect(r.code, r.stdout + r.stderr).toBe(0);
     expect(readdirSync(bardo).filter((n) => n.startsWith("lock"))).toEqual([]);
+  });
+  it.skipIf(!bwrapRuns)(
+    "a bardo in another PID namespace never takes a live lock from this one",
+    () => {
+      const dir = campaign();
+      expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
+      writeFileSync(
+        join(dir, ".bardo/lock"),
+        JSON.stringify({
+          pid: process.pid,
+          host: hostname(),
+          ns: PID_NS,
+          ts: Date.now(),
+          token: "x",
+        }),
+      );
+      const r = spawnBounded(
+        "bwrap",
+        [
+          ...BWRAP,
+          process.execPath,
+          ENTRY,
+          "--campaign",
+          dir,
+          "roll",
+          "1d6",
+          "--reason",
+          "second",
+          "--json",
+        ],
+        {
+          env: {
+            ...process.env,
+            BARDO_TESTING: "1",
+            BARDO_LOCK_WAIT_MS: "300",
+          },
+        },
+      );
+      expect(JSON.parse(r.stdout), r.stderr).toMatchObject({
+        ok: false,
+        error: { code: "LOCK_TIMEOUT" },
+      });
+      expect(lines(join(dir, ".bardo/dice.jsonl"))).toHaveLength(1);
+      expect(existsSync(join(dir, ".bardo/lock"))).toBe(true);
+    },
+  );
+  it("treats a lock from another PID namespace on this host as another computer's", () => {
+    const dir = campaign();
+    expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
+    const lock = (ts: number) =>
+      writeFileSync(
+        join(dir, ".bardo/lock"),
+        JSON.stringify({
+          pid: deadPid(),
+          host: hostname(),
+          ns: "pid:[1]",
+          ts,
+          token: "x",
+        }),
+      );
+    const env = { BARDO_TESTING: "1", BARDO_LOCK_WAIT_MS: "300" };
+    lock(Date.now());
+    const held = bardoBin(dir, ["roll", "1d6", "--reason", "b", "--json"], env);
+    expect(held.json).toMatchObject({ error: { code: "LOCK_TIMEOUT" } });
+    lock(Date.now() - 11 * 60_000);
+    const r = bardoBin(dir, ["roll", "1d6", "--reason", "c", "--json"], env);
+    expect(r.json).toMatchObject({
+      ok: true,
+      warnings: [{ code: "LOCK_TAKEN_OVER" }],
+    });
   });
   it("waits for a live lock, then gives up with LOCK_TIMEOUT", () => {
     const dir = campaign();
@@ -413,6 +504,7 @@ describe("lock", () => {
       JSON.stringify({
         pid: process.pid,
         host: hostname(),
+        ns: PID_NS,
         ts: Date.now(),
         token: "x",
       }),
@@ -460,6 +552,7 @@ describe("lock", () => {
       JSON.stringify({
         pid: process.pid,
         host: hostname(),
+        ns: PID_NS,
         ts: Date.now(),
         token: "x",
       }),

@@ -13,6 +13,7 @@ import {
   copyExample,
   ENTRY,
   lines,
+  PID_NS,
   spawnBounded,
 } from "./helpers.ts";
 
@@ -88,6 +89,7 @@ describe("a waiting roll rechecks approval under the lock (review m2 F2)", () =>
       JSON.stringify({
         pid: process.pid,
         host: hostname(),
+        ns: PID_NS,
         ts: Date.now(),
         token: "test",
       }),

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { readlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import {
   CALENDAR_PATH,
@@ -1269,6 +1270,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     });
 
     const host = hostname();
+    const ns = (() => {
+      try {
+        return readlinkSync("/proc/self/ns/pid");
+      } catch {
+        return undefined;
+      }
+    })();
     const alive = (pid: number) => {
       try {
         process.kill(pid, 0);
@@ -1295,6 +1303,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const ts = l?.ts;
         if (
           lockHost === host &&
+          l?.ns === ns &&
           typeof pid === "number" &&
           Number.isSafeInteger(pid) &&
           pid > 0
@@ -1318,7 +1327,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             : "";
         const message =
           typeof lockHost === "string"
-            ? `Took over a campaign lock from another computer${shownHost}, ${minutes} minutes old. If a bardo command is still running there, its changes may conflict: run bardo check.`
+            ? `Took over a campaign lock from another computer or sandbox${shownHost}, ${minutes} minutes old. If a bardo command is still running there, its changes may conflict: run bardo check.`
             : `Took over a campaign lock that could not be read, ${minutes} minutes old. Run bardo check.`;
         return {
           ok: true,
@@ -1336,6 +1345,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const body = JSON.stringify({
           pid: process.pid,
           host,
+          ns,
           ts: now().getTime(),
           token,
         });
@@ -1385,6 +1395,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       const body = JSON.stringify({
         pid: process.pid,
         host,
+        ns,
         ts: now().getTime(),
         token,
       });

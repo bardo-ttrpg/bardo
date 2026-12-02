@@ -22,6 +22,7 @@ import {
   cleanup,
   copyExample,
   EXAMPLE,
+  PID_NS,
   snapshot,
   spawnBounded,
   tempDir,
@@ -1121,11 +1122,17 @@ describe("check --fix", () => {
     const dead = spawnBounded(process.execPath, ["-e", "0"]).pid as number;
     const here = hostname();
     const guards = {
-      "lock.steal-00000000000000a1": { pid: dead, host: here, ts: Date.now() },
+      "lock.steal-00000000000000a1": {
+        pid: dead,
+        host: here,
+        ns: PID_NS,
+        ts: Date.now(),
+      },
       "lock.steal-00000000000000a2": { pid: 1, host: "elsewhere", ts: 0 },
       "lock.steal-00000000000000b1": {
         pid: process.pid,
         host: here,
+        ns: PID_NS,
         ts: 0,
       },
       "lock.steal-00000000000000b2": {
