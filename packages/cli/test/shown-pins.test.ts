@@ -78,8 +78,11 @@ async function planted(): Promise<string> {
 /** Runs commands in one campaign and keeps everything they print, normalised. */
 const transcript = (dir: string) => {
   const out: string[] = [];
+  // --json writes the folder escaped: on Windows its backslashes are doubled
   const norm = (s: string) =>
     s
+      .split(JSON.stringify(dir).slice(1, -1))
+      .join("<campaign>")
       .split(dir)
       .join("<campaign>")
       .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, "<ts>")
