@@ -2,6 +2,12 @@
 
 All notable changes to Bardo are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Bardo follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **`bardo map --svg` on Windows and macOS.** It names the picture with `/` (`maps/party.svg`, also in `--json`), refuses `.bardo/` in any case (`.BARDO/` is `.bardo/` on a case-insensitive file system), and refuses a name Windows reads as another file: a dot or space at the end of a name, or a device name such as `CON`.
+
 ## [1.0.0] – 2026-12-02
 
 The first release. Bardo is a local, file-based referee and memory for an AI Game Master. The agent narrates; Bardo calls no AI.

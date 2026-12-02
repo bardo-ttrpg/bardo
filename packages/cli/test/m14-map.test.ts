@@ -1,5 +1,5 @@
 // M14 part 4: the map (bardo map), as text and as an SVG picture, from what the view knows.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -102,6 +102,28 @@ describe("the map", () => {
     expect(await code(dir, "map", "--svg", "notes.svg")).toBe("NOT_SVG");
     expect(readFileSync(join(dir, "notes.svg"), "utf8")).toBe("my notes\n");
     expect(existsSync(join(dir, "map.txt"))).toBe(false);
+  }, 60_000);
+
+  it("refuses .bardo/ in any case, and a name some systems read as another file", async () => {
+    const dir = await campaign();
+    // a case-insensitive file system reads .BARDO/ as .bardo/; Windows drops a name's last dot
+    // or space, and reads CON or NUL as a device
+    for (const svg of [
+      ".BARDO/map.svg",
+      ".Bardo/map.svg",
+      ".bardo./map.svg",
+      ".bardo /map.svg",
+      "maps./party.svg",
+      "maps/con.svg",
+      "maps/NUL.svg",
+    ])
+      expect(await code(dir, "map", "--svg", svg), svg).toBe("NOT_SVG");
+    expect(readdirSync(dir).filter((n) => /^(\.bardo|maps)/i.test(n))).toEqual([
+      ".bardo",
+    ]);
+    expect(
+      readdirSync(join(dir, ".bardo")).some((n) => n.endsWith(".svg")),
+    ).toBe(false);
   }, 60_000);
 
   it("the layout is deterministic, seeded, and keeps 60 places apart and inside the picture", () => {
