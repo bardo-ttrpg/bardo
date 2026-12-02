@@ -5,12 +5,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/bardo-ttrpg/bardo.git",
+    "url": "git+https://github.com/bardo-ttrpg/bardo-cli.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://github.com/bardo-ttrpg/bardo#readme",
+  "homepage": "https://github.com/bardo-ttrpg/bardo-cli#readme",
   "bugs": {
-    "url": "https://github.com/bardo-ttrpg/bardo/issues"
+    "url": "https://github.com/bardo-ttrpg/bardo-cli/issues"
   },
   "funding": {
     "type": "buymeacoffee",

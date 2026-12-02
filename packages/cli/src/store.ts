@@ -1808,7 +1808,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           return yield* bardoError(
             "INTERNAL_STATE",
             "The command would write a .bardo/state.json that Bardo could not read back. Nothing was changed.",
-            "This is a hand edit of .bardo/state.json or a Bardo bug. Run bardo check: STATE_EDITED says the file was edited, so put back what was there (from a copy or version control); without it, report it at https://github.com/bardo-ttrpg/bardo/issues. Running the command again with other input will not help.",
+            "This is a hand edit of .bardo/state.json or a Bardo bug. Run bardo check: STATE_EDITED says the file was edited, so put back what was there (from a copy or version control); without it, report it at https://github.com/bardo-ttrpg/bardo-cli/issues. Running the command again with other input will not help.",
           );
         const spec = eventSpecOf(plan);
         if (spec === null)

@@ -89,7 +89,7 @@ describe("the published package", () => {
     for (const s of sections) expect(s, s.split("\n")[0]).toMatch(/Copyright/i);
   });
 
-  it("links only to the repo's home, github.com/bardo-ttrpg/bardo", () => {
+  it("links only to the repo's home, github.com/bardo-ttrpg/bardo-cli", () => {
     const files = [
       "../package.json",
       "../src/templates/guide.ts",
@@ -108,14 +108,14 @@ describe("the published package", () => {
   it("names its repository (npm provenance needs it), home page, bug tracker and keywords", () => {
     expect(MANIFEST.repository).toEqual({
       type: "git",
-      url: "git+https://github.com/bardo-ttrpg/bardo.git",
+      url: "git+https://github.com/bardo-ttrpg/bardo-cli.git",
       directory: "packages/cli",
     });
     expect(MANIFEST.homepage).toBe(
-      "https://github.com/bardo-ttrpg/bardo#readme",
+      "https://github.com/bardo-ttrpg/bardo-cli#readme",
     );
     expect(MANIFEST.bugs).toEqual({
-      url: "https://github.com/bardo-ttrpg/bardo/issues",
+      url: "https://github.com/bardo-ttrpg/bardo-cli/issues",
     });
     expect(MANIFEST.publishConfig).toEqual({ access: "public" });
     expect(Array.isArray(MANIFEST.keywords)).toBe(true);

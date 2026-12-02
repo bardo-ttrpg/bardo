@@ -130,8 +130,8 @@ Your agent tells the story. Bardo takes care of everything else:
 - Player views, a single character's view and the GM's full view; the player only ever sees what the party knows.
 - Warns when a secret slips into normal text.
 - GM-only events, GM-only clues and secret scheduled events: things that happen, or will happen, out of the party's sight.
-- With the simulation module, what the world does from the GM's secrets (a faction's hidden resources, an NPC's hidden goal) may reach the party only in the world: a rumour heard where they stand or told them, an NPC met where it walked, a changed price at a market they visit. Never out of band: no id, roll number, count, refusal or true name gives it away ([`docs/perception.md`](https://github.com/bardo-ttrpg/bardo/blob/main/docs/perception.md), "The world moving on its own").
-- What it cannot hide: there is one clock, so the party notices time pass while an NPC travels out of sight, and may guess a hidden way from how long someone took to leave. [`docs/perception.md`](https://github.com/bardo-ttrpg/bardo/blob/main/docs/perception.md) lists these limits.
+- With the simulation module, what the world does from the GM's secrets (a faction's hidden resources, an NPC's hidden goal) may reach the party only in the world: a rumour heard where they stand or told them, an NPC met where it walked, a changed price at a market they visit. Never out of band: no id, roll number, count, refusal or true name gives it away ([`docs/perception.md`](https://github.com/bardo-ttrpg/bardo-cli/blob/main/docs/perception.md), "The world moving on its own").
+- What it cannot hide: there is one clock, so the party notices time pass while an NPC travels out of sight, and may guess a hidden way from how long someone took to leave. [`docs/perception.md`](https://github.com/bardo-ttrpg/bardo-cli/blob/main/docs/perception.md) lists these limits.
 - The secrets are in the campaign's files and in the GM views, which the agent reads: a player who opens the folder sees them, and an agent that ignores its guide can give them away. Bardo keeps them out of every player view; the rest is up to the table.
 
 **A living world**
@@ -186,7 +186,7 @@ Your agent tells the story. Bardo takes care of everything else:
 - Works with any coding agent that can run commands; tested with Claude Code, Codex, OpenCode and Antigravity.
 - Every command can answer in JSON for tools and scripts.
 - Finds the campaign from any folder inside it, with clear errors that say how to fix the problem, built-in help and shell completion.
-- Comes with an example campaign, [The Salt Road](https://github.com/bardo-ttrpg/bardo/tree/main/examples/the-salt-road), to read or copy: session zero done, a seeded world, a market and its currency, a faction with its clocks, an NPC with a profile, a first session in the log and three days of the world moving on its own. Bardo built it with its own commands (`tools/build-example.ts`).
+- Comes with an example campaign, [The Salt Road](https://github.com/bardo-ttrpg/bardo-cli/tree/main/examples/the-salt-road), to read or copy: session zero done, a seeded world, a market and its currency, a faction with its clocks, an NPC with a profile, a first session in the log and three days of the world moving on its own. Bardo built it with its own commands (`tools/build-example.ts`).
 - No account, no API key, no AI of its own, and Bardo itself sends nothing anywhere. Free and open source (MIT).
 
 ## What you need
@@ -249,7 +249,7 @@ bardo record "Wren searches the cellar and finds only dust."
 
 Run these from inside the campaign folder, or add `--campaign <folder>` to any command.
 
-To look at a campaign already in play, copy the example [The Salt Road](https://github.com/bardo-ttrpg/bardo/tree/main/examples/the-salt-road) from the repository and run `bardo scene`, `bardo market` or `bardo world --gm` inside it.
+To look at a campaign already in play, copy the example [The Salt Road](https://github.com/bardo-ttrpg/bardo-cli/tree/main/examples/the-salt-road) from the repository and run `bardo scene`, `bardo market` or `bardo world --gm` inside it.
 
 ## Play with an agent
 
@@ -261,7 +261,7 @@ Open the campaign folder with your agent and ask it to run the game.
 
 `AGENTS.md` is the Game Master guide Bardo wrote into your campaign. It tells the agent to use `bardo` for every roll, move and fact, and never to reveal secrets. The agent needs permission to run `bardo` commands.
 
-The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/bardo-ttrpg/bardo/tree/main/skills/bardo-gm) in the repository. Copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`) if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
+The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/bardo-ttrpg/bardo-cli/tree/main/skills/bardo-gm) in the repository. Copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`) if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
 
 ## Session zero and quests
 
@@ -320,7 +320,7 @@ This undoes the latest event: its files, the clock, the fight and the schedule. 
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](https://github.com/bardo-ttrpg/bardo/blob/main/CONTRIBUTING.md) to work on Bardo, and [SECURITY.md](https://github.com/bardo-ttrpg/bardo/blob/main/SECURITY.md) to report a vulnerability. Changes are listed in [CHANGELOG.md](https://github.com/bardo-ttrpg/bardo/blob/main/CHANGELOG.md).
+See [CONTRIBUTING.md](https://github.com/bardo-ttrpg/bardo-cli/blob/main/CONTRIBUTING.md) to work on Bardo, and [SECURITY.md](https://github.com/bardo-ttrpg/bardo-cli/blob/main/SECURITY.md) to report a vulnerability. Changes are listed in [CHANGELOG.md](https://github.com/bardo-ttrpg/bardo-cli/blob/main/CHANGELOG.md).
 
 ## Licence
 
