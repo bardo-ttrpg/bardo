@@ -37,7 +37,7 @@ export const isSecretCounter = (
 ) => Object.hasOwn(h.secret, name);
 
 /** A counter changed by hand or by a level, in words: a secret counter only that it changed. */
-export const counterChangeText = (
+export const counterChangeWords = (
   key: string,
   before: number | null,
   after: number,

@@ -19,7 +19,7 @@ import { dueOutOfFight, roundsRefusal } from "../fight/roundsHolder.ts";
 import { DEFEATED, defeatAfter, oneSideLeft } from "../fight/tracker.ts";
 import {
   conditionWords,
-  counterChangeText,
+  counterChangeWords,
   isSecretCounter,
 } from "../log/heldText.ts";
 import { durationText, parseDurationText } from "../rules/effects.ts";
@@ -340,7 +340,7 @@ export function decideCounter(
         world.party ?? [],
       )
     : [];
-  const shown = `${e.header.name}: ${counterChangeText(name, before, after, secret)}${why}${defeated ? `; ${e.header.name} is defeated and out of the fight` : ""}${
+  const shown = `${e.header.name}: ${counterChangeWords(name, before, after, secret)}${why}${defeated ? `; ${e.header.name} is defeated and out of the fight` : ""}${
     worn.broke
       ? `; ${e.header.name} is now ${BROKEN}`
       : worn.mended
