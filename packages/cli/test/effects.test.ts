@@ -167,7 +167,8 @@ const strike = (dir: string, ...args: string[]) =>
 describe("rolling a check with effects", () => {
   it("applies the band's effects in the check's event and logs their dice with it", async () => {
     const dir = await withStrike();
-    await ok(dir, "counter", "wren", "stamina", "=20");
+    // enough for the worst case: 30 rounds, each a hit that strikes twice at 1 stamina
+    await ok(dir, "counter", "wren", "stamina", "=60");
     const seen = new Set<string>();
     for (let i = 0; i < 30 && seen.size < 2; i++) {
       const hp = Number(/hp: (-?\d+)/.exec(read(dir, "npcs/hollis.md"))?.[1]);
