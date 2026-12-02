@@ -22,6 +22,7 @@ import {
   snapshot,
   spawnBounded,
 } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const dirs: string[] = [];
 const campaign = () => {
@@ -402,7 +403,9 @@ describe("lock", () => {
         join(bardo, `lock.steal-${sha256(lock).slice(0, 16)}`),
         JSON.stringify(body),
       );
-    const env = { BARDO_TESTING: "1", BARDO_LOCK_WAIT_MS: "300" };
+    // the dead guard is cleared in one pass and the lock taken in the next, so both must fit in
+    // the wait, and on a slow Windows runner they did not fit in 300 ms (CI run 46951897365)
+    const env = { BARDO_TESTING: "1", BARDO_LOCK_WAIT_MS: String(300 * SLOW) };
     guard({
       pid: process.pid,
       host: hostname(),
