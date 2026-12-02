@@ -200,6 +200,12 @@ Your agent tells the story. Bardo takes care of everything else:
 npm i -g @bardo-ttrpg/cli
 ```
 
+Or with the install script, which checks for Node.js 22 and then runs npm (into `~/.local` when it cannot write to npm's global folder, so it never needs sudo):
+
+```sh
+curl -fsSL https://bardo.gg/install.sh | sh
+```
+
 With pnpm, `pnpm add -g @bardo-ttrpg/cli`; with Bun, `bun add -g @bardo-ttrpg/cli`. To try it without installing:
 
 ```sh
