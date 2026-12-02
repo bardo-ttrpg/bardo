@@ -4,6 +4,11 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+
+- **`bardo map --svg` on Windows and macOS.** It names the picture with `/` (`maps/party.svg`, also in `--json`), refuses `.bardo/` in any case (`.BARDO/` is `.bardo/` on a case-insensitive file system), and refuses a name Windows reads as another file: a dot or space at the end of a name, or a device name such as `CON`.
+- **A hand-renamed entity file on Windows and macOS.** On a case-insensitive file system `npcs/hollis.md` opens a file renamed to `npcs/Hollis.md`, so `counter` and `condition` wrote to it while `move` refused it. Every command now finds such a file by its own name and refuses it (`BAD_INPUT`), as on Linux, until it is renamed back.
+
 ## [1.0.1] – 2026-12-02
 
 ### Fixed
@@ -11,8 +16,6 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 - **`bardo world seed` with the calendar module off.** Seeding again refused `STALE` every time, the example campaign included, and its hint said to try again. It now reads the calendar file whether or not the module is on, and seeding again changes nothing.
 - **The campaign lock across sandboxes.** A `bardo` in a sandbox with its own process ids (bubblewrap, Flatpak) could take the lock from a `bardo` still running outside it. The lock now records the process-id namespace, and a lock from another one is taken over only after 10 minutes, as one from another computer is.
 - **`bardo init` in a folder that holds files.** It filled any folder, so a folder with its own `AGENTS.md` got no Game Master guide, and a home folder would put the guide in front of every agent session below it. It now refuses a folder that is not empty unless you pass `--here`.
-- **`bardo map --svg` on Windows and macOS.** It names the picture with `/` (`maps/party.svg`, also in `--json`), refuses `.bardo/` in any case (`.BARDO/` is `.bardo/` on a case-insensitive file system), and refuses a name Windows reads as another file: a dot or space at the end of a name, or a device name such as `CON`.
-- **A hand-renamed entity file on Windows and macOS.** On a case-insensitive file system `npcs/hollis.md` opens a file renamed to `npcs/Hollis.md`, so `counter` and `condition` wrote to it while `move` refused it. Every command now finds such a file by its own name and refuses it (`BAD_INPUT`), as on Linux, until it is renamed back.
 
 ### Changed
 
