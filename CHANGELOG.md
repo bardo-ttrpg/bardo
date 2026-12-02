@@ -14,7 +14,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 - **The package** holds the licence notices of the code bundled into the bin (`dist/THIRD_PARTY_LICENSES`) and the `bardo-gm` skill (`skills/bardo-gm`).
 - **Faster start.** The bin turns on Node's compile cache (Node 22.1 and later), which took about 35 ms off each command's start in our measurement (from about 128 ms to 93 ms for `bardo --version`).
-- **Docs.** The README says Bardo is released and works with any coding agent that can run commands, by each agent's documented conventions; installs with npm, pnpm or Bun; and links to the design records by full address, so the links work on npmjs.com.
+- **Docs.** The README says Bardo is released and works with any coding agent that can run commands, by each agent's documented conventions; installs with npm, pnpm or Bun; links to the design records by full address, so the links work on npmjs.com; and warns that a campaign from someone else can configure your agent.
 
 ## [1.0.0] – 2026-12-02
 
