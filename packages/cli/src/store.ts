@@ -971,6 +971,9 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           const rel = `${folder}/${id}.md`;
           const text = yield* read(rel);
           if (text === null) continue;
+          // A case-insensitive file system opens npcs/Hollis.md as npcs/hollis.md. That file is
+          // not named after the id: the scan below finds it by its own name, as everywhere else.
+          if (!(yield* listRaw(folder)).includes(`${id}.md`)) continue;
           const e = yield* Effect.try({
             try: () => parseEntity(rel, text),
             catch: internal,
