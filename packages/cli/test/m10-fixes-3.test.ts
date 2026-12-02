@@ -10,6 +10,7 @@ import {
 } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -103,35 +104,43 @@ describe("P1-1: GM-only consequences never change what the party's replies read 
   };
 
   for (const { name, args } of STEPS)
-    it(`${name}: the party's reply reads as it would with no GM-only consequence due, and the GM's tells of both`, async () => {
-      for (const json of [false, true])
-        for (const open of [1, MAX_FIRED_PER_ADVANCE + 1]) {
-          const a = await twin(open, 0, args, json);
-          const b = await twin(open, MAX_FIRED_PER_ADVANCE + 1, args, json);
-          expect(b.out, `${name} ${open}${json ? " --json" : ""}`).toBe(a.out);
-          expect(b.out).not.toMatch(/Hidden|GM-only/);
-          // the bell tolls in this step in both, as it would without them
-          expect(b.out).toContain("The bell tolls 1");
-          // since M15 everything due fires in the step: nothing is deferred (review m15 P2-2)
-          expect(b.out).not.toContain("CONSEQUENCES_DEFERRED");
-          if (open > 1 && json)
-            expect(b.out).toContain(
-              `The bell tolls ${MAX_FIRED_PER_ADVANCE + 1}`,
+    it(
+      `${name}: the party's reply reads as it would with no GM-only consequence due, and the GM's tells of both`,
+      async () => {
+        for (const json of [false, true])
+          for (const open of [1, MAX_FIRED_PER_ADVANCE + 1]) {
+            const a = await twin(open, 0, args, json);
+            const b = await twin(open, MAX_FIRED_PER_ADVANCE + 1, args, json);
+            expect(b.out, `${name} ${open}${json ? " --json" : ""}`).toBe(
+              a.out,
             );
-        }
-      const gm = await twin(
-        1,
-        MAX_FIRED_PER_ADVANCE + 1,
-        [...args, "--gm-reply", "--json"],
-        false,
-      );
-      const fired = [...gm.out.matchAll(/"id":"([cg]\d+)"/g)].map((m) => m[1]);
-      expect(fired).toContain("g1");
-      expect(fired).toContain(`g${MAX_FIRED_PER_ADVANCE + 1}`);
-      expect(fired).toContain("c1");
-      expect(gm.out).not.toContain("CONSEQUENCES_DEFERRED");
-      // many commands on two campaigns: over 5 s on a loaded machine
-    }, 30_000);
+            expect(b.out).not.toMatch(/Hidden|GM-only/);
+            // the bell tolls in this step in both, as it would without them
+            expect(b.out).toContain("The bell tolls 1");
+            // since M15 everything due fires in the step: nothing is deferred (review m15 P2-2)
+            expect(b.out).not.toContain("CONSEQUENCES_DEFERRED");
+            if (open > 1 && json)
+              expect(b.out).toContain(
+                `The bell tolls ${MAX_FIRED_PER_ADVANCE + 1}`,
+              );
+          }
+        const gm = await twin(
+          1,
+          MAX_FIRED_PER_ADVANCE + 1,
+          [...args, "--gm-reply", "--json"],
+          false,
+        );
+        const fired = [...gm.out.matchAll(/"id":"([cg]\d+)"/g)].map(
+          (m) => m[1],
+        );
+        expect(fired).toContain("g1");
+        expect(fired).toContain(`g${MAX_FIRED_PER_ADVANCE + 1}`);
+        expect(fired).toContain("c1");
+        expect(gm.out).not.toContain("CONSEQUENCES_DEFERRED");
+        // many commands on two campaigns: over 5 s on a loaded machine
+      },
+      30_000 * SLOW,
+    );
 
   it("with only GM-only consequences due, the party hears of nothing deferred", async () => {
     const run = async (gm: number) => {
