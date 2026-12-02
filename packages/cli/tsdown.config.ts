@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { defineConfig, type Rolldown } from "tsdown";
+import { defineConfig, type Rolldown, type UserConfig } from "tsdown";
 
 const PACKAGE_ROOT =
   /^(.*[\\/]node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+)[\\/]/;
@@ -39,8 +39,9 @@ const thirdPartyLicenses: Rolldown.Plugin = {
 
 // @bardo/core, effect and the Node platform layer are bundled into dist/main.mjs, so the published
 // package has no runtime dependencies. The bin, dist/bardo.mjs, turns on Node's compile cache
-// before it imports main.mjs: a module compiled before that call is not cached.
-export default defineConfig({
+// before it imports main.mjs: a module compiled before that call is not cached. dist-test/ is the
+// same bin with the test seams, for the process tests; it is not published.
+const bundle: UserConfig = {
   entry: { bardo: "src/bin.ts" },
   format: "esm",
   platform: "node",
@@ -52,5 +53,13 @@ export default defineConfig({
   dts: false,
   clean: true,
   hash: false,
-  plugins: [thirdPartyLicenses],
-});
+};
+
+export default defineConfig([
+  {
+    ...bundle,
+    define: { BARDO_PUBLISHED: "true" },
+    plugins: [thirdPartyLicenses],
+  },
+  { ...bundle, outDir: "dist-test" },
+]);

@@ -27,7 +27,7 @@ pnpm check
 - Keep commands thin: load, decide in core, commit.
 - A comment that only restates the code goes. A comment that guards an invariant (secrecy, undo, locking, rulebook text) is turned into a test before it is deleted.
 - Never commit rulebook text, private test material (`private/`) or secrets. Write rules in your own words. The playtest `no-book-text` check looks for copied rulebook text in tracked files.
-- The test seams in the built bin (`BARDO_TEST_FAULT`, `BARDO_LOCK_WAIT_MS`) work only with `BARDO_TESTING=1`. They are for the process tests.
+- The test seams (`BARDO_TEST_FAULT`, `BARDO_LOCK_WAIT_MS`, `BARDO_INDEX_SETTLE_MS`) exist only in the test build, `packages/cli/dist-test/`, which `pnpm build` makes beside `dist/` and which is never published, and work only with `BARDO_TESTING=1`. They are for the process tests.
 
 ## Files for agents
 

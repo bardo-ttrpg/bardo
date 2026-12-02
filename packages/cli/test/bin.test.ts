@@ -1,6 +1,12 @@
 // Runs the built bin (pnpm build first; `pnpm check` does). The help snapshot fails when an
 // effect/cli upgrade changes what users and agents see, so API drift is noticed.
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import module from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +28,7 @@ const SMOKE_MAIN_QUEST = [
 ];
 const SMOKE_MAIN_QUEST_EVENTS = 1;
 const bin = fileURLToPath(new URL("../dist/bardo.mjs", import.meta.url));
+const main = fileURLToPath(new URL("../dist/main.mjs", import.meta.url));
 const run = (...args: string[]) =>
   spawnBounded(process.execPath, [bin, ...args]);
 
@@ -57,6 +64,25 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
       }
     },
   );
+
+  it("leaves the test seams out", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bardo-seams-"));
+    try {
+      const env = {
+        ...process.env,
+        BARDO_TESTING: "1",
+        BARDO_TEST_FAULT: "render",
+      };
+      const inDir = (...args: string[]) =>
+        spawnBounded(process.execPath, [bin, ...args], { cwd: dir, env });
+      expect(inDir("init", "--json").status).toBe(0);
+      const time = inDir("time");
+      expect(time.status, time.stderr).toBe(0);
+      expect(readFileSync(main, "utf8")).not.toContain("BARDO_TESTING");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it("keeps a stable help text", () => {
     const out = run("--help");
