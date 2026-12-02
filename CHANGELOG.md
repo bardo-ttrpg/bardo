@@ -4,6 +4,8 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [1.0.1] – 2026-12-02
+
 ### Fixed
 
 - **`bardo world seed` with the calendar module off.** Seeding again refused `STALE` every time, the example campaign included, and its hint said to try again. It now reads the calendar file whether or not the module is on, and seeding again changes nothing.
@@ -90,4 +92,6 @@ The first release. Bardo is a local, file-based referee and memory for an AI Gam
 - Event numbers have an upper bound.
 - Files that cannot be written safely are refused before anything is changed, so a command does not half-apply.
 
+[Unreleased]: https://github.com/bardo-ttrpg/bardo-cli/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/bardo-ttrpg/bardo-cli/releases/tag/v1.0.1
 [1.0.0]: https://github.com/bardo-ttrpg/bardo-cli/releases/tag/v1.0.0
