@@ -35,7 +35,7 @@ body:
     attributes:
       label: Bardo version
       description: The output of `bardo --version`.
-      placeholder: bardo v1.0.1
+      placeholder: bardo v1.0.2
     validations:
       required: true
   - type: input

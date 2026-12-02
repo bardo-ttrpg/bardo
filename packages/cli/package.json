@@ -1,6 +1,6 @@
 {
   "name": "@bardo-ttrpg/cli",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Turn any coding agent into a capable tabletop RPG Game Master over plain files.",
   "license": "MIT",
   "repository": {
