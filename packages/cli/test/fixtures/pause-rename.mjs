@@ -7,15 +7,13 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 
+// with / separators, as BARDO_PAUSE_TARGET is written
 const resolvedTarget = (target) => {
+  let p = String(target);
   try {
-    return path.join(
-      fs.realpathSync(path.dirname(String(target))),
-      path.basename(String(target)),
-    );
-  } catch {
-    return String(target);
-  }
+    p = path.join(fs.realpathSync(path.dirname(p)), path.basename(p));
+  } catch {}
+  return p.split(path.sep).join("/");
 };
 
 const original = fs.rename;
