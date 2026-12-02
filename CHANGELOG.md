@@ -81,4 +81,4 @@ The first release. Bardo is a local, file-based referee and memory for an AI Gam
 - Event numbers have an upper bound.
 - Files that cannot be written safely are refused before anything is changed, so a command does not half-apply.
 
-[1.0.0]: https://github.com/bardo-ttrpg/bardo/releases/tag/v1.0.0
+[1.0.0]: https://github.com/bardo-ttrpg/bardo-cli/releases/tag/v1.0.0
