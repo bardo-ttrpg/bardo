@@ -31,3 +31,15 @@ Take the first option that works: skip what nobody asked for, then reuse what th
 ## Agent skills
 
 Project skills live in `.claude/skills/`, copied unchanged from Matt Pocock's skills and pstack (sources and licences in `.claude/THIRD_PARTY.md`). Keep only skills this repo uses. Claude calls `tdd`, `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `grilling`, `prototype`, `research` and `writing-for-agents` when they fit. People type the heavier workflows: `/grill-with-docs` (decisions into `GLOSSARY.md` and ADRs), `/improve-codebase-architecture`, `/retro` (after a session), `/refactoring`, `/no-comments` and `/typescript-best-practices`.
+
+### Issue tracker
+
+GitHub Issues in `bardo-ttrpg/bardo`, through `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: a root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/domain.md`.
