@@ -2,9 +2,9 @@
 
 All notable changes to Bardo are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Bardo follows [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] – Unreleased
+## [1.0.0] – 2026-12-02
 
-The first release; the package version stays `0.0.0` until it is tagged. Bardo is a local, file-based referee and memory for an AI Game Master. The agent narrates; Bardo calls no AI.
+The first release. Bardo is a local, file-based referee and memory for an AI Game Master. The agent narrates; Bardo calls no AI.
 
 ### Added
 
