@@ -59,13 +59,16 @@ export const validPuzzleText = (
  * "moons" are two.
  */
 export function puzzleAnswer(s: string): string {
-  return s
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    .replace(/^(?:a|an|the) /, "");
+  return (
+    s
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim()
+      // every leading article: stripping one could leave another, and the answer read twice differ
+      .replace(/^(?:(?:a|an|the) )+/, "")
+  );
 }
 
 /** The answers a solution accepts: each of its `|` parts, normalised, the empty ones left out. */

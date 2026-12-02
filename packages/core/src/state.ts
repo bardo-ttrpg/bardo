@@ -1,7 +1,12 @@
 import { isValidId } from "./campaign/path.ts";
-import { isRate, MAX_CURRENCIES, type Rate } from "./economy/currency.ts";
 import { isRecord } from "./guards.ts";
 import { sha256Hex } from "./hash.ts";
+import {
+  isEmptySim,
+  parseShifts,
+  parseSimState,
+  type SimState,
+} from "./sim/state.ts";
 import { MAX_CLOCKS, type ProgressClock, parseClock } from "./story/clocks.ts";
 import { MAX_PUZZLES, type Puzzle, parsePuzzle } from "./story/puzzles.ts";
 import { COMMENT_MARK, LINE_CONTROL } from "./text.ts";
@@ -134,10 +139,13 @@ export interface EngineState {
   /** The progress clocks (story/clocks.ts). */
   readonly clocks?: readonly ProgressClock[];
   /**
-   * The exchange rates now (the economy module), by currency id: a of its smallest coins are worth
-   * b of the base's. A currency not listed has the pack's rate. A value, so the world may shift it.
+   * How far each exchange rate stands off the pack's (the economy module), per mille, by currency
+   * id: the pack is the source of the rates, and the world (module simulation) shifts them. A
+   * currency not listed has the pack's rate.
    */
-  readonly rates?: Readonly<Record<string, Rate>>;
+  readonly shifts?: Readonly<Record<string, number>>;
+  /** What the world keeps between ticks (module simulation, sim/state.ts). */
+  readonly sim?: SimState;
   /** The weather the GM set (travel/skies.ts), oldest first. */
   readonly weather?: readonly SetWeather[];
   /** The last day (0-based) whose supplies a journey spent (travel/supplies.ts). */
@@ -397,15 +405,10 @@ export function parseEngine(o: unknown): EngineState | null {
       told.push(p);
     }
   }
-  const rates: Record<string, Rate> = {};
-  if (o.rates !== undefined) {
-    if (!isObj(o.rates) || Object.keys(o.rates).length > MAX_CURRENCIES)
-      return null;
-    for (const [id, r] of Object.entries(o.rates)) {
-      if (!/^[a-z][a-z0-9-]{0,23}$/.test(id) || !isRate(r)) return null;
-      rates[id] = [r[0], r[1]];
-    }
-  }
+  const shifts = o.shifts === undefined ? {} : parseShifts(o.shifts);
+  if (shifts === null) return null;
+  const sim = o.sim === undefined ? undefined : parseSimState(o.sim);
+  if (sim === null) return null;
   const clocks: ProgressClock[] = [];
   if (o.clocks !== undefined) {
     if (!Array.isArray(o.clocks) || o.clocks.length > MAX_CLOCKS) return null;
@@ -446,10 +449,11 @@ export function parseEngine(o: unknown): EngineState | null {
     ...(masks.length ? { masks } : {}),
     ...(told.length ? { told } : {}),
     ...(clocks.length ? { clocks } : {}),
-    ...(Object.keys(rates).length ? { rates } : {}),
+    ...(Object.keys(shifts).length ? { shifts } : {}),
     ...(weather.length ? { weather } : {}),
     ...(typeof o.supplied === "number" ? { supplied: o.supplied } : {}),
     ...(puzzles.length ? { puzzles } : {}),
+    ...(sim === undefined || isEmptySim(sim) ? {} : { sim }),
   };
 }
 
@@ -461,10 +465,11 @@ export type EngineFields = {
   readonly masks?: readonly Mask[];
   readonly told?: readonly Told[];
   readonly clocks?: readonly ProgressClock[];
-  readonly rates?: Readonly<Record<string, Rate>>;
+  readonly shifts?: Readonly<Record<string, number>>;
   readonly weather?: readonly SetWeather[];
   readonly supplied?: number;
   readonly puzzles?: readonly Puzzle[];
+  readonly sim?: SimState;
 };
 
 /** The canonical JSON of the engine part: the clock, then the fight and schedule if any. */
@@ -481,10 +486,11 @@ export function engineFields(e: EngineState): EngineFields {
     ...(e.masks?.length ? { masks: e.masks } : {}),
     ...(e.told?.length ? { told: e.told } : {}),
     ...(e.clocks?.length ? { clocks: e.clocks } : {}),
-    ...(e.rates && Object.keys(e.rates).length ? { rates: e.rates } : {}),
+    ...(e.shifts && Object.keys(e.shifts).length ? { shifts: e.shifts } : {}),
     ...(e.weather?.length ? { weather: e.weather } : {}),
     ...(e.supplied !== undefined ? { supplied: e.supplied } : {}),
     ...(e.puzzles?.length ? { puzzles: e.puzzles } : {}),
+    ...(e.sim === undefined || isEmptySim(e.sim) ? {} : { sim: e.sim }),
   };
 }
 
@@ -514,10 +520,11 @@ const KNOWN = new Set([
   "masks",
   "told",
   "clocks",
-  "rates",
+  "shifts",
   "weather",
   "supplied",
   "puzzles",
+  "sim",
 ]);
 
 /**

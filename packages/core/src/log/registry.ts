@@ -201,8 +201,17 @@ const ENTITIES = [
   "things",
   "factions",
 ] as const;
-/** What the clock passing writes: arrivals, witnesses' knowledge, the session log, a fired deadline's quest. */
-const PASSING = [...ENTITIES, "knowledge", "session-log", "quests"] as const;
+/**
+ * What the clock passing writes: arrivals, witnesses' knowledge, the session log, a fired
+ * deadline's quest, and the world's chronicle (its ticks, module simulation).
+ */
+const PASSING = [
+  ...ENTITIES,
+  "knowledge",
+  "session-log",
+  "quests",
+  "chronicle",
+] as const;
 
 const kind = <D = Data>(k: EventSpec<D>): EventSpec =>
   k as unknown as EventSpec;
@@ -1480,6 +1489,16 @@ export const EVENT_SPECS: readonly EventSpec[] = [
       "*": { writes: ["quests"] },
     },
   ),
+  // M16: the agent overrules one thing the world did (sim/overrule.ts): the GM's alone, seen by nobody
+  kind({
+    command: "overrule",
+    action: "*",
+    module: "simulation",
+    gate: "play",
+    writes: [...ENTITIES, "chronicle"],
+    parse: any,
+    player: hidden,
+  }),
   // M14: downtime, one event: the clock runs its span and each period's check is rolled, its cost
   // and results applied. A party character's is theirs and the party's; an NPC's is the GM's.
   kind<Data>({

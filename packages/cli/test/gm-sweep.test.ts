@@ -167,6 +167,21 @@ const SWEEP: Readonly<Record<string, Case>> = {
     ],
   },
   "puzzle --gm": { kind: "view", args: ["puzzle", "--gm"] },
+  // M16: the world's preview and log are --gm views; an overrule is seen by nobody
+  "tick --gm": {
+    kind: "view",
+    args: ["tick", "--days", "3", "--dry-run", "--gm"],
+  },
+  "world log --gm": { kind: "view", args: ["world", "log", "--gm"] },
+  "overrule --gm-reply": {
+    kind: "reply",
+    before: [
+      ["add", "faction", "The Ashen Hand", "--id", "ashen"],
+      ["clock", "add", "Seize the ford", "2", "--faction", "ashen", "--gm"],
+      ["time", "advance", "60d"],
+    ],
+    args: ["overrule", "<result>", "--reason", "it does not fit"],
+  },
   // review m14 P3-8, P3-9: a change to a GM-only puzzle takes --gm; every puzzle change, --gm-reply
   "puzzle hint add --gm": {
     kind: "hidden",
@@ -557,8 +572,22 @@ afterAll(() => {
 });
 const withThread = (args: readonly string[]) =>
   args.map((a) => (a === "<thread>" ? threadId : a));
+/** M16: `<result>` is the first thing the world did in the latest event that did any. */
+const withResult = (dir: string, args: readonly string[]) =>
+  args.includes("<result>")
+    ? args.map((a) =>
+        a === "<result>"
+          ? (readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+              .trim()
+              .split("\n")
+              .map((l) => JSON.parse(l))
+              .findLast((e) => e.data?.sim?.results?.length)?.data.sim
+              .results[0].id ?? a)
+          : a,
+      )
+    : args;
 const must = async (dir: string, args: readonly string[]) => {
-  const r = await bardoIn(dir, ...withThread(args));
+  const r = await bardoIn(dir, ...withThread(withResult(dir, args)));
   expect(r.code, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
   return r;
 };
@@ -633,6 +662,8 @@ const play = async (between: readonly (readonly string[])[]) => {
   ]);
   // M14: a place the party has never seen, for the hidden ways and secret places
   await must(dir, ["module", "on", "exploration"]);
+  // M16: the world moves on its own as days pass
+  await must(dir, ["module", "on", "simulation"]);
   await must(dir, ["add", "place", "The Sickle Barrow", "--id", "barrow"]);
   await must(dir, ["add", "faction", "The Sickle", "--id", "the-sickle"]);
   await must(dir, ["faction", "join", "the-sickle", "tamsin"]);

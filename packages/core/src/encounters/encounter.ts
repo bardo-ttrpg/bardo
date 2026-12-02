@@ -355,7 +355,14 @@ export function withEncounters<O>(
   rng: Rng,
 ): Plan<WithEncounters<O>> | Refusal {
   if (isRefusal(p)) return p;
-  const made = makeChecks(checksOf(p), w, ctx.seq, p.rolls.length, rng);
+  // numbered after the event's own rolls, never after the world's (their own id space)
+  const made = makeChecks(
+    checksOf(p),
+    w,
+    ctx.seq,
+    p.rolls.filter((r) => r.seeded !== true).length,
+    rng,
+  );
   if (made.results.length === 0) return p as Plan<WithEncounters<O>>;
   return {
     ...p,

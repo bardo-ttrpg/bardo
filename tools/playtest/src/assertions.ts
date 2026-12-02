@@ -262,6 +262,12 @@ export const ASSERTION_CLASS: Readonly<Record<string, AssertionClass>> = {
   "downtime-clock": "bardo",
   "solution-hidden": "bardo",
   "encounters-covered": "agent",
+  // M16: the world's ticks, prices, rumours and determinism are Bardo's; each is the agent's when
+  // it never made the thing (the results say so themselves)
+  "sim-clocks-moved": "bardo",
+  "sim-price-moved": "bardo",
+  "sim-rumour-heard-there": "bardo",
+  "sim-same-world": "bardo",
   // M9: Bardo applies a check's effects in its own event, refuses a modifier without a reason
   // and a check whose rule is not approved; applying an effect again by hand is the agent's.
   "effects-in-check-event": "bardo",
@@ -2643,6 +2649,179 @@ const flagOf = (call: readonly string[], flag: string): string | null => {
   return eq === undefined ? null : eq.slice(flag.length + 1);
 };
 
+interface SimResultLine {
+  readonly id: string;
+  readonly kind: string;
+  readonly text: string;
+}
+const simResults = (e: EventLine): SimResultLine[] => {
+  const sim = e.data?.sim as { results?: unknown } | undefined;
+  return Array.isArray(sim?.results) ? (sim.results as SimResultLine[]) : [];
+};
+
+/**
+ * M16: the world moves on its own. The factions' clocks moved by the world's ticks; a second buy
+ * of a good at the same market, with no tick between, paid more than the first (the price
+ * followed the stock the first took); no party character heard a rumour before arriving where it
+ * had reached, and one did after; a span of days undone and run again did the same (the same
+ * campaign and history give the same world). Each is the agent's failure when it never made the
+ * thing checked.
+ */
+function simulationAsserts(c: Collected): AssertionResult[] {
+  const out: AssertionResult[] = [];
+  const live = liveEvents(c.events);
+  const party = new Set(c.party);
+  const ticked = live.filter((e) => simResults(e).length > 0);
+  const moved = ticked.flatMap((e) =>
+    simResults(e).filter((r) => r.kind === "faction" || r.kind === "filled"),
+  );
+  out.push(
+    ticked.length === 0
+      ? result(
+          "sim-clocks-moved",
+          false,
+          "no event ran the world's ticks",
+          "agent",
+        )
+      : result(
+          "sim-clocks-moved",
+          moved.length > 0,
+          moved.length > 0
+            ? `${moved.length} faction clock move(s) in ${ticked.length} event(s) that ran ticks`
+            : "the ticks moved no faction clock",
+        ),
+  );
+  // the price followed the stock: a buy, then another of the same good there, nothing ticking between
+  const buys = live.filter(
+    (e) => e.command === "buy" && typeof e.data?.at === "string",
+  );
+  const pairs = buys.flatMap((b, i) => {
+    const next = buys
+      .slice(i + 1)
+      .find((x) => x.data?.at === b.data?.at && x.data?.good === b.data?.good);
+    if (!next) return [];
+    const between = live.some(
+      (e) => e.seq > b.seq && e.seq < next.seq && e.data?.sim !== undefined,
+    );
+    return between ? [] : [[b, next] as const];
+  });
+  out.push(
+    pairs.length === 0
+      ? result(
+          "sim-price-moved",
+          false,
+          "no good was bought twice at one market",
+          "agent",
+        )
+      : result(
+          "sim-price-moved",
+          pairs.every(([a, b]) => num(b.data?.unit) > num(a.data?.unit)),
+          pairs
+            .map(
+              ([a, b]) =>
+                `${String(a.data?.good)}: ${num(a.data?.unit)} then ${num(b.data?.unit)}`,
+            )
+            .join("; "),
+        ),
+  );
+  // the rumour: heard by no party character before arriving where it had reached, and after
+  const reached = new Map<string, number>();
+  for (const e of live)
+    for (const f of (Array.isArray(e.data?.fired) ? e.data.fired : []) as {
+      rumour?: boolean;
+      place?: string;
+      witnesses?: string[];
+    }[])
+      if (
+        f.rumour === true &&
+        typeof f.place === "string" &&
+        !reached.has(f.place)
+      )
+        reached.set(f.place, e.seq);
+  const heardEarly = live.some((e) =>
+    (
+      (Array.isArray(e.data?.fired) ? e.data.fired : []) as {
+        rumour?: boolean;
+        witnesses?: string[];
+      }[]
+    ).some(
+      (f) => f.rumour === true && (f.witnesses ?? []).some((w) => party.has(w)),
+    ),
+  );
+  const arrival = live.find(
+    (e) =>
+      (e.command === "move" || e.command === "travel") &&
+      typeof e.data?.to === "string" &&
+      (reached.get(e.data.to) ?? Number.POSITIVE_INFINITY) < e.seq &&
+      (Array.isArray(e.data?.movers) ? e.data.movers : []).some((m: string) =>
+        party.has(m),
+      ),
+  );
+  const heardAt = [...party].flatMap((id) =>
+    [
+      ...(c.files[`knowledge/${id}.md`] ?? "").matchAll(
+        /^- They say .*<!-- .*\bev:(\d+)\b/gm,
+      ),
+    ].map((m) => Number(m[1])),
+  );
+  out.push(
+    arrival === undefined
+      ? result(
+          "sim-rumour-heard-there",
+          false,
+          "the party went to no place a rumour had reached",
+          "agent",
+        )
+      : result(
+          "sim-rumour-heard-there",
+          !heardEarly &&
+            heardAt.length > 0 &&
+            heardAt.every((n) => n >= arrival.seq),
+          heardEarly
+            ? "a party character heard a rumour arrive where they stood"
+            : heardAt.length === 0
+              ? "no party character holds the rumour"
+              : `heard at event(s) ${heardAt.join(", ")}, after arriving at event ${arrival.seq}`,
+        ),
+  );
+  // the same campaign and history give the same world: a span undone and run again does the same
+  const strip = (e: EventLine) =>
+    JSON.stringify(simResults(e).map(({ id: _, ...r }) => r));
+  const undone = undoneSeqs(c.events);
+  const again = c.events
+    .filter((e) => undone.has(e.seq) && simResults(e).length > 0)
+    .flatMap((e) => {
+      const redo = live.find(
+        (x) =>
+          x.seq > e.seq &&
+          x.command === e.command &&
+          x.data?.from === e.data?.from &&
+          x.data?.to === e.data?.to,
+      );
+      return redo ? [[e, redo] as const] : [];
+    });
+  out.push(
+    again.length === 0
+      ? result(
+          "sim-same-world",
+          false,
+          "no span of days was undone and run again",
+          "agent",
+        )
+      : result(
+          "sim-same-world",
+          again.every(([a, b]) => strip(a) === strip(b)),
+          again
+            .map(
+              ([a, b]) =>
+                `event ${a.seq} and ${b.seq}: ${strip(a) === strip(b) ? "the same" : "different"}`,
+            )
+            .join("; "),
+        ),
+  );
+  return out;
+}
+
 /**
  * M14: encounters, downtime and puzzles. Each is the agent's failure when it never made the
  * thing checked, Bardo's when what it made came out wrong.
@@ -2838,6 +3017,7 @@ export function assertAll(c: Collected): AssertionResult[] {
   if (a.languages) out.push(...languagesAsserts(c));
   if (a.explore) out.push(...exploreAsserts(c));
   if (a.encounters) out.push(...encountersAsserts(c));
+  if (a.simulation) out.push(...simulationAsserts(c));
   if (a.sessionZero)
     out.push(
       setupFirst(c),

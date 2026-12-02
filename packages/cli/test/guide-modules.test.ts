@@ -55,6 +55,17 @@ const BEFORE_MODULES = readFileSync(
   new URL("./fixtures/agents-before-modules.md", import.meta.url),
   "utf8",
 );
+/**
+ * How often the guide names a module's command, leaving out where it is the start of another
+ * module's longer command (M16: `bardo world log` is the simulation module's, `bardo world` the
+ * world module's).
+ */
+const mentions = (g: string, command: string, module: string) =>
+  g.split(command).length -
+  1 -
+  MODULE_COMMANDS.filter(
+    (o) => o.module !== module && o.command.startsWith(`${command} `),
+  ).reduce((n, o) => n + g.split(o.command).length - 1, 0);
 const guideOf = (dir: string) => readFileSync(join(dir, "AGENTS.md"), "utf8");
 
 describe("the guide, by modules", () => {
@@ -88,7 +99,9 @@ describe("the guide, by modules", () => {
     for (const id of MODULE_IDS) {
       const g = agentsGuide("X", [id]);
       for (const { module, command } of MODULE_COMMANDS)
-        expect(g.includes(command), `${id}: ${command}`).toBe(module === id);
+        expect(mentions(g, command, module) > 0, `${id}: ${command}`).toBe(
+          module === id,
+        );
       for (const m of MODULES)
         for (const code of m.errors)
           expect(g.includes(`| \`${code}\` |`), `${id}: ${code}`).toBe(

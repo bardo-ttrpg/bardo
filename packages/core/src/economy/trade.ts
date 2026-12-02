@@ -1,7 +1,7 @@
 import { madeId, slugify } from "../campaign/path.ts";
 import { MAX_COUNTER } from "../commands/counter.ts";
 import { splitId } from "../commands/give.ts";
-import { type Plan, plan, validLine } from "../commands/plan.ts";
+import { engineOf, type Plan, plan, validLine } from "../commands/plan.ts";
 import {
   type EntityHeader,
   MAX_ENTITIES,
@@ -11,6 +11,9 @@ import {
   serializeEntityFile,
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
+import { simState } from "../sim/state.ts";
+import { setStock, tradeLot } from "../sim/stock.ts";
+import { simTuning } from "../sim/tuning.ts";
 import type { EngineState } from "../state.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { type EconomyProfile, tradeQuote } from "../world/economy.ts";
@@ -22,7 +25,12 @@ import {
   presentAt,
   together,
 } from "../world/perception.ts";
-import { pricesAt, regionOfPlace, type WorldData } from "../world/view.ts";
+import {
+  priceCurve,
+  pricesAt,
+  regionOfPlace,
+  type WorldData,
+} from "../world/view.ts";
 import { standingAt } from "../world/whereabouts.ts";
 import type { GeographyDoc } from "../world/worldFiles.ts";
 import type { CommitContext, Entity } from "../world.ts";
@@ -47,13 +55,32 @@ const isPerson = (e: Entity | undefined): e is Entity =>
 export const currencyIn = (pack: WorldPack, id: string): Currency | null =>
   currenciesOf(pack).find((c) => c.id === id) ?? null;
 
-/** A currency's exchange rate now: the engine state's, else the pack's (the base's [1, 1]). */
-export function rateOf(pack: WorldPack, engine: EngineState, id: string): Rate {
+/**
+ * A currency's exchange rate now: the pack's (the base's [1, 1]), shifted by the engine state's
+ * per mille off it (the world's drift, module simulation): a shift of +20 makes its coins worth
+ * 2% more of the base.
+ */
+export function rateOf(
+  pack: WorldPack,
+  engine: EngineState,
+  id: string,
+  /** The simulation module is on: its drift counts. Off, the pack's rates stand (its shifts are kept). */
+  simulating = true,
+): Rate {
   const base = currenciesOf(pack)[0];
   if (base?.id === id) return [1, 1];
   const c = currencyIn(pack, id);
-  return engine.rates?.[id] ?? (c ? packRate(c) : [1, 1]);
+  const [a, b] = c ? packRate(c) : [1, 1];
+  const shift = simulating ? (engine.shifts?.[id] ?? 0) : 0;
+  if (shift === 0) return [a, b];
+  // in lowest terms, so the exchange line reads as a rate, not a thousandfold one
+  const x = a * 1000;
+  const y = b * (1000 + shift);
+  const g = gcd(x, y);
+  return [x / g, y / g];
 }
+
+const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
 
 /**
  * The currency a market (a place) trades in: its people's (the place's `people` fact), else its
@@ -467,6 +494,8 @@ export function decideTrade(
         .join(", ")}.`,
     );
   let unit: number;
+  /** What the whole lot costs on the stock curve, while the world simulates. */
+  let lotTotal: number | null = null;
   if (input.price !== null) {
     // a price given is in the currency paid in
     const p = parseAmount(input.price, paidC);
@@ -503,17 +532,48 @@ export function decideTrade(
         "NOT_SOLD_HERE",
         `The market at ${marketId} has no ${good}: it sells only what it produces (${market.produces.join(", ")}).`,
       );
-    const prices = world.world
-      ? pricesAt(world.world, market.settlementId, ctx.minute)
-      : null;
-    unit = prices?.find((x) => x.good === good)?.price ?? 0;
+    // while the world simulates, each one is priced along the stock it moves, unit by unit on the
+    // one curve (the one between stock s and s-1 at the price of s-1, both ways), and a market pays
+    // less than it asks: so no sequence of buying and selling, whatever the lots, makes money
+    // without time passing (review m16 P2-1, round 2 P2-B)
+    const curve =
+      world.world && world.world.stock !== undefined
+        ? priceCurve(
+            {
+              ...world.world,
+              stock: engineOf(ctx).sim?.stock ?? {},
+            },
+            market.settlementId,
+            ctx.minute,
+            good,
+          )
+        : null;
+    if (curve) {
+      const off = engineOf(ctx).sim?.stock?.[market.settlementId]?.[good] ?? 0;
+      const lot = tradeLot(
+        curve,
+        off,
+        input.qty,
+        input.op,
+        simTuning(world.pack.simulation).sellMargin,
+      );
+      unit = lot.first;
+      lotTotal = lot.total;
+    } else {
+      const prices = world.world
+        ? pricesAt(world.world, market.settlementId, ctx.minute)
+        : null;
+      unit = prices?.find((x) => x.good === good)?.price ?? 0;
+    }
   }
   // a market price is in the market's currency; a given one in the currency paid in
   const priceC = input.price !== null ? paidC : marketC;
-  const total = unit * input.qty;
+  const total = lotTotal ?? unit * input.qty;
+  // the world's drift counts while it simulates (a seeded world with the module on: stock set)
+  const simulatingNow = world.world?.stock !== undefined;
   const rates = {
-    price: rateOf(world.pack, world.engine, priceC.id),
-    paid: rateOf(world.pack, world.engine, paidC.id),
+    price: rateOf(world.pack, world.engine, priceC.id, simulatingNow),
+    paid: rateOf(world.pack, world.engine, paidC.id, simulatingNow),
   };
   const paid =
     priceC.id === paidC.id
@@ -636,6 +696,18 @@ export function decideTrade(
       ? ""
       : `, ${input.op === "buy" ? "paid" : "paid in"} ${moneyText(paid, paidC)}`;
   const summary = `${who.header.name} ${input.op === "buy" ? "bought" : "sold"} ${what} for ${moneyText(total, priceC)}${atText}${conv}`;
+  // while the world simulates, a trade at a market moves its stock: its prices follow
+  const traded =
+    world.world?.stock !== undefined &&
+    market !== null &&
+    goodNames(world.pack).includes(good)
+      ? tradedStock(
+          engineOf(ctx),
+          market.settlementId,
+          good,
+          input.op === "buy" ? -input.qty : input.qty,
+        )
+      : null;
   return plan({
     command: input.op,
     summary,
@@ -684,5 +756,23 @@ export function decideTrade(
       stackNow,
       witnesses,
     },
+    ...(traded ? { state: traded } : {}),
   });
+}
+
+/** The engine state with a market's stock of a good moved by `by` (module simulation). */
+function tradedStock(
+  engine: EngineState,
+  market: string,
+  good: string,
+  by: number,
+): EngineState {
+  const stock = Object.fromEntries(
+    Object.entries(engine.sim?.stock ?? {}).map(([m, g]) => [m, { ...g }]),
+  );
+  setStock(stock, market, good, (stock[market]?.[good] ?? 0) + by);
+  return {
+    ...engine,
+    sim: simState(stock, engine.sim?.rumours ?? []),
+  };
 }

@@ -1,6 +1,8 @@
 import { isRecord } from "../guards.ts";
 import type { EventLine } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
+import { stockPercent } from "../sim/stock.ts";
+import { simTuning } from "../sim/tuning.ts";
 import {
   type CalendarDef,
   minutesPerDay,
@@ -12,7 +14,13 @@ import { type SetWeather, setWeatherAt } from "../travel/skies.ts";
 import type { Lens } from "../views/lens.ts";
 import type { Entity } from "../world.ts";
 import type { AtlasDoc } from "./atlas.ts";
-import { type EconomyProfile, pricesOf } from "./economy.ts";
+import {
+  type EconomyProfile,
+  festivalPercent,
+  priceAt,
+  priceAtSeason,
+  pricesOf,
+} from "./economy.ts";
 import { type Festival, festivalOn, nextFestival } from "./festivals.ts";
 import type { HistoryEvent } from "./history.ts";
 import type { WorldPack } from "./pack.ts";
@@ -39,6 +47,12 @@ export interface WorldData {
   /** A deep world's atlas (absent or null for an older world). */
   readonly atlas?: AtlasDoc | null;
   readonly minutesPerStage: number;
+  /**
+   * Each market's stock off its usual, by good (module simulation, the engine state's): with it,
+   * prices follow stock and the window events are no more (the world's ticks make them). Absent
+   * while the simulation is off: prices as before.
+   */
+  readonly stock?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 }
 
 /** Whether the campaign has world data at all (a seed): without it, no world line. */
@@ -210,9 +224,12 @@ export function nextFestivalAt(
 const marketsOf = (w: WorldData, region: string) =>
   indexOf(w).byRegion.get(region) ?? [];
 
-/** The offscreen events that still matter on the day of `minute`, region by region. */
+/**
+ * The offscreen events that still matter on the day of `minute`, region by region. None while the
+ * world simulates: its ticks make shortages, gluts and caravans, which are the GM's until perceived.
+ */
 export function recentAt(w: WorldData, minute: number): SimEvent[] {
-  if (w.seed === null) return [];
+  if (w.seed === null || w.stock !== undefined) return [];
   const regions = (w.geography?.places ?? []).filter(
     (p) => p.kind === "region",
   );
@@ -232,9 +249,12 @@ export function pricesAt(
   if (!profile) return null;
   const region = regionOfPlace(w, placeId);
   const day = dayOf(w, minute);
-  const events = region
-    ? recentEvents(region, marketsOf(w, region), day, w.pack)
-    : [];
+  const stock = w.stock;
+  const events =
+    region && stock === undefined
+      ? recentEvents(region, marketsOf(w, region), day, w.pack)
+      : [];
+  const tuning = simTuning(w.pack.simulation);
   const date = w.calendar ? toDate(w.calendar, minute) : null;
   const seasons = w.calendar?.seasons ?? [];
   const season =
@@ -246,9 +266,57 @@ export function pricesAt(
       : undefined;
   return pricesOf(profile, w.pack, {
     ...(season && season.index >= 0 ? { season } : {}),
-    eventPct: (good) => eventPercent(events, placeId, good, day),
+    eventPct: (good) =>
+      stock === undefined
+        ? eventPercent(events, placeId, good, day)
+        : // the next unit's price: what a buy of one charges (sim/stock.ts tradeLot)
+          stockPercent(
+            profile,
+            good,
+            (stock[placeId]?.[good] ?? 0) - 1,
+            tuning,
+          ),
     festival: festivalAt(w, minute, faithsAt(w, [placeId])) !== null,
   });
+}
+
+/**
+ * One good's price at a market as a function of the stock off its usual, while the world
+ * simulates (the same reckoning as pricesAt, its stock left free): what trades are priced along.
+ * Null without a market, or while the world does not simulate.
+ */
+export function priceCurve(
+  w: WorldData,
+  placeId: string,
+  minute: number,
+  good: string,
+): ((off: number) => number) | null {
+  if (w.seed === null || w.stock === undefined) return null;
+  const profile = indexOf(w).markets.get(placeId);
+  if (!profile) return null;
+  const date = w.calendar ? toDate(w.calendar, minute) : null;
+  const seasons = w.calendar?.seasons ?? [];
+  const index =
+    w.calendar && date && seasons.length >= 2
+      ? seasons.findLastIndex((s) => s.startDay <= date.dayOfYear)
+      : -1;
+  const base =
+    index >= 0
+      ? priceAtSeason(profile, good, index, seasons.length, w.pack)
+      : priceAt(profile, good, w.pack);
+  const fest = festivalPercent(
+    good,
+    festivalAt(w, minute, faithsAt(w, [placeId])) !== null,
+    w.pack,
+  );
+  const tuning = simTuning(w.pack.simulation);
+  return (off) =>
+    Math.max(
+      1,
+      Math.round(
+        (base * stockPercent(profile, good, off, tuning) * fest) / 10000,
+      ),
+    );
 }
 
 /** NPCs that stand at a place now because their routine puts them there. */

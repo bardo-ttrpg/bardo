@@ -23,12 +23,15 @@ import {
   parseEngine,
   perceiveFight,
   playerFight,
+  type SimRecord,
   sawGoOut,
   seenOf,
   sidesOf,
   standingAt,
   viewerOfLens,
   voidedRolls,
+  type WithSim,
+  withoutSim,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -57,6 +60,7 @@ import {
   waitsForSetup,
   withTicks,
 } from "./shared.ts";
+import { digestLines, simShown, simWorldOf } from "./simulation.ts";
 import { clockGmReplyFlag, endedLines, firedLines } from "./time.ts";
 
 /** What fightLines reads of a fight: the GM's FightView, or a player view's (playerFight). */
@@ -295,14 +299,26 @@ const fightTurn = Command.make(
         const config = yield* store.config;
         const { map } = yield* store.entities;
         const { calendar } = yield* calendarOf(store);
+        const sim = yield* simWorldOf(store);
         const r = yield* store.commitWitnessed(({ ctx, session, knowledge }) =>
           decideFightTurn(
             { note: opt(input.note) },
-            { config, entities: map, calendar, knowledge, session },
+            { config, entities: map, calendar, knowledge, session, sim },
             ctx,
           ),
         );
-        return yield* fightCommitted(store, lens, r, (v) => [
+        // a round that crosses a day runs the world's ticks: the GM's reply lists them
+        const digest = digestLines(
+          simShown(r.plan.output as { sim?: SimRecord }, lens),
+        );
+        const plain = {
+          ...r,
+          plan: {
+            ...r.plan,
+            output: withoutSim(r.plan.output as WithSim<FightOutput>),
+          },
+        };
+        return yield* fightCommitted(store, lens, plain, (v) => [
           ...(v.minutes
             ? [`${v.minutes} minute(s) pass on the clock with the new round.`]
             : []),
@@ -310,6 +326,7 @@ const fightTurn = Command.make(
             ? firedLines({ fired: v.fired })
             : []),
           ...endedLines(v),
+          ...digest,
         ]);
       }),
     ),

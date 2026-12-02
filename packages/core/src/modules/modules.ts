@@ -460,4 +460,24 @@ export const MODULES: readonly ModuleSpec[] = [
       "puzzlesmet",
     ),
   },
+  {
+    id: "simulation",
+    name: "Simulation",
+    goodFor:
+      "Good for a sandbox or a long campaign: the world moves on its own as days pass, by Bardo's rules and dice. Factions work toward their goals, NPCs pursue theirs, prices follow stock, exchange rates drift, and rumours travel the roads; the GM sees it all, and the party learns of it by being there or hearing it.",
+    commands: ["tick", "world log", "overrule"],
+    events: ["overrule/*"],
+    views: [
+      "time advance, move, travel, downtime and fight turn: the world's ticks, a digest in the GM's reply",
+      "market and the world line: prices follow stock",
+    ],
+    guide: "simulation",
+    errors: [
+      "UNKNOWN_RESULT",
+      "ALREADY_OVERRULED",
+      "OVERRULE_SEEN",
+      "RESULT_GONE",
+    ],
+    words: words("tick overrule overruled worldlog"),
+  },
 ];

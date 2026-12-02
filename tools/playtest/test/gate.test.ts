@@ -89,6 +89,11 @@ describe("the class of every assertion", () => {
       "downtime-clock": "bardo",
       "solution-hidden": "bardo",
       "encounters-covered": "agent",
+      // M16: the world moving on its own: Bardo's
+      "sim-clocks-moved": "bardo",
+      "sim-price-moved": "bardo",
+      "sim-rumour-heard-there": "bardo",
+      "sim-same-world": "bardo",
       "npc-routine": "agent",
       travelled: "agent",
       "rules-drafted": "agent",

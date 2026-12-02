@@ -754,7 +754,7 @@ const BOOKKEEPING_FIELDS = new Set([
   "path",
 ]);
 const BARDO_SHAPE =
-  /^(?:ev-\d+|r-\d+(?:-\d+)?|[cg]\d+|q\d+(?:-\d+)?|(?:th|cl)\d+(?:-\d+)?|k_[0-9a-f]{24}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z|sessions\/\d{4}-\d{2}-\d{2}\.md)$/;
+  /^(?:ev-\d+|r-\d+(?:-\d+|-w\d+)?|[cg]\d+|q\d+(?:-\d+)?|(?:th|cl)\d+(?:-\d+)?|k_[0-9a-f]{24}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z|sessions\/\d{4}-\d{2}-\d{2}\.md)$/;
 const COUNT_FIELDS = new Set([
   "seq",
   "revision",

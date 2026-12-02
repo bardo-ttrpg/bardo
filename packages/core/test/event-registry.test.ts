@@ -52,6 +52,8 @@ const M17_WORDS =
 const M14_WORDS =
   "road trail river ford bridge ferry pass discover hide route map waykind waycrossing wayback weatherunknown weatherdays supplyspent supplystock supplydays foundway foundplace learnedby mapplaces mapways maphere mapvisited mapsvg";
 
+// The words M16 (the world moves on its own) added: its commands, the overrule mark, the world log.
+const M16_WORDS = "tick overrule overruled worldlog";
 // The words M17 (a deep world) added: each moon's phase in the date.
 const M17_WORLD_WORDS = "moons";
 
@@ -72,6 +74,7 @@ describe("protocol words", () => {
         ...M14_WORDS.split(" "),
         ...M17_WORLD_WORDS.split(" "),
         ...M14_ENCOUNTERS_WORDS.split(" "),
+        ...M16_WORDS.split(" "),
       ].sort(),
     );
   });

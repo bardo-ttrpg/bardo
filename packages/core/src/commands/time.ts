@@ -3,6 +3,13 @@ import { isRefusal, type Refusal, refuse } from "../errors.ts";
 import { dueOutOfFight } from "../fight/roundsHolder.ts";
 import { isRecord } from "../guards.ts";
 import {
+  simData,
+  simStateOf,
+  type WithSim,
+  withSimOutput,
+} from "../sim/output.ts";
+import type { SimWorld } from "../sim/tick.ts";
+import {
   CONSEQUENCE_ID,
   type Consequence,
   type EngineState,
@@ -88,6 +95,10 @@ export function firedView(lens: Lens, fired: readonly Fired[]) {
         place: f.place === null ? null : lens.display(f.place),
         witnesses: f.witnesses.map((w) => lens.display(w)),
         ...(gm && f.gm ? { gm: true } : {}),
+        // who could not learn it, their file full: the GM's reply alone (round 3 F-2)
+        ...(gm && f.unwritten?.length
+          ? { unwritten: f.unwritten.map((w) => lens.display(w)) }
+          : {}),
       })),
   };
 }
@@ -102,7 +113,8 @@ export const timeAdvanceView = (
   lens: Lens,
   knew?: (holder: string, condition: string) => boolean,
 ) => {
-  const { ended, ...rest } = o;
+  // what the world did is the GM's reply's alone (simView), never part of the view of time passing
+  const { ended, sim: _sim, ...rest } = o as WithSim<TimeAdvanceOutput>;
   // the GM's reason is the GM's: every player view reads time passing without it
   const { reason: _gm, ...open } = rest;
   const shown = ended?.length ? endedView(ended, lens, knew) : [];
@@ -145,6 +157,8 @@ export interface TimeWorld {
   readonly calendar: CalendarDef | null;
   readonly knowledge: (holder: string) => Knowledge;
   readonly session: string | null;
+  /** The world's ticks (module simulation); absent or null when it is off. */
+  readonly sim?: SimWorld | null;
 }
 
 const reasonRefusal = (reason: string | null) =>
@@ -157,6 +171,7 @@ export const firedData = (fired: readonly Fired[]) =>
   fired.map((f) => ({
     id: f.id,
     ...(f.recurs ? { recurs: true } : {}),
+    ...(f.rumour ? { rumour: true } : {}),
     ...(f.summedtimes === undefined ? {} : { summedtimes: f.summedtimes }),
     text: f.text,
     gm: f.gm,
@@ -291,7 +306,7 @@ export function decideTimeAdvance(
   },
   world: TimeWorld,
   ctx: CommitContext,
-): Plan<TimeAdvanceOutput> | Refusal {
+): Plan<WithSim<TimeAdvanceOutput>> | Refusal {
   const engine = engineOf(ctx);
   const d = advanceSpan(input, engine, world.calendar);
   if (isRefusal(d)) return d;
@@ -360,26 +375,32 @@ export function decideTimeAdvance(
       ...(passed.ticked.length ? { ticked: passed.ticked } : {}),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),
+      ...simData(passed.sim),
     },
     changes: timed.changes,
+    rolls: passed.rolls,
     state: {
       ...engine,
       clock: to,
       schedule: passed.schedule,
       ...(passed.clocks ? { clocks: passed.clocks } : {}),
+      ...simStateOf(passed.sim),
       timers: timed.timers,
       masks: timed.masks,
       told: timed.told,
     },
-    output: {
-      from,
-      to: now,
-      minutes: d.minutes,
-      duration: span,
-      reason: input.reason,
-      fired: passed.fired,
-      ...(ended.length ? { ended } : {}),
-    },
+    output: withSimOutput(
+      {
+        from,
+        to: now,
+        minutes: d.minutes,
+        duration: span,
+        reason: input.reason,
+        fired: passed.fired,
+        ...(ended.length ? { ended } : {}),
+      },
+      passed.sim,
+    ),
     warnings: passed.warnings,
   });
 }

@@ -260,6 +260,19 @@ export const ERROR_CODES = {
     "No downtime activity rules/<id>.md (bardo: activity) has that id.",
   ],
   UNKNOWN_PUZZLE: ["refusal", "No puzzle has that id (bardo puzzle list)."],
+  UNKNOWN_RESULT: [
+    "refusal",
+    "No result of the world's has that id (bardo world log --gm lists them).",
+  ],
+  ALREADY_OVERRULED: ["refusal", "That result was overruled already."],
+  RESULT_GONE: [
+    "refusal",
+    "Nothing that result changed still stands as it left it: there is nothing to take back.",
+  ],
+  OVERRULE_SEEN: [
+    "refusal",
+    "Taking that result back would change what the party sees where it stands: narrate it instead.",
+  ],
   PUZZLE_EXISTS: ["refusal", "A puzzle with that id exists already."],
   PUZZLE_SOLVED: [
     "refusal",
