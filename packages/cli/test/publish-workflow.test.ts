@@ -114,3 +114,19 @@ describe("the CI path filter", () => {
     expect(listOf(pr)).toEqual(listOf(push));
   });
 });
+
+describe("the weekly deep properties workflow", () => {
+  const DEEP = read("../../../.github/workflows/deep-properties.yml");
+  it("runs 40 random plays a property on a schedule or by hand, with CI's pinned actions", () => {
+    expect(DEEP).toMatch(
+      /on:\n {2}schedule:\n {4}- cron: .+\n {2}workflow_dispatch:\n/,
+    );
+    expect(DEEP).toMatch(
+      /run: pnpm exec vitest run packages\/cli\/test\/noninterference-\n {8}env:\n {10}NONINTERFERENCE_RUNS: 40\n/,
+    );
+    const used = pins(DEEP);
+    expect(used.size).toBe(3);
+    for (const [action, ref] of used)
+      expect(ref, action).toBe(pins(CI).get(action));
+  });
+});
