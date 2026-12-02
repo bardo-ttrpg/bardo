@@ -16,15 +16,53 @@ jobs:
   check:
     name: check (${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.suite }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [22, 24]
+        suite: [rest]
         # The noninterference properties are three quarters of the test time; they run as their
-        # own job, all parts together, so their tallies are checked (packages/cli/test/noninterference/tallies.ts).
-        suite: [rest, properties]
+        # own jobs, every part of a property in the same job, so its tallies are checked
+        # (packages/cli/test/noninterference/tallies.ts).
+        include:
+          - os: ubuntu-latest
+            node: 22
+            suite: properties
+            files: packages/cli/test/noninterference-
+          - os: ubuntu-latest
+            node: 24
+            suite: properties
+            files: packages/cli/test/noninterference-
+          # On Windows the store's tests take 4 to 8 times as long as on Linux, so on Windows
+          # and macOS the properties are split into three jobs, by property, and run on Node 24
+          # alone: they test Bardo's own logic, and the rest suite covers both Node versions.
+          # That keeps macOS at five jobs, GitHub Free's limit.
+          - os: windows-latest
+            node: 24
+            suite: unseen
+            files: packages/cli/test/noninterference-unseen-
+          - os: windows-latest
+            node: 24
+            suite: gm
+            files: packages/cli/test/noninterference-gm-
+          - os: windows-latest
+            node: 24
+            suite: direct
+            files: packages/cli/test/noninterference-direct- packages/cli/test/noninterference-tallies packages/cli/test/noninterference-stale-run
+          - os: macos-latest
+            node: 24
+            suite: unseen
+            files: packages/cli/test/noninterference-unseen-
+          - os: macos-latest
+            node: 24
+            suite: gm
+            files: packages/cli/test/noninterference-gm-
+          - os: macos-latest
+            node: 24
+            suite: direct
+            files: packages/cli/test/noninterference-direct- packages/cli/test/noninterference-tallies packages/cli/test/noninterference-stale-run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,5 +78,5 @@ jobs:
       - run: pnpm build
       - if: matrix.suite == 'rest'
         run: pnpm exec vitest run --exclude 'packages/cli/test/noninterference-*.test.ts'
-      - if: matrix.suite == 'properties'
-        run: pnpm exec vitest run packages/cli/test/noninterference-
+      - if: matrix.suite != 'rest'
+        run: pnpm exec vitest run ${{ matrix.files }}
