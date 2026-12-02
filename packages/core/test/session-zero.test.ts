@@ -844,3 +844,22 @@ describe("M14: the setup gate for encounters, downtime and puzzles", () => {
     }
   });
 });
+
+describe("M16: the setup gate for the world's ticks", () => {
+  // The ticks add no event of their own: they run inside the event that moves the clock
+  // (time advance, move, travel, downtime, a fight round), whose side is pinned above. An
+  // overrule takes back something the world did in the story, so it plays; and no tick runs
+  // before session zero, since nothing moves the clock in setup.
+  const GATES: Readonly<Record<string, string>> = {
+    "overrule/*": "play",
+  };
+  it("pins each kind's side", () => {
+    for (const [key, gate] of Object.entries(GATES)) {
+      const [command = "", action = ""] = key.split("/");
+      const spec = EVENT_SPECS.find(
+        (k) => k.command === command && k.action === action,
+      );
+      expect(spec?.gate, key).toBe(gate);
+    }
+  });
+});

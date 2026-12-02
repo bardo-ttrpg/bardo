@@ -11,6 +11,8 @@ import { dueOutOfFight } from "../fight/roundsHolder.ts";
 import { isModuleOn } from "../modules/enabled.ts";
 import type { SuppliesRule } from "../rules/supplies.ts";
 import type { PresentMap } from "../sight/sight.ts";
+import { simData, simRecord, simStateOf, type WithSim } from "../sim/output.ts";
+import type { SimWorld } from "../sim/tick.ts";
 import { type EngineState, type Fight, MAX_CLOCK_MINUTES } from "../state.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { type ClockView, clockView } from "../time/clock.ts";
@@ -174,6 +176,8 @@ export interface MoveWorld {
    * playerMap), which it plans over instead of the world's (review m14 round 2 P2-3).
    */
   readonly mapWays?: PresentMap["ways"];
+  /** The world's ticks (module simulation); absent or null when it is off. */
+  readonly sim?: SimWorld | null;
 }
 
 /** The routing graph of the ways a map holds, by the place each leaves from. */
@@ -441,7 +445,7 @@ export function decideMove(
   },
   world: MoveWorld,
   ctx: CommitContext,
-): Plan<MoveOutput> | Refusal {
+): Plan<WithSim<MoveOutput>> | Refusal {
   if (input.force && input.reason === null)
     return refuse(
       "REASON_REQUIRED",
@@ -586,13 +590,16 @@ export function decideMove(
       ...(passed.ticked.length ? { ticked: passed.ticked } : {}),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),
+      ...simData(passed.sim),
     },
     changes: timed.changes,
+    rolls: passed.rolls,
     state: {
       ...engine,
       clock: reach,
       schedule: passed.schedule,
       ...(passed.clocks ? { clocks: passed.clocks } : {}),
+      ...simStateOf(passed.sim),
       timers: timed.timers,
       masks: timed.masks,
       told: timed.told,
@@ -607,6 +614,7 @@ export function decideMove(
       clock: clockView(reach, world.calendar),
       fired: passed.fired,
       ...(ended.length ? { ended } : {}),
+      ...(passed.sim ? { sim: simRecord(passed.sim) } : {}),
     },
     warnings: [...warnings, ...passed.warnings],
   });
@@ -849,7 +857,7 @@ export function decideTravel(
   },
   world: MoveWorld,
   ctx: CommitContext,
-): Plan<TravelOutput> | Refusal {
+): Plan<WithSim<TravelOutput>> | Refusal {
   const engine = engineOf(ctx);
   const j = planJourney(input, world, engine);
   if (isRefusal(j)) return j;
@@ -976,8 +984,10 @@ export function decideTravel(
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),
       ...(spent ? { supplies: spent } : {}),
+      ...simData(passed.sim),
     },
     changes: timed.changes,
+    rolls: passed.rolls,
     state: {
       ...engine,
       ...(supplies.supplied === undefined
@@ -986,6 +996,7 @@ export function decideTravel(
       clock: leave,
       schedule: passed.schedule,
       ...(passed.clocks ? { clocks: passed.clocks } : {}),
+      ...simStateOf(passed.sim),
       timers: timed.timers,
       masks: timed.masks,
       told: timed.told,
@@ -1009,6 +1020,7 @@ export function decideTravel(
       fired: passed.fired,
       ...(ended.length ? { ended } : {}),
       ...(spent ? { supplies: spent } : {}),
+      ...(passed.sim ? { sim: simRecord(passed.sim) } : {}),
     },
     warnings: [...passed.warnings, ...supplies.warnings],
   });

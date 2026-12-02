@@ -36,6 +36,7 @@ import { session } from "./commands/session.ts";
 import { give, set } from "./commands/set.ts";
 import { setup } from "./commands/setup.ts";
 import { bardo } from "./commands/shared.ts";
+import { simulationCommands } from "./commands/simulation.ts";
 import { clue, thread } from "./commands/story.ts";
 import { table } from "./commands/table.ts";
 import { distrust, tell } from "./commands/tell.ts";
@@ -68,6 +69,7 @@ export const command = bardo.pipe(
     encounter,
     downtime,
     puzzle,
+    ...simulationCommands,
     time,
     move,
     travel,

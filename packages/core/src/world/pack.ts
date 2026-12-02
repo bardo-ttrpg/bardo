@@ -6,6 +6,7 @@ import {
 } from "../economy/currency.ts";
 import { MAX_ENCOUNTER_CHANCE } from "../encounters/conditions.ts";
 import { isMember, isRecord } from "../guards.ts";
+import { type PackSimulation, simulationIssues } from "../sim/tuning.ts";
 import { hasControl, utf8Length } from "../text.ts";
 import { NAME_PLACEHOLDERS, type People } from "./naming.ts";
 import {
@@ -123,6 +124,8 @@ export interface WorldPack {
    * time passes, and a chance per region. A pack without it uses Bardo's defaults.
    */
   readonly encounters?: PackEncounters;
+  /** The simulation's weights and caps (module simulation, sim/tuning.ts); defaults when absent. */
+  readonly simulation?: PackSimulation;
 }
 
 export interface PackEncounters {
@@ -226,6 +229,7 @@ export function validatePack(raw: unknown): PackParse {
     "regionCurrencies",
     "travel",
     "encounters",
+    "simulation",
   ];
   for (const k of Object.keys(raw))
     if (!KNOWN.includes(k)) bad(k, "is not a pack field");
@@ -621,6 +625,7 @@ export function validatePack(raw: unknown): PackParse {
         ? Object.keys(raw.routes)
         : Object.keys(FANTASY_STRUCTURE.routes),
     );
+  if (raw.simulation !== undefined) simulationIssues(raw.simulation, bad);
   if (raw.encounters !== undefined) {
     const enc = isObj(raw.encounters) ? raw.encounters : null;
     const chance = (v: unknown) =>

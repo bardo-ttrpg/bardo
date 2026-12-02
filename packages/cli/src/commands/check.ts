@@ -1,4 +1,5 @@
 import {
+  ATLAS_PATH,
   beliefWithoutTruthWarnings,
   type CheckedText,
   type CheckInput,
@@ -18,16 +19,20 @@ import {
   isModuleOn,
   isRecord,
   itemWarnings,
+  knowledgePath,
   knownEntities,
   lastTouches,
   limitsNotices,
   lineWarnings,
+  MAX_CLAIMS_PER_HOLDER,
+  MAX_KNOWLEDGE_FILE_BYTES,
   minutesPerDay,
   modulesOn,
   NOTES_HEADING,
   openMainQuest,
   PACK_PATH,
   PLAY_SESSIONS_DIR,
+  parseAtlas,
   parseClue,
   parseConfig,
   parseDiceLine,
@@ -370,10 +375,22 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
       for (const e of map.values()) {
         if (e.header.kind !== "character" && e.header.kind !== "npc") continue;
         const k = yield* Effect.result(store.knowledge(e.header.id));
-        if (k._tag === "Success")
+        if (k._tag === "Success") {
           beliefs.push(
             ...beliefWithoutTruthWarnings(e.header.id, k.success.claims, map),
           );
+          // a full file learns nothing more of what it witnesses (round 3 F-2): the GM's alone
+          if (
+            k.success.claims.length >= MAX_CLAIMS_PER_HOLDER ||
+            Buffer.byteLength(k.success.text ?? "", "utf8") >=
+              MAX_KNOWLEDGE_FILE_BYTES - 1024
+          )
+            beliefs.push({
+              code: "KNOWLEDGE_FULL",
+              message: `${e.header.id}'s knowledge file is full: what they witness is no longer written. Have them forget what no longer matters (bardo learn ${e.header.id} --forget <claim>), or trim knowledge/${e.header.id}.md by hand and run bardo check --accept.`,
+              path: knowledgePath(e.header.id),
+            });
+        }
       }
     if (gm) {
       beliefs.push(...profileWarnings(map, events.lines));
@@ -387,6 +404,12 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
               message: `${e.header.id} is a secret place (hidden: true) while the exploration module is off: no party character can reach or discover it. Switch the module on (bardo module on exploration), or remove the line.`,
               path: e.path,
             });
+      // a deep world's polities own goal clocks as factions do
+      const atlasText = yield* store.readRaw(ATLAS_PATH);
+      const atlas = atlasText === null ? null : parseAtlas(atlasText);
+      const atlasPolities = atlas?.ok
+        ? atlas.doc.polities.map((p) => p.id)
+        : [];
       beliefs.push(
         ...clockWarnings(parseEngine(st) ?? defaultEngine, {
           events: events.lines,
@@ -394,6 +417,7 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
           threads: parsedFiles(THREADS_DIR, parseThread),
           entities: map,
           minutesPerDay: minutesPerDay(calendar),
+          polities: atlasPolities,
         }),
       );
     }

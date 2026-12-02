@@ -9,7 +9,9 @@ import {
   parseActivity,
   readLine,
   recordedApprovals,
+  type SimView,
   storedSight,
+  withoutSim,
 } from "@bardo/core";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -29,6 +31,7 @@ import {
   unseenText,
   waitsForSetup,
 } from "./shared.ts";
+import { digestLines, simShown, simWorldOf } from "./simulation.ts";
 import { clockGmReplyFlag, firedLines } from "./time.ts";
 
 export const DOWNTIME = "downtime";
@@ -78,6 +81,7 @@ export const downtime = Command.make(
         const parsed = text === null ? null : parseActivity(text);
         const check = parsed?.ok ? parsed.rule.check : null;
         const rule = check === null ? null : yield* lookupRule(store, check);
+        const sim = yield* simWorldOf(store);
         const r = yield* store.commitWitnessed(
           ({ ctx, session, knowledge, events }) =>
             decideDowntime(
@@ -99,6 +103,7 @@ export const downtime = Command.make(
                 rule: () => rule,
                 recorded: recordedApprovals(events),
                 combatOn: isModuleOn(config, "combat"),
+                sim,
               },
               ctx,
               cryptoRng,
@@ -139,15 +144,22 @@ export const downtime = Command.make(
         return anyShown({
           command: "downtime",
           revision: r.seq,
-          data: { downtimeLine: e?.summary ?? "", ...shown },
+          data: {
+            downtimeLine: e?.summary ?? "",
+            ...withoutSim(shown),
+            ...simShown(r.plan.output, lens),
+          },
           warnings: [...r.plan.warnings, ...warnings],
           text: (d) =>
             [
               `${d.doers.map((x) => x.name).join(", ")} spent ${d.duration} on ${d.activityName ?? d.activity} (${d.check}, every ${d.every}). It is now ${d.to.text}.`,
               ...periodLines(d),
               ...firedLines(d),
+              ...digestLines(d),
             ].join("\n"),
-        } satisfies Shown<DowntimeView & { downtimeLine: string }>);
+        } satisfies Shown<
+          DowntimeView & { downtimeLine: string; whileAway?: SimView }
+        >);
       }),
     ),
 ).pipe(

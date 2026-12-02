@@ -7,6 +7,7 @@ import {
   defaultEngine,
   factHistory,
   formatDuration,
+  isModuleOn,
   minutesPerDay,
   PARTY_VIEWER,
   type ProgressClock,
@@ -39,6 +40,7 @@ import {
   viewSpec,
 } from "./shared.ts";
 import { threadsOf } from "./storyFiles.ts";
+import { loadWorld } from "./worldLines.ts";
 
 /** A clock as a view shows it. Its keys are compounds: none is a word a secret may hold. */
 export interface ClockShown {
@@ -190,12 +192,17 @@ const clockWorld = (store: Store) =>
     const config = yield* store.config;
     const { map } = yield* store.entities;
     const { calendar } = yield* calendarOf(store);
+    // a deep world's polities may own goal clocks as factions do
+    const w = isModuleOn(config, "world")
+      ? yield* loadWorld(store, store.read, { history: false })
+      : null;
     return {
       config,
       entities: map,
       calendar,
       quests: yield* questsOf(store),
       threads: yield* threadsOf(store),
+      polities: w?.world.atlas?.polities.map((p) => p.id) ?? [],
     };
   });
 
@@ -230,6 +237,18 @@ const add = Command.make(
       ),
       Flag.optional,
     ),
+    npc: Flag.String("npc").pipe(
+      Flag.withDescription(
+        "An NPC's personal clock toward their goal, which the world ticks (the simulation module; needs --gm)",
+      ),
+      Flag.optional,
+    ),
+    toward: Flag.String("toward").pipe(
+      Flag.withDescription(
+        "The place the goal is about: an NPC's (--npc) takes them there, a leg a day at most; news of a faction's (--faction) starts there when it fills (the simulation module)",
+      ),
+      Flag.optional,
+    ),
     gm: Flag.Boolean("gm").pipe(
       Flag.withDescription(
         "A GM clock: no player view shows it, counts it or lets it change anything",
@@ -253,6 +272,8 @@ const add = Command.make(
               thread: opt(input.thread),
               every: opt(input.every),
               gm: input.gm,
+              npc: opt(input.npc),
+              toward: opt(input.toward),
             },
             world,
             ctx,

@@ -450,3 +450,27 @@ _Avoid_: cache, database
 **Tick**:
 One step of the world moving on its own, run by Bardo for each day that passes in the game.
 _Avoid_: turn, update, cycle
+
+**Result**:
+One thing the world did in a tick, such as a faction's clock moving, an NPC going a leg toward their goal, a shortage at a market or a rumour starting. It is the GM's until the party sees or hears of it, and the GM may overrule it with a stated reason.
+_Avoid_: outcome (a quest's or a thread's end), event (any change Bardo records), effect (what a check does)
+
+**Personal clock**:
+An NPC's progress clock toward their goal, which the world ticks as days pass, perhaps with a place the goal takes them to. It is the GM's alone.
+_Avoid_: NPC quest, agenda
+
+**Rumour**:
+News of something the world did, spreading from where it started to the places next to it, a place a day or so, until it fades. Whoever is where it arrives hears it, as a rumour.
+_Avoid_: gossip, news feed
+
+**Stock**:
+How much of a good a market has, against its usual; its prices follow it, and it comes back toward the usual as days pass.
+_Avoid_: inventory (a character's things), supply (the party's supplies)
+
+**Chronicle**:
+The world's own record of the notable things it did, a line each with its date, kept for the GM in the campaign's files.
+_Avoid_: history (the world's generated past, by era), log (Bardo's record of every event)
+
+**Overrule**:
+The GM taking back one thing the world did, with a stated reason that Bardo logs, as one event that undo can take back too.
+_Avoid_: veto, retcon

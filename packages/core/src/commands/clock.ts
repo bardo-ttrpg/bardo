@@ -29,6 +29,8 @@ export interface ClockWorld {
   readonly threads: readonly { readonly id: string }[];
   readonly facts?: ReadonlyMap<string, readonly Seen[]>;
   readonly knowledge?: (holder: string) => Knowledge;
+  /** The deep world's polities (rules/world/atlas.md), which a goal clock may belong to as a faction does. */
+  readonly polities?: readonly string[];
 }
 
 /** Who sees a clock's change: the party, for a public clock's change without --gm; else nobody. */
@@ -65,6 +67,10 @@ export interface ClockAddInput {
   readonly thread: string | null;
   readonly every: string | null;
   readonly gm: boolean;
+  /** An NPC's personal clock toward their goal (module simulation): the GM's alone. */
+  readonly npc?: string | null;
+  /** The place the NPC's goal takes them, which the world moves them toward. */
+  readonly toward?: string | null;
 }
 
 /** `bardo clock add`: a clock of 2 to 12 segments, public unless --gm, attached or not. */
@@ -104,13 +110,38 @@ export function decideClockAdd(
     return refuse("UNKNOWN_THREAD", `No thread has the id “${input.thread}”.`);
   if (
     input.faction !== null &&
-    world.entities.get(input.faction)?.header.kind !== "faction"
+    world.entities.get(input.faction)?.header.kind !== "faction" &&
+    !(world.polities ?? []).includes(input.faction)
   )
     return refuse(
       "UNKNOWN_FACTION",
       `No faction has the id “${input.faction}”.`,
     );
   let every: number | null = null;
+  const npc = input.npc ?? null;
+  const toward = input.toward ?? null;
+  if (toward !== null && npc === null && input.faction === null)
+    return refuse(
+      "USAGE",
+      "--toward is the place a goal is about: give --npc or --faction too.",
+    );
+  if (npc !== null) {
+    if (!input.gm)
+      return refuse(
+        "USAGE",
+        "An NPC's personal clock is the GM's, as their goal is: add --gm.",
+      );
+    const e = world.entities.get(npc);
+    if (!e) return refuse("UNKNOWN_ENTITY", `Nothing has the id “${npc}”.`);
+    if (e.header.kind !== "npc")
+      return refuse("NOT_A_CHARACTER", `“${npc}” is not an NPC.`);
+  }
+  if (toward !== null) {
+    const p = world.entities.get(toward);
+    if (!p) return refuse("UNKNOWN_ENTITY", `Nothing has the id “${toward}”.`);
+    if (p.header.kind !== "place")
+      return refuse("NOT_A_PLACE", `“${toward}” is not a place.`);
+  }
   if (input.every !== null) {
     const d = parseDuration(input.every, minutesPerDay(world.calendar));
     if (!d.ok || d.minutes < 1)
@@ -166,6 +197,8 @@ export function decideClockAdd(
     ...(input.quest === null ? {} : { quest: input.quest }),
     ...(input.faction === null ? {} : { faction: input.faction }),
     ...(input.thread === null ? {} : { thread: input.thread }),
+    ...(npc === null ? {} : { npc }),
+    ...(toward === null ? {} : { toward }),
   };
   const day = minutesPerDay(world.calendar);
   return plan({
@@ -401,6 +434,8 @@ export function clockWarnings(
     readonly threads: readonly { readonly id: string }[];
     readonly entities: ReadonlyMap<string, Entity>;
     readonly minutesPerDay: number;
+    /** The deep world's polities: a clock may belong to one as to a faction. */
+    readonly polities?: readonly string[];
   },
 ): Warning[] {
   const out: Warning[] = [];
@@ -435,7 +470,8 @@ export function clockWarnings(
         ? `thread ${c.thread}`
         : null,
       c.faction !== undefined &&
-      world.entities.get(c.faction)?.header.kind !== "faction"
+      world.entities.get(c.faction)?.header.kind !== "faction" &&
+      !(world.polities ?? []).includes(c.faction)
         ? `faction ${c.faction}`
         : null,
     ].filter((x): x is string => x !== null);

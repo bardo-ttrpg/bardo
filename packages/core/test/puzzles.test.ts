@@ -41,6 +41,8 @@ describe("an answer", () => {
       }),
       { numRuns: 500 },
     );
+    // the property's counterexample (seed 60369862): two articles in a row
+    expect(puzzleAnswer("A A A ")).toBe(puzzleAnswer(puzzleAnswer("A A A ")));
   });
 });
 

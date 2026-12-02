@@ -187,6 +187,11 @@ const FLAGS: Readonly<Record<string, Flags>> = {
   "player remove": NONE,
   spotlight: NONE,
   handout: NONE,
+  // M16: the world's ticks are the GM's. tick previews and world log lists them, both --gm views
+  // only; an overrule is seen by nobody, so --gm-reply is its GM reply and it has no --gm
+  tick: VIEW,
+  "world log": VIEW,
+  overrule: REPLY,
 };
 
 const described = (d: unknown) => JSON.stringify(d ?? "");

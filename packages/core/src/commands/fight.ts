@@ -36,6 +36,8 @@ import { elementAt, isRecord } from "../guards.ts";
 import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { rollPerceives } from "../log/perceived.ts";
 import type { Rng } from "../rng.ts";
+import { simData, simRecord, simStateOf } from "../sim/output.ts";
+import type { SimRun, SimWorld } from "../sim/tick.ts";
 import {
   type Combatant,
   type EngineState,
@@ -83,6 +85,8 @@ export interface FightWorld {
   /** For a round that moves the clock: what fires on the way is learned and written down. */
   readonly knowledge?: (holder: string) => Knowledge;
   readonly session?: string | null;
+  /** The world's ticks (module simulation), for a round that crosses a day; absent when it is off. */
+  readonly sim?: SimWorld | null;
 }
 
 export const MAX_FIGHT_SIDES = 8;
@@ -594,6 +598,8 @@ export function decideFightTurn(
   let schedule = engine.schedule;
   let ticked: Ticked[] = [];
   let clocks = engine.clocks;
+  let ran: SimRun | undefined;
+  let rolls: readonly RollDraft[] = [];
   const warnings: Warning[] = [];
   if (minutes > 0) {
     if (!world.knowledge)
@@ -610,6 +616,7 @@ export function decideFightTurn(
         where: routineWhere(world.entities, world.calendar ?? null),
         knowledge: world.knowledge,
         session: world.session ?? null,
+        sim: world.sim ?? null,
       },
       ctx,
     );
@@ -617,6 +624,8 @@ export function decideFightTurn(
     ({ changes, fired, schedule, ticked } = passed);
     clocks = passed.clocks ?? clocks;
     warnings.push(...passed.warnings);
+    ran = passed.sim;
+    rolls = passed.rolls;
   }
   // a routine that walks someone off in the round takes them, and what they carry, out of it
   const calendar = world.calendar ?? null;
@@ -684,13 +693,16 @@ export function decideFightTurn(
         : {}),
       ...(ended.length ? { ended: endedData(ended), shown } : {}),
       ...(met.length ? { met } : {}),
+      ...simData(ran),
     },
     changes: roundEnded.changes,
+    rolls,
     state: {
       ...engine,
       clock: to,
       schedule,
       ...(clocks ? { clocks } : {}),
+      ...simStateOf(ran),
       fight: next,
       timers: roundEnded.timers,
       masks: roundEnded.masks,
@@ -702,6 +714,7 @@ export function decideFightTurn(
       note: input.note,
       ...(minutes ? { minutes, fired } : {}),
       ...(ended.length ? { ended } : {}),
+      ...(ran ? { sim: simRecord(ran) } : {}),
     },
     warnings: [...warnings, ...oneSideLeft(next)],
   });

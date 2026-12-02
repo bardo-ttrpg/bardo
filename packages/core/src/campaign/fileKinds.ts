@@ -1,3 +1,4 @@
+import { MAX_SESSION_LOG_BYTES } from "../commands/session.ts";
 import {
   EntityFileError,
   kindForFolder,
@@ -34,6 +35,11 @@ import {
   MAX_LIMITS_FILE_BYTES,
   parseLimits,
 } from "../safety/limits.ts";
+import {
+  CHRONICLE_PATH,
+  MAX_CHRONICLE_BYTES,
+  parseChronicle,
+} from "../sim/chronicle.ts";
 import { parseQuests, QUESTS_PATH } from "../story/quests.ts";
 import {
   MAX_PLAY_SESSION_BYTES,
@@ -55,6 +61,7 @@ import {
   parseTableFile,
   tableIssueText,
 } from "../tables/table.ts";
+import { utf8Length } from "../text.ts";
 import {
   CALENDAR_PATH,
   MAX_CALENDAR_FILE_BYTES,
@@ -212,7 +219,7 @@ const storyKind = (
   },
 });
 
-const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;
+const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}(?:-[2-9]|-[1-9]\d{1,5})?\.md$/;
 
 /** The files of the core and of today's modules, in the order a path is matched. */
 export const FILE_KINDS: readonly FileKind[] = [
@@ -353,6 +360,14 @@ export const FILE_KINDS: readonly FileKind[] = [
     },
     "world",
   ),
+  exact(
+    "chronicle",
+    CHRONICLE_PATH,
+    { bytes: MAX_CHRONICLE_BYTES, parsed: true },
+    (p, t) =>
+      parseChronicle(t) === null ? bad(p, "it is no world chronicle") : null,
+    "simulation",
+  ),
   exact("session-zero", SESSION_ZERO_PATH, DEFAULT_CAP, (p, t) => {
     const z = parseSessionZero(t);
     if (z.ok) return null;
@@ -441,6 +456,11 @@ export const FILE_KINDS: readonly FileKind[] = [
     holds: (p) => SESSION.test(p),
     writable: (p) => SESSION.test(p),
     cap: DEFAULT_CAP,
+    // a part never grows past what its readers take (review m16 round 3 F-1)
+    validate: (p, t) =>
+      utf8Length(t) > MAX_SESSION_LOG_BYTES
+        ? refuse("TOO_LARGE", `${p} would be larger than 8 MB.`)
+        : null,
   },
 ];
 
