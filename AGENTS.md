@@ -34,7 +34,7 @@ Project skills live in `.claude/skills/`, copied unchanged from Matt Pocock's sk
 
 ### Issue tracker
 
-GitHub Issues in `bardo-ttrpg/bardo`, through `gh`. See `docs/agents/issue-tracker.md`.
+GitHub Issues in `bardo-ttrpg/bardo-cli`, through `gh`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
