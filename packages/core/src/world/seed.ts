@@ -217,7 +217,12 @@ export function decideWorldSeed(
   const gen = deep ?? generateWorld(seed, n, world.pack);
   const savedIds = new Set((world.geography?.places ?? []).map((p) => p.id));
   const piece = (id: string) => id.slice(id.lastIndexOf("-") + 1);
-  const savedPieces = new Set([...savedIds].map(piece));
+  // A saved place this pack makes again is no sign of other words, even when a new place's
+  // six-hex piece matches its own (two internal ids can start alike).
+  const genIds = new Set(gen.places.map((p) => p.id));
+  const savedPieces = new Set(
+    [...savedIds].filter((id) => !genIds.has(id)).map(piece),
+  );
   const remade = gen.places.some(
     (p) => !savedIds.has(p.id) && savedPieces.has(piece(p.id)),
   );
