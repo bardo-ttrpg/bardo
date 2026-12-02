@@ -1,4 +1,5 @@
 import { AGENT_FILE_STEMS_TEXT } from "./campaign/path.ts";
+import { MAX_ENTITIES } from "./entity/entityFile.ts";
 
 /** Exit codes: 0 ok, 1 usage, 2 refusal, 3 conflict, 4 invalid campaign, 5 internal. */
 export type ErrorKind =
@@ -391,7 +392,10 @@ export const ERROR_CODES = {
     "That entity has no secret with this key (learn --secret also takes an open fact).",
   ],
   TOO_LARGE: ["refusal", "The file would exceed its size or count cap."],
-  TOO_MANY_ENTITIES: ["refusal", "A campaign holds at most 2,000 entities."],
+  TOO_MANY_ENTITIES: [
+    "refusal",
+    `A campaign holds at most ${MAX_ENTITIES.toLocaleString("en-US")} entities.`,
+  ],
   TOO_MANY_CLAIMS: [
     "refusal",
     "A knowledge file holds at most 400 claims (48 KB).",

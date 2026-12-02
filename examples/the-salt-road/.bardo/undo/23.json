@@ -1,0 +1,1 @@
+{"v":1,"seq":23,"files":[{"path":"characters/pell.md","before":"---\nbardo: character\nid: pell\nname: \"Pell\"\nat: greyford-crossing\nfacts:\n  charm: 1\n  grit: 0\n  wits: 2\ncounters:\n  hp: 8\n---\n\nA thin clerk who counts everything twice.\n","after":"3e47de6602d80b6fcd2b3f16eb5e66ab784327601decce19993786e4bbeb1e81"}]}

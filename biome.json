@@ -11,6 +11,7 @@
       "!**/private",
       "!pnpm-lock.yaml",
       "!examples/**/*.md",
+      "!examples/the-salt-road",
       "!skills/**/*.md",
       "!.claude/skills",
       "!.claude/agents",

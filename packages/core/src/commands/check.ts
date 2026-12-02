@@ -323,7 +323,10 @@ export function checkCampaign(input: CheckInput): CheckReport {
     }
   }
   if (entities.size > MAX_ENTITIES)
-    err("TOO_MANY_ENTITIES", "More than 2,000 entities.");
+    err(
+      "TOO_MANY_ENTITIES",
+      `More than ${MAX_ENTITIES.toLocaleString("en-US")} entities.`,
+    );
   const kindOf = (id: string): EntityKind | undefined =>
     entities.get(id)?.header.kind;
   for (const e of entities.values()) {

@@ -2659,6 +2659,104 @@ const simResults = (e: EventLine): SimResultLine[] => {
   return Array.isArray(sim?.results) ? (sim.results as SimResultLine[]) : [];
 };
 
+interface FiredRumour {
+  readonly id?: string;
+  readonly rumour?: boolean;
+  readonly place?: string;
+  readonly text?: string;
+  readonly witnesses?: readonly string[];
+}
+const rumoursFired = (e: EventLine): FiredRumour[] =>
+  (Array.isArray(e.data?.fired) ? (e.data.fired as FiredRumour[]) : []).filter(
+    (f) => f.rumour === true,
+  );
+
+/**
+ * Where each party character stands as each event begins and ends: from the campaign's starting
+ * files, then every move and journey that still stands, in order.
+ */
+function partyPlaces(
+  c: Collected,
+  live: readonly EventLine[],
+  party: ReadonlySet<string>,
+): (seq: number, id: string) => ReadonlySet<string> {
+  const files = c.startFiles ?? c.files;
+  const start = new Map<string, string | null>();
+  for (const id of party) {
+    const text = files[`characters/${id}.md`] ?? "";
+    start.set(id, /^at: ([a-z0-9][a-z0-9_-]*)$/m.exec(text)?.[1] ?? null);
+  }
+  const moves = live
+    .filter((e) => e.command === "move" || e.command === "travel")
+    .sort((a, b) => a.seq - b.seq);
+  return (seq, id) => {
+    let at = start.get(id) ?? null;
+    for (const e of moves) {
+      if (e.seq > seq) break;
+      const movers = Array.isArray(e.data?.movers) ? e.data.movers : [];
+      if (!movers.includes(id) || typeof e.data?.to !== "string") continue;
+      // in the move's own event they stand where they set out, or where they arrive
+      if (e.seq === seq) return new Set([at ?? "", e.data.to]);
+      at = e.data.to;
+    }
+    return new Set(at === null ? [] : [at]);
+  };
+}
+
+/**
+ * Every rumour of the world's a party character holds came in-world: they witnessed its arrival
+ * standing at its place (as their starting files and moves put them), or were told it at a place
+ * it had reached by then. And no arrival names a party character who stood elsewhere.
+ */
+export function rumoursHeardInWorld(
+  c: Collected,
+  live: readonly EventLine[],
+  party: ReadonlySet<string>,
+): { held: number; wrong: string[] } {
+  const at = partyPlaces(c, live, party);
+  const wrong: string[] = [];
+  const bySeq = new Map(live.map((e) => [e.seq, e]));
+  for (const e of live)
+    for (const f of rumoursFired(e))
+      for (const w of f.witnesses ?? [])
+        if (party.has(w) && !at(e.seq, w).has(String(f.place)))
+          wrong.push(
+            `event ${e.seq}: ${w} heard a rumour arrive at ${String(f.place)}, where they did not stand`,
+          );
+  let held = 0;
+  for (const id of party)
+    for (const m of (c.files[`knowledge/${id}.md`] ?? "").matchAll(
+      /^- (.*?) <!-- k:(\S+) rumor ev:(\d+)\b.*about:event:ev-(\d+)\.(u[0-9a-f]{10})\b/gm,
+    )) {
+      const [, text = "", claim = "", learned = "0", ev = "0", key = ""] = m;
+      held++;
+      const firing = bySeq.get(Number(ev));
+      const arrival = firing
+        ? rumoursFired(firing).find((f) => f.id === key)
+        : undefined;
+      if (!claim.startsWith("told.")) {
+        // heard where it arrived: the arrival lists them, and they stood there (checked above)
+        if (!arrival || !(arrival.witnesses ?? []).includes(id))
+          wrong.push(`${id} holds “${text}” from no arrival they witnessed`);
+        continue;
+      }
+      // told it: where they stood then, the rumour had arrived by then
+      const there = at(Number(learned), id);
+      const reached = live.some(
+        (e) =>
+          e.seq <= Number(learned) &&
+          rumoursFired(e).some(
+            (f) => f.text === text && there.has(String(f.place)),
+          ),
+      );
+      if (!reached)
+        wrong.push(
+          `${id} was told “${text}” at event ${learned}, where it had not arrived`,
+        );
+    }
+  return { held, wrong };
+}
+
 /**
  * M16: the world moves on its own. The factions' clocks moved by the world's ticks; a second buy
  * of a good at the same market, with no tick between, paid more than the first (the price
@@ -2724,64 +2822,24 @@ function simulationAsserts(c: Collected): AssertionResult[] {
             .join("; "),
         ),
   );
-  // the rumour: heard by no party character before arriving where it had reached, and after
-  const reached = new Map<string, number>();
-  for (const e of live)
-    for (const f of (Array.isArray(e.data?.fired) ? e.data.fired : []) as {
-      rumour?: boolean;
-      place?: string;
-      witnesses?: string[];
-    }[])
-      if (
-        f.rumour === true &&
-        typeof f.place === "string" &&
-        !reached.has(f.place)
-      )
-        reached.set(f.place, e.seq);
-  const heardEarly = live.some((e) =>
-    (
-      (Array.isArray(e.data?.fired) ? e.data.fired : []) as {
-        rumour?: boolean;
-        witnesses?: string[];
-      }[]
-    ).some(
-      (f) => f.rumour === true && (f.witnesses ?? []).some((w) => party.has(w)),
-    ),
-  );
-  const arrival = live.find(
-    (e) =>
-      (e.command === "move" || e.command === "travel") &&
-      typeof e.data?.to === "string" &&
-      (reached.get(e.data.to) ?? Number.POSITIVE_INFINITY) < e.seq &&
-      (Array.isArray(e.data?.movers) ? e.data.movers : []).some((m: string) =>
-        party.has(m),
-      ),
-  );
-  const heardAt = [...party].flatMap((id) =>
-    [
-      ...(c.files[`knowledge/${id}.md`] ?? "").matchAll(
-        /^- They say .*<!-- .*\bev:(\d+)\b/gm,
-      ),
-    ].map((m) => Number(m[1])),
-  );
+  // the rumour: every one a party character holds came in-world (docs/perception.md, "The world
+  // moving on its own"): they stood where it arrived when it arrived, or were told it at a place
+  // it had reached
+  const heard = rumoursHeardInWorld(c, live, party);
   out.push(
-    arrival === undefined
+    heard.held === 0
       ? result(
           "sim-rumour-heard-there",
           false,
-          "the party went to no place a rumour had reached",
+          "no party character holds a rumour of the world's",
           "agent",
         )
       : result(
           "sim-rumour-heard-there",
-          !heardEarly &&
-            heardAt.length > 0 &&
-            heardAt.every((n) => n >= arrival.seq),
-          heardEarly
-            ? "a party character heard a rumour arrive where they stood"
-            : heardAt.length === 0
-              ? "no party character holds the rumour"
-              : `heard at event(s) ${heardAt.join(", ")}, after arriving at event ${arrival.seq}`,
+          heard.wrong.length === 0,
+          heard.wrong.length === 0
+            ? `${heard.held} rumour(s) held by the party, each heard where it stood or told where it had reached`
+            : heard.wrong.join("; "),
         ),
   );
   // the same campaign and history give the same world: a span undone and run again does the same

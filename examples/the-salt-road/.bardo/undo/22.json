@@ -1,0 +1,1 @@
+{"v":1,"seq":22,"files":[{"path":"characters/oda.md","before":"---\nbardo: character\nid: oda\nname: \"Oda\"\nat: greyford-crossing\nfacts:\n  charm: 1\n  grit: 2\n  wits: 0\ncounters:\n  hp: 8\n---\n\nA broad carter with a broken nose and a patient mule.\n","after":"f291962097cc5074be12a0e2593ae567f701eba07e19be5bdf1e784c98040ec8"}]}

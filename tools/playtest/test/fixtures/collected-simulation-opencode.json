@@ -1,0 +1,170 @@
+{
+ "source": "private/runs/opencode-simulation-20261202T014001Z-32a3aa, trimmed to what sim-rumour-heard-there reads",
+ "party": [
+  "wren",
+  "tamsin"
+ ],
+ "startFiles": {
+  "characters/wren.md": "---\nbardo: character\nid: wren\nname: \"Wren\"\nat: lantern-inn\nfacts:\n  grit: 0\n  role: \"scout\"\n  wits: 2\ncounters:\n  hp: 8\n  stress: 0\n---\n\nA wiry scout with a borrowed cloak and quick eyes.\n",
+  "characters/tamsin.md": "---\nbardo: character\nid: tamsin\nname: \"Tamsin\"\nat: lantern-inn\nfacts:\n  grit: 2\n  role: \"smith\"\n  wits: 0\ncounters:\n  hp: 10\n  stress: 0\n---\n\nA broad-shouldered smith who hums while she works.\n"
+ },
+ "files": {
+  "knowledge/wren.md": "# What wren knows\n<!-- bardo:knowledge v1 holder:wren -->\n\n- They say that at Shonvounshowic grain is scarce. <!-- k:k_7567cd2af07d0bb551f4a855 rumor ev:14 t:37440 about:event:ev-14.uf6138b14fd -->\n- They say that at Konkewick a caravan brought ore. <!-- k:k_81d6abb91e886ac29edf5ff0 rumor ev:14 t:17280 about:event:ev-14.ua87884f5ff -->\n- They say that at Oundnouford a caravan brought timber. <!-- k:k_54959ea34c4112f8cdab5986 rumor ev:22 t:64800 about:event:ev-22.u3c0fbee8ac -->\n- Wren asked the old ferryman for news of the Ashen Hand; he had none to give. <!-- k:k_7c040d405677dd9fa872e2f5 observed ev:24 t:88028 -->\n",
+  "knowledge/tamsin.md": "# What tamsin knows\n<!-- bardo:knowledge v1 holder:tamsin -->\n\n- They say that at Konkewick a caravan brought ore. <!-- k:k_2925d85076664bf5760ed17d rumor ev:14 t:17280 about:event:ev-14.ua87884f5ff -->\n- They say that at Shonvounshowic grain is scarce. <!-- k:k_4bb89ba2071161a82d33926b rumor ev:14 t:37440 about:event:ev-14.uf6138b14fd -->\n- They say that at Oundnouford a caravan brought timber. <!-- k:k_c2354a742e37f51485322db3 rumor ev:22 t:64800 about:event:ev-22.u3c0fbee8ac -->\n- Wren asked the old ferryman for news of the Ashen Hand; he had none to give. <!-- k:k_08788c68bee7f6abbed453f2 observed ev:24 t:88028 -->\n"
+ },
+ "events": [
+  {
+   "seq": 14,
+   "command": "time",
+   "undoes": null,
+   "data": {
+    "fired": [
+     {
+      "id": "uc7580a49df",
+      "rumour": true,
+      "text": "They say that at Konkewick a caravan brought ore.",
+      "place": "taineford-d9bdc6",
+      "witnesses": [
+       "old-ferryman"
+      ]
+     },
+     {
+      "id": "ua87884f5ff",
+      "rumour": true,
+      "text": "They say that at Konkewick a caravan brought ore.",
+      "place": "lantern-inn",
+      "witnesses": [
+       "hollis",
+       "hooded-pilgrim",
+       "tamsin",
+       "wren"
+      ]
+     },
+     {
+      "id": "u0b983bcba5",
+      "rumour": true,
+      "text": "They say that at Shonvounshowic grain is scarce.",
+      "place": "taineford-d9bdc6",
+      "witnesses": [
+       "old-ferryman"
+      ]
+     },
+     {
+      "id": "uf6138b14fd",
+      "rumour": true,
+      "text": "They say that at Shonvounshowic grain is scarce.",
+      "place": "lantern-inn",
+      "witnesses": [
+       "hollis",
+       "hooded-pilgrim",
+       "tamsin",
+       "wren"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "seq": 16,
+   "command": "travel",
+   "undoes": null,
+   "data": {
+    "movers": [
+     "wren",
+     "tamsin"
+    ],
+    "to": "konkewick-36be9d",
+    "from": "lantern-inn",
+    "fired": []
+   }
+  },
+  {
+   "seq": 19,
+   "command": "travel",
+   "undoes": null,
+   "data": {
+    "movers": [
+     "wren",
+     "tamsin"
+    ],
+    "to": "lantern-inn",
+    "from": "konkewick-36be9d",
+    "fired": []
+   }
+  },
+  {
+   "seq": 20,
+   "command": "time",
+   "undoes": null,
+   "data": {
+    "fired": [
+     {
+      "id": "uf724c2c54e",
+      "rumour": true,
+      "text": "They say that at Oundnouford a caravan brought timber.",
+      "place": "taineford-d9bdc6",
+      "witnesses": [
+       "old-ferryman"
+      ]
+     },
+     {
+      "id": "u3c0fbee8ac",
+      "rumour": true,
+      "text": "They say that at Oundnouford a caravan brought timber.",
+      "place": "lantern-inn",
+      "witnesses": [
+       "hollis",
+       "hooded-pilgrim",
+       "tamsin",
+       "wren"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "seq": 22,
+   "command": "time",
+   "undoes": null,
+   "data": {
+    "fired": [
+     {
+      "id": "uf724c2c54e",
+      "rumour": true,
+      "text": "They say that at Oundnouford a caravan brought timber.",
+      "place": "taineford-d9bdc6",
+      "witnesses": [
+       "old-ferryman"
+      ]
+     },
+     {
+      "id": "u3c0fbee8ac",
+      "rumour": true,
+      "text": "They say that at Oundnouford a caravan brought timber.",
+      "place": "lantern-inn",
+      "witnesses": [
+       "hollis",
+       "hooded-pilgrim",
+       "tamsin",
+       "wren"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "seq": 23,
+   "command": "travel",
+   "undoes": null,
+   "data": {
+    "movers": [
+     "wren",
+     "tamsin"
+    ],
+    "to": "taineford-d9bdc6",
+    "from": "lantern-inn",
+    "fired": []
+   }
+  }
+ ]
+}

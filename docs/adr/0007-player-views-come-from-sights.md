@@ -39,4 +39,6 @@ Now, when an event is decided, one function in core (`perceive`) works out what 
 
 **Gated, not built**: the full reply of a change the party perceived (`give`, `set`, `record`, `tell`, `distrust`, `learn`, `counter`, `condition`, the fight commands, `time advance`, `move`, `travel`, `roll`, `table roll`) is the GM's plan output, shown through the party's lens once its stored sight says the party read the event's own line, with its witnesses, giver and firings filtered by that sight. The twin properties compare those replies; the import rule cannot. At runtime the namer a player view gets is the whole lens, which a cast could reach past.
 
-`--gm` views and `--gm-reply` replies are the GM's and outside the boundary. What is left to move is listed for M15 in the private known issues.
+`--gm` views and `--gm-reply` replies are the GM's and outside the boundary.
+
+Still open: building the full replies above from the party's sights instead of gating them; giving the sight of the present a narrower input than the whole world; giving a player view a namer that holds only what it needs instead of the whole lens; and folding facts and names from sights instead of proving them equal to their folds.

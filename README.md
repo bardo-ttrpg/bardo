@@ -23,13 +23,13 @@ Your agent tells the story. Bardo takes care of everything else:
 - Anyone at the table can stop the game (`bardo pause`, an X-card). Nothing moves on until the table is ready: you can rewind, skip past it or add a limit first, and nobody has to say why.
 - `bardo check` warns the agent when something it wrote uses a word of one of your lines. It is a safety net, not a guarantee.
 
-**Several players**
+**Several players (a module)**
 
 - When more than one person plays, Bardo knows who plays which character. Your names stay out of the story.
 - The spotlight: Bardo counts what each player's characters did this session and tells the agent who has had the least, so the quiet player gets a turn too.
 - Handouts: a note, a letter or a secret for one player alone. Only that player's characters learn what it says; the others see only that a handout was given.
 
-**Languages**
+**Languages (a module)**
 
 - Each people in the world speaks its own language, with words built from its own sounds: a few hundred common words, the same every session. Ask for a phrase in it, for flavour.
 - Bardo knows who speaks what. When someone speaks a language your characters do not know, you hear that they spoke, and in which tongue if you know of it, but not a word of what they said. Once a character learns the language, they follow it.
@@ -41,7 +41,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Only what your game needs**
 
-- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world (continents and seas, kingdoms with borders and rulers, faiths with their feasts, peoples who live somewhere and a dated history, in fantasy, plain or starfaring words), a calendar of the setting's own, fights with a turn order, the world's factions, the players at your table, items, money and markets, exploration (hidden ways, travel by road and weather, supplies and the map), an oracle for solo play, encounters on the road, downtime between adventures, and puzzles.
+- A small core every campaign has, and modules you switch on when the game needs them: a generated, living world (continents and seas, kingdoms with borders and rulers, faiths with their feasts, peoples who live somewhere and a dated history, in fantasy, plain or starfaring words), a calendar of the setting's own, a world that moves on its own day by day, fights with a turn order, the world's factions, the players at your table, the languages its peoples speak, items, money and markets, exploration (hidden ways, travel by road and weather, supplies and the map), an oracle for solo play, encounters on the road, downtime between adventures, and puzzles.
 - Session zero lists each module with what it is good for; you can switch one on or off at any time (`bardo module on world`), and switching one off keeps its files.
 - The agent's guide covers only the core and the modules that are on, and keeps your own notes when Bardo writes it again.
 - Campaigns made before modules keep everything they had, and Bardo upgrades them by itself. A module added later starts off.
@@ -50,6 +50,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 - Backpacks, chests and pouches hold things. A closed one hides what is inside from everyone but whoever carries it.
 - Characters wear or hold their gear, and a sheet shows what each carries and wears, and what it is worth as far as you know.
+- A thing's history as you saw it: who held it and where it went (`bardo thing`).
 - Items (a module): rarity, wear that breaks a sword when it runs out, and loot rolled from tables.
 - Money (a module): the setting's own currencies and coins, a purse for each character, paying each other, and buying and selling at a market's prices, which follow the season and the news. Paying in a foreign currency changes it at the rate. The agent narrates the haggling; Bardo keeps the sums.
 
@@ -60,9 +61,9 @@ Your agent tells the story. Bardo takes care of everything else:
 - Factions (a module): guilds, cults and houses, who belongs to which, spies included, what each thinks of the party, and what they are working toward. A spy looks like anyone else until you find them out.
 - Progress clocks: a count of segments toward something, like a ritual or a rival's plan. A clock can count down with time ("the ritual completes in 6 days"), and a GM clock stays hidden.
 
-**Exploration**
+**Exploration (a module)**
 
-- Secret doors and hidden places (a module): a way or a place the party has not found stays off every view, route and map until a character discovers it, usually by a check. Whoever is there learns it, and can tell the others.
+- Secret doors and hidden places: a way or a place the party has not found stays off every view, route and map until a character discovers it, usually by a check. Whoever is there learns it, and can tell the others.
 - Travel that feels the road and the weather: a trail is slower than a road, a river faster, a ford or a ferry costs time, and rain or a storm slows them all. `bardo route` plans a journey before you set out, by the weather you can see.
 - Supplies: rations, water or whatever your rules count, spent for each day on the road, with a warning when they run low. What going hungry does is your rules' call.
 - A map of what the party knows: the places it has been and heard of, the ways it has seen and how long they take, as text or as a picture you can open.
@@ -101,20 +102,20 @@ Your agent tells the story. Bardo takes care of everything else:
 - An entry can roll dice of its own and another table ("{1d4} wolves from {table:pack}"); every die is logged.
 - A few starter tables of Bardo's own to copy and adapt: inspiration words, an NPC trait, a complication, a place detail.
 - GM-only tables for what the party must not see yet.
-- An oracle for solo play, or when nobody at the table knows the answer: ask a yes-or-no question at the odds the story suggests, and get yes, no, or either with an "and" or a "but", now and then with a twist. Asking the same question again is flagged like a re-roll.
+- An oracle for solo play (a module), or when nobody at the table knows the answer: ask a yes-or-no question at the odds the story suggests, and get yes, no, or either with an "and" or a "but", now and then with a twist. Asking the same question again is flagged like a re-roll.
 
-**Encounters on the road**
+**Encounters on the road (a module)**
 
 - Encounter tables that fit where and when the party is: the terrain, the kind of place, the region, the time of day, the season and the weather. Bardo picks the one that fits best and rolls it, every die logged.
-- With the encounters module on, each leg of a journey and every few hours of passing time is checked by chance, at odds the table, the region or the world pack sets. A check is the GM's alone: no player view tells a hit from a miss, and a hit makes nothing by itself, so the agent narrates it or lets it pass.
+- Each leg of a journey and every few hours of passing time is checked by chance, at odds the table, the region or the world pack sets. A check is the GM's alone: no player view tells a hit from a miss, and a hit makes nothing by itself, so the agent narrates it or lets it pass.
 - Two small starter encounter tables of Bardo's own to copy and adapt.
 
-**Downtime between adventures**
+**Downtime between adventures (a module)**
 
 - A week of training, crafting or rest is one step: the clock runs, the activity's check is rolled each day or week, its cost is paid and its results applied, as the activity's rule says. Undo takes all of it back.
 - Several characters can spend the same time together; an NPC's downtime is the GM's alone.
 
-**Puzzles**
+**Puzzles (a module)**
 
 - Riddles, locks and ciphers with their solution kept from the players: hints given in order, every answer they try logged and checked (case, accents, punctuation and a leading "the" aside), and the reply says only whether it is solved.
 - The GM can mark an answer right in spirit as solved, and a solved puzzle can complete a quest step.
@@ -129,6 +130,9 @@ Your agent tells the story. Bardo takes care of everything else:
 - Player views, a single character's view and the GM's full view; the player only ever sees what the party knows.
 - Warns when a secret slips into normal text.
 - GM-only events, GM-only clues and secret scheduled events: things that happen, or will happen, out of the party's sight.
+- With the simulation module, what the world does from the GM's secrets (a faction's hidden resources, an NPC's hidden goal) may reach the party only in the world: a rumour heard where they stand or told them, an NPC met where it walked, a changed price at a market they visit. Never out of band: no id, roll number, count, refusal or true name gives it away ([`docs/perception.md`](https://github.com/bardo-ttrpg/bardo/blob/main/docs/perception.md), "The world moving on its own").
+- What it cannot hide: there is one clock, so the party notices time pass while an NPC travels out of sight, and may guess a hidden way from how long someone took to leave. [`docs/perception.md`](https://github.com/bardo-ttrpg/bardo/blob/main/docs/perception.md) lists these limits.
+- The secrets are in the campaign's files and in the GM views, which the agent reads: a player who opens the folder sees them, and an agent that ignores its guide can give them away. Bardo keeps them out of every player view; the rest is up to the table.
 
 **A living world**
 
@@ -137,11 +141,13 @@ Your agent tells the story. Bardo takes care of everything else:
 - Planned events that happen when their time comes, witnessed by whoever is there, once or again and again (every market day, until midsummer, three times).
 - Long jumps in time: years pass in one step (`bardo time advance 400d`, or `--until` a date), everything planned on the way happens in order, and one undo takes it all back.
 - Room for a region or a small kingdom: up to 10,000 characters, places and things, with an index so commands stay quick.
-- A world that moves on its own (the simulation module): each day that passes, by Bardo's rules and dice, factions work toward their goals and set their rivals back, NPCs pursue theirs and travel to them, market stock and prices follow production, demand and what the party trades, exchange rates drift, and rumours travel the roads. It is all the GM's until the party sees or hears of it; the GM gets a short digest of what happened while the party was away, a log by day and a chronicle of the notable things, may preview the next days, and may overrule anything with a stated reason. The same campaign and history always give the same world, and one undo takes back a whole jump.
-- Each day's weather, festivals, market prices and news from places the party has been.
-- NPCs with daily routines, so they are where they should be at any hour.
+- A world that moves on its own (the simulation module): for each day that passes, Bardo runs a **tick** by its own rules and dice. Factions and kingdoms work toward their goals on the GM's clocks and set their rivals back, NPCs pursue their own goals on personal clocks and travel toward them, market stock and prices follow production, demand and what the party buys and sells, exchange rates drift, rumours travel the roads a place a day, and the notable things go into a chronicle (`rules/world/chronicle.md`).
+- All of it is the GM's until the party is there or hears of it. The GM's reply to passing time ends with a short digest; `bardo world log --gm` lists what the world did, day by day; `bardo tick --days 30 --dry-run --gm` previews the next days without writing anything; `bardo overrule <id> --reason "…"` takes one result back, logged. The same campaign and history always give the same world, and one undo takes back a whole jump.
+- With the world module: each day's weather, festivals, market prices and news from places the party has been.
+- NPCs with daily routines (world module), so they are where they should be at any hour.
 - A world pack of names, terrains, goods, weather, festivals, eras and calendar words, adapted to any genre; built-in packs to start from.
-- An optional generated world: regions, settlements, routes, sites and history by era, filling only what you haven't written.
+- An optional generated world (world module): regions, settlements, routes, sites and history by era, filling only what you haven't written, with continents and seas, kingdoms with borders and rulers, faiths and the peoples who live there.
+- A kingdom's ruler or a faith's priest made when the story needs one (`bardo world npc`), named by the people of their region.
 - A GM's full world report: every region, settlement, route and market, the history by era, a weather forecast and where every NPC is right now.
 - Moves only along real exits; a jump the story needs takes a stated reason.
 
@@ -153,7 +159,7 @@ Your agent tells the story. Bardo takes care of everything else:
 - Things that change hands (`bardo give`), and stacks of them (shown as "3 × Torch") that can be split.
 - Names that fit the world: from the setting's own peoples, by place, standing and family, never repeating a name the campaign already uses.
 
-**Fights**
+**Fights (the combat module)**
 
 - Turn order, rounds, joining and leaving, with the dice and counters above.
 - Sides, so Bardo can tell you when only one is left standing (ending the fight stays your call).
@@ -180,7 +186,7 @@ Your agent tells the story. Bardo takes care of everything else:
 - Works with any coding agent that can run commands; tested with Claude Code, Codex, OpenCode and Antigravity.
 - Every command can answer in JSON for tools and scripts.
 - Finds the campaign from any folder inside it, with clear errors that say how to fix the problem, built-in help and shell completion.
-- Comes with an example campaign, The Millbrook Bell, to try it out.
+- Comes with an example campaign, [The Salt Road](https://github.com/bardo-ttrpg/bardo/tree/main/examples/the-salt-road), to read or copy: session zero done, a seeded world, a market and its currency, a faction with its clocks, an NPC with a profile, a first session in the log and three days of the world moving on its own. Bardo built it with its own commands (`tools/build-example.ts`).
 - No account, no API key, no AI of its own, and Bardo itself sends nothing anywhere. Free and open source (MIT).
 
 ## What you need
@@ -212,7 +218,7 @@ bardo init the-lost-bell --name "The Lost Bell"
 cd the-lost-bell
 ```
 
-This creates the folder with `bardo.json`, a short `README.md`, a guide for the agent (`AGENTS.md` and `CLAUDE.md`), `story/session-zero.md` and empty folders for your characters, places and rules. The commands below run from inside that folder; from anywhere else, add `--campaign <folder>` to a command.
+This creates the folder with `bardo.json`, a short `README.md`, a guide for the agent (`AGENTS.md` and `CLAUDE.md`), `story/session-zero.md`, `story/limits.md` and empty folders for your characters, places and rules. The commands below run from inside that folder; from anywhere else, add `--campaign <folder>` to a command.
 
 A new campaign starts in session zero, and play waits until it is done. Your agent asks you the questions one at a time. The modules question takes the ids of the modules your game needs (`bardo setup` lists them, `none` keeps the core alone). To try Bardo on your own, choose no modules, leave every other question to the GM and give the story its main quest:
 
@@ -243,6 +249,8 @@ bardo record "Wren searches the cellar and finds only dust."
 
 Run these from inside the campaign folder, or add `--campaign <folder>` to any command.
 
+To look at a campaign already in play, copy the example [The Salt Road](https://github.com/bardo-ttrpg/bardo/tree/main/examples/the-salt-road) from the repository and run `bardo scene`, `bardo market` or `bardo world --gm` inside it.
+
 ## Play with an agent
 
 Open the campaign folder with your agent and ask it to run the game.
@@ -257,7 +265,7 @@ The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`]
 
 ## Session zero and quests
 
-A new campaign starts with a session zero. `bardo setup` hands the agent the next of twelve questions (the game, setting, the modules, tone, limits, party, character creation, danger, dice, length and goal, narration, the opening scene), and the agent asks you one at a time and records your answers (`bardo setup answer`, or `--you-decide` to leave one to the GM). Until `bardo setup done`, Bardo refuses the commands that play (checks and other rolls, records, learning, moves and travel, letting time pass and scheduling, fights, and counter changes); building the world stays open, and so does character creation: a plain roll of dice for a player character (`bardo roll 3d6 --who wren --reason "Character creation: strength"`), setting a player character's counter (`=n`), a condition or a fact (`bardo set`), and giving it its starting things (`bardo give`). Whether setup is done comes from Bardo's own event log, so deleting or editing the file does not finish it. Your answers stay in `story/session-zero.md`, and your limits (lines and veils) head every `bardo scene`. A campaign made before session zero counts as set up (see [`docs/adr/0002`](docs/adr/0002-play-waits-for-session-zero.md)). The modules answer switches those modules on and the others off; `bardo module` lists them later, and `bardo module on|off <id>` changes them (see [`docs/adr/0004`](docs/adr/0004-modules-chosen-in-session-zero.md)).
+A new campaign starts with a session zero. `bardo setup` hands the agent the next of twelve questions (the game, setting, the modules, tone, limits, party, character creation, danger, dice, length and goal, narration, the opening scene), and the agent asks you one at a time and records your answers (`bardo setup answer`, or `--you-decide` to leave one to the GM). Until `bardo setup done`, Bardo refuses the commands that play (checks and other rolls, records, learning and telling, moves and travel, letting time pass and scheduling, fights, and changes to counters, facts and things); building the world stays open, and so does character creation: a plain roll of dice for a player character (`bardo roll 3d6 --who wren --reason "Character creation: strength"`), setting a player character's counter (`=n`), a condition or a fact (`bardo set`), and giving it its starting things (`bardo give`). Whether setup is done comes from Bardo's own event log, so deleting or editing the file does not finish it. Your answers stay in `story/session-zero.md`, and your limits (lines and veils) head every `bardo scene`. A campaign made before session zero counts as set up (see [`docs/adr/0002`](docs/adr/0002-play-waits-for-session-zero.md)). The modules answer switches those modules on and the others off; `bardo module` lists them later, and `bardo module on|off <id>` changes them (see [`docs/adr/0004`](docs/adr/0004-modules-chosen-in-session-zero.md)).
 
 Quests give the story its purpose: one main quest at a time, plus side, secret and personal quests, each with a goal, stakes, steps, clues, an optional deadline on the world clock and, in the end, an outcome (`bardo quest add`, `step`, `clue`, `deadline`, `close`). `bardo quest list` answers "what are we doing?", `bardo scene` shows each open quest's next step, and a secret quest stays out of your view until a character learns of it (`bardo learn … --quest <id>`; see [`docs/adr/0003`](docs/adr/0003-quests-give-the-story-a-purpose.md)).
 
@@ -283,7 +291,7 @@ GM VIEW (spoilers)
 Names (hill, noble): Elder Borur of Clan Korum · Thane Dunur of Clan Drora · Thane Dura of Clan Dubaka.
 ```
 
-It never offers a name, or a given name, that the campaign already uses. Its output is for the GM, since it suggests names for NPCs whose real name is hidden. The built-in packs (`bardo world pack use default` or `neutral`) come with peoples. Adapt them to your campaign's genre like the rest of the pack. Names follow a people's culture, family and standing, never appearance (see [`docs/adr/0001`](docs/adr/0001-names-come-from-the-campaigns-peoples.md)).
+It never offers a name, or a given name, that the campaign already uses. Its output is for the GM, since it suggests names for NPCs whose real name is hidden. The built-in packs (`bardo world pack use default`, `neutral` or `starfaring`) come with peoples. Adapt them to your campaign's genre like the rest of the pack. Names follow a people's culture, family and standing, never appearance (see [`docs/adr/0001`](docs/adr/0001-names-come-from-the-campaigns-peoples.md)).
 
 ## Files are the truth
 
@@ -291,12 +299,13 @@ A campaign is a folder of Markdown files you can open and read:
 
 - `bardo.json`: the campaign format, the modules that are on, the name, party and house style.
 - `AGENTS.md` and `CLAUDE.md`: the guide for your agent, written by Bardo for the modules that are on. Write your own notes for the agent under `## Your notes` at the end of `AGENTS.md`; Bardo keeps them.
-- `characters/`, `npcs/`, `places/`, `things/`: one Markdown file for each character, NPC (a character the GM plays), place and thing.
-- `rules/`: the rules of play, in your own words.
+- `characters/`, `npcs/`, `places/`, `things/`, `factions/`: one Markdown file for each character, NPC (a character the GM plays), place, thing and faction.
+- `rules/`: the rules of play, in your own words; `rules/world/` holds the world pack, the calendar and the generated world.
 - `tables/`: the campaign's random tables, one Markdown file each.
 - `knowledge/`: what each character knows.
 - `sessions/`: one log per day of play.
-- `story/`: the session zero answers (`session-zero.md`), the quests (`quests.md`), and one file for each thread (`threads/`), clue (`clues/`) and play session with its recap (`sessions/`).
+- `handouts/`: each player's handouts (players module).
+- `story/`: the session zero answers (`session-zero.md`), the limits (`limits.md`), the players at the table (`players.md`), the quests (`quests.md`), and one file for each thread (`threads/`), clue (`clues/`) and play session with its recap (`sessions/`).
 - `.bardo/`: Bardo's own history, dice log and undo images. Do not edit it.
 
 Put the folder in git or a backup tool and it is your save game. After you edit a file by hand, run `bardo check`. It lists problems, and `bardo check --accept` adopts your edit.

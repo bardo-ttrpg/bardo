@@ -2,6 +2,96 @@
 
 Bardo keeps a tabletop RPG campaign in plain files: the rules, fair dice, the world, what each character knows and what stays secret. A coding agent narrates as Game Master; Bardo is its referee and memory.
 
+## Basics
+
+**Campaign**:
+One game kept in one folder: `bardo.json`, a Markdown file for each character, NPC, place, thing and faction, the rules, the story records and Bardo's own log in `.bardo/`. The files are the truth.
+_Avoid_: save, project, world (the world is one part of a campaign)
+
+**Party**:
+The player characters, the ones the players play. The party's view is what any of them knows.
+_Avoid_: team, group, players (a player is a real person)
+
+**NPC**:
+A character the GM plays.
+_Avoid_: monster, mob
+
+**Fact**:
+A named value of a character, place or thing, such as `mood=tired`. A secret fact is the GM's alone until a character learns it.
+_Avoid_: attribute, property
+
+**Counter**:
+A number of a character, place or thing that goes up and down in play: hit points, stress, ammunition, a purse.
+_Avoid_: resource, stat (a stat is a fact a roll can add)
+
+**Condition**:
+A state someone or something is in, such as prone or frightened, until it is removed or its duration ends.
+_Avoid_: status, effect (an effect is what a check's outcome does)
+
+**Stack**:
+Several of the same thing kept as one, shown as "3 × Torch", which can be split.
+_Avoid_: pile, quantity
+
+**Check**:
+A named roll the player approved, with its dice and its outcome bands. Changing its rule asks for approval again.
+_Avoid_: test, skill roll, saving throw
+
+**Band**:
+One outcome of a check and the totals that give it, such as 10+ a success and 7 to 9 a success at a cost.
+_Avoid_: tier, degree, result
+
+**Re-roll**:
+The same roller rolling the same check or dice again with nothing happening in between that the view saw. Bardo flags it, so nobody quietly rolls again for a better result.
+_Avoid_: mulligan
+
+**GM roll**:
+A roll the GM makes in secret, which no player view shows.
+_Avoid_: hidden roll, secret roll
+
+**Event**:
+One change Bardo records in the campaign's log, with what each viewer perceived of it. History lists the events; undo takes back the latest.
+_Avoid_: action, entry
+
+**Witness**:
+Someone where an event happens, who perceives it and learns what it shows.
+_Avoid_: observer, bystander
+
+**Knowledge**:
+What one character knows: what they saw, were told or learned, each a claim they hold until they forget it.
+_Avoid_: memory, notes
+
+**Belief**:
+A claim a character holds, true or not. When someone tells another what they believe, it reads just like the truth; only the GM's view says which beliefs are misconceptions.
+_Avoid_: rumour (one kind of belief), opinion
+
+**Hidden name**:
+An NPC's real name, kept behind a description ("a hooded pilgrim") until a character learns it.
+_Avoid_: alias, disguise
+
+**Player view**:
+What the party, or one party character, may see: built from what they perceived, without anything only the GM knows. Bardo's plain commands show it.
+_Avoid_: public view, safe view
+
+**GM view**:
+Everything, secrets included, shown with `--gm`. The agent reads it and never shows it to the player.
+_Avoid_: admin view, debug view
+
+**World clock**:
+The campaign's one clock, in minutes from the start, shown as dates when the campaign has a calendar. Travel, time passing and fight rounds run it; consequences fire when it passes them.
+_Avoid_: timer, game time
+
+**Calendar**:
+The setting's own months, weekdays and hours in a day, in `rules/world/calendar.md`.
+_Avoid_: date system
+
+**Routine**:
+Where an NPC is at each hour of the day, so they are where they should be when the party comes by.
+_Avoid_: schedule (a schedule is of consequences)
+
+**Guide**:
+The Game Master guide Bardo writes into every campaign (`AGENTS.md`), for the core and the modules that are on; the same guide ships as the `bardo-gm` skill.
+_Avoid_: prompt, system prompt
+
 ## Naming
 
 **World pack**:
@@ -63,7 +153,7 @@ _Avoid_: age, epoch
 ## Story
 
 **Session zero**:
-The conversation before the first game in which the player answers the setup questions: the game, setting, tone, limits, party, character creation, danger, dice, length and goal, narration style and the opening.
+The conversation before the first game in which the player answers the setup questions: the game, setting, modules, tone, limits, party, character creation, danger, dice, length and goal, narration style and the opening.
 _Avoid_: onboarding, interview, wizard
 
 **Setup**:
