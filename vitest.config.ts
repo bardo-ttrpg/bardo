@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -11,7 +12,9 @@ export default defineConfig({
     // the noninterference properties' parts are checked together once they have all run
     globalSetup: ["packages/cli/test/noninterference/tallies.ts"],
     pool: "forks",
-    maxWorkers: 8,
+    // Each test starts many bardo processes; more workers than cores (CI runners have 2 to 4)
+    // slows every test past its timeout.
+    maxWorkers: Math.max(1, Math.min(8, availableParallelism() - 1)),
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**"],
