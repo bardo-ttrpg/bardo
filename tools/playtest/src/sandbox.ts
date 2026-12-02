@@ -90,7 +90,8 @@ export interface Sealed {
  * have one read.
  */
 export const CAMPAIGN_CONFIG = {
-  dirs: [".claude", ".opencode"],
+  // OpenCode also loads skills from .claude/skills and .agents/skills.
+  dirs: [".agents", ".claude", ".opencode"],
   files: [".mcp.json"],
   readOnly: [".git"],
 } as const;

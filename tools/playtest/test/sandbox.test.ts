@@ -253,6 +253,7 @@ describe("sealedPaths (review m5-new-agents F1, F2)", () => {
     it(`${agent}: every campaign config path empty and read-only, .git read-only`, () => {
       const s = sealedPaths(agent, campaign);
       for (const d of [
+        ".agents",
         ".claude",
         ...(agent === "opencode" ? [] : [".opencode"]),
       ])
