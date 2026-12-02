@@ -216,7 +216,11 @@ describe("realPathOf and readsAsLink (the store's containment check)", () => {
     );
     expect(realPathOf(join(base, "absent"))).toBe("missing");
     expect(realPathOf(join(base, "dangling"))).toBe("missing");
-    expect(realPathOf(join(base, "file", "under"))).toBe("unresolved");
+    // Windows answers ENOENT under a file, where POSIX says ENOTDIR. The store never asks: its
+    // check stops at the file itself ("is a file, not a folder", sec-store.test.ts).
+    expect(realPathOf(join(base, "file", "under"))).toBe(
+      process.platform === "win32" ? "missing" : "unresolved",
+    );
     expect(realPathOf(join(base, "loop"))).toBe("unresolved");
     expect(readsAsLink(join(base, "dangling"))).toBe(true);
     expect(readsAsLink(join(base, "absent"))).toBe(false);
