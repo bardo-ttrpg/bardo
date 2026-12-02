@@ -316,7 +316,7 @@ describe("P3: bardo init over a planted story/ folder", () => {
     const dir = join(root, "planted");
     mkdirSync(join(dir, "story"), { recursive: true });
     writeFileSync(join(dir, "story/session-zero.md"), "# Session zero\n");
-    const r = await bardoIn(dir, "init", dir, "--json");
+    const r = await bardoIn(dir, "init", dir, "--here", "--json");
     expect(r.json).toMatchObject({
       ok: false,
       error: { code: "CAMPAIGN_EXISTS" },
@@ -573,7 +573,7 @@ describe("re-review P3-R3: bardo init where a folder it makes is a file", () => 
     const dir = join(root, "z2");
     mkdirSync(dir);
     writeFileSync(join(dir, "story"), "x\n");
-    const r = await bardoIn(dir, "init", dir, "--json");
+    const r = await bardoIn(dir, "init", dir, "--here", "--json");
     expect(r.json).toMatchObject({ ok: false, error: { code: "BAD_FILE" } });
     expect(JSON.stringify(r.json)).toContain("Nothing was created");
     expect(Object.keys(snapshot(dir))).toEqual(["story"]);

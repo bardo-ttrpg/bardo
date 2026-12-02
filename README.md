@@ -218,7 +218,7 @@ bardo init the-lost-bell --name "The Lost Bell"
 cd the-lost-bell
 ```
 
-This creates the folder with `bardo.json`, a short `README.md`, a guide for the agent (`AGENTS.md` and `CLAUDE.md`), `story/session-zero.md`, `story/limits.md` and empty folders for your characters, places and rules. The commands below run from inside that folder; from anywhere else, add `--campaign <folder>` to a command.
+This creates the folder with `bardo.json`, a short `README.md`, a guide for the agent (`AGENTS.md` and `CLAUDE.md`), `story/session-zero.md`, `story/limits.md` and empty folders for your characters, places and rules. `bardo init` refuses a folder that already holds files, so a campaign never lands in a code project or your home folder by accident; pass `--here` to make one in such a folder anyway. The commands below run from inside that folder; from anywhere else, add `--campaign <folder>` to a command.
 
 A new campaign starts in session zero, and play waits until it is done. Your agent asks you the questions one at a time. The modules question takes the ids of the modules your game needs (`bardo setup` lists them, `none` keeps the core alone). To try Bardo on your own, choose no modules, leave every other question to the GM and give the story its main quest:
 

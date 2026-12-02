@@ -93,6 +93,40 @@ describe("init", () => {
       },
     });
   });
+  it("refuses a folder that holds files, unless --here is given", async () => {
+    const root = tempDir();
+    made.push(root);
+    const dir = join(root, "project");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "AGENTS.md"), "# My project\n");
+    const before = snapshot(dir, false);
+    for (const args of [[dir], []]) {
+      const r = await bardoIn(dir, "init", ...args, "--json");
+      expect(r.code, r.stdout).toBe(1);
+      expect(r.json).toMatchObject({ ok: false, error: { code: "USAGE" } });
+      const error = r.json?.error as { message: string; hint: string };
+      expect(error.message).toContain(dir);
+      expect(error.hint).toContain("--here");
+      expect(snapshot(dir, false)).toEqual(before);
+    }
+    const here = await bardoIn(dir, "init", dir, "--here", "--json");
+    expect(here.code, here.stdout).toBe(0);
+    expect(here.json).toMatchObject({
+      ok: true,
+      warnings: [
+        { code: "KEPT_EXISTING", path: "AGENTS.md" },
+        { code: "GUIDE_EDITED", path: "AGENTS.md" },
+      ],
+    });
+    expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe("# My project\n");
+    expect(existsSync(join(dir, "bardo.json"))).toBe(true);
+  });
+  it("makes a campaign in an empty folder that already exists", async () => {
+    const root = tempDir();
+    made.push(root);
+    const r = await bardoIn(root, "init", root, "--json");
+    expect(r.code, r.stdout).toBe(0);
+  });
   it("keeps the example campaign's guide in sync with the template", () => {
     expect(readFileSync(join(EXAMPLE, "AGENTS.md"), "utf8")).toBe(
       agentsGuide("The Millbrook Bell", LEGACY_MODULE_IDS),
