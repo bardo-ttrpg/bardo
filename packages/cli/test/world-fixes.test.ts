@@ -1,8 +1,13 @@
 // M3 review fixes, through the CLI as the review reproduced them.
-import { readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { bardoIn, cleanup, copyExample, snapshot } from "./helpers.ts";
+import { bardoIn, cleanup, copyExample, snapshot, tempDir } from "./helpers.ts";
+
+const SALT_ROAD = fileURLToPath(
+  new URL("../../../examples/the-salt-road", import.meta.url),
+);
 
 const dirs: string[] = [];
 const fresh = () => {
@@ -155,4 +160,30 @@ describe("repeating a growth with --join (M3 review r2)", () => {
       expect(again.json?.data).toMatchObject({ files: 0, joined: 0 });
       expect(snapshot(dir, false)).toEqual(before);
     });
+});
+
+describe("world seed again with the calendar module off", () => {
+  it("changes nothing on a seeded campaign", async () => {
+    const dir = fresh();
+    expect((await bardoIn(dir, "module", "off", "calendar")).code).toBe(0);
+    const first = await bardoIn(dir, "world", "seed", "--regions", "3");
+    expect(first.code, first.stderr).toBe(0);
+    const before = snapshot(dir, false);
+    const again = await bardoIn(dir, "world", "seed", "--json");
+    expect(again.json?.ok, again.stdout).toBe(true);
+    expect(again.json?.data).toMatchObject({ files: 0 });
+    expect(snapshot(dir, false)).toEqual(before);
+  });
+
+  it("changes nothing on the example campaign", async () => {
+    const root = tempDir();
+    const dir = join(root, "the-salt-road");
+    dirs.push(dir);
+    cpSync(SALT_ROAD, dir, { recursive: true });
+    const before = snapshot(dir, false);
+    const r = await bardoIn(dir, "world", "seed", "--json");
+    expect(r.json?.ok, r.stdout).toBe(true);
+    expect(r.json?.data).toMatchObject({ files: 0 });
+    expect(snapshot(dir, false)).toEqual(before);
+  });
 });
