@@ -27,7 +27,7 @@ import {
   type TickKind,
   type TickResult,
 } from "./results.ts";
-import { rumoursTick } from "./rumours.ts";
+import { rumourDays, rumoursTick } from "./rumours.ts";
 import { type Rumour, type SimState, simState } from "./state.ts";
 import { stockTick } from "./stock.ts";
 import type { SimTuning } from "./tuning.ts";
@@ -110,6 +110,13 @@ export interface Tick {
   readonly arrivals: Firing[];
   readonly checks: EncounterCheck[];
   readonly moves: { who: string; to: string; minute: number }[];
+  readonly perDay: number;
+  /** When a rumour reaches each place (sim/rumours.ts rumourDays), worked out once per event. */
+  readonly reach: (
+    r: Rumour,
+  ) => ReadonlyMap<string, { day: number; d100: number }>;
+  /** Whether anyone stands at a place at a minute (the ticks' moves included). */
+  readonly heard: (place: string, minute: number) => boolean;
 }
 
 export interface SimRun {
@@ -196,6 +203,36 @@ export function runTicks(input: {
     ),
   );
   const graph = placeGraph(entities);
+  const reaches = new Map<string, Map<string, { day: number; d100: number }>>();
+  const reach = (r: Rumour) => {
+    let m = reaches.get(r.id);
+    if (!m) {
+      m = rumourDays(
+        r,
+        graph,
+        w.seed,
+        w.tuning.rumourChance,
+        w.tuning.rumourDays,
+      );
+      reaches.set(r.id, m);
+    }
+    return m;
+  };
+  const persons = [...entities.values()]
+    .filter((e) => e.header.kind === "character" || e.header.kind === "npc")
+    .map((e) => e.header.id);
+  // who stands where at a minute, as the ticks have moved them so far
+  const occupied = new Map<string, Set<string>>();
+  const heard = (place: string, minute: number) => {
+    const key = `${minute}:${state.moves.length}`;
+    let at = occupied.get(key);
+    if (!at) {
+      const now = whereWithMoves(where, state.moves)(minute);
+      at = new Set(persons.flatMap((id) => now(id) ?? []));
+      occupied.set(key, at);
+    }
+    return at.has(place);
+  };
   const results: TickResult[] = [];
   let more = 0;
   const rolls: RollDraft[] = [];
@@ -248,6 +285,9 @@ export function runTicks(input: {
       arrivals: state.arrivals,
       checks: [],
       moves: state.moves,
+      perDay,
+      reach,
+      heard,
     };
     factionsTick(t);
     npcsTick(t);

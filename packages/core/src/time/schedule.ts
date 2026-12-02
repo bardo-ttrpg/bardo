@@ -2,12 +2,13 @@ import type { CampaignConfig } from "../campaign/config.ts";
 import { type Ticked, tickClocks } from "../commands/clock.ts";
 import type { FileWrite, RollDraft } from "../commands/plan.ts";
 import { knowledgeWrite } from "../commands/record.ts";
-import { appendSessionLine, sessionPath } from "../commands/session.ts";
+import { appendSessionLines, sessionPath } from "../commands/session.ts";
 import { isRefusal, type Refusal, refuse, type Warning } from "../errors.ts";
 import { claimId } from "../knowledge/claimsFromEvents.ts";
 import {
   type Claim,
   eventId,
+  MAX_CLAIMS_PER_HOLDER,
   perceivedClaimOrder,
   type Ref,
 } from "../knowledge/knowledge.ts";
@@ -192,6 +193,8 @@ export interface Fired {
   readonly recurs?: true;
   /** A rumour of the world's reaching its place. */
   readonly rumour?: true;
+  /** Witnesses whose knowledge file was full, who did not learn it: the GM's reply alone. */
+  readonly unwritten?: readonly string[];
   /** A recurring one's times in this event past the one-by-one budget, summed: how many. */
   readonly summedtimes?: number;
   readonly text: string;
@@ -258,8 +261,8 @@ export function fireConsequences(
   const ev = eventId(ctx.seq);
   const added = new Map<string, Claim[]>();
   const fired: Fired[] = [];
-  /** Today's session file with the fired lines added; null while nothing has fired. */
-  let session: string | null = null;
+  /** The session log's lines, added at once (appendSessionLines). */
+  const lines: { text: string; gm: boolean }[] = [];
   for (const c of fire) {
     const firedAt = Math.max(minuteOf(c), start);
     const { place, witnesses } = witnessesAt(c, firedAt, world);
@@ -284,13 +287,11 @@ export function fireConsequences(
       };
       added.set(holder, [...(added.get(holder) ?? []), claim]);
     }
-    session = appendSessionLine(
-      session ?? world.session,
-      ctx.today,
-      `- ${c.summedtimes === undefined ? c.text : `${c.text} (${c.summedtimes} times)`} <!-- ${ev} ${firedKey(c)} -->`,
+    lines.push({
+      text: `- ${c.summedtimes === undefined ? c.text : `${c.text} (${c.summedtimes} times)`} <!-- ${ev} ${firedKey(c)} -->`,
       // a rumour is the world's: the party's side of the session log has only what it saw
-      c.gm || c.rumour === true,
-    );
+      gm: c.gm || c.rumour === true,
+    });
     fired.push({
       id: c.id,
       ...(c.recurs ? { recurs: true as const } : {}),
@@ -305,17 +306,27 @@ export function fireConsequences(
     });
   }
   const changes: FileWrite[] = [];
+  const unwritten = new Set<string>();
   for (const [holder, claims] of [...added].sort(([a], [b]) =>
     a < b ? -1 : 1,
   )) {
     const w = witnessWrite(world.knowledge(holder), claims);
-    if (w === null) continue;
-    if (isRefusal(w)) return w;
-    changes.push(w);
+    if (w.write !== null) changes.push(w.write);
+    if (w.unwritten) unwritten.add(holder);
   }
-  if (session !== null)
+  const session = appendSessionLines(world.session, ctx.today, lines);
+  if (session !== null && lines.length)
     changes.push({ path: sessionPath(ctx.today), content: session });
-  return { changes, fired };
+  // who witnessed something but could not learn it, the file full: the GM's reply says so
+  return {
+    changes,
+    fired: unwritten.size
+      ? fired.map((f) => {
+          const u = f.witnesses.filter((x) => unwritten.has(x));
+          return u.length ? { ...f, unwritten: u } : f;
+        })
+      : fired,
+  };
 }
 
 /** A claim the world's ticks wrote: a rumour heard, about a rumour's arrival (`ev-N.u<10 hex>`). */
@@ -328,36 +339,48 @@ const isWorldRumour = (c: Claim) =>
 export const MAX_RUMOURS_HELD = 50;
 
 /**
- * What a witness of firings learns (review m16 P1-4, round 2 P3-1, P3-2). The world's rumours are
+ * What a witness of firings learns (review m16 P1-4, round 2 P3-1, P3-2, round 3 F-2). It never
+ * refuses: time passing is never stopped by a witness's knowledge file. The world's rumours are
  * bounded by what a player view can show, never by what it cannot: a rumour the holder already
  * holds (the same words, a rumour of the world's it can see) adds nothing; past MAX_RUMOURS_HELD
- * of them the oldest (in the order the party perceives claims) are forgotten; and one that still
- * does not fit the file is not written, which is the one loss allowed: a rumour of the world's.
- * Every other claim (a scheduled consequence witnessed) is written as before, and refused as before
- * when the file is full. Null when nothing is written.
+ * of them the oldest (in the order the party perceives claims) are forgotten; and those that would
+ * pass the holder's cap of claims as views count them (GM-only lines aside) are not written. Any
+ * other claim (a consequence witnessed) that does not fit the file is not written either, and
+ * `unwritten` says so, for the GM's reply and for check (KNOWLEDGE_FULL).
  */
 export function witnessWrite(
   k: Knowledge,
   claims: readonly Claim[],
-): FileWrite | Refusal | null {
+): { readonly write: FileWrite | null; readonly unwritten: boolean } {
   const seen = k.claims.filter(
     (c) => isWorldRumour(c) && c.gmOnly !== true && c.state !== "forgotten",
   );
   const heard = new Set(seen.map((c) => c.asserts));
-  let rumours = claims.filter((c) => isWorldRumour(c) && !heard.has(c.asserts));
-  const others = claims.filter((c) => !isWorldRumour(c));
-  const over = seen.length + rumours.length - MAX_RUMOURS_HELD;
+  let others = claims.filter((c) => !isWorldRumour(c));
+  const fresh = claims.filter((c) => isWorldRumour(c) && !heard.has(c.asserts));
+  const over = seen.length + fresh.length - MAX_RUMOURS_HELD;
   const forgotten = new Set(
     over > 0 ? [...seen].sort(perceivedClaimOrder).slice(0, over) : [],
   );
   const kept = k.claims.filter((c) => !forgotten.has(c));
+  const visible = kept.filter((c) => c.gmOnly !== true).length;
+  let rumours = fresh.slice(
+    0,
+    Math.max(0, MAX_CLAIMS_PER_HOLDER - visible - others.length),
+  );
+  let unwritten = false;
   for (;;) {
     const add = [...others, ...rumours];
-    if (add.length === 0 && forgotten.size === 0) return null;
+    if (add.length === 0 && forgotten.size === 0)
+      return { write: null, unwritten };
     const w = knowledgeWrite({ ...k, claims: kept }, add);
-    if (!isRefusal(w) || rumours.length === 0) return w;
-    // the file is full: the newest rumour is what goes unwritten
-    rumours = rumours.slice(0, -1);
+    if (!isRefusal(w)) return { write: w, unwritten };
+    // the file is full: the newest rumour goes unwritten first, then what else it would learn
+    if (rumours.length > 0) rumours = rumours.slice(0, -1);
+    else {
+      others = [];
+      unwritten = true;
+    }
   }
 }
 

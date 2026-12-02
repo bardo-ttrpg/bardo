@@ -65,7 +65,7 @@ import {
 export const firedLines = (f: FiredView) => {
   const lines = f.fired.map(
     (x) =>
-      `Fired ${x.id}${"summedtimes" in x && typeof x.summedtimes === "number" ? ` ${x.summedtimes} more times, the last` : ""}${"gm" in x && x.gm ? " [GM only]" : ""}${x.place ? ` at ${x.place.name}` : ""}: ${x.text} Witnesses: ${x.witnesses.map((w) => w.name).join(", ") || "none"}.`,
+      `Fired ${x.id}${"summedtimes" in x && typeof x.summedtimes === "number" ? ` ${x.summedtimes} more times, the last` : ""}${"gm" in x && x.gm ? " [GM only]" : ""}${x.place ? ` at ${x.place.name}` : ""}: ${x.text} Witnesses: ${x.witnesses.map((w) => w.name).join(", ") || "none"}.${"unwritten" in x && Array.isArray(x.unwritten) && x.unwritten.length ? ` Not learned (their knowledge file is full, bardo check --gm): ${x.unwritten.map((w: { name: string }) => w.name).join(", ")}.` : ""}`,
   );
   return lines.length > FIRED_SHOWN
     ? [

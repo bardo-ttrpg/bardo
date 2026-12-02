@@ -1,3 +1,4 @@
+import { MAX_SESSION_LOG_BYTES } from "../commands/session.ts";
 import {
   EntityFileError,
   kindForFolder,
@@ -60,6 +61,7 @@ import {
   parseTableFile,
   tableIssueText,
 } from "../tables/table.ts";
+import { utf8Length } from "../text.ts";
 import {
   CALENDAR_PATH,
   MAX_CALENDAR_FILE_BYTES,
@@ -217,7 +219,7 @@ const storyKind = (
   },
 });
 
-const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}\.md$/;
+const SESSION = /^sessions\/\d{4}-\d{2}-\d{2}(?:-[2-9]|-[1-9]\d{1,5})?\.md$/;
 
 /** The files of the core and of today's modules, in the order a path is matched. */
 export const FILE_KINDS: readonly FileKind[] = [
@@ -454,6 +456,11 @@ export const FILE_KINDS: readonly FileKind[] = [
     holds: (p) => SESSION.test(p),
     writable: (p) => SESSION.test(p),
     cap: DEFAULT_CAP,
+    // a part never grows past what its readers take (review m16 round 3 F-1)
+    validate: (p, t) =>
+      utf8Length(t) > MAX_SESSION_LOG_BYTES
+        ? refuse("TOO_LARGE", `${p} would be larger than 8 MB.`)
+        : null,
   },
 ];
 

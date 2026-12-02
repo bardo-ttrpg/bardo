@@ -269,7 +269,13 @@ export function pricesAt(
     eventPct: (good) =>
       stock === undefined
         ? eventPercent(events, placeId, good, day)
-        : stockPercent(profile, good, stock[placeId]?.[good] ?? 0, tuning),
+        : // the next unit's price: what a buy of one charges (sim/stock.ts tradeLot)
+          stockPercent(
+            profile,
+            good,
+            (stock[placeId]?.[good] ?? 0) - 1,
+            tuning,
+          ),
     festival: festivalAt(w, minute, faithsAt(w, [placeId])) !== null,
   });
 }

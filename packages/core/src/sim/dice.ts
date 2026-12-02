@@ -28,6 +28,8 @@ export interface Dice {
  */
 export interface TickDice {
   readonly for: (part: string) => Dice;
+  /** Logs a die rolled elsewhere from the seed (a rumour's way: sim/rumours.ts rumourDays). */
+  readonly note: (sides: number, face: number) => void;
   /** The dice rolled so far, in order: [sides, face]. */
   readonly faces: () => readonly (readonly [number, number])[];
 }
@@ -53,6 +55,9 @@ export function tickDice(seed: string, day: number): TickDice {
       };
       streams.set(part, d);
       return d;
+    },
+    note: (sides, face) => {
+      faces.push([sides, face]);
     },
     faces: () => faces,
   };

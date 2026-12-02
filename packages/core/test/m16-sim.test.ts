@@ -564,8 +564,8 @@ describe("M16 review round 1", () => {
           place("p", ["m"]),
           place("q", ["m"]),
           place("a", ["m"]),
-          ent('---\nbardo: character\nid: wren\nname: "Wren"\nat: f\n---\n'),
-          place("f", []),
+          // the party stands at p: arrivals are fired where someone stands
+          ent('---\nbardo: character\nid: wren\nname: "Wren"\nat: p\n---\n'),
         ].map((e) => [e.header.id, e]),
       );
     const w = (seed: string) =>

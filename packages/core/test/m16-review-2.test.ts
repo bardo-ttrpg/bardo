@@ -2,7 +2,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
-import { isRefusal } from "../src/errors.ts";
 import type { Claim } from "../src/knowledge/knowledge.ts";
 import { stockPercent, tradeLot } from "../src/sim/stock.ts";
 import { runTicks, type SimRun, type SimWorld } from "../src/sim/tick.ts";
@@ -216,8 +215,9 @@ describe("round 2 P3: a witness's rumours, bounded by what a view shows", () => 
     text: null,
     claims,
   });
-  const visible = (w: ReturnType<typeof witnessWrite>) => {
-    if (w === null || isRefusal(w) || !("content" in w)) return String(w);
+  const visible = (r: ReturnType<typeof witnessWrite>) => {
+    const w = r.write;
+    if (w === null || !("content" in w)) return String(w);
     return w.content
       .split("\n")
       .filter((l) => l.startsWith("- They say"))
@@ -236,13 +236,17 @@ describe("round 2 P3: a witness's rumours, bounded by what a view shows", () => 
     expect(visible(plain)).toMatch(/thing 900/);
     expect(visible(plain)).not.toMatch(/thing 0\./);
   });
-  it("a consequence witnessed by a full holder is refused, as before M16: only rumours may be lost", () => {
+  it("a consequence witnessed by a full holder is not written, never refused (round 3 F-2)", () => {
     const full = Array.from({ length: 400 }, (_, i) => gmLine(i));
     const { gmOnly: _, ...open } = gmLine(999);
     const consequence: Claim = { ...open, asserts: "The bell tolls." };
     const w = witnessWrite(k(full), [consequence]);
-    expect(isRefusal(w) && w.code).toBe("TOO_MANY_CLAIMS");
-    // a rumour to the same full holder is simply not written
-    expect(witnessWrite(k(full), [rumour(5)])).toBeNull();
+    expect(w).toEqual({ write: null, unwritten: true });
+    // a rumour to a holder full of what views show is simply not written, and is no unwritten
+    const shown = full.map(({ gmOnly: _, ...c }) => c);
+    expect(witnessWrite(k(shown), [rumour(5)])).toEqual({
+      write: null,
+      unwritten: false,
+    });
   });
 });

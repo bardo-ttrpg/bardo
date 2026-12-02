@@ -16,8 +16,11 @@ export interface Rumour {
   readonly text: string;
   /** The day (0-based) it started. */
   readonly made: number;
-  /** The places it has reached, sorted. */
-  readonly reached: readonly string[];
+  /**
+   * The place it started at. Where it has reached since is worked out from this, the day and the
+   * seed (sim/rumours.ts rumourDays), never stored: the state stays small whatever the world.
+   */
+  readonly from: string;
 }
 
 /**
@@ -33,10 +36,9 @@ export interface SimState {
 /**
  * What a state.json may hold of rumours: bounds of the reader, never a cap the ticks apply (a
  * rumour ends by its days alone). At most 4 market and 100 faction rumours start a day, and each
- * lasts at most 101 days; a rumour reaches at most every place there is.
+ * lasts at most 101 days.
  */
 export const MAX_RUMOURS = 12_000;
-export const MAX_REACHED = 10_000;
 export const MAX_RUMOUR_TEXT = 300;
 export const MAX_STOCK_MARKETS = 4000;
 export const MAX_STOCK_GOODS = 64;
@@ -53,7 +55,7 @@ const int = (x: unknown, max: number): x is number =>
 
 function parseRumour(x: unknown): Rumour | null {
   if (!isRecord(x)) return null;
-  const { id, of, text, made, reached } = x;
+  const { id, of, text, made, from } = x;
   if (
     (of !== "market" && of !== "faction") ||
     typeof id !== "string" ||
@@ -63,13 +65,11 @@ function parseRumour(x: unknown): Rumour | null {
     text.length > MAX_RUMOUR_TEXT ||
     LINE_CONTROL.test(text) ||
     !nat(made) ||
-    !Array.isArray(reached) ||
-    reached.length > MAX_REACHED ||
-    !reached.every((p) => typeof p === "string" && isValidId(p)) ||
-    new Set(reached).size !== reached.length
+    typeof from !== "string" ||
+    !isValidId(from)
   )
     return null;
-  return { id, of, text, made, reached: [...(reached as string[])].sort() };
+  return { id, of, text, made, from };
 }
 
 /** The `sim` part of a state.json; null when it is not one. */

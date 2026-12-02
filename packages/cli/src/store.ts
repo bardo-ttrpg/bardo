@@ -79,11 +79,13 @@ import {
   readLog,
   refuseAgentFile,
   retiredOf,
+  SESSION_PART_BYTES,
   SESSION_ZERO_PATH,
   SETUP_STATE_KEY,
   SHARED_FOLDER,
   type Sha256,
   sameStamp,
+  sessionPartPath,
   sessionPath,
   settled,
   settleTold,
@@ -2301,7 +2303,38 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError> {
       return commit((ctx) =>
         Effect.gen(function* () {
-          const session = yield* read(sessionPath(ctx.today));
+          // today's session log goes on in its latest part, or a new one once that is full, so
+          // no write makes a log its readers refuse (review m16 round 3 F-1)
+          const parts = (yield* listRaw("sessions")).flatMap((n) => {
+            if (n === `${ctx.today}.md`) return [1];
+            const m = /^(\d{4}-\d{2}-\d{2})-(\d+)\.md$/.exec(n);
+            return m && m[1] === ctx.today ? [Number(m[2])] : [];
+          });
+          let part = Math.max(1, ...parts);
+          let session = yield* read(sessionPartPath(ctx.today, part));
+          if (
+            session !== null &&
+            Buffer.byteLength(session, "utf8") >= SESSION_PART_BYTES
+          ) {
+            part++;
+            session = yield* read(sessionPartPath(ctx.today, part));
+          }
+          const partPath = sessionPartPath(ctx.today, part);
+          const inPart = <P>(d: P): P =>
+            d !== null &&
+            typeof d === "object" &&
+            "changes" in d &&
+            Array.isArray((d as { changes: unknown }).changes) &&
+            part > 1
+              ? ({
+                  ...d,
+                  changes: (d as unknown as Plan<unknown>).changes.map((c) =>
+                    c.path === sessionPath(ctx.today)
+                      ? { ...c, path: partPath }
+                      : c,
+                  ),
+                } as P)
+              : d;
           const events = opts.events ? (yield* logs).events.lines : [];
           const loaded = new Map<string, Knowledge>();
           for (let round = 0; round < WITNESS_ROUNDS; round++) {
@@ -2322,7 +2355,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
                 };
               },
             });
-            if (missing.size === 0) return decided;
+            if (missing.size === 0) return inPart(decided);
             for (const h of missing) loaded.set(h, yield* knowledge(h));
           }
           return yield* bardoError(
