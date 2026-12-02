@@ -2,6 +2,8 @@
 
 Bardo turns any coding agent that can run commands (Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Copilot and others) into a tabletop RPG Game Master.
 
+Version 1.0 is released on npm as [`@bardo-ttrpg/cli`](https://www.npmjs.com/package/@bardo-ttrpg/cli).
+
 The agent tells the story. Bardo is the referee and the memory: it rolls the dice fairly, keeps the rules you agreed, remembers what each character knows, hides what the GM keeps secret, runs the clock and lets you undo. Bardo calls no AI of its own, so it needs no API key and no account. Everything lives in plain files in a folder on your computer.
 
 ## What Bardo does
@@ -250,7 +252,7 @@ To look at a campaign already in play, copy the example [The Salt Road](https://
 
 ## Play with an agent
 
-Start your agent in the campaign folder and ask it to run the game. Bardo follows the conventions agents document for instruction files: most agents read `AGENTS.md`, and Claude Code reads `CLAUDE.md`, which imports it. If yours reads another file, point it at `AGENTS.md` the way its documentation says. For example, Gemini CLI reads `GEMINI.md` unless its `context.fileName` setting names `AGENTS.md`, and Codex reads only the first 32 KiB of `AGENTS.md` unless you raise `project_doc_max_bytes`.
+Start your agent in the campaign folder and ask it to run the game. Bardo follows the conventions agents document for instruction files: most agents read `AGENTS.md`, and Claude Code reads `CLAUDE.md`, which imports it. If yours reads another file, point it at `AGENTS.md` the way its documentation says.
 
 `AGENTS.md` is the Game Master guide Bardo wrote into your campaign. It tells the agent to use `bardo` for every roll, move and fact, and never to reveal secrets. The agent needs permission to run `bardo` commands.
 
