@@ -33,7 +33,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "skills"
   ],
   "publishConfig": {
     "access": "public"
@@ -42,7 +43,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "prepack": "node scripts/copy-readme.ts",
+    "prepack": "node scripts/prepack.ts",
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.json"
   },

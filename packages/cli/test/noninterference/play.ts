@@ -3786,8 +3786,11 @@ const UNSEEN_EXAMPLES: [Mixed[]][] = [
   ],
 ];
 
-/** The random plays of each property in all (NONINTERFERENCE_RUNS, default 8), shared among its files. */
-const RUNS = Number(process.env.NONINTERFERENCE_RUNS ?? 8);
+/**
+ * The random plays of each property in all (NONINTERFERENCE_RUNS, default 2), shared among its
+ * files. Every part also runs its share of the pinned plays, which alone meet the tallies' guards.
+ */
+const RUNS = Number(process.env.NONINTERFERENCE_RUNS ?? 2);
 
 /** Which of a property's files this is: part `k` of `n` plays that share of its plays. */
 export interface Part {

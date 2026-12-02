@@ -253,12 +253,6 @@ export interface WorldNpcWorld extends AddWorld {
   readonly world: WorldData;
 }
 
-/**
- * `bardo world npc <polity|faith>`: a polity's ruler at its seat, or one of a faith's clergy at
- * `--at` (else its first holy place), named by the people of the region they are born in
- * (their naming, else the region's own sounds). It is an `add` of that NPC, with facts that say
- * whom they serve: `title` and `rules` for a ruler, `role` and `faith` for clergy.
- */
 /** The people an NPC is born to, as the languages module reads it (`people`: its tongue by default). */
 const peopleFact = (people: string | null) =>
   people === null ? [] : [`${PEOPLE_KEY}=${people}`];
@@ -272,6 +266,12 @@ const withRole = (
 ): Plan<WorldNpcOutput> | Refusal =>
   isRefusal(p) ? p : { ...p, output: { ...p.output, role } };
 
+/**
+ * `bardo world npc <polity|faith>`: a polity's ruler at its seat, or one of a faith's clergy at
+ * `--at` (else its first holy place), named by the people of the region they are born in
+ * (their naming, else the region's own sounds). It is an `add` of that NPC, with facts that say
+ * whom they serve: `title` and `rules` for a ruler, `role` and `faith` for clergy.
+ */
 export function decideWorldNpc(
   input: WorldNpcInput,
   w: WorldNpcWorld,

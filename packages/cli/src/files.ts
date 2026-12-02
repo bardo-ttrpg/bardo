@@ -40,7 +40,7 @@ export type { Cap } from "@bardo/core";
 /**
  * The largest journal, undo image or index shard Bardo reads: one command's writes, far above the
  * largest command's (a deep world seed's step of 196 files, 22 regions at its 200-file cap,
- * journals 296,693 bytes, measured with BARDO_TEST_FAULT=journal). A larger one is refused.
+ * journals 296,693 bytes, measured by stopping the command after its journal). A larger one is refused.
  */
 export const MAX_JOURNAL_BYTES = 256 * MB;
 /**
@@ -294,12 +294,6 @@ export const isUnder = (top: string, p: string) =>
   p === top || p.startsWith(top.endsWith(sep) ? top : top + sep);
 
 /**
- * Reads at most `cap + 1` bytes of the regular file at `abs`; with `prefix` false, a file whose
- * size is already over `cap` is not read at all (`over`, with no bytes). Anything that is not a
- * regular file (a folder, a pipe, a device) is `not-file` and is checked before opening, then
- * again on the opened descriptor.
- */
-/**
  * A file's stamp, taken without following a link: null when nothing is there, "other" for a link
  * or anything but a regular file, whose stamp says nothing of what it leads to.
  */
@@ -319,6 +313,12 @@ export function stampOf(abs: string): FileStamp | "other" | null {
   }
 }
 
+/**
+ * Reads at most `cap + 1` bytes of the regular file at `abs`; with `prefix` false, a file whose
+ * size is already over `cap` is not read at all (`over`, with no bytes). Anything that is not a
+ * regular file (a folder, a pipe, a device) is `not-file` and is checked before opening, then
+ * again on the opened descriptor.
+ */
 export function readBounded(abs: string, cap: number, prefix = true): Bounded {
   try {
     if (!statSync(abs).isFile()) return { kind: "not-file" };

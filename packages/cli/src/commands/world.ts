@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  CALENDAR_PATH,
   clockView,
   dateFacts,
   decidePackUse,
@@ -21,6 +22,7 @@ import {
   parseEngine,
   type RealmReport,
   type RoutineView,
+  readCalendar,
   routineView,
   type SeedOutput,
   standingAt,
@@ -239,6 +241,7 @@ const worldSeed = Command.make(
             "A world file does not read, and world seed never writes over one.",
             "Run bardo check and fix it first.",
           );
+        const calendarText = yield* store.read(CALENDAR_PATH);
         const fresh = randomBytes(16).toString("hex");
         // the kind of way a --join makes: the pack's in a deep world (a new seed makes one)
         const joinWay =
@@ -264,8 +267,8 @@ const worldSeed = Command.make(
               paths,
               pack: w.world.pack,
               packExists: w.packExists,
-              calendar: w.world.calendar,
-              calendarExists: w.calendarExists,
+              calendar: readCalendar(calendarText).calendar,
+              calendarExists: calendarText !== null,
               geography: w.world.geography,
               history: w.world.history,
               markets: w.world.markets,

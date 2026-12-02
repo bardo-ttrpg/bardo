@@ -1,6 +1,6 @@
 // bardo set and bardo give end to end: who sees a change, the belief rule in the views, stacks,
 // undo, session zero, and the secrecy property for a change nobody in the party saw.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEntityFile } from "@bardo/core";
 import fc from "fast-check";

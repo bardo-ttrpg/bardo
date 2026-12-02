@@ -180,17 +180,17 @@ export function playerScene(
   });
 }
 
-/**
- * The brief's "Now" of a player view, from the sight of the present and its sight log alone: each
- * of `members` with where they stand, their counters and their conditions as the view believes
- * them (seenConditions), and the people outside the party where they stand, with theirs.
- */
 /** Of a person's bonds, those toward the party or one of `party`. */
 export const towardParty = (
   bonds: readonly BondView[],
   party: readonly string[],
 ) => bonds.filter((b) => b.toward === PARTY_KEY || party.includes(b.toward));
 
+/**
+ * The brief's "Now" of a player view, from the sight of the present and its sight log alone: each
+ * of `members` with where they stand, their counters and their conditions as the view believes
+ * them (seenConditions), and the people outside the party where they stand, with theirs.
+ */
 export function playerNow(
   present: PresentSight,
   log: readonly SeenEvent[],

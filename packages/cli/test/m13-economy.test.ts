@@ -1,5 +1,5 @@
 // M13 part 3: the economy module: purses, paying, buying and selling at a market's prices.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEntityFile } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";

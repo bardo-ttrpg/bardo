@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -23,7 +24,9 @@ import { Effect } from "effect";
 import { Command } from "effect/cli";
 import { command } from "../src/commands.ts";
 
-export const BIN = fileURLToPath(new URL("../dist/bardo.mjs", import.meta.url));
+export const BIN = fileURLToPath(
+  new URL("../dist-test/bardo.mjs", import.meta.url),
+);
 // Process tests run the built bundle when it exists (pnpm check builds first), else the
 // TypeScript entry through Node's type stripping, so they never silently skip.
 const SRC = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -32,6 +35,15 @@ export const EXAMPLE = fileURLToPath(
   new URL("../../../examples/test-campaign", import.meta.url),
 );
 export const hasBin = () => existsSync(BIN);
+
+/** This process's PID namespace, which a lock records beside the host (none off Linux). */
+export const PID_NS = (() => {
+  try {
+    return readlinkSync("/proc/self/ns/pid");
+  } catch {
+    return undefined;
+  }
+})();
 
 export const tempDir = (prefix = "bardo-test-") =>
   mkdtempSync(join(tmpdir(), prefix));

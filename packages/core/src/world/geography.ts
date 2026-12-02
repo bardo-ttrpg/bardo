@@ -13,12 +13,6 @@ import { placeKinds, type RouteRole, routeKinds } from "./structure.ts";
 
 export type Terrain = string;
 export type PlaceKind = "region" | "subregion" | "settlement" | "landmark";
-export const PLACE_KINDS: readonly PlaceKind[] = [
-  "region",
-  "subregion",
-  "settlement",
-  "landmark",
-];
 
 export interface Place {
   readonly id: string;
@@ -32,13 +26,6 @@ export interface Place {
 
 /** `border` (neighbours, not a way) or a kind of way: the pack's `routes` (world/structure.ts). */
 export type LinkMode = string;
-/** The kinds every world made before M17 used. */
-export const LINK_MODES: readonly LinkMode[] = [
-  "border",
-  "road",
-  "trail",
-  "river",
-];
 export type Crossing =
   | "free"
   | "ford"

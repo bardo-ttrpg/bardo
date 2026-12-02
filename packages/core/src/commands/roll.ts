@@ -97,11 +97,6 @@ export type ShownRoll = Omit<RollDraft, "terms" | "total"> & {
   readonly total: number | Hidden;
 };
 
-/**
- * A roll as the view may see it: a stat that is also under the roller's secret: shows as
- * [hidden], and so does the total, which would give it away (review m2 F5). A roll recorded as
- * using a secret stat keeps it hidden whatever the roller holds now.
- */
 /** A roll without the GM's notes the view leaves out (rollView `notes`): the amount of a modifier stays. */
 const unnoted = <R extends ShownRoll>(
   r: R,

@@ -1,6 +1,13 @@
 // Runs the built bin (pnpm build first; `pnpm check` does). The help snapshot fails when an
 // effect/cli upgrade changes what users and agents see, so API drift is noticed.
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import module from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +28,7 @@ const SMOKE_MAIN_QUEST = [
 ];
 const SMOKE_MAIN_QUEST_EVENTS = 1;
 const bin = fileURLToPath(new URL("../dist/bardo.mjs", import.meta.url));
+const main = fileURLToPath(new URL("../dist/main.mjs", import.meta.url));
 const run = (...args: string[]) =>
   spawnBounded(process.execPath, [bin, ...args]);
 
@@ -29,6 +37,51 @@ describe.skipIf(!existsSync(bin))("bardo bin", () => {
     const out = run("--version");
     expect(out.status).toBe(0);
     expect(out.stdout.trim()).toBe(`bardo v${pkg.version}`);
+  });
+
+  it.skipIf(!("enableCompileCache" in module))(
+    "keeps Node's compile cache, so the next start is faster",
+    () => {
+      const tmp = mkdtempSync(join(tmpdir(), "bardo-cache-"));
+      try {
+        const env: NodeJS.ProcessEnv = {
+          ...process.env,
+          TMPDIR: tmp,
+          TMP: tmp,
+          TEMP: tmp,
+        };
+        delete env.NODE_COMPILE_CACHE;
+        delete env.NODE_DISABLE_COMPILE_CACHE;
+        const out = spawnBounded(process.execPath, [bin, "--version"], { env });
+        expect(out.status, out.stderr).toBe(0);
+        const cached = readdirSync(join(tmp, "node-compile-cache"), {
+          recursive: true,
+          withFileTypes: true,
+        }).filter((e) => e.isFile());
+        expect(cached.length).toBeGreaterThan(0);
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("leaves the test seams out", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bardo-seams-"));
+    try {
+      const env = {
+        ...process.env,
+        BARDO_TESTING: "1",
+        BARDO_TEST_FAULT: "render",
+      };
+      const inDir = (...args: string[]) =>
+        spawnBounded(process.execPath, [bin, ...args], { cwd: dir, env });
+      expect(inDir("init", "--json").status).toBe(0);
+      const time = inDir("time");
+      expect(time.status, time.stderr).toBe(0);
+      expect(readFileSync(main, "utf8")).not.toContain("BARDO_TESTING");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("keeps a stable help text", () => {

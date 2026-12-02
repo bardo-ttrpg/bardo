@@ -338,7 +338,6 @@ export interface Protected {
 
 const normalName = (s: string) => stripControl(s).normalize("NFC");
 
-/** The protected part of an entity, or null when it hides nothing. */
 /**
  * What is worked out once per header: a frozen header (as the store hands them out) never
  * changes, so a lens built again over the same entities does not walk every header again.

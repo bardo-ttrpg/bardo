@@ -10,9 +10,8 @@ import { isForeignFile, notBardosFileText } from "../campaign/path.ts";
 import { type FileWrite, type Plan, plan } from "../commands/plan.ts";
 import { knowledgeWrite } from "../commands/record.ts";
 import { type Refusal, refuse } from "../errors.ts";
-import { claimId } from "../knowledge/claimsFromEvents.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
-import { eventId, MAX_ASSERTS } from "../knowledge/knowledge.ts";
+import { claimId, eventId, MAX_ASSERTS } from "../knowledge/knowledge.ts";
 import {
   COMMENT_MARK,
   LINE_CONTROL,

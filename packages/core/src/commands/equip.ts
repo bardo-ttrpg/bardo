@@ -24,10 +24,6 @@ export interface EquipOutput {
 const isPerson = (e: Entity | undefined): e is Entity =>
   e !== undefined && (e.header.kind === "character" || e.header.kind === "npc");
 
-/** How an equipped thing's slot reads: its name, or null for none. */
-export const slotOf = (e: Entity): string | null =>
-  typeof e.header.equipped === "string" ? e.header.equipped : null;
-
 /**
  * `bardo equip` and `unequip`: a thing the character carries in hand is worn or held ready, in a
  * slot of the campaign's rules or in none (equipped: in the thing's file). A slot holds one thing.

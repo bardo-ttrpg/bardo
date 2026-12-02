@@ -26,7 +26,6 @@ export const MAX_LIMITS_FILE_BYTES = 512 * 1024;
 export const LIMITS_WHAT = "the table's limits";
 
 export type LimitKind = "line" | "veil";
-export const LIMIT_KINDS: readonly LimitKind[] = ["line", "veil"];
 
 export interface Limit {
   readonly id: number;

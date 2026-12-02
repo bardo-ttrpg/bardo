@@ -215,7 +215,6 @@ export const aboutOf = (
   return target === null ? {} : { target };
 };
 
-/** The scheduled consequences an event fired, as its data recorded them. */
 /** What fired, as a line says it: a sum of a recurring one's times says how many. */
 const firedText = (f: {
   readonly text: string;
