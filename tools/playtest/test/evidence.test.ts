@@ -6,12 +6,7 @@ import { readFileSync } from "node:fs";
 import { DEFAULT_PACK, serializePack } from "@bardo/core";
 import { describe, expect, it } from "vitest";
 import { assertAll, type Collected } from "../src/assertions.ts";
-import {
-  parseClaude,
-  parseCodex,
-  parseOpencode,
-  printsToPlayer,
-} from "../src/drivers.ts";
+import { parseClaude, parseOpencode, printsToPlayer } from "../src/drivers.ts";
 import { printedIn } from "../src/leaks.ts";
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -428,26 +423,6 @@ describe("what Bardo printed to the agent, read from each turn's event stream", 
     expect(parseClaude(lines.slice(0, -1).join("\n")).streamComplete).toBe(
       false,
     );
-  });
-  it("codex: the output of a bardo command_execution, not of cat", () => {
-    const o = parseCodex(fixture("codex-turn.jsonl"));
-    expect(o.streamComplete).toBe(true);
-    expect(o.bardoOutputs.length).toBe(3);
-    expect(o.bardoOutputs.every((t) => t.includes('"command":"scene"'))).toBe(
-      true,
-    );
-    expect(o.bardoOutputs.join("")).not.toMatch(/"bardo": 1/);
-  });
-  it("codex: a command that started and never finished is not read in full", () => {
-    const lines = fixture("codex-turn.jsonl").trim().split("\n");
-    const started = JSON.stringify({
-      type: "item.started",
-      item: { id: "item_9", type: "command_execution", command: "bardo scene" },
-    });
-    expect(
-      parseCodex([...lines.slice(0, -1), started, lines.at(-1)].join("\n"))
-        .streamComplete,
-    ).toBe(false);
   });
   it("opencode: the output of each completed bardo bash call; a refused cat is none", () => {
     const o = parseOpencode(fixture("opencode-turn.jsonl"));

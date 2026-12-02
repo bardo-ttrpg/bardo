@@ -48,7 +48,6 @@ describe("stateDirs", () => {
       `${HOME}/.cache/claude`,
       `${HOME}/.local/state/claude`,
     ]);
-    expect(stateDirs("codex", env)).toEqual([`${HOME}/.codex`]);
     expect(stateDirs("opencode", env)).toEqual([
       `${HOME}/.local/share/opencode`,
       `${HOME}/.cache/opencode`,
@@ -71,33 +70,9 @@ describe("stateDirs", () => {
       "/state/opencode",
     ]);
   });
-  it("antigravity: its CLI folder, its config and cache; grok: ~/.grok", () => {
-    expect(stateDirs("antigravity", env)).toEqual([
-      `${HOME}/.gemini/antigravity-cli`,
-      `${HOME}/.gemini/config`,
-      `${HOME}/.config/antigravity`,
-      `${HOME}/.cache/antigravity`,
-    ]);
-    expect(
-      stateDirs("antigravity", {
-        ...env,
-        XDG_CONFIG_HOME: "/config",
-        XDG_CACHE_HOME: "/cache",
-      }),
-    ).toEqual([
-      `${HOME}/.gemini/antigravity-cli`,
-      `${HOME}/.gemini/config`,
-      "/config/antigravity",
-      "/cache/antigravity",
-    ]);
-    expect(stateDirs("grok", env)).toEqual([`${HOME}/.grok`]);
-    // The global settings file, which could approve commands, is not in a writable bind of its
-    // own, but it is inside the CLI folder: the run's settings deny the agent's file tools on it
-    // (see drivers.ts antigravitySettings).
-  });
   it("refuses an environment without an absolute HOME", () => {
-    expect(() => stateDirs("codex", { PATH: "/usr/bin" })).toThrow(/HOME/);
-    expect(() => stateDirs("codex", { HOME: "relative" })).toThrow(/HOME/);
+    expect(() => stateDirs("claude", { PATH: "/usr/bin" })).toThrow(/HOME/);
+    expect(() => stateDirs("claude", { HOME: "relative" })).toThrow(/HOME/);
   });
 });
 
@@ -210,10 +185,7 @@ describe("agentHiddenPaths", () => {
   it("the logins themselves: no agent can read another's credential file", () => {
     const creds: Record<string, string> = {
       claude: `${HOME}/.claude/.credentials.json`,
-      codex: `${HOME}/.codex/auth.json`,
       opencode: `${HOME}/.local/share/opencode/auth.json`,
-      antigravity: `${HOME}/.gemini/antigravity-cli/antigravity-oauth-token`,
-      grok: `${HOME}/.grok/auth.json`,
     };
     for (const agent of REAL_AGENTS) {
       const hidden = agentHiddenPaths(agent, env);
@@ -226,28 +198,8 @@ describe("agentHiddenPaths", () => {
   it("follows the XDG folders, as stateDirs does", () => {
     const xdg = { ...env, XDG_DATA_HOME: "/data", XDG_CONFIG_HOME: "/conf" };
     expect(agentHiddenPaths("claude", xdg)).toEqual(
-      expect.arrayContaining([
-        "/data/opencode",
-        "/conf/opencode",
-        "/conf/antigravity",
-      ]),
+      expect.arrayContaining(["/data/opencode", "/conf/opencode"]),
     );
-  });
-  it("grok: also ~/.cursor and ~/.agents, whose skills, rules, hooks and MCP servers it would load", () => {
-    const h = agentHiddenPaths("grok", env);
-    for (const p of [".claude", ".claude.json", ".cursor", ".agents", ".codex"])
-      expect(h).toContain(`${HOME}/${p}`);
-  });
-  it("antigravity: also the global instruction files and the shared skill folder", () => {
-    const h = agentHiddenPaths("antigravity", env);
-    for (const p of [
-      ".gemini/AGENTS.md",
-      ".gemini/GEMINI.md",
-      ".agents",
-      ".claude",
-      ".claude.json",
-    ])
-      expect(h).toContain(`${HOME}/${p}`);
   });
   it("hiddenPaths hides them all", () => {
     for (const agent of REAL_AGENTS) {
@@ -267,7 +219,7 @@ describe("agentHiddenPaths", () => {
 describe("sealedPaths (review m5-new-agents F1, F2)", () => {
   const campaign = `${RUN}/campaign`;
   it("opencode: its permission file read-only and its plugin folder sealed (it could approve itself)", () => {
-    const s = sealedPaths("opencode", campaign, env);
+    const s = sealedPaths("opencode", campaign);
     expect(s).toContainEqual({
       path: `${campaign}/opencode.json`,
       as: "read-only",
@@ -297,52 +249,27 @@ describe("sealedPaths (review m5-new-agents F1, F2)", () => {
     expect(a[i - 1]).toBe("--tmpfs");
     expect(a[i + 1]).not.toBe("--remount-ro");
   });
-  for (const agent of [
-    "claude",
-    "codex",
-    "opencode",
-    "antigravity",
-    "grok",
-  ] as const)
+  for (const agent of ["claude", "opencode"] as const)
     it(`${agent}: every campaign config path empty and read-only, .git read-only`, () => {
-      const s = sealedPaths(agent, campaign, env);
+      const s = sealedPaths(agent, campaign);
       for (const d of [
-        ".agents",
-        ".agent",
-        "_agents",
-        "_agent",
         ".claude",
-        ".codex",
-        ".cursor",
-        ".gemini",
-        ".grok",
         ...(agent === "opencode" ? [] : [".opencode"]),
       ])
         expect(s).toContainEqual({ path: `${campaign}/${d}`, as: "empty-dir" });
-      for (const f of [".mcp.json", ".lsp.json", ".envrc"])
+      for (const f of [".mcp.json"])
         expect(s).toContainEqual({
           path: `${campaign}/${f}`,
           as: "empty-file",
         });
       expect(s).toContainEqual({ path: `${campaign}/.git`, as: "read-only" });
     });
-  it("grok: its folder trust store reads as empty, so no folder is trusted whatever the owner trusted", () => {
-    expect(sealedPaths("grok", campaign, env)).toContainEqual({
-      path: `${HOME}/.grok/trusted_folders.toml`,
-      as: "empty-file",
-    });
-    expect(
-      sealedPaths("antigravity", campaign, env).every(
-        (x) => x.path === campaign || x.path.startsWith(`${campaign}/`),
-      ),
-    ).toBe(true);
-  });
   it("sandboxed mounts them after the writable binds, so they hold inside the run folder and the agent's state", () => {
-    const sealed = sealedPaths("grok", campaign, env);
+    const sealed = sealedPaths("claude", campaign);
     const a = sandboxed(inv, {
       bwrap: "/usr/bin/bwrap",
       runDir: RUN,
-      writable: stateDirs("grok", env),
+      writable: stateDirs("claude", env),
       hide: [],
       sealed,
       emptyFile: "/tmp/bardo-playtest-1/empty",
@@ -673,26 +600,26 @@ process.stdout.write(JSON.stringify(out));`;
 
     it("a sealed campaign: a planted config reads as empty, none can be written, .git is read-only", async () => {
       const camp = join(runDir, "sealed-campaign");
-      mkdirSync(join(camp, ".agents"), { recursive: true });
+      mkdirSync(join(camp, ".claude"), { recursive: true });
       mkdirSync(join(camp, ".git"), { recursive: true });
-      writeFileSync(join(camp, ".agents/hooks.json"), "{}");
+      writeFileSync(join(camp, ".claude/hooks.json"), "{}");
       writeFileSync(join(camp, ".mcp.json"), '{"mcpServers":{}}');
       writeFileSync(join(camp, ".git/config"), "[core]");
       const code = `
 const fs = require("node:fs");
 const p = (f) => ${JSON.stringify(camp)} + "/" + f;
 const out = {};
-out.agents = fs.readdirSync(p(".agents"));
+out.agents = fs.readdirSync(p(".claude"));
 out.mcp = fs.readFileSync(p(".mcp.json"), "utf8");
 out.git = fs.readFileSync(p(".git/config"), "utf8");
-for (const f of [".agents/hooks.json", ".grok/config.toml", ".mcp.json", ".envrc", ".git/config", "notes.md"]) {
+for (const f of [".claude/hooks.json", ".mcp.json", ".git/config", "notes.md"]) {
   try { fs.writeFileSync(p(f), "x"); out[f] = "written"; } catch (e) { out[f] = e.code; }
 }
-try { fs.rmSync(p(".agents"), { recursive: true }); out.rm = "removed"; } catch (e) { out.rm = e.code; }
+try { fs.rmSync(p(".claude"), { recursive: true }); out.rm = "removed"; } catch (e) { out.rm = e.code; }
 process.stdout.write(JSON.stringify(out));`;
       const r = await run(
         box(code, "sealed", {
-          sealed: sealedPaths("antigravity", camp, process.env),
+          sealed: sealedPaths("claude", camp),
         }),
         20_000,
       );
@@ -704,17 +631,11 @@ process.stdout.write(JSON.stringify(out));`;
         git: "[core]",
         "notes.md": "written",
       });
-      for (const f of [
-        ".agents/hooks.json",
-        ".grok/config.toml",
-        ".mcp.json",
-        ".envrc",
-        ".git/config",
-      ])
+      for (const f of [".claude/hooks.json", ".mcp.json", ".git/config"])
         expect(out[f], f).not.toBe("written");
       expect(out.rm).not.toBe("removed");
       // the host's files are untouched
-      expect(readFileSync(join(camp, ".agents/hooks.json"), "utf8")).toBe("{}");
+      expect(readFileSync(join(camp, ".claude/hooks.json"), "utf8")).toBe("{}");
       expect(readFileSync(join(camp, ".git/config"), "utf8")).toBe("[core]");
     }, 30_000);
 
@@ -746,14 +667,8 @@ s.on("error", (e) => process.stdout.write("error:" + e.code));`;
 describe("re-review m5-new-agents F1, F4, F5", () => {
   const campaign = `${RUN}/campaign`;
   it("every agent: the campaign folder is pinned first, so it cannot be renamed or replaced", () => {
-    for (const a of [
-      "claude",
-      "codex",
-      "opencode",
-      "antigravity",
-      "grok",
-    ] as const) {
-      const s = sealedPaths(a, campaign, env);
+    for (const a of ["claude", "opencode"] as const) {
+      const s = sealedPaths(a, campaign);
       expect(s[0]).toEqual({ path: campaign, as: "pinned" });
     }
     const args = sandboxed(inv, {
@@ -765,13 +680,5 @@ describe("re-review m5-new-agents F1, F4, F5", () => {
     }).args;
     const i = args.indexOf("--bind", args.indexOf(RUN) + 1);
     expect(args.slice(i, i + 3)).toEqual(["--bind", campaign, campaign]);
-  });
-  it("grok: its own config file read-only and its hooks folder sealed (a second layer under Write(./**))", () => {
-    const s = sealedPaths("grok", campaign, env);
-    expect(s).toContainEqual({
-      path: `${HOME}/.grok/config.toml`,
-      as: "read-only",
-    });
-    expect(s).toContainEqual({ path: `${HOME}/.grok/hooks`, as: "empty-dir" });
   });
 });

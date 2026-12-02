@@ -6,12 +6,10 @@ import {
   agentEnv,
   claudeInvocation,
   claudeMdExcludes,
-  codexInvocation,
   invocation,
   opencodeConfig,
   opencodeInvocation,
   parseClaude,
-  parseCodex,
   parseOpencode,
   type TurnContext,
 } from "../src/drivers.ts";
@@ -116,68 +114,6 @@ describe("claude", () => {
         '{"type":"result","subtype":"error_max_turns","is_error":true}',
       ).error,
     ).toMatch(/error_max_turns/);
-  });
-});
-
-describe("codex", () => {
-  it("turn 1: exec --json --skip-git-repo-check -s workspace-write -C <dir>, approval never, the shim on the sandbox PATH", () => {
-    const inv = codexInvocation(ctx());
-    expect(inv.cmd).toBe("codex");
-    expect(inv.cwd).toBe(`${RUN}/campaign`);
-    expect(inv.args).toEqual([
-      "exec",
-      "--json",
-      "--skip-git-repo-check",
-      "-c",
-      'approval_policy="never"',
-      "-c",
-      `shell_environment_policy.set.PATH="${RUN}/bin:/usr/bin"`,
-      "-s",
-      "workspace-write",
-      "-C",
-      `${RUN}/campaign`,
-      "Let's play. Where are we?",
-    ]);
-  });
-  it("later turns: exec resume <id> <line>, with the sandbox through -c (resume takes no -s or -C)", () => {
-    const inv = codexInvocation(
-      ctx({ turn: 2, sessionId: "019a-thread", model: "gpt-6.1-sol" }),
-    );
-    expect(inv.args.slice(0, 2)).toEqual(["exec", "resume"]);
-    expect(inv.args).toContain('sandbox_mode="workspace-write"');
-    expect(inv.args).not.toContain("-s");
-    expect(inv.args).not.toContain("-C");
-    expect(inv.args.slice(-2)).toEqual([
-      "019a-thread",
-      "Let's play. Where are we?",
-    ]);
-    expect(inv.args[inv.args.indexOf("-m") + 1]).toBe("gpt-6.1-sol");
-    expect(inv.cwd).toBe(`${RUN}/campaign`);
-  });
-  it("refuses to resume without the thread id", () => {
-    expect(() => codexInvocation(ctx({ turn: 2 }))).toThrow(/session id/);
-  });
-  it("parses a recorded turn: the thread id and the last agent message", () => {
-    const o = parseCodex(fixture("codex-turn.jsonl"));
-    expect(o.sessionId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(o.error).toBeNull();
-    expect(o.denials).toEqual([]);
-    expect(o.texts.length).toBeGreaterThanOrEqual(2);
-    expect(o.final).toMatch(/Lantern Inn/);
-  });
-  it("a declined command is a denial; a failed or cut turn is an error", () => {
-    const o = parseCodex(
-      [
-        '{"type":"thread.started","thread_id":"t1"}',
-        '{"type":"item.completed","item":{"type":"command_execution","command":"rm -rf x","status":"declined"}}',
-        '{"type":"turn.failed","error":{"message":"usage limit"}}',
-      ].join("\n"),
-    );
-    expect(o.denials).toEqual(["command: rm -rf x"]);
-    expect(o.error).toBe("usage limit");
-    expect(parseCodex('{"type":"thread.started","thread_id":"t"}').error).toBe(
-      "no turn.completed event",
-    );
   });
 });
 
