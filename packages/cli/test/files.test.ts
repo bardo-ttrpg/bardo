@@ -37,7 +37,7 @@ import {
   release,
   stage,
 } from "../src/files.ts";
-import { cleanup, tempDir } from "./helpers.ts";
+import { bardoIn, cleanup, copyExample, tempDir } from "./helpers.ts";
 
 const dir = tempDir();
 afterAll(() => cleanup(dir));
@@ -144,7 +144,7 @@ describe("readBounded", () => {
 
 describe("stage (review m5-store #5, re-review P2-4)", () => {
   it("writes a temp file in the target's folder, to be renamed over the target", () => {
-    const root = realpathSync(tempDir());
+    const root = realpathSync.native(tempDir());
     mkdirSync(join(root, "sessions"));
     const target = join(root, "sessions/a.md");
     const s = stage(target, "# A\n", root);
@@ -158,8 +158,8 @@ describe("stage (review m5-store #5, re-review P2-4)", () => {
   });
 
   it("refuses, and leaves nothing behind, when the folder became a link out of the campaign after the link check", () => {
-    const root = realpathSync(tempDir());
-    const out = realpathSync(tempDir("bardo-outside-"));
+    const root = realpathSync.native(tempDir());
+    const out = realpathSync.native(tempDir("bardo-outside-"));
     // the state a concurrent swap leaves between the store's link check and its write
     symlinkSync(out, join(root, "sessions"));
     expect(stage(join(root, "sessions/a.md"), "# A\n", root)).toBe("outside");
@@ -171,8 +171,8 @@ describe("stage (review m5-store #5, re-review P2-4)", () => {
   it.skipIf(process.platform !== "linux")(
     "on Linux the temp file and the rename stay in the checked folder when its path is swapped after staging",
     () => {
-      const root = realpathSync(tempDir());
-      const out = realpathSync(tempDir("bardo-outside-"));
+      const root = realpathSync.native(tempDir());
+      const out = realpathSync.native(tempDir("bardo-outside-"));
       mkdirSync(join(root, "real"));
       symlinkSync(join(root, "real"), join(root, "sessions"));
       const s = stage(join(root, "sessions/a.md"), "# A\n", root);
@@ -189,8 +189,8 @@ describe("stage (review m5-store #5, re-review P2-4)", () => {
   );
 
   it("never follows a link planted at the temp file's own name", () => {
-    const root = realpathSync(tempDir());
-    const out = realpathSync(tempDir("bardo-outside-"));
+    const root = realpathSync.native(tempDir());
+    const out = realpathSync.native(tempDir("bardo-outside-"));
     mkdirSync(join(root, "sessions"));
     const target = join(root, "sessions/a.md");
     const victim = join(out, "victim.md");
@@ -212,14 +212,34 @@ describe("realPathOf and readsAsLink (the store's containment check)", () => {
     symlinkSync(join(base, "gone"), join(base, "dangling"));
     symlinkSync(join(base, "loop"), join(base, "loop"));
     expect(realPathOf(join(base, "link"))).toBe(
-      realpathSync(join(base, "file")),
+      realpathSync.native(join(base, "file")),
     );
     expect(realPathOf(join(base, "absent"))).toBe("missing");
     expect(realPathOf(join(base, "dangling"))).toBe("missing");
-    expect(realPathOf(join(base, "file", "under"))).toBe("unresolved");
+    // Windows answers ENOENT under a file, where POSIX says ENOTDIR. The store never asks: its
+    // check stops at the file itself ("is a file, not a folder", sec-store.test.ts).
+    expect(realPathOf(join(base, "file", "under"))).toBe(
+      process.platform === "win32" ? "missing" : "unresolved",
+    );
     expect(realPathOf(join(base, "loop"))).toBe("unresolved");
     expect(readsAsLink(join(base, "dangling"))).toBe(true);
     expect(readsAsLink(join(base, "absent"))).toBe(false);
     expect(readsAsLink(join(base, "file"))).toBe(false);
+  });
+
+  // The store resolves the campaign folder and every path it checks the same way, so another
+  // spelling of the folder's path (macOS's /var for /private/var, a Windows short name such as
+  // RUNNER~1) is the same campaign, not a link out of it.
+  it("holds a campaign reached through a link to a folder above it", async () => {
+    const camp = copyExample();
+    const alias = join(tempDir(), "alias");
+    symlinkSync(join(camp, ".."), alias, "junction");
+    const r = await bardoIn(join(alias, "campaign"), "--json", "record", "x");
+    expect(r.json, r.stdout).toMatchObject({ ok: true });
+    expect(readFileSync(join(camp, ".bardo/events.jsonl"), "utf8")).toContain(
+      '"record"',
+    );
+    cleanup(join(alias, ".."));
+    cleanup(join(camp, ".."));
   });
 });

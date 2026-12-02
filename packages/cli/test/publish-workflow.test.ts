@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (p: string) =>
@@ -53,5 +53,80 @@ describe("the npm publish workflow", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(steps).toMatch(/working-directory: packages\/cli/);
     expect(steps).not.toMatch(/\bnpm (publish|install|ci)\b/);
+  });
+});
+
+describe("the CI path filter", () => {
+  /** Whether a push changing `path` runs CI: GitHub's rule, the last pattern that matches wins. */
+  const runsFor = (yml: string, path: string) => {
+    const list = yml.slice(yml.indexOf("paths:"), yml.indexOf("pull_request:"));
+    let runs = false;
+    for (const [, raw = ""] of list.matchAll(/^ {6}- "?([^"\n]+)"?$/gm)) {
+      const drop = raw.startsWith("!");
+      const glob = drop ? raw.slice(1) : raw;
+      const re = new RegExp(
+        `^${glob
+          .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+          .replace(/\*\*\/|\*\*|\*/g, (w) =>
+            w === "**/" ? "(?:.*/)?" : w === "**" ? ".*" : "[^/]*",
+          )}$`,
+      );
+      if (re.test(path)) runs = !drop;
+    }
+    return runs;
+  };
+
+  it("runs CI for every documentation file a test or script reads, and skips the rest", () => {
+    const sources = [
+      ...readdirSync(new URL(".", import.meta.url), { recursive: true }),
+      ...readdirSync(new URL("../scripts", import.meta.url)).map(
+        (f) => `../scripts/${f}`,
+      ),
+    ].filter((f) => /\.(ts|mjs)$/.test(String(f)));
+    const read = new Set<string>();
+    for (const f of sources)
+      for (const m of readFileSync(
+        new URL(String(f).split("\\").join("/"), import.meta.url),
+        "utf8",
+      ).matchAll(/"\.\.\/\.\.\/\.\.\/([\w./-]+\.(?:md|yml))"/g))
+        read.add(m[1] ?? "");
+    expect([...read]).toEqual(
+      expect.arrayContaining(["README.md", "docs/perception.md"]),
+    );
+    for (const p of read) expect(runsFor(CI, p), p).toBe(true);
+    for (const p of [
+      "src/x.ts",
+      "examples/a/b.md",
+      "packages/cli/test/fixtures/x.md",
+    ])
+      expect(runsFor(CI, p), p).toBe(true);
+    for (const p of [
+      "GLOSSARY.md",
+      "docs/adr/0001.md",
+      ".claude/skills/x/SKILL.md",
+      "LICENSE",
+    ])
+      expect(runsFor(CI, p), p).toBe(false);
+    // pull_request filters the same paths as push
+    const on = CI.slice(0, CI.indexOf("permissions:"));
+    const [push = "", pr = ""] = on.split("pull_request:");
+    const listOf = (t: string) => t.match(/^ {6}- .*$/gm);
+    expect(listOf(pr)).toEqual(listOf(push));
+  });
+});
+
+describe("the weekly deep properties workflow", () => {
+  const DEEP = read("../../../.github/workflows/deep-properties.yml");
+  it("runs 40 random plays a property on a schedule or by hand, with CI's pinned actions", () => {
+    expect(DEEP).toMatch(
+      /on:\n {2}schedule:\n {4}- cron: .+\n {2}workflow_dispatch:\n/,
+    );
+    expect(DEEP).toMatch(
+      /run: pnpm exec vitest run packages\/cli\/test\/noninterference-\n {8}env:\n {10}NONINTERFERENCE_RUNS: 40\n/,
+    );
+    const used = pins(DEEP);
+    expect(used.size).toBe(3);
+    for (const [action, ref] of used)
+      expect(ref, action).toBe(pins(CI).get(action));
   });
 });

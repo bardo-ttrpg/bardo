@@ -27,6 +27,7 @@ import {
   refuse,
   standingAt,
   type ViewSpec,
+  validatePath,
 } from "@bardo/core";
 import { Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
@@ -57,15 +58,22 @@ const svgTarget = (root: string, path: string) => {
   });
   const realRoot = realpathSync(root);
   const full = resolve(root, path);
-  const rel = relative(root, full);
+  const rel = relative(root, full).split(sep).join("/");
   if (
     rel === "" ||
     rel.startsWith("..") ||
     isAbsolute(rel) ||
-    rel.split(sep)[0] === ".bardo" ||
+    rel.split("/")[0]?.toLowerCase() === ".bardo" ||
     !full.toLowerCase().endsWith(".svg")
   )
     return no("is not a .svg file inside the campaign folder.");
+  try {
+    validatePath(rel, "directory");
+  } catch {
+    return no(
+      "is a name some systems read as another file (a dot or space at the end of a name, or a device name such as CON): choose another.",
+    );
+  }
   // the deepest folder on the way that exists must resolve inside the campaign
   let dir = dirname(full);
   while (!existsSync(dir)) dir = dirname(dir);

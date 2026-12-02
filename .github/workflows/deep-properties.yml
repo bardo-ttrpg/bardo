@@ -1,0 +1,35 @@
+name: Deep properties
+
+# pnpm check and CI run 2 random noninterference plays per property; the pinned plays alone meet
+# every tally. This runs 40 a week, the deep random search, without slowing every push. Ubuntu and
+# Node 24 alone: the properties test Bardo's own logic, which CI already runs on every system.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deep-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  properties:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec vitest run packages/cli/test/noninterference-
+        env:
+          NONINTERFERENCE_RUNS: 40

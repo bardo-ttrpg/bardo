@@ -4,7 +4,7 @@
 // files, knowledge, the lens or any GM module. Equal sights then give equal views by
 // construction. This test reads every import, transitively, as the core purity rule does.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -28,7 +28,7 @@ export const forbidden = (file: string, source: string): string[] =>
   importsOf(source).filter((spec) => {
     if (!spec.startsWith(".")) return true;
     const to = resolve(dirname(file), spec);
-    return !(to.startsWith(`${FOLDER}/`) || ALLOWED.has(to));
+    return !(to.startsWith(`${FOLDER}${sep}`) || ALLOWED.has(to));
   });
 
 const sources = (dir: string): string[] =>

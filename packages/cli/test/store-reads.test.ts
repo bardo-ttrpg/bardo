@@ -2,14 +2,13 @@
 // lock, once under it while it decides, once after the decision, again where the commit decides a
 // write from the disk (witnessed-commit), and once after the lock, never once per caller; the logs and knowledge it parses are shared, frozen,
 // and parsed again only from what changed.
-import fs, { readFileSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { keeper, openStore } from "../src/store.ts";
-import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { bardoIn, cleanup, copyExample, readsDuring } from "./helpers.ts";
 
 const made: string[] = [];
 const campaign = () => {
@@ -30,35 +29,6 @@ const ok = async (dir: string, ...args: string[]) => {
   const r = await bardoIn(dir, ...args, "--json");
   expect(r.code, `${args.join(" ")}: ${r.stdout}${r.stderr}`).toBe(0);
   return r;
-};
-
-/** How often a command opened each path under `dir` to read it. */
-const open = fs.openSync;
-const reopen = (f: typeof open) => {
-  fs.openSync = f;
-  syncBuiltinESMExports();
-};
-afterEach(() => reopen(open));
-const readsDuring = async (dir: string, f: () => Promise<unknown>) => {
-  const counts = new Map<string, number>();
-  reopen(((p: fs.PathLike, flags?: fs.OpenMode, mode?: fs.Mode) => {
-    const at = String(p);
-    if (
-      typeof flags === "number" &&
-      (flags & (fs.constants.O_WRONLY | fs.constants.O_RDWR)) === 0 &&
-      at.startsWith(`${dir}/`)
-    ) {
-      const rel = at.slice(dir.length + 1);
-      counts.set(rel, (counts.get(rel) ?? 0) + 1);
-    }
-    return open(p, flags as fs.OpenMode, mode);
-  }) as typeof open);
-  try {
-    await f();
-  } finally {
-    reopen(open);
-  }
-  return (rel: string) => counts.get(rel) ?? 0;
 };
 
 const isDeepFrozen = (x: unknown): boolean =>

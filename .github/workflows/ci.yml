@@ -3,28 +3,105 @@ name: CI
 on:
   push:
     branches: [main]
+    # Documentation alone runs nothing. GitHub has no exception to paths-ignore, so the filter
+    # takes every path, drops the documentation, then takes back what a test or the build reads:
+    # the root .md files the pack, readme and link tests read, the SKILL.md gen:skill writes,
+    # docs/perception.md (m12-leftovers.test.ts), the example campaigns and the test fixtures.
+    # .github/FUNDING.yml is read by pack.test.ts, so it is not dropped.
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "!LICENSE"
+      - README.md
+      - AGENTS.md
+      - CHANGELOG.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - skills/**
+      - docs/perception.md
+      - examples/**
+      - packages/**
   pull_request:
+    # the same paths as push
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "!LICENSE"
+      - README.md
+      - AGENTS.md
+      - CHANGELOG.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - skills/**
+      - docs/perception.md
+      - examples/**
+      - packages/**
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # a newer push, to main too, cancels the older run
+  cancel-in-progress: true
 
 jobs:
   check:
     name: check (${{ matrix.os }}, node ${{ matrix.node }}, ${{ matrix.suite }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        node: [22, 24]
-        # The noninterference properties are three quarters of the test time; they run as their
-        # own job, all parts together, so their tallies are checked (packages/cli/test/noninterference/tallies.ts).
-        suite: [rest, properties]
+        include:
+          # Differences between Node versions show up on Linux; differences between systems do
+          # not depend on the Node version. So Ubuntu runs Node 22 and 24, Windows and macOS
+          # Node 24 alone.
+          - { os: ubuntu-latest, node: 22, suite: rest }
+          - { os: ubuntu-latest, node: 24, suite: rest }
+          - { os: windows-latest, node: 24, suite: rest }
+          - { os: macos-latest, node: 24, suite: rest }
+          # The noninterference properties are three quarters of the test time; they run as
+          # their own jobs, every part of a property in the same job, so its tallies are checked
+          # (packages/cli/test/noninterference/tallies.ts).
+          - os: ubuntu-latest
+            node: 22
+            suite: properties
+            files: packages/cli/test/noninterference-
+          - os: ubuntu-latest
+            node: 24
+            suite: properties
+            files: packages/cli/test/noninterference-
+          # On Windows the store's tests take 4 to 8 times as long as on Linux, so on Windows
+          # and macOS the properties are split into three jobs, by property.
+          - os: windows-latest
+            node: 24
+            suite: unseen
+            files: packages/cli/test/noninterference-unseen-
+          - os: windows-latest
+            node: 24
+            suite: gm
+            files: packages/cli/test/noninterference-gm-
+          - os: windows-latest
+            node: 24
+            suite: direct
+            files: packages/cli/test/noninterference-direct- packages/cli/test/noninterference-tallies packages/cli/test/noninterference-stale-run
+          - os: macos-latest
+            node: 24
+            suite: unseen
+            files: packages/cli/test/noninterference-unseen-
+          - os: macos-latest
+            node: 24
+            suite: gm
+            files: packages/cli/test/noninterference-gm-
+          - os: macos-latest
+            node: 24
+            suite: direct
+            files: packages/cli/test/noninterference-direct- packages/cli/test/noninterference-tallies packages/cli/test/noninterference-stale-run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,5 +117,5 @@ jobs:
       - run: pnpm build
       - if: matrix.suite == 'rest'
         run: pnpm exec vitest run --exclude 'packages/cli/test/noninterference-*.test.ts'
-      - if: matrix.suite == 'properties'
-        run: pnpm exec vitest run packages/cli/test/noninterference-
+      - if: matrix.suite != 'rest'
+        run: pnpm exec vitest run ${{ matrix.files }}

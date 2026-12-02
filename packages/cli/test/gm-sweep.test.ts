@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { command } from "../src/commands.ts";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const dice = vi.hoisted(() => ({ n: 1 }));
 vi.mock("node:crypto", async (importOriginal) => {
@@ -726,20 +727,24 @@ describe("every --gm and --gm-reply command, as twins: no player view tells it w
     return plain;
   };
   for (const [name, c] of Object.entries(SWEEP))
-    it(name, async () => {
-      const a =
-        c.kind === "reply"
-          ? await play([...(c.before ?? []), c.args])
-          : await baseline();
-      const b = await play(
-        c.kind === "reply"
-          ? [...(c.before ?? []), [...c.args, c.flag ?? "--gm-reply"]]
-          : [c.args],
-      );
-      if (c.kind === "view") expect(b.wrote, "a view writes nothing").toBe(0);
-      if (c.kind === "hidden") expect(b.wrote, "it made an event").toBe(1);
-      // the clock moving for everyone parts the rolls in both; anything else between them is nothing
-      if (c.kind !== "reply") expect(a.out[0]).toContain("REROLL");
-      for (const [i, v] of a.out.entries()) expect(b.out[i]).toBe(v);
-    }, 120_000);
+    it(
+      name,
+      async () => {
+        const a =
+          c.kind === "reply"
+            ? await play([...(c.before ?? []), c.args])
+            : await baseline();
+        const b = await play(
+          c.kind === "reply"
+            ? [...(c.before ?? []), [...c.args, c.flag ?? "--gm-reply"]]
+            : [c.args],
+        );
+        if (c.kind === "view") expect(b.wrote, "a view writes nothing").toBe(0);
+        if (c.kind === "hidden") expect(b.wrote, "it made an event").toBe(1);
+        // the clock moving for everyone parts the rolls in both; anything else between them is nothing
+        if (c.kind !== "reply") expect(a.out[0]).toContain("REROLL");
+        for (const [i, v] of a.out.entries()) expect(b.out[i]).toBe(v);
+      },
+      120_000 * SLOW,
+    );
 });

@@ -59,6 +59,7 @@ import {
 import fc from "fast-check";
 import { beforeEach, describe, expect, it } from "vitest";
 import { bardoInAfter, cleanup, copyExample, lines } from "../helpers.ts";
+import { SLOW } from "../slow.ts";
 import { dice } from "./dice.ts";
 import { recordTally, type TallyName, tallyFolder } from "./tallies.ts";
 
@@ -2090,10 +2091,11 @@ const EXAMPLES: [{ step: Step; hidden: GmChange[] }[]][] = [
 /**
  * How long a part of a property may take: each of its plays at three times the longest one takes
  * beside the other test files under pnpm check, so a hang fails within minutes, a busy machine
- * does not, and more runs get more time (review m10-fixes-8 P3-4, perf-log P2-2).
+ * does not, and more runs get more time (review m10-fixes-8 P3-4, perf-log P2-2). Times SLOW on
+ * a slower platform.
  */
 const budget = (plays: number, perPlay: number) =>
-  Math.max(5 * 60_000, plays * perPlay);
+  Math.max(5 * 60_000, plays * perPlay) * SLOW;
 /**
  * Three times the longest a play took under pnpm check (perf-log): some 16 s for the --gm twins
  * and the direct ones, some 46 s for the unseen-detail twins (twice what they took at load 35).
