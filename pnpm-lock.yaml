@@ -57,9 +57,6 @@ importers:
       '@noble/hashes':
         specifier: 2.4.0
         version: 2.4.0
-      effect:
-        specifier: 4.1.4
-        version: 4.1.4
 
   tools/playtest:
     devDependencies:
