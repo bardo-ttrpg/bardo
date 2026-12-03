@@ -82,6 +82,21 @@ describe("the standalone bardo", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
+  it("makes the tag's release the way publish-mcp.yml does, so either may make it first", () => {
+    const make = [
+      'gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \\',
+      '|| gh release create "$GITHUB_REF_NAME" --verify-tag --title "Bardo ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md." \\',
+      '|| gh release view "$GITHUB_REF_NAME" >/dev/null',
+    ];
+    const MCP = read("../../../.github/workflows/publish-mcp.yml");
+    for (const yml of [WORKFLOW, MCP]) {
+      const at = make.map((s) => yml.indexOf(s));
+      expect(at.every((i) => i >= 0)).toBe(true);
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+      expect(yml.indexOf("gh release upload")).toBeGreaterThan(at[2] ?? -1);
+    }
+  });
+
   it("pins every action to a commit SHA, the one CI uses where CI uses it", () => {
     for (const [action, ref] of pins(WORKFLOW)) {
       expect(ref, action).toMatch(/^[0-9a-f]{40}$/);
