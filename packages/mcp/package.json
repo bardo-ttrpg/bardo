@@ -1,0 +1,46 @@
+{
+  "name": "@bardo-ttrpg/mcp",
+  "version": "1.0.2",
+  "description": "Bardo as an MCP server: play a tabletop RPG with Bardo from Claude Desktop and any app that runs local MCP servers.",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://bardo.gg",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bardo-ttrpg/bardo-cli.git",
+    "directory": "packages/mcp"
+  },
+  "mcpName": "io.github.bardo-ttrpg/bardo",
+  "bin": {
+    "bardo-mcp": "./dist/bardo-mcp.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "prepack": "node scripts/prepack.ts",
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json",
+    "pack:mcpb": "node scripts/pack-mcpb.ts"
+  },
+  "dependencies": {
+    "@bardo-ttrpg/cli": "workspace:*"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "2.1.2",
+    "@bardo/core": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "24.19.2",
+    "fast-check": "4.10.2",
+    "tsdown": "0.23.7",
+    "zod": "4.6.7"
+  }
+}

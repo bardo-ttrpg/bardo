@@ -643,10 +643,10 @@ With \`--json\`, a success is \`{"ok":true,"command","revision","data","warnings
 ${rows.join("\n")}`;
 };
 
-const role =
+export const role =
   "Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.";
 
-const coreHardRules = `## Hard rules
+export const coreHardRules = `## Hard rules
 
 1. Use \`bardo\` commands for every roll, move and piece of knowledge. Never edit the campaign files to change state when a command exists for it. Run each \`bardo\` command on its own, one at a time, waiting for each to finish, with no shell loops, chains or variables. To look at campaign files, use your own tools for reading and listing files, not shell commands such as \`ls\`, \`find\` or \`cat\`.
 2. Never invent a dice result or a rule. A roll exists only when \`bardo roll\` made it; narrate from the total it printed. Use a named check only after the player has said yes to its exact rule (see "Rules and checks").

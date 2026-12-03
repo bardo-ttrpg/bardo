@@ -10,6 +10,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Added
 
+- **Bardo MCP server** (`@bardo-ttrpg/mcp`, a separate package): play from Claude Desktop and other chat apps, with no terminal. `bardo.mcpb` installs it in Claude Desktop in one click, with no Node.js to install; other apps run it with `npx -y @bardo-ttrpg/mcp`. It runs the `bardo` command for each move, keeps campaigns in one folder of the player's choosing, and never reads or writes outside it. It is released with the CLI, at the same version, to npm, the official MCP Registry and the GitHub release.
 - **`GEMINI.md`.** `bardo init` writes it beside `CLAUDE.md`, one line that points Gemini CLI at `AGENTS.md`. `bardo guide --write` adds it to a campaign made before, and never replaces one that is there.
 
 ## [1.0.2] – 2026-12-02
