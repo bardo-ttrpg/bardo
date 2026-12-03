@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bardo",
+  "version": "1.0.2",
+  "description": "Be a tabletop RPG Game Master with the Bardo CLI: rules, fair dice, secrets, knowledge and a living world, in plain files. Needs the bardo command (npm i -g @bardo-ttrpg/cli).",
+  "author": {
+    "name": "Bardo",
+    "email": "hello@bardo.gg",
+    "url": "https://bardo.gg"
+  },
+  "homepage": "https://bardo.gg",
+  "repository": "https://github.com/bardo-ttrpg/bardo-cli",
+  "license": "MIT",
+  "keywords": ["ttrpg", "tabletop-rpg", "game-master", "dice"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Bardo",
+        "shortDescription": "Tabletop RPG Game Master",
+        "developerName": "Bardo",
+        "websiteURL": "https://bardo.gg",
+        "logo": "./assets/icon.png",
+        "composerIcon": "./assets/icon.png"
+      }
+    }
+  }
+}

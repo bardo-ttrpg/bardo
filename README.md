@@ -270,6 +270,19 @@ Start your agent in the campaign folder and ask it to run the game. Bardo follow
 
 The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/bardo-ttrpg/bardo-cli/tree/main/skills/bardo-gm), in the repository and in the npm package. Install it with `npx skills add bardo-ttrpg/bardo-cli --skill bardo-gm`, or copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`), if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
 
+### Install the skill in your agent
+
+The skill and the `bardo` command are separate: install `bardo` first (see [Install](#install)), then the skill in the agent you use.
+
+| Agent                                                                                                  | Install the `bardo-gm` skill                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code                                                                                            | `/plugin install bardo --marketplace bardo-ttrpg/bardo-cli` (Claude Code 2.1.275 or later; before that, `/plugin marketplace add bardo-ttrpg/bardo-cli`, then `/plugin install bardo@bardo-ttrpg`) |
+| Codex                                                                                                  | `codex plugin marketplace add bardo-ttrpg/bardo-cli`, then install **Bardo** from the plugin list                                                                                                  |
+| GitHub Copilot CLI                                                                                     | `copilot plugin marketplace add bardo-ttrpg/bardo-cli`, then `copilot plugin install bardo@bardo-ttrpg`                                                                                            |
+| Gemini CLI                                                                                             | `gemini extensions install https://github.com/bardo-ttrpg/bardo-cli`                                                                                                                               |
+| Antigravity CLI                                                                                        | `agy plugin install https://github.com/bardo-ttrpg/bardo-cli`                                                                                                                                      |
+| Any other agent that reads skills (Cursor, OpenCode, Amp, Goose, Cline, Windsurf, Kiro, Warp and more) | `npx skills add bardo-ttrpg/bardo-cli --skill bardo-gm`                                                                                                                                            |
+
 **A campaign from someone else can configure your agent.** Your agent, not Bardo, loads the agent files in the folder you start it in: instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), settings whose hooks run commands (`.claude/settings.json`), MCP servers (`.mcp.json`) and other agent settings (`.codex/`, `.gemini/`, `opencode.json`). Bardo writes its own `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, but a shared campaign can hold anything. Open a shared campaign only if it comes from someone you trust, or check those files first.
 
 ## Session zero and quests
