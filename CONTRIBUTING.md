@@ -74,7 +74,7 @@ Use a branch per change and small commits that name their files (never `git add 
 
 `.github/workflows/publish.yml` publishes `@bardo-ttrpg/cli` when a tag `v<version>` is pushed. It refuses a tag that is not the version in `packages/cli/package.json`, runs `pnpm check`, then runs `pnpm publish`. It holds no npm token: npm trusted publishing gives it a short-lived one, and npm adds provenance, which needs the repository to be public.
 
-1. Set the version in `packages/cli/package.json`, move the CHANGELOG's notes under it, and merge to `main`.
+1. Set the version in `packages/cli/package.json` and in the agent plugin manifests (`plugin.json`, `.claude-plugin/plugin.json`, `gemini-extension.json`; `distribution.test.ts` fails until they match), move the CHANGELOG's notes under it, and merge to `main`.
 2. Tag that commit `v<version>` and push the tag. The workflow refuses a tag whose commit is not on `main`.
 
 If the workflow fails before its publish step, nothing was published: fix the cause and re-run the job. A tag is never moved or reused once pushed; if the fix needs a new commit, release it as the next version.
