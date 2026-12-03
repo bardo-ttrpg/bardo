@@ -18,10 +18,13 @@ import { afterAll, describe, expect, it } from "vitest";
 import { openStore } from "../src/store.ts";
 import {
   agentsGuide,
+  guideAll,
   guideBody,
+  guideTopic,
   NOTES_HEADING,
   readGuideFile,
   skillGuide,
+  TOPICS,
 } from "../src/templates/guide.ts";
 import {
   bardoBin,
@@ -29,8 +32,10 @@ import {
   cleanup,
   copyExample,
   copyShippedExample,
+  ENTRY,
   hasBin,
   snapshot,
+  spawnBounded,
   tempDir,
 } from "./helpers.ts";
 
@@ -81,47 +86,79 @@ describe("the guide, by modules", () => {
       "## No combat rules",
     ])
       expect(g).not.toContain(c);
-    for (const m of MODULES)
-      for (const code of m.errors) expect(g).not.toContain(`| \`${code}\` |`);
+    for (const m of MODULES) {
+      for (const code of m.errors) expect(g).not.toContain(`\`${code}\``);
+      expect(g).not.toContain(`| \`${m.id}\` |`);
+    }
     expect(g).toContain("## Modules");
-    expect(g).toContain("| `MODULE_OFF` |");
+    // the error and command tables are in bardo guide errors and commands
+    const errors = guideTopic("errors", []) ?? "";
+    expect(errors).toContain("| `MODULE_OFF` |");
     // review m7 P3-4: the undo row names no fight, and BAD_ROUTINE, which core's check
     // reports for any NPC file, stays in the table
-    expect(g).toContain(
+    expect(guideTopic("commands", [])).toContain(
       "| `bardo undo` | Restores the files, the clock, the schedule and how long conditions last",
     );
-    expect(agentsGuide("Core", ["combat"])).toContain(
+    expect(guideTopic("commands", ["combat"])).toContain(
       "the clock, the fight, the schedule and how long conditions last",
     );
-    expect(g).toContain("| `BAD_ROUTINE` |");
+    expect(errors).toContain("| `BAD_ROUTINE` |");
   });
   it("each module's commands, sections and errors appear exactly when it is on", () => {
     for (const id of MODULE_IDS) {
+      // AGENTS.md lists the module's topic, whose row alone may name its commands
       const g = agentsGuide("X", [id]);
+      for (const m of MODULES)
+        expect(g.includes(`| \`${m.id}\` |`), `${id}: ${m.id}`).toBe(
+          m.id === id,
+        );
       for (const { module, command } of MODULE_COMMANDS)
-        expect(mentions(g, command, module) > 0, `${id}: ${command}`).toBe(
+        if (module !== id)
+          expect(mentions(g, command, module), `${id}: ${command}`).toBe(0);
+      // --all holds what it held before: each module's commands and errors exactly when on
+      const all = guideAll("X", [id]);
+      for (const { module, command } of MODULE_COMMANDS)
+        expect(mentions(all, command, module) > 0, `${id}: ${command}`).toBe(
           module === id,
         );
       for (const m of MODULES)
         for (const code of m.errors)
-          expect(g.includes(`| \`${code}\` |`), `${id}: ${code}`).toBe(
+          expect(all.includes(`| \`${code}\` |`), `${id}: ${code}`).toBe(
             m.id === id,
           );
+      // its topic prints, with no off note when on and with one when off
+      expect(guideTopic(id, [id])).not.toMatch(/module is off/);
+      expect(guideTopic(id, [])).toContain(
+        `module is off in this campaign. Switch it on only with the player's yes: \`bardo module on ${id}\`.`,
+      );
     }
-    expect(agentsGuide("X", ["combat"])).toMatch(
+    expect(guideAll("X", ["combat"])).toMatch(
       /`quest deadline`, `set`, `give`, `table roll`, `thread close` and `reopen`, `clue found`, `advance`, `equip` and `unequip`, `fight`, and `counter` changes/,
     );
-    expect(agentsGuide("X", ["world"])).toMatch(
+    expect(guideAll("X", ["world"])).toMatch(
       // M14: an exit is building, and core
       /Building stays open: `add`, `exit`, `name`, `world`, `rules`/,
     );
   });
-  it("the repo skill stays the full guide, with every module", () => {
+  it("the skill's topic table names every topic, and each prints outside a campaign", async () => {
     const skill = skillGuide();
-    for (const { command } of MODULE_COMMANDS) expect(skill).toContain(command);
-    for (const h of ["## Fights", "## The world", "## Calendar", "## Modules"])
-      expect(skill).toContain(h);
+    for (const id of TOPICS) expect(skill).toContain(`| \`${id}\` |`);
     expect(skill).not.toContain("<!-- bardo:guide");
+    const root = tempDir();
+    made.push(root);
+    const { BARDO_CAMPAIGN: _, ...env } = process.env;
+    for (const id of ["world", "rolls"]) {
+      const r = spawnBounded(process.execPath, [ENTRY, "guide", id], {
+        cwd: root,
+        env,
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(`${r.stdout.trimEnd()}\n`).toBe(guideTopic(id, MODULE_IDS));
+    }
+    // a campaign named and not there is still refused
+    expect(
+      (await bardoIn(join(root, "none"), "guide", "rolls")).stderr,
+    ).toMatch(/NO_CAMPAIGN/);
   });
 });
 
@@ -354,12 +391,16 @@ describe("AGENTS.md follows the modules", () => {
     const shown = await bardoIn(dir, "guide", "--json");
     expect(shown.json).toMatchObject({
       ok: true,
-      data: { modulesOn: ["world"], guideText: agentsGuide("Core", ["world"]) },
+      data: {
+        modulesOn: ["world"],
+        guideTopic: null,
+        guideText: agentsGuide("Core", ["world"]),
+      },
     });
     expect((await bardoIn(dir, "guide", "--write")).stdout).toMatch(
       /Unchanged/,
     );
-    const edited = `${guideOf(dir).replace("## Quests", "## Quests!")}\nNotes.\n`;
+    const edited = `${guideOf(dir).replace("## Story", "## Story!")}\nNotes.\n`;
     writeFileSync(join(dir, "AGENTS.md"), edited);
     const refused = await bardoIn(dir, "guide", "--write", "--json");
     expect(refused.json).toMatchObject({
@@ -383,7 +424,7 @@ describe("AGENTS.md follows the modules", () => {
       readFileSync(join(dir, `.bardo/guide-before-force-${seq}.md`), "utf8"),
     ).toBe(edited);
     // a second forced write keeps its own copy: the first one stays
-    const again = guideOf(dir).replace("## Quests", "## Quests?");
+    const again = guideOf(dir).replace("## Story", "## Story?");
     writeFileSync(join(dir, "AGENTS.md"), again);
     const second = await bardoIn(dir, "guide", "--write", "--force", "--json");
     const seq2 = second.json?.revision as number;
@@ -422,7 +463,7 @@ describe("AGENTS.md follows the modules", () => {
 });
 
 describe("the guide (M7: set and give)", () => {
-  const g = agentsGuide("X", []);
+  const g = guideAll("X", []);
   const at = g.indexOf("## Facts and things");
   const s = g.slice(at, g.indexOf("\n## ", at + 3));
   it("says when to use set, record and learn, and give for anything that changes hands", () => {

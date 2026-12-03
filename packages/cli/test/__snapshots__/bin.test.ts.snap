@@ -19,7 +19,7 @@ GLOBAL FLAGS
   --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
 
 SUBCOMMANDS
-  init         Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md and the folders
+  init         Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md, GEMINI.md and the folders
   brief        Your brief: limits, now, the fight, the last recap, quests, threads and what happened, capped in words; --gm adds what the party does not know
   search       Search what the view may see: entities, history, knowledge, quests, threads, clues, tables and rules
   setup        Session zero: the next setup question to ask the player; --all lists every question and answer
@@ -28,7 +28,7 @@ SUBCOMMANDS
   resume       End a safety stop: the game goes on
   session      Play sessions: the numbered sessions and their recaps; start, draft, end
   module       The modules: which are on, and what each is good for; on|off <id>... switches them
-  guide        This campaign's guide (AGENTS.md) for the core and the modules that are on; --write writes it again
+  guide        This campaign's guide (AGENTS.md): the core; bardo guide <topic> one part of the rest, --all everything; --write writes AGENTS.md again
   quest        Quests: what the story drives toward; add, step, clue, deadline, close, list, show
   thread       Threads: open questions, promises and foreshadowing; add, close, reopen, list, show
   clue         Clues: what the party found and what it points to (--gm: every clue and its link); add, found

@@ -4,8 +4,9 @@
 // same check again, is a re-roll.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { MODULE_IDS } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
-import { agentsGuide } from "../src/templates/guide.ts";
+import { guideAll } from "../src/templates/guide.ts";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
 
 const made: string[] = [];
@@ -414,7 +415,7 @@ describe("a check's condition lines never tell of a change the view did not see 
 });
 
 describe("the guide says how to put a party's belief right (P2-A)", () => {
-  const g = agentsGuide("X");
+  const g = guideAll("X", MODULE_IDS);
   it("names the arrival rule, condition in front of them, and learn --condition", () => {
     // review m9-fixes-2: meetings are symmetric, and a condition change reads alike whatever the truth was
     expect(g).toMatch(
@@ -720,7 +721,7 @@ describe("an NPC-on-NPC check the party stands beside shows in their history (P3
 
 describe("the guide on what the next seen change gives away (P3)", () => {
   it("says it, and how to avoid it", () => {
-    const g = agentsGuide("X");
+    const g = guideAll("X", MODULE_IDS);
     expect(g).toMatch(/the next change the party sees shows the true value/);
     expect(g).toMatch(/teach it first as something they notice/);
     expect(g).toMatch(/names that command, the same whatever it did/);

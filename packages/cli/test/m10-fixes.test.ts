@@ -432,7 +432,8 @@ describe("P2-3: the recap leak check", () => {
 describe("the OpenCode run: a lie Bardo can see", () => {
   it("the guide's example, end to end, lists the misconception for the GM alone", async () => {
     const dir = example();
-    const guide = readFileSync(join(dir, "AGENTS.md"), "utf8");
+    // the example is in bardo guide people
+    const guide = (await bardoIn(dir, "guide", "people")).stdout;
     const steps = [
       ["set", "old-mill", "occupied=yes", "--gm"],
       [

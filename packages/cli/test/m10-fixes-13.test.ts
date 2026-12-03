@@ -470,7 +470,7 @@ describe("P3-1: the put-back rule reads a thing a party character carries as the
 
 describe("P3-2: the guide says what the round rule keeps, and when a carried thing leaves a fight", () => {
   it("the party's count follows what they saw, and can be a round off after leaves and joins they did not see", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "their round goes up when what they saw tells them a new one began (they see the turn pass into a new round, or come back to find it with someone earlier in the order than the last turn they saw). After leaves and joins again that they did not see, their count can differ from the fight's own by a round, ahead or behind: that is what they saw, not a fault.",
     );
@@ -478,7 +478,7 @@ describe("P3-2: the guide says what the round rule keeps, and when a carried thi
     expect(guide).not.toContain("as they saw it then");
   });
   it("a carried thing leaves a fight when no one in it carries it and it is at no place where someone in it stands", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "a thing is no longer at a place where someone in the fight stands, nor carried by someone in it: someone outside the fight carries it away or is given it elsewhere, the one carrying it leaves the fight while standing elsewhere, or the last one in the fight where it lies walks off;",
     );
@@ -530,7 +530,7 @@ describe("P3-2: the guide says what the round rule keeps, and when a carried thi
 
 describe("P2-1: the guide says how a roll names its target", () => {
   it("about <name> only where they are perceived as the roll is made (m10-fixes-14)", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "its line reads `about <name>` only in the views of characters who perceive them as you roll",
     );

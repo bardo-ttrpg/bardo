@@ -587,14 +587,14 @@ describe("P3-4: a guide an older Bardo wrote is stale, and check --fix or guide 
   ])
     it(`${repair.join(" ")} repairs it, keeping Your notes`, async () => {
       const dir = madeWithMain();
-      expect(M7_GUIDE).not.toContain("## Tables");
+      expect(M7_GUIDE).not.toContain("## More on each subject");
       expect(await stale(dir)).toMatchObject([
         { message: expect.stringContaining("older Bardo") },
       ]);
       const r = await bardoIn(dir, ...repair);
       expect(r.code, r.stdout).toBe(0);
       const now = readFileSync(join(dir, "AGENTS.md"), "utf8");
-      expect(now).toContain("## Tables");
+      expect(now).toContain("## More on each subject");
       expect(now).toContain(NOTES);
       expect(await stale(dir)).toEqual([]);
     });
@@ -602,8 +602,9 @@ describe("P3-4: a guide an older Bardo wrote is stale, and check --fix or guide 
     const dir = madeWithMain();
     expect((await bardoIn(dir, "module", "on", "oracle")).code).toBe(0);
     const now = readFileSync(join(dir, "AGENTS.md"), "utf8");
-    expect(now).toContain("## Tables");
-    expect(now).toContain("## The oracle");
+    expect(now).toContain("## More on each subject");
+    // the oracle's topic, in the topic table
+    expect(now).toContain("| `oracle` |");
     expect(now).toContain(NOTES);
   });
   it("the guide this Bardo wrote is not stale", async () => {

@@ -4,6 +4,14 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Changed
+
+- **A short guide, and the rest by topic.** `AGENTS.md` and the `bardo-gm` skill held the whole guide, about 90 KB even with no module on, more than some agents load (Codex reads 32 KiB of instruction files). They now hold the core an agent needs every turn, under 16 KiB with every module on, and a table of topics. `bardo guide <topic>` prints one (`bardo guide rolls`, `bardo guide combat`; a module's topic says when the module is off), and `bardo guide --all` prints the whole guide. No rule was dropped: the rest moved into the topics word for word. Run `bardo guide --write` (or `bardo check --fix`) in a campaign to write its `AGENTS.md` again; your notes are kept.
+
+### Added
+
+- **`GEMINI.md`.** `bardo init` writes it beside `CLAUDE.md`, one line that points Gemini CLI at `AGENTS.md`. `bardo guide --write` adds it to a campaign made before, and never replaces one that is there.
+
 ## [1.0.2] – 2026-12-02
 
 ### Fixed

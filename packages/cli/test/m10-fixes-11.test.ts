@@ -251,7 +251,7 @@ describe("P1-1: the reason given with --force on a roll is always the GM's note"
     );
   });
   it("the guide says a forced roll's reason is the GM's, whoever the target is", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       'unless `--force --reason "<why>"`. The reason of any forced roll or check is yours, whoever it is about: no player view shows it, and those who see the roll read `[forced]`',
     );
@@ -586,7 +586,7 @@ describe("P2-1: a duration in rounds ends when its holder stops taking part in t
     expect(await text(dir, "scene", "--as", "wren")).toBe(scene);
   }, 60_000);
   it("the guide says so", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "A duration in rounds belongs to the fight: it ends with its rounds, with the fight, or in the event that takes its holder out of it (a person leaves the fight or is defeated; a thing is no longer at a place where someone in the fight stands, nor carried by someone in it: someone outside the fight carries it away or is given it elsewhere, the one carrying it leaves the fight while standing elsewhere, or the last one in the fight where it lies walks off; no one in the fight stands at a place any more), which says so to those who see the holder.",
     );
@@ -595,7 +595,7 @@ describe("P2-1: a duration in rounds ends when its holder stops taking part in t
 
 describe("the guide says the round rule", () => {
   it("a view's round goes up when it can tell a new one began", async () => {
-    expect(await text(example(), "guide")).toContain(
+    expect(await text(example(), "guide", "--all")).toContain(
       "their round goes up when what they saw tells them a new one began (they see the turn pass into a new round, or come back to find it with someone earlier in the order than the last turn they saw). After leaves and joins again that they did not see, their count can differ from the fight's own by a round, ahead or behind: that is what they saw, not a fault. A line they read keeps the count it had",
     );
   });
@@ -732,7 +732,7 @@ describe("P3-2: time advance --reason is the GM's note", () => {
       expect(await last(dir, ...v)).not.toMatch(/fire/);
   });
   it("the guide says the agent narrates the time and its reason is its own note", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "The reason is for you alone: no player view shows it, and every one reads `Time passed: <span>, to <clock>`, so narrate the time passing yourself.",
     );
@@ -741,7 +741,7 @@ describe("P3-2: time advance --reason is the GM's note", () => {
 
 describe("P3-3: the guide says a fight's notes are public, and calls a hidden reason plainly", () => {
   it("fight turn --note and fight end --note are seen by everyone who sees the fight", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       '`fight turn --note "<what happened>"` and `fight end --note` are not yours alone: everyone who sees the fight reads them, so write only what they saw happen.',
     );

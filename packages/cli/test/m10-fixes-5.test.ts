@@ -154,7 +154,7 @@ describe("P2-1: undo of an event the party's view does not show reads as undo of
       expect(await refusal(HIDDEN[name] ?? []), name).toEqual(gm);
   });
   it("the guide says undo of any event the party does not see names nothing", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "`bardo undo` of an event the party's view does not show (any `--gm` command, a secret quest's, an `add`, a `set --secret`, a clue not yet found) names no command, file or roll",
     );
@@ -297,7 +297,7 @@ describe("P2-2: a told time counts in a view only while it is that view's latest
 
 describe("P2-2: the guide says how the party's view combines told times", () => {
   it("names the newest news any of them has", async () => {
-    expect(await text(example(), "guide")).toContain(
+    expect(await text(example(), "guide", "--all")).toContain(
       "A view of several characters (the party's) takes the newest news any of them has: a time told to one counts there, and its end comes there, only while nothing newer reached another",
     );
   });
@@ -333,6 +333,8 @@ describe("P3-1: the store guard's refusal says it is Bardo's fault", () => {
     expect(r.stdout + r.stderr).toContain("bardo check");
   });
   it("the guide names INTERNAL_STATE", async () => {
-    expect(await text(example(), "guide")).toContain("`INTERNAL_STATE`");
+    expect(await text(example(), "guide", "--all")).toContain(
+      "`INTERNAL_STATE`",
+    );
   });
 });

@@ -1,8 +1,9 @@
 // The second m11 fix review's smaller findings, each pinned.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { MODULE_IDS } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
-import { skillGuide } from "../src/templates/guide.ts";
+import { guideTopic } from "../src/templates/guide.ts";
 import {
   bardoIn,
   cleanup,
@@ -89,7 +90,7 @@ describe("review m11-fixes-1", () => {
   });
 
   it("P3-5: the guide calls NOT_A_MEMBER the GM's own refusal", () => {
-    expect(skillGuide()).toMatch(
+    expect(guideTopic("factions", MODULE_IDS)).toMatch(
       /- Membership: [^\n]*`NOT_A_MEMBER`[^\n]*never show[^\n]*player/,
     );
   });

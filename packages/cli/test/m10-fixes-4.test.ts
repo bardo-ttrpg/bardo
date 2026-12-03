@@ -181,7 +181,7 @@ describe("P2-1: the recap check is the previous round's: a pair of everyday word
   });
 
   it("the guide says a short restatement passes, and no longer counts pairs", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "a paraphrase passes it, and so does a short restatement, fewer than 4 words in a row of yours",
     );
@@ -265,7 +265,7 @@ describe("P2-2: a secret quest's events part no roll in a party view", () => {
     });
 
   it("the guide counts a secret quest's commands among the hidden events undo names nothing of", async () => {
-    expect(await text(example(), "guide")).toContain(
+    expect(await text(example(), "guide", "--all")).toContain(
       "of an event the party's view does not show (any `--gm` command, a secret quest's,",
     );
   });
@@ -450,7 +450,7 @@ describe("P3-2: the learner's views show the time learn --condition told them", 
 
 describe("the guide says what this round changed", () => {
   it("names the told limits, the time left the learner sees, and --cancel --gm", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "how long it has left, which their views then show.",
     );

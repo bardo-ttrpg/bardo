@@ -116,7 +116,11 @@ describe("the players module", () => {
     expect(
       JSON.parse(readFileSync(join(dir, "bardo.json"), "utf8")).modules,
     ).toContain("players");
+    // AGENTS.md lists the players topic, and bardo guide players prints it
     expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toContain(
+      "| `players` |",
+    );
+    expect((await bardoIn(dir, "guide", "players")).stdout).toContain(
       "## Several players",
     );
     expect((await bardoIn(dir, "undo")).code).toBe(0);

@@ -338,7 +338,7 @@ describe("P2-3: fight join is an arrival, refused NOT_HERE as fight start is", (
     expect(await text(dir, "fight")).toContain("Order: Wren, Hollis, Tamsin");
   });
   it("the guide says so", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "A newcomer joins where someone still in the fight stands, or `fight join` refuses `NOT_HERE` as `fight start` does",
     );
@@ -532,7 +532,7 @@ describe("P3-1: a separate roll can say so where the party sees it", () => {
     expect(await text(dir, "history", "--gm")).not.toContain("Sister Ide");
   });
   it("the guide says how, and its hand-damage advice works between NPCs", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "When it is a separate roll (a second attack, on someone else), say so where the party sees it",
     );
@@ -720,7 +720,7 @@ describe("decision 2: someone seen leaving or arriving on a journey that ran the
 
 describe("the guide says both decisions", () => {
   it("rounds belong to the fight, and a seen journey announces its time", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "when its holder stops taking part in it (a person leaves with `fight leave` or is defeated, a thing no longer at a place where someone in the fight stands, nor carried by anyone in it, a place no one in the fight stands at any more), every condition lasting rounds it holds ends in that same event",
     );

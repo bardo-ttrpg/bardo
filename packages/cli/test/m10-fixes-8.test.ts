@@ -255,7 +255,7 @@ describe("P1-2: a fight no party member is in or stands at reads as no fight", (
     expect(r.stdout + r.stderr).toContain("No fight is running.");
   });
   it("the guide says never to show those refusals", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "A fight none of the party is in or stands at is no fight in their views",
     );
@@ -431,7 +431,7 @@ describe("P2-2: an NPC's plain roll written before who saw it was recorded", () 
     expect(warned(await ok(dir, "check", "--gm"))).toBe(true);
   });
   it("the guide says a roll in front of the party is keyed on what they see", async () => {
-    expect(await text(example(), "guide")).toContain(
+    expect(await text(example(), "guide", "--all")).toContain(
       "their views key it on who rolled, the check or the dice and the sides, never on your `--reason`",
     );
   });
@@ -439,7 +439,7 @@ describe("P2-2: an NPC's plain roll written before who saw it was recorded", () 
 
 describe("P3-1: the guide says hand damage to an NPC parts nothing for the party", () => {
   it("in the combat section, with what to do instead", async () => {
-    expect(await text(example(), "guide")).toContain(
+    expect(await text(example(), "guide", "--all")).toContain(
       'Damage applied by hand to an NPC (`bardo counter`) is invisible to the party, so the same check made again reads as a re-roll to them: prefer a rule\'s effects, or `bardo record` what the hit did before the next check, or give the next check a `--label` the party sees (`--label "second exchange"`). A new `--reason` is not enough for a check between NPCs: the party never sees your reason.',
     );
   });
@@ -569,7 +569,7 @@ describe("P3-3: time an unseen journey spends reads as time advance to the party
     expect(await text(dir, "history")).toBe("No events yet.\n");
   });
   it("the guide says moving an NPC runs everyone's clock", async () => {
-    expect(await text(example(), "guide")).toContain(
+    expect(await text(example(), "guide", "--all")).toContain(
       "Moving or sending an NPC runs the one clock for everyone: where no party member sees it, the party's views read it exactly as `bardo time advance` of the same span (`Time passed: 20m, to …`), with what ended in front of them, and so does a round of a fight they do not see. To move someone off-screen without spending the party's time, use `move --force --reason`.",
     );
   });

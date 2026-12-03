@@ -387,7 +387,7 @@ describe("P3-3: undo in a player view names an event that view shows, as it show
 
 describe("P2-1: the guide says what in front of the party parts two rolls", () => {
   it("names the changes the party sees, and those it does not", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "What happens in front of the party does: a `bardo counter` of a party character's counter or of a thing one of them carries, a `bardo condition` where one of them is, someone setting out from or arriving where they are, what one of them learns, a public `time schedule`.",
     );
@@ -544,7 +544,7 @@ describe("P3-2: check finds the hand edit of state.json that INTERNAL_STATE's hi
     expect(await text(dir, "check")).toContain("warning STATE_EDITED");
   });
   it("the guide says what to do with INTERNAL_STATE and STATE_EDITED", async () => {
-    expect(await text(example(), "guide")).toContain(
+    expect(await text(example(), "guide", "--all")).toContain(
       "Run `bardo check`: when it warns `STATE_EDITED`, `.bardo/state.json` was edited by hand, so put back what was there (from a copy or version control); without that warning it is Bardo's fault, and tell the player to report it.",
     );
   });

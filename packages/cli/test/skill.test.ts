@@ -27,7 +27,16 @@ describe("skills/bardo-gm/SKILL.md", () => {
       /when the user asks you to be their Game Master with Bardo/,
     );
     expect(description.length).toBeLessThanOrEqual(1024);
-    expect(frontMatter.split("\n")).toHaveLength(2);
+    expect(frontMatter.split("\n").map((l) => l.split(":")[0])).toEqual([
+      "name",
+      "description",
+      "license",
+      "compatibility",
+    ]);
+  });
+  it("stays short enough to load whole: 250 lines, 3,500 words", () => {
+    expect(skill.split("\n").length).toBeLessThanOrEqual(250);
+    expect(skill.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(3500);
   });
   it("is campaign-independent: no campaign name, no campaign title", () => {
     expect(skill).not.toMatch(/Game Master guide: /);

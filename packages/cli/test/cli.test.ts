@@ -10,13 +10,13 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { LEGACY_MODULE_IDS, plan } from "@bardo/core";
+import { LEGACY_MODULE_IDS, MODULE_IDS, plan } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { openStore } from "../src/store.ts";
-import { agentsGuide, claudeGuide } from "../src/templates/guide.ts";
+import { agentsGuide, claudeGuide, guideAll } from "../src/templates/guide.ts";
 import {
   bardoIn,
   cleanup,
@@ -138,6 +138,8 @@ describe("init", () => {
     expect(g.indexOf("## Hard rules")).toBeLessThan(
       g.indexOf("## The game loop"),
     );
+    // the error table is in bardo guide errors
+    const all = guideAll("X", MODULE_IDS);
     for (const code of [
       "CHECK_NOT_APPROVED",
       "UNKNOWN_CHECK",
@@ -145,10 +147,11 @@ describe("init", () => {
       "UNDO_CONFLICT",
       "LOCK_TIMEOUT",
     ])
-      expect(g).toContain(`\`${code}\``);
-    expect(g).not.toMatch(
-      /\b(content warning|mature|violence|explicit|appropriate|family-friendly)\b/i,
-    );
+      expect(all).toContain(`\`${code}\``);
+    for (const text of [g, all])
+      expect(text).not.toMatch(
+        /\b(content warning|mature|violence|explicit|appropriate|family-friendly)\b/i,
+      );
   });
   // Owner decision 2026-11-18: the guide explains the spoiler-safe default and --gm.
   it("explains the spoiler-safe default and keeps --gm output from the player", () => {
@@ -168,20 +171,20 @@ describe("init", () => {
   });
   // Review r3 F5: the guide explains where ids come from and keeps a chosen one neutral.
   it("tells the GM that shown-as ids come from the shown-as text", () => {
-    expect(agentsGuide("X")).toMatch(
+    expect(guideAll("X", MODULE_IDS)).toMatch(
       /gets its id from the shown-as text[^\n]*ID_REVEALS_NAME/,
     );
   });
   // Review r3 F4 and r4 P2: a 1-character secret cannot be hidden, so add refuses it and check
   // reports it as an error; the guide says so.
   it("tells the GM to avoid 1-character secret values", () => {
-    expect(agentsGuide("X")).toMatch(
+    expect(guideAll("X", MODULE_IDS)).toMatch(
       /at least 2 characters[^\n]*`bardo add` refuses one[^\n]*the error `SECRET_TOO_SHORT`[^\n]*`## GM only`/,
     );
   });
   // Supervisor item 11: with dice set in bardo.json, a real agent still asked before each roll.
   it("tells the GM to roll plain rolls with the campaign's dice without asking", () => {
-    const g = agentsGuide("X");
+    const g = guideAll("X", MODULE_IDS);
     const rules = g.slice(
       g.indexOf("## Rules and dice"),
       g.indexOf("## Setting up"),

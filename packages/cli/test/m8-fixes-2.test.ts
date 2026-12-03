@@ -174,7 +174,7 @@ describe("P3-C: a hand-edited guide from an older Bardo", () => {
     const r = await ok(dir, "guide", "--write", "--force");
     expect(r.stdout + r.stderr).toContain(".bardo/guide-before-force-");
     const now = readFileSync(join(dir, "AGENTS.md"), "utf8");
-    expect(now).toContain("## Tables");
+    expect(now).toContain("## More on each subject");
     expect(now).toContain(NOTES);
     expect(
       JSON.stringify((await bardoIn(dir, "check", "--json")).json),

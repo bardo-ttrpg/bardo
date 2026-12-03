@@ -131,9 +131,10 @@ describe.skipIf(!existsSync(DIST))("scripted runs (needs pnpm build)", () => {
     );
     expect(bardoJson).toMatchObject({ bardo: 2, modules: ["world", "combat"] });
     const guide = readFileSync(join(r.runDir, "campaign/AGENTS.md"), "utf8");
-    expect(guide).toContain("## Fights");
-    expect(guide).toContain("## The world");
-    expect(guide).not.toContain("## Calendar");
+    // the topic table lists the modules that are on
+    expect(guide).toContain("| `combat` |");
+    expect(guide).toContain("| `world` |");
+    expect(guide).not.toContain("| `calendar` |");
     // a split's id is its stack's and the event that split it (review m13 P2-2)
     expect(
       readdirSync(join(r.runDir, "campaign/things")).some((f) =>

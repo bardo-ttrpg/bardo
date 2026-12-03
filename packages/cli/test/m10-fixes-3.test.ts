@@ -293,7 +293,7 @@ describe("P3-1: TOO_MANY_PENDING counts each schedule on its own", () => {
 
 describe("P3-6: the guide says when to look for a GM-only fire mid-session", () => {
   it("adds --gm-reply to every clock-moving command while a GM-only consequence is pending, fight turn's row included", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "While a GM-only consequence is pending (`bardo time schedule --list --gm` lists them), add `--gm-reply` to every `time advance`, `move`, `travel` and `fight turn`",
     );
@@ -540,7 +540,7 @@ describe("learn --condition reveals a timed condition with its time left (held-p
 
 describe("the guide says learn --condition carries the time left", () => {
   it("names the told time's end as one that ends the learner's belief", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "which teaches whether the holder has it now, and, when it ends by itself, how long it has left, which their views then show.",
     );

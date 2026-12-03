@@ -17,7 +17,12 @@ import { Argument, Command, Flag } from "effect/cli";
 import { emission } from "../boundary.ts";
 import { bardoError } from "../errors.ts";
 import { openStore } from "../store.ts";
-import { agentsGuide, claudeGuide, readme } from "../templates/guide.ts";
+import {
+  agentsGuide,
+  claudeGuide,
+  geminiGuide,
+  readme,
+} from "../templates/guide.ts";
 import {
   bardo,
   committed,
@@ -132,6 +137,7 @@ export const init = Command.make(
           ["README.md", readme(name)],
           ["AGENTS.md", agentsGuide(name, modulesOn(config))],
           ["CLAUDE.md", claudeGuide],
+          ["GEMINI.md", geminiGuide],
         ] as const) {
           if ((yield* store.readRaw(file)) !== null)
             warnings.push({
@@ -170,6 +176,7 @@ export const init = Command.make(
                   "README.md",
                   "AGENTS.md",
                   "CLAUDE.md",
+                  "GEMINI.md",
                 ],
                 folders: FOLDERS,
               },
@@ -184,6 +191,6 @@ export const init = Command.make(
     ),
 ).pipe(
   Command.withDescription(
-    "Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md and the folders",
+    "Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md, GEMINI.md and the folders",
   ),
 );

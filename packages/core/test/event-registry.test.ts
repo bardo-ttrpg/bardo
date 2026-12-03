@@ -54,6 +54,8 @@ const M14_WORDS =
 
 // The words M16 (the world moves on its own) added: its commands, the overrule mark, the world log.
 const M16_WORDS = "tick overrule overruled worldlog";
+// The words the guide topics (issue #9) added: compound keys of `bardo guide`.
+const GUIDE_TOPIC_WORDS = "guidetopic geminiwritten";
 // The words M17 (a deep world) added: each moon's phase in the date.
 const M17_WORLD_WORDS = "moons";
 
@@ -75,6 +77,7 @@ describe("protocol words", () => {
         ...M17_WORLD_WORDS.split(" "),
         ...M14_ENCOUNTERS_WORDS.split(" "),
         ...M16_WORDS.split(" "),
+        ...GUIDE_TOPIC_WORDS.split(" "),
       ].sort(),
     );
   });
