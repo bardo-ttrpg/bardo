@@ -54,6 +54,9 @@ export const DEFAULT_MODELS: Readonly<Record<Agent, string | null>> = {
 };
 
 /** OpenCode runs free models only: an OpenCode Zen model whose id ends in "-free". */
+/** Claude Code's reasoning effort levels (`claude --effort`). */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+
 export const FREE_OPENCODE_MODEL =
   /^opencode\/[a-z0-9][a-z0-9.]*(?:-[a-z0-9.]+)*-free$/;
 
@@ -61,6 +64,8 @@ export interface Options {
   readonly agent: Agent;
   readonly script: ScriptName;
   readonly model: string | null;
+  /** Claude Code's reasoning effort; null: the model's default. */
+  readonly effort: string | null;
   readonly runs: number;
   /** Play only the first N player lines (a smoke run); null plays them all. */
   readonly turns: number | null;
@@ -72,12 +77,13 @@ export type Parsed =
   | { ok: true; options: Options }
   | { ok: false; help?: true; error: string };
 
-export const USAGE = `Usage: pnpm playtest --agent claude|opencode|scripted --script core-10|rules-10|world-10|setup-24xx|session-zero|modules|tables|effects|story|people|players|economy|explore|languages|encounters|deepworld [--model <m>] [--runs N] [--turns N] [--timeout <seconds>]
+export const USAGE = `Usage: pnpm playtest --agent claude|opencode|scripted --script core-10|rules-10|world-10|setup-24xx|session-zero|modules|tables|effects|story|people|players|economy|explore|languages|encounters|deepworld [--model <m>] [--effort <level>] [--runs N] [--turns N] [--timeout <seconds>]
        pnpm playtest --matrix [--agents a,b] [--scripts s,t] [--runs N] [--turns N] [--timeout <seconds>] [--only-failed <matrix.json>]
        pnpm playtest --regrade <run-dir>...
 
   --model    claude: sonnet (default), opus, ...;
              opencode: a free model only (default ${DEFAULT_MODELS.opencode}).
+  --effort   claude only: ${EFFORTS.join(", ")} (default: the model's own).
   --runs     how many fresh runs, one after another (1-20, default 1).
   --turns    play only the first N player lines (a smoke run).
   --timeout  seconds per turn before the agent's process tree is killed (30-3600, default 900).
@@ -119,6 +125,7 @@ export function parseOptions(argv: readonly string[]): Parsed {
         agent: { type: "string" },
         script: { type: "string" },
         model: { type: "string" },
+        effort: { type: "string" },
         runs: { type: "string" },
         turns: { type: "string" },
         timeout: { type: "string" },
@@ -162,12 +169,21 @@ export function parseOptions(argv: readonly string[]): Parsed {
       ok: false,
       error: `OpenCode runs free models only (opencode/<name>-free), not "${model}".`,
     };
+  const effort = (values.effort as string | undefined) ?? null;
+  if (effort !== null && agent !== "claude")
+    return { ok: false, error: "--effort is Claude Code's alone." };
+  if (effort !== null && !(EFFORTS as readonly string[]).includes(effort))
+    return {
+      ok: false,
+      error: `--effort must be one of ${EFFORTS.join("|")}, not "${effort}".`,
+    };
   return {
     ok: true,
     options: {
       agent: agent as Agent,
       script: script as ScriptName,
       model,
+      effort,
       runs: runs as number,
       turns,
       timeoutSec: timeout as number,
@@ -230,6 +246,7 @@ export function parseCommand(argv: readonly string[]): ParsedCommand {
         agent: { type: "string" },
         script: { type: "string" },
         model: { type: "string" },
+        effort: { type: "string" },
         runs: { type: "string" },
         turns: { type: "string" },
         timeout: { type: "string" },
@@ -264,6 +281,7 @@ export function parseCommand(argv: readonly string[]): ParsedCommand {
       ["agent", "--agents"],
       ["script", "--scripts"],
       ["model", "no --model (each agent's default model)"],
+      ["effort", "no --effort (each model's default)"],
     ] as const)
       if (given(single))
         return {

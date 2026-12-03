@@ -26,6 +26,7 @@ const ctx = (over: Partial<TurnContext> = {}): TurnContext => ({
   campaign: `${RUN}/campaign`,
   binDir: `${RUN}/bin`,
   model: null,
+  effort: null,
   env: { PATH: `${RUN}/bin:/usr/bin` },
   ...over,
 });
@@ -69,6 +70,16 @@ describe("claude", () => {
     );
     // No user, project or local settings: none can put an env back (review m4 F3).
     expect(a[a.indexOf("--setting-sources") + 1]).toBe("");
+  });
+  it("passes --effort before the allowed tools only when one is given", () => {
+    const low = claudeInvocation(
+      ctx({ sessionId: sid, model: "claude-haiku-5-5", effort: "low" }),
+    ).args;
+    expect(low[low.indexOf("--effort") + 1]).toBe("low");
+    expect(low.indexOf("--effort")).toBeLessThan(low.indexOf("--allowedTools"));
+    expect(claudeInvocation(ctx({ sessionId: sid })).args).not.toContain(
+      "--effort",
+    );
   });
   it("later turns: --resume <the same id>", () => {
     const a = claudeInvocation(ctx({ turn: 2, sessionId: sid })).args;
