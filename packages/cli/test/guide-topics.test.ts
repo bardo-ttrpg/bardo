@@ -9,6 +9,7 @@ import {
   agentsGuide,
   guideAll,
   guideTopic,
+  skillGuide,
   TOPICS,
 } from "../src/templates/guide.ts";
 import { bardoIn, cleanup, tempDir } from "./helpers.ts";
@@ -47,6 +48,23 @@ describe("the guide's core and topics", () => {
     // the one reworded: the scene step's brief, in the core
     expect(agentsGuide("X", [])).toContain(
       "run `bardo brief --gm` and read it silently (it is your memory of the campaign, never the player's)",
+    );
+  });
+  it("keeps in the core what small models missed without it (Haiku playtests on PR #17)", () => {
+    const core = agentsGuide("X", MODULE_IDS);
+    for (const s of [
+      // they read every campaign file with cat on the first turn
+      "Never read the campaign's files to learn what is going on: ask Bardo.",
+      "many setups allow only plain `bardo` commands",
+      "not shell commands such as `ls`, `find` or `cat`, which such a setup refuses",
+      // they named two NPCs that shared one shown-as by their hidden names
+      "Make each `--shown-as` tell that NPC apart from the others the party can see",
+      "A command's reply is the party's view of what it did too",
+    ])
+      expect(core, s).toContain(s);
+    // the skill holds the hard rules too
+    expect(skillGuide()).toContain(
+      "many setups allow only plain `bardo` commands",
     );
   });
   it("AGENTS.md leaves Codex 16 KiB or more for the owner's notes, with every module on or none", () => {
