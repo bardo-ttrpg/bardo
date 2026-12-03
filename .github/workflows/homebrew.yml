@@ -1,0 +1,40 @@
+name: Homebrew
+
+# After a version is on npm, point bardo-ttrpg/homebrew-tap's formula at its tarball. A workflow
+# of its own, so the secret it needs stays out of Publish, which holds the npm OIDC token.
+on:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  bump:
+    name: bump the Homebrew formula
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # HOMEBREW_TAP_DEPLOY_KEY: the private half of a deploy key with write access to the tap alone
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bardo-ttrpg/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+      - name: Point Formula/bardo.rb at the tarball just published
+        env:
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          version="${TAG#v}"
+          url="https://registry.npmjs.org/@bardo-ttrpg/cli/-/cli-$version.tgz"
+          # the registry can take a minute to serve a new tarball
+          sha256=$(curl -fsSL --retry 10 --retry-delay 15 --retry-all-errors "$url" | sha256sum | cut -d " " -f 1)
+          sed -i -E "s|^  url \".*\"$|  url \"$url\"|; s|^  sha256 \"[0-9a-f]{64}\"$|  sha256 \"$sha256\"|" Formula/bardo.rb
+          grep -qF "url \"$url\"" Formula/bardo.rb
+          grep -qF "sha256 \"$sha256\"" Formula/bardo.rb
+          if git diff --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "bardo $version"
+          git push
