@@ -140,9 +140,9 @@ describe("the guide, by modules", () => {
       /Building stays open: `add`, `exit`, `name`, `world`, `rules`/,
     );
   });
-  it("the skill's topic table names every topic, and each prints outside a campaign", async () => {
+  it("the skill sends the agent to bardo guide, which prints the guide and each topic outside a campaign", async () => {
     const skill = skillGuide();
-    for (const id of TOPICS) expect(skill).toContain(`| \`${id}\` |`);
+    expect(skill).toContain("`bardo guide <topic>`");
     expect(skill).not.toContain("<!-- bardo:guide");
     const root = tempDir();
     made.push(root);
@@ -155,6 +155,13 @@ describe("the guide, by modules", () => {
       expect(r.status, r.stderr).toBe(0);
       expect(`${r.stdout.trimEnd()}\n`).toBe(guideTopic(id, MODULE_IDS));
     }
+    // bardo guide alone: the core, every topic listed
+    const core = spawnBounded(process.execPath, [ENTRY, "guide"], {
+      cwd: root,
+      env,
+    });
+    expect(core.status, core.stderr).toBe(0);
+    for (const id of TOPICS) expect(core.stdout).toContain(`| \`${id}\` |`);
     // a campaign named and not there is still refused
     expect(
       (await bardoIn(join(root, "none"), "guide", "rolls")).stderr,
