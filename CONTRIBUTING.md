@@ -74,8 +74,10 @@ Use a branch per change and small commits that name their files (never `git add 
 
 `.github/workflows/publish.yml` publishes `@bardo-ttrpg/cli` when a tag `v<version>` is pushed. It refuses a tag that is not the version in `packages/cli/package.json`, runs `pnpm check`, then runs `pnpm publish`. It holds no npm token: npm trusted publishing gives it a short-lived one, and npm adds provenance, which needs the repository to be public.
 
-1. Set the version in `packages/cli/package.json` and in the agent plugin manifests (`plugin.json`, `.claude-plugin/plugin.json`, `gemini-extension.json`; `distribution.test.ts` fails until they match), move the CHANGELOG's notes under it, and merge to `main`.
+1. Set the version in `packages/cli/package.json`, in the agent plugin manifests (`plugin.json`, `.claude-plugin/plugin.json`, `gemini-extension.json`; `distribution.test.ts` fails until they match) and in the MCP server's four files (`packages/mcp/package.json`, `server.json` twice, `mcpb/manifest.json`; `release.test.ts` fails until they match), move the CHANGELOG's notes under it, and merge to `main`.
 2. Tag that commit `v<version>` and push the tag. The workflow refuses a tag whose commit is not on `main`.
+
+The same tag runs `.github/workflows/publish-mcp.yml`, a workflow of its own so that it never holds back the CLI: it publishes `@bardo-ttrpg/mcp` to npm (trusted publishing, as above, with `publish-mcp.yml` as the trusted workflow), then to the official MCP Registry as `io.github.bardo-ttrpg/bardo` (GitHub OIDC, no secret), and attaches `bardo.mcpb` to the tag's GitHub release, making the release if there is none yet.
 
 If the workflow fails before its publish step, nothing was published: fix the cause and re-run the job. A tag is never moved or reused once pushed; if the fix needs a new commit, release it as the next version.
 
