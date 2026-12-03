@@ -1,0 +1,16 @@
+{
+  "name": "bardo-ttrpg",
+  "owner": {
+    "name": "Bardo",
+    "email": "hello@bardo.gg"
+  },
+  "description": "Bardo, a free CLI that turns your coding agent into a tabletop RPG Game Master.",
+  "plugins": [
+    {
+      "name": "bardo",
+      "source": "./",
+      "description": "Be a tabletop RPG Game Master with the Bardo CLI.",
+      "category": "games"
+    }
+  ]
+}

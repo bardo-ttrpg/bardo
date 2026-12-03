@@ -8,8 +8,12 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 - **A short guide, and the rest by topic.** `AGENTS.md` and the `bardo-gm` skill held the whole guide, about 90 KB even with no module on, more than some agents load (Codex reads 32 KiB of instruction files). They now hold the core an agent needs every turn, under 16 KiB with every module on, and a table of topics. `bardo guide <topic>` prints one (`bardo guide rolls`, `bardo guide combat`; a module's topic says when the module is off), and `bardo guide --all` prints the whole guide. No rule was dropped: the rest moved into the topics word for word. Run `bardo guide --write` (or `bardo check --fix`) in a campaign to write its `AGENTS.md` again; your notes are kept.
 
+- **The `bardo-gm` skill is a short start.** It holds the hard rules and the first steps (3.7 KB), and runs `bardo guide` for the rest, which prints the campaign's own guide: its modules and the owner's notes. In a campaign whose `AGENTS.md` the agent has already loaded, it reads nothing more, so the guide is no longer loaded twice.
+- **Two rules in the game loop.** Rolling again after an undo is a re-roll (Bardo marks it `REROLL`), and while a check is still a draft, a player who wants to roll now gets a plain roll with the campaign's dice.
+
 ### Added
 
+- **The skill in more agents.** The repository is now a plugin for Codex, GitHub Copilot CLI, Cursor, Gemini CLI and Antigravity CLI as well as Claude Code, and the README gives each one's install line. Any other agent that reads skills installs it with `npx skills add bardo-ttrpg/bardo-cli --skill bardo-gm`. `docs/distribution.md` lists every place Bardo is listed and what each takes.
 - **Bardo MCP server** (`@bardo-ttrpg/mcp`, a separate package): play from Claude Desktop and other chat apps, with no terminal. `bardo.mcpb` installs it in Claude Desktop in one click, with no Node.js to install; other apps run it with `npx -y @bardo-ttrpg/mcp`. It runs the `bardo` command for each move, keeps campaigns in one folder of the player's choosing, and never reads or writes outside it. It is released with the CLI, at the same version, to npm, the official MCP Registry and the GitHub release.
 - **`GEMINI.md`.** `bardo init` writes it beside `CLAUDE.md`, one line that points Gemini CLI at `AGENTS.md`. `bardo guide --write` adds it to a campaign made before, and never replaces one that is there.
 

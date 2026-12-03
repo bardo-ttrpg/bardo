@@ -268,7 +268,20 @@ Start your agent in the campaign folder and ask it to run the game. Bardo follow
 
 `AGENTS.md` is the Game Master guide Bardo wrote into your campaign. It tells the agent to use `bardo` for every roll, move and fact, and never to reveal secrets. It holds the core of the guide; the agent reads the rest one topic at a time with `bardo guide <topic>` (`bardo guide rolls`, `bardo guide combat`), and `bardo guide --all` prints all of it. The agent needs permission to run `bardo` commands.
 
-The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/bardo-ttrpg/bardo-cli/tree/main/skills/bardo-gm), in the repository and in the npm package. Install it with `npx skills add bardo-ttrpg/bardo-cli --skill bardo-gm`, or copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`), if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
+The guide also comes as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/bardo-ttrpg/bardo-cli/tree/main/skills/bardo-gm), in the repository and in the npm package. The skill is short: it holds the hard rules and has the agent run `bardo guide` for the rest. Install it with `npx skills add bardo-ttrpg/bardo-cli --skill bardo-gm`, or copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`), if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
+
+### Install the skill in your agent
+
+The skill and the `bardo` command are separate: install `bardo` first (see [Install](#install)), then the skill in the agent you use.
+
+| Agent                                                                                                  | Install the `bardo-gm` skill                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code                                                                                            | `/plugin install bardo --marketplace bardo-ttrpg/bardo-cli` (Claude Code 2.1.275 or later; before that, `/plugin marketplace add bardo-ttrpg/bardo-cli`, then `/plugin install bardo@bardo-ttrpg`) |
+| Codex                                                                                                  | `codex plugin marketplace add bardo-ttrpg/bardo-cli`, then install **Bardo** from the plugin list                                                                                                  |
+| GitHub Copilot CLI                                                                                     | `copilot plugin marketplace add bardo-ttrpg/bardo-cli`, then `copilot plugin install bardo@bardo-ttrpg`                                                                                            |
+| Gemini CLI                                                                                             | `gemini extensions install https://github.com/bardo-ttrpg/bardo-cli`                                                                                                                               |
+| Antigravity CLI                                                                                        | `agy plugin install https://github.com/bardo-ttrpg/bardo-cli`                                                                                                                                      |
+| Any other agent that reads skills (Cursor, OpenCode, Amp, Goose, Cline, Windsurf, Kiro, Warp and more) | `npx skills add bardo-ttrpg/bardo-cli --skill bardo-gm`                                                                                                                                            |
 
 ### Play from a chat app, without a terminal
 
