@@ -182,6 +182,22 @@ describe("parseCommand", () => {
       options: ok(["--agent", "claude", "--script", "core-10"]),
     });
   });
+  it("a single run takes --effort, as pnpm playtest passes it; --matrix does not", () => {
+    const argv = [
+      "--agent",
+      "claude",
+      "--script",
+      "players",
+      "--model",
+      "claude-haiku-5-5",
+      "--effort",
+      "low",
+    ];
+    expect(cmd(argv)).toEqual({ kind: "single", options: ok(argv) });
+    expect(bad(["--matrix", "--effort", "low"])).toMatch(
+      /--matrix takes no --effort/,
+    );
+  });
   it("--regrade takes one or more run folders and nothing else", () => {
     expect(cmd(["--regrade", "a", "b/c"])).toEqual({
       kind: "regrade",

@@ -246,6 +246,7 @@ export function parseCommand(argv: readonly string[]): ParsedCommand {
         agent: { type: "string" },
         script: { type: "string" },
         model: { type: "string" },
+        effort: { type: "string" },
         runs: { type: "string" },
         turns: { type: "string" },
         timeout: { type: "string" },
@@ -280,6 +281,7 @@ export function parseCommand(argv: readonly string[]): ParsedCommand {
       ["agent", "--agents"],
       ["script", "--scripts"],
       ["model", "no --model (each agent's default model)"],
+      ["effort", "no --effort (each model's default)"],
     ] as const)
       if (given(single))
         return {
