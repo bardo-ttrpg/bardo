@@ -12,6 +12,7 @@ import {
   copyExample,
   tempDir,
 } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -443,79 +444,83 @@ const word = fc
   .map((ss) => ss.map((s) => s.join("")).join(""));
 
 describe("a secret quest never leaks into a player view (property)", () => {
-  it("scene, history, quest list, quest show, check and time schedule --list, in text and --json", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(
-          fc.record({
-            secret: fc.boolean(),
-            words: fc.array(word, { minLength: 5, maxLength: 5 }),
-            deadline: fc.boolean(),
-            step: fc.boolean(),
-          }),
-          { minLength: 1, maxLength: 3 },
-        ),
-        async (drafts) => {
-          const dir = example();
-          const secrets: { id: string; words: string[] }[] = [];
-          for (const d of drafts) {
-            const [title = "", goal = "", stakes = "", step = "", doom = ""] =
-              d.words;
-            const r = await ok(
-              dir,
-              "quest",
-              "add",
-              title,
-              "--kind",
-              d.secret ? "secret" : "side",
-              "--goal",
-              goal,
-              "--stakes",
-              stakes,
-              "--step",
-              step,
+  it(
+    "scene, history, quest list, quest show, check and time schedule --list, in text and --json",
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(
+            fc.record({
+              secret: fc.boolean(),
+              words: fc.array(word, { minLength: 5, maxLength: 5 }),
+              deadline: fc.boolean(),
+              step: fc.boolean(),
+            }),
+            { minLength: 1, maxLength: 3 },
+          ),
+          async (drafts) => {
+            const dir = example();
+            const secrets: { id: string; words: string[] }[] = [];
+            for (const d of drafts) {
+              const [title = "", goal = "", stakes = "", step = "", doom = ""] =
+                d.words;
+              const r = await ok(
+                dir,
+                "quest",
+                "add",
+                title,
+                "--kind",
+                d.secret ? "secret" : "side",
+                "--goal",
+                goal,
+                "--stakes",
+                stakes,
+                "--step",
+                step,
+              );
+              const id = String(r.data.questId);
+              if (d.step) await ok(dir, "quest", "step", id, "--done", "1");
+              if (d.deadline)
+                await ok(dir, "quest", "deadline", id, doom, "--in", "2h");
+              if (d.secret) secrets.push({ id, words: d.words });
+            }
+            const views: string[][] = [
+              ["scene"],
+              ["scene", "--as", "wren"],
+              ["history"],
+              ["history", "--as", "tamsin"],
+              ["quest", "list", "--all"],
+              ["quest", "list", "--as", "wren"],
+              ["check"],
+              ["time", "schedule", "--list"],
+              ...secrets.map((s) => ["quest", "show", s.id]),
+            ];
+            let shown = "";
+            for (const v of views)
+              for (const json of [false, true])
+                shown += (await bardoIn(dir, ...v, ...(json ? ["--json"] : [])))
+                  .stdout;
+            for (const s of secrets)
+              for (const w of s.words) expect(shown).not.toContain(w);
+            // Check's count is the same as with no secret quest at all.
+            const withSecrets = (await bardoIn(dir, "check", "--json"))
+              .json as unknown as {
+              data: { warnings: unknown[] };
+            };
+            const open = drafts.filter((d) => !d.secret);
+            expect(withSecrets.data.warnings.length).toBe(
+              1 +
+                open.filter((d) => d.step).length +
+                open.filter((d) => d.deadline).length,
             );
-            const id = String(r.data.questId);
-            if (d.step) await ok(dir, "quest", "step", id, "--done", "1");
-            if (d.deadline)
-              await ok(dir, "quest", "deadline", id, doom, "--in", "2h");
-            if (d.secret) secrets.push({ id, words: d.words });
-          }
-          const views: string[][] = [
-            ["scene"],
-            ["scene", "--as", "wren"],
-            ["history"],
-            ["history", "--as", "tamsin"],
-            ["quest", "list", "--all"],
-            ["quest", "list", "--as", "wren"],
-            ["check"],
-            ["time", "schedule", "--list"],
-            ...secrets.map((s) => ["quest", "show", s.id]),
-          ];
-          let shown = "";
-          for (const v of views)
-            for (const json of [false, true])
-              shown += (await bardoIn(dir, ...v, ...(json ? ["--json"] : [])))
-                .stdout;
-          for (const s of secrets)
-            for (const w of s.words) expect(shown).not.toContain(w);
-          // Check's count is the same as with no secret quest at all.
-          const withSecrets = (await bardoIn(dir, "check", "--json"))
-            .json as unknown as {
-            data: { warnings: unknown[] };
-          };
-          const open = drafts.filter((d) => !d.secret);
-          expect(withSecrets.data.warnings.length).toBe(
-            1 +
-              open.filter((d) => d.step).length +
-              open.filter((d) => d.deadline).length,
-          );
-          const gm = (await bardoIn(dir, "quest", "list", "--gm", "--all"))
-            .stdout;
-          for (const s of secrets) expect(gm).toContain(s.words[0]);
-        },
-      ),
-      { numRuns: 8 },
-    );
-  }, 120_000);
+            const gm = (await bardoIn(dir, "quest", "list", "--gm", "--all"))
+              .stdout;
+            for (const s of secrets) expect(gm).toContain(s.words[0]);
+          },
+        ),
+        { numRuns: 8 },
+      );
+    },
+    120_000 * SLOW,
+  );
 });

@@ -25,6 +25,7 @@ import {
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -157,38 +158,46 @@ const run = async (dir: string, args: readonly string[]) =>
   );
 
 describe("facts and names from sights equal the old store's", () => {
-  it("on the steps in order", async () => {
-    const dir = copyExample();
-    made.push(join(dir, ".."));
-    await bardoIn(dir, "setup", "done");
-    counts.facts = counts.names = 0;
-    for (const args of STEPS) {
-      await run(dir, args);
-      compare(dir, args.join(" "));
-    }
-    expect(counts.facts).toBeGreaterThan(0);
-    expect(counts.names).toBeGreaterThan(0);
-  }, 300_000);
+  it(
+    "on the steps in order",
+    async () => {
+      const dir = copyExample();
+      made.push(join(dir, ".."));
+      await bardoIn(dir, "setup", "done");
+      counts.facts = counts.names = 0;
+      for (const args of STEPS) {
+        await run(dir, args);
+        compare(dir, args.join(" "));
+      }
+      expect(counts.facts).toBeGreaterThan(0);
+      expect(counts.names).toBeGreaterThan(0);
+    },
+    300_000 * SLOW,
+  );
 
-  it("on random plays (property)", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(fc.integer({ min: 0, max: STEPS.length - 1 }), {
-          minLength: 4,
-          maxLength: 16,
-        }),
-        async (picks) => {
-          const dir = copyExample();
-          made.push(join(dir, ".."));
-          await bardoIn(dir, "setup", "done");
-          for (const [i, k] of picks.entries()) {
-            const args = STEPS[k] ?? [];
-            await run(dir, args);
-            compare(dir, `step ${i}: ${args.join(" ")}`);
-          }
-        },
-      ),
-      { numRuns: Number(process.env.SIGHT_DIFF_RUNS ?? 6) },
-    );
-  }, 600_000);
+  it(
+    "on random plays (property)",
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(fc.integer({ min: 0, max: STEPS.length - 1 }), {
+            minLength: 4,
+            maxLength: 16,
+          }),
+          async (picks) => {
+            const dir = copyExample();
+            made.push(join(dir, ".."));
+            await bardoIn(dir, "setup", "done");
+            for (const [i, k] of picks.entries()) {
+              const args = STEPS[k] ?? [];
+              await run(dir, args);
+              compare(dir, `step ${i}: ${args.join(" ")}`);
+            }
+          },
+        ),
+        { numRuns: Number(process.env.SIGHT_DIFF_RUNS ?? 6) },
+      );
+    },
+    600_000 * SLOW,
+  );
 });

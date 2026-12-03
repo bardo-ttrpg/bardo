@@ -468,55 +468,104 @@ describe("every M2 command keeps every planted secret out of player views", () =
     });
   });
 
-  it("rule effects, targets and modifiers (M9)", async () => {
-    await both(
-      [
-        "rules",
-        "add",
-        "smite",
-        "--roll",
-        "d6",
-        "--band",
-        "4+:hit",
-        "--band=-3:miss",
-        "--modifiers=-1..+1",
-        "--effect",
-        "cost: self hp -1",
-        "--effect",
-        "hit: target ward -1d4",
-        "--effect",
-        "hit: target hp -1",
-        "--effect",
-        "hit: target gains marked for 10m",
-        "--effect",
-        "miss: self gains winded",
-      ],
-      { mutates: true, keep: true },
-    );
-    await both(["rules", "show", "smite"]);
-    await both(["rules", "approve", "smite"], { mutates: true, keep: true });
-    await both(["counter", "wren", "ward", "=20"], {
-      mutates: true,
-      keep: true,
-    });
-    for (const [who, target] of [
-      ["wren", "hooded-pilgrim"],
-      ["hooded-pilgrim", "wren"],
-      ["hollis", "hooded-pilgrim"],
-    ] as const) {
+  it(
+    "rule effects, targets and modifiers (M9)",
+    async () => {
       await both(
         [
-          "roll",
-          "--check",
+          "rules",
+          "add",
           "smite",
-          "--who",
-          who,
-          "--target",
-          target,
-          "--reason",
-          "Smite",
+          "--roll",
+          "d6",
+          "--band",
+          "4+:hit",
+          "--band=-3:miss",
+          "--modifiers=-1..+1",
+          "--effect",
+          "cost: self hp -1",
+          "--effect",
+          "hit: target ward -1d4",
+          "--effect",
+          "hit: target hp -1",
+          "--effect",
+          "hit: target gains marked for 10m",
+          "--effect",
+          "miss: self gains winded",
         ],
-        { mutates: true },
+        { mutates: true, keep: true },
+      );
+      await both(["rules", "show", "smite"]);
+      await both(["rules", "approve", "smite"], { mutates: true, keep: true });
+      await both(["counter", "wren", "ward", "=20"], {
+        mutates: true,
+        keep: true,
+      });
+      for (const [who, target] of [
+        ["wren", "hooded-pilgrim"],
+        ["hooded-pilgrim", "wren"],
+        ["hollis", "hooded-pilgrim"],
+      ] as const) {
+        await both(
+          [
+            "roll",
+            "--check",
+            "smite",
+            "--who",
+            who,
+            "--target",
+            target,
+            "--reason",
+            "Smite",
+          ],
+          { mutates: true },
+        );
+        await both(
+          [
+            "roll",
+            "--check",
+            "smite",
+            "--who",
+            who,
+            "--target",
+            target,
+            "--mod=+1",
+            "--mod-reason",
+            "high ground",
+          ],
+          { mutates: true },
+        );
+      }
+      // A GM-only check: its own output is the GM view; the party views after it are checked below.
+      const gm = await bardoIn(
+        dir,
+        "roll",
+        "--check",
+        "smite",
+        "--who",
+        "wren",
+        "--target",
+        "hooded-pilgrim",
+        "--gm",
+        "--reason",
+        "GMLEAK-SMITE",
+      );
+      expect(gm.code, gm.stdout).toBe(0);
+      expect(gm.stdout).toMatch(/^GM VIEW \(spoilers\)/);
+      await both(
+        ["roll", "--check", "smite", "--who", "wren", "--vs", "hooded-pilgrim"],
+        {
+          fails: "NO_TIE_RULE",
+        },
+      );
+      await both(["roll", "--check", "smite", "--who", "wren"], {
+        fails: "TARGET_REQUIRED",
+      });
+      await both(
+        ["roll", "--check", "smite", "--who", "wren", "--target", "brass-key"],
+        {
+          fails: "NOT_TOGETHER",
+        },
       );
       await both(
         [
@@ -524,117 +573,72 @@ describe("every M2 command keeps every planted secret out of player views", () =
           "--check",
           "smite",
           "--who",
-          who,
+          "wren",
           "--target",
-          target,
-          "--mod=+1",
+          "hooded-pilgrim",
+          "--mod=+2",
           "--mod-reason",
-          "high ground",
+          "x",
         ],
-        { mutates: true },
+        { fails: "BAD_MODIFIER" },
       );
-    }
-    // A GM-only check: its own output is the GM view; the party views after it are checked below.
-    const gm = await bardoIn(
-      dir,
-      "roll",
-      "--check",
-      "smite",
-      "--who",
-      "wren",
-      "--target",
-      "hooded-pilgrim",
-      "--gm",
-      "--reason",
-      "GMLEAK-SMITE",
-    );
-    expect(gm.code, gm.stdout).toBe(0);
-    expect(gm.stdout).toMatch(/^GM VIEW \(spoilers\)/);
-    await both(
-      ["roll", "--check", "smite", "--who", "wren", "--vs", "hooded-pilgrim"],
-      {
-        fails: "NO_TIE_RULE",
-      },
-    );
-    await both(["roll", "--check", "smite", "--who", "wren"], {
-      fails: "TARGET_REQUIRED",
-    });
-    await both(
-      ["roll", "--check", "smite", "--who", "wren", "--target", "brass-key"],
-      {
-        fails: "NOT_TOGETHER",
-      },
-    );
-    await both(
-      [
-        "roll",
-        "--check",
-        "smite",
-        "--who",
-        "wren",
-        "--target",
-        "hooded-pilgrim",
-        "--mod=+2",
-        "--mod-reason",
-        "x",
-      ],
-      { fails: "BAD_MODIFIER" },
-    );
-    await both(["history"]);
-    await both(["history", "--rolls"]);
-    // Parts 2 and 3: timed conditions, a fight with sides, rounds and the damage tally.
-    await both(
-      ["condition", "hooded-pilgrim", "add", "marked", "--for", "10m"],
-      {
+      await both(["history"]);
+      await both(["history", "--rolls"]);
+      // Parts 2 and 3: timed conditions, a fight with sides, rounds and the damage tally.
+      await both(
+        ["condition", "hooded-pilgrim", "add", "marked", "--for", "10m"],
+        {
+          mutates: true,
+          keep: true,
+        },
+      );
+      await both(["scene"]);
+      await both(["scene", "--as", "wren"]);
+      await both(["time", "advance", "10m"], { mutates: true });
+      await both(
+        [
+          "fight",
+          "start",
+          "--side",
+          "lantern:wren,hollis",
+          "--side",
+          "hooded:hooded-pilgrim",
+          "--order",
+          "wren,hooded-pilgrim,hollis",
+        ],
+        { mutates: true, keep: true },
+      );
+      await both(
+        ["condition", "hooded-pilgrim", "add", "stunned", "--for", "1r"],
+        {
+          mutates: true,
+          keep: true,
+        },
+      );
+      await both(
+        [
+          "roll",
+          "--check",
+          "smite",
+          "--who",
+          "wren",
+          "--target",
+          "hooded-pilgrim",
+        ],
+        { mutates: true, keep: true },
+      );
+      for (let i = 0; i < 3; i++)
+        await both(["fight", "turn"], { mutates: true, keep: true });
+      await both(["fight"]);
+      await both(["fight", "leave", "hooded-pilgrim", "--reason", "yields"], {
         mutates: true,
         keep: true,
-      },
-    );
-    await both(["scene"]);
-    await both(["scene", "--as", "wren"]);
-    await both(["time", "advance", "10m"], { mutates: true });
-    await both(
-      [
-        "fight",
-        "start",
-        "--side",
-        "lantern:wren,hollis",
-        "--side",
-        "hooded:hooded-pilgrim",
-        "--order",
-        "wren,hooded-pilgrim,hollis",
-      ],
-      { mutates: true, keep: true },
-    );
-    await both(
-      ["condition", "hooded-pilgrim", "add", "stunned", "--for", "1r"],
-      {
-        mutates: true,
-        keep: true,
-      },
-    );
-    await both(
-      [
-        "roll",
-        "--check",
-        "smite",
-        "--who",
-        "wren",
-        "--target",
-        "hooded-pilgrim",
-      ],
-      { mutates: true, keep: true },
-    );
-    for (let i = 0; i < 3; i++)
-      await both(["fight", "turn"], { mutates: true, keep: true });
-    await both(["fight"]);
-    await both(["fight", "leave", "hooded-pilgrim", "--reason", "yields"], {
-      mutates: true,
-      keep: true,
-    });
-    await both(["fight", "end"], { mutates: true, keep: true });
-    // the slowest case here: about 3 s alone, past the 5 s default beside the other test files
-  }, 30_000);
+      });
+      await both(["fight", "end"], { mutates: true, keep: true });
+      // the slowest case here: about 3 s alone, past the 5 s default beside the other test files
+    },
+    30_000 * SLOW,
+  );
 
   it("modules", async () => {
     await both(["module"]);

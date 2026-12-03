@@ -13,6 +13,7 @@ import {
   snapshot,
   tempDir,
 } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 const example = () => {
@@ -524,78 +525,82 @@ describe("a part joins a stack only when its viewers believe them alike (review 
     await bardoIn(dir, "learn", "wren", "It rules.", "--secret", "crown:power");
     expect(await give(dir, "crown")).toBe(true);
   });
-  it("whether it joins tells the party nothing they do not believe already (property)", async () => {
-    type Step = {
-      readonly stack: "rope" | "rope-2";
-      readonly color: string;
-      readonly gm: boolean;
-    };
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(
-          fc.record({
-            stack: fc.constantFrom("rope" as const, "rope-2" as const),
-            color: fc.constantFrom("red", "zqblue"),
-            gm: fc.boolean(),
-          }),
-          { maxLength: 5 },
-        ),
-        async (steps: Step[]) => {
-          const dir = example();
-          await bardoIn(
-            dir,
-            "add",
-            "thing",
-            "Rope",
-            "--at",
-            "wren",
-            "--quantity",
-            "4",
-          );
-          expect(await give(dir, "rope")).toBe(false);
-          const part = newest(dir, "rope");
-          // what is true of each stack, and what the party (there for every open set) believes
-          const truth: Record<string, string | null> = {
-            rope: null,
-            "rope-2": null,
-          };
-          const belief: Record<string, string | null> = {
-            rope: null,
-            "rope-2": null,
-          };
-          for (const s of steps) {
+  it(
+    "whether it joins tells the party nothing they do not believe already (property)",
+    async () => {
+      type Step = {
+        readonly stack: "rope" | "rope-2";
+        readonly color: string;
+        readonly gm: boolean;
+      };
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(
+            fc.record({
+              stack: fc.constantFrom("rope" as const, "rope-2" as const),
+              color: fc.constantFrom("red", "zqblue"),
+              gm: fc.boolean(),
+            }),
+            { maxLength: 5 },
+          ),
+          async (steps: Step[]) => {
+            const dir = example();
             await bardoIn(
               dir,
-              "set",
-              s.stack === "rope" ? "rope" : part,
-              `color=${s.color}`,
-              ...(s.gm ? ["--gm"] : []),
+              "add",
+              "thing",
+              "Rope",
+              "--at",
+              "wren",
+              "--quantity",
+              "4",
             );
-            truth[s.stack] = s.color;
-            if (!s.gm) belief[s.stack] = s.color;
-          }
-          const joined = await give(dir, "rope");
-          // a join shows only that the truths match: never when the party believes them unlike,
-          // whatever the truth, so no hidden value follows from it
-          if (belief.rope !== belief["rope-2"]) expect(joined).toBe(false);
-          else expect(joined).toBe(truth.rope === truth["rope-2"]);
-          cleanup(join(dir, ".."));
-        },
-      ),
-      {
-        numRuns: 25,
-        examples: [
-          [
+            expect(await give(dir, "rope")).toBe(false);
+            const part = newest(dir, "rope");
+            // what is true of each stack, and what the party (there for every open set) believes
+            const truth: Record<string, string | null> = {
+              rope: null,
+              "rope-2": null,
+            };
+            const belief: Record<string, string | null> = {
+              rope: null,
+              "rope-2": null,
+            };
+            for (const s of steps) {
+              await bardoIn(
+                dir,
+                "set",
+                s.stack === "rope" ? "rope" : part,
+                `color=${s.color}`,
+                ...(s.gm ? ["--gm"] : []),
+              );
+              truth[s.stack] = s.color;
+              if (!s.gm) belief[s.stack] = s.color;
+            }
+            const joined = await give(dir, "rope");
+            // a join shows only that the truths match: never when the party believes them unlike,
+            // whatever the truth, so no hidden value follows from it
+            if (belief.rope !== belief["rope-2"]) expect(joined).toBe(false);
+            else expect(joined).toBe(truth.rope === truth["rope-2"]);
+            cleanup(join(dir, ".."));
+          },
+        ),
+        {
+          numRuns: 25,
+          examples: [
             [
-              { stack: "rope", color: "red", gm: false },
-              { stack: "rope-2", color: "zqblue", gm: false },
-              { stack: "rope", color: "zqblue", gm: true },
+              [
+                { stack: "rope", color: "red", gm: false },
+                { stack: "rope-2", color: "zqblue", gm: false },
+                { stack: "rope", color: "zqblue", gm: true },
+              ],
             ],
           ],
-        ],
-      },
-    );
-  }, 300_000);
+        },
+      );
+    },
+    300_000 * SLOW,
+  );
 });
 
 describe("session zero", () => {
@@ -670,42 +675,54 @@ describe("a change no party member saw never shows its new value (property)", ()
     ["give", "nothing-here", "--to", "wren"],
     ["quest", "list"],
   ];
-  it("in scene, history, world, check, errors, the set itself, text and --json", async () => {
-    const dir = example();
-    await fc.assert(
-      fc.asyncProperty(
-        fc.constantFrom(...targets),
-        fc.stringMatching(/^[a-z]{6}$/),
-        fc.constantFrom("mood", "role", "wits", "fresh"),
-        fc.boolean(),
-        async ([id, needsGm], word, key, secret) => {
-          const token = `zq${word}`;
-          const args = [
-            "set",
-            id,
-            `${key}=${token}`,
-            ...(needsGm ? ["--gm"] : []),
-            ...(secret ? ["--secret"] : []),
-          ];
-          const outs: string[] = [];
-          for (const json of [false, true]) {
-            const r = await bardoIn(dir, ...args, ...(json ? ["--json"] : []));
-            outs.push(r.stdout + r.stderr);
-            if (r.code === 0)
-              for (const v of views)
-                for (const j of [false, true]) {
-                  const o = await bardoIn(dir, ...v, ...(j ? ["--json"] : []));
-                  outs.push(o.stdout + o.stderr);
-                }
-            if (r.code === 0) await bardoIn(dir, "undo");
-          }
-          const leaked = outs.filter((o) => o.includes(token));
-          expect(leaked).toEqual([]);
-        },
-      ),
-      { numRuns: 12 },
-    );
-  }, 240_000);
+  it(
+    "in scene, history, world, check, errors, the set itself, text and --json",
+    async () => {
+      const dir = example();
+      await fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom(...targets),
+          fc.stringMatching(/^[a-z]{6}$/),
+          fc.constantFrom("mood", "role", "wits", "fresh"),
+          fc.boolean(),
+          async ([id, needsGm], word, key, secret) => {
+            const token = `zq${word}`;
+            const args = [
+              "set",
+              id,
+              `${key}=${token}`,
+              ...(needsGm ? ["--gm"] : []),
+              ...(secret ? ["--secret"] : []),
+            ];
+            const outs: string[] = [];
+            for (const json of [false, true]) {
+              const r = await bardoIn(
+                dir,
+                ...args,
+                ...(json ? ["--json"] : []),
+              );
+              outs.push(r.stdout + r.stderr);
+              if (r.code === 0)
+                for (const v of views)
+                  for (const j of [false, true]) {
+                    const o = await bardoIn(
+                      dir,
+                      ...v,
+                      ...(j ? ["--json"] : []),
+                    );
+                    outs.push(o.stdout + o.stderr);
+                  }
+              if (r.code === 0) await bardoIn(dir, "undo");
+            }
+            const leaked = outs.filter((o) => o.includes(token));
+            expect(leaked).toEqual([]);
+          },
+        ),
+        { numRuns: 12 },
+      );
+    },
+    240_000 * SLOW,
+  );
 });
 
 describe("a later witnessed change shows the value its viewers believed, never the file's truth", () => {
@@ -1161,29 +1178,37 @@ describe("no unseen value reaches a player view across a sequence of changes (pr
       ),
       { numRuns, examples: examples.map((e) => [e, "abcde", false]) },
     );
-  it("checks every player and character view after every step", async () => {
-    await sequence(
-      fc.array(stepOver(Object.keys(seenAt)), { minLength: 3, maxLength: 7 }),
-      10,
-    );
-  }, 600_000);
-  it("and on the stacks alone, where parts are split off, join stacks and are undone", async () => {
-    await sequence(
-      fc.array(stepOver(stacks), { minLength: 4, maxLength: 9 }),
-      12,
-      // review m7-fixes P1-1, too rare to count on finding at random
-      [
+  it(
+    "checks every player and character view after every step",
+    async () => {
+      await sequence(
+        fc.array(stepOver(Object.keys(seenAt)), { minLength: 3, maxLength: 7 }),
+        10,
+      );
+    },
+    600_000 * SLOW,
+  );
+  it(
+    "and on the stacks alone, where parts are split off, join stacks and are undone",
+    async () => {
+      await sequence(
+        fc.array(stepOver(stacks), { minLength: 4, maxLength: 9 }),
+        12,
+        // review m7-fixes P1-1, too rare to count on finding at random
         [
-          { op: "set", target: "rope", gm: true },
-          { op: "give", stack: "rope", to: "tamsin" },
-          { op: "set", target: "rope-2", gm: false },
-          { op: "undo" },
-          { op: "undo" },
-          { op: "set", target: "rope", gm: false },
+          [
+            { op: "set", target: "rope", gm: true },
+            { op: "give", stack: "rope", to: "tamsin" },
+            { op: "set", target: "rope-2", gm: false },
+            { op: "undo" },
+            { op: "undo" },
+            { op: "set", target: "rope", gm: false },
+          ],
         ],
-      ],
-    );
-  }, 600_000);
+      );
+    },
+    600_000 * SLOW,
+  );
 });
 
 describe("stacks across give, split, merge and undo (property, review m7 P3-11)", () => {
@@ -1233,122 +1258,126 @@ describe("stacks across give, split, merge and undo (property, review m7 P3-11)"
       );
     return out;
   };
-  it("conserves the total, never reuses an id, and undo restores every file and view", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.integer({ min: 2, max: 9 }),
-        fc.array(step, { minLength: 2, maxLength: 7 }),
-        async (total, steps) => {
-          const dir = example();
-          // a shown-as stack whose true name Wren knows, and Tamsin does not
-          await bardoIn(
-            dir,
-            "add",
-            "thing",
-            "Torch",
-            "--shown-as",
-            "a plain stick",
-            "--id",
-            "stick",
-            "--at",
-            "wren",
-            "--quantity",
-            String(total),
-            "--secret",
-            "flame=zqember",
-          );
-          await bardoIn(
-            dir,
-            "learn",
-            "wren",
-            "It is a torch.",
-            "--name",
-            "stick",
-          );
-          await bardoIn(
-            dir,
-            "learn",
-            "wren",
-            "It burns.",
-            "--secret",
-            "stick:flame",
-          );
-          await bardoIn(dir, "record", "Wren lights the Torch: zqember.");
-          const start = snapshot(dir);
-          const snaps: ReturnType<typeof snapshot>[] = [];
-          const seen: string[][] = [];
-          for (const s of steps) {
-            if (s.op === "undo") {
-              if (snaps.length === 0) continue;
+  it(
+    "conserves the total, never reuses an id, and undo restores every file and view",
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.integer({ min: 2, max: 9 }),
+          fc.array(step, { minLength: 2, maxLength: 7 }),
+          async (total, steps) => {
+            const dir = example();
+            // a shown-as stack whose true name Wren knows, and Tamsin does not
+            await bardoIn(
+              dir,
+              "add",
+              "thing",
+              "Torch",
+              "--shown-as",
+              "a plain stick",
+              "--id",
+              "stick",
+              "--at",
+              "wren",
+              "--quantity",
+              String(total),
+              "--secret",
+              "flame=zqember",
+            );
+            await bardoIn(
+              dir,
+              "learn",
+              "wren",
+              "It is a torch.",
+              "--name",
+              "stick",
+            );
+            await bardoIn(
+              dir,
+              "learn",
+              "wren",
+              "It burns.",
+              "--secret",
+              "stick:flame",
+            );
+            await bardoIn(dir, "record", "Wren lights the Torch: zqember.");
+            const start = snapshot(dir);
+            const snaps: ReturnType<typeof snapshot>[] = [];
+            const seen: string[][] = [];
+            for (const s of steps) {
+              if (s.op === "undo") {
+                if (snaps.length === 0) continue;
+                await bardoIn(dir, "undo");
+                expect(snapshot(dir)).toEqual(snaps.pop());
+                expect(await views(dir)).toEqual(seen.pop());
+              } else {
+                const all = torches(dir);
+                const t = all[s.pick % all.length];
+                if (!t) throw new Error("no torch");
+                const count = Math.max(1, Math.ceil(s.part * t.quantity));
+                const before = snapshot(dir);
+                const looked = await views(dir);
+                const r = await bardoIn(
+                  dir,
+                  "give",
+                  t.id,
+                  "--to",
+                  s.to,
+                  "--count",
+                  String(count),
+                  "--force",
+                  "--reason",
+                  "test",
+                  "--json",
+                );
+                if (r.json?.ok) {
+                  snaps.push(before);
+                  seen.push(looked);
+                } else expect(snapshot(dir)).toEqual(before);
+              }
+              const now = torches(dir);
+              expect(now.reduce((n, t) => n + t.quantity, 0)).toBe(total);
+              expect(new Set(now.map((t) => t.id)).size).toBe(now.length);
+              expect(now.every((t) => t.quantity >= 1)).toBe(true);
+            }
+            while (snaps.length) {
               await bardoIn(dir, "undo");
               expect(snapshot(dir)).toEqual(snaps.pop());
               expect(await views(dir)).toEqual(seen.pop());
-            } else {
-              const all = torches(dir);
-              const t = all[s.pick % all.length];
-              if (!t) throw new Error("no torch");
-              const count = Math.max(1, Math.ceil(s.part * t.quantity));
-              const before = snapshot(dir);
-              const looked = await views(dir);
-              const r = await bardoIn(
-                dir,
-                "give",
-                t.id,
-                "--to",
-                s.to,
-                "--count",
-                String(count),
-                "--force",
-                "--reason",
-                "test",
-                "--json",
-              );
-              if (r.json?.ok) {
-                snaps.push(before);
-                seen.push(looked);
-              } else expect(snapshot(dir)).toEqual(before);
             }
-            const now = torches(dir);
-            expect(now.reduce((n, t) => n + t.quantity, 0)).toBe(total);
-            expect(new Set(now.map((t) => t.id)).size).toBe(now.length);
-            expect(now.every((t) => t.quantity >= 1)).toBe(true);
-          }
-          while (snaps.length) {
-            await bardoIn(dir, "undo");
-            expect(snapshot(dir)).toEqual(snaps.pop());
-            expect(await views(dir)).toEqual(seen.pop());
-          }
-          expect(snapshot(dir)).toEqual(start);
-          cleanup(join(dir, ".."));
+            expect(snapshot(dir)).toEqual(start);
+            cleanup(join(dir, ".."));
+          },
+        ),
+        {
+          numRuns: 15,
+          // splits of parts, each undone in turn (review m7-fixes-2 P2-1); torches sort by id
+          examples: [
+            [
+              4,
+              [
+                { op: "give", pick: 0, to: "tamsin", part: 0.75 },
+                { op: "give", pick: 1, to: "hollis", part: 0.5 },
+                { op: "undo" },
+                { op: "undo" },
+              ],
+            ],
+            [
+              6,
+              [
+                { op: "give", pick: 0, to: "tamsin", part: 0.8 },
+                { op: "give", pick: 1, to: "hollis", part: 0.6 },
+                { op: "give", pick: 2, to: "lantern-inn", part: 0.3 },
+                { op: "give", pick: 0, to: "wren", part: 0.5 },
+                { op: "undo" },
+                { op: "undo" },
+                { op: "undo" },
+              ],
+            ],
+          ],
         },
-      ),
-      {
-        numRuns: 15,
-        // splits of parts, each undone in turn (review m7-fixes-2 P2-1); torches sort by id
-        examples: [
-          [
-            4,
-            [
-              { op: "give", pick: 0, to: "tamsin", part: 0.75 },
-              { op: "give", pick: 1, to: "hollis", part: 0.5 },
-              { op: "undo" },
-              { op: "undo" },
-            ],
-          ],
-          [
-            6,
-            [
-              { op: "give", pick: 0, to: "tamsin", part: 0.8 },
-              { op: "give", pick: 1, to: "hollis", part: 0.6 },
-              { op: "give", pick: 2, to: "lantern-inn", part: 0.3 },
-              { op: "give", pick: 0, to: "wren", part: 0.5 },
-              { op: "undo" },
-              { op: "undo" },
-              { op: "undo" },
-            ],
-          ],
-        ],
-      },
-    );
-  }, 300_000);
+      );
+    },
+    300_000 * SLOW,
+  );
 });

@@ -23,6 +23,7 @@ import {
   snapshot,
   tempDir,
 } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -327,63 +328,74 @@ describe("P3: bardo init over a planted story/ folder", () => {
 });
 
 describe("P3: exactly one open main quest under any add, close and undo (property)", () => {
-  it("in-process, random sequences", async () => {
-    const op = fc.constantFrom("main", "side", "close", "undo", "close-side");
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(op, { minLength: 1, maxLength: 10 }),
-        async (ops) => {
-          const dir = copyExample();
-          made.push(join(dir, ".."));
-          for (const o of ops) {
-            const text = readFileSync(join(dir, "story/quests.md"), "utf8");
-            const p = parseQuests(text);
-            const quests = p.ok ? p.quests : [];
-            const main = quests.find(
-              (q) => q.kind === "main" && q.status === "open",
-            );
-            const side = quests.find(
-              (q) => q.kind === "side" && q.status === "open",
-            );
-            if (o === "main" || o === "side")
-              await bardoIn(
-                dir,
-                "quest",
-                "add",
-                "Q",
-                "--kind",
-                o,
-                "--goal",
-                "G.",
+  it(
+    "in-process, random sequences",
+    async () => {
+      const op = fc.constantFrom("main", "side", "close", "undo", "close-side");
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(op, { minLength: 1, maxLength: 10 }),
+          async (ops) => {
+            const dir = copyExample();
+            made.push(join(dir, ".."));
+            for (const o of ops) {
+              const text = readFileSync(join(dir, "story/quests.md"), "utf8");
+              const p = parseQuests(text);
+              const quests = p.ok ? p.quests : [];
+              const main = quests.find(
+                (q) => q.kind === "main" && q.status === "open",
               );
-            else if (o === "close" && main)
-              await bardoIn(
-                dir,
-                "quest",
-                "close",
-                main.id,
-                "--failed",
-                "Lost.",
+              const side = quests.find(
+                (q) => q.kind === "side" && q.status === "open",
               );
-            else if (o === "close-side" && side)
-              await bardoIn(dir, "quest", "close", side.id, "--done", "Done.");
-            else if (o === "undo") await bardoIn(dir, "undo");
-            const after = parseQuests(
-              readFileSync(join(dir, "story/quests.md"), "utf8"),
-            );
-            expect(after.ok).toBe(true);
-            if (after.ok)
-              expect(
-                after.quests.filter(
-                  (q) => q.kind === "main" && q.status === "open",
-                ).length,
-              ).toBeLessThanOrEqual(1);
-          }
-        },
-      ),
-      { numRuns: 15 },
-    );
-  }, 120_000);
+              if (o === "main" || o === "side")
+                await bardoIn(
+                  dir,
+                  "quest",
+                  "add",
+                  "Q",
+                  "--kind",
+                  o,
+                  "--goal",
+                  "G.",
+                );
+              else if (o === "close" && main)
+                await bardoIn(
+                  dir,
+                  "quest",
+                  "close",
+                  main.id,
+                  "--failed",
+                  "Lost.",
+                );
+              else if (o === "close-side" && side)
+                await bardoIn(
+                  dir,
+                  "quest",
+                  "close",
+                  side.id,
+                  "--done",
+                  "Done.",
+                );
+              else if (o === "undo") await bardoIn(dir, "undo");
+              const after = parseQuests(
+                readFileSync(join(dir, "story/quests.md"), "utf8"),
+              );
+              expect(after.ok).toBe(true);
+              if (after.ok)
+                expect(
+                  after.quests.filter(
+                    (q) => q.kind === "main" && q.status === "open",
+                  ).length,
+                ).toBeLessThanOrEqual(1);
+            }
+          },
+        ),
+        { numRuns: 15 },
+      );
+    },
+    120_000 * SLOW,
+  );
 });
 
 describe("P3: quest and setup commands survive a crash at every commit step", () => {
@@ -416,33 +428,39 @@ describe("P3: quest and setup commands survive a crash at every commit step", ()
       },
     ];
   for (const c of cases)
-    it(c.name, () => {
-      const base = copyExample();
-      made.push(join(base, ".."));
-      c.prep(base);
-      const start = snapshot(base);
-      expect(bardoBin(base, c.args).code).toBe(0);
-      const want = snapshot(base);
-      for (const step of STEPS) {
-        const dir = copyExample();
-        made.push(join(dir, ".."));
-        c.prep(dir);
-        const crashed = bardoBin(dir, c.args, {
-          BARDO_TESTING: "1",
-          BARDO_TEST_FAULT: step,
-        });
-        expect(crashed.code, `crash at ${step}`).toBe(86);
-        // the next command finishes the half-done one (or there is none, after lock)
-        expect(bardoBin(dir, ["quest", "list", "--json"]).code, step).toBe(0);
-        expect(existsSync(join(dir, ".bardo/pending.json")), step).toBe(false);
-        expect(snapshot(dir), step).toEqual(step === "lock" ? start : want);
-        expect(bardoBin(dir, ["check", "--json"]).code, step).toBe(0);
-        if (step !== "lock") {
-          expect(bardoBin(dir, ["undo"]).code, step).toBe(0);
-          expect(snapshot(dir), `${step} undone`).toEqual(start);
+    it(
+      c.name,
+      () => {
+        const base = copyExample();
+        made.push(join(base, ".."));
+        c.prep(base);
+        const start = snapshot(base);
+        expect(bardoBin(base, c.args).code).toBe(0);
+        const want = snapshot(base);
+        for (const step of STEPS) {
+          const dir = copyExample();
+          made.push(join(dir, ".."));
+          c.prep(dir);
+          const crashed = bardoBin(dir, c.args, {
+            BARDO_TESTING: "1",
+            BARDO_TEST_FAULT: step,
+          });
+          expect(crashed.code, `crash at ${step}`).toBe(86);
+          // the next command finishes the half-done one (or there is none, after lock)
+          expect(bardoBin(dir, ["quest", "list", "--json"]).code, step).toBe(0);
+          expect(existsSync(join(dir, ".bardo/pending.json")), step).toBe(
+            false,
+          );
+          expect(snapshot(dir), step).toEqual(step === "lock" ? start : want);
+          expect(bardoBin(dir, ["check", "--json"]).code, step).toBe(0);
+          if (step !== "lock") {
+            expect(bardoBin(dir, ["undo"]).code, step).toBe(0);
+            expect(snapshot(dir), `${step} undone`).toEqual(start);
+          }
         }
-      }
-    }, 120_000);
+      },
+      120_000 * SLOW,
+    );
 });
 
 describe("P3: story output keys add no plain word to the protocol words", () => {

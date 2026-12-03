@@ -59,31 +59,42 @@ const logOf = (dir: string) => ({
 });
 
 describe("concurrency", () => {
-  it("8 concurrent rolls lose no log lines", async () => {
-    const dir = campaign();
-    const runs = await Promise.all(
-      Array.from({ length: 8 }, (_, i) =>
-        bardoBinAsync(dir, ["roll", "1d20", "--reason", `race ${i}`, "--json"]),
-      ),
-    );
-    for (const r of runs) expect(r.code, r.stderr + r.stdout).toBe(0);
-    const events = lines(join(dir, ".bardo/events.jsonl"));
-    const dice = lines(join(dir, ".bardo/dice.jsonl"));
-    expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(dice).toHaveLength(8);
-    expect(new Set(dice.map((d) => d.reason)).size).toBe(8);
-    expect(dice.map((d) => d.seq).sort((a, b) => a - b)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8,
-    ]);
-    expect(
-      JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8")).revision,
-    ).toBe(8);
-    expect(existsSync(join(dir, ".bardo/lock"))).toBe(false);
-    expect(bardoBin(dir, ["check", "--json"]).json).toMatchObject({
-      ok: true,
-      data: { errors: [] },
-    });
-  }, 60_000);
+  it(
+    "8 concurrent rolls lose no log lines",
+    async () => {
+      const dir = campaign();
+      const runs = await Promise.all(
+        Array.from({ length: 8 }, (_, i) =>
+          bardoBinAsync(dir, [
+            "roll",
+            "1d20",
+            "--reason",
+            `race ${i}`,
+            "--json",
+          ]),
+        ),
+      );
+      for (const r of runs) expect(r.code, r.stderr + r.stdout).toBe(0);
+      const events = lines(join(dir, ".bardo/events.jsonl"));
+      const dice = lines(join(dir, ".bardo/dice.jsonl"));
+      expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(dice).toHaveLength(8);
+      expect(new Set(dice.map((d) => d.reason)).size).toBe(8);
+      expect(dice.map((d) => d.seq).sort((a, b) => a - b)).toEqual([
+        1, 2, 3, 4, 5, 6, 7, 8,
+      ]);
+      expect(
+        JSON.parse(readFileSync(join(dir, ".bardo/state.json"), "utf8"))
+          .revision,
+      ).toBe(8);
+      expect(existsSync(join(dir, ".bardo/lock"))).toBe(false);
+      expect(bardoBin(dir, ["check", "--json"]).json).toMatchObject({
+        ok: true,
+        data: { errors: [] },
+      });
+    },
+    60_000 * SLOW,
+  );
 });
 
 describe("crash recovery", () => {
@@ -99,55 +110,59 @@ describe("crash recovery", () => {
   ];
   const turn = ["record", "Wren spots fresh mud on the cellar step.", "--json"];
 
-  it("a crash after any commit step leaves a campaign the next command repairs", () => {
-    const reference = campaign();
-    expect(
-      bardoBin(reference, ["roll", "2d6", "--reason", "warm-up"]).code,
-    ).toBe(0);
-    expect(bardoBin(reference, turn).code).toBe(0);
-    expect(bardoBin(reference, ["roll", "1d6", "--reason", "after"]).code).toBe(
-      0,
-    );
-    const want = snapshot(reference);
-    const wantLog = logOf(reference);
+  it(
+    "a crash after any commit step leaves a campaign the next command repairs",
+    () => {
+      const reference = campaign();
+      expect(
+        bardoBin(reference, ["roll", "2d6", "--reason", "warm-up"]).code,
+      ).toBe(0);
+      expect(bardoBin(reference, turn).code).toBe(0);
+      expect(
+        bardoBin(reference, ["roll", "1d6", "--reason", "after"]).code,
+      ).toBe(0);
+      const want = snapshot(reference);
+      const wantLog = logOf(reference);
 
-    for (const step of steps) {
-      const dir = campaign();
-      expect(bardoBin(dir, ["roll", "2d6", "--reason", "warm-up"]).code).toBe(
-        0,
-      );
-      const crashed = bardoBin(dir, turn, {
-        BARDO_TESTING: "1",
-        BARDO_TEST_FAULT: step,
-      });
-      expect(crashed.code, `crash at ${step}`).toBe(86);
-      // The next command recovers: a crash before the journal loses the command, after it the
-      // journal is replayed. Either way the files and logs are whole.
-      const next = bardoBin(dir, ["roll", "1d6", "--reason", "after"]);
-      expect(next.code, `${step}: ${next.stderr}`).toBe(0);
-      expect(existsSync(join(dir, ".bardo/pending.json")), step).toBe(false);
-      const log = logOf(dir);
-      if (step === "lock") {
-        // Nothing was written: the record is gone, the roll after it got its number.
-        expect(
-          log.events.map((e) => e.command),
-          step,
-        ).toEqual(["roll", "roll"]);
-        expect(snapshot(dir).sessions).toBeUndefined();
-      } else {
-        expect(snapshot(dir), step).toEqual(want);
-        expect(log, step).toEqual({
-          events: wantLog.events,
-          dice: wantLog.dice,
+      for (const step of steps) {
+        const dir = campaign();
+        expect(bardoBin(dir, ["roll", "2d6", "--reason", "warm-up"]).code).toBe(
+          0,
+        );
+        const crashed = bardoBin(dir, turn, {
+          BARDO_TESTING: "1",
+          BARDO_TEST_FAULT: step,
+        });
+        expect(crashed.code, `crash at ${step}`).toBe(86);
+        // The next command recovers: a crash before the journal loses the command, after it the
+        // journal is replayed. Either way the files and logs are whole.
+        const next = bardoBin(dir, ["roll", "1d6", "--reason", "after"]);
+        expect(next.code, `${step}: ${next.stderr}`).toBe(0);
+        expect(existsSync(join(dir, ".bardo/pending.json")), step).toBe(false);
+        const log = logOf(dir);
+        if (step === "lock") {
+          // Nothing was written: the record is gone, the roll after it got its number.
+          expect(
+            log.events.map((e) => e.command),
+            step,
+          ).toEqual(["roll", "roll"]);
+          expect(snapshot(dir).sessions).toBeUndefined();
+        } else {
+          expect(snapshot(dir), step).toEqual(want);
+          expect(log, step).toEqual({
+            events: wantLog.events,
+            dice: wantLog.dice,
+          });
+        }
+        const check = bardoBin(dir, ["check", "--json"]);
+        expect(check.json, step).toMatchObject({
+          ok: true,
+          data: { errors: [] },
         });
       }
-      const check = bardoBin(dir, ["check", "--json"]);
-      expect(check.json, step).toMatchObject({
-        ok: true,
-        data: { errors: [] },
-      });
-    }
-  }, 120_000);
+    },
+    120_000 * SLOW,
+  );
 });
 
 describe("lock", () => {
@@ -249,143 +264,153 @@ describe("lock", () => {
   // The review's reproduction: writer A is paused just before it renames a knowledge file into
   // place, after its last ownership check. Its lock looks ancient. Writer B must not take the
   // lock over, so A's write cannot land on top of B's.
-  it("a writer paused before a rename keeps its lock: B times out and nothing is lost", async () => {
-    const dir = campaign();
-    const sync = join(dir, "..");
-    const ready = join(sync, "ready");
-    const release = join(sync, "release");
-    // a URL: node --import reads a Windows path (D:\...) as a URL with scheme d:
-    const hook = new URL("./fixtures/pause-rename.mjs", import.meta.url).href;
-    const a = bardoBinAsync(
-      dir,
-      ["record", "RACE_A", "--json"],
-      {
-        BARDO_PAUSE_TARGET: "/knowledge/wren.md",
-        BARDO_PAUSE_READY: ready,
-        BARDO_PAUSE_RELEASE: release,
-      },
-      ["--import", hook],
-    );
-    try {
-      const until = Date.now() + 20_000;
-      while (!existsSync(ready)) {
-        if (Date.now() > until) throw new Error("A never paused");
-        await new Promise((r) => setTimeout(r, 10));
-      }
-      const lock = join(dir, ".bardo/lock");
-      writeFileSync(
-        lock,
-        JSON.stringify({ ...JSON.parse(readFileSync(lock, "utf8")), ts: 0 }),
+  it(
+    "a writer paused before a rename keeps its lock: B times out and nothing is lost",
+    async () => {
+      const dir = campaign();
+      const sync = join(dir, "..");
+      const ready = join(sync, "ready");
+      const release = join(sync, "release");
+      // a URL: node --import reads a Windows path (D:\...) as a URL with scheme d:
+      const hook = new URL("./fixtures/pause-rename.mjs", import.meta.url).href;
+      const a = bardoBinAsync(
+        dir,
+        ["record", "RACE_A", "--json"],
+        {
+          BARDO_PAUSE_TARGET: "/knowledge/wren.md",
+          BARDO_PAUSE_READY: ready,
+          BARDO_PAUSE_RELEASE: release,
+        },
+        ["--import", hook],
       );
-      const b = await bardoBinAsync(dir, ["record", "RACE_B", "--json"], {
-        BARDO_TESTING: "1",
-        BARDO_LOCK_WAIT_MS: "500",
+      try {
+        const until = Date.now() + 20_000;
+        while (!existsSync(ready)) {
+          if (Date.now() > until) throw new Error("A never paused");
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        const lock = join(dir, ".bardo/lock");
+        writeFileSync(
+          lock,
+          JSON.stringify({ ...JSON.parse(readFileSync(lock, "utf8")), ts: 0 }),
+        );
+        const b = await bardoBinAsync(dir, ["record", "RACE_B", "--json"], {
+          BARDO_TESTING: "1",
+          BARDO_LOCK_WAIT_MS: "500",
+        });
+        expect(b.json, b.stdout + b.stderr).toMatchObject({
+          ok: false,
+          error: { code: "LOCK_TIMEOUT" },
+        });
+      } finally {
+        writeFileSync(release, "go");
+      }
+      const ra = await a;
+      expect(ra.code, ra.stdout + ra.stderr).toBe(0);
+      expect(readFileSync(join(dir, "knowledge/wren.md"), "utf8")).toContain(
+        "RACE_A",
+      );
+      for (const f of ["wren", "tamsin"])
+        expect(
+          readFileSync(join(dir, `knowledge/${f}.md`), "utf8"),
+        ).not.toContain("RACE_B");
+      expect(lines(join(dir, ".bardo/events.jsonl"))).toHaveLength(1);
+      const check = bardoBin(dir, ["check", "--json"]);
+      expect(check.json).toMatchObject({
+        ok: true,
+        data: { errors: [], warnings: [] },
       });
-      expect(b.json, b.stdout + b.stderr).toMatchObject({
-        ok: false,
-        error: { code: "LOCK_TIMEOUT" },
-      });
-    } finally {
-      writeFileSync(release, "go");
-    }
-    const ra = await a;
-    expect(ra.code, ra.stdout + ra.stderr).toBe(0);
-    expect(readFileSync(join(dir, "knowledge/wren.md"), "utf8")).toContain(
-      "RACE_A",
-    );
-    for (const f of ["wren", "tamsin"])
-      expect(
-        readFileSync(join(dir, `knowledge/${f}.md`), "utf8"),
-      ).not.toContain("RACE_B");
-    expect(lines(join(dir, ".bardo/events.jsonl"))).toHaveLength(1);
-    const check = bardoBin(dir, ["check", "--json"]);
-    expect(check.json).toMatchObject({
-      ok: true,
-      data: { errors: [], warnings: [] },
-    });
-  }, 60_000);
+    },
+    60_000 * SLOW,
+  );
   // Review r3 F1: A takes over a dead process's lock and pauses just before removing it. Its
   // takeover guard looks ancient. B must not clear a live taker's guard: if it did, B would take
   // the lock, and A, resuming on its earlier decision, would remove B's live lock.
-  it("never clears a live taker's guard, however old: B times out and nothing is lost", async () => {
-    const dir = campaign();
-    const sync = join(dir, "..");
-    const ready = join(sync, "ready");
-    const release = join(sync, "release");
-    const bardo = join(dir, ".bardo");
-    mkdirSync(bardo, { recursive: true });
-    writeFileSync(
-      join(bardo, "lock"),
-      JSON.stringify({
-        pid: deadPid(),
-        host: hostname(),
-        ns: PID_NS,
-        ts: 0,
-        token: "dead",
-      }),
-    );
-    // a URL: node --import reads a Windows path (D:\...) as a URL with scheme d:
-    const hook = new URL("./fixtures/pause-rm.mjs", import.meta.url).href;
-    const a = bardoBinAsync(
-      dir,
-      ["roll", "1d6", "--reason", "A", "--json"],
-      {
-        BARDO_PAUSE_TARGET: "/.bardo/lock",
-        BARDO_PAUSE_READY: ready,
-        BARDO_PAUSE_RELEASE: release,
-      },
-      ["--import", hook],
-    );
-    try {
-      const until = Date.now() + 20_000;
-      while (!existsSync(ready)) {
-        if (Date.now() > until) throw new Error("A never paused");
-        await new Promise((r) => setTimeout(r, 10));
-      }
-      // Age every takeover guard by an hour, in its file time and in its recorded time.
-      const old = new Date(Date.now() - 60 * 60_000);
-      const guards = readdirSync(bardo).filter((n) =>
-        n.startsWith("lock.steal"),
+  it(
+    "never clears a live taker's guard, however old: B times out and nothing is lost",
+    async () => {
+      const dir = campaign();
+      const sync = join(dir, "..");
+      const ready = join(sync, "ready");
+      const release = join(sync, "release");
+      const bardo = join(dir, ".bardo");
+      mkdirSync(bardo, { recursive: true });
+      writeFileSync(
+        join(bardo, "lock"),
+        JSON.stringify({
+          pid: deadPid(),
+          host: hostname(),
+          ns: PID_NS,
+          ts: 0,
+          token: "dead",
+        }),
       );
-      expect(guards.length).toBeGreaterThan(0);
-      for (const g of guards) {
-        const path = join(bardo, g);
-        try {
-          const o = JSON.parse(readFileSync(path, "utf8"));
-          writeFileSync(path, JSON.stringify({ ...o, ts: 0 }));
-        } catch {}
-        utimesSync(path, old, old);
+      // a URL: node --import reads a Windows path (D:\...) as a URL with scheme d:
+      const hook = new URL("./fixtures/pause-rm.mjs", import.meta.url).href;
+      const a = bardoBinAsync(
+        dir,
+        ["roll", "1d6", "--reason", "A", "--json"],
+        {
+          BARDO_PAUSE_TARGET: "/.bardo/lock",
+          BARDO_PAUSE_READY: ready,
+          BARDO_PAUSE_RELEASE: release,
+        },
+        ["--import", hook],
+      );
+      try {
+        const until = Date.now() + 20_000;
+        while (!existsSync(ready)) {
+          if (Date.now() > until) throw new Error("A never paused");
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        // Age every takeover guard by an hour, in its file time and in its recorded time.
+        const old = new Date(Date.now() - 60 * 60_000);
+        const guards = readdirSync(bardo).filter((n) =>
+          n.startsWith("lock.steal"),
+        );
+        expect(guards.length).toBeGreaterThan(0);
+        for (const g of guards) {
+          const path = join(bardo, g);
+          try {
+            const o = JSON.parse(readFileSync(path, "utf8"));
+            writeFileSync(path, JSON.stringify({ ...o, ts: 0 }));
+          } catch {}
+          utimesSync(path, old, old);
+        }
+        const b = await bardoBinAsync(dir, ["record", "GUARD_B", "--json"], {
+          BARDO_TESTING: "1",
+          BARDO_LOCK_WAIT_MS: "800",
+        });
+        expect(b.json, b.stdout + b.stderr).toMatchObject({
+          ok: false,
+          error: { code: "LOCK_TIMEOUT" },
+        });
+      } finally {
+        writeFileSync(release, "go");
       }
-      const b = await bardoBinAsync(dir, ["record", "GUARD_B", "--json"], {
-        BARDO_TESTING: "1",
-        BARDO_LOCK_WAIT_MS: "800",
+      const ra = await a;
+      expect(ra.code, ra.stdout + ra.stderr).toBe(0);
+      const c = bardoBin(dir, ["record", "GUARD_C", "--json"]);
+      expect(c.code, c.stdout + c.stderr).toBe(0);
+      for (const f of ["wren", "tamsin"]) {
+        const text = readFileSync(join(dir, `knowledge/${f}.md`), "utf8");
+        expect(text).toContain("GUARD_C");
+        expect(text).not.toContain("GUARD_B");
+      }
+      expect(lines(join(bardo, "events.jsonl")).map((e) => e.command)).toEqual([
+        "roll",
+        "record",
+      ]);
+      expect(readdirSync(bardo).filter((n) => n.startsWith("lock"))).toEqual(
+        [],
+      );
+      expect(bardoBin(dir, ["check", "--json"]).json).toMatchObject({
+        ok: true,
+        data: { errors: [], warnings: [] },
       });
-      expect(b.json, b.stdout + b.stderr).toMatchObject({
-        ok: false,
-        error: { code: "LOCK_TIMEOUT" },
-      });
-    } finally {
-      writeFileSync(release, "go");
-    }
-    const ra = await a;
-    expect(ra.code, ra.stdout + ra.stderr).toBe(0);
-    const c = bardoBin(dir, ["record", "GUARD_C", "--json"]);
-    expect(c.code, c.stdout + c.stderr).toBe(0);
-    for (const f of ["wren", "tamsin"]) {
-      const text = readFileSync(join(dir, `knowledge/${f}.md`), "utf8");
-      expect(text).toContain("GUARD_C");
-      expect(text).not.toContain("GUARD_B");
-    }
-    expect(lines(join(bardo, "events.jsonl")).map((e) => e.command)).toEqual([
-      "roll",
-      "record",
-    ]);
-    expect(readdirSync(bardo).filter((n) => n.startsWith("lock"))).toEqual([]);
-    expect(bardoBin(dir, ["check", "--json"]).json).toMatchObject({
-      ok: true,
-      data: { errors: [], warnings: [] },
-    });
-  }, 60_000);
+    },
+    60_000 * SLOW,
+  );
   it("clears a takeover guard whose process is gone, then takes the abandoned lock", () => {
     const dir = campaign();
     const bardo = join(dir, ".bardo");
@@ -521,48 +546,52 @@ describe("lock", () => {
     expect(lines(join(dir, ".bardo/dice.jsonl"))).toHaveLength(1);
   });
   // Supervisor item 12: the test seams do nothing unless BARDO_TESTING=1 is set as well.
-  it("ignores BARDO_TEST_FAULT and BARDO_LOCK_WAIT_MS without BARDO_TESTING=1", () => {
-    const dir = campaign();
-    const withSeam = bardoBin(dir, ["time", "--json"], {
-      BARDO_TESTING: "1",
-      BARDO_TEST_FAULT: "render",
-    });
-    expect(withSeam.json).toMatchObject({
-      ok: false,
-      error: { code: "INTERNAL" },
-    });
-    for (const testing of ["", "0", "true"]) {
-      const r = bardoBin(dir, ["time", "--json"], {
-        BARDO_TESTING: testing,
+  it(
+    "ignores BARDO_TEST_FAULT and BARDO_LOCK_WAIT_MS without BARDO_TESTING=1",
+    () => {
+      const dir = campaign();
+      const withSeam = bardoBin(dir, ["time", "--json"], {
+        BARDO_TESTING: "1",
         BARDO_TEST_FAULT: "render",
       });
-      expect(r.code, `BARDO_TESTING=${testing}: ${r.stdout}${r.stderr}`).toBe(
-        0,
+      expect(withSeam.json).toMatchObject({
+        ok: false,
+        error: { code: "INTERNAL" },
+      });
+      for (const testing of ["", "0", "true"]) {
+        const r = bardoBin(dir, ["time", "--json"], {
+          BARDO_TESTING: testing,
+          BARDO_TEST_FAULT: "render",
+        });
+        expect(r.code, `BARDO_TESTING=${testing}: ${r.stdout}${r.stderr}`).toBe(
+          0,
+        );
+        expect(r.json).toMatchObject({ ok: true });
+      }
+      const r = bardoBin(dir, ["roll", "1d6", "--reason", "plain", "--json"], {
+        BARDO_TESTING: "",
+        BARDO_TEST_FAULT: "journal",
+      });
+      expect(r.code, r.stdout + r.stderr).toBe(0);
+      expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
+      writeFileSync(
+        join(dir, ".bardo/lock"),
+        JSON.stringify({
+          pid: process.pid,
+          host: hostname(),
+          ns: PID_NS,
+          ts: Date.now(),
+          token: "x",
+        }),
       );
-      expect(r.json).toMatchObject({ ok: true });
-    }
-    const r = bardoBin(dir, ["roll", "1d6", "--reason", "plain", "--json"], {
-      BARDO_TESTING: "",
-      BARDO_TEST_FAULT: "journal",
-    });
-    expect(r.code, r.stdout + r.stderr).toBe(0);
-    expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
-    writeFileSync(
-      join(dir, ".bardo/lock"),
-      JSON.stringify({
-        pid: process.pid,
-        host: hostname(),
-        ns: PID_NS,
-        ts: Date.now(),
-        token: "x",
-      }),
-    );
-    const started = Date.now();
-    const w = bardoBin(dir, ["roll", "1d6", "--reason", "waits", "--json"], {
-      BARDO_TESTING: "",
-      BARDO_LOCK_WAIT_MS: "50",
-    });
-    expect(w.json).toMatchObject({ error: { code: "LOCK_TIMEOUT" } });
-    expect(Date.now() - started).toBeGreaterThan(4000); // the full 5 s wait
-  }, 20_000);
+      const started = Date.now();
+      const w = bardoBin(dir, ["roll", "1d6", "--reason", "waits", "--json"], {
+        BARDO_TESTING: "",
+        BARDO_LOCK_WAIT_MS: "50",
+      });
+      expect(w.json).toMatchObject({ error: { code: "LOCK_TIMEOUT" } });
+      expect(Date.now() - started).toBeGreaterThan(4000); // the full 5 s wait
+    },
+    20_000 * SLOW,
+  );
 });

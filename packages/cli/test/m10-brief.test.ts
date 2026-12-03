@@ -5,6 +5,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample, snapshot } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -95,26 +96,30 @@ describe("bardo brief", () => {
     expect(b).toContain("Sister Ide");
   });
 
-  it("puts the limits first, keeps them whole, and cuts the rest by priority, never mid-line (property)", async () => {
-    const dir = await played();
-    for (let i = 0; i < 40; i++)
-      await ok(
-        dir,
-        "record",
-        `The party talks at length about the bell, item ${i}.`,
-      );
-    const short = await text(dir, "brief");
-    const long = await text(dir, "brief", "--long");
-    expect(words(short)).toBeLessThan(480);
-    expect(short).toContain("left out to keep it near 400 words");
-    expect(words(long)).toBeGreaterThan(words(short));
-    expect(words(long)).toBeLessThan(1600);
-    expect(short.indexOf("## Now")).toBeLessThan(short.indexOf("## Since"));
-    const before = snapshot(dir, false);
-    await text(dir, "brief", "--gm", "--json");
-    expect(snapshot(dir, false)).toEqual(before);
-    // 44 commands: a two-core CI runner needs more than the default 5 s
-  }, 30_000);
+  it(
+    "puts the limits first, keeps them whole, and cuts the rest by priority, never mid-line (property)",
+    async () => {
+      const dir = await played();
+      for (let i = 0; i < 40; i++)
+        await ok(
+          dir,
+          "record",
+          `The party talks at length about the bell, item ${i}.`,
+        );
+      const short = await text(dir, "brief");
+      const long = await text(dir, "brief", "--long");
+      expect(words(short)).toBeLessThan(480);
+      expect(short).toContain("left out to keep it near 400 words");
+      expect(words(long)).toBeGreaterThan(words(short));
+      expect(words(long)).toBeLessThan(1600);
+      expect(short.indexOf("## Now")).toBeLessThan(short.indexOf("## Since"));
+      const before = snapshot(dir, false);
+      await text(dir, "brief", "--gm", "--json");
+      expect(snapshot(dir, false)).toEqual(before);
+      // 44 commands: a two-core CI runner needs more than the default 5 s
+    },
+    30_000 * SLOW,
+  );
 
   it("--for shows one character's view", async () => {
     const dir = await played();

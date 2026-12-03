@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -94,32 +95,36 @@ describe("P2-A: a deep world's polities tick by the atlas, with its faction file
 });
 
 describe("P2-B: a pack's tuning brings back no money loop", () => {
-  it("priceMax 1000: a lot bought, sold back a unit at a time, loses money", async () => {
-    const dir = await campaign();
-    const packPath = join(dir, "rules/world/pack.json");
-    const pack = JSON.parse(readFileSync(packPath, "utf8"));
-    writeFileSync(
-      packPath,
-      `${JSON.stringify({ ...pack, simulation: { priceMax: 1000, sellMargin: 0 } }, null, 2)}\n`,
-    );
-    await ok(dir, "check", "--accept");
-    await ok(
-      dir,
-      "move",
-      "wren,tamsin",
-      "--to",
-      "konkewick-36be9d",
-      "--force",
-      "--reason",
-      "a ride",
-    );
-    await ok(dir, "counter", "wren", "purse.mark", "=100000");
-    await ok(dir, "buy", "wren", "cloth", "--qty", "72");
-    for (let i = 0; i < 72; i++)
-      await ok(dir, "sell", "wren", "cloth", "--qty", "1");
-    const purse = readFileSync(join(dir, "characters/wren.md"), "utf8").match(
-      /purse\.mark: (\d+)/,
-    )?.[1];
-    expect(Number(purse)).toBeLessThanOrEqual(100000);
-  }, 120_000);
+  it(
+    "priceMax 1000: a lot bought, sold back a unit at a time, loses money",
+    async () => {
+      const dir = await campaign();
+      const packPath = join(dir, "rules/world/pack.json");
+      const pack = JSON.parse(readFileSync(packPath, "utf8"));
+      writeFileSync(
+        packPath,
+        `${JSON.stringify({ ...pack, simulation: { priceMax: 1000, sellMargin: 0 } }, null, 2)}\n`,
+      );
+      await ok(dir, "check", "--accept");
+      await ok(
+        dir,
+        "move",
+        "wren,tamsin",
+        "--to",
+        "konkewick-36be9d",
+        "--force",
+        "--reason",
+        "a ride",
+      );
+      await ok(dir, "counter", "wren", "purse.mark", "=100000");
+      await ok(dir, "buy", "wren", "cloth", "--qty", "72");
+      for (let i = 0; i < 72; i++)
+        await ok(dir, "sell", "wren", "cloth", "--qty", "1");
+      const purse = readFileSync(join(dir, "characters/wren.md"), "utf8").match(
+        /purse\.mark: (\d+)/,
+      )?.[1];
+      expect(Number(purse)).toBeLessThanOrEqual(100000);
+    },
+    120_000 * SLOW,
+  );
 });

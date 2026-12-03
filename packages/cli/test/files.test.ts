@@ -38,6 +38,7 @@ import {
   stage,
 } from "../src/files.ts";
 import { bardoIn, cleanup, copyExample, tempDir } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const dir = tempDir();
 afterAll(() => cleanup(dir));
@@ -117,29 +118,33 @@ describe("readBounded", () => {
     expect(unread.kind === "file" && unread.bytes.length).toBe(0);
   });
 
-  it("a prefix of a file over a parser's cap is refused by that parser as too large, whatever the text", () => {
-    for (const [rel, refuses] of Object.entries(tooLarge)) {
-      const cap = capOf(rel);
-      if (!cap) throw new Error(rel);
-      fc.assert(
-        fc.property(
-          fc.string({ unit: "grapheme", minLength: 1, maxLength: 8 }),
-          fc.integer({ min: 1, max: 64 }),
-          (unit, extra) => {
-            const f = join(dir, "big");
-            const reps = Math.ceil(
-              (cap.bytes + extra) / Buffer.byteLength(unit),
-            );
-            writeFileSync(f, unit.repeat(reps));
-            const r = readBounded(f, cap.bytes);
-            if (r.kind !== "file") return false;
-            return r.over && refuses(r.bytes.toString("utf8"));
-          },
-        ),
-        { numRuns: 8 },
-      );
-    }
-  }, 60_000);
+  it(
+    "a prefix of a file over a parser's cap is refused by that parser as too large, whatever the text",
+    () => {
+      for (const [rel, refuses] of Object.entries(tooLarge)) {
+        const cap = capOf(rel);
+        if (!cap) throw new Error(rel);
+        fc.assert(
+          fc.property(
+            fc.string({ unit: "grapheme", minLength: 1, maxLength: 8 }),
+            fc.integer({ min: 1, max: 64 }),
+            (unit, extra) => {
+              const f = join(dir, "big");
+              const reps = Math.ceil(
+                (cap.bytes + extra) / Buffer.byteLength(unit),
+              );
+              writeFileSync(f, unit.repeat(reps));
+              const r = readBounded(f, cap.bytes);
+              if (r.kind !== "file") return false;
+              return r.over && refuses(r.bytes.toString("utf8"));
+            },
+          ),
+          { numRuns: 8 },
+        );
+      }
+    },
+    60_000 * SLOW,
+  );
 });
 
 describe("stage (review m5-store #5, re-review P2-4)", () => {

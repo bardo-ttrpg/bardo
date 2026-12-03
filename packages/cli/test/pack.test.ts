@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { SLOW } from "./slow.ts";
 
 const CLI = fileURLToPath(new URL("..", import.meta.url));
 const MANIFEST = JSON.parse(
@@ -56,26 +57,34 @@ describe("the published package", () => {
     });
   });
 
-  it("holds package.json, the bundled bin, the licences, the README and the bardo-gm skill, and nothing else", () => {
-    expect(packed()).toEqual([
-      "LICENSE",
-      "README.md",
-      "dist/THIRD_PARTY_LICENSES",
-      "dist/bardo.mjs",
-      "dist/main.mjs",
-      "package.json",
-      "skills/bardo-gm/SKILL.md",
-    ]);
-  }, 60_000);
+  it(
+    "holds package.json, the bundled bin, the licences, the README and the bardo-gm skill, and nothing else",
+    () => {
+      expect(packed()).toEqual([
+        "LICENSE",
+        "README.md",
+        "dist/THIRD_PARTY_LICENSES",
+        "dist/bardo.mjs",
+        "dist/main.mjs",
+        "package.json",
+        "skills/bardo-gm/SKILL.md",
+      ]);
+    },
+    60_000 * SLOW,
+  );
 
-  it("ships the bardo-gm skill unchanged", () => {
-    packed();
-    const read = (p: string) =>
-      readFileSync(new URL(p, import.meta.url), "utf8");
-    expect(read("../skills/bardo-gm/SKILL.md")).toBe(
-      read("../../../skills/bardo-gm/SKILL.md"),
-    );
-  }, 60_000);
+  it(
+    "ships the bardo-gm skill unchanged",
+    () => {
+      packed();
+      const read = (p: string) =>
+        readFileSync(new URL(p, import.meta.url), "utf8");
+      expect(read("../skills/bardo-gm/SKILL.md")).toBe(
+        read("../../../skills/bardo-gm/SKILL.md"),
+      );
+    },
+    60_000 * SLOW,
+  );
 
   it("carries the licence notice of every package bundled into the bin", () => {
     const notices = readFileSync(
@@ -122,13 +131,20 @@ describe("the published package", () => {
     expect((MANIFEST.keywords as unknown[]).length).toBeGreaterThan(0);
   });
 
-  it("ships the root README unchanged", () => {
-    packed();
-    const root = readFileSync(
-      new URL("../../../README.md", import.meta.url),
-      "utf8",
-    );
-    const copy = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-    expect(copy).toBe(root);
-  }, 60_000);
+  it(
+    "ships the root README unchanged",
+    () => {
+      packed();
+      const root = readFileSync(
+        new URL("../../../README.md", import.meta.url),
+        "utf8",
+      );
+      const copy = readFileSync(
+        new URL("../README.md", import.meta.url),
+        "utf8",
+      );
+      expect(copy).toBe(root);
+    },
+    60_000 * SLOW,
+  );
 });

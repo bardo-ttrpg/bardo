@@ -5,6 +5,7 @@ import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { travelLeg } from "../../core/src/travel/leg.ts";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -107,100 +108,116 @@ describe("the per-leg step (travel/leg.ts)", () => {
 });
 
 describe("an older campaign", () => {
-  it("a format-1 campaign travels as it did: no module, no weather, no supplies, the stored minutes", async () => {
-    const { copyShippedExample } = await import("./helpers.ts");
-    const dir = copyShippedExample();
-    made.push(join(dir, ".."));
-    const before = await clock(dir);
-    const r = await json(dir, "travel", "wren", "tamsin", "--to", "old-mill");
-    expect((await clock(dir)) - before).toBe(20);
-    expect(r.data.supplySpent).toBeUndefined();
-    expect(JSON.stringify(r.data.legs)).not.toMatch(/waykind|weather/);
-    const state = JSON.parse(
-      readFileSync(join(dir, ".bardo/state.json"), "utf8"),
-    );
-    expect(state.weather).toBeUndefined();
-    expect(state.supplied).toBeUndefined();
-    expect(
-      (await ok(dir, "route", "wren", "--to", "lantern-inn")).stdout,
-    ).toContain("2 leg(s), 20 min");
-  }, 60_000);
+  it(
+    "a format-1 campaign travels as it did: no module, no weather, no supplies, the stored minutes",
+    async () => {
+      const { copyShippedExample } = await import("./helpers.ts");
+      const dir = copyShippedExample();
+      made.push(join(dir, ".."));
+      const before = await clock(dir);
+      const r = await json(dir, "travel", "wren", "tamsin", "--to", "old-mill");
+      expect((await clock(dir)) - before).toBe(20);
+      expect(r.data.supplySpent).toBeUndefined();
+      expect(JSON.stringify(r.data.legs)).not.toMatch(/waykind|weather/);
+      const state = JSON.parse(
+        readFileSync(join(dir, ".bardo/state.json"), "utf8"),
+      );
+      expect(state.weather).toBeUndefined();
+      expect(state.supplied).toBeUndefined();
+      expect(
+        (await ok(dir, "route", "wren", "--to", "lantern-inn")).stdout,
+      ).toContain("2 leg(s), 20 min");
+    },
+    60_000 * SLOW,
+  );
 });
 
 describe("travel by road and weather", () => {
-  it("without the module, a kind of way changes nothing: the stored minutes", async () => {
-    const dir = await campaign(false);
-    trail(dir);
-    await ok(dir, "check", "--accept");
-    const before = await clock(dir);
-    await ok(dir, "travel", "wren", "tamsin", "--to", "ford");
-    expect((await clock(dir)) - before).toBe(20);
-  }, 60_000);
+  it(
+    "without the module, a kind of way changes nothing: the stored minutes",
+    async () => {
+      const dir = await campaign(false);
+      trail(dir);
+      await ok(dir, "check", "--accept");
+      const before = await clock(dir);
+      await ok(dir, "travel", "wren", "tamsin", "--to", "ford");
+      expect((await clock(dir)) - before).toBe(20);
+    },
+    60_000 * SLOW,
+  );
 
-  it("a trail in rain takes longer; route and the reply show it, and they agree", async () => {
-    const dir = await campaign();
-    trail(dir);
-    await ok(dir, "check", "--accept");
-    const fair = await json(dir, "route", "wren", "tamsin", "--to", "ford");
-    expect(fair.data.minutes).toBe(40);
-    await ok(dir, "weather", "set", "rain");
-    const plan = await json(dir, "route", "wren", "tamsin", "--to", "ford");
-    expect(plan.data.minutes).toBe(44);
-    expect(
-      (await ok(dir, "route", "wren", "tamsin", "--to", "ford")).stdout,
-    ).toContain("trail, ford, in rain (travel 90%)");
-    const before = await clock(dir);
-    const trip = await ok(dir, "travel", "wren", "tamsin", "--to", "ford");
-    expect((await clock(dir)) - before).toBe(44);
-    expect(trip.stdout).toContain("in rain (travel 90%)");
-    expect((await ok(dir, "history")).stdout).toContain(
-      "(trail, ford, in rain)",
-    );
-    expect((await ok(dir, "weather")).stdout).toContain("rain is falling");
-    await ok(dir, "undo");
-    expect(await clock(dir)).toBe(before);
-  }, 60_000);
+  it(
+    "a trail in rain takes longer; route and the reply show it, and they agree",
+    async () => {
+      const dir = await campaign();
+      trail(dir);
+      await ok(dir, "check", "--accept");
+      const fair = await json(dir, "route", "wren", "tamsin", "--to", "ford");
+      expect(fair.data.minutes).toBe(40);
+      await ok(dir, "weather", "set", "rain");
+      const plan = await json(dir, "route", "wren", "tamsin", "--to", "ford");
+      expect(plan.data.minutes).toBe(44);
+      expect(
+        (await ok(dir, "route", "wren", "tamsin", "--to", "ford")).stdout,
+      ).toContain("trail, ford, in rain (travel 90%)");
+      const before = await clock(dir);
+      const trip = await ok(dir, "travel", "wren", "tamsin", "--to", "ford");
+      expect((await clock(dir)) - before).toBe(44);
+      expect(trip.stdout).toContain("in rain (travel 90%)");
+      expect((await ok(dir, "history")).stdout).toContain(
+        "(trail, ford, in rain)",
+      );
+      expect((await ok(dir, "weather")).stdout).toContain("rain is falling");
+      await ok(dir, "undo");
+      expect(await clock(dir)).toBe(before);
+    },
+    60_000 * SLOW,
+  );
 
-  it("route plans by the weather the party can see: what is set far off is the GM's until they get there", async () => {
-    const dir = await campaign();
-    trail(dir);
-    await ok(dir, "check", "--accept");
-    await ok(dir, "travel", "wren", "tamsin", "--to", "lantern-inn");
-    // the mill's storm, where no party character stands, is no player view's
-    const set = await ok(dir, "weather", "set", "storm", "--at", "old-mill");
-    expect(set.stdout).not.toContain("storm");
-    expect((await ok(dir, "history")).stdout).not.toContain("storm");
-    const party = await ok(dir, "route", "wren", "--to", "ford");
-    expect(party.stdout).not.toContain("storm");
-    expect(party.stdout).toContain("weather ahead unknown");
-    expect(
-      (await ok(dir, "route", "wren", "--to", "ford", "--gm")).stdout,
-    ).toContain("in storm");
-    expect(await code(dir, "route", "hollis", "--to", "ford")).toBe("USAGE");
-    expect(await code(dir, "weather", "--days", "3")).toBe("USAGE");
-    const forecast = await ok(
-      dir,
-      "weather",
-      "--gm",
-      "--at",
-      "old-mill",
-      "--days",
-      "3",
-    );
-    expect(forecast.stdout).toContain("a storm is blowing");
-    expect(await code(dir, "weather", "set", "hail")).toBe("UNKNOWN_WEATHER");
-    // the party sees the sky where it stands: the reply names no other place the change named
-    const here = await ok(
-      dir,
-      "weather",
-      "set",
-      "fog",
-      "--at",
-      "lantern-inn,ford",
-    );
-    expect(here.stdout).toContain("The Lantern Inn");
-    expect(here.stdout).not.toContain("Ford");
-  }, 60_000);
+  it(
+    "route plans by the weather the party can see: what is set far off is the GM's until they get there",
+    async () => {
+      const dir = await campaign();
+      trail(dir);
+      await ok(dir, "check", "--accept");
+      await ok(dir, "travel", "wren", "tamsin", "--to", "lantern-inn");
+      // the mill's storm, where no party character stands, is no player view's
+      const set = await ok(dir, "weather", "set", "storm", "--at", "old-mill");
+      expect(set.stdout).not.toContain("storm");
+      expect((await ok(dir, "history")).stdout).not.toContain("storm");
+      const party = await ok(dir, "route", "wren", "--to", "ford");
+      expect(party.stdout).not.toContain("storm");
+      expect(party.stdout).toContain("weather ahead unknown");
+      expect(
+        (await ok(dir, "route", "wren", "--to", "ford", "--gm")).stdout,
+      ).toContain("in storm");
+      expect(await code(dir, "route", "hollis", "--to", "ford")).toBe("USAGE");
+      expect(await code(dir, "weather", "--days", "3")).toBe("USAGE");
+      const forecast = await ok(
+        dir,
+        "weather",
+        "--gm",
+        "--at",
+        "old-mill",
+        "--days",
+        "3",
+      );
+      expect(forecast.stdout).toContain("a storm is blowing");
+      expect(await code(dir, "weather", "set", "hail")).toBe("UNKNOWN_WEATHER");
+      // the party sees the sky where it stands: the reply names no other place the change named
+      const here = await ok(
+        dir,
+        "weather",
+        "set",
+        "fog",
+        "--at",
+        "lantern-inn,ford",
+      );
+      expect(here.stdout).toContain("The Lantern Inn");
+      expect(here.stdout).not.toContain("Ford");
+    },
+    60_000 * SLOW,
+  );
 
   it("the pack's travel factors are validated; an old pack without them uses the defaults", async () => {
     const { parsePack, serializePack } = await import(
@@ -260,60 +277,76 @@ describe("supplies", () => {
       )?.[1],
     );
 
-  it("each calendar day a journey touches spends once; two journeys on one day spend one day", async () => {
-    const dir = await stocked(5);
-    const first = await json(dir, "travel", "wren", "tamsin", "--to", "ford");
-    expect(rations(dir)).toBe(4);
-    expect(first.data.supplySpent).toMatchObject({ supplyDays: 1 });
-    await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
-    expect(rations(dir)).toBe(4);
-    await ok(dir, "time", "advance", "1d");
-    await ok(dir, "travel", "wren", "tamsin", "--to", "ford");
-    expect(rations(dir)).toBe(3);
-    expect((await ok(dir, "history")).stdout).toContain(
-      "supplies: rations 4 to 3",
-    );
-    await ok(dir, "undo");
-    expect(rations(dir)).toBe(4);
-  }, 60_000);
+  it(
+    "each calendar day a journey touches spends once; two journeys on one day spend one day",
+    async () => {
+      const dir = await stocked(5);
+      const first = await json(dir, "travel", "wren", "tamsin", "--to", "ford");
+      expect(rations(dir)).toBe(4);
+      expect(first.data.supplySpent).toMatchObject({ supplyDays: 1 });
+      await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
+      expect(rations(dir)).toBe(4);
+      await ok(dir, "time", "advance", "1d");
+      await ok(dir, "travel", "wren", "tamsin", "--to", "ford");
+      expect(rations(dir)).toBe(3);
+      expect((await ok(dir, "history")).stdout).toContain(
+        "supplies: rations 4 to 3",
+      );
+      await ok(dir, "undo");
+      expect(rations(dir)).toBe(4);
+    },
+    60_000 * SLOW,
+  );
 
-  it("running short and low warn, never refuse; scene warns too; foraging is a counter", async () => {
-    const dir = await stocked(1);
-    const trip = await json(dir, "travel", "wren", "tamsin", "--to", "ford");
-    expect(trip.warnings.map((w) => w.code)).toContain("SUPPLIES_LOW");
-    expect((await json(dir, "scene")).warnings.map((w) => w.code)).toContain(
-      "SUPPLIES_LOW",
-    );
-    await ok(dir, "time", "advance", "2d");
-    const short = await json(
-      dir,
-      "travel",
-      "wren",
-      "tamsin",
-      "--to",
-      "old-mill",
-    );
-    expect(short.warnings.map((w) => w.code)).toContain("SUPPLIES_SHORT");
-    expect(rations(dir)).toBe(0);
-    await ok(dir, "counter", "packs", "rations", "+3", "--reason", "berries");
-    expect(rations(dir)).toBe(3);
-  }, 60_000);
+  it(
+    "running short and low warn, never refuse; scene warns too; foraging is a counter",
+    async () => {
+      const dir = await stocked(1);
+      const trip = await json(dir, "travel", "wren", "tamsin", "--to", "ford");
+      expect(trip.warnings.map((w) => w.code)).toContain("SUPPLIES_LOW");
+      expect((await json(dir, "scene")).warnings.map((w) => w.code)).toContain(
+        "SUPPLIES_LOW",
+      );
+      await ok(dir, "time", "advance", "2d");
+      const short = await json(
+        dir,
+        "travel",
+        "wren",
+        "tamsin",
+        "--to",
+        "old-mill",
+      );
+      expect(short.warnings.map((w) => w.code)).toContain("SUPPLIES_SHORT");
+      expect(rations(dir)).toBe(0);
+      await ok(dir, "counter", "packs", "rations", "+3", "--reason", "berries");
+      expect(rations(dir)).toBe(3);
+    },
+    60_000 * SLOW,
+  );
 
-  it("supplies left behind spend nothing and warn; NPCs travelling alone spend none", async () => {
-    const dir = await stocked(5);
-    await ok(dir, "give", "packs", "--to", "old-mill");
-    const trip = await json(dir, "travel", "wren", "tamsin", "--to", "ford");
-    expect(trip.warnings.map((w) => w.code)).toContain("SUPPLIES_SHORT");
-    expect(rations(dir)).toBe(5);
-  }, 60_000);
+  it(
+    "supplies left behind spend nothing and warn; NPCs travelling alone spend none",
+    async () => {
+      const dir = await stocked(5);
+      await ok(dir, "give", "packs", "--to", "old-mill");
+      const trip = await json(dir, "travel", "wren", "tamsin", "--to", "ford");
+      expect(trip.warnings.map((w) => w.code)).toContain("SUPPLIES_SHORT");
+      expect(rations(dir)).toBe(5);
+    },
+    60_000 * SLOW,
+  );
 
-  it("a supplies rule that does not read is BAD_RULE in check; two are refused", async () => {
-    const dir = await campaign();
-    writeFileSync(
-      join(dir, "rules/supplies.md"),
-      SUPPLIES.replace("rations: 1", "rations: lots"),
-    );
-    const r = await bardoIn(dir, "check", "--json");
-    expect(JSON.stringify(r.json)).toContain("BAD_RULE");
-  }, 60_000);
+  it(
+    "a supplies rule that does not read is BAD_RULE in check; two are refused",
+    async () => {
+      const dir = await campaign();
+      writeFileSync(
+        join(dir, "rules/supplies.md"),
+        SUPPLIES.replace("rations: 1", "rations: lots"),
+      );
+      const r = await bardoIn(dir, "check", "--json");
+      expect(JSON.stringify(r.json)).toContain("BAD_RULE");
+    },
+    60_000 * SLOW,
+  );
 });
