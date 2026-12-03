@@ -14,6 +14,7 @@ import {
   HISTORY_PATH,
   isRefusal,
   isRemoval,
+  isValidId,
   MARKETS_PATH,
   NEUTRAL_PACK,
   PACK_PATH,
@@ -355,8 +356,24 @@ describe("world seed", () => {
     expect(isRefusal(r2) && r2.code).toBe("USAGE");
   });
 
+  it("grows a world whose new place shares an old place's six-hex id piece (CI run 46990968871)", () => {
+    // seed abb1ae7b: region 0 makes thirshouford-4da341 and region 2 gaeraefell-4da341, two
+    // places whose internal ids start alike; the pack is the same, so growing it is no PACK_IN_USE
+    const g = { seed: "abb1ae7b", regions: 3 };
+    const once = apply(
+      campaign(),
+      seeded(campaign(), { seed: g.seed, regions: 2 }),
+    );
+    const grown = apply(once, seeded(once, g));
+    const geography = grown.get(GEOGRAPHY_PATH) as string;
+    expect(geography).toContain("thirshouford-4da341");
+    expect(geography).toContain("gaeraefell-4da341");
+    expect(seeded(grown, g).changes).toEqual([]);
+  });
+
   it("is deterministic and idempotent, and never modifies an existing file (property): only new files, and the seed in bardo.json", () => {
-    const ID = fc.stringMatching(/^[a-z]{3,8}$/);
+    // a hand-made place's id is a valid one: not a reserved device name such as aux
+    const ID = fc.stringMatching(/^[a-z]{3,8}$/).filter(isValidId);
     fc.assert(
       fc.property(
         fc.uniqueArray(ID, { minLength: 1, maxLength: 6 }),
