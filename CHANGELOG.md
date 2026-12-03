@@ -18,6 +18,10 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 - **Bardo MCP server** (`@bardo-ttrpg/mcp`, a separate package): play from Claude Desktop and other chat apps, with no terminal. `bardo.mcpb` installs it in Claude Desktop in one click, with no Node.js to install; other apps run it with `npx -y @bardo-ttrpg/mcp`. It runs the `bardo` command for each move, keeps campaigns in one folder of the player's choosing, and never reads or writes outside it. It is released with the CLI, at the same version, to npm, the official MCP Registry and the GitHub release.
 - **`GEMINI.md`.** `bardo init` writes it beside `CLAUDE.md`, one line that points Gemini CLI at `AGENTS.md`. `bardo guide --write` adds it to a campaign made before, and never replaces one that is there.
 
+### Fixed
+
+- **Commands at the same time on Windows.** When one command released the campaign's lock while another was taking it, the second could stop with an `INTERNAL` error (`EPERM` on `.bardo/lock`) instead of waiting its turn. It now waits, as on macOS and Linux.
+
 ## [1.0.2] – 2026-12-02
 
 ### Fixed

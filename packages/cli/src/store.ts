@@ -1405,7 +1405,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const got = yield* Effect.result(
           Effect.scoped(
             Effect.gen(function* () {
-              const f = yield* fs.open(abs(LOCK), { flag: "wx" });
+              // Windows: creating a lock another command is deleting fails with EPERM
+              const f = yield* retryBusy(fs.open(abs(LOCK), { flag: "wx" }));
               yield* f.writeAll(new TextEncoder().encode(body));
               yield* f.sync;
             }),
