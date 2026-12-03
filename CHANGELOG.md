@@ -16,6 +16,10 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 - **The skill in more agents.** The repository is now a plugin for Codex, GitHub Copilot CLI, Cursor, Gemini CLI and Antigravity CLI as well as Claude Code, and the README gives each one's install line. Any other agent that reads skills installs it with `npx skills add bardo-ttrpg/bardo-cli --skill bardo-gm`. `docs/distribution.md` lists every place Bardo is listed and what each takes.
 - **`GEMINI.md`.** `bardo init` writes it beside `CLAUDE.md`, one line that points Gemini CLI at `AGENTS.md`. `bardo guide --write` adds it to a campaign made before, and never replaces one that is there.
 
+### Fixed
+
+- **Commands at the same time on Windows.** When one command released the campaign's lock while another was taking it, the second could stop with an `INTERNAL` error (`EPERM` on `.bardo/lock`) instead of waiting its turn. It now waits, as on macOS and Linux.
+
 ## [1.0.2] – 2026-12-02
 
 ### Fixed
