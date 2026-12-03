@@ -16,6 +16,8 @@ export interface TurnContext {
   /** The folder holding the `bardo` shim. */
   readonly binDir: string;
   readonly model: string | null;
+  /** Claude Code's reasoning effort; null: the model's default. */
+  readonly effort: string | null;
   readonly env: Readonly<Record<string, string>>;
 }
 
@@ -122,6 +124,7 @@ export function claudeInvocation(c: TurnContext): Invocation {
       "",
       "--settings",
       JSON.stringify({ claudeMdExcludes: claudeMdExcludes(c.campaign) }),
+      ...(c.effort === null ? [] : ["--effort", c.effort]),
       // Variadic: it must come last.
       "--allowedTools",
       "Bash(bardo:*)",

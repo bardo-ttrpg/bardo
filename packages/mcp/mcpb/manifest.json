@@ -1,0 +1,57 @@
+{
+  "manifest_version": "0.3",
+  "name": "bardo",
+  "display_name": "Bardo",
+  "version": "1.0.2",
+  "description": "Play a tabletop RPG with Claude as your Game Master: Bardo keeps the rules, fair dice, secrets and the world.",
+  "long_description": "Bardo turns Claude into a tabletop RPG Game Master that plays fair. Bardo keeps the rules you choose, rolls the dice, holds the secrets each character has not learned, and remembers the world, in plain files in a folder of your own. It works with any rulebook. Free and open source (MIT).",
+  "author": {
+    "name": "Bardo",
+    "email": "hello@bardo.gg",
+    "url": "https://bardo.gg"
+  },
+  "homepage": "https://bardo.gg",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bardo-ttrpg/bardo-cli"
+  },
+  "license": "MIT",
+  "icon": "icon.png",
+  "keywords": ["ttrpg", "tabletop-rpg", "game-master", "dice"],
+  "server": {
+    "type": "node",
+    "entry_point": "server/bardo-mcp.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/bardo-mcp.mjs"],
+      "env": {
+        "BARDO_CAMPAIGNS": "${user_config.campaigns}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "campaigns",
+      "description": "Lists your Bardo campaigns."
+    },
+    {
+      "name": "bardo",
+      "description": "Runs one Bardo command in a campaign: rolls, scenes, the guide and the rest."
+    }
+  ],
+  "user_config": {
+    "campaigns": {
+      "type": "directory",
+      "title": "Campaigns folder",
+      "description": "Where Bardo keeps your campaigns, one folder each.",
+      "required": true,
+      "default": "${HOME}/Bardo"
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "node": ">=22.0.0"
+    }
+  }
+}

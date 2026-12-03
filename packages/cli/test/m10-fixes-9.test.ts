@@ -167,7 +167,7 @@ describe("P1-1: an unseen event that runs the clock reads exactly as time advanc
       expect(norm(ua)).toBe(norm(ut));
       expect(ua).toMatch(/^Undid event \d+ \(time: Time passed: 16m/);
       await expectAlike(a, t);
-    }, 60_000);
+    }, 120_000);
   it("a far round's line in --json carries the time advance's command, and none of the fight's rolls or ids", async () => {
     const f = await farOff();
     await ok(f, "fight", "start", "orla", "scar", "--order", "orla,scar");

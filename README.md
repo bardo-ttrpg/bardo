@@ -291,6 +291,10 @@ The skill and the `bardo` command are separate: install `bardo` first (see [Inst
 | Antigravity CLI                                                                                        | `agy plugin install https://github.com/bardo-ttrpg/bardo-cli`                                                                                                                                      |
 | Any other agent that reads skills (Cursor, OpenCode, Amp, Goose, Cline, Windsurf, Kiro, Warp and more) | `npx skills add bardo-ttrpg/bardo-cli --skill bardo-gm`                                                                                                                                            |
 
+### Play from a chat app, without a terminal
+
+Bardo also runs as an MCP server, `@bardo-ttrpg/mcp`, for apps that take local MCP servers. In Claude Desktop it is one click: download [`bardo.mcpb`](https://github.com/bardo-ttrpg/bardo-cli/releases/latest/download/bardo.mcpb) and open it; Claude Desktop runs it with its own Node.js. Other apps (Cursor, VS Code, Windsurf, Goose, LM Studio and more) take it in their MCP settings: see [`packages/mcp`](packages/mcp/README.md). It is a separate package: the `bardo` command does not need it.
+
 **A campaign from someone else can configure your agent.** Your agent, not Bardo, loads the agent files in the folder you start it in: instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), settings whose hooks run commands (`.claude/settings.json`), MCP servers (`.mcp.json`) and other agent settings (`.codex/`, `.gemini/`, `opencode.json`). Bardo writes its own `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, but a shared campaign can hold anything. Open a shared campaign only if it comes from someone you trust, or check those files first.
 
 ## Session zero and quests
