@@ -4,10 +4,10 @@
 // This lists every command's GM flags, so neither meaning can drift onto the other's commands.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXIT_CODES } from "@bardo/core";
+import { EXIT_CODES, MODULE_IDS } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { command } from "../src/commands.ts";
-import { agentsGuide } from "../src/templates/guide.ts";
+import { guideAll } from "../src/templates/guide.ts";
 import { GM_REPLY_HINT, takesGmReply, usageMessage } from "../src/usage.ts";
 import { bardoBin, bardoIn, cleanup, copyExample } from "./helpers.ts";
 
@@ -348,7 +348,7 @@ describe("known issues C and D (M10b leftovers)", () => {
     expect(takesGmReply(command, ["bardo", "add"])).toBe(false);
   }, 60_000);
   it("D: the guide's command rows of every change with a secret --gm list [--gm-reply]", () => {
-    const guide = agentsGuide("X");
+    const guide = guideAll("X", MODULE_IDS);
     for (const [name, want] of Object.entries(FLAGS)) {
       if (want.gm !== "secret" || !want.reply) continue;
       const rows = guide

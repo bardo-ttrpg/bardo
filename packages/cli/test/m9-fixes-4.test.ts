@@ -2,8 +2,9 @@
 // learned condition across meetings, a check's untimed `gains` over a timer, and the limits.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { MODULE_IDS } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
-import { agentsGuide } from "../src/templates/guide.ts";
+import { guideAll } from "../src/templates/guide.ts";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
 
 const made: string[] = [];
@@ -135,7 +136,7 @@ describe("revealing a timed hidden condition (P2-1)", () => {
   });
 
   it("the guide gives that advice and promises nothing else", () => {
-    const g = agentsGuide("X");
+    const g = guideAll("X", MODULE_IDS);
     expect(g).toMatch(
       /To show the party a hidden timed condition, give `--for` with the time it has left in `bardo scene --gm`/,
     );
@@ -267,7 +268,7 @@ describe("a learned condition survives meetings until the party's world changes 
     expect(read(b, "npcs/hollis.md")).not.toContain("cursed");
   });
   it("the guide says so", () => {
-    expect(agentsGuide("X")).toMatch(
+    expect(guideAll("X", MODULE_IDS)).toMatch(
       /That character keeps it until a change to it in the party's views: one they see, one their next meeting with the holder shows \(a `--gm` change is never one\), or the end of the time they were told/,
     );
   });
@@ -308,7 +309,7 @@ describe("a check's untimed gains and a hand add treat a timer alike (P3-4)", ()
     expect(await hereLine(dir, "Hollis")).toContain("[cursed]");
   });
   it("the guide says what both do", () => {
-    const g = agentsGuide("X");
+    const g = guideAll("X", MODULE_IDS);
     expect(g).toMatch(
       /`condition add` without `--for`, like a rule's `gains <name>` without `for`, keeps the time a condition has left/,
     );
@@ -318,7 +319,7 @@ describe("a check's untimed gains and a hand add treat a timer alike (P3-4)", ()
 
 describe("the limits count the GM's truth (P3-5)", () => {
   it("the guide says so", () => {
-    expect(agentsGuide("X")).toMatch(
+    expect(guideAll("X", MODULE_IDS)).toMatch(
       /These limits count every condition and timer in the truth, the hidden ones a `--gm` change made too/,
     );
   });

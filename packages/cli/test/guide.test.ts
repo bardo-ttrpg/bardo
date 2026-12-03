@@ -1,9 +1,11 @@
 // The M2 sections of the campaign guide (AGENTS.md).
+import { MODULE_IDS } from "@bardo/core";
 import { describe, expect, it } from "vitest";
-import { agentsGuide } from "../src/templates/guide.ts";
+import { guideAll } from "../src/templates/guide.ts";
 import { bardoBin } from "./helpers.ts";
 
-const g = agentsGuide("X");
+// the core and every topic: what bardo guide --all prints with every module on
+const g = guideAll("X", MODULE_IDS);
 const section = (title: string) => {
   const i = g.indexOf(`## ${title}`);
   expect(i, title).toBeGreaterThan(-1);
@@ -245,7 +247,14 @@ describe("the guide (Antigravity playtest 2026-11-21)", () => {
 
 describe("the guide (M6 story)", () => {
   it("session zero: one question at a time, recorded, never skipped, done before the first scene", () => {
-    const s = section("Session zero");
+    // the core's short steps: what every campaign's AGENTS.md holds
+    const core = section("Session zero");
+    expect(core).toMatch(/ONE question, in plain words, with the suggestion/);
+    expect(core).toMatch(/bardo setup answer <id> --you-decide/);
+    expect(core).toMatch(/Run `bardo setup done`/);
+    expect(core).toMatch(/read `bardo guide session-zero`/);
+    // the whole of it, in bardo guide session-zero
+    const s = section("Session zero in detail");
     expect(s).toMatch(/Run `bardo setup`/);
     expect(s).toMatch(/ONE question, in plain words, with the suggestion/);
     expect(s).toMatch(/Wait for the answer, then record it/);

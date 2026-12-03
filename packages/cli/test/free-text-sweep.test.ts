@@ -65,6 +65,7 @@ const NO_FREE_TEXT: readonly string[] = [
   "setup answer <question>",
   "module on <ids>",
   "module off <ids>",
+  "guide <topic>",
   "quest --as",
   "quest add --kind",
   "quest add --giver",

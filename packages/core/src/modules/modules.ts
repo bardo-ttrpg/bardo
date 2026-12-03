@@ -163,7 +163,7 @@ export const CORE: ModuleSpec = {
     "askas ifyoudecide limitstext everyquestion answerstate answertext gmown setuppending",
     // `bardo module` and the modules question; the module ids are its values.
     "modulelist moduleid modulename goodfor ison switchedon switchedoff modulechoices",
-    "upgraded core combat moduleson guidetext guideforced guidekept noteskept guidewritten",
+    "upgraded core combat moduleson guidetext guideforced guidekept noteskept guidewritten guidetopic geminiwritten",
     // check's counts, printed since check --fix ran in the leak test.
     "entities rerolls",
     // set and give

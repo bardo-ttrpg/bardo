@@ -510,7 +510,7 @@ describe("P3-2: a duration that ends because its holder left the fight says so, 
 
 describe("P3-3: the guide says which forced reasons the party reads", () => {
   it("those on an event about a party character; every other, and every forced roll's, is the GM's", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "The forced reasons the party does read are those on an event about a party character: a forced `move` or `give` of one of them, or a forced `fight start` or `fight join` with one of them in it, shows your `--reason` in their views (`[forced: <why>]`), so write there only what they may know. Every other forced reason, and that of every forced roll or check, whoever it is about, is yours alone.",
     );

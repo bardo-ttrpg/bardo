@@ -257,7 +257,7 @@ describe("P3-4: a --reason without --force is recorded as move's and give's are"
 
 describe("the guide says what a reason shows", () => {
   it("a forced start or join about NPCs, and the time advance's reason", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "a `fight start` of NPCs alone, a `fight join` or `fight leave` of an NPC, a `give`, a `move`) is for you alone: no player view shows it, and a forced one reads `[forced]`.",
     );
@@ -500,7 +500,7 @@ describe("P2-3: a duration in rounds needs a fight its holder takes part in", ()
 
 describe("the guide says the count and the holder rules", () => {
   it("what a player view counts, and who takes part in a fight", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "The party's views count a fight's rounds and turns from what they were shown alone",
     );
@@ -631,7 +631,7 @@ describe("P3-2: --target on a plain roll follows a check's reach rule", () => {
     );
   });
   it("the guide says so", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       'on a plain roll, as for a check\'s target, the target must be where the roller is (`NOT_TOGETHER`) unless `--force --reason "<why>"`. The reason of any forced roll or check is yours, whoever it is about: no player view shows it, and those who see the roll read `[forced]`; their views key it for re-rolls on what they see, never on your reason)',
     );
@@ -699,7 +699,7 @@ describe("P3-3: a roll's label shows everywhere the roll does, and never hides a
     expect(await text(plain, "check", "--gm")).not.toMatch(/LABELLED_REPEAT/);
   });
   it("the guide's --label row says so", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "`bardo check --gm` still lists two rolls alike but for their labels, as a labelled repeat",
     );

@@ -556,7 +556,7 @@ describe("P3-2: the carrier clause speaks of every place where someone in the fi
     expect(await last(dir, "--gm")).toMatch(/Lamp is no longer lit/);
   }, 60_000);
   it("the guide says so, in the rounds sentence and in the Fights section", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "a thing is no longer at a place where someone in the fight stands, nor carried by someone in it: someone outside the fight carries it away or is given it elsewhere, the one carrying it leaves the fight while standing elsewhere, or the last one in the fight where it lies walks off;",
     );
@@ -570,14 +570,14 @@ describe("P3-2: the carrier clause speaks of every place where someone in the fi
 
 describe("the guide says whom a roll's line names", () => {
   it("--target: only someone a party member perceives as you roll, whatever they knew before or learn after", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "`--target <id>` names whom the roll is about (its line reads `about <name>` only in the views of characters who perceive them as you roll, named as each view knows them, by their shown-as until it learns their name; in any other view it names no one, nor makes them known, whomever that view met before or learns later, and parts nothing there, so give a `--label` instead;",
     );
     expect(guide).not.toContain("names no one to a view that had not met them");
   });
   it("effects and rollers: only those a party member perceives", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "A check's line names its roller, its target and the holder of each effect only in the views of characters who perceive them as you roll: an effect on someone none of them perceives shows no line there and makes them known to none of them, and a roller none of them perceives reads `someone`. So a forced check at someone far, or from someone far, tells the party what it did to those they see, and nothing of the rest; their re-roll keys read the line as they see it, so give such a check a `--label` when it is a separate one.",
     );

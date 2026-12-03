@@ -539,7 +539,7 @@ describe("A re-roll no party member saw is no part of a player view", () => {
     expect(await codes("--gm")).toContain("REROLL");
   });
   it("the guide says where such a re-roll is flagged", async () => {
-    expect(await text(example(), "guide")).toContain(
+    expect(await text(example(), "guide", "--all")).toContain(
       "A roll the party's views do not show (one made where none of them is) is flagged only by `bardo check --gm`.",
     );
   });
@@ -599,7 +599,7 @@ describe("P3-2: a log written before this branch makes no re-roll main did not f
 
 describe("the guide says what a witness line holds", () => {
   it("names the line, what it leaves out, and the NPC's pack", async () => {
-    const guide = await text(example(), "guide");
+    const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
       "the party's views read only a `move` line, `<name> leaves.` or `<name> arrives.`, as they know that one, whether it was a move or a journey, and, when it ran the clock, the same `Time passed: <span>, to <clock>` that `time advance` prints: never where they came from or went, the route and its legs, or your `--reason`. Only a place a party member went to counts as visited.",
     );

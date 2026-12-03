@@ -2,11 +2,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { MODULE_IDS } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
-import { agentsGuide } from "../src/templates/guide.ts";
+import { guideAll } from "../src/templates/guide.ts";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
 
-const g = agentsGuide("X");
+const g = guideAll("X", MODULE_IDS);
 const row = (code: string) =>
   g.split("\n").find((l) => l.startsWith(`| \`${code}\` |`)) ?? "";
 const made: string[] = [];

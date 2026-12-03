@@ -43,7 +43,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 - A small core every campaign has, and modules you switch on when the game needs them: a generated, living world (continents and seas, kingdoms with borders and rulers, faiths with their feasts, peoples who live somewhere and a dated history, in fantasy, plain or starfaring words), a calendar of the setting's own, a world that moves on its own day by day, fights with a turn order, the world's factions, the players at your table, the languages its peoples speak, items, money and markets, exploration (hidden ways, travel by road and weather, supplies and the map), an oracle for solo play, encounters on the road, downtime between adventures, and puzzles.
 - Session zero lists each module with what it is good for; you can switch one on or off at any time (`bardo module on world`), and switching one off keeps its files.
-- The agent's guide covers only the core and the modules that are on, and keeps your own notes when Bardo writes it again.
+- The agent's guide is short: the core it needs every turn, and a table of topics it reads with `bardo guide <topic>` when the game reaches them, listing only the modules that are on. It keeps your own notes when Bardo writes it again.
 - Campaigns made before modules keep everything they had, and Bardo upgrades them by itself. A module added later starts off.
 
 **Gear, money and markets**
@@ -182,8 +182,8 @@ Your agent tells the story. Bardo takes care of everything else:
 - Teaches your agent how to run each turn: look at the scene, understand what you want, roll if the rules call for it, record what happened, narrate from the results and end on what the party faces.
 - When the game has no rule for something, the agent asks you for one, or at least which dice to use; when nobody has decided how fights work, it asks before the first fight.
 - Everything is plain text in a folder on your computer: read it, edit it, back it up, keep it in git, pick up next week.
-- Writes the Game Master guide into every campaign (`AGENTS.md`, the file most coding agents read, and `CLAUDE.md` pointing to it), and ships the same guide as an agent skill, `bardo-gm`.
-- Works with any coding agent that can run commands, by following each agent's documented conventions (`AGENTS.md`, `CLAUDE.md`, agent skills).
+- Writes the Game Master guide into every campaign (`AGENTS.md`, the file most coding agents read, and `CLAUDE.md` and `GEMINI.md` pointing to it), and ships the same guide as an agent skill, `bardo-gm`.
+- Works with any coding agent that can run commands, by following each agent's documented conventions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, agent skills).
 - Every command can answer in JSON for tools and scripts.
 - Finds the campaign from any folder inside it, with clear errors that say how to fix the problem, built-in help and shell completion.
 - Comes with an example campaign, [The Salt Road](https://github.com/bardo-ttrpg/bardo-cli/tree/main/examples/the-salt-road), to read or copy: session zero done, a seeded world, a market and its currency, a faction with its clocks, an NPC with a profile, a first session in the log and three days of the world moving on its own. Bardo built it with its own commands (`tools/build-example.ts`).
@@ -229,7 +229,7 @@ bardo init the-lost-bell --name "The Lost Bell"
 cd the-lost-bell
 ```
 
-This creates the folder with `bardo.json`, a short `README.md`, a guide for the agent (`AGENTS.md` and `CLAUDE.md`), `story/session-zero.md`, `story/limits.md` and empty folders for your characters, places and rules. `bardo init` refuses a folder that already holds files, so a campaign never lands in a code project or your home folder by accident; pass `--here` to make one in such a folder anyway. The commands below run from inside that folder; from anywhere else, add `--campaign <folder>` to a command.
+This creates the folder with `bardo.json`, a short `README.md`, a guide for the agent (`AGENTS.md`, with `CLAUDE.md` and `GEMINI.md` pointing to it), `story/session-zero.md`, `story/limits.md` and empty folders for your characters, places and rules. `bardo init` refuses a folder that already holds files, so a campaign never lands in a code project or your home folder by accident; pass `--here` to make one in such a folder anyway. The commands below run from inside that folder; from anywhere else, add `--campaign <folder>` to a command.
 
 A new campaign starts in session zero, and play waits until it is done. Your agent asks you the questions one at a time. The modules question takes the ids of the modules your game needs (`bardo setup` lists them, `none` keeps the core alone). To try Bardo on your own, choose no modules, leave every other question to the GM and give the story its main quest:
 
@@ -264,13 +264,13 @@ To look at a campaign already in play, copy the example [The Salt Road](https://
 
 ## Play with an agent
 
-Start your agent in the campaign folder and ask it to run the game. Bardo follows the conventions agents document for instruction files: most agents read `AGENTS.md`, and Claude Code reads `CLAUDE.md`, which imports it. If yours reads another file, point it at `AGENTS.md` the way its documentation says.
+Start your agent in the campaign folder and ask it to run the game. Bardo follows the conventions agents document for instruction files: most agents read `AGENTS.md`, and Claude Code and Gemini CLI read `CLAUDE.md` and `GEMINI.md`, which import it. If yours reads another file, point it at `AGENTS.md` the way its documentation says. An agent that reads more than one of these files (Crush, GitHub Copilot CLI and Antigravity can) loads the same guide more than once; that costs a little context and changes nothing else.
 
-`AGENTS.md` is the Game Master guide Bardo wrote into your campaign. It tells the agent to use `bardo` for every roll, move and fact, and never to reveal secrets. The agent needs permission to run `bardo` commands.
+`AGENTS.md` is the Game Master guide Bardo wrote into your campaign. It tells the agent to use `bardo` for every roll, move and fact, and never to reveal secrets. It holds the core of the guide; the agent reads the rest one topic at a time with `bardo guide <topic>` (`bardo guide rolls`, `bardo guide combat`), and `bardo guide --all` prints all of it. The agent needs permission to run `bardo` commands.
 
 The same guide also exists as an agent skill, `bardo-gm`, in [`skills/bardo-gm`](https://github.com/bardo-ttrpg/bardo-cli/tree/main/skills/bardo-gm), in the repository and in the npm package. Install it with `npx skills add bardo-ttrpg/bardo-cli --skill bardo-gm`, or copy that folder into your agent's skills folder (for Claude Code, `~/.claude/skills/`), if you want to start a game from a folder that has no campaign yet. The skill then offers to run `bardo init` for you.
 
-**A campaign from someone else can configure your agent.** Your agent, not Bardo, loads the agent files in the folder you start it in: instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), settings whose hooks run commands (`.claude/settings.json`), MCP servers (`.mcp.json`) and other agent settings (`.codex/`, `.gemini/`, `opencode.json`). Bardo writes its own `AGENTS.md` and `CLAUDE.md`, but a shared campaign can hold anything. Open a shared campaign only if it comes from someone you trust, or check those files first.
+**A campaign from someone else can configure your agent.** Your agent, not Bardo, loads the agent files in the folder you start it in: instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), settings whose hooks run commands (`.claude/settings.json`), MCP servers (`.mcp.json`) and other agent settings (`.codex/`, `.gemini/`, `opencode.json`). Bardo writes its own `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, but a shared campaign can hold anything. Open a shared campaign only if it comes from someone you trust, or check those files first.
 
 ## Session zero and quests
 
@@ -307,7 +307,7 @@ It never offers a name, or a given name, that the campaign already uses. Its out
 A campaign is a folder of Markdown files you can open and read:
 
 - `bardo.json`: the campaign format, the modules that are on, the name, party and house style.
-- `AGENTS.md` and `CLAUDE.md`: the guide for your agent, written by Bardo for the modules that are on. Write your own notes for the agent under `## Your notes` at the end of `AGENTS.md`; Bardo keeps them.
+- `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`: the guide for your agent, written by Bardo for the modules that are on. Write your own notes for the agent under `## Your notes` at the end of `AGENTS.md`; Bardo keeps them.
 - `characters/`, `npcs/`, `places/`, `things/`, `factions/`: one Markdown file for each character, NPC (a character the GM plays), place, thing and faction.
 - `rules/`: the rules of play, in your own words; `rules/world/` holds the world pack, the calendar and the generated world.
 - `tables/`: the campaign's random tables, one Markdown file each.
