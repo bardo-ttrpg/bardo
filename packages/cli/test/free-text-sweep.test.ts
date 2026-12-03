@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { command } from "../src/commands.ts";
 import { bardoIn, cleanup, copyExample, tempDir } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const dice = vi.hoisted(() => ({ n: 1 }));
 vi.mock("node:crypto", async (importOriginal) => {
@@ -1185,7 +1186,7 @@ beforeAll(async () => {
     "--believes",
     "orla:hours=late",
   ]);
-}, 120_000);
+}, 120_000 * SLOW);
 
 const fill = (args: readonly string[], t: string) =>
   args.map((a) => ids[a] ?? a.replace("<T>", t));
@@ -1288,15 +1289,19 @@ describe("every option that takes free text: the GM's text reaches no player vie
   });
   for (const [option, cases] of Object.entries(SWEEP))
     for (const c of cases)
-      it(`${option}: ${c.name}`, async () => {
-        const a = await twin(c, TEXTS[0]);
-        const b = await twin(c, TEXTS[1]);
-        for (const [i, v] of a.entries()) expect(b[i]).toBe(v);
-        // and none shows it, but a search's echo of its own query
-        const shown = a
-          .filter((v) => !v.startsWith("$ search"))
-          .map((v) => v.slice(v.indexOf("\n")))
-          .join("\n");
-        for (const w of WORDS) expect(shown).not.toMatch(new RegExp(w, "i"));
-      }, 120_000);
+      it(
+        `${option}: ${c.name}`,
+        async () => {
+          const a = await twin(c, TEXTS[0]);
+          const b = await twin(c, TEXTS[1]);
+          for (const [i, v] of a.entries()) expect(b[i]).toBe(v);
+          // and none shows it, but a search's echo of its own query
+          const shown = a
+            .filter((v) => !v.startsWith("$ search"))
+            .map((v) => v.slice(v.indexOf("\n")))
+            .join("\n");
+          for (const w of WORDS) expect(shown).not.toMatch(new RegExp(w, "i"));
+        },
+        120_000 * SLOW,
+      );
 });

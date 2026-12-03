@@ -14,6 +14,7 @@ import { PROTOCOL_WORDS } from "@bardo/core";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const C = "bdfgklmnprstvz";
 const V = "aeiou";
@@ -77,179 +78,184 @@ const placedRe = (n: string) =>
 const isBardoWord = (n: string) => PROTOCOL_WORDS.has(n.toLowerCase());
 
 describe("random campaigns keep every hidden name and secret value out of party views", () => {
-  it("scene, history and an error, in text and --json (property)", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.uniqueArray(npcSpec, {
-          minLength: 1,
-          maxLength: 4,
-          selector: (n) => n.name.toLowerCase(),
-        }),
-        async (npcs) => {
-          const dir = copyExample();
-          try {
-            const names = npcs.map((n) => n.name);
-            const secrets = npcs.flatMap((n) => [
-              ...(n.secretWord ? [n.secretWord] : []),
-              ...(n.secretNumber ? [String(n.secretNumber)] : []),
-            ]);
-            const split = (n: { name: string; splitter: string }) =>
-              `${n.name.slice(0, 2)}${n.splitter}${n.name.slice(2)}`;
-            const numbers = npcs.flatMap((n) =>
-              n.secretNumber ? [n.secretNumber] : [],
-            );
-            npcs.forEach((n, i) => {
-              const other = n.holds === undefined ? undefined : names[n.holds];
-              const shownAs =
-                other !== undefined && other !== n.name
-                  ? `a friend of ${other}`
-                  : `a quiet stranger ${i}`;
-              const secret = [
-                ...(n.secretWord ? [`  word: "${n.secretWord}"`] : []),
-                ...(n.secretNumber ? [`  number: ${n.secretNumber}`] : []),
-              ];
-              writeFileSync(
-                join(dir, `npcs/npc-${i}.md`),
-                `---\nbardo: npc\nid: npc-${i}\nname: "${n.name}"\nshown_as: "${shownAs}"\nat: lantern-inn\n${secret.length ? `secret:\n${secret.join("\n")}\n` : ""}---\n\n${n.name} mutters ${secrets.join(" and ") || "nothing"}.\n\n${split(n)} waits${numbers.map((x) => ` until 00:${x} in room r-${x}`).join(",")}.\n`,
+  it(
+    "scene, history and an error, in text and --json (property)",
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.uniqueArray(npcSpec, {
+            minLength: 1,
+            maxLength: 4,
+            selector: (n) => n.name.toLowerCase(),
+          }),
+          async (npcs) => {
+            const dir = copyExample();
+            try {
+              const names = npcs.map((n) => n.name);
+              const secrets = npcs.flatMap((n) => [
+                ...(n.secretWord ? [n.secretWord] : []),
+                ...(n.secretNumber ? [String(n.secretNumber)] : []),
+              ]);
+              const split = (n: { name: string; splitter: string }) =>
+                `${n.name.slice(0, 2)}${n.splitter}${n.name.slice(2)}`;
+              const numbers = npcs.flatMap((n) =>
+                n.secretNumber ? [n.secretNumber] : [],
               );
-            });
-            const luck = npcs.find((n) => n.secretNumber)?.secretNumber;
-            if (luck !== undefined) {
-              const p = join(dir, "characters/wren.md");
-              writeFileSync(
-                p,
-                readFileSync(p, "utf8").replace(
-                  "facts:\n",
-                  `facts:\n  luck: ${luck}\n`,
-                ),
-              );
-            }
-            const outs: string[] = [];
-            const run = async (...args: string[]) => {
-              for (const json of [false, true]) {
-                const r = await bardoIn(
-                  dir,
-                  ...args,
-                  ...(json ? ["--json"] : []),
+              npcs.forEach((n, i) => {
+                const other =
+                  n.holds === undefined ? undefined : names[n.holds];
+                const shownAs =
+                  other !== undefined && other !== n.name
+                    ? `a friend of ${other}`
+                    : `a quiet stranger ${i}`;
+                const secret = [
+                  ...(n.secretWord ? [`  word: "${n.secretWord}"`] : []),
+                  ...(n.secretNumber ? [`  number: ${n.secretNumber}`] : []),
+                ];
+                writeFileSync(
+                  join(dir, `npcs/npc-${i}.md`),
+                  `---\nbardo: npc\nid: npc-${i}\nname: "${n.name}"\nshown_as: "${shownAs}"\nat: lantern-inn\n${secret.length ? `secret:\n${secret.join("\n")}\n` : ""}---\n\n${n.name} mutters ${secrets.join(" and ") || "nothing"}.\n\n${split(n)} waits${numbers.map((x) => ` until 00:${x} in room r-${x}`).join(",")}.\n`,
                 );
-                outs.push(r.stdout + r.stderr);
+              });
+              const luck = npcs.find((n) => n.secretNumber)?.secretNumber;
+              if (luck !== undefined) {
+                const p = join(dir, "characters/wren.md");
+                writeFileSync(
+                  p,
+                  readFileSync(p, "utf8").replace(
+                    "facts:\n",
+                    `facts:\n  luck: ${luck}\n`,
+                  ),
+                );
               }
-            };
-            await run("scene");
-            await run("scene", "--as", "wren");
-            await bardoIn(
-              dir,
-              "record",
-              `${names.join(" whispers to ")} about ${secrets.join(", ") || "rain"}.`,
-            );
-            expect(
-              (await bardoIn(dir, "fight", "start", "wren", "npc-0")).code,
-            ).toBe(0);
-            await run("fight", "join", "npc-0"); // ALREADY_IN_FIGHT names her
-            await run("fight");
-            // M7: set and give name the NPC; module and guide print Bardo's own text.
-            await run("set", "npc-0", "mood=calm");
-            await run("set", "npc-0", "--reveal", "nothing-secret");
-            await run(
-              "give",
-              "brass-key",
-              "--to",
-              "npc-0",
-              "--force",
-              "--reason",
-              "found",
-            );
-            // M8: a player table whose entry names them, shown and rolled.
-            expect(
-              (
-                await bardoIn(
-                  dir,
-                  "table",
+              const outs: string[] = [];
+              const run = async (...args: string[]) => {
+                for (const json of [false, true]) {
+                  const r = await bardoIn(
+                    dir,
+                    ...args,
+                    ...(json ? ["--json"] : []),
+                  );
+                  outs.push(r.stdout + r.stderr);
+                }
+              };
+              await run("scene");
+              await run("scene", "--as", "wren");
+              await bardoIn(
+                dir,
+                "record",
+                `${names.join(" whispers to ")} about ${secrets.join(", ") || "rain"}.`,
+              );
+              expect(
+                (await bardoIn(dir, "fight", "start", "wren", "npc-0")).code,
+              ).toBe(0);
+              await run("fight", "join", "npc-0"); // ALREADY_IN_FIGHT names her
+              await run("fight");
+              // M7: set and give name the NPC; module and guide print Bardo's own text.
+              await run("set", "npc-0", "mood=calm");
+              await run("set", "npc-0", "--reveal", "nothing-secret");
+              await run(
+                "give",
+                "brass-key",
+                "--to",
+                "npc-0",
+                "--force",
+                "--reason",
+                "found",
+              );
+              // M8: a player table whose entry names them, shown and rolled.
+              expect(
+                (
+                  await bardoIn(
+                    dir,
+                    "table",
+                    "add",
+                    "rumours",
+                    "--name",
+                    "Rumours",
+                    "--entry",
+                    `${names.join(" whispers to ")} about ${secrets.join(", ") || "rain"}.`,
+                    "--entry",
+                    "2: nothing new.",
+                  )
+                ).code,
+              ).toBe(0);
+              await run("table");
+              await run("table", "show", "rumours");
+              await run(
+                "table",
+                "roll",
+                "rumours",
+                "--who",
+                "wren",
+                "--count",
+                "3",
+                "--reason",
+                "ear",
+              );
+              // M9: a check whose effects land on them, applied and shown.
+              for (const args of [
+                ["counter", "npc-0", "hp", "=5"],
+                [
+                  "rules",
                   "add",
-                  "rumours",
-                  "--name",
-                  "Rumours",
-                  "--entry",
-                  `${names.join(" whispers to ")} about ${secrets.join(", ") || "rain"}.`,
-                  "--entry",
-                  "2: nothing new.",
-                )
-              ).code,
-            ).toBe(0);
-            await run("table");
-            await run("table", "show", "rumours");
-            await run(
-              "table",
-              "roll",
-              "rumours",
-              "--who",
-              "wren",
-              "--count",
-              "3",
-              "--reason",
-              "ear",
-            );
-            // M9: a check whose effects land on them, applied and shown.
-            for (const args of [
-              ["counter", "npc-0", "hp", "=5"],
-              [
-                "rules",
-                "add",
+                  "jab",
+                  "--roll",
+                  "d6",
+                  "--band",
+                  "4+:hit",
+                  "--band=-3:miss",
+                  "--effect",
+                  "hit: target hp -1d4",
+                  "--effect",
+                  "hit: target gains dazed for 10m",
+                  "--effect",
+                  "miss: target gains wary",
+                ],
+                ["rules", "approve", "jab"],
+              ])
+                expect((await bardoIn(dir, ...args)).code, args.join(" ")).toBe(
+                  0,
+                );
+              await run(
+                "roll",
+                "--check",
                 "jab",
-                "--roll",
-                "d6",
-                "--band",
-                "4+:hit",
-                "--band=-3:miss",
-                "--effect",
-                "hit: target hp -1d4",
-                "--effect",
-                "hit: target gains dazed for 10m",
-                "--effect",
-                "miss: target gains wary",
-              ],
-              ["rules", "approve", "jab"],
-            ])
-              expect((await bardoIn(dir, ...args)).code, args.join(" ")).toBe(
-                0,
+                "--who",
+                "wren",
+                "--target",
+                "npc-0",
+                "--reason",
+                "jab",
               );
-            await run(
-              "roll",
-              "--check",
-              "jab",
-              "--who",
-              "wren",
-              "--target",
-              "npc-0",
-              "--reason",
-              "jab",
-            );
-            await run("roll", "--check", "jab", "--who", "wren");
-            await run("module");
-            await run("guide");
-            await run("history");
-            await run("history", "--as", "wren");
-            const all = outs.join("\n");
-            for (const n of npcs) {
-              if (isBardoWord(n.name))
-                expect(all).not.toMatch(placedRe(n.name));
-              else expect(all).not.toMatch(wordRe(n.name));
-              expect(all).not.toMatch(placedRe(escapeRe(split(n))));
-              expect(all).not.toMatch(
-                new RegExp(
-                  escapeRe(JSON.stringify(split(n)).slice(1, -1)),
-                  "iu",
-                ),
-              );
+              await run("roll", "--check", "jab", "--who", "wren");
+              await run("module");
+              await run("guide");
+              await run("history");
+              await run("history", "--as", "wren");
+              const all = outs.join("\n");
+              for (const n of npcs) {
+                if (isBardoWord(n.name))
+                  expect(all).not.toMatch(placedRe(n.name));
+                else expect(all).not.toMatch(wordRe(n.name));
+                expect(all).not.toMatch(placedRe(escapeRe(split(n))));
+                expect(all).not.toMatch(
+                  new RegExp(
+                    escapeRe(JSON.stringify(split(n)).slice(1, -1)),
+                    "iu",
+                  ),
+                );
+              }
+              for (const s of secrets) expect(all).not.toMatch(wordRe(s));
+              expect(all).toMatch(/ALREADY_IN_FIGHT/);
+            } finally {
+              cleanup(join(dir, ".."));
             }
-            for (const s of secrets) expect(all).not.toMatch(wordRe(s));
-            expect(all).toMatch(/ALREADY_IN_FIGHT/);
-          } finally {
-            cleanup(join(dir, ".."));
-          }
-        },
-      ),
-      { numRuns: 20 },
-    );
-  }, 120_000);
+          },
+        ),
+        { numRuns: 20 },
+      );
+    },
+    120_000 * SLOW,
+  );
 });

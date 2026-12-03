@@ -5,6 +5,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 const fresh = () => {
@@ -347,86 +348,90 @@ describe("a GM-only table", () => {
     });
     expect(r.stdout).not.toContain("ZQTWIST");
   });
-  it("what a GM-only table gives never reaches a player view (property)", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(fc.stringMatching(/^[a-z]{5,9}$/), {
-          minLength: 2,
-          maxLength: 5,
-        }),
-        fc.boolean(),
-        fc.constantFrom("wren", "tamsin", null),
-        async (words, nested, who) => {
-          const dir = copyExample();
-          try {
-            const secret = words.map((w) => `zq${w}`);
-            await ok(
-              dir,
-              "table",
-              "add",
-              "hidden",
-              "--name",
-              "Hidden",
-              "--gm",
-              ...secret.flatMap((s) => ["--entry", s]),
-            );
-            if (nested)
+  it(
+    "what a GM-only table gives never reaches a player view (property)",
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(fc.stringMatching(/^[a-z]{5,9}$/), {
+            minLength: 2,
+            maxLength: 5,
+          }),
+          fc.boolean(),
+          fc.constantFrom("wren", "tamsin", null),
+          async (words, nested, who) => {
+            const dir = copyExample();
+            try {
+              const secret = words.map((w) => `zq${w}`);
               await ok(
                 dir,
                 "table",
                 "add",
-                "outer",
+                "hidden",
                 "--name",
-                "Outer",
+                "Hidden",
                 "--gm",
-                "--entry",
-                "near {table:hidden}",
-                "--entry",
-                "2: far {table:hidden}",
+                ...secret.flatMap((s) => ["--entry", s]),
               );
-            await ok(
-              dir,
-              "table",
-              "roll",
-              nested ? "outer" : "hidden",
-              "--gm",
-              "--count",
-              "3",
-              ...(who ? ["--who", who] : []),
-              "--reason",
-              "zqreason",
-            );
-            const outs: string[] = [];
-            for (const args of [
-              ["table"],
-              ["table", "show", "hidden"],
-              ["table", "roll", "hidden", "--reason", "x"],
-              ["history"],
-              ["history", "--rolls"],
-              ["history", "--as", "wren"],
-              ["history", "--rolls", "--as", "tamsin"],
-              ["scene"],
-              ["scene", "--as", "wren"],
-              ["check"],
-            ])
-              for (const json of [false, true])
-                outs.push(
-                  (await bardoIn(dir, ...args, ...(json ? ["--json"] : [])))
-                    .stdout,
+              if (nested)
+                await ok(
+                  dir,
+                  "table",
+                  "add",
+                  "outer",
+                  "--name",
+                  "Outer",
+                  "--gm",
+                  "--entry",
+                  "near {table:hidden}",
+                  "--entry",
+                  "2: far {table:hidden}",
                 );
-            const u = await bardoIn(dir, "undo");
-            outs.push(u.stdout);
-            const all = outs.join("\n");
-            for (const s of [...secret, "zqreason"])
-              expect(all).not.toContain(s);
-          } finally {
-            cleanup(join(dir, ".."));
-          }
-        },
-      ),
-      { numRuns: 8 },
-    );
-  }, 120_000);
+              await ok(
+                dir,
+                "table",
+                "roll",
+                nested ? "outer" : "hidden",
+                "--gm",
+                "--count",
+                "3",
+                ...(who ? ["--who", who] : []),
+                "--reason",
+                "zqreason",
+              );
+              const outs: string[] = [];
+              for (const args of [
+                ["table"],
+                ["table", "show", "hidden"],
+                ["table", "roll", "hidden", "--reason", "x"],
+                ["history"],
+                ["history", "--rolls"],
+                ["history", "--as", "wren"],
+                ["history", "--rolls", "--as", "tamsin"],
+                ["scene"],
+                ["scene", "--as", "wren"],
+                ["check"],
+              ])
+                for (const json of [false, true])
+                  outs.push(
+                    (await bardoIn(dir, ...args, ...(json ? ["--json"] : [])))
+                      .stdout,
+                  );
+              const u = await bardoIn(dir, "undo");
+              outs.push(u.stdout);
+              const all = outs.join("\n");
+              for (const s of [...secret, "zqreason"])
+                expect(all).not.toContain(s);
+            } finally {
+              cleanup(join(dir, ".."));
+            }
+          },
+        ),
+        { numRuns: 8 },
+      );
+    },
+    120_000 * SLOW,
+  );
 });
 
 describe("a player table's entries pass through the party's lens", () => {

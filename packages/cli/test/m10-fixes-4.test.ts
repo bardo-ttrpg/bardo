@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -39,53 +40,57 @@ const stateOf = (dir: string) =>
   readFileSync(join(dir, ".bardo/state.json"), "utf8");
 
 describe("P1-1: learn --condition refuses, before it writes, a learner past the told limit", () => {
-  it("the 33rd learner of one told time is refused, nothing is written, and the campaign plays on", async () => {
-    const dir = example();
-    // a public timed daze at the inn: the watchers at the old mill do not see it
-    await ok(dir, "condition", "wren", "add", "dazed", "--for", "10m");
-    for (let i = 1; i <= 33; i++)
-      await ok(
+  it(
+    "the 33rd learner of one told time is refused, nothing is written, and the campaign plays on",
+    async () => {
+      const dir = example();
+      // a public timed daze at the inn: the watchers at the old mill do not see it
+      await ok(dir, "condition", "wren", "add", "dazed", "--for", "10m");
+      for (let i = 1; i <= 33; i++)
+        await ok(
+          dir,
+          "add",
+          "npc",
+          `Watcher ${i}`,
+          "--id",
+          `w${i}`,
+          "--at",
+          "old-mill",
+          "--text",
+          "A watcher.",
+        );
+      for (let i = 1; i <= 32; i++)
+        await ok(dir, "learn", `w${i}`, "told", "--condition", "wren:dazed");
+      const before = stateOf(dir);
+      const e = await refused(
         dir,
-        "add",
-        "npc",
-        `Watcher ${i}`,
-        "--id",
-        `w${i}`,
-        "--at",
-        "old-mill",
-        "--text",
-        "A watcher.",
+        "learn",
+        "w33",
+        "told",
+        "--condition",
+        "wren:dazed",
       );
-    for (let i = 1; i <= 32; i++)
-      await ok(dir, "learn", `w${i}`, "told", "--condition", "wren:dazed");
-    const before = stateOf(dir);
-    const e = await refused(
-      dir,
-      "learn",
-      "w33",
-      "told",
-      "--condition",
-      "wren:dazed",
-    );
-    expect(e.code).toBe("TOO_LARGE");
-    expect(e.message).toContain("32");
-    expect(e.message).toContain("Nothing was changed");
-    expect(stateOf(dir)).toBe(before);
-    expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
-    expect(existsSync(join(dir, "knowledge/w33.md"))).toBe(false);
-    // every learner of the 32 holds the told time, and the campaign reads and plays on
-    const told = JSON.parse(before).told as { learners: string[] }[];
-    expect(told.flatMap((t) => t.learners)).toHaveLength(32);
-    await text(dir, "scene");
-    await text(dir, "check");
-    await ok(dir, "undo");
-    await ok(dir, "learn", "w32", "told", "--condition", "wren:dazed");
-    // once the told time runs out, a new one has room for them all
-    await ok(dir, "time", "advance", "15m");
-    expect(JSON.parse(stateOf(dir)).told).toBeUndefined();
-    await ok(dir, "condition", "wren", "add", "dazed", "--for", "10m");
-    await ok(dir, "learn", "w33", "told", "--condition", "wren:dazed");
-  }, 120_000);
+      expect(e.code).toBe("TOO_LARGE");
+      expect(e.message).toContain("32");
+      expect(e.message).toContain("Nothing was changed");
+      expect(stateOf(dir)).toBe(before);
+      expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
+      expect(existsSync(join(dir, "knowledge/w33.md"))).toBe(false);
+      // every learner of the 32 holds the told time, and the campaign reads and plays on
+      const told = JSON.parse(before).told as { learners: string[] }[];
+      expect(told.flatMap((t) => t.learners)).toHaveLength(32);
+      await text(dir, "scene");
+      await text(dir, "check");
+      await ok(dir, "undo");
+      await ok(dir, "learn", "w32", "told", "--condition", "wren:dazed");
+      // once the told time runs out, a new one has room for them all
+      await ok(dir, "time", "advance", "15m");
+      expect(JSON.parse(stateOf(dir)).told).toBeUndefined();
+      await ok(dir, "condition", "wren", "add", "dazed", "--for", "10m");
+      await ok(dir, "learn", "w33", "told", "--condition", "wren:dazed");
+    },
+    120_000 * SLOW,
+  );
 });
 
 describe("P1-1: the store writes no state.json it could not read back", () => {

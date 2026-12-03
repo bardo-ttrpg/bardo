@@ -10,6 +10,7 @@ import { command } from "../src/commands.ts";
 import { guideAll } from "../src/templates/guide.ts";
 import { GM_REPLY_HINT, takesGmReply, usageMessage } from "../src/usage.ts";
 import { bardoBin, bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 interface Node {
   buildHelpDoc(path: string[]): {
@@ -238,115 +239,127 @@ afterAll(() => {
 });
 
 describe("--gm on a change with no secret form is refused; --gm-reply changes nothing anyone sees", () => {
-  it("condition and counter in front of the party: --gm refused, --gm-reply public", async () => {
-    const dir = copyExample();
-    made.push(join(dir, ".."));
-    expect((await bardoIn(dir, "setup", "done")).code).toBe(0);
-    const log = async () =>
-      (await bardoIn(dir, "history", "-n", "100", "--json")).stdout;
-    const before = await log();
-    for (const args of [
-      ["condition", "wren", "add", "tired", "--gm"],
-      ["counter", "wren", "hp", "-1", "--gm"],
-      ["give", "brass-key", "--to", "wren", "--gm"],
-      ["time", "advance", "1m", "--gm"],
-    ]) {
-      // an unknown flag ends the parse: in process it throws, as the bin exits with a usage error
-      const code = await bardoIn(dir, ...args).then(
-        (r) => r.code,
-        () => -1,
+  it(
+    "condition and counter in front of the party: --gm refused, --gm-reply public",
+    async () => {
+      const dir = copyExample();
+      made.push(join(dir, ".."));
+      expect((await bardoIn(dir, "setup", "done")).code).toBe(0);
+      const log = async () =>
+        (await bardoIn(dir, "history", "-n", "100", "--json")).stdout;
+      const before = await log();
+      for (const args of [
+        ["condition", "wren", "add", "tired", "--gm"],
+        ["counter", "wren", "hp", "-1", "--gm"],
+        ["give", "brass-key", "--to", "wren", "--gm"],
+        ["time", "advance", "1m", "--gm"],
+      ]) {
+        // an unknown flag ends the parse: in process it throws, as the bin exits with a usage error
+        const code = await bardoIn(dir, ...args).then(
+          (r) => r.code,
+          () => -1,
+        );
+        expect(code, args.join(" ")).not.toBe(0);
+      }
+      expect(await log()).toBe(before);
+      const r = await bardoIn(
+        dir,
+        "condition",
+        "wren",
+        "add",
+        "tired",
+        "--gm-reply",
       );
-      expect(code, args.join(" ")).not.toBe(0);
-    }
-    expect(await log()).toBe(before);
-    const r = await bardoIn(
-      dir,
-      "condition",
-      "wren",
-      "add",
-      "tired",
-      "--gm-reply",
-    );
-    expect(r.code).toBe(0);
-    expect(r.stdout).toMatch(/^GM VIEW \(spoilers\)/);
-    expect((await bardoIn(dir, "history")).stdout).toMatch(
-      /condition: Wren is now tired/,
-    );
-  }, 60_000);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toMatch(/^GM VIEW \(spoilers\)/);
+      expect((await bardoIn(dir, "history")).stdout).toMatch(
+        /condition: Wren is now tired/,
+      );
+    },
+    60_000 * SLOW,
+  );
 });
 
 describe("profile has no secret form (review m11 P2-3)", () => {
-  it("--gm on a change is refused with the hint and changes nothing; --gm-reply is the GM's reply", async () => {
-    const dir = copyExample();
-    made.push(join(dir, ".."));
-    const files = () =>
-      ["characters/wren.md", "npcs/hollis.md"].map((f) =>
-        readFileSync(join(dir, f), "utf8"),
+  it(
+    "--gm on a change is refused with the hint and changes nothing; --gm-reply is the GM's reply",
+    async () => {
+      const dir = copyExample();
+      made.push(join(dir, ".."));
+      const files = () =>
+        ["characters/wren.md", "npcs/hollis.md"].map((f) =>
+          readFileSync(join(dir, f), "utf8"),
+        );
+      const log = () => bardoBin(dir, ["history", "-n", "100", "--gm"]).stdout;
+      const [before, history] = [files(), log()];
+      for (const args of [
+        ["profile", "wren", "--motive", "Secretly serves the cult", "--gm"],
+        ["profile", "hollis", "--fear", "The cult", "--gm"],
+        ["profile", "wren", "--clear", "motive", "--gm"],
+      ]) {
+        const r = bardoBin(dir, [...args, "--json"]);
+        expect(r.code, args.join(" ")).toBe(EXIT_CODES.usage);
+        const error = (r.json?.error ?? {}) as {
+          code?: string;
+          message?: string;
+        };
+        expect(error.code).toBe("USAGE");
+        expect(error.message, args.join(" ")).toContain(GM_REPLY_HINT);
+        expect(bardoBin(dir, args).stderr).toContain("use --gm-reply");
+      }
+      expect(files()).toEqual(before);
+      expect(log()).toBe(history);
+      const r = bardoBin(dir, [
+        "profile",
+        "hollis",
+        "--fear",
+        "The cult",
+        "--gm-reply",
+      ]);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toMatch(/^GM VIEW \(spoilers\)/);
+      expect(r.stdout).toContain("fear: The cult");
+      expect(bardoBin(dir, ["profile", "hollis"]).code).not.toBe(0);
+      expect(bardoBin(dir, ["profile", "hollis", "--gm"]).stdout).toContain(
+        "fear: The cult",
       );
-    const log = () => bardoBin(dir, ["history", "-n", "100", "--gm"]).stdout;
-    const [before, history] = [files(), log()];
-    for (const args of [
-      ["profile", "wren", "--motive", "Secretly serves the cult", "--gm"],
-      ["profile", "hollis", "--fear", "The cult", "--gm"],
-      ["profile", "wren", "--clear", "motive", "--gm"],
-    ]) {
-      const r = bardoBin(dir, [...args, "--json"]);
-      expect(r.code, args.join(" ")).toBe(EXIT_CODES.usage);
-      const error = (r.json?.error ?? {}) as {
-        code?: string;
-        message?: string;
-      };
-      expect(error.code).toBe("USAGE");
-      expect(error.message, args.join(" ")).toContain(GM_REPLY_HINT);
-      expect(bardoBin(dir, args).stderr).toContain("use --gm-reply");
-    }
-    expect(files()).toEqual(before);
-    expect(log()).toBe(history);
-    const r = bardoBin(dir, [
-      "profile",
-      "hollis",
-      "--fear",
-      "The cult",
-      "--gm-reply",
-    ]);
-    expect(r.code).toBe(0);
-    expect(r.stdout).toMatch(/^GM VIEW \(spoilers\)/);
-    expect(r.stdout).toContain("fear: The cult");
-    expect(bardoBin(dir, ["profile", "hollis"]).code).not.toBe(0);
-    expect(bardoBin(dir, ["profile", "hollis", "--gm"]).stdout).toContain(
-      "fear: The cult",
-    );
-    expect(takesGmReply(command, ["bardo", "profile"])).toBe(true);
-  }, 60_000);
+      expect(takesGmReply(command, ["bardo", "profile"])).toBe(true);
+    },
+    60_000 * SLOW,
+  );
 });
 
 describe("known issues C and D (M10b leftovers)", () => {
-  it("C: an old --gm on a change with no secret form points to --gm-reply", () => {
-    const dir = copyExample();
-    made.push(join(dir, ".."));
-    for (const args of [
-      ["time", "advance", "1m", "--gm"],
-      ["move", "wren", "--to", "square", "--gm"],
-      ["counter", "wren", "hp", "-1", "--gm"],
-      ["fight", "turn", "--gm"],
-    ]) {
-      const r = bardoBin(dir, [...args, "--json"]);
-      expect(r.code, args.join(" ")).toBe(EXIT_CODES.usage);
-      const error = (r.json?.error ?? {}) as {
-        code?: string;
-        message?: string;
-      };
-      expect(error.code).toBe("USAGE");
-      expect(error.message, args.join(" ")).toContain(GM_REPLY_HINT);
-      expect(bardoBin(dir, args).stderr).toContain("use --gm-reply");
-    }
-    // a command without --gm-reply gets no such hint, and one with a secret --gm takes it
-    const add = bardoBin(dir, ["add", "npc", "Ula", "--gm", "--json"]);
-    expect(add.stdout).not.toContain("--gm-reply");
-    expect(usageMessage([], true)).not.toContain("--gm-reply");
-    expect(takesGmReply(command, ["bardo", "time", "advance"])).toBe(true);
-    expect(takesGmReply(command, ["bardo", "add"])).toBe(false);
-  }, 60_000);
+  it(
+    "C: an old --gm on a change with no secret form points to --gm-reply",
+    () => {
+      const dir = copyExample();
+      made.push(join(dir, ".."));
+      for (const args of [
+        ["time", "advance", "1m", "--gm"],
+        ["move", "wren", "--to", "square", "--gm"],
+        ["counter", "wren", "hp", "-1", "--gm"],
+        ["fight", "turn", "--gm"],
+      ]) {
+        const r = bardoBin(dir, [...args, "--json"]);
+        expect(r.code, args.join(" ")).toBe(EXIT_CODES.usage);
+        const error = (r.json?.error ?? {}) as {
+          code?: string;
+          message?: string;
+        };
+        expect(error.code).toBe("USAGE");
+        expect(error.message, args.join(" ")).toContain(GM_REPLY_HINT);
+        expect(bardoBin(dir, args).stderr).toContain("use --gm-reply");
+      }
+      // a command without --gm-reply gets no such hint, and one with a secret --gm takes it
+      const add = bardoBin(dir, ["add", "npc", "Ula", "--gm", "--json"]);
+      expect(add.stdout).not.toContain("--gm-reply");
+      expect(usageMessage([], true)).not.toContain("--gm-reply");
+      expect(takesGmReply(command, ["bardo", "time", "advance"])).toBe(true);
+      expect(takesGmReply(command, ["bardo", "add"])).toBe(false);
+    },
+    60_000 * SLOW,
+  );
   it("D: the guide's command rows of every change with a secret --gm list [--gm-reply]", () => {
     const guide = guideAll("X", MODULE_IDS);
     for (const [name, want] of Object.entries(FLAGS)) {

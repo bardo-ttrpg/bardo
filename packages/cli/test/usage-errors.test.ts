@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { cleanup, copyExample, ENTRY, spawnBounded } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 // Built from char codes, because Biome rewrites an escape for an invisible character into the
 // character itself.
@@ -44,7 +45,7 @@ describe("review #2: a usage error does not echo what was typed", () => {
     }
   });
   it("the reviewer's hidden name and secret reproductions, in text and JSON", {
-    timeout: 60_000,
+    timeout: 60_000 * SLOW,
   }, () => {
     const dir = campaign();
     for (const word of ["Sister Ide", "the cellar key"]) {

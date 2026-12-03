@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { describe, expect, it } from "vitest";
+import { SLOW } from "../../cli/test/slow.ts";
 import pkg from "../package.json" with { type: "json" };
 
 const at = (p: string) => fileURLToPath(new URL(`../${p}`, import.meta.url));
@@ -26,37 +27,41 @@ describe("the desktop extension", () => {
       required: true,
     });
   });
-  it("packs, and its server runs from the bundle with the CLI inside it", async () => {
-    execFileSync(process.execPath, [at("scripts/pack-mcpb.ts")], {
-      stdio: "pipe",
-    });
-    const home = mkdtempSync(join(tmpdir(), "bardo-mcpb-"));
-    const client = new Client({ name: "test", version: "0" });
-    const { BARDO_CAMPAIGN: _, ...env } = process.env;
-    try {
-      await client.connect(
-        new StdioClientTransport({
-          command: process.execPath,
-          args: [at("build/mcpb/server/bardo-mcp.mjs")],
-          // no workspace to fall back on: the bundle's own node_modules or nothing
-          cwd: home,
-          env: { ...(env as Record<string, string>), BARDO_CAMPAIGNS: home },
-          stderr: "pipe",
-        }),
-      );
-      const r = (await client.callTool({
-        name: "bardo",
-        arguments: { campaign: "one", args: ["init", "--name", "One"] },
-      })) as { isError?: boolean; content: { text: string }[] };
-      expect(r.isError, r.content[0]?.text).not.toBe(true);
-      const guide = (await client.callTool({
-        name: "bardo",
-        arguments: { campaign: "one", args: ["guide"] },
-      })) as { content: { text: string }[] };
-      expect(guide.content[0]?.text).toContain("# Game Master guide: One");
-    } finally {
-      await client.close();
-      rmSync(home, { recursive: true, force: true });
-    }
-  }, 120_000);
+  it(
+    "packs, and its server runs from the bundle with the CLI inside it",
+    async () => {
+      execFileSync(process.execPath, [at("scripts/pack-mcpb.ts")], {
+        stdio: "pipe",
+      });
+      const home = mkdtempSync(join(tmpdir(), "bardo-mcpb-"));
+      const client = new Client({ name: "test", version: "0" });
+      const { BARDO_CAMPAIGN: _, ...env } = process.env;
+      try {
+        await client.connect(
+          new StdioClientTransport({
+            command: process.execPath,
+            args: [at("build/mcpb/server/bardo-mcp.mjs")],
+            // no workspace to fall back on: the bundle's own node_modules or nothing
+            cwd: home,
+            env: { ...(env as Record<string, string>), BARDO_CAMPAIGNS: home },
+            stderr: "pipe",
+          }),
+        );
+        const r = (await client.callTool({
+          name: "bardo",
+          arguments: { campaign: "one", args: ["init", "--name", "One"] },
+        })) as { isError?: boolean; content: { text: string }[] };
+        expect(r.isError, r.content[0]?.text).not.toBe(true);
+        const guide = (await client.callTool({
+          name: "bardo",
+          arguments: { campaign: "one", args: ["guide"] },
+        })) as { content: { text: string }[] };
+        expect(guide.content[0]?.text).toContain("# Game Master guide: One");
+      } finally {
+        await client.close();
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+    120_000 * SLOW,
+  );
 });

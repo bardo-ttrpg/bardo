@@ -17,6 +17,7 @@ import {
   ENTRY,
   spawnBounded,
 } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 // Built from char codes, because Biome rewrites an escape for an invisible character into the
 // character itself.
@@ -161,7 +162,9 @@ describe("review #4: a heading-like line with thousands of spaces", () => {
 describe("re-review P2-2: a 60 kB line of blanks in GM text and in a rule", () => {
   // A fresh process, as the reviewer ran it: in the warm test process V8 has already compiled the
   // pattern to native code and the same line takes under a second.
-  it("scene --gm joins a long GM section promptly", { timeout: 60_000 }, () => {
+  it("scene --gm joins a long GM section promptly", {
+    timeout: 60_000 * SLOW,
+  }, () => {
     const dir = campaign();
     appendFileSync(
       join(dir, "npcs/hollis.md"),

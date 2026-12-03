@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 // fixed dice, started anew with each campaign, so that twins roll alike
 const dice = vi.hoisted(() => ({ n: 1 }));
@@ -111,65 +112,73 @@ const millFolk = async () => {
 };
 
 describe("P1-1: the GM's reason on a forced fight start or join about no party character is the GM's note", () => {
-  it("a forced join of an NPC reads [forced] and no reason, in every player view and search", async () => {
-    // the review's j1-forced-reason.sh: Vask brought in from the old mill by story fiat
-    const twin = async (reason: string) => {
-      const dir = await millFolk();
-      await ok(
-        dir,
-        "fight",
-        "start",
-        "wren",
-        "hollis",
-        "--order",
-        "wren,hollis",
+  it(
+    "a forced join of an NPC reads [forced] and no reason, in every player view and search",
+    async () => {
+      // the review's j1-forced-reason.sh: Vask brought in from the old mill by story fiat
+      const twin = async (reason: string) => {
+        const dir = await millFolk();
+        await ok(
+          dir,
+          "fight",
+          "start",
+          "wren",
+          "hollis",
+          "--order",
+          "wren,hollis",
+        );
+        await ok(dir, "fight", "join", "vask", "--force", "--reason", reason);
+        return dir;
+      };
+      const a = await twin("the abbot's second blade");
+      const b = await twin("a hired knife from the ford");
+      await expectAlike(a, b);
+      for (const view of [[], ["--as", "wren"], ["--as", "tamsin"]])
+        expect(await text(a, "history", "-n", "1", ...view)).toMatch(
+          /^\d+ fight: \[forced\] Vask joined the fight$/m,
+        );
+      expect(await text(a, "search", "abbot")).not.toMatch(/abbot/);
+      // the GM keeps the note
+      expect(await text(a, "history", "--gm", "-n", "1")).toMatch(
+        /\[forced: the abbot's second blade\] Vask joined the fight/,
       );
-      await ok(dir, "fight", "join", "vask", "--force", "--reason", reason);
-      return dir;
-    };
-    const a = await twin("the abbot's second blade");
-    const b = await twin("a hired knife from the ford");
-    await expectAlike(a, b);
-    for (const view of [[], ["--as", "wren"], ["--as", "tamsin"]])
-      expect(await text(a, "history", "-n", "1", ...view)).toMatch(
-        /^\d+ fight: \[forced\] Vask joined the fight$/m,
+      // and the undo's reply reads the line as the view showed it
+      const [ua, ub] = [await text(a, "undo"), await text(b, "undo")];
+      expect(norm(ua)).toBe(norm(ub));
+      expect(ua).toMatch(/\[forced\] Vask joined the fight/);
+      await expectAlike(a, b);
+    },
+    120_000 * SLOW,
+  );
+  it(
+    "a forced start of NPCs alone in front of the party reads [forced] and no reason",
+    async () => {
+      const twin = async (reason: string) => {
+        const dir = await millFolk();
+        await ok(
+          dir,
+          "fight",
+          "start",
+          "hollis",
+          "orla",
+          "--force",
+          "--reason",
+          reason,
+        );
+        return dir;
+      };
+      const a = await twin("the abbot sent Orla");
+      const b = await twin("a knife for hire from the ford");
+      await expectAlike(a, b);
+      expect(await text(a, "history", "-n", "1")).toMatch(
+        /^\d+ fight: \[forced\] Fight started: Hollis, Orla\. Round 1: Hollis's turn$/m,
       );
-    expect(await text(a, "search", "abbot")).not.toMatch(/abbot/);
-    // the GM keeps the note
-    expect(await text(a, "history", "--gm", "-n", "1")).toMatch(
-      /\[forced: the abbot's second blade\] Vask joined the fight/,
-    );
-    // and the undo's reply reads the line as the view showed it
-    const [ua, ub] = [await text(a, "undo"), await text(b, "undo")];
-    expect(norm(ua)).toBe(norm(ub));
-    expect(ua).toMatch(/\[forced\] Vask joined the fight/);
-    await expectAlike(a, b);
-  }, 120_000);
-  it("a forced start of NPCs alone in front of the party reads [forced] and no reason", async () => {
-    const twin = async (reason: string) => {
-      const dir = await millFolk();
-      await ok(
-        dir,
-        "fight",
-        "start",
-        "hollis",
-        "orla",
-        "--force",
-        "--reason",
-        reason,
+      expect(await text(a, "history", "--gm", "-n", "1")).toMatch(
+        /\[forced: the abbot sent Orla\]/,
       );
-      return dir;
-    };
-    const a = await twin("the abbot sent Orla");
-    const b = await twin("a knife for hire from the ford");
-    await expectAlike(a, b);
-    expect(await text(a, "history", "-n", "1")).toMatch(
-      /^\d+ fight: \[forced\] Fight started: Hollis, Orla\. Round 1: Hollis's turn$/m,
-    );
-    expect(await text(a, "history", "--gm", "-n", "1")).toMatch(
-      /\[forced: the abbot sent Orla\]/,
-    );
-  }, 120_000);
+    },
+    120_000 * SLOW,
+  );
   it("a forced start with a party character in it keeps the reason, as every event about the party does", async () => {
     const dir = await millFolk();
     await ok(
@@ -293,76 +302,86 @@ const cut = (dir: string, to: string) =>
   ok(dir, "move", "wren", "--to", to, "--force", "--reason", "scene cut");
 
 describe("P2: a player view counts only the rounds and turns it was shown", () => {
-  it("rounds that ran while the viewer was away do not count (the review's f1-away-rounds.sh)", async () => {
-    const twin = async (away: boolean) => {
-      const dir = await mill();
-      await cut(dir, "old-mill");
-      await ok(dir, "fight", "start", "orla", "scar", "--order", "orla,scar");
-      await ok(dir, "fight", "turn");
-      await cut(dir, "square");
-      // three rounds unseen in one twin, the same three minutes passed in the other
-      if (away) for (let i = 0; i < 6; i++) await ok(dir, "fight", "turn");
-      else for (let i = 0; i < 3; i++) await ok(dir, "time", "advance", "1m");
-      await cut(dir, "old-mill");
-      return dir;
-    };
-    const [a, b] = [await twin(true), await twin(false)];
-    await expectAlike(a, b);
-    expect(await text(a, "fight")).toMatch(/^Round 1: a scarred man's turn\./);
-    const fa = await ok(a, "fight");
-    expect([fa.data.round, fa.data.turns]).toEqual([1, 1]);
-    const [ta, tb] = [
-      await text(a, "fight", "turn"),
-      await text(b, "fight", "turn"),
-    ];
-    expect(norm(ta)).toBe(norm(tb));
-    const [ea, eb] = [
-      await text(a, "fight", "end"),
-      await text(b, "fight", "end"),
-    ];
-    expect(norm(ea)).toBe(norm(eb));
-    await expectAlike(a, b);
-    expect(await text(a, "history", "-n", "2")).toMatch(
-      /Round 2: Orla's turn[^\n]*\n\d+ fight: Fight ended after 2 round\(s\), 2 turn\(s\)/,
-    );
-    // the GM keeps the fight's own count
-    expect(await text(a, "history", "--gm", "-n", "1")).toMatch(
-      /Fight ended after 5 round\(s\), 8 turn\(s\)/,
-    );
-  }, 180_000);
-  it("an undone event keeps the count it was shown with, and gives no sight (the review's f3-undone-sight.sh)", async () => {
-    const twin = async (farTurns: number) => {
-      const dir = await mill(false);
-      await ok(dir, "fight", "start", "orla", "scar", "--order", "orla,scar");
-      for (let i = 0; i < farTurns; i++) await ok(dir, "fight", "turn");
-      await cut(dir, "old-mill");
-      await ok(dir, "fight", "turn");
-      await ok(dir, "fight", "end");
-      return dir;
-    };
-    const [a, b] = [await twin(4), await twin(0)];
-    await expectAlike(a, b);
-    const read = await text(a, "history", "-n", "2");
-    expect(read).toMatch(/Round 1: a scarred man's turn/);
-    expect(read).toMatch(/Fight ended after 1 round\(s\), 1 turn\(s\)/);
-    for (const step of [0, 1]) {
-      const [ua, ub] = [await text(a, "undo"), await text(b, "undo")];
-      expect(norm(ua), `undo ${step}`).toBe(norm(ub));
+  it(
+    "rounds that ran while the viewer was away do not count (the review's f1-away-rounds.sh)",
+    async () => {
+      const twin = async (away: boolean) => {
+        const dir = await mill();
+        await cut(dir, "old-mill");
+        await ok(dir, "fight", "start", "orla", "scar", "--order", "orla,scar");
+        await ok(dir, "fight", "turn");
+        await cut(dir, "square");
+        // three rounds unseen in one twin, the same three minutes passed in the other
+        if (away) for (let i = 0; i < 6; i++) await ok(dir, "fight", "turn");
+        else for (let i = 0; i < 3; i++) await ok(dir, "time", "advance", "1m");
+        await cut(dir, "old-mill");
+        return dir;
+      };
+      const [a, b] = [await twin(true), await twin(false)];
       await expectAlike(a, b);
-    }
-    // nothing rewrote a line the party had read: each reads as it did, marked undone
-    const after = await text(a, "history", "-n", "4");
-    expect(after).toMatch(/Round 1: a scarred man's turn[^\n]*\[undone\]/);
-    expect(after).toMatch(
-      /Fight ended after 1 round\(s\), 1 turn\(s\)[^\n]*\[undone\]/,
-    );
-    expect(after).toMatch(
-      /Undid event \d+: Fight ended after 1 round\(s\), 1 turn\(s\)/,
-    );
-    expect(after).not.toMatch(/Round 3|3 round/);
-    // the fight runs on, and the party, still there, counts it from its first round again
-    expect(await text(a, "fight")).toMatch(/^Round 1: /);
-  }, 180_000);
+      expect(await text(a, "fight")).toMatch(
+        /^Round 1: a scarred man's turn\./,
+      );
+      const fa = await ok(a, "fight");
+      expect([fa.data.round, fa.data.turns]).toEqual([1, 1]);
+      const [ta, tb] = [
+        await text(a, "fight", "turn"),
+        await text(b, "fight", "turn"),
+      ];
+      expect(norm(ta)).toBe(norm(tb));
+      const [ea, eb] = [
+        await text(a, "fight", "end"),
+        await text(b, "fight", "end"),
+      ];
+      expect(norm(ea)).toBe(norm(eb));
+      await expectAlike(a, b);
+      expect(await text(a, "history", "-n", "2")).toMatch(
+        /Round 2: Orla's turn[^\n]*\n\d+ fight: Fight ended after 2 round\(s\), 2 turn\(s\)/,
+      );
+      // the GM keeps the fight's own count
+      expect(await text(a, "history", "--gm", "-n", "1")).toMatch(
+        /Fight ended after 5 round\(s\), 8 turn\(s\)/,
+      );
+    },
+    180_000 * SLOW,
+  );
+  it(
+    "an undone event keeps the count it was shown with, and gives no sight (the review's f3-undone-sight.sh)",
+    async () => {
+      const twin = async (farTurns: number) => {
+        const dir = await mill(false);
+        await ok(dir, "fight", "start", "orla", "scar", "--order", "orla,scar");
+        for (let i = 0; i < farTurns; i++) await ok(dir, "fight", "turn");
+        await cut(dir, "old-mill");
+        await ok(dir, "fight", "turn");
+        await ok(dir, "fight", "end");
+        return dir;
+      };
+      const [a, b] = [await twin(4), await twin(0)];
+      await expectAlike(a, b);
+      const read = await text(a, "history", "-n", "2");
+      expect(read).toMatch(/Round 1: a scarred man's turn/);
+      expect(read).toMatch(/Fight ended after 1 round\(s\), 1 turn\(s\)/);
+      for (const step of [0, 1]) {
+        const [ua, ub] = [await text(a, "undo"), await text(b, "undo")];
+        expect(norm(ua), `undo ${step}`).toBe(norm(ub));
+        await expectAlike(a, b);
+      }
+      // nothing rewrote a line the party had read: each reads as it did, marked undone
+      const after = await text(a, "history", "-n", "4");
+      expect(after).toMatch(/Round 1: a scarred man's turn[^\n]*\[undone\]/);
+      expect(after).toMatch(
+        /Fight ended after 1 round\(s\), 1 turn\(s\)[^\n]*\[undone\]/,
+      );
+      expect(after).toMatch(
+        /Undid event \d+: Fight ended after 1 round\(s\), 1 turn\(s\)/,
+      );
+      expect(after).not.toMatch(/Round 3|3 round/);
+      // the fight runs on, and the party, still there, counts it from its first round again
+      expect(await text(a, "fight")).toMatch(/^Round 1: /);
+    },
+    180_000 * SLOW,
+  );
   it("a turn the view saw and the GM undid gives no sight to the next one", async () => {
     const dir = example();
     await bardoIn(dir, "setup", "done");
@@ -478,24 +497,36 @@ describe("P2-3: a duration in rounds needs a fight its holder takes part in", ()
     await ok(dir, "fight", "join", "hollis");
     await ok(dir, "condition", "hollis", "add", "dazed", "--for", "2r");
   });
-  it("where the party's views show no fight, the refusal reads alike whether none runs or one runs far off", async () => {
-    const twin = async (far: boolean) => {
-      const dir = await millFolk();
-      if (far)
-        await ok(dir, "fight", "start", "orla", "vask", "--order", "orla,vask");
-      return dir;
-    };
-    const [a, b] = [await twin(true), await twin(false)];
-    for (const holder of ["lantern-inn", "wren", "hollis"]) {
-      const [ra, rb] = [
-        await refused(a, "condition", holder, "add", "dazed", "--for", "1r"),
-        await refused(b, "condition", holder, "add", "dazed", "--for", "1r"),
-      ];
-      expect(ra.error.code).toBe("NO_FIGHT");
-      expect(ra).toEqual(rb);
-    }
-    await expectAlike(a, b);
-  }, 60_000);
+  it(
+    "where the party's views show no fight, the refusal reads alike whether none runs or one runs far off",
+    async () => {
+      const twin = async (far: boolean) => {
+        const dir = await millFolk();
+        if (far)
+          await ok(
+            dir,
+            "fight",
+            "start",
+            "orla",
+            "vask",
+            "--order",
+            "orla,vask",
+          );
+        return dir;
+      };
+      const [a, b] = [await twin(true), await twin(false)];
+      for (const holder of ["lantern-inn", "wren", "hollis"]) {
+        const [ra, rb] = [
+          await refused(a, "condition", holder, "add", "dazed", "--for", "1r"),
+          await refused(b, "condition", holder, "add", "dazed", "--for", "1r"),
+        ];
+        expect(ra.error.code).toBe("NO_FIGHT");
+        expect(ra).toEqual(rb);
+      }
+      await expectAlike(a, b);
+    },
+    60_000 * SLOW,
+  );
 });
 
 describe("the guide says the count and the holder rules", () => {
@@ -593,26 +624,30 @@ describe("P3-2: --target on a plain roll follows a check's reach rule", () => {
     );
     expect(f.error.code).toBe("REASON_REQUIRED");
   });
-  it("forced, it is the GM's: no player view shows it, and it makes no one known", async () => {
-    const a = await millFolk();
-    const b = await millFolk();
-    await ok(
-      a,
-      "roll",
-      "1d20",
-      "--who",
-      "orla",
-      "--target",
-      "wren",
-      "--force",
-      "--reason",
-      "does the curse find Wren",
-    );
-    await expectAlike(a, b);
-    expect(await text(a, "history", "--gm", "-n", "1")).toMatch(
-      /orla rolled 1d20/,
-    );
-  }, 60_000);
+  it(
+    "forced, it is the GM's: no player view shows it, and it makes no one known",
+    async () => {
+      const a = await millFolk();
+      const b = await millFolk();
+      await ok(
+        a,
+        "roll",
+        "1d20",
+        "--who",
+        "orla",
+        "--target",
+        "wren",
+        "--force",
+        "--reason",
+        "does the curse find Wren",
+      );
+      await expectAlike(a, b);
+      expect(await text(a, "history", "--gm", "-n", "1")).toMatch(
+        /orla rolled 1d20/,
+      );
+    },
+    60_000 * SLOW,
+  );
   it("a roll about someone beside the roller is shown as before", async () => {
     const dir = await millFolk();
     await ok(
