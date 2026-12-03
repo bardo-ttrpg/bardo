@@ -10,6 +10,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Added
 
+- **Bardo without Node.js.** Each release carries `bardo` as one program with Node.js inside, for Linux (x64, arm64), macOS (Apple silicon, Intel) and Windows (x64), with `SHA256SUMS`. bardo.gg's install script falls back to it when there is no Node.js 22, and `irm https://bardo.gg/install.ps1 | iex` installs Bardo on Windows the same way.
 - **`GEMINI.md`.** `bardo init` writes it beside `CLAUDE.md`, one line that points Gemini CLI at `AGENTS.md`. `bardo guide --write` adds it to a campaign made before, and never replaces one that is there.
 
 ## [1.0.2] – 2026-12-02
