@@ -1,0 +1,20 @@
+{
+  "name": "bardo-ttrpg",
+  "interface": {
+    "displayName": "Bardo"
+  },
+  "plugins": [
+    {
+      "name": "bardo",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Games"
+    }
+  ]
+}

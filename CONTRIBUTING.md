@@ -74,7 +74,7 @@ Use a branch per change and small commits that name their files (never `git add 
 
 `.github/workflows/publish.yml` publishes `@bardo-ttrpg/cli` when a tag `v<version>` is pushed. It refuses a tag that is not the version in `packages/cli/package.json`, runs `pnpm check`, then runs `pnpm publish`. It holds no npm token: npm trusted publishing gives it a short-lived one, and npm adds provenance, which needs the repository to be public.
 
-1. Set the version in `packages/cli/package.json`, move the CHANGELOG's notes under it, and merge to `main`.
+1. Set the version in `packages/cli/package.json` and in the agent plugin manifests (`plugin.json`, `.claude-plugin/plugin.json`, `gemini-extension.json`; `distribution.test.ts` fails until they match), move the CHANGELOG's notes under it, and merge to `main`.
 2. Tag that commit `v<version>` and push the tag. The workflow refuses a tag whose commit is not on `main`.
 
 The same tag runs `.github/workflows/standalone.yml`, which builds `bardo` as one program with Node.js inside (a Node single executable application, `packages/cli/scripts/standalone.ts`) on each system it is for, plays it there (`scripts/smoke.ts`), and attaches the five archives and `SHA256SUMS` to the tag's GitHub release, making the release if there is none yet. The install scripts on bardo.gg download them from the latest release when a player has no Node.js. CI builds and plays it on Linux, Windows and macOS for every change. It needs Node 26, the exact version pinned in both workflows; that Node is what the programs carry, so bump it for Node security releases.

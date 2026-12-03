@@ -52,14 +52,26 @@ describe("skills/bardo-gm/SKILL.md", () => {
     expect(first).toMatch(/`bardo init/);
     expect(first).toMatch(/offer/i);
   });
-  it("carries every section of the campaign guide, with the same text", () => {
+  it("carries the guide's hard rules word for word, and sends the agent to bardo guide for the rest", () => {
     const guide = agentsGuide("X");
-    for (const h of headings(guide)) {
-      expect(body, h).toContain(h);
-      const i = guide.indexOf(h);
-      const j = guide.indexOf("\n## ", i + 3);
-      expect(body).toContain(guide.slice(i, j < 0 ? undefined : j).trimEnd());
-    }
+    const i = guide.indexOf("## Hard rules");
+    const rules = guide.slice(i, guide.indexOf("\n## ", i + 3)).trimEnd();
+    expect(body).toContain(rules);
+    // the rest of the core comes from bardo guide, unless AGENTS.md (the same text) is loaded:
+    // the core is never read twice
+    expect(body).toMatch(
+      /`AGENTS\.md` \("Game Master guide"\) is already loaded, you have it: skip this step/,
+    );
+    expect(body).toMatch(
+      /Otherwise run `bardo guide` and read all of it before you play/,
+    );
+    expect(body).toContain("`bardo guide <topic>`");
+    // only the hard rules: the rest of the core stays out of the skill
+    for (const h of headings(guide).filter((x) => x !== "## Hard rules"))
+      expect(body, h).not.toContain(h);
+  });
+  it("is a fraction of the guide it sends the agent to", () => {
+    expect(Buffer.byteLength(skill)).toBeLessThan(5 * 1024);
   });
   it("gives no content guidance of any kind", () => {
     expect(skill).not.toMatch(

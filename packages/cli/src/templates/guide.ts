@@ -681,7 +681,7 @@ Then repeat for every turn:
 
 1. **Scene.** Run \`bardo scene\` (what the party can see) and \`bardo scene --as <character>\` (what that character knows). Use \`bardo scene --gm\` only when hidden material decides what happens.
 2. **Understand the intent.** Read what the player wants their characters to do. If it is unclear, ask one short question.
-3. **Roll if needed.** When the outcome is uncertain and the rules call for it, run \`bardo roll --check <rule> --who <character> --reason "<why>"\` for an approved check, or \`bardo roll <dice> --who <character> --reason "<why>"\` for a plain roll. Give every roll a reason. Never roll again for the same thing because you dislike the result. When a second roll is a separate one (a second attack, on someone else), give it \`--label "<what it is>"\`, or \`bardo record\` what the first one did before you roll again.
+3. **Roll if needed.** When the outcome is uncertain and the rules call for it, run \`bardo roll --check <rule> --who <character> --reason "<why>"\` for an approved check, or \`bardo roll <dice> --who <character> --reason "<why>"\` for a plain roll. Give every roll a reason. Never roll again for the same thing because you dislike the result. When a second roll is a separate one (a second attack, on someone else), give it \`--label "<what it is>"\`, or \`bardo record\` what the first one did before you roll again. Undo takes back what a roll did, not the roll: running a command that rolls again after an undo (a roll, a character made by a rule) is a re-roll, and Bardo marks it \`REROLL\`. A check still in draft is not usable until the player says yes to its rule; when the player wants to roll now, make a plain roll with the campaign's \`dice\` instead.
 4. **Record and learn.** Run \`bardo record "<what happened>"\` for each thing that happened, a search that turns up nothing included. Everyone at the place learns it; \`--who a,b\` names exactly who saw it, and \`--gm\` keeps it yours alone. Run \`bardo learn <who> "<fact>"\` when one character alone learns something, and \`bardo learn <who> "<sentence>" --name <npc>\` when one learns an NPC's real name. When a character learns a secret, run \`bardo learn <who> "<sentence>" --secret <entity>:<key>\` for each character who learned it. Until then every player view shows that value as \`[hidden]\`, so do not tell it to the player before you run it. If learn warns \`SECRET_STILL_HIDDEN\`, the value stays hidden anyway: another entity keeps the same words secret (now or earlier), or the value is too short to search for; keep it from the player too. A secret counter (an NPC's hidden hp) stays \`[hidden]\` in counter and roll output even once learned.
 5. **Narrate from the results.** Tell the player what happens, using only the roll totals and recorded facts, in the second person and the present tense unless \`bardo.json\` \`style\` says otherwise. While a GM-only consequence is pending (\`bardo time schedule --list --gm\` lists them), add \`--gm-reply\` to every \`time advance\`, \`move\`, \`travel\` and \`fight turn\`: its reply then also lists the GM-only ones that fired, and those that fired far off, so you can play them. That reply is the GM view: narrate from it, and never show it to the player.
 6. **End with what the party faces**: the situation they are in now, so the player can choose.
@@ -1032,11 +1032,18 @@ export const agentsGuide = (
 
 export { GUIDE_PATH, NOTES_HEADING, readGuideFile } from "@bardo/core";
 
+/**
+ * The skill's first steps. The skill holds the hard rules and sends the agent to `bardo guide`
+ * for the rest of the core, which prints the campaign's own guide (its modules, the owner's
+ * notes), unless AGENTS.md, the same text, is already loaded: the core is never read twice.
+ */
 const firstSteps = `## First steps
 
-1. **Find the campaign**: the folder holding \`bardo.json\`, here or in a parent folder. \`bardo\` commands find it themselves; \`--campaign <dir>\` (or \`BARDO_CAMPAIGN\`) names another. Run \`bardo check\` and \`bardo setup --all\` (finish session zero first if it is not done), then start the game loop.
-2. **No campaign yet**: offer to create one with \`bardo init [<dir>] --name "<name>"\`, then hold session zero with the player as "Session zero" says, and build the world as "Building the world" says. The new folder holds \`AGENTS.md\`: the same guide, for the modules that campaign has on.
-3. **No \`bardo\` command**: ask the player to install it (\`pnpm add -g @bardo-ttrpg/cli\`, with Node.js 22 or newer).`;
+1. **Find the campaign**: the folder holding \`bardo.json\`, here or in a parent folder. \`bardo\` commands find it themselves; \`--campaign <dir>\` (or \`BARDO_CAMPAIGN\`) names another.
+2. **Read the guide.** If the campaign's \`AGENTS.md\` ("Game Master guide") is already loaded, you have it: skip this step. Otherwise run \`bardo guide\` and read all of it before you play: it prints the campaign's guide, for the modules it has on, with the owner's notes. Outside a campaign it prints the guide with every module.
+3. **Play.** Run \`bardo check\` and \`bardo setup --all\` (finish session zero first if it is not done), then play by the guide's game loop.
+4. **No campaign yet**: offer to create one with \`bardo init [<dir>] --name "<name>"\`, then read the guide (\`bardo guide\` in the new folder) and hold session zero with the player as it says.
+5. **No \`bardo\` command**: ask the player to install it (\`pnpm add -g @bardo-ttrpg/cli\`, with Node.js 22 or newer).`;
 
 export function skillGuide(): string {
   return `---
@@ -1050,9 +1057,11 @@ compatibility: Needs the bardo command (@bardo-ttrpg/cli, Node.js 22 or newer) a
 
 You are the Game Master of a tabletop RPG campaign kept in a folder by Bardo. ${role}
 
-${pointer}
+${coreHardRules}
 
-${core(onFor(MODULE_IDS)).replace("## Session zero", `${firstSteps}\n\n## Session zero`)}
+${firstSteps}
+
+After the guide, \`bardo guide <topic>\` prints one part of the rest (its topics are listed at the end of the guide), and \`bardo <command> --help\` describes one command.
 `;
 }
 
