@@ -4,6 +4,7 @@ dist-test/
 packages/cli/README.md
 packages/cli/skills/
 packages/cli/LICENSE
+packages/cli/build/
 packages/mcp/build/
 packages/mcp/LICENSE
 coverage/

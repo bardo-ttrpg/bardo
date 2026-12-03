@@ -191,7 +191,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 ## What you need
 
-- [Node.js](https://nodejs.org/en/download) 22 or newer
+- [Node.js](https://nodejs.org/en/download) 22 or newer, unless you install with the install script, which brings it when you have none
 - A coding agent that can run commands in a folder, such as Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Copilot and others
 
 ## Install
@@ -200,11 +200,19 @@ Your agent tells the story. Bardo takes care of everything else:
 npm i -g @bardo-ttrpg/cli
 ```
 
-Or with the install script, which checks for Node.js 22 and then runs npm (into `~/.local` when it cannot write to npm's global folder, so it never needs sudo):
+Or with the install script. With Node.js 22 or newer it runs npm (into `~/.local` when it cannot write to npm's global folder, so it never needs sudo). Without it, it installs `bardo` as one program with Node.js inside, from the [latest release](https://github.com/bardo-ttrpg/bardo-cli/releases/latest), checked against the release's `SHA256SUMS`. On macOS and Linux:
 
 ```sh
 curl -fsSL https://bardo.gg/install.sh | sh
 ```
+
+On Windows, in PowerShell (the program goes into `%LOCALAPPDATA%\Programs\bardo`, added to your PATH):
+
+```powershell
+irm https://bardo.gg/install.ps1 | iex
+```
+
+The programs are on each release too, to download by hand: `bardo-linux-x64.tar.gz`, `bardo-linux-arm64.tar.gz`, `bardo-darwin-arm64.tar.gz`, `bardo-darwin-x64.tar.gz` and `bardo-win32-x64.zip`. Each is about 50 MB, most of it Node.js.
 
 With Homebrew, on macOS or Linux (it brings its own Node.js):
 
