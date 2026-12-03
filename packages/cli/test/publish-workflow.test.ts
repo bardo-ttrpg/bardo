@@ -56,6 +56,51 @@ describe("the npm publish workflow", () => {
   });
 });
 
+describe("the Homebrew bump workflow", () => {
+  const BUMP = read("../../../.github/workflows/homebrew.yml");
+
+  it("runs only after a Publish run that succeeded", () => {
+    expect(BUMP).toMatch(
+      /on:\n {2}workflow_run:\n {4}workflows: \[Publish\]\n {4}types: \[completed\]\n\n/,
+    );
+    expect(BUMP).toMatch(
+      /if: github\.event\.workflow_run\.conclusion == 'success'\n/,
+    );
+    expect(BUMP).not.toMatch(/pull_request|workflow_dispatch|push:/);
+  });
+
+  it("holds no token permissions, and its one secret is the tap's deploy key, for checking the tap out", () => {
+    expect(BUMP).toMatch(/^permissions: \{\}\n/m);
+    expect(BUMP.match(/permissions:/g)).toHaveLength(1);
+    expect(BUMP).not.toMatch(/id-token|NPM_TOKEN|NODE_AUTH_TOKEN/);
+    expect(BUMP.match(/secrets\.\w+/g)).toEqual([
+      "secrets.HOMEBREW_TAP_DEPLOY_KEY",
+    ]);
+    expect(BUMP).toMatch(
+      /repository: bardo-ttrpg\/homebrew-tap\n {10}ssh-key: \$\{\{ secrets\.HOMEBREW_TAP_DEPLOY_KEY \}\}\n/,
+    );
+  });
+
+  it("reads the tag through env, and bumps only a version tag", () => {
+    expect(
+      [...BUMP.matchAll(/\$\{\{ (github\.event\.[^}]*?) \}\}/g)].map(
+        (m) => m[1],
+      ),
+    ).toEqual(["github.event.workflow_run.head_branch"]);
+    expect(BUMP).toMatch(
+      / {10}TAG: \$\{\{ github\.event\.workflow_run\.head_branch \}\}\n/,
+    );
+    expect(BUMP).toMatch(/\[\[ "\$TAG" =~ \^v\[0-9\]\+/);
+  });
+
+  it("pins every action to the commit SHA CI uses", () => {
+    const used = pins(BUMP);
+    expect(used.size).toBe(1);
+    for (const [action, ref] of used)
+      expect(ref, action).toBe(pins(CI).get(action));
+  });
+});
+
 describe("the CI path filter", () => {
   /** Whether a push changing `path` runs CI: GitHub's rule, the last pattern that matches wins. */
   const runsFor = (yml: string, path: string) => {
