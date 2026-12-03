@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "bardo",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Be a tabletop RPG Game Master with the Bardo CLI: rules, fair dice, secrets, knowledge and a living world, in plain files. Needs the bardo command (npm i -g @bardo-ttrpg/cli).",
   "author": {
     "name": "Bardo",
