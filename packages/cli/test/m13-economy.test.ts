@@ -126,9 +126,12 @@ describe("purses and paying", () => {
     expect((await ok(dir, "history", "-n", "2")).stdout).toContain(
       "Wren paid Hollis 3g (Marks)",
     );
-    await ok(dir, "counter", "hollis", "purse.mark", "=999");
+    // five digits: no event's timestamp holds a run that long (it held .999Z in CI run 47011667783)
+    await ok(dir, "counter", "hollis", "purse.mark", "=98765");
+    const gm = await ok(dir, "history", "-n", "5", "--json", "--gm");
+    expect(gm.stdout).toContain("98765");
     const party = await ok(dir, "history", "-n", "5", "--json");
-    expect(party.stdout).not.toContain("999");
+    expect(party.stdout).not.toContain("98765");
     await ok(
       dir,
       "add",
