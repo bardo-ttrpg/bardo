@@ -6,6 +6,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample, lines, tempDir } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -56,7 +57,7 @@ beforeAll(async () => {
   await ok(seeded, "setup", "done");
   await ok(seeded, "module", "on", "simulation", "factions", "economy");
   await ok(seeded, "world", "seed", "--seed", "5eed5eed5eed5eed");
-}, 120_000);
+}, 120_000 * SLOW);
 
 describe("P1-1: the ticks move only the GM's clocks", () => {
   // the reviewer's twins: a public faction clock with --every, resources 0 or 5

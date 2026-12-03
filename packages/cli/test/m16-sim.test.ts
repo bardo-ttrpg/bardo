@@ -13,6 +13,7 @@ import {
   snapshot,
   tempDir,
 } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -121,7 +122,7 @@ beforeAll(async () => {
     .flatMap((l) =>
       l.startsWith("- ") ? [l.slice(2).split(" | ")[0] ?? ""] : [],
     );
-}, 120_000);
+}, 120_000 * SLOW);
 
 describe("M16: the module off", () => {
   it("is off by default, in an old campaign too, and time passing then writes no world state", async () => {

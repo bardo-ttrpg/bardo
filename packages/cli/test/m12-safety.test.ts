@@ -17,6 +17,7 @@ import {
   copyShippedExample,
   tempDir,
 } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -337,46 +338,50 @@ describe("the limits answer joins the list (review m12 P1-2)", () => {
     expect(items()).toEqual(["veil 1: torture"]);
   });
 
-  it("every answer leaves the list holding it or saying why not (property)", async () => {
-    const words = fc.constantFrom(
-      "spiders",
-      "rats",
-      "fire",
-      "drowning",
-      "gore",
-    );
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(
-          fc.oneof(
-            fc.record({ kind: fc.constant("answer" as const), text: words }),
-            fc.record({ kind: fc.constant("add" as const), text: words }),
-            fc.constant({ kind: "remove" as const }),
+  it(
+    "every answer leaves the list holding it or saying why not (property)",
+    async () => {
+      const words = fc.constantFrom(
+        "spiders",
+        "rats",
+        "fire",
+        "drowning",
+        "gore",
+      );
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(
+            fc.oneof(
+              fc.record({ kind: fc.constant("answer" as const), text: words }),
+              fc.record({ kind: fc.constant("add" as const), text: words }),
+              fc.constant({ kind: "remove" as const }),
+            ),
+            { minLength: 1, maxLength: 5 },
           ),
-          { minLength: 1, maxLength: 5 },
-        ),
-        async (steps) => {
-          const dir = await fresh();
-          for (const s of steps) {
-            if (s.kind === "remove") {
-              await bardoIn(dir, "limits", "remove", "1");
-              continue;
+          async (steps) => {
+            const dir = await fresh();
+            for (const s of steps) {
+              if (s.kind === "remove") {
+                await bardoIn(dir, "limits", "remove", "1");
+                continue;
+              }
+              const r =
+                s.kind === "answer"
+                  ? await bardoIn(dir, "setup", "answer", "limits", s.text)
+                  : await bardoIn(dir, "limits", "add", "line", s.text);
+              expect(r.code, r.stdout + r.stderr).toBe(0);
+              if (s.kind === "answer" && !r.stdout.startsWith("Unchanged"))
+                expect((await bardoIn(dir, "scene")).stdout).toContain(
+                  `: ${s.text}`,
+                );
             }
-            const r =
-              s.kind === "answer"
-                ? await bardoIn(dir, "setup", "answer", "limits", s.text)
-                : await bardoIn(dir, "limits", "add", "line", s.text);
-            expect(r.code, r.stdout + r.stderr).toBe(0);
-            if (s.kind === "answer" && !r.stdout.startsWith("Unchanged"))
-              expect((await bardoIn(dir, "scene")).stdout).toContain(
-                `: ${s.text}`,
-              );
-          }
-        },
-      ),
-      { numRuns: 6 },
-    );
-  }, 120_000);
+          },
+        ),
+        { numRuns: 6 },
+      );
+    },
+    120_000 * SLOW,
+  );
 });
 
 describe("an unreadable limits or players file (review m12 P2-1)", () => {
@@ -498,42 +503,50 @@ describe("no word of a limits answer is ever lost (review m12-fixes-1 P1)", () =
       );
   });
 
-  it("every word of any answer setup answer takes shows in limits and scene (property)", async () => {
-    const word = fc.stringMatching(/^[a-z]{1,12}$/);
-    const sep = fc.constantFrom(" ", "; ", ", ", "\n", " and no ", ". ");
-    const answer = fc
-      .array(fc.tuple(word, sep), { minLength: 1, maxLength: 300, size: "max" })
-      .map((xs) =>
-        xs
-          .map(([w, s]) => `${w}${s}`)
-          .join("")
-          .trim()
-          .slice(0, 2000)
-          .trim(),
-      )
-      .filter((a) => a.length > 0);
-    await fc.assert(
-      fc.asyncProperty(answer, async (a) => {
-        const dir = await fresh();
-        const r = await bardoIn(dir, "setup", "answer", "limits", a);
-        if (r.code !== 0) {
-          // refused whole, never recorded in part
-          expect(r.stdout + r.stderr).toMatch(/error/);
-          return;
-        }
-        const listed = JSON.stringify(
-          (await bardoIn(dir, "limits", "--json")).json?.data,
-        );
-        const scene = (await bardoIn(dir, "scene")).stdout;
-        for (const w of words(a)) {
-          if (/^(none|no|nothing)$/i.test(a.trim())) continue;
-          expect(listed, w).toContain(w);
-          expect(scene, w).toContain(w);
-        }
-      }),
-      { numRuns: 12 },
-    );
-  }, 120_000);
+  it(
+    "every word of any answer setup answer takes shows in limits and scene (property)",
+    async () => {
+      const word = fc.stringMatching(/^[a-z]{1,12}$/);
+      const sep = fc.constantFrom(" ", "; ", ", ", "\n", " and no ", ". ");
+      const answer = fc
+        .array(fc.tuple(word, sep), {
+          minLength: 1,
+          maxLength: 300,
+          size: "max",
+        })
+        .map((xs) =>
+          xs
+            .map(([w, s]) => `${w}${s}`)
+            .join("")
+            .trim()
+            .slice(0, 2000)
+            .trim(),
+        )
+        .filter((a) => a.length > 0);
+      await fc.assert(
+        fc.asyncProperty(answer, async (a) => {
+          const dir = await fresh();
+          const r = await bardoIn(dir, "setup", "answer", "limits", a);
+          if (r.code !== 0) {
+            // refused whole, never recorded in part
+            expect(r.stdout + r.stderr).toMatch(/error/);
+            return;
+          }
+          const listed = JSON.stringify(
+            (await bardoIn(dir, "limits", "--json")).json?.data,
+          );
+          const scene = (await bardoIn(dir, "scene")).stdout;
+          for (const w of words(a)) {
+            if (/^(none|no|nothing)$/i.test(a.trim())) continue;
+            expect(listed, w).toContain(w);
+            expect(scene, w).toContain(w);
+          }
+        }),
+        { numRuns: 12 },
+      );
+    },
+    120_000 * SLOW,
+  );
 });
 
 describe("the limits answer, answered again, and an older campaign's own files (review m12-fixes-1 P2, P3-1, P3-2)", () => {

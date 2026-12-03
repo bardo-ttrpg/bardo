@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.bardo-ttrpg/bardo",
+  "title": "Bardo",
+  "description": "A tabletop RPG Game Master that plays fair: rules, dice, secrets and the world, in plain files.",
+  "websiteUrl": "https://bardo.gg",
+  "repository": {
+    "url": "https://github.com/bardo-ttrpg/bardo-cli",
+    "source": "github",
+    "subfolder": "packages/mcp"
+  },
+  "version": "1.0.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@bardo-ttrpg/mcp",
+      "version": "1.0.2",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "BARDO_CAMPAIGNS",
+          "description": "The folder that holds your campaigns, one folder each (default: Bardo in your home folder)",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

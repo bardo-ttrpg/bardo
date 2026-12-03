@@ -31,6 +31,7 @@ import {
   spawnBounded,
   tempDir,
 } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 const campaign = () => {
@@ -224,65 +225,77 @@ describe("format #5: a file is read only up to its cap", () => {
   };
   const smallHeap = ["--max-old-space-size=32"];
 
-  it("a 64 MB NPC file is refused under a 32 MB heap, by scene and by check", async () => {
-    const dir = campaign();
-    huge(
-      join(dir, "npcs/huge.md"),
-      '---\nbardo: npc\nid: huge\nname: "Huge"\nat: lantern-inn\n---\n\n',
-    );
-    const s = await bardoBinAsync(
-      dir,
-      ["scene", "--gm", "--json"],
-      {},
-      smallHeap,
-    );
-    expect(s.json, s.stderr).toMatchObject({
-      ok: false,
-      error: {
-        code: "BAD_FILE",
-        message: "npcs/huge.md: The file is larger than 64 KB.",
-      },
-    });
-    const c = await bardoBinAsync(
-      dir,
-      ["check", "--gm", "--json"],
-      {},
-      smallHeap,
-    );
-    expect(c.code, c.stderr).toBe(2);
-    expect(JSON.stringify(c.json)).toContain("npcs/huge.md");
-  }, 60_000);
-
-  it("a 64 MB rule, knowledge or world file is refused under a 32 MB heap", async () => {
-    for (const [rel, cmd] of [
-      ["rules/huge.md", ["rules", "--json"]],
-      ["knowledge/wren.md", ["scene", "--as", "wren", "--json"]],
-      ["rules/world/geography.md", ["world", "--json"]],
-    ] as const) {
+  it(
+    "a 64 MB NPC file is refused under a 32 MB heap, by scene and by check",
+    async () => {
       const dir = campaign();
-      huge(join(dir, rel), "");
-      const r = await bardoBinAsync(dir, [...cmd], {}, smallHeap);
-      expect(r.json, `${rel}: ${r.stderr}`).not.toBeNull();
-    }
-  }, 120_000);
-
-  it("a 64 MB bardo.json or session log is refused (BAD_FILE) under a 32 MB heap", async () => {
-    const today = new Date();
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const session = `sessions/${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}.md`;
-    for (const rel of ["bardo.json", session]) {
-      const dir = campaign();
-      huge(join(dir, rel), "");
-      const r = await bardoBinAsync(
+      huge(
+        join(dir, "npcs/huge.md"),
+        '---\nbardo: npc\nid: huge\nname: "Huge"\nat: lantern-inn\n---\n\n',
+      );
+      const s = await bardoBinAsync(
         dir,
-        ["record", "x", "--json"],
+        ["scene", "--gm", "--json"],
         {},
         smallHeap,
       );
-      expect(r.json, `${rel}: ${r.stderr}`).toMatchObject({ ok: false });
-      expect(JSON.stringify(r.json)).toMatch(/BAD_FILE|BAD_CAMPAIGN/);
-    }
-  }, 120_000);
+      expect(s.json, s.stderr).toMatchObject({
+        ok: false,
+        error: {
+          code: "BAD_FILE",
+          message: "npcs/huge.md: The file is larger than 64 KB.",
+        },
+      });
+      const c = await bardoBinAsync(
+        dir,
+        ["check", "--gm", "--json"],
+        {},
+        smallHeap,
+      );
+      expect(c.code, c.stderr).toBe(2);
+      expect(JSON.stringify(c.json)).toContain("npcs/huge.md");
+    },
+    60_000 * SLOW,
+  );
+
+  it(
+    "a 64 MB rule, knowledge or world file is refused under a 32 MB heap",
+    async () => {
+      for (const [rel, cmd] of [
+        ["rules/huge.md", ["rules", "--json"]],
+        ["knowledge/wren.md", ["scene", "--as", "wren", "--json"]],
+        ["rules/world/geography.md", ["world", "--json"]],
+      ] as const) {
+        const dir = campaign();
+        huge(join(dir, rel), "");
+        const r = await bardoBinAsync(dir, [...cmd], {}, smallHeap);
+        expect(r.json, `${rel}: ${r.stderr}`).not.toBeNull();
+      }
+    },
+    120_000 * SLOW,
+  );
+
+  it(
+    "a 64 MB bardo.json or session log is refused (BAD_FILE) under a 32 MB heap",
+    async () => {
+      const today = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const session = `sessions/${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}.md`;
+      for (const rel of ["bardo.json", session]) {
+        const dir = campaign();
+        huge(join(dir, rel), "");
+        const r = await bardoBinAsync(
+          dir,
+          ["record", "x", "--json"],
+          {},
+          smallHeap,
+        );
+        expect(r.json, `${rel}: ${r.stderr}`).toMatchObject({ ok: false });
+        expect(JSON.stringify(r.json)).toMatch(/BAD_FILE|BAD_CAMPAIGN/);
+      }
+    },
+    120_000 * SLOW,
+  );
 });
 
 describe("format #6: a journal's log records are single lines", () => {
@@ -452,17 +465,21 @@ describe.skipIf(process.platform === "win32")(
       [".bardo/events.jsonl", ["record", "x", "--json"]],
       [".bardo/state.json", ["roll", "d6", "--reason", "x", "--json"]],
     ] as const)
-      it(`a pipe at ${rel}: ${args[0]} refuses with BAD_FILE`, () => {
-        const dir = campaign();
-        mkdirSync(join(dir, ".bardo"), { recursive: true });
-        expect(spawnBounded("mkfifo", [join(dir, rel)]).status).toBe(0);
-        const r = timed(dir, [...args]);
-        expect(r.signal).toBeNull();
-        expect(r.json).toMatchObject({
-          ok: false,
-          error: { code: "BAD_FILE" },
-        });
-      }, 20_000);
+      it(
+        `a pipe at ${rel}: ${args[0]} refuses with BAD_FILE`,
+        () => {
+          const dir = campaign();
+          mkdirSync(join(dir, ".bardo"), { recursive: true });
+          expect(spawnBounded("mkfifo", [join(dir, rel)]).status).toBe(0);
+          const r = timed(dir, [...args]);
+          expect(r.signal).toBeNull();
+          expect(r.json).toMatchObject({
+            ok: false,
+            error: { code: "BAD_FILE" },
+          });
+        },
+        20_000 * SLOW,
+      );
   },
 );
 
@@ -753,33 +770,41 @@ describe("format #7: the entity cap (10,000 since M15) holds at load", () => {
     return dir;
   };
 
-  it("one entity over the cap: commands refuse with TOO_MANY_ENTITIES and write nothing; check reports it", async () => {
-    const dir = crowded(MAX_ENTITIES - 8);
-    const before = snapshot(dir, false);
-    for (const args of [
-      ["roll", "d6", "--reason", "cap-review"],
-      ["record", "x"],
-      ["scene"],
-    ]) {
-      const r = await bardoIn(dir, "--json", ...args);
-      expect(r.json, args[0]).toMatchObject({
-        ok: false,
-        error: { code: "TOO_MANY_ENTITIES" },
-      });
-    }
-    expect(snapshot(dir, false)).toEqual(before);
-    for (const view of [["--gm"], []]) {
-      const c = await bardoIn(dir, "--json", "check", ...view);
-      expect(c.code, view.join(" ")).toBe(2);
-      expect(JSON.stringify(c.json)).toContain("TOO_MANY_ENTITIES");
-    }
-  }, 60_000);
+  it(
+    "one entity over the cap: commands refuse with TOO_MANY_ENTITIES and write nothing; check reports it",
+    async () => {
+      const dir = crowded(MAX_ENTITIES - 8);
+      const before = snapshot(dir, false);
+      for (const args of [
+        ["roll", "d6", "--reason", "cap-review"],
+        ["record", "x"],
+        ["scene"],
+      ]) {
+        const r = await bardoIn(dir, "--json", ...args);
+        expect(r.json, args[0]).toMatchObject({
+          ok: false,
+          error: { code: "TOO_MANY_ENTITIES" },
+        });
+      }
+      expect(snapshot(dir, false)).toEqual(before);
+      for (const view of [["--gm"], []]) {
+        const c = await bardoIn(dir, "--json", "check", ...view);
+        expect(c.code, view.join(" ")).toBe(2);
+        expect(JSON.stringify(c.json)).toContain("TOO_MANY_ENTITIES");
+      }
+    },
+    60_000 * SLOW,
+  );
 
-  it("exactly the cap still loads", async () => {
-    const dir = crowded(MAX_ENTITIES - 9);
-    const r = await bardoIn(dir, "--json", "roll", "d6", "--reason", "x");
-    expect(r.json).toMatchObject({ ok: true });
-  }, 60_000);
+  it(
+    "exactly the cap still loads",
+    async () => {
+      const dir = crowded(MAX_ENTITIES - 9);
+      const r = await bardoIn(dir, "--json", "roll", "d6", "--reason", "x");
+      expect(r.json).toMatchObject({ ok: true });
+    },
+    60_000 * SLOW,
+  );
 });
 
 describe("fix round P1-1: replay, undo and commit write only the exact files Bardo writes", () => {
@@ -922,38 +947,42 @@ describe.skipIf(process.platform !== "linux")(
           fs.renameSync(dir + "/sessions.flip", dir + "/sessions");
         } catch {}
       }`;
-    it("300 writes during the swaps leave nothing in the outside folder", async () => {
-      const dir = campaign();
-      const out = outside();
-      mkdirSync(join(dir, "sessions.real"));
-      symlinkSync(join(dir, "sessions.real"), join(dir, "sessions"));
-      const swapper = spawn(process.execPath, [
-        "-e",
-        SWAP,
-        dir,
-        join(dir, "sessions.real"),
-        out,
-      ]);
-      try {
-        await new Promise((r) => setTimeout(r, 100));
-        for (let i = 0; i < 300; i++)
-          await Effect.runPromise(
-            Effect.gen(function* () {
-              const store = yield* openStore(dir);
-              yield* store
-                .writeAtomic("sessions/2026-01-01.md", `# race ${i}\n`)
-                .pipe(Effect.ignore);
-            }).pipe(Effect.provide(NodeServices.layer)),
-          );
-      } finally {
-        swapper.kill("SIGKILL");
-        await new Promise((r) => swapper.once("exit", r));
-      }
-      expect(readdirSync(out)).toEqual([]);
-      expect(readdirSync(join(dir, "sessions.real"))).toEqual([
-        "2026-01-01.md",
-      ]);
-    }, 60_000);
+    it(
+      "300 writes during the swaps leave nothing in the outside folder",
+      async () => {
+        const dir = campaign();
+        const out = outside();
+        mkdirSync(join(dir, "sessions.real"));
+        symlinkSync(join(dir, "sessions.real"), join(dir, "sessions"));
+        const swapper = spawn(process.execPath, [
+          "-e",
+          SWAP,
+          dir,
+          join(dir, "sessions.real"),
+          out,
+        ]);
+        try {
+          await new Promise((r) => setTimeout(r, 100));
+          for (let i = 0; i < 300; i++)
+            await Effect.runPromise(
+              Effect.gen(function* () {
+                const store = yield* openStore(dir);
+                yield* store
+                  .writeAtomic("sessions/2026-01-01.md", `# race ${i}\n`)
+                  .pipe(Effect.ignore);
+              }).pipe(Effect.provide(NodeServices.layer)),
+            );
+        } finally {
+          swapper.kill("SIGKILL");
+          await new Promise((r) => swapper.once("exit", r));
+        }
+        expect(readdirSync(out)).toEqual([]);
+        expect(readdirSync(join(dir, "sessions.real"))).toEqual([
+          "2026-01-01.md",
+        ]);
+      },
+      60_000 * SLOW,
+    );
   },
 );
 
@@ -964,22 +993,26 @@ describe("fix round P2-5: the event and dice logs have a hard ceiling", () => {
     [".bardo/dice.jsonl", ["history", "--rolls"]],
     [".bardo/dice.jsonl", ["roll", "d6", "--reason", "x"]],
   ] as const)
-    it(`a 257 MB ${log}: ${args[0]} is BAD_FILE under a 64 MB heap, and writes nothing`, async () => {
-      const dir = campaign();
-      mkdirSync(join(dir, ".bardo"));
-      writeFileSync(join(dir, log), "");
-      truncateSync(join(dir, log), 257 * 1024 * 1024);
-      const before = statSync(join(dir, log)).size;
-      const r = await bardoBinAsync(dir, [...args, "--json"], {}, [
-        "--max-old-space-size=64",
-      ]);
-      expect(r.json, r.stderr).toMatchObject({
-        ok: false,
-        error: { code: "BAD_FILE" },
-      });
-      expect(statSync(join(dir, log)).size).toBe(before);
-      expect(existsSync(join(dir, PENDING))).toBe(false);
-    }, 60_000);
+    it(
+      `a 257 MB ${log}: ${args[0]} is BAD_FILE under a 64 MB heap, and writes nothing`,
+      async () => {
+        const dir = campaign();
+        mkdirSync(join(dir, ".bardo"));
+        writeFileSync(join(dir, log), "");
+        truncateSync(join(dir, log), 257 * 1024 * 1024);
+        const before = statSync(join(dir, log)).size;
+        const r = await bardoBinAsync(dir, [...args, "--json"], {}, [
+          "--max-old-space-size=64",
+        ]);
+        expect(r.json, r.stderr).toMatchObject({
+          ok: false,
+          error: { code: "BAD_FILE" },
+        });
+        expect(statSync(join(dir, log)).size).toBe(before);
+        expect(existsSync(join(dir, PENDING))).toBe(false);
+      },
+      60_000 * SLOW,
+    );
 });
 
 describe("fix round P3-2: a folder linked out of the campaign is not listed", () => {
@@ -1011,28 +1044,36 @@ describe("fix round P3-2: a folder linked out of the campaign is not listed", ()
 });
 
 describe("fix round P3-3: files without a header count toward the entity cap", () => {
-  it("header-less files in npcs/ over the cap refuse with TOO_MANY_ENTITIES before any is read", async () => {
-    const dir = campaign();
-    for (let i = 0; i < MAX_ENTITIES - 8; i++)
-      writeFileSync(join(dir, `npcs/note-${i}.md`), "just a note\n");
-    const before = snapshot(dir, false);
-    for (const args of [["scene"], ["roll", "d6", "--reason", "x"]]) {
-      const r = await bardoIn(dir, "--json", ...args);
-      expect(r.json, args[0]).toMatchObject({
-        ok: false,
-        error: { code: "TOO_MANY_ENTITIES" },
-      });
-    }
-    expect(snapshot(dir, false)).toEqual(before);
-  }, 60_000);
+  it(
+    "header-less files in npcs/ over the cap refuse with TOO_MANY_ENTITIES before any is read",
+    async () => {
+      const dir = campaign();
+      for (let i = 0; i < MAX_ENTITIES - 8; i++)
+        writeFileSync(join(dir, `npcs/note-${i}.md`), "just a note\n");
+      const before = snapshot(dir, false);
+      for (const args of [["scene"], ["roll", "d6", "--reason", "x"]]) {
+        const r = await bardoIn(dir, "--json", ...args);
+        expect(r.json, args[0]).toMatchObject({
+          ok: false,
+          error: { code: "TOO_MANY_ENTITIES" },
+        });
+      }
+      expect(snapshot(dir, false)).toEqual(before);
+    },
+    60_000 * SLOW,
+  );
 
-  it("files up to the cap in the entity folders, entities and notes together, still load", async () => {
-    const dir = campaign();
-    for (let i = 0; i < MAX_ENTITIES - 9; i++)
-      writeFileSync(join(dir, `npcs/note-${i}.md`), "just a note\n");
-    const r = await bardoIn(dir, "--json", "scene");
-    expect(r.json).toMatchObject({ ok: true });
-  }, 60_000);
+  it(
+    "files up to the cap in the entity folders, entities and notes together, still load",
+    async () => {
+      const dir = campaign();
+      for (let i = 0; i < MAX_ENTITIES - 9; i++)
+        writeFileSync(join(dir, `npcs/note-${i}.md`), "just a note\n");
+      const r = await bardoIn(dir, "--json", "scene");
+      expect(r.json).toMatchObject({ ok: true });
+    },
+    60_000 * SLOW,
+  );
 });
 
 describe("fix round P3-5: a file where a folder should be is named as such, before anything is written", () => {

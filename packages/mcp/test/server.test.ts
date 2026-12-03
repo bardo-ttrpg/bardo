@@ -1,0 +1,123 @@
+// The MCP server, driven as a desktop app drives it: the SDK's client over stdio, against the
+// built bin (pnpm build), with a campaigns folder of its own.
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import fc from "fast-check";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { coreHardRules } from "../../cli/src/templates/guide.ts";
+import pkg from "../package.json" with { type: "json" };
+import { campaignDir } from "../src/server.ts";
+
+const BIN = fileURLToPath(new URL("../dist/bardo-mcp.mjs", import.meta.url));
+const home = mkdtempSync(join(tmpdir(), "bardo-mcp-"));
+const root = join(home, "campaigns");
+let client: Client;
+
+const call = async (args: Record<string, unknown>) => {
+  const r = (await client.callTool({ name: "bardo", arguments: args })) as {
+    content: { type: string; text: string }[];
+    isError?: boolean;
+  };
+  return {
+    text: r.content.map((c) => c.text).join(""),
+    isError: r.isError === true,
+  };
+};
+
+beforeAll(async () => {
+  client = new Client({ name: "test", version: "0" });
+  const { BARDO_CAMPAIGN: _, ...env } = process.env;
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [BIN],
+      env: { ...(env as Record<string, string>), BARDO_CAMPAIGNS: root },
+      stderr: "pipe",
+    }),
+  );
+});
+afterAll(async () => {
+  await client?.close();
+  rmSync(home, { recursive: true, force: true });
+});
+
+describe("the Bardo MCP server", () => {
+  it("names itself, and its instructions carry the guide's hard rules word for word", () => {
+    expect(client.getServerVersion()).toMatchObject({
+      name: "bardo",
+      version: pkg.version,
+    });
+    const instructions = client.getInstructions() ?? "";
+    expect(instructions).toContain(coreHardRules);
+    expect(instructions).toContain('`args: ["guide"]`');
+  });
+  it("has two tools: campaigns, and bardo for one command", async () => {
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(["bardo", "campaigns"]);
+  });
+  it("makes a campaign in the campaigns folder, lists it, and plays it", async () => {
+    const none = await client.callTool({ name: "campaigns", arguments: {} });
+    expect(JSON.stringify(none)).toContain("No campaigns yet");
+    const made = await call({
+      campaign: "ash-road",
+      args: ["init", "--name", "Ash Road"],
+    });
+    expect(made.isError, made.text).toBe(false);
+    expect(existsSync(join(root, "ash-road", "bardo.json"))).toBe(true);
+    const list = await client.callTool({ name: "campaigns", arguments: {} });
+    expect(JSON.stringify(list)).toContain("`ash-road`: Ash Road");
+    const guide = await call({ campaign: "ash-road", args: ["guide"] });
+    expect(guide.isError).toBe(false);
+    expect(guide.text).toContain("# Game Master guide: Ash Road");
+    // a refusal comes back as an error, with Bardo's own words
+    const refused = await call({
+      campaign: "ash-road",
+      args: ["roll", "2d6", "--who", "nobody"],
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).not.toBe("");
+  });
+  it("runs only the guide and help without a campaign", async () => {
+    const topic = await call({ args: ["guide", "rolls"] });
+    expect(topic.isError, topic.text).toBe(false);
+    expect(topic.text).toContain("# bardo guide rolls");
+    expect((await call({ args: ["scene"] })).isError).toBe(true);
+  });
+  it("never reaches outside the campaigns folder", async () => {
+    for (const campaign of ["../out", "a/b", "/tmp/x", "..", "CON", "x "]) {
+      const r = await call({ campaign, args: ["init", "--name", "X"] });
+      expect(r.isError, campaign).toBe(true);
+    }
+    const r = await call({
+      campaign: "ash-road",
+      args: ["scene", "--campaign", home],
+    });
+    expect(r.isError).toBe(true);
+    expect(readdirSync(home)).toEqual(["campaigns"]);
+    expect(readdirSync(root)).toEqual(["ash-road"]);
+  });
+  it("a campaign's folder is always a direct child of the campaigns folder (property)", () => {
+    const base = join(home, "root");
+    fc.assert(
+      fc.property(fc.string({ maxLength: 80 }), (name) => {
+        const dir = campaignDir(base, name);
+        if (dir !== null) {
+          expect(dirname(dir)).toBe(base);
+          expect(dir.slice(base.length + 1)).toBe(name);
+        }
+      }),
+      { numRuns: 2000 },
+    );
+    mkdirSync(base, { recursive: true });
+  });
+});

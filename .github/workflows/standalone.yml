@@ -1,0 +1,88 @@
+name: Standalone
+
+# bardo as one executable with Node.js inside, for players without Node.js, on each version tag:
+# built on each system it is for (its code cache is that system's), played there, then attached
+# to the tag's GitHub release with SHA256SUMS. install.sh on bardo.gg downloads it when a player
+# has no Node.js. A workflow of its own, so a fault here never holds back Publish.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: standalone-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-latest }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: darwin-arm64, os: macos-latest }
+          - { target: darwin-x64, os: macos-15-intel }
+          - { target: win32-x64, os: windows-latest }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tagged commit is on main
+        shell: bash
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: The tag names the CLI's version
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./packages/cli/package.json").version')"
+      - run: pnpm build
+      - run: node packages/cli/scripts/standalone.ts
+      - name: It plays, on the system it is for
+        shell: bash
+        run: |
+          node -p '`${process.platform}-${process.arch}`' | grep -qx "${{ matrix.target }}"
+          node packages/cli/scripts/smoke.ts packages/cli/build/standalone/bardo${{ runner.os == 'Windows' && '.exe' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bardo-${{ matrix.target }}
+          path: packages/cli/build/bardo-${{ matrix.target }}.*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: attach to the release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Attach them, with SHA256SUMS, to the tag's release, made now if there is none yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: assets
+        run: |
+          test "$(ls | wc -l)" -eq 5
+          sha256sum bardo-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Bardo ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md." \
+            || gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" bardo-* SHA256SUMS --clobber

@@ -71,6 +71,7 @@ import {
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { bardoIn, cleanup, copyExample, tempDir } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const dice = vi.hoisted(() => ({ n: 1 }));
 vi.mock("node:crypto", async (importOriginal) => {
@@ -482,43 +483,51 @@ beforeAll(() => {
 });
 
 describe("the player views from sights print what the old views printed", () => {
-  it("on the transcripts' kinds of event, step by step", async () => {
-    const dir = join(tempDir(), "campaign");
-    made.push(join(dir, ".."));
-    cpSync(copyExample(), dir, { recursive: true });
-    await bardoIn(dir, "setup", "done");
-    conditionChecks.n = 0;
-    fightChecks.n = 0;
-    for (const args of STEPS) {
-      await bardoIn(dir, ...args);
-      compare(dir, args.join(" "));
-    }
-    expect(conditionChecks.n).toBeGreaterThan(0);
-    expect(fightChecks.n).toBeGreaterThan(0);
-  }, 300_000);
+  it(
+    "on the transcripts' kinds of event, step by step",
+    async () => {
+      const dir = join(tempDir(), "campaign");
+      made.push(join(dir, ".."));
+      cpSync(copyExample(), dir, { recursive: true });
+      await bardoIn(dir, "setup", "done");
+      conditionChecks.n = 0;
+      fightChecks.n = 0;
+      for (const args of STEPS) {
+        await bardoIn(dir, ...args);
+        compare(dir, args.join(" "));
+      }
+      expect(conditionChecks.n).toBeGreaterThan(0);
+      expect(fightChecks.n).toBeGreaterThan(0);
+    },
+    300_000 * SLOW,
+  );
 
-  it("on random plays", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(fc.integer({ min: 0, max: STEPS.length - 1 }), {
-          minLength: 4,
-          maxLength: 14,
-        }),
-        fc.integer({ min: 1, max: 1_000_000 }),
-        async (picks, seed) => {
-          dice.n = seed;
-          const dir = join(tempDir(), "campaign");
-          made.push(join(dir, ".."));
-          cpSync(copyExample(), dir, { recursive: true });
-          await bardoIn(dir, "setup", "done");
-          for (const [i, k] of picks.entries()) {
-            const args = STEPS[k] ?? [];
-            await bardoIn(dir, ...args);
-            compare(dir, `step ${i}: ${args.join(" ")}`);
-          }
-        },
-      ),
-      { numRuns: RUNS },
-    );
-  }, 600_000);
+  it(
+    "on random plays",
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(fc.integer({ min: 0, max: STEPS.length - 1 }), {
+            minLength: 4,
+            maxLength: 14,
+          }),
+          fc.integer({ min: 1, max: 1_000_000 }),
+          async (picks, seed) => {
+            dice.n = seed;
+            const dir = join(tempDir(), "campaign");
+            made.push(join(dir, ".."));
+            cpSync(copyExample(), dir, { recursive: true });
+            await bardoIn(dir, "setup", "done");
+            for (const [i, k] of picks.entries()) {
+              const args = STEPS[k] ?? [];
+              await bardoIn(dir, ...args);
+              compare(dir, `step ${i}: ${args.join(" ")}`);
+            }
+          },
+        ),
+        { numRuns: RUNS },
+      );
+    },
+    600_000 * SLOW,
+  );
 });

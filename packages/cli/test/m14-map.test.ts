@@ -8,6 +8,7 @@ import {
   mapSvg,
 } from "../../core/src/playerView/map.ts";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -60,71 +61,87 @@ const ring = (n: number): MapView => {
 };
 
 describe("the map", () => {
-  it("shows the places the party knows and the ways it has seen; it grows as they explore", async () => {
-    const dir = await campaign();
-    const first = (await ok(dir, "map")).stdout;
-    expect(first).toContain(
-      "The Lantern Inn [lantern-inn] (here): to Millbrook Square (4 min)",
-    );
-    expect(first).not.toContain("Old Mill");
-    await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
-    const later = (await ok(dir, "map")).stdout;
-    expect(later).toContain("The Old Mill [old-mill] (here)");
-    expect(later).toContain("to Millbrook Ford (20 min)");
-    expect(later).toContain("Millbrook Ford [ford] (not visited)");
-    const gm = (await ok(dir, "map", "--gm")).stdout;
-    expect(gm).toContain("GM VIEW");
-  }, 60_000);
+  it(
+    "shows the places the party knows and the ways it has seen; it grows as they explore",
+    async () => {
+      const dir = await campaign();
+      const first = (await ok(dir, "map")).stdout;
+      expect(first).toContain(
+        "The Lantern Inn [lantern-inn] (here): to Millbrook Square (4 min)",
+      );
+      expect(first).not.toContain("Old Mill");
+      await ok(dir, "travel", "wren", "tamsin", "--to", "old-mill");
+      const later = (await ok(dir, "map")).stdout;
+      expect(later).toContain("The Old Mill [old-mill] (here)");
+      expect(later).toContain("to Millbrook Ford (20 min)");
+      expect(later).toContain("Millbrook Ford [ford] (not visited)");
+      const gm = (await ok(dir, "map", "--gm")).stdout;
+      expect(gm).toContain("GM VIEW");
+    },
+    60_000 * SLOW,
+  );
 
-  it("--svg writes the same map as a picture inside the campaign, and records nothing", async () => {
-    const dir = await campaign();
-    const before = readFileSync(join(dir, ".bardo/state.json"), "utf8");
-    const r = await ok(dir, "map", "--svg", "maps/party.svg");
-    expect(r.stdout).toContain("Wrote the map as a picture: maps/party.svg");
-    const svg = readFileSync(join(dir, "maps/party.svg"), "utf8");
-    expect(svg).toMatch(/^<svg /);
-    expect(svg).toContain("The Lantern Inn");
-    expect(svg).not.toContain("Old Mill");
-    expect(readFileSync(join(dir, ".bardo/state.json"), "utf8")).toBe(before);
-    // again over its own picture is fine; the same campaign draws the same picture
-    await ok(dir, "map", "--svg", "maps/party.svg");
-    expect(readFileSync(join(dir, "maps/party.svg"), "utf8")).toBe(svg);
-    expect((await ok(dir, "check")).stdout).toContain("0 error(s)");
-  }, 60_000);
+  it(
+    "--svg writes the same map as a picture inside the campaign, and records nothing",
+    async () => {
+      const dir = await campaign();
+      const before = readFileSync(join(dir, ".bardo/state.json"), "utf8");
+      const r = await ok(dir, "map", "--svg", "maps/party.svg");
+      expect(r.stdout).toContain("Wrote the map as a picture: maps/party.svg");
+      const svg = readFileSync(join(dir, "maps/party.svg"), "utf8");
+      expect(svg).toMatch(/^<svg /);
+      expect(svg).toContain("The Lantern Inn");
+      expect(svg).not.toContain("Old Mill");
+      expect(readFileSync(join(dir, ".bardo/state.json"), "utf8")).toBe(before);
+      // again over its own picture is fine; the same campaign draws the same picture
+      await ok(dir, "map", "--svg", "maps/party.svg");
+      expect(readFileSync(join(dir, "maps/party.svg"), "utf8")).toBe(svg);
+      expect((await ok(dir, "check")).stdout).toContain("0 error(s)");
+    },
+    60_000 * SLOW,
+  );
 
-  it("refuses a path outside the campaign, in .bardo/, not .svg, or over a file that is not an SVG", async () => {
-    const dir = await campaign();
-    expect(await code(dir, "map", "--svg", "../out.svg")).toBe("NOT_SVG");
-    expect(await code(dir, "map", "--svg", "/tmp/out.svg")).toBe("NOT_SVG");
-    expect(await code(dir, "map", "--svg", ".bardo/map.svg")).toBe("NOT_SVG");
-    expect(await code(dir, "map", "--svg", "map.txt")).toBe("NOT_SVG");
-    writeFileSync(join(dir, "notes.svg"), "my notes\n");
-    expect(await code(dir, "map", "--svg", "notes.svg")).toBe("NOT_SVG");
-    expect(readFileSync(join(dir, "notes.svg"), "utf8")).toBe("my notes\n");
-    expect(existsSync(join(dir, "map.txt"))).toBe(false);
-  }, 60_000);
+  it(
+    "refuses a path outside the campaign, in .bardo/, not .svg, or over a file that is not an SVG",
+    async () => {
+      const dir = await campaign();
+      expect(await code(dir, "map", "--svg", "../out.svg")).toBe("NOT_SVG");
+      expect(await code(dir, "map", "--svg", "/tmp/out.svg")).toBe("NOT_SVG");
+      expect(await code(dir, "map", "--svg", ".bardo/map.svg")).toBe("NOT_SVG");
+      expect(await code(dir, "map", "--svg", "map.txt")).toBe("NOT_SVG");
+      writeFileSync(join(dir, "notes.svg"), "my notes\n");
+      expect(await code(dir, "map", "--svg", "notes.svg")).toBe("NOT_SVG");
+      expect(readFileSync(join(dir, "notes.svg"), "utf8")).toBe("my notes\n");
+      expect(existsSync(join(dir, "map.txt"))).toBe(false);
+    },
+    60_000 * SLOW,
+  );
 
-  it("refuses .bardo/ in any case, and a name some systems read as another file", async () => {
-    const dir = await campaign();
-    // a case-insensitive file system reads .BARDO/ as .bardo/; Windows drops a name's last dot
-    // or space, and reads CON or NUL as a device
-    for (const svg of [
-      ".BARDO/map.svg",
-      ".Bardo/map.svg",
-      ".bardo./map.svg",
-      ".bardo /map.svg",
-      "maps./party.svg",
-      "maps/con.svg",
-      "maps/NUL.svg",
-    ])
-      expect(await code(dir, "map", "--svg", svg), svg).toBe("NOT_SVG");
-    expect(readdirSync(dir).filter((n) => /^(\.bardo|maps)/i.test(n))).toEqual([
-      ".bardo",
-    ]);
-    expect(
-      readdirSync(join(dir, ".bardo")).some((n) => n.endsWith(".svg")),
-    ).toBe(false);
-  }, 60_000);
+  it(
+    "refuses .bardo/ in any case, and a name some systems read as another file",
+    async () => {
+      const dir = await campaign();
+      // a case-insensitive file system reads .BARDO/ as .bardo/; Windows drops a name's last dot
+      // or space, and reads CON or NUL as a device
+      for (const svg of [
+        ".BARDO/map.svg",
+        ".Bardo/map.svg",
+        ".bardo./map.svg",
+        ".bardo /map.svg",
+        "maps./party.svg",
+        "maps/con.svg",
+        "maps/NUL.svg",
+      ])
+        expect(await code(dir, "map", "--svg", svg), svg).toBe("NOT_SVG");
+      expect(
+        readdirSync(dir).filter((n) => /^(\.bardo|maps)/i.test(n)),
+      ).toEqual([".bardo"]);
+      expect(
+        readdirSync(join(dir, ".bardo")).some((n) => n.endsWith(".svg")),
+      ).toBe(false);
+    },
+    60_000 * SLOW,
+  );
 
   it("the layout is deterministic, seeded, and keeps 60 places apart and inside the picture", () => {
     const m = ring(60);
@@ -164,9 +181,13 @@ describe("the map", () => {
     expect(svg).not.toContain("<b>");
   });
 
-  it("is the exploration module's: MODULE_OFF when it is off", async () => {
-    const dir = copyExample();
-    made.push(join(dir, ".."));
-    expect(await code(dir, "map")).toBe("MODULE_OFF");
-  }, 60_000);
+  it(
+    "is the exploration module's: MODULE_OFF when it is off",
+    async () => {
+      const dir = copyExample();
+      made.push(join(dir, ".."));
+      expect(await code(dir, "map")).toBe("MODULE_OFF");
+    },
+    60_000 * SLOW,
+  );
 });

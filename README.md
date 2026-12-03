@@ -191,7 +191,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 ## What you need
 
-- [Node.js](https://nodejs.org/en/download) 22 or newer
+- [Node.js](https://nodejs.org/en/download) 22 or newer, unless you install with the install script, which brings it when you have none
 - A coding agent that can run commands in a folder, such as Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Copilot and others
 
 ## Install
@@ -200,11 +200,19 @@ Your agent tells the story. Bardo takes care of everything else:
 npm i -g @bardo-ttrpg/cli
 ```
 
-Or with the install script, which checks for Node.js 22 and then runs npm (into `~/.local` when it cannot write to npm's global folder, so it never needs sudo):
+Or with the install script. With Node.js 22 or newer it runs npm (into `~/.local` when it cannot write to npm's global folder, so it never needs sudo). Without it, it installs `bardo` as one program with Node.js inside, from the [latest release](https://github.com/bardo-ttrpg/bardo-cli/releases/latest), checked against the release's `SHA256SUMS`. On macOS and Linux:
 
 ```sh
 curl -fsSL https://bardo.gg/install.sh | sh
 ```
+
+On Windows, in PowerShell (the program goes into `%LOCALAPPDATA%\Programs\bardo`, added to your PATH):
+
+```powershell
+irm https://bardo.gg/install.ps1 | iex
+```
+
+The programs are on each release too, to download by hand: `bardo-linux-x64.tar.gz`, `bardo-linux-arm64.tar.gz`, `bardo-darwin-arm64.tar.gz`, `bardo-darwin-x64.tar.gz` and `bardo-win32-x64.zip`. Each is about 50 MB, most of it Node.js.
 
 With Homebrew, on macOS or Linux (it brings its own Node.js):
 
@@ -282,6 +290,10 @@ The skill and the `bardo` command are separate: install `bardo` first (see [Inst
 | Gemini CLI                                                                                             | `gemini extensions install https://github.com/bardo-ttrpg/bardo-cli`                                                                                                                               |
 | Antigravity CLI                                                                                        | `agy plugin install https://github.com/bardo-ttrpg/bardo-cli`                                                                                                                                      |
 | Any other agent that reads skills (Cursor, OpenCode, Amp, Goose, Cline, Windsurf, Kiro, Warp and more) | `npx skills add bardo-ttrpg/bardo-cli --skill bardo-gm`                                                                                                                                            |
+
+### Play from a chat app, without a terminal
+
+Bardo also runs as an MCP server, `@bardo-ttrpg/mcp`, for apps that take local MCP servers. In Claude Desktop it is one click: download [`bardo.mcpb`](https://github.com/bardo-ttrpg/bardo-cli/releases/latest/download/bardo.mcpb) and open it; Claude Desktop runs it with its own Node.js. Other apps (Cursor, VS Code, Windsurf, Goose, LM Studio and more) take it in their MCP settings: see [`packages/mcp`](packages/mcp/README.md). It is a separate package: the `bardo` command does not need it.
 
 **A campaign from someone else can configure your agent.** Your agent, not Bardo, loads the agent files in the folder you start it in: instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), settings whose hooks run commands (`.claude/settings.json`), MCP servers (`.mcp.json`) and other agent settings (`.codex/`, `.gemini/`, `opencode.json`). Bardo writes its own `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, but a shared campaign can hold anything. Open a shared campaign only if it comes from someone you trust, or check those files first.
 

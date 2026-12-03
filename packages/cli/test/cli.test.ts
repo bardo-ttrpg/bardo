@@ -27,6 +27,7 @@ import {
   spawnBounded,
   tempDir,
 } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 const campaign = () => {
@@ -264,71 +265,75 @@ describe("accepted commands write only readable files", () => {
     expect(e).toMatchObject({ code: "BAD_INPUT" });
     expect(snapshot(dir, false)).toEqual(before);
   });
-  it("whatever accepted commands write parses back (property)", async () => {
-    const word = fc.stringMatching(/^[A-Za-z][a-z]{0,8}$/);
-    const exitId = fc.stringMatching(/^[a-z][a-z0-9]{0,8}$/);
-    const line = fc
-      .string({ minLength: 1, maxLength: 60 })
-      .filter((t) => !t.startsWith("-")); // a leading dash is a flag
-    const prose = fc
-      .string({ maxLength: 120 })
-      .filter((t) => !t.startsWith("-"));
-    const step = fc.oneof(
-      fc
-        .record({
-          kind: fc.constantFrom("character", "npc", "place", "thing"),
-          name: fc
-            .tuple(word, fc.constantFrom("", " Ó", " ß"))
-            .map(([a, b]) => a + b),
-          exits: fc.oneof(
-            fc.uniqueArray(exitId, { maxLength: 3 }),
-            fc.uniqueArray(exitId, { minLength: 60, maxLength: 70 }),
-          ),
-          fact: fc.option(fc.tuple(word, line), { nil: undefined }),
-          secret: fc.option(fc.tuple(word, line), { nil: undefined }),
-          text: fc.option(prose, { nil: undefined }),
-          gm: fc.option(prose, { nil: undefined }),
-          shownAs: fc.option(line, { nil: undefined }),
-        })
-        .map((a) => [
-          "add",
-          a.kind,
-          a.name,
-          ...(a.kind === "place"
-            ? a.exits.flatMap((x) => ["--exit", x])
-            : ["--at", a.kind === "thing" ? "wren" : "square"]),
-          ...(a.fact
-            ? ["--fact", `${a.fact[0].toLowerCase()}=${a.fact[1]}`]
-            : []),
-          ...(a.secret
-            ? ["--secret", `${a.secret[0].toLowerCase()}=${a.secret[1]}`]
-            : []),
-          ...(a.text === undefined ? [] : ["--text", a.text]),
-          ...(a.gm === undefined ? [] : ["--gm-text", a.gm]),
-          ...(a.shownAs === undefined ? [] : ["--shown-as", a.shownAs]),
-        ]),
-      line.map((t) => ["record", t]),
-      line.map((t) => ["record", t, "--gm"]),
-      line.map((t) => ["learn", "wren", t]),
-    );
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(step, { minLength: 1, maxLength: 6 }),
-        async (steps) => {
-          const dir = campaign();
-          for (const s of steps) await bardoIn(dir, ...s, "--json");
-          const c = await bardoIn(dir, "check", "--json");
-          expect(c.json, JSON.stringify(steps)).toMatchObject({
-            ok: true,
-            data: { errors: [] },
-          });
-          expect((await bardoIn(dir, "scene", "--json")).code).toBe(0);
-          expect((await bardoIn(dir, "history", "--json")).code).toBe(0);
-        },
-      ),
-      { numRuns: 20 },
-    );
-  }, 120_000);
+  it(
+    "whatever accepted commands write parses back (property)",
+    async () => {
+      const word = fc.stringMatching(/^[A-Za-z][a-z]{0,8}$/);
+      const exitId = fc.stringMatching(/^[a-z][a-z0-9]{0,8}$/);
+      const line = fc
+        .string({ minLength: 1, maxLength: 60 })
+        .filter((t) => !t.startsWith("-")); // a leading dash is a flag
+      const prose = fc
+        .string({ maxLength: 120 })
+        .filter((t) => !t.startsWith("-"));
+      const step = fc.oneof(
+        fc
+          .record({
+            kind: fc.constantFrom("character", "npc", "place", "thing"),
+            name: fc
+              .tuple(word, fc.constantFrom("", " Ó", " ß"))
+              .map(([a, b]) => a + b),
+            exits: fc.oneof(
+              fc.uniqueArray(exitId, { maxLength: 3 }),
+              fc.uniqueArray(exitId, { minLength: 60, maxLength: 70 }),
+            ),
+            fact: fc.option(fc.tuple(word, line), { nil: undefined }),
+            secret: fc.option(fc.tuple(word, line), { nil: undefined }),
+            text: fc.option(prose, { nil: undefined }),
+            gm: fc.option(prose, { nil: undefined }),
+            shownAs: fc.option(line, { nil: undefined }),
+          })
+          .map((a) => [
+            "add",
+            a.kind,
+            a.name,
+            ...(a.kind === "place"
+              ? a.exits.flatMap((x) => ["--exit", x])
+              : ["--at", a.kind === "thing" ? "wren" : "square"]),
+            ...(a.fact
+              ? ["--fact", `${a.fact[0].toLowerCase()}=${a.fact[1]}`]
+              : []),
+            ...(a.secret
+              ? ["--secret", `${a.secret[0].toLowerCase()}=${a.secret[1]}`]
+              : []),
+            ...(a.text === undefined ? [] : ["--text", a.text]),
+            ...(a.gm === undefined ? [] : ["--gm-text", a.gm]),
+            ...(a.shownAs === undefined ? [] : ["--shown-as", a.shownAs]),
+          ]),
+        line.map((t) => ["record", t]),
+        line.map((t) => ["record", t, "--gm"]),
+        line.map((t) => ["learn", "wren", t]),
+      );
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(step, { minLength: 1, maxLength: 6 }),
+          async (steps) => {
+            const dir = campaign();
+            for (const s of steps) await bardoIn(dir, ...s, "--json");
+            const c = await bardoIn(dir, "check", "--json");
+            expect(c.json, JSON.stringify(steps)).toMatchObject({
+              ok: true,
+              data: { errors: [] },
+            });
+            expect((await bardoIn(dir, "scene", "--json")).code).toBe(0);
+            expect((await bardoIn(dir, "history", "--json")).code).toBe(0);
+          },
+        ),
+        { numRuns: 20 },
+      );
+    },
+    120_000 * SLOW,
+  );
 });
 
 describe("errors and envelopes", () => {
@@ -960,55 +965,59 @@ describe("undo", () => {
       ),
   );
 
-  it("restores every file byte for byte, step after step (property)", async () => {
-    let undone = 0;
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(steps, { minLength: 1, maxLength: 8 }),
-        async (seq) => {
-          const dir = campaign();
-          mkdirSync(join(dir, "sessions"), { recursive: true });
-          const before: Record<string, string>[] = [];
-          // whether a step made an event: the log grew (a no-op, such as learning what one knows
-          // already, makes none; its reply need not say so, as a player view may not)
-          const logged = () =>
-            existsSync(join(dir, ".bardo/events.jsonl"))
-              ? readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
-                  .trim()
-                  .split("\n")
-                  .filter(Boolean).length
-              : 0;
-          for (const step of seq) {
-            const snap = snapshot(dir);
-            const n = logged();
-            const r = await bardoIn(dir, ...step, "--json");
-            const undoable =
-              r.code === 0 &&
-              r.json?.revision !== undefined &&
-              !String(step[0]).startsWith("check");
-            const changed = r.code === 0 && logged() > n;
-            if (undoable && changed) before.push(snap);
-          }
-          undone += before.length;
-          while (before.length) {
-            const want = before.pop() as Record<string, string>;
-            const u = await bardoIn(dir, "undo", "--json");
-            expect(u.code, u.stdout).toBe(0);
-            expect(snapshot(dir)).toEqual(want);
-          }
-          const done = await bardoIn(dir, "undo", "--json");
-          expect(done.json).toMatchObject({
-            error: { code: "NOTHING_TO_UNDO" },
-          });
-          expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
-            data: { errors: [] },
-          });
-        },
-      ),
-      { numRuns: 25 },
-    );
-    expect(undone).toBeGreaterThan(25); // the property really undid things
-  }, 120_000);
+  it(
+    "restores every file byte for byte, step after step (property)",
+    async () => {
+      let undone = 0;
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(steps, { minLength: 1, maxLength: 8 }),
+          async (seq) => {
+            const dir = campaign();
+            mkdirSync(join(dir, "sessions"), { recursive: true });
+            const before: Record<string, string>[] = [];
+            // whether a step made an event: the log grew (a no-op, such as learning what one knows
+            // already, makes none; its reply need not say so, as a player view may not)
+            const logged = () =>
+              existsSync(join(dir, ".bardo/events.jsonl"))
+                ? readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+                    .trim()
+                    .split("\n")
+                    .filter(Boolean).length
+                : 0;
+            for (const step of seq) {
+              const snap = snapshot(dir);
+              const n = logged();
+              const r = await bardoIn(dir, ...step, "--json");
+              const undoable =
+                r.code === 0 &&
+                r.json?.revision !== undefined &&
+                !String(step[0]).startsWith("check");
+              const changed = r.code === 0 && logged() > n;
+              if (undoable && changed) before.push(snap);
+            }
+            undone += before.length;
+            while (before.length) {
+              const want = before.pop() as Record<string, string>;
+              const u = await bardoIn(dir, "undo", "--json");
+              expect(u.code, u.stdout).toBe(0);
+              expect(snapshot(dir)).toEqual(want);
+            }
+            const done = await bardoIn(dir, "undo", "--json");
+            expect(done.json).toMatchObject({
+              error: { code: "NOTHING_TO_UNDO" },
+            });
+            expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
+              data: { errors: [] },
+            });
+          },
+        ),
+        { numRuns: 25 },
+      );
+      expect(undone).toBeGreaterThan(25); // the property really undid things
+    },
+    120_000 * SLOW,
+  );
 });
 
 // Review r2 item 8: check reports a pending or damaged journal instead of stopping on it.

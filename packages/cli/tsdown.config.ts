@@ -1,41 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { defineConfig, type Rolldown, type UserConfig } from "tsdown";
-
-const PACKAGE_ROOT =
-  /^(.*[\\/]node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+)[\\/]/;
-
-const thirdPartyLicenses: Rolldown.Plugin = {
-  name: "third-party-licenses",
-  generateBundle(_options, bundle) {
-    const roots = new Set(
-      Object.values(bundle).flatMap((out) =>
-        out.type === "chunk"
-          ? out.moduleIds.flatMap((id) => PACKAGE_ROOT.exec(id)?.[1] ?? [])
-          : [],
-      ),
-    );
-    const notices = new Map<string, string>();
-    for (const root of roots) {
-      const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-      const file = readdirSync(root).find((n) => /^licen[cs]e\b/i.test(n));
-      if (file === undefined)
-        throw new Error(`${pkg.name} ${pkg.version} ships no licence file.`);
-      notices.set(
-        `${pkg.name} ${pkg.version}`,
-        `## ${pkg.name} ${pkg.version} (${pkg.license})\n\n${readFileSync(join(root, file), "utf8").trim()}\n`,
-      );
-    }
-    this.emitFile({
-      type: "asset",
-      fileName: "THIRD_PARTY_LICENSES",
-      source: [
-        "# Third-party licences\n\nThe bardo bin bundles these packages. Their licence notices follow.\n",
-        ...[...notices.keys()].sort().map((k) => notices.get(k)),
-      ].join("\n"),
-    });
-  },
-};
+import { defineConfig, type UserConfig } from "tsdown";
+import { thirdPartyLicenses } from "./scripts/third-party-licenses.ts";
 
 // @bardo/core, effect and the Node platform layer are bundled into dist/main.mjs, so the published
 // package has no runtime dependencies. The bin, dist/bardo.mjs, turns on Node's compile cache
@@ -59,7 +23,7 @@ export default defineConfig([
   {
     ...bundle,
     define: { BARDO_PUBLISHED: "true" },
-    plugins: [thirdPartyLicenses],
+    plugins: [thirdPartyLicenses("bardo")],
   },
   { ...bundle, outDir: "dist-test" },
 ]);

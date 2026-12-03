@@ -6,6 +6,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample, snapshot } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 afterAll(() => {
@@ -86,41 +87,45 @@ describe("undo restores state.json", () => {
     }
   });
 
-  it("restores every file and the engine state, step after step (property)", async () => {
-    let undone = 0;
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(steps, { minLength: 1, maxLength: 8 }),
-        async (seq) => {
-          const dir = campaign();
-          const before: ReturnType<typeof image>[] = [];
-          let revision = 0;
-          for (const step of seq) {
-            const snap = image(dir);
-            const r = await bardoIn(dir, ...step, "--json");
-            // A command that changed nothing (approving an approved rule) makes no event.
-            const rev = Number(r.json?.revision ?? 0);
-            if (r.code === 0 && rev > revision) before.push(snap);
-            if (rev > revision) revision = rev;
-          }
-          undone += before.length;
-          while (before.length) {
-            const want = before.pop() as ReturnType<typeof image>;
-            const u = await bardoIn(dir, "undo", "--json");
-            expect(u.code, u.stdout).toBe(0);
-            expect(image(dir)).toEqual(want);
-          }
-          const done = await bardoIn(dir, "undo", "--json");
-          expect(done.json).toMatchObject({
-            error: { code: "NOTHING_TO_UNDO" },
-          });
-          expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
-            data: { errors: [] },
-          });
-        },
-      ),
-      { numRuns: 25 },
-    );
-    expect(undone).toBeGreaterThan(25);
-  }, 180_000);
+  it(
+    "restores every file and the engine state, step after step (property)",
+    async () => {
+      let undone = 0;
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(steps, { minLength: 1, maxLength: 8 }),
+          async (seq) => {
+            const dir = campaign();
+            const before: ReturnType<typeof image>[] = [];
+            let revision = 0;
+            for (const step of seq) {
+              const snap = image(dir);
+              const r = await bardoIn(dir, ...step, "--json");
+              // A command that changed nothing (approving an approved rule) makes no event.
+              const rev = Number(r.json?.revision ?? 0);
+              if (r.code === 0 && rev > revision) before.push(snap);
+              if (rev > revision) revision = rev;
+            }
+            undone += before.length;
+            while (before.length) {
+              const want = before.pop() as ReturnType<typeof image>;
+              const u = await bardoIn(dir, "undo", "--json");
+              expect(u.code, u.stdout).toBe(0);
+              expect(image(dir)).toEqual(want);
+            }
+            const done = await bardoIn(dir, "undo", "--json");
+            expect(done.json).toMatchObject({
+              error: { code: "NOTHING_TO_UNDO" },
+            });
+            expect((await bardoIn(dir, "check", "--json")).json).toMatchObject({
+              data: { errors: [] },
+            });
+          },
+        ),
+        { numRuns: 25 },
+      );
+      expect(undone).toBeGreaterThan(25);
+    },
+    180_000 * SLOW,
+  );
 });

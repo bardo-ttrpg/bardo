@@ -1,0 +1,85 @@
+name: Publish MCP
+
+# The MCP server, @bardo-ttrpg/mcp, released with the CLI on the same version tag: to npm, to the
+# official MCP Registry, and as the desktop extension bardo.mcpb on the tag's GitHub release.
+# A workflow of its own, so a fault here never holds back the CLI's Publish.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: publish-mcp
+  cancel-in-progress: false
+
+jobs:
+  npm:
+    name: publish to npm and the MCP Registry
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: The tagged commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - run: pnpm install --frozen-lockfile
+      - name: The tag names the server's version
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./packages/mcp/package.json").version')"
+      - run: pnpm build
+      - run: pnpm exec vitest run packages/mcp
+      - name: Publish (npm trusted publishing; provenance is added automatically)
+        working-directory: packages/mcp
+        run: pnpm publish --access public --no-git-checks
+      - name: Publish to the MCP Registry (GitHub OIDC, no secret)
+        working-directory: packages/mcp
+        env:
+          MCP_PUBLISHER: v1.8.21
+          MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+        run: |
+          curl -fsSL --retry 5 -o mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER/mcp-publisher_linux_amd64.tar.gz"
+          echo "$MCP_PUBLISHER_SHA256  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+          ./mcp-publisher login github-oidc
+          # the registry checks the npm package it names: give npm a minute to serve it
+          for i in 1 2 3 4 5; do ./mcp-publisher publish && exit 0; sleep 30; done
+          exit 1
+
+  mcpb:
+    name: attach bardo.mcpb to the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --filter @bardo-ttrpg/mcp run pack:mcpb
+      - name: Attach it to the tag's release, made now if the maintainer has not made it yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # standalone.yml may make it at the same moment: whichever loses finds it made
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Bardo ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md." \
+            || gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" packages/mcp/build/bardo.mcpb --clobber

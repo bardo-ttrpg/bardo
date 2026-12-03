@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 // fixed dice, started anew with each campaign, so that twins roll alike
 const dice = vi.hoisted(() => ({ n: 1 }));
@@ -125,49 +126,57 @@ const farOff = async () => {
 };
 
 describe("P1-1: an unseen event that runs the clock reads exactly as time advance", () => {
-  it("a far fight's rounds read as the GM passing each round's time, in every player view", async () => {
-    // the review's p1-timepassed-label.sh, twins F and T: four new rounds of 4m
-    const f = await farOff();
-    const t = await farOff();
-    await ok(f, "fight", "start", "orla", "scar", "--order", "orla,scar");
-    for (let round = 0; round < 4; round++) {
-      await ok(f, "fight", "turn");
-      await ok(f, "fight", "turn");
-      await ok(t, "time", "advance", "4m");
-      await expectAlike(f, t);
-    }
-    await ok(f, "fight", "end");
-    await expectAlike(f, t);
-    const h = await text(f, "history", "-n", "4");
-    expect(h).toMatch(
-      /^\d+ time: Time passed: 4m, to [^\n]*00:12 \(Spring\); Tamsin is no longer dazed$/m,
-    );
-    expect(h).not.toMatch(/fight|Round/);
-  }, 120_000);
-  for (const how of ["travel", "move"] as const)
-    it(`Orla's unseen ${how} reads as time advance of its 16 minutes, and names no one`, async () => {
-      // twins V and M against T
-      const a = await farOff();
+  it(
+    "a far fight's rounds read as the GM passing each round's time, in every player view",
+    async () => {
+      // the review's p1-timepassed-label.sh, twins F and T: four new rounds of 4m
+      const f = await farOff();
       const t = await farOff();
-      await ok(a, how, "orla", "--to", "square");
-      await ok(t, "time", "advance", "16m");
-      await expectAlike(a, t);
-      const j = await ok(a, "history", "-n", "1");
-      expect(j.data.events).toEqual([
-        expect.objectContaining({
-          command: "time",
-          rolls: [],
-          summary: expect.stringMatching(
-            /^Time passed: 16m, to .*; Tamsin is no longer dazed$/,
-          ),
-        }),
-      ]);
-      // its undo reads as the undo of the GM's time advance
-      const [ua, ut] = [await text(a, "undo"), await text(t, "undo")];
-      expect(norm(ua)).toBe(norm(ut));
-      expect(ua).toMatch(/^Undid event \d+ \(time: Time passed: 16m/);
-      await expectAlike(a, t);
-    }, 60_000);
+      await ok(f, "fight", "start", "orla", "scar", "--order", "orla,scar");
+      for (let round = 0; round < 4; round++) {
+        await ok(f, "fight", "turn");
+        await ok(f, "fight", "turn");
+        await ok(t, "time", "advance", "4m");
+        await expectAlike(f, t);
+      }
+      await ok(f, "fight", "end");
+      await expectAlike(f, t);
+      const h = await text(f, "history", "-n", "4");
+      expect(h).toMatch(
+        /^\d+ time: Time passed: 4m, to [^\n]*00:12 \(Spring\); Tamsin is no longer dazed$/m,
+      );
+      expect(h).not.toMatch(/fight|Round/);
+    },
+    120_000 * SLOW,
+  );
+  for (const how of ["travel", "move"] as const)
+    it(
+      `Orla's unseen ${how} reads as time advance of its 16 minutes, and names no one`,
+      async () => {
+        // twins V and M against T
+        const a = await farOff();
+        const t = await farOff();
+        await ok(a, how, "orla", "--to", "square");
+        await ok(t, "time", "advance", "16m");
+        await expectAlike(a, t);
+        const j = await ok(a, "history", "-n", "1");
+        expect(j.data.events).toEqual([
+          expect.objectContaining({
+            command: "time",
+            rolls: [],
+            summary: expect.stringMatching(
+              /^Time passed: 16m, to .*; Tamsin is no longer dazed$/,
+            ),
+          }),
+        ]);
+        // its undo reads as the undo of the GM's time advance
+        const [ua, ut] = [await text(a, "undo"), await text(t, "undo")];
+        expect(norm(ua)).toBe(norm(ut));
+        expect(ua).toMatch(/^Undid event \d+ \(time: Time passed: 16m/);
+        await expectAlike(a, t);
+      },
+      120_000 * SLOW,
+    );
   it("a far round's line in --json carries the time advance's command, and none of the fight's rolls or ids", async () => {
     const f = await farOff();
     await ok(f, "fight", "start", "orla", "scar", "--order", "orla,scar");
@@ -188,29 +197,33 @@ describe("P1-1: an unseen event that runs the clock reads exactly as time advanc
     expect(JSON.stringify(d.data)).toMatch(/"command":"time"/);
     expect(JSON.stringify(d.data)).not.toMatch(/orla|scar|fight/i);
   });
-  it("someone seen leaving reads `move`, a move or a journey alike", async () => {
-    const twin = async (how: "travel" | "move") => {
-      const dir = example();
-      await ok(
-        dir,
-        "add",
-        "npc",
-        "Orla",
-        "--id",
-        "orla",
-        "--at",
-        "lantern-inn",
+  it(
+    "someone seen leaving reads `move`, a move or a journey alike",
+    async () => {
+      const twin = async (how: "travel" | "move") => {
+        const dir = example();
+        await ok(
+          dir,
+          "add",
+          "npc",
+          "Orla",
+          "--id",
+          "orla",
+          "--at",
+          "lantern-inn",
+        );
+        await bardoIn(dir, "setup", "done");
+        await ok(dir, how, "orla", "--to", "square");
+        return dir;
+      };
+      const [a, b] = [await twin("travel"), await twin("move")];
+      await expectAlike(a, b);
+      expect(await text(a, "history", "-n", "1")).toMatch(
+        /^\d+ move: Orla leaves\. Time passed: 4m, to /m,
       );
-      await bardoIn(dir, "setup", "done");
-      await ok(dir, how, "orla", "--to", "square");
-      return dir;
-    };
-    const [a, b] = [await twin("travel"), await twin("move")];
-    await expectAlike(a, b);
-    expect(await text(a, "history", "-n", "1")).toMatch(
-      /^\d+ move: Orla leaves\. Time passed: 4m, to /m,
-    );
-  }, 60_000);
+    },
+    60_000 * SLOW,
+  );
   it("a defeat by hand in front of the party reads as the fight's, not as a counter", async () => {
     const dir = example();
     await bardoIn(dir, "setup", "done");
@@ -253,44 +266,52 @@ Knock someone off balance.
 `;
 
 describe("P2-1: a duration in rounds needs its holder in the running fight", () => {
-  it("a far fight changes nothing: condition --for 1r refuses alike with it and without", async () => {
-    // the review's p2-roundcond.sh
-    const [a, b] = [await farFight(true), await farFight(false)];
-    const [ra, rb] = [
-      await refused(a, "condition", "wren", "add", "dazed", "--for", "1r"),
-      await refused(b, "condition", "wren", "add", "dazed", "--for", "1r"),
-    ];
-    expect(ra.error.code).toBe("NO_FIGHT");
-    expect(ra).toEqual(rb);
-    await expectAlike(a, b);
-  }, 60_000);
-  it("a rule's `for 1r` on someone outside the fight refuses alike with a far fight and without", async () => {
-    // the review's p2-roundeffect.sh
-    const twin = async (fight: boolean) => {
-      const dir = await farFight(fight);
-      const { writeFileSync } = await import("node:fs");
-      writeFileSync(join(dir, "rules", "trip.md"), TRIP);
-      // the rule is approved in setup's place: a build event, alike in both twins
-      await ok(dir, "rules", "approve", "trip");
-      return dir;
-    };
-    const [a, b] = [await twin(true), await twin(false)];
-    const roll = [
-      "roll",
-      "--check",
-      "trip",
-      "--who",
-      "wren",
-      "--target",
-      "hollis",
-      "--reason",
-      "trip him",
-    ];
-    const [ra, rb] = [await refused(a, ...roll), await refused(b, ...roll)];
-    expect(ra.error.code).toBe("NO_FIGHT");
-    expect(ra).toEqual(rb);
-    await expectAlike(a, b);
-  }, 60_000);
+  it(
+    "a far fight changes nothing: condition --for 1r refuses alike with it and without",
+    async () => {
+      // the review's p2-roundcond.sh
+      const [a, b] = [await farFight(true), await farFight(false)];
+      const [ra, rb] = [
+        await refused(a, "condition", "wren", "add", "dazed", "--for", "1r"),
+        await refused(b, "condition", "wren", "add", "dazed", "--for", "1r"),
+      ];
+      expect(ra.error.code).toBe("NO_FIGHT");
+      expect(ra).toEqual(rb);
+      await expectAlike(a, b);
+    },
+    60_000 * SLOW,
+  );
+  it(
+    "a rule's `for 1r` on someone outside the fight refuses alike with a far fight and without",
+    async () => {
+      // the review's p2-roundeffect.sh
+      const twin = async (fight: boolean) => {
+        const dir = await farFight(fight);
+        const { writeFileSync } = await import("node:fs");
+        writeFileSync(join(dir, "rules", "trip.md"), TRIP);
+        // the rule is approved in setup's place: a build event, alike in both twins
+        await ok(dir, "rules", "approve", "trip");
+        return dir;
+      };
+      const [a, b] = [await twin(true), await twin(false)];
+      const roll = [
+        "roll",
+        "--check",
+        "trip",
+        "--who",
+        "wren",
+        "--target",
+        "hollis",
+        "--reason",
+        "trip him",
+      ];
+      const [ra, rb] = [await refused(a, ...roll), await refused(b, ...roll)];
+      expect(ra.error.code).toBe("NO_FIGHT");
+      expect(ra).toEqual(rb);
+      await expectAlike(a, b);
+    },
+    60_000 * SLOW,
+  );
   it("a combatant may still take a duration in rounds", async () => {
     const dir = await farFight(true);
     await ok(dir, "condition", "orla", "add", "dazed", "--for", "1r");
@@ -371,30 +392,34 @@ describe("P2-2: a player view counts a fight's rounds and turns from its first s
     await ok(dir, "travel", "wren", "--to", "old-mill");
     return dir;
   };
-  it("the walk-in twins read alike: the fight view, the brief, a turn, its reply, the end", async () => {
-    const [a, b] = [await walkIn(6), await walkIn(0)];
-    await expectAlike(a, b);
-    expect(await text(a, "fight")).toMatch(/^Round 1: Orla's turn\./);
-    const [ta, tb] = [
-      await text(a, "fight", "turn"),
-      await text(b, "fight", "turn"),
-    ];
-    expect(norm(ta)).toBe(norm(tb));
-    await expectAlike(a, b);
-    await ok(a, "fight", "turn");
-    await ok(b, "fight", "turn");
-    expect(await text(a, "fight")).toMatch(/^Round 2: Orla's turn\./);
-    await expectAlike(a, b);
-    const [ea, eb] = [
-      await text(a, "fight", "end"),
-      await text(b, "fight", "end"),
-    ];
-    expect(norm(ea)).toBe(norm(eb));
-    await expectAlike(a, b);
-    expect(await text(a, "history", "-n", "1")).toMatch(
-      /Fight ended after 2 round\(s\), 2 turn\(s\)/,
-    );
-  }, 120_000);
+  it(
+    "the walk-in twins read alike: the fight view, the brief, a turn, its reply, the end",
+    async () => {
+      const [a, b] = [await walkIn(6), await walkIn(0)];
+      await expectAlike(a, b);
+      expect(await text(a, "fight")).toMatch(/^Round 1: Orla's turn\./);
+      const [ta, tb] = [
+        await text(a, "fight", "turn"),
+        await text(b, "fight", "turn"),
+      ];
+      expect(norm(ta)).toBe(norm(tb));
+      await expectAlike(a, b);
+      await ok(a, "fight", "turn");
+      await ok(b, "fight", "turn");
+      expect(await text(a, "fight")).toMatch(/^Round 2: Orla's turn\./);
+      await expectAlike(a, b);
+      const [ea, eb] = [
+        await text(a, "fight", "end"),
+        await text(b, "fight", "end"),
+      ];
+      expect(norm(ea)).toBe(norm(eb));
+      await expectAlike(a, b);
+      expect(await text(a, "history", "-n", "1")).toMatch(
+        /Fight ended after 2 round\(s\), 2 turn\(s\)/,
+      );
+    },
+    120_000 * SLOW,
+  );
   it("the GM's views keep the fight's own count", async () => {
     const dir = await walkIn(6);
     expect(await text(dir, "fight", "--gm")).toMatch(/Round 4: Orla's turn\./);
@@ -667,29 +692,33 @@ describe("decision 1: a duration in rounds belongs to the fight, and ends when i
       /Hollis is no longer dazed$/m,
     );
   });
-  it("a leaver's rounds condition does not end later at rounds the party does not see", async () => {
-    // twins: Wren, dazed for 2 rounds, leaves her fight with Hollis and walks off; in twin A the
-    // fight goes on at the inn, unseen, for four rounds
-    const twin = async (rounds: number) => {
-      const dir = example();
-      await bardoIn(dir, "setup", "done");
-      await ok(
-        dir,
-        "fight",
-        "start",
-        "wren",
-        "hollis",
-        "--order",
-        "wren,hollis",
-      );
-      await ok(dir, "condition", "wren", "add", "dazed", "--for", "2r");
-      await ok(dir, "fight", "leave", "wren");
-      await ok(dir, "travel", "wren", "tamsin", "--to", "square");
-      for (let i = 0; i < rounds; i++) await ok(dir, "fight", "turn");
-      return dir;
-    };
-    await expectAlike(await twin(4), await twin(0));
-  }, 60_000);
+  it(
+    "a leaver's rounds condition does not end later at rounds the party does not see",
+    async () => {
+      // twins: Wren, dazed for 2 rounds, leaves her fight with Hollis and walks off; in twin A the
+      // fight goes on at the inn, unseen, for four rounds
+      const twin = async (rounds: number) => {
+        const dir = example();
+        await bardoIn(dir, "setup", "done");
+        await ok(
+          dir,
+          "fight",
+          "start",
+          "wren",
+          "hollis",
+          "--order",
+          "wren,hollis",
+        );
+        await ok(dir, "condition", "wren", "add", "dazed", "--for", "2r");
+        await ok(dir, "fight", "leave", "wren");
+        await ok(dir, "travel", "wren", "tamsin", "--to", "square");
+        for (let i = 0; i < rounds; i++) await ok(dir, "fight", "turn");
+        return dir;
+      };
+      await expectAlike(await twin(4), await twin(0));
+    },
+    60_000 * SLOW,
+  );
 });
 
 describe("decision 2: someone seen leaving or arriving on a journey that ran the clock", () => {

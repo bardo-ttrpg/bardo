@@ -5,6 +5,7 @@
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 // fixed dice, started anew with each campaign, so that twins roll alike
 const dice = vi.hoisted(() => ({ n: 1 }));
@@ -230,331 +231,389 @@ describe("P1-1: a hidden name learned after a roll never names the roll's target
       "hooded-pilgrim",
     );
 
-  it("the earlier line takes her name, and the far one still names no one (r15)", async () => {
-    const dir = await r15("hooded-pilgrim");
-    const first =
-      /hollis rolled 1d20 about (a hooded pilgrim|Sister Ide) = \d+\n/;
-    const forced = /\d+ roll: hollis rolled 1d20 = \d+ \[forced\]\n/;
-    for (const view of [[], ["--as", "wren"]]) {
-      const h = await text(dir, "history", ...view);
-      expect(h).toMatch(/about a hooded pilgrim = /);
-      expect(h).toMatch(first);
-      expect(h).toMatch(forced);
-    }
-    await learn(dir);
-    for (const view of [[], ["--as", "wren"]]) {
-      const h = await text(dir, "history", ...view);
-      expect(h).toMatch(/hollis rolled 1d20 about Sister Ide = \d+\n/);
-      expect(h).toMatch(forced);
-      expect(h.match(/about/g)).toHaveLength(1);
-    }
-    for (const brief of [
-      ["brief", "--long"],
-      ["brief", "--for", "wren", "--long"],
-    ]) {
-      const b = await text(dir, ...brief);
-      expect(b).not.toMatch(/rolled 1d20 about Sister Ide = \d+ \[forced\]/);
-    }
-    // the GM's view names her in both
-    expect(await text(dir, "history", "--gm")).toMatch(
-      /hollis rolled 1d20 about Sister Ide = \d+ \(does the curse follow\)/,
-    );
-  }, 120_000);
+  it(
+    "the earlier line takes her name, and the far one still names no one (r15)",
+    async () => {
+      const dir = await r15("hooded-pilgrim");
+      const first =
+        /hollis rolled 1d20 about (a hooded pilgrim|Sister Ide) = \d+\n/;
+      const forced = /\d+ roll: hollis rolled 1d20 = \d+ \[forced\]\n/;
+      for (const view of [[], ["--as", "wren"]]) {
+        const h = await text(dir, "history", ...view);
+        expect(h).toMatch(/about a hooded pilgrim = /);
+        expect(h).toMatch(first);
+        expect(h).toMatch(forced);
+      }
+      await learn(dir);
+      for (const view of [[], ["--as", "wren"]]) {
+        const h = await text(dir, "history", ...view);
+        expect(h).toMatch(/hollis rolled 1d20 about Sister Ide = \d+\n/);
+        expect(h).toMatch(forced);
+        expect(h.match(/about/g)).toHaveLength(1);
+      }
+      for (const brief of [
+        ["brief", "--long"],
+        ["brief", "--for", "wren", "--long"],
+      ]) {
+        const b = await text(dir, ...brief);
+        expect(b).not.toMatch(/rolled 1d20 about Sister Ide = \d+ \[forced\]/);
+      }
+      // the GM's view names her in both
+      expect(await text(dir, "history", "--gm")).toMatch(
+        /hollis rolled 1d20 about Sister Ide = \d+ \(does the curse follow\)/,
+      );
+    },
+    120_000 * SLOW,
+  );
 
-  it("twins: the far roll about her or about Vask read alike, before and after the name (r15b)", async () => {
-    const [a, b] = [await r15("hooded-pilgrim"), await r15("vask")];
-    const words = ["ide", "sister", "pilgrim", "vask"];
-    const [va, vb] = [await views(a, words), await views(b, words)];
-    for (const [i, v] of va.entries()) expect(vb[i]).toBe(v);
-    await learn(a);
-    await learn(b);
-    const [la, lb] = [await views(a, words), await views(b, words)];
-    for (const [i, v] of la.entries()) expect(lb[i]).toBe(v);
-  }, 240_000);
+  it(
+    "twins: the far roll about her or about Vask read alike, before and after the name (r15b)",
+    async () => {
+      const [a, b] = [await r15("hooded-pilgrim"), await r15("vask")];
+      const words = ["ide", "sister", "pilgrim", "vask"];
+      const [va, vb] = [await views(a, words), await views(b, words)];
+      for (const [i, v] of va.entries()) expect(vb[i]).toBe(v);
+      await learn(a);
+      await learn(b);
+      const [la, lb] = [await views(a, words), await views(b, words)];
+      for (const [i, v] of la.entries()) expect(lb[i]).toBe(v);
+    },
+    240_000 * SLOW,
+  );
 });
 
 describe("P2-1: an effect on someone no party member perceives shows no line, and makes no one known", () => {
   for (const rule of Object.keys(CURSES) as Curse[])
-    it(`twins: a forced ${rule} hits far, never-met Vask or Ula (r10)`, async () => {
+    it(
+      `twins: a forced ${rule} hits far, never-met Vask or Ula (r10)`,
+      async () => {
+        const [a, b] = [await far(), await far()];
+        for (const [dir, target] of [
+          [a, "vask"],
+          [b, "ula"],
+        ] as const) {
+          dice.n = 3;
+          const r = await cast(dir, rule, "hollis", target);
+          expect(r.data.target).toBeUndefined();
+          const fx = r.data.effects as { target: unknown; applied: unknown[] };
+          expect(fx.target).toBeNull();
+          expect(fx.applied).toEqual([]);
+          expect(JSON.stringify(r)).not.toMatch(/vask|ula/i);
+        }
+        await expectAlike(a, b, ["vask", "ula"]);
+        expect(await last(a)).toMatch(
+          new RegExp(
+            `hollis rolled ${rule} \\(1d20\\+30\\) = \\d+: hit \\[forced\\]$`,
+          ),
+        );
+        expect(await met(a)).toBe("- Hollis\n");
+        // the GM's view names him and what the check did
+        expect(await last(a, "--gm")).toMatch(/about Vask = \d+: hit; Vask /);
+      },
+      240_000 * SLOW,
+    );
+
+  it(
+    "twins: a forced hex hits a far hidden NPC or far, never-met Vask (r10, hidden)",
+    async () => {
       const [a, b] = [await far(), await far()];
       for (const [dir, target] of [
-        [a, "vask"],
-        [b, "ula"],
+        [a, "gs"],
+        [b, "vask"],
       ] as const) {
         dice.n = 3;
-        const r = await cast(dir, rule, "hollis", target);
-        expect(r.data.target).toBeUndefined();
-        const fx = r.data.effects as { target: unknown; applied: unknown[] };
-        expect(fx.target).toBeNull();
-        expect(fx.applied).toEqual([]);
-        expect(JSON.stringify(r)).not.toMatch(/vask|ula/i);
+        await cast(dir, "hex", "hollis", target);
       }
-      await expectAlike(a, b, ["vask", "ula"]);
-      expect(await last(a)).toMatch(
-        new RegExp(
-          `hollis rolled ${rule} \\(1d20\\+30\\) = \\d+: hit \\[forced\\]$`,
-        ),
-      );
+      await expectAlike(a, b, ["stranger", "cael", "vask"]);
       expect(await met(a)).toBe("- Hollis\n");
-      // the GM's view names him and what the check did
-      expect(await last(a, "--gm")).toMatch(/about Vask = \d+: hit; Vask /);
-    }, 240_000);
+    },
+    240_000 * SLOW,
+  );
 
-  it("twins: a forced hex hits a far hidden NPC or far, never-met Vask (r10, hidden)", async () => {
-    const [a, b] = [await far(), await far()];
-    for (const [dir, target] of [
-      [a, "gs"],
-      [b, "vask"],
-    ] as const) {
-      dice.n = 3;
-      await cast(dir, "hex", "hollis", target);
-    }
-    await expectAlike(a, b, ["stranger", "cael", "vask"]);
-    expect(await met(a)).toBe("- Hollis\n");
-  }, 240_000);
-
-  it("someone met at the inn, then far, is not named by a check that reaches them (r10, met)", async () => {
-    const dir = await far();
-    await ok(
-      dir,
-      "move",
-      "vask",
-      "--to",
-      "lantern-inn",
-      "--force",
-      "--reason",
-      "x",
-    );
-    await ok(dir, "record", "Vask drinks by the fire");
-    await ok(dir, "move", "vask", "--to", "square");
-    dice.n = 3;
-    await cast(dir, "curse", "hollis", "vask");
-    expect(await last(dir)).toMatch(
-      /hollis rolled curse \(1d20\+30\) = \d+: hit \[forced\]$/,
-    );
-    expect(await last(dir, "--as", "wren")).not.toMatch(/Vask/);
-  }, 120_000);
-
-  it("twins: far Vask or far Ula curses Wren, and the party reads someone (r16)", async () => {
-    const [a, b] = [await far(), await far()];
-    const replies: string[] = [];
-    for (const [dir, who] of [
-      [a, "vask"],
-      [b, "ula"],
-    ] as const) {
-      dice.n = 3;
-      const reply = await text(
+  it(
+    "someone met at the inn, then far, is not named by a check that reaches them (r10, met)",
+    async () => {
+      const dir = await far();
+      await ok(
         dir,
-        "roll",
-        "--check",
-        "curse",
-        "--who",
-        who,
-        "--target",
-        "wren",
-        ...WHY,
-      );
-      expect(reply).toMatch(
-        /^curse: r-\d+: someone rolls 1d20\[\d+\] \+30 about Wren = /m,
-      );
-      expect(reply).not.toMatch(/vask|ula/i);
-      replies.push(norm(reply));
-      const json = await ok(
-        dir,
-        "roll",
-        "--check",
-        "curse",
-        "--who",
-        who,
-        "--target",
-        "wren",
-        "--force",
-        "--reason",
-        "again",
-        "--label",
-        "second",
-      );
-      expect(json.data.who).toBe("someone");
-      expect(JSON.stringify(json)).not.toMatch(/vask|ula/i);
-    }
-    expect(replies[1]).toBe(replies[0]);
-    await expectAlike(a, b, ["vask", "ula"]);
-    expect(await text(a, "history", "-n", "2")).toMatch(
-      /someone rolled curse \(1d20\+30\) about Wren = \d+: hit; Wren stress 0 to 1 \[forced\]\n/,
-    );
-    expect(await met(a)).toBe("");
-    expect(await text(a, "history", "--gm", "-n", "2")).toMatch(
-      /vask rolled curse \(1d20\+30\) about Wren = /,
-    );
-  }, 240_000);
-});
-
-describe("P2-1: a fight's tally counts no hit on someone the party did not perceive", () => {
-  it("Hollis's forced jab at Vask, in the fight but far, deals nothing in the party's tally", async () => {
-    const dir = example();
-    await ok(dir, "add", "npc", "Vask", "--id", "vask", "--at", "old-mill");
-    await ok(
-      dir,
-      "rules",
-      "add",
-      "jab",
-      "--roll",
-      "1d20+30",
-      "--band",
-      "32+:hit",
-      "--band=-31:miss",
-      "--effect",
-      "hit: target hp -2",
-    );
-    await ok(dir, "rules", "approve", "jab");
-    await bardoIn(dir, "setup", "done");
-    await ok(dir, "session", "start");
-    await ok(dir, "counter", "vask", "hp", "=9");
-    await ok(
-      dir,
-      "fight",
-      "start",
-      "wren",
-      "hollis",
-      "vask",
-      "--order",
-      "wren,hollis,vask",
-      "--force",
-      "--reason",
-      "a duel by mirror",
-    );
-    dice.n = 3;
-    await ok(
-      dir,
-      "roll",
-      "--check",
-      "jab",
-      "--who",
-      "hollis",
-      "--target",
-      "vask",
-      ...WHY,
-    );
-    await ok(dir, "fight", "end");
-    expect(await last(dir)).toMatch(/Fight ended after .*1 check: 1 hit$/);
-    expect(await last(dir, "--gm")).toMatch(
-      /Hollis dealt 2 hp; Vask took 2 hp/,
-    );
-  }, 60_000);
-});
-
-describe("P3-1: the party's re-roll key reads what the line shows", () => {
-  it("two forced curses at far Vask, or at far Vask then Ula, are a re-roll alike (r13)", async () => {
-    const [a, b] = [await far(), await far()];
-    const warned: string[] = [];
-    for (const [dir, second] of [
-      [a, "vask"],
-      [b, "ula"],
-    ] as const) {
-      dice.n = 3;
-      await cast(dir, "curse", "hollis", "vask", "the curse finds the miller");
-      const r = await cast(
-        dir,
-        "curse",
-        "hollis",
-        second,
-        "the curse finds his wife",
-      );
-      const reroll = r.warnings.find((w) => w.code === "REROLL");
-      expect(reroll?.message).toMatch(/--label "<what it is>"/);
-      // --target parts no two rolls about someone the party does not perceive
-      expect(reroll?.message).not.toMatch(/--target <whom it is about>/);
-      warned.push(norm(reroll?.message ?? ""));
-    }
-    expect(warned[1]).toBe(warned[0]);
-    await expectAlike(a, b, ["vask", "ula"]);
-    expect(await last(a)).toMatch(/\[REROLL of r-\d+\]$/m);
-    expect(await text(b, "check")).toMatch(/REROLL/);
-    // the GM's view tells them apart
-    expect(await text(b, "check", "--gm")).toMatch(/rerolls 0/);
-  }, 240_000);
-
-  it("a hint names --target where the party perceives whom it is about", async () => {
-    const dir = await far();
-    const twice = async () => {
-      dice.n = 3;
-      return ok(
-        dir,
-        "roll",
-        "1d20",
-        "--who",
-        "hollis",
-        "--target",
-        "hooded-pilgrim",
+        "move",
+        "vask",
+        "--to",
+        "lantern-inn",
         "--force",
         "--reason",
         "x",
       );
-    };
-    await twice();
-    const r = await twice();
-    expect(r.warnings.find((w) => w.code === "REROLL")?.message).toMatch(
-      /--target <whom it is about> or a --label/,
-    );
-  }, 60_000);
-
-  it("unforced checks without effects by far Vask or far Ula about Wren key alike", async () => {
-    const twin = async () => {
-      const dir = await far();
-      await ok(
-        dir,
-        "rules",
-        "add",
-        "spot",
-        "--roll",
-        "1d20",
-        "--band",
-        "11+:seen",
-        "--band=-10:missed",
+      await ok(dir, "record", "Vask drinks by the fire");
+      await ok(dir, "move", "vask", "--to", "square");
+      dice.n = 3;
+      await cast(dir, "curse", "hollis", "vask");
+      expect(await last(dir)).toMatch(
+        /hollis rolled curse \(1d20\+30\) = \d+: hit \[forced\]$/,
       );
-      await ok(dir, "rules", "approve", "spot");
-      return dir;
-    };
-    const [a, b] = [await twin(), await twin()];
-    for (const [dir, second] of [
-      [a, "vask"],
-      [b, "ula"],
-    ] as const)
-      for (const who of ["vask", second]) {
+      expect(await last(dir, "--as", "wren")).not.toMatch(/Vask/);
+    },
+    120_000 * SLOW,
+  );
+
+  it(
+    "twins: far Vask or far Ula curses Wren, and the party reads someone (r16)",
+    async () => {
+      const [a, b] = [await far(), await far()];
+      const replies: string[] = [];
+      for (const [dir, who] of [
+        [a, "vask"],
+        [b, "ula"],
+      ] as const) {
         dice.n = 3;
-        await ok(
+        const reply = await text(
           dir,
           "roll",
           "--check",
-          "spot",
+          "curse",
           "--who",
           who,
           "--target",
           "wren",
-          "--reason",
-          "does she see the watcher",
+          ...WHY,
         );
+        expect(reply).toMatch(
+          /^curse: r-\d+: someone rolls 1d20\[\d+\] \+30 about Wren = /m,
+        );
+        expect(reply).not.toMatch(/vask|ula/i);
+        replies.push(norm(reply));
+        const json = await ok(
+          dir,
+          "roll",
+          "--check",
+          "curse",
+          "--who",
+          who,
+          "--target",
+          "wren",
+          "--force",
+          "--reason",
+          "again",
+          "--label",
+          "second",
+        );
+        expect(json.data.who).toBe("someone");
+        expect(JSON.stringify(json)).not.toMatch(/vask|ula/i);
       }
-    expect(await last(a)).toMatch(
-      /someone rolled spot \(1d20\) about Wren = \d+: \w+ \(does she see the watcher\) \[REROLL of r-\d+\]$/m,
-    );
-    await expectAlike(a, b, ["vask", "ula"]);
-  }, 240_000);
+      expect(replies[1]).toBe(replies[0]);
+      await expectAlike(a, b, ["vask", "ula"]);
+      expect(await text(a, "history", "-n", "2")).toMatch(
+        /someone rolled curse \(1d20\+30\) about Wren = \d+: hit; Wren stress 0 to 1 \[forced\]\n/,
+      );
+      expect(await met(a)).toBe("");
+      expect(await text(a, "history", "--gm", "-n", "2")).toMatch(
+        /vask rolled curse \(1d20\+30\) about Wren = /,
+      );
+    },
+    240_000 * SLOW,
+  );
+});
+
+describe("P2-1: a fight's tally counts no hit on someone the party did not perceive", () => {
+  it(
+    "Hollis's forced jab at Vask, in the fight but far, deals nothing in the party's tally",
+    async () => {
+      const dir = example();
+      await ok(dir, "add", "npc", "Vask", "--id", "vask", "--at", "old-mill");
+      await ok(
+        dir,
+        "rules",
+        "add",
+        "jab",
+        "--roll",
+        "1d20+30",
+        "--band",
+        "32+:hit",
+        "--band=-31:miss",
+        "--effect",
+        "hit: target hp -2",
+      );
+      await ok(dir, "rules", "approve", "jab");
+      await bardoIn(dir, "setup", "done");
+      await ok(dir, "session", "start");
+      await ok(dir, "counter", "vask", "hp", "=9");
+      await ok(
+        dir,
+        "fight",
+        "start",
+        "wren",
+        "hollis",
+        "vask",
+        "--order",
+        "wren,hollis,vask",
+        "--force",
+        "--reason",
+        "a duel by mirror",
+      );
+      dice.n = 3;
+      await ok(
+        dir,
+        "roll",
+        "--check",
+        "jab",
+        "--who",
+        "hollis",
+        "--target",
+        "vask",
+        ...WHY,
+      );
+      await ok(dir, "fight", "end");
+      expect(await last(dir)).toMatch(/Fight ended after .*1 check: 1 hit$/);
+      expect(await last(dir, "--gm")).toMatch(
+        /Hollis dealt 2 hp; Vask took 2 hp/,
+      );
+    },
+    60_000 * SLOW,
+  );
+});
+
+describe("P3-1: the party's re-roll key reads what the line shows", () => {
+  it(
+    "two forced curses at far Vask, or at far Vask then Ula, are a re-roll alike (r13)",
+    async () => {
+      const [a, b] = [await far(), await far()];
+      const warned: string[] = [];
+      for (const [dir, second] of [
+        [a, "vask"],
+        [b, "ula"],
+      ] as const) {
+        dice.n = 3;
+        await cast(
+          dir,
+          "curse",
+          "hollis",
+          "vask",
+          "the curse finds the miller",
+        );
+        const r = await cast(
+          dir,
+          "curse",
+          "hollis",
+          second,
+          "the curse finds his wife",
+        );
+        const reroll = r.warnings.find((w) => w.code === "REROLL");
+        expect(reroll?.message).toMatch(/--label "<what it is>"/);
+        // --target parts no two rolls about someone the party does not perceive
+        expect(reroll?.message).not.toMatch(/--target <whom it is about>/);
+        warned.push(norm(reroll?.message ?? ""));
+      }
+      expect(warned[1]).toBe(warned[0]);
+      await expectAlike(a, b, ["vask", "ula"]);
+      expect(await last(a)).toMatch(/\[REROLL of r-\d+\]$/m);
+      expect(await text(b, "check")).toMatch(/REROLL/);
+      // the GM's view tells them apart
+      expect(await text(b, "check", "--gm")).toMatch(/rerolls 0/);
+    },
+    240_000 * SLOW,
+  );
+
+  it(
+    "a hint names --target where the party perceives whom it is about",
+    async () => {
+      const dir = await far();
+      const twice = async () => {
+        dice.n = 3;
+        return ok(
+          dir,
+          "roll",
+          "1d20",
+          "--who",
+          "hollis",
+          "--target",
+          "hooded-pilgrim",
+          "--force",
+          "--reason",
+          "x",
+        );
+      };
+      await twice();
+      const r = await twice();
+      expect(r.warnings.find((w) => w.code === "REROLL")?.message).toMatch(
+        /--target <whom it is about> or a --label/,
+      );
+    },
+    60_000 * SLOW,
+  );
+
+  it(
+    "unforced checks without effects by far Vask or far Ula about Wren key alike",
+    async () => {
+      const twin = async () => {
+        const dir = await far();
+        await ok(
+          dir,
+          "rules",
+          "add",
+          "spot",
+          "--roll",
+          "1d20",
+          "--band",
+          "11+:seen",
+          "--band=-10:missed",
+        );
+        await ok(dir, "rules", "approve", "spot");
+        return dir;
+      };
+      const [a, b] = [await twin(), await twin()];
+      for (const [dir, second] of [
+        [a, "vask"],
+        [b, "ula"],
+      ] as const)
+        for (const who of ["vask", second]) {
+          dice.n = 3;
+          await ok(
+            dir,
+            "roll",
+            "--check",
+            "spot",
+            "--who",
+            who,
+            "--target",
+            "wren",
+            "--reason",
+            "does she see the watcher",
+          );
+        }
+      expect(await last(a)).toMatch(
+        /someone rolled spot \(1d20\) about Wren = \d+: \w+ \(does she see the watcher\) \[REROLL of r-\d+\]$/m,
+      );
+      await expectAlike(a, b, ["vask", "ula"]);
+    },
+    240_000 * SLOW,
+  );
 });
 
 describe("P3-2: the carrier clause speaks of every place where someone in the fight stands", () => {
-  it("a thing lying where a combatant stands takes rounds, and leaves the fight when the last one there walks off (r14, c6 and c7)", async () => {
-    const dir = example();
-    await ok(dir, "add", "thing", "Lamp", "--id", "lamp", "--at", "square");
-    await bardoIn(dir, "setup", "done");
-    await ok(dir, "session", "start");
-    await ok(dir, "fight", "start", "wren", "tamsin", "--order", "wren,tamsin");
-    await ok(dir, "move", "wren", "--to", "square");
-    await ok(dir, "condition", "lamp", "add", "lit", "--for", "3r");
-    await ok(dir, "fight", "turn");
-    await ok(dir, "move", "wren", "--to", "lantern-inn");
-    expect(await last(dir, "--gm")).toMatch(/Lamp is no longer lit/);
-  }, 60_000);
+  it(
+    "a thing lying where a combatant stands takes rounds, and leaves the fight when the last one there walks off (r14, c6 and c7)",
+    async () => {
+      const dir = example();
+      await ok(dir, "add", "thing", "Lamp", "--id", "lamp", "--at", "square");
+      await bardoIn(dir, "setup", "done");
+      await ok(dir, "session", "start");
+      await ok(
+        dir,
+        "fight",
+        "start",
+        "wren",
+        "tamsin",
+        "--order",
+        "wren,tamsin",
+      );
+      await ok(dir, "move", "wren", "--to", "square");
+      await ok(dir, "condition", "lamp", "add", "lit", "--for", "3r");
+      await ok(dir, "fight", "turn");
+      await ok(dir, "move", "wren", "--to", "lantern-inn");
+      expect(await last(dir, "--gm")).toMatch(/Lamp is no longer lit/);
+    },
+    60_000 * SLOW,
+  );
   it("the guide says so, in the rounds sentence and in the Fights section", async () => {
     const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(

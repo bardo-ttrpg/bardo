@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { sha256Hex } from "@bardo/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const clean = copyExample();
 const poisoned = copyExample();
@@ -82,69 +83,73 @@ const VIEWS: string[][] = [
 ];
 
 describe("a poisoned index cache", () => {
-  it("changes no scene, no witness set and no party view", async () => {
-    for (const dir of [clean, poisoned]) {
-      const s = await bardoIn(
-        dir,
-        "world",
-        "seed",
-        "--seed",
-        "a1b2c3d4",
-        "--regions",
-        "1",
+  it(
+    "changes no scene, no witness set and no party view",
+    async () => {
+      for (const dir of [clean, poisoned]) {
+        const s = await bardoIn(
+          dir,
+          "world",
+          "seed",
+          "--seed",
+          "a1b2c3d4",
+          "--regions",
+          "1",
+          "--json",
+        );
+        expect(s.json?.ok).toBe(true);
+      }
+      poison(poisoned);
+
+      for (const view of VIEWS) {
+        const a = await bardoIn(clean, ...view);
+        const b = await bardoIn(poisoned, ...view);
+        expect(b.code, view.join(" ")).toBe(a.code);
+        expect(b.stdout, view.join(" ")).toBe(a.stdout);
+      }
+      const scene = await bardoIn(poisoned, "scene");
+      expect(scene.stdout).not.toMatch(/Sister Ide|cellar key/);
+      expect(scene.stdout).toMatch(/Hollis/);
+
+      const ra = await bardoIn(
+        clean,
+        "record",
+        "A private conversation.",
         "--json",
       );
-      expect(s.json?.ok).toBe(true);
-    }
-    poison(poisoned);
-
-    for (const view of VIEWS) {
-      const a = await bardoIn(clean, ...view);
-      const b = await bardoIn(poisoned, ...view);
-      expect(b.code, view.join(" ")).toBe(a.code);
-      expect(b.stdout, view.join(" ")).toBe(a.stdout);
-    }
-    const scene = await bardoIn(poisoned, "scene");
-    expect(scene.stdout).not.toMatch(/Sister Ide|cellar key/);
-    expect(scene.stdout).toMatch(/Hollis/);
-
-    const ra = await bardoIn(
-      clean,
-      "record",
-      "A private conversation.",
-      "--json",
-    );
-    const rb = await bardoIn(
-      poisoned,
-      "record",
-      "A private conversation.",
-      "--json",
-    );
-    expect(rb.stdout).toBe(ra.stdout);
-    const witnesses = (r: typeof ra) =>
-      (
-        (r.json?.data as { witnesses?: { id?: string }[] } | undefined)
-          ?.witnesses ?? []
-      ).map((w) => w.id ?? null);
-    expect(witnesses(rb)).toContain("hollis");
-    const logged = (dir: string) => {
-      const last = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
-        .trim()
-        .split("\n")
-        .pop();
-      return (JSON.parse(last ?? "{}") as { data: { witnesses: string[] } })
-        .data.witnesses;
-    };
-    expect(logged(poisoned)).toEqual(logged(clean));
-    expect(logged(poisoned)).toContain("hollis");
-
-    // and every view stays the same after the record, too
-    for (const view of VIEWS) {
-      const a = await bardoIn(clean, ...view);
-      const b = await bardoIn(poisoned, ...view);
-      expect(noTime(b.stdout), `after record: ${view.join(" ")}`).toBe(
-        noTime(a.stdout),
+      const rb = await bardoIn(
+        poisoned,
+        "record",
+        "A private conversation.",
+        "--json",
       );
-    }
-  }, 60_000);
+      expect(rb.stdout).toBe(ra.stdout);
+      const witnesses = (r: typeof ra) =>
+        (
+          (r.json?.data as { witnesses?: { id?: string }[] } | undefined)
+            ?.witnesses ?? []
+        ).map((w) => w.id ?? null);
+      expect(witnesses(rb)).toContain("hollis");
+      const logged = (dir: string) => {
+        const last = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+          .trim()
+          .split("\n")
+          .pop();
+        return (JSON.parse(last ?? "{}") as { data: { witnesses: string[] } })
+          .data.witnesses;
+      };
+      expect(logged(poisoned)).toEqual(logged(clean));
+      expect(logged(poisoned)).toContain("hollis");
+
+      // and every view stays the same after the record, too
+      for (const view of VIEWS) {
+        const a = await bardoIn(clean, ...view);
+        const b = await bardoIn(poisoned, ...view);
+        expect(noTime(b.stdout), `after record: ${view.join(" ")}`).toBe(
+          noTime(a.stdout),
+        );
+      }
+    },
+    60_000 * SLOW,
+  );
 });

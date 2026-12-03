@@ -28,6 +28,7 @@ import {
   readsDuring,
   tempDir,
 } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 const campaign = () => {
@@ -165,34 +166,38 @@ const EDITS: Record<string, Step> = {
 };
 
 describe("the entity index", () => {
-  it("property: views read through the index equal views read from a full scan, after any commands and hand edits", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(
-          fc.oneof(
-            fc
-              .constantFrom(...Object.keys(COMMANDS))
-              .map((k) => ["c", k] as const),
-            fc
-              .constantFrom(...Object.keys(EDITS))
-              .map((k) => ["e", k] as const),
+  it(
+    "property: views read through the index equal views read from a full scan, after any commands and hand edits",
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(
+            fc.oneof(
+              fc
+                .constantFrom(...Object.keys(COMMANDS))
+                .map((k) => ["c", k] as const),
+              fc
+                .constantFrom(...Object.keys(EDITS))
+                .map((k) => ["e", k] as const),
+            ),
+            { minLength: 3, maxLength: 9 },
           ),
-          { minLength: 3, maxLength: 9 },
+          async (steps) => {
+            const dir = campaign();
+            await bardoIn(dir, "record", "start", "--at", "lantern-inn");
+            for (const [i, [kind, name]] of steps.entries()) {
+              await settle();
+              const f = (kind === "c" ? COMMANDS : EDITS)[name];
+              await f?.(dir, i);
+              await viewsAgree(dir, `${i} ${kind} ${name}`);
+            }
+          },
         ),
-        async (steps) => {
-          const dir = campaign();
-          await bardoIn(dir, "record", "start", "--at", "lantern-inn");
-          for (const [i, [kind, name]] of steps.entries()) {
-            await settle();
-            const f = (kind === "c" ? COMMANDS : EDITS)[name];
-            await f?.(dir, i);
-            await viewsAgree(dir, `${i} ${kind} ${name}`);
-          }
-        },
-      ),
-      { numRuns: 8 },
-    );
-  }, 600_000);
+        { numRuns: 8 },
+      );
+    },
+    600_000 * SLOW,
+  );
 
   it("a settled campaign: a view reads only the entity files whose text it shows", async () => {
     const dir = campaign();
@@ -382,26 +387,33 @@ describe.skipIf(!hasBin())(
   "a command stopped while it writes the index",
   () => {
     for (const step of ["files", "index", "state"])
-      it(`stopped after ${step}: the next command finishes it, and views equal a full scan`, async () => {
-        const dir = campaign();
-        const testing = { BARDO_TESTING: "1", BARDO_INDEX_SETTLE_MS: "0" };
-        expect(
-          bardoBin(dir, ["record", "one", "--at", "lantern-inn"], testing).code,
-        ).toBe(0);
-        const r = bardoBin(dir, ["move", "hollis", "--to", "square"], {
-          ...testing,
-          BARDO_TEST_FAULT: step,
-        });
-        expect(r.code, r.stdout + r.stderr).toBe(86);
-        expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(true);
-        await viewsAgree(dir, `pending after ${step}`);
-        expect(bardoBin(dir, ["time", "advance", "1m"], testing).code).toBe(0);
-        expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
-        await viewsAgree(dir, `recovered after ${step}`);
-        expect(readFileSync(join(dir, "npcs/hollis.md"), "utf8")).toMatch(
-          /^at: square$/m,
-        );
-        expect(bardoBin(dir, ["scene", "--gm"]).stdout).not.toMatch(/Hollis/);
-      }, 60_000);
+      it(
+        `stopped after ${step}: the next command finishes it, and views equal a full scan`,
+        async () => {
+          const dir = campaign();
+          const testing = { BARDO_TESTING: "1", BARDO_INDEX_SETTLE_MS: "0" };
+          expect(
+            bardoBin(dir, ["record", "one", "--at", "lantern-inn"], testing)
+              .code,
+          ).toBe(0);
+          const r = bardoBin(dir, ["move", "hollis", "--to", "square"], {
+            ...testing,
+            BARDO_TEST_FAULT: step,
+          });
+          expect(r.code, r.stdout + r.stderr).toBe(86);
+          expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(true);
+          await viewsAgree(dir, `pending after ${step}`);
+          expect(bardoBin(dir, ["time", "advance", "1m"], testing).code).toBe(
+            0,
+          );
+          expect(existsSync(join(dir, ".bardo/pending.json"))).toBe(false);
+          await viewsAgree(dir, `recovered after ${step}`);
+          expect(readFileSync(join(dir, "npcs/hollis.md"), "utf8")).toMatch(
+            /^at: square$/m,
+          );
+          expect(bardoBin(dir, ["scene", "--gm"]).stdout).not.toMatch(/Hollis/);
+        },
+        60_000 * SLOW,
+      );
   },
 );

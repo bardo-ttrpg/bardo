@@ -18,7 +18,7 @@ import {
   sha256Hex,
 } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Effect } from "effect";
+import { Effect, FileSystem, PlatformError } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import { openStore, type StoreOptions } from "../src/store.ts";
 import {
@@ -527,5 +527,64 @@ describe("journal recovery (review items 3 and 8)", () => {
       before: expect.any(String),
       after: sha256Hex(hollis("new hollis\n")),
     });
+  });
+});
+
+describe("Windows: the lock file is being deleted while another process takes it", () => {
+  // On Windows, creating a file that another process has deleted while a third still holds it
+  // open fails with EPERM (delete pending), not EEXIST: a moment of contention, not a fault
+  // (CI run 47165258690, 8 concurrent rolls).
+  const lockOpenFails = (times: number) =>
+    Effect.provideServiceEffect(
+      FileSystem.FileSystem,
+      Effect.map(FileSystem.FileSystem, (real) => {
+        let left = times;
+        return {
+          ...real,
+          // decided at each run, as a real open is: a retry runs it again
+          open: (p: string, o?: Parameters<FileSystem.FileSystem["open"]>[1]) =>
+            Effect.suspend(() =>
+              o?.flag === "wx" && p.endsWith("lock") && left-- > 0
+                ? Effect.fail(
+                    PlatformError.systemError({
+                      _tag: "PermissionDenied",
+                      module: "FileSystem",
+                      method: "open",
+                      pathOrDescriptor: p,
+                    }),
+                  )
+                : real.open(p, o),
+            ),
+        };
+      }),
+    );
+  const roll = (dir: string, times: number) =>
+    run(
+      node(
+        Effect.gen(function* () {
+          const store = yield* openStore(dir);
+          return yield* store.commit((ctx) => rollPlan(ctx, "waits"));
+        }).pipe(lockOpenFails(times), Effect.result),
+      ),
+    );
+
+  it("waits and takes the lock once the file is gone", async () => {
+    const dir = campaign();
+    const r = await roll(dir, 3);
+    expect(r._tag, JSON.stringify(r).slice(0, 600)).toBe("Success");
+    expect(lines(join(dir, ".bardo/events.jsonl")).at(-1)).toMatchObject({
+      command: "roll",
+      summary: "waits",
+    });
+    expect(existsSync(join(dir, ".bardo/lock"))).toBe(false);
+  });
+
+  it("still fails, as before, when the folder truly cannot be written", async () => {
+    const dir = campaign();
+    const before = snapshot(dir);
+    const r = await roll(dir, Number.POSITIVE_INFINITY);
+    expect(r._tag).toBe("Failure");
+    expect(JSON.stringify(r)).toContain("INTERNAL");
+    expect(snapshot(dir)).toEqual(before);
   });
 });

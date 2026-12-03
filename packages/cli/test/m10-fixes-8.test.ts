@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 // fixed dice, started anew with each campaign, so that twins roll alike
 const dice = vi.hoisted(() => ({ n: 1 }));
@@ -204,17 +205,21 @@ describe("P1-2: a fight no party member is in or stands at reads as no fight", (
       await ok(dir, "fight", "start", "orla", "scar", "--order", "orla,scar");
     return dir;
   };
-  it("the review's repro: every player view, the fight's and the brief's too, reads as when none runs", async () => {
-    const a = await far(true);
-    const b = await far(false);
-    await expectAlike(a, b);
-    await ok(a, "fight", "turn");
-    await expectAlike(a, b);
-    await ok(a, "fight", "leave", "scar", "--reason", "fled to the cult");
-    await expectAlike(a, b);
-    await ok(a, "fight", "end");
-    await expectAlike(a, b);
-  }, 30_000); // four comparisons of every player view: about 100 commands
+  it(
+    "the review's repro: every player view, the fight's and the brief's too, reads as when none runs",
+    async () => {
+      const a = await far(true);
+      const b = await far(false);
+      await expectAlike(a, b);
+      await ok(a, "fight", "turn");
+      await expectAlike(a, b);
+      await ok(a, "fight", "leave", "scar", "--reason", "fled to the cult");
+      await expectAlike(a, b);
+      await ok(a, "fight", "end");
+      await expectAlike(a, b);
+    },
+    30_000 * SLOW,
+  ); // four comparisons of every player view: about 100 commands
   it("the party's fight view is NO_FIGHT, its brief has no fight; the GM's shows it", async () => {
     const dir = await far(true);
     const r = await bardoIn(dir, "fight", "--json");

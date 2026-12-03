@@ -4,6 +4,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 const withOracle = async () => {
@@ -109,55 +110,59 @@ describe("bardo oracle", () => {
     );
     expect(r.json).toMatchObject({ ok: false, error: { code: "USAGE" } });
   });
-  it("a GM-only question and its answer reach no player view (property)", async () => {
-    await fc.assert(
-      fc.asyncProperty(fc.stringMatching(/^[a-z]{6,10}$/), async (word) => {
-        const dir = copyExample();
-        try {
-          expect((await bardoIn(dir, "module", "on", "oracle")).code).toBe(0);
-          const token = `zq${word}`;
-          const r = await bardoIn(
-            dir,
-            "oracle",
-            `Is ${token} the traitor?`,
-            "--odds",
-            "unlikely",
-            "--gm",
-            "--json",
-          );
-          expect(r.code, r.stdout).toBe(0);
-          expect(r.stdout).toContain(token);
-          const outs: string[] = [];
-          for (const args of [
-            ["history"],
-            ["history", "--rolls"],
-            ["history", "--as", "wren"],
-            ["scene"],
-            ["check"],
-            ["table"],
-          ])
-            for (const json of [false, true])
-              outs.push(
-                (await bardoIn(dir, ...args, ...(json ? ["--json"] : [])))
-                  .stdout,
-              );
-          const mine = await bardoIn(
-            dir,
-            "oracle",
-            `Is ${token} the traitor?`,
-            "--odds",
-            "unlikely",
-            "--json",
-          );
-          expect(JSON.stringify(mine.json?.warnings)).not.toContain("REROLL");
-          expect((await bardoIn(dir, "undo")).code).toBe(0); // the party's own question
-          outs.push((await bardoIn(dir, "undo")).stdout); // the GM's
-          expect(outs.join("\n")).not.toContain(token);
-        } finally {
-          cleanup(join(dir, ".."));
-        }
-      }),
-      { numRuns: 6 },
-    );
-  }, 60_000);
+  it(
+    "a GM-only question and its answer reach no player view (property)",
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(fc.stringMatching(/^[a-z]{6,10}$/), async (word) => {
+          const dir = copyExample();
+          try {
+            expect((await bardoIn(dir, "module", "on", "oracle")).code).toBe(0);
+            const token = `zq${word}`;
+            const r = await bardoIn(
+              dir,
+              "oracle",
+              `Is ${token} the traitor?`,
+              "--odds",
+              "unlikely",
+              "--gm",
+              "--json",
+            );
+            expect(r.code, r.stdout).toBe(0);
+            expect(r.stdout).toContain(token);
+            const outs: string[] = [];
+            for (const args of [
+              ["history"],
+              ["history", "--rolls"],
+              ["history", "--as", "wren"],
+              ["scene"],
+              ["check"],
+              ["table"],
+            ])
+              for (const json of [false, true])
+                outs.push(
+                  (await bardoIn(dir, ...args, ...(json ? ["--json"] : [])))
+                    .stdout,
+                );
+            const mine = await bardoIn(
+              dir,
+              "oracle",
+              `Is ${token} the traitor?`,
+              "--odds",
+              "unlikely",
+              "--json",
+            );
+            expect(JSON.stringify(mine.json?.warnings)).not.toContain("REROLL");
+            expect((await bardoIn(dir, "undo")).code).toBe(0); // the party's own question
+            outs.push((await bardoIn(dir, "undo")).stdout); // the GM's
+            expect(outs.join("\n")).not.toContain(token);
+          } finally {
+            cleanup(join(dir, ".."));
+          }
+        }),
+        { numRuns: 6 },
+      );
+    },
+    60_000 * SLOW,
+  );
 });

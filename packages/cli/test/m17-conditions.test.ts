@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoBin, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -59,39 +60,51 @@ const roll = (dir: string, rule: string, gm: boolean) =>
   );
 
 describe("a public effect over a --gm one", () => {
-  it("an untimed public daze over a hidden 10-minute one lasts, in the truth and the party's view", () => {
-    const dir = campaign();
-    roll(dir, "jab", true);
-    roll(dir, "stun", false);
-    ok(dir, "time", "advance", "15m");
-    expect(wrenFile(dir)).toMatch(/conditions:\n {2}- dazed/);
-    expect(ok(dir, "scene", "--as", "wren")).toContain("dazed");
-    expect(ok(dir, "scene", "--gm")).not.toContain("(the party sees:");
-  }, 60_000);
+  it(
+    "an untimed public daze over a hidden 10-minute one lasts, in the truth and the party's view",
+    () => {
+      const dir = campaign();
+      roll(dir, "jab", true);
+      roll(dir, "stun", false);
+      ok(dir, "time", "advance", "15m");
+      expect(wrenFile(dir)).toMatch(/conditions:\n {2}- dazed/);
+      expect(ok(dir, "scene", "--as", "wren")).toContain("dazed");
+      expect(ok(dir, "scene", "--gm")).not.toContain("(the party sees:");
+    },
+    60_000 * SLOW,
+  );
 
-  it("a timed public hex over a hidden untimed one ends on its time, in the truth and the party's view", () => {
-    const dir = campaign();
-    roll(dir, "hexmark", true);
-    roll(dir, "hexfor", false);
-    ok(dir, "time", "advance", "15m");
-    expect(wrenFile(dir)).not.toContain("hexed");
-    expect(ok(dir, "scene", "--as", "wren")).not.toContain("hexed");
-    expect(ok(dir, "scene", "--gm")).not.toContain("(the party sees:");
-  }, 60_000);
+  it(
+    "a timed public hex over a hidden untimed one ends on its time, in the truth and the party's view",
+    () => {
+      const dir = campaign();
+      roll(dir, "hexmark", true);
+      roll(dir, "hexfor", false);
+      ok(dir, "time", "advance", "15m");
+      expect(wrenFile(dir)).not.toContain("hexed");
+      expect(ok(dir, "scene", "--as", "wren")).not.toContain("hexed");
+      expect(ok(dir, "scene", "--gm")).not.toContain("(the party sees:");
+    },
+    60_000 * SLOW,
+  );
 
-  it("bardo condition over a hidden end says so to the GM alone (P3-1)", () => {
-    const dir = campaign();
-    roll(dir, "jab", true);
-    const gm = ok(dir, "condition", "wren", "add", "dazed", "--gm-reply");
-    expect(gm).toContain(
-      "Its hidden end (10m left) is replaced by what the party saw.",
-    );
-    const dir2 = campaign();
-    roll(dir2, "jab", true);
-    const party = ok(dir2, "condition", "wren", "add", "dazed");
-    expect(party).not.toContain("hidden end");
-    expect(
-      ok(dir2, "condition", "wren", "add", "dazed", "--json"),
-    ).not.toContain("replacedEnd");
-  }, 60_000);
+  it(
+    "bardo condition over a hidden end says so to the GM alone (P3-1)",
+    () => {
+      const dir = campaign();
+      roll(dir, "jab", true);
+      const gm = ok(dir, "condition", "wren", "add", "dazed", "--gm-reply");
+      expect(gm).toContain(
+        "Its hidden end (10m left) is replaced by what the party saw.",
+      );
+      const dir2 = campaign();
+      roll(dir2, "jab", true);
+      const party = ok(dir2, "condition", "wren", "add", "dazed");
+      expect(party).not.toContain("hidden end");
+      expect(
+        ok(dir2, "condition", "wren", "add", "dazed", "--json"),
+      ).not.toContain("replacedEnd");
+    },
+    60_000 * SLOW,
+  );
 });

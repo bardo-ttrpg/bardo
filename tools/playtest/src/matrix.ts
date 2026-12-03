@@ -329,6 +329,7 @@ export function playOnce(
         agent,
         script,
         model: DEFAULT_MODELS[agent],
+        effort: null,
         runs: 1,
         turns: plan.turns,
         timeoutSec: plan.timeoutSec,

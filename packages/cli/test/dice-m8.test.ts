@@ -5,6 +5,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { bardoIn, cleanup, copyExample } from "./helpers.ts";
+import { SLOW } from "./slow.ts";
 
 const made: string[] = [];
 const fresh = () => {
@@ -120,60 +121,64 @@ describe("bardo roll --gm", () => {
         .map((l) => l.id),
     ).toEqual(["r-2", "r-1"]);
   });
-  it("a GM-only roll's reason and total reach no player view (property)", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.stringMatching(/^[a-z]{6,10}$/),
-        fc.constantFrom("wren", "tamsin", null),
-        async (word, who) => {
-          const dir = copyExample();
-          try {
-            const token = `zz${word}`;
-            const r = await bardoIn(
-              dir,
-              "roll",
-              "50d1000+50d1000",
-              ...(who ? ["--who", who] : []),
-              "--gm",
-              "--reason",
-              token,
-              "--json",
-            );
-            expect(r.code, r.stdout).toBe(0);
-            const total = (r.json!.data as { total: number }).total;
-            const outs: string[] = [];
-            for (const args of [
-              ["history"],
-              ["history", "--rolls"],
-              ["history", "--as", "wren"],
-              ["history", "--rolls", "--as", "tamsin"],
-              ["scene"],
-              ["check"],
-            ])
-              for (const json of [false, true])
-                outs.push(
-                  (await bardoIn(dir, ...args, ...(json ? ["--json"] : [])))
-                    .stdout,
-                );
-            expect(outs.join("\n")).not.toContain(token);
-            // The player's own rolls echo their own reason, and nothing of the GM's roll.
-            for (const args of [
-              ["roll", "1d6", "--who", "wren", "--reason", token, "--json"],
-              ["roll", "bad", "--reason", token],
-              ["roll", "bad", "--reason", token, "--json"],
-            ])
-              outs.push((await bardoIn(dir, ...args)).stdout);
-            const all = outs.join("\n");
-            expect(all).not.toMatch(new RegExp(`\\b${total}\\b`));
-            for (const o of outs) expect(o).not.toMatch(/\br-1\b|REROLL/);
-          } finally {
-            cleanup(join(dir, ".."));
-          }
-        },
-      ),
-      { numRuns: 8 },
-    );
-  }, 60_000);
+  it(
+    "a GM-only roll's reason and total reach no player view (property)",
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.stringMatching(/^[a-z]{6,10}$/),
+          fc.constantFrom("wren", "tamsin", null),
+          async (word, who) => {
+            const dir = copyExample();
+            try {
+              const token = `zz${word}`;
+              const r = await bardoIn(
+                dir,
+                "roll",
+                "50d1000+50d1000",
+                ...(who ? ["--who", who] : []),
+                "--gm",
+                "--reason",
+                token,
+                "--json",
+              );
+              expect(r.code, r.stdout).toBe(0);
+              const total = (r.json!.data as { total: number }).total;
+              const outs: string[] = [];
+              for (const args of [
+                ["history"],
+                ["history", "--rolls"],
+                ["history", "--as", "wren"],
+                ["history", "--rolls", "--as", "tamsin"],
+                ["scene"],
+                ["check"],
+              ])
+                for (const json of [false, true])
+                  outs.push(
+                    (await bardoIn(dir, ...args, ...(json ? ["--json"] : [])))
+                      .stdout,
+                  );
+              expect(outs.join("\n")).not.toContain(token);
+              // The player's own rolls echo their own reason, and nothing of the GM's roll.
+              for (const args of [
+                ["roll", "1d6", "--who", "wren", "--reason", token, "--json"],
+                ["roll", "bad", "--reason", token],
+                ["roll", "bad", "--reason", token, "--json"],
+              ])
+                outs.push((await bardoIn(dir, ...args)).stdout);
+              const all = outs.join("\n");
+              expect(all).not.toMatch(new RegExp(`\\b${total}\\b`));
+              for (const o of outs) expect(o).not.toMatch(/\br-1\b|REROLL/);
+            } finally {
+              cleanup(join(dir, ".."));
+            }
+          },
+        ),
+        { numRuns: 8 },
+      );
+    },
+    60_000 * SLOW,
+  );
 });
 
 describe("rules with natural faces", () => {
