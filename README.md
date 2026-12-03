@@ -206,6 +206,12 @@ Or with the install script, which checks for Node.js 22 and then runs npm (into 
 curl -fsSL https://bardo.gg/install.sh | sh
 ```
 
+With Homebrew, on macOS or Linux (it brings its own Node.js):
+
+```sh
+brew install bardo-ttrpg/tap/bardo
+```
+
 With pnpm, `pnpm add -g @bardo-ttrpg/cli`; with Bun, `bun add -g @bardo-ttrpg/cli`. To try it without installing:
 
 ```sh
