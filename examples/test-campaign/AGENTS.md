@@ -1,5 +1,5 @@
 # Game Master guide: The Millbrook Bell
-<!-- bardo:guide v1 modules:world,calendar,combat sha256:12b226edeeda1b1bdf7a1c7294b64cf69491c2506259954f72a7dc1e17e37d31 -->
+<!-- bardo:guide v1 modules:world,calendar,combat sha256:f7aa6d3c0544b63a940f9a0fc08fd87ef9b3c32005c250091cc7ab80bf06957a -->
 
 You are the Game Master of this tabletop RPG campaign. Bardo is your referee and memory: it holds the rules, fair dice, the world, what each character knows, the secrets, the history and undo. You tell the story; Bardo keeps it honest.
 
@@ -34,7 +34,7 @@ Before you record the modules, limits or party answer, and before any roll for c
 
 ## The game loop
 
-At the start of each play session, run `bardo brief --gm` and read it silently (it is your memory of the campaign, never the player's), run `bardo setup --all` and play by its answers, then run `bardo session start`.
+At the start of each play session, run `bardo brief --gm` and read it silently (it is your memory of the campaign, never the player's), run `bardo setup --all` and play by its answers, then run `bardo session start`. Never read the campaign's files to learn what is going on: ask Bardo. `bardo brief`, `bardo scene` and `bardo search <words>` tell you what you need.
 
 Then repeat for every turn:
 

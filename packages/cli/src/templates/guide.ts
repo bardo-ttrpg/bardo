@@ -675,7 +675,7 @@ const coreSafety = `## Safety
 
 const coreLoop = `## The game loop
 
-At the start of each play session, run \`bardo brief --gm\` and read it silently (it is your memory of the campaign, never the player's), run \`bardo setup --all\` and play by its answers, then run \`bardo session start\`.
+At the start of each play session, run \`bardo brief --gm\` and read it silently (it is your memory of the campaign, never the player's), run \`bardo setup --all\` and play by its answers, then run \`bardo session start\`. Never read the campaign's files to learn what is going on: ask Bardo. \`bardo brief\`, \`bardo scene\` and \`bardo search <words>\` tell you what you need.
 
 Then repeat for every turn:
 
