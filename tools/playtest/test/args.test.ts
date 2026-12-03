@@ -35,6 +35,7 @@ describe("parseOptions", () => {
       agent: "claude",
       script: "core-10",
       model: "sonnet",
+      effort: null,
       runs: 1,
       turns: null,
       timeoutSec: 900,
@@ -66,6 +67,27 @@ describe("parseOptions", () => {
         "60",
       ]),
     ).toMatchObject({ model: "opus", runs: 2, turns: 1, timeoutSec: 60 });
+  });
+  it("takes --effort for Claude Code alone, one of its levels", () => {
+    expect(ok(["--agent", "claude", "--script", "players"]).effort).toBeNull();
+    expect(
+      ok([
+        "--agent",
+        "claude",
+        "--script",
+        "players",
+        "--model",
+        "claude-haiku-5-5",
+        "--effort",
+        "low",
+      ]),
+    ).toMatchObject({ model: "claude-haiku-5-5", effort: "low" });
+    expect(
+      err(["--agent", "opencode", "--script", "players", "--effort", "low"]),
+    ).toMatch(/Claude Code's alone/);
+    expect(
+      err(["--agent", "claude", "--script", "players", "--effort", "huge"]),
+    ).toMatch(/--effort must be one of low\|medium/);
   });
   it("refuses a missing or unknown agent or script", () => {
     expect(err(["--script", "core-10"])).toMatch(/--agent/);

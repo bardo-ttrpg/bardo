@@ -382,6 +382,7 @@ export async function playRun(
           campaign: p.campaign,
           binDir: p.bin,
           model: options.model,
+          effort: options.effort,
           env: childEnv,
         }),
         {
@@ -612,6 +613,7 @@ export async function playRun(
         agent: options.agent,
         script: script.name,
         model: options.model,
+        effort: options.effort,
         turnsPlayed: turns.length,
         turnsInScript: script.turns.length,
         runDir: p.dir,

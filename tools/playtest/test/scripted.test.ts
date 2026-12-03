@@ -32,6 +32,7 @@ const options = (script: ScriptName): Options => ({
   agent: "scripted",
   script,
   model: null,
+  effort: null,
   runs: 1,
   turns: null,
   timeoutSec: 60,
