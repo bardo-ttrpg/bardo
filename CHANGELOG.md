@@ -10,6 +10,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **A lock left by a killed command, on Linux.** When a `bardo` command was killed mid-command (Ctrl-C twice, a timeout) and the system then gave its process id to another program, the campaign stayed locked until `.bardo/lock` was removed by hand. The lock now records when its process started, so Bardo tells the program that holds that id now from the command that took the lock, and takes the lock over. A lock from a command that is still running is never taken.
 - **`bardo check` on a long campaign.** Past about 125,000 events, `bardo check` stopped with an `INTERNAL` error (a call given the whole log as its arguments). It now checks a log of any length Bardo keeps.
 - **Long whole numbers in facts and secrets.** A value such as `account=12345678901234567890` was saved as a nearby number (`12345678901234567000`). A whole number too long to hold exactly is now kept as the text typed, as counters already refused it.
 - **Concurrent commands on Windows.** When one `bardo` command released the campaign lock while another was taking it, the other could stop with "`.bardo/lock` leads outside the campaign through a symbolic link" (or lose the lock it had just taken, or stop with an `INTERNAL` error): Windows reports a file whose delete is still pending as a permission error, not as missing. Bardo now waits for the delete to finish.
