@@ -4,6 +4,10 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Changed
+
+- **Faster on long campaigns.** On a campaign of 20,000 events, a command that records something takes about 17% less time, `check` 18% and `scene` 10%: a log read again unchanged within one command is no longer decoded and compared again, and the published program no longer freezes every event it reads (the tests still do, to catch code that changes one).
+
 ### Fixed
 
 - **An init that stopped part-way.** When `bardo init` was stopped before it finished (killed, or its commit failed), running it again said only that the folder was not empty, and `--here` could then fail with `STALE`. It now says the init stopped part-way and to run it again with `--here`, which finishes it, and an init whose journal was already written is finished from that journal instead of being made twice. `bardo init` on a file, not a folder, is now a usage error instead of an internal one.
