@@ -31,6 +31,8 @@ describe("the MCP server's release", () => {
     // the registry ties a server.json to its npm package by mcpName
     expect(pkg.mcpName).toBe(server.name);
     expect(server.description.length).toBeLessThanOrEqual(100);
+    // directories copy it word for word: the same opening as the GitHub organisation's line
+    expect(server.description).toMatch(/^Free and Open Source \(MIT\) /);
     // pnpm publish writes the exact version for workspace:*
     expect(pkg.dependencies).toEqual({ "@bardo-ttrpg/cli": "workspace:*" });
   });
