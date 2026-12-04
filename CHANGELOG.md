@@ -4,6 +4,8 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [1.1.0] – 2026-12-03
+
 ### Changed
 
 - **A short guide, and the rest by topic.** `AGENTS.md` and the `bardo-gm` skill held the whole guide, about 90 KB even with no module on, more than some agents load (Codex reads 32 KiB of instruction files). They now hold the core an agent needs every turn, under 16 KiB with every module on, and a table of topics. `bardo guide <topic>` prints one (`bardo guide rolls`, `bardo guide combat`; a module's topic says when the module is off), and `bardo guide --all` prints the whole guide. No rule was dropped: the rest moved into the topics word for word. Run `bardo guide --write` (or `bardo check --fix`) in a campaign to write its `AGENTS.md` again; your notes are kept.
@@ -116,7 +118,8 @@ The first release. Bardo is a local, file-based referee and memory for an AI Gam
 - Event numbers have an upper bound.
 - Files that cannot be written safely are refused before anything is changed, so a command does not half-apply.
 
-[Unreleased]: https://github.com/bardo-ttrpg/bardo-cli/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/bardo-ttrpg/bardo-cli/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/bardo-ttrpg/bardo-cli/releases/tag/v1.1.0
 [1.0.2]: https://github.com/bardo-ttrpg/bardo-cli/releases/tag/v1.0.2
 [1.0.1]: https://github.com/bardo-ttrpg/bardo-cli/releases/tag/v1.0.1
 [1.0.0]: https://github.com/bardo-ttrpg/bardo-cli/releases/tag/v1.0.0

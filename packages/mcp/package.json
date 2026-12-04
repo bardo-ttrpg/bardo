@@ -1,6 +1,6 @@
 {
   "name": "@bardo-ttrpg/mcp",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Bardo as an MCP server: play a tabletop RPG with Bardo from Claude Desktop and any app that runs local MCP servers.",
   "type": "module",
   "license": "MIT",
