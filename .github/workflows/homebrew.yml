@@ -14,7 +14,7 @@ jobs:
     name: bump the Homebrew formula
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       # HOMEBREW_TAP_DEPLOY_KEY: the private half of a deploy key with write access to the tap alone
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,11 +25,16 @@ jobs:
         env:
           TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
+          set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
           version="${TAG#v}"
           url="https://registry.npmjs.org/@bardo-ttrpg/cli/-/cli-$version.tgz"
-          # the registry can take a minute to serve a new tarball
-          sha256=$(curl -fsSL --retry 10 --retry-delay 15 --retry-all-errors "$url" | sha256sum | cut -d " " -f 1)
+          # the registry can take minutes to serve a new tarball (4 for 1.1.0): a failed or empty
+          # download stops here, never hashed (1.1.0's first bump hashed nothing)
+          curl -fsSL --retry 40 --retry-delay 15 --retry-all-errors -o cli.tgz "$url"
+          test -s cli.tgz
+          sha256=$(sha256sum cli.tgz | cut -d " " -f 1)
+          rm cli.tgz
           sed -i -E "s|^  url \".*\"$|  url \"$url\"|; s|^  sha256 \"[0-9a-f]{64}\"$|  sha256 \"$sha256\"|" Formula/bardo.rb
           grep -qF "url \"$url\"" Formula/bardo.rb
           grep -qF "sha256 \"$sha256\"" Formula/bardo.rb

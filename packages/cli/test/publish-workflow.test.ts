@@ -1,5 +1,15 @@
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { spawnBounded } from "./helpers.ts";
 
 const read = (p: string) =>
   readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -92,6 +102,70 @@ describe("the Homebrew bump workflow", () => {
     );
     expect(BUMP).toMatch(/\[\[ "\$TAG" =~ \^v\[0-9\]\+/);
   });
+
+  /** The bump step's script, as the runner writes it to a file. */
+  const script = () => {
+    const at = BUMP.indexOf("        run: |\n");
+    return BUMP.slice(at + "        run: |\n".length)
+      .split("\n")
+      .filter((l) => l.startsWith("          ") || l === "")
+      .map((l) => l.slice(10))
+      .join("\n");
+  };
+
+  it("hashes the tarball only once it is downloaded whole, waiting up to 10 minutes for it", () => {
+    const s = script();
+    expect(s).toMatch(/^set -euo pipefail\n/);
+    expect(s).not.toMatch(/curl[^\n]*\|/);
+    const retry =
+      /--retry (\d+) --retry-delay (\d+) --retry-all-errors -o cli\.tgz "\$url"/.exec(
+        s,
+      );
+    expect(Number(retry?.[1]) * Number(retry?.[2])).toBeGreaterThanOrEqual(600);
+    expect(s.indexOf("test -s cli.tgz")).toBeLessThan(
+      s.indexOf("sha256sum cli.tgz"),
+    );
+    expect(
+      Number(/timeout-minutes: (\d+)/.exec(BUMP)?.[1]) * 60,
+    ).toBeGreaterThan(600 + 60);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "stops, writing nothing, when the tarball cannot be downloaded",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "bardo-bump-"));
+      try {
+        mkdirSync(join(dir, "bin"));
+        mkdirSync(join(dir, "Formula"));
+        const formula =
+          '  url "https://example.invalid/old.tgz"\n  sha256 "' +
+          "a".repeat(64) +
+          '"\n';
+        writeFileSync(join(dir, "Formula/bardo.rb"), formula);
+        // curl as it fails on a 404: no file, exit 22; git must never be reached
+        writeFileSync(join(dir, "bin/curl"), "#!/bin/sh\nexit 22\n", {
+          mode: 0o755,
+        });
+        writeFileSync(
+          join(dir, "bin/git"),
+          "#!/bin/sh\necho git ran >&2\nexit 1\n",
+          { mode: 0o755 },
+        );
+        writeFileSync(join(dir, "bump.sh"), script());
+        const r = spawnBounded("bash", ["-e", "bump.sh"], {
+          cwd: dir,
+          env: { PATH: `${join(dir, "bin")}:/usr/bin:/bin`, TAG: "v9.9.9" },
+        });
+        expect(r.status).not.toBe(0);
+        expect(r.stderr).not.toMatch(/git ran/);
+        expect(readFileSync(join(dir, "Formula/bardo.rb"), "utf8")).toBe(
+          formula,
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("pins every action to the commit SHA CI uses", () => {
     const used = pins(BUMP);
