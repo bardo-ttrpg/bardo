@@ -213,6 +213,81 @@ describe("lock", () => {
     expect(lines(join(dir, ".bardo/dice.jsonl"))).toHaveLength(1);
     expect(existsSync(join(dir, ".bardo/lock"))).toBe(true);
   });
+  // A SIGKILLed command's PID can be handed to another process: the lock's start time tells them
+  // apart, where Linux gives it (/proc/<pid>/stat, field 22).
+  const startOf = (pid: number) => {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
+  };
+  it.skipIf(process.platform !== "linux")(
+    "takes over a lock whose PID now belongs to a later process, and keeps one its process still holds",
+    () => {
+      const dir = campaign();
+      expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
+      const lock = (start: number) =>
+        writeFileSync(
+          join(dir, ".bardo/lock"),
+          JSON.stringify({
+            pid: process.pid,
+            host: hostname(),
+            ns: PID_NS,
+            start,
+            ts: Date.now(),
+            token: "x",
+          }),
+        );
+      const env = { BARDO_TESTING: "1", BARDO_LOCK_WAIT_MS: "300" };
+      lock(startOf(process.pid));
+      const held = bardoBin(
+        dir,
+        ["roll", "1d6", "--reason", "held", "--json"],
+        env,
+      );
+      expect(held.json).toMatchObject({
+        ok: false,
+        error: { code: "LOCK_TIMEOUT" },
+      });
+      lock(startOf(process.pid) - 1);
+      const reused = bardoBin(
+        dir,
+        ["roll", "1d6", "--reason", "reused", "--json"],
+        env,
+      );
+      expect(reused.code, reused.stdout).toBe(0);
+      expect(lines(join(dir, ".bardo/dice.jsonl"))).toHaveLength(2);
+      expect(existsSync(join(dir, ".bardo/lock"))).toBe(false);
+    },
+  );
+  it.skipIf(process.platform !== "linux")(
+    "records its own start time in the lock it holds",
+    async () => {
+      const dir = campaign();
+      expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
+      const ready = join(dir, "..", "ready");
+      const release = join(dir, "..", "release");
+      const hook = new URL("./fixtures/pause-rm.mjs", import.meta.url).href;
+      const a = bardoBinAsync(
+        dir,
+        ["roll", "1d6", "--reason", "A", "--json"],
+        {
+          BARDO_PAUSE_TARGET: "/.bardo/lock",
+          BARDO_PAUSE_READY: ready,
+          BARDO_PAUSE_RELEASE: release,
+        },
+        ["--import", hook],
+      );
+      try {
+        const until = Date.now() + 20_000;
+        while (!existsSync(ready) && Date.now() < until)
+          await new Promise((r) => setTimeout(r, 20));
+        const held = JSON.parse(readFileSync(join(dir, ".bardo/lock"), "utf8"));
+        expect(held.start).toBe(startOf(held.pid));
+      } finally {
+        writeFileSync(release, "");
+      }
+      expect((await a).code).toBe(0);
+    },
+  );
   it("takes over another host's lock only after 10 minutes, with a warning", () => {
     const dir = campaign();
     expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);

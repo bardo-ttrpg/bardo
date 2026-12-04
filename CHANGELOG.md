@@ -6,6 +6,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **A lock left by a killed command, on Linux.** When a `bardo` command was killed mid-command (Ctrl-C twice, a timeout) and the system then gave its process id to another program, the campaign stayed locked until `.bardo/lock` was removed by hand. The lock now records when its process started, so Bardo tells the program that holds that id now from the command that took the lock, and takes the lock over. A lock from a command that is still running is never taken.
 - **The Homebrew formula's checksum after a release.** The workflow that points the Homebrew tap at a new version hashed nothing when npm was slow to serve the new tarball, so 1.1.0's formula first had the checksum of an empty file and `brew install` refused it (fixed in the tap within the hour). It now waits up to 10 minutes for the whole tarball and stops if it cannot get it.
 
 ## [1.1.0] – 2026-12-03

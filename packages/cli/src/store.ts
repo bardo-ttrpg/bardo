@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readlinkSync } from "node:fs";
+import { readFileSync, readlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import {
   CALENDAR_PATH,
@@ -1278,6 +1278,20 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return undefined;
       }
     })();
+    // When a process started (Linux: /proc/<pid>/stat, field 22), which tells it from a later
+    // process given the same PID; null elsewhere.
+    const startOf = (pid: number) => {
+      try {
+        const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+        const start = Number(
+          stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19],
+        );
+        return Number.isSafeInteger(start) ? start : null;
+      } catch {
+        return null;
+      }
+    };
+    const start = startOf(process.pid);
     const alive = (pid: number) => {
       try {
         process.kill(pid, 0);
@@ -1308,8 +1322,15 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           typeof pid === "number" &&
           Number.isSafeInteger(pid) &&
           pid > 0
-        )
-          return alive(pid) ? null : ({ ok: true } as const);
+        ) {
+          // a start time unknown on either side (an older lock, a hidden /proc) is no mismatch
+          const was = l?.start;
+          const is = startOf(pid);
+          return alive(pid) &&
+            (typeof was !== "number" || is === null || was === is)
+            ? null
+            : ({ ok: true } as const);
+        }
         const at = now().getTime();
         // A time in the future (or no whole number of milliseconds) is no age: the file's is used.
         const age =
@@ -1347,6 +1368,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           pid: process.pid,
           host,
           ns,
+          start,
           ts: now().getTime(),
           token,
         });
@@ -1397,6 +1419,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         pid: process.pid,
         host,
         ns,
+        start,
         ts: now().getTime(),
         token,
       });
