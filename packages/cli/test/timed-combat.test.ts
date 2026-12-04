@@ -191,15 +191,17 @@ describe("a fight with sides, a round length and a defeat rule", () => {
       }
     }
     const end = await ok(dir, "fight", "end", "--json");
-    const damage = (
-      (end.json?.data ?? {}) as {
-        damage: {
-          who: { id: string };
-          dealt: Record<string, number>;
-          taken: Record<string, number>;
-        }[];
-      }
-    ).damage;
+    // no damage the party saw (all three of its rolls a 1, 1 in 216) leaves damage out
+    const damage =
+      (
+        (end.json?.data ?? {}) as {
+          damage?: {
+            who: { id: string };
+            dealt: Record<string, number>;
+            taken: Record<string, number>;
+          }[];
+        }
+      ).damage ?? [];
     const taken = damage.find((d) => d.who.id === "hollis")?.taken.hp ?? 0;
     expect(taken).toBe(party);
     expect(damage.find((d) => d.who.id === "wren")?.dealt.hp ?? 0).toBe(party);

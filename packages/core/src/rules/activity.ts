@@ -1,5 +1,4 @@
 import {
-  actionText,
   COST,
   type Effect,
   type EffectAction,
@@ -52,9 +51,6 @@ export function parseActivityCost(text: string): ActivityCost | null {
     return null;
   return { kind: "counter", action };
 }
-
-export const activityCostText = (c: ActivityCost) =>
-  c.kind === "purse" ? `purse -${c.amount}` : actionText(c.action);
 
 /** The counter an action changes, or null for a condition. */
 const counterOf = (a: EffectAction) =>

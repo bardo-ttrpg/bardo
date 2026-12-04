@@ -21,6 +21,7 @@ import {
   itemWarnings,
   knowledgePath,
   knownEntities,
+  lastSeq,
   lastTouches,
   limitsNotices,
   lineWarnings,
@@ -179,7 +180,7 @@ const stateIssues = (store: Store, events: readonly EventLine[]) =>
     const st = yield* Effect.result(store.state);
     const engine = st._tag === "Success" ? parseEngine(st.success) : null;
     if (engine === null || events.length === 0) return [];
-    const last = Math.max(...events.map((e) => e.seq));
+    const last = lastSeq(events);
     const read = new Map<number, UndoBlob | null>();
     for (const e of events) {
       const seq = e.undoes ?? e.seq;
@@ -304,7 +305,7 @@ const storyIssues = (store: Store, files: CheckInput["files"], gm: boolean) =>
             gate.success.logPhase,
             gate.success.mirror,
             gate.success.revision,
-            Math.max(0, ...gate.success.events.map((e) => e.seq)),
+            lastSeq(gate.success.events),
           )
         : [];
     const zero = sessionZeroIssues(

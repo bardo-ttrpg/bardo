@@ -424,52 +424,6 @@ export function tell(
     : { ok: true, claim: out };
 }
 
-export interface Topic {
-  readonly about: Ref;
-  readonly effective: Claim | null;
-  readonly contested: readonly Claim[];
-  readonly earlier: readonly Claim[];
-  readonly stale: boolean;
-  readonly distrusted: boolean;
-}
-
-export function resolveTopics(
-  claims: readonly Claim[],
-  latestRevision: Readonly<Record<string, number>>,
-): Topic[] {
-  const groups = new Map<string, Claim[]>();
-  for (const c of claims) {
-    if (c.state === "forgotten") continue;
-    const k = refKey(c.about);
-    groups.set(k, [...(groups.get(k) ?? []), c]);
-  }
-  const out: Topic[] = [];
-  for (const [key, list] of [...groups].sort((x, y) => cmp(x[0], y[0]))) {
-    const sorted = [...list].sort((a, b) => b.at - a.at || cmp(a.id, b.id));
-    const [first] = sorted;
-    if (first === undefined) continue;
-    const newest = sorted.filter((c) => c.at === first.at);
-    const view = (c: Claim) => `${c.aware}|${c.asserts ?? ""}`;
-    const contested = new Set(newest.map(view)).size > 1;
-    const effective = contested ? null : first;
-    const latest = Object.hasOwn(latestRevision, key)
-      ? latestRevision[key]
-      : undefined;
-    out.push({
-      about: first.about,
-      effective,
-      contested: contested ? newest : [],
-      earlier: sorted.filter((c) => c.at !== first.at),
-      stale:
-        effective !== null &&
-        latest !== undefined &&
-        latest > effective.sourceRevision,
-      distrusted: effective?.state === "distrusted",
-    });
-  }
-  return out;
-}
-
 /** The stamp of the value a claim about a fact says it holds: believed, else the value learned. */
 export const believedStamp = (c: Claim): string | undefined =>
   c.about.kind === "fact" ? (c.believed ?? c.valued) : undefined;
