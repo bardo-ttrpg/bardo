@@ -1,6 +1,5 @@
-import { isManagedPath } from "../campaign/fileKinds.ts";
+import { isManagedPath, validateWrite } from "../campaign/fileKinds.ts";
 import { AGENT_FILE_STEMS_TEXT, isAgentFileName } from "../campaign/path.ts";
-
 import {
   ENTITY_FOLDERS,
   type EntityHeader,
@@ -23,13 +22,7 @@ import type { Lens, Shown } from "../views/lens.ts";
 import { perceivedBy } from "../world/perception.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { eventContext, shownEvent } from "./history.ts";
-import {
-  engineOf,
-  type FileWrite,
-  type Plan,
-  plan,
-  validateWrite,
-} from "./plan.ts";
+import { engineOf, type FileWrite, type Plan, plan } from "./plan.ts";
 
 export interface UndoOutput {
   readonly undid: number;

@@ -18,6 +18,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { openStore } from "../src/store.ts";
 import { agentsGuide, claudeGuide, guideAll } from "../src/templates/guide.ts";
 import {
+  bardoBin,
   bardoIn,
   cleanup,
   copyExample,
@@ -121,6 +122,84 @@ describe("init", () => {
     });
     expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe("# My project\n");
     expect(existsSync(join(dir, "bardo.json"))).toBe(true);
+  });
+  // An init that stops part-way (killed, or its commit failed) has written the folders and the
+  // guides but no bardo.json: running it again must say how to finish, and --here must finish it.
+  it.each(["lock", "journal", "files", "state"])(
+    "says how to finish an init that stopped after its %s step, and --here finishes it",
+    async (step) => {
+      const root = tempDir();
+      made.push(root);
+      const dir = join(root, "stopped");
+      const env = { BARDO_TESTING: "1", BARDO_TEST_FAULT: step };
+      expect(
+        bardoBin(root, ["init", dir, "--name", "Ash Road"], env).code,
+      ).not.toBe(0);
+      const again = await bardoIn(
+        root,
+        "init",
+        dir,
+        "--name",
+        "Ash Road",
+        "--json",
+      );
+      if (again.code === 2) {
+        // the stopped commit left its journal: the next command that changes the campaign
+        // completes it, as the refusal's own check says
+        expect(again.json).toMatchObject({
+          error: { code: "CAMPAIGN_EXISTS" },
+        });
+        const done = await bardoIn(dir, "check", "--accept", "--json");
+        expect(done.code, done.stdout).toBe(0);
+      } else {
+        expect(again.code, again.stdout).toBe(1);
+        const error = again.json?.error as { message: string; hint: string };
+        expect(error.message).toMatch(/stopped part-way/);
+        expect(error.hint).toContain("--here");
+        const here = await bardoIn(
+          root,
+          "init",
+          dir,
+          "--name",
+          "Ash Road",
+          "--here",
+          "--json",
+        );
+        if (step === "journal")
+          // its journal holds the whole init: --here finishes that one, and makes no second
+          expect(here.json).toMatchObject({
+            error: {
+              code: "CAMPAIGN_EXISTS",
+              message: expect.stringMatching(/finished now/),
+            },
+          });
+        else expect(here.code, here.stdout).toBe(0);
+      }
+      expect(
+        JSON.parse(readFileSync(join(dir, "bardo.json"), "utf8")).name,
+      ).toBe("Ash Road");
+      expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe(
+        agentsGuide("Ash Road", []),
+      );
+      const events = readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l).command);
+      expect(events[0]).toBe("init");
+      expect(events.filter((c) => c === "init")).toHaveLength(1);
+      const check = await bardoIn(dir, "check", "--json");
+      expect(check.json).toMatchObject({ ok: true, data: { errors: [] } });
+    },
+  );
+  it("refuses a file as the campaign's folder, as a usage error", async () => {
+    const root = tempDir();
+    made.push(root);
+    const file = join(root, "notes.txt");
+    writeFileSync(file, "mine\n");
+    const r = await bardoIn(root, "init", file, "--json");
+    expect(r.code, r.stdout).toBe(1);
+    expect(r.json).toMatchObject({ ok: false, error: { code: "USAGE" } });
+    expect(readFileSync(file, "utf8")).toBe("mine\n");
   });
   it("makes a campaign in an empty folder that already exists", async () => {
     const root = tempDir();

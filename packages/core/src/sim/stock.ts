@@ -3,8 +3,8 @@ import { goodNames } from "../world/pack.ts";
 import { signText } from "../world/words.ts";
 import { timesIn } from "./dice.ts";
 import { startRumour } from "./rumours.ts";
-import { MAX_STOCK } from "./state.ts";
-import { nameOf, type Tick } from "./tick.ts";
+import { MAX_STOCK, nameOf } from "./state.ts";
+import type { Tick } from "./tick.ts";
 import type { SimTuning } from "./tuning.ts";
 
 /** The most market checks one tick makes, whatever the number of markets. */

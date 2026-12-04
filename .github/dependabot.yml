@@ -1,0 +1,27 @@
+# Weekly update PRs for the workspace and the workflows' actions. The owner merges them.
+#
+# cooldown keeps a new version out until it is 3 days old, as minimumReleaseAge does for pnpm
+# (pnpm-workspace.yaml; a test keeps the two equal). It covers the direct dependencies Dependabot
+# bumps; a transitive one it resolves anew can still be younger, and then the PR's frozen install
+# fails until that version is old enough: comment `@dependabot recreate` after a few days.
+# Security updates skip the cooldown.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      dependencies:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ["*"]

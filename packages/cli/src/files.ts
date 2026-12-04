@@ -369,7 +369,10 @@ export function readBounded(abs: string, cap: number, prefix = true): Bounded {
     }
     return {
       kind: "file",
-      bytes: Buffer.concat(chunks, total),
+      bytes:
+        chunks.length === 1
+          ? (chunks[0] as Buffer)
+          : Buffer.concat(chunks, total),
       over: total > cap,
     };
   } finally {
