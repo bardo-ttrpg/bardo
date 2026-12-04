@@ -32,6 +32,17 @@ describe("the standalone bardo", () => {
     ).toThrow();
   });
 
+  it("is played in CI with the oldest Node its engines allow, as the MCP server is", () => {
+    const job = CI.slice(CI.indexOf("\n  oldest-node:"));
+    for (const pkg of ["../package.json", "../../mcp/package.json"])
+      expect(JSON.parse(read(pkg)).engines.node).toBe(">=22");
+    expect(job).toContain("node-version: 22.0.0");
+    expect(job).toContain(
+      'node packages/cli/scripts/smoke.ts "$OLDEST_NODE" packages/cli/dist/bardo.mjs',
+    );
+    expect(job).toContain('"$OLDEST_NODE" packages/mcp/dist/bardo-mcp.mjs');
+  });
+
   it("is built with one exact Node, the same in CI and in the release, and played before it ships", () => {
     const node = /node-version: (\S+)/;
     const job = CI.slice(CI.indexOf("\n  standalone:"));
