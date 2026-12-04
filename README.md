@@ -266,7 +266,7 @@ bardo record "Wren searches the cellar and finds only dust."
 
 `scene` shows what the party can see. `roll` makes one fair roll and logs it with its reason. `record` writes down what happened, and everyone present learns it.
 
-Run these from inside the campaign folder, or add `--campaign <folder>` to any command.
+Run these from inside the campaign folder, or add `--campaign <folder>` to any command (or set `BARDO_CAMPAIGN=<folder>` once for the session).
 
 To look at a campaign already in play, copy the example [The Salt Road](https://github.com/bardo-ttrpg/bardo-cli/tree/main/examples/the-salt-road) from the repository and run `bardo scene`, `bardo market` or `bardo world --gm` inside it.
 
