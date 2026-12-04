@@ -1,5 +1,9 @@
 import type { RolledTerm } from "../dice/expr.ts";
 import { deepFreeze, isArrayOf, isRecord } from "../guards.ts";
+
+/** Set by the published build (packages/cli/tsdown.config.ts). */
+declare const BARDO_PUBLISHED: true | undefined;
+
 import { isSha256, type Sha256 } from "../hash.ts";
 import { isStoredSights, type StoredSights } from "../sight/sight.ts";
 import { isProtected, type Protected } from "../views/lens.ts";
@@ -254,7 +258,10 @@ export function readLog<T>(
     if (raw.trim() !== "") {
       const v = parse(raw);
       if (v === null) bad.push(row);
-      else lines.push(deepFreeze(v));
+      // frozen where tests run, to catch a caller that changes a shared line; the published build
+      // skips it (about 2 ms per 1,000 events)
+      else
+        lines.push(typeof BARDO_PUBLISHED === "undefined" ? deepFreeze(v) : v);
     }
     if (end === -1) break;
     at = end + 1;

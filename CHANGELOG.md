@@ -4,6 +4,10 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Changed
+
+- **Faster on long campaigns.** On a campaign of 20,000 events, a command that records something takes about 17% less time, `check` 18% and `scene` 10%: a log read again unchanged within one command is no longer decoded and compared again, and the published program no longer freezes every event it reads (the tests still do, to catch code that changes one).
+
 ### Fixed
 
 - **The Homebrew formula's checksum after a release.** The workflow that points the Homebrew tap at a new version hashed nothing when npm was slow to serve the new tarball, so 1.1.0's formula first had the checksum of an empty file and `brew install` refused it (fixed in the tap within the hour). It now waits up to 10 minutes for the whole tarball and stops if it cannot get it.
