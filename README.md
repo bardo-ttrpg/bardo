@@ -2,7 +2,7 @@
 
 Bardo turns any coding agent that can run commands (Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Copilot and others) into a tabletop RPG Game Master.
 
-Version 1.0 is released on npm as [`@bardo-ttrpg/cli`](https://www.npmjs.com/package/@bardo-ttrpg/cli).
+Bardo is on npm as [`@bardo-ttrpg/cli`](https://www.npmjs.com/package/@bardo-ttrpg/cli).
 
 The agent tells the story. Bardo is the referee and the memory: it rolls the dice fairly, keeps the rules you agreed, remembers what each character knows, hides what the GM keeps secret, runs the clock and lets you undo. Bardo calls no AI of its own, so it needs no API key and no account. Everything lives in plain files in a folder on your computer.
 
