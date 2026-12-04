@@ -130,7 +130,6 @@ import {
   parseJournal,
   parseState,
   type State,
-  validState,
 } from "./journal.ts";
 import { guideBody } from "./templates/guide.ts";
 
