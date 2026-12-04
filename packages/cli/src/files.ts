@@ -231,13 +231,14 @@ type Bounded =
   | { readonly kind: "not-file" };
 
 /**
- * realpath, waiting out a file whose delete is pending: Windows answers EPERM or EBADF for it until
- * the deleting process closes its handle (a lock another command is releasing), then ENOENT.
+ * `op`, waiting out a file whose delete is pending: Windows answers EPERM or EBADF to realpath, stat
+ * and open of it until the deleting process closes its handle (a lock another command is
+ * releasing), then ENOENT.
  */
-function realpathSettled(abs: string): string {
+function settled<T>(op: () => T): T {
   for (let tries = 0; ; tries++)
     try {
-      return realpathSync.native(abs);
+      return op();
     } catch (e) {
       if (tries >= 20 || (errno(e) !== "EPERM" && errno(e) !== "EBADF"))
         throw e;
@@ -248,7 +249,7 @@ function realpathSettled(abs: string): string {
 /** The path with every link resolved, or null when nothing is there (a dangling link included). */
 export function resolved(abs: string): string | null {
   try {
-    return realpathSettled(abs);
+    return settled(() => realpathSync.native(abs));
   } catch (e) {
     if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return null;
     throw e;
@@ -258,7 +259,7 @@ export function resolved(abs: string): string | null {
 /** Where a path leads, or why it leads nowhere: nothing is there (ENOENT), or it cannot be resolved. */
 export function realPathOf(abs: string): string | "missing" | "unresolved" {
   try {
-    return realpathSettled(abs);
+    return settled(() => realpathSync.native(abs));
   } catch (e) {
     return errno(e) === "ENOENT" ? "missing" : "unresolved";
   }
@@ -336,7 +337,7 @@ export function stampOf(abs: string): FileStamp | "other" | null {
  */
 export function readBounded(abs: string, cap: number, prefix = true): Bounded {
   try {
-    if (!statSync(abs).isFile()) return { kind: "not-file" };
+    if (!settled(() => statSync(abs)).isFile()) return { kind: "not-file" };
   } catch (e) {
     if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR")
       return { kind: "absent" };
@@ -344,7 +345,7 @@ export function readBounded(abs: string, cap: number, prefix = true): Bounded {
   }
   let fd: number;
   try {
-    fd = openSync(abs, constants.O_RDONLY | NONBLOCK | NOFOLLOW);
+    fd = settled(() => openSync(abs, constants.O_RDONLY | NONBLOCK | NOFOLLOW));
   } catch (e) {
     if (errno(e) === "ENOENT") return { kind: "absent" };
     throw e;

@@ -1,25 +1,38 @@
-// Loaded with `node --import` by a process test: realpathSync.native throws EPERM for a path
-// ending with BARDO_EPERM_TARGET, as Windows does for a file another process is deleting (its
+// Loaded with `node --import` by a process test: realpath, stat and open (BARDO_EPERM_CALLS, a
+// comma-separated list; realpath when unset) throw EPERM for a path ending with
+// BARDO_EPERM_TARGET, as Windows does for a file another process is deleting (its
 // delete is pending until every handle to it closes). BARDO_EPERM_TIMES limits how many times
 // (the delete ends); unset, it never ends.
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 
-const native = fs.realpathSync.native;
 let left = Number(process.env.BARDO_EPERM_TIMES ?? Number.POSITIVE_INFINITY);
-fs.realpathSync.native = (target, ...rest) => {
-  if (
-    String(target)
-      .split(path.sep)
-      .join("/")
-      .endsWith(process.env.BARDO_EPERM_TARGET) &&
-    left-- > 0
-  )
-    throw Object.assign(
-      new Error(`EPERM: operation not permitted, realpath '${target}'`),
-      {
-        code: "EPERM",
-      },
-    );
-  return native(target, ...rest);
-};
+const pending = (target) =>
+  String(target)
+    .split(path.sep)
+    .join("/")
+    .endsWith(process.env.BARDO_EPERM_TARGET) && left-- > 0;
+const eperm = (call, target) =>
+  Object.assign(
+    new Error(`EPERM: operation not permitted, ${call} '${target}'`),
+    {
+      code: "EPERM",
+    },
+  );
+const calls = (process.env.BARDO_EPERM_CALLS ?? "realpath").split(",");
+if (calls.includes("realpath")) {
+  const native = fs.realpathSync.native;
+  fs.realpathSync.native = (target, ...rest) => {
+    if (pending(target)) throw eperm("realpath", target);
+    return native(target, ...rest);
+  };
+}
+for (const call of ["stat", "open"].filter((c) => calls.includes(c))) {
+  const real = fs[`${call}Sync`];
+  fs[`${call}Sync`] = (target, ...rest) => {
+    if (pending(target)) throw eperm(call, target);
+    return real(target, ...rest);
+  };
+}
+syncBuiltinESMExports();
