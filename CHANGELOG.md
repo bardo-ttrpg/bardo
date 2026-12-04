@@ -6,6 +6,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **The MCP server's release waits for the CLI's.** `@bardo-ttrpg/mcp` depends on exactly the CLI of its own version, but it could reach npm before that CLI did (the CLI's release runs the whole test suite first), or without it if the CLI's release failed. It now waits for the CLI to be on npm and publishes nothing if it never comes. `bardo.mcpb` is attached to a release only for a tag on `main` that names the server's version, as the npm package already was.
 - **The Homebrew formula's checksum after a release.** The workflow that points the Homebrew tap at a new version hashed nothing when npm was slow to serve the new tarball, so 1.1.0's formula first had the checksum of an empty file and `brew install` refused it (fixed in the tap within the hour). It now waits up to 10 minutes for the whole tarball and stops if it cannot get it.
 
 ## [1.1.0] – 2026-12-03
