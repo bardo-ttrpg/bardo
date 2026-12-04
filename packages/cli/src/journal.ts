@@ -52,7 +52,7 @@ export interface IndexWrite {
   readonly content: string | null;
 }
 
-export const validState = (s: unknown): s is State =>
+const validState = (s: unknown): s is State =>
   isRecord(s) && s.bardo === 1 && isSeq(s.revision) && parseEngine(s) !== null;
 
 /** A `state.json` text as a State, or null when it is not JSON or not a valid state. */
