@@ -22,12 +22,12 @@
     "playtest:full": "pnpm playtest --matrix --runs 2"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.9",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
-    "@vitest/coverage-v8": "5.1.0",
-    "fast-check": "4.10.2",
+    "@vitest/coverage-v8": "5.1.2",
+    "fast-check": "4.11.0",
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }
