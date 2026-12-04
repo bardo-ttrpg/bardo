@@ -4,6 +4,10 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Homebrew formula's checksum after a release.** The workflow that points the Homebrew tap at a new version hashed nothing when npm was slow to serve the new tarball, so 1.1.0's formula first had the checksum of an empty file and `brew install` refused it (fixed in the tap within the hour). It now waits up to 10 minutes for the whole tarball and stops if it cannot get it.
+
 ## [1.1.0] – 2026-12-03
 
 ### Changed
