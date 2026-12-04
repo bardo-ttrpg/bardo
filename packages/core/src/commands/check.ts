@@ -25,7 +25,7 @@ import type { Sha256 } from "../hash.ts";
 import { type Claim, parseKnowledge } from "../knowledge/knowledge.ts";
 import { decidesFollowing } from "../languages/speakers.ts";
 import {
-  bardoWrote,
+  bardoWritten,
   type DiceLine,
   type EventLine,
   expectedHashes,
@@ -435,12 +435,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
     // only open facts decide what someone follows: a secret one is ignored, and a party
     // character's is no GM secret (set refuses one), so one written by hand is noted
     const tongueSecrets = Object.keys(h.secret).filter(decidesFollowing);
-    if (
-      input.gm &&
-      config !== null &&
-      config.party.includes(h.id) &&
-      tongueSecrets.length > 0
-    )
+    if (input.gm && config?.party.includes(h.id) && tongueSecrets.length > 0)
       warn(
         "SECRET_TONGUE",
         `A party character holds ${tongueSecrets.join(", ")} as a secret: only open facts decide what someone follows, so it is ignored; what a party character follows is the party's to know. Make it an open fact (bardo set ${h.id} --reveal ${tongueSecrets[0]}) or remove it.`,
@@ -748,12 +743,9 @@ export function checkCampaign(input: CheckInput): CheckReport {
   }
   // the table's limits and players: a file Bardo cannot read is an error, so check --accept never
   // adopts one (review m12 P2-1)
+  const bardos = bardoWritten(input.events.lines);
   for (const f of files) {
-    const t = tableFileIssue(
-      f.path,
-      f.text,
-      bardoWrote(input.events.lines, f.path),
-    );
+    const t = tableFileIssue(f.path, f.text, bardos.has(f.path));
     if (t === null) continue;
     if (t.level === "error") err(t.code, t.message, f.path);
     else warn(t.code, t.message, f.path);

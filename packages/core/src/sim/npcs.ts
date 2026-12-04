@@ -2,7 +2,8 @@ import type { ProgressClock } from "../story/clocks.ts";
 import { planRoute } from "../travel/route.ts";
 import { followsRoutine } from "../world/whereabouts.ts";
 import { timesIn } from "./dice.ts";
-import { nameOf, type Tick } from "./tick.ts";
+import { nameOf } from "./state.ts";
+import type { Tick } from "./tick.ts";
 
 /** The most legs one NPC goes in one (summed) tick. */
 export const MAX_NPC_LEGS = 12;
@@ -89,7 +90,7 @@ export function npcsTick(t: Tick): void {
 /** An NPC a tick may move: one standing at a place, with no routine, not pinned, not busy. */
 function movable(t: Tick, id: string): boolean {
   const e = t.entities.get(id);
-  if (!e || e.header.kind !== "npc" || t.busy.has(id)) return false;
+  if (e?.header.kind !== "npc" || t.busy.has(id)) return false;
   if (e.header.pinned || followsRoutine(e) || e.header.routine !== undefined)
     return false;
   const at = t.at.has(id) ? t.at.get(id) : e.header.at;

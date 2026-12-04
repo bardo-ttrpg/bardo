@@ -34,7 +34,7 @@ import type { CalendarDef } from "../time/calendar.ts";
 import { presentAt } from "../world/perception.ts";
 import type { CommitContext, Entity } from "../world.ts";
 import { engineOf, type Plan, plan, validLine, validProse } from "./plan.ts";
-import { rollIdFor } from "./roll.ts";
+import { rollIdFor } from "./stats.ts";
 
 /** tables/<id>.md as the CLI read it: its text and parse, or null when there is none. */
 export type TableLookup = {

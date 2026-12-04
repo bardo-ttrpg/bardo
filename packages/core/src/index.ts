@@ -18,6 +18,7 @@ export * from "./commands/faction.ts";
 export * from "./commands/fight.ts";
 export * from "./commands/give.ts";
 export * from "./commands/history.ts";
+export * from "./commands/historyView.ts";
 export * from "./commands/item.ts";
 export * from "./commands/known.ts";
 export * from "./commands/learn.ts";

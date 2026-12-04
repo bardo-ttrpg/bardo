@@ -1,6 +1,7 @@
 import { isValidId } from "../campaign/path.ts";
 import { isRecord } from "../guards.ts";
 import { LINE_CONTROL } from "../text.ts";
+import type { Entity } from "../world.ts";
 
 /**
  * A rumour of something the world did, spreading along the ways from the place it started: a
@@ -144,3 +145,6 @@ export function parseShifts(x: unknown): Record<string, number> | null {
     Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   );
 }
+
+export const nameOf = (entities: ReadonlyMap<string, Entity>, id: string) =>
+  entities.get(id)?.header.name ?? id;

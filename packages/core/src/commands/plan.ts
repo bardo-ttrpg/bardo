@@ -1,6 +1,5 @@
-import { fileKindOf } from "../campaign/fileKinds.ts";
 import type { RolledTerm } from "../dice/expr.ts";
-import type { Refusal, Warning } from "../errors.ts";
+import type { Warning } from "../errors.ts";
 import type { Sha256 } from "../hash.ts";
 import { defaultEngine, type EngineState } from "../state.ts";
 import { COMMENT_MARK, LINE_CONTROL, PROSE_CONTROL } from "../text.ts";
@@ -112,16 +111,3 @@ export const validLine = (s: string, max = 500) =>
 
 export const validProse = (s: string, max = 8000) =>
   s.trim().length > 0 && s.length <= max && !PROSE_CONTROL.test(s);
-
-/**
- * Whether Bardo can read back a file a command is about to write, with the same parser every
- * later command uses. Null when it can (or the file has no parser, like a session log); a
- * refusal otherwise: the cap code when a cap is passed, BAD_INPUT for anything else.
- */
-export function validateWrite(
-  path: string,
-  content: string | null,
-): Refusal | null {
-  if (content === null) return null;
-  return fileKindOf(path)?.validate?.(path, content) ?? null;
-}

@@ -55,6 +55,7 @@ describe("the MCP server's release", () => {
       'git merge-base --is-ancestor "$GITHUB_SHA" origin/main',
       'test "$GITHUB_REF_NAME" = "v$(node -p \'require("./packages/mcp/package.json").version\')"',
       "pnpm exec vitest run packages/mcp",
+      'pnpm view "@bardo-ttrpg/cli@$v" version',
       "pnpm publish --access public --no-git-checks",
       "sha256sum -c -",
       "./mcp-publisher login github-oidc",
@@ -63,6 +64,26 @@ describe("the MCP server's release", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(WORKFLOW).toMatch(/MCP_PUBLISHER_SHA256: [0-9a-f]{64}\n/);
     expect(WORKFLOW).not.toMatch(/\|\| *true|continue-on-error/);
+  });
+  it("publishes the server only once the CLI it depends on is on npm, and fails if it never is", () => {
+    const npm = WORKFLOW.slice(0, WORKFLOW.indexOf("\n  mcpb:"));
+    const wait = npm.slice(npm.indexOf("The CLI of this version is on npm"));
+    expect(wait).toMatch(/^[^\n]*\n {8}run: \|\n/);
+    const script = wait.slice(0, wait.indexOf("\n      - "));
+    expect(script).toMatch(/&& exit 0\n/);
+    expect(script).toMatch(/\n {10}exit 1$/);
+  });
+  it("attaches bardo.mcpb only for a tag on main that names the server's version", () => {
+    const mcpb = WORKFLOW.slice(WORKFLOW.indexOf("\n  mcpb:"));
+    const order = [
+      "fetch-depth: 0",
+      'git merge-base --is-ancestor "$GITHUB_SHA" origin/main',
+      'test "$GITHUB_REF_NAME" = "v$(node -p \'require("./packages/mcp/package.json").version\')"',
+      "pnpm --filter @bardo-ttrpg/mcp run pack:mcpb",
+      "gh release upload",
+    ].map((s) => mcpb.indexOf(s));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
   it("pins every action to the commit SHA CI uses", () => {
     const used = pins(WORKFLOW);
