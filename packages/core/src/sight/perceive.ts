@@ -13,7 +13,12 @@ import {
   playerSheetValues,
   type SceneTiming,
 } from "../commands/scene.ts";
-import { beliefOf, believedFacts, type factHistory } from "../commands/set.ts";
+import {
+  beliefOf,
+  beliefsOf,
+  believedFacts,
+  type factHistory,
+} from "../commands/set.ts";
 import type { Exit } from "../entity/entityFile.ts";
 import { quantityOf } from "../entity/entityFile.ts";
 import {
@@ -202,7 +207,7 @@ export function perceiver(world: PerceiveWorld): Perceiver {
           real: lens,
           context: {
             ...shared,
-            beliefs: eventContext(world.events, claims).beliefs,
+            beliefs: beliefsOf(world.events, claims),
           },
         };
     viewing.set(viewer, v);

@@ -55,6 +55,7 @@ You type these on purpose:
 | `pnpm coverage`                        | The tests with coverage.                                               | When you add code and want to see what the tests miss.                       |
 | `NONINTERFERENCE_RUNS=40 pnpm test`    | The tests, with 40 random plays per noninterference property, not 2.   | After a change to what a player view shows, and before a release.            |
 | `pnpm mutate`                          | Stryker mutation tests.                                                | When an invariant matters and you want proof the tests would catch a change. |
+| `pnpm bench`                           | The published bin, timed on campaigns of 100 to 20,000 events.         | Before and after a change to the store, the log or what every command loads. |
 | `pnpm playtest --regrade <run-dir>...` | Every assertion again on saved playtest runs. No agent.                | After changing an assertion or the leak check.                               |
 | `pnpm playtest:quick`                  | Every agent on your PATH, one script, 3 turns.                         | After a change to the guide, the shim or the sandbox.                        |
 | `pnpm playtest:full`                   | Every agent on your PATH × three scripts, two passes in a row.         | The gate at the end of a milestone and before a release.                     |

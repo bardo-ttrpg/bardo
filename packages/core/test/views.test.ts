@@ -2,7 +2,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../src/campaign/config.ts";
-import { historyView } from "../src/commands/history.ts";
+import { historyView } from "../src/commands/historyView.ts";
 import { parseEntityFile } from "../src/entity/entityFile.ts";
 import { type Claim, nameStamp } from "../src/knowledge/knowledge.ts";
 import {

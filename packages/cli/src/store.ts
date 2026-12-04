@@ -536,8 +536,21 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           `${rel} is larger than ${Math.floor(cap.bytes / (1024 * 1024))} MB.`,
           "Fix the file by hand, then run bardo check.",
         );
-      return decode(r.bytes);
+      // the same bytes read again (a commit reads the log once per phase) give the same string, which
+      // readLog takes as its own without comparing or parsing it again
+      const last = decoded.get(rel);
+      if (last?.decode === decode && last.bytes.equals(r.bytes))
+        return last.text;
+      const text = decode(r.bytes);
+      decoded.set(rel, { bytes: r.bytes, decode, text });
+      return text;
     };
+    const decoded = new Map<
+      string,
+      { bytes: Buffer; decode: (b: Buffer) => string; text: string }
+    >();
+    const utf8Text = (b: Buffer) => utf8.decode(b);
+    const rawText = (b: Buffer) => b.toString("utf8");
     const utf8 = new TextDecoder();
     // Bardo's own files and bardo.json, and the folders' listings, are read once per phase: before
     // the lock, under it while the command decides, and again after the decision, from which the
@@ -562,7 +575,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         try: () => {
           const kept = steady.get(rel);
           if (kept !== undefined) return kept;
-          const text = readCapped(rel, (b) => utf8.decode(b));
+          const text = readCapped(rel, utf8Text);
           if (STEADY_FILES.has(rel) || shardNumber(rel) !== null)
             steady.set(rel, text);
           return text;
@@ -738,7 +751,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     };
     /** The file as it is on disk now, past this phase's reads: what an index entry is built from. */
     const readEntityFileNow = (rel: string): string | null => {
-      const text = readCapped(rel, (b) => b.toString("utf8"));
+      const text = readCapped(rel, rawText);
       texts.set(rel, text);
       return text;
     };

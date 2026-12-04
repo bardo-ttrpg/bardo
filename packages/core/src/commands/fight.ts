@@ -44,6 +44,7 @@ import {
   type Fight,
   MAX_CLOCK_MINUTES,
 } from "../state.ts";
+import type { Ticked } from "../story/clocks.ts";
 import { type CalendarDef, minutesPerDay } from "../time/calendar.ts";
 import { formatDuration } from "../time/duration.ts";
 import { type Fired, passTime } from "../time/schedule.ts";
@@ -62,7 +63,6 @@ import { HIDDEN, type Lens, redactKeys } from "../views/lens.ts";
 import { fightPerceivers, placeOf } from "../world/perception.ts";
 import { routineWhere, standingAt } from "../world/whereabouts.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
-import type { Ticked } from "./clock.ts";
 import type { AppliedEffect } from "./effects.ts";
 import {
   engineOf,

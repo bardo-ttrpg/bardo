@@ -13,21 +13,22 @@
     "coverage": "vitest run --coverage",
     "mutate": "stryker run",
     "format": "biome format --write .",
-    "lint": "biome ci .",
-    "check": "biome ci . && pnpm typecheck && pnpm build && vitest run",
+    "lint": "biome ci --error-on-warnings .",
+    "check": "biome ci --error-on-warnings . && pnpm typecheck && pnpm build && vitest run",
     "gen:skill": "node packages/cli/scripts/gen-skill.ts",
     "gen:example": "pnpm build && node tools/build-example.ts",
     "playtest": "pnpm build && node tools/playtest/src/main.ts",
     "playtest:quick": "pnpm playtest --matrix --scripts core-10 --turns 3 --runs 1",
-    "playtest:full": "pnpm playtest --matrix --runs 2"
+    "playtest:full": "pnpm playtest --matrix --runs 2",
+    "bench": "pnpm build && node tools/bench/src/main.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.9",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
-    "@vitest/coverage-v8": "5.1.0",
-    "fast-check": "4.10.2",
+    "@vitest/coverage-v8": "5.1.2",
+    "fast-check": "4.11.0",
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }
