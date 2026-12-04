@@ -9,7 +9,8 @@
     "packages/core/src/views/lens.ts",
     "packages/core/src/secrets.ts",
     "packages/cli/src/boundary.ts",
-    "packages/cli/src/store.ts"
+    "packages/cli/src/store.ts",
+    "packages/cli/src/journal.ts"
   ],
   "incremental": true,
   "incrementalFile": "reports/stryker-incremental.json",
