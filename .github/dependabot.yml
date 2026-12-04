@@ -16,6 +16,10 @@ updates:
     groups:
       dependencies:
         update-types: [minor, patch]
+    # @types/node's major allows the APIs of that Node; it moves by hand, with engines.node.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

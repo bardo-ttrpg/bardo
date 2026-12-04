@@ -21,6 +21,7 @@ import {
   actionText,
   type EffectAction,
   effectText,
+  MAX_COSTS,
   parseAction,
   parseEffect,
 } from "../src/rules/effects.ts";
@@ -602,7 +603,11 @@ describe("rolling a check with effects", () => {
     );
     fc.assert(
       fc.property(
-        fc.array(effectLine, { minLength: 1, maxLength: 6 }),
+        fc
+          .array(effectLine, { minLength: 1, maxLength: 6 })
+          .filter(
+            (ls) => ls.filter((l) => l.includes("cost:")).length <= MAX_COSTS,
+          ),
         fc.integer({ min: 0, max: 3 }),
         fc.boolean(),
         fc.integer(),
