@@ -1,5 +1,5 @@
 import { isRecord } from "../guards.ts";
-import type { EventLine } from "../log/events.ts";
+import { type EventLine, undoneSeqs } from "../log/events.ts";
 import { eventSpecOf } from "../log/registry.ts";
 import { stockPercent } from "../sim/stock.ts";
 import { simTuning } from "../sim/tuning.ts";
@@ -381,9 +381,7 @@ export function visitedPlaces(
   party: readonly string[],
 ): Set<string> {
   const out = new Set<string>();
-  const undone = new Set(
-    events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])),
-  );
+  const undone = undoneSeqs(events);
   for (const e of events) {
     if (undone.has(e.seq) || eventSpecOf(e)?.visits !== true) continue;
     const d = e.data;

@@ -295,9 +295,14 @@ export function hasLine(text: string, line: string): boolean {
   return false;
 }
 
+/** The highest seq in the log, 0 for none. A loop, not Math.max(...): a long log is more arguments than a call takes. */
+export const lastSeq = (events: readonly { readonly seq: number }[]) =>
+  events.reduce((m, e) => Math.max(m, e.seq), 0);
+
 /** Seqs of events that a later undo reversed. */
-export const undoneSeqs = (events: readonly EventLine[]) =>
-  new Set(events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])));
+export const undoneSeqs = (
+  events: readonly { readonly undoes: number | null }[],
+) => new Set(events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])));
 
 /** The rolls made with `--force`, by their event: the reason of each is the GM's note. */
 export const forcedRollSeqs = (events: readonly EventLine[]) =>

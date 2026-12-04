@@ -39,7 +39,12 @@ import {
   visibleClaims,
 } from "../knowledge/knowledge.ts";
 import { decidesFollowing } from "../languages/speakers.ts";
-import type { DiceLine, EventLine, RollLine } from "../log/events.ts";
+import {
+  type DiceLine,
+  type EventLine,
+  type RollLine,
+  undoneSeqs,
+} from "../log/events.ts";
 import type { HeldChange } from "../log/heldChanges.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf, isStoryEvent } from "../log/registry.ts";
@@ -1003,9 +1008,7 @@ export const sawGoOut = (
   party: readonly string[],
   legacy: Perceiver,
 ) => {
-  const undone = new Set(
-    events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])),
-  );
+  const undone = undoneSeqs(events);
   return (id: string): boolean => {
     const last = events.findLast(
       (e) =>

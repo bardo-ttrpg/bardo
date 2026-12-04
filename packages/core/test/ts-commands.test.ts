@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   parseAssignments,
@@ -63,6 +64,28 @@ describe("parseAssignments", () => {
       c: false,
       d: "hello",
       e: 1.5,
+    });
+  });
+  // An account number, an ID or a year count typed past 2^53 was stored as a nearby number, not
+  // as typed: it stays text, as parseCounterAssignments refuses it.
+  it("keeps a whole number exactly, or as the text typed when a number cannot hold it (property)", () => {
+    fc.assert(
+      fc.property(fc.bigInt({ min: -(10n ** 30n), max: 10n ** 30n }), (n) => {
+        const raw = String(n);
+        const value = (
+          parseAssignments([`a=${raw}`], "fact") as {
+            a: unknown;
+          }
+        ).a;
+        if (typeof value === "number") expect(BigInt(value)).toBe(n);
+        else expect(value).toBe(raw);
+      }),
+    );
+    expect(parseAssignments(["a=12345678901234567890"], "fact")).toEqual({
+      a: "12345678901234567890",
+    });
+    expect(parseAssignments(["a=9007199254740991"], "fact")).toEqual({
+      a: 9007199254740991,
     });
   });
   it("refuses a value that is not one short line", () => {
