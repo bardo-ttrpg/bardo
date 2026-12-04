@@ -36,12 +36,16 @@ const call = async (args: Record<string, unknown>) => {
 
 beforeAll(async () => {
   client = new Client({ name: "test", version: "0" });
-  const { BARDO_CAMPAIGN: _, ...env } = process.env;
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
       args: [BIN],
-      env: { ...(env as Record<string, string>), BARDO_CAMPAIGNS: root },
+      env: {
+        ...(process.env as Record<string, string>),
+        BARDO_CAMPAIGNS: root,
+        // the server's own environment may name a campaign; a call's campaign must win
+        BARDO_CAMPAIGN: join(home, "elsewhere"),
+      },
       stderr: "pipe",
     }),
   );
@@ -98,11 +102,14 @@ describe("the Bardo MCP server", () => {
       const r = await call({ campaign, args: ["init", "--name", "X"] });
       expect(r.isError, campaign).toBe(true);
     }
-    const r = await call({
-      campaign: "ash-road",
-      args: ["scene", "--campaign", home],
-    });
-    expect(r.isError).toBe(true);
+    for (const args of [
+      ["scene", "--campaign", home],
+      ["scene", `--campaign=${home}`],
+    ]) {
+      const r = await call({ campaign: "ash-road", args });
+      expect(r.isError, args.join(" ")).toBe(true);
+      expect(r.text).toMatch(/Leave out --campaign/);
+    }
     expect(readdirSync(home)).toEqual(["campaigns"]);
     expect(readdirSync(root)).toEqual(["ash-road"]);
   });
