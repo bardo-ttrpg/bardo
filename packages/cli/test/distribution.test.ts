@@ -83,7 +83,7 @@ describe("the agent plugin manifests", () => {
     expect(readme).not.toMatch(/\bversion \d+\.\d+/i);
     // the version alone, not inside another number ("Claude Code 2.1.275" holds "2.1.2")
     expect(readme).not.toMatch(
-      new RegExp(`(?<![\\d.])${VERSION.replaceAll(".", "\\.")}(?!\\.?\\d)`),
+      new RegExp(`(?<![\\d.])${String(VERSION).replaceAll(".", "\\.")}(?!\\.?\\d)`),
     );
   });
   it("the README gives the install line for each agent", () => {
