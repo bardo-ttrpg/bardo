@@ -1,10 +1,6 @@
 import { type FightLog, fightLog, viewCount } from "../fight/viewCount.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
-import {
-  type EventLine,
-  type RollLine,
-  type ShownSides,
-} from "../log/events.ts";
+import type { EventLine, RollLine, ShownSides } from "../log/events.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf } from "../log/registry.ts";
 import { clockLine, tickChange, tickedOf } from "../story/clocks.ts";
