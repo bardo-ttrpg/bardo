@@ -1,5 +1,4 @@
 import {
-  bondText,
   decideMembership,
   FACTIONS,
   factHistory,
@@ -20,6 +19,7 @@ import type { Success } from "../output.ts";
 import type { Store } from "../store.ts";
 import { clocksSeen, clockText } from "./clock.ts";
 import { type PeopleView, peopleView } from "./people.ts";
+import { bondsLine } from "./scene.ts";
 import {
   asFlag,
   calendarOf,
@@ -88,20 +88,6 @@ const factionView = (v: PeopleView, id: string) => {
   };
 };
 type FactionShown = NonNullable<ReturnType<typeof factionView>>;
-
-const bondsLine = (bonds: FactionShown["factionBonds"]) =>
-  bonds
-    .map((b) =>
-      bondText(
-        {
-          toward: b.toward,
-          attitude: b.attitude,
-          ...(b.note === undefined ? {} : { note: b.note }),
-        },
-        () => b.towardName,
-      ),
-    )
-    .join("; ");
 
 const factionText = (f: FactionShown) =>
   [

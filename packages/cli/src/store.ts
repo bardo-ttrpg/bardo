@@ -51,6 +51,7 @@ import {
   LOG_VERSION,
   type LogRead,
   type LogRepair,
+  lastSeq,
   logRepair,
   MAX_ENTITIES,
   MAX_SEQ,
@@ -1267,7 +1268,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
 
     const tailSeq = Effect.gen(function* () {
       const { lines } = yield* eventLog;
-      return lines.reduce((m, e) => Math.max(m, e.seq), 0);
+      return lastSeq(lines);
     });
 
     const host = hostname();
@@ -1475,7 +1476,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         }
         const raw = (yield* onDisk(EVENTS)) ?? "";
         const log = parsedLog(abs(EVENTS), raw, parseEventLine);
-        const tail = log.lines.reduce((m, e) => Math.max(m, e.seq), 0);
+        const tail = lastSeq(log.lines);
         if (tail >= j.seq && !hasLine(raw, j.event)) conflicts.push(EVENTS);
         if (conflicts.length)
           return yield* bardoError(

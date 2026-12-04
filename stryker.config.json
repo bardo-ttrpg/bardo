@@ -4,6 +4,7 @@
   "plugins": ["@stryker-mutator/vitest-runner"],
   "checkers": [],
   "coverageAnalysis": "perTest",
+  "dryRunTimeoutMinutes": 30,
   "mutate": [
     "packages/core/src/views/lens.ts",
     "packages/core/src/secrets.ts",

@@ -6,6 +6,8 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **`bardo check` on a long campaign.** Past about 125,000 events, `bardo check` stopped with an `INTERNAL` error (a call given the whole log as its arguments). It now checks a log of any length Bardo keeps.
+- **Long whole numbers in facts and secrets.** A value such as `account=12345678901234567890` was saved as a nearby number (`12345678901234567000`). A whole number too long to hold exactly is now kept as the text typed, as counters already refused it.
 - **The Homebrew formula's checksum after a release.** The workflow that points the Homebrew tap at a new version hashed nothing when npm was slow to serve the new tarball, so 1.1.0's formula first had the checksum of an empty file and `brew install` refused it (fixed in the tap within the hour). It now waits up to 10 minutes for the whole tarball and stops if it cannot get it.
 
 ## [1.1.0] – 2026-12-03
