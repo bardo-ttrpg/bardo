@@ -12,6 +12,7 @@ import {
   MIN_SEGMENTS,
   PROGRESS_KEY,
   type ProgressClock,
+  type Ticked,
   validClockName,
 } from "../story/clocks.ts";
 import type { CalendarDef } from "../time/calendar.ts";
@@ -327,45 +328,6 @@ export function decideClockRemove(
     output: c,
   });
 }
-
-/** One clock that ticked as time passed, as the event that passed it records it. */
-export interface Ticked {
-  readonly id: string;
-  readonly name: string;
-  readonly segments: number;
-  readonly gm: boolean;
-  readonly before: number;
-  readonly after: number;
-  readonly filled?: true;
-  /** The party, for a public clock; nobody for a GM clock. */
-  readonly witnesses: readonly string[];
-}
-
-/** The clocks an event ticked, as its data holds them; [] for one that ticked none. */
-export function tickedOf(data: Readonly<Record<string, unknown>>): Ticked[] {
-  const t = data.ticked;
-  if (!Array.isArray(t)) return [];
-  return t.filter(
-    (x): x is Ticked =>
-      typeof x === "object" &&
-      x !== null &&
-      typeof x.id === "string" &&
-      typeof x.name === "string" &&
-      typeof x.segments === "number" &&
-      typeof x.before === "number" &&
-      typeof x.after === "number" &&
-      typeof x.gm === "boolean" &&
-      Array.isArray(x.witnesses),
-  );
-}
-
-/** A tick's change as a fact, for the belief rule (factHistory). */
-export const tickChange = (t: Ticked): FactChange => ({
-  key: PROGRESS_KEY,
-  before: t.before,
-  after: t.after,
-  secret: false,
-});
 
 /**
  * The clocks that tick as the clock runs to `to`, of those `pick` lets through (the caps of the

@@ -28,7 +28,7 @@ import {
   type TickResult,
 } from "./results.ts";
 import { rumourDays, rumoursTick } from "./rumours.ts";
-import { type Rumour, type SimState, simState } from "./state.ts";
+import { nameOf, type Rumour, type SimState, simState } from "./state.ts";
 import { stockTick } from "./stock.ts";
 import type { SimTuning } from "./tuning.ts";
 
@@ -377,9 +377,6 @@ export function runTicks(input: {
 }
 
 /** An entity's name, or its id: the GM's words, for results. */
-export const nameOf = (entities: ReadonlyMap<string, Entity>, id: string) =>
-  entities.get(id)?.header.name ?? id;
-
 /**
  * Whereabouts with the ticks' moves: an NPC a tick moved stands where it went from the minute it
  * went, so a rumour arriving later is heard by whoever is there by then.

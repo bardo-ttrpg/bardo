@@ -52,6 +52,12 @@
       "includes": ["packages/core/src/**"],
       "linter": {
         "rules": {
+          "suspicious": {
+            "noImportCycles": {
+              "level": "error",
+              "options": { "ignoreTypes": true }
+            }
+          },
           "style": {
             "noRestrictedImports": {
               "level": "error",

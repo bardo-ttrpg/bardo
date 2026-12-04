@@ -2,7 +2,8 @@ import type { ProgressClock } from "../story/clocks.ts";
 import { planRoute } from "../travel/route.ts";
 import { followsRoutine } from "../world/whereabouts.ts";
 import { timesIn } from "./dice.ts";
-import { nameOf, type Tick } from "./tick.ts";
+import { nameOf } from "./state.ts";
+import type { Tick } from "./tick.ts";
 
 /** The most legs one NPC goes in one (summed) tick. */
 export const MAX_NPC_LEGS = 12;
