@@ -6,6 +6,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **An init that stopped part-way.** When `bardo init` was stopped before it finished (killed, or its commit failed), running it again said only that the folder was not empty, and `--here` could then fail with `STALE`. It now says the init stopped part-way and to run it again with `--here`, which finishes it, and an init whose journal was already written is finished from that journal instead of being made twice. `bardo init` on a file, not a folder, is now a usage error instead of an internal one.
 - **The Homebrew formula's checksum after a release.** The workflow that points the Homebrew tap at a new version hashed nothing when npm was slow to serve the new tarball, so 1.1.0's formula first had the checksum of an empty file and `brew install` refused it (fixed in the tap within the hour). It now waits up to 10 minutes for the whole tarball and stops if it cannot get it.
 
 ## [1.1.0] – 2026-12-03
