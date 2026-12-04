@@ -48,7 +48,11 @@ describe("campaignsIn", () => {
       broken: "{",
       nameless: named(7),
       lines: named("Ash\nRoad\u0007"),
-      huge: named(`Huge${" ".repeat(1024 * 1024)}x`),
+      huge: JSON.stringify({
+        bardo: 2,
+        name: "Huge",
+        pad: "x".repeat(1024 * 1024),
+      }),
       folder: null,
     });
     mkdirSync(join(root, "folder", "bardo.json"));
@@ -115,6 +119,14 @@ describe("ranOf", () => {
       )),
     );
     expect(failed).toEqual({ code: 3, stdout: "", stderr: "no such npc\n" });
+    // --json: the refusal is the JSON on stdout, and nothing is added to it
+    const refused = ranOf(
+      ...(await exec(
+        ["-e", "console.log('{\"ok\":false}'); process.exit(2)"],
+        10_000,
+      )),
+    );
+    expect(refused).toEqual({ code: 2, stdout: '{"ok":false}\n', stderr: "" });
   });
   it("says a stopped command may have been recorded, and never repeats the command line", async () => {
     const secret = join(home, "campaign-path");

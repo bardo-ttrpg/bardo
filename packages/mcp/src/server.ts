@@ -84,9 +84,11 @@ export const ranOf = (
   return {
     code: typeof error.code === "number" ? error.code : 1,
     stdout,
+    // with --json, a refused command answers on stdout alone
     stderr:
-      stderr ||
-      `The bardo command could not run${typeof error.code === "string" ? ` (${error.code})` : ""}.`,
+      stderr !== "" || stdout !== ""
+        ? stderr
+        : `The bardo command could not run${typeof error.code === "string" ? ` (${error.code})` : ""}.`,
   };
 };
 
