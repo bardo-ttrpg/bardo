@@ -89,7 +89,7 @@ export function npcsTick(t: Tick): void {
 /** An NPC a tick may move: one standing at a place, with no routine, not pinned, not busy. */
 function movable(t: Tick, id: string): boolean {
   const e = t.entities.get(id);
-  if (!e || e.header.kind !== "npc" || t.busy.has(id)) return false;
+  if (e?.header.kind !== "npc" || t.busy.has(id)) return false;
   if (e.header.pinned || followsRoutine(e) || e.header.routine !== undefined)
     return false;
   const at = t.at.has(id) ? t.at.get(id) : e.header.at;

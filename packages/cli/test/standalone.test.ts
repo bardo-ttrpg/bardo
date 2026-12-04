@@ -85,6 +85,7 @@ describe("the standalone bardo", () => {
   it("makes the tag's release the way publish-mcp.yml does, so either may make it first", () => {
     const make = [
       'gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \\',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell parameter expansion in the workflow, not a template
       '|| gh release create "$GITHUB_REF_NAME" --verify-tag --title "Bardo ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md." \\',
       '|| gh release view "$GITHUB_REF_NAME" >/dev/null',
     ];

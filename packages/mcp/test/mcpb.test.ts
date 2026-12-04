@@ -19,7 +19,9 @@ describe("the desktop extension", () => {
     expect(manifest.version).toBe(pkg.version);
     expect(manifest.server.mcp_config).toEqual({
       command: "node",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the .mcpb manifest's own placeholder
       args: ["${__dirname}/server/bardo-mcp.mjs"],
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the .mcpb manifest's own placeholder
       env: { BARDO_CAMPAIGNS: "${user_config.campaigns}" },
     });
     expect(manifest.user_config.campaigns).toMatchObject({
