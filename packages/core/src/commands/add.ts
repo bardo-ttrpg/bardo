@@ -77,7 +77,12 @@ export function parseAssignments(
 ): Record<string, Scalar> | Refusal {
   return parseKeyed(items, what, (key, raw) => {
     let value: Scalar;
-    if (NUMBER.test(raw) && Number.isFinite(Number(raw))) value = Number(raw);
+    const n = Number(raw);
+    if (
+      NUMBER.test(raw) &&
+      (raw.includes(".") ? Number.isFinite(n) : Number.isSafeInteger(n))
+    )
+      value = n;
     else if (raw === "true" || raw === "false") value = raw === "true";
     else value = raw;
     if (typeof value === "string" && !validLine(value))

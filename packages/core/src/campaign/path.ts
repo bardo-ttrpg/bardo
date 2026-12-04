@@ -1,4 +1,4 @@
-import { C0_OR_DEL, PATH_FORBIDDEN, utf8Length } from "../text.ts";
+import { C0_OR_DEL, PATH_FORBIDDEN } from "../text.ts";
 
 /**
  * The one ownership rule for the table's files: one that does not read is not Bardo's only when
@@ -13,7 +13,6 @@ export const notBardosFileText = (path: string, what: string) =>
 const MAX_NAME_LENGTH = 120;
 export const MAX_PATH_DEPTH = 16;
 const MAX_PATH_LENGTH = 1024;
-export const MAX_FILE_BYTES = 64 * 1024;
 const ALLOWED_EXTENSIONS = [".md", ".txt", ".json", ".yaml", ".yml"];
 
 export class InvalidPath extends Error {
@@ -112,8 +111,6 @@ export const isSafePath = (path: string) => {
     return false;
   }
 };
-
-export const utf8Bytes = utf8Length;
 
 const ID = /^[a-z][a-z0-9_-]{0,63}$/;
 /** An id an entity file may hold when read: an existing claude.md still loads. */

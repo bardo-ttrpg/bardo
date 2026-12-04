@@ -1,6 +1,10 @@
 import { type Sha256, sha256Hex } from "@bardo/core";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { type Journal, type JournalWrite, parseJournal } from "../src/store.ts";
+import {
+  type Journal,
+  type JournalWrite,
+  parseJournal,
+} from "../src/journal.ts";
 
 const event = JSON.stringify({
   v: 1,

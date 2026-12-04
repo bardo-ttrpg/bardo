@@ -1,6 +1,7 @@
 import type { CampaignConfig } from "../campaign/config.ts";
 import { isRefusal, madeIdTaken, type Refusal, refuse } from "../errors.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
+import { undoneSeqs } from "../log/events.ts";
 import type { EngineState } from "../state.ts";
 import {
   type Clue,
@@ -659,9 +660,7 @@ export function lastTouches<
   readonly quest: (id: string) => Touch | null;
   readonly thread: (id: string) => Touch | null;
 } {
-  const undone = new Set(
-    events.flatMap((e) => (e.undoes === null ? [] : [e.undoes])),
-  );
+  const undone = undoneSeqs(events);
   const quests = new Map<string, Touch>();
   const threads = new Map<string, Touch>();
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
