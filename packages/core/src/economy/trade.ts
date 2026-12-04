@@ -422,7 +422,7 @@ export function decideTrade(
   const here = placeOf(who, standing);
   const marketId = input.at ?? here;
   const place = marketId === null ? undefined : standing.get(marketId);
-  if (input.at !== null && (!place || place.header.kind !== "place"))
+  if (input.at !== null && place?.header.kind !== "place")
     return refuse("UNKNOWN_ENTITY", `No place has the id “${input.at}”.`);
   if (input.at !== null && input.at !== here)
     return refuse(

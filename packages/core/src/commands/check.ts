@@ -435,12 +435,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
     // only open facts decide what someone follows: a secret one is ignored, and a party
     // character's is no GM secret (set refuses one), so one written by hand is noted
     const tongueSecrets = Object.keys(h.secret).filter(decidesFollowing);
-    if (
-      input.gm &&
-      config !== null &&
-      config.party.includes(h.id) &&
-      tongueSecrets.length > 0
-    )
+    if (input.gm && config?.party.includes(h.id) && tongueSecrets.length > 0)
       warn(
         "SECRET_TONGUE",
         `A party character holds ${tongueSecrets.join(", ")} as a secret: only open facts decide what someone follows, so it is ignored; what a party character follows is the party's to know. Make it an open fact (bardo set ${h.id} --reveal ${tongueSecrets[0]}) or remove it.`,
