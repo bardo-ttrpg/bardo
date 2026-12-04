@@ -312,21 +312,24 @@ export function undoTarget(events: readonly EventLine[]): EventLine | null {
 }
 
 /**
- * Whether the file at `path` is Bardo's, by Bardo's own record: the last event that wrote it left
- * it there. Recording a file it found (the first event's baseline, check --accept) writes nothing,
- * so an older campaign's own notes are never Bardo's; a file Bardo wrote stays Bardo's whatever a
- * hand edit did to it (review m12-fixes-2 P2-1).
+ * The files that are Bardo's, by Bardo's own record: the last event that wrote each left it there.
+ * Recording a file it found (the first event's baseline, check --accept) writes nothing, so an
+ * older campaign's own notes are never Bardo's; a file Bardo wrote stays Bardo's whatever a hand
+ * edit did to it (review m12-fixes-2 P2-1). One pass over the log for every file at once.
  */
-export function bardoWrote(
-  events: readonly EventLine[],
-  path: string,
-): boolean {
-  let wrote = false;
+export function bardoWritten(events: readonly EventLine[]): Set<string> {
+  const wrote = new Set<string>();
   for (const e of [...events].sort((a, b) => a.seq - b.seq))
     for (const f of e.files)
-      if (f.path === path && f.before !== f.after) wrote = f.after !== null;
+      if (f.before !== f.after)
+        if (f.after === null) wrote.delete(f.path);
+        else wrote.add(f.path);
   return wrote;
 }
+
+/** Whether the file at `path` is Bardo's (bardoWritten). */
+export const bardoWrote = (events: readonly EventLine[], path: string) =>
+  bardoWritten(events).has(path);
 
 /** What every file written by Bardo should hash to now, from the event log. */
 export function expectedHashes(
