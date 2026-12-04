@@ -99,6 +99,27 @@ describe("a command's reads", () => {
   });
 });
 
+describe("a store's re-reads", () => {
+  it("see a file changed to other bytes of the same length, and back", async () => {
+    const dir = campaign();
+    const at = join(dir, "notes.md");
+    const reads: string[] = [];
+    await run(
+      openStore(dir).pipe(
+        Effect.flatMap((s) =>
+          Effect.gen(function* () {
+            for (const text of ["first", "other", "first", "first"]) {
+              writeFileSync(at, text);
+              reads.push(String(yield* s.readRaw("notes.md")));
+            }
+          }),
+        ),
+      ),
+    );
+    expect(reads).toEqual(["first", "other", "first", "first"]);
+  });
+});
+
 describe("the process's parse cache", () => {
   it("keeps at most its files and characters, dropping the least recently used", () => {
     const kept = keeper({ files: 3, chars: 10 });

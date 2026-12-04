@@ -8,8 +8,6 @@ export const sessionPath = (today: string) => `sessions/${today}.md`;
 export const sessionPartPath = (today: string, part: number) =>
   part <= 1 ? sessionPath(today) : `sessions/${today}-${part}.md`;
 export const SESSION_PART_BYTES = 1024 * 1024;
-/** The most one part may hold, under the 16 MB its readers take: a write past it is refused. */
-export const MAX_SESSION_LOG_BYTES = 8 * 1024 * 1024;
 
 const GM_HEADING = "## GM only";
 

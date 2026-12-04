@@ -31,14 +31,13 @@ import {
   openSummary,
 } from "../log/factChanges.ts";
 import { eventSpecOf } from "../log/registry.ts";
-import { PROGRESS_KEY } from "../story/clocks.ts";
+import { PROGRESS_KEY, tickChange, tickedOf } from "../story/clocks.ts";
 import { utf8Length } from "../text.ts";
 import type { CalendarDef } from "../time/calendar.ts";
 import { type Lens, MIN_REDACTED, secretFit } from "../views/lens.ts";
 import { carrierOf, presentAt } from "../world/perception.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 import { parseAssignments } from "./add.ts";
-import { tickChange, tickedOf } from "./clock.ts";
 import {
   type FileWrite,
   type Noop,

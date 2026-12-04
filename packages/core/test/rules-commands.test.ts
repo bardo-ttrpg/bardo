@@ -1,6 +1,7 @@
 // rules add|approve and roll --check, decided in core (no files).
 import { describe, expect, it } from "vitest";
-import { type Plan, validateWrite } from "../src/commands/plan.ts";
+import { validateWrite } from "../src/campaign/fileKinds.ts";
+import type { Plan } from "../src/commands/plan.ts";
 import { decideRoll, type RuleLookup } from "../src/commands/roll.ts";
 import {
   decideRulesAdd,

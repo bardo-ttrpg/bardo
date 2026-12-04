@@ -1,4 +1,3 @@
-import { MAX_SESSION_LOG_BYTES } from "../commands/session.ts";
 import {
   EntityFileError,
   kindForFolder,
@@ -84,6 +83,9 @@ import {
 } from "../world/worldFiles.ts";
 import { parseConfig } from "./config.ts";
 import { isForeignFile, isSafePath, isValidId } from "./path.ts";
+
+/** The most one part may hold, under the 16 MB its readers take: a write past it is refused. */
+export const MAX_SESSION_LOG_BYTES = 8 * 1024 * 1024;
 
 const MB = 1024 * 1024;
 
@@ -511,3 +513,16 @@ export const fileKindOf = (path: string): FileKind | null =>
 /** A file name Bardo manages, read or written: an old campaign's npcs/claude.md is one. */
 export const isManagedPath = (path: string): boolean =>
   isSafePath(path) && FILE_KINDS.some((k) => k.writable(path));
+
+/**
+ * Whether Bardo can read back a file a command is about to write, with the same parser every
+ * later command uses. Null when it can (or the file has no parser, like a session log); a
+ * refusal otherwise: the cap code when a cap is passed, BAD_INPUT for anything else.
+ */
+export function validateWrite(
+  path: string,
+  content: string | null,
+): Refusal | null {
+  if (content === null) return null;
+  return fileKindOf(path)?.validate?.(path, content) ?? null;
+}

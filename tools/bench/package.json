@@ -1,0 +1,13 @@
+{
+  "name": "@bardo/bench",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Times the published bardo bin on campaigns of growing size. Unpublished.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2"
+  }
+}

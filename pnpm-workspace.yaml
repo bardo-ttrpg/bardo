@@ -4,7 +4,17 @@ packages:
 # New dependency versions must be at least three days old before they can be resolved
 # (supply-chain guard). A frozen-lockfile install resolves nothing and is unaffected.
 minimumReleaseAge: 4320
-# Patched transitive dev-only dependencies of @stryker-mutator/core (pnpm audit advisories).
+# Patched transitive dev-only dependencies (pnpm audit advisories): qs and minimatch of
+# @stryker-mutator/core; cross-spawn of Stryker's execa and of the MCP SDK's client (not bundled
+# into bardo-mcp); tmp of @anthropic-ai/mcpb's interactive prompts (never run by pack:mcpb).
 overrides:
   qs: 6.17.1
   minimatch: 11.0.9
+  cross-spawn: 7.1.2
+  tmp: 0.2.7
+# zod 3 inside @anthropic-ai/mcpb (dev only): it validates our own manifest.json when pack:mcpb
+# builds bardo.mcpb, never outside input, and zod 3 has no patched release. The server bundles
+# zod 4 (packages/mcp, patched).
+auditConfig:
+  ignoreGhsas:
+    - GHSA-mrhx-c7xc-m3w5

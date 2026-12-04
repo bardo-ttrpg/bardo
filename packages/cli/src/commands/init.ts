@@ -82,12 +82,25 @@ export const init = Command.make(
             "CAMPAIGN_EXISTS",
             `${dir} already holds bardo.json.`,
           );
-        if (
-          !input.here &&
-          (yield* fs
-            .readDirectory(dir)
-            .pipe(Effect.orElseSucceed((): string[] => []))).length > 0
-        )
+        const found = yield* fs
+          .stat(dir)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (found !== null && found.type !== "Directory")
+          return yield* bardoError(
+            "USAGE",
+            `${dir} is a file, and bardo init makes a campaign in a folder. Nothing was created.`,
+            "Name a new folder: bardo init <dir>.",
+          );
+        const held = yield* fs
+          .readDirectory(dir)
+          .pipe(Effect.orElseSucceed((): string[] => []));
+        if (!input.here && held.includes(".bardo"))
+          return yield* bardoError(
+            "USAGE",
+            `${dir} holds a campaign whose bardo init stopped part-way: it has no bardo.json yet. Nothing was changed.`,
+            "Run the same bardo init again with --here to finish it; the files it already wrote are kept.",
+          );
+        if (!input.here && held.length > 0)
           return yield* bardoError(
             "USAGE",
             `${dir} is not empty, and bardo init makes a campaign in a new or empty folder. Nothing was created.`,
@@ -131,6 +144,17 @@ export const init = Command.make(
             .pipe(Effect.mapError((e) => bardoError("INTERNAL", String(e))));
         const store = yield* openStore(dir, storeOptions());
         emission.opened(store);
+        // an init that stopped after writing its journal is finished by the journal, not again
+        yield* store.recover;
+        if (
+          yield* fs
+            .exists(path.join(dir, "bardo.json"))
+            .pipe(Effect.orElseSucceed(() => false))
+        )
+          return yield* bardoError(
+            "CAMPAIGN_EXISTS",
+            `${dir} already holds bardo.json: the bardo init that stopped part-way there is finished now.`,
+          );
         const config = defaultConfig(name);
         const warnings: { code: string; message: string; path?: string }[] = [];
         for (const [file, text] of [

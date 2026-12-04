@@ -143,3 +143,34 @@ jobs:
       - run: pnpm build
       - run: node packages/cli/scripts/standalone.ts
       - run: node packages/cli/scripts/smoke.ts packages/cli/build/standalone/bardo${{ runner.os == 'Windows' && '.exe' || '' }}
+
+  oldest-node:
+    # engines allows any Node 22, but the tests need a recent one: the oldest it allows plays the
+    # bundle and answers as the MCP server, built with the Node the tests run on
+    name: oldest node (22.0.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.0.0
+      - run: echo "OLDEST_NODE=$(node -p process.execPath)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node packages/cli/scripts/smoke.ts "$OLDEST_NODE" packages/cli/dist/bardo.mjs
+      - name: The MCP server answers on the oldest Node
+        run: |
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | timeout 30 "$OLDEST_NODE" packages/mcp/dist/bardo-mcp.mjs > mcp-out.txt
+          grep -q '"name":"campaigns"' mcp-out.txt
