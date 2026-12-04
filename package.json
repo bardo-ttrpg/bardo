@@ -19,7 +19,8 @@
     "gen:example": "pnpm build && node tools/build-example.ts",
     "playtest": "pnpm build && node tools/playtest/src/main.ts",
     "playtest:quick": "pnpm playtest --matrix --scripts core-10 --turns 3 --runs 1",
-    "playtest:full": "pnpm playtest --matrix --runs 2"
+    "playtest:full": "pnpm playtest --matrix --runs 2",
+    "bench": "pnpm build && node tools/bench/src/main.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
