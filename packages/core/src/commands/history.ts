@@ -1,15 +1,9 @@
-import type { Warning } from "../errors.ts";
 import { type FightLog, fightLog, viewCount } from "../fight/viewCount.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import {
-  type DiceLine,
   type EventLine,
   type RollLine,
-  rerollBetween,
-  rerollsOf,
   type ShownSides,
-  undoneSeqs,
-  voidedRolls,
 } from "../log/events.ts";
 import { rollPerceives, SOMEONE } from "../log/perceived.ts";
 import { eventSpecOf } from "../log/registry.ts";
