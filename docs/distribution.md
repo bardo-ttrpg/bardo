@@ -45,3 +45,4 @@ Checked on 2026-12-04. "Owner" means the owner of the account the listing needs;
 
 - **ChatGPT on the web, as an app.** It needs a public HTTPS server that holds every player's campaigns: hosting and storage Bardo does not run.
 - **Paid placements** (such as mcp.so's $39 paid listing): never.
+- **The MCP server inside the Claude plugin** (decided 2026-12-04, for now). Claude Code already plays through the `bardo` command and the skill, and Claude Desktop has `bardo.mcpb`. A bundled server would only add Cowork sessions on the player's computer, would need Node.js there, and its pinned `npx` command is held for review.
