@@ -1,5 +1,5 @@
 import type { CampaignConfig } from "../campaign/config.ts";
-import { type Ticked, tickClocks } from "../commands/clock.ts";
+import { tickClocks } from "../commands/clock.ts";
 import type { FileWrite, RollDraft } from "../commands/plan.ts";
 import { knowledgeWrite } from "../commands/record.ts";
 import { appendSessionLines, sessionPath } from "../commands/session.ts";
@@ -26,7 +26,7 @@ import {
   MAX_CLOCK_MINUTES,
   MAX_PENDING,
 } from "../state.ts";
-import type { ProgressClock } from "../story/clocks.ts";
+import type { ProgressClock, Ticked } from "../story/clocks.ts";
 import type { CommitContext, Entity, Knowledge } from "../world.ts";
 
 /**
