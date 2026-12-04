@@ -230,10 +230,25 @@ type Bounded =
   | { readonly kind: "absent" }
   | { readonly kind: "not-file" };
 
+/**
+ * realpath, waiting out a file whose delete is pending: Windows answers EPERM or EBADF for it until
+ * the deleting process closes its handle (a lock another command is releasing), then ENOENT.
+ */
+function realpathSettled(abs: string): string {
+  for (let tries = 0; ; tries++)
+    try {
+      return realpathSync.native(abs);
+    } catch (e) {
+      if (tries >= 20 || (errno(e) !== "EPERM" && errno(e) !== "EBADF"))
+        throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+}
+
 /** The path with every link resolved, or null when nothing is there (a dangling link included). */
 export function resolved(abs: string): string | null {
   try {
-    return realpathSync.native(abs);
+    return realpathSettled(abs);
   } catch (e) {
     if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return null;
     throw e;
@@ -243,7 +258,7 @@ export function resolved(abs: string): string | null {
 /** Where a path leads, or why it leads nowhere: nothing is there (ENOENT), or it cannot be resolved. */
 export function realPathOf(abs: string): string | "missing" | "unresolved" {
   try {
-    return realpathSync.native(abs);
+    return realpathSettled(abs);
   } catch (e) {
     return errno(e) === "ENOENT" ? "missing" : "unresolved";
   }

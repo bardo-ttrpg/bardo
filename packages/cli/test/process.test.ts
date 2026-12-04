@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -213,6 +214,38 @@ describe("lock", () => {
     expect(lines(join(dir, ".bardo/dice.jsonl"))).toHaveLength(1);
     expect(existsSync(join(dir, ".bardo/lock"))).toBe(true);
   });
+  // Windows answers EPERM, not ENOENT, for a lock another command is deleting: that was read as
+  // a link leading outside, and the command refused with BAD_FILE (CI on main, run 47246691166)
+  const eperm = new URL("./fixtures/realpath-eperm.mjs", import.meta.url).href;
+  it("takes the lock when the lock file cannot be resolved because it is being deleted", async () => {
+    const dir = campaign();
+    const r = await bardoBinAsync(
+      dir,
+      ["roll", "1d6", "--reason", "pending delete", "--json"],
+      { BARDO_EPERM_TARGET: "/.bardo/lock", BARDO_EPERM_TIMES: "3" },
+      ["--import", eperm],
+    );
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    expect(lines(join(dir, ".bardo/dice.jsonl"))).toHaveLength(1);
+  });
+  it.skipIf(process.platform === "win32")(
+    "still refuses a lock that is a link leading outside when it cannot be resolved",
+    async () => {
+      const dir = campaign();
+      const out = join(dir, "..", "outside-lock");
+      writeFileSync(out, "");
+      mkdirSync(join(dir, ".bardo"), { recursive: true });
+      symlinkSync(out, join(dir, ".bardo/lock"));
+      const r = await bardoBinAsync(
+        dir,
+        ["roll", "1d6", "--reason", "linked", "--json"],
+        { BARDO_EPERM_TARGET: "/.bardo/lock" },
+        ["--import", eperm],
+      );
+      expect(r.json).toMatchObject({ ok: false, error: { code: "BAD_FILE" } });
+      expect(readFileSync(out, "utf8")).toBe("");
+    },
+  );
   it("takes over another host's lock only after 10 minutes, with a warning", () => {
     const dir = campaign();
     expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);

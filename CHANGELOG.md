@@ -6,6 +6,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **Concurrent commands on Windows.** When one `bardo` command released the campaign lock while another was taking it, the other could stop with "`.bardo/lock` leads outside the campaign through a symbolic link" (or lose the lock it had just taken): Windows reports a file whose delete is still pending as a permission error, not as missing. Bardo now waits for the delete to finish.
 - **The Homebrew formula's checksum after a release.** The workflow that points the Homebrew tap at a new version hashed nothing when npm was slow to serve the new tarball, so 1.1.0's formula first had the checksum of an empty file and `brew install` refused it (fixed in the tap within the hour). It now waits up to 10 minutes for the whole tarball and stops if it cannot get it.
 
 ## [1.1.0] – 2026-12-03
