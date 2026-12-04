@@ -1,9 +1,16 @@
 // Bardo as an MCP server: two tools over the real `bardo` CLI, which runs as a child process for
 // each command, so the server holds no game logic and every rule the CLI keeps still holds.
-import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { type ExecFileException, execFile } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { validCampaignName } from "@bardo/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { coreHardRules, role } from "../../cli/src/templates/guide.ts";
@@ -48,6 +55,43 @@ interface Ran {
   readonly stderr: string;
 }
 
+const TIMEOUT_MS = 60_000;
+const MAX_OUTPUT = 16 * 1024 * 1024;
+
+/**
+ * What a call answers for a finished bardo process. A process stopped by the server (too slow,
+ * or too much output) may have saved its change before it stopped, so the answer says to look
+ * before running it again; no answer repeats the command line, which holds the campaign's path.
+ */
+export const ranOf = (
+  error: ExecFileException | null,
+  stdout: string,
+  stderr: string,
+): Ran => {
+  if (error === null) return { code: 0, stdout, stderr };
+  const stopped =
+    error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
+      ? `its output passed ${MAX_OUTPUT / 1024 / 1024} MB`
+      : error.killed === true || typeof error.signal === "string"
+        ? `it ran past ${TIMEOUT_MS / 1000} s`
+        : null;
+  if (stopped !== null)
+    return {
+      code: 1,
+      stdout,
+      stderr: `${stderr}\nThe server stopped this bardo command: ${stopped}. It may have been recorded before it stopped: run bardo history to see, before you run it again.`,
+    };
+  return {
+    code: typeof error.code === "number" ? error.code : 1,
+    stdout,
+    // with --json, a refused command answers on stdout alone
+    stderr:
+      stderr !== "" || stdout !== ""
+        ? stderr
+        : `The bardo command could not run${typeof error.code === "string" ? ` (${error.code})` : ""}.`,
+  };
+};
+
 const run = (args: readonly string[], cwd: string) =>
   new Promise<Ran>((resolve) => {
     // BARDO_CAMPAIGN would name another campaign than the one the call names
@@ -58,23 +102,45 @@ const run = (args: readonly string[], cwd: string) =>
       {
         cwd,
         env,
-        timeout: 60_000,
-        maxBuffer: 16 * 1024 * 1024,
+        timeout: TIMEOUT_MS,
+        maxBuffer: MAX_OUTPUT,
         windowsHide: true,
       },
-      (error, stdout, stderr) =>
-        resolve({
-          code:
-            error === null
-              ? 0
-              : typeof error.code === "number"
-                ? error.code
-                : 1,
-          stdout,
-          stderr: error !== null && stderr === "" ? error.message : stderr,
-        }),
+      (error, stdout, stderr) => resolve(ranOf(error, stdout, stderr)),
     );
   });
+
+/**
+ * The campaigns in `root`: each folder a call can name that holds a bardo.json (a linked folder
+ * too), with the campaign's name, or its folder's where bardo.json gives no name Bardo accepts.
+ * Only a plain file of up to 1 MiB is read, so a pipe or a huge file never holds the server up.
+ */
+export const campaignsIn = (root: string) =>
+  existsSync(root)
+    ? readdirSync(root).flatMap((folder) => {
+        const dir = campaignDir(root, folder);
+        if (dir === null) return [];
+        const file = join(dir, "bardo.json");
+        let info: ReturnType<typeof statSync>;
+        try {
+          if (!statSync(dir).isDirectory()) return [];
+          info = statSync(file);
+        } catch {
+          return []; // no bardo.json, a broken link, a folder it may not read
+        }
+        let name = folder;
+        if (info.isFile() && info.size <= 1024 * 1024)
+          try {
+            const n = JSON.parse(
+              readFileSync(file, "utf8").replace(/^\uFEFF/, ""),
+            ).name;
+            if (typeof n === "string" && validCampaignName(n)) name = n;
+          } catch {
+            // a bardo.json Bardo cannot read is listed by its folder; bardo check names the fault
+          }
+        return [{ folder, name }];
+      })
+    : [];
 
 const text = (t: string, isError = false) => ({
   content: [{ type: "text" as const, text: t }],
@@ -98,21 +164,9 @@ export function bardoServer(root: string, version: string) {
       annotations: { readOnlyHint: true },
     },
     async () => {
-      const found = existsSync(root)
-        ? readdirSync(root, { withFileTypes: true }).flatMap((d) => {
-            if (!d.isDirectory()) return [];
-            const file = join(root, d.name, "bardo.json");
-            if (!existsSync(file)) return [];
-            let name = d.name;
-            try {
-              const n = JSON.parse(readFileSync(file, "utf8")).name;
-              if (typeof n === "string") name = n;
-            } catch {
-              // a bardo.json Bardo cannot read is listed by its folder; bardo check names the fault
-            }
-            return [`- \`${d.name}\`: ${name}`];
-          })
-        : [];
+      const found = campaignsIn(root).map(
+        (c) => `- \`${c.folder}\`: ${c.name}`,
+      );
       return text(
         found.length
           ? `Campaigns in ${root}:\n${found.join("\n")}`
