@@ -76,6 +76,18 @@ describe("the agent plugin manifests", () => {
     expect(gemini).not.toHaveProperty("contextFileName");
     expect(existsSync(new URL("GEMINI.md", ROOT))).toBe(false);
   });
+  // directories such as Serverdex quote the README's opening: a version there goes stale at the
+  // next release
+  it("the README names no version of Bardo, so it cannot go stale", () => {
+    const readme = readFileSync(new URL("README.md", ROOT), "utf8");
+    expect(readme).not.toMatch(/\bversion \d+\.\d+/i);
+    // the version alone, not inside another number ("Claude Code 2.1.275" holds "2.1.2")
+    expect(readme).not.toMatch(
+      new RegExp(
+        `(?<![\\d.])${String(VERSION).replaceAll(".", "\\.")}(?!\\.?\\d)`,
+      ),
+    );
+  });
   it("the README gives the install line for each agent", () => {
     const readme = readFileSync(new URL("README.md", ROOT), "utf8");
     for (const line of [
