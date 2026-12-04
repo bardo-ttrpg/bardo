@@ -22,4 +22,11 @@ describe("Dependabot", () => {
       ecosystems.map(() => minutes),
     );
   });
+  it("never proposes a new major of @types/node, which would type APIs the oldest Node lacks", () => {
+    const config = read("../../../.github/dependabot.yml");
+    const npm = config.split("- package-ecosystem: ")[1] ?? "";
+    expect(npm).toMatch(
+      /ignore:\n\s+- dependency-name: "@types\/node"\n\s+update-types: \["version-update:semver-major"\]/,
+    );
+  });
 });
