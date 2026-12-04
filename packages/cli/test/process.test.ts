@@ -66,13 +66,16 @@ describe("concurrency", () => {
       const dir = campaign();
       const runs = await Promise.all(
         Array.from({ length: 8 }, (_, i) =>
-          bardoBinAsync(dir, [
-            "roll",
-            "1d20",
-            "--reason",
-            `race ${i}`,
-            "--json",
-          ]),
+          bardoBinAsync(
+            dir,
+            ["roll", "1d20", "--reason", `race ${i}`, "--json"],
+            {
+              // eight in a queue for one lock can pass the 5 s wait on a slow runner: this tests
+              // that no line is lost, not how long the last one waits
+              BARDO_TESTING: "1",
+              BARDO_LOCK_WAIT_MS: "30000",
+            },
+          ),
         ),
       );
       for (const r of runs) expect(r.code, r.stderr + r.stdout).toBe(0);
