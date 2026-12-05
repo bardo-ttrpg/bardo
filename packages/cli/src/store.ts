@@ -1153,6 +1153,17 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (!add.length) return;
         yield* mustContain(rel);
         yield* ensureDir(rel);
+        // a torn last line that begins the first line to add is that line, cut off by a crash
+        // while it was written: put the whole line in its place (#73)
+        const torn = text.slice(text.lastIndexOf("\n") + 1);
+        if (torn !== "" && add[0]?.startsWith(torn)) {
+          forget(rel);
+          return yield* writeAtomic(
+            rel,
+            text.slice(0, text.length - torn.length) +
+              add.map((l) => `${l}\n`).join(""),
+          );
+        }
         const prefix = text !== "" && !text.endsWith("\n") ? "\n" : "";
         forget(rel);
         const refused = yield* Effect.try({
@@ -1539,6 +1550,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           const j = yield* pendingJournal;
           if (!j) return false;
           yield* ownFilesSound;
+          yield* logsSound(j);
           yield* recoverJournal(j, token);
           return true;
         }),
@@ -1563,6 +1575,30 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }
       return out;
     });
+    /**
+     * Refuses to write while a log holds a line that does not parse: a line appended after it
+     * would bury it, and check --fix repairs only a torn last line (#73). A torn last line that
+     * begins the pending journal's own line is that line, which recovery puts back (appendNew).
+     */
+    const logsSound = (j: Journal | null) =>
+      Effect.gen(function* () {
+        for (const d of yield* logDamage) {
+          const torn = d.text.slice(d.text.lastIndexOf("\n") + 1);
+          const next =
+            j === null ? undefined : d.path === EVENTS ? j.event : j.dice[0];
+          if (torn !== "" && next !== undefined && next.startsWith(torn))
+            continue;
+          return yield* bardoError(
+            "BAD_CAMPAIGN",
+            d.repair.ok
+              ? `${d.path} ends with a torn line (line ${d.repair.line}): a command stopped while writing it. Nothing was changed.`
+              : `${d.path} line ${d.repair.line} does not parse, and lines added after it would bury it. Nothing was changed.`,
+            d.repair.ok
+              ? "Run bardo check --fix to repair it, then run the command again."
+              : "Fix or remove that line by hand (keep a copy), then run bardo check.",
+          );
+        }
+      });
     const repairLogs = (token: string) =>
       Effect.gen(function* () {
         const damage = yield* logDamage;
@@ -2112,7 +2148,12 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           Effect.gen(function* () {
             yield* ownFilesSound;
             const leftover = yield* pendingJournal;
-            if (leftover) yield* recoverJournal(leftover, token);
+            if (leftover) {
+              yield* logsSound(leftover);
+              yield* recoverJournal(leftover, token);
+            }
+            // check --fix repairs a torn line here (prepare); every other command refuses
+            if (prepare === nothingFirst) yield* logsSound(null);
             for (const [rel, seen] of reads)
               if ((yield* readRaw(rel)) !== seen) return yield* stale(rel);
             for (const [rel, seen] of seenEntities)
