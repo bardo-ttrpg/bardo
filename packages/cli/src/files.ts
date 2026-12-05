@@ -246,10 +246,37 @@ function settled<T>(op: () => T): T {
     }
 }
 
+/**
+ * Whether Windows resolved a path into the volume's `$Extend\$Deleted` folder: with POSIX delete
+ * semantics, a file another process deletes or replaces (a rename over it) is moved there until
+ * its last handle closes, and a name resolved through it reads as that folder for an instant (the
+ * lock, under concurrent commands: PR #93's Windows CI).
+ */
+export const beingDeleted = (real: string, platform = process.platform) =>
+  platform === "win32" && /[\\/]\$Extend[\\/]\$Deleted[\\/]/i.test(real);
+
+/**
+ * The real path, resolved again while Windows reports it in `$Extend\$Deleted`: by then the name
+ * is gone (ENOENT) or leads to the file that replaced it. One that still reads there after the
+ * tries is returned as it is, so a folder planted under that name stays outside the campaign
+ * (PR #94 review).
+ */
+export function realOf(
+  abs: string,
+  resolve: (p: string) => string = realpathSync.native,
+  platform = process.platform,
+): string {
+  for (let tries = 0; ; tries++) {
+    const real = settled(() => resolve(abs));
+    if (!beingDeleted(real, platform) || tries >= 20) return real;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  }
+}
+
 /** The path with every link resolved, or null when nothing is there (a dangling link included). */
 export function resolved(abs: string): string | null {
   try {
-    return settled(() => realpathSync.native(abs));
+    return realOf(abs);
   } catch (e) {
     if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return null;
     throw e;
@@ -259,7 +286,7 @@ export function resolved(abs: string): string | null {
 /** Where a path leads, or why it leads nowhere: nothing is there (ENOENT), or it cannot be resolved. */
 export function realPathOf(abs: string): string | "missing" | "unresolved" {
   try {
-    return settled(() => realpathSync.native(abs));
+    return realOf(abs);
   } catch (e) {
     return errno(e) === "ENOENT" ? "missing" : "unresolved";
   }
