@@ -22,6 +22,8 @@ import pkg from "../package.json" with { type: "json" };
 import {
   campaignDir,
   GUIDE_HERE,
+  HAND_EDIT_HERE,
+  inTurn,
   KILL_AFTER_MS,
   MAX_OUTPUT,
   run,
@@ -218,6 +220,122 @@ setInterval(() => undefined, 1000);
       expect(w.isError, args.join(" ")).toBe(true);
       expect(w.text).toMatch(/--write writes into a campaign/);
     }
+  });
+  // #72: an answer that asks for a hand edit says what the model can do instead here
+  it("adds what to do to a refusal that asks for a hand edit, which the model cannot make here", async () => {
+    const made = await call({
+      campaign: "torn",
+      args: ["init", "--name", "T"],
+    });
+    expect(made.isError, made.text).toBe(false);
+    writeFileSync(
+      join(root, "torn", "npcs", "mara.md"),
+      "---\nbardo: npc\nid: mara\nname: [\n---\n",
+    );
+    const r = await call({ campaign: "torn", args: ["scene"] });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("Fix it by hand");
+    expect(r.text.endsWith(HAND_EDIT_HERE)).toBe(true);
+    expect(HAND_EDIT_HERE).toMatch(/ask the player/);
+    // JSON stays JSON; a refusal that asks for no hand edit gets no note
+    const j = await call({ campaign: "torn", args: ["--json", "scene"] });
+    expect(JSON.parse(j.text)).toMatchObject({ error: { code: "BAD_FILE" } });
+    const other = await call({ campaign: "ash-road", args: ["show", "x"] });
+    expect(other.isError).toBe(true);
+    expect(other.text).not.toContain(HAND_EDIT_HERE.trim());
+    rmSync(join(root, "torn"), { recursive: true, force: true });
+  });
+  // #72: parallel calls on one campaign raced, and all but one got STALE
+  it(
+    "runs parallel calls on one campaign in turn, so each one is recorded",
+    async () => {
+      const added = await Promise.all(
+        Array.from({ length: 6 }, (_, i) =>
+          call({
+            campaign: "ash-road",
+            args: ["add", "npc", `Twin ${i}`, "--text", "A twin."],
+          }),
+        ),
+      );
+      for (const r of added) expect(r.isError, r.text).toBe(false);
+      expect(readdirSync(join(root, "ash-road", "npcs"))).toEqual(
+        expect.arrayContaining(
+          Array.from({ length: 6 }, (_, i) => `twin-${i}.md`),
+        ),
+      );
+    },
+    60_000 * SLOW,
+  );
+  it("runs calls on one campaign in turn and on two campaigns at once", async () => {
+    const started: string[] = [];
+    let open = () => {};
+    const gate = new Promise<void>((r) => {
+      open = r;
+    });
+    const job = (name: string) => async () => {
+      started.push(name);
+      await gate;
+      return name;
+    };
+    const first = inTurn("turns-a", job("a1"));
+    const second = inTurn("turns-a", job("a2"));
+    const other = inTurn("turns-b", job("b1"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(started).toEqual(["a1", "b1"]);
+    open();
+    expect(await Promise.all([first, second, other])).toEqual([
+      "a1",
+      "a2",
+      "b1",
+    ]);
+    expect(started).toEqual(["a1", "b1", "a2"]);
+    // a job that fails does not hold up the next one
+    await expect(
+      inTurn("turns-a", () => Promise.reject(new Error("x"))),
+    ).rejects.toThrow("x");
+    expect(await inTurn("turns-a", async () => "after")).toBe("after");
+  });
+  // #72: a campaign name is the player's words, never Markdown in the list
+  it("lists a campaign name with Markdown in it as plain text", async () => {
+    const made = await call({
+      campaign: "ticks",
+      args: ["init", "--name", "Tick `x` *bold* [l](u)"],
+    });
+    expect(made.isError, made.text).toBe(false);
+    const list = (await client.callTool({
+      name: "campaigns",
+      arguments: {},
+    })) as { content: { text: string }[] };
+    expect(list.content[0]?.text).toContain(
+      "- `ticks`: Tick \\`x\\` \\*bold\\* \\[l\\](u)",
+    );
+    rmSync(join(root, "ticks"), { recursive: true, force: true });
+  });
+  // #72: a call that asked for JSON gets the server's own refusals in the CLI's shape
+  it("refuses in JSON when the call asked for JSON", async () => {
+    for (const [campaign, args, code] of [
+      ["ash-road", ["--json", "scene", "--campaign", home], "USAGE"],
+      ["ash-road", ["--json", "--log-level", "x", "scene"], "USAGE"],
+      [undefined, ["scene", "--json"], "USAGE"],
+      ["../out", ["scene", "--json=true"], "USAGE"],
+      ["r", ["init", "--json", "--here"], "USAGE"],
+      ["nowhere-yet", ["scene", "--json"], "NO_CAMPAIGN"],
+    ] as const) {
+      const r = await call({
+        ...(campaign === undefined ? {} : { campaign }),
+        args: [...args],
+      });
+      expect(r.isError, args.join(" ")).toBe(true);
+      const j = JSON.parse(r.text);
+      expect(j, args.join(" ")).toMatchObject({
+        ok: false,
+        error: { code, message: expect.any(String) },
+      });
+      expect(Object.keys(j.error).sort()).toEqual(["code", "hint", "message"]);
+    }
+    // without --json, the same refusal is text
+    const t = await call({ campaign: "nowhere-yet", args: ["scene"] });
+    expect(t.text).toMatch(/^No campaign is in the folder/);
   });
   it("will not run without a campaign when one lies above its temporary folder", async () => {
     // a shared /tmp another user can write to, or a TMPDIR inside a campaign (PR #79 review)
