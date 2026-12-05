@@ -258,7 +258,7 @@ export function bardoServer(root: string, version: string) {
             "Name the campaign's folder as `campaign` (call `campaigns` to list them).",
             true,
           );
-        if (args.includes("--write"))
+        if (args.some((a) => a === "--write" || a.startsWith("--write=")))
           return text(
             "Name the campaign's folder as `campaign`: --write writes into a campaign.",
             true,

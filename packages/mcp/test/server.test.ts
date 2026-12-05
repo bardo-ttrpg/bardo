@@ -135,9 +135,15 @@ describe("the Bardo MCP server", () => {
   it("runs help and the version alone without a campaign, and refuses --write", async () => {
     for (const args of [["-h"], ["-v"], ["--json", "--version"]])
       expect((await call({ args })).isError, args.join(" ")).toBe(false);
-    const w = await call({ args: ["guide", "--write"] });
-    expect(w.isError).toBe(true);
-    expect(w.text).toMatch(/--write writes into a campaign/);
+    for (const args of [
+      ["guide", "--write"],
+      ["guide", "--write=true"],
+      ["guide", "--write=yes", "--force"],
+    ]) {
+      const w = await call({ args });
+      expect(w.isError, args.join(" ")).toBe(true);
+      expect(w.text).toMatch(/--write writes into a campaign/);
+    }
   });
   it("will not run without a campaign when one lies above its temporary folder", async () => {
     // a shared /tmp another user can write to, or a TMPDIR inside a campaign (PR #79 review)
