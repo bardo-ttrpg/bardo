@@ -12,6 +12,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **The MCP server says why a command stopped.** A command the system stopped (killed for memory, or a crash) was reported as having run past the server's time limit; it now names the signal ("was stopped (SIGKILL)"). Both still say to run `bardo history` before running it again.
 - **A place's conditions show in the scene.** `bardo condition <place> add flooded` was in the place file but in no scene; the scene now shows them (`Conditions: flooded (3d left)`), as the party knows them.
 - **`bardo route` says when a route is only off the party's map.** It plans over the party's map, so "No route … in 12 legs or fewer" read as if none existed while `travel` then went there; it now adds "on the party's map", with a hint that travel may find one.
 - **`bardo discover` no longer writes one sentence twice.** A hidden way to a secret place taught two claims with the same text; the place's now reads "Cave is a secret place."
