@@ -1,7 +1,8 @@
-// Loaded with `node --import` by a process test: realpath, stat and open (BARDO_EPERM_CALLS, a
-// comma-separated list; realpath when unset) throw EPERM for a path ending with
-// BARDO_EPERM_TARGET, as Windows does for a file another process is deleting (its
-// delete is pending until every handle to it closes). BARDO_EPERM_TIMES limits how many times
+// Loaded with `node --import` by a process test: realpath, stat, open and link (BARDO_EPERM_CALLS,
+// a comma-separated list; realpath when unset) throw EPERM for a path ending with
+// BARDO_EPERM_TARGET (link: for the new name), as Windows does for a file another process is
+// deleting (its delete is pending until every handle to it closes), and Linux for a link on a
+// file system without hard links (FAT). BARDO_EPERM_TIMES limits how many times
 // (the delete ends); unset, it never ends.
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -33,6 +34,14 @@ for (const call of ["stat", "open"].filter((c) => calls.includes(c))) {
   fs[`${call}Sync`] = (target, ...rest) => {
     if (pending(target)) throw eperm(call, target);
     return real(target, ...rest);
+  };
+}
+if (calls.includes("link")) {
+  const real = fs.link;
+  fs.link = (existing, target, callback) => {
+    if (pending(target))
+      return process.nextTick(callback, eperm("link", target));
+    return real(existing, target, callback);
   };
 }
 syncBuiltinESMExports();

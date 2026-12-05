@@ -1,4 +1,5 @@
 // Real processes: the lock, the journal and the logs must hold up when commands race or die.
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -12,6 +13,7 @@ import {
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { startOf as readStart } from "../src/store.ts";
 import {
   bardoBin,
   bardoBinAsync,
@@ -218,17 +220,26 @@ describe("lock", () => {
     expect(existsSync(join(dir, ".bardo/lock"))).toBe(true);
   });
   // A SIGKILLed command's PID can be handed to another process: the lock's start time tells them
-  // apart, where Linux gives it (/proc/<pid>/stat, field 22).
-  const startOf = (pid: number) => {
+  // apart, where Linux (/proc/<pid>/stat, field 22) and macOS (ps -o lstart=) give it.
+  const startOf = (pid: number): number | string => {
+    if (process.platform === "darwin")
+      return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+        encoding: "utf8",
+        env: { ...process.env, LC_ALL: "C", TZ: "UTC0" },
+      })
+        .trim()
+        .replace(/\s+/g, " ");
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
     return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
   };
-  it.skipIf(process.platform !== "linux")(
+  const startsKnown =
+    process.platform === "linux" || process.platform === "darwin";
+  it.skipIf(!startsKnown)(
     "takes over a lock whose PID now belongs to a later process, and keeps one its process still holds",
     () => {
       const dir = campaign();
       expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
-      const lock = (start: number) =>
+      const lock = (start: number | string) =>
         writeFileSync(
           join(dir, ".bardo/lock"),
           JSON.stringify({
@@ -251,7 +262,8 @@ describe("lock", () => {
         ok: false,
         error: { code: "LOCK_TIMEOUT" },
       });
-      lock(startOf(process.pid) - 1);
+      const was = startOf(process.pid);
+      lock(typeof was === "number" ? was - 1 : "Thu Jan 1 00:00:00 1970");
       const reused = bardoBin(
         dir,
         ["roll", "1d6", "--reason", "reused", "--json"],
@@ -262,7 +274,7 @@ describe("lock", () => {
       expect(existsSync(join(dir, ".bardo/lock"))).toBe(false);
     },
   );
-  it.skipIf(process.platform !== "linux")(
+  it.skipIf(!startsKnown)(
     "records its own start time in the lock it holds",
     async () => {
       const dir = campaign();
@@ -292,6 +304,59 @@ describe("lock", () => {
       expect((await a).code).toBe(0);
     },
   );
+  // The reader itself, on every OS with a ps (Linux's procps prints lstart as macOS does).
+  it.skipIf(process.platform === "win32")(
+    "reads a process's start from ps on macOS, and null where it cannot",
+    () => {
+      const mine = readStart(process.pid, "darwin");
+      expect(mine).toMatch(
+        /^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d\d:\d\d:\d\d \d{4}$/,
+      );
+      expect(readStart(process.pid, "darwin")).toBe(mine);
+      expect(readStart(1, "darwin")).not.toBe(mine);
+      expect(readStart(deadPid(), "darwin")).toBeNull();
+      expect(readStart(process.pid, "win32")).toBeNull();
+      const path = process.env.PATH;
+      process.env.PATH = "";
+      try {
+        expect(readStart(process.pid, "darwin")).toBeNull();
+      } finally {
+        process.env.PATH = path;
+      }
+    },
+  );
+  it.skipIf(process.platform !== "linux")(
+    "reads a process's start from /proc on Linux",
+    () => {
+      expect(readStart(process.pid, "linux")).toBe(startOf(process.pid));
+    },
+  );
+  // #57: a command stopped between creating the lock and writing its body left an empty lock,
+  // which names no process, so every command timed out for 10 minutes. The lock is now made
+  // whole in a temp file and linked into place.
+  it("a command stopped before its lock is in place leaves no lock: the next takes it at once", () => {
+    const dir = campaign();
+    expect(bardoBin(dir, ["roll", "1d6", "--reason", "first"]).code).toBe(0);
+    const stopped = bardoBin(dir, ["roll", "1d6", "--reason", "stopped"], {
+      BARDO_TESTING: "1",
+      BARDO_TEST_FAULT: "lock-temp",
+    });
+    expect(stopped.code).toBe(86);
+    const bardo = join(dir, ".bardo");
+    const left = readdirSync(bardo).filter((n) => n.startsWith("lock"));
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatch(/^lock\.\d+\.[0-9a-f]{8}\.tmp$/);
+    expect(
+      JSON.parse(readFileSync(join(bardo, left[0] as string), "utf8")),
+    ).toMatchObject({ host: hostname(), token: expect.any(String) });
+    const next = bardoBin(dir, ["roll", "1d6", "--reason", "next", "--json"], {
+      BARDO_TESTING: "1",
+      BARDO_LOCK_WAIT_MS: "300",
+    });
+    expect(next.code, next.stdout).toBe(0);
+    expect(lines(join(bardo, "dice.jsonl"))).toHaveLength(2);
+    expect(readdirSync(bardo).filter((n) => n.startsWith("lock"))).toEqual([]);
+  });
   // Windows answers EPERM, not ENOENT, for a lock another command is deleting: that was read as
   // a link leading outside, and the command refused with BAD_FILE (CI on main, run 47246691166)
   const eperm = new URL("./fixtures/realpath-eperm.mjs", import.meta.url).href;
@@ -313,6 +378,29 @@ describe("lock", () => {
       expect(lines(join(dir, ".bardo/dice.jsonl"))).toHaveLength(1);
     },
   );
+  // The lock is linked into place: a link to a lock being deleted is retried, and a file system
+  // that refuses hard links (FAT) gets the lock opened and written, as before.
+  it.each([
+    ["is being deleted", "3"],
+    ["is refused by the file system", undefined],
+  ])("takes the lock when linking it %s", async (_, times) => {
+    const dir = campaign();
+    const r = await bardoBinAsync(
+      dir,
+      ["roll", "1d6", "--reason", "no link", "--json"],
+      {
+        BARDO_EPERM_TARGET: "/lock",
+        BARDO_EPERM_CALLS: "link",
+        ...(times === undefined ? {} : { BARDO_EPERM_TIMES: times }),
+      },
+      ["--import", eperm],
+    );
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    expect(lines(join(dir, ".bardo/dice.jsonl"))).toHaveLength(1);
+    expect(
+      readdirSync(join(dir, ".bardo")).filter((n) => n.startsWith("lock")),
+    ).toEqual([]);
+  });
   it.skipIf(process.platform === "win32")(
     "still refuses a lock that is a link leading outside when it cannot be resolved",
     async () => {

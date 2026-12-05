@@ -11,6 +11,8 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **A command stopped while it took the lock no longer blocks the campaign for 10 minutes.** The lock file was created, then written: a command killed in between left an empty lock that named no process, so every command answered `LOCK_TIMEOUT` for 10 minutes. The lock is now written whole to a temp file and linked into place, so it never exists without its contents; a temp file a stopped command leaves is removed by the next command. A file system without hard links (FAT) gets the lock as before.
+- **On macOS, a dead command's lock is taken over even when its process id was reused.** The lock now records when its process started (from `ps`), as on Linux, so a lock whose process id now belongs to another program is taken over at once instead of blocking commands with `LOCK_TIMEOUT` while that program runs. Windows keeps the old rule.
 - **A place's conditions show in the scene.** `bardo condition <place> add flooded` was in the place file but in no scene; the scene now shows them (`Conditions: flooded (3d left)`), as the party knows them.
 - **`bardo route` says when a route is only off the party's map.** It plans over the party's map, so "No route … in 12 legs or fewer" read as if none existed while `travel` then went there; it now adds "on the party's map", with a hint that travel may find one.
 - **`bardo discover` no longer writes one sentence twice.** A hidden way to a secret place taught two claims with the same text; the place's now reads "Cave is a secret place."
