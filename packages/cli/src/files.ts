@@ -85,8 +85,8 @@ interface Staged {
   readonly dir: number | null;
 }
 
-const writeAll = (fd: number, content: string) => {
-  const bytes = Buffer.from(content, "utf8");
+const writeAll = (fd: number, content: string | Uint8Array) => {
+  const bytes = typeof content === "string" ? Buffer.from(content) : content;
   for (let at = 0; at < bytes.length; )
     at += writeSync(fd, bytes, at, bytes.length - at);
   fsyncSync(fd);
@@ -119,7 +119,7 @@ const hasProcFolders = () => {
  */
 export function stage(
   abs: string,
-  content: string,
+  content: string | Uint8Array,
   root: string,
   name = tempName(basename(abs)),
 ): Staged | "outside" {

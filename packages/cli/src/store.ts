@@ -219,8 +219,8 @@ const tornTail = (bytes: Buffer) => bytes.subarray(bytes.lastIndexOf(0x0a) + 1);
  * Whether `torn` is the start of `line`, cut off by a crash: compared as bytes, since a cut can
  * fall inside a character, which reading the log as text would turn into U+FFFD (#73).
  */
-const cutFrom = (line: string, torn: Buffer) => {
-  const whole = Buffer.from(line);
+const cutFrom = (line: string | Buffer, torn: Buffer) => {
+  const whole = typeof line === "string" ? Buffer.from(line) : line;
   return (
     torn.length > 0 &&
     torn.length < whole.length &&
@@ -1151,7 +1151,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         }),
       ).pipe(Effect.ignore); // not possible on every platform (Windows); best effort
 
-    const writeAtomic = (rel: string, content: string) =>
+    const writeAtomic = (rel: string, content: string | Uint8Array) =>
       Effect.gen(function* () {
         texts.delete(rel);
         forget(rel);
@@ -1634,14 +1634,39 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       { path: EVENTS, parse: parseEventLine },
       { path: DICE, parse: parseDiceLine },
     ];
+    /**
+     * The logs holding a line that does not parse, judged on their bytes: a repair cuts them by
+     * byte offset, so invalid UTF-8 elsewhere, or a cut inside a character, is kept as it was (#73).
+     */
     const logDamage = Effect.gen(function* () {
-      const out: { path: string; text: string; repair: LogRepair }[] = [];
+      const out: {
+        path: string;
+        text: string;
+        bytes: Buffer;
+        starts: number[];
+        repair: LogRepair;
+      }[] = [];
       for (const l of LOGS) {
-        const text = (yield* readRaw(l.path)) ?? "";
-        const repair = parsedLog(abs(l.path), text, l.parse).bad.length
-          ? logRepair(text, l.parse)
-          : null;
-        if (repair) out.push({ path: l.path, text, repair });
+        const seen = (yield* readRaw(l.path)) ?? "";
+        if (!parsedLog(abs(l.path), seen, l.parse).bad.length) continue;
+        const bytes = yield* Effect.try({
+          try: () => readFileSync(abs(l.path)),
+          catch: internal,
+        });
+        const text = utf8Text(bytes);
+        const starts = [0];
+        for (
+          let at = bytes.indexOf(0x0a);
+          at !== -1;
+          at = bytes.indexOf(0x0a, at + 1)
+        )
+          starts.push(at + 1);
+        const lineOf = (n: number) =>
+          bytes.subarray(starts[n - 1], (starts[n] ?? bytes.length + 1) - 1);
+        const repair = logRepair(text, l.parse, (n) =>
+          cutFrom(lineOf(n + 1), lineOf(n)),
+        );
+        if (repair) out.push({ path: l.path, text, bytes, starts, repair });
       }
       return out;
     });
@@ -1658,11 +1683,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             const next = (d.path === EVENTS ? [j.event] : j.dice).find(
               (l) => !hasLine(d.text, l),
             );
-            const bytes = yield* Effect.try({
-              try: () => readFileSync(abs(d.path)),
-              catch: internal,
-            });
-            if (next !== undefined && cutFrom(next, tornTail(bytes))) continue;
+            if (next !== undefined && cutFrom(next, tornTail(d.bytes)))
+              continue;
           }
           return yield* bardoError(
             "BAD_CAMPAIGN",
@@ -1693,10 +1715,18 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           let archive = `.bardo/damaged/${stamp}-${name}`;
           for (let n = 2; (yield* readRaw(archive)) !== null; n++)
             archive = `.bardo/damaged/${stamp}-${n}-${name}`;
+          const from = d.starts[d.repair.line - 1];
+          const to = d.starts[d.repair.line - 1 + d.repair.lines];
           yield* own(token);
-          yield* writeAtomic(archive, d.repair.damaged);
+          yield* writeAtomic(archive, d.bytes.subarray(from, to));
           yield* own(token);
-          yield* writeAtomic(d.path, d.repair.kept);
+          yield* writeAtomic(
+            d.path,
+            Buffer.concat([
+              d.bytes.subarray(0, from),
+              d.bytes.subarray(to ?? d.bytes.length),
+            ]),
+          );
           done.push({ path: d.path, line: d.repair.line, archive });
         }
         return done;

@@ -572,24 +572,23 @@ export function rerollOf(
 export const voidedRolls = (dice: readonly DiceLine[]) =>
   new Set(dice.filter((d) => d.type === "void").map((d) => d.id));
 
+/** A repair removes `lines` lines from line `line` (from 1), the rest of the log if fewer are left. */
 export type LogRepair =
-  | {
-      readonly ok: true;
-      readonly kept: string;
-      readonly damaged: string;
-      readonly line: number;
-    }
+  | { readonly ok: true; readonly line: number; readonly lines: number }
   | { readonly ok: false; readonly line: number; readonly reason: string };
 
 /**
  * What `check --fix` may do to a log: null when every line parses; a repair when the only
  * damage is a torn last line (a partial line, or a partial line followed by a complete copy
  * of the same record, which is what recovery leaves after a crash mid-append); a refusal for
- * anything else, which needs a person.
+ * anything else, which needs a person. `cutOf(n)` says whether line n is the start of line
+ * n + 1, cut off: the caller compares the bytes, since a cut inside a character reads as
+ * U+FFFD (#73).
  */
 export function logRepair<T>(
   text: string,
   parse: (line: string) => T | null,
+  cutOf: (line: number) => boolean,
 ): LogRepair | null {
   const lines = text.split("\n");
   const bad = lines.flatMap((l, i) =>
@@ -612,24 +611,11 @@ export function logRepair<T>(
       line: i + 1,
       reason: "the line is complete but is not a valid record",
     };
-  const start = lines.slice(0, i).reduce((n, l) => n + l.length + 1, 0);
   const rest = lines.slice(i + 1);
   const blank = (ls: readonly string[]) => ls.every((l) => l.trim() === "");
-  if (blank(rest))
-    return {
-      ok: true,
-      kept: text.slice(0, start),
-      damaged: text.slice(start),
-      line: i + 1,
-    };
-  const [next = "", ...afterNext] = rest;
-  if (blank(afterNext) && next.length > frag.length && next.startsWith(frag))
-    return {
-      ok: true,
-      kept: text.slice(0, start) + text.slice(start + frag.length + 1),
-      damaged: `${frag}\n`,
-      line: i + 1,
-    };
+  if (blank(rest)) return { ok: true, line: i + 1, lines: rest.length + 1 };
+  if (blank(rest.slice(1)) && cutOf(i + 1))
+    return { ok: true, line: i + 1, lines: 1 };
   return {
     ok: false,
     line: i + 1,
