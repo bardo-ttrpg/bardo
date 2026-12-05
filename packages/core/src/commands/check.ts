@@ -928,6 +928,21 @@ export function checkCampaign(input: CheckInput): CheckReport {
   const seqs = input.events.lines.map((e) => e.seq);
   if (seqs.some((s, i) => s <= (seqs[i - 1] ?? Number.NEGATIVE_INFINITY)))
     err("BAD_LOG", "Event numbers are not increasing.", ".bardo/events.jsonl");
+  else {
+    // each event takes the next number, so a gap is lines deleted from the log (#73)
+    const gaps = seqs.flatMap((s, i) => {
+      const before = seqs[i - 1];
+      return before !== undefined && s > before + 1
+        ? [s - 1 === before + 1 ? `${before + 1}` : `${before + 1}-${s - 1}`]
+        : [];
+    });
+    if (gaps.length)
+      err(
+        "BAD_LOG",
+        `Events ${gaps.join(", ")} are missing from the event log: lines were deleted. Put the log back from a copy or version control.`,
+        ".bardo/events.jsonl",
+      );
+  }
   const rollLines = new Map(
     input.dice.lines.flatMap((d) => (d.type === "roll" ? [[d.id, d]] : [])),
   );
