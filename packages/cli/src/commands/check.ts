@@ -515,8 +515,11 @@ const reportLines = (
 
 const fixLogs = (gm: boolean) =>
   Effect.gen(function* () {
-    const store = yield* open;
+    // a torn line is repaired before a stopped command is finished, whose lines would bury it
+    // (commitRepairing does both, in that order, #73); with nothing to repair, finish it now
+    const store = yield* openUnrecovered;
     const damage = yield* store.logDamage;
+    if (!damage.length) yield* store.recover;
     let repaired: readonly RepairedLog[] = [];
     let revision = (yield* store.state).revision;
     if (damage.length) {

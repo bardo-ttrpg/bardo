@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync, readlinkSync } from "node:fs";
+import { readFileSync, readlinkSync, truncateSync } from "node:fs";
 import { hostname } from "node:os";
 import {
   CALENDAR_PATH,
@@ -212,6 +212,21 @@ const keptFile = keeper({ files: 64, chars: 64 * 1024 * 1024 });
 const keptEntity = keeper({ files: 4 * MAX_ENTITIES, chars: 16 * 1024 * 1024 });
 /** Index shards: a few campaigns' worth. */
 const keptShard = keeper({ files: 4 * INDEX_SHARDS, chars: 64 * 1024 * 1024 });
+/** The bytes after a log's last newline: a line a crash cut off while it was written, or none. */
+const tornTail = (bytes: Buffer) => bytes.subarray(bytes.lastIndexOf(0x0a) + 1);
+/**
+ * Whether `torn` is the start of `line`, cut off by a crash: compared as bytes, since a cut can
+ * fall inside a character, which reading the log as text would turn into U+FFFD (#73).
+ */
+const cutFrom = (line: string, torn: Buffer) => {
+  const whole = Buffer.from(line);
+  return (
+    torn.length > 0 &&
+    torn.length < whole.length &&
+    whole.subarray(0, torn.length).equals(torn)
+  );
+};
+
 const parsedLog = <T>(
   file: string,
   text: string,
@@ -1153,7 +1168,24 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         if (!add.length) return;
         yield* mustContain(rel);
         yield* ensureDir(rel);
-        const prefix = text !== "" && !text.endsWith("\n") ? "\n" : "";
+        let prefix = text !== "" && !text.endsWith("\n") ? "\n" : "";
+        // a torn last line that begins the first line to add is that line, cut off by a crash
+        // while it was written: cut it off at its first byte and write the whole line (#73)
+        const first = add[0];
+        if (prefix !== "" && first !== undefined) {
+          const bytes = yield* Effect.try({
+            try: () => readFileSync(abs(rel)),
+            catch: internal,
+          });
+          const torn = tornTail(bytes);
+          if (cutFrom(first, torn)) {
+            yield* Effect.try({
+              try: () => truncateSync(abs(rel), bytes.length - torn.length),
+              catch: internal,
+            });
+            prefix = "";
+          }
+        }
         forget(rel);
         const refused = yield* Effect.try({
           try: () =>
@@ -1539,6 +1571,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           const j = yield* pendingJournal;
           if (!j) return false;
           yield* ownFilesSound;
+          yield* logsSound(j);
           yield* recoverJournal(j, token);
           return true;
         }),
@@ -1563,6 +1596,36 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       }
       return out;
     });
+    /**
+     * Refuses to write while a log holds a line that does not parse: a line appended after it
+     * would bury it, and check --fix repairs only a torn last line (#73). The one exception is a
+     * torn last line, the log's only damage, that begins the first line of the pending journal
+     * the log does not hold yet: that line, which recovery puts back whole (appendNew).
+     */
+    const logsSound = (j: Journal | null) =>
+      Effect.gen(function* () {
+        for (const d of yield* logDamage) {
+          if (j !== null && d.repair.ok) {
+            const next = (d.path === EVENTS ? [j.event] : j.dice).find(
+              (l) => !hasLine(d.text, l),
+            );
+            const bytes = yield* Effect.try({
+              try: () => readFileSync(abs(d.path)),
+              catch: internal,
+            });
+            if (next !== undefined && cutFrom(next, tornTail(bytes))) continue;
+          }
+          return yield* bardoError(
+            "BAD_CAMPAIGN",
+            d.repair.ok
+              ? `${d.path} ends with a torn line (line ${d.repair.line}): a command stopped while writing it. Nothing was changed.`
+              : `${d.path} line ${d.repair.line} does not parse, and lines added after it would bury it. Nothing was changed.`,
+            d.repair.ok
+              ? "Run bardo check --fix to repair it, then run the command again."
+              : "Fix or remove that line by hand (keep a copy), then run bardo check.",
+          );
+        }
+      });
     const repairLogs = (token: string) =>
       Effect.gen(function* () {
         const damage = yield* logDamage;
@@ -2106,13 +2169,21 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       prepare: Prepare,
       decide: Deciding<Plan<O> | Noop<N> | Refusal>,
     ): Effect.Effect<Committed<O> | Unchanged<N>, BardoError> {
+      // check --fix repairs a torn line (prepare) before it finishes a stopped command, whose
+      // lines would bury it; every other command refuses a damaged log (#73)
+      const repairing = prepare !== nothingFirst;
       return Effect.gen(function* () {
-        yield* recover;
+        if (!repairing) yield* recover;
         return yield* withLock((token) =>
           Effect.gen(function* () {
             yield* ownFilesSound;
+            if (repairing) yield* prepare(token);
             const leftover = yield* pendingJournal;
-            if (leftover) yield* recoverJournal(leftover, token);
+            if (leftover) {
+              yield* logsSound(leftover);
+              yield* recoverJournal(leftover, token);
+            }
+            if (!repairing) yield* logsSound(null);
             for (const [rel, seen] of reads)
               if ((yield* readRaw(rel)) !== seen) return yield* stale(rel);
             for (const [rel, seen] of seenEntities)
@@ -2121,7 +2192,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
             for (const [folder, names] of listings)
               if ((yield* listRaw(folder)).join("/") !== names)
                 return yield* stale(`The folder ${folder}/`);
-            yield* prepare(token);
             const st = yield* state;
             const seq = Math.max(yield* tailSeq, st.revision) + 1;
             if (!isSeq(seq))
