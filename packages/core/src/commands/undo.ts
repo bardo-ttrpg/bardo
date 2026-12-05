@@ -579,7 +579,7 @@ export function decideUndo(
       ? refuse(
           "UNDO_CONFLICT",
           `A file that event ${target.seq}, an event hidden from the party, wrote has changed since.`,
-          "Run bardo check --gm, which names it, then fix the file by hand or accept it.",
+          "Run bardo check --gm, which names it. Undo takes the event back only from the file as the event left it: put that back by hand, then undo again; accepting the edit does not let undo through.",
         )
       : refuse(
           "UNDO_CONFLICT",
@@ -588,7 +588,7 @@ export function decideUndo(
               changed.map((p) => (world.gmTablePaths?.has(p) ? GM_TABLE : p)),
             ),
           ].join(", ")}.`,
-          "Run bardo check, then fix the file by hand or accept it.",
+          "Run bardo check, which names the files. Undo takes the event back only from the files as the event left them: put the change back by hand, then undo again. Accepting the edit with bardo check --accept does not let undo through.",
         );
   return plan({
     command: "undo",
