@@ -187,14 +187,14 @@ export function decideSet(
     if (fits.some((f) => f === "short" || f === "empty"))
       return refuse(
         "BAD_INPUT",
-        `A secret value needs at least ${MIN_REDACTED} characters: player views cannot hide a single letter or digit.`,
+        `A secret value needs at least ${MIN_REDACTED} characters: player views cannot hide a single letter.`,
         "Use a longer value, or put it under ## GM only in the entity's file.",
       );
     if (fits.includes("unsearchable"))
       warnings.push({
         code: "SECRET_NOT_HIDEABLE",
         message:
-          "A secret value is true, false, a word Bardo's own output uses or only punctuation: player views hide the secret field, but cannot hide that value where it appears elsewhere.",
+          "A secret value is a number, true, false, a word Bardo's own output uses or only punctuation: player views hide the secret field, but cannot hide that value where it appears elsewhere.",
       });
   } else
     for (const k of Object.keys(assigned))

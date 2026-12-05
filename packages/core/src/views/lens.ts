@@ -43,14 +43,14 @@ export interface Lens {
     header?: Pick<EntityHeader, "name" | "shownAs">,
   ) => Shown;
   /**
-   * Redacts unlearned names and secret values (the identity for the GM). By default the text is
-   * campaign prose: a secret number is hidden wherever it stands, also inside something that
-   * looks like an id, a date or a time (review m2 r3 F5). See RedactOptions for Bardo's own text.
+   * Redacts unlearned names and secret values (the identity for the GM). A secret number is never
+   * searched for (issue #67): only its secret field is hidden. See RedactOptions for Bardo's own
+   * text.
    */
   readonly redact: (text: string, opts?: RedactOptions) => string;
   /**
-   * One fact value: text redacted, a number equal to a secret value hidden. A boolean is never
-   * hidden: a hidden value must not read as a yes (review m2 r2 R7).
+   * One fact value: text redacted. A number or a boolean is never hidden by its value (issue #67,
+   * review m2 r2 R7): a secret one is hidden by its key (`hides`).
    */
   readonly redactValue: (value: Scalar) => Scalar;
   /**
@@ -138,10 +138,16 @@ export type SecretFit = "searchable" | "short" | "unsearchable" | "empty";
 const normalSecret = (value: Scalar) =>
   stripControl(String(value)).trim().normalize("NFC");
 
+/** Whether a secret value reads as a number: never searched for, whatever its length (issue #67). */
+export const numericSecret = (value: Scalar) =>
+  typeof value === "number" || NUMERIC.test(normalSecret(value));
+
 export function secretFit(value: Scalar): SecretFit {
   if (typeof value === "boolean") return "unsearchable";
   const s = normalSecret(value);
   if (s === "") return "empty";
+  // before the length: a one-digit secret stat is hidden by its key, never refused (PR #80 review)
+  if (numericSecret(value)) return "unsearchable";
   if (s.length < MIN_REDACTED) return "short";
   if (!/[\p{L}\p{N}]/u.test(s) || PROTOCOL_WORDS.has(s.toLowerCase()))
     return "unsearchable";
@@ -721,12 +727,7 @@ export function makeLens(
     knows,
     display,
     redact,
-    redactValue: (v) =>
-      typeof v === "string"
-        ? redact(v)
-        : typeof v === "number" && secrets.has(key(String(v)))
-          ? HIDDEN
-          : v,
+    redactValue: (v) => (typeof v === "string" ? redact(v) : v),
     hides: (id, k) => {
       const secret = world.entities.get(id)?.header.secret;
       return secret !== undefined && Object.hasOwn(secret, k.toLowerCase());
@@ -912,11 +913,11 @@ export function redactStrings<T>(lens: Lens, value: T): T {
 
 /**
  * `value` as a player view may see it, the last safety net of the output boundary: strings
- * redacted by the output schema (fixed values never), and every number in a campaign field
- * equal to a secret value hidden. Object keys are the output's schema and stay as they are
+ * redacted by the output schema (fixed values never); a number is never hidden by its value
+ * (issue #67). Object keys are the output's schema and stay as they are
  * (review m2 r2 R6): a key taken from the campaign (a band label, a fact key) is redacted where
- * it is made, with `redactKeys`. A boolean stays as it is (R7). The GM view is the identity. A
- * hidden number becomes the string [hidden]: the result is honestly typed `unknown`.
+ * it is made, with `redactKeys`. A boolean stays as it is (R7). The GM view is the identity. The
+ * result is typed `unknown`.
  */
 export function redactDeep(lens: Lens, value: unknown): unknown {
   return redactBySchema(lens, value, true);

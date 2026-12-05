@@ -429,7 +429,7 @@ export function checkCampaign(input: CheckInput): CheckReport {
     if (unsearchable)
       warn(
         "SECRET_NOT_HIDEABLE",
-        "A secret: value is true, false, a word Bardo's own output uses (such as order or name) or only punctuation, so player views cannot hide it where it appears; they hide only the secret field itself. Use a more distinctive value if it must stay hidden in prose.",
+        'A secret: value is a number, true, false, a word Bardo\'s own output uses (such as order or name) or only punctuation, so player views cannot hide it where it appears; they hide only the secret field itself. Use a more distinctive value if it must stay hidden in prose ("a four-digit code", not the code).',
         e.path,
       );
     // only open facts decide what someone follows: a secret one is ignored, and a party

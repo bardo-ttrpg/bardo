@@ -1445,7 +1445,8 @@ describe("--as takes party characters; --gm --as for anyone else", () => {
 
 // Review r3 F4, end to end: the review's reproduction.
 describe("short and typed secrets stay hidden", () => {
-  it("hides XY and 42 in every player scene, keeps a boolean secret hidden by key, and check warns", async () => {
+  // a number is never hidden by value (issue #67): 42 shows, and add says so as for true
+  it("hides XY in every player scene, keeps number and boolean secrets hidden by key, and warns", async () => {
     const dir = campaign();
     const added = await bardoIn(
       dir,
@@ -1472,9 +1473,9 @@ describe("short and typed secrets stay hidden", () => {
       for (const json of [[], ["--json"]]) {
         const out = (await bardoIn(dir, ...args, ...json)).stdout;
         expect(out, `${args} ${json}`).toContain(
-          "The code is [hidden], pin [hidden], and answer true.",
+          "The code is [hidden], pin 42, and answer true.",
         );
-        expect(out).not.toMatch(/\bXY\b|pin 42/);
+        expect(out).not.toMatch(/\bXY\b/);
       }
     const c = (await bardoIn(dir, "check", "--json")).json as unknown as {
       data: { warnings: { code: string; path?: string }[] };
@@ -1506,7 +1507,10 @@ describe("short and typed secrets stay hidden", () => {
     for (const json of [[], ["--json"]]) {
       const out = (await bardoIn(dir, "scene", "--as", "numeric", ...json))
         .stdout;
-      expect(out).not.toContain("123456");
+      // the public fact shows its number; the secret pin field never shows on the sheet
+      expect(out).toContain("123456");
+      expect(out).not.toMatch(/Sheet:[^\n]*\bpin=/);
+      expect(out).not.toContain('"pin":');
     }
   });
 });
@@ -1572,9 +1576,9 @@ describe("1-character secrets", () => {
     expect(
       (scene.json as unknown as { data: { sheet: { facts: object } } }).data
         .sheet.facts,
-    ).toEqual({ safe: "[hidden]" });
+    ).toEqual({ safe: 7 }); // a number is never hidden by value; the secret pin field is (#67)
     const text = (await bardoIn(dir, "scene", "--as", "single")).stdout;
-    expect(text).not.toMatch(/\b7\b|\bQ\b|pin/);
+    expect(text).not.toMatch(/\bQ\b|pin/);
   });
 });
 

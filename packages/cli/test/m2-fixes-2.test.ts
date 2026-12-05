@@ -117,7 +117,9 @@ describe("review r2 R5: each roll records whether a secret stat fed into it", ()
       ["initiative", "tamsin", false],
     ]);
   });
-  it("an old line without it is unknown: hidden only when it matches a current secret", async () => {
+  // a number is never hidden by value (issue #67): an old line's total shows unless a stat the
+  // roller now keeps secret fed into it (lens.hides)
+  it("an old line without it is unknown: its total shows unless a secret stat fed into it", async () => {
     const dir = campaign();
     edit(
       dir,
@@ -145,7 +147,7 @@ describe("review r2 R5: each roll records whether a secret stat fed into it", ()
       h.json as unknown as { data: { rolls: { total: unknown }[] } }
     ).data.rolls.map((r) => r.total);
     expect(typeof totals[0]).toBe("number"); // d2+2: no secret then or now
-    expect(totals[1]).toBe("[hidden]"); // 12, a current secret value
+    expect(totals[1]).toBe(12); // equal to a secret number, but no secret stat fed into it
     expect((await bardoIn(dir, "check", "--json")).json?.ok).toBe(true);
   });
 });
