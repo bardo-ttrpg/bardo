@@ -131,12 +131,13 @@ describe("add", () => {
         { config: w.config, entities: w.entities, paths: new Set() },
         ctx(9),
       );
-    for (const bad of [["code=Q"], ["pin=7"], ["pin= 7 "], ["ok=XY", "b=1"]]) {
+    // a one-digit number is not short: numbers are never searched for, only hidden by key (#67)
+    for (const bad of [["code=Q"], ["code= Q "], ["ok=XY", "b=z"]]) {
       const r = d(bad);
       expect(code(r), bad.join(" ")).toBe("BAD_INPUT");
       expect((r as Refusal).hint).toMatch(/longer value|GM only/);
     }
-    for (const fine of [["code=XY"], ["pin=42"], ["is-spy=true"]])
+    for (const fine of [["code=XY"], ["pin=42"], ["pin=7"], ["is-spy=true"]])
       expect(code(d(fine)), fine.join(" ")).toBe("OK");
   });
   it("refuses taken ids, bad places and reserved names", () => {

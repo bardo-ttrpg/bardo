@@ -32,7 +32,7 @@ Leave out `env` to keep campaigns in `Bardo` in your home folder. Each app spell
 - **`campaigns`**: the campaigns in the campaigns folder.
 - **`bardo`**: one Bardo command in one campaign (`["roll", "2d6", "--who", "wren", "--reason", "Wren climbs"]`), and what it prints.
 
-A campaign is a folder directly inside the campaigns folder; the server never reads or writes outside it. Your secrets are as safe as in the CLI: the model sees them only when it asks Bardo for the Game Master's view, and the player views never show them. The campaign files are yours: anyone who opens the folder sees everything.
+A campaign is a folder directly inside the campaigns folder; the server never reads or writes a campaign outside it, and a call that names no campaign (the guide, help) runs where no campaign can be found. (Node keeps its compile cache in the system's temporary folder.) Your secrets are as safe as in the CLI: the model sees them only when it asks Bardo for the Game Master's view, and the player views never show them. The campaign files are yours: anyone who opens the folder sees everything.
 
 ## Licence
 

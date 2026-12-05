@@ -43,14 +43,14 @@ export interface Lens {
     header?: Pick<EntityHeader, "name" | "shownAs">,
   ) => Shown;
   /**
-   * Redacts unlearned names and secret values (the identity for the GM). By default the text is
-   * campaign prose: a secret number is hidden wherever it stands, also inside something that
-   * looks like an id, a date or a time (review m2 r3 F5). See RedactOptions for Bardo's own text.
+   * Redacts unlearned names and secret values (the identity for the GM). A secret number is never
+   * searched for (issue #67): only its secret field is hidden. See RedactOptions for Bardo's own
+   * text.
    */
   readonly redact: (text: string, opts?: RedactOptions) => string;
   /**
-   * One fact value: text redacted, a number equal to a secret value hidden. A boolean is never
-   * hidden: a hidden value must not read as a yes (review m2 r2 R7).
+   * One fact value: text redacted. A number or a boolean is never hidden by its value (issue #67,
+   * review m2 r2 R7): a secret one is hidden by its key (`hides`).
    */
   readonly redactValue: (value: Scalar) => Scalar;
   /**
@@ -76,9 +76,10 @@ export interface Lens {
   /**
    * How a name tokenize wrote as a token reads now (sight/sight.ts nameToken): the name itself
    * once the view learns it, its entity's shown-as until then, as the entity was when the name was
-   * written, whatever has since taken its id; `[hidden]` when nothing tells what it was.
+   * written, whatever has since taken its id; `[hidden]` when nothing tells what it was. A name
+   * written as an ordinary word (`asWord`) reads `[hidden]`, never as its shown-as (issue #66).
    */
-  readonly textName: (id: string, stamp: string) => string;
+  readonly textName: (id: string, stamp: string, asWord?: boolean) => string;
 }
 
 /** How `Lens.redact` treats a text that is not campaign prose. */
@@ -137,10 +138,16 @@ export type SecretFit = "searchable" | "short" | "unsearchable" | "empty";
 const normalSecret = (value: Scalar) =>
   stripControl(String(value)).trim().normalize("NFC");
 
+/** Whether a secret value reads as a number: never searched for, whatever its length (issue #67). */
+export const numericSecret = (value: Scalar) =>
+  typeof value === "number" || NUMERIC.test(normalSecret(value));
+
 export function secretFit(value: Scalar): SecretFit {
   if (typeof value === "boolean") return "unsearchable";
   const s = normalSecret(value);
   if (s === "") return "empty";
+  // before the length: a one-digit secret stat is hidden by its key, never refused (PR #80 review)
+  if (numericSecret(value)) return "unsearchable";
   if (s.length < MIN_REDACTED) return "short";
   if (!/[\p{L}\p{N}]/u.test(s) || PROTOCOL_WORDS.has(s.toLowerCase()))
     return "unsearchable";
@@ -186,11 +193,12 @@ interface ReplaceOptions {
 function replacer(
   terms: ReadonlyMap<string, string>,
   keeps: ReadonlyMap<string, readonly Keep[]> = new Map(),
+  cased: ReadonlySet<string> = new Set(),
 ) {
   if (terms.size === 0)
     return (
       text: string,
-      _get?: (term: string) => string | null,
+      _get?: (term: string, asWord: boolean) => string | null,
       _opts?: ReplaceOptions,
     ) => text.normalize("NFC");
   const sorted = [...terms.keys()].sort((a, b) => b.length - a.length);
@@ -214,7 +222,7 @@ function replacer(
   };
   return (
     input: string,
-    get?: (term: string) => string | null,
+    get?: (term: string, asWord: boolean) => string | null,
     opts: ReplaceOptions = {},
   ) => {
     const text = input.normalize("NFC");
@@ -233,7 +241,18 @@ function replacer(
       if (opts.bookkeeping && inBookkeeping(text, at, word)) continue;
       if (at > 0 && key(text.slice(at - 1, at + word.length + 1)) === HIDDEN)
         continue;
-      const got = t === undefined ? undefined : get ? get(t) : terms.get(t);
+      // a name written with a capital, met in lower case, may be an ordinary word ("will" for
+      // "Will"): it is hidden, never shown as the name's disguise, which would tell the party
+      // whose name it is and that they exist (issue #66). `get` decides; without one it is hidden.
+      const asWord = t !== undefined && cased.has(t) && !/^\p{Lu}/u.test(word);
+      const got =
+        t === undefined
+          ? undefined
+          : get
+            ? get(t, asWord)
+            : asWord
+              ? undefined
+              : terms.get(t);
       // null: the term stays as it is written
       if (got === null) continue;
       let rep = got ?? HIDDEN;
@@ -526,6 +545,7 @@ export function makeLens(
   const terms = new Map(secrets);
   const kinds = new Map<string, string>();
   const tokenOf = new Map<string, string | null>();
+  const cased = new Set<string>();
   for (const p of all) {
     if (p.shownAs === undefined || lifted(p)) continue;
     const shown = hideSecrets(p.shownAs);
@@ -539,6 +559,7 @@ export function makeLens(
     for (const n of reveals ? [...p.names, p.id] : p.names)
       if (nameKey(n) !== "" && !secrets.has(nameKey(n))) {
         terms.set(nameKey(n), shown);
+        if (/^\p{Lu}/u.test(n.trim())) cased.add(nameKey(n));
         kinds.set(nameKey(n), world.entities.get(p.id)?.header.kind ?? "");
         const was = tokenOf.get(nameKey(n));
         tokenOf.set(
@@ -586,7 +607,7 @@ export function makeLens(
         else terms.set(key(id), HIDDEN);
       }
     }
-  const base = replacer(terms, keeps);
+  const base = replacer(terms, keeps, cased);
   const termsIn = (text: string, opts: ReplaceOptions = {}) => {
     const found: string[] = [];
     base(
@@ -619,12 +640,14 @@ export function makeLens(
     return terms.has(f) ? HIDDEN : f;
   };
   const resolved = new Map<string, string>();
+  const shownOrHidden = (k: string, asWord: boolean) =>
+    asWord ? HIDDEN : resolve(k);
   const resolve = (k: string): string => {
     const done = resolved.get(k);
     if (done !== undefined) return done;
     let r = looping.has(k)
       ? fallback(k)
-      : base(terms.get(k) ?? HIDDEN, resolve);
+      : base(terms.get(k) ?? HIDDEN, shownOrHidden);
     if (termsIn(r).length) r = fallback(k);
     resolved.set(k, r);
     return r;
@@ -647,20 +670,24 @@ export function makeLens(
       bookkeeping: how.bookkeeping === true,
       ...(how.fixedWords ? { skip: (t: string) => fixedNames.has(t) } : {}),
     };
-    let out = base(text, resolve, opts);
+    let out = base(text, shownOrHidden, opts);
     for (let i = 0; i < 3 && termsIn(out, opts).length; i++)
-      out = base(out, resolve, opts);
+      out = base(out, shownOrHidden, opts);
     return termsIn(out, opts).length ? base(out, () => HIDDEN, opts) : out;
   };
   const tokenize = (text: string) =>
     outsideTokens(text, (part) =>
-      base(part, (t) => {
+      base(part, (t, asWord) => {
         const id = tokenOf.get(t);
         if (id === undefined) return null;
-        return id === null ? resolve(t) : nameToken(id, nameStamp(t));
+        // the token keeps that it was written as a word: it reads [hidden] until the name is
+        // learned, and the name after (textName), whatever its case
+        return id === null
+          ? shownOrHidden(t, asWord)
+          : nameToken(id, nameStamp(t), asWord);
       }),
     );
-  const textName = (id: string, stamp: string) => {
+  const textName = (id: string, stamp: string, asWord = false) => {
     const p = all.findLast(
       (q) => q.id === id && q.names.some((n) => nameStamp(n) === stamp),
     );
@@ -668,7 +695,9 @@ export function makeLens(
     if (p === undefined || name === undefined) return HIDDEN;
     return p.shownAs === undefined || lifted(p)
       ? redact(name)
-      : redact(hideSecrets(p.shownAs));
+      : asWord
+        ? HIDDEN
+        : redact(hideSecrets(p.shownAs));
   };
   const display = (
     id: string,
@@ -698,12 +727,7 @@ export function makeLens(
     knows,
     display,
     redact,
-    redactValue: (v) =>
-      typeof v === "string"
-        ? redact(v)
-        : typeof v === "number" && secrets.has(key(String(v)))
-          ? HIDDEN
-          : v,
+    redactValue: (v) => (typeof v === "string" ? redact(v) : v),
     hides: (id, k) => {
       const secret = world.entities.get(id)?.header.secret;
       return secret !== undefined && Object.hasOwn(secret, k.toLowerCase());
@@ -889,11 +913,11 @@ export function redactStrings<T>(lens: Lens, value: T): T {
 
 /**
  * `value` as a player view may see it, the last safety net of the output boundary: strings
- * redacted by the output schema (fixed values never), and every number in a campaign field
- * equal to a secret value hidden. Object keys are the output's schema and stay as they are
+ * redacted by the output schema (fixed values never); a number is never hidden by its value
+ * (issue #67). Object keys are the output's schema and stay as they are
  * (review m2 r2 R6): a key taken from the campaign (a band label, a fact key) is redacted where
- * it is made, with `redactKeys`. A boolean stays as it is (R7). The GM view is the identity. A
- * hidden number becomes the string [hidden]: the result is honestly typed `unknown`.
+ * it is made, with `redactKeys`. A boolean stays as it is (R7). The GM view is the identity. The
+ * result is typed `unknown`.
  */
 export function redactDeep(lens: Lens, value: unknown): unknown {
   return redactBySchema(lens, value, true);

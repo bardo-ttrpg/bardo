@@ -1,7 +1,13 @@
 import { ERROR_CODES, EXIT_CODES } from "@bardo/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Cause, Effect, Exit } from "effect";
-import { CliError, CliOutput, Command } from "effect/cli";
+import {
+  CliConfig,
+  CliError,
+  CliOutput,
+  Command,
+  GlobalFlag,
+} from "effect/cli";
 import pkg from "../package.json" with { type: "json" };
 import { jsonMode } from "./argv.ts";
 import { command } from "./commands.ts";
@@ -22,31 +28,30 @@ const presenter = CliOutput.layerPresenter({
       event.errors,
       takesGmReply(command, event.commandPath),
     );
-    if (!wantsJson)
-      return CliOutput.defaultPresenter.present({
-        ...event,
-        errors: [new CliError.ValidationError({ message })],
-      });
-    return Effect.sync(() => {
-      process.stdout.write(
-        `${JSON.stringify({
-          ok: false,
-          error: {
-            code: "USAGE",
-            message,
-            hint: `Run bardo ${event.commandPath.slice(1).join(" ")} --help.`.replace(
-              "  ",
-              " ",
-            ),
-          },
-        })}\n`,
+    const hint =
+      `Run bardo ${event.commandPath.slice(1).join(" ")} --help.`.replace(
+        "  ",
+        " ",
       );
+    // the error alone, as every other refusal: the whole help on a typo buries it
+    return Effect.sync(() => {
+      if (wantsJson)
+        process.stdout.write(
+          `${JSON.stringify({ ok: false, error: { code: "USAGE", message, hint } })}\n`,
+        );
+      else process.stderr.write(`error USAGE: ${message}\nhint: ${hint}\n`);
     });
   },
 });
 
+// --wizard prompts on a terminal agents do not have, and --log-level sets nothing Bardo logs
+const builtIns = CliConfig.layer({
+  builtIns: [GlobalFlag.Help, GlobalFlag.Version, GlobalFlag.Completions],
+});
+
 const program = Command.runWith(command, { version: pkg.version })(argv).pipe(
   Effect.provide(presenter),
+  Effect.provide(builtIns),
   Effect.provide(NodeServices.layer),
 );
 

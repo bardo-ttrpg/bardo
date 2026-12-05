@@ -12,11 +12,9 @@ FLAGS
   --campaign string    The campaign folder (default: the nearest folder holding bardo.json; or BARDO_CAMPAIGN)
 
 GLOBAL FLAGS
-  --help, -h                                                          Show help information
-  --version, -v                                                       Show version information
-  --wizard                                                            Start wizard mode for a command
-  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
-  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+  --help, -h                                          Show help information
+  --version, -v                                       Show version information
+  --completions <bash|zsh|fish|powershell|sh|pwsh>    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
 
 SUBCOMMANDS
   init         Create a campaign folder: bardo.json, AGENTS.md, CLAUDE.md, GEMINI.md and the folders

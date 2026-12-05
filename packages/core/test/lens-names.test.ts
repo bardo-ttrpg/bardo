@@ -102,7 +102,8 @@ describe("a shown_as that holds the hidden name (playtest finding 10b)", () => {
           const text = ws.join(" ");
           const once = lens.redact(text);
           expect(lens.redact(once)).toBe(once);
-          expect(once).not.toMatch(/sister ide|black-sigil|\b4242\b/i);
+          // 4242 is a secret number: never hidden by value (issue #67)
+          expect(once).not.toMatch(/sister ide|black-sigil/i);
           // redaction adds no doubled article (the unit cases above cover doubled phrases)
           const count = (s: string) =>
             (s.match(/\b(a|an|the) (a|an|the)\b/gi) ?? []).length;
@@ -114,9 +115,9 @@ describe("a shown_as that holds the hidden name (playtest finding 10b)", () => {
   });
 });
 
-describe("redactDeep hides secret numbers; redactKeys hides campaign keys (review m2 F3, F5, r2 R6)", () => {
+describe("redactDeep leaves numbers as they are; redactKeys hides campaign keys (review m2 F3, F5, r2 R6; issue #67)", () => {
   const lens = party(world(WREN, IDE));
-  it("hides a number equal to a secret value, and leaves keys and booleans as they are", () => {
+  it("leaves a number equal to a secret value, keys and booleans as they are", () => {
     // Keys are the output's schema (r2 R6), and a boolean is never hidden (r2 R7): a key from
     // the campaign, such as a band label, is redacted where it is made, with redactKeys.
     expect(
@@ -128,11 +129,12 @@ describe("redactDeep hides secret numbers; redactKeys hides campaign keys (revie
         "sister ide": "sister ide",
       }),
     ).toEqual({
-      before: HIDDEN,
+      before: 4242,
       after: 4241,
       ok: true,
-      bands: { "a hooded pilgrim": 1, plain: 2 },
-      "sister ide": "a hooded pilgrim",
+      // lower case: hidden, not shown as the disguise (issue #66)
+      bands: { [HIDDEN]: 1, plain: 2 },
+      "sister ide": HIDDEN,
     });
   });
   it("merges campaign keys that redact to the same text", () => {
@@ -327,23 +329,21 @@ describe("replacements that hold other hidden names (review m2 r2 R2)", () => {
 
 describe("review m2 r3 F4, F5: hiding by the output schema", () => {
   const END =
-    '---\nbardo: npc\nid: stranger\nname: "End"\nshown_as: "a tall stranger"\nsecret:\n  minute: 12\n---\n';
+    '---\nbardo: npc\nid: stranger\nname: "End"\nshown_as: "a tall stranger"\nsecret:\n  minute: 12\n  door: "vesper"\n---\n';
   const lens = party(world(WREN, END));
-  it("campaign prose hides a secret number inside a time or an id; bookkeeping does not", () => {
-    expect(lens.redact("The vault opens at 00:12, room r-12.")).toBe(
-      `The vault opens at 00:${HIDDEN}, room r-${HIDDEN}.`,
-    );
-    expect(lens.redact("r-12 at 00:12", { bookkeeping: true })).toBe(
-      "r-12 at 00:12",
-    );
-    // A plain number is hidden either way.
-    expect(lens.redact("Round 12", { bookkeeping: true })).toBe(
-      `Round ${HIDDEN}`,
-    );
+  // a secret number is never searched for: hiding it by value hid the party's own numbers, and
+  // the sums around it gave it away (issue #67)
+  it("shows a secret number as it is, in prose, a time, an id or alone", () => {
+    for (const bookkeeping of [false, true])
+      expect(
+        lens.redact("The vault opens at 00:12, room r-12. Round 12.", {
+          bookkeeping,
+        }),
+      ).toBe("The vault opens at 00:12, room r-12. Round 12.");
   });
   it("text rendered from redacted data keeps Bardo's own words, but not other names", () => {
     expect(lens.redact("End it with bardo fight end.")).toBe(
-      "a tall stranger it with bardo fight a tall stranger.",
+      `a tall stranger it with bardo fight ${HIDDEN}.`,
     );
     expect(
       lens.redact("End it with bardo fight end.", { fixedWords: true }),
@@ -369,18 +369,18 @@ describe("review m2 r3 F4, F5: hiding by the output schema", () => {
       view: "end",
       kind: "npc",
       command: "fight",
-      text: `a tall stranger waits until 00:${HIDDEN}.`,
+      text: "a tall stranger waits until 00:12.",
       id: "r-12",
       ts: "2026-11-12T00:12:00.000Z",
       clock: { minute: 12, text: "Day 1, 00:12", day: 1 },
       seq: 12,
       counts: { events: 12 },
-      total: HIDDEN,
-      who: "a tall stranger",
+      total: 12,
+      who: HIDDEN,
     });
   });
   it("an id field that does not have Bardo's shape is campaign text", () => {
-    expect(redactDeep(lens, { id: "cell-12" })).toEqual({
+    expect(redactDeep(lens, { id: "cell-vesper" })).toEqual({
       id: `cell-${HIDDEN}`,
     });
   });

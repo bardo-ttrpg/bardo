@@ -207,26 +207,35 @@ export interface StoredSights {
 
 const OPEN = "";
 const CLOSE = "";
-const TOKEN = /\uE000([a-z0-9][a-z0-9-]{0,99})(?:~([0-9a-f]{16}))?\uE001/g;
+const TOKEN = /\uE000([a-z0-9][a-z0-9-]{0,99})(?:~([0-9a-f]{16})(w)?)?\uE001/g;
 
 /**
  * The token a sight's line names an entity by. One that stands for a name written in text
  * (Lens.tokenize) carries the stamp of that name (knowledge nameStamp), so it reads as that
- * entity did then, even when a later entity takes its id.
+ * entity did then, even when a later entity takes its id. `w` marks a name written as an
+ * ordinary word, in lower case (issue #66).
  */
-export const nameToken = (id: string, stamp?: string) =>
-  `${OPEN}${id}${stamp === undefined ? "" : `~${stamp}`}${CLOSE}`;
+export const nameToken = (id: string, stamp?: string, asWord = false) =>
+  `${OPEN}${id}${stamp === undefined ? "" : `~${stamp}${asWord ? "w" : ""}`}${CLOSE}`;
+
+/** `line` with the word marks taken out: a name's case never tells two lines apart (re-roll keys). */
+export const unmarked = (line: string) =>
+  line.replace(/(~[0-9a-f]{16})w\uE001/g, "$1\uE001");
 
 /** How a view reads name tokens: an entity by id, and a name written in text by its stamp. */
 export interface TokenNamer {
   readonly display: (id: string) => { readonly name: string };
-  readonly textName: (id: string, stamp: string) => string;
+  readonly textName: (id: string, stamp: string, asWord?: boolean) => string;
 }
 
 /** A line with every name token read as `namer` names it now. */
 export const resolveNames = (line: string, namer: TokenNamer) =>
-  line.replace(TOKEN, (_, id: string, stamp: string | undefined) =>
-    stamp === undefined ? namer.display(id).name : namer.textName(id, stamp),
+  line.replace(
+    TOKEN,
+    (_, id: string, stamp: string | undefined, w: string | undefined) =>
+      stamp === undefined
+        ? namer.display(id).name
+        : namer.textName(id, stamp, w !== undefined),
   );
 
 /** The entities a line's name tokens stand for. */
@@ -236,7 +245,7 @@ export const tokenIds = (line: string): ReadonlySet<string> =>
 /** `text` with `f` applied to each stretch of it outside its name tokens. */
 export const outsideTokens = (text: string, f: (part: string) => string) =>
   text
-    .split(/(\uE000[a-z0-9][a-z0-9-]{0,99}(?:~[0-9a-f]{16})?\uE001)/)
+    .split(/(\uE000[a-z0-9][a-z0-9-]{0,99}(?:~[0-9a-f]{16}w?)?\uE001)/)
     .map((part, i) => (i % 2 === 1 ? part : f(part)))
     .join("");
 

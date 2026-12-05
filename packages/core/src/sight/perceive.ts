@@ -103,6 +103,7 @@ import {
   type StoredSights,
   storedSight,
   tokenIds,
+  unmarked,
 } from "./sight.ts";
 
 /**
@@ -808,11 +809,15 @@ function keyOf(
   const table = r.table === undefined ? "" : `table:${r.table}|`;
   if (!blind)
     return {
-      key: `${who ?? ""}|${r.check ?? ""}|${table}${r.reason === null ? `expr:${r.expr}` : `why:${reasonPart(lens.tokenize(r.reason))}`}${label}`,
+      key: unmarked(
+        `${who ?? ""}|${r.check ?? ""}|${table}${r.reason === null ? `expr:${r.expr}` : `why:${reasonPart(lens.tokenize(r.reason))}`}${label}`,
+      ),
       blind: false,
     };
   return {
-    key: `${who ?? ""}|${r.check ?? ""}|${table}expr:${r.expr}|sides:${shown.who ?? ""},${shown.vs ?? ""},${shown.target ?? ""}${label}`,
+    key: unmarked(
+      `${who ?? ""}|${r.check ?? ""}|${table}expr:${r.expr}|sides:${shown.who ?? ""},${shown.vs ?? ""},${shown.target ?? ""}${label}`,
+    ),
     blind: true,
   };
 }

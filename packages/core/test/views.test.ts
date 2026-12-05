@@ -61,8 +61,10 @@ const scene = (spec: ViewSpec, claims: Claim[] = []) =>
 describe("lens redaction (review r2 item 4)", () => {
   it("replaces unlearned names and secret values: whole words, any case, possessives", () => {
     const lens = makeLens({ kind: "party" }, { config, entities, claims: [] });
+    // in lower case a capitalised name may be an ordinary word: hidden, never shown as its
+    // disguise, which would tell whose name it is (issue #66)
     expect(lens.redact("Duchess Umbra's cloak; duchess umbra smiles.")).toBe(
-      "a masked guest's cloak; a masked guest smiles.",
+      "a masked guest's cloak; [hidden] smiles.",
     );
     expect(lens.redact("Umbra waits. Umbrage stays. blue_sentinel!")).toBe(
       "a masked guest waits. Umbrage stays. [hidden]!",
@@ -308,8 +310,9 @@ describe("history views (review r2 items 2 and 7)", () => {
   });
 });
 
-// Review r3 F4: a secret of 2 or more characters is redacted as a whole word; a number or a
-// boolean as a whole token. A 1-character secret cannot be redacted sensibly (check warns).
+// Review r3 F4: a secret of 2 or more characters is redacted as a whole word. A number or a
+// boolean is never searched for (issue #67, review m2 r2 R7): only its secret field is hidden.
+// A 1-character secret cannot be redacted sensibly (check warns).
 describe("short, numeric and boolean secrets (review r3 F4)", () => {
   const world = new Map(entities);
   for (const t of [
@@ -325,29 +328,30 @@ describe("short, numeric and boolean secrets (review r3 F4)", () => {
       { kind: "party" },
       { config: party, entities: world, claims: [] },
     );
-    // A boolean secret cannot be searched for: it is hidden by its key only (review m2 r2 R7).
+    // A number or boolean secret cannot be searched for: it is hidden by its key only.
     expect(lens.redact("The code is XY, pin 42, and answer true.")).toBe(
-      "The code is [hidden], pin [hidden], and answer true.",
+      "The code is [hidden], pin 42, and answer true.",
     );
-    expect(lens.redact("xy 123456 TRUE")).toBe("[hidden] [hidden] TRUE");
+    expect(lens.redact("xy 123456 TRUE")).toBe("[hidden] 123456 TRUE");
     expect(lens.redact("XYZ 420 4.42 42.5 -42x truely Q")).toBe(
       "XYZ 420 4.42 42.5 -42x truely Q",
     );
   });
-  it("hides a fact value equal to a secret in the sheet, in JSON as in text", () => {
+  it("hides a fact value equal to a secret word in the sheet, but not one equal to a secret number", () => {
     const v = sceneAs(
       { config: party, entities: world, claims: [] },
       { kind: "character", id: "numeric" },
     );
-    // pin is also a secret: key, so the sheet leaves it out (review r4 P2)
-    // alive: true stays: a boolean is never hidden by its value (review m2 r2 R7).
+    // pin is also a secret: key, so the sheet leaves it out (review r4 P2). safe holds the same
+    // number as the secret pin: a number is never hidden by value (issue #67), and check warns
+    // SECRET_NOT_HIDEABLE about it. alive: true stays (review m2 r2 R7).
     expect(v.sheet?.facts).toEqual({
-      safe: "[hidden]",
+      safe: 123456,
       alive: true,
       word: "[hidden]",
       other: 7,
     });
-    expect(JSON.stringify(v)).not.toContain("123456");
+    expect(v.sheet?.facts).not.toHaveProperty("pin");
   });
 });
 
@@ -623,13 +627,14 @@ describe("secret keys and 1-character secrets on a sheet (review r4 P2)", () => 
     };
   it("leaves secret keys out of the sheet outside --gm, whatever their value", () => {
     const v = view({ kind: "character", id: "single" });
+    // safe is a public fact equal to the secret pin 7: a number is never hidden by value (#67)
     expect(v.sheet.facts).toEqual({
-      safe: "[hidden]",
+      safe: 7,
       grade: "[hidden]",
       open: "plain",
     });
     expect(v.sheet.counters).toEqual({ hp: 9 });
-    expect(JSON.stringify(v)).not.toMatch(/"pin"|"code"|\b7\b|"Q"/);
+    expect(JSON.stringify(v)).not.toMatch(/"pin"|"code"|"Q"/);
   });
   it("shows them with --gm --as", () => {
     const v = view({ kind: "character", id: "single", gm: true });

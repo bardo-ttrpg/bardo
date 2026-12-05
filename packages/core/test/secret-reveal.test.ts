@@ -252,10 +252,17 @@ describe("learn --secret warns when the value stays hidden (review m5-reveal F2)
     ).toEqual(["SECRET_STILL_HIDDEN"]);
   });
   it("warns for a value Bardo cannot search for", () => {
-    const short = IDE().replace('vow: "the silent order"', "mark: 7");
+    const flag = IDE().replace('vow: "the silent order"', "mark: true");
     expect(
-      warned(entities(WREN, TAMSIN, short), { secret: "sister-ide:mark" }),
+      warned(entities(WREN, TAMSIN, flag), { secret: "sister-ide:mark" }),
     ).toEqual(["SECRET_STILL_HIDDEN"]);
+  });
+  // a number is never hidden by its value, so once learned it already shows (PR #80 review)
+  it("says nothing for a number", () => {
+    const n = IDE().replace('vow: "the silent order"', "mark: 7");
+    expect(
+      warned(entities(WREN, TAMSIN, n), { secret: "sister-ide:mark" }),
+    ).toEqual([]);
   });
   it("says nothing for a learner outside the party: no player view changes", () => {
     const w = entities(WREN, TAMSIN, IDE(), HOLLIS);

@@ -246,7 +246,12 @@ describe("random campaigns keep every hidden name and secret value out of party 
                   ),
                 );
               }
-              for (const s of secrets) expect(all).not.toMatch(wordRe(s));
+              // a secret number is never hidden by value (issue #67): only words are searched for,
+              // and the party's own equal number shows as it is
+              for (const s of secrets)
+                if (!/^\d+$/.test(s)) expect(all).not.toMatch(wordRe(s));
+              if (luck !== undefined)
+                expect(all).toMatch(new RegExp(`luck\\D{0,12}${luck}\\b`));
               expect(all).toMatch(/ALREADY_IN_FIGHT/);
             } finally {
               cleanup(join(dir, ".."));

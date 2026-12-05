@@ -23,7 +23,7 @@ export interface Namer {
   };
   readonly redact: (text: string) => string;
   /** A name written in text, by its entity and stamp (sight.ts nameToken), as the view reads it now. */
-  readonly textName: (id: string, stamp: string) => string;
+  readonly textName: (id: string, stamp: string, asWord?: boolean) => string;
 }
 
 /** A line of a sight as the view reads it now: its names resolved, its text redacted. */
