@@ -37,6 +37,16 @@ describe("world messages (issue #77)", () => {
         "Conditions: flooded (3d left)",
       );
   });
+  // PR #93 review: a condition added where no party member stands is the party's only once it
+  // arrives and meets it, as a person's is
+  it("hides a place's condition added while the party is away, until it arrives", async () => {
+    const dir = salt();
+    await ok(dir, "condition", "raedaegard-bf58b7", "add", "haunted");
+    await ok(dir, "travel", "oda", "pell", "--to", "aesvawick-55c253");
+    expect((await ok(dir, "scene")).stdout).not.toContain("haunted");
+    await ok(dir, "travel", "oda", "pell", "--to", "raedaegard-bf58b7");
+    expect((await ok(dir, "scene")).stdout).toContain("Conditions: haunted");
+  });
   it("says a route is not on the party's map, where travel then finds one", async () => {
     const dir = salt();
     await ok(dir, "module", "on", "exploration");
