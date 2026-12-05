@@ -177,6 +177,21 @@ const text = (t: string, isError = false) => ({
   ...(isError ? { isError: true } : {}),
 });
 
+/**
+ * What the model reads before the guide through this server: the guide is written for an agent
+ * that can open the campaign's files, and here it cannot (#72).
+ */
+export const GUIDE_HERE =
+  "Through this server you cannot open, read or edit the campaign's files: skip what the guide says about reading files or editing them by hand (`bardo.json`, `AGENTS.md` and its `## Your notes`), and use `bardo` commands for everything.\n\n";
+
+/** A command's answer; the guide's, as it reads through this server. */
+const answer = (args: readonly string[], r: Ran) => {
+  const guide = args[0] === "guide" && r.code === 0;
+  const out = guide ? r.stdout.replace(READ_FILES, "") : r.stdout;
+  const lead = guide && !args.includes("--json") ? GUIDE_HERE : "";
+  return text(`${lead}${out}${r.stderr}`.trimEnd(), r.code !== 0);
+};
+
 const ALONE = ["--help", "-h", "--version", "-v"];
 
 /** What a call may run without a campaign: the guide, and help. */
@@ -342,7 +357,7 @@ export function bardoServer(root: string, version: string) {
               true,
             );
           const r = await run(args, nowhere);
-          return text(`${r.stdout}${r.stderr}`.trimEnd(), r.code !== 0);
+          return answer(args, r);
         } finally {
           rmSync(nowhere, { recursive: true, force: true });
         }
@@ -378,7 +393,7 @@ export function bardoServer(root: string, version: string) {
         // so the folder it runs in only has to exist (#71)
         existsSync(root) ? root : tmpdir(),
       );
-      return text(`${r.stdout}${r.stderr}`.trimEnd(), r.code !== 0);
+      return answer(args, r);
     },
   );
 
