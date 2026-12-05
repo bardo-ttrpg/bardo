@@ -46,9 +46,11 @@ export type ParseExpr =
   | { ok: true; expr: Expr }
   | { ok: false; code: ExprIssue };
 
+// numbers of up to 9 digits parse, so an out-of-range one is refused by its range, naming the
+// limit, never as "not understood" (#75)
 const DICE =
-  /^(\d{0,3})d(\d{1,4}|F)(!)?(?:r(\d{1,4}))?(?:k([hl])(\d{1,3})|>=(\d{1,4}))?$/;
-const NUMBER = /^\d{1,4}$/;
+  /^(\d{0,9})d(\d{1,9}|F)(!)?(?:r(\d{1,9}))?(?:k([hl])(\d{1,9})|>=(\d{1,9}))?$/;
+const NUMBER = /^\d{1,9}$/;
 const STAT = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 
 /** Never throws, whatever the input. */

@@ -298,32 +298,75 @@ const engineOf = (s: State): EngineState => {
   return engine;
 };
 
-export const locateCampaign = (explicit: string | null, cwd: string) =>
+/** Why a folder `--campaign` or `BARDO_CAMPAIGN` names holds no campaign: fixed text, no path. */
+const namedFolderFault = (
+  source: string,
+  kind: "missing" | "empty" | "file",
+) =>
+  kind === "missing"
+    ? `The folder ${source} names does not exist.`
+    : kind === "empty"
+      ? `The folder ${source} names holds no bardo.json.`
+      : `The folder ${source} names is a file, not a campaign folder.`;
+const namedFolderHint = (source: string) =>
+  `Check the folder ${source} names, or run bardo init with it to make a campaign there.`;
+/**
+ * The NO_CAMPAIGN texts the error boundary may show as they are: they hold no path, which could
+ * hold a hidden name before any lens exists (#75).
+ */
+export const NAMED_FOLDER_TEXTS: ReadonlySet<string> = new Set(
+  ["--campaign", "BARDO_CAMPAIGN"].flatMap((s) => [
+    ...(["missing", "empty", "file"] as const).map((k) =>
+      namedFolderFault(s, k),
+    ),
+    namedFolderHint(s),
+  ]),
+);
+
+/**
+ * The campaign a command runs in: the folder `--campaign` names; else the nearest folder holding
+ * bardo.json, from `cwd` up; else the one `BARDO_CAMPAIGN` names. The folder you stand in beats a
+ * stale BARDO_CAMPAIGN, as the help and README say (#75).
+ */
+export const locateCampaign = (
+  flag: string | null,
+  env: string | null,
+  cwd: string,
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    if (explicit !== null) {
-      const dir = path.resolve(cwd, explicit);
-      if (
-        yield* fs
-          .exists(path.join(dir, "bardo.json"))
-          .pipe(Effect.orElseSucceed(() => false))
-      )
-        return dir;
-      return yield* bardoError("NO_CAMPAIGN", `No bardo.json in ${dir}.`);
-    }
+    const holds = (dir: string) =>
+      fs
+        .exists(path.join(dir, "bardo.json"))
+        .pipe(Effect.orElseSucceed(() => false));
+    const named = (given: string, source: string) =>
+      Effect.gen(function* () {
+        const dir = path.resolve(cwd, given);
+        if (yield* holds(dir)) return dir;
+        const kind = yield* fs.stat(dir).pipe(
+          Effect.map((s) => s.type),
+          Effect.orElseSucceed(() => null),
+        );
+        return yield* bardoError(
+          "NO_CAMPAIGN",
+          namedFolderFault(
+            source,
+            kind === null ? "missing" : kind === "Directory" ? "empty" : "file",
+          ),
+          namedFolderHint(source),
+        );
+      });
+    if (flag !== null) return yield* named(flag, "--campaign");
     let dir = path.resolve(cwd);
     for (;;) {
-      if (
-        yield* fs
-          .exists(path.join(dir, "bardo.json"))
-          .pipe(Effect.orElseSucceed(() => false))
-      )
-        return dir;
+      if (yield* holds(dir)) return dir;
       const up = path.dirname(dir);
-      if (up === dir) return yield* bardoError("NO_CAMPAIGN");
+      if (up === dir) break;
       dir = up;
     }
+    if (env !== null) return yield* named(env, "BARDO_CAMPAIGN");
+    return yield* bardoError("NO_CAMPAIGN");
   });
 
 export interface Witnessed {
