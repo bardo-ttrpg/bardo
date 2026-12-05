@@ -925,6 +925,22 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
     const state = Effect.gen(function* () {
       const text = yield* readRaw(STATE);
       if (text === null) {
+        // a missing state is a new campaign's only while the log holds no event: with events in
+        // it, starting over would reset the clock, clocks, stock and rumours without a word (#73).
+        // A pending journal restores the state itself; an unreadable log is reported where the
+        // log is read (lens-modes.test); a torn line alone is no event.
+        const quiet = Effect.orElseSucceed(() => null);
+        const log = yield* readRaw(EVENTS).pipe(quiet);
+        const pending = yield* readRaw(JOURNAL).pipe(quiet);
+        if (
+          pending === null &&
+          log?.split("\n").some((l) => parseEventLine(l) !== null)
+        )
+          return yield* bardoError(
+            "BAD_CAMPAIGN",
+            ".bardo/state.json is missing, but the event log holds events: Bardo will not start the game state over.",
+            "Put .bardo/state.json back from a copy or version control.",
+          );
         const fresh: State = { bardo: 1, revision: 0, clock: 0 };
         return fresh;
       }

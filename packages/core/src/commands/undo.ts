@@ -7,7 +7,7 @@ import {
 } from "../entity/entityFile.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import { isRecord } from "../guards.ts";
-import { isSha256, type Sha256 } from "../hash.ts";
+import { isSha256, type Sha256, sha256Hex } from "../hash.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import type { DiceLine, EventLine } from "../log/events.ts";
 import { isSeq, undoTarget } from "../log/events.ts";
@@ -542,6 +542,28 @@ export function decideUndo(
       "NOTHING_TO_UNDO",
       `The undo image of event ${target.seq} is missing or damaged.`,
       `Bardo keeps the last ${UNDO_KEEP} events.`,
+    );
+  // the image must hold what the log says the event changed: a hand-edited or forged image would
+  // be written back as Bardo's own and undo would no longer be exact (#73). Every file in it
+  // matches its log entry, and every file the log says changed is in it (the log also lists
+  // files the event only read, and the image files an event wrote back unchanged).
+  const logged = new Map(target.files.map((f) => [f.path, f]));
+  const imaged = new Set(blob.files.map((f) => f.path));
+  const forged =
+    target.files.some((f) => f.before !== f.after && !imaged.has(f.path)) ||
+    blob.files.some((f) => {
+      const l = logged.get(f.path);
+      return (
+        l === undefined ||
+        l.after !== f.after ||
+        l.before !== (f.before === null ? null : sha256Hex(f.before))
+      );
+    });
+  if (forged)
+    return refuse(
+      "BAD_UNDO",
+      `The undo image of event ${target.seq} does not match what the log recorded: it was changed by hand.`,
+      "Bardo will not restore it. Put the files back from a copy or version control.",
     );
   const agentFile = blob.files.find((f) => isAgentFilePath(f.path));
   if (agentFile) return refuseAgentFile(agentFile.path);

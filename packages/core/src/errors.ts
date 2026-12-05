@@ -401,6 +401,10 @@ export const ERROR_CODES = {
     "A knowledge file holds at most 400 claims (48 KB).",
   ],
   NOTHING_TO_UNDO: ["refusal", "There is no event left that undo can restore."],
+  BAD_UNDO: [
+    "campaign",
+    "An undo image under .bardo/undo/ does not match what the event log recorded: it was changed by hand. Undo refuses to restore it.",
+  ],
   UNDO_CONFLICT: [
     "conflict",
     "A file changed after the event being undone. Undo refuses rather than lose that change.",
