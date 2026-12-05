@@ -1061,7 +1061,11 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           for (let i = 1; i <= segs.length; i++) {
             const p = path.join(root, ...segs.slice(0, i));
             const r = realPathOf(p);
-            if (r === "unresolved") return { kind: "outside" };
+            // a path that cannot be resolved leads out only if it is a link: the folders above it
+            // are inside already. Windows refuses to resolve a file another command is deleting
+            // (the lock, under concurrent commands), which is no way out (PR #89's CI)
+            if (r === "unresolved")
+              return { kind: readsAsLink(p) ? "outside" : "inside" };
             if (r === "missing")
               return { kind: readsAsLink(p) ? "outside" : "inside" };
             if (!inside(r)) return { kind: "outside" };
