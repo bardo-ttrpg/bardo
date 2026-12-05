@@ -247,9 +247,19 @@ function settled<T>(op: () => T): T {
 }
 
 /** The path with every link resolved, or null when nothing is there (a dangling link included). */
+/**
+ * Whether Windows resolved a path into the volume's `$Extend\$Deleted` folder: with POSIX delete
+ * semantics, a file another process is deleting is moved there until its last handle closes, and
+ * its real path then reads as that folder. It is gone, not a link out of the campaign (the lock,
+ * under concurrent commands: PR #93's Windows CI).
+ */
+export const beingDeleted = (real: string, platform = process.platform) =>
+  platform === "win32" && /[\\/]\$Extend[\\/]\$Deleted[\\/]/i.test(real);
+
 export function resolved(abs: string): string | null {
   try {
-    return settled(() => realpathSync.native(abs));
+    const real = settled(() => realpathSync.native(abs));
+    return beingDeleted(real) ? null : real;
   } catch (e) {
     if (errno(e) === "ENOENT" || errno(e) === "ENOTDIR") return null;
     throw e;
@@ -259,7 +269,8 @@ export function resolved(abs: string): string | null {
 /** Where a path leads, or why it leads nowhere: nothing is there (ENOENT), or it cannot be resolved. */
 export function realPathOf(abs: string): string | "missing" | "unresolved" {
   try {
-    return settled(() => realpathSync.native(abs));
+    const real = settled(() => realpathSync.native(abs));
+    return beingDeleted(real) ? "missing" : real;
   } catch (e) {
     return errno(e) === "ENOENT" ? "missing" : "unresolved";
   }
