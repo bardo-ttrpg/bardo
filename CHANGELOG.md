@@ -11,6 +11,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **SECURITY.md lists event numbers as a small accepted leak.** A player view's history, `--json` revision and ids made from events (`r-63`, `salt-e43`) count GM-only events too, so a gap shows the player that something unseen happened, never what. docs/perception.md and README said no count reaches the party; they now name this exception.
 - **A place's conditions show in the scene.** `bardo condition <place> add flooded` was in the place file but in no scene; the scene now shows them (`Conditions: flooded (3d left)`), as the party knows them.
 - **`bardo route` says when a route is only off the party's map.** It plans over the party's map, so "No route … in 12 legs or fewer" read as if none existed while `travel` then went there; it now adds "on the party's map", with a hint that travel may find one.
 - **`bardo discover` no longer writes one sentence twice.** A hidden way to a secret place taught two claims with the same text; the place's now reads "Cave is a secret place."

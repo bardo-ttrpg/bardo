@@ -122,7 +122,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 **Secrets that stay secret**
 
-- When something happens, Bardo works out once what each character perceived of it, and the player views are built from that, so what nobody in the party saw does not reach them; tests that play twin campaigns, differing only in what the party never saw, check every view and reply reads alike.
+- When something happens, Bardo works out once what each character perceived of it, and the player views are built from that, so what nobody in the party saw does not reach them; tests that play twin campaigns, differing only in what the party never saw, check every view and reply reads alike, apart from event numbers: those count every event, so a gap shows that something unseen happened, never what (SECURITY.md lists it among the small accepted leaks).
 - GM-only notes on any character, place or thing stay out of the player's view.
 - Secret facts are hidden wherever they appear, shown as `[hidden]`.
 - NPCs keep their real names hidden behind a description ("a hooded pilgrim") until a character learns them.
