@@ -235,22 +235,23 @@ export function decideCounter(
       "USAGE",
       `“${input.name}” is not a counter name Bardo can use.`,
     );
-  const m = /^([+=-])(\d{1,10})$/.exec(input.change.trim());
+  // =-5 sets a counter below 0, as -10 takes it there (#77)
+  const m = /^([+-]|=-?)(\d{1,10})$/.exec(input.change.trim());
   if (!m)
     return refuse(
       "USAGE",
-      "The change looks like +3, -3 or =10 (use -- before a negative change if your shell needs it).",
+      "The change looks like +3, -3, =10 or =-2 (use -- before a change that starts with - if your shell needs it).",
     );
   if (input.reason !== null && !validLine(input.reason, 200))
     return refuse(
       "BAD_TEXT",
       "--reason must be one line of up to 200 characters.",
     );
-  const n = Number(m[2]);
+  const n = m[1] === "=-" ? -Number(m[2]) : Number(m[2]);
   const before = Object.hasOwn(e.header.counters, name)
     ? (e.header.counters[name] ?? null)
     : null;
-  const sign = m[1];
+  const sign = m[1] === "=-" ? "=" : m[1];
   if (before === null && sign !== "=")
     return refuse(
       "UNKNOWN_COUNTER",

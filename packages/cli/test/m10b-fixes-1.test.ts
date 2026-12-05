@@ -351,7 +351,7 @@ describe("P2-2: a reply lists only the firings the party's sight shows (r15, r20
       );
       const text = await must(dir, "time", "advance", "5m");
       expect(text).toMatch(
-        /Fired c1 at The Lantern Inn: The bell tolls Witnesses: .*Hollis/,
+        /Fired c1 at The Lantern Inn: The bell tolls\. Witnesses: .*Hollis/,
       );
       expect(text).toMatch(/Witnesses: .*Wren/);
       expect(text).not.toMatch(/c2|wheel|Vask|stranger|kettle/i);
