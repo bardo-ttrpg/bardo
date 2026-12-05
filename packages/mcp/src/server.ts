@@ -177,6 +177,30 @@ const text = (t: string, isError = false) => ({
   ...(isError ? { isError: true } : {}),
 });
 
+/**
+ * What the model reads before the guide through this server: the guide is written for an agent
+ * that can open the campaign's files, and here it cannot (#72).
+ */
+export const GUIDE_HERE =
+  "Through this server you cannot open, read, write or edit the campaign's files: skip what the guide says about doing so by hand (`bardo.json`, `AGENTS.md` and its `## Your notes`, files in `rules/`), and leave out `--campaign`. Use `bardo` commands for everything; where no command does it, ask the player to make that change in the campaign folder.\n\n";
+
+/** A command's answer; the guide's, as it reads through this server. */
+const answer = (args: readonly string[], r: Ran) => {
+  const guide = args[0] === "guide" && r.code === 0;
+  const out = guide ? r.stdout.replace(READ_FILES, "") : r.stdout;
+  // the note leads guide text alone: never JSON (--json or --json=true), help or a write's answer
+  const plain = !args.some(
+    (a) =>
+      a === "--json" ||
+      a.startsWith("--json=") ||
+      ALONE.includes(a) ||
+      a === "--write" ||
+      a.startsWith("--write="),
+  );
+  const lead = guide && plain ? GUIDE_HERE : "";
+  return text(`${lead}${out}${r.stderr}`.trimEnd(), r.code !== 0);
+};
+
 const ALONE = ["--help", "-h", "--version", "-v"];
 
 /** What a call may run without a campaign: the guide, and help. */
@@ -342,7 +366,7 @@ export function bardoServer(root: string, version: string) {
               true,
             );
           const r = await run(args, nowhere);
-          return text(`${r.stdout}${r.stderr}`.trimEnd(), r.code !== 0);
+          return answer(args, r);
         } finally {
           rmSync(nowhere, { recursive: true, force: true });
         }
@@ -378,7 +402,7 @@ export function bardoServer(root: string, version: string) {
         // so the folder it runs in only has to exist (#71)
         existsSync(root) ? root : tmpdir(),
       );
-      return text(`${r.stdout}${r.stderr}`.trimEnd(), r.code !== 0);
+      return answer(args, r);
     },
   );
 
