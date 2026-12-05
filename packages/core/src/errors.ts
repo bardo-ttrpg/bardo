@@ -360,6 +360,10 @@ export const ERROR_CODES = {
     "That combatant is not in the fight, or a duration in rounds names a holder that takes no part in it.",
   ],
   ALREADY_IN_FIGHT: ["refusal", "That combatant is already in the fight."],
+  HANDOUT_REVEALS: [
+    "refusal",
+    "The handout holds a secret value or a name the player's characters have not learned. Nothing was written.",
+  ],
   ALREADY_DEFEATED: [
     "refusal",
     "That combatant already meets the campaign's defeat rule, or is marked defeated: they cannot fight. Nothing was changed.",

@@ -12,7 +12,7 @@ import { Effect } from "effect";
 import { BardoError, bardoError, messageOf, ReportedError } from "./errors.ts";
 import { viewLens } from "./lens.ts";
 import type { Printable, Success } from "./output.ts";
-import type { Store } from "./store.ts";
+import { NAMED_FOLDER_TEXTS, type Store } from "./store.ts";
 
 /** A command that committed: the event it wrote. */
 export interface Recorded {
@@ -293,7 +293,14 @@ export const protect = (outcome: Outcome) =>
     const { notices, recorded, lensing, gm } = emission.settle();
     let o: Outcome = outcome;
     // Found before any campaign is read, so no lens exists to redact the path the GM typed with.
-    if (!o.ok && o.error.code === "NO_CAMPAIGN")
+    if (
+      !o.ok &&
+      o.error.code === "NO_CAMPAIGN" &&
+      !(
+        NAMED_FOLDER_TEXTS.has(o.error.message) &&
+        (o.error.hint === null || NAMED_FOLDER_TEXTS.has(o.error.hint))
+      )
+    )
       o = { ok: false, error: bardoError("NO_CAMPAIGN") };
     if (!o.ok && recorded !== null)
       o = { ok: true, success: recordedSuccess(recorded, o.error.code) };

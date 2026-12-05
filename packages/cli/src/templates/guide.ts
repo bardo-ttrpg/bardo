@@ -375,7 +375,7 @@ const MODULE_GUIDES: Readonly<Record<string, ModuleGuide>> = {
 
 - When more than one person plays, seat each of them: \`bardo player add "<name>" --plays <character>\` (a player may play several characters; a character has one player). \`bardo player\` lists them, and \`bardo player remove "<name>"\` unseats one. A player's name is table information, not a game entity: the views of the story (history, scene, the sheets, search, recaps) never print it. Only \`bardo player\`, \`bardo spotlight\`, the brief's spotlight and a handout's path name a player. History reads only that a player joined or left, playing which characters.
 - Several players share one screen and one GM: speak to each through their characters, and give the quiet one room. \`bardo spotlight\` counts each player's characters' actions this session (their rolls and checks, moves, gives and tellings), as the party saw them, so nothing only you know counts; the brief shows it too. When it names someone who has had the least, give their character the next moment, and ask them directly what they do.
-- A handout is for one player alone: \`bardo handout "<player>" "<text>"\` (or \`--file <path>\`) writes it to \`handouts/<player>/<n>.md\` and teaches it to that player's characters, who now know it. Show that file to that player only. Every other view reads only that a handout was given, never its text, the party's view (\`search\`, \`brief\`, \`scene\` without \`--as\`) included, so never read it aloud to the table.`,
+- A handout is for one player alone: \`bardo handout "<player>" "<text>"\` (or \`--file <path>\`) writes it to \`handouts/<player>/<n>.md\` and teaches it to that player's characters, who now know it. The file is shown as it is, so a handout that holds a secret value or a name the party has not learned is refused (\`HANDOUT_REVEALS\`): write it without them, or teach them first with \`bardo learn\`. Show that file to that player only. Every other view reads only that a handout was given, never its text, the party's view (\`search\`, \`brief\`, \`scene\` without \`--as\`) included, so never read it aloud to the table.`,
     ],
     rows: [
       `| \`bardo player\` / \`bardo player add "<name>" --plays <character>...\` / \`bardo player remove "<name>"\` | The players at the table and the characters each plays. |`,
@@ -549,7 +549,7 @@ const commandTable = (m: On) =>
   [
     `## Commands
 
-Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir>\` (or the \`BARDO_CAMPAIGN\` environment variable).
+Every command takes \`--json\` (one JSON object on stdout) and \`--campaign <dir>\` (or the \`BARDO_CAMPAIGN\` environment variable, used only outside any campaign folder).
 
 | Command | What it does |
 | --- | --- |`,
@@ -1039,7 +1039,7 @@ export { GUIDE_PATH, NOTES_HEADING, readGuideFile } from "@bardo/core";
  */
 const firstSteps = `## First steps
 
-1. **Find the campaign**: the folder holding \`bardo.json\`, here or in a parent folder. \`bardo\` commands find it themselves; \`--campaign <dir>\` (or \`BARDO_CAMPAIGN\`) names another.
+1. **Find the campaign**: the folder holding \`bardo.json\`, here or in a parent folder. \`bardo\` commands find it themselves; \`--campaign <dir>\` names another, and \`BARDO_CAMPAIGN\` is used only outside any campaign folder.
 2. **Read the guide.** If the campaign's \`AGENTS.md\` ("Game Master guide") is already loaded, you have it: skip this step. Otherwise run \`bardo guide\` and read all of it before you play: it prints the campaign's guide, for the modules it has on, with the owner's notes. Outside a campaign it prints the guide with every module.
 3. **Play.** Run \`bardo check\` and \`bardo setup --all\` (finish session zero first if it is not done), then play by the guide's game loop.
 4. **No campaign yet**: offer to create one with \`bardo init [<dir>] --name "<name>"\`, then read the guide (\`bardo guide\` in the new folder) and hold session zero with the player as it says.

@@ -104,7 +104,8 @@ export const explicitCampaign = (flag: Option.Option<string>) =>
 const openCampaign = Effect.gen(function* () {
   const root = yield* bardo;
   const dir = yield* locateCampaign(
-    explicitCampaign(root.campaign),
+    Option.getOrNull(root.campaign),
+    process.env.BARDO_CAMPAIGN || null,
     process.cwd(),
   );
   const store = yield* openStore(dir, storeOptions());
