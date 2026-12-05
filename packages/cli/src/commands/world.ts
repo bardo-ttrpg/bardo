@@ -94,6 +94,7 @@ const worldShow = (gm: boolean) =>
         clock,
         lens,
         engine.weather,
+        isModuleOn(config, "exploration"),
       );
       const visited = visitedPlaces(
         (yield* store.logs).events.lines,

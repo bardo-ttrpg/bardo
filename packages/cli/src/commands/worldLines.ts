@@ -63,7 +63,11 @@ export const loadWorld = (
 export const worldLineText = (l: WorldLineView) =>
   `World at ${l.place.name}: ${[
     ...(l.weather
-      ? [`${l.weather.text} (travel ${l.weather.travelPercent}%)`]
+      ? [
+          "travelPercent" in l.weather
+            ? `${l.weather.text} (travel ${l.weather.travelPercent}%)`
+            : l.weather.text,
+        ]
       : []),
     ...(l.festival ? [`${l.festival} today`] : []),
     ...(l.prices?.length
@@ -94,12 +98,13 @@ export const worldLinesAt = (
   minute: number,
   lens: Lens,
   set: readonly SetWeather[] | undefined,
+  travel: boolean,
 ) =>
   w.broken || w.world.seed === null
     ? []
     : places.flatMap((p) => {
         const l = worldLine(w.world, standing, p, minute, set);
-        return l ? [worldLineView(lens, l)] : [];
+        return l ? [worldLineView(lens, l, travel)] : [];
       });
 
 /**

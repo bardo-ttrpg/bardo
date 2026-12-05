@@ -418,7 +418,11 @@ export function decideDiscover(
       mode: "observed",
       aware: true,
       state: "active",
-      asserts: sentence,
+      // each claim says its own thing: the way, or a secret place at either end of it (#77)
+      asserts:
+        about.kind === "link"
+          ? sentence
+          : `${world.entities.get(about.id)?.header.name ?? about.id} is a secret place.`,
       source: { kind: "event", ref: ev },
       sourceRevision: ctx.seq,
       at: ctx.seq,
