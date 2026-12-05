@@ -68,4 +68,55 @@ describe("a handout never holds what the party has not learned (issue #68)", () 
     );
     expect(r.code, r.stdout + r.stderr).toBe(0);
   });
+  // PR #89 review: the file is this player's to read, not the party's
+  it("refuses a name only another party member has learned", async () => {
+    const dir = await table();
+    expect(
+      (
+        await bardoIn(
+          dir,
+          "learn",
+          "tamsin",
+          "She is Sister Ide.",
+          "--name",
+          "hooded-pilgrim",
+        )
+      ).code,
+    ).toBe(0);
+    const r = await bardoIn(
+      dir,
+      "handout",
+      "Ann",
+      "Sister Ide waits.",
+      "--json",
+    );
+    expect(r.json).toMatchObject({ error: { code: "HANDOUT_REVEALS" } });
+  });
+  it("refuses a hidden name in Markdown emphasis, and the views hide it there too", async () => {
+    const dir = await table();
+    for (const text of ["_Sister Ide_ waits.", "__Sister Ide__ waits."]) {
+      const r = await bardoIn(dir, "handout", "Ann", text, "--json");
+      expect(r.json, text).toMatchObject({
+        error: { code: "HANDOUT_REVEALS" },
+      });
+    }
+    expect(
+      (await bardoIn(dir, "record", "The pilgrim, _Sister Ide_, nods.")).code,
+    ).toBe(0);
+    expect((await bardoIn(dir, "history", "--as", "wren")).stdout).not.toMatch(
+      /Ide/,
+    );
+  });
+  it("refuses a GM-only section, which the file would show", async () => {
+    const dir = await table();
+    const r = await bardoIn(
+      dir,
+      "handout",
+      "Ann",
+      "Dear Wren,\n\n## GM only\n\nThe well is poisoned.",
+      "--json",
+    );
+    expect(r.json).toMatchObject({ error: { code: "BAD_TEXT" } });
+    expect(existsSync(join(dir, "handouts/ann/1.md"))).toBe(false);
+  });
 });

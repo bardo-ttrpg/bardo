@@ -362,7 +362,7 @@ export const ERROR_CODES = {
   ALREADY_IN_FIGHT: ["refusal", "That combatant is already in the fight."],
   HANDOUT_REVEALS: [
     "refusal",
-    "The handout holds a secret value or a name the party has not learned. Nothing was written.",
+    "The handout holds a secret value or a name the player's characters have not learned. Nothing was written.",
   ],
   ALREADY_DEFEATED: [
     "refusal",

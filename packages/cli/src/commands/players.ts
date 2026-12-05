@@ -9,6 +9,7 @@ import {
   PLAYERS_PATH,
   type Player,
   playersNow,
+  type RecapLeak,
   spotlightOf,
   spotlightText,
 } from "@bardo/core";
@@ -221,6 +222,12 @@ export const handout = Command.make(
             ),
           );
         const leaks = yield* leakCheck(store);
+        const byHolder = new Map<string, (t: string) => RecapLeak | null>();
+        for (const holder of new Set(players.flatMap((p) => p.plays)))
+          byHolder.set(
+            holder,
+            yield* leakCheck(store, { kind: "character", id: holder }),
+          );
         const r = yield* store.commitWitnessed(({ ctx, knowledge }) =>
           decideHandout(
             { player: input.player, text },
@@ -230,6 +237,7 @@ export const handout = Command.make(
               knowledge,
               entities: map,
               leaks,
+              leaksOf: (h) => byHolder.get(h),
             },
             ctx,
           ),

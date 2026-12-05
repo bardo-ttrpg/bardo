@@ -160,8 +160,9 @@ export function secretToken(value: Scalar): string | null {
 }
 
 const key = (s: string) => stripControl(s).normalize("NFC").toLowerCase();
-const BEFORE = "(?<![\\p{L}\\p{N}_])(?<!\\p{N}[.,])";
-const AFTER = "(?![\\p{L}\\p{N}_])(?![.,]\\p{N})";
+// `_` is no part of a word: Markdown's _emphasis_ and __strong__ wrap a name in it (#68)
+const BEFORE = "(?<![\\p{L}\\p{N}])(?<!\\p{N}[.,])";
+const AFTER = "(?![\\p{L}\\p{N}])(?![.,]\\p{N})";
 
 /** Whether `text` holds `term` as a whole word, ignoring case. */
 export function hasWord(text: string, term: string): boolean {

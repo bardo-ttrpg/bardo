@@ -23,6 +23,7 @@ import {
   sessionDraft,
   sessionSummary,
   standingAt,
+  type ViewSpec,
 } from "@bardo/core";
 import { Effect, type Option } from "effect";
 import { Command, Flag } from "effect/cli";
@@ -69,11 +70,11 @@ export const sessionsOf = (store: Store) =>
  * The recap leak check (core recapChecker): the GM's texts, what the party may see, and the party
  * lens, all from the files and the log.
  */
-export const leakCheck = (store: Store) =>
+export const leakCheck = (store: Store, spec: ViewSpec = { kind: "party" }) =>
   Effect.gen(function* () {
     const { lens, claims, entities } = yield* viewLens(
       store,
-      { kind: "party" },
+      spec,
       "fail-closed",
     );
     const { events } = yield* store.logs;

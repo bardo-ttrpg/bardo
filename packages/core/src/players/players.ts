@@ -13,6 +13,7 @@ import { knowledgeWrite } from "../commands/record.ts";
 import { type Refusal, refuse } from "../errors.ts";
 import type { Claim } from "../knowledge/knowledge.ts";
 import { claimId, eventId, MAX_ASSERTS } from "../knowledge/knowledge.ts";
+import { stripGmOnly } from "../secrets.ts";
 import {
   COMMENT_MARK,
   LINE_CONTROL,
@@ -350,6 +351,10 @@ export function decideHandout(
     readonly entities: ReadonlyMap<string, Entity>;
     /** The recap leak check (recap.ts), through the party lens. */
     readonly leaks?: (text: string) => RecapLeak | null;
+    /** The same check through one character's own view, for each character a player plays. */
+    readonly leaksOf?: (
+      holder: string,
+    ) => ((text: string) => RecapLeak | null) | undefined;
   },
   ctx: CommitContext,
 ): Plan<HandoutOutput> | Refusal {
@@ -364,10 +369,26 @@ export function decideHandout(
   // the file is what the GM shows the player as it is: no view masks it, so a secret value or a
   // name the party has not learned is refused, not written (#68). Words from GM notes, and
   // places the party has not been, may be the point of a handout (a letter, a map).
-  if (world.leaks?.(text)?.hidden)
+  // a GM-only section is the GM's: the file would show it to the player (PR #89 review)
+  if (stripGmOnly(text) !== text)
+    return refuse(
+      "BAD_TEXT",
+      "A handout cannot hold a GM-only section: the player reads the file as it is.",
+      "Leave the GM-only part out of the handout.",
+    );
+  // checked as the player's own characters know it: what only another party member learned is
+  // not this player's to read (PR #89 review). Known to one of their characters is enough.
+  const hides = (check?: (t: string) => RecapLeak | null) =>
+    check?.(text)?.hidden === true;
+  const own = p.plays.map((h) => world.leaksOf?.(h));
+  if (
+    own.length > 0 && own.every((c) => c !== undefined)
+      ? own.every(hides)
+      : hides(world.leaks)
+  )
     return refuse(
       "HANDOUT_REVEALS",
-      "The handout holds a secret value or a name the party has not learned (bardo scene --gm shows them).",
+      "The handout holds a secret value or a name this player's characters have not learned (bardo scene --gm shows them).",
       "Write it without them, or teach them first (bardo learn), then hand it out.",
     );
   const n = Math.max(0, ...world.given(p.id)) + 1;
