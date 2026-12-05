@@ -55,6 +55,7 @@ describe("campaignsIn", () => {
       }),
       folder: null,
     });
+    // a bardo.json that is a folder is no campaign (#71)
     mkdirSync(join(root, "folder", "bardo.json"));
     expect(
       campaignsIn(root)
@@ -62,7 +63,6 @@ describe("campaignsIn", () => {
         .sort(),
     ).toEqual([
       "broken=broken",
-      "folder=folder",
       "huge=huge",
       "lines=lines",
       "nameless=nameless",

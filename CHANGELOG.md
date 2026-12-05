@@ -11,6 +11,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **The MCP server finds the campaigns folder it is given.** `BARDO_CAMPAIGNS="~/Bardo"` (a hand-written config does not expand `~`) or a relative path made campaigns in a doubled path and then lost them; a leading `~` is now the home folder, and a path that is not absolute is refused in Bardo's words. A campaigns folder that is a file, or that is itself a campaign, is named as such instead of giving a raw Node error. `campaigns` now lists a campaign whose folder the server cannot name (`Café`, `salt.road`), with a note to rename it, and no longer lists a folder whose `bardo.json` is a folder.
 - **An NPC with several goals works on each in turn.** It worked only on the first goal clock by id, and a goal it had finished blocked the others for good. It now works on its oldest unfinished goal; a goal is finished when its clock is full and the NPC has reached its place, if it names one, and the NPC then goes on to the next (the clock records `reached`).
 - **`bardo overrule` takes back an exchange-rate drift toward the pack's rate.** It counted only the part past the pack's rate and refused with `RESULT_GONE`.
 - **Joining a faction again without `--rank` keeps the rank.** It was replaced by a plain membership.
