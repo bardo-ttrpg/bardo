@@ -119,4 +119,28 @@ describe("a handout never holds what the party has not learned (issue #68)", () 
     expect(r.json).toMatchObject({ error: { code: "BAD_TEXT" } });
     expect(existsSync(join(dir, "handouts/ann/1.md"))).toBe(false);
   });
+  // PR #89 re-review: `_` at a word's edge is emphasis, but inside a word it joins it: a hidden
+  // name inside max_hp or pip_max is no name, and the party's own keys stay readable
+  it("leaves a hidden name inside a snake_case word as it is, and hides _Max_", async () => {
+    const dir = await table();
+    for (const args of [
+      ["add", "npc", "Max", "--shown-as", "a stranger", "--at", "square"],
+      ["set", "wren", "max_hp=10"],
+      ["record", "_Max_ waves."],
+    ])
+      expect((await bardoIn(dir, ...args)).code, args.join(" ")).toBe(0);
+    const roll = await bardoIn(
+      dir,
+      "roll",
+      "1d6",
+      "--reason",
+      "max_damage test",
+    );
+    expect(roll.stdout).toContain("(max_damage test)");
+    const sheet = (await bardoIn(dir, "scene", "--as", "wren")).stdout;
+    expect(sheet).toContain("max_hp=10");
+    const history = (await bardoIn(dir, "history", "--as", "wren")).stdout;
+    expect(history).not.toMatch(/\bMax\b/);
+    expect(history).not.toContain("[hidden]_");
+  });
 });

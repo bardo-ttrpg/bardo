@@ -160,9 +160,10 @@ export function secretToken(value: Scalar): string | null {
 }
 
 const key = (s: string) => stripControl(s).normalize("NFC").toLowerCase();
-// `_` is no part of a word: Markdown's _emphasis_ and __strong__ wrap a name in it (#68)
-const BEFORE = "(?<![\\p{L}\\p{N}])(?<!\\p{N}[.,])";
-const AFTER = "(?![\\p{L}\\p{N}])(?![.,]\\p{N})";
+// `_` joins a word to the next (max_hp, pip_max): a name inside such a word is no name. But a run
+// of `_` at a word's edge is Markdown's _emphasis_ or __strong__ around a name, which counts (#68)
+const BEFORE = "(?<![\\p{L}\\p{N}])(?<![\\p{L}\\p{N}]_+)(?<!\\p{N}[.,])";
+const AFTER = "(?![\\p{L}\\p{N}])(?!_+[\\p{L}\\p{N}])(?![.,]\\p{N})";
 
 /** Whether `text` holds `term` as a whole word, ignoring case. */
 export function hasWord(text: string, term: string): boolean {

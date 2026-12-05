@@ -223,11 +223,14 @@ export const handout = Command.make(
           );
         const leaks = yield* leakCheck(store);
         const byHolder = new Map<string, (t: string) => RecapLeak | null>();
+        // only party characters have a view of their own (a hand edit may leave one out)
+        const party = new Set((yield* store.config).party);
         for (const holder of new Set(players.flatMap((p) => p.plays)))
-          byHolder.set(
-            holder,
-            yield* leakCheck(store, { kind: "character", id: holder }),
-          );
+          if (party.has(holder))
+            byHolder.set(
+              holder,
+              yield* leakCheck(store, { kind: "character", id: holder }),
+            );
         const r = yield* store.commitWitnessed(({ ctx, knowledge }) =>
           decideHandout(
             { player: input.player, text },
