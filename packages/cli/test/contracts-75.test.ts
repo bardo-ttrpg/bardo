@@ -79,6 +79,9 @@ describe("CLI contracts (issue #75)", () => {
       ["1000d6", /dice per term/],
       ["2d6+99999999", /at most 1,000/],
       ["1d99999", /sides/],
+      // any length, up to the expression's 64 characters (PR #88 review)
+      ["2d6+0000001001", /at most 1,000/],
+      ["1d000000001001", /sides/],
     ] as const) {
       const r = await bardoIn(dir, "roll", expr, "--reason", "x", "--json");
       expect(r.json).toMatchObject({ error: { code: "BAD_DICE" } });

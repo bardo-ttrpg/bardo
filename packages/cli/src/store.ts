@@ -309,7 +309,7 @@ const namedFolderFault = (
       ? `The folder ${source} names holds no bardo.json.`
       : `The folder ${source} names is a file, not a campaign folder.`;
 const namedFolderHint = (source: string) =>
-  `Check the folder ${source} names, or run bardo init with it to make a campaign there.`;
+  `Check the folder ${source} names: bardo init makes a campaign in a new or empty folder (--here for one that holds other files).`;
 /**
  * The NO_CAMPAIGN texts the error boundary may show as they are: they hold no path, which could
  * hold a hidden name before any lens exists (#75).
