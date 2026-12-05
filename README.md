@@ -308,7 +308,7 @@ Quests give the story its purpose: one main quest at a time, plus side, secret a
 The player sees only what the party knows.
 
 - **GM-only text.** Every character, NPC, place and thing has its own file. Everything in one of those files under a `## GM only` heading stays out of the player's view. Use `--gm-text` when adding one, or write the heading by hand.
-- **Secret facts.** `--secret key=value` hides that fact, and the value is hidden wherever it appears, except numbers and very short or common values (such as `14`, `true`, `no` or a single character). Bardo refuses a one-character value and warns about the others (`SECRET_NOT_HIDEABLE`), so put those under `## GM only` instead.
+- **Secret facts.** `--secret key=value` hides that fact, and the value is hidden wherever it appears, except numbers and very short or common values (such as `14`, `true`, `no` or a single character). Bardo refuses a one-letter value and warns about the others (`SECRET_NOT_HIDEABLE`), so put those under `## GM only` instead.
 - **Hidden names.** An NPC added with `--shown-as "a hooded pilgrim"` appears under that description until a character learns the real name (`bardo learn wren "…" --name hooded-pilgrim`).
 - **Secrets the party learns.** When an NPC confides a secret, `bardo learn wren "…" --secret hooded-pilgrim:carries` tells Bardo that Wren knows it. From then on Wren's view and the party's view show that value instead of `[hidden]`. If another NPC keeps the same words secret, they stay hidden, and Bardo warns `SECRET_STILL_HIDDEN`.
 - **Per-character knowledge.** `bardo scene --as wren` shows what Wren alone knows.
