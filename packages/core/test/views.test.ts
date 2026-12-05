@@ -61,8 +61,10 @@ const scene = (spec: ViewSpec, claims: Claim[] = []) =>
 describe("lens redaction (review r2 item 4)", () => {
   it("replaces unlearned names and secret values: whole words, any case, possessives", () => {
     const lens = makeLens({ kind: "party" }, { config, entities, claims: [] });
+    // in lower case a capitalised name may be an ordinary word: hidden, never shown as its
+    // disguise, which would tell whose name it is (issue #66)
     expect(lens.redact("Duchess Umbra's cloak; duchess umbra smiles.")).toBe(
-      "a masked guest's cloak; a masked guest smiles.",
+      "a masked guest's cloak; [hidden] smiles.",
     );
     expect(lens.redact("Umbra waits. Umbrage stays. blue_sentinel!")).toBe(
       "a masked guest waits. Umbrage stays. [hidden]!",

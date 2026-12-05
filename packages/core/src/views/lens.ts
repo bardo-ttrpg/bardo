@@ -186,6 +186,7 @@ interface ReplaceOptions {
 function replacer(
   terms: ReadonlyMap<string, string>,
   keeps: ReadonlyMap<string, readonly Keep[]> = new Map(),
+  cased: ReadonlySet<string> = new Set(),
 ) {
   if (terms.size === 0)
     return (
@@ -233,7 +234,12 @@ function replacer(
       if (opts.bookkeeping && inBookkeeping(text, at, word)) continue;
       if (at > 0 && key(text.slice(at - 1, at + word.length + 1)) === HIDDEN)
         continue;
-      const got = t === undefined ? undefined : get ? get(t) : terms.get(t);
+      // a name written with a capital, met in lower case, may be an ordinary word ("will" for
+      // "Will"): it is hidden, never shown as the name's disguise, which would tell the party
+      // whose name it is and that they exist (issue #66)
+      const asWord = t !== undefined && cased.has(t) && !/^\p{Lu}/u.test(word);
+      const got =
+        t === undefined || asWord ? undefined : get ? get(t) : terms.get(t);
       // null: the term stays as it is written
       if (got === null) continue;
       let rep = got ?? HIDDEN;
@@ -526,6 +532,7 @@ export function makeLens(
   const terms = new Map(secrets);
   const kinds = new Map<string, string>();
   const tokenOf = new Map<string, string | null>();
+  const cased = new Set<string>();
   for (const p of all) {
     if (p.shownAs === undefined || lifted(p)) continue;
     const shown = hideSecrets(p.shownAs);
@@ -539,6 +546,7 @@ export function makeLens(
     for (const n of reveals ? [...p.names, p.id] : p.names)
       if (nameKey(n) !== "" && !secrets.has(nameKey(n))) {
         terms.set(nameKey(n), shown);
+        if (/^\p{Lu}/u.test(n.trim())) cased.add(nameKey(n));
         kinds.set(nameKey(n), world.entities.get(p.id)?.header.kind ?? "");
         const was = tokenOf.get(nameKey(n));
         tokenOf.set(
@@ -586,7 +594,7 @@ export function makeLens(
         else terms.set(key(id), HIDDEN);
       }
     }
-  const base = replacer(terms, keeps);
+  const base = replacer(terms, keeps, cased);
   const termsIn = (text: string, opts: ReplaceOptions = {}) => {
     const found: string[] = [];
     base(

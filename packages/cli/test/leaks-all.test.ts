@@ -1346,7 +1346,8 @@ describe("review r3 F2: check protects the names of every header that parses", (
     expect(leaked(outs, [/vesper/i, /ravenmark/i])).toEqual([]);
     const all = outs.map((o) => o.out).join("\n");
     expect(all).toMatch(/DUPLICATE_ID/);
-    expect(all).toMatch(/a veiled visitor/);
+    // a file name holds the name in lower case: [hidden], not the disguise (issue #66)
+    expect(all).toMatch(/npcs\/\[hidden\]\.md/);
   });
 });
 
