@@ -544,15 +544,22 @@ describe("re-review P2-R1: the phase is mirrored in .bardo/state.json", () => {
     expect(c.code).toBe(2);
     expect(JSON.stringify(c.json)).toContain('"code":"SETUP_STATE_MISMATCH"');
   });
-  it("truncating the log and removing the file keeps play waiting, and check reports the missing events", async () => {
+  // #74: a log emptied with events in state.json is refused outright (it used to keep play
+  // waiting and let setup done start the log over), by check too, which says to put it back
+  it("truncating the log and removing the file is refused, check included", async () => {
     const dir = await fresh();
     writeFileSync(log(dir), "");
     rmSync(zeroPath(dir));
-    expect(await code(dir, "record", "x")).toBe("SETUP_PENDING");
+    expect(await code(dir, "record", "x")).toBe("BAD_CAMPAIGN");
+    expect(await code(dir, "setup", "done")).toBe("BAD_CAMPAIGN");
     const c = await bardoIn(dir, "check", "--json");
-    expect(c.code).toBe(2);
-    expect(JSON.stringify(c.json)).toContain('"code":"LOG_BEHIND_STATE"');
-    expect(JSON.stringify(c.json)).toContain('"code":"SETUP_STATE_MISMATCH"');
+    expect(c.json).toMatchObject({
+      ok: false,
+      error: {
+        code: "BAD_CAMPAIGN",
+        message: expect.stringContaining("holds no events"),
+      },
+    });
   });
   it("dropping the init line and marking the file done keeps play waiting", async () => {
     const dir = await fresh();

@@ -652,7 +652,17 @@ export const check = Command.make(
             ? found
             : pending.code === "PENDING_RECOVERY"
               ? { ...found, errors: [pending], warnings: [] }
-              : { ...found, errors: [pending, ...found.errors] };
+              : {
+                  ...found,
+                  // the stopped command explains the log being behind: restoring a backup would
+                  // lose what it wrote (PR #87 review)
+                  errors: [
+                    pending,
+                    ...found.errors.filter(
+                      (e) => e.code !== "LOG_BEHIND_STATE",
+                    ),
+                  ],
+                };
         const lines = reportLines(report);
         const data = {
           errors: report.errors,

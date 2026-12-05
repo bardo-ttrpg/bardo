@@ -972,10 +972,14 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         const quiet = Effect.orElseSucceed(() => "");
         const log = yield* readRaw(EVENTS).pipe(quiet);
         const pending = yield* readRaw(JOURNAL).pipe(quiet);
-        if (log === null && pending === null)
+        // missing, or emptied: no line of it is an event (PR #87 review)
+        const none =
+          log === null ||
+          !log.split("\n").some((l) => parseEventLine(l) !== null);
+        if (none && pending === null)
           return yield* bardoError(
             "BAD_CAMPAIGN",
-            `.bardo/events.jsonl is missing, but .bardo/state.json says ${s.revision} events happened: Bardo will not start the log over.`,
+            `.bardo/events.jsonl ${log === null ? "is missing" : "holds no events"}, but .bardo/state.json says ${s.revision === 1 ? "1 event" : `${s.revision} events`} happened: Bardo will not start the log over.`,
             "Put .bardo/events.jsonl back from a copy or version control.",
           );
       }

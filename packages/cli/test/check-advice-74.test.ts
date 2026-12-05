@@ -80,6 +80,25 @@ describe("check and recovery advice (issue #74)", () => {
     }
     expect(readFileSync(join(dir, ".bardo/state.json"), "utf8")).toBe(state);
   });
+  // PR #87 review: an emptied log is no different from a deleted one
+  it("an emptied event log, with events in the state, is refused too", async () => {
+    const dir = await played("One.", "Two.");
+    writeFileSync(join(dir, ".bardo/events.jsonl"), "");
+    for (const args of [
+      ["record", "Three."],
+      ["setup", "done"],
+    ]) {
+      const r = await bardoIn(dir, ...args, "--json");
+      expect(r.json).toMatchObject({
+        ok: false,
+        error: {
+          code: "BAD_CAMPAIGN",
+          message: expect.stringContaining("holds no events"),
+        },
+      });
+    }
+    expect(readFileSync(join(dir, ".bardo/events.jsonl"), "utf8")).toBe("");
+  });
   it("the UNDO_CONFLICT hint never offers accepting the edit, which does not let undo through", async () => {
     const dir = await played();
     expect((await bardoIn(dir, "set", "wren", "mood=tired")).code).toBe(0);

@@ -588,7 +588,7 @@ export function decideUndo(
               changed.map((p) => (world.gmTablePaths?.has(p) ? GM_TABLE : p)),
             ),
           ].join(", ")}.`,
-          "Undo takes the event back only from the files as the event left them: put the change back by hand, then undo again. Accepting the edit with bardo check --accept does not let undo through.",
+          "Run bardo check, which names the files. Undo takes the event back only from the files as the event left them: put the change back by hand, then undo again. Accepting the edit with bardo check --accept does not let undo through.",
         );
   return plan({
     command: "undo",
