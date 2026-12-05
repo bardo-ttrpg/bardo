@@ -125,6 +125,9 @@ describe("re-review P3-8: NO_CAMPAIGN does not echo the --campaign path", () => 
   });
   it("says where to look instead", () => {
     const r = run(["--campaign", "/nonexistent/x", "--json", "scene"]);
-    expect(JSON.parse(r.stdout).error.message).toContain("pass --campaign");
+    // names what is wrong with the folder --campaign names, still without echoing it (#75)
+    const { message, hint } = JSON.parse(r.stdout).error;
+    expect(message).toBe("The folder --campaign names does not exist.");
+    expect(`${message}${hint}`).not.toContain("/nonexistent/x");
   });
 });

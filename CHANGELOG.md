@@ -11,6 +11,8 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **The folder you stand in wins over `BARDO_CAMPAIGN`.** A stale `BARDO_CAMPAIGN` beat the campaign you were in, so commands wrote to another campaign; it is now used only outside any campaign folder, as the help and README say.
+- **Refusals that name the right cause.** A `--campaign` (or `BARDO_CAMPAIGN`) folder that does not exist, holds no `bardo.json` or is a file says so, instead of "No bardo.json found here or in a parent folder… pass --campaign". Dice past a limit (`roll 1000d6`, `2d6+99999999`, `1d99999`) name the limit instead of "not understood". `history -n 0` and `-n -5` are refused instead of showing one entry.
 - **An NPC with several goals works on each in turn.** It worked only on the first goal clock by id, and a goal it had finished blocked the others for good. It now works on its oldest unfinished goal; a goal is finished when its clock is full and the NPC has reached its place, if it names one, and the NPC then goes on to the next (the clock records `reached`).
 - **`bardo overrule` takes back an exchange-rate drift toward the pack's rate.** It counted only the part past the pack's rate and refused with `RESULT_GONE`.
 - **Joining a faction again without `--rank` keeps the rank.** It was replaced by a plain membership.

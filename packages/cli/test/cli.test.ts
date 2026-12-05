@@ -423,7 +423,12 @@ describe("errors and envelopes", () => {
     expect(r.code).toBe(4);
     expect(r.json).toEqual({
       ok: false,
-      error: { code: "NO_CAMPAIGN", message: expect.any(String), hint: null },
+      // a folder --campaign names gets a hint that fits it (#75)
+      error: {
+        code: "NO_CAMPAIGN",
+        message: expect.any(String),
+        hint: expect.stringContaining("--campaign"),
+      },
     });
   });
   it("reports a broken file as BAD_FILE (exit 4) and check names it", async () => {
