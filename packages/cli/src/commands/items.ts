@@ -201,6 +201,14 @@ export const thing = Command.make(
             lens,
           ).known.has(input.id);
         const t = entities.get(input.id);
+        // one the view knows of that is no thing says what it is (#77); one it does not know of
+        // reads as nothing at all, so no answer confirms it is there
+        if (t !== undefined && known && t.header.kind !== "thing")
+          return yield* bardoError(
+            "UNKNOWN_ENTITY",
+            `${lens.display(input.id).name} is ${t.header.kind === "npc" ? "an NPC" : `a ${t.header.kind}`}, not a thing.`,
+            `bardo thing shows a thing; bardo scene shows people and places.`,
+          );
         if (t === undefined || t.header.kind !== "thing" || !known)
           return yield* bardoError(
             "UNKNOWN_ENTITY",

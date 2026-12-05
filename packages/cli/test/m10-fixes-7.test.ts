@@ -601,7 +601,7 @@ describe("the guide says what a witness line holds", () => {
   it("names the line, what it leaves out, and the NPC's pack", async () => {
     const guide = await text(example(), "guide", "--all");
     expect(guide).toContain(
-      "the party's views read only a `move` line, `<name> leaves.` or `<name> arrives.`, as they know that one, whether it was a move or a journey, and, when it ran the clock, the same `Time passed: <span>, to <clock>` that `time advance` prints: never where they came from or went, the route and its legs, or your `--reason`. Only a place a party member went to counts as visited.",
+      "the party's views read only a `move` line, `<name> leaves.` or `<name> arrives.`, as they know that one, whether it was a move or a journey, and, when it ran the clock, the same `Time passed: <span>, to <clock>` line that `time advance` leaves in their history: never where they came from or went, the route and its legs, or your `--reason`. Only a place a party member went to counts as visited.",
     );
     expect(guide).toContain(
       "Your `--reason` on anything about people outside the party (a check between NPCs, a telling, a `fight start` of NPCs alone, a `fight join` or `fight leave` of an NPC, a `give`, a `move`) is for you alone: no player view shows it, and a forced one reads `[forced]`.",

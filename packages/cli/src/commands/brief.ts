@@ -475,7 +475,12 @@ export const brief = Command.make(
         }
         const context = eventContext(v.events, v.claims);
         sections.push({
-          title: "Since the session began",
+          // with no session running, it reads from the last one's start, or the campaign's (#77)
+          title: running
+            ? "Since the session began"
+            : v.sessions.length
+              ? "Since the last session began"
+              : "Since the campaign began",
           // a player view's, from its sight log alone
           lines:
             lens.kind === "gm"
