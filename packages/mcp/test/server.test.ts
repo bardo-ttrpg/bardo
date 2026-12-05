@@ -93,6 +93,19 @@ describe("the Bardo MCP server", () => {
       /use your own tools for reading and listing files/,
     );
     expect(r.text).toContain("# ");
+    // PR #92 review: JSON in any spelling stays JSON, help gets no note
+    for (const args of [
+      ["guide", "--json"],
+      ["guide", "--json=true"],
+      ["--json", "guide"],
+    ]) {
+      const j = await call({ args });
+      expect(() => JSON.parse(j.text), args.join(" ")).not.toThrow();
+      expect(j.text).not.toMatch(/use your own tools for reading/);
+    }
+    expect((await call({ args: ["guide", "--help"] })).text).not.toContain(
+      GUIDE_HERE.trim(),
+    );
   });
   it("answers a named folder with no campaign itself, never with the CLI's --campaign hint", async () => {
     const r = await call({ campaign: "nowhere-yet", args: ["scene"] });

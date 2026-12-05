@@ -182,13 +182,22 @@ const text = (t: string, isError = false) => ({
  * that can open the campaign's files, and here it cannot (#72).
  */
 export const GUIDE_HERE =
-  "Through this server you cannot open, read or edit the campaign's files: skip what the guide says about reading files or editing them by hand (`bardo.json`, `AGENTS.md` and its `## Your notes`), and use `bardo` commands for everything.\n\n";
+  "Through this server you cannot open, read, write or edit the campaign's files: skip what the guide says about doing so by hand (`bardo.json`, `AGENTS.md` and its `## Your notes`, files in `rules/`), and leave out `--campaign`. Use `bardo` commands for everything; where no command does it, ask the player to make that change in the campaign folder.\n\n";
 
 /** A command's answer; the guide's, as it reads through this server. */
 const answer = (args: readonly string[], r: Ran) => {
   const guide = args[0] === "guide" && r.code === 0;
   const out = guide ? r.stdout.replace(READ_FILES, "") : r.stdout;
-  const lead = guide && !args.includes("--json") ? GUIDE_HERE : "";
+  // the note leads guide text alone: never JSON (--json or --json=true), help or a write's answer
+  const plain = !args.some(
+    (a) =>
+      a === "--json" ||
+      a.startsWith("--json=") ||
+      ALONE.includes(a) ||
+      a === "--write" ||
+      a.startsWith("--write="),
+  );
+  const lead = guide && plain ? GUIDE_HERE : "";
   return text(`${lead}${out}${r.stderr}`.trimEnd(), r.code !== 0);
 };
 
