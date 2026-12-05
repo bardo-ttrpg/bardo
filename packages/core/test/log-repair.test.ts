@@ -18,43 +18,50 @@ const ev = (seq: number) =>
     undoable: true,
   });
 
+// the store compares the lines' bytes; these logs are ASCII, so their text will do
+const repair = (text: string, parse: (line: string) => unknown) => {
+  const lines = text.split("\n");
+  return logRepair(text, parse, (n) => {
+    const [frag = "", whole = ""] = lines.slice(n - 1);
+    return whole.length > frag.length && whole.startsWith(frag);
+  });
+};
+
 describe("logRepair", () => {
   it("finds nothing to repair in a sound log", () => {
-    expect(logRepair(`${ev(1)}\n${ev(2)}\n`, parseEventLine)).toBeNull();
-    expect(logRepair("", parseEventLine)).toBeNull();
+    expect(repair(`${ev(1)}\n${ev(2)}\n`, parseEventLine)).toBeNull();
+    expect(repair("", parseEventLine)).toBeNull();
   });
   it("removes a partial last line, with or without its newline", () => {
-    for (const tail of ["", "\n"]) {
-      const text = `${ev(1)}\n${ev(2).slice(0, 40)}${tail}`;
-      expect(logRepair(text, parseEventLine)).toEqual({
-        ok: true,
-        kept: `${ev(1)}\n`,
-        damaged: ev(2).slice(0, 40) + tail,
-        line: 2,
-      });
-    }
+    expect(repair(`${ev(1)}\n${ev(2).slice(0, 40)}`, parseEventLine)).toEqual({
+      ok: true,
+      line: 2,
+      lines: 1,
+    });
+    expect(repair(`${ev(1)}\n${ev(2).slice(0, 40)}\n`, parseEventLine)).toEqual(
+      { ok: true, line: 2, lines: 2 },
+    );
   });
   it("removes a fragment followed by a complete copy of the same record", () => {
     const text = `${ev(1)}\n${ev(2).slice(0, 80)}\n${ev(2)}\n`;
-    expect(logRepair(text, parseEventLine)).toEqual({
+    expect(repair(text, parseEventLine)).toEqual({
       ok: true,
-      kept: `${ev(1)}\n${ev(2)}\n`,
-      damaged: `${ev(2).slice(0, 80)}\n`,
       line: 2,
+      lines: 1,
     });
   });
   it("refuses any other damage", () => {
     const refuses = (text: string) =>
-      expect(logRepair(text, parseEventLine), text).toMatchObject({
+      expect(repair(text, parseEventLine), text).toMatchObject({
         ok: false,
       });
     refuses(`${ev(1).slice(0, 30)}\n${ev(2)}\n`); // a fragment that is not of the next record
     refuses(`not json\n${ev(1)}\n${ev(2)}\n`); // damage before the end
     refuses(`${ev(1)}\n{"v":1,"seq":2}\n`); // a complete line, just not a valid record
     refuses(`${ev(1).slice(0, 20)}\n${ev(2).slice(0, 20)}\n`); // two damaged lines
-    expect(logRepair('{"v":1,"type":"roll"', parseDiceLine)).toMatchObject({
+    expect(repair('{"v":1,"type":"roll"', parseDiceLine)).toMatchObject({
       ok: true,
-      kept: "",
+      line: 1,
     });
   });
 });
