@@ -40,7 +40,7 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.20"
   },
   "scripts": {
     "prepack": "node scripts/prepack.ts",

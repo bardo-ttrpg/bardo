@@ -291,7 +291,7 @@ export interface RepairedLog {
   readonly archive: string;
 }
 
-/** A State that passed `validState` holds its engine fields, so the throw is not a way to fail: it only narrows the type. */
+/** A State that passed `parseState` holds its engine fields, so the throw is not a way to fail: it only narrows the type. */
 const engineOf = (s: State): EngineState => {
   const engine = parseEngine(s);
   if (engine === null)
