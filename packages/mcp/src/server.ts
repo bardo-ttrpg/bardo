@@ -14,10 +14,15 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import { validCampaignName } from "@bardo/core";
+import { type ErrorCode, validCampaignName } from "@bardo/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { coreHardRules, role } from "../../cli/src/templates/guide.ts";
+import { jsonMode } from "../../cli/src/argv.ts";
+import {
+  coreHardRules,
+  markdownText,
+  role,
+} from "../../cli/src/templates/guide.ts";
 
 /** The installed CLI's bin, beside this package in node_modules (or the workspace's). */
 const CLI_BIN = join(
@@ -131,6 +136,22 @@ export const run = (
     kill = setTimeout(() => child.kill("SIGKILL"), timeout + KILL_AFTER_MS);
   });
 
+const turns = new Map<string, Promise<unknown>>();
+
+/**
+ * Runs `job` once every job before it on the same campaign has ended, so a campaign runs one
+ * command at a time: parallel calls each read it, and the first to commit made the others STALE
+ * (#72). Jobs on other campaigns run at once.
+ */
+export const inTurn = <T>(campaign: string, job: () => Promise<T>) => {
+  const done = (turns.get(campaign) ?? Promise.resolve()).then(job);
+  turns.set(
+    campaign,
+    done.catch(() => undefined),
+  );
+  return done;
+};
+
 /**
  * The campaigns in `root`: each folder a call can name that holds a bardo.json (a linked folder
  * too), with the campaign's name, or its folder's where bardo.json gives no name Bardo accepts.
@@ -184,21 +205,34 @@ const text = (t: string, isError = false) => ({
 export const GUIDE_HERE =
   "Through this server you cannot open, read, write or edit the campaign's files: skip what the guide says about doing so by hand (`bardo.json`, `AGENTS.md` and its `## Your notes`, files in `rules/`), and leave out `--campaign`. Use `bardo` commands for everything; where no command does it, ask the player to make that change in the campaign folder.\n\n";
 
+/**
+ * What the model reads after a refusal that asks for a change by hand (`BAD_FILE`'s "Fix it by
+ * hand", a hand edit `check --accept` would adopt), which it cannot make here (#72).
+ */
+export const HAND_EDIT_HERE =
+  "\n\nThrough this server you cannot edit the campaign's files: ask the player to make the change this asks for by hand in the campaign folder, then run bardo check.";
+
 /** A command's answer; the guide's, as it reads through this server. */
 const answer = (args: readonly string[], r: Ran) => {
   const guide = args[0] === "guide" && r.code === 0;
   const out = guide ? r.stdout.replace(READ_FILES, "") : r.stdout;
-  // the note leads guide text alone: never JSON (--json or --json=true), help or a write's answer
-  const plain = !args.some(
-    (a) =>
-      a === "--json" ||
-      a.startsWith("--json=") ||
-      ALONE.includes(a) ||
-      a === "--write" ||
-      a.startsWith("--write="),
-  );
-  const lead = guide && plain ? GUIDE_HERE : "";
-  return text(`${lead}${out}${r.stderr}`.trimEnd(), r.code !== 0);
+  // the notes go with text alone: never JSON (--json or --json=true)
+  const plain = !jsonMode(args);
+  // GUIDE_HERE leads guide text alone: never help or a write's answer
+  const lead =
+    guide &&
+    plain &&
+    !args.some(
+      (a) => ALONE.includes(a) || a === "--write" || a.startsWith("--write="),
+    )
+      ? GUIDE_HERE
+      : "";
+  const said = `${lead}${out}${r.stderr}`.trimEnd();
+  const tail =
+    r.code !== 0 && plain && /\bby hand\b|\bhand edits?\b/i.test(said)
+      ? HAND_EDIT_HERE
+      : "";
+  return text(`${said}${tail}`, r.code !== 0);
 };
 
 const ALONE = ["--help", "-h", "--version", "-v"];
@@ -303,7 +337,7 @@ export function bardoServer(root: string, version: string) {
       if (problem !== null) return text(problem, true);
       const found = campaignsIn(root).map(
         (c) =>
-          `- \`${c.folder}\`: ${c.name}${c.usable === false ? " (this folder's name cannot be used here: rename it with letters, digits, spaces, - and _ to play it)" : ""}`,
+          `- \`${c.folder}\`: ${markdownText(c.name)}${c.usable === false ? " (this folder's name cannot be used here: rename it with letters, digits, spaces, - and _ to play it)" : ""}`,
       );
       return text(
         found.length
@@ -334,36 +368,47 @@ export function bardoServer(root: string, version: string) {
       },
     },
     async ({ campaign, args: given }) => {
-      if (given.some((a) => a === "--campaign" || a.startsWith("--campaign=")))
-        return text(
-          "Leave out --campaign: name the campaign's folder as `campaign`.",
+      // the server's own refusal, in the CLI's shape when the call asked for JSON
+      const refused = (code: ErrorCode, message: string) =>
+        text(
+          jsonMode(given)
+            ? JSON.stringify({
+                ok: false,
+                error: { code, message, hint: null },
+              })
+            : message,
           true,
+        );
+      if (given.some((a) => a === "--campaign" || a.startsWith("--campaign=")))
+        return refused(
+          "USAGE",
+          "Leave out --campaign: name the campaign's folder as `campaign`.",
         );
       const args = commandFirst(given);
       if (args === null)
-        return text(
+        return refused(
+          "USAGE",
           'Put the command first: ["roll", "2d6", ...]. Only --json may come before it.',
-          true,
         );
       if (campaign === undefined) {
         if (!needsNoCampaign(args))
-          return text(
+          return refused(
+            "USAGE",
             "Name the campaign's folder as `campaign` (call `campaigns` to list them).",
-            true,
           );
         if (args.some((a) => a === "--write" || a.startsWith("--write=")))
-          return text(
+          return refused(
+            "USAGE",
             "Name the campaign's folder as `campaign`: --write writes into a campaign.",
-            true,
           );
         // an empty folder of its own, so the campaigns folder's parents are never searched; and
         // none above it may hold a campaign Bardo would find (a shared /tmp, a TMPDIR inside one)
         const nowhere = mkdtempSync(join(tmpdir(), "bardo-mcp-"));
         try {
           if (campaignAbove(nowhere))
-            return text(
+            return refused(
+              "USAGE",
               `A campaign lies above the temporary folder (${tmpdir()}), so Bardo will not run without one: name the campaign's folder as \`campaign\`.`,
-              true,
             );
           const r = await run(args, nowhere);
           return answer(args, r);
@@ -372,35 +417,38 @@ export function bardoServer(root: string, version: string) {
         }
       }
       const problem = rootProblem(root);
-      if (problem !== null) return text(problem, true);
+      if (problem !== null) return refused("NO_CAMPAIGN", problem);
       const dir = campaignDir(root, campaign);
       if (dir === null)
-        return text(
+        return refused(
+          "USAGE",
           "A campaign is named by its folder: letters, digits, spaces, - and _, up to 64, starting with a letter or digit, with no path.",
-          true,
         );
       if (args[0] === "init" && !initKeepsItsFolder(args.slice(1)))
-        return text(
+        return refused(
+          "USAGE",
           "For init, give only --name: the server makes the campaign's folder from `campaign`.",
-          true,
         );
       if (
         args[0] !== "init" &&
         !args.some((a) => ALONE.includes(a)) &&
         !existsSync(join(dir, "bardo.json"))
       )
-        return text(
+        return refused(
+          "NO_CAMPAIGN",
           `No campaign is in the folder "${campaign}": call \`campaigns\` to list them, or create one with ["init", "--name", "<name>"].`,
-          true,
         );
       if (args[0] === "init") mkdirSync(root, { recursive: true });
-      const r = await run(
-        args[0] === "init"
-          ? ["init", dir, ...args.slice(1)]
-          : ["--campaign", dir, ...args],
-        // --help or --version before the campaigns folder exists: --campaign names the campaign,
-        // so the folder it runs in only has to exist (#71)
-        existsSync(root) ? root : tmpdir(),
+      // a folder named in another case is the same folder on macOS and Windows
+      const r = await inTurn(dir.toLowerCase(), () =>
+        run(
+          args[0] === "init"
+            ? ["init", dir, ...args.slice(1)]
+            : ["--campaign", dir, ...args],
+          // --help or --version before the campaigns folder exists: --campaign names the campaign,
+          // so the folder it runs in only has to exist (#71)
+          existsSync(root) ? root : tmpdir(),
+        ),
       );
       return answer(args, r);
     },
