@@ -117,6 +117,16 @@ const run = (
     w,
     seq,
   });
+/** `entities` with the NPC files a run wrote (where the world moved them). */
+const movedBy = (r: SimRun | null, entities: Map<string, Entity>) => {
+  const next = new Map(entities);
+  for (const ch of r?.changes ?? [])
+    if ("content" in ch && ch.path.startsWith("npcs/")) {
+      const n = ent(ch.content);
+      next.set(n.header.id, n);
+    }
+  return next;
+};
 const after = (r: SimRun, e: EngineState): EngineState => ({
   ...e,
   clocks: [...r.clocks],
@@ -175,9 +185,12 @@ describe("M16: a tick is a pure step of the state", () => {
   it("thirty one-day advances leave the same world as one of thirty days", () => {
     const one = run(engine0(), 30);
     let e = engine0();
+    // each day starts where the last one left everyone, as a real advance does
+    let entities = world0({ resources: 3 });
     for (let d = 0; d < 30; d++) {
-      const r = run(e, 1);
+      const r = run(e, 1, entities);
       if (r) e = { ...after(r, e), clock: e.clock + DAY };
+      entities = movedBy(r, entities);
     }
     expect(one).not.toBeNull();
     if (!one) return;
@@ -514,6 +527,70 @@ describe("M16: overrule", () => {
     );
     expect(isRefusal(p) && p.code).toBe("OVERRULE_SEEN");
   });
+  // #76: a rate drifts both ways; a drift back toward the pack's rate is taken back whole, not
+  // read as gone because it never went past the pack's rate
+  it("takes back a rate's drift whole, a drift toward the pack's rate too", () => {
+    const r = run(engine0(), 60, world0({ resources: 5 }));
+    if (!r) throw new Error("no ticks");
+    const state = { ...after(r, engine0()), clock: 60 * DAY };
+    const drifts = r.results.flatMap((x) =>
+      x.changes.flatMap((c) => (c.kind === "rate" ? [{ id: x.id, c }] : [])),
+    );
+    expect(drifts.length).toBeGreaterThan(0);
+    const w = {
+      events: [eventOf(7, r)],
+      entities: world0({ resources: 5 }),
+      party: ["wren"],
+      calendar: null,
+      chronicle: null,
+    };
+    for (const { id, c } of drifts) {
+      // the rate now stands on the far side of the pack's rate from where the drift went (the
+      // issue's -0.4% to -0.1%): only the whole step taken back is right
+      const now = -c.by / 3;
+      const there = {
+        ...state,
+        shifts: { ...state.shifts, [c.currency]: now },
+      };
+      const p = decideOverrule({ id, reason: "r" }, w, ctxAt(8, there));
+      if (isRefusal(p)) throw new Error(`${id}: ${p.message}`);
+      expect(p.state?.shifts?.[c.currency] ?? 0).toBeCloseTo(now - c.by, 9);
+    }
+  });
+  // PR #85 review: taking a drift back never passes the pack's cap, which no tick passes either
+  it("takes a rate's drift back no further than the pack's rate cap", () => {
+    const r = run(engine0(), 60, world0({ resources: 5 }));
+    if (!r) throw new Error("no ticks");
+    const state = { ...after(r, engine0()), clock: 60 * DAY };
+    const drift = r.results
+      .flatMap((x) =>
+        x.changes.flatMap((c) => (c.kind === "rate" ? [{ id: x.id, c }] : [])),
+      )
+      .find((d) => Math.abs(d.c.by) >= 2);
+    if (!drift) throw new Error("no drift");
+    // a cap of 2 with the rate 1 inside it on the far side: the whole step would pass it
+    const cap = 2;
+    const edge = {
+      ...state,
+      shifts: { ...state.shifts, [drift.c.currency]: drift.c.by > 0 ? -1 : 1 },
+    };
+    const p = decideOverrule(
+      { id: drift.id, reason: "r" },
+      {
+        events: [eventOf(7, r)],
+        entities: world0({ resources: 5 }),
+        party: ["wren"],
+        calendar: null,
+        chronicle: null,
+        rateCap: cap,
+      },
+      ctxAt(8, edge),
+    );
+    if (isRefusal(p)) throw new Error(p.message);
+    expect(
+      Math.abs(p.state?.shifts?.[drift.c.currency] ?? 0),
+    ).toBeLessThanOrEqual(cap);
+  });
 });
 
 describe("M16: the config the CLI gives", () => {
@@ -656,5 +733,69 @@ describe("M16 with a deep world (m17): polities work toward goals as factions do
     const news = (big?.arrivals ?? []).map((a) => a.text).join(" ");
     expect(news).toMatch(/a faction got what it was after/);
     expect(news).not.toMatch(/Realm/);
+  });
+});
+
+// #76: an NPC works on its oldest unfinished goal; a finished one (full, and its place reached)
+// never blocks the next, and the NPC never turns back to it, whatever the goals' ids
+describe("an NPC's goals (#76)", () => {
+  it("every goal of an NPC fills in time, oldest first, and it ends at the last one's place (property)", () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.stringMatching(/^[a-z]{1,6}$/), {
+          minLength: 2,
+          maxLength: 3,
+        }),
+        fc.array(fc.constantFrom("b", "c", "e", "f", undefined), {
+          minLength: 3,
+          maxLength: 3,
+        }),
+        (ids, places) => {
+          const goals = ids.map((id, i) => {
+            const toward = places[i];
+            return clock(id, {
+              npc: "orla",
+              made: i + 1,
+              segments: 3,
+              ...(toward === undefined ? {} : { toward }),
+            });
+          });
+          let entities = world0({ resources: 3 });
+          let e = engine0({ clocks: goals });
+          for (let month = 0; month < 12; month++) {
+            const r = run(e, 30, entities, simWorld({ factions: false }));
+            if (r) e = { ...after(r, e), clock: e.clock + 30 * DAY };
+            entities = movedBy(r, entities);
+          }
+          for (const g of goals)
+            expect(e.clocks?.find((c) => c.id === g.id)?.value, g.id).toBe(3);
+          const last = goals.findLast((g) => g.toward !== undefined)?.toward;
+          if (last !== undefined)
+            expect(entities.get("orla")?.header.at).toBe(last);
+        },
+      ),
+      { numRuns: 15 },
+    );
+  });
+  // PR #85 review: an NPC that never moves (a routine) cannot reach a place; its full goal is
+  // finished, and never freezes the goals after it
+  it("an NPC with a routine goes on past a full goal that names a place", () => {
+    const w = world0({ resources: 3 });
+    const o = w.get("orla");
+    if (o)
+      w.set("orla", {
+        ...o,
+        header: { ...o.header, routine: { home: "d", slots: [] } as never },
+      });
+    const goals = [
+      clock("trip", { npc: "orla", made: 1, segments: 2, toward: "f" }),
+      clock("later", { npc: "orla", made: 2, segments: 2 }),
+    ];
+    let e = engine0({ clocks: goals });
+    for (let month = 0; month < 12; month++) {
+      const r = run(e, 30, w, simWorld({ factions: false }));
+      if (r) e = { ...after(r, e), clock: e.clock + 30 * DAY };
+    }
+    expect(e.clocks?.find((c) => c.id === "later")?.value).toBe(2);
   });
 });

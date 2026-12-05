@@ -38,6 +38,11 @@ export interface ProgressClock {
    * most); news of a faction's filled clock starts there.
    */
   readonly toward?: string;
+  /**
+   * The minute at which an NPC first stood at its goal's place: with the clock full, the goal is
+   * finished, and the NPC goes on to its next even when it leaves (#76).
+   */
+  readonly reached?: number;
   /** The event that filled it, and the minute; absent while it is not full. */
   readonly filled?: number;
   readonly filledAt?: number;
@@ -92,6 +97,9 @@ export function parseClock(x: unknown): ProgressClock | null {
     (x.toward !== undefined &&
       x.npc === undefined &&
       x.faction === undefined) ||
+    !opt("reached", nat) ||
+    (x.reached !== undefined &&
+      (x.toward === undefined || x.npc === undefined)) ||
     !opt("filled", nat) ||
     !opt("filledAt", nat) ||
     (x.filled === undefined) !== (x.filledAt === undefined) ||
@@ -114,6 +122,7 @@ export function parseClock(x: unknown): ProgressClock | null {
     ...pick("thread"),
     ...pick("npc"),
     ...pick("toward"),
+    ...pick("reached"),
     ...pick("filled"),
     ...pick("filledAt"),
   } as ProgressClock;
