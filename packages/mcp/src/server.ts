@@ -4,11 +4,14 @@ import { type ExecFileException, execFile } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { validCampaignName } from "@bardo/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -151,6 +154,39 @@ const text = (t: string, isError = false) => ({
 const needsNoCampaign = (args: readonly string[]) =>
   args[0] === "guide" || args[0] === "--version" || args.includes("--help");
 
+/**
+ * The words with the command first, or null. The CLI takes global flags before the command, and
+ * one of them made `init` miss the folder the server gives it; only --json may come first here,
+ * and it moves after the command. Help and the version alone stay as they are.
+ */
+export const commandFirst = (
+  args: readonly string[],
+): readonly string[] | null => {
+  const at = args.findIndex((a) => !a.startsWith("-"));
+  if (at < 0)
+    return args.length === 1 &&
+      ["--help", "-h", "--version", "-v"].includes(args[0] ?? "")
+      ? args
+      : null;
+  const before = args.slice(0, at);
+  if (!before.every((a) => a === "--json")) return null;
+  return [args[at] ?? "", ...before, ...args.slice(at + 1)];
+};
+
+/** Whether `init`'s words name nothing but --name and --json: the server gives the folder. */
+const initKeepsItsFolder = (rest: readonly string[]) => {
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i] ?? "";
+    if (a === "--json" || a === "--help" || a.startsWith("--name=")) continue;
+    if (a === "--name" && i + 1 < rest.length) {
+      i++;
+      continue;
+    }
+    return false;
+  }
+  return true;
+};
+
 /** The MCP server for the campaigns in `root`, a folder of campaign folders. */
 export function bardoServer(root: string, version: string) {
   const server = new McpServer({ name: "bardo", version }, { instructions });
@@ -195,10 +231,16 @@ export function bardoServer(root: string, version: string) {
           .describe("The words after `bardo`, one item each"),
       },
     },
-    async ({ campaign, args }) => {
-      if (args.some((a) => a === "--campaign" || a.startsWith("--campaign=")))
+    async ({ campaign, args: given }) => {
+      if (given.some((a) => a === "--campaign" || a.startsWith("--campaign=")))
         return text(
           "Leave out --campaign: name the campaign's folder as `campaign`.",
+          true,
+        );
+      const args = commandFirst(given);
+      if (args === null)
+        return text(
+          'Put the command first: ["roll", "2d6", ...]. Only --json may come before it.',
           true,
         );
       if (campaign === undefined) {
@@ -207,14 +249,24 @@ export function bardoServer(root: string, version: string) {
             "Name the campaign's folder as `campaign` (call `campaigns` to list them).",
             true,
           );
-        mkdirSync(root, { recursive: true });
-        const r = await run(args, root);
-        return text(`${r.stdout}${r.stderr}`.trimEnd(), r.code !== 0);
+        // an empty folder of its own, so no campaign above it is found and nothing is written
+        const nowhere = mkdtempSync(join(tmpdir(), "bardo-mcp-"));
+        try {
+          const r = await run(args, nowhere);
+          return text(`${r.stdout}${r.stderr}`.trimEnd(), r.code !== 0);
+        } finally {
+          rmSync(nowhere, { recursive: true, force: true });
+        }
       }
       const dir = campaignDir(root, campaign);
       if (dir === null)
         return text(
           "A campaign is named by its folder: letters, digits, spaces, - and _, up to 64, starting with a letter or digit, with no path.",
+          true,
+        );
+      if (args[0] === "init" && !initKeepsItsFolder(args.slice(1)))
+        return text(
+          "For init, give only --name: the server makes the campaign's folder from `campaign`.",
           true,
         );
       if (args[0] === "init") mkdirSync(root, { recursive: true });

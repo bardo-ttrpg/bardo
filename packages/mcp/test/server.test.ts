@@ -5,7 +5,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -110,8 +112,68 @@ describe("the Bardo MCP server", () => {
       expect(r.isError, args.join(" ")).toBe(true);
       expect(r.text).toMatch(/Leave out --campaign/);
     }
+    // init takes the folder the server gives it, whatever words come with it (issue #70)
+    for (const args of [
+      ["--json", "init", join(home, "escape"), "--name", "E"],
+      ["init", join(home, "escape"), "--name", "E"],
+      ["init", "../escape", "--name", "E"],
+      ["init", "--here", "--name", "E"],
+      ["--log-level", "none", "init", "../../escape"],
+      ["--version", "init", "x"],
+    ]) {
+      const r = await call({ campaign: "r", args });
+      expect(r.isError, args.join(" ")).toBe(true);
+    }
     expect(readdirSync(home)).toEqual(["campaigns"]);
     expect(readdirSync(root)).toEqual(["ash-road"]);
+  });
+  it("takes --json before the command, as the CLI does", async () => {
+    const r = await call({ campaign: "ash-road", args: ["--json", "scene"] });
+    expect(r.isError, r.text).toBe(false);
+    expect(JSON.parse(r.text)).toMatchObject({ ok: true, command: "scene" });
+  });
+  it("a call with no campaign finds no campaign above the campaigns folder, and writes nothing", async () => {
+    const outer = mkdtempSync(join(tmpdir(), "bardo-mcp-outer-"));
+    const mine = new Client({ name: "test", version: "0" });
+    try {
+      await mine.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: [BIN],
+          env: {
+            ...(process.env as Record<string, string>),
+            BARDO_CAMPAIGNS: join(outer, "campaigns"),
+          },
+          stderr: "pipe",
+        }),
+      );
+      const made = (await mine.callTool({
+        name: "bardo",
+        arguments: { campaign: "inner", args: ["init", "--name", "Inner"] },
+      })) as { isError?: boolean };
+      expect(made.isError).not.toBe(true);
+      // make the folder around the campaigns folder a campaign, named Inner
+      writeFileSync(
+        join(outer, "bardo.json"),
+        readFileSync(join(outer, "campaigns", "inner", "bardo.json")),
+      );
+      const guide = (await mine.callTool({
+        name: "bardo",
+        arguments: { args: ["guide"] },
+      })) as {
+        content: { text: string }[];
+      };
+      expect(guide.content[0]?.text).not.toContain("Inner");
+      const write = (await mine.callTool({
+        name: "bardo",
+        arguments: { args: ["guide", "--write"] },
+      })) as { isError?: boolean };
+      expect(write.isError).toBe(true);
+      expect(existsSync(join(outer, "AGENTS.md"))).toBe(false);
+    } finally {
+      await mine.close();
+      rmSync(outer, { recursive: true, force: true });
+    }
   });
   it("a campaign's folder is always a direct child of the campaigns folder (property)", () => {
     const base = join(home, "root");
