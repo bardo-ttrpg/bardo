@@ -21,6 +21,7 @@ import { SLOW } from "../../cli/test/slow.ts";
 import pkg from "../package.json" with { type: "json" };
 import {
   campaignDir,
+  GUIDE_HERE,
   KILL_AFTER_MS,
   MAX_OUTPUT,
   run,
@@ -82,6 +83,29 @@ describe("the Bardo MCP server", () => {
       /use your own tools|reading and listing files/,
     );
     expect(instructions).toContain('`args: ["guide"]`');
+  });
+  // #72: the guide is written for an agent that can open the campaign's files; here it cannot
+  it("prints the guide with a note that files cannot be opened here, and never tells the model to read them", async () => {
+    const r = await call({ args: ["guide"] });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text.startsWith(GUIDE_HERE.trim())).toBe(true);
+    expect(r.text).not.toMatch(
+      /use your own tools for reading and listing files/,
+    );
+    expect(r.text).toContain("# ");
+    // PR #92 review: JSON in any spelling stays JSON, help gets no note
+    for (const args of [
+      ["guide", "--json"],
+      ["guide", "--json=true"],
+      ["--json", "guide"],
+    ]) {
+      const j = await call({ args });
+      expect(() => JSON.parse(j.text), args.join(" ")).not.toThrow();
+      expect(j.text).not.toMatch(/use your own tools for reading/);
+    }
+    expect((await call({ args: ["guide", "--help"] })).text).not.toContain(
+      GUIDE_HERE.trim(),
+    );
   });
   it("answers a named folder with no campaign itself, never with the CLI's --campaign hint", async () => {
     const r = await call({ campaign: "nowhere-yet", args: ["scene"] });
