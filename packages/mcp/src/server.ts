@@ -3,6 +3,7 @@
 import { type ExecFileException, execFile } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -12,7 +13,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { validCampaignName } from "@bardo/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -135,11 +136,15 @@ export const run = (
  * too), with the campaign's name, or its folder's where bardo.json gives no name Bardo accepts.
  * Only a plain file of up to 1 MiB is read, so a pipe or a huge file never holds the server up.
  */
+// letters with their accents (an NFD é, Hindi, Thai), digits and . _ - and spaces; never a
+// character that shows as nothing (a Hangul filler), so no listed name looks blank (#71)
+const PLAIN_FOLDER =
+  /^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}_][\p{L}\p{M}\p{N} ._-]{0,63}$/u;
+
 export const campaignsIn = (root: string) =>
   existsSync(root)
     ? readdirSync(root).flatMap((folder) => {
-        const dir = campaignDir(root, folder);
-        if (dir === null) return [];
+        const dir = join(root, folder);
         const file = join(dir, "bardo.json");
         let info: ReturnType<typeof statSync>;
         try {
@@ -148,6 +153,11 @@ export const campaignsIn = (root: string) =>
         } catch {
           return []; // no bardo.json, a broken link, a folder it may not read
         }
+        if (info.isDirectory()) return [];
+        // a campaign the CLI made in a folder this server cannot name (Café, salt.road) is listed,
+        // not lost (#71); one whose name would carry markup or is hidden is still left out
+        const usable = campaignDir(root, folder) !== null;
+        if (!usable && !PLAIN_FOLDER.test(folder)) return [];
         let name = folder;
         if (info.isFile() && info.size <= 1024 * 1024)
           try {
@@ -158,7 +168,7 @@ export const campaignsIn = (root: string) =>
           } catch {
             // a bardo.json Bardo cannot read is listed by its folder; bardo check names the fault
           }
-        return [{ folder, name }];
+        return [{ folder, name, ...(usable ? {} : { usable: false }) }];
       })
     : [];
 
@@ -213,6 +223,45 @@ const initKeepsItsFolder = (rest: readonly string[]) => {
   return true;
 };
 
+/**
+ * The campaigns folder `BARDO_CAMPAIGNS` names, else Bardo in the home folder, with a leading
+ * `~` read as the home folder (a hand-written JSON config does not expand it, #71).
+ */
+export const campaignsRoot = (named: string | undefined, home: string) => {
+  const value = named || join(home, "Bardo");
+  if (value === "~") return home;
+  return value.startsWith("~/") || value.startsWith("~\\")
+    ? join(home, value.slice(2))
+    : value;
+};
+
+/**
+ * What is wrong with the campaigns folder, in Bardo's words, or null: it must be a full path,
+ * and a folder, not a file nor a campaign itself (#71). A missing one is no fault: init makes it.
+ */
+export const rootProblem = (root: string): string | null => {
+  if (!isAbsolute(root))
+    return `The campaigns folder must be a full path, and BARDO_CAMPAIGNS is "${root}". Set it to one, such as /home/you/Bardo, in the server's settings.`;
+  if (!existsSync(root)) {
+    // a link to nothing is not missing: init could not make a folder there
+    try {
+      lstatSync(root);
+      return `The campaigns folder ${root} is a link to nothing. Point BARDO_CAMPAIGNS at a folder in the server's settings.`;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    if (!statSync(root).isDirectory())
+      return `The campaigns folder ${root} is a file, not a folder. Pick a folder in the server's settings (BARDO_CAMPAIGNS).`;
+  } catch {
+    return `The campaigns folder ${root} cannot be read.`;
+  }
+  if (existsSync(join(root, "bardo.json")))
+    return `The campaigns folder ${root} is itself a campaign. Pick the folder that holds your campaign folders in the server's settings (BARDO_CAMPAIGNS).`;
+  return null;
+};
+
 /** The MCP server for the campaigns in `root`, a folder of campaign folders. */
 export function bardoServer(root: string, version: string) {
   const server = new McpServer({ name: "bardo", version }, { instructions });
@@ -226,8 +275,11 @@ export function bardoServer(root: string, version: string) {
       annotations: { readOnlyHint: true },
     },
     async () => {
+      const problem = rootProblem(root);
+      if (problem !== null) return text(problem, true);
       const found = campaignsIn(root).map(
-        (c) => `- \`${c.folder}\`: ${c.name}`,
+        (c) =>
+          `- \`${c.folder}\`: ${c.name}${c.usable === false ? " (this folder's name cannot be used here: rename it with letters, digits, spaces, - and _ to play it)" : ""}`,
       );
       return text(
         found.length
@@ -295,6 +347,8 @@ export function bardoServer(root: string, version: string) {
           rmSync(nowhere, { recursive: true, force: true });
         }
       }
+      const problem = rootProblem(root);
+      if (problem !== null) return text(problem, true);
       const dir = campaignDir(root, campaign);
       if (dir === null)
         return text(
@@ -320,7 +374,9 @@ export function bardoServer(root: string, version: string) {
         args[0] === "init"
           ? ["init", dir, ...args.slice(1)]
           : ["--campaign", dir, ...args],
-        root,
+        // --help or --version before the campaigns folder exists: --campaign names the campaign,
+        // so the folder it runs in only has to exist (#71)
+        existsSync(root) ? root : tmpdir(),
       );
       return text(`${r.stdout}${r.stderr}`.trimEnd(), r.code !== 0);
     },
