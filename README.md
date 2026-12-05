@@ -191,7 +191,7 @@ Your agent tells the story. Bardo takes care of everything else:
 
 ## What you need
 
-- [Node.js](https://nodejs.org/en/download) 22 or newer, unless you install with the install script, which brings it when you have none
+- [Node.js](https://nodejs.org/en/download) 22.20 or newer, unless you install with the install script, which brings it when you have none
 - A coding agent that can run commands in a folder, such as Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Copilot and others
 
 ## Install

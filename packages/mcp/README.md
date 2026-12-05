@@ -10,7 +10,7 @@ Download [`bardo.mcpb`](https://github.com/bardo-ttrpg/bardo-cli/releases/latest
 
 ## Other apps
 
-Any app that runs local MCP servers (Cursor, VS Code, Windsurf, Cline, Zed, Goose, LM Studio and more) takes this server in its MCP settings. It needs [Node.js](https://nodejs.org) 22 or newer:
+Any app that runs local MCP servers (Cursor, VS Code, Windsurf, Cline, Zed, Goose, LM Studio and more) takes this server in its MCP settings. It needs [Node.js](https://nodejs.org) 22.20 or newer:
 
 ```json
 {

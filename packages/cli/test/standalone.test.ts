@@ -34,9 +34,17 @@ describe("the standalone bardo", () => {
 
   it("is played in CI with the oldest Node its engines allow, as the MCP server is", () => {
     const job = CI.slice(CI.indexOf("\n  oldest-node:"));
-    for (const pkg of ["../package.json", "../../mcp/package.json"])
-      expect(JSON.parse(read(pkg)).engines.node).toBe(">=22");
-    expect(job).toContain("node-version: 22.0.0");
+    // the type check knows the APIs of @types/node's minor, so engines allows no older Node
+    for (const pkg of ["../package.json", "../../mcp/package.json"]) {
+      const { engines, devDependencies } = JSON.parse(read(pkg));
+      const types = devDependencies["@types/node"].replace(/\.\d+$/, "");
+      expect(engines.node).toBe(`>=${types}`);
+      expect(job).toContain(`node-version: ${types}.0`);
+    }
+    expect(
+      JSON.parse(read("../../mcp/mcpb/manifest.json")).compatibility.runtimes
+        .node,
+    ).toBe(JSON.parse(read("../package.json")).engines.node.concat(".0"));
     expect(job).toContain(
       'node packages/cli/scripts/smoke.ts "$OLDEST_NODE" packages/cli/dist/bardo.mjs',
     );

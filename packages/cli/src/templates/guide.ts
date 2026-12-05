@@ -1043,14 +1043,14 @@ const firstSteps = `## First steps
 2. **Read the guide.** If the campaign's \`AGENTS.md\` ("Game Master guide") is already loaded, you have it: skip this step. Otherwise run \`bardo guide\` and read all of it before you play: it prints the campaign's guide, for the modules it has on, with the owner's notes. Outside a campaign it prints the guide with every module.
 3. **Play.** Run \`bardo check\` and \`bardo setup --all\` (finish session zero first if it is not done), then play by the guide's game loop.
 4. **No campaign yet**: offer to create one with \`bardo init [<dir>] --name "<name>"\`, then read the guide (\`bardo guide\` in the new folder) and hold session zero with the player as it says.
-5. **No \`bardo\` command**: ask the player to install it (\`pnpm add -g @bardo-ttrpg/cli\`, with Node.js 22 or newer).`;
+5. **No \`bardo\` command**: ask the player to install it (\`pnpm add -g @bardo-ttrpg/cli\`, with Node.js 22.20 or newer).`;
 
 export function skillGuide(): string {
   return `---
 name: bardo-gm
 description: Runs a tabletop RPG as Game Master with the bardo CLI, which keeps the rules, fair dice, secrets, the clock and the world in plain files. Use when running a tabletop RPG campaign folder that has bardo.json, or when the user asks you to be their Game Master with Bardo, or asks to start or play a tabletop RPG campaign (a solo game, a one-shot, D&D or any other system) with dice and rules kept honest.
 license: MIT
-compatibility: Needs the bardo command (@bardo-ttrpg/cli, Node.js 22 or newer) and permission to run it.
+compatibility: Needs the bardo command (@bardo-ttrpg/cli, Node.js 22.20 or newer) and permission to run it.
 ---
 
 # Bardo Game Master

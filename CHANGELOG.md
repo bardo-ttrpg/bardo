@@ -6,6 +6,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Changed
 
+- **Bardo needs Node.js 22.20 or newer.** It allowed any Node 22, but its code is checked against the APIs of Node 22.20, so one added after 22.0 could pass the checks and fail on an older Node 22. The CLI, the MCP server and the Claude Desktop extension now ask for 22.20 (September 2025), and CI plays them on it. Older Node 22 still installs with a warning; the standalone program and Homebrew bring their own Node.
 - **`--wizard` and `--log-level` are gone from `bardo --help`.** Both came with the command-line library: `--wizard` asks questions on a terminal agents do not have, and without one it exited with success having done nothing; `--log-level` set nothing Bardo logs. Each is now an unknown flag. `--help`, `--version` and `--completions` stay.
 - **Faster on long campaigns.** On a campaign of 20,000 events, a command that records something takes about 17% less time, `check` 18% and `scene` 10%: a log read again unchanged within one command is no longer decoded and compared again, and the published program no longer freezes every event it reads (the tests still do, to catch code that changes one).
 
