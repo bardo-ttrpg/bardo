@@ -5,7 +5,7 @@ declare const BARDO_PUBLISHED: true | undefined;
 interface Seams {
   /** The commit step after which the process exits, or `render` to fail a command's text output. */
   readonly fault?: string;
-  /** A shorter lock wait, in milliseconds. */
+  /** The lock wait, in milliseconds: shorter, or longer where a test queues many commands. */
   readonly lockWaitMs?: number;
   /** How long ago a file must have changed for the index to trust its stamp, in milliseconds. */
   readonly settleMs?: number;

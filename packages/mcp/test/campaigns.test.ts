@@ -152,6 +152,19 @@ describe("ranOf", () => {
     expect(slow.stderr).toMatch(/ran past 45 s/);
     expect(loud.stderr).toMatch(/output passed 1 MB/);
   });
+  // only the server's own timeout ran past the limit: the system may kill the CLI for memory
+  it.skipIf(process.platform === "win32")(
+    "names the signal that stopped a command the server did not stop",
+    async () => {
+      const r = ranOf(
+        ...(await exec(["-e", "process.kill(process.pid, 'SIGKILL')"], 10_000)),
+      );
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(/stopped \(SIGKILL\)/);
+      expect(r.stderr).toMatch(/may have been recorded.*bardo history/);
+      expect(r.stderr).not.toMatch(/ran past/);
+    },
+  );
   it("names a process that could not start without its command line", async () => {
     const r = await new Promise<Parameters<typeof ranOf>>((resolve) =>
       execFile(join(home, "no-such-node"), ["secret-arg"], (e, o, s) =>

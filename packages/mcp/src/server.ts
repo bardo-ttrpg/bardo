@@ -95,7 +95,7 @@ export const ranOf = (
     return {
       code: 1,
       stdout,
-      stderr: `${stderr}\nThe server stopped this bardo command: it ran past ${TIMEOUT_MS / 1000} s. It may have been recorded before it stopped: run bardo history to see, before you run it again.`,
+      stderr: `${stderr}\n${error.killed === true ? `The server stopped this bardo command: it ran past ${TIMEOUT_MS / 1000} s.` : `The bardo command was stopped (${error.signal}).`} It may have been recorded before it stopped: run bardo history to see, before you run it again.`,
     };
   return {
     code: typeof error.code === "number" ? error.code : 1,
