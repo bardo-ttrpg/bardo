@@ -17,7 +17,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { bardoError, fromRefusal } from "../errors.ts";
 import type { Success } from "../output.ts";
 import type { Store } from "../store.ts";
-import { sessionsOf } from "./session.ts";
+import { leakCheck, sessionsOf } from "./session.ts";
 import {
   committed,
   many,
@@ -220,6 +220,7 @@ export const handout = Command.make(
               /^[1-9]\d{0,2}\.md$/.test(n) ? [Number(n.slice(0, -3))] : [],
             ),
           );
+        const leaks = yield* leakCheck(store);
         const r = yield* store.commitWitnessed(({ ctx, knowledge }) =>
           decideHandout(
             { player: input.player, text },
@@ -228,6 +229,7 @@ export const handout = Command.make(
               given: (id) => given.get(id) ?? [],
               knowledge,
               entities: map,
+              leaks,
             },
             ctx,
           ),

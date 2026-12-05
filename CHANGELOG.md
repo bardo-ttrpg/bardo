@@ -11,6 +11,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **A handout never holds what the party has not learned.** The handout file, which the GM shows the player as it is, held secret values and hidden names as written; such a handout is now refused (`HANDOUT_REVEALS`) and nothing is written. Teach the name first with `bardo learn`, or write the handout without it.
 - **An NPC with several goals works on each in turn.** It worked only on the first goal clock by id, and a goal it had finished blocked the others for good. It now works on its oldest unfinished goal; a goal is finished when its clock is full and the NPC has reached its place, if it names one, and the NPC then goes on to the next (the clock records `reached`).
 - **`bardo overrule` takes back an exchange-rate drift toward the pack's rate.** It counted only the part past the pack's rate and refused with `RESULT_GONE`.
 - **Joining a faction again without `--rank` keeps the rank.** It was replaced by a plain membership.
