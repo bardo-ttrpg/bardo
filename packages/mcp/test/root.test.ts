@@ -60,7 +60,8 @@ describe("the campaigns folder (#71)", () => {
   });
   it("lists a campaign whose folder the server cannot name, and never a bardo.json that is a folder", () => {
     const root = fresh();
-    for (const folder of ["Café", "Cafe\u0301", "हिन्दी", "plain"]) {
+    // NFC Café here; macOS reads an NFD Cafe\u0301 as the same name, so it gets its own folder below
+    for (const folder of ["Café", "हिन्दी", "plain"]) {
       mkdirSync(join(root, folder));
       writeFileSync(join(root, folder, "bardo.json"), '{"bardo":2,"name":"X"}');
     }
@@ -74,11 +75,19 @@ describe("the campaigns folder (#71)", () => {
     expect(listed.map((c) => [c.folder, c.usable !== false]).sort()).toEqual(
       [
         ["Café", false],
-        ["Cafe\u0301", false],
         ["हिन्दी", false],
         ["plain", true],
       ].sort(),
     );
+  });
+  it("lists a campaign whose folder name holds combining marks (an NFD é)", () => {
+    const root = fresh();
+    mkdirSync(join(root, "Cafe\u0301"));
+    writeFileSync(
+      join(root, "Cafe\u0301", "bardo.json"),
+      '{"bardo":2,"name":"X"}',
+    );
+    expect(campaignsIn(root).map((c) => c.usable)).toEqual([false]);
   });
   it("with BARDO_CAMPAIGNS ~/camps, makes and lists the campaign under the home folder", async () => {
     const home = fresh();
