@@ -818,6 +818,19 @@ export function decideRoute(
       ? undefined
       : (n) => (n === 0 ? (here ?? null) : "unknown"),
   );
+  // a player view plans over the party's map (mapWays): no route there is no route the party
+  // knows, while travel, over the world, may still find one (#77)
+  if (
+    isRefusal(j) &&
+    j.code === "NO_ROUTE" &&
+    j.message.startsWith("No route of exits") &&
+    world.mapWays !== undefined
+  )
+    return refuse(
+      "NO_ROUTE",
+      `${j.message.replace(/\.$/, "")}, on the party's map.`,
+      "The party may not know the way: bardo travel finds one over the world, if there is one.",
+    );
   if (isRefusal(j)) return j;
   return {
     movers: j.movers.map((m) => m.header.id),

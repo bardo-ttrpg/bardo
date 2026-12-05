@@ -113,7 +113,9 @@ describe("world-10", () => {
       ).toContain("hollis");
       const scene = text("scene");
       expect(scene).toMatch(/Here: Hollis \[hollis\]/);
-      expect(scene).toMatch(/^World at Millbrook Square: .+ \(travel \d+%\)/m);
+      // without the exploration module, travel ignores the weather: no travel percent (#77)
+      expect(scene).toMatch(/^World at Millbrook Square: /m);
+      expect(scene).not.toMatch(/\(travel \d+%\)/);
       expect(scene).toMatch(/here by routine: Hollis/);
       ok("time", "advance", "12h"); // 20:00
       expect(presentAt(ok("scene", "--gm"))).not.toContain("hollis");

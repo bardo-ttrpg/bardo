@@ -1160,7 +1160,10 @@ export function perceivePresent(world: PresentWorld, lens: Lens): PresentSight {
             .sort(byId)
             .filter((e) => e.header.at === placeId);
     return {
-      place: place ? { ...ref(place), text: text(place.body) } : null,
+      // a place's conditions (flooded, on fire), as a person's (#77)
+      place: place
+        ? { ...ref(place), text: text(place.body), ...held(place) }
+        : null,
       // a hidden way only once one of the view's characters discovered it (world/ways.ts)
       exits: exitsSeen(entities, place, ways).map((x) => {
         const to = entities.get(x.to);

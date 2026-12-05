@@ -228,6 +228,8 @@ function sceneText(
       continue;
     }
     out.push(`== ${ref(s.place)} ==`);
+    if (s.place.conditions?.length)
+      out.push(`Conditions: ${heldText(s.place)}${partySeesText(s.place)}`);
     if (s.place.text) out.push(s.place.text);
     if (s.place.gmText) out.push(`GM only: ${joinLines(s.place.gmText)}`);
     if (s.place.secret) out.push(`Secret: ${facts(s.place.secret)}`);
@@ -361,6 +363,7 @@ export const scene = Command.make(
           clock,
           lens,
           engine.weather,
+          isModuleOn(config, "exploration"),
         );
         const quests = yield* Effect.result(questsOf(store));
         const known =

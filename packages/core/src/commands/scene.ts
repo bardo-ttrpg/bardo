@@ -243,11 +243,12 @@ export interface SceneRef {
 
 export interface PlaceScene {
   readonly place:
-    | (SceneRef & {
-        readonly text: string;
-        readonly gmText?: string;
-        readonly secret?: Record<string, Scalar>;
-      })
+    | (SceneRef &
+        Held & {
+          readonly text: string;
+          readonly gmText?: string;
+          readonly secret?: Record<string, Scalar>;
+        })
     | null;
   readonly exits: readonly (SceneRef & {
     readonly minutes: number | null;
@@ -436,6 +437,9 @@ function placeScene(
           text: strip(place.body),
           ...(gm ? gmPart(place.body) : {}),
           ...secretOf(place),
+          // a place's conditions (flooded, on fire), as a person's: the guide says the scene shows
+          // each with its time left (#77)
+          ...heldOf(place, lens, timing, history, party),
         }
       : null,
     // the GM's: every exit, a hidden way marked (world/ways.ts)
