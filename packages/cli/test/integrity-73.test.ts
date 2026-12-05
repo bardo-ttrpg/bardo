@@ -53,7 +53,7 @@ describe("integrity (issue #73)", () => {
     const r = await bardoIn(dir, "undo", "--json");
     expect(r.json).toMatchObject({
       ok: false,
-      error: { code: "NOTHING_TO_UNDO" },
+      error: { code: "BAD_UNDO" },
     });
     expect(readFileSync(wren, "utf8")).toBe(now);
   });
@@ -66,10 +66,24 @@ describe("integrity (issue #73)", () => {
       `${[all[0], ...all.slice(2)].join("\n")}\n`,
     );
     const r = await bardoIn(dir, "check", "--json");
-    const errors = (r.json as { data?: { errors?: { message: string }[] } })
-      ?.data?.errors;
-    expect(errors?.map((e) => e.message).join("\n")).toContain(
-      `Events ${gone} are missing`,
+    const data = (
+      r.json as {
+        data?: {
+          errors?: unknown[];
+          warnings?: { code: string; message: string }[];
+        };
+      }
+    )?.data;
+    expect(data?.warnings).toContainEqual(
+      expect.objectContaining({
+        code: "EVENTS_MISSING",
+        message: expect.stringContaining(
+          `Event ${gone} is not in the event log`,
+        ),
+      }),
     );
+    // a warning: check --accept still works, and the campaign does not get stuck (PR #82 review)
+    expect(data?.errors).toEqual([]);
+    expect((await bardoIn(dir, "check", "--accept")).code).toBe(0);
   });
 });

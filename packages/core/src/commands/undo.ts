@@ -561,7 +561,7 @@ export function decideUndo(
     });
   if (forged)
     return refuse(
-      "NOTHING_TO_UNDO",
+      "BAD_UNDO",
       `The undo image of event ${target.seq} does not match what the log recorded: it was changed by hand.`,
       "Bardo will not restore it. Put the files back from a copy or version control.",
     );

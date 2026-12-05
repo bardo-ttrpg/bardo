@@ -928,18 +928,21 @@ export function checkCampaign(input: CheckInput): CheckReport {
   const seqs = input.events.lines.map((e) => e.seq);
   if (seqs.some((s, i) => s <= (seqs[i - 1] ?? Number.NEGATIVE_INFINITY)))
     err("BAD_LOG", "Event numbers are not increasing.", ".bardo/events.jsonl");
-  else {
-    // each event takes the next number, so a gap is lines deleted from the log (#73)
+  else if (!input.events.bad.length) {
+    // each event takes the next number, so a gap is lines deleted from the log, or a command
+    // that stopped before its event and whose journal was then removed by hand (#73). A warning:
+    // the campaign still works, and nothing can put the event back but a copy.
     const gaps = seqs.flatMap((s, i) => {
       const before = seqs[i - 1];
       return before !== undefined && s > before + 1
         ? [s - 1 === before + 1 ? `${before + 1}` : `${before + 1}-${s - 1}`]
         : [];
     });
+    const one = gaps.length === 1 && !gaps[0]?.includes("-");
     if (gaps.length)
-      err(
-        "BAD_LOG",
-        `Events ${gaps.join(", ")} are missing from the event log: lines were deleted. Put the log back from a copy or version control.`,
+      warn(
+        "EVENTS_MISSING",
+        `${one ? "Event" : "Events"} ${gaps.join(", ")} ${one ? "is" : "are"} not in the event log: lines were deleted from it, or a command stopped and its .bardo/pending.json was removed by hand. If lines were deleted, put the log back from a copy or version control; history skips the missing events.`,
         ".bardo/events.jsonl",
       );
   }

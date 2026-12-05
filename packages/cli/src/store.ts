@@ -939,7 +939,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           return yield* bardoError(
             "BAD_CAMPAIGN",
             ".bardo/state.json is missing, but the event log holds events: Bardo will not start the game state over.",
-            "Put .bardo/state.json back from a copy or version control.",
+            "Put .bardo/state.json back from a copy or version control. With no copy, moving .bardo/events.jsonl aside lets the campaign start again from the files, without its history, clocks or undo.",
           );
         const fresh: State = { bardo: 1, revision: 0, clock: 0 };
         return fresh;
