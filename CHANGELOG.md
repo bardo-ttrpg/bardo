@@ -11,6 +11,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **`bardo check` gives advice that can be followed.** It now reads under the campaign's lock, waiting for a command that is committing, so it no longer reports damage that is only a commit half way through (it said "restore it from a backup"). After a command stopped mid-commit it reports only `PENDING_RECOVERY`, which the next command finishes, not the half-written files. A deleted `.bardo/events.jsonl`, with events in `state.json`, is refused (`BAD_CAMPAIGN`) instead of started over, which looped session zero. The `UNDO_CONFLICT` hint no longer offers accepting the edit, which does not let undo through: it says to put the change back by hand.
 - **An NPC with several goals works on each in turn.** It worked only on the first goal clock by id, and a goal it had finished blocked the others for good. It now works on its oldest unfinished goal; a goal is finished when its clock is full and the NPC has reached its place, if it names one, and the NPC then goes on to the next (the clock records `reached`).
 - **`bardo overrule` takes back an exchange-rate drift toward the pack's rate.** It counted only the part past the pack's rate and refused with `RESULT_GONE`.
 - **Joining a faction again without `--rank` keeps the rank.** It was replaced by a plain membership.

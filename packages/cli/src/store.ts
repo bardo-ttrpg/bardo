@@ -965,6 +965,20 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           "BAD_CAMPAIGN",
           ".bardo/state.json cannot be read.",
         );
+      // events happened but their log is gone: a command would start the log over, and session
+      // zero, the clocks and undo would read it as a new campaign (#74). A pending journal
+      // writes the log itself; an unreadable log is reported where the log is read.
+      if (s.revision > 0) {
+        const quiet = Effect.orElseSucceed(() => "");
+        const log = yield* readRaw(EVENTS).pipe(quiet);
+        const pending = yield* readRaw(JOURNAL).pipe(quiet);
+        if (log === null && pending === null)
+          return yield* bardoError(
+            "BAD_CAMPAIGN",
+            `.bardo/events.jsonl is missing, but .bardo/state.json says ${s.revision} events happened: Bardo will not start the log over.`,
+            "Put .bardo/events.jsonl back from a copy or version control.",
+          );
+      }
       return s;
     });
 
@@ -1547,10 +1561,14 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           pf.failure.code,
           `${pf.failure.message} ${pf.failure.hint ?? ""}`.trim(),
         );
-      return issue(
-        "PENDING_RECOVERY",
-        `Command ${j.success.seq} stopped before it finished (it writes ${j.success.writes.map((w) => w.path).join(", ") || "no files"}). The next command that changes the campaign (for example bardo check --accept) completes it.`,
-      );
+      // the files it writes, by path, so a view that hides a name in one says how to see it
+      return {
+        ...issue(
+          "PENDING_RECOVERY",
+          `Command ${j.success.seq} stopped before it finished (it writes ${j.success.writes.map((w) => w.path).join(", ") || "no files"}). The next command that changes the campaign (for example bardo check --accept) completes it.`,
+        ),
+        writes: j.success.writes.map((w) => ({ path: w.path })),
+      };
     });
 
     /**
@@ -2396,8 +2414,16 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       ),
     );
 
+    /**
+     * `body` under the campaign's lock, waiting for a running command like any other: what it
+     * reads, no commit is half way through (check, #74). It finishes no stopped command.
+     */
+    const locked = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+      withLock(() => body);
+
     return {
       root,
+      locked,
       read,
       readRaw,
       listMarkdown,

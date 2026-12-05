@@ -636,11 +636,23 @@ export const check = Command.make(
           );
         if (input.fix) return gmView(yield* fixLogs(input.gm));
         const store = yield* input.accept ? open : openUnrecovered;
-        const pending = input.accept ? null : yield* store.journalIssue;
-        const found = yield* campaignReport(store, input.gm);
-        const report = pending
-          ? { ...found, errors: [pending, ...found.errors] }
-          : found;
+        // under the lock: a command committing while check reads would look like damage (#74)
+        const { pending, found } = yield* store.locked(
+          Effect.gen(function* () {
+            const pending = input.accept ? null : yield* store.journalIssue;
+            const found = yield* campaignReport(store, input.gm);
+            return { pending, found };
+          }),
+        );
+        // a stopped command's files are half written until the next command finishes them: what
+        // check would find in them (events missing, hand edits) is that, not damage to repair (#74)
+        // A damaged journal the next command cannot finish is the person's to fix, with the rest.
+        const report =
+          pending === null
+            ? found
+            : pending.code === "PENDING_RECOVERY"
+              ? { ...found, errors: [pending], warnings: [] }
+              : { ...found, errors: [pending, ...found.errors] };
         const lines = reportLines(report);
         const data = {
           errors: report.errors,
