@@ -109,6 +109,8 @@ setInterval(() => undefined, 1000);
       const loud = await run(["loud"], own, fake, 300);
       expect(loud.stdout.length).toBeLessThanOrEqual(MAX_OUTPUT);
       expect(loud.stderr).toContain("only its start is shown");
+      // a read that printed too much is not asked to run history, which would print as much
+      expect(loud.stderr).toContain("Ask for less");
       expect(MAX_OUTPUT).toBeLessThan(10 * 1024 * 1024);
       expect(TIMEOUT_MS).toBeLessThan(60_000);
       rmSync(own, { recursive: true, force: true });

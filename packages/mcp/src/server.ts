@@ -68,7 +68,8 @@ interface Ran {
 export const TIMEOUT_MS = 45_000;
 /** How long a process stopped for its time has to exit before it is killed. */
 export const KILL_AFTER_MS = 5_000;
-// far under the 10 MB a client reads as one message; no command prints a megabyte (#72)
+// far under the 10 MB a client reads as one message (#72). Only a rare call passes it, such
+// as a thousand long history entries at once, and the answer then says to ask for less.
 export const MAX_OUTPUT = 1024 * 1024;
 
 /**
@@ -82,17 +83,18 @@ export const ranOf = (
   stderr: string,
 ): Ran => {
   if (error === null) return { code: 0, stdout, stderr };
-  const stopped =
-    error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
-      ? `its output passed ${MAX_OUTPUT / 1024 / 1024} MB, so only its start is shown`
-      : error.killed === true || typeof error.signal === "string"
-        ? `it ran past ${TIMEOUT_MS / 1000} s`
-        : null;
-  if (stopped !== null)
+  // too much output: the answer is cut, so ask for less (a command that writes prints little)
+  if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
     return {
       code: 1,
       stdout,
-      stderr: `${stderr}\nThe server stopped this bardo command: ${stopped}. It may have been recorded before it stopped: run bardo history to see, before you run it again.`,
+      stderr: `${stderr}\nThe server stopped this bardo command: its output passed ${MAX_OUTPUT / 1024 / 1024} MB, so only its start is shown. Ask for less: a smaller --limit, fewer --days, or one guide topic. If the command changes the campaign, it may have been recorded: run bardo history --limit 5 to see, before you run it again.`,
+    };
+  if (error.killed === true || typeof error.signal === "string")
+    return {
+      code: 1,
+      stdout,
+      stderr: `${stderr}\nThe server stopped this bardo command: it ran past ${TIMEOUT_MS / 1000} s. It may have been recorded before it stopped: run bardo history to see, before you run it again.`,
     };
   return {
     code: typeof error.code === "number" ? error.code : 1,
