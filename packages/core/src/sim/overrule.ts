@@ -17,6 +17,7 @@ import { CHRONICLE_PATH, chronicleWithout } from "./chronicle.ts";
 import { type SimChange, simResultsOf, type TickResult } from "./results.ts";
 import { MAX_SHIFT, simState } from "./state.ts";
 import { setStock } from "./stock.ts";
+import { SIM_DEFAULTS } from "./tuning.ts";
 
 /** The results the world's ticks made, of the events no undo took back, with when each was overruled. */
 export function liveResults(events: readonly EventLine[]): {
@@ -71,6 +72,8 @@ export function decideOverrule(
     readonly party: readonly string[];
     readonly calendar: CalendarDef | null;
     readonly chronicle: string | null;
+    /** The pack's cap on a rate's drift (tuning rateCap), which a tick never passes either. */
+    readonly rateCap?: number;
   },
   ctx: CommitContext,
 ): Plan<OverruleOutput> | Refusal {
@@ -183,7 +186,8 @@ export function decideOverrule(
         // step, not only its part past the pack's rate, as stock's is (#76)
         const now = shifts[c.currency] ?? 0;
         if (c.by === 0) return "";
-        const next = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, now - c.by));
+        const cap = Math.min(world.rateCap ?? SIM_DEFAULTS.rateCap, MAX_SHIFT);
+        const next = Math.max(-cap, Math.min(cap, now - c.by));
         if (next === now) return "";
         if (next === 0) delete shifts[c.currency];
         else shifts[c.currency] = next;

@@ -557,6 +557,40 @@ describe("M16: overrule", () => {
       expect(p.state?.shifts?.[c.currency] ?? 0).toBeCloseTo(now - c.by, 9);
     }
   });
+  // PR #85 review: taking a drift back never passes the pack's cap, which no tick passes either
+  it("takes a rate's drift back no further than the pack's rate cap", () => {
+    const r = run(engine0(), 60, world0({ resources: 5 }));
+    if (!r) throw new Error("no ticks");
+    const state = { ...after(r, engine0()), clock: 60 * DAY };
+    const drift = r.results
+      .flatMap((x) =>
+        x.changes.flatMap((c) => (c.kind === "rate" ? [{ id: x.id, c }] : [])),
+      )
+      .find((d) => Math.abs(d.c.by) >= 2);
+    if (!drift) throw new Error("no drift");
+    // a cap of 2 with the rate 1 inside it on the far side: the whole step would pass it
+    const cap = 2;
+    const edge = {
+      ...state,
+      shifts: { ...state.shifts, [drift.c.currency]: drift.c.by > 0 ? -1 : 1 },
+    };
+    const p = decideOverrule(
+      { id: drift.id, reason: "r" },
+      {
+        events: [eventOf(7, r)],
+        entities: world0({ resources: 5 }),
+        party: ["wren"],
+        calendar: null,
+        chronicle: null,
+        rateCap: cap,
+      },
+      ctxAt(8, edge),
+    );
+    if (isRefusal(p)) throw new Error(p.message);
+    expect(
+      Math.abs(p.state?.shifts?.[drift.c.currency] ?? 0),
+    ).toBeLessThanOrEqual(cap);
+  });
 });
 
 describe("M16: the config the CLI gives", () => {
@@ -742,5 +776,26 @@ describe("an NPC's goals (#76)", () => {
       ),
       { numRuns: 15 },
     );
+  });
+  // PR #85 review: an NPC that never moves (a routine) cannot reach a place; its full goal is
+  // finished, and never freezes the goals after it
+  it("an NPC with a routine goes on past a full goal that names a place", () => {
+    const w = world0({ resources: 3 });
+    const o = w.get("orla");
+    if (o)
+      w.set("orla", {
+        ...o,
+        header: { ...o.header, routine: { home: "d", slots: [] } as never },
+      });
+    const goals = [
+      clock("trip", { npc: "orla", made: 1, segments: 2, toward: "f" }),
+      clock("later", { npc: "orla", made: 2, segments: 2 }),
+    ];
+    let e = engine0({ clocks: goals });
+    for (let month = 0; month < 12; month++) {
+      const r = run(e, 30, w, simWorld({ factions: false }));
+      if (r) e = { ...after(r, e), clock: e.clock + 30 * DAY };
+    }
+    expect(e.clocks?.find((c) => c.id === "later")?.value).toBe(2);
   });
 });

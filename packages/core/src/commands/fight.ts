@@ -91,7 +91,7 @@ function notDefeated(world: FightWorld, p: Entity): Refusal | null {
   return refuse(
     "ALREADY_DEFEATED",
     met && rule !== null
-      ? `${nameOf(world, p.header.id)} is already defeated (${rule.counter} ${value} is at most ${rule.atMost}).`
+      ? `${nameOf(world, p.header.id)} is already defeated (they meet the defeat rule ${rule.counter}<=${rule.atMost}).`
       : `${nameOf(world, p.header.id)} is marked ${DEFEATED}.`,
     met && rule !== null
       ? `Raise ${rule.counter} first (bardo counter), or leave them out.`

@@ -77,4 +77,32 @@ describe("world simulation fixes (issue #76)", () => {
     const join_ = await bardoIn(dir, "fight", "join", "pell", "--json");
     expect(join_.json).toMatchObject({ error: { code: "ALREADY_DEFEATED" } });
   });
+  // PR #85 review: the refusal never prints a counter's value, which may be the GM's secret
+  it("refusing a defeated NPC never shows its secret counter's value", async () => {
+    const dir = salt();
+    await ok(dir, "module", "on", "combat");
+    await ok(dir, "fight", "settings", "--defeat", "hp<=0");
+    await ok(dir, "set", "brannoc", "hp=5", "--secret", "--gm");
+    await ok(dir, "counter", "brannoc", "hp", "=0");
+    await ok(dir, "counter", "brannoc", "hp", "--", "-6");
+    const r = await bardoIn(
+      dir,
+      "fight",
+      "start",
+      "oda",
+      "brannoc",
+      "--side",
+      "a:oda",
+      "--side",
+      "b:brannoc",
+      "--order",
+      "oda,brannoc",
+      "--force",
+      "--reason",
+      "x",
+      "--json",
+    );
+    expect(r.json).toMatchObject({ error: { code: "ALREADY_DEFEATED" } });
+    expect(r.stdout + r.stderr).not.toMatch(/-6/);
+  });
 });

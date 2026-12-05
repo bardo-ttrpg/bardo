@@ -290,6 +290,7 @@ const overrule = Command.make(
         const { map } = yield* store.entities;
         const { calendar } = yield* calendarOf(store);
         const chronicle = yield* store.read(CHRONICLE_PATH);
+        const rateCap = (yield* simWorldOf(store))?.tuning.rateCap;
         const r = yield* store.commitWitnessed(
           ({ ctx, events }) =>
             decideOverrule(
@@ -304,6 +305,7 @@ const overrule = Command.make(
                 party: config.party,
                 calendar,
                 chronicle,
+                ...(rateCap === undefined ? {} : { rateCap }),
               },
               ctx,
             ),

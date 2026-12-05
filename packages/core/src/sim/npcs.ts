@@ -35,11 +35,12 @@ export function npcsTick(t: Tick): void {
     const there = c.toward !== undefined && placeOf(t, c.npc) === c.toward;
     // standing at its place: reached, once and for good
     const k = there && c.reached === undefined ? reach(t, c) : c;
-    if (
-      k.value < k.segments ||
-      (k.toward !== undefined && k.reached === undefined)
-    )
-      own.set(c.npc, k);
+    // an NPC that never moves (a routine) cannot reach a place: its full goal is finished
+    const travels =
+      k.toward !== undefined &&
+      k.reached === undefined &&
+      !keepsPlace(t, c.npc);
+    if (k.value < k.segments || travels) own.set(c.npc, k);
   }
   const ids = [...own.keys()].sort();
   if (ids.length === 0 || tuning.npcActions === 0) return;
@@ -108,6 +109,17 @@ function reach(t: Tick, c: ProgressClock): ProgressClock {
   const k = { ...(t.clocks[i] ?? c), reached: t.minute };
   if (i >= 0) t.clocks[i] = k;
   return k;
+}
+
+/** An NPC the world never moves, whatever its goal: one with a routine, or pinned to it. */
+function keepsPlace(t: Tick, id: string): boolean {
+  const e = t.entities.get(id);
+  return (
+    e === undefined ||
+    e.header.pinned === true ||
+    followsRoutine(e) ||
+    e.header.routine !== undefined
+  );
 }
 
 /** Where an NPC stands now, this tick's moves included. */
