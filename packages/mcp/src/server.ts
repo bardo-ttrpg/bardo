@@ -229,7 +229,8 @@ const initKeepsItsFolder = (rest: readonly string[]) => {
  */
 export const campaignsRoot = (named: string | undefined, home: string) => {
   const value = named || join(home, "Bardo");
-  return value === "~" || value.startsWith("~/") || value.startsWith("~\\")
+  if (value === "~") return home;
+  return value.startsWith("~/") || value.startsWith("~\\")
     ? join(home, value.slice(2))
     : value;
 };
