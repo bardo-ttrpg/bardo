@@ -107,7 +107,12 @@ export function playerScene(
     place:
       s.place === null
         ? null
-        : { ...ref(s.place), text: readLine(s.place.text, namer) },
+        : {
+            ...ref(s.place),
+            text: readLine(s.place.text, namer),
+            // a place's conditions (flooded, on fire), as a person's (#77)
+            ...held(s.place.id, s.place),
+          },
     exits: s.exits.map((x) => ({
       ...ref(x),
       minutes: x.minutes,

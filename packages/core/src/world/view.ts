@@ -345,10 +345,18 @@ export interface WorldLine {
   readonly present: readonly string[];
 }
 
-/** A place's world line as the view names things. */
-export const worldLineView = (lens: Lens, l: WorldLine) => ({
+/**
+ * A place's world line as the view names things. Without the exploration module the weather does
+ * not slow travel, so the line gives no travel percent (#77).
+ */
+export const worldLineView = (lens: Lens, l: WorldLine, travel = true) => ({
   place: lens.display(l.place),
-  weather: l.weather,
+  weather:
+    l.weather === null
+      ? null
+      : travel
+        ? l.weather
+        : { name: l.weather.name, text: l.weather.text },
   festival: l.festival,
   prices: l.prices,
   present: l.present.map((id) => lens.display(id)),

@@ -483,7 +483,7 @@ export interface PresentHeld {
 }
 
 export interface PresentScene {
-  readonly place: (PresentRef & { readonly text: string }) | null;
+  readonly place: (PresentRef & PresentHeld & { readonly text: string }) | null;
   readonly exits: readonly (PresentRef & {
     readonly minutes: number | null;
     /** The kind of way (road, trail, river) and its crossing, when the exit names them. */

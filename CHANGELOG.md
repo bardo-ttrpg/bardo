@@ -11,6 +11,10 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **A place's conditions show in the scene.** `bardo condition <place> add flooded` was in the place file but in no scene; the scene now shows them (`Conditions: flooded (3d left)`), as the party knows them.
+- **`bardo route` says when a route is only off the party's map.** It plans over the party's map, so "No route … in 12 legs or fewer" read as if none existed while `travel` then went there; it now adds "on the party's map", with a hint that travel may find one.
+- **`bardo discover` no longer writes one sentence twice.** A hidden way to a secret place taught two claims with the same text; the place's now reads "Cave is a secret place."
+- **The weather line gives a travel percent only with the exploration module on.** Without it, travel ignores the weather.
 - **`bardo market --to` quotes what a trade does.** The trade planner priced from each market's usual profile, ignoring today's stock and that a market pays less than it asks, so its plan (wool: buy 2g 1b, sell 2g 1b) was not what `buy` and `sell` then charged and paid (1g 5b, 1g 2b). It now prices the way they do (`marketLot`, shared by both).
 - **A handout never holds what the party has not learned.** The handout file, which the GM shows the player as it is, held secret values and hidden names as written; such a handout is now refused (`HANDOUT_REVEALS`) and nothing is written. Teach the name first with `bardo learn`, or write the handout without it.
 - **No false "leads outside the campaign" on Windows.** Under concurrent commands, Windows can refuse to resolve `.bardo/lock` while another command deletes it, and the store read that as a symbolic link leading outside the campaign (`BAD_FILE`). A path that cannot be resolved now counts as leading out only when it is a link: the folders above it are checked already.

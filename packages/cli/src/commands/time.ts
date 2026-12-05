@@ -11,6 +11,7 @@ import {
   type EndedView,
   FIRED_SHOWN,
   type FiredView,
+  isModuleOn,
   type Plan,
   parseEngine,
   type Refusal,
@@ -120,6 +121,7 @@ const timeShow = guarded(false, (view) =>
       engine.clock,
       lens,
       engine.weather,
+      isModuleOn(config, "exploration"),
     );
     const data = {
       clock: now,
