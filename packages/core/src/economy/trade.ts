@@ -371,6 +371,49 @@ export interface TradeOutput {
 }
 
 /**
+ * What a market asks for (`buy`) or pays for (`sell`) `qty` of a good at `minute`: the first unit
+ * and the whole lot, in its currency; null when it prices no such good. While the world simulates,
+ * each one is priced along the stock it moves, unit by unit on the one curve (the one between
+ * stock s and s-1 at the price of s-1, both ways), and a market pays less than it asks: so no
+ * sequence of buying and selling, whatever the lots, makes money without time passing (review m16
+ * P2-1, round 2 P2-B). The trade planner (market --to) quotes with it too (#76).
+ */
+export function marketLot(
+  world: { readonly pack: WorldPack; readonly world: WorldData | null },
+  engine: EngineState,
+  marketId: string,
+  good: string,
+  qty: number,
+  op: "buy" | "sell",
+  minute: number,
+): { readonly first: number; readonly total: number } | null {
+  if (world.world === null) return null;
+  const curve =
+    world.world.stock !== undefined
+      ? priceCurve(
+          { ...world.world, stock: engine.sim?.stock ?? {} },
+          marketId,
+          minute,
+          good,
+        )
+      : null;
+  if (curve) {
+    const off = engine.sim?.stock?.[marketId]?.[good] ?? 0;
+    return tradeLot(
+      curve,
+      off,
+      qty,
+      op,
+      simTuning(world.pack.simulation).sellMargin,
+    );
+  }
+  const price = pricesAt(world.world, marketId, minute)?.find(
+    (x) => x.good === good,
+  )?.price;
+  return price === undefined ? null : { first: price, total: price * qty };
+}
+
+/**
  * `bardo buy` and `bardo sell`: one event that moves money and goods together, so undo restores
  * both. The price of one is the market's today (world module: its settlement's economy, season,
  * offscreen events and festival, world/view.ts pricesAt) in the market's currency, or `--price`;
@@ -532,39 +575,17 @@ export function decideTrade(
         "NOT_SOLD_HERE",
         `The market at ${marketId} has no ${good}: it sells only what it produces (${market.produces.join(", ")}).`,
       );
-    // while the world simulates, each one is priced along the stock it moves, unit by unit on the
-    // one curve (the one between stock s and s-1 at the price of s-1, both ways), and a market pays
-    // less than it asks: so no sequence of buying and selling, whatever the lots, makes money
-    // without time passing (review m16 P2-1, round 2 P2-B)
-    const curve =
-      world.world && world.world.stock !== undefined
-        ? priceCurve(
-            {
-              ...world.world,
-              stock: engineOf(ctx).sim?.stock ?? {},
-            },
-            market.settlementId,
-            ctx.minute,
-            good,
-          )
-        : null;
-    if (curve) {
-      const off = engineOf(ctx).sim?.stock?.[market.settlementId]?.[good] ?? 0;
-      const lot = tradeLot(
-        curve,
-        off,
-        input.qty,
-        input.op,
-        simTuning(world.pack.simulation).sellMargin,
-      );
-      unit = lot.first;
-      lotTotal = lot.total;
-    } else {
-      const prices = world.world
-        ? pricesAt(world.world, market.settlementId, ctx.minute)
-        : null;
-      unit = prices?.find((x) => x.good === good)?.price ?? 0;
-    }
+    const lot = marketLot(
+      world,
+      engineOf(ctx),
+      market.settlementId,
+      good,
+      input.qty,
+      input.op,
+      ctx.minute,
+    );
+    unit = lot?.first ?? 0;
+    lotTotal = lot?.total ?? null;
   }
   // a market price is in the market's currency; a given one in the currency paid in
   const priceC = input.price !== null ? paidC : marketC;

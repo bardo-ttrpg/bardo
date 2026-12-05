@@ -11,6 +11,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **`bardo market --to` quotes what a trade does.** The trade planner priced from each market's usual profile, ignoring today's stock and that a market pays less than it asks, so its plan (wool: buy 2g 1b, sell 2g 1b) was not what `buy` and `sell` then charged and paid (1g 5b, 1g 2b). It now prices the way they do (`marketLot`, shared by both).
 - **An NPC with several goals works on each in turn.** It worked only on the first goal clock by id, and a goal it had finished blocked the others for good. It now works on its oldest unfinished goal; a goal is finished when its clock is full and the NPC has reached its place, if it names one, and the NPC then goes on to the next (the clock records `reached`).
 - **`bardo overrule` takes back an exchange-rate drift toward the pack's rate.** It counted only the part past the pack's rate and refused with `RESULT_GONE`.
 - **Joining a faction again without `--rank` keeps the rank.** It was replaced by a plain membership.
