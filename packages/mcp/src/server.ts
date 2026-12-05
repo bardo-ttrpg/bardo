@@ -3,6 +3,7 @@
 import { type ExecFileException, execFile } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -135,7 +136,10 @@ export const run = (
  * too), with the campaign's name, or its folder's where bardo.json gives no name Bardo accepts.
  * Only a plain file of up to 1 MiB is read, so a pipe or a huge file never holds the server up.
  */
-const PLAIN_FOLDER = /^[\p{L}\p{N}_][\p{L}\p{N} ._-]{0,63}$/u;
+// letters with their accents (an NFD é, Hindi, Thai), digits and . _ - and spaces; never a
+// character that shows as nothing (a Hangul filler), so no listed name looks blank (#71)
+const PLAIN_FOLDER =
+  /^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}_][\p{L}\p{M}\p{N} ._-]{0,63}$/u;
 
 export const campaignsIn = (root: string) =>
   existsSync(root)
@@ -237,7 +241,15 @@ export const campaignsRoot = (named: string | undefined, home: string) => {
 export const rootProblem = (root: string): string | null => {
   if (!isAbsolute(root))
     return `The campaigns folder must be a full path, and BARDO_CAMPAIGNS is "${root}". Set it to one, such as /home/you/Bardo, in the server's settings.`;
-  if (!existsSync(root)) return null;
+  if (!existsSync(root)) {
+    // a link to nothing is not missing: init could not make a folder there
+    try {
+      lstatSync(root);
+      return `The campaigns folder ${root} is a link to nothing. Point BARDO_CAMPAIGNS at a folder in the server's settings.`;
+    } catch {
+      return null;
+    }
+  }
   try {
     if (!statSync(root).isDirectory())
       return `The campaigns folder ${root} is a file, not a folder. Pick a folder in the server's settings (BARDO_CAMPAIGNS).`;
@@ -266,7 +278,7 @@ export function bardoServer(root: string, version: string) {
       if (problem !== null) return text(problem, true);
       const found = campaignsIn(root).map(
         (c) =>
-          `- \`${c.folder}\`: ${c.name}${c.usable ? "" : " (this folder's name cannot be used here: rename it with letters, digits, spaces, - and _ to play it)"}`,
+          `- \`${c.folder}\`: ${c.name}${c.usable === false ? " (this folder's name cannot be used here: rename it with letters, digits, spaces, - and _ to play it)" : ""}`,
       );
       return text(
         found.length

@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,24 +53,32 @@ describe("the campaigns folder (#71)", () => {
     mkdirSync(join(home, "camp"));
     writeFileSync(join(home, "camp", "bardo.json"), "{}");
     expect(rootProblem(join(home, "camp"))).toMatch(/is itself a campaign/);
+    if (process.platform !== "win32") {
+      symlinkSync(join(home, "nowhere"), join(home, "dangling"));
+      expect(rootProblem(join(home, "dangling"))).toMatch(/a link to nothing/);
+    }
   });
   it("lists a campaign whose folder the server cannot name, and never a bardo.json that is a folder", () => {
     const root = fresh();
-    for (const folder of ["Café", "plain"]) {
+    for (const folder of ["Café", "Cafe\u0301", "हिन्दी", "plain"]) {
       mkdirSync(join(root, folder));
       writeFileSync(join(root, folder, "bardo.json"), '{"bardo":2,"name":"X"}');
     }
     mkdirSync(join(root, "dirjson", "bardo.json"), { recursive: true });
     // a name with markup, or a hidden folder, is still left out
-    for (const folder of ["a`b", ".hidden"]) {
+    for (const folder of ["a`b", ".hidden", "\u3164", "\u3164x"]) {
       mkdirSync(join(root, folder));
       writeFileSync(join(root, folder, "bardo.json"), "{}");
     }
     const listed = campaignsIn(root);
-    expect(listed.map((c) => [c.folder, c.usable !== false]).sort()).toEqual([
-      ["Café", false],
-      ["plain", true],
-    ]);
+    expect(listed.map((c) => [c.folder, c.usable !== false]).sort()).toEqual(
+      [
+        ["Café", false],
+        ["Cafe\u0301", false],
+        ["हिन्दी", false],
+        ["plain", true],
+      ].sort(),
+    );
   });
   it("with BARDO_CAMPAIGNS ~/camps, makes and lists the campaign under the home folder", async () => {
     const home = fresh();
@@ -103,7 +112,10 @@ describe("the campaigns folder (#71)", () => {
       });
       expect(init.isError, init.content[0]?.text).not.toBe(true);
       expect(existsSync(join(home, "camps", "one", "bardo.json"))).toBe(true);
-      expect((await call("campaigns", {})).content[0]?.text).toContain("`one`");
+      // a campaign the server can play carries no note to rename it (PR #86 review)
+      const list = (await call("campaigns", {})).content[0]?.text ?? "";
+      expect(list).toContain("`one`: One");
+      expect(list).not.toMatch(/rename/);
     } finally {
       await client.close();
     }
