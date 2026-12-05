@@ -4,6 +4,7 @@ import {
   type Claim,
   type Currency,
   clockView,
+  convert,
   currenciesOf,
   currencyOfKey,
   decidePay,
@@ -14,6 +15,7 @@ import {
   factHistory,
   knownSets,
   marketCurrency,
+  marketLot,
   PURSE_PREFIX,
   parseEngine,
   placeOf,
@@ -22,6 +24,7 @@ import {
   rateOf,
   rateText,
   seenCounters,
+  sellsGood,
   standingAt,
   type WorldData,
 } from "@bardo/core";
@@ -514,10 +517,47 @@ export const market = Command.make(
             v.entities.get(from.settlementId),
             believedOf(v.entities.get(from.settlementId)),
           );
-          quoteTo = quotesBetween(world.geography, from, dest, v.pack).map(
-            (q) =>
-              `${q.good}: buy ${amountText(q.buy, c)}, carry ${q.stages} stage${q.stages === 1 ? "" : "s"} for ${amountText(q.transport, c)}, sell ${amountText(q.sell, c)}: ${q.margin >= 0 ? "makes" : "loses"} ${amountText(Math.abs(q.margin), c)}`,
+          // what buy here and sell there would do (#76): today's stock and the sell discount
+          const unit = (market: string, good: string, op: "buy" | "sell") =>
+            marketLot(
+              { pack: v.pack, world },
+              v.engine,
+              market,
+              good,
+              1,
+              op,
+              knownAt(market) ?? minute,
+            )?.first;
+          // the sale is paid in the destination's currency: shown in the first market's, converted
+          // as a trade converts what a seller is paid (rounded down) (PR #90 review)
+          const destPlace = v.entities.get(dest.settlementId);
+          const dc = marketCurrency(
+            v.pack,
+            world,
+            destPlace,
+            believedOf(destPlace),
           );
+          const simulatingNow = world.stock !== undefined;
+          const inFrom = (amount: number) =>
+            dc.id === c.id
+              ? amount
+              : convert(
+                  amount,
+                  rateOf(v.pack, v.engine, dc.id, simulatingNow),
+                  rateOf(v.pack, v.engine, c.id, simulatingNow),
+                  "down",
+                );
+          quoteTo = quotesBetween(world.geography, from, dest, v.pack)
+            // only what the first market sells can be bought there (PR #90 review)
+            .filter((q) => sellsGood(from, q.good))
+            .map((q) => {
+              const buy = unit(from.settlementId, q.good, "buy") ?? q.buy;
+              const sell = inFrom(
+                unit(dest.settlementId, q.good, "sell") ?? q.sell,
+              );
+              const margin = sell - buy - q.transport;
+              return `${q.good}: buy ${amountText(buy, c)}, carry ${q.stages} stage${q.stages === 1 ? "" : "s"} for ${amountText(q.transport, c)}, sell ${amountText(sell, c)}: ${margin >= 0 ? "makes" : "loses"} ${amountText(Math.abs(margin), c)}`;
+            });
         }
         const base = currenciesOf(v.pack)[0] as Currency;
         // the rates drift with the world's ticks: a player view reads them at a market it stands at
