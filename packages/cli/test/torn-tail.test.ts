@@ -94,4 +94,67 @@ describe("a damaged event log is never buried (issue #73)", () => {
       expect(seqs).toEqual([1, 2, 3]);
     },
   );
+  // PR #83 review F1, F2: a tear in the second of a command's dice lines, and a cut inside a
+  // character, are the journal's own lines too, and never lock the campaign
+  it.skipIf(!hasBin())(
+    "a crash that tore the second of a command's dice lines: the next command puts it back",
+    async () => {
+      const dir = await played();
+      const fault = { BARDO_TESTING: "1", BARDO_TEST_FAULT: "events" };
+      expect(
+        bardoBin(
+          dir,
+          ["fight", "start", "wren", "tamsin", "--initiative", "d20"],
+          fault,
+        ).code,
+      ).toBe(86);
+      const { dice } = JSON.parse(
+        readFileSync(join(dir, ".bardo/pending.json"), "utf8"),
+      ) as { dice: string[] };
+      expect(dice.length).toBeGreaterThan(1);
+      appendFileSync(
+        join(dir, ".bardo/dice.jsonl"),
+        `${dice[0]}\n${(dice[1] ?? "").slice(0, 40)}`,
+      );
+      expect((await bardoIn(dir, "time")).code).toBe(0);
+      expect(await checkErrors(dir)).toEqual([]);
+    },
+  );
+  it.skipIf(!hasBin())(
+    "a crash that cut the journal's event inside a character: put back whole, whatever the byte (property)",
+    async () => {
+      const dir = await played("One.");
+      const fault = { BARDO_TESTING: "1", BARDO_TEST_FAULT: "state" };
+      expect(
+        bardoBin(dir, ["record", "Café über naïve, ĳ 漢字 🎲."], fault).code,
+      ).toBe(86);
+      const pending = readFileSync(join(dir, ".bardo/pending.json"));
+      const sound = readFileSync(log(dir));
+      const event = Buffer.from(
+        (JSON.parse(pending.toString("utf8")) as { event: string }).event,
+      );
+      const text = Buffer.from("Café über naïve, ĳ 漢字 🎲.");
+      const textAt = event.indexOf(text);
+      expect(textAt).toBeGreaterThan(0);
+      await fc.assert(
+        fc.asyncProperty(
+          // a cut inside the text, where a character's bytes can be split
+          fc.integer({ min: textAt + 1, max: textAt + text.length - 1 }),
+          async (cut) => {
+            writeFileSync(
+              log(dir),
+              Buffer.concat([sound, event.subarray(0, cut)]),
+            );
+            writeFileSync(join(dir, ".bardo/pending.json"), pending);
+            // a read command finishes the stopped command, and leaves the log whole
+            expect((await bardoIn(dir, "time")).code).toBe(0);
+            expect(readFileSync(log(dir))).toEqual(
+              Buffer.concat([sound, event, Buffer.from("\n")]),
+            );
+          },
+        ),
+        { numRuns: 12 },
+      );
+    },
+  );
 });
