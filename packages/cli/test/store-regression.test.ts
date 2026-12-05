@@ -534,25 +534,32 @@ describe("Windows: the lock file is being deleted while another process takes it
   // On Windows, creating a file that another process has deleted while a third still holds it
   // open fails with EPERM (delete pending), not EEXIST: a moment of contention, not a fault
   // (CI run 47165258690, 8 concurrent rolls).
+  // The lock is linked into place, or opened where the link is refused: both fail.
   const lockOpenFails = (times: number) =>
     Effect.provideServiceEffect(
       FileSystem.FileSystem,
       Effect.map(FileSystem.FileSystem, (real) => {
         let left = times;
+        const pending = (method: string, p: string) =>
+          PlatformError.systemError({
+            _tag: "PermissionDenied",
+            module: "FileSystem",
+            method,
+            pathOrDescriptor: p,
+          });
         return {
           ...real,
-          // decided at each run, as a real open is: a retry runs it again
+          // decided at each run, as a real link or open is: a retry runs it again
+          link: (from: string, to: string) =>
+            Effect.suspend(() =>
+              to.endsWith("lock") && left-- > 0
+                ? Effect.fail(pending("link", to))
+                : real.link(from, to),
+            ),
           open: (p: string, o?: Parameters<FileSystem.FileSystem["open"]>[1]) =>
             Effect.suspend(() =>
               o?.flag === "wx" && p.endsWith("lock") && left-- > 0
-                ? Effect.fail(
-                    PlatformError.systemError({
-                      _tag: "PermissionDenied",
-                      module: "FileSystem",
-                      method: "open",
-                      pathOrDescriptor: p,
-                    }),
-                  )
+                ? Effect.fail(pending("open", p))
                 : real.open(p, o),
             ),
         };

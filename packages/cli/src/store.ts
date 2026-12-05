@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, readlinkSync, truncateSync } from "node:fs";
 import { hostname } from "node:os";
@@ -269,6 +270,46 @@ const lockFields = (text: string): Record<string, unknown> | null => {
     return null;
   }
 };
+
+/**
+ * When process `pid` started, which tells it from a later process given the same PID, or null
+ * where that cannot be read. Linux: /proc/<pid>/stat, field 22. macOS: `ps -o lstart=`, a date
+ * to the second, in UTC and the C locale so that every command reads the same text; two
+ * processes started in the same second look the same, which keeps the lock held. Windows has
+ * no cheap equivalent (a native module or a slow PowerShell call): there a lock naming a live
+ * PID on this host stays held while that PID lives, whichever process has it now.
+ */
+export const startOf = (
+  pid: number,
+  platform: NodeJS.Platform = process.platform,
+): number | string | null => {
+  try {
+    if (platform === "darwin") {
+      const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+        encoding: "utf8",
+        timeout: 1000,
+        stdio: ["ignore", "pipe", "ignore"],
+        env: { ...process.env, LC_ALL: "C", TZ: "UTC0" },
+      })
+        .trim()
+        .replace(/\s+/g, " ");
+      return /^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d\d:\d\d:\d\d \d{4}$/.test(
+        out,
+      )
+        ? out
+        : null;
+    }
+    if (platform !== "linux") return null;
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const start = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
+    return Number.isSafeInteger(start) ? start : null;
+  } catch {
+    return null;
+  }
+};
+
+/** A temp file a lock file was written to before it was linked into place (files.ts `stage`). */
+const LOCK_TEMP = /^lock(?:\.steal-[0-9a-f]{16})?\.(\d+)\.[0-9a-f]{8}\.tmp$/;
 
 /** A commit context that carries the engine state it was made from. */
 type EngineContext = CommitContext & { readonly state: EngineState };
@@ -1253,20 +1294,19 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         return undefined;
       }
     })();
-    // When a process started (Linux: /proc/<pid>/stat, field 22), which tells it from a later
-    // process given the same PID; null elsewhere.
-    const startOf = (pid: number) => {
-      try {
-        const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-        const start = Number(
-          stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19],
-        );
-        return Number.isSafeInteger(start) ? start : null;
-      } catch {
-        return null;
-      }
+    // read when a lock is first taken: on macOS it costs a ps
+    let start: ReturnType<typeof startOf> | undefined;
+    const lockBody = (token: string) => {
+      if (start === undefined) start = startOf(process.pid);
+      return JSON.stringify({
+        pid: process.pid,
+        host,
+        ns,
+        start,
+        ts: now().getTime(),
+        token,
+      });
     };
-    const start = startOf(process.pid);
     const alive = (pid: number) => {
       try {
         process.kill(pid, 0);
@@ -1298,13 +1338,13 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           Number.isSafeInteger(pid) &&
           pid > 0
         ) {
-          // a start time unknown on either side (an older lock, a hidden /proc) is no mismatch
+          if (!alive(pid)) return { ok: true } as const;
+          // a start time unknown on either side (an older lock, a hidden /proc, no ps) is no
+          // mismatch; it is read only now, as on macOS that costs a ps
           const was = l?.start;
+          if (typeof was !== "number" && typeof was !== "string") return null;
           const is = startOf(pid);
-          return alive(pid) &&
-            (typeof was !== "number" || is === null || was === is)
-            ? null
-            : ({ ok: true } as const);
+          return is === null || was === is ? null : ({ ok: true } as const);
         }
         const at = now().getTime();
         // A time in the future (or no whole number of milliseconds) is no age: the file's is used.
@@ -1331,6 +1371,79 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
           warning: { code: "LOCK_TAKEN_OVER", message, path: LOCK },
         } as const;
       });
+    /**
+     * Runs `use` with `create`, which creates the lock file `rel` holding `body` and fails with
+     * AlreadyExists while it exists. The body is written and synced once, to a temp file in
+     * `.bardo/`, and each `create` links it to `rel`: the lock never exists without its body,
+     * which an empty lock (a command stopped between creating and writing it) lacked, so it
+     * could not be checked and was held for 10 minutes. The temp file is removed when `use`
+     * ends; one left by a stopped command is removed by the next command to take the lock.
+     */
+    const withLockFile = <A, E>(
+      rel: string,
+      body: string,
+      use: (create: Effect.Effect<void, unknown>) => Effect.Effect<A, E>,
+    ) =>
+      Effect.gen(function* () {
+        const staged = yield* Effect.try({
+          try: () => stage(abs(rel), body, campaignRoot()),
+          catch: internal,
+        });
+        if (staged === "outside")
+          return yield* bardoError(
+            "BAD_FILE",
+            `${rel} leads outside the campaign through a symbolic link.`,
+            "Replace the link with a real folder.",
+          );
+        let linked = false;
+        const create = Effect.gen(function* () {
+          yield* fault("lock-temp").pipe(Effect.orDie);
+          // Windows: linking to a lock another command is deleting fails with EPERM
+          const got = yield* Effect.result(
+            retryBusy(fs.link(staged.tmp, staged.target)),
+          );
+          if (got._tag === "Success") {
+            linked = true;
+            return;
+          }
+          if (isTag(got.failure, "AlreadyExists"))
+            return yield* Effect.fail(got.failure);
+          // A file system without hard links (FAT, some network shares), or a temp file another
+          // command removed: the lock is opened and written as before, which a command stopped
+          // in between leaves empty.
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const f = yield* retryBusy(fs.open(abs(rel), { flag: "wx" }));
+              yield* f.writeAll(new TextEncoder().encode(body));
+              yield* f.sync;
+            }),
+          );
+        });
+        return yield* use(create).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              removeTemp(staged.tmp);
+              releaseStaged(staged, linked);
+            }),
+          ),
+        );
+      });
+    /** Removes the lock temp files of processes no longer running here; best effort. */
+    const clearLockTemps = fs.readDirectory(abs(".bardo")).pipe(
+      Effect.flatMap((names) =>
+        Effect.forEach(
+          names,
+          (n) => {
+            const pid = Number(LOCK_TEMP.exec(n)?.[1]);
+            return pid > 0 && pid !== process.pid && !alive(pid)
+              ? remove(`.bardo/${n}`).pipe(Effect.ignore)
+              : Effect.void;
+          },
+          { discard: true },
+        ),
+      ),
+      Effect.ignore,
+    );
     const clearAbandoned = (
       target: string,
       seen: string,
@@ -1339,22 +1452,8 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
       Effect.gen(function* () {
         const guard = `${LOCK}.steal-${sha256Hex(seen).slice(0, 16)}`;
         const token = randomBytes(8).toString("hex");
-        const body = JSON.stringify({
-          pid: process.pid,
-          host,
-          ns,
-          start,
-          ts: now().getTime(),
-          token,
-        });
         const got = yield* Effect.result(
-          Effect.scoped(
-            Effect.gen(function* () {
-              const f = yield* fs.open(abs(guard), { flag: "wx" });
-              yield* f.writeAll(new TextEncoder().encode(body));
-              yield* f.sync;
-            }),
-          ),
+          withLockFile(guard, lockBody(token), (create) => create),
         );
         if (got._tag === "Failure") {
           if (!isTag(got.failure, "AlreadyExists"))
@@ -1390,43 +1489,35 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
         .makeDirectory(abs(".bardo"), { recursive: true })
         .pipe(Effect.mapError(internal));
       const token = randomBytes(8).toString("hex");
-      const body = JSON.stringify({
-        pid: process.pid,
-        host,
-        ns,
-        start,
-        ts: now().getTime(),
-        token,
-      });
       const deadline = Date.now() + (options.lockWaitMs ?? LOCK_WAIT_MS);
-      for (;;) {
-        const got = yield* Effect.result(
-          Effect.scoped(
-            Effect.gen(function* () {
-              // Windows: creating a lock another command is deleting fails with EPERM
-              const f = yield* retryBusy(fs.open(abs(LOCK), { flag: "wx" }));
-              yield* f.writeAll(new TextEncoder().encode(body));
-              yield* f.sync;
-            }),
-          ),
-        );
-        if (got._tag === "Success") return token;
-        if (!isTag(got.failure, "AlreadyExists"))
-          return yield* internal(got.failure);
-        const seen = yield* readRaw(LOCK);
-        if (seen === null) continue;
-        if ((yield* takeover(seen, LOCK)) !== null) {
-          yield* clearAbandoned(LOCK, seen);
-          if ((yield* readRaw(LOCK)) !== seen) continue;
-        }
-        if (Date.now() > deadline)
-          return yield* bardoError(
-            "LOCK_TIMEOUT",
-            undefined,
-            "Try again. Bardo never takes the lock from a running command; if none is running, remove .bardo/lock by hand.",
-          );
-        yield* Effect.sleep(`${10 + Math.floor(Math.random() * 30)} millis`);
-      }
+      return yield* withLockFile(LOCK, lockBody(token), (create) =>
+        Effect.gen(function* () {
+          for (;;) {
+            const got = yield* Effect.result(create);
+            if (got._tag === "Success") {
+              yield* clearLockTemps;
+              return token;
+            }
+            if (!isTag(got.failure, "AlreadyExists"))
+              return yield* internal(got.failure);
+            const seen = yield* readRaw(LOCK);
+            if (seen === null) continue;
+            if ((yield* takeover(seen, LOCK)) !== null) {
+              yield* clearAbandoned(LOCK, seen);
+              if ((yield* readRaw(LOCK)) !== seen) continue;
+            }
+            if (Date.now() > deadline)
+              return yield* bardoError(
+                "LOCK_TIMEOUT",
+                undefined,
+                "Try again. Bardo never takes the lock from a running command; if none is running, remove .bardo/lock by hand.",
+              );
+            yield* Effect.sleep(
+              `${10 + Math.floor(Math.random() * 30)} millis`,
+            );
+          }
+        }),
+      );
     });
     const owns = (token: string) => holds(LOCK, token);
     function holds(rel: string, token: string) {
