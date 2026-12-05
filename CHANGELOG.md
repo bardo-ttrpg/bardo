@@ -11,6 +11,7 @@ All notable changes to Bardo are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **No false "leads outside the campaign" for a file Windows is deleting.** With POSIX delete semantics, Windows moves a file another command is deleting (the lock, under concurrent commands) into the volume's `$Extend\$Deleted` folder until its last handle closes, and its real path then reads as that folder. Bardo took that for a link out of the campaign and refused with `BAD_FILE`; it now resolves the name again until Windows is done (gone, or the file that replaced it), and a path that stays there still counts as outside.
 - **A place's conditions show in the scene.** `bardo condition <place> add flooded` was in the place file but in no scene; the scene now shows them (`Conditions: flooded (3d left)`), as the party knows them.
 - **`bardo route` says when a route is only off the party's map.** It plans over the party's map, so "No route … in 12 legs or fewer" read as if none existed while `travel` then went there; it now adds "on the party's map", with a hint that travel may find one.
 - **`bardo discover` no longer writes one sentence twice.** A hidden way to a secret place taught two claims with the same text; the place's now reads "Cave is a secret place."
