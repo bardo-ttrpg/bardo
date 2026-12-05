@@ -1198,7 +1198,9 @@ describe("review r2 R3, R4, R5: secrecy by classification, not by value", () => 
     expect(outs.every((o) => o.out.includes("BAD_DICE"))).toBe(true);
   });
 
-  it("history hides a roll total equal to a secret value, as the roll did (R4)", async () => {
+  // a number is never hidden by value (issue #67): a roll total equal to a secret shows, as the
+  // roll does; only a total a secret stat fed into is hidden (shownRoll, R5)
+  it("history shows a roll total equal to a secret number, as the roll did (R4, issue #67)", async () => {
     const dir = fresh();
     edit(
       dir,
@@ -1216,17 +1218,9 @@ describe("review r2 R3, R4, R5: secrecy by classification, not by value", () => 
       "Test",
       "--json",
     );
-    expect(dataOf<{ total: unknown }>(roll).total).toBe(HIDDEN);
-    const outs = await collect(dir, [
-      ["history", "--rolls"],
-      ["history", "--rolls", "--as", "wren"],
-      ["history"],
-    ]);
-    expect(leaked(outs, [/= 12\b/, /"total":12\b/])).toEqual([]);
+    expect(dataOf<{ total: unknown }>(roll).total).toBe(12);
     const h = await bardoIn(dir, "history", "--rolls", "--json");
-    expect(dataOf<{ rolls: { total: unknown }[] }>(h).rolls[0]?.total).toBe(
-      HIDDEN,
-    );
+    expect(dataOf<{ rolls: { total: unknown }[] }>(h).rolls[0]?.total).toBe(12);
     const gm = await bardoIn(dir, "history", "--rolls", "--gm", "--json");
     expect(dataOf<{ rolls: { total: unknown }[] }>(gm).rolls[0]?.total).toBe(
       12,
@@ -1580,7 +1574,7 @@ describe("review r3 F4: hidden names never rewrite Bardo's fixed values", () => 
   });
 });
 
-describe("review r3 F5: a secret number in campaign prose is hidden, also in a time", () => {
+describe("review r3 F5, issue #67: a secret number in campaign prose shows, and check says so", () => {
   const vault = async () => {
     const dir = fresh();
     edit(
@@ -1591,16 +1585,16 @@ describe("review r3 F5: a secret number in campaign prose is hidden, also in a t
     );
     return dir;
   };
-  it("scene hides it in text and JSON, and check's SECRET_IN_PROSE says so truly", async () => {
+  it("scene shows it, and check warns SECRET_NOT_HIDEABLE rather than claim it is hidden", async () => {
     const dir = await vault();
     const c = await bardoIn(dir, "check", "--json");
-    const w = dataOf<{ warnings: { code: string; message: string }[] }>(
-      c,
-    ).warnings.find((x) => x.code === "SECRET_IN_PROSE");
-    expect(w?.message).toMatch(/player views show \[hidden\] there/);
+    const codes = dataOf<{ warnings: { code: string }[] }>(c).warnings.map(
+      (x) => x.code,
+    );
+    expect(codes).toContain("SECRET_NOT_HIDEABLE");
+    expect(codes).not.toContain("SECRET_IN_PROSE");
     const outs = await collect(dir, [["scene"], ["scene", "--as", "wren"]]);
-    expect(leaked(outs, [/00:12/, /r-12/])).toEqual([]);
-    for (const o of outs) expect(o.out).toMatch(/00:\[hidden\]/);
+    for (const o of outs) expect(o.out).toMatch(/00:12/);
   });
   it("Bardo's own clock text, roll ids and counts keep the number", async () => {
     const dir = await vault();
@@ -1682,7 +1676,8 @@ describe("review r4 F1: entries of campaign maps are campaign content, whatever 
         expect(leaked(outs, [...SISTER, /\bTurn\b/])).toEqual([]);
       }
     });
-  it("a counter named like one of Bardo's counts still hides a secret number", async () => {
+  // the party's own number stays theirs, whatever an NPC keeps secret (issue #67)
+  it("a counter named like one of Bardo's counts shows the party's number, equal to a secret or not", async () => {
     const dir = fresh();
     edit(
       dir,
@@ -1697,7 +1692,7 @@ describe("review r4 F1: entries of campaign maps are campaign content, whatever 
       "secret:\n  debt: 4321\n---\n\nThe",
     );
     const outs = await collect(dir, [["scene", "--as", "wren"]]);
-    expect(leaked(outs, [tok("4321")])).toEqual([]);
+    for (const o of outs) expect(o.out).toMatch(/4321/);
   });
   it("Bardo's own words stay in the same outputs", async () => {
     const dir = fact("action", "Tu\u200brn", "Turn");

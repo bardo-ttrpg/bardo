@@ -68,16 +68,11 @@ describe("review m2 r4 F1: entries of campaign maps are campaign content", () =>
           kind: "a short stranger",
           status: "a short stranger",
           view: "a short stranger",
-          id: `r-${HIDDEN}`,
-          // A path in a campaign map is campaign text, so its date is too.
-          path: `sessions/2026-11-${HIDDEN}.md`,
+          // the secret numbers 12 and 4321 are never hidden by value (issue #67)
+          id: "r-12",
+          path: "sessions/2026-11-12.md",
         },
-        counters: {
-          round: HIDDEN,
-          minute: HIDDEN,
-          seq: HIDDEN,
-          turns: HIDDEN,
-        },
+        counters: { round: 4321, minute: 4321, seq: 4321, turns: 4321 },
       },
       place: {
         secret: { code: "a short stranger", winner: "a short stranger" },
@@ -89,9 +84,11 @@ describe("review m2 r4 F1: entries of campaign maps are campaign content", () =>
   it("a fact map shaped like Bardo's clock is not clock text", () => {
     expect(
       redactStrings(lens, {
-        facts: { minute: 1, text: "at 00:12", day: 1 },
+        facts: { minute: 1, text: "Turn at 00:12", day: 1 },
       }),
-    ).toEqual({ facts: { minute: 1, text: `at 00:${HIDDEN}`, day: 1 } });
+    ).toEqual({
+      facts: { minute: 1, text: "a short stranger at 00:12", day: 1 },
+    });
   });
   it("Bardo's own fields outside campaign maps keep their exemptions", () => {
     expect(

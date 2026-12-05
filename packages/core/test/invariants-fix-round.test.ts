@@ -44,10 +44,11 @@ describe("bookkeeping mode leaves only a NUMBER inside an id, date or time alone
     expect(bk("at 12:30")).toBe("at 12:30");
     expect(bk("12-ab")).toBe("12-ab");
   });
-  it("the same number standing alone, or in campaign prose, is hidden", () => {
-    expect(bk("12 coins")).toBe(`${HIDDEN} coins`);
-    expect(lens.redact("ev-12")).toBe(`ev-${HIDDEN}`);
-    expect(lens.redact("at 12:30")).toBe(`at ${HIDDEN}:30`);
+  // a secret number is never searched for, in bookkeeping or prose (issue #67)
+  it("the same number standing alone, or in campaign prose, is shown too", () => {
+    expect(bk("12 coins")).toBe("12 coins");
+    expect(lens.redact("ev-12")).toBe("ev-12");
+    expect(lens.redact("at 12:30")).toBe("at 12:30");
   });
 });
 
@@ -132,12 +133,13 @@ describe("the --as sheet hides what the character keeps secret", () => {
     expect(sheet?.facts).toEqual({ mood: "wary" });
     expect(sheet?.counters).toEqual({ hp: 5 });
   });
-  it("a counter equal to another entity's secret number shows as [hidden]", () => {
+  // the party's own number stays theirs: hiding it gave the other entity's secret away (issue #67)
+  it("a counter equal to another entity's secret number shows as it is", () => {
     const sheet = as(
       '---\nbardo: character\nid: wren\nname: "Wren"\ncounters:\n  gold: 4321\n  hp: 5\n---\n',
       '---\nbardo: npc\nid: stranger\nname: "Turn"\nshown_as: "a stranger"\nsecret:\n  debt: 4321\n---\n',
     );
-    expect(sheet?.counters).toEqual({ gold: HIDDEN, hp: 5 });
+    expect(sheet?.counters).toEqual({ gold: 4321, hp: 5 });
   });
   it("a value equal to a 1-character secret is hidden whole, which text redaction cannot do", () => {
     const sheet = as(

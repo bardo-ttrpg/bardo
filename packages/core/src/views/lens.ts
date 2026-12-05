@@ -142,7 +142,13 @@ export function secretFit(value: Scalar): SecretFit {
   const s = normalSecret(value);
   if (s === "") return "empty";
   if (s.length < MIN_REDACTED) return "short";
-  if (!/[\p{L}\p{N}]/u.test(s) || PROTOCOL_WORDS.has(s.toLowerCase()))
+  // a number is not searched for: hiding every 14 hid the party's own 14 hp, and the sums
+  // around a hidden number gave it away (issue #67); the secret field itself stays hidden
+  if (
+    !/[\p{L}\p{N}]/u.test(s) ||
+    PROTOCOL_WORDS.has(s.toLowerCase()) ||
+    NUMERIC.test(s)
+  )
     return "unsearchable";
   return "searchable";
 }

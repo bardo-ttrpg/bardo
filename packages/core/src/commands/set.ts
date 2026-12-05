@@ -194,7 +194,7 @@ export function decideSet(
       warnings.push({
         code: "SECRET_NOT_HIDEABLE",
         message:
-          "A secret value is true, false, a word Bardo's own output uses or only punctuation: player views hide the secret field, but cannot hide that value where it appears elsewhere.",
+          "A secret value is a number, true, false, a word Bardo's own output uses or only punctuation: player views hide the secret field, but cannot hide that value where it appears elsewhere.",
       });
   } else
     for (const k of Object.keys(assigned))

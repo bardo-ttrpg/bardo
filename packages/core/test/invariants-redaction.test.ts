@@ -81,7 +81,11 @@ describe("secretFit: how a secret value can be hidden", () => {
     expect(secretFit("yes")).toBe("unsearchable");
     expect(secretFit("--")).toBe("unsearchable");
     expect(secretFit("XY")).toBe("searchable");
-    expect(secretFit(42)).toBe("searchable");
+    // a number is not searched for: hiding it by value hid the party's own numbers (issue #67)
+    expect(secretFit(42)).toBe("unsearchable");
+    expect(secretFit("4471")).toBe("unsearchable");
+    expect(secretFit("-3.5")).toBe("unsearchable");
+    expect(secretFit("42 marks")).toBe("searchable");
     expect(MIN_REDACTED).toBe(2);
   });
   it("judges length and hideability on the normalized form, and searches by it", () => {

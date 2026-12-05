@@ -94,9 +94,10 @@ describe("check", () => {
       ]),
     );
   });
-  // Review r3 F4: short, numeric and boolean secrets repeated in prose are warned about too, and
-  // a 1-character secret, which cannot be redacted, gets SECRET_TOO_SHORT.
-  it("warns about short and numeric secrets in prose, about boolean ones it cannot search, and refuses 1-character secrets", () => {
+  // Review r3 F4: a short secret repeated in prose is warned about, and a 1-character secret,
+  // which cannot be redacted, gets SECRET_TOO_SHORT. Numbers and booleans are never searched for
+  // (issue #67, review m2 r2 R7), so they are SECRET_NOT_HIDEABLE wherever they appear.
+  it("warns about short secrets in prose, about number and boolean ones it cannot search, and refuses 1-character secrets", () => {
     const npc = (id: string, secret: string, prose: string) =>
       file(
         `npcs/${id}.md`,
@@ -117,9 +118,12 @@ describe("check", () => {
     });
     const at = (code: string) =>
       r.warnings.filter((w) => w.code === code).map((w) => w.path);
-    expect(at("SECRET_IN_PROSE")).toEqual(["npcs/a.md", "npcs/b.md"]);
-    // A boolean secret cannot be searched for at all (review m2 r2 R7).
-    expect(at("SECRET_NOT_HIDEABLE")).toEqual(["npcs/c.md"]);
+    expect(at("SECRET_IN_PROSE")).toEqual(["npcs/a.md"]);
+    expect(at("SECRET_NOT_HIDEABLE")).toEqual([
+      "npcs/b.md",
+      "npcs/c.md",
+      "npcs/d.md",
+    ]);
     // Review r4 P2: a 1-character secret is an error the agent must fix, not a warning.
     expect(at("SECRET_TOO_SHORT")).toEqual([]);
     expect(
