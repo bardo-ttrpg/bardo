@@ -265,6 +265,41 @@ export function realPathOf(abs: string): string | "missing" | "unresolved" {
   }
 }
 
+export type Containment =
+  | { readonly kind: "inside" | "outside" }
+  | { readonly kind: "blocked"; readonly at: string };
+
+/**
+ * Whether `rel` (a campaign path, `/`-separated) stays inside the campaign at `root`, whose real
+ * path is `realRoot`: each segment, from the top, resolves under it; a link out, a file where a
+ * folder goes, or a path that cannot be resolved is not inside.
+ */
+export function containmentOf(
+  root: string,
+  realRoot: string,
+  rel: string,
+): Containment {
+  const inside = (p: string) => p === realRoot || p.startsWith(realRoot + sep);
+  const segs = rel.split("/");
+  for (let i = 1; i <= segs.length; i++) {
+    const p = join(root, ...segs.slice(0, i));
+    const r = realPathOf(p);
+    // the last segment only, not a link: the folders above it are inside, so it cannot lead out.
+    // Windows refuses to resolve a file another command is deleting (the lock, under concurrent
+    // commands), which is no way out (PR #89's CI). A middle one stays outside: Windows lets a
+    // user pass through a folder it cannot open, to a junction below it (PR #91 review)
+    if (r === "unresolved")
+      return {
+        kind: i === segs.length && !readsAsLink(p) ? "inside" : "outside",
+      };
+    if (r === "missing") return { kind: readsAsLink(p) ? "outside" : "inside" };
+    if (!inside(r)) return { kind: "outside" };
+    if (i < segs.length && !isNonFile(p))
+      return { kind: "blocked", at: segs.slice(0, i).join("/") };
+  }
+  return { kind: "inside" };
+}
+
 /** Whether a symbolic link can be read at the path (a dangling one included). */
 export function readsAsLink(abs: string): boolean {
   try {

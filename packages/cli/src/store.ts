@@ -109,13 +109,14 @@ import { BardoError, bardoError, fromRefusal, messageOf } from "./errors.ts";
 import {
   type AppendRefusal,
   appendTo,
+  type Containment,
   capOf,
+  containmentOf,
   isLink,
   isNonFile,
   isUnder,
   linkCount,
   readBounded,
-  readsAsLink,
   realPathOf,
   release as releaseStaged,
   removeTemp,
@@ -1039,9 +1040,6 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
      * Where a path leads: "inside" the campaign, "outside" it through a link, or "blocked" by a
      * file (named by `at`) standing where one of its folders should be.
      */
-    type Containment =
-      | { readonly kind: "inside" | "outside" }
-      | { readonly kind: "blocked"; readonly at: string };
     let realRoot: string | null = null;
     const contained = (rel: string) =>
       Effect.try({
@@ -1054,25 +1052,7 @@ export const openStore = (root: string, options: StoreOptions = {}) =>
               );
             realRoot = r;
           }
-          const top = realRoot;
-          const inside = (p: string) =>
-            p === top || p.startsWith(top + path.sep);
-          const segs = rel.split("/");
-          for (let i = 1; i <= segs.length; i++) {
-            const p = path.join(root, ...segs.slice(0, i));
-            const r = realPathOf(p);
-            // a path that cannot be resolved leads out only if it is a link: the folders above it
-            // are inside already. Windows refuses to resolve a file another command is deleting
-            // (the lock, under concurrent commands), which is no way out (PR #89's CI)
-            if (r === "unresolved")
-              return { kind: readsAsLink(p) ? "outside" : "inside" };
-            if (r === "missing")
-              return { kind: readsAsLink(p) ? "outside" : "inside" };
-            if (!inside(r)) return { kind: "outside" };
-            if (i < segs.length && !isNonFile(p))
-              return { kind: "blocked", at: segs.slice(0, i).join("/") };
-          }
-          return { kind: "inside" };
+          return containmentOf(root, realRoot, rel);
         },
         catch: internal,
       });
