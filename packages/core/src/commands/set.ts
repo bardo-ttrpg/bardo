@@ -187,7 +187,7 @@ export function decideSet(
     if (fits.some((f) => f === "short" || f === "empty"))
       return refuse(
         "BAD_INPUT",
-        `A secret value needs at least ${MIN_REDACTED} characters: player views cannot hide a single letter or digit.`,
+        `A secret value needs at least ${MIN_REDACTED} characters: player views cannot hide a single letter.`,
         "Use a longer value, or put it under ## GM only in the entity's file.",
       );
     if (fits.includes("unsearchable"))

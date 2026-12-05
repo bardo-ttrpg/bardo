@@ -123,12 +123,13 @@ describe("check", () => {
       "npcs/b.md",
       "npcs/c.md",
       "npcs/d.md",
+      "npcs/f.md",
     ]);
     // Review r4 P2: a 1-character secret is an error the agent must fix, not a warning.
     expect(at("SECRET_TOO_SHORT")).toEqual([]);
     expect(
       r.errors.filter((e) => e.code === "SECRET_TOO_SHORT").map((e) => e.path),
-    ).toEqual(["npcs/e.md", "npcs/f.md"]);
+    ).toEqual(["npcs/e.md"]); // f's 7 is a number: hidden by its key, not too short
     const messages = [...r.warnings, ...r.errors]
       .map((w) => w.message)
       .join("\n");

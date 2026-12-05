@@ -141,12 +141,13 @@ describe("the --as sheet hides what the character keeps secret", () => {
     );
     expect(sheet?.counters).toEqual({ gold: 4321, hp: 5 });
   });
-  it("a value equal to a 1-character secret is hidden whole, which text redaction cannot do", () => {
+  // a 1-letter secret is still hidden whole; a 1-digit number is a number, never hidden by value
+  it("a value equal to a 1-letter secret is hidden whole; one equal to a 1-digit secret shows", () => {
     const sheet = as(
       '---\nbardo: character\nid: wren\nname: "Wren"\ncounters:\n  luck: 7\n  hp: 5\nfacts:\n  mark: "x"\n---\n',
       '---\nbardo: npc\nid: stranger\nname: "Turn"\nshown_as: "a stranger"\nsecret:\n  digit: 7\n  letter: "x"\n---\n',
     );
-    expect(sheet?.counters).toEqual({ luck: HIDDEN, hp: 5 });
+    expect(sheet?.counters).toEqual({ luck: 7, hp: 5 });
     expect(sheet?.facts).toEqual({ mark: HIDDEN });
   });
 });

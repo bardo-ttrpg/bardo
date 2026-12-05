@@ -75,7 +75,7 @@ describe("secretFit: how a secret value can be hidden", () => {
     expect(secretFit("")).toBe("empty");
     expect(secretFit(" ​ ")).toBe("empty");
     expect(secretFit("x")).toBe("short");
-    expect(secretFit(7)).toBe("short");
+    expect(secretFit(7)).toBe("unsearchable"); // a number before its length (#67)
     expect(secretFit(true)).toBe("unsearchable");
     expect(secretFit("true")).toBe("unsearchable");
     expect(secretFit("yes")).toBe("unsearchable");

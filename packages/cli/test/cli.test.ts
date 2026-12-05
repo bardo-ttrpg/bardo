@@ -1576,9 +1576,9 @@ describe("1-character secrets", () => {
     expect(
       (scene.json as unknown as { data: { sheet: { facts: object } } }).data
         .sheet.facts,
-    ).toEqual({ safe: "[hidden]" });
+    ).toEqual({ safe: 7 }); // a number is never hidden by value; the secret pin field is (#67)
     const text = (await bardoIn(dir, "scene", "--as", "single")).stdout;
-    expect(text).not.toMatch(/\b7\b|\bQ\b|pin/);
+    expect(text).not.toMatch(/\bQ\b|pin/);
   });
 });
 

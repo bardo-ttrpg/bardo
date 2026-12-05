@@ -28,6 +28,7 @@ import { timerOf } from "../time/timers.ts";
 import {
   HIDDEN,
   makeLens,
+  numericSecret,
   type Protected,
   secretToken,
 } from "../views/lens.ts";
@@ -559,7 +560,8 @@ function stillHidden(
 ): boolean {
   if (view !== undefined && !view.config.party.includes(who)) return false;
   const token = secretToken(value);
-  if (token === null) return true;
+  // a number is never hidden by its value, so a learned one already shows (issue #67)
+  if (token === null) return !numericSecret(value);
   if (view === undefined) return false;
   return makeLens({ kind: "character", id: who }, { ...view, claims })
     .redact(token)

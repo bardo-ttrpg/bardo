@@ -625,13 +625,14 @@ describe("secret keys and 1-character secrets on a sheet (review r4 P2)", () => 
     };
   it("leaves secret keys out of the sheet outside --gm, whatever their value", () => {
     const v = view({ kind: "character", id: "single" });
+    // safe is a public fact equal to the secret pin 7: a number is never hidden by value (#67)
     expect(v.sheet.facts).toEqual({
-      safe: "[hidden]",
+      safe: 7,
       grade: "[hidden]",
       open: "plain",
     });
     expect(v.sheet.counters).toEqual({ hp: 9 });
-    expect(JSON.stringify(v)).not.toMatch(/"pin"|"code"|\b7\b|"Q"/);
+    expect(JSON.stringify(v)).not.toMatch(/"pin"|"code"|"Q"/);
   });
   it("shows them with --gm --as", () => {
     const v = view({ kind: "character", id: "single", gm: true });

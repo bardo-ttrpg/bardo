@@ -76,7 +76,7 @@
   "It never offers a name the campaign already uses, and its output is GM-only: never show it to the player.",
   "Put secrets in `--gm-text` or `--secret key=value`, never in `--text`.",
   "`bardo check` warns when a secret appears in normal prose.",
-  "Make each secret value at least 2 characters: player views hide a value wherever it appears, but cannot hide a single letter or digit, so `bardo add` refuses one and `bardo check` reports it as the error `SECRET_TOO_SHORT`; use a longer value or put it under `## GM only`.",
+  "Make each secret value at least 2 characters: player views hide a value wherever it appears, but cannot hide a single letter, so `bardo add` refuses one and `bardo check` reports it as the error `SECRET_TOO_SHORT`; use a longer value or put it under `## GM only`.",
   "Without `--id`, an entity with `--shown-as` gets its id from the shown-as text (`hooded-pilgrim`), never from the hidden name; if you choose an `--id` for it, keep it neutral (`bardo add` refuses one that gives the name away with `ID_REVEALS_NAME`, and `bardo check` warns about such a file).",
   "A shown-as must not hold the name it hides (`Thug` shown as `a scarred thug` hides nothing), nor the hidden name of anyone else: `bardo add` refuses it and `bardo check` reports the error `SHOWN_AS_REVEALS_NAME`.",
   "Player views cannot search for a secret value that is a number, `true`, `false`, a word Bardo's own output uses (such as `order` or `name`) or only punctuation: they hide the secret field itself, but not that value elsewhere, and `bardo add` and `bardo check` warn `SECRET_NOT_HIDEABLE`.",
