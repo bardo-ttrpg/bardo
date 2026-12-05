@@ -132,8 +132,9 @@ describe("redactDeep leaves numbers as they are; redactKeys hides campaign keys 
       before: 4242,
       after: 4241,
       ok: true,
-      bands: { "a hooded pilgrim": 1, plain: 2 },
-      "sister ide": "a hooded pilgrim",
+      // lower case: hidden, not shown as the disguise (issue #66)
+      bands: { [HIDDEN]: 1, plain: 2 },
+      "sister ide": HIDDEN,
     });
   });
   it("merges campaign keys that redact to the same text", () => {
@@ -342,7 +343,7 @@ describe("review m2 r3 F4, F5: hiding by the output schema", () => {
   });
   it("text rendered from redacted data keeps Bardo's own words, but not other names", () => {
     expect(lens.redact("End it with bardo fight end.")).toBe(
-      "a tall stranger it with bardo fight a tall stranger.",
+      `a tall stranger it with bardo fight ${HIDDEN}.`,
     );
     expect(
       lens.redact("End it with bardo fight end.", { fixedWords: true }),
@@ -375,7 +376,7 @@ describe("review m2 r3 F4, F5: hiding by the output schema", () => {
       seq: 12,
       counts: { events: 12 },
       total: 12,
-      who: "a tall stranger",
+      who: HIDDEN,
     });
   });
   it("an id field that does not have Bardo's shape is campaign text", () => {
