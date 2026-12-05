@@ -66,7 +66,7 @@ describe("review #2: a usage error does not echo what was typed", () => {
       }
     }
   });
-  it("is still a JSON envelope with code USAGE and a hint, and text with help and an error", () => {
+  it("is still a JSON envelope with code USAGE and a hint, and text with the error alone", () => {
     const json = run(["--json", "nosuchcommand"]);
     expect(json.code).toBe(1);
     expect(JSON.parse(json.stdout)).toMatchObject({
@@ -79,8 +79,8 @@ describe("review #2: a usage error does not echo what was typed", () => {
     });
     const text = run(["nosuchcommand"]);
     expect(text.code).toBe(1);
-    expect(text.stdout).toContain("USAGE");
-    expect(text.stderr).toMatch(/\S/);
+    expect(text.stdout).toBe("");
+    expect(text.stderr).toContain("error USAGE:");
     expect(text.stderr).not.toContain("nosuchcommand");
   });
   it("a cluster of unknown short flags is one message, not one per letter (re-review P3-7)", () => {
